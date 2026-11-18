@@ -107,8 +107,27 @@ Rendering.
   r_debugDarkVisionLayers (`DH2_DEBUG_CVARS` sets it for captures). Not yet
   compared with the original on screen. Still open: skinned surfaces (the
   skinned darkvision variant; reported, not drawn), the living layer
-  (quarter-resolution, blurDisto, blitLiving), the pulsar layer, world
-  (BWM) surfaces of layers 1/3.
+  (quarter-resolution, blurDisto, blitLiving), the pulsar layer.
+  World (BWM) lists of layers 1/3 are empty in installed data: 339160 puts
+  a world surface in a Dark Vision list only for an implicit layer (layer
+  set, no darkVisionProgram), and every installed device/pickup material
+  authors darkVisionProgram; the only implicit-layer materials are the 3
+  pulsar `particle/dist_blur` ones.
+- Living layer, traced (2026-11-19): a mask draw of living surfaces into a
+  full-size target (state word0 &0xfffffe02|2, clip +0x4264), four
+  PostFX_Separable_Gaussian_Blur passes at quarter size (BoostFactor 16
+  then 8 at step 2.333 X then Y, then 1 at step 1.1 X then Y),
+  rendering/MaskedBlit of darkVisionAccumulationBuffer by the blurred mask,
+  rendering/darkVisionBlurDisto back into the accumulation buffer (material
+  rendering/powers/darkvisionBlurDisto, flowmap offsets advanced by 0.05 x
+  dt over a 0.15 period), a second masked blit, the living surfaces again
+  with darkVisionPass 1, then rendering/darkVisionBlitLiving into hdrBuffer
+  against zBuffer. Pulsar (mask 8) draws layer-4 lists with clip +0x426c and
+  each material's MAIN state. Blocked: the accumulation buffer is a
+  per-view texture whose creator is not yet found (format and size
+  unknown; next step: a D3D capture of the original in Dark Vision with
+  creatures in view), and no living or pulsar surface exists in the
+  rewrite until AI spawns.
 - Vision post FX: the first update with no FX at +0x300 starts
   m_visionPostFx on the player entity (14087cb90); the stop ends it. The
   installed `dvision_ply_pp_01.fx` has a disabled eyelid particle system,
