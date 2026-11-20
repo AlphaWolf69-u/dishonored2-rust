@@ -141,7 +141,7 @@ pub struct FxGraphRuntime {
     pub(super) variables: SharedVariables,
     pub(super) story: Option<Box<super::story_flags::State>>,
     pub(super) children: HashMap<u32, SharedVariables>,
-    delays: Option<Box<HashMap<u32, Delay>>>,
+    timed_nodes: Option<Box<HashMap<u32, TimedNode>>>,
     gates: HashMap<u32, GateState>,
     gate_open: HashMap<u32, bool>,
     effects: HashMap<u32, FxNode>,
@@ -162,6 +162,16 @@ struct Delay {
     remaining_ms: i32,
     last_time: Option<f64>,
     running: bool,
+}
+enum TimedNode {
+    Delay(Delay),
+    Timer(Timer),
+}
+
+struct Timer {
+    started: f64,
+    last_tick: f64,
+    stopped: bool,
 }
 #[derive(Default)]
 struct NotificationState { count: i32, instigator: Option<EntityReference>, step: i32, location: [f32; 3], usable_stage: Option<i32> }
@@ -226,7 +236,10 @@ impl GraphInputs for FxGraphRuntime {
             return Ok(Some(GraphValue::Entity(self.spawned.get(&node.id).cloned().flatten())));
         }
         if node.class == "arkKisculeNodeDelay" && point.name == "m_currentDelay" {
-            let remaining = self.delays.as_ref().and_then(|delays| delays.get(&node.id)).map_or(0, |delay| delay.remaining_ms);
+            let remaining = match self.timed_nodes.as_ref().and_then(|timed| timed.get(&node.id)) {
+                Some(TimedNode::Delay(delay)) => delay.remaining_ms,
+                _ => 0,
+            };
             return Ok(Some(GraphValue::Time(remaining)));
         }
         if node.class == "arkKisculeNodeUsableNotification" && point.name == "m_stageIndex" {
@@ -316,7 +329,7 @@ impl FxGraphRuntime {
             story,
             children: HashMap::new(),
             pending: Vec::new(),
-            delays: None,
+            timed_nodes: None,
             gates: HashMap::new(),
             gate_open: HashMap::new(),
             effects: HashMap::new(),
@@ -835,10 +848,28 @@ impl FxGraphRuntime {
             // The shipping Log handler 7a1750 binds 399620 (return 0).
             // Its regular Log output still forwards through 7c0e30.
             "arkKisculeNodeLog" if port.name == "Log" => true,
+            "arkKisculeNodeActionTimer" if port.name == "Start" => {
+                // 537010 samples the entity clock and publishes Tick immediately.
+                let now = world.graph_clock(&self.owner)?;
+                self.timed_nodes.get_or_insert_with(Default::default).insert(id,
+                    TimedNode::Timer(Timer { started: now, last_tick: now, stopped: false }));
+                self.emit(id, "Tick")?;
+                schedule = Some(id);
+                true
+            }
+            "arkKisculeNodeActionTimer" if port.name == "Stop" => {
+                // 537060 marks the active task. Its scheduled update emits Finished.
+                if let Some(TimedNode::Timer(timer)) = self.timed_nodes.as_mut().and_then(|timed| timed.get_mut(&id)) {
+                    timer.stopped = true;
+                }
+                true
+            }
             "arkKisculeNodeDelay" => {
                 let duration = self.integer_input(node, "m_delay", 1000)?;
                 let reset_on_start = self.boolean_input(node, "m_resetOnStart", false)?;
-                let delay = self.delays.get_or_insert_with(Default::default).entry(id).or_default();
+                let state = self.timed_nodes.get_or_insert_with(Default::default).entry(id)
+                    .or_insert_with(|| TimedNode::Delay(Delay::default()));
+                let TimedNode::Delay(delay) = state else { return Err("Delay has a different scheduled node state".into()); };
                 let was_running = delay.running;
                 match port.name.as_str() {
                     "Start" => {
@@ -1073,7 +1104,30 @@ impl FxGraphRuntime {
         node: u32,
         world: &mut impl FxGraphWorld,
     ) -> Result<bool, String> {
-        if let Some(delay) = self.delays.as_mut().and_then(|delays| delays.get_mut(&node)) {
+        if let Some(TimedNode::Timer(timer)) = self.timed_nodes.as_ref().and_then(|timed| timed.get(&node)) {
+            // 536e40 reads the connected interval and duration every update.
+            // One update emits at most one Tick, retaining any fractional overrun.
+            let definition = self.shared_definition();
+            let source = definition.node(node)?;
+            let interval = self.integer_input(source, "m_interval", 1000)?;
+            let duration = self.integer_input(source, "m_duration", -1000)?;
+            let now = world.graph_clock(&self.owner)?;
+            let elapsed = (now - timer.last_tick) as f32;
+            let interval_seconds = interval as f32 / 1000.;
+            let keep = !timer.stopped && (duration < 1 || (now - timer.started) as f32 <= duration as f32 / 1000.);
+            if interval > 0 && elapsed > interval_seconds {
+                self.emit(node, "Tick")?;
+                if let Some(TimedNode::Timer(timer)) = self.timed_nodes.as_mut().and_then(|timed| timed.get_mut(&node)) {
+                    timer.last_tick = now - f64::from(elapsed - interval_seconds);
+                }
+            }
+            if !keep {
+                self.timed_nodes.as_mut().unwrap().remove(&node);
+                self.emit(node, "Finished")?;
+            }
+            return Ok(keep);
+        }
+        if let Some(TimedNode::Delay(delay)) = self.timed_nodes.as_mut().and_then(|timed| timed.get_mut(&node)) {
             if !delay.running { return Ok(false); }
             // 7c42c0 samples the owning entity clock and truncates the remaining
             // signed milliseconds on every tick, including its first baseline.
