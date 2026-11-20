@@ -315,6 +315,9 @@ pub trait GraphInputs {
         if node.class == "arkKisculeNodeGate" && port.name == "m_isOpen" {
             return self.boolean_parameter(node, "m_isOpen", true);
         }
+        if node.class == "arkKisculeNodeActionBoolControl" && port.name == "m_value" {
+            return self.boolean_parameter(node, "m_value", false);
+        }
         if port.kind!="InputVariable"{
             if let Some(value)=self.variable_value(node,port.id,depth)?{return Ok(value.number()?!=0.);}
         }

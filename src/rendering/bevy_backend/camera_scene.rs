@@ -155,6 +155,17 @@ impl FxSimulation {
         self.world_particles.dispatch_usable_stage(entity, stage, started, instigator)
     }
     pub(crate) fn entity_actions_pending(&self) -> bool { self.world_particles.entity_actions_pending() }
+    pub(crate) fn watches_trigger(&self, entity: crate::gameplay::entity_lifetime::EntityId) -> bool {
+        self.world_particles.watches_trigger(entity)
+    }
+    pub(crate) fn has_trigger_subscribers(&self) -> bool {
+        self.world_particles.has_trigger_subscribers()
+    }
+    pub(crate) fn dispatch_trigger(&mut self, trigger: crate::gameplay::entity_lifetime::EntityId,
+        other: crate::gameplay::entity_lifetime::EntityId, entered: bool,
+        occupant: impl Fn(&str) -> Result<(bool, bool), String>) {
+        self.world_particles.dispatch_trigger(trigger, other, entered, occupant);
+    }
     pub(crate) fn drain_entity_actions(&mut self) -> impl Iterator<Item = (crate::gameplay::entity_lifetime::EntityId, crate::gameplay::effects::graph::EntityAction)> + '_ {
         self.world_particles.drain_entity_actions()
     }

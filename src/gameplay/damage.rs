@@ -12,6 +12,7 @@ impl DamageType {
     pub const EXPLOSION: Self = Self(0x400);
     pub const FALL: Self = Self(0x2000);
     pub const WATER: Self = Self(0x100000);
+    pub const IMMOLATE: Self = Self(1 << 22);
     pub fn intersects(self, other: Self) -> bool {
         self.0 & other.0 != 0
     }

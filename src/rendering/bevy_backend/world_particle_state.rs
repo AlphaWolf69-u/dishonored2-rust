@@ -561,6 +561,7 @@ pub(crate) struct WorldParticleState {
     entity_graphs: HashMap<crate::gameplay::entity_lifetime::EntityId, u64>,
     started_entity_graphs: HashSet<crate::gameplay::entity_lifetime::EntityId>,
     usable_subscribers: HashMap<EntityId, Vec<(u64, u32)>>,
+    trigger_subscribers: HashMap<EntityId, Vec<(u64, u32)>>,
     entity_actions: Vec<(u64, EntityId, EntityAction)>,
     breakable_subscribers: HashMap<crate::gameplay::entity_lifetime::EntityId, Vec<(u64, u32)>>,
     pickup_subscribers: HashMap<crate::gameplay::entity_lifetime::EntityId, Vec<(u64, u32)>>,
@@ -618,6 +619,7 @@ impl Default for WorldParticleState {
             started_entity_graphs: HashSet::new(),
             pickup_subscribers: HashMap::new(),
             usable_subscribers: HashMap::new(),
+            trigger_subscribers: HashMap::new(),
             entity_actions: Vec::new(),
             breakable_subscribers: HashMap::new(),
             actors_initialized: false,
@@ -902,7 +904,43 @@ impl WorldParticleState {
         for (node, reference) in receivers {
             self.register_usable_receiver(graph, node, reference, live)?;
         }
+        let (receivers, errors) = self.graphs[index].as_ref().ok_or("trigger graph busy")?
+            .notification_subscriptions("arkKisculeNodeTriggerNotification");
+        for error in errors { self.report(format!("{} trigger notification: {error}", self.graphs.owner(index))); }
+        for (node, reference) in receivers {
+            let target = match reference {
+                EntityReference::Named(name) => live.find(&name),
+                EntityReference::Managed(id) => Some(id),
+                _ => None,
+            };
+            if let Some(target) = target {
+                self.trigger_subscribers.entry(target).or_default().push((graph, node));
+            }
+        }
         Ok(())
+    }
+
+    pub(crate) fn watches_trigger(&self, entity: EntityId) -> bool {
+        self.trigger_subscribers.contains_key(&entity)
+    }
+    pub(crate) fn has_trigger_subscribers(&self) -> bool {
+        !self.trigger_subscribers.is_empty()
+    }
+
+    pub(crate) fn dispatch_trigger(&mut self, entity: EntityId, other: EntityId, entered: bool,
+        occupant: impl Fn(&str) -> Result<(bool, bool), String>) {
+        let Some(receivers) = self.trigger_subscribers.get(&entity) else { return; };
+        let mut errors = Vec::new();
+        for &(graph, node) in receivers.iter().rev() {
+            let Some(index) = self.graphs.instance_index(graph) else { continue; };
+            if let Some(runtime) = self.graphs[index].as_mut() {
+                if let Err(error) = runtime.trigger_notification(node, other, entered, &occupant) {
+                    errors.push(format!("{} trigger node {node}: {error}", self.graphs.owner(index)));
+                }
+                errors.extend(self.graphs.collect(index));
+            }
+        }
+        for error in errors { self.report(error); }
     }
 
     fn register_usable_receiver(&mut self, graph: u64, node: u32, reference: EntityReference, live: &LiveEntities) -> Result<(), String> {
@@ -1161,6 +1199,7 @@ impl WorldParticleState {
     ) -> Result<(), String> {
         self.entity_actions.retain(|request| request.1 != entity);
         self.usable_subscribers.remove(&entity);
+        self.trigger_subscribers.remove(&entity);
         let indices = match self.entity_graphs.get(&entity) {
             Some(root) => self
                 .graphs
@@ -1177,6 +1216,10 @@ impl WorldParticleState {
             .filter_map(|&index| self.graphs.instance_id(index))
             .collect();
         self.usable_subscribers.retain(|_, listeners| {
+            listeners.retain(|(graph, _)| !ids.contains(graph));
+            !listeners.is_empty()
+        });
+        self.trigger_subscribers.retain(|_, listeners| {
             listeners.retain(|(graph, _)| !ids.contains(graph));
             !listeners.is_empty()
         });
@@ -1607,6 +1650,7 @@ impl WorldParticleState {
             }
         }
         self.usable_subscribers.clear();
+        self.trigger_subscribers.clear();
         self.entity_actions.clear();
         self.pickup_subscribers.clear();
         self.breakable_subscribers.clear();

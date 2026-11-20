@@ -84,6 +84,7 @@ struct Manifold {
     /// ce4cc0's per-pair LOD bindings, copied into cache+0e by d14cb0.
     context_flags: u8,
     event_kind: u8,
+    reset_history: bool,
     response: Response,
     separation: f32,
     validation: Option<ValidationReference>,
@@ -742,6 +743,7 @@ impl<G: ContactGeometry, E: PublicationEvents + BodyCreationCallbacks> Simulatio
                         callback_state: Default::default(),
                         context_flags,
                         event_kind: if patch.new_manifold { 1 } else { 2 },
+                        reset_history: false,
                         response,
                         separation: patch.separation,
                         validation: None,
@@ -778,10 +780,14 @@ impl<G: ContactGeometry, E: PublicationEvents + BodyCreationCallbacks> Simulatio
                     {
                         return Err("contact candidate storage does not preserve source IDs".into());
                     }
+                    let first_in_batch = entry.seen != serial;
+                    let reset_history = patch.new_manifold || entry.correspondence.faces != Some(patch.faces);
+                    entry.reset_history = reset_history || (!first_in_batch && entry.reset_history);
                     let order = entry.correspondence.update(
                         patch.faces,
                         patch.selected,
                         projected,
+                        |id| patch.candidates[usize::from(id)].distance,
                         minimum_body_radius,
                         &mut entry.cache,
                     )?;
@@ -789,7 +795,6 @@ impl<G: ContactGeometry, E: PublicationEvents + BodyCreationCallbacks> Simulatio
                     entry.material_ids = patch.material_ids;
                     // A host error may resume this pair before callbacks/solve.
                     // Preserve its already-produced created event in that batch.
-                    let first_in_batch = entry.seen != serial;
                     if first_in_batch {
                         entry.event_kind = if patch.new_manifold { 1 } else { 2 };
                     }
@@ -978,6 +983,7 @@ impl<G: ContactGeometry, E: PublicationEvents + BodyCreationCallbacks> Simulatio
                     normal: entry.normal,
                     points: &entry.points[..entry.correspondence.count as usize],
                     step,
+                    reset_history: entry.reset_history,
                     base_friction: coefficients.base_friction(),
                     friction_delta: coefficients.friction_delta(),
                     immediate_friction: entry.callback_state.cache_flags & 0x2000 != 0,

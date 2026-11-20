@@ -315,10 +315,10 @@ impl FxGraphInstances {
         runtime.player_definition = self.player_definition.clone();
         runtime.random_owner = Some(Arc::clone(random));
         let effectful = runtime.definition().nodes.iter().any(|node|
-            matches!(node.class.as_str(), "arkKisculeNodeFx" | "arkKisculeNodeEntityFx" | "arkKisculeNodeChangeMaterial") || gameflow_action(&node.class) || usable_action(node, runtime.definition())
+            matches!(node.class.as_str(), "arkKisculeNodeFx" | "arkKisculeNodeEntityFx" | "arkKisculeNodeChangeMaterial") || gameflow_action(&node.class) || usable_action(node, runtime.definition()) || damage_action(node)
                 || super::story_flags::kind(&node.class).is_some() || super::graph::sound_event(node).is_some());
         let mut targets = runtime.definition().nodes.iter().filter(|node|
-            all_nodes || matches!(node.class.as_str(), "arkKisculeNodeEntityFx" | "arkKisculeNodeChangeMaterial") || gameflow_action(&node.class) || usable_action(node, runtime.definition())
+            all_nodes || matches!(node.class.as_str(), "arkKisculeNodeEntityFx" | "arkKisculeNodeChangeMaterial") || gameflow_action(&node.class) || usable_action(node, runtime.definition()) || damage_action(node)
                 || super::story_flags::kind(&node.class).is_some()
                 || super::graph::sound_event(node).is_some()
                 || (parent.is_some() && node.class == "arkKisculeNodeDeclExit"))
@@ -708,4 +708,10 @@ fn usable_action(node: &crate::assets::entities::event_graph::Node, graph: &FxGr
 
 fn gameflow_action(class: &str) -> bool {
     matches!(class, "arkKisculeNodeActionGameflowMission" | "arkKisculeNodeActionGameflowObjective" | "arkKisculeNodeActionGameflowTask" | "arkKisculeNodeActionGameflowMarkerControl")
+}
+
+fn damage_action(node: &crate::assets::entities::event_graph::Node) -> bool {
+    node.class == "arkKisculeNodeActionDamage" && node.ports.iter().any(|port| {
+        port.kind == "InputRegular" && port.name == "Hurt" && !port.links.is_empty()
+    })
 }

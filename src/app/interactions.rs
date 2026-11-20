@@ -869,9 +869,11 @@ pub(super) fn focus_and_interact(
             let Some(target) = hit.entity.or_else(|| live.as_deref()?.find(entity)) else {
                 continue;
             };
-            // A live collider owns selection for this actor. A second hit on
-            // its navigation proxy can come from a different pose or surface.
+            // 77af40's authored interaction body is independent of any
+            // physical body on the same actor. Only skip the navigation
+            // representation of actual rigid geometry.
             if hit.entity.is_none()
+                && world.0.interaction_box_material_id(hit.key).is_none()
                 && physics.as_deref().zip(live.as_deref()).is_some_and(|(scene, live)| {
                     scene.has_interaction_rigid_body(live, target)
                 })

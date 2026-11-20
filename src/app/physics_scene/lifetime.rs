@@ -938,6 +938,9 @@ impl ComponentLifecycleWorld for Host<'_> {
         if handle.class_id==self.scene.classes[20]{return self.scene.initialize_ai_danger(self.world.as_deref_mut().ok_or("AI danger Initialize requires published world")?,self.live,handle);}
         if handle.class_id==self.scene.classes[19]{return self.scene.initialize_grenade(handle,self.live);}
         if handle.class_id==self.scene.classes[18]{return self.scene.initialize_damage_zone(handle,self.live);}
+        if handle.class_id == self.scene.classes[63] {
+            return self.scene.initialize_flammable(handle, self.events);
+        }
         if handle.class_id==self.scene.classes[7]{return self.scene.initialize_loot(handle);}
         if handle.class_id==self.scene.classes[17]{
             return self.scene.initialize_sound_volume(
@@ -1405,6 +1408,9 @@ impl ComponentReleaseWorld for Host<'_> {
         if handle.class_id==self.scene.classes[20]{self.scene.deinitialize_ai_danger(self.world.as_deref_mut().ok_or("AI danger Deinitialize requires published world")?,handle)?;}
         if handle.class_id==self.scene.classes[19]{self.scene.deinitialize_grenade(self.world.as_deref_mut(),handle)?;}
         if handle.class_id==self.scene.classes[18]{self.scene.deinitialize_damage_zone(handle)?;}
+        if handle.class_id == self.scene.classes[63] {
+            self.scene.deinitialize_flammable(handle, self.events)?;
+        }
         if handle.class_id == self.scene.classes[17] {
             let component = self.scene.sound_volumes.get_mut(handle.slot).ok_or("sound volume Deinitialize payload absent")?;
             component.state.deinitialize();
@@ -1713,6 +1719,8 @@ impl ComponentReleaseWorld for Host<'_> {
             entity.components.release(handle,scene.whale_oil_tanks.get_mut(handle.slot).ok_or("WhaleOilTank absent")?)
         } else if handle.class_id == scene.classes[18] {
             entity.components.release(handle,scene.damage_zones.get_mut(handle.slot).ok_or("DamageZone absent")?)
+        } else if handle.class_id == scene.classes[63] {
+            entity.components.release(handle, scene.flammables.get_mut(handle.slot).ok_or("Flammable absent")?)
         } else {
             Err("physics shutdown class is unsupported".into())
         }
@@ -1905,6 +1913,8 @@ impl ComponentReleaseWorld for Host<'_> {
             scene.whale_oil_tanks.release(handle.slot)?;
         } else if handle.class_id == scene.classes[18] {
             scene.damage_zones.release(handle.slot)?;
+        } else if handle.class_id == scene.classes[63] {
+            scene.flammables.release(handle.slot)?;
         } else {
             return Err("physics pool release class is unsupported".into());
         }

@@ -684,6 +684,9 @@ impl ComponentLifecycleWorld for Startup<'_> {
         registry: &mut ComponentRegistry,
     ) -> Result<(), String> {
         let result = (|| {
+            if handle.class_id == self.scene.classes[63] {
+                return self.scene.initialize_flammable(handle, self.events);
+            }
             if handle.class_id == self.scene.classes[59] {
                 return self.scene.initialize_constraint(self.live, self.events, registry, handle);
             }
@@ -1031,6 +1034,8 @@ impl PhysicsScene {
             membership!(self.level_bodies)
         } else if handle.class_id == self.classes[62] {
             membership!(self.animated_bodies)
+        } else if handle.class_id == self.classes[63] {
+            membership!(self.flammables)
         } else if handle.class_id == self.classes[15] {
             membership!(self.animations)
         } else if handle.class_id == self.classes[16] {

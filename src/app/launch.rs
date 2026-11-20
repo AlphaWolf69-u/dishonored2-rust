@@ -553,10 +553,12 @@ pub(super) fn build(base: PathBuf, requested: String, mode: HostMode)
              // drives the bound rigid bodies and steps the physics world.
              super::physics_scene::runtime_animation::update,
              super::physics_scene::simulation::update,
+             super::physics_scene::trigger_events::player_overlaps,
              gameplay_system(super::physics_scene::water_publication::update),
              gameplay_system(super::water_impacts::update),
              gameplay_system(super::explosions::update),
              super::entity_messages::update,
+             super::physics_scene::flammable::update,
              gameplay_system(super::breakables::update),
              gameplay_system(super::physics_scene::lifetime::advance),
              super::entity_messages::update,

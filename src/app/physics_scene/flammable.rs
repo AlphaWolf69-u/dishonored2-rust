@@ -1,0 +1,320 @@
+//! 1404af7d0/1404b0620/1404b0640: authored ignition on live components.
+use super::super::usable_effects::EffectRequests;
+use super::*;
+use crate::gameplay::{
+    component_state::ComponentInstance,
+    damage::{DamageType, Parameters},
+    entity_events::{EntityEvents, Event, Listener, Payload},
+    entity_lifetime::{EntityId, LiveEntities, Stage},
+};
+use bevy::{ecs::error::BevyError, prelude::ResMut};
+
+pub(super) struct Component {
+    pub owner: ComponentOwner,
+    definition: Arc<Definition>,
+    pending: Option<Option<EntityId>>,
+    burning: bool,
+}
+
+struct Definition {
+    death: Option<Arc<crate::assets::damage::Declaration>>,
+    effect: Option<Arc<str>>,
+}
+
+impl ComponentInstance for Component {
+    fn owner(&self) -> &ComponentOwner {
+        &self.owner
+    }
+    fn owner_mut(&mut self) -> &mut ComponentOwner {
+        &mut self.owner
+    }
+}
+
+impl PhysicsScene {
+    pub(super) fn admit_flammables(
+        &mut self,
+        catalog: &archive::Catalog,
+        document: &entities::Document,
+        live: &LiveEntities,
+        registry: &mut ComponentRegistry,
+    ) -> Result<(), String> {
+        use entities::components::{entry_class, entry_fields, scheduling};
+        let declarations: HashMap<_, _> = document
+            .definitions
+            .iter()
+            .filter(|entry| entry.kind == "component")
+            .map(|entry| (entry.id.as_str(), entry))
+            .collect();
+        let mut fields = HashMap::new();
+        let mut definitions = HashMap::new();
+        let mut read =
+            |name: &str| crate::assets::declaration_texts::read_common_or_catalog(catalog, name);
+        for entity in document
+            .definitions
+            .iter()
+            .filter(|entry| entry.kind == "entity")
+        {
+            let Some(&index) = live
+                .find(&entity.id)
+                .and_then(|id| self.shared_indices.get(&id))
+            else {
+                continue;
+            };
+            let Some(entries) = entities::scope(entities::field(&entity.fields, "edit"))
+                .and_then(|edit| entities::scope(entities::field(edit, "m_componentDecls")))
+            else {
+                continue;
+            };
+            for (_, value) in entries
+                .iter()
+                .filter(|(key, _)| key.starts_with("item_add["))
+            {
+                let Some(entry) = entities::scope(Some(value)) else {
+                    continue;
+                };
+                if entry_class(entry, &declarations)?.as_deref() != Some("cpntflammable") {
+                    continue;
+                }
+                let Some(configuration) = entry_fields(
+                    entry,
+                    "cpntflammable",
+                    &declarations,
+                    &mut fields,
+                    &mut read,
+                )?
+                else {
+                    continue;
+                };
+                let reference = |key| {
+                    entities::scene_motion::atom(&configuration, key)
+                        .filter(|value| !value.is_empty() && !value.eq_ignore_ascii_case("NULL"))
+                };
+                let death = reference("m_deathDamage");
+                let effect = reference("m_burningFX");
+                let definition = match definitions
+                    .entry((death.map(str::to_owned), effect.map(str::to_owned)))
+                {
+                    std::collections::hash_map::Entry::Occupied(entry) => Arc::clone(entry.get()),
+                    std::collections::hash_map::Entry::Vacant(entry) => Arc::clone(
+                        entry.insert(Arc::new(Definition {
+                            death: death
+                                .map(|name| {
+                                    crate::assets::damage::Declaration::acquire(catalog, name)
+                                })
+                                .transpose()?,
+                            effect: effect.map(Arc::from),
+                        })),
+                    ),
+                };
+                let declaration = self.types.declaration(
+                    self.factories[63],
+                    0,
+                    scheduling(&configuration, DeclarationScheduling::from_base_flags(0))?,
+                )?;
+                let handle = ComponentFactory {
+                    declaration: &declaration,
+                    pool: &mut self.flammables,
+                    registry,
+                    grow_one_at_a_time: false,
+                }
+                .create(
+                    &mut self.entities[index].components,
+                    declaration.scheduling.starts_on_spawn(),
+                    |_, _, _| {
+                        Ok(Component {
+                            owner: Default::default(),
+                            definition,
+                            pending: None,
+                            burning: false,
+                        })
+                    },
+                    |_, _, _| Ok(()),
+                )?
+                .ok_or("Flammable component creation disabled")?;
+                self.declarations.insert(handle.packed(), declaration);
+            }
+        }
+        Ok(())
+    }
+
+    pub(super) fn initialize_flammable(
+        &mut self,
+        handle: ComponentHandle,
+        events: &mut EntityEvents,
+    ) -> Result<(), String> {
+        let component = self
+            .flammables
+            .get_mut(handle.slot)
+            .ok_or("Flammable Initialize payload absent")?;
+        component.owner.mark_initialized();
+        let id = self.entities[component.owner.entity.ok_or("Flammable entity absent")?].shared;
+        for handler in [0xa2, 0x1a6] {
+            events.register(
+                handler,
+                Some(id),
+                Listener::Component {
+                    owner: self.owner_id,
+                    handle,
+                    generation: component.owner.generation,
+                    handler,
+                },
+            );
+        }
+        Ok(())
+    }
+
+    pub(super) fn deinitialize_flammable(
+        &mut self,
+        handle: ComponentHandle,
+        events: &mut EntityEvents,
+    ) -> Result<(), String> {
+        let component = self
+            .flammables
+            .get(handle.slot)
+            .ok_or("Flammable Deinitialize payload absent")?;
+        let id = self.entities[component.owner.entity.ok_or("Flammable entity absent")?].shared;
+        for handler in [0xa2, 0x1a6] {
+            events.unregister(
+                handler,
+                Some(id),
+                Listener::Component {
+                    owner: self.owner_id,
+                    handle,
+                    generation: component.owner.generation,
+                    handler,
+                },
+            );
+        }
+        self.ignitions.retain(|queued| *queued != handle);
+        Ok(())
+    }
+
+    pub(super) fn flammable_message(
+        &mut self,
+        listener: Listener,
+        event: &Event,
+    ) -> Result<(), String> {
+        let Listener::Component {
+            owner,
+            handle,
+            generation,
+            handler,
+        } = listener
+        else {
+            return Err("Flammable listener differs".into());
+        };
+        let component = self
+            .flammables
+            .get_mut(handle.slot)
+            .ok_or("Flammable event component absent")?;
+        let id = self.entities[component
+            .owner
+            .entity
+            .ok_or("Flammable event entity absent")?]
+        .shared;
+        if owner != self.owner_id
+            || generation != component.owner.generation
+            || event.target != Some(id)
+            || handler != event.id
+        {
+            return Err("Flammable event generation differs".into());
+        }
+        let params = match (handler, &event.payload) {
+            (0xa2, Payload::Damage { params, result }) if result.accepted => params,
+            (0xa2, Payload::Damage { .. }) => return Ok(()),
+            (0x1a6, Payload::DamageParameters(params)) => params,
+            _ => return Err("Flammable event has no damage payload".into()),
+        };
+        if component.owner.flags & 0xc == 8
+            && !component.burning
+            && params.damage_type.intersects(DamageType::IMMOLATE)
+        {
+            if component
+                .pending
+                .replace(params.attacker.or(params.inflictor))
+                .is_none()
+            {
+                self.ignitions.push_back(handle);
+            }
+        }
+        Ok(())
+    }
+
+    fn apply_ignitions(
+        &mut self,
+        live: &mut LiveEntities,
+        events: &mut EntityEvents,
+        effects: &mut EffectRequests,
+    ) -> Result<(), String> {
+        while let Some(handle) = self.ignitions.front().copied() {
+            let component = self
+                .flammables
+                .get(handle.slot)
+                .ok_or("Flammable update payload absent")?;
+            let entity = &self.entities[component
+                .owner
+                .entity
+                .ok_or("Flammable update entity absent")?];
+            let id = entity.shared;
+            let frame = entity.frame.pose;
+            let attacker = component
+                .pending
+                .flatten()
+                .filter(|id| live.get(*id).is_some());
+            let definition = Arc::clone(&component.definition);
+            if component.owner.flags & 0xc != 8
+                || live.stage(id) != Some(Stage::Spawned)
+                || self.water_at(frame.position)?
+            {
+                self.flammables.get_mut(handle.slot).unwrap().pending = None;
+                self.ignitions.pop_front();
+                continue;
+            }
+            // 1404afda0 uses the placed entity frame for the one-shot FX and
+            // the authored death declaration for a susceptible Health owner.
+            if let (Some(declaration), Some(health)) =
+                (&definition.death, self.health_component(live, id)?)
+            {
+                if !self
+                    .health_payload(health)?
+                    .receiver
+                    .ignored
+                    .intersects(DamageType::IMMOLATE)
+                {
+                    let mut params = Parameters::from_declaration(declaration);
+                    params.attacker = attacker;
+                    params.hit_location = Some(bevy_math::Vec3::from_array(frame.position));
+                    self.damage_entity(live, events, id, &params)?;
+                }
+            }
+            if let Some(path) = &definition.effect {
+                effects.start_world_once(Arc::from(format!("flammable:{id:?}")), path, frame);
+            }
+            let component = self.flammables.get_mut(handle.slot).unwrap();
+            component.burning = true;
+            component.pending = None;
+            self.ignitions.pop_front();
+        }
+        Ok(())
+    }
+}
+
+pub(in crate::app) fn update(
+    scene: Option<ResMut<PhysicsScene>>,
+    live: Option<ResMut<LiveEntities>>,
+    events: Option<ResMut<EntityEvents>>,
+    effects: Option<ResMut<EffectRequests>>,
+) -> Result<(), BevyError> {
+    let Some(mut scene) = scene else {
+        return Ok(());
+    };
+    if scene.ignitions.is_empty() || scene.retirement.is_some() {
+        return Ok(());
+    }
+    let mut live = live.ok_or("Flammable live entity owner absent")?;
+    let mut events = events.ok_or("Flammable event owner absent")?;
+    let mut effects = effects.ok_or("Flammable effect owner absent")?;
+    scene
+        .apply_ignitions(&mut live, &mut events, &mut effects)
+        .map_err(Into::into)
+}

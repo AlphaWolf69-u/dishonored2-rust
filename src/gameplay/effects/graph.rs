@@ -143,7 +143,7 @@ pub struct FxGraphRuntime {
     pub(super) children: HashMap<u32, SharedVariables>,
     timed_nodes: Option<Box<HashMap<u32, TimedNode>>>,
     gates: HashMap<u32, GateState>,
-    gate_open: HashMap<u32, bool>,
+    boolean_values: HashMap<u32, bool>,
     effects: HashMap<u32, FxNode>,
     entity_effects: HashMap<u32, super::entity_node::EntityFxNode>,
     notifications: Option<Box<HashMap<u32, NotificationState>>>,
@@ -177,8 +177,12 @@ struct Timer {
 struct NotificationState { count: i32, instigator: Option<EntityReference>, step: i32, location: [f32; 3], usable_stage: Option<i32> }
 impl GraphInputs for FxGraphRuntime {
     fn boolean_override(&self, node: &Node, name: &str) -> Option<bool> {
-        (node.class == "arkKisculeNodeGate" && name == "m_isOpen")
-            .then(|| self.gate_open.get(&node.id).copied()).flatten()
+        match (node.class.as_str(), name) {
+            ("arkKisculeNodeGate", "m_isOpen") | ("arkKisculeNodeActionBoolControl", "m_value") => {
+                self.boolean_values.get(&node.id).copied()
+            }
+            _ => None,
+        }
     }
     fn graph_nodes(&self) -> &[Node] {
         &self.graph.nodes
@@ -228,7 +232,7 @@ impl GraphInputs for FxGraphRuntime {
                     atom(&node.params,"m_variableName").unwrap_or(""))),
             };
         }
-        if matches!(node.class.as_str(),"arkKisculeNodePickupNotification"|"arkKisculeNodeUsableNotification"|"arkKisculeNodeBreakableNotification"|"arkKisculeNodeGameflowMissionNotification"|"arkKisculeNodeGameflowObjectiveNotification"|"arkKisculeNodeGameflowTaskNotification") && point.name == "m_instigator" {
+        if matches!(node.class.as_str(),"arkKisculeNodePickupNotification"|"arkKisculeNodeUsableNotification"|"arkKisculeNodeBreakableNotification"|"arkKisculeNodeTriggerNotification"|"arkKisculeNodeGameflowMissionNotification"|"arkKisculeNodeGameflowObjectiveNotification"|"arkKisculeNodeGameflowTaskNotification") && point.name == "m_instigator" {
             return Ok(Some(GraphValue::Entity(self.notifications.as_ref()
                 .and_then(|states| states.get(&node.id)).and_then(|state| state.instigator.clone()))));
         }
@@ -331,7 +335,7 @@ impl FxGraphRuntime {
             pending: Vec::new(),
             timed_nodes: None,
             gates: HashMap::new(),
-            gate_open: HashMap::new(),
+            boolean_values: HashMap::new(),
             effects: HashMap::new(),
             entity_effects: HashMap::new(),
             notifications: None,
@@ -516,6 +520,29 @@ impl FxGraphRuntime {
         self.notification_outputs(node, maximum, "Used")
     }
 
+    pub(crate) fn trigger_notification(
+        &mut self,
+        id: u32,
+        other: crate::gameplay::entity_lifetime::EntityId,
+        entered: bool,
+        occupant: impl Fn(&str) -> Result<(bool, bool), String>,
+    ) -> Result<(), String> {
+        let definition = self.shared_definition();
+        let node = definition.node(id)?;
+        if !self.boolean_input(node, "m_enabled", true)? { return Ok(()); }
+        let filter = self.declaration_input(node, "m_classFilter", "idEntity")?;
+        let (matches, empty) = occupant(&filter)?;
+        if !matches { return Ok(()); }
+        let maximum = self.integer_input(node, "m_maxNotificationCount", -1)?;
+        self.notifications.get_or_insert_with(Default::default).entry(id).or_default().instigator =
+            Some(EntityReference::Managed(other));
+        // 1407af3c0/1407af2b0 send Touch or Untouch, then Empty when the
+        // trigger has no remaining occupants of the configured class.
+        self.notification_outputs(id, maximum, if entered { "Touched" } else { "Untouched" })?;
+        if !entered && empty { self.notification_outputs(id, maximum, "Empty")?; }
+        Ok(())
+    }
+
     /// 7af810/7af8d0 write the actual stage before firing the phase-specific output.
     pub(super) fn usable_stage(&mut self, id: u32, stage: i32, started: bool, instigator: Option<EntityReference>) -> Result<(), String> {
         let definition = self.shared_definition();
@@ -584,7 +611,10 @@ impl FxGraphRuntime {
     pub(crate) fn notification_subscription(&self, id: u32, class: &str) -> Result<Option<EntityReference>, String> {
         let node = self.node(id)?;
         if node.class != class { return Err(format!("node is not a {class}")); }
-        if !self.boolean_input(node, "m_enabled", true)? { return Ok(None); }
+        // Trigger notifications reevaluate a connected enable input on delivery.
+        if class != "arkKisculeNodeTriggerNotification" && !self.boolean_input(node, "m_enabled", true)? {
+            return Ok(None);
+        }
         let default = atom(&node.params, "m_listenedEntity")
             .filter(|name| !name.is_empty() && !name.eq_ignore_ascii_case("NULL"))
             .map(|name| EntityReference::Named(name.to_owned()));
@@ -848,6 +878,19 @@ impl FxGraphRuntime {
             // The shipping Log handler 7a1750 binds 399620 (return 0).
             // Its regular Log output still forwards through 7c0e30.
             "arkKisculeNodeLog" if port.name == "Log" => true,
+            "arkKisculeNodeActionBoolControl" => {
+                // 538850/5387e0 write the instance value and publish Updated.
+                // 5388c0 reads the previous value before selecting the setter.
+                let value = match port.name.as_str() {
+                    "SetTrue" => true,
+                    "SetFalse" => false,
+                    "Toggle" => !self.boolean_input(node, "m_value", false)?,
+                    input => return Err(format!("unsupported BoolControl input {input}")),
+                };
+                self.boolean_values.insert(id, value);
+                self.emit(id, "Updated")?;
+                true
+            }
             "arkKisculeNodeActionTimer" if port.name == "Start" => {
                 // 537010 samples the entity clock and publishes Tick immediately.
                 let now = world.graph_clock(&self.owner)?;
@@ -1224,7 +1267,7 @@ impl GateContext for GateInvocation<'_> {
     }
     fn set_open(&mut self, value: bool) -> Result<(), String> {
         self.graph.node(self.id)?;
-        self.graph.gate_open.insert(self.id, value);
+        self.graph.boolean_values.insert(self.id, value);
         Ok(())
     }
     fn emit(&mut self, output: GateOutput) -> Result<(), String> {

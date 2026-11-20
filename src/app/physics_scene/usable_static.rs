@@ -127,7 +127,7 @@ impl PhysicsScene {
         while let Some(request)=self.usable_uses.front(){
             let reference=request.reference;let instigator=request.instigator;
             let Some(component)=(if reference.handle.class_id==self.classes[58]{self.static_usables.get(reference.handle.slot)}else{self.usables.get(reference.handle.slot)})
-                .filter(|c|c.owner.generation==reference.generation&&c.owner.flags&0x28==8) else{self.usable_uses.pop_front();continue;};
+                .filter(|c|c.owner.generation==reference.generation&&c.owner.flags&0xc==8) else{self.usable_uses.pop_front();continue;};
             let index=component.owner.entity.ok_or("accepted Usable owner absent")?;
             let id=self.entities[index].shared;
             if live.get(id).is_none(){self.usable_uses.pop_front();continue;}
@@ -144,11 +144,29 @@ impl PhysicsScene {
         use crate::rendering::bevy_backend::camera_scene::FxSimulation;
         use super::super::interactions::Interactions;
         let Some(fx) = world.get_resource::<FxSimulation>() else { return Ok(()); };
-        if !fx.entity_actions_pending() && !world.get_resource::<Interactions>()
+        if self.trigger_notices.is_empty() && !fx.entity_actions_pending() && !world.get_resource::<Interactions>()
             .is_some_and(|interactions| interactions.pending.iter().any(|change| change.stage.is_some())) {
             return Ok(());
         }
         world.resource_scope(|world, mut fx: bevy::prelude::Mut<FxSimulation>| {
+            let mut notices = std::mem::take(&mut self.trigger_notices);
+            for notice in notices.drain(..) {
+                if live.get(notice.trigger).is_none() || live.get(notice.other).is_none() { continue; }
+                fx.dispatch_trigger(notice.trigger, notice.other, notice.entered, |class| {
+                    let matches = |entity| match live.get(entity) {
+                        Some((_, actual)) => self.throwable_class_is(actual, class.as_bytes()),
+                        None => Ok(false),
+                    };
+                    if !matches(notice.other)? { return Ok((false, false)); }
+                    if !notice.entered {
+                        for &entity in live.trigger_touching(notice.trigger)? {
+                            if matches(entity)? { return Ok((true, false)); }
+                        }
+                    }
+                    Ok((true, !notice.entered))
+                });
+            }
+            self.trigger_notices = notices;
             for (target, action) in fx.drain_entity_actions() {
                 let Some((name, _)) = live.get(target) else { continue; };
                 match action {

@@ -148,6 +148,9 @@ impl PhysicsScene {
         if handle.class_id == self.classes[11] {
             return self.breakable_message(live, listener, event);
         }
+        if handle.class_id == self.classes[63] {
+            return self.flammable_message(listener, event);
+        }
         if handle.class_id == self.classes[19] {
             return self.grenade_message(live,listener,event);
         }

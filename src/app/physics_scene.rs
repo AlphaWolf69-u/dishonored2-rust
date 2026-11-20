@@ -76,6 +76,7 @@ pub(super) mod explosions;
 pub(super) mod explosion_effects;
 mod interaction_components;
 mod animated_collision;
+pub(super) mod flammable;
 mod usable_static;
 mod constraint;
 mod constraint_removal;
@@ -98,7 +99,7 @@ pub(super) mod runtime_entities;
 pub(super) mod simulation;
 mod startup;
 pub(super) mod throwable;
-mod trigger_events;
+pub(super) mod trigger_events;
 mod wind_bodies;
 mod water_bodies;
 pub(super) mod water_simulation;
@@ -152,8 +153,8 @@ pub(super) struct PhysicsScene {
     world: Arc<RwLock<LevelPointQueries>>,
     types: Arc<ComponentTypes>,
     grapple_dependency_ranges:[Option<[i32;2]>;5],
-    factories: [u32; 63],
-    classes: [i32; 63],
+    factories: [u32; 64],
+    classes: [i32; 64],
     entities: Vec<PhysicsEntity>,
     free_entities: Vec<usize>,
     shared_indices: HashMap<crate::gameplay::entity_lifetime::EntityId, usize>,
@@ -191,6 +192,10 @@ pub(super) struct PhysicsScene {
     openable_updates_pending: bool,
     sound_volumes: ComponentPool<crate::gameplay::sound::volume_control::Component>,
     damage_zones: ComponentPool<crate::gameplay::damage_zone::Component>,
+    flammables: ComponentPool<flammable::Component>,
+    ignitions: std::collections::VecDeque<ComponentHandle>,
+    trigger_notices: Vec<trigger_events::Notice>,
+    player_triggers: Option<Box<trigger_events::PlayerTriggers>>,
     grenades: ComponentPool<crate::gameplay::grenade::Component>,
     ai_danger_zones: ComponentPool<crate::gameplay::ai_world::DangerComponent>,
     statistics: ComponentPool<crate::gameplay::ai_world::managers::Statistics>,
@@ -575,6 +580,7 @@ impl PhysicsScene {
             factory(b"arkCpntWhaleOilTank")?,
             factory(b"arkCpntPickable_BoneCharm")?,
             factory(b"arkCpntPhysicsSystem")?,
+            factory(b"arkCpntFlammable")?,
         ];
         let names = types
             .classes()
@@ -604,7 +610,7 @@ impl PhysicsScene {
         let grapple_dependency_ranges=[interactable_range?,navigation_range?,movable_range?,reaction_range?,evolved_range?];
         let trigger_range = entity_range(b"arkTrigger")?;
         let area_range = entity_range(b"arkAreaVolume")?;
-        let mut classes = [0; 63];
+        let mut classes = [0; 64];
         for i in 0..factories.len() {
             classes[i] = hierarchy.type_id(types.factory(factories[i])?.class)?;
         }
@@ -741,6 +747,10 @@ impl PhysicsScene {
             openable_updates_pending: false,
             sound_volumes: types.create_pool(factories[17], &cvars.cvars)?,
             damage_zones: types.create_pool(factories[18], &cvars.cvars)?,
+            flammables: types.create_pool(factories[63], &cvars.cvars)?,
+            ignitions: Default::default(),
+            trigger_notices: Vec::new(),
+            player_triggers: None,
             grenades: types.create_pool(factories[19], &cvars.cvars)?,
             ai_danger_zones: types.create_pool(factories[20], &cvars.cvars)?,
             statistics: types.create_pool(factories[21], &cvars.cvars)?,
@@ -1133,6 +1143,7 @@ impl PhysicsScene {
                     return Err("placed scene managed identity has multiple actual headers".into());
                 }
             }
+            scene.admit_flammables(catalog, document, live, &mut registry)?;
             scene.prepare_animated_collision(catalog, document, models, texts, live, &mut registry)?;
             scene.admit_placed_constraints(catalog, document, models,
                 constraint_admission, live, &mut registry)?;
@@ -1591,6 +1602,8 @@ impl ComponentLifecycleWorld for PhysicsScene {
             self.module_owner(handle)
         } else if handle.class_id == self.classes[18] {
             self.damage_zones.get(handle.slot).map(|v| &v.owner)
+        } else if handle.class_id == self.classes[63] {
+            self.flammables.get(handle.slot).map(|v| &v.owner)
         } else {
             None
         };
@@ -1680,6 +1693,8 @@ impl ComponentLifecycleWorld for PhysicsScene {
             self.module_owner_mut(handle)
         } else if handle.class_id == self.classes[18] {
             self.damage_zones.get_mut(handle.slot).map(|v| &mut v.owner)
+        } else if handle.class_id == self.classes[63] {
+            self.flammables.get_mut(handle.slot).map(|v| &mut v.owner)
         } else {
             None
         };
@@ -2002,6 +2017,8 @@ impl ComponentLifecycleWorld for PhysicsScene {
                     self.whale_oil_tanks.schedule(handle.slot)?;
                 } else if handle.class_id == self.classes[18] {
                     self.damage_zones.schedule(handle.slot)?;
+                } else if handle.class_id == self.classes[63] {
+                    self.flammables.schedule(handle.slot)?;
                 } else {
                     return Err("scheduled physics component class is unsupported".into());
                 }

@@ -1116,7 +1116,7 @@ pub(super) fn prepare_level(
             for name in &targets {
                 if let Some(id) = live.and_then(|entities| entities.find(name)) { clock_only_owners.remove(&id); }
             }
-            let mut clock_demands = graph_declarations.delay_owners(&graph_definitions);
+            let mut clock_demands = graph_declarations.timed_owners(&graph_definitions);
             clock_demands.retain(|name| !targets.contains(name) && live.is_some_and(|entities| entities.find(name).is_none()));
             targets.extend(clock_demands.iter().cloned());
             targets.retain(|name|visited.insert(name.clone()));
