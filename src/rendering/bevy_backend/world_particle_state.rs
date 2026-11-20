@@ -7,7 +7,7 @@ use super::{
 use crate::{
     assets::entities::event_graph::atom,
     gameplay::effects::{
-        graph::{FxGraphWorld, FxRuntimeParameters, GraphStep, UsableAction},
+        graph::{FxGraphWorld, FxRuntimeParameters, GraphStep, EntityAction},
         instances::{FxGraphInstances, GraphEvent},
         pool::EffectPoolLinks,
         world_component::{ReferenceReadiness, WorldFxComponent, WorldFxComponentHost},
@@ -561,7 +561,7 @@ pub(crate) struct WorldParticleState {
     entity_graphs: HashMap<crate::gameplay::entity_lifetime::EntityId, u64>,
     started_entity_graphs: HashSet<crate::gameplay::entity_lifetime::EntityId>,
     usable_subscribers: HashMap<EntityId, Vec<(u64, u32)>>,
-    usable_actions: Vec<(u64, EntityId, UsableAction)>,
+    entity_actions: Vec<(u64, EntityId, EntityAction)>,
     breakable_subscribers: HashMap<crate::gameplay::entity_lifetime::EntityId, Vec<(u64, u32)>>,
     pickup_subscribers: HashMap<crate::gameplay::entity_lifetime::EntityId, Vec<(u64, u32)>>,
     actors_initialized: bool,
@@ -618,7 +618,7 @@ impl Default for WorldParticleState {
             started_entity_graphs: HashSet::new(),
             pickup_subscribers: HashMap::new(),
             usable_subscribers: HashMap::new(),
-            usable_actions: Vec::new(),
+            entity_actions: Vec::new(),
             breakable_subscribers: HashMap::new(),
             actors_initialized: false,
             closed: false,
@@ -946,10 +946,10 @@ impl WorldParticleState {
         Ok(())
     }
 
-    pub(crate) fn usable_actions_pending(&self) -> bool { !self.usable_actions.is_empty() }
+    pub(crate) fn entity_actions_pending(&self) -> bool { !self.entity_actions.is_empty() }
 
-    pub(crate) fn drain_usable_actions(&mut self) -> impl Iterator<Item = (EntityId, UsableAction)> + '_ {
-        self.usable_actions.drain(..).map(|(_, target, action)| (target, action))
+    pub(crate) fn drain_entity_actions(&mut self) -> impl Iterator<Item = (EntityId, EntityAction)> + '_ {
+        self.entity_actions.drain(..).map(|(_, target, action)| (target, action))
     }
 
     fn register_breakable_receiver(
@@ -1159,7 +1159,7 @@ impl WorldParticleState {
         &mut self,
         entity: crate::gameplay::entity_lifetime::EntityId,
     ) -> Result<(), String> {
-        self.usable_actions.retain(|request| request.1 != entity);
+        self.entity_actions.retain(|request| request.1 != entity);
         self.usable_subscribers.remove(&entity);
         let indices = match self.entity_graphs.get(&entity) {
             Some(root) => self
@@ -1180,7 +1180,7 @@ impl WorldParticleState {
             listeners.retain(|(graph, _)| !ids.contains(graph));
             !listeners.is_empty()
         });
-        self.usable_actions.retain(|request| !ids.contains(&request.0));
+        self.entity_actions.retain(|request| !ids.contains(&request.0));
         self.pickup_subscribers.retain(|target, listeners| {
             listeners.retain(|(graph, _)| !ids.contains(graph));
             *target != entity && !listeners.is_empty()
@@ -1607,7 +1607,7 @@ impl WorldParticleState {
             }
         }
         self.usable_subscribers.clear();
-        self.usable_actions.clear();
+        self.entity_actions.clear();
         self.pickup_subscribers.clear();
         self.breakable_subscribers.clear();
         self.entity_graphs.clear();
@@ -2579,20 +2579,20 @@ impl FxGraphWorld for GraphHost<'_> {
     fn graph_clock(&self, owner: &str) -> Result<f64, String> {
         self.frames.managed.ok_or("graph clock has no entity owner")?.graph_clock(owner)
     }
-    fn request_usable_action(&mut self, target: EntityId, action: UsableAction) -> Result<(), String> {
-        if matches!(action, UsableAction::Remove { attached: true })
+    fn request_entity_action(&mut self, target: EntityId, action: EntityAction) -> Result<(), String> {
+        if matches!(action, EntityAction::Remove { attached: true })
             && !self.live.ok_or("destroy action has no entity lifetime owner")?.children(target)?.is_empty() {
             // 8797f0 skips children carrying entity flag d2 bit 5. The graph cannot
             // authorize a recursive removal until that live flag is available.
             return Err("graph removal with bound children awaits their per-child removal flags".into());
         }
         let owner = self.state.graphs.instance_id(self.graph).ok_or("usable action graph retired")?;
-        if let UsableAction::PhysicsBehavior(mode) = action {
+        if let EntityAction::PhysicsBehavior(mode) = action {
             if self.live.and_then(|live| live.get(target)).is_some_and(|(name, _)| watch_destruction(name)) {
                 eprintln!("ACTION_DESTRUCTION_GRAPH_BODY graph={owner} target={target:?} mode={mode:?}");
             }
         }
-        self.state.usable_actions.push((owner, target, action));
+        self.state.entity_actions.push((owner, target, action));
         Ok(())
     }
     fn post_sound(&mut self, target: Option<&EntityReference>, event: &str) -> Result<(), String> {
@@ -2607,7 +2607,12 @@ impl FxGraphWorld for GraphHost<'_> {
         };
         let declaration = self.sources.graph_sounds.get(event).ok_or("sound graph resource was not acquired")?
             .as_ref().map_err(Clone::clone)?;
-        self.request_usable_action(entity, UsableAction::PostSound(declaration.clone()))
+        self.request_entity_action(entity, EntityAction::PostSound(declaration.clone()))
+    }
+    fn hurt(&mut self, target: EntityId, attacker: Option<EntityId>, declaration: &str, amount: i32) -> Result<(), String> {
+        let declaration = self.sources.graph_damage.get(declaration)
+            .ok_or("graph damage declaration was not prepared")?.as_ref().map_err(Clone::clone)?;
+        self.request_entity_action(target, EntityAction::Hurt { declaration: declaration.clone(), amount, attacker })
     }
     fn managed_entity(&self,entity:&EntityReference)->Result<Option<crate::gameplay::entity_lifetime::EntityId>,String>{
         self.frames.managed.ok_or("script entity resolver is unavailable")?.entity(entity)

@@ -9,6 +9,24 @@ use crate::gameplay::{
 };
 
 impl PhysicsScene {
+    /// 7929e0 forwards reflected Damage to the existing player or world receiver.
+    pub(super) fn graph_hurt(&mut self, world: &mut bevy::prelude::World, live: &mut LiveEntities,
+        events: &mut EntityEvents, target: EntityId, declaration: &crate::assets::damage::Declaration,
+        amount: i32, attacker: Option<EntityId>) -> Result<(), String> {
+        if live.stage(target) != Some(Stage::Spawned) { return Ok(()); }
+        let mut params = Parameters::from_declaration(declaration);
+        params.set_amount(declaration, amount as f32, true);
+        params.attacker = attacker.filter(|id| live.get(*id).is_some());
+        if let Some(mut state) = world.get_resource_mut::<super::super::player::PlayerState>() {
+            if let Some(player) = state.player.as_mut().filter(|player| player.managed_entity() == Some(target)) {
+                player.receive_declared_damage(&params, declaration);
+                return super::super::player_damage::flush_events(player, live, events, target, self);
+            }
+        }
+        self.damage_entity(live, events, target, &params)?;
+        Ok(())
+    }
+
     /// 45a0b0 resolves the live attacker bounds, or the negated incoming direction.
     pub(in crate::app) fn queue_player_damage_feedback(&mut self, live: &LiveEntities, player: EntityId,
         eye: bevy_math::Vec3, params: &Parameters, result: DamageResult) {

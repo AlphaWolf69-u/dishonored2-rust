@@ -123,7 +123,7 @@ impl PhysicsScene {
         self.entity_flags_d4[index]|=4;
         Ok(true)
     }
-    pub(in crate::app) fn process_usable_uses(&mut self,world:&mut bevy::prelude::World,live:&LiveEntities,events:&mut EntityEvents)->Result<(),String>{
+    pub(in crate::app) fn process_usable_uses(&mut self,world:&mut bevy::prelude::World,live:&mut LiveEntities,events:&mut EntityEvents)->Result<(),String>{
         while let Some(request)=self.usable_uses.front(){
             let reference=request.reference;let instigator=request.instigator;
             let Some(component)=(if reference.handle.class_id==self.classes[58]{self.static_usables.get(reference.handle.slot)}else{self.usables.get(reference.handle.slot)})
@@ -140,37 +140,40 @@ impl PhysicsScene {
             world.get_resource_mut::<crate::rendering::bevy_backend::camera_scene::FxSimulation>().ok_or("Usable graph event owner absent")?.dispatch_used(id,instigator)?;
             self.usable_uses.pop_front();
         }
-        use crate::gameplay::effects::graph::UsableAction;
+        use crate::gameplay::effects::graph::EntityAction;
         use crate::rendering::bevy_backend::camera_scene::FxSimulation;
         use super::super::interactions::Interactions;
         let Some(fx) = world.get_resource::<FxSimulation>() else { return Ok(()); };
-        if !fx.usable_actions_pending() && !world.get_resource::<Interactions>()
+        if !fx.entity_actions_pending() && !world.get_resource::<Interactions>()
             .is_some_and(|interactions| interactions.pending.iter().any(|change| change.stage.is_some())) {
             return Ok(());
         }
         world.resource_scope(|world, mut fx: bevy::prelude::Mut<FxSimulation>| {
-            for (target, action) in fx.drain_usable_actions() {
+            for (target, action) in fx.drain_entity_actions() {
                 let Some((name, _)) = live.get(target) else { continue; };
                 match action {
-                    UsableAction::Stage { stage, instant } => {
+                    EntityAction::Stage { stage, instant } => {
                         world.resource_mut::<Interactions>().request_usable_stage(name, stage, instant)?;
                     }
-                    UsableAction::SetAvailability(enabled) => {
+                    EntityAction::SetAvailability(enabled) => {
                         self.set_interaction_usable(live, &mut world.resource_mut::<Interactions>(), target, enabled)?;
                     }
-                    UsableAction::Remove { .. } => {
+                    EntityAction::Remove { .. } => {
                         super::super::entity_functions::enqueue_graph_removal_with_live(world, live, target)?;
                     }
-                    UsableAction::PhysicsBehavior(behavior) => {
+                    EntityAction::PhysicsBehavior(behavior) => {
                         self.change_graph_body_behavior(target, behavior, events)?;
                     }
-                    UsableAction::PostSound(event) => {
+                    EntityAction::PostSound(event) => {
                         self.graph_sound(live, target, event)?;
                     }
-                    UsableAction::ChangeMaterials(materials) => {
+                    EntityAction::ChangeMaterials(materials) => {
                         if let Err(error) = super::super::graph_materials::change(world, name, &materials) {
                             bevy::log::warn!("{error}");
                         }
+                    }
+                    EntityAction::Hurt { declaration, amount, attacker } => {
+                        self.graph_hurt(world, live, events, target, &declaration, amount, attacker)?;
                     }
                 }
             }

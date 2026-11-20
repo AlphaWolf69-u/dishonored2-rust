@@ -7,7 +7,7 @@ use bevy::prelude::*;
 ///stage. Callers already borrowing the Scene/Live/Event owners do not remove
 ///or copy those large resources a second time merely to dispatch messages.
 pub(super) fn finish_borrowed(world:&mut World,scene:&mut super::physics_scene::PhysicsScene,
-    live:&LiveEntities,events:&mut EntityEvents)->Result<(),String>{
+    live:&mut LiveEntities,events:&mut EntityEvents)->Result<(),String>{
     let mut ai_worlds=world.remove_resource::<crate::gameplay::ai_world::Worlds>();
     let mut hearts=world.remove_resource::<super::heart::Hearts>();
     let mut statistics=world.remove_resource::<super::player_statistics::PlayerStatistics>();
@@ -62,7 +62,7 @@ pub(super) fn finish_accepted(world: &mut World) -> Result<(), String> {
                             world.get_resource::<crate::gameplay::game_clock_runtime::ClockRuntime>(),None, ai_worlds.as_mut(),hearts.as_mut(),statistics.as_mut())
                     };
                     result?;
-                    world.resource_scope(|world,live:Mut<LiveEntities>|scene.process_openable_uses(world,&live,&mut events))
+                    world.resource_scope(|world,mut live:Mut<LiveEntities>|scene.process_openable_uses(world,&mut live,&mut events))
                 },
             )
         } else {

@@ -1522,17 +1522,17 @@ fn run(world: &mut World, advance: bool, after_actors:bool) -> Result<(), String
                     //Dynamic SearchSpot's update_mask1 is actual stage0;
                     //its accepted messages pump before stage1 Timers.
                     1=>scene.update_dynamic_search_spots(world,&live)?,
-                    2=>super::super::entity_messages::finish_borrowed(world,&mut scene,&live,&mut events)?,
+                    2=>super::super::entity_messages::finish_borrowed(world,&mut scene,&mut live,&mut events)?,
                     3=>scene.update_ai_timers(world,&live,&mut events)?,
-                    4=>super::super::entity_messages::finish_borrowed(world,&mut scene,&live,&mut events)?,
+                    4=>super::super::entity_messages::finish_borrowed(world,&mut scene,&mut live,&mut events)?,
                     5=>{
                         scene.finish_ai_cues(world,&mut live,&mut events,true)?;
                         scene.advance_grenades(world,&mut live,&mut events)?;
                         scene.update_ai_danger_sources(&live)?;
                     }
-                    6=>super::super::entity_messages::finish_borrowed(world,&mut scene,&live,&mut events)?,
+                    6=>super::super::entity_messages::finish_borrowed(world,&mut scene,&mut live,&mut events)?,
                     7=>scene.update_crew_decisions(world,&mut events)?,
-                    8=>super::super::entity_messages::finish_borrowed(world,&mut scene,&live,&mut events)?,
+                    8=>super::super::entity_messages::finish_borrowed(world,&mut scene,&mut live,&mut events)?,
                     9=>return Ok(()),
                     _=>return Err("AI stage retry position invalid".into()),
                 }

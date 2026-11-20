@@ -154,9 +154,9 @@ impl FxSimulation {
         instigator: Option<crate::gameplay::entity_lifetime::EntityId>) -> Result<(), String> {
         self.world_particles.dispatch_usable_stage(entity, stage, started, instigator)
     }
-    pub(crate) fn usable_actions_pending(&self) -> bool { self.world_particles.usable_actions_pending() }
-    pub(crate) fn drain_usable_actions(&mut self) -> impl Iterator<Item = (crate::gameplay::entity_lifetime::EntityId, crate::gameplay::effects::graph::UsableAction)> + '_ {
-        self.world_particles.drain_usable_actions()
+    pub(crate) fn entity_actions_pending(&self) -> bool { self.world_particles.entity_actions_pending() }
+    pub(crate) fn drain_entity_actions(&mut self) -> impl Iterator<Item = (crate::gameplay::entity_lifetime::EntityId, crate::gameplay::effects::graph::EntityAction)> + '_ {
+        self.world_particles.drain_entity_actions()
     }
     pub(crate) fn dispatch_broken(&mut self, entity: crate::gameplay::entity_lifetime::EntityId,
         step: i32, removed: bool, location: [f32; 3], live: &crate::gameplay::entity_lifetime::LiveEntities) -> Result<Vec<String>, String> {

@@ -21,6 +21,11 @@ use std::{
 
 pub type FxRuntimeParameters = FxNodeParameters<EntityReference>;
 
+pub(crate) fn damage_declaration(node: &Node) -> Option<&str> {
+    (node.class == "arkKisculeNodeActionDamage").then(|| atom(&node.params, "m_type")).flatten()
+        .filter(|name| !name.is_empty() && !name.eq_ignore_ascii_case("NULL"))
+}
+
 pub(crate) fn sound_event(node: &Node) -> Option<&str> {
     if node.class != "arkKisculeNodeSoundControl" || node.ports.iter().any(|port| {
         ((port.kind == "InputVariable" && port.name == "m_soundEvent") || port.name == "Finished") && !port.links.is_empty()
@@ -52,21 +57,30 @@ fn definition_names_match(a: &str, b: &str) -> bool {
 }
 
 #[derive(Clone, Debug)]
-pub enum UsableAction {
+pub enum EntityAction {
     Stage { stage: Option<usize>, instant: bool },
     SetAvailability(bool),
     Remove { attached: bool },
     PhysicsBehavior(Option<u8>),
     PostSound(Arc<crate::assets::wwise::SoundEventDeclaration>),
     ChangeMaterials(Vec<Option<String>>),
+    Hurt {
+        declaration: Arc<crate::assets::damage::Declaration>,
+        amount: i32,
+        attacker: Option<crate::gameplay::entity_lifetime::EntityId>,
+    },
 }
 
 pub trait FxGraphWorld {
-    fn request_usable_action(&mut self, _entity: crate::gameplay::entity_lifetime::EntityId, _action: UsableAction) -> Result<(), String> {
+    fn request_entity_action(&mut self, _entity: crate::gameplay::entity_lifetime::EntityId, _action: EntityAction) -> Result<(), String> {
         Err("graph usable component owner is unavailable".into())
     }
     fn post_sound(&mut self, _target: Option<&EntityReference>, _event: &str) -> Result<(), String> {
         Err("graph audio component owner is unavailable".into())
+    }
+    fn hurt(&mut self, _target: crate::gameplay::entity_lifetime::EntityId,
+        _attacker: Option<crate::gameplay::entity_lifetime::EntityId>, _declaration: &str, _amount: i32) -> Result<(), String> {
+        Err("graph damage owner is unavailable".into())
     }
     fn graph_clock(&self, _owner: &str) -> Result<f64, String> {
         Err("graph owner clock is unavailable".into())
@@ -674,7 +688,7 @@ impl FxGraphRuntime {
                     .map(|name| EntityReference::Named(name.to_owned()));
                 if let Some(reference) = self.entity_input(node, "m_entity", default)? {
                     if let Some(entity) = world.managed_entity(&reference)? {
-                        world.request_usable_action(entity, UsableAction::Remove { attached: self.boolean_input(node, "m_attachedObjects", true)? })?;
+                        world.request_entity_action(entity, EntityAction::Remove { attached: self.boolean_input(node, "m_attachedObjects", true)? })?;
                     }
                 }
                 true
@@ -702,7 +716,7 @@ impl FxGraphRuntime {
                 };
                 for reference in &entities {
                     if let Some(entity) = world.managed_entity(reference)? {
-                        world.request_usable_action(entity, UsableAction::PhysicsBehavior(behavior))?;
+                        world.request_entity_action(entity, EntityAction::PhysicsBehavior(behavior))?;
                     }
                 }
                 true
@@ -719,9 +733,9 @@ impl FxGraphRuntime {
                     if let Some(entity) = world.managed_entity(&reference)? {
                         // 797750 advances with normal timing. 797c40 alone reads instantChangeState.
                         if port.name == "Next Stage" {
-                            world.request_usable_action(entity, UsableAction::Stage { stage: None, instant: false })?;
+                            world.request_entity_action(entity, EntityAction::Stage { stage: None, instant: false })?;
                         } else if let Ok(stage) = usize::try_from(self.integer_input(node, "m_wantedStageIndex", -1)?) {
-                            world.request_usable_action(entity, UsableAction::Stage { stage: Some(stage), instant: self.boolean_input(node, "m_instantChangeState", false)? })?;
+                            world.request_entity_action(entity, EntityAction::Stage { stage: Some(stage), instant: self.boolean_input(node, "m_instantChangeState", false)? })?;
                         }
                     }
                 }
@@ -878,17 +892,34 @@ impl FxGraphRuntime {
                 world.post_sound(target.as_ref(), sound_event(node).unwrap())?;
                 true
             }
+            "arkKisculeNodeActionDamage" if port.name == "Hurt" => {
+                // 7929e0 uses the actual victim, optional attacker and the integer
+                // amount with 780a80's declaration clamp enabled.
+                let reference = |field| atom(&node.params, field)
+                    .filter(|name| !name.is_empty() && !name.eq_ignore_ascii_case("NULL"))
+                    .map(|name| EntityReference::Named(name.to_owned()));
+                let target = self.entity_input(node, "m_entity", reference("m_entity"))?;
+                if let Some(target) = target.as_ref().map(|target| world.managed_entity(target)).transpose()?.flatten() {
+                    let declaration = self.declaration_input(node, "m_type", "")?;
+                    if !declaration.is_empty() && !declaration.eq_ignore_ascii_case("NULL") {
+                        let attacker = self.entity_input(node, "m_attacker", reference("m_attacker"))?;
+                        let attacker = attacker.as_ref().map(|attacker| world.managed_entity(attacker)).transpose()?.flatten();
+                        world.hurt(target, attacker, &declaration, self.integer_input(node, "m_amount", 1)?)?;
+                    }
+                }
+                true
+            }
             "arkKisculeNodeChangeMaterial" if port.name == "ChangeMaterial" => {
                 let change = material_change(node)?.ok_or("material change requires its connected inputs")?;
                 if let Some((entity, material)) = change.single {
                     if let Some(entity) = world.managed_entity(&EntityReference::Named(entity))? {
-                        world.request_usable_action(entity, UsableAction::ChangeMaterials(vec![Some(material)]))?;
+                        world.request_entity_action(entity, EntityAction::ChangeMaterials(vec![Some(material)]))?;
                     }
                 }
                 if !change.overrides.is_empty() {
                     for entity in change.references.into_iter().flatten() {
                         if let Some(entity) = world.managed_entity(&EntityReference::Named(entity))? {
-                            world.request_usable_action(entity, UsableAction::ChangeMaterials(change.overrides.clone()))?;
+                            world.request_entity_action(entity, EntityAction::ChangeMaterials(change.overrides.clone()))?;
                         }
                     }
                 }
@@ -1005,7 +1036,7 @@ impl FxGraphRuntime {
             .map(|name| EntityReference::Named(name.to_owned()));
         if let Some(reference) = self.entity_input(node, target_field, default)? {
             if let Some(entity) = world.managed_entity(&reference)? {
-                world.request_usable_action(entity, UsableAction::SetAvailability(self.boolean_input(node, flag_field, initial)?))?;
+                world.request_entity_action(entity, EntityAction::SetAvailability(self.boolean_input(node, flag_field, initial)?))?;
             }
         }
         Ok(())
