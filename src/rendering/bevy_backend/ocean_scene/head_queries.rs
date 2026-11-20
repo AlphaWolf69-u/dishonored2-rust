@@ -23,20 +23,60 @@ pub(super) struct HeadQueries {
     texture_ids: [TextureViewId; 2],
     pub snapshot: Option<HeadWaterSnapshot>,
     recorded: Option<u32>,
+    publication_observer: Option<PublicationObserver>,
 }
+
+#[derive(Default)]
+struct PublicationObserver {
+    clone_rings: bool,
+    frames: u32,
+    cycles: u64,
+    cloned_samples: u64,
+    readbacks: u32,
+}
+
+impl PublicationObserver {
+    fn report(&self) {
+        eprintln!(
+            "OCEAN_QUERY_PUBLICATION mode={} frames={} cycles={} readbacks={} cloned_samples={}",
+            if self.clone_rings { "legacy" } else { "current" },
+            self.frames, self.cycles, self.readbacks, self.cloned_samples,
+        );
+    }
+}
+
+impl Drop for PublicationObserver {
+    fn drop(&mut self) {
+        if (1..600).contains(&self.frames) {
+            self.report();
+        }
+    }
+}
+
 impl HeadQueries {
     fn new(device: &RenderDevice, textures: OceanHeightTextures<'_>, first_ring: usize) -> Self {
         let texture_ids = [textures.shore_distance.id(), textures.amplitude_mask.id()];
+        let publication_observer = match std::env::var("DH2_DEBUG_OCEAN_QUERY_PUBLICATION").as_deref() {
+            Ok("legacy") => Some(PublicationObserver { clone_rings: true, ..Default::default() }),
+            Ok("current") => Some(PublicationObserver::default()),
+            _ => None,
+        };
+        let readbacks = if publication_observer.as_ref().is_some_and(|observer| observer.clone_rings) {
+            OceanQueryReadbacks::new(device)
+        } else {
+            OceanQueryReadbacks::for_shared_results(device)
+        };
         Self {
             texture_ids,
             queries: OceanHeightQueries::new(device, textures),
-            readbacks: OceanQueryReadbacks::new(device),
+            readbacks,
             handles: [OceanQueryHandle::INVALID; 4],
             points: [None; 4],
             cursor: 0,
             ring: first_ring,
             snapshot: None,
             recorded: None,
+            publication_observer,
         }
     }
     /// Consume the CPU ring published by an earlier renderer update.
@@ -59,9 +99,10 @@ impl HeadQueries {
         if frame.head_water_surface.is_some() {
             let mut samples = [[0.; 4]; 5];
             let mut shared = crate::rendering::ocean::ocean_query_manager().lock().map_err(|_| "ocean query manager poisoned")?;
-            if let Some(count) = shared.queue.take(
+            let crate::rendering::ocean::SharedOceanQueries { queue, completed, .. } = &mut *shared;
+            if let Some(count) = queue.take(
                 &mut self.handles[self.cursor],
-                self.readbacks.completed_rings(),
+                completed.each_ref().map(Vec::as_slice),
                 &mut samples,
             )? {
                 if count != 5 {
@@ -78,7 +119,7 @@ impl HeadQueries {
             if let Some(points) = frame.head_wave_points.filter(|_| self.handles[self.cursor].is_invalid()) {
                 // Gameplay registration sees the preceding renderer ring.
                 // 3032b0 assigns that ring+1, the ring submitted below.
-                let handle = shared.queue.register((self.ring + 3) & 3, &points)?;
+                let handle = queue.register((self.ring + 3) & 3, &points)?;
                 self.handles[self.cursor] = handle;
                 self.points[self.cursor] = Some(points);
                 if !handle.is_invalid() {
@@ -121,13 +162,33 @@ impl HeadQueries {
         self.ring = (self.ring + 1) & 3;
         self.recorded = Some(frame.matrices.frame);
         // Publish only after the frame's CPU simulation has consumed its ring.
-        if self.readbacks.read_current_mapped(device, self.ring, &shared.queue)? {
-            shared.queue.mark_completed(self.ring)?;
+        let crate::rendering::ocean::SharedOceanQueries { queue, completed, register_ring, .. } = &mut *shared;
+        let observer = self.publication_observer.as_mut();
+        let clone_rings = observer.as_ref().is_some_and(|observer| observer.clone_rings);
+        let start = observer.as_ref().filter(|observer| observer.frames < 600)
+            .and_then(|_| crate::loading::thread_cycles());
+        let destination = (!clone_rings).then(|| &mut completed[self.ring]);
+        let read = self.readbacks.read_current_mapped(device, self.ring, queue, destination)?;
+        if read {
+            queue.mark_completed(self.ring)?;
         }
-        // The other clients read the same completed rings and register
-        // into the ring the next submission records.
-        shared.completed = self.readbacks.completed_rings().map(<[[f32; 4]]>::to_vec);
-        shared.register_ring = (self.ring + 3) & 3;
+        // 304c40 writes the selected CPU ring once. Both the renderer and
+        // gameplay clients read those words under the existing queue owner.
+        if clone_rings {
+            *completed = self.readbacks.completed_rings().map(<[[f32; 4]]>::to_vec);
+        }
+        *register_ring = (self.ring + 3) & 3;
+        if let Some(observer) = observer.filter(|observer| observer.frames < 600) {
+            if let Some(start) = start {
+                observer.cycles += crate::loading::thread_cycles().unwrap_or(start).saturating_sub(start);
+            }
+            if clone_rings {
+                observer.cloned_samples += completed.iter().map(|ring| ring.len() as u64).sum::<u64>();
+            }
+            observer.frames += 1;
+            observer.readbacks += u32::from(read);
+            if observer.frames == 600 { observer.report(); }
+        }
         Ok(())
     }
 }
@@ -151,7 +212,7 @@ impl OceanScene {
                 let mut samples = [[0.; 4]; 5];
                 let shared = crate::rendering::ocean::ocean_query_manager().lock().map_err(|_| "ocean query manager poisoned")?;
                 if let Some(count) = shared.queue.peek(
-                    queries.handles[queries.cursor], queries.readbacks.completed_rings(), &mut samples,
+                    queries.handles[queries.cursor], shared.completed.each_ref().map(Vec::as_slice), &mut samples,
                 )? {
                     if count != 5 { return Err("swimming wave query did not return five points".into()); }
                     result.head = Some(samples[0][0]);

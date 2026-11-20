@@ -1053,12 +1053,13 @@ pub fn update_pause_menu(
     mut sound_events: MessageWriter<super::audio::SoundEvent>,
     mut image_service: super::resident_images::UiImageService,
     hud_data: (Option<Res<super::interaction_focus::FocusedInteraction>>, Option<ResMut<super::player::PlayerState>>,
-        Option<ResMut<super::interaction_focus::DiscoveredDocuments>>, Option<ResMut<super::physics_scene::PhysicsScene>>),
+        Option<ResMut<super::interaction_focus::DiscoveredDocuments>>, Option<ResMut<super::physics_scene::PhysicsScene>>,
+        Option<Res<crate::frame_profile::CpuFrameProfile>>),
     mut journal_data: journal::Data,
 ) {
     let menu = &mut *menu;
     let (mut keys, mut gamepad) = input_events;
-    let (focused, mut player_state, mut documents, mut physics_scene) = hud_data;
+    let (focused, mut player_state, mut documents, mut physics_scene, profile) = hud_data;
     let modal_screen = windows.iter().next().map_or((1920,1080), |window| pause_state::screen_size((window.physical_width(),window.physical_height()), (window.physical_width(),window.physical_height())));
     if menu.hud_interval>0.0&&!menu.hud_objectives.is_empty(){
         let updates=std::mem::take(&mut menu.hud_objectives);
@@ -1334,6 +1335,7 @@ pub fn update_pause_menu(
     // of the tick just sent.
     menu.modal.tick(menu.hud_epoch, &menu.commands);
     let mut framed = false;
+    let mut movie_wait = std::time::Duration::ZERO;
     loop {
         let event = match menu.events.try_recv() {
             Ok(e) => e,
@@ -1347,7 +1349,9 @@ pub fn update_pause_menu(
                 // Host handoff: keep the native synchronous tick ordering,
                 // but pump Iggy texture requests and failures while waiting.
                 let started = menu.hud_timing_since.filter(|_| menu.hud_in_flight).map(|_| std::time::Instant::now());
+                let wait_started = profile.as_ref().map(|_| std::time::Instant::now());
                 let result = menu.events.recv_timeout(FRAME_WAIT);
+                if let Some(wait_started) = wait_started { movie_wait += wait_started.elapsed(); }
                 if let Some(started) = started { menu.hud_waits += 1; menu.hud_wait_time += started.elapsed(); }
                 match result {
                     Ok(e) => e,
@@ -1454,6 +1458,9 @@ pub fn update_pause_menu(
                 menu.hud_force = true;
             }
         }
+    }
+    if let Some(profile) = profile.as_deref() {
+        profile.record_duration(crate::frame_profile::HUD_MOVIE_WAIT, movie_wait);
     }
     if let Some(since) = menu.hud_timing_since {
         if since.elapsed().as_secs_f64() >= 5.0 {

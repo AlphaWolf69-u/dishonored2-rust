@@ -456,6 +456,9 @@ pub(super) fn stream_visible_models(
     }
 
     let mut early_jobs = early.as_deref_mut().and_then(|early| early.pending.take());
+    if let Some(profile) = profile.as_deref() {
+        profile.record_duration(crate::frame_profile::MAIN_TOME_JOBS, std::time::Duration::ZERO);
+    }
     if tome_world.as_ref().is_none_or(|world| world.is_changed()) {
         scene.tome_render_instances.query_cache = TomeRenderQueryCache::default();
     }
@@ -523,11 +526,14 @@ pub(super) fn stream_visible_models(
                         return Ok(query_cache.output.clone());
                     }
                     query_cache.key = None;
-                    let jobs = match early_jobs.take() {
-                        Some((early_key, tasks)) if early_key == key => {
-                            tasks.into_iter().map(bevy::tasks::block_on).collect()
+                    let jobs = {
+                        let _span = profile.as_deref().map(|profile| profile.measure(crate::frame_profile::MAIN_TOME_JOBS));
+                        match early_jobs.take() {
+                            Some((early_key, tasks)) if early_key == key => {
+                                tasks.into_iter().map(bevy::tasks::block_on).collect()
+                            }
+                            _ => run_tome_render_jobs(tome_world, &input),
                         }
-                        _ => run_tome_render_jobs(tome_world, &input),
                     };
                     let result = tome::merge_render_query_outputs(&jobs);
                     job_errors = jobs

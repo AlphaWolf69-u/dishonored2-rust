@@ -1,5 +1,9 @@
 # Resource parity ledger
 
+## Ocean CPU result residency (2026-11-21)
+
+- `host:` `140304c40` maps the selected completed GPU staging slot and writes the initialized prefix once into the shared CPU result ring. The ocean query manager retains one set of four CPU result rings for swimming, rigid bodies and particles. The readback owner retains the four GPU staging buffers. Each ring tracks its result generation and retains the previous tail when a shorter result arrives. The shared manager releases its CPU result storage when the ocean scene retires.
+
 ## Animated collision, breakable handoff and player FX (2026-11-21)
 
 - `host:` unconstrained keyframed PhysicsSystems use every authored RAG6 row. The same `physSystem` and ragdoll registries supply shape and joint data. `14076a180` / `140ae3540` apply the inverse body-to-joint transform. `140093a40` / `14008ea70` filter pairs within one component through the serialized self-collision rows. The component generation owns the bodies and filter rows and withdraws them together.

@@ -221,10 +221,33 @@ impl WorldModels {
 
 #[derive(Default)]
 pub(super) struct VisibilityTiming {
+    mode: Option<bool>,
     samples: usize,
     cycles: u64,
     queries: usize,
     shown: usize,
+}
+
+const VISIBILITY_WARMUP_FRAMES: usize = 80;
+const VISIBILITY_MEASURE_FRAMES: usize = 400;
+const VISIBILITY_MEASURE_END: usize = VISIBILITY_WARMUP_FRAMES + VISIBILITY_MEASURE_FRAMES;
+
+impl VisibilityTiming {
+    fn report(&self) {
+        let Some(legacy) = self.mode else { return; };
+        eprintln!(
+            "WORLD_MODEL_VISIBILITY mode={} frames={} thread_cycles={} queries={} shown={}",
+            if legacy { "legacy" } else { "current" },
+            self.samples.saturating_sub(VISIBILITY_WARMUP_FRAMES),
+            self.cycles, self.queries, self.shown,
+        );
+    }
+}
+
+impl Drop for VisibilityTiming {
+    fn drop(&mut self) {
+        if self.samples < VISIBILITY_MEASURE_END { self.report(); }
+    }
 }
 
 fn legacy_visibility_observation() -> Option<bool> {
@@ -947,7 +970,8 @@ pub(super) fn publish_poses(
     let observation = legacy_visibility_observation();
     let measure_window = observation.is_some() && state.is_some()
         && loading.as_deref().is_some_and(|state| !super::loading_screen::is_loading(state));
-    let measure = measure_window && (160..760).contains(&timing.samples);
+    let measure = measure_window
+        && (VISIBILITY_WARMUP_FRAMES..VISIBILITY_MEASURE_END).contains(&timing.samples);
     let start = measure.then(crate::loading::thread_cycles).flatten();
     let mut queried = 0;
     let mut shown = 0;
@@ -1017,17 +1041,19 @@ pub(super) fn publish_poses(
         }
         Ok(())
     })();
-    if let Some(legacy) = observation.filter(|_| measure_window) {
+    if let Some(legacy) = observation {
+        timing.mode = Some(legacy);
+    }
+    if measure_window {
         if let Some(start) = start {
             timing.cycles += crate::loading::thread_cycles().unwrap_or(start).saturating_sub(start);
+        }
+        if measure {
             timing.queries += queried;
             timing.shown += shown;
         }
         timing.samples += 1;
-        if timing.samples == 760 {
-            eprintln!("WORLD_MODEL_VISIBILITY mode={} frames=600 thread_cycles={} queries={} shown={}",
-                if legacy { "legacy" } else { "current" }, timing.cycles, timing.queries, timing.shown);
-        }
+        if timing.samples == VISIBILITY_MEASURE_END { timing.report(); }
     }
     if let Err(error) = result {
         error!("World model visibility publication failed: {error}");
