@@ -931,13 +931,14 @@ impl MachineryWorld {
         let group = self.bodies[body].group;
         let owned = |i: usize, bodies: &[MachineryBody]| i == body || (group != 0 && bodies[i].group == group);
         for (joint, (a, b)) in self.component_endpoints().into_iter().enumerate() {
-            let (mine, other) = match (owned(a, &self.bodies), owned(b, &self.bodies)) {
-                (true, false) => (a, b),
-                (false, true) => (b, a),
+            let other = match (owned(a, &self.bodies), owned(b, &self.bodies)) {
+                (true, false) => b,
+                (false, true) => a,
                 _ => continue,
             };
-            let _ = mine;
-            let leader = self.bodies[other].group;
+            // 727390 reads the other endpoint's real entity LOD. Zero is
+            // also the ungrouped sentinel, so only body zero is the world.
+            let leader = match self.bodies[other].group { 0 => other, leader => leader };
             let other_frozen = other == 0 || self.bodies[leader].lod.level > 5;
             let call = if new > 5 && other_frozen { old <= 5 } else { old > 5 };
             if call {

@@ -188,13 +188,13 @@ impl WaterContacts {
         let density = self
             .density
             .ok_or("body water density has not been initialized")?;
-        //651b0d uses UCOMISS/JNC: unordered NaNs take the diagnostic path.
+        //651a40 clamps all four density lanes after its diagnostic returns.
         const MINIMUM_DENSITY: f32 = f32::from_bits(0x437a_0000);
         if !(density[0] >= MINIMUM_DENSITY) {
-            return Err(format!(
-                "water density below {MINIMUM_DENSITY} on '{}'",
-                world.body_label(body_index)?
-            ));
+            self.density = Some([MINIMUM_DENSITY; 4]);
+            if let Ok(label) = world.body_label(body_index) {
+                eprintln!("Water contact clamped density to {MINIMUM_DENSITY} on '{label}'");
+            }
         }
         Ok(())
     }

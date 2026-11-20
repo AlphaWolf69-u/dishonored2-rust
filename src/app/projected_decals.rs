@@ -202,7 +202,7 @@ pub(super) fn prepare(
                 let skinned = meshes
                     .get(&mesh)
                     .is_some_and(|mesh| mesh.contains_attribute(Mesh::ATTRIBUTE_JOINT_INDEX));
-                let mut entity = commands.spawn((
+                commands.spawn((
                     Mesh3d(mesh.clone()),
                     MeshMaterial3d(handle.clone()),
                     Transform::IDENTITY,
@@ -217,11 +217,9 @@ pub(super) fn prepare(
                         program: program.clone(),
                         layout,
                         mesh: mesh.id(),
+                        skinned,
                     },
                 ));
-                if skinned {
-                    entity.insert(bevy::pbr::DirectMeshSkin);
-                }
             };
             if depth_box {
                 proxy(commands, cube.clone(), u32::MAX);
@@ -350,12 +348,11 @@ pub(super) fn publish_runtime(
         };
         let mut entities = Vec::with_capacity(candidates.len());
         for (layout, mesh, skinned) in candidates {
-            let mut entity = commands.spawn((Mesh3d(mesh.clone()), MeshMaterial3d(item.handle.clone()),
+            let entity = commands.spawn((Mesh3d(mesh.clone()), MeshMaterial3d(item.handle.clone()),
                 Transform::IDENTITY, GlobalTransform::IDENTITY, Visibility::Visible,
                 bevy::camera::visibility::NoFrustumCulling, bevy::render::batching::NoAutomaticBatching,
                 bevy::light::NotShadowCaster, ProjectedDecalProxy { material: item.name.clone(), world: item.world,
-                    program: item.program.clone(), layout, mesh: mesh.id() }));
-            if skinned { entity.insert(bevy::pbr::DirectMeshSkin); }
+                    program: item.program.clone(), layout, mesh: mesh.id(), skinned }));
             entities.push(entity.id());
         }
         Arc::make_mut(&mut scene.programs).entry(item.name.clone()).or_insert_with(|| [None, None])

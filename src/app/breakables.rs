@@ -231,7 +231,9 @@ pub(super) fn update(world: &mut World) -> Result<(), String> {
                         })?;
                     }
                 }
-                Effect::BrokenMessage { owner: id } => world.resource_mut::<EntityEvents>().post(Event { id: 0xa1, target: None, payload: Payload::Entity(id) }),
+                // 810210 resolves the message entity. The Openable blocker
+                // callback (74b390) subscribes to A1 on that same entity.
+                Effect::BrokenMessage { owner: id } => world.resource_mut::<EntityEvents>().post(Event { id: 0xa1, target: Some(id), payload: Payload::Entity(id) }),
             }
             world.resource_mut::<super::physics_scene::PhysicsScene>().acknowledge_breakable_effect(handle, generation)?;
         }

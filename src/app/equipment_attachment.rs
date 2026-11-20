@@ -502,7 +502,18 @@ impl Models {
                         std::array::from_fn(|row| rows[row][column])
                     }),
                 });
-            let frame = model.world.or_else(|| parent.and_then(|parent| model.binding.as_ref().and_then(|binding|binding.world(parent, joint))));
+            let requires_world_pose = model.world.is_some()
+                && matches!(&model.prepared.geometry, PreparedGeometry::Animated(_));
+            let world_matrices = if requires_world_pose {
+                world_poses.map(|scene| scene.render_animation_matrices(id)).transpose()?.flatten()
+            } else { None };
+            let frame = if requires_world_pose && world_matrices.is_none() {
+                // An outgoing render lease can outlive AnimBase. Withdraw
+                // its draw and bounds until the ordinary renderer retires it.
+                None
+            } else {
+                model.world.or_else(|| parent.and_then(|parent| model.binding.as_ref().and_then(|binding|binding.world(parent, joint))))
+            };
             model.frame = frame;
             let shown =
                 model.visible && (model.world.is_some() || render.is_some_and(|render| render.visible)) && frame.is_some();
@@ -546,10 +557,8 @@ impl Models {
                             return Err("animated attachment lost its source rig".into());
                         };
                         let equipment_matrices;
-                        let matrices = if model.world.is_some() {
-                            world_poses.ok_or("runtime world model has no component pose owner")?
-                                .runtime_animation_matrices(id)?
-                                .ok_or("runtime animated model has no actual AnimBase pose")?
+                        let matrices = if let Some(matrices) = world_matrices {
+                            matrices
                         } else {
                             let node = model.node.as_mut().ok_or("animated attachment lost its actual AnimBasic state")?;
                             let clock = clock.ok_or("animated attachment has no canonical clock owner")?;

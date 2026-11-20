@@ -4273,15 +4273,16 @@ impl<P: PhaseItem, const I: usize> RenderCommand<P> for SetMeshBindGroup<I> {
         SRes<MorphIndices>,
         SRes<MeshAllocator>,
         SRes<RenderLightmaps>,
+        Option<SRes<DirectInstanceDraws>>,
     );
     type ViewQuery = Has<MotionVectorPrepass>;
-    type ItemQuery = Has<DirectMeshSkin>;
+    type ItemQuery = ();
 
     #[inline]
     fn render<'w>(
         item: &P,
         has_motion_vector_prepass: bool,
-        direct_skin: Option<bool>,
+        _item_query: Option<()>,
         (
             render_device,
             bind_groups,
@@ -4290,6 +4291,7 @@ impl<P: PhaseItem, const I: usize> RenderCommand<P> for SetMeshBindGroup<I> {
             morph_indices,
             mesh_allocator,
             lightmaps,
+            direct_draws,
         ): SystemParamItem<'w, '_, Self::Param>,
         pass: &mut TrackedRenderPass<'w>,
     ) -> RenderCommandResult {
@@ -4342,12 +4344,15 @@ impl<P: PhaseItem, const I: usize> RenderCommand<P> for SetMeshBindGroup<I> {
             }
         };
 
-        // A direct-mesh proxy borrows source palettes through its instance
-        // bindings. Match its skinned vertex layout without owning a skeleton.
-        if direct_skin == Some(true) && skins_use_uniform_buffers {
+        // Retained PBR phase items carry MainEntity and a placeholder render
+        // entity. Read the palette mode from the same packet as DrawMesh.
+        let direct_skin = current_skin_byte_offset.is_none()
+            && direct_draws.is_some_and(|draws| matches!(draws.into_inner().entities.get(entity),
+                Some(DirectInstanceDraw::Meshes { skinned: true, .. })));
+        if direct_skin && skins_use_uniform_buffers {
             return RenderCommandResult::Failure("Direct skinned meshes require storage-buffer palettes");
         }
-        let is_skinned = current_skin_byte_offset.is_some() || direct_skin == Some(true);
+        let is_skinned = current_skin_byte_offset.is_some() || direct_skin;
 
         let lightmap_slab_index = lightmaps
             .render_lightmaps
@@ -4429,9 +4434,6 @@ impl<P: PhaseItem, const I: usize> RenderCommand<P> for SetMeshBindGroup<I> {
 /// entity draws `count` instances; the vertex stage reads its own mesh
 /// uniform through immediates {mesh_index, first} and the instance records
 /// from bind group 4.
-#[derive(Component, Clone, bevy_render::extract_component::ExtractComponent)]
-pub struct DirectMeshSkin;
-
 #[derive(Resource, Default)]
 pub struct DirectInstanceDraws {
     pub entities: MainEntityHashMap<DirectInstanceDraw>,
@@ -4443,7 +4445,7 @@ pub struct DirectInstanceDraws {
 pub enum DirectInstanceDraw {
     Instances { first: u32, count: u32 },
     /// Shared receiver geometry, submitted through one material/layout proxy.
-    Meshes(Vec<DirectMeshDraw>),
+    Meshes { draws: Vec<DirectMeshDraw>, skinned: bool },
 }
 
 impl From<(u32, u32)> for DirectInstanceDraw {
@@ -4509,7 +4511,7 @@ impl<P: PhaseItem> RenderCommand<P> for DrawMesh {
         let direct_instances = direct_instances.map(|draws| draws.into_inner());
         // One direct-surface lookup per mesh command, including ordinary draws.
         let direct = direct_instances.and_then(|draws| draws.entities.get(&item.main_entity()));
-        if let Some(DirectInstanceDraw::Meshes(draws)) = direct {
+        if let Some(DirectInstanceDraw::Meshes { draws, .. }) = direct {
             let batch = item.batch_range();
             if batch.end != batch.start + 1 {
                 return RenderCommandResult::Skip;

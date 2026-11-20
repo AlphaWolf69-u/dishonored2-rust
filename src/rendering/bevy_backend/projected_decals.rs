@@ -37,6 +37,7 @@ pub struct ProjectedDecalProxy {
     pub program: Arc<DecalProgram>,
     pub layout: u32,
     pub mesh: AssetId<Mesh>,
+    pub skinned: bool,
 }
 impl bevy::render::sync_component::SyncComponent for ProjectedDecalProxy {
     type Target = Self;
@@ -239,7 +240,7 @@ fn acknowledge_dynamic_proxies(
                 let current = pending.map(|pending| pending.current_frame.iter().filter(|(_, candidate)| *candidate == main).copied().collect::<Vec<_>>());
                 let draw = observation.draws.entities.get(&main).map(|draw| match draw {
                     bevy::pbr::DirectInstanceDraw::Instances { first, count } => format!("instances:first={first},count={count}"),
-                    bevy::pbr::DirectInstanceDraw::Meshes(meshes) => format!("meshes:{}", meshes.len()),
+                    bevy::pbr::DirectInstanceDraw::Meshes { draws, .. } => format!("meshes:{}", draws.len()),
                 });
                 snapshot.push_str(&format!(" main_observation={:?} render_mapping={mapped:?} mesh_instance={} mesh_id={:?} gpu_mesh={} mesh_layers={:?} material_instance={:?} prepared_material={} base_specialize={} cpu_visible={cpu_visible:?} gpu_visible={gpu_visible:?} added={added} removed={removed} dirty_changed={} dirty_removed={} pending_prev={prev:?} pending_current={current:?} direct_draw={draw:?}",
                     cpu.map(|cpu| &cpu.main), mesh.is_some(), mesh.as_ref().map(|mesh| mesh.mesh_asset_id()),
@@ -365,9 +366,6 @@ pub fn register(app: &mut App) {
         >::default())
         .add_plugins(bevy::render::extract_component::ExtractComponentPlugin::<
             ProjectedDecalProxy,
-        >::default())
-        .add_plugins(bevy::render::extract_component::ExtractComponentPlugin::<
-            bevy::pbr::DirectMeshSkin,
         >::default());
     if let Some(render) = app.get_sub_app_mut(bevy::render::RenderApp) {
         render.init_resource::<DecalGpu>().add_systems(
@@ -457,11 +455,11 @@ fn prepare(
             eprintln!("DECAL_LIFETIME skin_buffer_groups_retired={retired}");
         }
     }
-    for (entity, _) in &proxies {
+    for (entity, proxy) in &proxies {
         gpu.previous.push(*entity);
         draws
             .entities
-            .insert(*entity, bevy::pbr::DirectInstanceDraw::Meshes(Vec::new()));
+            .insert(*entity, bevy::pbr::DirectInstanceDraw::Meshes { draws: Vec::new(), skinned: proxy.skinned });
     }
     gpu.projections.get_mut().clear();
     gpu.receivers.get_mut().clear();
@@ -598,6 +596,10 @@ fn prepare(
                     {
                         continue;
                     }
+                    let skin_index = if proxy.skinned {
+                        let Some(index) = skins.skin_index(receiver.entity) else { continue; };
+                        index
+                    } else { 0 };
                     let first = gpu.remap.get().len() as u32;
                     for (projection, (_, _, decal)) in decals.iter().enumerate() {
                         if decal
@@ -638,7 +640,7 @@ fn prepare(
                                     UVec4::new(
                                         receiver.probe,
                                         vertices.range.start,
-                                        skins.skin_index(receiver.entity).unwrap_or(0),
+                                        skin_index,
                                         0,
                                     ),
                                 ));
@@ -671,7 +673,7 @@ fn prepare(
             }
             draws
                 .entities
-                .insert(*entity, bevy::pbr::DirectInstanceDraw::Meshes(packets));
+                .insert(*entity, bevy::pbr::DirectInstanceDraw::Meshes { draws: packets, skinned: proxy.skinned });
         }
         // bevy_backend: model-local contexts exceed the WORLD-only 8-bit
         // projection payload. Explicit u32 pairs preserve every row identity.
@@ -734,9 +736,9 @@ fn prepare(
     if let Err(error) = result {
         // Never leave partially prepared draws pointing at stale frame buffers.
         for entity in &gpu.previous {
-            draws
-                .entities
-                .insert(*entity, bevy::pbr::DirectInstanceDraw::Meshes(Vec::new()));
+            if let Some(bevy::pbr::DirectInstanceDraw::Meshes { draws, .. }) = draws.entities.get_mut(entity) {
+                draws.clear();
+            }
         }
         if reported.as_ref() != Some(&error) {
             warn!("Decal submission pending: {error}");

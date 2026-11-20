@@ -316,9 +316,6 @@ impl WorldStorage {
             if crate::gameplay::shape_transform::matches_transform(body.transform, frame, f32::from_bits(0x3400_0000)) {
                 return Ok(false);
             }
-            if body.motion_id == 0 && body.broadphase_id != u32::MAX {
-                return Err("published static transform requires overlap activation ownership".into());
-            }
             if body.motion_id != 0 {
                 self.motions.get(body.motion_id).ok_or("body transform motion is missing")?;
             }
@@ -332,6 +329,8 @@ impl WorldStorage {
                 progress.step = if creation.world.bodies.get(id).ok_or("transformed body is missing")?.motion_id == 0 { 1 } else { 10 };
             }
             if progress.step == 1 {
+                // c85860 -> c88590 also handles a published static body.
+                // Its old and new bounds wake overlapping sleeping bodies.
                 let orientation = crate::assets::physworld::basis_quaternion([frame[0], frame[1], frame[2]]);
                 creation.world.update_motion_transform(id, Some(orientation), false, mode, creation.cells, creation.callbacks)?;
                 progress.step = 2;

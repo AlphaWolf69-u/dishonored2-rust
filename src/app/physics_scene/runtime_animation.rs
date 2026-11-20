@@ -215,7 +215,20 @@ impl PhysicsScene {
         &self,
         id: EntityId,
     ) -> Result<Option<&[[[f32; 4]; 3]]>, String> {
-        let Some(handle) = self.animation_handle(id)? else {
+        self.animation_matrices(id, [0x28, 0])
+    }
+
+    /// Rendering may still own the initialized palette after component Stop.
+    pub(in crate::app) fn render_animation_matrices(
+        &self,
+        id: EntityId,
+    ) -> Result<Option<&[[[f32; 4]; 3]]>, String> {
+        self.animation_matrices(id, [0x20, 0])
+    }
+
+    fn animation_matrices(&self, id: EntityId, flags: [u32; 2])
+        -> Result<Option<&[[[f32; 4]; 3]]>, String> {
+        let Some(handle) = self.animation_handle_with_flags(id, flags)? else {
             return Ok(None);
         };
         let animation = self

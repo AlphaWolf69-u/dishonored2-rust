@@ -203,14 +203,18 @@ pub(super) fn update(world: &mut World) -> Result<(), String> {
             let request=pending.request;
             let result=(||->Result<(),String>{
             if !owner.damage_done{let(modifiers,full)=modifiers(world,&request)?;
-            world.resource_scope(|world,mut scene:Mut<super::physics_scene::PhysicsScene>|{
+            let mut player_state = world.remove_resource::<super::player::PlayerState>();
+            let damage = world.resource_scope(|world,mut scene:Mut<super::physics_scene::PhysicsScene>|{
                 world.resource_scope(|world,mut live:Mut<crate::gameplay::entity_lifetime::LiveEntities>|{
                     world.resource_scope(|world,mut events:Mut<crate::gameplay::entity_events::EntityEvents>|{
                         scene.execute_explosion(&mut owner.queries,&mut live,&mut events,&request,
-                            modifiers,full,|live,id|super::runtime_entities::bounds_for(world,live,id))
+                            modifiers,full,player_state.as_mut().and_then(|state| state.player.as_mut()),
+                            |live,id|super::runtime_entities::bounds_for(world,live,id))
                     })
                 })
-            })?;
+            });
+            if let Some(state) = player_state { world.insert_resource(state); }
+            damage?;
             owner.damage_done=true;
             super::gameplay_action_diagnostics::destruction::explosion_completed(world,&request,owner.queries.delivered_targets())?;
             }
