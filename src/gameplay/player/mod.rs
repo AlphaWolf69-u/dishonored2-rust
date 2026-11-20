@@ -1133,9 +1133,12 @@ impl Player {
                 let ground = self.physics.ground_distance;
                 let jump_ground = if !head_underwater && ground < 0.0
                     && self.controller.down(controller::ACTION_JUMP) { -ground } else { 0.0 };
-                let above_surface = !head_underwater && surface + 0.1 < origin.z + self.swimming_eye_height + jump_ground;
+                let above_surface = surface + 0.1 < origin.z + self.swimming_eye_height + jump_ground;
                 let too_shallow = depth < self.swimming_settings.minimum_depth;
-                !(has_ground && (above_surface || too_shallow)
+                // 889f10 evaluates the five-ray depth independently of support.
+                // A Blink crossing the surface can lose support before the
+                // depth falls below the swimming minimum.
+                !((has_ground && above_surface || too_shallow)
                     && self.controller.slipping.slope_cos < self.physics.shortest_ground_ray_normal().z)
             } else {
                 depth >= self.swimming_settings.minimum_depth
