@@ -3,7 +3,7 @@ use super::*;
 use crate::gameplay::physics_world::TransformCallbacks;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
-enum Change { Static, Keyframe, Dynamic, Filter(u32) }
+enum Change { Static, Keyframe, Dynamic, Attach(u32), Split, Filter(u32) }
 pub(super) struct BodyModeProgress {
     body: u32, change: Change, step: u8, unlink: u8, attachment: u8,
     motion: u32, motion_step: u8, motion_info: Option<crate::gameplay::motion_info::MotionInfo>,
@@ -44,6 +44,26 @@ impl WorldStorage {
     pub(crate) fn dynamic_single_body<G: BodyCreationGeometry, E: PublicationEvents + BodyCreationCallbacks>(
         &mut self, geometry: &mut G, events: &mut E, id: u32) -> Result<(), String> {
         self.change_body_mode(geometry, events, id, Change::Dynamic)
+    }
+
+    /// 80af20 -> c8fc00(mode 2). Keep the individual collision body and its
+    /// material/owner. Add it to the parent motion without rebuilding mass.
+    pub(crate) fn attach_body_to_parent<G: BodyCreationGeometry, E: PublicationEvents + BodyCreationCallbacks>(
+        &mut self, geometry: &mut G, events: &mut E, id: u32, parent: u32,
+    ) -> Result<(), String> {
+        self.change_body_mode(geometry, events, id, Change::Attach(parent))
+    }
+
+    /// 80af20's NULL-parent branch restores an independent dynamic motion.
+    pub(crate) fn detach_body_from_parent<G: BodyCreationGeometry, E: PublicationEvents + BodyCreationCallbacks>(
+        &mut self, geometry: &mut G, events: &mut E, id: u32,
+    ) -> Result<(), String> {
+        let shared = self.bodies.get(id).ok_or("released body is absent")?.next_attached_body_id != id;
+        let split_pending = self.body_mode_progress.as_ref().is_some_and(|progress| {
+            progress.body == id && progress.change == Change::Split
+        });
+        if shared || split_pending { self.change_body_mode(geometry, events, id, Change::Split) }
+        else { self.dynamic_single_body(geometry, events, id) }
     }
 
     pub(crate) fn change_single_body_behavior<G: BodyCreationGeometry, E: PublicationEvents + BodyCreationCallbacks>(
@@ -88,6 +108,16 @@ impl WorldStorage {
                     if body.flags & 5 == 0 { return Ok(()); }
                     self.preflight_keyframe_single_body(id)?;
                 }
+                Change::Attach(parent) => {
+                    let parent_body = self.bodies.get(parent).ok_or("attachment parent is absent")?;
+                    if parent_body.flags & 5 != 0 { return Err("attachment parent has no dynamic motion".into()); }
+                    if body.motion_id == parent_body.motion_id { return Ok(()); }
+                }
+                Change::Split => {
+                    if body.next_attached_body_id == id || body.motion_id == 0 {
+                        return Err("body release has no shared motion".into());
+                    }
+                }
                 Change::Filter(filter) if body.filter_info == filter => return Ok(()),
                 Change::Filter(_) => {}
             }
@@ -104,6 +134,65 @@ impl WorldStorage {
             let mut activation = std::mem::take(&mut self.activation_scratch);
             let result = self.edit_bodies(geometry, events, |creation| {
             use crate::gameplay::body_activation::ActivationOwners;
+            if let Change::Attach(parent) = change {
+                let bodies = &mut *creation.world.bodies;
+                let motions = &mut *creation.world.motions;
+                let deactivation = &mut *creation.world.deactivation;
+                let broadphase = &mut *creation.world.broadphase;
+                if progress.step == 0 {
+                    let parent = bodies.get(parent).ok_or("attachment parent retired")?;
+                    progress.motion = parent.motion_id;
+                    let body = bodies.get(id).ok_or("attachment child retired")?;
+                    progress.motion_step = if body.motion_id == 0 { 0 }
+                        else if body.next_attached_body_id == id { 1 } else { 2 };
+                    remove_motion_membership(bodies, motions, deactivation, id)?;
+                    progress.step = 1;
+                }
+                if progress.step == 1 {
+                    match progress.motion_step {
+                        0 => {},
+                        1 => {
+                            // The old motion has lost its active or island entry.
+                            // c927c0 leaves the body ID and shape intact.
+                            bodies.get_mut(id).ok_or("attachment child retired")?.flags |= 1;
+                            bodies.unlink_last_motion(id, motions, deactivation, &mut progress.unlink,
+                                |bodies, motions, deactivation, motion| creation.callbacks.events.motion_destroyed(
+                                    ActivationOwners { bodies, motions, deactivation, broadphase }, motion))?;
+                        }
+                        _ => bodies.unlink_shared_motion(id, motions, deactivation, &mut progress.unlink)?,
+                    }
+                    progress.step = 2;
+                }
+                if progress.step == 2 {
+                    let settings = crate::gameplay::body_attachment::AttachmentSettings {
+                        qualities: creation.world.qualities, lod: creation.lod, tolerance: creation.world.tolerance,
+                        step: creation.world.step, packing: creation.world.packing };
+                    crate::gameplay::body_attachment::attach_body_motion_resumable(bodies, motions,
+                        id, progress.motion, None, &settings,
+                        &mut super::super::body_creation::Attachment { geometry: creation.callbacks.geometry, deactivation },
+                        &mut progress.attachment)?;
+                    progress.step = 3;
+                }
+                if progress.step == 3 {
+                    let motion = motions.get(progress.motion).ok_or("attachment motion retired")?;
+                    let (active, cell) = (motion.solver_id != 0x7fff_ffff, motion.cell);
+                    if active { bodies.activate_attached(parent, motions)?; }
+                    bodies.update_attachment_cell(parent, cell)?;
+                    if let Some(body) = bodies.get(id).filter(|body| body.broadphase_id != u32::MAX) {
+                        broadphase.mark_bodies([body.id]);
+                    }
+                    progress.step = 4;
+                }
+                if progress.step == 4 {
+                    creation.world.invalidate_collision_cache(id, 1, creation.callbacks)?;
+                    progress.step = 5;
+                }
+                if progress.step == 5 {
+                    creation.world.invalidate_collision_cache(parent, 0, creation.callbacks)?;
+                    progress.step = 6;
+                }
+                return Ok(());
+            }
             if change == Change::Static {
                 if progress.step == 1 {
                     let body = creation.world.bodies.get_mut(id).ok_or("static body retired")?;
@@ -151,6 +240,42 @@ impl WorldStorage {
                     progress.step = 9;
                 }
                 return Ok(());
+            }
+            if change == Change::Split && progress.step < 2 {
+                let body = creation.world.bodies.get(id).ok_or("released body is absent")?;
+                if progress.step == 1 || body.next_attached_body_id != id {
+                    if progress.step == 0 {
+                        // c90020 inherits the shared motion at the new center
+                        // of mass before removing the body from that motion.
+                        let motion = creation.world.motions.get(body.motion_id).ok_or("attached motion is absent")?;
+                        let geometry = &*creation.callbacks.geometry;
+                        let mass = creation.world.bodies.mass_frame(id, |shape| geometry.cached_mass(shape),
+                            |shape, config| geometry.calculate_mass(shape, config))?;
+                        let properties = creation.world.bodies.mass_properties(id).ok_or("released body mass is absent")?;
+                        let mut info = crate::gameplay::motion_info::MotionInfo::default();
+                        info.apply_body(&crate::physworld::body::BodyInfo {
+                            position: body.transform[3],
+                            orientation: crate::physworld::rotation_quaternion(body.transform[..3].try_into()
+                                .map_err(|_| "released body basis is incomplete")?),
+                            motion_type: 2, motion_properties_id: properties.motion_properties_id,
+                            ..Default::default()
+                        }, mass);
+                        let angular = crate::gameplay::aerodynamics::rotate(motion.pose.orientation,
+                            motion.angular_velocity[..3].try_into().unwrap());
+                        let [linear, _] = crate::gameplay::physics_actor::body_frame::body_origin_velocities(
+                            info.pose.center[..3].try_into().unwrap(), motion.pose.center[..3].try_into().unwrap(),
+                            motion.linear_velocity[..3].try_into().unwrap(), angular);
+                        info.linear_velocity[..3].copy_from_slice(&linear);
+                        info.angular_velocity[..3].copy_from_slice(&angular);
+                        progress.motion_info = Some(info);
+                        remove_motion_membership(creation.world.bodies, creation.world.motions, creation.world.deactivation, id)?;
+                        progress.step = 1;
+                    }
+                    creation.world.bodies.unlink_shared_motion(id, creation.world.motions,
+                        creation.world.deactivation, &mut progress.unlink)?;
+                    progress.step = 2;
+                    progress.motion_step = 1;
+                }
             }
             if matches!(change, Change::Keyframe | Change::Dynamic) && creation.world.bodies.get(id).ok_or("body mode owner retired")?.flags & 1 != 0
                 || progress.motion_info.is_some() {
@@ -232,9 +357,9 @@ impl WorldStorage {
                         broadphase: creation.world.broadphase }, id, false)?;
                     progress.motion_step = 11;
                 }
-                progress.step = if change == Change::Dynamic { 3 } else { 2 };
+                progress.step = if matches!(change, Change::Dynamic | Change::Split) { 3 } else { 2 };
             }
-            if change == Change::Dynamic {
+            if matches!(change, Change::Dynamic | Change::Split) {
                 if progress.step == 0 {
                     // c86800 clears KEYFRAMED before c90a90 so that the mass
                     // owner restores real inverse mass rather than zeroing it.
@@ -276,6 +401,7 @@ impl WorldStorage {
                     Change::Filter(filter) => body.filter_info = filter,
                     Change::Static => unreachable!("static transition completed above"),
                     Change::Dynamic => unreachable!("dynamic transition completed above"),
+                    Change::Attach(_) | Change::Split => unreachable!("motion attachment completed above"),
                 }
                 progress.step = 1;
             }
@@ -298,4 +424,18 @@ impl WorldStorage {
         if result.is_err() { self.body_mode_progress = Some(progress); }
         result
     }
+}
+
+fn remove_motion_membership(
+    bodies: &mut crate::gameplay::body_storage::BodyStorage,
+    motions: &crate::gameplay::motion_storage::MotionStorage,
+    deactivation: &mut crate::gameplay::deactivation::DeactivationWorld,
+    id: u32,
+) -> Result<(), String> {
+    let body = bodies.get(id).ok_or("motion membership body is absent")?;
+    if body.broadphase_id == u32::MAX || body.motion_id == 0 { return Ok(()); }
+    if body.flags & 8 != 0 { bodies.remove_active(id) }
+    else if motions.get(body.motion_id).is_some_and(|motion| motion.solver_id == 0x7fff_ffff) {
+        deactivation.detach_destroyed_body(bodies, id)
+    } else { Ok(()) }
 }

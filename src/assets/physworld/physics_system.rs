@@ -47,6 +47,13 @@ impl PhysicsSystem {
     }
 }
 
+/// 14008ea70 reads the fixed self-collision table after the format word.
+/// The retained packed source already owns those bytes.
+pub(crate) fn self_collision_rows(bytes: &[u8]) -> Option<&[u8; 128]> {
+    (bytes.get(136..140)? == b"TAG0").then_some(())?;
+    bytes.get(4..132)?.try_into().ok()
+}
+
 /// Acquisition errors retain the caller's distinction between archive failures
 /// and malformed resources. 1401c9630 requests physSystem from the shared
 /// resource registry; 14009a3c0 resolves the related ragdoll map.
@@ -396,7 +403,7 @@ fn parse_system(world: &PhysWorld, bytes: &[u8]) -> Result<PhysicsSystem, String
 
 /// One `.ragdoll` entry (14009a670): the skeleton joint a body drives and
 /// the body-from-joint transform (three columns and the translation);
-/// 14076a180 keyframes a body as joint * transform.
+/// Body-to-joint mapping. 14076a180 applies its inverse to a world joint.
 #[derive(Clone, Copy, Debug)]
 pub struct RagdollEntry {
     pub joint: u16,

@@ -149,11 +149,11 @@ impl PhysicsScene {
             {
                 continue;
             }
-            if self.explosion_actor_class(live,id,b"arkNPC")? {return Err("area damage NPC requires actual NPC and target-point owners".into())}
+            if self.entity_is_a(live,id,b"arkNPC")? {return Err("area damage NPC requires actual NPC and target-point owners".into())}
             if d.filter_neutral && request.attacker.is_some_and(|attacker| attacker != id) {
                 if d.filter_carried {
                     if let Some(parent)=live.parent(id)? {
-                        if self.explosion_actor_class(live,parent,b"arkPlayer")? {continue}
+                        if self.entity_is_a(live,parent,b"arkPlayer")? {continue}
                     }
                 }
                 let manager = self
@@ -391,7 +391,7 @@ impl PhysicsScene {
         queries.applying=false;
         Ok(())
     }
-    fn explosion_actor_class(&self,live:&LiveEntities,id:EntityId,name:&[u8])->Result<bool,String>{
+    pub(super) fn entity_is_a(&self,live:&LiveEntities,id:EntityId,name:&[u8])->Result<bool,String>{
         let(_,mut class)=live.get(id).ok_or("explosion actor class generation stale")?;
         loop{let classes=self.types.classes();let metadata=classes.metadata(class).ok_or("explosion actor class metadata absent")?;
             if classes.name_text(metadata.name)==Some(name){return Ok(true)}

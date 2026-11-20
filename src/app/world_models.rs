@@ -218,6 +218,23 @@ impl WorldModels {
         Ok(())
     }
 }
+
+#[derive(Default)]
+pub(super) struct VisibilityTiming {
+    samples: usize,
+    cycles: u64,
+    queries: usize,
+    shown: usize,
+}
+
+fn legacy_visibility_observation() -> Option<bool> {
+    static MODE: std::sync::OnceLock<Option<bool>> = std::sync::OnceLock::new();
+    *MODE.get_or_init(|| match std::env::var("DH2_DEBUG_WORLD_MODEL_VISIBILITY").as_deref() {
+        Ok("legacy") => Some(true),
+        Ok("current") => Some(false),
+        _ => None,
+    })
+}
 #[derive(Clone)]
 struct Upload {
     surfaces: Vec<pipelines::Surface>,
@@ -618,7 +635,8 @@ pub(super) fn entity_bounds_from_parts(live:&LiveEntities,id:EntityId,runtime:Op
             merged = Some(bounds);
         }
     }
-    if merged.is_none() { return Err("authored render model has no prepared resource bounds".into()); }
+    // A placement declaration can exist without a published render model.
+    // 8780d0 tests the model pointer and uses the actual actor origin when null.
     Ok(merged)
 }
 
@@ -913,7 +931,11 @@ pub(super) fn publish_poses(
     world_poses: Option<Res<super::physics_scene::PhysicsScene>>,
     live: Option<Res<LiveEntities>>,
     mut projections: Option<ResMut<super::projected_decals::ModelProjectionContexts>>,
-    mut model_bounds: Query<&mut bevy::camera::primitives::Aabb, With<Mesh3d>>,
+    (mut model_bounds, mut timing, loading): (
+        Query<&mut bevy::camera::primitives::Aabb, With<Mesh3d>>,
+        Local<VisibilityTiming>,
+        Option<Res<super::loading_screen::Acquisition>>,
+    ),
 ) {
     let state = queue
         .as_ref()
@@ -922,6 +944,13 @@ pub(super) fn publish_poses(
     let query = state
         .map(crate::visibility::tome::RenderAabbQuery::from_state)
         .transpose();
+    let observation = legacy_visibility_observation();
+    let measure_window = observation.is_some() && state.is_some()
+        && loading.as_deref().is_some_and(|state| !super::loading_screen::is_loading(state));
+    let measure = measure_window && (160..760).contains(&timing.samples);
+    let start = measure.then(crate::loading::thread_cycles).flatten();
+    let mut queried = 0;
+    let mut shown = 0;
     let result = (|| -> Result<(), String> {
         let query = query?;
         let WorldModels {
@@ -949,7 +978,12 @@ pub(super) fn publish_poses(
                 }
             }
             let mut visible = entry.visible;
-            if let (Some(query), Some(state)) = (query.as_ref(), state) {
+            // 878c60's actor Hidden bit excludes these models from the view.
+            // Keep their pose current for physics, attachment and Show callbacks.
+            if !visible && observation != Some(true) {
+                entry.area = None;
+            } else if let (Some(query), Some(state)) = (query.as_ref(), state) {
+                if measure { queried += 1; }
                 let descriptor = &entry.descriptor;
                 let bounds = crate::render_model::transformed_bounds(
                     descriptor.geometry.bounds(),
@@ -979,9 +1013,22 @@ pub(super) fn publish_poses(
                 visible &= entry.area.is_some();
             }
             models.set_visible(id, visible)?;
+            if measure { shown += usize::from(visible); }
         }
         Ok(())
     })();
+    if let Some(legacy) = observation.filter(|_| measure_window) {
+        if let Some(start) = start {
+            timing.cycles += crate::loading::thread_cycles().unwrap_or(start).saturating_sub(start);
+            timing.queries += queried;
+            timing.shown += shown;
+        }
+        timing.samples += 1;
+        if timing.samples == 760 {
+            eprintln!("WORLD_MODEL_VISIBILITY mode={} frames=600 thread_cycles={} queries={} shown={}",
+                if legacy { "legacy" } else { "current" }, timing.cycles, timing.queries, timing.shown);
+        }
+    }
     if let Err(error) = result {
         error!("World model visibility publication failed: {error}");
         commands.write_message(AppExit::error());

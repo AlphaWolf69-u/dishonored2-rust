@@ -2,11 +2,16 @@
 //! Playback and every sound/particle/FOV tail belong to the shared FX manager.
 use super::*;
 use crate::entities::{Value, scene_motion::{atom, child}};
+use super::super::usable_effects::{EffectRequests, EffectTicket};
+
+const FLASH: usize = 7;
+const EFFECT_COUNT: usize = FLASH + 1;
 
 pub(super) struct Runtime {
-    paths: [Option<Arc<str>>; 7],
-    owners: [Arc<str>; 7],
-    active: [bool; 7],
+    paths: [Option<Arc<str>>; EFFECT_COUNT],
+    owners: [Arc<str>; EFFECT_COUNT],
+    active: [bool; EFFECT_COUNT],
+    flash: Option<EffectTicket>,
     scope: Option<Arc<str>>,
     pub ready: bool,
     closed: bool,
@@ -27,8 +32,9 @@ impl Runtime {
         Ok(Self { paths: [path("m_nearDeath", "m_healthScreenFX"),
             path("m_nearDeath", "m_breathScreenFX"), path("m_blink", "m_screenFX"),
             path("m_blink", "m_endFX"), path("m_swimming", "m_enterWaterFX"),
-            path("m_swimming", "m_underWaterFX"), path("m_swimming", "m_leaveWaterFX")],
-            owners: std::array::from_fn(|_| Arc::from("")), active: [false; 7],
+            path("m_swimming", "m_underWaterFX"), path("m_swimming", "m_leaveWaterFX"),
+            path("m_flash", "m_flashFx")],
+            owners: std::array::from_fn(|_| Arc::from("")), active: [false; EFFECT_COUNT], flash: None,
             scope: None, ready: false, closed: false,
             health_threshold: number("m_healthThreshold")?, breath_threshold: number("m_breathThreshold")?,
             underwater: false, blinking: false })
@@ -53,24 +59,30 @@ impl Runtime {
         }
         self.active[index] = active;
     }
-    fn pulse(&mut self, requests: &mut super::super::usable_effects::EffectRequests, index: usize) {
-        if let Some(path) = &self.paths[index] {
+    fn pulse(&self, requests: &mut EffectRequests, index: usize) -> Option<EffectTicket> {
+        self.paths[index].as_ref().map(|path| {
             requests.start_entity_once(self.owners[index].clone(), path,
                 super::super::usable_effects::EntityPlacement {
                     target: crate::gameplay::event_graph::EntityReference::Player,
                     tag: String::new(), local: Default::default(), attached: true,
-                });
-        }
+                })
+        })
     }
-    pub fn advance(&mut self, requests: &mut super::super::usable_effects::EffectRequests, player: &Player) {
+    pub fn advance(&mut self, requests: &mut EffectRequests, player: &Player, flash: bool) {
         if !self.ready || self.closed { return; }
+        // 81ff20 starts the authored Player FX. 684840 clears its flag
+        // after the live effect has departed, allowing the next damage pulse.
+        if self.flash.as_ref().is_some_and(super::super::usable_effects::effect_completed) {
+            self.flash = None;
+        }
+        if flash && self.flash.is_none() { self.flash = self.pulse(requests, FLASH); }
         let underwater = player.is_underwater();
         self.set(requests, 0, player.health() < self.health_threshold);
         self.set(requests, 1, underwater && player.breath() < self.breath_threshold);
         let blinking = player.machine.is_active(player::states::StateId::BLINKING);
         if blinking != self.blinking {
             self.set(requests, 2, blinking);
-            if !blinking { self.pulse(requests, 3); }
+            if !blinking { let _ = self.pulse(requests, 3); }
             self.blinking = blinking;
         }
         //821280/8212a0 admit ordinary swimming and retain the exit FX tail.
@@ -78,14 +90,15 @@ impl Runtime {
             self.set(requests, 4, underwater);
             self.set(requests, 5, underwater);
             if underwater { requests.stop_entity(self.owners[6].clone()); }
-            else { self.pulse(requests, 6); }
+            else { let _ = self.pulse(requests, 6); }
             self.underwater = underwater;
         }
     }
     pub fn retire(&mut self, requests: &mut super::super::usable_effects::EffectRequests) {
         if self.closed { return; }
         if self.scope.is_none() { self.closed = true; return; }
-        for index in 0..7 { self.set(requests, index, false); requests.stop_entity(self.owners[index].clone()); }
+        for index in 0..EFFECT_COUNT { self.set(requests, index, false); requests.stop_entity(self.owners[index].clone()); }
+        self.flash = None;
         if let Some(scope) = self.scope.take() { requests.release_reservation(scope); }
         self.closed = true;
     }
@@ -95,7 +108,12 @@ pub(in crate::app) fn update(
     actions: Option<ResMut<PlayerActions>>,
     state: Res<super::super::player::PlayerState>,
     effects: Option<ResMut<super::super::usable_effects::EffectRequests>>,
+    mut scene: Option<ResMut<super::super::physics_scene::PhysicsScene>>,
 ) {
     let (Some(mut actions), Some(mut effects), Some(player)) = (actions, effects, state.player.as_ref()) else { return };
-    actions.fx.advance(&mut effects, player);
+    let flash = actions.fx.ready && scene.as_mut().is_some_and(|scene| {
+        if !scene.flash_feedback { return false; }
+        std::mem::take(&mut scene.flash_feedback)
+    });
+    actions.fx.advance(&mut effects, player, flash);
 }

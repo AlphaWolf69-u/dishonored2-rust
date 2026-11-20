@@ -313,6 +313,10 @@ impl PhysicsWorldComponent {
             self.initialized_bodies += 1;
         }
         if !self.published {
+            if self.animation.is_some() && self.bodies.len() > 1 {
+                let source = self.source.as_ref().ok_or("animated body source absent")?;
+                world.register_system_collision_matrix(handle, &self.bodies, source);
+            }
             world.add_bodies(
                 geometry,
                 events,
@@ -349,6 +353,9 @@ impl PhysicsWorldComponent {
             // 852d60 -> c8f6b0 destroys bodies through actual observers, registry and
             // motion owners before their shape/resource references can leave.
             world.destroy_bodies(geometry, events, &self.bodies, 0)?;
+            if self.animation.is_some() && self.bodies.len() > 1 {
+                world.retire_system_collision_matrix(self.creation_owner.ok_or("animated body owner absent")?);
+            }
             self.destroyed = true;
             self.bodies.clear();
         }

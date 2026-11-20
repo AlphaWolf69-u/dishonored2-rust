@@ -571,6 +571,7 @@ pub(super) struct PlayerInput {
     index: usize,
     mouse_moving: bool,
     cleared: bool,
+    wheel_blocked: bool,
     pub(super) held: HashSet<i32>,
 }
 
@@ -651,12 +652,14 @@ pub(super) fn sample_player_input(
     cursor: Single<&CursorOptions>,
     paused: Res<GamePaused>,
     wheel: Option<Res<super::power_wheel::State>>,
+    physical: (Option<Res<ButtonInput<KeyCode>>>, Option<Res<ButtonInput<MouseButton>>>, Query<&bevy::input::gamepad::Gamepad>),
     mut input: ResMut<PlayerInput>,
 ) {
     if wheel.as_ref().is_some_and(|wheel|wheel.blocks_input()) {
         keys.clear();buttons.clear();gamepad.clear();
         input.events.clear();input.held.clear();input.ring.fill([0.;2]);
         input.mouse_moving=false;input.cleared=true;
+        input.wheel_blocked = true;
         return;
     }
     if paused.0 {
@@ -687,6 +690,23 @@ pub(super) fn sample_player_input(
         let action = bound(key);
         if action != 0 {
             input.push(ActionEvent { action, key, value: [0.0; 2], flags: (event.state == ButtonState::Pressed) as u32 });
+        }
+    }
+    // The wheel owns button edges while open. On relinquishing input, sample
+    // the physically held movement bindings once (4f7530 resumes gameplay).
+    if std::mem::take(&mut input.wheel_blocked) {
+        use crate::gameplay::player::controller::{ACTION_MOVE_BACKWARD, ACTION_MOVE_FORWARD, ACTION_MOVE_LEFT, ACTION_MOVE_RIGHT};
+        let (keyboard, mouse, gamepads) = physical;
+        let held_keys = keyboard.iter().flat_map(|keys| keys.get_pressed().copied().filter_map(super::engine_keys::engine_key));
+        let held_mouse = mouse.iter().flat_map(|keys| keys.get_pressed().copied().filter_map(mouse_button_key));
+        let held_gamepad = gamepads.iter().flat_map(|pad| pad.get_pressed().copied().filter_map(super::engine_keys::gamepad_key));
+        for key in held_keys.chain(held_mouse).chain(held_gamepad) {
+            let action = bound(key);
+            if matches!(action, ACTION_MOVE_FORWARD | ACTION_MOVE_BACKWARD | ACTION_MOVE_LEFT | ACTION_MOVE_RIGHT)
+                && !input.held.contains(&action)
+            {
+                input.push(ActionEvent { action, key, value: [0.; 2], flags: 1 });
+            }
         }
     }
     // The mouse only drives look while the window owns it.

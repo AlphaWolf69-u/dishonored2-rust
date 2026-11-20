@@ -558,7 +558,7 @@ pub(super) fn build(base: PathBuf, requested: String, mode: HostMode)
              gameplay_system(super::water_impacts::update),
              gameplay_system(super::explosions::update),
              super::entity_messages::update,
-             super::physics_scene::flammable::update,
+             gameplay_system(super::physics_scene::flammable::update),
              gameplay_system(super::breakables::update),
              gameplay_system(super::physics_scene::lifetime::advance),
              super::entity_messages::update,

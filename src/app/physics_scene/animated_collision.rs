@@ -58,9 +58,11 @@ impl PhysicsScene {
                     Err(AcquireError::Read(error)) => return Err(error),
                 };
                 let mut creation = source.physics.body_infos(&source.bytes)?;
-                // 093a40 needs the authored self-collision table for systems
-                // with multiple bodies on the same component owner.
-                if creation.len() != 1 || mapping.len() != 1 { continue; }
+                if creation.is_empty() || creation.len() != mapping.len() { continue; }
+                if creation.len() > 1 && (creation.len() > 32
+                    || crate::physworld::physics_system::self_collision_rows(&source.bytes).is_none()) {
+                    continue;
+                }
                 let layer = atom(&fields, "m_layer").map(|layer| {
                     collision_filter::layer_index(layer).ok_or_else(|| format!("invalid PhysicsSystem layer {layer}"))
                 }).transpose()?.unwrap_or(collision_filter::layer::NPC_BODY_ANIMATED);
@@ -122,9 +124,18 @@ impl PhysicsScene {
                 let joint = joints.get(usize::from(entry.joint)).ok_or("animated collision joint is outside the pose")?;
                 let joint = ReferenceFrame { position: [joint[0][3], joint[1][3], joint[2][3]],
                     basis: std::array::from_fn(|axis| [joint[0][axis], joint[1][axis], joint[2][axis]]) };
-                let offset = ReferenceFrame { position: entry.transform[3][..3].try_into().unwrap(),
-                    basis: std::array::from_fn(|axis| entry.transform[axis][..3].try_into().unwrap()) };
-                let pose = compose(compose(frame, joint), offset);
+                // 76a180 -> ae3540 multiplies the world joint by the inverse
+                // of the RAG6 body-to-joint transform.
+                let pose = compose(frame, joint);
+                let inverse_basis = std::array::from_fn(|axis| {
+                    std::array::from_fn(|lane| entry.transform[lane][axis])
+                });
+                let mut pose = compose(pose, ReferenceFrame { position: [0.; 3], basis: inverse_basis });
+                for lane in 0..3 {
+                    let [x, y, z, _] = entry.transform[3];
+                    pose.position[lane] -= y * pose.basis[1][lane] + x * pose.basis[0][lane]
+                        + z * pose.basis[2][lane];
+                }
                 let transform = std::array::from_fn(|axis| {
                     let [x, y, z] = if axis < 3 { pose.basis[axis] } else { pose.position };
                     [x, y, z, if axis < 3 { 0. } else { 1. }]

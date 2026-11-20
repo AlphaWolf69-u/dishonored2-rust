@@ -891,6 +891,13 @@ fn update_owned(world: &mut World, owner: &mut Melee) -> Result<(), String> {
                         if !scene.melee_contact_allowed(live, entry.entity, hit)? {
                             continue;
                         }
+                        // 636b40 merges only dead targets from the secondary
+                        // list. 62f450 reads the remaining live contacts only
+                        // for a selected combat target, which the host has no
+                        // NPC target provider for yet.
+                        if bank == 1 && (hit.entity.is_none() || scene.heart_context_target_alive(live, hit.entity)?) {
+                            continue;
+                        }
                         entry.receipts.eligible_contacts += 1;
                         if let Some(trace)=&mut forward_trace {trace.eligible[bank]+=1;}
                         let world_hit = scene.melee_contact_world(live, hit, bank)?;

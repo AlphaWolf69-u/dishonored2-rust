@@ -30,6 +30,8 @@ impl PhysicsScene {
     /// 45a0b0 resolves the live attacker bounds, or the negated incoming direction.
     pub(in crate::app) fn queue_player_damage_feedback(&mut self, live: &LiveEntities, player: EntityId,
         eye: bevy_math::Vec3, params: &Parameters, result: DamageResult) {
+        // 81ffa0 handles the Damage message independently of lost hit points.
+        self.flash_feedback |= params.damage_type.intersects(crate::gameplay::damage::DamageType::FLASH);
         if !(result.health_damage > 0.) || params.damage_type.0 & (1 << 20) != 0 { return; }
         let Some(slot) = self.damage_feedback.iter().position(Option::is_none) else { return; };
         let aim = params.attacker.filter(|&attacker| attacker != player).and_then(|attacker| {

@@ -32,15 +32,31 @@ impl PhysicsScene {
     }
 
     pub(in crate::app) fn publish_articulated_breakable(&mut self, id: EntityId,
-        frame: crate::gameplay::reference_frame::ReferenceFrame) -> Result<bool, String> {
+        frame: crate::gameplay::reference_frame::ReferenceFrame,
+        motion: crate::gameplay::havok_fx::dynamic_collide::MotionRecord,
+        marker: i32,
+    ) -> Result<bool, String> {
         let index = *self.shared_indices.get(&id).ok_or("articulated Breakable identity absent")?;
         if self.entities[index].retired || self.entities[index].entity_flags & 3 != 0 { return Ok(false); }
         let previous = self.entities[index].frame.pose;
-        if previous.position == frame.position && previous.basis == frame.basis { return Ok(true); }
-        let mut registry = self.registry.take().ok_or("articulated Breakable registry absent")?;
-        let result = self.publish_entity_pose_in_registry(index, frame, &mut registry);
-        self.registry = Some(registry);
-        result.map(|()| true)
+        if previous.position != frame.position || previous.basis != frame.basis {
+            let mut registry = self.registry.take().ok_or("articulated Breakable registry absent")?;
+            let result = self.publish_entity_pose_in_registry(index, frame, &mut registry);
+            self.registry = Some(registry);
+            result?;
+        }
+        // 7ee0e0 copies velocity at the body origin as well as pose when
+        // releasing a chunk. The articulated solver owns both values.
+        let angular = motion.world_angular();
+        let velocities = crate::gameplay::physics_actor::body_frame::body_origin_velocities(
+            frame.position, motion.centre[..3].try_into().unwrap(),
+            motion.linear[..3].try_into().unwrap(), angular[..3].try_into().unwrap());
+        self.entities[index].frame.velocities = velocities;
+        if let Some(handle) = self.entities[index].components.reference_actor {
+            let actor = self.actors.actors.get_mut(handle.slot).ok_or("articulated reference actor retired")?;
+            actor.frame.publish(frame, velocities, marker);
+        }
+        Ok(true)
     }
 
     ///Only a rejected loading-time admission formats this bounded snapshot.
@@ -281,6 +297,7 @@ impl PhysicsScene {
             .filter(|entry| entry.kind == "entity").map(|entry| entry.id.as_str()).collect();
         let bound_owners: std::collections::HashSet<_> = entities::resolved_entity_binds(document)
             .into_iter().map(|binding| binding.entity_id).collect();
+        let mut available = Vec::new();
         for binding in crate::assets::constraints::bindings(catalog, document, &admission.legacy)? {
             let driven = admission.motors.contains(&binding.entity)
                 && binding.definition.settings().motor.is_some()
@@ -349,6 +366,12 @@ impl PhysicsScene {
                     binding.entity, binding.slot, binding.scheduling.starts_on_spawn(), binding.definition.disable_collision);
                 continue;
             }
+            available.push((binding, missing));
+        }
+        let ready_names = available.iter().map(|(binding, _)| binding.entity.as_str()).collect();
+        let unavailable = admission.unavailable_assemblies(&ready_names);
+        for (binding, missing) in available {
+            if unavailable.contains(binding.entity.as_str()) { continue; }
             let id = if let Some(entity) = self.entities.iter()
                 .find(|entity| !entity.retired && entity.name == binding.entity) {
                 entity.shared

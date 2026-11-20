@@ -7,7 +7,7 @@ use crate::gameplay::{
     entity_events::{EntityEvents, Event, Listener, Payload},
     entity_lifetime::{EntityId, LiveEntities, Stage},
 };
-use bevy::{ecs::error::BevyError, prelude::ResMut};
+use bevy::prelude::World;
 
 pub(super) struct Component {
     pub owner: ComponentOwner,
@@ -242,11 +242,12 @@ impl PhysicsScene {
 
     fn apply_ignitions(
         &mut self,
+        world: &mut World,
         live: &mut LiveEntities,
         events: &mut EntityEvents,
-        effects: &mut EffectRequests,
     ) -> Result<(), String> {
-        while let Some(handle) = self.ignitions.front().copied() {
+        for _ in 0..self.ignitions.len() {
+            let handle = *self.ignitions.front().ok_or("Flammable ignition queue changed")?;
             let component = self
                 .flammables
                 .get(handle.slot)
@@ -270,6 +271,22 @@ impl PhysicsScene {
                 self.ignitions.pop_front();
                 continue;
             }
+            // 4b01f0 removes the non-NPC's Breakable before it accepts the
+            // pending ignition. Its ordinary bullet debris must not be
+            // released by the subsequent authored death damage.
+            if !self.entity_is_a(live, id, b"arkNPC")? {
+                if let Some(breakable) = self.breakable_component(live, id)? {
+                    let generation = self.owner(breakable)?.generation;
+                    let mut drain = self.gameplay_component_drain.take().unwrap_or_default();
+                    let result = super::lifetime::request_component_release(
+                        world, self, live, events, breakable, generation, &mut drain,
+                    );
+                    self.gameplay_component_drain = Some(drain);
+                    result?;
+                    self.ignitions.rotate_left(1);
+                    continue;
+                }
+            }
             // 1404afda0 uses the placed entity frame for the one-shot FX and
             // the authored death declaration for a susceptible Health owner.
             if let (Some(declaration), Some(health)) =
@@ -288,7 +305,8 @@ impl PhysicsScene {
                 }
             }
             if let Some(path) = &definition.effect {
-                effects.start_world_once(Arc::from(format!("flammable:{id:?}")), path, frame);
+                world.resource_mut::<EffectRequests>()
+                    .start_world_once(Arc::from(format!("flammable:{id:?}")), path, frame);
             }
             let component = self.flammables.get_mut(handle.slot).unwrap();
             component.burning = true;
@@ -299,22 +317,12 @@ impl PhysicsScene {
     }
 }
 
-pub(in crate::app) fn update(
-    scene: Option<ResMut<PhysicsScene>>,
-    live: Option<ResMut<LiveEntities>>,
-    events: Option<ResMut<EntityEvents>>,
-    effects: Option<ResMut<EffectRequests>>,
-) -> Result<(), BevyError> {
-    let Some(mut scene) = scene else {
-        return Ok(());
-    };
-    if scene.ignitions.is_empty() || scene.retirement.is_some() {
+pub(in crate::app) fn update(world: &mut World) -> Result<(), String> {
+    if world.get_resource::<PhysicsScene>()
+        .is_none_or(|scene| scene.ignitions.is_empty() || scene.retirement.is_some()) {
         return Ok(());
     }
-    let mut live = live.ok_or("Flammable live entity owner absent")?;
-    let mut events = events.ok_or("Flammable event owner absent")?;
-    let mut effects = effects.ok_or("Flammable effect owner absent")?;
-    scene
-        .apply_ignitions(&mut live, &mut events, &mut effects)
-        .map_err(Into::into)
+    super::super::runtime_entities::with_scene(world, |world, scene, live, events| {
+        scene.apply_ignitions(world, live, events)
+    })
 }

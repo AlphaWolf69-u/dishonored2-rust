@@ -22,7 +22,7 @@ impl Bindings {
         let mut targets = HashSet::new();
         for graph in graphs.graphs.iter().chain(graphs.declarations.declarations.iter().filter_map(|value| value.as_ref().ok())) {
             for node in &graph.nodes {
-                let Some(change) = material_change(node)? else { continue; };
+                let Some(change) = material_change(&graph.nodes, node)? else { continue; };
                 if let Some((entity, material)) = change.single {
                     materials.insert(material);
                     targets.insert(entity);

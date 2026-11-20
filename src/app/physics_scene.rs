@@ -252,6 +252,7 @@ pub(super) struct PhysicsScene {
     animated_bodies: ComponentPool<level_bodies::PhysicsWorldComponent>,
     animated_collision: HashMap<usize, ComponentHandle>,
     pub(super) damage_feedback: [Option<super::hud_movie::DamageHit>; 10],
+    pub(super) flash_feedback: bool,
     animations: ComponentPool<runtime_animation::AnimBaseComponent>,
     animation_audio_pending: bool,
     free_rigid_movement: Vec<usize>,
@@ -693,9 +694,8 @@ impl PhysicsScene {
         for index in [0, 8, 12, 14] {
             world.register_collision_class_without_matrix(classes[index]);
         }
-        // 76abc0 -> 768fe0 constructs a matrix-bearing userdata owner for
-        // each system. The placed component bridge admits one body per owner.
-        world.register_single_body_collision_class(classes[62]);
+        // 76abc0 -> 768fe0 constructs matrix-bearing userdata for each system.
+        world.register_collision_class_with_matrix(classes[62]);
         world.initialize_game_timespaces()?;
         let faction_session =
             crate::gameplay::faction_registry::SessionFactionRegistry::acquire(catalog)?;
@@ -807,6 +807,7 @@ impl PhysicsScene {
             animated_bodies: types.create_pool(factories[62], &cvars.cvars)?,
             animated_collision: HashMap::new(),
             damage_feedback: [None; 10],
+            flash_feedback: false,
             animations: types.create_pool(factories[15], &cvars.cvars)?,
             animation_audio_pending: false,
             free_rigid_movement: Vec::new(),

@@ -326,21 +326,11 @@ impl PhysicsScene {
     ) -> Result<bool, String> {
         match bank {
             0 => Ok(true),
-            2 => Ok(false),
+            1 | 2 => Ok(false),
             //The same registered idWorldspawn range1439b8470 is used by
             //6123e0's existing typed check. classes[14] is a component class
             //(CpntPhysicsWorld), so it cannot replace this entity type check.
             3 => Ok(self.heart_context_target(live, contact.entity)?.is_none()),
-            1 => {
-                let target = contact.entity.ok_or("melee enemy collector target identity absent")?;
-                //636b40 merges +2298 into +1188 only for entity+d1 bit3.
-                //The remaining live-enemy list needs actual NPC callbacks;
-                //do not silently treat that unhosted owner as a plain prop.
-                if self.heart_context_target_alive(live, Some(target))? {
-                    return Err("melee live-enemy collector requires its actual NPC callback owner".into());
-                }
-                Ok(false)
-            }
             _ => Err("melee collector bank is outside the source four tickets".into()),
         }
     }

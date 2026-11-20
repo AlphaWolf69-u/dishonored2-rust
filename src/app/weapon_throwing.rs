@@ -211,7 +211,10 @@ pub(in crate::app) fn prepare(world:&mut World){
         let definition=entry.prepared.get(entry.selected).and_then(Clone::clone);
         let Some((frame,_))=super::equipment_identity::frame(world,entry.id) else{return Ok(());};
         let settings=entry.descriptor.throwable.as_ref().ok_or("throwable declaration absent")?;
-        let aim=hit.unwrap_or(eye+camera_axis.x_axis*settings.aim.ideal_distance);
+        // 639760 uses the sensor point for range, then projects that range
+        // along the current camera forward axis for the throw sight query.
+        let range = hit.map_or(settings.aim.ideal_distance, |target| eye.distance(target));
+        let aim = eye + camera_axis.x_axis * range;
         let weapon_axis=Mat3::from_cols_array_2d(&frame.basis);
         let muzzle=Vec3::from_array(frame.position);
         runtime.source=Some(Source{definition,attacker:attacker.ok_or("throwable attacker absent")?,origin:muzzle,eye,aim,

@@ -1030,6 +1030,7 @@ pub(super) fn prepare_level(
             .map_err(std::io::Error::other)?;
         constraint_admission.finish(&mut machinery, &mut physics, &live, &mut entity_events)
             .map_err(std::io::Error::other)?;
+        physics.admit_bound_rigid_motions(&live, &mut entity_events).map_err(std::io::Error::other)?;
         physics.admit_ai_section_owners(catalog, document, &mut live)
             .map_err(std::io::Error::other)?;
         app.insert_resource(super::ai_world::creation::CreationPlan::prepare(catalog, document, &level)

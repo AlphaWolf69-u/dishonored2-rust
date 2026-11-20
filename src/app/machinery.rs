@@ -37,14 +37,16 @@ impl ConstraintAdmission {
     fn stage(&mut self, recipes: &mut crate::entities::machinery::recipes::MachineryRecipes) {
         let mut retained = Vec::new();
         for assembly in recipes.assemblies.drain(..) {
-            let eligible = matches!(assembly.joints.as_slice(), [hinge] if hinge.motor.is_some()
-                && hinge.entity_a.is_some() && hinge.entity_b.is_some()
-                && hinge.joint_a.is_none() && hinge.joint_b.is_none())
+            let mut motors = assembly.joints.iter().filter(|joint| joint.motor.is_some());
+            let motor = motors.next();
+            let eligible = motor.is_some_and(|motor| motor.entity_a.is_some() && motor.entity_b.is_some())
+                && motors.next().is_none()
+                && assembly.joints.iter().all(|joint| joint.joint_a.is_none() && joint.joint_b.is_none())
                 && assembly.bodies.len() == 2
                 && assembly.bodies.iter().all(|b| b.wind.is_none() && b.attached_to.is_none())
                 && assembly.bodies.iter().any(|b| b.mass.is_some());
             if eligible {
-                self.motors.insert(assembly.joints[0].constraint_id.clone());
+                self.motors.insert(motor.unwrap().constraint_id.clone());
                 self.rigid.push(assembly);
             } else {
                 retained.push(assembly);
@@ -59,6 +61,17 @@ impl ConstraintAdmission {
             }
         }
     }
+
+    // Each connected assembly has one solver owner. If any companion joint
+    // cannot be hosted by the gameplay world, preserve the existing assembly.
+    pub(super) fn unavailable_assemblies(&self, available: &std::collections::HashSet<&str>)
+        -> std::collections::HashSet<&str> {
+        self.rigid.iter()
+            .filter(|assembly| assembly.joints.iter().any(|joint| !available.contains(joint.constraint_id.as_str())))
+            .flat_map(|assembly| assembly.joints.iter().map(|joint| joint.constraint_id.as_str()))
+            .collect()
+    }
+
     pub(super) fn finish(self, machinery: &mut AmbientMachinery,
         scene: &mut super::physics_scene::PhysicsScene, live: &crate::gameplay::entity_lifetime::LiveEntities,
         events: &mut crate::gameplay::entity_events::EntityEvents)
@@ -67,7 +80,9 @@ impl ConstraintAdmission {
             assemblies: Vec::new(), windmills: Vec::new(), systems: Vec::new(), unsupported: Vec::new(),
         };
         for assembly in self.rigid {
-            if let Some(joint) = scene.driven_joint(live, &assembly.joints[0].constraint_id)? {
+            let motor = assembly.joints.iter().find(|joint| joint.motor.is_some())
+                .ok_or("staged assembly has no motor")?;
+            if let Some(joint) = scene.driven_joint(live, &motor.constraint_id)? {
                 machinery.rigid_motors.push(rigid_motors::Motor::new(assembly, joint)?);
             } else {
                 fallback.assemblies.push(assembly);
@@ -534,7 +549,7 @@ pub(super) fn update_machinery(
                     position: matrix[3][..3].try_into().unwrap(),
                     basis: std::array::from_fn(|axis| matrix[axis][..3].try_into().unwrap()),
                 };
-                match scene.publish_articulated_breakable(id, frame) {
+                match scene.publish_articulated_breakable(id, frame, body.motion_record(), clock.frame_marker()) {
                     Ok(true) => pending.0.push(ModelPose { placement, delta: body.delta() }),
                     Ok(false) => {},
                     Err(error) => error!("Unable to publish articulated Breakable pose: {error}"),

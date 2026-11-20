@@ -1168,7 +1168,7 @@ impl PhysicsScene {
                     // 8762d0 clears d0 bit7 before 727450(NULL) calls
                     // vtable+188 (727880) with movement type 2. This is the
                     // release request even when the spawn declaration was static.
-                    world.storage.dynamic_single_body(&mut world.geometry, &mut publication, body)?;
+                    world.storage.detach_body_from_parent(&mut world.geometry, &mut publication, body)?;
                 }
             }
             self.detach_document(live, index)

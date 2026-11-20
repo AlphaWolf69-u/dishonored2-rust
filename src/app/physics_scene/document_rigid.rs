@@ -621,7 +621,6 @@ impl PhysicsScene {
             .map_err(|_| "level physics query owner is poisoned")?;
         let world = &mut *guard;
         if step == 0 {
-            world.storage.preflight_keyframe_single_body(body)?;
             let component = rigid_pool_mut!(self, handle.class_id)?
                 .get_mut(handle.slot)
                 .ok_or("rigid component slot is absent")?;

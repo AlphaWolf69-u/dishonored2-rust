@@ -34,12 +34,30 @@ pub(crate) fn sound_event(node: &Node) -> Option<&str> {
 }
 
 /// 798e60 applies the same ordered override list to each named entity.
-pub(crate) fn material_change(node: &Node) -> Result<Option<MaterialChange>, String> {
+pub(crate) fn material_change(nodes: &[Node], node: &Node) -> Result<Option<MaterialChange>, String> {
     if node.class != "arkKisculeNodeChangeMaterial" || node.ports.iter().any(|port| {
-        port.kind == "InputVariable" && !port.links.is_empty()
+        port.kind == "InputVariable" && port.name != "m_entity" && !port.links.is_empty()
     }) { return Ok(None); }
     let parameter = |field| atom(&node.params, field).filter(|name| !name.is_empty() && *name != "NULL");
-    let entity = parameter("m_entity").zip(parameter("m_material"));
+    // 798e60 reads m_entity through the variable resolver. A fixed literal
+    // can be resolved here as well as in the runtime, so preparation uses the
+    // same authored placement and never has to scan or acquire it on delivery.
+    let target = match node.ports.iter().find(|port| port.kind == "InputVariable" && port.name == "m_entity")
+        .and_then(|port| port.links.first()).copied()
+    {
+        None => parameter("m_entity"),
+        Some((id, output)) => {
+            let Some(source) = nodes.iter().find(|source| source.id == id) else { return Ok(None); };
+            if source.class != "arkKisculeNodeEntityReference"
+                || !source.ports.iter().any(|point| point.id == output && point.name == "m_value" && point.kind == "OutputVariable")
+                || source.ports.iter().any(|point| matches!(point.kind.as_str(), "InputVariable" | "InputRegular") && !point.links.is_empty())
+            {
+                return Ok(None);
+            }
+            atom(&source.params, "m_value").filter(|name| !name.is_empty() && *name != "NULL")
+        }
+    };
+    let entity = target.zip(parameter("m_material"));
     let references = crate::assets::entities::event_graph::entity_reference_names(&node.params, "m_entities")?;
     let overrides = crate::assets::entities::event_graph::entity_reference_names(&node.params, "m_materials")?;
     Ok(Some(MaterialChange { single: entity.map(|(entity, material)| (entity.to_owned(), material.to_owned())), references, overrides }))
@@ -984,7 +1002,7 @@ impl FxGraphRuntime {
                 true
             }
             "arkKisculeNodeChangeMaterial" if port.name == "ChangeMaterial" => {
-                let change = material_change(node)?.ok_or("material change requires its connected inputs")?;
+                let change = material_change(self.graph_nodes(), node)?.ok_or("material change requires its connected inputs")?;
                 if let Some((entity, material)) = change.single {
                     if let Some(entity) = world.managed_entity(&EntityReference::Named(entity))? {
                         world.request_entity_action(entity, EntityAction::ChangeMaterials(vec![Some(material)]))?;

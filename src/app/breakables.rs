@@ -169,7 +169,14 @@ pub(super) fn update(world: &mut World) -> Result<(), String> {
                         world.resource_scope(|world, mut scene: Mut<super::physics_scene::PhysicsScene>| {
                             child_instigator(world, &mut scene, &live, entity, culprit)
                         })?;
-                        super::model_motion::set_entity_visible(world, &live, entity, true)
+                        let frame = world.resource::<super::physics_scene::PhysicsScene>()
+                            .published_entity_frame(&live, entity)?.pose;
+                        // 7ee0e0 publishes the inherited transform before showing the chunk.
+                        if super::world_models::frame(world, entity).is_some() {
+                            super::world_models::update(world, entity, frame, true)
+                        } else {
+                            super::model_motion::set_entity_visible(world, &live, entity, true)
+                        }
                     })?;
                     super::projected_decals::copy_parent_projection_contexts(world, id, entity)?;
                     super::gameplay_action_diagnostics::destruction::speaker_chunk_released(world, id, entity);

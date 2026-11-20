@@ -1,5 +1,9 @@
 # Optimization opportunities
 
+## Hidden runtime model visibility — 2026-11-21
+
+Prediction before measurement. `WorldModels::publish_poses` will issue zero view queries for hidden models. The removed query count should equal the number of admitted hidden models in the measured frames. Move and Show still consume current transforms. Hidden models contribute zero visible draws and zero texture area requests under both policies. Pose and draw publication remain on the existing owners. The cost reduction should appear in the measured visibility loop, with no claimed change to view fidelity, GPU passes or pose work.
+
 ## Global caster immutable plane validation — 2026-11-18
 
 Prediction before implementation: **7.5% fewer thread cycles in GlobalShadowCasterScratch::gather**, expected range5–10%. The existing passive trace assigns115.24 aggregate CPU ms/s to that function;8.64 CPU ms/s is a model, not an achieved saving or frame-time claim. Investigate a result outside5.25–9.75% before accepting; zero gain requires rejection. The gather already validates every initial active-index list and constructs every reduced list from0..plane_count. Only this proven domain can bypass repeated index validation; public/main-view validation, exact MINPS arithmetic, bounds, NaNs, ordered IDs and cascade masks remain unchanged. No camera/depth cache policy changes.

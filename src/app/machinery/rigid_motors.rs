@@ -28,7 +28,8 @@ pub(super) struct Motor {
 impl Motor {
     pub(super) fn new(assembly: AssemblyRecipe, joint: JointId) -> Result<Self, String> {
         let warmup = crate::platform::console::shared().read().cvars.int("lod_dist_warmup_framecount").unwrap_or(3);
-        let hinge = &assembly.joints[0];
+        let hinge = assembly.joints.iter().find(|joint| joint.motor.is_some())
+            .ok_or("admitted assembly has no motor")?;
         let endpoint = |name: Option<&str>| -> Result<Endpoint, String> {
             let body = assembly.bodies.iter().find(|b| Some(b.entity_id.as_str()) == name)
                 .ok_or("admitted motor missing endpoint recipe")?;

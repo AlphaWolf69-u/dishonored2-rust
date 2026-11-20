@@ -1,8 +1,9 @@
 //! arkCollisionFilter's actual body-pair ignores (093b00) and the admitted
 //! component userdata virtuals consumed by093a40. No shape/entity-equality
 //! shortcut substitutes for an authored self-collision matrix.
-use crate::gameplay::{collision_body::CollisionBody, collision_user_data::CollisionUserData};
-use std::collections::HashMap;
+use crate::{assets::physworld::source::ShapeSource, gameplay::{collision_body::CollisionBody,
+    collision_user_data::CollisionUserData, component_state::entity::ComponentHandle}};
+use std::{collections::HashMap, sync::Arc};
 
 #[derive(Default)]
 pub(crate) struct CollisionPairs {
@@ -10,7 +11,8 @@ pub(crate) struct CollisionPairs {
     ///091b50/091e20 retain the actual per-pair reference count.
     ignored: HashMap<[u32; 2], u32>,
     no_matrix_classes: Vec<i32>,
-    single_body_classes: Vec<i32>,
+    matrix_classes: Vec<i32>,
+    systems: HashMap<u64, (Box<[u32]>, Arc<ShapeSource>)>,
 }
 fn key(first: u32, second: u32) -> [u32; 2] {
     if first & 0x00ff_ffff < second & 0x00ff_ffff {
@@ -34,9 +36,18 @@ impl CollisionPairs {
         }
         let owners = [CollisionUserData::decode(bodies[0].user_data)?.component,
             CollisionUserData::decode(bodies[1].user_data)?.component];
+        if owners[0] == owners[1] && self.matrix_classes.contains(&owners[0].class_id) {
+            let (ids, source) = self.systems.get(&owners[0].packed()).ok_or("missing body self-collision table")?;
+            let a = ids.iter().position(|&id| id == bodies[0].id).ok_or("first system body is stale")?;
+            let b = ids.iter().position(|&id| id == bodies[1].id).ok_or("second system body is stale")?;
+            let matrix = crate::physworld::physics_system::self_collision_rows(&source.bytes)
+                .ok_or("invalid body self-collision table")?;
+            let row = u32::from_le_bytes(matrix[a * 4..a * 4 + 4].try_into().unwrap());
+            return Ok(row & (1 << b) != 0);
+        }
         for component in owners {
             if !self.no_matrix_classes.contains(&component.class_id)
-                && !(owners[0] != owners[1] && self.single_body_classes.contains(&component.class_id)) {
+                && !self.matrix_classes.contains(&component.class_id) {
                 return Err(format!(
                     "collision userdata class {} has no admitted self-collision matrix policy",
                     component.class_id
@@ -98,8 +109,17 @@ impl super::WorldStorage {
         self.collision_pairs.register_without_matrix(class);
     }
 
-    pub(crate) fn register_single_body_collision_class(&mut self, class: i32) {
-        self.collision_pairs.single_body_classes.push(class);
+    pub(crate) fn register_collision_class_with_matrix(&mut self, class: i32) {
+        self.collision_pairs.matrix_classes.push(class);
+    }
+
+    pub(crate) fn register_system_collision_matrix(&mut self, handle: ComponentHandle,
+        bodies: &[u32], source: &Arc<ShapeSource>) {
+        self.collision_pairs.systems.entry(handle.packed()).or_insert_with(|| (bodies.into(), source.clone()));
+    }
+
+    pub(crate) fn retire_system_collision_matrix(&mut self, handle: ComponentHandle) {
+        self.collision_pairs.systems.remove(&handle.packed());
     }
 
     ///851b80/091b50: actual PhysicsBase body batches, including the canonical
