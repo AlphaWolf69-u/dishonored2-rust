@@ -127,7 +127,7 @@ impl ParticleSystems {
     ) -> Result<u32, String> {
         let slots = &mut self.slots;
         let seed = &mut self.seed;
-        let collision = self.collision.as_ref().map(|(map, owners)| (&**map, &**owners));
+        let collision = self.collision.as_ref().map(|(map, owners)| (&**map, owners));
         let spawn_world = &self.collision;
         let moving = &self.moving;
         self.links.update_chain(head, |index| {

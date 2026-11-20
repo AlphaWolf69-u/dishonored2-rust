@@ -619,6 +619,18 @@ impl HavokStageSimulation {
         Ok(())
     }
 
+    pub(crate) fn invalidate_retired_placements(&mut self, active: &[bool]) {
+        if let Some(collisions) = self.collisions.as_mut() {
+            for cached in &mut collisions.cache {
+                if cached.placed_owner.is_some_and(|owner| !active[owner.get() as usize - 1]) {
+                    // fcd1a6 bypasses reuse and the sleeping early-out when
+                    // the previous surface is marked invalid.
+                    cached.flags |= 1;
+                }
+            }
+        }
+    }
+
     /// The physics world's step of this pipeline (140ff4380) for the effects
     /// this port admits, then the post-step callback (1401e63f0).
     pub fn step(&mut self, dt: f32, world_gravity: [f32; 4], level: Option<CollideWorld<'_>>) -> Result<(), String> {

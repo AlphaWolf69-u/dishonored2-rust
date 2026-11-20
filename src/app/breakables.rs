@@ -143,6 +143,15 @@ pub(super) fn update(world: &mut World) -> Result<(), String> {
                             scene.breakable_stop_rigid(&mut live, &mut world.resource_mut::<EntityEvents>(), id)
                         })
                     })?;
+                    // Withdraw the placed collision snapshot when StopRigid is
+                    // accepted, before SpawnFx publishes debris against it.
+                    if world.contains_resource::<super::NavigationWorld>() {
+                        world.resource_scope(|world, mut navigation: Mut<super::NavigationWorld>| {
+                            if let Some((name, _)) = world.resource::<LiveEntities>().get(id) {
+                                navigation.0.set_owner_active(name, false);
+                            }
+                        });
+                    }
                 }
                 Effect::Remove { entity, delay } => super::entity_functions::enqueue_removal(world, entity, delay)?,
                 Effect::RemoveOrGhost { entity, delay } => super::entity_functions::enqueue_remove_or_ghost(world, entity, delay)?,

@@ -49,6 +49,7 @@ pub struct CollisionWorld {
     owner_ids: HashMap<Arc<str>, Vec<u32>>,
     owner_names: Vec<Option<Arc<str>>>,
     owner_active: Vec<bool>,
+    placed_owner_snapshot: std::sync::OnceLock<Arc<[bool]>>,
     ///Host compatibility: actual native rigid admission permanently replaces
     ///the corresponding immutable placed snapshot. Death never resurrects it.
     placed_owner_count: usize,
@@ -359,6 +360,7 @@ impl CollisionWorld {
             owner_ids,
             owner_names,
             owner_active: vec![true; owner_count],
+            placed_owner_snapshot: Default::default(),
             placed_owner_count: owner_count,
             physics_owned: vec![0;owner_count.div_ceil(64)].into_boxed_slice(),
             owner_spans,
@@ -367,7 +369,9 @@ impl CollisionWorld {
 
     /// The shared level map and the owners currently active.
     pub fn map(&self) -> (Arc<CollisionMap>, Arc<[bool]>) {
-        (self.map.clone(), Arc::from(self.owner_active.as_slice()))
+        let active = self.placed_owner_snapshot
+            .get_or_init(|| Arc::from(&self.owner_active[..self.placed_owner_count]));
+        (self.map.clone(), active.clone())
     }
 
     pub fn set_owner_active(&mut self, id: &str, active: bool) -> bool {
@@ -375,7 +379,14 @@ impl CollisionWorld {
             return false;
         };
         for &index in indices {
-            self.owner_active[index as usize] = active;
+            let index = index as usize;
+            if self.owner_active[index] == active {
+                continue;
+            }
+            self.owner_active[index] = active;
+            if index < self.placed_owner_count {
+                self.placed_owner_snapshot.take();
+            }
         }
         true
     }
@@ -840,6 +851,10 @@ mod tests {
 }
 
 impl CollisionMap {
+    pub(crate) fn placed_owner(&self, key: u32) -> Option<u32> {
+        let owner = self.triangles[key as usize].owner;
+        (owner != u32::MAX).then_some(owner)
+    }
     /// The indexed triangles of the cells from `low` to `high`, unfiltered.
     fn cells_into(&self, low: (i32, i32, i32), high: (i32, i32, i32), found: &mut Vec<usize>) {
         match &self.index {

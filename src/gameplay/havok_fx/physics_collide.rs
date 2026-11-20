@@ -72,6 +72,8 @@ pub struct StaticCache {
     pub hit: bool,
     /// The hit's material key (u32::MAX without a hit or material).
     pub key: u32,
+    /// Placement index plus one. Worldspawn triangles need no owner bit.
+    pub placed_owner: Option<std::num::NonZeroU32>,
     pub flags: u32,
 }
 
@@ -133,6 +135,7 @@ pub fn static_ground_truth(
             plane: [0.; 4],
             hit: false,
             key: u32::MAX,
+            placed_owner: None,
             flags: 0,
         };
         collide.static_contacts[index] = Contact::default();
@@ -385,6 +388,7 @@ pub fn static_cached(
             plane: [0.; 4],
             hit: false,
             key: u32::MAX,
+            placed_owner: None,
             flags: entry.flags & 3,
         };
         // hkfxClosestHitCollector (140fe31e0) over the leaf primitives: the
@@ -458,6 +462,8 @@ pub fn static_cached(
             cache[index].plane = [normal.x, normal.y, normal.z, w];
             cache[index].hit = true;
             cache[index].key = world.map.material_index(key);
+            cache[index].placed_owner = world.map.placed_owner(key)
+                .and_then(|owner| std::num::NonZeroU32::new(owner + 1));
             cache[index].radius = radius;
             // A static hit body is never shared (140fce44b).
             cache[index].flags |= 0x20;
