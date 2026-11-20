@@ -448,6 +448,11 @@ fn finish(world: &mut World, pending: &mut Pending) -> Result<(), String> {
         world.resource_scope(|world, live: Mut<crate::gameplay::entity_lifetime::LiveEntities>| {
             model_motion::set_entity_visible(world, &live, pending.entity, false)
         })?;
+        world.resource_scope(|world, mut scene: Mut<physics_scene::PhysicsScene>| {
+            scene.stop_collected_audio(world, pending.entity)
+        })?;
+        // The accepted pickup leaves the rune/charm sensor roster (76e2b0).
+        super::heart::unregister_pickable(world, pending.entity);
         pending.phase = 4;
     }
     Ok(())

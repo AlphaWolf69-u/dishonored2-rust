@@ -45,7 +45,8 @@ enum Command {
     Surface(super::flash_surface_movie::Command),
     Shutdown,
     StartHud { screen: (i32, i32), epoch: u64 },
-    HudTick(f64, bool),
+    HudTick(f64, bool, f32),
+    HudDamage(u64, super::hud_movie::DamageHit, f32),
     HudInteraction(Option<super::hud_movie::Interaction>),
     HudOxygen(Option<super::hud_movie::Oxygen>),
     HudHealth(super::hud_movie::Health),
@@ -87,7 +88,7 @@ enum Event {
     Modal(journal::Event),
     ModalSound(u64, u32),
     HudFrame(u64, Option<FlashFrame>, bool),
-    HudReady(u64, f64, Option<Vec<String>>),
+    HudReady(u64, f64),
     HudFailed(u64, String),
     HudSound(u64, u32),
     HudTasksNotified(u64,Vec<u32>),
@@ -333,7 +334,6 @@ pub struct PauseMenu {
     hud_objectives: Vec<crate::gameplay::gameflow::ObjectiveUpdate>,
     marker_buffer: Option<Vec<super::objective_markers::Marker>>,
     hud_admission: Option<bool>,
-    hud_starting_powers: Option<Vec<String>>,
     hud_interval: f64,
     hud_elapsed: f64,
     hud_phase: f64,
@@ -419,7 +419,7 @@ impl Default for PauseMenu {
             })
             .expect("pause movie thread");
         let hud_timing_since = std::env::var_os("DH2_DEBUG_HUD_TIMING").filter(|value| value == "1").map(|_| std::time::Instant::now());
-        Self { commands, events, textures, texture_wait, worker: Some(worker), open: false, cursor_restore: HashMap::new(), cursor_ui_open: false, modal: Default::default(), ready: false, prepared_for: None, debug_opened: false, debug_step: 0, debug_frames: (0, 0.0, None), hud_started: false, hud_epoch: 0, hud_in_flight: false, hud_in_flight_force: false, hud_in_flight_before_ready: false, hud_failed: false, power_wheel_open: false, hud_interaction: None, hud_oxygen: None, hud_health: None, hud_mana: None, hud_equipment: None, hud_shortcuts: (0, false), hud_notifications: Mutex::new(Default::default()), hud_objectives: Vec::new(), marker_buffer: Some(Vec::new()), hud_admission: None, hud_starting_powers: None, hud_interval: 0.0, hud_elapsed: 0.0, hud_phase: 0.0, hud_force: true, hud_timing_since, hud_dispatches: 0, hud_acks: 0, hud_waits: 0, hud_wait_time: std::time::Duration::ZERO }
+        Self { commands, events, textures, texture_wait, worker: Some(worker), open: false, cursor_restore: HashMap::new(), cursor_ui_open: false, modal: Default::default(), ready: false, prepared_for: None, debug_opened: false, debug_step: 0, debug_frames: (0, 0.0, None), hud_started: false, hud_epoch: 0, hud_in_flight: false, hud_in_flight_force: false, hud_in_flight_before_ready: false, hud_failed: false, power_wheel_open: false, hud_interaction: None, hud_oxygen: None, hud_health: None, hud_mana: None, hud_equipment: None, hud_shortcuts: (0, false), hud_notifications: Mutex::new(Default::default()), hud_objectives: Vec::new(), marker_buffer: Some(Vec::new()), hud_admission: None, hud_interval: 0.0, hud_elapsed: 0.0, hud_phase: 0.0, hud_force: true, hud_timing_since, hud_dispatches: 0, hud_acks: 0, hud_waits: 0, hud_wait_time: std::time::Duration::ZERO }
     }
 }
 
@@ -522,7 +522,6 @@ impl PauseMenu {
         self.hud_shortcuts = (0, false);
         self.hud_objectives.clear();
         self.hud_admission = None;
-        self.hud_starting_powers = None;
         self.hud_interval = 0.0;
         self.marker_buffer=Some(Vec::new());
         self.hud_elapsed = 0.0;
@@ -668,7 +667,7 @@ fn batch(inbox: &Receiver<Command>) -> Option<Vec<Command>> {
         match command {
             Command::StartHud { .. } | Command::EndHud => {
                 // Discard stale pending HUD frames at a movie lifetime boundary.
-                out.retain(|queued| !matches!(queued, Command::HudTick(_, _)));
+                out.retain(|queued| !matches!(queued, Command::HudTick(..)));
                 out.push(command);
             }
             Command::Tick(dt, sent) => {
@@ -737,11 +736,12 @@ fn run(inbox: Receiver<Command>, outbox: Sender<Event>) {
                     super::hud_movie::HudMovie::load(&catalog, language, screen, generation)
                 });
                 match result {
-                    Ok(movie) => { trace_readable_ui(|| format!("HUD worker ready epoch={epoch} interval={}", movie.interval())); let _ = outbox.send(Event::HudReady(epoch, movie.interval(), movie.starting_powers())); hud = Some(movie); }
+                    Ok(movie) => { trace_readable_ui(|| format!("HUD worker ready epoch={epoch} interval={}", movie.interval())); let _ = outbox.send(Event::HudReady(epoch, movie.interval())); hud = Some(movie); }
                     Err(error) => { let _ = outbox.send(Event::HudFailed(epoch, error)); }
                 }
             }
-            Command::HudTick(dt, force) => if let Some(movie) = hud.as_mut() {
+            Command::HudTick(dt, force, heading) => if let Some(movie) = hud.as_mut() {
+                if let Err(error) = movie.update_damage_feedback(heading) { warn!("HUD damage locator: {error}"); }
                 match movie.frame(dt, force) {
                     Ok((frame, sounds, ticked)) => {
                         for sound in sounds { let _ = outbox.send(Event::HudSound(hud_epoch, sound)); }
@@ -763,6 +763,9 @@ fn run(inbox: Receiver<Command>, outbox: Sender<Event>) {
             },
             Command::HudMana(value) => if let Some(movie) = hud.as_mut() {
                 if let Err(error) = movie.mana(value) { warn!("HUD mana: {error}"); }
+            },
+            Command::HudDamage(epoch, hit, heading) => if let Some(movie) = hud.as_mut().filter(|_| epoch == hud_epoch) {
+                if let Err(error) = movie.damage_hit(hit, heading) { warn!("HUD damage feedback: {error}"); }
             },
             Command::HudEquipment(value) => if let Some(movie) = hud.as_mut() {
                 if let Err(error) = movie.equipment(value) { warn!("HUD equipment: {error}"); }
@@ -1049,12 +1052,13 @@ pub fn update_pause_menu(
     mut screen_fx: Option<ResMut<super::pause_fx::PauseScreenFx>>,
     mut sound_events: MessageWriter<super::audio::SoundEvent>,
     mut image_service: super::resident_images::UiImageService,
-    hud_data: (Option<Res<super::interaction_focus::FocusedInteraction>>, Option<ResMut<super::player::PlayerState>>, Option<ResMut<super::interaction_focus::DiscoveredDocuments>>),
+    hud_data: (Option<Res<super::interaction_focus::FocusedInteraction>>, Option<ResMut<super::player::PlayerState>>,
+        Option<ResMut<super::interaction_focus::DiscoveredDocuments>>, Option<ResMut<super::physics_scene::PhysicsScene>>),
     mut journal_data: journal::Data,
 ) {
     let menu = &mut *menu;
     let (mut keys, mut gamepad) = input_events;
-    let (focused, mut player_state, mut documents) = hud_data;
+    let (focused, mut player_state, mut documents, mut physics_scene) = hud_data;
     let modal_screen = windows.iter().next().map_or((1920,1080), |window| pause_state::screen_size((window.physical_width(),window.physical_height()), (window.physical_width(),window.physical_height())));
     if menu.hud_interval>0.0&&!menu.hud_objectives.is_empty(){
         let updates=std::mem::take(&mut menu.hud_objectives);
@@ -1136,9 +1140,9 @@ pub fn update_pause_menu(
                     let _ = menu.commands.send(Command::HudAdmission(admitted));
                     menu.hud_admission = Some(admitted);
                 }
-                if let (Some(powers), Some(documents)) = (menu.hud_starting_powers.as_ref(), documents.as_ref()) {
+                if let (Some(powers), Some(documents)) = (journal_data.powers.as_deref(), documents.as_deref()) {
                     let (current, maximum, regen_target, extension, suppressed, lock_flags) = player.mana_hud_values();
-                    let has_mark = powers.iter().any(|path| documents.quantity(path) > 0);
+                    let has_mark = powers.has_mark(documents);
                     let mana = super::hud_movie::Mana { current, maximum, regen_target, extension, suppressed, lock_flags, has_mark };
                     if Some(mana) != menu.hud_mana {
                         let _ = menu.commands.send(Command::HudMana(mana));
@@ -1155,7 +1159,16 @@ pub fn update_pause_menu(
             }
             let elapsed = std::mem::take(&mut menu.hud_elapsed);
             let force = std::mem::take(&mut menu.hud_force);
-            match menu.commands.send(Command::HudTick(elapsed, force)) {
+            let heading = player.map_or(0., |player| {
+                let forward = player.physics.axis().x_axis;
+                forward.y.atan2(forward.x)
+            });
+            if let Some(scene) = physics_scene.as_deref_mut() {
+                for hit in std::mem::take(&mut scene.damage_feedback).into_iter().flatten() {
+                    let _ = menu.commands.send(Command::HudDamage(menu.hud_epoch, hit, heading));
+                }
+            }
+            match menu.commands.send(Command::HudTick(elapsed, force, heading)) {
                 Ok(()) => {
                     menu.hud_in_flight = true;
                     menu.hud_in_flight_force = force;
@@ -1382,14 +1395,13 @@ pub fn update_pause_menu(
                 } else if f.is_some() { menu.hud_force = true; }
             }
             Event::HudFrame(_, _, _) => {},
-            Event::HudReady(epoch, interval, powers) if epoch == menu.hud_epoch && menu.hud_started && !super::loading_screen::is_loading(&loading) && interval.is_finite() && interval > 0.0 => {
+            Event::HudReady(epoch, interval) if epoch == menu.hud_epoch && menu.hud_started && !super::loading_screen::is_loading(&loading) && interval.is_finite() && interval > 0.0 => {
                 trace_readable_ui(|| format!("HUD ready accepted epoch={epoch} interval={interval}"));
                 menu.modal.hud_ready();
                 menu.hud_interval = interval;
-                menu.hud_starting_powers = powers;
                 menu.hud_force = true;
             }
-            Event::HudReady(epoch, interval, _) => {
+            Event::HudReady(epoch, interval) => {
                 trace_readable_ui(|| format!("HUD ready rejected epoch={epoch} current={} started={} loading={} interval={interval}", menu.hud_epoch, menu.hud_started, super::loading_screen::is_loading(&loading)));
             },
             Event::HudFailed(epoch, error) if epoch == menu.hud_epoch => {

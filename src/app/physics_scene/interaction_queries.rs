@@ -82,6 +82,10 @@ impl PhysicsScene {
                 self.document_rigid(index).ok().flatten()
                     .and_then(|handle| self.rigid_component(handle).ok())
                     .and_then(|body| body.body()).is_some()
+                    || self.entities[index].components.entries.values().iter().copied()
+                        .filter_map(|packed| ComponentHandle::from_packed(packed).ok())
+                        .any(|handle| handle.class_id == self.classes[62]
+                            && self.animated_bodies.get(handle.slot).is_some_and(|batch| !batch.bodies.is_empty()))
             })
     }
 

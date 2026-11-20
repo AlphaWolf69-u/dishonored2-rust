@@ -437,6 +437,13 @@ pub(super) fn advance(
                 };
                 matrices
             };
+            if let Some(scene) = physics_scene.as_deref_mut() {
+                if let Err(error) = scene.publish_animated_collision(index, &matrices) {
+                    bevy::log::error!("Usable animation collision publication: {error}");
+                    exit.write(bevy::app::AppExit::error());
+                    return;
+                }
+            }
             if slot.physics_owned {
                 slot.animation_pose = Some(matrices);
             } else {

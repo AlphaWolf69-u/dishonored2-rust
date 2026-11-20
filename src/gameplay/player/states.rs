@@ -57,6 +57,7 @@ impl StateId {
     pub const USE_HEART: Self = Self(67);
     pub const PLAY_HEART_BARK: Self = Self(66);
     pub const USE_WINDBLAST: Self = Self(71);
+    pub const STUN: Self = Self(14);
     pub const DEAD: Self = Self(15);
     pub const LEANING: Self = Self(18);
     pub const GRAPPLE: Self = Self(27);
@@ -488,6 +489,7 @@ pub enum Kind {
     UsePower(Arc<super::power_states::UsePowerDecl>),
     Blinking,
     Grapple(Arc<super::grapple::Decl>),
+    Stun,
     Dead(DrowningDeathDecl),
 }
 
@@ -538,6 +540,12 @@ impl StateDecl {
                 (StateId::CANCEL_ACTION,0.)
             }
             Kind::Running => (StateId::RUNNING, 0.0),
+            Kind::Stun => {
+                // 870510 starts with the navigation declaration's defaults.
+                flags.body_parts |= 7;
+                flags.locked_body_parts |= 7;
+                (StateId::STUN, 0.)
+            }
             Kind::Sneaking => (StateId::SNEAKING, 0.0),
             Kind::Sprinting(_) => (StateId::SPRINTING, 0.0),
             Kind::Sliding(_) => {
@@ -1180,6 +1188,7 @@ pub struct State {
     vault: VaultRun,
     swimming_dive: (Vec3, f32),
     death_timer: f32,
+    stun_remaining: f32,
     undraw_elapsed: f32,
     draw_pending: StateId,
     death_transition_pending: bool,
@@ -1223,6 +1232,7 @@ pub struct StateMachine {
     rules: HashMap<(StateId, StateId), Rule>,
     default_state: StateId,
     pending_sounds: Vec<u32>,
+    pending_stun: Option<super::hit_reaction::Stun>,
     ///Source state-machine+2f0, maintained by actual activation/exit only.
     cancelable_count:i32,
     read_note: super::read_note::Runtime,
@@ -1264,7 +1274,7 @@ fn lerp(a: f32, b: f32, t: f32) -> f32 {
 
 impl StateMachine {
     pub fn empty() -> Self {
-        Self { states: Vec::new(), active: Vec::new(), queue: Vec::new(), rules: HashMap::new(), default_state: StateId::RUNNING, pending_sounds: Vec::new(), cancelable_count:0, read_note: Default::default(), wheel_movie_ready:false,wheel_logic_active:false,wheel_requested:false, world_pickup: Default::default(), grapple_catch:Default::default(), slash_rules: None,
+        Self { states: Vec::new(), active: Vec::new(), queue: Vec::new(), rules: HashMap::new(), default_state: StateId::RUNNING, pending_sounds: Vec::new(), pending_stun: None, cancelable_count:0, read_note: Default::default(), wheel_movie_ready:false,wheel_logic_active:false,wheel_requested:false, world_pickup: Default::default(), grapple_catch:Default::default(), slash_rules: None,
             recoil_interrupt_diagnostic:matches!(std::env::var("DH2_DEBUG_ACTION_SCENARIO").as_deref(),Ok("world-power"|"world-power-poke")).then_some((0,0,0,false)) }
     }
 
@@ -1331,6 +1341,7 @@ impl StateMachine {
                 vault: VaultRun::default(),
                 swimming_dive: (Vec3::ZERO, 0.0),
                 death_timer: 0.0,
+                stun_remaining: 0.0,
                 undraw_elapsed: 0.0,
                 draw_pending: StateId::NULL,
                 death_transition_pending: false,
@@ -1376,7 +1387,7 @@ impl StateMachine {
                 }
             }
         }
-        Self { states, active: Vec::new(), queue: Vec::new(), rules, default_state, pending_sounds: Vec::new(), cancelable_count:0, read_note: Default::default(), wheel_movie_ready:false,wheel_logic_active:false,wheel_requested:false, world_pickup: Default::default(), grapple_catch:Default::default(), slash_rules: None,
+        Self { states, active: Vec::new(), queue: Vec::new(), rules, default_state, pending_sounds: Vec::new(), pending_stun: None, cancelable_count:0, read_note: Default::default(), wheel_movie_ready:false,wheel_logic_active:false,wheel_requested:false, world_pickup: Default::default(), grapple_catch:Default::default(), slash_rules: None,
             recoil_interrupt_diagnostic:matches!(std::env::var("DH2_DEBUG_ACTION_SCENARIO").as_deref(),Ok("world-power"|"world-power-poke")).then_some((0,0,0,false)) }
     }
 
@@ -1551,6 +1562,16 @@ impl StateMachine {
 
     pub fn request(&mut self, id: StateId) {
         self.queue.push(Command::Request(id));
+    }
+
+    pub(super) fn running_for_hit_reaction(&self) -> bool {
+        self.is_active(StateId::RUNNING)
+            || self.queue.contains(&Command::Request(StateId::RUNNING))
+    }
+
+    pub(super) fn request_stun(&mut self, stun: super::hit_reaction::Stun) {
+        if self.state(StateId::STUN).is_none() { return; }
+        if self.pending_stun.replace(stun).is_none() { self.request(StateId::STUN); }
     }
     /// 140803280's current-mode gate for the parameterized Blink request.
     /// Its target/shape payload supplies CanActivate; other queued requests
@@ -1727,6 +1748,7 @@ impl StateMachine {
             Kind::Swimming(_) => navigation,
             Kind::SwimMantle => !frame.underwater && frame.mantle_sensor.can_mantle(),
             Kind::Dead(_) => true,
+            Kind::Stun => self.pending_stun.is_some(),
             // FUN_14085d9a0: the base body-part test passes with no parts.
             Kind::Leaning(_) => physics.near_ground(),
             // FUN_14085b2e0 (swimming is not ported).
@@ -1775,8 +1797,8 @@ impl StateMachine {
 
     /// The installed scene at `path` started on the player (FUN_1408549c0);
     /// 0 when it is missing or fails to start.
-    fn play(path: Option<&String>, rate: f32, parts: u8, frame: &mut Frame) -> u32 {
-        let Some(path) = path else { return 0 };
+    fn play<T: AsRef<str>>(path: Option<&T>, rate: f32, parts: u8, frame: &mut Frame) -> u32 {
+        let Some(path) = path.map(AsRef::as_ref) else { return 0 };
         let Some(scene) = frame.scenes.get(path) else {
             eprintln!("Midnight scene {path} was not loaded");
             frame.midnight.last_start_error = Some(format!("{path}: scene not loaded"));
@@ -2435,6 +2457,7 @@ impl StateMachine {
             }
             self.activate(index, speed, frame);
         }
+        self.pending_stun = None;
         if read_note_requested { self.read_note.reject(); }
         if loot_requested && !self.is_active(StateId::LOOT_OBJECT) { self.world_pickup.reject(); }
         if grab_requested {
@@ -2565,6 +2588,17 @@ impl StateMachine {
             *frame.desired_legs += 1;
         }
         match &decl.kind {
+            Kind::Stun => {
+                // 870470 starts the authored directional scene, then posts
+                // an equipment change to both hands.
+                if let Some(stun) = self.pending_stun.take() {
+                    self.states[index].stun_remaining = stun.remaining;
+                    self.states[index].midnight = Self::play(stun.scene.as_ref(), 1., 7, frame);
+                    self.request_equipment_left(0x81, decl.id);
+                    self.request_equipment_right(0x81, decl.id);
+                }
+                return;
+            }
             Kind::CancelAction(action)=>{
                 if self.states[index].cancel_action.activate(action,false)==super::combat::ActionStep::Execute {
                     let handle=Self::play(action.midnight.as_ref(),1.,decl.flags.body_parts,frame);
@@ -2962,7 +2996,7 @@ impl StateMachine {
                 self.states[index].swimming_dive = (direction, impulse);
             }
             // Activated above, without the navigation base.
-            Kind::Leaning(_) | Kind::CatFall(_) | Kind::Mantle(_) | Kind::Vault(_) | Kind::SwimMantle | Kind::ReadNote | Kind::PowerWheel | Kind::UseHeart(_) | Kind::PlayHeartBark(_) | Kind::UsePower(_) | Kind::Blinking | Kind::Grapple(_) | Kind::Dead(_)
+            Kind::Leaning(_) | Kind::CatFall(_) | Kind::Mantle(_) | Kind::Vault(_) | Kind::SwimMantle | Kind::ReadNote | Kind::PowerWheel | Kind::UseHeart(_) | Kind::PlayHeartBark(_) | Kind::UsePower(_) | Kind::Blinking | Kind::Grapple(_) | Kind::Stun | Kind::Dead(_)
                 | Kind::FireWeapon(_) | Kind::ThrowWeapon | Kind::Recoil(_) | Kind::CancelFireWeapon | Kind::RequestReloadWeapon | Kind::ReloadWeapon
                 | Kind::EquipChange(_) | Kind::DrawEquipment(_) | Kind::Undraw(_) | Kind::Slash(_) | Kind::Block(_) | Kind::LootObject(_) | Kind::GrabObject(_) | Kind::HoldObject(_) | Kind::ReleaseObject(_) | Kind::GrappleCatch(_) | Kind::CancelAction(_) => {}
         }
@@ -3554,6 +3588,22 @@ impl StateMachine {
                 if let Some(next) = super::power_states::update_blink(frame) {
                     self.quit(id);
                     self.finish_blink_navigation(next, frame);
+                }
+            }
+            Kind::Stun => {
+                // 870ce0 suppresses input motion during the stun and leaves
+                // after the scene and both equipment changes have completed.
+                frame.requests.push_linear(0, Vec3::ZERO);
+                frame.requests.push_angular(0, Vec3::ZERO);
+                let state = &mut self.states[index];
+                if state.stun_remaining > 0. {
+                    state.stun_remaining -= frame.dt;
+                } else if frame.midnight.finished(state.midnight)
+                    && !self.is_active(StateId::EQUIP_LEFT) && !self.is_active(StateId::EQUIP_RIGHT) {
+                    self.quit(id);
+                    self.request(StateId::RUNNING);
+                    self.request_equipment_left(0x46, id);
+                    self.request_equipment_right(0x46, id);
                 }
             }
             Kind::Dead(dead) => {

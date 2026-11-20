@@ -125,6 +125,10 @@ impl FxSimulation {
         self.world_particles.set_spawner(spawner);
     }
 
+    pub(crate) fn set_player_definition(&mut self, definition: std::sync::Arc<str>) {
+        self.world_particles.set_player_definition(definition);
+    }
+
     pub(crate) fn prepare_entity_graphs(&mut self,
         definitions: &super::world_effects::WorldEffectDefinitions,
         sources: &crate::rendering::particles::world_sources::WorldFxSources,

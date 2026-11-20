@@ -122,6 +122,7 @@ impl WorldEffectDefinition {
 pub struct WorldFxSources {
     pub effects: HashMap<String, Result<Arc<WorldEffectDefinition>, String>>,
     pub declarations: Arc<crate::assets::entities::effects::declarations::FxDeclarations>,
+    pub(crate) graph_sounds: Arc<HashMap<String, Result<Arc<crate::assets::wwise::SoundEventDeclaration>, String>>>,
     /// Heap payload previously retained for unsupported-family syntax, and its
     /// compact replacement. Excludes allocator bookkeeping in both figures.
     pub deferred_syntax_bytes: usize,
@@ -204,6 +205,7 @@ impl WorldFxSources {
         Self {
             effects,
             declarations: base.declarations.clone(),
+            graph_sounds: base.graph_sounds.clone(),
             deferred_syntax_bytes: base.deferred_syntax_bytes,
             deferred_admission_bytes: base.deferred_admission_bytes,
         }
@@ -359,6 +361,7 @@ impl WorldFxSources {
             .flat_map(|s| [&s.start, &s.stop])
             .filter_map(|e| e.as_ref())
             .map(|e| e.declaration.id)
+            .chain(self.graph_sounds.values().filter_map(|event| event.as_ref().ok()).map(|event| event.id))
     }
 
     pub fn load(
@@ -411,6 +414,7 @@ impl WorldFxSources {
         // Preserve graph/node order for preparation and share declaration and
         // material storage across all node references to the same FX resource.
         let mut names = Vec::new();
+        let mut graph_sounds = HashMap::new();
         for graph in graphs.iter().chain(
             result
                 .declarations
@@ -418,6 +422,12 @@ impl WorldFxSources {
                 .iter()
                 .filter_map(|declaration| declaration.as_ref().ok()),
         ) {
+            for event in graph.nodes.iter().filter_map(crate::gameplay::effects::graph::sound_event) {
+                graph_sounds.entry(event.to_owned()).or_insert_with(|| {
+                    crate::assets::fx::SoundEventAsset { delay: [0.; 2], event: Some(event.to_owned()) }
+                        .resolve(catalog).and_then(|declaration| declaration.ok_or_else(|| format!("graph sound {event} is absent")))
+                });
+            }
             names.extend(graph.nodes.iter().filter_map(|node| {
                 graph
                     .effects
@@ -425,6 +435,7 @@ impl WorldFxSources {
                     .and_then(|parameters| parameters.effect.clone())
             }));
         }
+        result.graph_sounds = Arc::new(graph_sounds);
         for actor in actors {
             match &actor.parameters {
                 Ok(parameters) => {

@@ -75,6 +75,7 @@ mod entity_removal;
 pub(super) mod explosions;
 pub(super) mod explosion_effects;
 mod interaction_components;
+mod animated_collision;
 mod usable_static;
 mod constraint;
 mod constraint_removal;
@@ -151,8 +152,8 @@ pub(super) struct PhysicsScene {
     world: Arc<RwLock<LevelPointQueries>>,
     types: Arc<ComponentTypes>,
     grapple_dependency_ranges:[Option<[i32;2]>;5],
-    factories: [u32; 62],
-    classes: [i32; 62],
+    factories: [u32; 63],
+    classes: [i32; 63],
     entities: Vec<PhysicsEntity>,
     free_entities: Vec<usize>,
     shared_indices: HashMap<crate::gameplay::entity_lifetime::EntityId, usize>,
@@ -243,6 +244,9 @@ pub(super) struct PhysicsScene {
     damage_zone_effects: HashMap<(u64, u32), damage_zone::FxState>,
     projectiles: ComponentPool<super::projectiles::Component>,
     level_bodies: ComponentPool<level_bodies::PhysicsWorldComponent>,
+    animated_bodies: ComponentPool<level_bodies::PhysicsWorldComponent>,
+    animated_collision: HashMap<usize, ComponentHandle>,
+    pub(super) damage_feedback: [Option<super::hud_movie::DamageHit>; 10],
     animations: ComponentPool<runtime_animation::AnimBaseComponent>,
     animation_audio_pending: bool,
     free_rigid_movement: Vec<usize>,
@@ -570,6 +574,7 @@ impl PhysicsScene {
             factory(b"arkCpntConstraint")?,
             factory(b"arkCpntWhaleOilTank")?,
             factory(b"arkCpntPickable_BoneCharm")?,
+            factory(b"arkCpntPhysicsSystem")?,
         ];
         let names = types
             .classes()
@@ -599,7 +604,7 @@ impl PhysicsScene {
         let grapple_dependency_ranges=[interactable_range?,navigation_range?,movable_range?,reaction_range?,evolved_range?];
         let trigger_range = entity_range(b"arkTrigger")?;
         let area_range = entity_range(b"arkAreaVolume")?;
-        let mut classes = [0; 62];
+        let mut classes = [0; 63];
         for i in 0..factories.len() {
             classes[i] = hierarchy.type_id(types.factory(factories[i])?.class)?;
         }
@@ -682,6 +687,9 @@ impl PhysicsScene {
         for index in [0, 8, 12, 14] {
             world.register_collision_class_without_matrix(classes[index]);
         }
+        // 76abc0 -> 768fe0 constructs a matrix-bearing userdata owner for
+        // each system. The placed component bridge admits one body per owner.
+        world.register_single_body_collision_class(classes[62]);
         world.initialize_game_timespaces()?;
         let faction_session =
             crate::gameplay::faction_registry::SessionFactionRegistry::acquire(catalog)?;
@@ -786,6 +794,9 @@ impl PhysicsScene {
             throwables: types.create_pool(factories[12], &cvars.cvars)?,
             projectiles: types.create_pool(factories[13], &cvars.cvars)?,
             level_bodies: types.create_pool(factories[14], &cvars.cvars)?,
+            animated_bodies: types.create_pool(factories[62], &cvars.cvars)?,
+            animated_collision: HashMap::new(),
+            damage_feedback: [None; 10],
             animations: types.create_pool(factories[15], &cvars.cvars)?,
             animation_audio_pending: false,
             free_rigid_movement: Vec::new(),
@@ -1122,6 +1133,7 @@ impl PhysicsScene {
                     return Err("placed scene managed identity has multiple actual headers".into());
                 }
             }
+            scene.prepare_animated_collision(catalog, document, models, texts, live, &mut registry)?;
             scene.admit_placed_constraints(catalog, document, models,
                 constraint_admission, live, &mut registry)?;
             // 8aa107/8aa152 finish the entity reflection/Spawn pass before the
@@ -1533,6 +1545,8 @@ impl ComponentLifecycleWorld for PhysicsScene {
             self.projectiles.get(handle.slot).map(|v| &v.owner)
         } else if handle.class_id == self.classes[14] {
             self.level_bodies.get(handle.slot).map(|v| &v.owner)
+        } else if handle.class_id == self.classes[62] {
+            self.animated_bodies.get(handle.slot).map(|v| &v.owner)
         } else if handle.class_id == self.classes[15] {
             self.animations.get(handle.slot).map(|v| &v.owner)
         } else if handle.class_id == self.classes[16] {
@@ -1620,6 +1634,8 @@ impl ComponentLifecycleWorld for PhysicsScene {
             self.projectiles.get_mut(handle.slot).map(|v| &mut v.owner)
         } else if handle.class_id == self.classes[14] {
             self.level_bodies.get_mut(handle.slot).map(|v| &mut v.owner)
+        } else if handle.class_id == self.classes[62] {
+            self.animated_bodies.get_mut(handle.slot).map(|v| &mut v.owner)
         } else if handle.class_id == self.classes[15] {
             self.animations.get_mut(handle.slot).map(|v| &mut v.owner)
         } else if handle.class_id == self.classes[16] {
@@ -1938,6 +1954,8 @@ impl ComponentLifecycleWorld for PhysicsScene {
                     self.projectiles.schedule(handle.slot)?;
                 } else if handle.class_id == self.classes[14] {
                     self.level_bodies.schedule(handle.slot)?;
+                } else if handle.class_id == self.classes[62] {
+                    self.animated_bodies.schedule(handle.slot)?;
                 } else if handle.class_id == self.classes[15] {
                     self.animations.schedule(handle.slot)?;
                 } else if handle.class_id == self.classes[16] {

@@ -59,6 +59,7 @@ pub struct FxGraphInstances {
     story_root: Option<u64>,
     story_listeners: HashMap<String,Vec<(u64,u32)>>,
     spawner: Option<Arc<super::spawner::EntitySpawner>>,
+    player_definition: Option<Arc<str>>,
 }
 impl Index<usize> for FxGraphInstances {
     type Output = Option<FxGraphRuntime>;
@@ -256,6 +257,12 @@ impl FxGraphInstances {
         for runtime in self.runtimes.iter_mut().flatten() {runtime.set_gameflow(Some(mailbox.clone()));}
         self.gameflow=Some(mailbox);
     }
+    pub(crate) fn set_player_definition(&mut self, definition: Arc<str>) {
+        for runtime in self.runtimes.iter_mut().flatten() {
+            runtime.player_definition = Some(definition.clone());
+        }
+        self.player_definition = Some(definition);
+    }
 
     /// Runtime references versus distinct immutable definitions (diagnostics).
     pub fn definition_counts(&self) -> (usize, usize) {
@@ -305,13 +312,15 @@ impl FxGraphInstances {
         runtime.set_owner(owner.clone());
         runtime.set_gameflow(self.gameflow.clone());
         runtime.set_spawner(self.spawner.clone());
+        runtime.player_definition = self.player_definition.clone();
         runtime.random_owner = Some(Arc::clone(random));
         let effectful = runtime.definition().nodes.iter().any(|node|
-            matches!(node.class.as_str(), "arkKisculeNodeFx" | "arkKisculeNodeEntityFx") || gameflow_action(&node.class) || usable_action(node, runtime.definition())
-                || super::story_flags::kind(&node.class).is_some());
+            matches!(node.class.as_str(), "arkKisculeNodeFx" | "arkKisculeNodeEntityFx" | "arkKisculeNodeChangeMaterial") || gameflow_action(&node.class) || usable_action(node, runtime.definition())
+                || super::story_flags::kind(&node.class).is_some() || super::graph::sound_event(node).is_some());
         let mut targets = runtime.definition().nodes.iter().filter(|node|
-            all_nodes || node.class == "arkKisculeNodeEntityFx" || gameflow_action(&node.class) || usable_action(node, runtime.definition())
+            all_nodes || matches!(node.class.as_str(), "arkKisculeNodeEntityFx" | "arkKisculeNodeChangeMaterial") || gameflow_action(&node.class) || usable_action(node, runtime.definition())
                 || super::story_flags::kind(&node.class).is_some()
+                || super::graph::sound_event(node).is_some()
                 || (parent.is_some() && node.class == "arkKisculeNodeDeclExit"))
             .map(|node| node.id).collect::<Vec<_>>();
 

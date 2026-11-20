@@ -80,6 +80,7 @@ fn synthetic_shape(id: u32) -> ConvexPolytope {
         faces,
         indices,
         radius: 0.,
+        capsule_endpoints: None,
         connectivity: Some(PolytopeConnectivity {
             vertex_edges: anchors.into_iter().map(Option::unwrap).collect(),
             face_links: links,

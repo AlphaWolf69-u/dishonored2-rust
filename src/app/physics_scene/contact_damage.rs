@@ -106,7 +106,7 @@ impl PhysicsScene {
                 params.hit_direction = -axis.x_axis;
                 params.attacker = Some(target);
                 params.inflictor = Some(source_id);
-                player.receive_contact_damage(&params, &source.damage);
+                player.receive_declared_damage(&params, &source.damage);
             }
             Ok(())
         })();

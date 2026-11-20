@@ -756,7 +756,7 @@ impl ComponentLifecycleWorld for Startup<'_> {
                 self.scene.initialize_breakable(handle)
             } else if handle.class_id == self.scene.classes[13] {
                 self.scene.initialize_projectile(handle)
-            } else if handle.class_id == self.scene.classes[14] {
+            } else if handle.class_id == self.scene.classes[14] || handle.class_id == self.scene.classes[62] {
                 self.scene.initialize_level_bodies(handle, registry)
             } else if handle.class_id == self.scene.classes[15] {
                 self.scene.initialize_animation(handle)
@@ -1029,6 +1029,8 @@ impl PhysicsScene {
             membership!(self.projectiles)
         } else if handle.class_id == self.classes[14] {
             membership!(self.level_bodies)
+        } else if handle.class_id == self.classes[62] {
+            membership!(self.animated_bodies)
         } else if handle.class_id == self.classes[15] {
             membership!(self.animations)
         } else if handle.class_id == self.classes[16] {
@@ -1171,7 +1173,8 @@ impl PhysicsScene {
             .map_err(|_| "level physics query owner is poisoned")?;
         let world = &mut *guard;
         scene_publication_events!(self, registry, events);
-        self.level_bodies
+        let pool = if handle.class_id == self.classes[14] { &mut self.level_bodies } else { &mut self.animated_bodies };
+        pool
             .get_mut(handle.slot)
             .ok_or("PhysicsWorld component absent")?
             .initialize(handle, &mut world.storage, &mut world.geometry, &mut events)

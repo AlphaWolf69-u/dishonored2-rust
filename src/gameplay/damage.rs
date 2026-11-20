@@ -401,6 +401,7 @@ impl DoorContext {
 #[derive(Clone, Copy, Debug)]
 pub struct Parameters {
     pub amount: f32,
+    pub declaration_maximum: f32,
     pub damage_type: DamageType,
     ///Original source declaration+60 provenance for HealthDoor39eed0. This
     ///survives request-local damage-type overrides just as param2[0] does.
@@ -423,6 +424,7 @@ impl Parameters {
     pub fn from_declaration(declaration: &crate::assets::damage::Declaration) -> Self {
         Self {
             amount: declaration.maximum,
+            declaration_maximum: declaration.maximum,
             damage_type: declaration.damage_type,
             declaration_focus_blink_attack:declaration.damage_type.0&0x40000000000!=0,
             hit_direction: Vec3::ZERO,

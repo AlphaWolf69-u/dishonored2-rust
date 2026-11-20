@@ -28,9 +28,13 @@ impl PhysicsScene {
         let query = &mut *guard;
         let scene = self;
         scene_publication_events!(scene, registry, publication, events);
-        scene.level_bodies.get_mut(handle.slot)
-            .ok_or("PhysicsWorld retiring payload absent")?
-            .retire(&mut query.storage, &mut query.geometry, &mut publication)
+        let pool = if handle.class_id == scene.classes[14] { &mut scene.level_bodies } else { &mut scene.animated_bodies };
+        let component = pool.get_mut(handle.slot).ok_or("retiring body batch absent")?;
+        component.retire(&mut query.storage, &mut query.geometry, &mut publication)?;
+        if let Some((placement, _)) = component.animation.take() {
+            scene.animated_collision.remove(&placement);
+        }
+        Ok(())
     }
 
     ///7bf3e0 selects the graph through gameLocal's actual worldspawn pointer.
@@ -189,6 +193,7 @@ pub(super) struct PhysicsWorldComponent {
     /// 852100's +40 remap table, retained by each +10 collision-data owner.
     pub materials: Arc<[u16]>,
     pub bodies: Vec<u32>,
+    pub animation: Option<(usize, Arc<[crate::physworld::physics_system::RagdollEntry]>)>,
     shapes: Vec<usize>,
     creation: Vec<BodyInfo>,
     initialized_bodies: usize,
@@ -219,13 +224,18 @@ impl PhysicsWorldComponent {
         if creation.iter().any(|body| body.motion_type != 0) {
             return Err("level physworld contains a non-static body creation request".into());
         }
+        Ok(Self::from_creation(path, source, materials, creation))
+    }
+
+    pub(super) fn from_creation(path: String, source: Arc<ShapeSource>, materials: Vec<u16>, creation: Vec<BodyInfo>) -> Self {
         let count = creation.len();
-        Ok(Self {
+        Self {
             owner: Default::default(),
             source: Some(source),
             path,
             materials: materials.into(),
             bodies: Vec::with_capacity(count),
+            animation: None,
             shapes: Vec::with_capacity(count),
             creation,
             initialized_bodies: 0,
@@ -235,23 +245,10 @@ impl PhysicsWorldComponent {
             published: false,
             destroyed: false,
             retired_shapes: 0,
-        })
+        }
     }
-    pub(super) fn initialize<E: PublicationEvents + BodyCreationCallbacks>(
-        &mut self,
-        handle: ComponentHandle,
-        world: &mut WorldStorage,
-        geometry: &mut TriggerAssets,
-        events: &mut E,
-    ) -> Result<(), String> {
-        if self.destroyed {
-            return Err("level physics component is retired".into());
-        }
+    pub(super) fn register_shapes(&mut self, geometry: &mut TriggerAssets) -> Result<(), String> {
         let source = self.source.as_ref().ok_or("level physics source absent")?;
-        if self.creation_owner.is_some_and(|owner| owner != handle) {
-            return Err("level physics initialization belongs to another component".into());
-        }
-        self.creation_owner = Some(handle);
         // All fallible allocation happens before body admission. The cursor
         // keeps prior real IDs after callbacks fail, so retry never duplicates
         // a published body or its source reference.
@@ -266,6 +263,30 @@ impl PhysicsWorldComponent {
             self.shapes.push(shape);
             self.registered += 1;
         }
+        Ok(())
+    }
+
+    pub(super) fn reject_shapes(&mut self, geometry: &mut TriggerAssets) -> Result<(), String> {
+        if !self.bodies.is_empty() || self.creation_entered {
+            return Err("cannot reject prepared geometry after body creation".into());
+        }
+        for shape in self.shapes.drain(..) { geometry.retire_world_shape(shape)?; }
+        Ok(())
+    }
+
+    pub(super) fn initialize<E: PublicationEvents + BodyCreationCallbacks>(
+        &mut self,
+        handle: ComponentHandle,
+        world: &mut WorldStorage,
+        geometry: &mut TriggerAssets,
+        events: &mut E,
+    ) -> Result<(), String> {
+        if self.destroyed { return Err("level physics component is retired".into()); }
+        if self.creation_owner.is_some_and(|owner| owner != handle) {
+            return Err("level physics initialization belongs to another component".into());
+        }
+        self.creation_owner = Some(handle);
+        self.register_shapes(geometry)?;
         while self.initialized_bodies < self.creation.len() {
             let index = self.initialized_bodies;
             if index == self.bodies.len() {
@@ -286,7 +307,9 @@ impl PhysicsWorldComponent {
             }
             // Keep the body recorded for rollback, and retry its registration
             // before advancing if the material table could not be attached.
-            world.register_body_materials(self.bodies[index], self.materials.clone())?;
+            if !self.materials.is_empty() {
+                world.register_body_materials(self.bodies[index], self.materials.clone())?;
+            }
             self.initialized_bodies += 1;
         }
         if !self.published {

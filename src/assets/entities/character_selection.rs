@@ -145,7 +145,7 @@ impl Projection<'_> {
 /// projection and source leases die here; the surviving document is the sole
 /// input to placements, interaction/collision admission and FX preparation.
 pub fn prune(catalog: &Catalog, document: &mut Document, character: &str) -> Result<Vec<String>, String> {
-    let mut projection = Projection { catalog, player: format!("models/characters/player/{character}/body.def"),
+    let mut projection = Projection { catalog, player: super::player::body_definition(character),
         active_declarations: HashSet::new(), removed: HashMap::new() };
     for entity in document.definitions.iter().filter(|d| d.kind == "entity") {
         let fields = child(child(&entity.fields, "edit"), "m_kiscule");

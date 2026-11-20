@@ -850,11 +850,10 @@ impl Host<'_> {
             if body & 0x00ff_ffff != 0x00ff_ffff {
                 bodies.push(body);
             }
-        } else if include_world && handle.class_id == self.scene.classes[14] {
+        } else if handle.class_id == self.scene.classes[62] || (include_world && handle.class_id == self.scene.classes[14]) {
+            let pool = if handle.class_id == self.scene.classes[14] { &self.scene.level_bodies } else { &self.scene.animated_bodies };
             bodies.extend_from_slice(
-                &self
-                    .scene
-                    .level_bodies
+                &pool
                     .get(handle.slot)
                     .ok_or("retiring PhysicsWorld payload absent")?
                     .bodies,
@@ -1350,6 +1349,13 @@ impl ComponentReleaseWorld for Host<'_> {
         handle: ComponentHandle,
         registry: &mut ComponentRegistry,
     ) -> Result<ReleaseStatus, String> {
+        // 7ecc90 follows the accepted break callbacks. Host commands can be
+        // created by the message pump inside this same release pass, so keep
+        // the component alive until the outer gameplay owner acknowledges them.
+        if handle.class_id == self.scene.classes[11]
+            && self.scene.breakables.get(handle.slot).is_some_and(|component| component.runtime.pending().is_some()) {
+            return Ok(ReleaseStatus::Pending);
+        }
         //708620 returns actual objects even without a preceding709020 Stop
         //(initialized hidden cue pools). Await the real backend return.
         if !self.consumer_objects_retired(handle)? {
@@ -1420,7 +1426,7 @@ impl ComponentReleaseWorld for Host<'_> {
         if handle.class_id == self.scene.classes[15] {
             self.scene.retire_animation(handle)?;
         }
-        if handle.class_id == self.scene.classes[14] {
+        if handle.class_id == self.scene.classes[14] || handle.class_id == self.scene.classes[62] {
             self.scene.retire_level_bodies(handle, registry, self.events)?;
         }
         if handle.class_id == self.scene.classes[11] {
@@ -1648,9 +1654,9 @@ impl ComponentReleaseWorld for Host<'_> {
                     .get_mut(handle.slot)
                     .ok_or("Projectile shutdown payload absent")?,
             )
-        } else if handle.class_id == scene.classes[14] {
-            let component = scene
-                .level_bodies
+        } else if handle.class_id == scene.classes[14] || handle.class_id == scene.classes[62] {
+            let pool = if handle.class_id == scene.classes[14] { &mut scene.level_bodies } else { &mut scene.animated_bodies };
+            let component = pool
                 .get_mut(handle.slot)
                 .ok_or("PhysicsWorld shutdown payload absent")?;
             if component.source.is_some() || !component.bodies.is_empty() {
@@ -1859,6 +1865,8 @@ impl ComponentReleaseWorld for Host<'_> {
             scene.projectiles.release(handle.slot)?;
         } else if handle.class_id == scene.classes[14] {
             scene.level_bodies.release(handle.slot)?;
+        } else if handle.class_id == scene.classes[62] {
+            scene.animated_bodies.release(handle.slot)?;
         } else if handle.class_id == scene.classes[15] {
             scene.animations.release(handle.slot)?;
         } else if handle.class_id == scene.classes[16] {

@@ -10,6 +10,7 @@ pub(crate) struct CollisionPairs {
     ///091b50/091e20 retain the actual per-pair reference count.
     ignored: HashMap<[u32; 2], u32>,
     no_matrix_classes: Vec<i32>,
+    single_body_classes: Vec<i32>,
 }
 fn key(first: u32, second: u32) -> [u32; 2] {
     if first & 0x00ff_ffff < second & 0x00ff_ffff {
@@ -31,18 +32,19 @@ impl CollisionPairs {
         if self.ignored.get(&key(bodies[0].id, bodies[1].id)).is_some_and(|&count| count != 0) {
             return Ok(false);
         }
-        for body in bodies {
-            let component = CollisionUserData::decode(body.user_data)?.component;
-            if !self.no_matrix_classes.contains(&component.class_id) {
+        let owners = [CollisionUserData::decode(bodies[0].user_data)?.component,
+            CollisionUserData::decode(bodies[1].user_data)?.component];
+        for component in owners {
+            if !self.no_matrix_classes.contains(&component.class_id)
+                && !(owners[0] != owners[1] && self.single_body_classes.contains(&component.class_id)) {
                 return Err(format!(
                     "collision userdata class {} has no admitted self-collision matrix policy",
                     component.class_id
                 ));
             }
         }
-        //093a40 tests a matrix only for equal component ownerentities. For
-        // these admitted classes virtual+20 isnull, so both ownerrelations
-        // permitcollision without loading/scanning either entity hierarchy.
+        // 093a40 tests a matrix only for the same userdata owner. Distinct
+        // owners never consult either system's self-collision matrix.
         Ok(true)
     }
     ///Raw091b50 table mutation; the world request owns collision invalidation.
@@ -94,6 +96,10 @@ impl CollisionIgnoreProgress {
 impl super::WorldStorage {
     pub(crate) fn register_collision_class_without_matrix(&mut self, class: i32) {
         self.collision_pairs.register_without_matrix(class);
+    }
+
+    pub(crate) fn register_single_body_collision_class(&mut self, class: i32) {
+        self.collision_pairs.single_body_classes.push(class);
     }
 
     ///851b80/091b50: actual PhysicsBase body batches, including the canonical

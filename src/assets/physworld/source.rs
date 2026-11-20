@@ -81,6 +81,11 @@ impl Drop for ShapeSource {
     }
 }
 impl ShapeSource {
+    pub(crate) fn from_system_read(bytes: Vec<u8>, physics: PhysWorld) -> Arc<Self> {
+        Arc::new(Self { bytes, physics, alias: None, session: false,
+            _history: None, world_history: None })
+    }
+
     /// 852100 retains the physworld resource through all its admitted bodies.
     /// Consume the navigation loader's existing read rather than reading or
     /// copying the level's compressed collision payload a second time.

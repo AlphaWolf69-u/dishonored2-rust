@@ -154,6 +154,9 @@ impl QueryShapes {
                     shape.header.radius = convex.radius;
                 }
                 QueryGeometry::Polytope(polytope) => {
+                    if let Some(endpoints) = polytope.capsule_endpoints.as_deref_mut() {
+                        for endpoint in endpoints { for lane in endpoint { *lane *= factor; } }
+                    }
                     for vertex in &mut polytope.vertices {
                         for axis in 0..3 {
                             vertex[axis] *= factor;
@@ -197,7 +200,9 @@ impl QueryShapes {
                 crate::gameplay::shape_transform::transform_bounds(frame, shape.bounds)
             }
             QueryGeometry::Polytope(shape) => {
-                crate::gameplay::convex_support::convex_bounds(&shape.vertices, frame, shape.radius)
+                let (vertices, radius) = shape.capsule_endpoints.as_deref()
+                    .map_or((&shape.vertices[..], shape.radius), |capsule| (&capsule[..], capsule[0][3]));
+                crate::gameplay::convex_support::convex_bounds(vertices, frame, radius)
             }
             QueryGeometry::CompressedMesh(shape) => {
                 crate::gameplay::shape_transform::transform_bounds(frame, shape.bounds())
@@ -250,7 +255,7 @@ impl PhysWorld {
                     );
                     QueryGeometry::Compound(compound)
                 }
-                "hknpConvexPolytopeShape" | "hknpBoxShape" => {
+                "hknpConvexPolytopeShape" | "hknpBoxShape" | "hknpCapsuleShape" => {
                     QueryGeometry::Polytope(self.convex_polytope(bytes, index)?)
                 }
                 "hknpConvexShape" | "hknpSphereShape" => QueryGeometry::Convex(self.convex_shape(bytes, index)?),

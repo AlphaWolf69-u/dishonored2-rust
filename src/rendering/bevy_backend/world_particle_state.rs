@@ -738,6 +738,10 @@ impl WorldParticleState {
         self.graphs.set_spawner(spawner);
     }
 
+    pub(crate) fn set_player_definition(&mut self, definition: Arc<str>) {
+        self.graphs.set_player_definition(definition);
+    }
+
     /// One shared graph manager is constructed before source startup callbacks.
     /// Real admitted entities own gameplay roots; other existing map FX roots
     /// keep their explicitly host-scoped relevance filter in this same manager.
@@ -2590,6 +2594,20 @@ impl FxGraphWorld for GraphHost<'_> {
         }
         self.state.usable_actions.push((owner, target, action));
         Ok(())
+    }
+    fn post_sound(&mut self, target: Option<&EntityReference>, event: &str) -> Result<(), String> {
+        let entity = match target {
+            Some(reference) => self.managed_entity(reference)?,
+            None => None,
+        };
+        // 797250 falls back to the active player only for an invalid target.
+        let entity = match entity {
+            Some(entity) => entity,
+            None => self.managed_entity(&EntityReference::Player)?.ok_or("sound graph has no valid audio target")?,
+        };
+        let declaration = self.sources.graph_sounds.get(event).ok_or("sound graph resource was not acquired")?
+            .as_ref().map_err(Clone::clone)?;
+        self.request_usable_action(entity, UsableAction::PostSound(declaration.clone()))
     }
     fn managed_entity(&self,entity:&EntityReference)->Result<Option<crate::gameplay::entity_lifetime::EntityId>,String>{
         self.frames.managed.ok_or("script entity resolver is unavailable")?.entity(entity)

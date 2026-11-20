@@ -476,9 +476,12 @@ impl PhysicsScene {
         //Collision-data virtual+30 is06d040 (returns NONE0) for all
         //admitted payloads: Rigid141c74578, Trigger141c5ba98,
         //PhysicsWorld141c7ff38. NPC limb packets require their real owner.
+        // The placed PhysicsSystem pool admits default joint data only.
+        // Its +30 (7313f0) reads JointInfo +58, initialized to NONE by 1c4ee0.
         if self.is_rigid_class(handle.class_id)
             || handle.class_id == self.classes[0]
             || handle.class_id == self.classes[14]
+            || handle.class_id == self.classes[62]
         {
             Ok(0)
         } else {

@@ -21,17 +21,52 @@ use std::{
 
 pub type FxRuntimeParameters = FxNodeParameters<EntityReference>;
 
-#[derive(Clone, Copy, Debug)]
+pub(crate) fn sound_event(node: &Node) -> Option<&str> {
+    if node.class != "arkKisculeNodeSoundControl" || node.ports.iter().any(|port| {
+        ((port.kind == "InputVariable" && port.name == "m_soundEvent") || port.name == "Finished") && !port.links.is_empty()
+    }) { return None; }
+    atom(&node.params, "m_soundEvent").filter(|name| !name.is_empty() && *name != "NULL")
+}
+
+/// 798e60 applies the same ordered override list to each named entity.
+pub(crate) fn material_change(node: &Node) -> Result<Option<MaterialChange>, String> {
+    if node.class != "arkKisculeNodeChangeMaterial" || node.ports.iter().any(|port| {
+        port.kind == "InputVariable" && !port.links.is_empty()
+    }) { return Ok(None); }
+    let parameter = |field| atom(&node.params, field).filter(|name| !name.is_empty() && *name != "NULL");
+    let entity = parameter("m_entity").zip(parameter("m_material"));
+    let references = crate::assets::entities::event_graph::entity_reference_names(&node.params, "m_entities")?;
+    let overrides = crate::assets::entities::event_graph::entity_reference_names(&node.params, "m_materials")?;
+    Ok(Some(MaterialChange { single: entity.map(|(entity, material)| (entity.to_owned(), material.to_owned())), references, overrides }))
+}
+
+pub(crate) struct MaterialChange {
+    pub single: Option<(String, String)>,
+    pub references: Vec<Option<String>>,
+    pub overrides: Vec<Option<String>>,
+}
+
+fn definition_names_match(a: &str, b: &str) -> bool {
+    fn separator(byte: u8) -> u8 { if byte == b'\\' { b'/' } else { byte.to_ascii_lowercase() } }
+    a.bytes().map(separator).eq(b.bytes().map(separator))
+}
+
+#[derive(Clone, Debug)]
 pub enum UsableAction {
     Stage { stage: Option<usize>, instant: bool },
     SetAvailability(bool),
     Remove { attached: bool },
     PhysicsBehavior(Option<u8>),
+    PostSound(Arc<crate::assets::wwise::SoundEventDeclaration>),
+    ChangeMaterials(Vec<Option<String>>),
 }
 
 pub trait FxGraphWorld {
     fn request_usable_action(&mut self, _entity: crate::gameplay::entity_lifetime::EntityId, _action: UsableAction) -> Result<(), String> {
         Err("graph usable component owner is unavailable".into())
+    }
+    fn post_sound(&mut self, _target: Option<&EntityReference>, _event: &str) -> Result<(), String> {
+        Err("graph audio component owner is unavailable".into())
     }
     fn graph_clock(&self, _owner: &str) -> Result<f64, String> {
         Err("graph owner clock is unavailable".into())
@@ -106,6 +141,7 @@ pub struct FxGraphRuntime {
     instance_id:Option<u64>,
     spawn_attempt:u64,
     pending_spawns:HashMap<u32,u64>,
+    pub(super) player_definition: Option<Arc<str>>,
 }
 #[derive(Default)]
 struct Delay {
@@ -196,6 +232,13 @@ impl GraphInputs for FxGraphRuntime {
             let status=self.gameflow.as_ref().and_then(|mailbox|mailbox.status(crate::gameplay::gameflow::program::Domain::Task,name)).unwrap_or(6);
             return Ok(Some(GraphValue::Int(status)));
         }
+        if node.class == "arkKisculeNodeCompareEntityDef" && matches!(point.name.as_str(), "A == B" | "A != B") {
+            // 79bc20 returns false on either output when a declaration is null.
+            let a = self.entity_definition_input(node, "m_a", depth + 1)?;
+            let b = self.entity_definition_input(node, "m_b", depth + 1)?;
+            let value = a.zip(b).is_some_and(|(a, b)| definition_names_match(a, b) == (point.name == "A == B"));
+            return Ok(Some(GraphValue::Bool(value)));
+        }
         if let Some(value) = super::values::evaluate(self, node, &point.name, depth)? {
             return Ok(Some(value));
         }
@@ -270,6 +313,7 @@ impl FxGraphRuntime {
             spawner: None,
             spawned: HashMap::new(),
             instance_id:None,spawn_attempt:0,pending_spawns:HashMap::new(),
+            player_definition: None,
         }
     }
     pub(super) fn set_spawner(&mut self, spawner: Option<Arc<super::spawner::EntitySpawner>>) { self.spawner = spawner; }
@@ -827,6 +871,29 @@ impl FxGraphRuntime {
                 self.emit(id, if value { "True" } else { "False" })?;
                 false
             }
+            "arkKisculeNodeSoundControl" if port.name == "Post Event" && sound_event(node).is_some() => {
+                let default = atom(&node.params, "m_entity").filter(|name| !name.is_empty() && *name != "NULL")
+                    .map(|name| EntityReference::Named(name.to_owned()));
+                let target = self.entity_input(node, "m_entity", default)?;
+                world.post_sound(target.as_ref(), sound_event(node).unwrap())?;
+                true
+            }
+            "arkKisculeNodeChangeMaterial" if port.name == "ChangeMaterial" => {
+                let change = material_change(node)?.ok_or("material change requires its connected inputs")?;
+                if let Some((entity, material)) = change.single {
+                    if let Some(entity) = world.managed_entity(&EntityReference::Named(entity))? {
+                        world.request_usable_action(entity, UsableAction::ChangeMaterials(vec![Some(material)]))?;
+                    }
+                }
+                if !change.overrides.is_empty() {
+                    for entity in change.references.into_iter().flatten() {
+                        if let Some(entity) = world.managed_entity(&EntityReference::Named(entity))? {
+                            world.request_usable_action(entity, UsableAction::ChangeMaterials(change.overrides.clone()))?;
+                        }
+                    }
+                }
+                true
+            }
             "arkKisculeNodeStoryFlagBool" | "arkKisculeNodeStoryFlagInt" if port.name=="Set" => {
                 let name=atom(&node.params,"m_variableName").unwrap_or("");
                 let kind=super::story_flags::kind(&node.class).ok_or("story variable type absent")?;
@@ -1014,6 +1081,25 @@ impl FxGraphRuntime {
     pub fn entity_effect_completed(&mut self, node: u32, actor: u32) -> Result<(), String> {
         self.entity_effects.entry(node).or_default().finished(actor);
         self.emit(node, "Finished")
+    }
+    fn entity_definition_input<'a>(&'a self, node: &'a Node, field: &str, depth: usize) -> Result<Option<&'a str>, String> {
+        if depth > 64 { return Err("cyclic entity definition variable".into()); }
+        let Some((source, port)) = self.input(node, field) else {
+            return Ok(atom(&node.params, field).filter(|name| !name.is_empty() && *name != "NULL"));
+        };
+        let source = self.node(source)?;
+        let point = source.ports.iter().find(|point| point.id == port).ok_or("entity definition output absent")?;
+        match (source.class.as_str(), point.name.as_str()) {
+            ("arkKisculeNodeEntityDef", "m_value") => self.entity_definition_input(source, "m_value", depth + 1),
+            ("arkKisculeNodeEntityToEntityDef", "EntityDef") => {
+                match self.entity_input(source, "m_entity", None)? {
+                    Some(EntityReference::Player) => Ok(self.player_definition.as_deref()),
+                    None | Some(EntityReference::Invalid) => Ok(None),
+                    Some(_) => Err("graph entity definition lookup requires the actor's factory declaration".into()),
+                }
+            }
+            _ => Err(format!("unsupported entity definition output {}.{}", source.class, point.name)),
+        }
     }
     fn entity_input(
         &self,

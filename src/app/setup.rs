@@ -2055,6 +2055,11 @@ pub(super) fn prepare(
                 .collect(),
         })
         .collect();
+    if let Some(graphs) = effect_graphs {
+        commands.insert_resource(super::graph_materials::Bindings::prepare(
+            graphs, &expanded_placements, &render_instances, &mut resolver,
+        )?);
+    }
     let mut diffuse_image_materials = vec![Vec::new(); resolver.diffuse_image_paths.len()];
     let mut material_images = HashMap::new();
     let mut material_stage_sorts = HashMap::new();
@@ -2135,6 +2140,9 @@ pub(super) fn prepare(
             &mut resolver, meshes, commands));
         let mut simulation = crate::rendering::bevy_backend::camera_scene::FxSimulation::default();
         simulation.prepare_entity_graphs(graphs, &sources, live_entities)?;
+        simulation.set_player_definition(crate::entities::player::body_definition(
+            super::player::character_name(super::pause_menu::debug_character()),
+        ).into());
         commands.queue(move |world:&mut World|{
             if let Some(worldspawn)=world.get_resource::<crate::gameplay::entity_lifetime::WorldspawnEntity>() {
                 if let Err(error)=simulation.bind_story_root(worldspawn.0) {

@@ -28,7 +28,9 @@ impl PhysicsScene {
         if live.stage(id)!=Some(crate::gameplay::entity_lifetime::Stage::Spawned){return Ok(None);}
         let Some(&index)=self.shared_indices.get(&id) else{return Ok(None);};
         let entity=&self.entities[index];
-        if entity.retired||entity.entity_flags&1!=0{return Ok(None);}
+        // The sensor uses 4cd330's descriptor, which checks the component's
+        // enabled flag. Authored invisible handles can have live collision.
+        if entity.retired{return Ok(None);}
         let Some(handle)=entity.components.find_component([self.classes[58];2],[0x28,0],|handle|Ok(crate::gameplay::component_state::entity_lookup::ComponentLookupState{
             flags:self.owner(handle)?.flags,start_phases:self.declarations.get(&handle.packed()).map(|d|d.scheduling.start_phases)}))? else{return Ok(None);};
         let component=self.static_usables.get(handle.slot).ok_or("static Usable component absent")?;
@@ -161,6 +163,14 @@ impl PhysicsScene {
                     }
                     UsableAction::PhysicsBehavior(behavior) => {
                         self.change_graph_body_behavior(target, behavior, events)?;
+                    }
+                    UsableAction::PostSound(event) => {
+                        self.graph_sound(live, target, event)?;
+                    }
+                    UsableAction::ChangeMaterials(materials) => {
+                        if let Err(error) = super::super::graph_materials::change(world, name, &materials) {
+                            bevy::log::warn!("{error}");
+                        }
                     }
                 }
             }

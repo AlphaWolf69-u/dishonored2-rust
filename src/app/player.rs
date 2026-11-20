@@ -375,6 +375,7 @@ fn load_body(
     body.arms = arms;
 
     body.lean_clips = lean_clips;
+    body.hit_items = decls::hit_reaction_aliases(body_decl).map(|alias| alias.and_then(|name| node.index_of(name)));
     body.additives = node;
     body.jump_items = jump_items;
     Ok((body, scenes))
@@ -401,6 +402,15 @@ pub(super) fn load_player_setup_with_source_cancellable(catalog: &Catalog, chara
         _ => None,
     }).map(|name| crate::assets::slash_rules::Definition::acquire(catalog, name)).transpose()?;
     let mut scene_paths = scene_paths(&states);
+    let hit_reactions = crate::gameplay::player::hit_reaction::read(&declarations.controller)?;
+    for (name, reaction) in &hit_reactions {
+        if matches!(name.as_str(), "PLAYER_HITREACT_STUMBLE" | "PLAYER_HITREACT_KNOCKDOWN") { continue; }
+        for path in reaction.scenes.iter().flatten() {
+            if !scene_paths.iter().any(|existing| existing.as_str() == path.as_ref()) {
+                scene_paths.push(path.to_string());
+            }
+        }
+    }
     for path in crate::gameplay::player::states::scene_paths(&swimming_equipment) {
         if !scene_paths.contains(&path) { scene_paths.push(path); }
     }
@@ -496,7 +506,7 @@ pub(super) fn load_player_setup_with_source_cancellable(catalog: &Catalog, chara
         md6: declarations.body_model.clone(),
         health,
         damage_receiver: crate::gameplay::damage::Receiver::read(&declarations.health)?,
-        hit_reaction_impulses: decls::hit_reaction_impulses(&declarations.controller)?,
+        hit_reactions,
         fall_damage: decls::fall_damage_decl(&declarations)
             .map(|path| crate::assets::damage::Declaration::acquire(catalog, path)).transpose()?,
         drowning_damage: drowning_damage.map(|path| crate::assets::damage::Declaration::acquire(catalog, path)).transpose()?,

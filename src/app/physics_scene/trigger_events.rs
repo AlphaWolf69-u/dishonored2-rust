@@ -74,6 +74,11 @@ impl PhysicsScene {
                         .ok_or("trigger rigid layer absent")?
                         & 31,
                 )
+        } else if other.class_id == self.classes[62] {
+            // 7318e0 checks the system layer through 779f90, then 76c2d0
+            // reports its first enter/last exit. This pool has one body on
+            // each component, so the existing body transition is that event.
+            settings.accepts_layer(transition.other_filter_info & 31)
         } else if other.class_id == self.classes[0] || other.class_id == self.classes[14] {
             true //Trigger/PhysicsWorld collision-data virtual10=11d080.
         } else {

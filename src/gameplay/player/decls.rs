@@ -17,7 +17,7 @@ use crate::entities::Value;
 use bevy_math::Vec3;
 use std::collections::HashMap;
 
-type Fields = [(String, Value)];
+pub(super) type Fields = [(String, Value)];
 
 /// arkDeclCpntPlayerController +0x68; ctor 7f7a60, metadata 14173e090.
 pub fn trigger_threshold(fields: &Fields) -> Result<f32, String> {
@@ -28,21 +28,21 @@ fn get<'a>(fields: &'a Fields, key: &str) -> Option<&'a Value> {
     fields.iter().find(|(k, _)| k == key).map(|(_, v)| v)
 }
 
-fn atom<'a>(fields: &'a Fields, key: &str) -> Option<&'a str> {
+pub(super) fn atom<'a>(fields: &'a Fields, key: &str) -> Option<&'a str> {
     match get(fields, key)? {
         Value::Atom(text) => Some(text.trim_matches('"')),
         Value::Scope(_) => None,
     }
 }
 
-fn scope<'a>(fields: &'a Fields, key: &str) -> Option<&'a Fields> {
+pub(super) fn scope<'a>(fields: &'a Fields, key: &str) -> Option<&'a Fields> {
     match get(fields, key)? {
         Value::Scope(inner) => Some(inner),
         Value::Atom(_) => None,
     }
 }
 
-fn number(fields: &Fields, key: &str, default: f32) -> Result<f32, String> {
+pub(super) fn number(fields: &Fields, key: &str, default: f32) -> Result<f32, String> {
     match atom(fields, key) {
         None => Ok(default),
         Some(text) => text
@@ -61,22 +61,6 @@ fn boolean(fields: &Fields, key: &str, default: bool) -> Result<bool, String> {
         Some("false" | "0") => Ok(false),
         Some(text) => Err(format!("{key}: invalid bool {text:?}")),
     }
-}
-
-/// 7f8910 reads the reaction's strength and duration from the controller.
-pub fn hit_reaction_impulses(controller: &Fields) -> Result<HashMap<String, (f32, f32)>, String> {
-    let mut impulses = HashMap::new();
-    let Some(types) = scope(controller, "m_hitReact").and_then(|fields| scope(fields, "m_types")) else {
-        return Ok(impulses);
-    };
-    for (key, value) in types {
-        let (Some(name), Value::Scope(fields)) = (key.strip_prefix("enumItem[").and_then(|key| key.strip_suffix(']')), value) else { continue };
-        let Some(impulse) = scope(fields, "m_impulse") else { continue };
-        let strength = number(impulse, "m_strength", 0.)?;
-        let duration = number(scope(impulse, "m_duration").unwrap_or_default(), "m_seconds", 0.)?;
-        if strength > 0. && duration > 0. { impulses.insert(name.to_owned(), (strength, duration)); }
-    }
-    Ok(impulses)
 }
 
 /// `item[i]` scopes of a list in index order.
@@ -530,6 +514,7 @@ pub fn accepts_water_damage(health: &Fields, damage: &Fields) -> Result<bool, St
 #[derive(Clone, Copy)]
 enum SupportedDefaultState {
     CancelAction,
+    Stun,
     UseHeart,
     PlayHeartBark,
     Dead, ReadNote, PowerWheel, UsePower, UseWindblast, Blinking, Grapple, Running, Sneaking, Sprinting, Jumping, Falling, Sliding,
@@ -542,6 +527,7 @@ fn supported_default_state(kind: &str) -> Option<SupportedDefaultState> {
     Some(match kind {
         "playerstatecancel"=>SupportedDefaultState::CancelAction,
         "playerstatedead" => SupportedDefaultState::Dead,
+        "playerstatestun" => SupportedDefaultState::Stun,
         "playerstatereadnote" => SupportedDefaultState::ReadNote,
         "playerstatepowerwheel" => SupportedDefaultState::PowerWheel,
         "playerstateuseheart" => SupportedDefaultState::UseHeart,
@@ -604,6 +590,7 @@ fn states_in(entries: &[(String, Vec<(String, Value)>)]) -> Result<Vec<StateDecl
         let Some(supported) = supported_default_state(kind) else { continue };
         let kind = match supported {
             SupportedDefaultState::CancelAction=>Kind::CancelAction(std::sync::Arc::new(super::combat::ActionDecl::read(fields)?)),
+            SupportedDefaultState::Stun => Kind::Stun,
             SupportedDefaultState::Dead if !result.iter().any(|s: &StateDecl| matches!(s.kind, Kind::Dead(_))) => Kind::Dead(drowning_death(fields)?),
             SupportedDefaultState::ReadNote if !result.iter().any(|s: &StateDecl| matches!(s.kind, Kind::ReadNote)) => Kind::ReadNote,
             SupportedDefaultState::PowerWheel if !result.iter().any(|s: &StateDecl| matches!(s.kind, Kind::PowerWheel)) => Kind::PowerWheel,
@@ -947,6 +934,12 @@ pub fn camera_jump_aliases(body: &Fields) -> [Option<String>; 6] {
         "m_cameraJumpSneakOutAnimAlias",
     ]
     .map(|key| atom(additives, key).filter(|a| !a.is_empty()).map(str::to_owned))
+}
+
+pub(crate) fn hit_reaction_aliases(body: &Fields) -> [Option<&str>; 4] {
+    let additives = scope(body, "m_additives").unwrap_or_default();
+    ["m_hitReactFrontAnimAlias", "m_hitReactBackAnimAlias", "m_hitReactLeftAnimAlias", "m_hitReactRightAnimAlias"]
+        .map(|key| atom(additives, key).filter(|alias| !alias.is_empty()))
 }
 
 /// The body decl's `m_leanLeftAnimAlias` / `m_leanUpAnimAlias`.

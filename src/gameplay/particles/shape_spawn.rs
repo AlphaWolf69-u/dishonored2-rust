@@ -107,6 +107,7 @@ pub fn compare_face_point_fixture(text: &str) -> (usize, Vec<String>) {
             indices: ix.iter().map(|&i| i as u8).collect(),
             radius: 0.,
             connectivity: None,
+            capsule_endpoints: None,
         };
         let mut seed = seed_in;
         cases += 1;

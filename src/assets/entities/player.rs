@@ -271,11 +271,15 @@ pub fn player_declarations(
     player_declarations_with_listener(character, true, read)
 }
 
+pub(crate) fn body_definition(character: &str) -> String {
+    format!("models/characters/player/{character}/body.def")
+}
+
 fn player_declarations_with_listener(
     character: &str, include_listener: bool,
     mut read: impl FnMut(&str) -> Result<Option<String>, String>,
 ) -> Result<PlayerDeclarations, String> {
-    let entity = format!("models/characters/player/{character}/body.def");
+    let entity = body_definition(character);
     let chain = entity_chain(&entity, &mut read)?;
     let entries = component_entries(&chain)?;
     let mut body_model = String::new();

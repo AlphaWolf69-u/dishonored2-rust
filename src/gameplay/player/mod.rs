@@ -16,6 +16,7 @@ pub mod grapple_catch;
 pub mod combat;
 mod diagnostics;
 mod damage;
+pub mod hit_reaction;
 pub mod combat_fx;
 pub mod breath_audio;
 pub mod chaos;
@@ -182,7 +183,7 @@ pub struct Player {
     health: health::Health,
     damage_receiver: crate::gameplay::damage::Receiver,
     pub(crate) contact_damage: damage::ContactDamage,
-    hit_reaction_impulses: std::collections::HashMap<String, (f32, f32)>,
+    hit_reactions: std::collections::HashMap<String, hit_reaction::Reaction>,
     fall_damage: Option<std::sync::Arc<crate::assets::damage::Declaration>>,
     drowning_damage_enabled: bool,
     drowning_damage: Option<std::sync::Arc<crate::assets::damage::Declaration>>,
@@ -257,7 +258,7 @@ pub struct PlayerSetup {
     /// Health decl m_health before attributes.
     pub health: health::Settings,
     pub damage_receiver: crate::gameplay::damage::Receiver,
-    pub hit_reaction_impulses: std::collections::HashMap<String, (f32, f32)>,
+    pub hit_reactions: std::collections::HashMap<String, hit_reaction::Reaction>,
     pub fall_damage: Option<std::sync::Arc<crate::assets::damage::Declaration>>,
     pub slash_rules: Option<std::sync::Arc<crate::assets::slash_rules::Definition>>,
     pub mana: mana::Settings,
@@ -484,14 +485,12 @@ impl Player {
         result
     }
 
-    pub(crate) fn receive_contact_damage(&mut self, parameters: &crate::gameplay::damage::Parameters,
+    pub(crate) fn receive_declared_damage(&mut self, parameters: &crate::gameplay::damage::Parameters,
         declaration: &crate::assets::damage::Declaration) {
         let result = self.receive_damage(parameters);
         if result.accepted && !result.incapacitated {
-            if let Some(&(strength, duration)) = declaration.player_hit_reaction.as_deref()
-                .and_then(|reaction| self.hit_reaction_impulses.get(reaction)) {
-                let direction = parameters.hit_direction.with_z(0.).normalize_or_zero();
-                self.physics.add_impulse(direction, strength, duration);
+            if let Some(reaction) = declaration.player_hit_reaction.as_deref() {
+                self.react_to_contact(reaction, parameters.hit_direction);
             }
         }
     }
@@ -850,7 +849,7 @@ impl Player {
             health,
             damage_receiver: setup.damage_receiver,
             contact_damage: Default::default(),
-            hit_reaction_impulses: setup.hit_reaction_impulses,
+            hit_reactions: setup.hit_reactions,
             fall_damage: setup.fall_damage,
             drowning_damage_enabled: setup.drowning_damage_enabled,
             drowning_damage: setup.drowning_damage,

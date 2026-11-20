@@ -57,8 +57,9 @@ impl PhysicsScene {
         let Some(checked)=self.openable_handle(live,id,true)? else{return Ok(None);};
         let component=self.checked_openable(checked)?;
         let entity=&self.entities[component.owner.entity.ok_or("Openable interaction entity absent")?];
-        //77c510 rejects actual Hide;77c530/77c640 publish usableByPlayer.
-        if entity.entity_flags&1!=0||entity.entity_flags_d7&1==0{return Ok(None);}
+        // 3b8430 checks d7 eligibility and calls 74b1c0 for the descriptor.
+        // The separate 77c510 render visibility virtual is not used here.
+        if entity.entity_flags_d7&1==0{return Ok(None);}
         let slot=match component.state{State::Animated{..}=>return Ok(None),State::Opened{..}=>1,
             State::Closed=>if component.locked{2}else if component.blocked{3}else{0}};
         Ok(Some((checked,slot,&component.definition.usages[slot],&component.definition.usage_labels[slot])))

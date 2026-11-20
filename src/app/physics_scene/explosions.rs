@@ -371,7 +371,7 @@ impl PhysicsScene {
                 timing.count(0, 1);
                 if let Some(player) = player.as_deref_mut().filter(|player| player.managed_entity() == Some(group.entity)) {
                     let declaration = request.declaration.damage.as_ref().ok_or("accepted blast damage declaration missing")?;
-                    player.receive_contact_damage(&action.params, declaration);
+                    player.receive_declared_damage(&action.params, declaration);
                     queries.damage_delivered = true;
                     super::super::player_damage::flush_events(player, live, events, group.entity, self)?;
                 } else {

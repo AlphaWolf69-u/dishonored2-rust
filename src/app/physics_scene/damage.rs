@@ -9,6 +9,31 @@ use crate::gameplay::{
 };
 
 impl PhysicsScene {
+    /// 45a0b0 resolves the live attacker bounds, or the negated incoming direction.
+    pub(in crate::app) fn queue_player_damage_feedback(&mut self, live: &LiveEntities, player: EntityId,
+        eye: bevy_math::Vec3, params: &Parameters, result: DamageResult) {
+        if !(result.health_damage > 0.) || params.damage_type.0 & (1 << 20) != 0 { return; }
+        let Some(slot) = self.damage_feedback.iter().position(Option::is_none) else { return; };
+        let aim = params.attacker.filter(|&attacker| attacker != player).and_then(|attacker| {
+            let (name, _) = live.get(attacker)?;
+            let &index = self.shared_indices.get(&attacker)?;
+            if self.entities[index].external || self.entities[index].retired || name.is_empty() { return None; }
+            let handle = self.document_rigid(index).ok().flatten()?;
+            let body = self.rigid_component(handle).ok()?.body()?;
+            let world = self.world.read().ok()?;
+            let body = world.storage.bodies.get(body)?;
+            let geometry = world.geometry.shapes.get(body.shape)?.as_ref()?;
+            let query = &geometry.query_shapes;
+            let [min, max] = query.bounds(query.root(), body.transform).ok()?;
+            Some(bevy_math::Vec3::new((min[0] + max[0]) * 0.5, (min[1] + max[1]) * 0.5, max[2]) - eye)
+        }).unwrap_or(-params.hit_direction);
+        let fraction = if params.declaration_maximum > 0. {
+            (params.amount / params.declaration_maximum).clamp(0., 1.)
+        } else { 0. };
+        self.damage_feedback[slot] = Some(super::super::hud_movie::DamageHit { fraction,
+            direction: aim.y.atan2(aim.x) });
+    }
+
     ///Opt-in diagnostics: same real header flags written by damage_target,
     ///including0x800 death, even after the Health component has stopped.
     pub(in crate::app) fn diagnostic_damage_flags(&self,live:&LiveEntities,id:EntityId)->Result<Option<u32>,String>{

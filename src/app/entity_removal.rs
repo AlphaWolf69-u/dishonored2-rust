@@ -187,6 +187,12 @@ pub(super) fn update(world: &mut World) -> Result<(), String> {
     if super::pickups::accepted_pending(world)||super::script_spawner::startup_pending(world) {
         return Ok(());
     }
+    // Due damage can enqueue destruction after the ordinary dispatch phase.
+    // Finish accepted work before that actor enters the removal snapshot.
+    if world.get_resource::<super::physics_scene::PhysicsScene>()
+        .is_some_and(|scene| scene.pending_breakable_effect().is_some()) {
+        super::breakables::update(world)?;
+    }
     let Some(mut state) = world.remove_resource::<EntityRemoval>() else {
         return Err("entity removal owner was not initialized".into());
     };
