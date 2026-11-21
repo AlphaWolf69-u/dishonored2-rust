@@ -1,6 +1,7 @@
 //! Midnight scene decls (arkDeclMidnightScene) as the player body plays
-//! them: group infos, scenes with their EMTT_ANIM clip keys and EMTT_EVENT
-//! point keys, timed enter/exit keys, SFX keys, CONDMD6 graph nodes and settings.
+//! them: group infos, scenes with their EMTT_ANIM clip keys, EMTT_EVENT
+//! point keys, material render-parameter curves, timed enter/exit keys, SFX
+//! keys, CONDMD6 graph nodes and settings.
 //! Barks and motion tracks have their own consumers.
 use super::scene_motion::{atom, child, items};
 use super::{field, float, parse_declaration, Value};
@@ -71,6 +72,16 @@ pub struct SoundKey {
     pub stop_on_interruption: bool,
 }
 
+/// An EMTT_MATERIALRENDERPARM track. The render parameter remains authored
+/// data until its owning scene/material publisher consumes the curve.
+#[derive(Clone, Debug, PartialEq)]
+pub struct MaterialRenderKey {
+    pub time_ms: i32,
+    pub duration_ms: i32,
+    pub render_parm: String,
+    pub curve: Option<FloatCurve>,
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub struct SceneGroup {
     pub group: u32,
@@ -78,6 +89,7 @@ pub struct SceneGroup {
     pub anim_keys: Vec<AnimKey>,
     pub events: Vec<EventKey>,
     pub sounds: Vec<SoundKey>,
+    pub material_render: Vec<MaterialRenderKey>,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -280,7 +292,7 @@ pub fn parse(text: &str) -> Result<MidnightScene, String> {
             }
             let mut group = SceneGroup {
                 group: uid(child(g, "m_handle"), "groupUID")?, specific_models,
-                anim_keys: Vec::new(), events: Vec::new(), sounds: Vec::new(),
+                anim_keys: Vec::new(), events: Vec::new(), sounds: Vec::new(), material_render: Vec::new(),
             };
             for track in items(child(g, "m_lTracks")).map(object) {
                 let track_type = atom(track, "m_trackType").or_else(|| atom(child(track, "m_handle"), "trackType"));
@@ -308,6 +320,12 @@ pub fn parse(text: &str) -> Result<MidnightScene, String> {
                             is_clip: atom(key, "m_type") == Some("EMKT_CLIP"),
                             duration_ms: int(key, "m_duration", 0)?,
                             stop_on_interruption: boolean(prop, "m_stopEventOnInterruption"),
+                        }),
+                        Some("EMTT_MATERIALRENDERPARM") => group.material_render.push(MaterialRenderKey {
+                            time_ms: int(key, "m_startTime", 0)?,
+                            duration_ms: int(key, "m_duration", 0)?,
+                            render_parm: atom(prop, "m_renderParm").unwrap_or("").to_owned(),
+                            curve: curve(key)?,
                         }),
                         _ => {}
                     }

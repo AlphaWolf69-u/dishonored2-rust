@@ -246,6 +246,10 @@ fn key_bytes(key: &crate::entities::midnight::AnimKey) -> usize {
         Err(error) => error.capacity(),
     } + key.curve.as_ref().map_or(0, |curve| vector_bytes(&curve.times) + vector_bytes(&curve.values))
 }
+fn material_key_bytes(key: &crate::entities::midnight::MaterialRenderKey) -> usize {
+    key.render_parm.capacity()
+        + key.curve.as_ref().map_or(0, |curve| vector_bytes(&curve.times) + vector_bytes(&curve.values))
+}
 fn animated_bytes(clip: &AnimatedMotionClip) -> usize {
     motion_bytes(&clip.motion)
         + clip.animations.capacity() * std::mem::size_of::<(u32, Vec<crate::entities::midnight::AnimKey>)>()
@@ -264,6 +268,7 @@ fn player_bytes(scene: &MidnightScene) -> usize {
             + vector_bytes(&group.anim_keys) + group.anim_keys.iter().map(key_bytes).sum::<usize>()
             + vector_bytes(&group.events) + group.events.iter().map(|event| event.event.capacity()).sum::<usize>()
             + vector_bytes(&group.sounds) + group.sounds.iter().map(|sound| sound.event.capacity()).sum::<usize>()).sum::<usize>()).sum::<usize>()
+            + vector_bytes(&group.material_render) + group.material_render.iter().map(material_key_bytes).sum::<usize>()).sum::<usize>()
 }
 
 
