@@ -1202,6 +1202,18 @@ impl Player {
         self.machine.think(&mut frame!());
         self.apply_equipment_changes();
         self.machine.advance_equipment_changes(&mut frame!());
+        // Arm visibility is state-owned.  A completed traversal or hold must
+        // not leave the previous state's hide bits latched after its
+        // equipment callback has retired.  Swimming, blocking and holding
+        // continue to publish their authored per-hand masks below.
+        if !self.swimming_active
+            && !self.machine.is_active(StateId::HOLD_ONE_HAND)
+            && !self.machine.is_active(StateId::HOLD_TWO_HAND)
+            && !self.machine.is_active(StateId::BLOCK)
+            && !self.machine.is_active(StateId::CATFALL)
+        {
+            self.body.arms_shown = [true; 2];
+        }
         let mut attribute_requests = std::mem::take(&mut self.attribute_requests);
         for request in attribute_requests.drain(..) {
             self.apply_attribute_modifier(&request.owner, request.index, &request.tag, request.increase, request.percentage,
