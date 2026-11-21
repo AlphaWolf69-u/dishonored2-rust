@@ -14,11 +14,15 @@ pub(super) struct Component {
     definition: Arc<Definition>,
     pending: Option<Option<EntityId>>,
     burning: bool,
+    /// Authored burning scenes stay cold until the first accepted ignition.
+    /// Their Arc leases are released with this component when the entity retires.
+    burning_scenes: Vec<Arc<crate::assets::midnight_scene::PlayerScene>>,
 }
 
 struct Definition {
     death: Option<Arc<crate::assets::damage::Declaration>>,
     effect: Option<Arc<str>>,
+    burning_midnights: Arc<[Arc<str>]>,
 }
 
 impl ComponentInstance for Component {
@@ -91,8 +95,29 @@ impl PhysicsScene {
                 };
                 let death = reference("m_deathDamage");
                 let effect = reference("m_burningFX");
+                let burning_midnights: Vec<Arc<str>> = entities::scope(
+                    entities::field(&configuration, "m_burningMidnights"),
+                )
+                .into_iter()
+                .flat_map(|fields| fields.iter())
+                .filter_map(|(key, value)| {
+                    key.strip_prefix("item[")
+                        .and_then(|index| index.strip_suffix(']'))
+                        .and_then(|_| match value {
+                            entities::Value::Atom(path)
+                                if !path.trim_matches('"').is_empty() => {
+                                    Some(Arc::<str>::from(path.trim_matches('"')))
+                                }
+                            _ => None,
+                        })
+                })
+                .collect();
                 let definition = match definitions
-                    .entry((death.map(str::to_owned), effect.map(str::to_owned)))
+                    .entry((
+                        death.map(str::to_owned),
+                        effect.map(str::to_owned),
+                        burning_midnights.iter().map(|path| path.to_string()).collect::<Vec<_>>(),
+                    ))
                 {
                     std::collections::hash_map::Entry::Occupied(entry) => Arc::clone(entry.get()),
                     std::collections::hash_map::Entry::Vacant(entry) => Arc::clone(
@@ -103,6 +128,7 @@ impl PhysicsScene {
                                 })
                                 .transpose()?,
                             effect: effect.map(Arc::from),
+                            burning_midnights: burning_midnights.clone().into(),
                         })),
                     ),
                 };
@@ -126,6 +152,7 @@ impl PhysicsScene {
                             definition,
                             pending: None,
                             burning: false,
+                            burning_scenes: Vec::new(),
                         })
                     },
                     |_, _, _| Ok(()),
@@ -270,6 +297,30 @@ impl PhysicsScene {
                 self.flammables.get_mut(handle.slot).unwrap().pending = None;
                 self.ignitions.pop_front();
                 continue;
+            }
+            if !definition.burning_midnights.is_empty() {
+                let acquired = world
+                    .get_resource::<crate::app::SceneData>()
+                    .and_then(|scene| scene.catalog.clone())
+                    .map(|catalog| {
+                        definition
+                            .burning_midnights
+                            .iter()
+                            .filter_map(|path| {
+                                crate::assets::midnight_scene::acquire_player(
+                                    &catalog,
+                                    path,
+                                    None,
+                                )
+                                .ok()
+                            })
+                            .collect::<Vec<_>>()
+                    })
+                    .unwrap_or_default();
+                self.flammables
+                    .get_mut(handle.slot)
+                    .ok_or("Flammable ignition payload disappeared")?
+                    .burning_scenes = acquired;
             }
             // 4b01f0 removes the non-NPC's Breakable before it accepts the
             // pending ignition. Its ordinary bullet debris must not be
