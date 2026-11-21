@@ -40,11 +40,62 @@ pub struct CollisionMap {
 
 type TriangleCells = [(i32, i32, i32); 2];
 
+/// A transient key union for particle broadphase cells. The FX pool
+/// reuses it across its sequential static passes.
+#[derive(Default)]
+pub(crate) struct TriangleOrder {
+    words: Vec<u64>,
+    populated: Vec<u64>,
+}
+
+impl TriangleOrder {
+    fn try_order(&mut self, limit: usize, keys: &mut Vec<usize>) -> bool {
+        let words = limit.div_ceil(64);
+        let groups = words.div_ceil(64);
+        // Walking every summary word would cost more than sorting a short
+        // candidate list. Both paths emit the same ascending unique keys.
+        if keys.len() < groups {
+            return false;
+        }
+        self.words.resize(words, 0);
+        self.populated.resize(groups, 0);
+        for &key in keys.iter() {
+            let word = key / 64;
+            let entry = &mut self.words[word];
+            if *entry == 0 {
+                self.populated[word / 64] |= 1 << (word % 64);
+            }
+            *entry |= 1 << (key % 64);
+        }
+
+        keys.clear();
+        for (group, bits) in self.populated.iter_mut().enumerate() {
+            let mut occupied = std::mem::take(bits);
+            while occupied != 0 {
+                let word = group * 64 + occupied.trailing_zeros() as usize;
+                occupied &= occupied - 1;
+                let mut packed = std::mem::take(&mut self.words[word]);
+                while packed != 0 {
+                    keys.push(word * 64 + packed.trailing_zeros() as usize);
+                    packed &= packed - 1;
+                }
+            }
+        }
+        true
+    }
+
+    fn capacity_bytes(&self) -> usize {
+        (self.words.capacity() + self.populated.capacity()) * std::mem::size_of::<u64>()
+    }
+}
+
+
 /// A batch borrows one immutable map. Consecutive particle queries can share
 /// its sorted coarse candidates while retaining their own precise overlap.
 pub(crate) struct TriangleBatch<'a, 's> {
     map: &'a CollisionMap,
     found: &'s mut Vec<usize>,
+    order: &'s mut TriangleOrder,
     last_cells: Option<TriangleCells>,
     observation: Option<&'static TriangleObservation>,
     verification: Vec<usize>,
@@ -54,13 +105,20 @@ pub(crate) struct TriangleBatch<'a, 's> {
     cycles: u64,
     raw_keys: u64,
     sorted_keys: u64,
+    bitmap_gathers: u64,
     pass_started: Option<u64>,
     compared: u64,
     mismatches: u64,
 }
 
 #[derive(Copy, Clone, PartialEq, Eq)]
-enum TriangleMode { Legacy, Current, Verify, Pruned, VerifyPruned }
+enum TriangleMode {
+    Legacy,
+    Current,
+    Verify,
+    Bitmap,
+    VerifyBitmap,
+}
 
 struct TriangleObservation {
     mode: TriangleMode,
@@ -70,6 +128,8 @@ struct TriangleObservation {
     cycles: AtomicU64,
     raw_keys: AtomicU64,
     sorted_keys: AtomicU64,
+    bitmap_gathers: AtomicU64,
+    peak_scratch_bytes: AtomicU64,
     pass_cycles: AtomicU64,
     compared: AtomicU64,
     mismatches: AtomicU64,
@@ -82,14 +142,15 @@ fn triangle_observation() -> Option<&'static TriangleObservation> {
             Ok("legacy") => TriangleMode::Legacy,
             Ok("current") => TriangleMode::Current,
             Ok("verify") => TriangleMode::Verify,
-            Ok("pruned") => TriangleMode::Pruned,
-            Ok("verify-pruned") => TriangleMode::VerifyPruned,
+            Ok("bitmap") => TriangleMode::Bitmap,
+            Ok("verify-bitmap") => TriangleMode::VerifyBitmap,
             _ => return None,
         };
         Some(TriangleObservation {
             mode, queries: AtomicU64::new(0), adjacent: AtomicU64::new(0),
             gathers: AtomicU64::new(0), cycles: AtomicU64::new(0), compared: AtomicU64::new(0),
             raw_keys: AtomicU64::new(0), sorted_keys: AtomicU64::new(0), pass_cycles: AtomicU64::new(0),
+            bitmap_gathers: AtomicU64::new(0), peak_scratch_bytes: AtomicU64::new(0),
             mismatches: AtomicU64::new(0),
         })
     }).as_ref()
@@ -102,14 +163,15 @@ pub(crate) fn report_triangle_batches(phase: &str) {
         TriangleMode::Legacy => "legacy",
         TriangleMode::Current => "current",
         TriangleMode::Verify => "verify",
-        TriangleMode::Pruned => "pruned",
-        TriangleMode::VerifyPruned => "verify-pruned",
+        TriangleMode::Bitmap => "bitmap",
+        TriangleMode::VerifyBitmap => "verify-bitmap",
     };
     eprintln!(
-        "PARTICLE_TRIANGLE_BATCH phase={phase} mode={mode} queries={} adjacent={} gathers={} cycles={} raw_keys={} sorted_keys={} pass_cycles={} compared={} mismatches={}",
+        "PARTICLE_TRIANGLE_BATCH phase={phase} mode={mode} queries={} adjacent={} gathers={} cycles={} raw_keys={} sorted_keys={} pass_cycles={} bitmap_gathers={} peak_scratch_bytes={} compared={} mismatches={}",
         o.queries.load(Relaxed), o.adjacent.load(Relaxed), o.gathers.load(Relaxed),
         o.cycles.load(Relaxed), o.raw_keys.load(Relaxed), o.sorted_keys.load(Relaxed),
-        o.pass_cycles.load(Relaxed), o.compared.load(Relaxed), o.mismatches.load(Relaxed),
+        o.pass_cycles.load(Relaxed), o.bitmap_gathers.load(Relaxed), o.peak_scratch_bytes.load(Relaxed),
+        o.compared.load(Relaxed), o.mismatches.load(Relaxed),
     );
 }
 
@@ -126,6 +188,10 @@ impl Drop for TriangleBatch<'_, '_> {
             o.cycles.fetch_add(self.cycles, Relaxed);
             o.raw_keys.fetch_add(self.raw_keys, Relaxed);
             o.sorted_keys.fetch_add(self.sorted_keys, Relaxed);
+            o.bitmap_gathers.fetch_add(self.bitmap_gathers, Relaxed);
+            let scratch_bytes = self.found.capacity() * std::mem::size_of::<usize>()
+                + self.order.capacity_bytes();
+            o.peak_scratch_bytes.fetch_max(scratch_bytes as u64, Relaxed);
             o.compared.fetch_add(self.compared, Relaxed);
             o.mismatches.fetch_add(self.mismatches, Relaxed);
         }
@@ -1032,12 +1098,13 @@ impl CollisionMap {
     pub(crate) fn triangle_batch<'a, 's>(
         &'a self,
         found: &'s mut Vec<usize>,
+        order: &'s mut TriangleOrder,
     ) -> TriangleBatch<'a, 's> {
         let observation = triangle_observation();
         TriangleBatch {
-            map: self, found, last_cells: None, observation,
+            map: self, found, order, last_cells: None, observation,
             verification: Vec::new(), queries: 0, adjacent: 0, gathers: 0, cycles: 0, compared: 0,
-            raw_keys: 0, sorted_keys: 0,
+            raw_keys: 0, sorted_keys: 0, bitmap_gathers: 0,
             pass_started: observation.and_then(|_| crate::loading::thread_cycles()),
             mismatches: 0,
         }
@@ -1079,37 +1146,35 @@ impl<'a> TriangleBatch<'a, '_> {
         let cells = [low, high];
         let same_cells = self.last_cells == Some(cells);
         let mode = self.observation.map(|o| o.mode);
-        let prune = matches!(mode, None | Some(TriangleMode::Pruned | TriangleMode::VerifyPruned));
+        let bitmap = matches!(mode, None | Some(TriangleMode::Bitmap | TriangleMode::VerifyBitmap));
         let map = self.map;
         let eligible = move |key: usize| map.triangles[key].overlaps(min, max, filter, owner_active);
-        let verify = matches!(mode, Some(TriangleMode::Verify | TriangleMode::VerifyPruned));
+        let verify = matches!(mode, Some(TriangleMode::Verify | TriangleMode::VerifyBitmap));
         if self.observation.is_some() {
             self.queries += 1;
             self.adjacent += u64::from(same_cells);
             if verify {
                 self.map.gather_triangle_cells(cells, &mut self.verification);
-                if prune {
-                    self.verification.retain(|&key| eligible(key));
-                }
             }
         }
         let start = self.observation.and_then(|_| crate::loading::thread_cycles());
-        if prune || !same_cells || mode == Some(TriangleMode::Legacy) {
+        if !same_cells || mode == Some(TriangleMode::Legacy) {
             self.found.clear();
             map.cells_into(low, high, self.found);
             let raw_keys = self.found.len();
-            if prune {
-                // The host grid indexes a full triangle box in each cell.
-                // Reject exact misses before sorting. Havok sees the same ordered leaves.
-                self.found.retain(|&key| eligible(key));
+            let used_bitmap = bitmap && self.order.try_order(map.triangles.len(), self.found);
+            if !used_bitmap {
+                self.found.sort_unstable();
+                self.found.dedup();
             }
             if self.observation.is_some() {
                 self.raw_keys += raw_keys as u64;
-                self.sorted_keys += self.found.len() as u64;
+                self.bitmap_gathers += u64::from(used_bitmap);
+                if !used_bitmap {
+                    self.sorted_keys += raw_keys as u64;
+                }
                 self.gathers += 1;
             }
-            self.found.sort_unstable();
-            self.found.dedup();
             self.last_cells = Some(cells);
         }
         if let Some(start) = start {
@@ -1123,7 +1188,7 @@ impl<'a> TriangleBatch<'a, '_> {
             }
         }
         self.found.iter().filter_map(move |&index| {
-            (prune || eligible(index)).then(|| map.triangle_hit(index))
+            eligible(index).then(|| map.triangle_hit(index))
         })
     }
 }

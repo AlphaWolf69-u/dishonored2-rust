@@ -4,6 +4,10 @@
 
 - `host:` `140304c40` maps the selected completed GPU staging slot and writes the initialized prefix once into the shared CPU result ring. The ocean query manager retains one set of four CPU result rings for swimming, rigid bodies and particles. The readback owner retains the four GPU staging buffers. Each ring tracks its result generation and retains the previous tail when a shorter result arrives. The shared manager releases its CPU result storage when the ocean scene retires.
 
+## Particle collision query storage (2026-11-21)
+
+- `host:` `140fc1370` / `140fe3360` run the static collision pass and visit ordered mesh leaves. The host's triangle index borrows its immutable geometry and the current active-owner snapshot. The existing level FX pool keeps one temporary ordered worklist for its sequential Havok updates. Large lists collect unique keys in a lazily sized bit set and clear occupied words as they emit. Small lists use the ordinary sort. Each pass uses the current filter and exact per-particle bounds. Per-body cached contacts and dynamic collision data stay with their simulation stage. The FX pool drops the shared worklist and bit set at level retirement.
+
 ## Animated collision, breakable handoff and player FX (2026-11-21)
 
 - `host:` unconstrained keyframed PhysicsSystems use every authored RAG6 row. The same `physSystem` and ragdoll registries supply shape and joint data. `14076a180` / `140ae3540` apply the inverse body-to-joint transform. `140093a40` / `14008ea70` filter pairs within one component through the serialized self-collision rows. The component generation owns the bodies and filter rows and withdraws them together.

@@ -137,7 +137,6 @@ pub struct Collisions {
     pub solver: ContactSolver,
     pub tuning: CollideTuning,
     cache: Vec<StaticCache>,
-    scratch: CollideScratch,
     /// 14081a5d0 of m_layer, masked 0xf7dfffff.
     pub filter: u32,
     /// The hkfxEffects::SpatialPartition PhysicsCollide requires (140fbefb0
@@ -400,7 +399,6 @@ impl HavokStageSimulation {
                 },
                 tuning: CollideTuning::default(),
                 cache: vec![StaticCache::default(); capacity],
-                scratch: CollideScratch::default(),
                 filter: crate::gameplay::collision_filter::filter_info(definition.collisions.layer) & 0xf7df_ffff,
                 partition: SpatialPartition::new(capacity),
                 dynamic: DynamicCollide::new(capacity, u32::MAX).expect("the closest-point dispatch enables every shape type"),
@@ -633,7 +631,9 @@ impl HavokStageSimulation {
 
     /// The physics world's step of this pipeline (140ff4380) for the effects
     /// this port admits, then the post-step callback (1401e63f0).
-    pub fn step(&mut self, dt: f32, world_gravity: [f32; 4], level: Option<CollideWorld<'_>>) -> Result<(), String> {
+    pub fn step(&mut self, dt: f32, world_gravity: [f32; 4], level: Option<CollideWorld<'_>>,
+        collision_scratch: &mut CollideScratch,
+    ) -> Result<(), String> {
         let integrate = &mut self.integrate;
         let mut collisions = self.collisions.as_mut();
         self.pipeline.flush_trash(&mut |bodies, allocated| {
@@ -771,7 +771,7 @@ impl HavokStageSimulation {
                     &|body| 3 <= states[body as usize].state,
                     &mut collisions.world,
                     &mut collisions.cache,
-                    &mut collisions.scratch,
+                    collision_scratch,
                 )?;
             } else {
                 let step = physics_collide::CachedStep {
@@ -790,7 +790,7 @@ impl HavokStageSimulation {
                     collisions.solver.bodies(),
                     &mut collisions.world,
                     &mut collisions.cache,
-                    &mut collisions.scratch,
+                    collision_scratch,
                 )?;
             }
             match &mut collisions.solver {

@@ -11,7 +11,7 @@
 //! triangles inside the query box, as that function does over the mesh tree.
 use super::world_collide::{contact_material, Contact, SurfaceMaterial, WorldCollide, NO_MATERIAL};
 use crate::float::{add, multiply, subtract};
-use crate::gameplay::{collision_filter::QueryFilter, navigation::CollisionMap};
+use crate::gameplay::{collision_filter::QueryFilter, navigation::{CollisionMap, TriangleOrder}};
 
 /// 140fbea10's tuning block at +0x7c.
 #[derive(Clone, Copy, Debug)]
@@ -55,10 +55,11 @@ pub struct CollideWorld<'a> {
     pub filter: u32,
 }
 
-/// Scratch buffers kept between steps.
+/// Scratch buffers for the FX pool's sequential static queries.
 #[derive(Default)]
 pub struct CollideScratch {
     found: Vec<usize>,
+    order: TriangleOrder,
 }
 
 /// The per-body static cache (+0x128: entries +0x00, spheres +0x10, planes
@@ -97,7 +98,7 @@ pub fn static_ground_truth(
     scratch: &mut CollideScratch,
 ) -> Result<(), String> {
     let filter = QueryFilter::World(world.filter);
-    let mut triangle_batch = world.map.triangle_batch(&mut scratch.found);
+    let mut triangle_batch = world.map.triangle_batch(&mut scratch.found, &mut scratch.order);
     for &body in bodies {
         let index = body as usize;
         let [p, v] = linear[index];
@@ -332,7 +333,7 @@ pub fn static_cached(
 ) -> Result<(), String> {
     let CachedStep { dt, tuning, radii, own, plane, mode, world } = *step;
     let filter = QueryFilter::World(world.filter);
-    let mut triangle_batch = world.map.triangle_batch(&mut scratch.found);
+    let mut triangle_batch = world.map.triangle_batch(&mut scratch.found, &mut scratch.order);
     let epsilon = f32::from_bits(0x3400_0000);
     let far = f32::from_bits(0x7f7f_ffee);
     for &body in bodies {

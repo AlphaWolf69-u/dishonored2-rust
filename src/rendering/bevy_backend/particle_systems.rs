@@ -22,6 +22,7 @@ pub(crate) struct ParticleQueryFrame(pub Option<Arc<ParticleQueryPublication>>);
 use crate::{
     gameplay::{
         effects::{particle::ParticleEffectFrame, pool::EffectPoolLinks},
+        havok_fx::physics_collide::CollideScratch,
         reference_frame::ReferenceFrame,
     },
     rendering::particles::definition::ParticleDefinition,
@@ -31,6 +32,9 @@ pub(crate) struct ParticleSystems {
     pub seed: u32,
     links: EffectPoolLinks,
     slots: Vec<Option<ParticleSystem>>,
+    /// The pool updates Havok stages in order. Their static query lists can
+    /// share storage for as long as the level's FX simulation owns this pool.
+    collision_scratch: CollideScratch,
     /// Point/ray query scratch, one per simulation worker. Each query only
     /// holds per-call work lists, so which worker simulates a system does not
     /// change its result.
@@ -51,6 +55,7 @@ impl Default for ParticleSystems {
         Self {
             seed: 0,
             slots: (0..links.next.len()).map(|_| None).collect(),
+            collision_scratch: CollideScratch::default(),
             links,
             workers: Vec::new(),
             collision: None,
@@ -126,6 +131,7 @@ impl ParticleSystems {
         motion: Option<&crate::gameplay::particles::spawn::SpawnVelocity>,
     ) -> Result<u32, String> {
         let slots = &mut self.slots;
+        let collision_scratch = &mut self.collision_scratch;
         let seed = &mut self.seed;
         let collision = self.collision.as_ref().map(|(map, owners)| (&**map, owners));
         let spawn_world = &self.collision;
@@ -144,7 +150,7 @@ impl ParticleSystems {
                 }
                 system.source_motion = motion.copied();
                 system.source_velocity = motion.map_or([0.; 3], |motion| motion.linear);
-                system.update(now, frame, underwater, collision, seed)?;
+                system.update(now, frame, underwater, collision, collision_scratch, seed)?;
                 Ok(true)
             } else {
                 *slot = None;

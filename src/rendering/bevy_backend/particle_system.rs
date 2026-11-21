@@ -974,6 +974,7 @@ impl ParticleSystem {
         frame: &ParticleEffectFrame,
         view_underwater: bool,
         collision: Option<(&crate::gameplay::navigation::CollisionMap, &Arc<[bool]>)>,
+        collision_scratch: &mut crate::gameplay::havok_fx::physics_collide::CollideScratch,
         seed: &mut u32,
     ) -> Result<(), String> {
         self.publication = self.effect.update(now, frame, self.finished(), seed)?;
@@ -996,7 +997,7 @@ impl ParticleSystem {
                 owners,
                 filter: stage.collisions.as_ref().map_or(0, |collisions| collisions.filter),
             });
-            stage.step(frame.physics_delta, gravity, level)?;
+            stage.step(frame.physics_delta, gravity, level, collision_scratch)?;
         }
         Self::route_havok_events(&mut self.havok_stages, &mut self.stages, &mut self.fx_events, &self.declaration);
         // 140227b90: the FX record's target parameters.
