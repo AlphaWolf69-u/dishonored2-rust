@@ -257,21 +257,24 @@ fn animated_bytes(clip: &AnimatedMotionClip) -> usize {
         + clip.motion_groups.capacity() * std::mem::size_of::<u32>()
 }
 fn player_bytes(scene: &MidnightScene) -> usize {
+    let groups = scene.scenes.iter().map(|scene| {
+        vector_bytes(&scene.groups) + scene.groups.iter().map(|group|
+            vector_bytes(&group.specific_models)
+                + group.specific_models.iter().map(String::capacity).sum::<usize>()
+                + vector_bytes(&group.anim_keys) + group.anim_keys.iter().map(key_bytes).sum::<usize>()
+                + vector_bytes(&group.events) + group.events.iter().map(|event| event.event.capacity()).sum::<usize>()
+                + vector_bytes(&group.sounds) + group.sounds.iter().map(|sound| sound.event.capacity()).sum::<usize>()
+                + vector_bytes(&group.material_render) + group.material_render.iter().map(material_key_bytes).sum::<usize>()
+        ).sum::<usize>()
+    }).sum::<usize>();
     vector_bytes(&scene.groups) + scene.groups.iter().map(|(_, name)| name.capacity()).sum::<usize>()
         + vector_bytes(&scene.nodes) + scene.nodes.iter().map(|node| node.group.capacity() + vector_bytes(&node.next)
             + node.next.iter().map(|(name, _)| name.capacity()).sum::<usize>()).sum::<usize>()
         + vector_bytes(&scene.bool_nodes) + scene.bool_nodes.iter().map(|node| node.name.capacity()).sum::<usize>()
         + vector_bytes(&scene.int_nodes) + scene.int_nodes.iter().map(|node| node.name.capacity() + vector_bytes(&node.outputs)).sum::<usize>()
         + vector_bytes(&scene.loops) + scene.loops.iter().map(|node| node.name.capacity()).sum::<usize>()
-        + vector_bytes(&scene.scenes) + scene.scenes.iter().map(|scene| vector_bytes(&scene.groups) + scene.groups.iter().map(|group|
-            vector_bytes(&group.specific_models) + group.specific_models.iter().map(String::capacity).sum::<usize>()
-            + vector_bytes(&group.anim_keys) + group.anim_keys.iter().map(key_bytes).sum::<usize>()
-            + vector_bytes(&group.events) + group.events.iter().map(|event| event.event.capacity()).sum::<usize>()
-            + vector_bytes(&group.sounds) + group.sounds.iter().map(|sound| sound.event.capacity()).sum::<usize>()).sum::<usize>()).sum::<usize>()
-            + vector_bytes(&group.material_render) + group.material_render.iter().map(material_key_bytes).sum::<usize>()).sum::<usize>()
+        + vector_bytes(&scene.scenes) + groups
 }
-
-
 /// Observe the actual declaration owner against an installed source, without
 /// advancing gameplay, launching a window, or loading rig-bound resources.
 #[cfg(feature = "game")]
