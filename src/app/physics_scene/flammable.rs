@@ -17,6 +17,7 @@ pub(super) struct Component {
     /// Authored burning scenes stay cold until the first accepted ignition.
     /// Their Arc leases are released with this component when the entity retires.
     burning_scenes: Vec<Arc<crate::assets::midnight_scene::PlayerScene>>,
+    burning_remaining: Option<f32>,
 }
 
 struct Definition {
@@ -153,6 +154,7 @@ impl PhysicsScene {
                             pending: None,
                             burning: false,
                             burning_scenes: Vec::new(),
+                            burning_remaining: None,
                         })
                     },
                     |_, _, _| Ok(()),
@@ -317,10 +319,19 @@ impl PhysicsScene {
                             .collect::<Vec<_>>()
                     })
                     .unwrap_or_default();
+                let remaining = acquired
+                    .iter()
+                    .flat_map(|scene| scene.scenes.iter())
+                    .map(|scene| scene.length_ms.max(0) as f32 / 1000.0)
+                    .fold(0.0, f32::max);
                 self.flammables
                     .get_mut(handle.slot)
                     .ok_or("Flammable ignition payload disappeared")?
                     .burning_scenes = acquired;
+                self.flammables
+                    .get_mut(handle.slot)
+                    .ok_or("Flammable ignition payload disappeared")?
+                    .burning_remaining = (remaining > 0.0).then_some(remaining);
             }
             // 4b01f0 removes the non-NPC's Breakable before it accepts the
             // pending ignition. Its ordinary bullet debris must not be
@@ -368,12 +379,37 @@ impl PhysicsScene {
     }
 }
 
+fn advance_burning_scenes(scene: &mut PhysicsScene, delta: f32) {
+    if delta <= 0.0 {
+        return;
+    }
+    for component in scene.flammables.iter_mut() {
+        let Some(remaining) = component.burning_remaining.as_mut() else {
+            continue;
+        };
+        *remaining -= delta;
+        if *remaining <= 0.0 {
+            component.burning_remaining = None;
+            component.burning_scenes.clear();
+        }
+    }
+}
+
 pub(in crate::app) fn update(world: &mut World) -> Result<(), String> {
-    if world.get_resource::<PhysicsScene>()
-        .is_none_or(|scene| scene.ignitions.is_empty() || scene.retirement.is_some()) {
+    let delta = world
+        .get_resource::<crate::gameplay::game_clock_runtime::ClockRuntime>()
+        .and_then(|clock| clock.entity_delta(3))
+        .unwrap_or(0.0);
+    if world.get_resource::<PhysicsScene>().is_none_or(|scene| {
+        scene.retirement.is_some()
+            || (scene.ignitions.is_empty()
+                && !scene.flammables.iter().any(|component| component.burning_remaining.is_some()))
+    }) {
         return Ok(());
     }
     super::super::runtime_entities::with_scene(world, |world, scene, live, events| {
-        scene.apply_ignitions(world, live, events)
+        scene.apply_ignitions(world, live, events)?;
+        advance_burning_scenes(scene, delta);
+        Ok(())
     })
 }

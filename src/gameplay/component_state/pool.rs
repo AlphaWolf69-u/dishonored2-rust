@@ -168,6 +168,11 @@ impl<T> ComponentPool<T> {
             .iter()
             .flat_map(|chunk| chunk.iter().filter_map(Option::as_ref))
     }
+    pub fn iter_mut(&mut self) -> impl Iterator<Item = &mut T> {
+        self.chunks
+            .iter_mut()
+            .flat_map(|chunk| chunk.iter_mut().filter_map(Option::as_mut))
+    }
 }
 
 impl<T> std::ops::Index<usize> for ComponentPool<T> {
