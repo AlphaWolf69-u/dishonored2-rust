@@ -248,7 +248,12 @@ fn key_bytes(key: &crate::entities::midnight::AnimKey) -> usize {
 }
 fn material_key_bytes(key: &crate::entities::midnight::MaterialRenderKey) -> usize {
     key.render_parm.capacity()
-        + key.curve.as_ref().map_or(0, |curve| vector_bytes(&curve.times) + vector_bytes(&curve.values))
+        + key.curve.as_ref().map_or(0, |curve| match curve {
+            crate::entities::midnight::MaterialCurve::Float(curve) =>
+                vector_bytes(&curve.times) + vector_bytes(&curve.values),
+            crate::entities::midnight::MaterialCurve::Vec2(curve) =>
+                vector_bytes(&curve.times) + vector_bytes(&curve.values),
+        })
 }
 fn animated_bytes(clip: &AnimatedMotionClip) -> usize {
     motion_bytes(&clip.motion)

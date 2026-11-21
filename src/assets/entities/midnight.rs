@@ -24,6 +24,22 @@ pub struct FloatCurve {
     pub values: Vec<f32>,
 }
 
+/// `arkMidnightKeyCurve_Vec2` is used by authored material tracks such as
+/// the crossbow charge scene.  Each key stores value, incoming tangent and
+/// outgoing tangent, matching the scalar curve's three entries per time.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Vec2Curve {
+    pub mode: u8,
+    pub times: Vec<i32>,
+    pub values: Vec<[f32; 2]>,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub enum MaterialCurve {
+    Float(FloatCurve),
+    Vec2(Vec2Curve),
+}
+
 /// An EMTT_ANIM EMKT_CLIP key with its arkMidnightKeyPropAnim.
 #[derive(Clone, Debug, PartialEq)]
 pub struct AnimKey {
@@ -79,7 +95,7 @@ pub struct MaterialRenderKey {
     pub time_ms: i32,
     pub duration_ms: i32,
     pub render_parm: String,
-    pub curve: Option<FloatCurve>,
+    pub curve: Option<MaterialCurve>,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -219,24 +235,65 @@ fn next(f: &Fields) -> Result<Next, String> {
     })
 }
 
-fn curve(key: &Fields) -> Result<Option<FloatCurve>, String> {
+fn interpolation_mode(fields: &Fields) -> Result<u8, String> {
+    match atom(fields, "m_interpMode").unwrap_or("ECI_BEZIER_TANGENT") {
+        "ECI_CONST" => Ok(1),
+        "ECI_LINEAR" => Ok(2),
+        "ECI_CATMULLROMSPLINE" => Ok(3),
+        "ECI_BEZIER_TANGENT" => Ok(4),
+        other => Err(format!("unsupported curve interpolation {other}")),
+    }
+}
+
+fn float_curve(key: &Fields) -> Result<Option<FloatCurve>, String> {
     let Some(Value::Scope(curves)) = field(key, "m_keyCurves") else { return Ok(None) };
     if atom(curves, "m_class") != Some("arkMidnightKeyCurve_Float") {
-        return Err("unsupported midnight key curve".into());
+        return Err(format!("unsupported midnight animation key curve {:?}", atom(curves, "m_class")));
     }
     let c = object(curves);
-    let mode = match atom(c, "m_interpMode").unwrap_or("ECI_BEZIER_TANGENT") {
-        "ECI_CONST" => 1,
-        "ECI_LINEAR" => 2,
-        "ECI_CATMULLROMSPLINE" => 3,
-        "ECI_BEZIER_TANGENT" => 4,
-        other => return Err(format!("unsupported curve interpolation {other}")),
-    };
+    let mode = interpolation_mode(c)?;
     let times = atoms(child(c, "m_times")).into_iter().map(|t| t.parse::<f64>().map(|v| v as i32)).collect::<Result<Vec<_>, _>>();
     let values = atoms(child(c, "m_floatValues")).into_iter().map(str::parse::<f32>).collect::<Result<Vec<_>, _>>();
     match (times, values) {
         (Ok(times), Ok(values)) => Ok(Some(FloatCurve { mode, times, values })),
         _ => Err("invalid midnight float curve".into()),
+    }
+}
+
+fn material_curve(key: &Fields) -> Result<Option<MaterialCurve>, String> {
+    let Some(Value::Scope(curves)) = field(key, "m_keyCurves") else { return Ok(None) };
+    let c = object(curves);
+    let mode = interpolation_mode(c)?;
+    match atom(curves, "m_class") {
+        Some("arkMidnightKeyCurve_Float") => {
+            let times = atoms(child(c, "m_times")).into_iter()
+                .map(|value| value.parse::<f64>().map(|value| value as i32))
+                .collect::<Result<Vec<_>, _>>();
+            let values = atoms(child(c, "m_floatValues")).into_iter()
+                .map(str::parse::<f32>)
+                .collect::<Result<Vec<_>, _>>();
+            match (times, values) {
+                (Ok(times), Ok(values)) => Ok(Some(MaterialCurve::Float(FloatCurve { mode, times, values }))),
+                _ => Err("invalid midnight float material curve".into()),
+            }
+        }
+        Some("arkMidnightKeyCurve_Vec2") => {
+            let times = atoms(child(c, "m_times")).into_iter()
+                .map(|value| value.parse::<f64>().map(|value| value as i32))
+                .collect::<Result<Vec<_>, _>>();
+            let values = items(child(c, "m_vec2Values"))
+                .map(|fields| Ok([
+                    atom(fields, "x").ok_or("missing Vec2 curve x")?.parse::<f32>().map_err(|_| "invalid Vec2 curve x")?,
+                    atom(fields, "y").ok_or("missing Vec2 curve y")?.parse::<f32>().map_err(|_| "invalid Vec2 curve y")?,
+                ]))
+                .collect::<Result<Vec<_>, &str>>();
+            match (times, values) {
+                (Ok(times), Ok(values)) => Ok(Some(MaterialCurve::Vec2(Vec2Curve { mode, times, values }))),
+                (Err(_), _) | (_, Err(_)) => Err("invalid midnight Vec2 material curve".into()),
+            }
+        }
+        Some(other) => Err(format!("unsupported midnight material key curve {other}")),
+        None => Err("midnight material key curve has no class".into()),
     }
 }
 
@@ -266,7 +323,7 @@ pub(super) fn anim_key(key: &Fields) -> Result<AnimKey, String> {
         body_part,
         main_clip: boolean(prop, "m_isMainClip"),
         stretched: boolean(prop, "m_isStretched"),
-        curve: curve(key)?,
+        curve: float_curve(key)?,
     })
 }
 
@@ -325,7 +382,7 @@ pub fn parse(text: &str) -> Result<MidnightScene, String> {
                             time_ms: int(key, "m_startTime", 0)?,
                             duration_ms: int(key, "m_duration", 0)?,
                             render_parm: atom(prop, "m_renderParm").unwrap_or("").to_owned(),
-                            curve: curve(key)?,
+                            curve: material_curve(key)?,
                         }),
                         _ => {}
                     }
