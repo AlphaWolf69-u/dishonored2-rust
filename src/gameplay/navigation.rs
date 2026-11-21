@@ -52,12 +52,15 @@ pub(crate) struct TriangleBatch<'a, 's> {
     adjacent: u64,
     gathers: u64,
     cycles: u64,
+    raw_keys: u64,
+    sorted_keys: u64,
+    pass_started: Option<u64>,
     compared: u64,
     mismatches: u64,
 }
 
 #[derive(Copy, Clone, PartialEq, Eq)]
-enum TriangleMode { Legacy, Current, Verify }
+enum TriangleMode { Legacy, Current, Verify, Pruned, VerifyPruned }
 
 struct TriangleObservation {
     mode: TriangleMode,
@@ -65,6 +68,9 @@ struct TriangleObservation {
     adjacent: AtomicU64,
     gathers: AtomicU64,
     cycles: AtomicU64,
+    raw_keys: AtomicU64,
+    sorted_keys: AtomicU64,
+    pass_cycles: AtomicU64,
     compared: AtomicU64,
     mismatches: AtomicU64,
 }
@@ -76,11 +82,14 @@ fn triangle_observation() -> Option<&'static TriangleObservation> {
             Ok("legacy") => TriangleMode::Legacy,
             Ok("current") => TriangleMode::Current,
             Ok("verify") => TriangleMode::Verify,
+            Ok("pruned") => TriangleMode::Pruned,
+            Ok("verify-pruned") => TriangleMode::VerifyPruned,
             _ => return None,
         };
         Some(TriangleObservation {
             mode, queries: AtomicU64::new(0), adjacent: AtomicU64::new(0),
             gathers: AtomicU64::new(0), cycles: AtomicU64::new(0), compared: AtomicU64::new(0),
+            raw_keys: AtomicU64::new(0), sorted_keys: AtomicU64::new(0), pass_cycles: AtomicU64::new(0),
             mismatches: AtomicU64::new(0),
         })
     }).as_ref()
@@ -93,21 +102,30 @@ pub(crate) fn report_triangle_batches(phase: &str) {
         TriangleMode::Legacy => "legacy",
         TriangleMode::Current => "current",
         TriangleMode::Verify => "verify",
+        TriangleMode::Pruned => "pruned",
+        TriangleMode::VerifyPruned => "verify-pruned",
     };
     eprintln!(
-        "PARTICLE_TRIANGLE_BATCH phase={phase} mode={mode} queries={} adjacent={} gathers={} cycles={} compared={} mismatches={}",
+        "PARTICLE_TRIANGLE_BATCH phase={phase} mode={mode} queries={} adjacent={} gathers={} cycles={} raw_keys={} sorted_keys={} pass_cycles={} compared={} mismatches={}",
         o.queries.load(Relaxed), o.adjacent.load(Relaxed), o.gathers.load(Relaxed),
-        o.cycles.load(Relaxed), o.compared.load(Relaxed), o.mismatches.load(Relaxed),
+        o.cycles.load(Relaxed), o.raw_keys.load(Relaxed), o.sorted_keys.load(Relaxed),
+        o.pass_cycles.load(Relaxed), o.compared.load(Relaxed), o.mismatches.load(Relaxed),
     );
 }
 
 impl Drop for TriangleBatch<'_, '_> {
     fn drop(&mut self) {
         if let Some(o) = self.observation {
+            if let Some(start) = self.pass_started {
+                let end = crate::loading::thread_cycles().unwrap_or(start);
+                o.pass_cycles.fetch_add(end.saturating_sub(start), Relaxed);
+            }
             o.queries.fetch_add(self.queries, Relaxed);
             o.adjacent.fetch_add(self.adjacent, Relaxed);
             o.gathers.fetch_add(self.gathers, Relaxed);
             o.cycles.fetch_add(self.cycles, Relaxed);
+            o.raw_keys.fetch_add(self.raw_keys, Relaxed);
+            o.sorted_keys.fetch_add(self.sorted_keys, Relaxed);
             o.compared.fetch_add(self.compared, Relaxed);
             o.mismatches.fetch_add(self.mismatches, Relaxed);
         }
@@ -1005,16 +1023,22 @@ impl CollisionMap {
         output: &mut Vec<(u32, [Vec3; 3], Option<&'a PhysicsMaterial>)>,
     ) {
         output.clear();
-        output.extend(self.triangle_batch(found).hits(min, max, filter, owner_active));
+        self.gather_triangle_cells([cell(min), cell(max)], found);
+        output.extend(found.iter().filter_map(|&key| {
+            self.triangles[key].overlaps(min, max, filter, owner_active).then(|| self.triangle_hit(key))
+        }));
     }
 
     pub(crate) fn triangle_batch<'a, 's>(
         &'a self,
         found: &'s mut Vec<usize>,
     ) -> TriangleBatch<'a, 's> {
+        let observation = triangle_observation();
         TriangleBatch {
-            map: self, found, last_cells: None, observation: triangle_observation(),
+            map: self, found, last_cells: None, observation,
             verification: Vec::new(), queries: 0, adjacent: 0, gathers: 0, cycles: 0, compared: 0,
+            raw_keys: 0, sorted_keys: 0,
+            pass_started: observation.and_then(|_| crate::loading::thread_cycles()),
             mismatches: 0,
         }
     }
@@ -1024,6 +1048,19 @@ impl CollisionMap {
         self.cells_into(low, high, found);
         found.sort_unstable();
         found.dedup();
+    }
+
+    fn triangle_hit(&self, key: usize) -> (u32, [Vec3; 3], Option<&PhysicsMaterial>) {
+        let triangle = &self.triangles[key];
+        (key as u32, [triangle.a, triangle.b, triangle.c], self.materials.get(triangle.material as usize))
+    }
+}
+
+impl Triangle {
+    fn overlaps(&self, min: Vec3, max: Vec3, filter: QueryFilter, owners: &[bool]) -> bool {
+        (self.owner == u32::MAX || owners.get(self.owner as usize).copied().unwrap_or(false))
+            && filter.accepts(self.filter)
+            && (0..3).all(|axis| self.min[axis] <= max[axis] && self.max[axis] >= min[axis])
     }
 }
 
@@ -1038,39 +1075,55 @@ impl<'a> TriangleBatch<'a, '_> {
     where
         'a: 'q,
     {
-        let cells = [cell(min), cell(max)];
+        let [low, high] = [cell(min), cell(max)];
+        let cells = [low, high];
         let same_cells = self.last_cells == Some(cells);
         let mode = self.observation.map(|o| o.mode);
-        if let Some(observer) = self.observation {
+        let prune = matches!(mode, None | Some(TriangleMode::Pruned | TriangleMode::VerifyPruned));
+        let map = self.map;
+        let eligible = move |key: usize| map.triangles[key].overlaps(min, max, filter, owner_active);
+        let verify = matches!(mode, Some(TriangleMode::Verify | TriangleMode::VerifyPruned));
+        if self.observation.is_some() {
             self.queries += 1;
             self.adjacent += u64::from(same_cells);
-            if observer.mode == TriangleMode::Verify {
+            if verify {
                 self.map.gather_triangle_cells(cells, &mut self.verification);
+                if prune {
+                    self.verification.retain(|&key| eligible(key));
+                }
             }
         }
         let start = self.observation.and_then(|_| crate::loading::thread_cycles());
-        if !same_cells || mode == Some(TriangleMode::Legacy) {
-            self.map.gather_triangle_cells(cells, self.found);
+        if prune || !same_cells || mode == Some(TriangleMode::Legacy) {
+            self.found.clear();
+            map.cells_into(low, high, self.found);
+            let raw_keys = self.found.len();
+            if prune {
+                // The host grid indexes a full triangle box in each cell.
+                // Reject exact misses before sorting. Havok sees the same ordered leaves.
+                self.found.retain(|&key| eligible(key));
+            }
+            if self.observation.is_some() {
+                self.raw_keys += raw_keys as u64;
+                self.sorted_keys += self.found.len() as u64;
+                self.gathers += 1;
+            }
+            self.found.sort_unstable();
+            self.found.dedup();
             self.last_cells = Some(cells);
-            self.gathers += 1;
         }
         if let Some(start) = start {
             self.cycles += crate::loading::thread_cycles().unwrap_or(start).saturating_sub(start);
         }
-        if mode == Some(TriangleMode::Verify) {
+        if verify {
             self.compared += 1;
             if self.found.as_slice() != self.verification {
                 self.mismatches += 1;
                 std::mem::swap(self.found, &mut self.verification);
             }
         }
-        let map = self.map;
         self.found.iter().filter_map(move |&index| {
-            let t = &map.triangles[index];
-            ((t.owner == u32::MAX || owner_active.get(t.owner as usize).copied().unwrap_or(false))
-                && filter.accepts(t.filter)
-                && (0..3).all(|axis| t.min[axis] <= max[axis] && t.max[axis] >= min[axis]))
-                .then(|| (index as u32, [t.a, t.b, t.c], map.materials.get(t.material as usize)))
+            (prune || eligible(index)).then(|| map.triangle_hit(index))
         })
     }
 }
