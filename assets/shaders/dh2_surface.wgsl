@@ -361,7 +361,9 @@ fn evaluate_surface(uv0: vec2<f32>, uv1: vec2<f32>, vertex_color: vec4<f32>,mode
         let effect = clamp(surface.material_effects.x, 0.0, 1.0);
         let fade = clamp(surface.material_effects.y, 0.0, 1.0);
         let burn = effect * (1.0 - fade);
-        out.albedo.rgb = mix(out.albedo.rgb, vec3(0.08, 0.015, 0.005), burn);
+        // WGSL does not permit assignment through a vector swizzle. Preserve
+        // the authored alpha while replacing only the colour channels.
+        out.albedo = vec4(mix(out.albedo.rgb, vec3(0.08, 0.015, 0.005), burn), out.albedo.a);
         out.emissive += vec3(1.0, 0.12, 0.015) * burn * 2.0;
     }
     // AQ/HQ ordinary emission and LQ constant emission. Animated emission's
