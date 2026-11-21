@@ -97,6 +97,7 @@ pub fn static_ground_truth(
     scratch: &mut CollideScratch,
 ) -> Result<(), String> {
     let filter = QueryFilter::World(world.filter);
+    let mut triangle_batch = world.map.triangle_batch(&mut scratch.found);
     for &body in bodies {
         let index = body as usize;
         let [p, v] = linear[index];
@@ -116,7 +117,7 @@ pub fn static_ground_truth(
         let centre = bevy_math::Vec3::new(p[0], p[1], p[2]);
         let view_centre = bevy_math::Vec3::new(p[0], p[2], -p[1]);
         let reach = bevy_math::Vec3::splat(distance);
-        let triangles = world.map.triangle_hits(view_centre - reach, view_centre + reach, filter, world.owners, &mut scratch.found);
+        let triangles = triangle_batch.hits(view_centre - reach, view_centre + reach, filter, world.owners);
         // hkfxClosestHitCollector: the nearest hit under the early-out.
         let mut best: Option<(f32, bevy_math::Vec3, Option<&crate::assets::entities::physics_material::PhysicsMaterial>)> = None;
         for (_, vertices, material) in triangles {
@@ -331,6 +332,7 @@ pub fn static_cached(
 ) -> Result<(), String> {
     let CachedStep { dt, tuning, radii, own, plane, mode, world } = *step;
     let filter = QueryFilter::World(world.filter);
+    let mut triangle_batch = world.map.triangle_batch(&mut scratch.found);
     let epsilon = f32::from_bits(0x3400_0000);
     let far = f32::from_bits(0x7f7f_ffee);
     for &body in bodies {
@@ -397,9 +399,7 @@ pub fn static_cached(
         let centre = bevy_math::Vec3::new(p[0], p[1], p[2]);
         let view_centre = bevy_math::Vec3::new(p[0], p[2], -p[1]);
         let span = bevy_math::Vec3::splat(distance);
-        let mut triangles = world.map.triangle_hits(
-            view_centre - span, view_centre + span, filter, world.owners, &mut scratch.found,
-        ).peekable();
+        let mut triangles = triangle_batch.hits(view_centre - span, view_centre + span, filter, world.owners).peekable();
         let closest = |vertices| {
             let (point, _) = crate::gameplay::shape_cast::closest_on_triangle(vertices, view_centre);
             let point = bevy_math::Vec3::new(point.x, -point.z, point.y);

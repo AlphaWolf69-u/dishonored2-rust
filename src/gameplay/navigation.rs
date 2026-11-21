@@ -5,7 +5,7 @@
 use super::collision_filter::{filter_info, layer, QueryFilter};
 use crate::entities::physics_material::PhysicsMaterial;
 use bevy_math::Vec3;
-use std::{collections::HashMap, sync::Arc};
+use std::{collections::HashMap, sync::{Arc, OnceLock, atomic::{AtomicU64, Ordering::Relaxed}}};
 
 /// `material` value of a triangle whose physics material is not resolved.
 pub const NO_MATERIAL: u32 = u32::MAX;
@@ -36,6 +36,82 @@ pub struct CollisionMap {
     triangles: Vec<Triangle>,
     index: TriangleIndex,
     materials: Vec<PhysicsMaterial>,
+}
+
+type TriangleCells = [(i32, i32, i32); 2];
+
+/// A batch borrows one immutable map. Consecutive particle queries can share
+/// its sorted coarse candidates while retaining their own precise overlap.
+pub(crate) struct TriangleBatch<'a, 's> {
+    map: &'a CollisionMap,
+    found: &'s mut Vec<usize>,
+    last_cells: Option<TriangleCells>,
+    observation: Option<&'static TriangleObservation>,
+    verification: Vec<usize>,
+    queries: u64,
+    adjacent: u64,
+    gathers: u64,
+    cycles: u64,
+    compared: u64,
+    mismatches: u64,
+}
+
+#[derive(Copy, Clone, PartialEq, Eq)]
+enum TriangleMode { Legacy, Current, Verify }
+
+struct TriangleObservation {
+    mode: TriangleMode,
+    queries: AtomicU64,
+    adjacent: AtomicU64,
+    gathers: AtomicU64,
+    cycles: AtomicU64,
+    compared: AtomicU64,
+    mismatches: AtomicU64,
+}
+
+fn triangle_observation() -> Option<&'static TriangleObservation> {
+    static OBSERVATION: OnceLock<Option<TriangleObservation>> = OnceLock::new();
+    OBSERVATION.get_or_init(|| {
+        let mode = match std::env::var("DH2_DEBUG_PARTICLE_TRIANGLE_BATCH").as_deref() {
+            Ok("legacy") => TriangleMode::Legacy,
+            Ok("current") => TriangleMode::Current,
+            Ok("verify") => TriangleMode::Verify,
+            _ => return None,
+        };
+        Some(TriangleObservation {
+            mode, queries: AtomicU64::new(0), adjacent: AtomicU64::new(0),
+            gathers: AtomicU64::new(0), cycles: AtomicU64::new(0), compared: AtomicU64::new(0),
+            mismatches: AtomicU64::new(0),
+        })
+    }).as_ref()
+}
+
+#[cfg(feature = "game")]
+pub(crate) fn report_triangle_batches(phase: &str) {
+    let Some(o) = triangle_observation() else { return; };
+    let mode = match o.mode {
+        TriangleMode::Legacy => "legacy",
+        TriangleMode::Current => "current",
+        TriangleMode::Verify => "verify",
+    };
+    eprintln!(
+        "PARTICLE_TRIANGLE_BATCH phase={phase} mode={mode} queries={} adjacent={} gathers={} cycles={} compared={} mismatches={}",
+        o.queries.load(Relaxed), o.adjacent.load(Relaxed), o.gathers.load(Relaxed),
+        o.cycles.load(Relaxed), o.compared.load(Relaxed), o.mismatches.load(Relaxed),
+    );
+}
+
+impl Drop for TriangleBatch<'_, '_> {
+    fn drop(&mut self) {
+        if let Some(o) = self.observation {
+            o.queries.fetch_add(self.queries, Relaxed);
+            o.adjacent.fetch_add(self.adjacent, Relaxed);
+            o.gathers.fetch_add(self.gathers, Relaxed);
+            o.cycles.fetch_add(self.cycles, Relaxed);
+            o.compared.fetch_add(self.compared, Relaxed);
+            o.mismatches.fetch_add(self.mismatches, Relaxed);
+        }
+    }
 }
 
 pub struct CollisionWorld {
@@ -929,30 +1005,72 @@ impl CollisionMap {
         output: &mut Vec<(u32, [Vec3; 3], Option<&'a PhysicsMaterial>)>,
     ) {
         output.clear();
-        output.extend(self.triangle_hits(min, max, filter, owner_active, found));
+        output.extend(self.triangle_batch(found).hits(min, max, filter, owner_active));
     }
 
-    pub(crate) fn triangle_hits<'a, 'q>(
+    pub(crate) fn triangle_batch<'a, 's>(
         &'a self,
+        found: &'s mut Vec<usize>,
+    ) -> TriangleBatch<'a, 's> {
+        TriangleBatch {
+            map: self, found, last_cells: None, observation: triangle_observation(),
+            verification: Vec::new(), queries: 0, adjacent: 0, gathers: 0, cycles: 0, compared: 0,
+            mismatches: 0,
+        }
+    }
+
+    fn gather_triangle_cells(&self, [low, high]: TriangleCells, found: &mut Vec<usize>) {
+        found.clear();
+        self.cells_into(low, high, found);
+        found.sort_unstable();
+        found.dedup();
+    }
+}
+
+impl<'a> TriangleBatch<'a, '_> {
+    pub(crate) fn hits<'q>(
+        &'q mut self,
         min: Vec3,
         max: Vec3,
         filter: QueryFilter,
         owner_active: &'q [bool],
-        found: &'q mut Vec<usize>,
     ) -> impl Iterator<Item = (u32, [Vec3; 3], Option<&'a PhysicsMaterial>)> + 'q
     where
         'a: 'q,
     {
-        found.clear();
-        self.cells_into(cell(min), cell(max), found);
-        found.sort_unstable();
-        found.dedup();
-        found.iter().filter_map(move |&index| {
-            let t = &self.triangles[index];
+        let cells = [cell(min), cell(max)];
+        let same_cells = self.last_cells == Some(cells);
+        let mode = self.observation.map(|o| o.mode);
+        if let Some(observer) = self.observation {
+            self.queries += 1;
+            self.adjacent += u64::from(same_cells);
+            if observer.mode == TriangleMode::Verify {
+                self.map.gather_triangle_cells(cells, &mut self.verification);
+            }
+        }
+        let start = self.observation.and_then(|_| crate::loading::thread_cycles());
+        if !same_cells || mode == Some(TriangleMode::Legacy) {
+            self.map.gather_triangle_cells(cells, self.found);
+            self.last_cells = Some(cells);
+            self.gathers += 1;
+        }
+        if let Some(start) = start {
+            self.cycles += crate::loading::thread_cycles().unwrap_or(start).saturating_sub(start);
+        }
+        if mode == Some(TriangleMode::Verify) {
+            self.compared += 1;
+            if self.found.as_slice() != self.verification {
+                self.mismatches += 1;
+                std::mem::swap(self.found, &mut self.verification);
+            }
+        }
+        let map = self.map;
+        self.found.iter().filter_map(move |&index| {
+            let t = &map.triangles[index];
             ((t.owner == u32::MAX || owner_active.get(t.owner as usize).copied().unwrap_or(false))
                 && filter.accepts(t.filter)
                 && (0..3).all(|axis| t.min[axis] <= max[axis] && t.max[axis] >= min[axis]))
-                .then(|| (index as u32, [t.a, t.b, t.c], self.materials.get(t.material as usize)))
+                .then(|| (index as u32, [t.a, t.b, t.c], map.materials.get(t.material as usize)))
         })
     }
 }

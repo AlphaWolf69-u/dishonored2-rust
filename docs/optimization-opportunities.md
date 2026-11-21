@@ -1,20 +1,28 @@
 # Optimization opportunities
 
+## Havok particle collision candidates — 2026-11-21
+
+The optimized Blink arrival replay parked the main thread in Bevy's executor for one 37.88 ms wait. The worker that woke it spent 37 of 38 nearby CPU samples inside Havok particle simulation, including 21 in cached static collision. The host triangle grid rebuilt and sorted its immutable candidate list for every particle query, even when successive particles covered the same cells. The installed game performs separate leaf/contact evaluation (`140fc1370` / `140fe3360`), so the optimization shares the host's coarse list. Prediction before editing. The batch will rebuild once per run of identical cell ranges and preserve each query's exact AABB, owner and filter checks, ordered triangle keys and material results. The baseline's number of adjacent equal ranges predicts the exact number of removed gathers. Any timing reduction should appear in static particle candidate gathering and the affected PostUpdate worker.
+
 ## Ocean CPU readback publication — 2026-11-21
 
 Prediction before editing. `HeadQueries::record` will remove four completed-ring clones per ocean frame. Each nonempty clone allocates and copies 16 bytes per stored sample, even when that ring has no new result. The replacement copies only the GPU-mapped sample prefix into the existing shared CPU ring when its actual result completes, keeping the previous tail. This removes 64 KiB of reserved private CPU ring capacity per active ocean renderer. Expect lower CPU cycles inside ocean result publication when any completed ring is nonempty. The four GPU buffers, submission count, waits, sample values, and simulation receipt order should match the control.
 
-The same debug executable completed 447 and 442 GPU readbacks in the two 640×360 waterfront replays. Completed-ring clones fell from 45,568 samples (729,088 bytes) to zero. The measured readback and publication scope averaged 17,505 and 10,367 thread cycles per observed frame. Both runs retired the session normally. The release comparison is pending.
+The same debug executable completed 447 and 442 GPU readbacks in the two 640×360 waterfront replays. Completed-ring clones fell from 45,568 samples (729,088 bytes) to zero. The measured readback and publication scope averaged 17,505 and 10,367 thread cycles per observed frame. The 1920×1080 release comparison completed 597 actual readbacks per arm over 600 frames. Sample clones fell from 61,168 (978,688 bytes) to zero, and the measured scope went from 9,432,570 to 5,328,540 thread cycles (43.51%). Both release runs retired the session normally.
 
 ## Hidden runtime model visibility — 2026-11-21
 
 Prediction before measurement. `WorldModels::publish_poses` will issue zero view queries for hidden models. The removed query count should equal the number of admitted hidden models in the measured frames. Move and Show still consume current transforms. Hidden models contribute zero visible draws and zero texture area requests under both policies. Pose and draw publication remain on the existing owners. The cost reduction should appear in the measured visibility loop, with no claimed change to view fidelity, GPU passes or pose work.
 
-The same debug executable issued 2,113 and 30 runtime model queries per frame on the 640×360 waterfront replay, with zero accepted runtime models per frame in both arms. The measured loop averaged 4,497,867 and 3,920,659 thread cycles per frame over 370 and 365 frames. This measures the affected loop. The release comparison is pending.
+The same debug executable issued 2,113 and 30 runtime model queries per frame on the 640×360 waterfront replay, with zero accepted runtime models per frame in both arms. The measured loop averaged 4,497,867 and 3,920,659 thread cycles per frame over 370 and 365 frames. The 1920×1080 release comparison repeated those per-frame counts over 400 frames in each arm and used 1,311,086,068 and 1,097,413,625 thread cycles (16.30%) in the same scope.
+
+Both release comparisons used `3b122d04` (`886C05339CC60172FD8E0784ECE742CF9E0B370CD1FE53CAD1E88B8AFBD449E0`), Edge of the World, and the same waterfront route. Perf figures describe the measured scopes. The visible count covers runtime models in that loop.
 
 ## Blink arrival timing — 2026-11-21
 
 In the 640×360 production debug replay, the last travelling frame and the third frame afterward took 69.66 and 143.44 ms in the main schedule. The existing physics scope rose 5.43 ms and the render scope 5.98 ms. The player update took under 0.4 ms in both frames. The saved November 19 instruction capture also found predominantly waiting main-thread samples before recharge. A second debug replay measured 3.47→3.42 ms for HUD receive wait and 4.29→3.22 ms for main-view Tome jobs across a 66.95→149.60 ms main-schedule change. The profiler also records each main schedule's wall time to locate the remaining gap.
+
+The 1920×1080 release replay measured the main schedule at 52.02→93.77 ms and PostUpdate at 46.53→87.70 ms at the same transition. The physics scope fell from 21.43 to 17.67 ms. The observed spike is inside PostUpdate. The affected replay completed normal level retirement.
 
 ## Global caster immutable plane validation — 2026-11-18
 
