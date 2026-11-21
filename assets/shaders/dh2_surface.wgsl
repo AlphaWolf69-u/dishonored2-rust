@@ -352,6 +352,18 @@ fn evaluate_surface(uv0: vec2<f32>, uv1: vec2<f32>, vertex_color: vec4<f32>,mode
             base_dx*surface.detail.x,base_dy*surface.detail.x,true).xy*surface.detail.y;
     }
     out.emissive=vec3(0.0);
+    // The installed materialEffects bank selects the immolation/burn layer
+    // through these two runtime parameters.  Flammable playback already
+    // publishes the authored effect and fade tracks into this uniform.  Keep
+    // that state in the ordinary surface path so the source mesh changes with
+    // its fire FX instead of remaining on its untouched albedo.
+    if !is_decal && !is_vegetation {
+        let effect = clamp(surface.material_effects.x, 0.0, 1.0);
+        let fade = clamp(surface.material_effects.y, 0.0, 1.0);
+        let burn = effect * (1.0 - fade);
+        out.albedo.rgb = mix(out.albedo.rgb, vec3(0.08, 0.015, 0.005), burn);
+        out.emissive += vec3(1.0, 0.12, 0.015) * burn * 2.0;
+    }
     // AQ/HQ ordinary emission and LQ constant emission. Animated emission's
     // separate time/mask owner remains an unsupported branch.
     if surface.emissive_color.w!=0.0 && (surface.emissive_flags.z==0u || is_decal) {

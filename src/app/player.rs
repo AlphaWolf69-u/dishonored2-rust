@@ -695,14 +695,24 @@ pub(super) fn sample_player_input(
     // The wheel owns button edges while open. On relinquishing input, sample
     // the physically held movement bindings once (4f7530 resumes gameplay).
     if std::mem::take(&mut input.wheel_blocked) {
-        use crate::gameplay::player::controller::{ACTION_MOVE_BACKWARD, ACTION_MOVE_FORWARD, ACTION_MOVE_LEFT, ACTION_MOVE_RIGHT};
+        use crate::gameplay::player::controller::{
+            ACTION_MOVE_BACKWARD, ACTION_MOVE_FORWARD, ACTION_MOVE_LEFT, ACTION_MOVE_RIGHT,
+            ACTION_SPRINT,
+        };
         let (keyboard, mouse, gamepads) = physical;
         let held_keys = keyboard.iter().flat_map(|keys| keys.get_pressed().copied().filter_map(super::engine_keys::engine_key));
         let held_mouse = mouse.iter().flat_map(|keys| keys.get_pressed().copied().filter_map(mouse_button_key));
         let held_gamepad = gamepads.iter().flat_map(|pad| pad.get_pressed().copied().filter_map(super::engine_keys::gamepad_key));
         for key in held_keys.chain(held_mouse).chain(held_gamepad) {
             let action = bound(key);
-            if matches!(action, ACTION_MOVE_FORWARD | ACTION_MOVE_BACKWARD | ACTION_MOVE_LEFT | ACTION_MOVE_RIGHT)
+            if matches!(
+                action,
+                ACTION_MOVE_FORWARD
+                    | ACTION_MOVE_BACKWARD
+                    | ACTION_MOVE_LEFT
+                    | ACTION_MOVE_RIGHT
+                    | ACTION_SPRINT
+            )
                 && !input.held.contains(&action)
             {
                 input.push(ActionEvent { action, key, value: [0.; 2], flags: 1 });

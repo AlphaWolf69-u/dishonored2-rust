@@ -31,16 +31,26 @@ impl DiscoveredDocuments {
             })
         };
         for path in &self.record_order {
-            if !present(path, true) {
-                continue;
-            }
             let Some(record) = self.records.get(path) else {
                 continue;
             };
             let Some((equipment, _, _)) = player.equipment_target_metadata(path) else {
                 continue;
             };
-            if let Some((ammunition, _)) = player.equipment_ammunition(path) {
+            let ammunition = player.equipment_ammunition(path);
+            // A throwable or placeable can have zero units of its equipment
+            // record after the last use while a newly collected mine or
+            // grenade record is already positive. The wheel is built from the
+            // owned ammunition pair in that case, so the empty equipment row
+            // must not hide the recovered item.
+            if !present(path, true)
+                && ammunition.as_ref().is_none_or(|(ammunition, _)| {
+                    !ammunition.iter().any(|ammo| present(&ammo.item, false))
+                })
+            {
+                continue;
+            }
+            if let Some((ammunition, _)) = ammunition {
                 for ammo in ammunition {
                     if !present(&ammo.item, false) {
                         continue;

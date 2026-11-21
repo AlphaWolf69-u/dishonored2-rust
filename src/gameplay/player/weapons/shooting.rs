@@ -78,7 +78,13 @@ impl Sight {
         let half_length = ((self.bounds_max.x - self.bounds_min.x) * 0.5).max(extent);
         let ray = queries.ray_distance(self.eye, projected + forward * self.bounds_max.x);
         let shape = queries.shape_distance(self.eye, aim);
-        if ray.is_none() && shape.is_none() { return projected; }
+        // 638ae0 keeps a clear shot attached to the authored weapon socket.
+        // The camera-line point is only the obstruction fallback. Returning
+        // it for an unobstructed throw made grenades and bolts leave from the
+        // crosshair instead of the hand or muzzle.
+        if ray.is_none() && shape.is_none() {
+            return if muzzle_ray_clear { self.muzzle } else { projected };
+        }
         let far = f32::from_bits(0x7149_f2ca);
         let ray_distance = ray.unwrap_or(far);
         let shape_distance = shape.unwrap_or(far);
