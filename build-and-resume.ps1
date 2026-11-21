@@ -47,9 +47,13 @@ if ([string]::IsNullOrWhiteSpace($ThreadId)) {
     }
 }
 if (-not [string]::IsNullOrWhiteSpace($ThreadId)) {
-    $packageRoot = Get-ChildItem (Join-Path $env:ProgramFiles 'WindowsApps') -Directory -Filter 'OpenAI.Codex_*' -ErrorAction SilentlyContinue |
-        Sort-Object Name -Descending |
-        Select-Object -First 1
+    $packageRoots = @(
+        (Join-Path $env:ProgramFiles 'WindowsApps'),
+        'D:\WindowsApps'
+    )
+    $packageRoot = foreach ($root in $packageRoots) {
+        Get-ChildItem $root -Directory -Filter 'OpenAI.Codex_*' -ErrorAction SilentlyContinue
+    } | Sort-Object Name -Descending | Select-Object -First 1
     $serverSource = if ($packageRoot) {
         Join-Path $packageRoot.FullName 'app\resources\plugins\openai-bundled\plugins\codex-app-tools\server.mjs'
     }
