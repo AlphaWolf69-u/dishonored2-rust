@@ -2290,6 +2290,7 @@ pub(super) fn prepare(
         bindings: runtime_material_bindings,
         cache: std::mem::take(&mut resolver.cache),
     });
+    commands.insert_resource(super::runtime_materials::MaterialEffectTargets::default());
     let image_catalog = catalog_storage.clone();
     commands.insert_resource(render_queue);
     if let Some(catalog) = catalog_storage {

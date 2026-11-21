@@ -1034,6 +1034,52 @@ pub(in crate::app) fn advance(world: &mut World) {
             .get_or_insert(error.clone());
         bevy::log::warn!("Ammunition attachment admission failed: {error}");
     }
+    sync_selected_ammunition(world);
+}
+
+fn sync_selected_ammunition(world: &mut World) {
+    use super::super::{
+        interaction_focus::DiscoveredDocuments,
+        player::PlayerState,
+        player_actions::PlayerActions,
+    };
+    let Some(mut actions) = world.remove_resource::<PlayerActions>() else { return; };
+    let Some(mut state) = world.remove_resource::<PlayerState>() else {
+        world.insert_resource(actions);
+        return;
+    };
+    let Some(mut inventory) = world.remove_resource::<DiscoveredDocuments>() else {
+        world.insert_resource(state);
+        world.insert_resource(actions);
+        return;
+    };
+    if let Some(player) = state.player.as_mut() {
+        let selections = actions
+            .selected_ammunition
+            .iter()
+            .filter_map(|(identity, item)| item.as_deref().map(|item| (identity.clone(), item.to_owned())))
+            .collect::<Vec<_>>();
+        for (identity, item) in selections {
+            let Some(weapon) = super::super::equipment_identity::id(world, &identity) else { continue; };
+            let active = player.throwable.as_ref().is_some_and(|runtime| runtime.entity == weapon);
+            let current = player
+                .throwable
+                .as_ref()
+                .and_then(|runtime| runtime.ammunition().map(|ammo| ammo.item.as_str()))
+                == Some(item.as_str());
+            if active
+                && !current
+                && super::super::equipment_attachment_admission::selected_ready(world, weapon, &item)
+            {
+                if let Err(error) = player.select_throwable_ammunition(&identity, &item, &inventory) {
+                    bevy::log::error!("Deferred equipment {identity} ammunition selection failed: {error}");
+                }
+            }
+        }
+    }
+    world.insert_resource(inventory);
+    world.insert_resource(state);
+    world.insert_resource(actions);
 }
 
 /// Consume actual equipment callbacks immediately after Player::frame, before
@@ -1090,8 +1136,12 @@ pub(in crate::app) fn publish_callbacks(world: &mut World) {
                             }
                             if descriptor.throwable.is_some() {
                                 if let Some(item) = actions.selected_ammunition.get(&identity).and_then(Option::as_deref) {
-                                    if let Err(error) = player.select_throwable_ammunition(&identity, item, &inventory) {
-                                        bevy::log::error!("Equipment {identity} ammunition selection failed: {error}");
+                                    let ready = super::super::equipment_identity::id(world, &identity)
+                                        .is_some_and(|weapon| super::super::equipment_attachment_admission::selected_ready(world, weapon, item));
+                                    if ready {
+                                        if let Err(error) = player.select_throwable_ammunition(&identity, item, &inventory) {
+                                            bevy::log::error!("Equipment {identity} ammunition selection failed: {error}");
+                                        }
                                     }
                                 }
                                 if let Err(error) = player.equip_throwable(&identity) {

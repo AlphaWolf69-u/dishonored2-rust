@@ -228,6 +228,9 @@ pub(in crate::app) fn prepare(world:&mut World){
 pub(in crate::app) fn handle_animation_event(world:&mut World,event:&AnimationEvent,equipment:[Option<EntityId>;2])->Result<(),String>{
     if !matches!(event.name.as_str(),"ARK_MDNT_MSG_WEAPON_FIRE"|"ARK_MDNT_MSG_WEAPON_RELOAD"){return Ok(());}
     if equipment[0].is_none_or(|id|!owns_weapon(world,id)){return Ok(());}
+    if event.name == "ARK_MDNT_MSG_WEAPON_FIRE" {
+        super::weapon_firing::refresh_throwable_target_world(world)?;
+    }
     //638ae0 executes at Fire, not once per idle/cooking frame. The checked
     //event still owns the actual selected component before spending ammo.
     let origin=if event.name=="ARK_MDNT_MSG_WEAPON_FIRE"{

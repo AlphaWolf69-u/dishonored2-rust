@@ -18,6 +18,9 @@ pub(super) struct Component {
     /// Their Arc leases are released with this component when the entity retires.
     burning_scenes: Vec<Arc<crate::assets::midnight_scene::PlayerScene>>,
     burning_remaining: Option<f32>,
+    burning_elapsed_ms: i32,
+    burning_sound_cursor: usize,
+    burning_sounds: Vec<(i32, Arc<crate::assets::wwise::SoundEventDeclaration>)>,
 }
 
 struct Definition {
@@ -155,6 +158,9 @@ impl PhysicsScene {
                             burning: false,
                             burning_scenes: Vec::new(),
                             burning_remaining: None,
+                            burning_elapsed_ms: 0,
+                            burning_sound_cursor: 0,
+                            burning_sounds: Vec::new(),
                         })
                     },
                     |_, _, _| Ok(()),
@@ -324,14 +330,42 @@ impl PhysicsScene {
                     .flat_map(|scene| scene.scenes.iter())
                     .map(|scene| scene.length_ms.max(0) as f32 / 1000.0)
                     .fold(0.0, f32::max);
+                let sounds = if let Some(catalog) = world
+                    .get_resource::<crate::app::SceneData>()
+                    .and_then(|scene| scene.catalog.clone())
+                {
+                    acquired
+                        .iter()
+                        .flat_map(|midnight| midnight.scenes.iter())
+                        .flat_map(|authored_scene| authored_scene.groups.iter())
+                        .flat_map(|group| group.sounds.iter())
+                        .filter_map(|key| {
+                            crate::assets::wwise::event_resources::acquire_with(
+                                &catalog,
+                                &key.event,
+                                |path| crate::assets::declaration_texts::read_common_or_catalog(&catalog, path),
+                            )
+                            .ok()
+                            .map(|event| (key.time_ms, event))
+                        })
+                        .collect::<Vec<_>>()
+                } else {
+                    Vec::new()
+                };
+                let mut sounds = sounds;
+                sounds.sort_by_key(|(time_ms, _)| *time_ms);
                 self.flammables
                     .get_mut(handle.slot)
                     .ok_or("Flammable ignition payload disappeared")?
                     .burning_scenes = acquired;
-                self.flammables
+                let component = self
+                    .flammables
                     .get_mut(handle.slot)
-                    .ok_or("Flammable ignition payload disappeared")?
-                    .burning_remaining = (remaining > 0.0).then_some(remaining);
+                    .ok_or("Flammable ignition payload disappeared")?;
+                component.burning_remaining = (remaining > 0.0).then_some(remaining);
+                component.burning_elapsed_ms = 0;
+                component.burning_sound_cursor = 0;
+                component.burning_sounds = sounds;
             }
             // 4b01f0 removes the non-NPC's Breakable before it accepts the
             // pending ignition. Its ordinary bullet debris must not be
@@ -379,26 +413,101 @@ impl PhysicsScene {
     }
 }
 
-fn advance_burning_scenes(scene: &mut PhysicsScene, delta: f32) {
+fn advance_burning_scenes(
+    world: &mut World,
+    scene: &mut PhysicsScene,
+    live: &LiveEntities,
+    delta: f32,
+) -> Result<(), String> {
     if delta <= 0.0 {
-        return;
+        return Ok(());
     }
+    let shared_ids: Vec<_> = scene.entities.iter().map(|entity| entity.shared).collect();
+    let mut sound_posts = Vec::new();
     for component in scene.flammables.iter_mut() {
         let Some(remaining) = component.burning_remaining.as_mut() else {
             continue;
         };
+        let previous_ms = component.burning_elapsed_ms;
+        component.burning_elapsed_ms = component
+            .burning_elapsed_ms
+            .saturating_add((delta * 1000.0).max(0.0) as i32);
+        while component.burning_sound_cursor < component.burning_sounds.len()
+            && component.burning_sounds[component.burning_sound_cursor].0 <= component.burning_elapsed_ms
+        {
+            let (time_ms, event) = &component.burning_sounds[component.burning_sound_cursor];
+            if *time_ms >= previous_ms {
+                if let Some(index) = component.owner.entity {
+                    if let Some(entity) = shared_ids.get(index) {
+                        sound_posts.push((*entity, event.clone()));
+                    }
+                }
+            }
+            component.burning_sound_cursor += 1;
+        }
         *remaining -= delta;
+        let elapsed = component
+            .burning_scenes
+            .iter()
+            .flat_map(|scene| scene.scenes.iter())
+            .map(|scene| scene.length_ms.max(0) as f32 / 1000.0)
+            .max_by(|left, right| left.total_cmp(right))
+            .unwrap_or(0.0)
+            - (*remaining).max(0.0);
+        let mut effect = bevy_math::Vec4::ZERO;
+        for midnight in &component.burning_scenes {
+            for authored_scene in &midnight.scenes {
+                let time = (elapsed * 1000.0) as i32;
+                for group in &authored_scene.groups {
+                    for key in &group.material_render {
+                        let value = crate::gameplay::player::midnight::weight(
+                            &key.curve,
+                            time - key.time_ms,
+                        );
+                        match key.render_parm.to_ascii_lowercase().as_str() {
+                            "materialeffects/effect" => effect.x = value,
+                            "materialeffects/fadevalue" => effect.y = value,
+                            _ => {}
+                        }
+                    }
+                }
+            }
+        }
+        if let Some(id) = component.owner.entity.and_then(|index| shared_ids.get(index).copied()) {
+            if let Some((name, _)) = live.get(id) {
+                let placements = world
+                    .get_resource::<super::super::RenderSourcePlacements>()
+                    .map(|sources| {
+                        sources
+                            .0
+                            .iter()
+                            .enumerate()
+                            .filter_map(|(index, placement)| {
+                                placement.id.eq_ignore_ascii_case(name).then_some(index)
+                            })
+                            .collect::<Vec<_>>()
+                    })
+                    .unwrap_or_default();
+                super::super::runtime_materials::set_material_effect(world, placements, effect);
+            }
+        }
         if *remaining <= 0.0 {
             component.burning_remaining = None;
             component.burning_scenes.clear();
+            component.burning_sounds.clear();
+            component.burning_sound_cursor = 0;
         }
     }
+    for (entity, event) in sound_posts {
+        scene.graph_sound(live, entity, event)?;
+    }
+    Ok(())
 }
 
 pub(in crate::app) fn update(world: &mut World) -> Result<(), String> {
     let delta = world
         .get_resource::<crate::gameplay::game_clock_runtime::ClockRuntime>()
-        .and_then(|clock| clock.entity_delta(3))
+        .and_then(|clock| clock.clock().ok().and_then(|clock| clock.delta(3)))
         .unwrap_or(0.0);
     if world.get_resource::<PhysicsScene>().is_none_or(|scene| {
         scene.retirement.is_some()
@@ -409,7 +518,7 @@ pub(in crate::app) fn update(world: &mut World) -> Result<(), String> {
     }
     super::super::runtime_entities::with_scene(world, |world, scene, live, events| {
         scene.apply_ignitions(world, live, events)?;
-        advance_burning_scenes(scene, delta);
+        advance_burning_scenes(world, scene, live, delta)?;
         Ok(())
     })
 }

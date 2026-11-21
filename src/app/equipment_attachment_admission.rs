@@ -520,6 +520,28 @@ pub(super) fn ammo_child(world: &World, weapon: EntityId) -> Option<(EntityId, b
     Some((entry.child?, entry.visible))
 }
 
+pub(super) fn selected_ready(world: &World, weapon: EntityId, ammunition: &str) -> bool {
+    let Some(owner) = world.get_resource::<Attachments>() else {
+        return false;
+    };
+    let Some(entry) = owner
+        .live
+        .get(&Key::replacement(weapon))
+        .filter(|entry| entry.ammunition == ammunition)
+        .or_else(|| owner.live.get(&Key::ammo(weapon)))
+    else {
+        return false;
+    };
+    if entry.ammunition != ammunition || !entry.visible {
+        return false;
+    }
+    let Some(child) = entry.child else { return false; };
+    world
+        .get_resource::<super::player_arms::PlayerArms>()
+        .is_some_and(|arms| arms.attachments.has(child))
+        && matches!(super::world_models::pipelines_ready(world, child), Ok(true))
+}
+
 /// Startup observes the complete selected-child path, including source IO
 /// before it reaches the shared material worker. No animation completion is
 /// required to enter gameplay.

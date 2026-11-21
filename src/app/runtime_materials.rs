@@ -93,6 +93,59 @@ pub(super) struct RuntimeMaterialOwner {
     pub cache: MaterialCache,
 }
 
+/// Live ordinary-surface handles grouped by their authored placement. The
+/// owner is rebuilt only after a material publication, so effect playback can
+/// update existing material uniforms without scanning the whole asset store.
+#[derive(Resource, Default)]
+pub(super) struct MaterialEffectTargets {
+    by_placement: HashMap<usize, Vec<Handle<super::ProbeMaterial>>>,
+}
+
+pub(super) fn rebuild_material_effect_targets(world: &mut World) {
+    let mut targets = HashMap::<usize, Vec<Handle<super::ProbeMaterial>>>::new();
+    let Some(queue) = world.get_resource::<super::SceneRenderQueue>() else { return; };
+    for instance in &queue.instances {
+        let Some(source) = instance.source else { continue; };
+        let placement = match source.surface {
+            super::RenderModelSurface::Bmodel { placement, .. }
+            | super::RenderModelSurface::Bmd6 { placement, .. } => placement,
+            _ => continue,
+        };
+        let super::MaterialHandle::Probe(handle) = &instance.material else { continue; };
+        let handles = targets.entry(placement).or_default();
+        if !handles.iter().any(|existing| existing == handle) {
+            handles.push(handle.clone());
+        }
+    }
+    if let Some(mut owner) = world.get_resource_mut::<MaterialEffectTargets>() {
+        owner.by_placement = targets;
+    } else {
+        world.insert_resource(MaterialEffectTargets { by_placement: targets });
+    }
+}
+
+pub(super) fn set_material_effect(
+    world: &mut World,
+    placements: impl IntoIterator<Item = usize>,
+    effect: Vec4,
+) {
+    let handles = {
+        let Some(targets) = world.get_resource::<MaterialEffectTargets>() else {
+            return;
+        };
+        placements
+            .into_iter()
+            .flat_map(|placement| targets.by_placement.get(&placement).into_iter().flatten().cloned())
+            .collect::<Vec<_>>()
+    };
+    let mut materials = world.resource_mut::<Assets<super::ProbeMaterial>>();
+    for handle in handles {
+        if let Some(material) = materials.get_mut(&handle) {
+            material.extension.surface.material_effects = effect;
+        }
+    }
+}
+
 /// Copies only requested live asset values and their referenced image paths.
 /// The startup cache remains the identity owner; worker-local indices never
 /// replace the scene streamer's indices.
@@ -1240,6 +1293,10 @@ fn coordinate_inner(
         }
         release_bindings(world, state);
         refresh_images(world, state);
+        // Released bindings may remove the ProbeMaterial handles used by
+        // authored material effects. Rebuild the placement map before the
+        // next frame can evaluate a burning effect against stale targets.
+        rebuild_material_effect_targets(world);
         state.revision = Some(generation);
         state.seen_retired = retired;
     }
@@ -1745,6 +1802,7 @@ fn publish_batch(
             .insert((decal.name.clone(), decal.world), decal);
         state.binding_revision = state.binding_revision.wrapping_add(1);
     }
+    rebuild_material_effect_targets(world);
     Ok(())
 }
 
