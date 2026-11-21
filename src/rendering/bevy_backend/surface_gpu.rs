@@ -41,6 +41,8 @@ pub struct SurfaceUniform {
     pub emissive_color: Vec4,
     pub emissive_flags: UVec4,
     pub emissive_clip: Vec4,
+    /// Runtime material-effects controls. x is effect strength and y is fade.
+    pub material_effects: Vec4,
     pub vista: [Vec4; 4],
     pub vista_sun: [Vec4; 2],
     pub filling: [Vec4; 11],
@@ -242,6 +244,7 @@ impl From<&Surface> for SurfaceUniform {
                 0,
             ),
             emissive_clip: Vec4::new(s.emissive_clip[0], s.emissive_clip[1], 0., 0.),
+            material_effects: Vec4::ZERO,
             vista: [Vec4::ZERO; 4],
             vista_sun: [Vec4::ZERO; 2],
             filling: [Vec4::ZERO; 11],

@@ -27,6 +27,7 @@ struct SurfaceUniform {
     emissive_color:vec4<f32>,
     emissive_flags:vec4<u32>,
     emissive_clip:vec4<f32>,
+    material_effects:vec4<f32>,
     vista: array<vec4<f32>,4>,
     vista_sun: array<vec4<f32>,2>,
     filling:array<vec4<f32>,11>,
