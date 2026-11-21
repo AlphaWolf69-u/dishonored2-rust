@@ -47,21 +47,22 @@ if ([string]::IsNullOrWhiteSpace($ThreadId)) {
     }
 }
 if (-not [string]::IsNullOrWhiteSpace($ThreadId)) {
-    $waitDeadline = (Get-Date).AddMinutes(30)
-    $resumeExitCode = 1
-    while ((Get-Date) -lt $waitDeadline) {
-        & codex exec resume $ThreadId $prompt --json *> $resumeLogPath
-        $resumeExitCode = $LASTEXITCODE
-        if ($resumeExitCode -eq 0) { break }
-        $resumeOutput = Get-Content -LiteralPath $resumeLogPath -Raw -ErrorAction SilentlyContinue
-        if ($resumeOutput -notmatch 'active writer|thread-store conflict') {
-            break
-        }
-        Start-Sleep -Seconds 2
+    $packageRoot = Get-ChildItem (Join-Path $env:ProgramFiles 'WindowsApps') -Directory -Filter 'OpenAI.Codex_*' -ErrorAction SilentlyContinue |
+        Sort-Object Name -Descending |
+        Select-Object -First 1
+    $serverSource = if ($packageRoot) {
+        Join-Path $packageRoot.FullName 'app\resources\plugins\openai-bundled\plugins\codex-app-tools\server.mjs'
     }
-    if ($resumeExitCode -ne 0) {
-        Write-Error "The build finished, but Codex could not resume thread $ThreadId. Resume log: $resumeLogPath"
-        exit $resumeExitCode
+    $serverCopy = Join-Path $env:TEMP 'codex-app-tools-server.mjs'
+    if ($serverSource -and (Test-Path -LiteralPath $serverSource)) {
+        [IO.File]::WriteAllBytes($serverCopy, [IO.File]::ReadAllBytes($serverSource))
+    }
+    $notifier = Join-Path $repo 'tools\codex-app-notify.mjs'
+    & node $notifier --thread-id $ThreadId --message $prompt --server-path $serverCopy *> $resumeLogPath
+    $notifyExitCode = $LASTEXITCODE
+    if ($notifyExitCode -ne 0) {
+        Write-Error "The build finished, but Codex could not notify thread $ThreadId. Notification log: $resumeLogPath"
+        exit $notifyExitCode
     }
     exit $buildExitCode
 }
