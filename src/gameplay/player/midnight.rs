@@ -334,7 +334,13 @@ pub struct SceneReplacementObservation {
 
 /// FUN_14018fe90 with KeyCurve_Float slot 13 (FUN_140182e00).
 pub(crate) fn weight(curve: &Option<FloatCurve>, x: i32) -> f32 {
-    let Some(c) = curve else { return 1.0 };
+    curve.as_ref().map_or(1.0, |curve| weight_value(curve, x))
+}
+
+/// Sample an authored scalar curve without requiring an option wrapper. This
+/// is also used by material tracks, whose vector curves must remain separate
+/// from the scalar effect channels consumed by the flammable owner.
+pub(crate) fn weight_value(c: &FloatCurve, x: i32) -> f32 {
     let n = c.times.len();
     if n == 0 {
         return 1.0;

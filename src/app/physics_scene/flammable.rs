@@ -460,10 +460,12 @@ fn advance_burning_scenes(
                 let time = (elapsed * 1000.0) as i32;
                 for group in &authored_scene.groups {
                     for key in &group.material_render {
-                        let value = crate::gameplay::player::midnight::weight(
-                            &key.curve,
-                            time - key.time_ms,
-                        );
+                        let value = match key.curve.as_ref() {
+                            Some(crate::entities::midnight::MaterialCurve::Float(curve)) =>
+                                crate::gameplay::player::midnight::weight_value(curve, time - key.time_ms),
+                            None => 1.0,
+                            Some(crate::entities::midnight::MaterialCurve::Vec2(_)) => continue,
+                        };
                         match key.render_parm.to_ascii_lowercase().as_str() {
                             "materialeffects/effect" => effect.x = value,
                             "materialeffects/fadevalue" => effect.y = value,
