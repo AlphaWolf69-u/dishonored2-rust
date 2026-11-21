@@ -428,6 +428,9 @@ impl PhysicsScene {
             ..Default::default()
         };
         let result = self.evaluate_health(live, handle, params, context)?;
+        bevy::log::trace!(target: "dh2_damage_provenance", "entity={id:?} name={:?} parent={:?} type={:#x} amount={} result={result:?} attacker={:?} inflictor={:?}",
+            live.get(id).map(|(name, _)| name), live.parent(id), params.damage_type.0,
+            params.amount, params.attacker, params.inflictor);
         let accepted_type = self
             .health_payload(handle)?
             .receiver

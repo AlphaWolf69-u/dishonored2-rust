@@ -1037,6 +1037,11 @@ impl PhysicsScene {
         // 7996b0/799550 skip entities with a bound movement owner.
         if self.entities[index].entity_flags & 0x80 != 0 { return Ok(()); }
         let Some(handle) = self.document_rigid(index)? else { return Ok(()); };
+        self.change_rigid_body_behavior(index, handle, behavior, entity_events)
+    }
+
+    pub(super) fn change_rigid_body_behavior(&mut self, index: usize, handle: ComponentHandle,
+        behavior: Option<u8>, entity_events: &mut EntityEvents) -> Result<(), String> {
         let component = self.rigid_component(handle)?;
         let Some(body) = component.body().filter(|_| component.owner.flags & 0xc == 8) else { return Ok(()); };
         let behavior = match behavior {
@@ -1078,20 +1083,6 @@ impl PhysicsScene {
         result
     }
 
-    pub(super) fn refresh_articulated_children(&mut self, live: &LiveEntities, parent: EntityId) -> Result<(), String> {
-        let mut registry = self.registry.take().ok_or("articulated attachment registry absent")?;
-        let result = (|| {
-            let mut descendants = live.children(parent)?.to_vec();
-            while let Some(child) = descendants.pop() {
-                let index = *self.shared_indices.get(&child).ok_or("articulated attachment identity absent")?;
-                self.refresh_bound_body_mode(live, index, &mut registry)?;
-                descendants.extend_from_slice(live.children(child)?);
-            }
-            Ok(())
-        })();
-        self.registry = Some(registry);
-        result
-    }
     pub(in crate::app) fn bind_to_player(
         &mut self,
         live: &mut LiveEntities,
@@ -1169,6 +1160,8 @@ impl PhysicsScene {
                     // vtable+188 (727880) with movement type 2. This is the
                     // release request even when the spawn declaration was static.
                     world.storage.detach_body_from_parent(&mut world.geometry, &mut publication, body)?;
+                    drop(guard);
+                    self.rigid_component_mut(handle)?.start_behavior = Some(2);
                 }
             }
             self.detach_document(live, index)

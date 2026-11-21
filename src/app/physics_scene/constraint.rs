@@ -25,10 +25,29 @@ impl PhysicsScene {
     ) -> Result<Option<EntityId>, String> {
         let Some((&index, _)) = self.rigid_placements.iter().find(|&(_, &value)| value == placement) else { return Ok(None) };
         let id = self.entities[index].shared;
-        if self.breakable_component(live, id)?.is_none() { return Ok(None); }
-        self.change_graph_body_behavior(id, Some(1), events)?;
-        self.refresh_articulated_children(live, id)?;
+        // Level preparation has staged the Breakable and its chunks here.
+        // The client starts the component later, after those chunks exist.
+        if !self.prepared_breakables.iter().any(|plan| plan.actor == id) { return Ok(None); }
+        self.keyframe_articulated_shape(index, events)?;
+        let mut descendants = live.children(id)?.to_vec();
+        while let Some(child) = descendants.pop() {
+            let &index = self.shared_indices.get(&child).ok_or("articulated attachment identity absent")?;
+            // MachineryWorld already includes this shape in the parent's motion.
+            // The gameplay collider follows that pose until the child unbinds.
+            self.keyframe_articulated_shape(index, events)?;
+            descendants.extend_from_slice(live.children(child)?);
+        }
         Ok(Some(id))
+    }
+
+    fn keyframe_articulated_shape(&mut self, index: usize, events: &mut EntityEvents) -> Result<(), String> {
+        let Some(handle) = self.document_rigid_for_construction(index)? else { return Ok(()); };
+        if self.owner(handle)?.flags & 0xc == 8 {
+            self.change_rigid_body_behavior(index, handle, Some(1), events)
+        } else {
+            self.rigid_component_mut(handle)?.start_behavior = Some(1);
+            Ok(())
+        }
     }
 
     pub(in crate::app) fn publish_articulated_breakable(&mut self, id: EntityId,
