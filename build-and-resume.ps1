@@ -15,8 +15,18 @@ New-Item -ItemType Directory -Force -Path $logDirectory | Out-Null
 
 Push-Location $repo
 try {
-    & cargo @CargoArguments *>&1 | Tee-Object -FilePath $logPath
-    $buildExitCode = $LASTEXITCODE
+    # Cargo writes ordinary compiler progress and diagnostics to stderr. Do
+    # not let PowerShell's terminating native-error policy abort the wrapper
+    # before Cargo publishes its real exit code.
+    $previousErrorAction = $ErrorActionPreference
+    $ErrorActionPreference = 'Continue'
+    try {
+        & cargo @CargoArguments *>&1 | Tee-Object -FilePath $logPath
+        $buildExitCode = $LASTEXITCODE
+    }
+    finally {
+        $ErrorActionPreference = $previousErrorAction
+    }
 }
 finally {
     Pop-Location

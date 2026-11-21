@@ -173,6 +173,13 @@ fn advance(world:&mut World,creation:&mut Creation)->Result<(),String>{
     creation.ready=true;Ok(())
 }
 pub(in crate::app) fn update(world:&mut World){
+    if !world.contains_resource::<CreationPlan>()
+        && !world
+            .get_resource::<Creation>()
+            .is_some_and(|creation| !creation.ready && !creation.closing)
+    {
+        return;
+    }
     if let Err(error)=initialize(world){error!("AIWorld creation setup failed: {error}");return;}
     let Some(mut creation)=world.remove_resource::<Creation>()else{return;};
     if creation.error.is_none(){if let Err(error)=advance(world,&mut creation){error!("AIWorld source creation failed: {error}");creation.error=Some(error);}}

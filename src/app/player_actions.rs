@@ -728,6 +728,29 @@ impl PlayerActions {
             || !self.prepared_owned_metadata.is_empty()
             || !self.owned_targets.is_empty()
     }
+
+    /// The equipment bridge may skip its world/resource handoff when no
+    /// admission, selection or retirement work is queued. Keeping this cheap
+    /// predicate on the owner avoids moving three large ECS resources every
+    /// idle gameplay frame.
+    pub(super) fn equipment_admission_pending(&self) -> bool {
+        !self.loading.is_empty()
+            || !self.power_loading.is_empty()
+            || !self.metadata_loading.is_empty()
+            || !self.owned_loading.is_empty()
+            || !self.prepared_owned_equipment.is_empty()
+            || !self.prepared_owned_metadata.is_empty()
+            || !self.owned_targets.is_empty()
+            || !self.ready.is_empty()
+            || !self.power_ready.is_empty()
+            || !self.selection_requests.is_empty()
+            || !self.selected_ammunition.is_empty()
+            || !self.removed_equipment.is_empty()
+            || !self.power_targets.is_empty()
+            || !self.potion_results.is_empty()
+            || !self.metadata_order.is_empty()
+            || !self.shortcut_items.is_empty()
+    }
     pub(super) fn world_screen_fx_ready(&self) -> bool { self.fx.ready }
     pub(in crate::app) fn debug_ready_targets(&self,player:&Player)->String {
         self.ready.iter().map(|ready|format!("ready[{}] side={} can_apply={} current={} visual={} Heart={} melee={} throwable={} wanted={}",

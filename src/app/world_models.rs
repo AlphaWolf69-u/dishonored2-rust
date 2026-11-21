@@ -742,12 +742,30 @@ pub(super) fn failed(world: &mut World, error: &str) {
     }
 }
 pub(super) fn advance_after_materials(world: &mut World) {
+    let pending = world
+        .get_resource::<WorldModels>()
+        .is_some_and(WorldModels::admission_pending);
+    if !pending {
+        return;
+    }
     if let Err(error) = advance(world) {
         error!("World model admission failed: {error}");
         crate::platform::client_diagnostics::record(&format!("World model admission failed: {error}"));
         world.write_message(AppExit::error());
     }
     prune(world);
+}
+impl WorldModels {
+    fn admission_pending(&self) -> bool {
+        self.entries
+            .iter()
+            .any(|(&id, _)| !self.models.has(id))
+            || self
+                .retiring_resources
+                .iter()
+                .any(|receipt| !receipt.complete())
+            || self.prototypes.values().any(|prototype| prototype.owners.is_empty())
+    }
 }
 pub(super) fn advance(world: &mut World) -> Result<(), String> {
     let Some(mut owner) = world.remove_resource::<WorldModels>() else {

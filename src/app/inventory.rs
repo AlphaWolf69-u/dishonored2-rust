@@ -372,6 +372,15 @@ impl DiscoveredDocuments {
         self.publish_notifications(player, events, None).map(|result| result.entity_messages)
     }
 
+    pub fn gameplay_events_pending(&self) -> bool {
+        self.changes.iter().any(|change| matches!(change,
+            InventoryChange::QuantityChanged { .. }
+                | InventoryChange::Added { .. }
+                | InventoryChange::Removed { .. }
+                | InventoryChange::Depleted { .. }
+                | InventoryChange::CoinsAdded { .. }))
+    }
+
     pub fn publish_notifications(&mut self, player: crate::gameplay::entity_lifetime::EntityId,
         events: &mut crate::gameplay::entity_events::EntityEvents,
         mut script_receiver: Option<&mut dyn InventoryScriptReceiver>) -> Result<InventoryPublication, String> {

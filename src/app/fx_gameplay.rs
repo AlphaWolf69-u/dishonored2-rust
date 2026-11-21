@@ -77,6 +77,9 @@ fn release(world: &mut World, entry: &mut Entry) -> Result<(), String> {
 /// keep no FX alive; actual instance/sub-FX tails retain the defining groups.
 pub(super) fn prepare(world: &mut World) -> Result<(), String> {
     if let Some(error)=super::fx_lights::error(world) { return Err(format!("FX light publication: {error}")); }
+    if !work_pending(world) {
+        return Ok(());
+    }
     let Some(mut owner) = world.remove_resource::<FxGameplay>() else {
         return Ok(());
     };
@@ -208,6 +211,27 @@ pub(super) fn prepare(world: &mut World) -> Result<(), String> {
     })();
     world.insert_resource(owner);
     result
+}
+fn work_pending(world: &World) -> bool {
+    let Some(owner) = world.get_resource::<FxGameplay>() else {
+        return true;
+    };
+    if owner.closed {
+        return false;
+    }
+    let Some(snapshot) = world
+        .get_resource::<crate::rendering::bevy_backend::world_effects::WorldEffectSources>()
+        .map(|sources| sources.0.clone())
+    else {
+        return false;
+    };
+    !owner
+        .snapshot
+        .upgrade()
+        .is_some_and(|previous| Arc::ptr_eq(&previous, &snapshot))
+        || owner.entries.values().any(|entry| {
+            entry.lifetime.strong_count() == 0 || !entry.ready
+        })
 }
 pub(super) fn startup_pending(world: &World) -> bool {
     world

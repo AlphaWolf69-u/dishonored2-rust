@@ -121,6 +121,16 @@ pub(super) fn mana_factor(world: &World, normal: f32) -> f32 {
 
 /// One frame of the running component, after the player's power actions.
 pub(super) fn update(world: &mut World, player: Option<&crate::gameplay::player::Player>, dt: f32) {
+    static DEBUG_START: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    let debug_start = *DEBUG_START.get_or_init(||
+        std::env::var_os("DH2_DEBUG_DARK_VISION_START").is_some_and(|value| value == "1"));
+    if !world.get_resource::<DarkVisionOwner>().is_some_and(|owner|
+        !matches!(owner.state, DarkVisionState::Stopped)
+            || !owner.pending_sounds.is_empty()
+            || (debug_start && !owner.debug_started && owner.settings.is_some()))
+    {
+        return;
+    }
     let Some(mut owner) = world.remove_resource::<DarkVisionOwner>() else { return };
     // debug_: a diagnostic start through the component's own request, for
     // windowless captures without player input.

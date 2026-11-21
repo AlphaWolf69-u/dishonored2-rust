@@ -178,6 +178,7 @@ impl Runtime {
         slot.requested = true;
     }
     pub fn take_callbacks(&mut self) -> Vec<Callback> { self.callbacks.drain(..).collect() }
+    pub fn callbacks_pending(&self) -> bool { !self.callbacks.is_empty() }
 }
 
 /// Decisions run on the already admitted state. The outer Player applies
@@ -391,6 +392,7 @@ impl Player {
         self.request_equipment_change(target, flags, StateId::NULL)
     }
     pub fn take_equipment_callbacks(&mut self) -> Vec<Callback> { self.equipment_changes.take_callbacks() }
+    pub fn equipment_callbacks_pending(&self) -> bool { self.equipment_changes.callbacks_pending() }
 
     /// 619640: depletion destroys the actual source entity, independently of
     /// whether it is selected. Geometry retirement remains the renderer owner.

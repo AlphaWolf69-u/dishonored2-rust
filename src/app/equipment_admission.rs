@@ -651,6 +651,15 @@ pub(in crate::app) fn advance(world: &mut World) {
     use super::super::{
         interaction_focus::DiscoveredDocuments, player::PlayerState, player_actions::PlayerActions,
     };
+    let needs_work = world
+        .get_resource::<PlayerActions>()
+        .is_some_and(PlayerActions::equipment_admission_pending)
+        || world
+            .get_resource::<RuntimeMaterialCoordinator>()
+            .is_some_and(|owner| !owner.equipment.stopping.is_empty());
+    if !needs_work {
+        return;
+    }
     let Some(mut actions) = world.remove_resource::<PlayerActions>() else {
         return;
     };
@@ -1092,6 +1101,13 @@ pub(in crate::app) fn publish_callbacks(world: &mut World) {
         powers::Powers,
     };
     use crate::gameplay::player::equipment_states::Callback;
+    let callbacks_pending = world
+        .get_resource::<PlayerState>()
+        .and_then(|state| state.player.as_ref())
+        .is_some_and(crate::gameplay::player::Player::equipment_callbacks_pending);
+    if !callbacks_pending {
+        return;
+    }
     let Some(mut actions) = world.remove_resource::<PlayerActions>() else {
         return;
     };

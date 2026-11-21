@@ -29,6 +29,15 @@ pub(super) fn finish_borrowed(world:&mut World,scene:&mut super::physics_scene::
 
 /// Preserve real callback failures at outgoing lifetime boundaries.
 pub(super) fn finish_accepted(world: &mut World) -> Result<(), String> {
+    let events_pending = world
+        .get_resource::<EntityEvents>()
+        .is_some_and(EntityEvents::normal_pending);
+    let inventory_pending = world
+        .get_resource::<super::interaction_focus::DiscoveredDocuments>()
+        .is_some_and(|inventory| inventory.gameplay_events_pending());
+    if !events_pending && !inventory_pending {
+        return Ok(());
+    }
     let Some(mut events) = world.remove_resource::<EntityEvents>() else {
         return Ok(());
     };

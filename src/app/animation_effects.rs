@@ -89,6 +89,16 @@ fn capture(world: &mut World, owner: &mut Effects) {
 /// Capture receipts before the existing pre-state and final callback drains.
 /// Source rigs and identities then remain pinned until the factory accepts them.
 pub(super) fn capture_accepted(world: &mut World) {
+    let player_pending = world
+        .get_resource::<super::player::PlayerState>()
+        .and_then(|state| state.player.as_ref())
+        .is_some_and(crate::gameplay::player::Player::animation_effects_pending);
+    let owner_pending = world
+        .get_resource::<Effects>()
+        .is_some_and(|owner| owner.pending.is_some() || !owner.deliveries.is_empty());
+    if !player_pending && !owner_pending {
+        return;
+    }
     let Some(mut owner) = world.remove_resource::<Effects>() else { return; };
     capture(world, &mut owner);
     world.insert_resource(owner);
@@ -97,6 +107,9 @@ pub(super) fn capture_accepted(world: &mut World) {
 ///Only changed canonical animation-bank metadata is visited. Asset work runs
 ///on the IO worker; factory reservations own every decoded/GPU dependency.
 pub(super) fn prepare(world: &mut World) -> Result<(), String> {
+    if !work_pending(world) {
+        return Ok(());
+    }
     let Some(mut owner) = world.remove_resource::<Effects>() else { return Ok(()); };
     let result = (|| -> Result<(), String> {
         capture(world, &mut owner);
@@ -254,6 +267,21 @@ pub(super) fn startup_pending(world: &World) -> bool {
                 )
         })
 }
+fn work_pending(world: &World) -> bool {
+    let Some(player) = world
+        .get_resource::<super::player::PlayerState>()
+        .and_then(|state| state.player.as_ref())
+    else {
+        return false;
+    };
+    let Some(owner) = world.get_resource::<Effects>() else {
+        return true;
+    };
+    owner.pending.is_some()
+        || owner.revision != Some(player.animation_effect_revision())
+        || owner.entries.values().any(|entry| !entry.requested)
+        || !owner.deliveries.is_empty()
+}
 pub(super) fn startup_error(world: &World) -> Option<String> {
     let owner = world.get_resource::<Effects>()?;
     owner.error.clone().or_else(|| {
@@ -265,6 +293,9 @@ pub(super) fn startup_error(world: &World) -> Option<String> {
 }
 
 pub(super) fn update(world: &mut World) -> Result<(), String> {
+    if !work_pending(world) {
+        return Ok(());
+    }
     prepare(world)?;
     let Some(mut owner) = world.remove_resource::<Effects>() else { return Ok(()); };
     let result = (|| -> Result<(), String> {

@@ -342,6 +342,9 @@ impl Player {
         let Body{midnight,lower_animation_effects,..}=&mut self.body;
         midnight.drain_animation_effects().chain(lower_animation_effects.drain(..))
     }
+    pub fn animation_effects_pending(&self) -> bool {
+        !self.body.lower_animation_effects.is_empty() || self.body.midnight.animation_effects_pending()
+    }
     pub fn register_animation_sound_emitter(&mut self,emitter:crate::gameplay::sound::Emitter) {
         if !self.animation_sound_emitters.contains(&emitter) {self.animation_sound_emitters.push(emitter);}
     }

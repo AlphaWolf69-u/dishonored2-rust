@@ -143,6 +143,7 @@ pub(super) struct RuntimeEntities {
     queue: VecDeque<PrototypeKey>,
     pending: Option<Pending>,
     actors: HashMap<EntityId, Actor>,
+    active_prototypes: HashSet<PrototypeKey>,
     cancelled: Arc<AtomicBool>,
     active_retirement: Option<EntityId>,
     placed_pending: VecDeque<PreparedBreakable>,
@@ -151,6 +152,19 @@ pub(super) struct RuntimeEntities {
     placed_whale_oil_tanks:Vec<super::physics_scene::whale_oil_tank::Prepared>,
     placed_leases: HashMap<EntityId, Vec<placed::Lease>>,
     source_error: Option<String>,
+}
+impl RuntimeEntities {
+    fn has_pending_work(&self) -> bool {
+        self.pending.is_some()
+            || !self.queue.is_empty()
+            || self.active_retirement.is_some()
+            || !self.placed_pending.is_empty()
+            || !self.placed_sound_volumes.is_empty()
+            || !self.placed_openables.is_empty()
+            || !self.placed_whale_oil_tanks.is_empty()
+            || self.actors.values().any(|actor| actor.rollback && !actor.rollback_queued)
+            || self.prototypes.values().any(|prototype| prototype.owners.is_empty())
+    }
 }
 fn key(definition: &Definition) -> PrototypeKey {
     scaled_key(definition, None)
@@ -323,6 +337,7 @@ pub(super) fn initialize(world: &mut World) -> Result<(), String> {
         queue: VecDeque::new(),
         pending: None,
         actors: HashMap::new(),
+        active_prototypes: HashSet::new(),
         cancelled: Arc::default(),
         active_retirement: None,
         placed_pending: placed.into(),
@@ -668,6 +683,12 @@ pub(super) fn release_for(
 /// Complete canonical dependency workers during loading and play. Requests
 /// queued by equipment/world consumers do not run their own preparation loop.
 pub(super) fn advance_frame(world: &mut World) {
+    if !world
+        .get_resource::<RuntimeEntities>()
+        .is_some_and(RuntimeEntities::has_pending_work)
+    {
+        return;
+    }
     if let Err(error) = advance(world) {
         error!("Runtime entity dependency preparation failed: {error}");
         crate::platform::client_diagnostics::record(&format!(
@@ -858,15 +879,19 @@ pub(super) fn advance(world: &mut World) -> Result<(), String> {
                 break;
             }
         }
+        owner.active_prototypes.clear();
+        owner.active_prototypes.extend(
+            owner
+                .actors
+                .values()
+                .filter_map(|actor| actor.prototype),
+        );
         let dead = owner
             .prototypes
             .iter()
             .filter_map(|(&identity, prototype)| {
                 (prototype.owners.is_empty()
-                    && !owner
-                        .actors
-                        .values()
-                        .any(|actor| actor.prototype == Some(identity))
+                    && !owner.active_prototypes.contains(&identity)
                     && owner
                         .pending
                         .as_ref()

@@ -776,6 +776,9 @@ fn deliver(world: &mut World, entry: &mut Owned, queries: &mut MeleeQueries,
 ///Complete source634320/635c90 callbacks already accepted by a real query.
 ///This does not sample a blade, submit queries or advance another attack.
 pub(super) fn finish_accepted(world: &mut World) -> Result<bool, String> {
+    if !world.get_resource::<Melee>().is_some_and(Melee::work_pending) {
+        return Ok(true);
+    }
     let Some(mut owner)=world.remove_resource::<Melee>() else{return Ok(true);};
     let result=(||{
         for entry in owner.owned.values_mut(){deliver(world,entry,&mut owner.queries,&mut owner.last_contact,&mut owner.world_contacts)?;}
@@ -785,6 +788,9 @@ pub(super) fn finish_accepted(world: &mut World) -> Result<bool, String> {
 }
 
 pub(super) fn update(world: &mut World) -> Result<(), String> {
+    if !world.get_resource::<Melee>().is_some_and(Melee::work_pending) {
+        return Ok(());
+    }
     let Some(mut owner) = world.remove_resource::<Melee>() else {
         return Ok(());
     };
@@ -794,6 +800,18 @@ pub(super) fn update(world: &mut World) -> Result<(), String> {
     }
     world.insert_resource(owner);
     result
+}
+
+impl Melee {
+    fn work_pending(&self) -> bool {
+        self.queries.has_pending()
+            || self.owned.values().any(|entry| {
+                entry.retiring
+                    || !entry.ready
+                    || !entry.deliveries.is_empty()
+                    || !entry.tails.is_empty()
+            })
+    }
 }
 
 fn update_owned(world: &mut World, owner: &mut Melee) -> Result<(), String> {

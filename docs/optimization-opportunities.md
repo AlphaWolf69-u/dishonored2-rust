@@ -2836,3 +2836,54 @@ without unrelated whole-CPU benchmarks.
 
 
 Managed shader-clock name lookup (2026-11-19): prediction before editing was to remove N case-insensitive placement comparisons for each changed runtime/arm model selector, using its existing render owner first. Unchanged clock publications were already skipped. An optimized standalone CPU measurement over 8,419 installed EotW entity names (not expanded runtime placements), 10,000 calls per round/five rounds, measured median name-selection cost 5.232 us before and 0.0375 us after; duplicated lists of 16,838/33,676 entries measured 10.692/22.225 us before and 0.0379/0.0378 us after. ECS/resource lookups are excluded. Runtime actor output matched and the unchanged placed path matched for every input name. Source/measurement: ignored analysis/gameplay-repair-20261116/model-key-lookup-cost-20261119.{rs,txt}; audit: blink-endpoint-timespace-audit-20261119.md. This small lookup reduction does not explain or establish an endpoint-stall fix. Saved cast samples were predominantly waits, with unresolved/inlined IP limitations and no original Blink timing baseline. Preserve native unchanged-selector subtree traversal. Further profile-driven work should measure the real transition stage and worker dependency, rather than remove source-required traversal or invent a freeze bypass.
+# Heart owner scope churn — 2026-11-21
+
+Rejected experiment. Replacing the explicit `Hearts` remove/reinsert with `World::resource_scope` preserved behavior but still uses Bevy's resource removal internally. The follow-up release trace retained substantial `World::remove_resource_by_id` cost, so the change was reverted. A future fix needs a staged world-action queue or an interior owner without ECS resource moves.
+
+# Idle equipment admission handoff — 2026-11-21
+
+Prediction before implementation. `app::equipment_admission::advance` removed `PlayerActions`, `PlayerState`, and `DiscoveredDocuments` on every frame, including steady state with no queued admission, selection, potion, or retirement work. The new predicate returns before that handoff when both owners are idle. The affected cost should appear in Bevy resource removal and insertion, with no change to accepted equipment work or rendering. The current trace shows 882.50 ms/s in `World::remove_resource_by_id`, so idle frames should lose that repeated cost.
+
+# Idle equipment callback publication — 2026-11-22
+
+Prediction before implementation. `app::equipment_admission::publish_callbacks` removed `PlayerActions`, `PlayerState`, `DiscoveredDocuments`, and `Powers` on every frame to drain an equipment callback queue that is empty during ordinary walking. Exposing a read-only pending bit on the player should avoid all four resource moves on idle frames. The affected cost should be visible as fewer `World::remove_resource_by_id` samples, with no change to callback ordering or accepted equipment state.
+
+# Runtime prototype retirement sweep — 2026-11-22
+
+Prediction before implementation. `runtime_entities::advance` checked each prototype against the complete actor table, producing a prototype-count by actor-count scan every frame. A retained set of prototype keys referenced by actors changes this to one actor pass plus one prototype pass. Retirement eligibility and resource release stay identical. The affected CPU cost should appear inside the physics/runtime-entity update, with no extra per-frame allocation after the set reaches its level capacity.
+
+# Idle runtime-entity handoff — 2026-11-22
+
+Prediction before implementation. The runtime-entity system removed and reinserted its owner every frame even when no dependency task, prototype queue, placed startup plan, or rollback was pending. A read-only pending-work predicate should skip that handoff and the no-op placed startup calls during steady walking. Dynamic construction, placed admission, and rollback still enter the existing path whenever their queues or retirement conditions are present.
+
+# Idle AI-world creation handoff — 2026-11-22
+
+Prediction before implementation. `ai_world::creation::update` removed and reinserted its owner after the authored AI world had reached `ready`, even though its `advance` function immediately returned. Reusing the existing `startup_pending` condition should remove that steady-state resource move without changing creation, closure, or retry behavior.
+
+# Idle entity-message pump — 2026-11-22
+
+Prediction before implementation. `entity_messages::finish_accepted` removed the event registry and three receiver owners on every scheduled call, including the second call after the first pump had drained the queue. A read-only check of the existing event and inventory notification queues should skip both handoffs when no message can be delivered. Queued component, damage, power, and inventory messages still enter the existing pump unchanged.
+
+# Idle animation-effect handoff — 2026-11-22
+
+Prediction before implementation. The animation-effect capture and preparation chain removed its owner multiple times per frame after the authored revision was ready and the player had no animation-effect receipts. Reusing the existing readiness predicate plus a read-only receipt check should skip those resource moves in steady walking while preserving revision changes and accepted effect delivery.
+
+# Idle world-model admission — 2026-11-22
+
+Prediction before implementation. `world_models::advance_after_materials` removed its owner and ran the prototype cleanup sweep every frame, although the level’s entries were already published and no upload or retirement was pending. A read-only admission predicate should skip that handoff and prune call in steady state while retaining unpublished entries, upload completion, and prototype retirement work.
+
+# Idle Dark Vision update — 2026-11-22
+
+Prediction before implementation. `dark_vision::update` removed and reinserted the Dark Vision owner every frame while its authored state was `Stopped`, with no pending sound or diagnostic start. A stopped-state guard should remove that resource handoff while preserving pending start/stop transitions and the running effect update.
+
+# Idle script-spawner handoff — 2026-11-22
+
+Prediction before implementation. `script_spawner::update` removed and reinserted its owner every frame after the mailbox was idle and no accepted spawn remained. Reusing the existing pending-work predicate should skip that handoff while preserving mailbox completion and asynchronous definition admission.
+
+# Idle melee contact handoff — 2026-11-22
+
+Prediction before implementation. `melee::update` and its accepted-delivery drain removed the melee owner every frame after all queries, deliveries, FX tails, and entry admissions were settled. A read-only pending-work predicate should skip both handoffs in ordinary walking while preserving query resolution, contact FX, and retirement tails.
+
+# Idle gameplay-FX preparation — 2026-11-22
+
+Prediction before implementation. `fx_gameplay::prepare` removed its owner and walked every source entry each frame even when the immutable world-effect snapshot was unchanged and all entries were ready. A snapshot/readiness predicate should skip that work in steady state while retaining source changes, expired leases, and unfinished admissions.
