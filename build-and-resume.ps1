@@ -47,38 +47,18 @@ if ([string]::IsNullOrWhiteSpace($ThreadId)) {
     }
 }
 if (-not [string]::IsNullOrWhiteSpace($ThreadId)) {
-    $codexHome = if ([string]::IsNullOrWhiteSpace($env:CODEX_HOME)) {
-        Join-Path $env:USERPROFILE '.codex'
-    } else {
-        $env:CODEX_HOME
-    }
-    $lockPath = Join-Path (Join-Path $codexHome 'thread-writer-locks') "$ThreadId.lock"
     $waitDeadline = (Get-Date).AddMinutes(30)
+    $resumeExitCode = 1
     while ((Get-Date) -lt $waitDeadline) {
-        $writerAvailable = $true
-        if (Test-Path -LiteralPath $lockPath) {
-            try {
-                $lockStream = [System.IO.File]::Open(
-                    $lockPath,
-                    [System.IO.FileMode]::Open,
-                    [System.IO.FileAccess]::ReadWrite,
-                    [System.IO.FileShare]::None
-                )
-                $lockStream.Dispose()
-            }
-            catch {
-                $writerAvailable = $false
-            }
+        & codex exec resume $ThreadId $prompt --json *> $resumeLogPath
+        $resumeExitCode = $LASTEXITCODE
+        if ($resumeExitCode -eq 0) { break }
+        $resumeOutput = Get-Content -LiteralPath $resumeLogPath -Raw -ErrorAction SilentlyContinue
+        if ($resumeOutput -notmatch 'active writer|thread-store conflict') {
+            break
         }
-        if ($writerAvailable) { break }
         Start-Sleep -Seconds 2
     }
-    if (-not $writerAvailable) {
-        Write-Error "The build finished, but thread $ThreadId stayed busy for 30 minutes."
-        exit 1
-    }
-    & codex exec resume $ThreadId $prompt --json *> $resumeLogPath
-    $resumeExitCode = $LASTEXITCODE
     if ($resumeExitCode -ne 0) {
         Write-Error "The build finished, but Codex could not resume thread $ThreadId. Resume log: $resumeLogPath"
         exit $resumeExitCode
