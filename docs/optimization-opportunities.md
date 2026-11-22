@@ -3026,13 +3026,3 @@ PostUpdate and from 0.774 ms to 0.717 ms in the physics phase. FPS rose from
 42.8 to 43.3 with the same warmup and measured interval. The small gain is
 retained because each gate removes an idle owner handoff without changing a
 queued callback path.
-
-# Idle entity-removal handoff — 2026-11-22
-
-Prediction before implementation. The ordinary entity-removal system entered
-its four-resource retirement handoff every frame even when LiveEntities had no
-queued or active removal and the physics scene had no component-drain work. A
-read-only managed-queue and registry-drain predicate now returns before that
-handoff. Queued removals, retained acknowledgements, and normal component
-drains still use the existing release batch and ordering. The affected CPU time
-should appear in `entity_removal::update` and `World::remove_resource_by_id`.

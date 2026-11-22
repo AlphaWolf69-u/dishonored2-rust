@@ -193,15 +193,6 @@ pub(super) fn update(world: &mut World) -> Result<(), String> {
         .is_some_and(|scene| scene.pending_breakable_effect().is_some()) {
         super::breakables::update(world)?;
     }
-    let removal_pending = world
-        .get_resource::<LiveEntities>()
-        .is_some_and(LiveEntities::removal_pending);
-    let drain_pending = world
-        .get_resource::<super::physics_scene::PhysicsScene>()
-        .is_some_and(super::physics_scene::lifetime::removal_work_pending);
-    if !removal_pending && !drain_pending {
-        return Ok(());
-    }
     let Some(mut state) = world.remove_resource::<EntityRemoval>() else {
         return Err("entity removal owner was not initialized".into());
     };
