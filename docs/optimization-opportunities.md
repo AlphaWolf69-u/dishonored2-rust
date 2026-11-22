@@ -2913,10 +2913,8 @@ Prediction before implementation. Wind-trigger overlap recomputed convex distanc
 Prediction before implementation. `MachineryWorld::step` built solver velocities and constraint rows every physics frame even when no dynamic body was active. Returning before solver setup in that state should preserve motor/activation behavior because those callbacks run immediately before the step and active bodies still use the existing solver.
 
 Validation. The matched release replay `collision-1792344424409.txt` improved
-from 45.6 FPS with 22.055 ms p50 to 55.8 FPS with 17.912 ms p50. The view,
-1920×1080 viewport, 40-second warmup, and 25-second measured interval were
-identical. The remaining gap to the verified pre-feature 94.7 FPS baseline is
-still under investigation.
+from 45.6 FPS with 22.055 ms p50 to 55.8 FPS with 17.912 ms p50. That earlier
+comparison is superseded by the paired clean rebaseline below.
 
 # Idle animation callback handoff — 2026-11-22
 
@@ -3027,14 +3025,20 @@ PostUpdate and from 0.774 ms to 0.717 ms in the physics phase. FPS rose from
 retained because each gate removes an idle owner handoff without changing a
 queued callback path.
 
-# Aggregate release validation — 2026-11-22
+# Paired clean release rebaseline — 2026-11-22
 
-The exact fixed-6 release replay improved from 55.8 FPS with 17.912 ms p50
-after the machinery solver gate to 59.1 FPS with 16.987 ms p50 after the
-settled-animation and idle-handoff changes. The verified pre-feature replay is
-94.7 FPS with 9.924 ms p50 under the same 1920×1080, 40-second warmup, and
-25-second measured interval. The remaining gap is still open and requires
-further scoped profiling.
+The old 94.7 FPS artifact is invalid for comparison. It reported only
+196/3901 diffuse images resident and 42/148782 visible objects, while the
+matching clean runs resident 4113/4113 images and 44/148806 visible objects.
+That run measured a lighter workload and has been removed.
+
+The clean paired sequence used the same replay, 1920×1080 viewport, 40-second
+warmup, and 25-second measurement. The `db5bf17b` control measured 45.8, 46.7,
+and 47.3 FPS, with a 46.7 FPS median. The current candidate measured 61.1 and
+62.4 FPS, with a 61.75 FPS median. Both candidates and controls reported the
+same visible count and camera. The current candidate therefore outperforms the
+clean control by about 32%, but the 94.7 FPS claim is discarded as an invalid
+baseline. Future optimization decisions use paired clean runs.
 
 # Rejected idle-handoff experiments — 2026-11-22
 
