@@ -3122,3 +3122,17 @@ PostUpdate rising from 18.278 to 19.072 ms. The condition was reverted because
 its world-level predicate cost and frame variance outweighed the idle callback
 work it removed.
 
+# Gate unchanged controller-feedback policy — 2026-11-22
+
+Prediction before implementation. Controller-feedback preparation re-entered
+an exclusive World scope every Update frame to recompute a policy that only
+changes with controller selection, loading/pause state, or the rumble cvar.
+Using that same state comparison as its run condition should remove the idle
+scope while still registering a new scene listener and applying every policy
+transition.
+
+Validation. The matched hidden debug replay fell from 45.5 to 43.9 FPS, with
+Update rising from 2.549 to 2.696 ms and PostUpdate from 18.278 to 18.884 ms.
+The condition was reverted because its predicate did not offset the policy
+owner's normal frame cost.
+
