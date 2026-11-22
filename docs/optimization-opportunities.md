@@ -3191,6 +3191,21 @@ same visible count. Its benchmark began after the longer admission phase, so
 the release build must verify the user-visible loading boundary and steady
 frame time separately.
 
+# Gate settled player callback owners — 2026-11-22
+
+Prediction before implementation. The player animation-event, gameplay-FX,
+throwable-publication, and melee owners already return immediately when their
+queues, revisions, tails, and dependency work are settled, but their exclusive
+callbacks still enter the schedules every frame. Registering those existing
+predicates should reduce the player-active Update/PostUpdate cost while keeping
+all active callback and retirement paths eligible.
+
+Validation. The paired player-active debug replay regressed from 50.1 to 37.5
+FPS, with Update rising from 2.929 to 4.036 ms and PostUpdate from 16.002 to
+21.456 ms. The four schedule conditions were reverted. Their predicates are
+retained internally, but adding them at these chained boundaries changes the
+measured schedule behavior and does not produce a safe optimization.
+
 Release validation passed. The barrier held the loading screen until initial
 view texture residency at 15.449 s and level resources at 24.254 s, with
 4295/4295 diffuse textures resident when gameplay began. Steady pier replay
