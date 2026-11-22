@@ -3109,3 +3109,16 @@ with the same 44/148806 visible count and camera. The gate is retained because
 both affected schedules improved while pending animation-effect work remains
 eligible to run.
 
+# Gate idle FlashSurface callbacks — 2026-11-22
+
+Prediction before implementation. FlashSurface update and finish are exclusive
+World callbacks that return after polling an empty movie owner and an empty
+scene surface set. A condition that admits either active scene surfaces or
+pending movie entries should remove that idle handoff while preserving worker
+completion polling and every active surface transition.
+
+Validation. The matched hidden debug replay fell from 45.5 to 43.5 FPS, with
+PostUpdate rising from 18.278 to 19.072 ms. The condition was reverted because
+its world-level predicate cost and frame variance outweighed the idle callback
+work it removed.
+
