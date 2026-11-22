@@ -30,6 +30,20 @@ The follow-up borrowed-key revision avoided transient String-key cloning. Its
 same-view replay measured 19.7 FPS and 50.309 ms p50 with the same visible,
 residency and shadow-output counts, so it is retained as the final form.
 
+## Active FX-slot sort cache — 2026-11-23
+
+Prediction before measurement. The world-FX owner rebuilt and sorted the
+active slot list from its handle map every frame, even when no FX instance was
+started or retired. Retaining the sorted list until a handle mutation keeps
+the same ascending update order while removing that repeated sort. The
+affected cost should appear inside `world_particle_state::advance`, with
+unchanged active handles, draw counts, and effect order.
+
+Paired same-executable validation measured 20.0 FPS and 49.87 ms p50 with the
+cache versus 19.8 FPS and 50.45 ms p50 with the legacy per-frame rebuild.
+PostUpdate fell from 21.87 to 21.38 ms, while visibility and diffuse residency
+remained 6374/100172 and 4295/4295. The cache is retained.
+
 ## Shadow model-collection lookup — 2026-11-22
 
 Prediction before measurement. `collect_model_casters` appeared to rescan each

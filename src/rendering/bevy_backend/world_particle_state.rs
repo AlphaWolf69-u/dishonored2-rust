@@ -587,8 +587,9 @@ pub(crate) struct WorldParticleState {
     pool: EffectPoolLinks,
     slots: Vec<Option<Instance>>,
     /// Active slot indices in the same ascending order as the legacy pool
-    /// scan. Rebuilt from the authoritative handle map before each tick.
+    /// scan. Rebuilt from the authoritative handle map when handles change.
     active_slots: Vec<u16>,
+    active_slots_dirty: bool,
     handles: HashMap<u32, u16>,
     started: Vec<(usize, u32, u32)>,
     completed: Vec<(usize, u32, u32)>,
@@ -643,6 +644,7 @@ impl Default for WorldParticleState {
             pending_starts: Vec::new(),
             slots: (0..pool.next.len()).map(|_| None).collect(),
             active_slots: Vec::new(),
+            active_slots_dirty: true,
             pool,
             handles: HashMap::new(),
             started: Vec::new(),
@@ -1551,6 +1553,7 @@ impl WorldParticleState {
             .cloned();
         self.contact_instances.remove(instance.id);
         self.handles.remove(&instance.id);
+        self.active_slots_dirty = true;
         if let Some(index) = self
             .pending_starts
             .iter()
@@ -2021,6 +2024,7 @@ impl WorldParticleState {
             skin_target,
         });
         self.handles.insert(id, slot);
+        self.active_slots_dirty = true;
         self.pending_starts.push(slot);
         Ok(())
     }
@@ -2451,9 +2455,12 @@ impl WorldParticleState {
                 self.retire(slot, systems)?;
             }
         }
-        self.active_slots.clear();
-        self.active_slots.extend(self.handles.values().copied());
-        self.active_slots.sort_unstable();
+        if self.active_slots_dirty {
+            self.active_slots.clear();
+            self.active_slots.extend(self.handles.values().copied());
+            self.active_slots.sort_unstable();
+            self.active_slots_dirty = false;
+        }
         for active_index in 0..self.active_slots.len() {
             let slot = usize::from(self.active_slots[active_index]);
             let Some(mut instance) = self.slots[slot].take() else {
@@ -3060,6 +3067,7 @@ impl WorldFxComponentHost for InstanceHost<'_> {
             skin_target,
         });
         self.state.handles.insert(id, slot);
+        self.state.active_slots_dirty = true;
         if let Some(definition) = contact_definition {
             use crate::gameplay::effects::contact_instances::Admission;
             match self.state.contact_instances.admission(&definition) {
