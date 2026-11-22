@@ -196,15 +196,6 @@ pub(super) struct JournalItem {
     pub is_new: bool,
 }
 impl DiscoveredDocuments {
-    pub(super) fn equipment_changes_pending(&self) -> bool {
-        self.changes.iter().any(|change| matches!(change,
-            inventory::InventoryChange::EquipmentNeeded { .. }
-                | inventory::InventoryChange::EquipmentRemoved { .. }
-                | inventory::InventoryChange::AutoEquipRequested { .. }
-                | inventory::InventoryChange::Equipped { .. }
-                | inventory::InventoryChange::Unequipped { .. }))
-    }
-
     pub fn items(&self) -> &[DocumentEntry] { &self.items }
     pub fn maps(&self) -> &[JournalItem] { &self.maps }
     pub fn audiographs(&self) -> &[JournalItem] { &self.audiographs }
