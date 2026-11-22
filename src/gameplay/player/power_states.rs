@@ -96,17 +96,13 @@ impl Runtime {
             || self.blink_aborted
             || self.blink_mantle_requested
             || self.mantle_sensor_swapped
-            || self.grapple.as_ref().is_some_and(Runtime::grapple_active)
+            || self.grapple.as_ref().is_some_and(|run| run.has_activity())
             || !self.grapple_effects.is_empty()
             || !self.grapple_equipment_events.is_empty()
             || !self.sound_events.is_empty()
             || !self.lifecycle.is_empty()
             || self.attribute_messages != 0
             || self.wind_released
-    }
-
-    fn grapple_active(run: &super::grapple_state::Runtime) -> bool {
-        run.has_activity()
     }
 
     pub(super) fn write_diagnostics(&self, report: &mut String) {
