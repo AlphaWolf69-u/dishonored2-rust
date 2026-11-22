@@ -379,7 +379,7 @@ fn particle_dissolve_colour(input:ParticleFragment,front_face:bool)->ParticleCol
     // AdjustColor(legacy_color.xxxx): RGB and alpha scale by the vertex red.
     colour*=legacy.x*material.colour_adjust.rgb*material.colour_adjust.a;
     alpha*=legacy.x;
-    let distance=1.0/input.position.w;
+    let distance=input.position.w;
     alpha*=particle_soft_contact(input,distance);
     if material.fade_options.y!=0u {
         alpha*=smoothstep(material.depth_fade_lookup.y,material.depth_fade_lookup.z,distance);
@@ -437,7 +437,7 @@ fn particle_fire_colour(input:ParticleFragment)->ParticleColour {
     var alpha=clamp((fireball_alpha+smoke_alpha)*legacy.w,0.0,1.0);
     // AdjustColor(legacy_color.xxxx) on the colour only.
     colour*=legacy.x*material.colour_adjust.rgb*material.colour_adjust.a;
-    let distance=1.0/input.position.w;
+    let distance=input.position.w;
     alpha*=particle_soft_contact(input,distance);
     if material.fade_options.y!=0u {
         alpha*=smoothstep(material.depth_fade_lookup.y,material.depth_fade_lookup.z,distance);
@@ -486,7 +486,7 @@ fn particle_add_liquid_colour(input:ParticleFragment)->ParticleColour {
     let plane=dot(input.clip_plane,vec4(input.world_position,1.0));
     if plane<0.0 {discard;}
     if input.fade_radius.x>0.0 {alpha*=smoothstep(0.0,input.fade_radius.x,plane);}
-    let distance=1.0/input.position.w;
+    let distance=input.position.w;
     alpha*=particle_soft_contact(input,distance);
     if material.fade_options.y!=0u {
         alpha*=smoothstep(material.depth_fade_lookup.y,material.depth_fade_lookup.z,distance);
@@ -505,6 +505,9 @@ fn particle_add_liquid_colour(input:ParticleFragment)->ParticleColour {
 }
 // particles::SoftContact (fx/opt/use_softcontact 1 linear, 2 cubic,
 // 3 spherical) against the scene depth.
+// `distance` is the fragment position.w: the view depth, which the original
+// reads as SV_Position.w for soft contact and distance fades (DX12 passes the
+// clip w through unchanged).
 fn particle_soft_contact(input:ParticleFragment,distance:f32)->f32 {
     let material=particle_material;
     if material.fade_options.z==0u {return 1.0;}
@@ -588,7 +591,7 @@ fn particle_liquid_colour(input:ParticleFragment)->ParticleColour {
         let reflexion=textureSample(particle_macro_uv,particle_trilinear,texcoords.xy+normals.xy*liquid[1].z).rgb;
         colour+=reflexion*liquid[1].w;
     }
-    alpha*=particle_soft_contact(input,1.0/input.position.w);
+    alpha*=particle_soft_contact(input,input.position.w);
     if particle_masking!=0u {
         if alpha<max(material.alpha_test,0.0001) {discard;}
         return ParticleColour(vec4(alpha*input.fade_radius.z),vec3(0.0));
@@ -716,7 +719,7 @@ fn particle_colour(input:ParticleFragment,front_face:bool)->ParticleColour {
     }
     colour=vec4(colour.rgb*input.colour.rgb*material.colour_adjust.rgb*material.colour_adjust.a,colour.a*input.colour.a);
     }
-    let distance=1.0/input.position.w;
+    let distance=input.position.w;
     if material.fade_options.y!=0u {
         colour.a*=smoothstep(material.depth_fade_lookup.y,material.depth_fade_lookup.z,distance);
     }
@@ -868,7 +871,7 @@ fn particle_colour(input:ParticleFragment,front_face:bool)->ParticleColour {
     } else {
         alpha=particle_water_sample(input).colour.a;
         if particle_material.fade_options.y!=0u {
-            alpha*=smoothstep(particle_material.depth_fade_lookup.y,particle_material.depth_fade_lookup.z,1.0/input.position.w);
+            alpha*=smoothstep(particle_material.depth_fade_lookup.y,particle_material.depth_fade_lookup.z,input.position.w);
         }
         if dot(input.clip_plane,vec4(input.world_position,1.0))<0.0 {discard;}
     }
@@ -932,7 +935,7 @@ struct ParticleAccumulation {@location(0) colour:vec4<f32>,@location(1) opacity:
     let raw=d.xy/d.w-projected.xy/projected.w;
     let blurred=b.xy/b.w-projected.xy/projected.w;
     var attenuation=opacity;
-    let distance=1.0/input.position.w;
+    let distance=input.position.w;
     if material.fade_options.z!=0u {
         let depth=textureSampleLevel(material_fog_depth,linear_clamp,input.position.xy/particle_view.exposure_extent.zw,0);
         let linear=-particle_view.inverse_z.z/(particle_view.inverse_z.x*depth+particle_view.inverse_z.y);
