@@ -325,6 +325,17 @@ pub(super) fn update(world: &mut World, default_mode: bool) -> Result<(), String
     else {
         return Ok(());
     };
+    let owner = world.resource::<Hearts>();
+    let heart_work_pending = player.heart_use_request().is_some()
+        || owner.sensor.rows.len() != 0
+        || owner.entries.values().any(|entry| {
+            entry.runtime.equipped
+                || entry.runtime.bark_playing
+                || entry.device.as_ref().is_some_and(|device| !device.retired())
+        });
+    if !heart_work_pending {
+        return Ok(());
+    }
     let target = player
         .managed_entity()
         .ok_or("Heart Player identity absent")?;

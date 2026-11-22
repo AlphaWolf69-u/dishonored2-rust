@@ -1,5 +1,20 @@
 # Optimization opportunities
 
+## Heart idle sensor guard — 2026-11-23
+
+Prediction before measurement. `heart::update_frame` was projecting every
+registered sensor row and advancing every Heart owner on every gameplay frame,
+including frames with no Heart use request, no registered rune/charm rows, no
+equipped Heart and no active bark device. The guard keeps the existing path
+when any of those authored states is live and skips only the provably idle
+case. It should remove the Heart system's roughly 0.47 ms/frame cost on the
+saved EotW view without changing Heart behavior.
+
+Accepted after a same-view debug replay. FPS rose from 17.8 to 19.2, p50 frame
+time fell from 55.014 ms to 51.163 ms, and visible models, diffuse residency,
+light counts and camera input matched. A follow-up profile run measured 19.4
+FPS and a 50.990 ms p50. The source guard is retained.
+
 ## Shadow model-collection lookup — 2026-11-22
 
 Prediction before measurement. `collect_model_casters` appeared to rescan each
