@@ -3019,3 +3019,10 @@ state now gates that work. New contact messages and ground-source changes still
 enter the same preparation and playback path. The affected CPU time should
 appear in `audio::contacts::update` and the PostUpdate schedule, with no change
 to contact sound ordering.
+
+Validation. The combined delayed-entity, explosion-pump, and contact-sound
+gates reduced the matched hidden debug replay from 19.396 ms to 19.167 ms in
+PostUpdate and from 0.774 ms to 0.717 ms in the physics phase. FPS rose from
+42.8 to 43.3 with the same warmup and measured interval. The small gain is
+retained because each gate removes an idle owner handoff without changing a
+queued callback path.
