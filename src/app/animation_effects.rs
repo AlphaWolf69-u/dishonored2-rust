@@ -282,6 +282,9 @@ fn work_pending(world: &World) -> bool {
         || owner.entries.values().any(|entry| !entry.requested)
         || !owner.deliveries.is_empty()
 }
+pub(super) fn needs_work(world: &World) -> bool {
+    work_pending(world)
+}
 pub(super) fn startup_error(world: &World) -> Option<String> {
     let owner = world.get_resource::<Effects>()?;
     owner.error.clone().or_else(|| {

@@ -3095,3 +3095,17 @@ PostUpdate falling from 19.167 to 18.731 ms and `model_collect` from 0.923 to
 change is retained because the affected collector and the enclosing schedule
 both improved without changing the visible count or caster totals.
 
+# Gate idle animation-effect ownership — 2026-11-22
+
+Prediction before implementation. The animation-effect preparation and update
+systems are exclusive World callbacks, but their own work predicate is false
+after the player revision is admitted and the delivery queue is empty. Register
+that predicate as the schedule condition so idle frames avoid the exclusive
+handoff while revisions, worker completions, and accepted deliveries still run.
+
+Validation. The matched hidden debug replay improved from 44.2 to 45.5 FPS.
+Update fell from 2.732 to 2.549 ms and PostUpdate from 18.731 to 18.278 ms,
+with the same 44/148806 visible count and camera. The gate is retained because
+both affected schedules improved while pending animation-effect work remains
+eligible to run.
+

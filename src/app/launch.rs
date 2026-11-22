@@ -491,7 +491,8 @@ pub(super) fn build(base: PathBuf, requested: String, mode: HostMode)
               ).chain(),
               (
                 (
-                    gameplay_system(super::animation_effects::prepare),
+                    gameplay_system(super::animation_effects::prepare)
+                        .run_if(super::animation_effects::needs_work),
                     gameplay_system(super::player::prepare_animation_frame),
                     gameplay_system(super::player_animation_events::update),
                     gameplay_system(super::power_execution::execute_animation_actions),
@@ -614,7 +615,8 @@ pub(super) fn build(base: PathBuf, requested: String, mode: HostMode)
             .before(stream_visible_models)
             .before(shadow_updates::collect_model_casters))
         .add_systems(PostUpdate, (
-            gameplay_system(super::animation_effects::update),
+                    gameplay_system(super::animation_effects::update)
+                        .run_if(super::animation_effects::needs_work),
             gameplay_system(super::physics_scene::fx_component::update),
             super::usable_effects::prepare_requests,
             super::runtime_fx_images::synchronize,
