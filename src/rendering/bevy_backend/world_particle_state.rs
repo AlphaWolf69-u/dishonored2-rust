@@ -586,6 +586,9 @@ pub(crate) struct WorldParticleState {
     pending_starts: Vec<u16>,
     pool: EffectPoolLinks,
     slots: Vec<Option<Instance>>,
+    /// Active slot indices in the same ascending order as the legacy pool
+    /// scan. Rebuilt from the authoritative handle map before each tick.
+    active_slots: Vec<u16>,
     handles: HashMap<u32, u16>,
     started: Vec<(usize, u32, u32)>,
     completed: Vec<(usize, u32, u32)>,
@@ -594,6 +597,7 @@ pub(crate) struct WorldParticleState {
     frame: Option<u32>,
     query: Option<crate::gameplay::world_point_query::WorldPointQuery>,
 }
+
 impl Default for WorldParticleState {
     fn default() -> Self {
         let pool = EffectPoolLinks::instances();
@@ -638,6 +642,7 @@ impl Default for WorldParticleState {
             contact_instances: Default::default(),
             pending_starts: Vec::new(),
             slots: (0..pool.next.len()).map(|_| None).collect(),
+            active_slots: Vec::new(),
             pool,
             handles: HashMap::new(),
             started: Vec::new(),
@@ -2446,7 +2451,11 @@ impl WorldParticleState {
                 self.retire(slot, systems)?;
             }
         }
-        for slot in 0..self.slots.len() {
+        self.active_slots.clear();
+        self.active_slots.extend(self.handles.values().copied());
+        self.active_slots.sort_unstable();
+        for active_index in 0..self.active_slots.len() {
+            let slot = usize::from(self.active_slots[active_index]);
             let Some(mut instance) = self.slots[slot].take() else {
                 continue;
             };

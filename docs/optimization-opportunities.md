@@ -3308,3 +3308,32 @@ view texture residency at 15.449 s and level resources at 24.254 s, with
 performance remained 47.5 FPS versus 47.6 FPS before the barrier. The opening
 streaming hitch is now part of loading instead of gameplay.
 
+# Runtime actor shadow admission precheck — 2026-11-22
+
+Prediction before implementation. `world_models::collect_shadow_casters` was
+resolving every admitted actor's materials and skin palette before applying
+the same model-range gate used by the directional shadow collector. The live
+model already owns its current bounds, so a source-correct caster precheck can
+reject out-of-range actors before that per-surface work. The expected gain is
+in `world_models::collect_shadow_casters` and directional shadow preparation,
+with identical accepted caster records and draw counts.
+
+Validation. Rejected. The candidate reduced directional draws from 1,445.6 to
+1,429.1 per submission and fell from 33.9 to 33.0 FPS, so the bounds-only
+precheck did not preserve the original actor admission path.
+
+# World FX active-slot traversal — 2026-11-22
+
+Prediction before implementation. The world FX owner reserved a fixed 1,024
+instance slots and scanned the entire vector every frame, while `handles` was
+already the authoritative set of allocated instances. Rebuilding a retained
+sorted index list from those handles removes empty-slot visits without changing
+the existing ascending slot order, start/retire callbacks, or pool ownership.
+The expected gain is in `world_particle_state::advance` and the enclosing
+PostUpdate schedule.
+
+Validation. In the same debug executable, the legacy scan visited all 1,024
+slots with 379--383 live handles, while the retained active-slot list visited
+only those handles in the same ascending order. The direct scope fell from
+1.2773 ms to 1.2551 ms, p50 frame time fell from 27.735 ms to 27.213 ms, and
+the replay rose from 34.2 to 34.8 FPS. The active-slot change is retained.
