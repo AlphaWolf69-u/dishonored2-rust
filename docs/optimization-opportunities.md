@@ -1,5 +1,33 @@
 # Optimization opportunities
 
+## Published world-model iteration and owner fast path — 2026-11-22
+
+Prediction before measurement. `WorldModels::publish_poses` would scan every
+entry and call `Models::has` before updating a published model. A retained
+live-ID scratch was expected to remove the pending-entry scan and one hash
+lookup per published model. A second candidate skipped the attachment render,
+identity and joint lookups for world-owned models whose render list is empty.
+
+Rejected after paired hidden debug replays with the same current visibility
+policy. The live-ID candidate changed the measured visibility scope from
+1,724,225,160 to 1,715,978,880 thread cycles over 400 frames (-0.48%), with
+the same 12,000 queries, zero accepted models, visible count 6,374/100,172,
+and shadow/resource counts. FPS was 34.5 versus 34.7 and p50 frame time was
+27.738 versus 27.944 ms, which does not establish a gain. The owner fast path
+raised the same scope to 1,767,642,205 cycles and the combined arm used
+1,748,297,950 cycles. PostUpdate was 22.256 ms in the control, 22.832 ms for
+the owner candidate, and 22.304 ms for the combined arm. Both changes were
+removed.
+
+World-FX empty-chain gating, prediction before measurement. The expanded
+world-FX instance carries twelve family heads, and the candidate skipped each
+empty family updater while preserving nonempty-chain order and RNG use.
+Rejected after a same-executable offscreen pair. The control measured 35.6 FPS,
+21.755 ms PostUpdate and p50 27.194 ms. The candidate measured 33.4 FPS,
+23.094 ms PostUpdate and p50 28.982 ms. Visibility, draw, texture and shadow
+counts matched, but the result moved in the wrong direction, so the candidate
+was removed.
+
 ## Pier gameplay-schedule isolation — 2026-11-22
 
 Prediction before measurement. The player-active pier profile spends 2.929 ms

@@ -56,7 +56,20 @@ pub(super) fn run() -> Result<(), Box<dyn std::error::Error>> {
             &base, &[requested, mode],
         );
     }
-    let mut runtime = build(base, requested, HostMode::Window)?;
+    let mode = if env::var("DH2_BENCHMARK_OFFSCREEN").as_deref() == Ok("1") {
+        let size = env::var("DH2_BENCHMARK_SIZE").unwrap_or_else(|_| "1920x1080".to_owned());
+        let (width, height) = size
+            .split_once('x')
+            .ok_or("DH2_BENCHMARK_SIZE must be WIDTHxHEIGHT")?;
+        let extent = UVec2::new(width.parse()?, height.parse()?);
+        if extent.min_element() == 0 {
+            return Err("benchmark dimensions must be positive".into());
+        }
+        HostMode::Offscreen { extent }
+    } else {
+        HostMode::Window
+    };
+    let mut runtime = build(base, requested, mode)?;
     if let bevy::app::AppExit::Error(code) = runtime.app.run() {
         return Err(format!("Game runtime exited with error code {code}").into());
     }
