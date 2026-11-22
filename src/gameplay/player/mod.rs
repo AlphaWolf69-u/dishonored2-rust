@@ -300,6 +300,10 @@ impl Player {
     pub fn take_animation_events(&mut self) -> Vec<AnimationEvent> { std::mem::take(&mut self.animation_events) }
     pub fn drain_animation_events(&mut self) -> std::vec::Drain<'_, AnimationEvent> { self.animation_events.drain(..) }
 
+    pub fn animation_events_pending(&self) -> bool {
+        !self.animation_events.is_empty()
+    }
+
     pub fn install_animation_scenes(&mut self, scenes: Scenes) {
         if !scenes.is_empty() {self.scenes.extend(scenes);self.animation_scene_revision=self.animation_scene_revision.wrapping_add(1);}
     }

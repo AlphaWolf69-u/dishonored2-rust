@@ -2911,3 +2911,23 @@ Prediction before implementation. Wind-trigger overlap recomputed convex distanc
 # Idle machinery solver — 2026-11-22
 
 Prediction before implementation. `MachineryWorld::step` built solver velocities and constraint rows every physics frame even when no dynamic body was active. Returning before solver setup in that state should preserve motor/activation behavior because those callbacks run immediately before the step and active bodies still use the existing solver.
+
+# Idle animation callback handoff — 2026-11-22
+
+Prediction before implementation. `player_animation_events::update` removed and
+reinserted its callback owner every frame after the player event queue and the
+owner's staging and delivery queues were empty. A read-only pending check should
+avoid that ECS resource handoff in steady walking while preserving callback
+capture and delivery whenever a new animation event or retained delivery exists.
+The affected CPU time should appear in `World::remove_resource_by_id` and the
+animation callback update path, with no change to event ordering or retirement.
+
+# Idle Flash movie poll handoff — 2026-11-22
+
+Prediction before implementation. The world Flash-surface poll removed and
+reinserted its movie owner on every frame even when the level had admitted no
+movie generation. The existing entry count now gates that borrow. A worker
+event can only be valid for an admitted entry, so the active-generation poll
+and unload ordering are unchanged. The affected cost should appear in the
+Flash movie poll and ECS resource removal samples on levels without movies,
+with no change to active movie output.

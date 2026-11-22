@@ -30,6 +30,16 @@ impl Events {
 
 pub(super) fn update(world: &mut World) -> Result<(), String> {
     super::animation_effects::capture_accepted(world);
+    let player_pending = world
+        .get_resource::<super::player::PlayerState>()
+        .and_then(|state| state.player.as_ref())
+        .is_some_and(crate::gameplay::player::Player::animation_events_pending);
+    let owner_pending = world.get_resource::<Events>().is_some_and(|owner| {
+        !owner.staging.is_empty() || owner.cursor < owner.entries.len()
+    });
+    if !player_pending && !owner_pending {
+        return Ok(());
+    }
     let mut owner = world.remove_resource::<Events>().unwrap_or_default();
     let mut source = None;
     let mut equipment = [None; 2];
