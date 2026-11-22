@@ -2987,6 +2987,11 @@ pending commands, active clips, and sound-crossing delivery. The affected CPU
 time should appear in `physics_scene::runtime_animation::update` and the
 PostUpdate schedule, with unchanged animation output.
 
+Validation. In the matched hidden debug replay, Physics fell from 1.331 ms to
+0.774 ms and PostUpdate from 20.355 ms to 19.396 ms. FPS rose from 40.9 to
+42.8 with the same 20-second warmup and 25-second capture. The reduction is in
+the expected runtime-animation and PostUpdate paths.
+
 # Idle delayed-entity function pump — 2026-11-22
 
 Prediction before implementation. The delayed entity-function system entered a
