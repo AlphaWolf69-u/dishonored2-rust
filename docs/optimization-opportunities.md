@@ -3066,19 +3066,3 @@ debug replay fell to 38.8 FPS from the retained 43.3 FPS. Physics rose from
 per-frame projectile scan remains because this gate did not produce a reliable
 scoped gain in the fixed view.
 
-# Skip visibility queries for hidden world models — 2026-11-22
-
-Prediction before implementation. `WorldModels::observe_visibility` asks
-Bevy for every prepared surface of every dynamic model, then overwrites the
-result with `render.hidden` when the model admission is already invisible.
-Checking the existing `visible` flag first should remove those surface scans
-while preserving the same false visibility state and recomputing immediately
-when an entry becomes visible. The affected cost should appear in
-`world_models::observe_visibility` and the PostUpdate schedule, with unchanged
-visible model counts and draw publication.
-
-Validation. In the matched hidden debug replay, the scoped function fell from
-0.729 ms to 0.015 ms per frame, a 97.9% reduction, while the visible count
-stayed 44/148806. PostUpdate measured 17.534 ms and physics 0.681 ms after the
-change, compared with 19.167 ms and 0.717 ms in the retained idle-pump build.
-The temporary instrumentation was removed after this measurement.
