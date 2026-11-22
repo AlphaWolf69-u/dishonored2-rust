@@ -15,6 +15,17 @@ time fell from 55.014 ms to 51.163 ms, and visible models, diffuse residency,
 light counts and camera input matched. A follow-up profile run measured 19.4
 FPS and a 50.990 ms p50. The source guard is retained.
 
+## Particle shadow proxy lookup — 2026-11-23
+
+Prediction before measurement. Particle shadow publication searched every
+prepared proxy for each FX surface's source/material identity. A frame-local
+map keyed by those immutable identities should make collection linear in the
+published surfaces and preserve the same mesh, material and bounds records.
+Same-view debug replay accepted the candidate. FPS rose from 19.2 to 19.6,
+p50 frame time fell from 51.163 ms to 50.177 ms, visible models and diffuse
+residency matched, and directional cache rewrites fell from about 647 to
+about 414 per layer while shadow output remained populated.
+
 ## Shadow model-collection lookup — 2026-11-22
 
 Prediction before measurement. `collect_model_casters` appeared to rescan each

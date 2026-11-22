@@ -141,6 +141,12 @@ pub(super) fn collect_particle_casters(
         if draws.is_empty() && world_models.as_deref().is_none_or(|models| models.shadow_bounds().next().is_none()) {
             return Ok(Vec::new());
         }
+        let mut proxies_by_material = bevy::platform::collections::HashMap::new();
+        for (proxy, mesh, shadow) in proxies.iter() {
+            proxies_by_material
+                .entry((proxy.source.clone(), proxy.material.clone()))
+                .or_insert_with(|| (mesh.0.clone(), shadow.clone()));
+        }
         let (transform, projection) = cameras.single().map_err(|error| error.to_string())?;
         let camera_view = tome::render_query_base_rows(
             Mat4::IDENTITY.to_cols_array_2d(),
@@ -161,8 +167,7 @@ pub(super) fn collect_particle_casters(
         let cull_distance = scene.shadow_quality.as_ref().ok_or("caster quality is unavailable")?.cull_distance;
         let mut systems: Vec<(usize, [[f32; 3]; 2], Vec<RuntimeShadowSurface>)> = Vec::new();
         for draw in draws {
-            let Some((_, mesh, shadow)) = proxies.iter()
-                .find(|(proxy, _, _)| proxy.source == draw.source && proxy.material == draw.material) else {
+            let Some((mesh, shadow)) = proxies_by_material.get(&(draw.source.clone(), draw.material.clone())) else {
                 // The surface pass reports publications without a proxy.
                 continue;
             };
@@ -195,7 +200,7 @@ pub(super) fn collect_particle_casters(
                 world
             }).collect();
             systems[at].2.push(RuntimeShadowSurface {
-                mesh: mesh.0.clone(),
+                mesh: mesh.clone(),
                 material: material.clone(),
                 models,
                 bounds,
