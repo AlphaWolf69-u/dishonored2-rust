@@ -2239,7 +2239,13 @@ pub(super) fn stream_visible_textures(
             }
         }
     }
-    if !*initial_view_ready && queue.texture_viewport_pixels != 0 && worker.inflight_count == 0
+    let initial_visible_demand = requested.iter().any(|&needed| needed);
+    let initial_visible_resident = requested.iter().enumerate().all(|(slot, &needed)| {
+        !needed || queue.diffuse_mip_states[slot].resident.is_some()
+    });
+    if !*initial_view_ready && queue.texture_viewport_pixels != 0
+        && initial_visible_demand && initial_visible_resident
+        && worker.inflight_count == 0
         && queue.diffuse_image_pending.iter().all(Option::is_none) {
         *initial_view_ready = true;
         crate::loading::complete("initial view texture residency");

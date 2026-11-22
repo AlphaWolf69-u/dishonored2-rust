@@ -3176,3 +3176,24 @@ measured 45.75 FPS median, Update 2.534 ms, and PostUpdate 18.21 ms. The
 single-run 23.4 FPS result was host variance, while the condition itself has no
 measurable gain and is reverted.
 
+# Hold loading until first-view textures are resident — 2026-11-22
+
+Prediction before implementation. The existing initial-texture barrier only
+waited for an empty worker queue. It could complete before the first visible
+instance demand had been admitted, releasing gameplay while hundreds of
+requested slots were still absent. Requiring a nonempty first-view demand and
+resident state for every requested slot should move that work behind the
+loading screen and remove the opening pier hitch without changing steady-state
+streaming or texture formats.
+
+The debug pier replay reached 4295/4295 resident textures and preserved the
+same visible count. Its benchmark began after the longer admission phase, so
+the release build must verify the user-visible loading boundary and steady
+frame time separately.
+
+Release validation passed. The barrier held the loading screen until initial
+view texture residency at 15.449 s and level resources at 24.254 s, with
+4295/4295 diffuse textures resident when gameplay began. Steady pier replay
+performance remained 47.5 FPS versus 47.6 FPS before the barrier. The opening
+streaming hitch is now part of loading instead of gameplay.
+
