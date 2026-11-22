@@ -3035,3 +3035,12 @@ settled-animation and idle-handoff changes. The verified pre-feature replay is
 94.7 FPS with 9.924 ms p50 under the same 1920×1080, 40-second warmup, and
 25-second measured interval. The remaining gap is still open and requires
 further scoped profiling.
+
+# Rejected idle-handoff experiments — 2026-11-22
+
+The entity-removal queue gate was reverted after the matched debug replay held
+PostUpdate at 19.167→19.155 ms and fell from 43.3 to 43.2 FPS. The equipment
+selection gate was reverted after Update stayed at 2.787→2.780 ms with no FPS
+change. The ranged-preparation resource-scope refactor was reverted after
+Update fell to 2.755 ms but PostUpdate rose to 19.376 ms and FPS fell from
+43.3 to 42.9. None of these changes remains in the rewrite.
