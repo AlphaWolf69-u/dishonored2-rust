@@ -5,6 +5,15 @@ use super::*;
 /// shortcuts never ask the model/material owners to preload an arsenal.
 /// Schedule before equipment_admission::advance and the next player frame.
 pub(in crate::app) fn advance_selection(world: &mut World) {
+    let actions_pending = world
+        .get_resource::<PlayerActions>()
+        .is_some_and(PlayerActions::selection_handoff_pending);
+    let inventory_pending = world
+        .get_resource::<DiscoveredDocuments>()
+        .is_some_and(DiscoveredDocuments::equipment_changes_pending);
+    if !actions_pending && !inventory_pending {
+        return;
+    }
     let Some(mut actions) = world.remove_resource::<PlayerActions>() else {
         return;
     };

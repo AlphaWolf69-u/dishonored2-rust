@@ -3035,3 +3035,13 @@ settled-animation and idle-handoff changes. The verified pre-feature replay is
 94.7 FPS with 9.924 ms p50 under the same 1920×1080, 40-second warmup, and
 25-second measured interval. The remaining gap is still open and requires
 further scoped profiling.
+
+# Idle equipment selection handoff — 2026-11-22
+
+Prediction before implementation. `player_actions::advance_selection` removed
+`PlayerActions`, `DiscoveredDocuments`, and `PlayerState` on every Update frame
+even after rehydration, shortcut/controller setup, inventory equipment changes,
+and all admission queues were settled. The existing queue and setup flags now
+gate that handoff. Async admissions, power dependency retirement, equipment
+changes, and first-frame rehydration still enter the original path. The
+affected CPU time should appear in Update and `World::remove_resource_by_id`.

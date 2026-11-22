@@ -751,6 +751,14 @@ impl PlayerActions {
             || !self.metadata_order.is_empty()
             || !self.shortcut_items.is_empty()
     }
+    pub(super) fn selection_handoff_pending(&self) -> bool {
+        !self.rehydrated
+            || !self.shortcuts_configured
+            || !self.controller_configured
+            || self.equipment_admission_pending()
+            || !self.power_activations.is_empty()
+            || !self.retiring_power_dependencies.is_empty()
+    }
     pub(super) fn world_screen_fx_ready(&self) -> bool { self.fx.ready }
     pub(in crate::app) fn debug_ready_targets(&self,player:&Player)->String {
         self.ready.iter().map(|ready|format!("ready[{}] side={} can_apply={} current={} visual={} Heart={} melee={} throwable={} wanted={}",
