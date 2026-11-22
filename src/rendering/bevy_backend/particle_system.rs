@@ -60,6 +60,7 @@ pub(crate) struct ParticleSystem {
     pub stages: Vec<StageSimulation>,
     /// System +0x396: arkHavokParticleStageSimulators.
     pub havok_stages: Vec<crate::gameplay::particles::havok_stage::HavokStageSimulation>,
+    static_collision_owners: Option<Arc<[bool]>>,
     /// World-space union of the trail strips built at the last publication.
     pub trail_bounds: Option<[[f32; 3]; 2]>,
     /// System +0x39a: (declaration trail index, arkTrail).
@@ -813,6 +814,7 @@ impl ParticleSystem {
             declaration: declaration.clone(),
             stages,
             havok_stages,
+            static_collision_owners: None,
             trails,
             beams,
             ribbons,
@@ -971,12 +973,23 @@ impl ParticleSystem {
         now: f32,
         frame: &ParticleEffectFrame,
         view_underwater: bool,
-        collision: Option<(&crate::gameplay::navigation::CollisionMap, &[bool])>,
+        collision: Option<(&crate::gameplay::navigation::CollisionMap, &Arc<[bool]>)>,
+        collision_scratch: &mut crate::gameplay::havok_fx::physics_collide::CollideScratch,
         seed: &mut u32,
     ) -> Result<(), String> {
         self.publication = self.effect.update(now, frame, self.finished(), seed)?;
         // The physics world steps every Havok particle pipeline each frame,
         // whether or not the system is simulated or drawn (1400908c0).
+        if let Some((_, owners)) = collision.filter(|_| !self.havok_stages.is_empty()) {
+            if !self.static_collision_owners.as_ref().is_some_and(|old| Arc::ptr_eq(old, owners)) {
+                if self.static_collision_owners.is_some() {
+                    for stage in &mut self.havok_stages {
+                        stage.invalidate_retired_placements(owners);
+                    }
+                }
+                self.static_collision_owners = Some(owners.clone());
+            }
+        }
         let gravity = crate::gameplay::physics_world::WorldInfo::game_settings([[0.; 4]; 2]).gravity;
         for stage in &mut self.havok_stages {
             let level = collision.map(|(map, owners)| crate::gameplay::havok_fx::physics_collide::CollideWorld {
@@ -984,7 +997,7 @@ impl ParticleSystem {
                 owners,
                 filter: stage.collisions.as_ref().map_or(0, |collisions| collisions.filter),
             });
-            stage.step(frame.delta, gravity, level)?;
+            stage.step(frame.physics_delta, gravity, level, collision_scratch)?;
         }
         Self::route_havok_events(&mut self.havok_stages, &mut self.stages, &mut self.fx_events, &self.declaration);
         // 140227b90: the FX record's target parameters.

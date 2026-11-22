@@ -321,10 +321,7 @@ pub struct VaultLimits {
     pub clear_right: f32,
 }
 
-/// arkCpntPlayerSensorVault (PLAYER_SENSOR 6, vtable 0x141b430b8). Issue
-/// FUN_1403d0bf0 and results FUN_1403d06c0: the results read a frame's
-/// queries in the next frame. Damageables (breakables in the clearance)
-/// need dynamic bodies, which the static world has none of.
+/// arkCpntPlayerSensorVault (PLAYER_SENSOR 6, vtable 0x141b430b8).
 #[derive(Clone, Debug, PartialEq)]
 pub struct VaultSensor {
     pub enabled: bool,
@@ -336,6 +333,8 @@ pub struct VaultSensor {
     /// +0x40 origin, +0x4c axis (columns forward, lateral, up).
     pub origin: Vec3,
     pub axis: Mat3,
+    /// FUN_1403d0450 sets an explicit query origin and basis for Blink.
+    query_frame: Option<(Vec3, Mat3)>,
     pub can_vault: bool,
     pub vault_position: Vec3,
     pub vault_exit: Vec3,
@@ -343,12 +342,6 @@ pub struct VaultSensor {
     pub vault_height: f32,
     distance_hit: bool,
     obstacle: Vec3,
-    /// +0x144 / +0x148, +0x15c / +0x160: kept until a cast hits again.
-    height_blocked: bool,
-    height: f32,
-    depth_blocked: bool,
-    depth: f32,
-    pending: Option<VaultQueries>,
     /// +0x110 m_collisionMask: the sensor decl's m_collisionLayers (Start
     /// FUN_1403d0210; ctor FUN_1403cf880 0x802b, installed decl empty).
     collision_mask: u32,
@@ -386,48 +379,51 @@ impl VaultSensor {
             filter: NormalFilter::new(ground_normal),
             origin: Vec3::ZERO,
             axis: Mat3::IDENTITY,
+            query_frame: None,
             can_vault: false,
             vault_position: Vec3::ZERO,
             vault_exit: Vec3::ZERO,
             vault_height: 0.0,
             distance_hit: false,
             obstacle: Vec3::ZERO,
-            height_blocked: false,
-            height: 0.0,
-            depth_blocked: false,
-            depth: 0.0,
-            pending: None,
             collision_mask: 0x802b,
         }
     }
 
     /// FUN_1403d02d0.
     pub fn enable(&mut self, enabled: bool, ground_normal: Vec3) {
+        if self.enabled == enabled { return; }
         self.enabled = enabled;
         if enabled {
             self.filter = NormalFilter::new(ground_normal);
         } else {
-            self.pending = None;
+            self.query_frame = None;
             self.can_vault = false;
         }
     }
 
-    /// One frame: the previous queries' results, then this frame's queries.
+    pub(super) fn set_query_frame(&mut self, position: Vec3, axis: Mat3) {
+        self.query_frame = Some((position, axis));
+    }
+
+    /// 954bc0 issues queries in QUERY_PHYSICS. After the physics wait,
+    /// 9503f0 consumes them in DEFAULT. Height and depth still use the
+    /// obstacle found by the preceding frame's forward cast.
     pub fn update(&mut self, world: &dyn PlayerWorld, physics: &PlayerPhysics, dt: f32) {
         if !self.enabled {
             return;
         }
-        if let Some(q) = self.pending.take() {
-            self.results(world, q);
-        }
-        self.issue(world, physics, dt);
+        let queries = self.issue(world, physics, dt);
+        self.results(world, queries);
     }
 
-    fn issue(&mut self, world: &dyn PlayerWorld, physics: &PlayerPhysics, dt: f32) {
-        self.origin = physics.position();
+    fn issue(&mut self, world: &dyn PlayerWorld, physics: &PlayerPhysics, dt: f32) -> VaultQueries {
+        let (origin, entity) = self.query_frame.unwrap_or((physics.position(), physics.axis()));
+        self.origin = origin;
+        // 3d0bf0's override uses 7fcc10, the same five ground rays at the actor.
+        // Their normals have already been collected in the physics-query stage.
         self.filter.add(physics.ground_ray_normal_average, dt);
         let n = self.filter.get();
-        let entity = physics.axis();
         let (forward, left) = (entity.x_axis, entity.y_axis);
         let up = normalize_min(n - left * left.dot(n));
         let side = normalize_min(up.cross(forward));
@@ -460,25 +456,23 @@ impl VaultSensor {
                 q.ray_position = hit.position;
             }
         }
-        self.pending = Some(q);
+        q
     }
 
     fn results(&mut self, world: &dyn PlayerWorld, q: VaultQueries) {
         let l = self.limits;
-        // A cast with no hits leaves the previous flag and measure.
-        if let Some(Some(frac)) = q.height {
-            self.height = l.max_height - frac;
-            self.height_blocked = !(frac > f32::EPSILON);
-        }
-        if let Some(Some(frac)) = q.depth {
-            self.depth = l.max_depth - frac;
-            self.depth_blocked = !(frac > f32::EPSILON);
-        }
-        self.can_vault = self.distance_hit && !self.height_blocked && !self.depth_blocked;
+        // 3d06c0 initializes each result before reading its own query handle.
+        // Missing handles block admission. Completed casts with no hits use
+        // the minimum obstacle height and maximum exit depth for this query.
+        let clear = |query: Option<Option<f32>>| {
+            query.is_some_and(|hit| hit.is_none_or(|distance| distance > f32::EPSILON))
+        };
+        self.can_vault = self.distance_hit && clear(q.height) && clear(q.depth);
         if self.can_vault {
             self.vault_position = self.obstacle;
-            self.vault_exit = self.obstacle + self.axis.x_axis * self.depth;
-            self.vault_height = self.height;
+            let depth = l.max_depth - q.depth.flatten().unwrap_or(0.0);
+            self.vault_exit = self.obstacle + self.axis.x_axis * depth;
+            self.vault_height = q.height.flatten().map_or(l.min_height, |distance| l.max_height - distance);
         }
         let project = |p: Vec3| p - q.up * (p - q.origin).dot(q.up);
         let mut ray_ok = false;
@@ -555,13 +549,7 @@ pub enum MantleHeight {
 /// FUN_1400efc60: an 8-sided prism (corner directions 0x141ae36e0) of
 /// radius `r` from `base` to `base + height`.
 fn prism(r: f32, base: f32, height: f32) -> Vec<Vec3> {
-    let (a, b) = (0.9238795, 0.38268343);
-    let corners = [(a, b), (b, a), (-b, a), (-a, b), (-a, -b), (-b, -a), (b, -a), (a, -b)];
-    let mut points = Vec::with_capacity(16);
-    for z in [base, base + height] {
-        points.extend(corners.iter().map(|&(x, y)| Vec3::new(x * r, y * r, z)));
-    }
-    points
+    super::shape::query_prism(r, base, height).to_vec()
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq)]

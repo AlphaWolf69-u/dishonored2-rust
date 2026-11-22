@@ -215,7 +215,20 @@ impl PhysicsScene {
         &self,
         id: EntityId,
     ) -> Result<Option<&[[[f32; 4]; 3]]>, String> {
-        let Some(handle) = self.animation_handle(id)? else {
+        self.animation_matrices(id, [0x28, 0])
+    }
+
+    /// Rendering may still own the initialized palette after component Stop.
+    pub(in crate::app) fn render_animation_matrices(
+        &self,
+        id: EntityId,
+    ) -> Result<Option<&[[[f32; 4]; 3]]>, String> {
+        self.animation_matrices(id, [0x20, 0])
+    }
+
+    fn animation_matrices(&self, id: EntityId, flags: [u32; 2])
+        -> Result<Option<&[[[f32; 4]; 3]]>, String> {
+        let Some(handle) = self.animation_handle_with_flags(id, flags)? else {
             return Ok(None);
         };
         let animation = self
@@ -231,6 +244,18 @@ impl PhysicsScene {
     pub(in crate::app) fn initialized_animation_rig(&self,id:EntityId)->Result<Option<&Arc<BasicRig>>,String>{
         let Some(handle)=self.animation_handle_with_flags(id,[0x20,0])? else{return Ok(None);};
         Ok(self.animations.get(handle.slot).ok_or("AnimBase payload absent")?.rig.as_ref())
+    }
+    pub(super) fn initialized_joint_frame(&self,id:EntityId,joint:usize)->Result<crate::gameplay::reference_frame::ReferenceFrame,String>{
+        let handle=self.animation_handle_with_flags(id,[0x20,0])?.ok_or("AnimBase not initialized for binding")?;
+        let matrix=self.animations.get(handle.slot).and_then(|animation|animation.matrices.get(joint))
+            .ok_or("initialized AnimBase binding joint absent")?;
+        Ok(Self::joint_frame(matrix))
+    }
+    fn joint_frame(matrix:&[[f32;4];3])->crate::gameplay::reference_frame::ReferenceFrame{
+        crate::gameplay::reference_frame::ReferenceFrame{
+            position:[matrix[0][3],matrix[1][3],matrix[2][3]],
+            basis:std::array::from_fn(|column|std::array::from_fn(|row|matrix[row][column])),
+        }
     }
     ///53c5b0 preserves the invalid-alias result; absent names never mean clip0.
     pub(in crate::app) fn animation_alias(&self,id:EntityId,alias:&str)->Result<Option<usize>,String>{
@@ -249,27 +274,34 @@ impl PhysicsScene {
     pub(in crate::app) fn publish_animation_binding_joints(&mut self,id:EntityId)->Result<(),String>{
         let Some(handle)=self.animation_handle_with_flags(id,[0x20,0])? else{return Ok(());};
         let parent=*self.shared_indices.get(&id).ok_or("AnimBase binding header absent")?;
-        let animation=self.animations.get_mut(handle.slot).ok_or("AnimBase payload absent")?;
-        animation.sample(0.)?;
-        let mut changed=false;
+        self.animations.get_mut(handle.slot).ok_or("AnimBase payload absent")?.sample(0.)?;
+        self.publish_sampled_binding_joints(handle.slot, parent, false)
+    }
+
+    fn publish_sampled_binding_joints(&mut self, slot:u16, parent:usize, advancing:bool)->Result<(),String>{
+        let animation=self.animations.get(slot).ok_or("AnimBase payload absent")?;
+        let mut schedule=false;
         for binding in self.document_hierarchy.bindings.iter().filter(|binding|binding.parent==parent&&binding.joint>=0){
+            // 540e20 calls 752260 on every accepted stage-4 update. 53e950
+            // accepts a positive entity delta even when the clip is held. A
+            // rotating physical body can still be converging on that pose.
+            schedule |= advancing;
             let matrix=animation.matrices.get(binding.joint as usize).ok_or("AnimBase bound joint matrix absent")?;
-            let frame=crate::gameplay::reference_frame::ReferenceFrame{
-                position:[matrix[0][3],matrix[1][3],matrix[2][3]],
-                basis:std::array::from_fn(|column|std::array::from_fn(|row|matrix[row][column])),
-            };
+            let frame=Self::joint_frame(matrix);
             let current=self.document_hierarchy.external_joints.entry((parent,binding.joint));
             match current{
                 std::collections::hash_map::Entry::Occupied(mut current)=>{
-                    if current.get().position!=frame.position||current.get().basis!=frame.basis{current.insert(frame);changed=true;}
+                    if current.get().position!=frame.position||current.get().basis!=frame.basis{current.insert(frame);schedule=true;}
                 },
-                std::collections::hash_map::Entry::Vacant(current)=>{current.insert(frame);changed=true;}
+                std::collections::hash_map::Entry::Vacant(current)=>{current.insert(frame);schedule=true;}
             }
         }
-        if changed{
+        if schedule{
             if let Some(handle)=self.entities[parent].components.reference_actor{
-                let generation=self.actors.actors.get(handle.slot).ok_or("AnimBase reference actor absent")?.owner.generation;
-                self.request_post_physics_actor(usize::from(handle.slot),generation)?;
+                // 540e20 schedules 752260 when animation updates bound joints.
+                // 7551c0 walks the children and moves their keyframed bodies
+                // before collision. The normal body publication follows physics.
+                self.request_pre_physics_actor(usize::from(handle.slot))?;
             }
         }
         Ok(())
@@ -313,6 +345,12 @@ impl PhysicsScene {
             if !animation.running || animation.frame == Some(clock.frame_marker()) {
                 continue;
             }
+            if !animation.dirty
+                && animation.pending.is_none()
+                && animation.node.as_ref().is_some_and(|node| node.is_settled())
+            {
+                continue;
+            }
             if animation.rig.as_ref().is_some_and(|rig|rig.has_sounds) && !animation.audio_ready {continue;}
             let entity = animation
                 .owner
@@ -340,7 +378,7 @@ impl PhysicsScene {
                     crate::gameplay::entity_events::Payload::AnimationSound{joint,event,
                         placement:crate::gameplay::sound::component::AnimationSource::Runtime(id)}});
             }
-            self.publish_animation_binding_joints(id)?;
+            self.publish_sampled_binding_joints(slot, entity, delta > 0.)?;
         }
         Ok(())
     }

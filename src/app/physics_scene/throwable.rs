@@ -11,7 +11,19 @@ pub(in crate::app) struct BindingPose {
     pub offset: [f32; 3],
     pub orientation: [f32; 4],
     pub parent_placement: Option<usize>,
+    ///752900's explicit offset/orientation world write, already resolved by
+    ///the caller's actual parent/joint owner. None preserves the world pose.
+    pub initial_pose: Option<ReferenceFrame>,
 }
+/// Armed only by the normal-input carry diagnostic. The receipt survives a
+/// same-frame body removal and retains neither the object nor its resources.
+#[derive(Debug)]
+pub(in crate::app) struct ThrowObservation {
+    pub target: EntityId,
+    pub impact: Option<(EntityId, [f32; 3], f32)>,
+    pub shattered: bool,
+}
+
 impl PhysicsScene {
     ///4c9560 drains each actual Throwable's inline contact queue in LIFO
     ///order. A failed host publication retains both the contact and its stage.
@@ -23,7 +35,6 @@ impl PhysicsScene {
         player: Option<&crate::gameplay::player::Player>,
     ) -> Result<(), String> {
         use bevy_math::{Mat3, Vec3};
-        let marker = clock.clock().map_err(str::to_owned)?.frame_marker();
         //The scheduled source prefix owns its callbacks; this does not scan
         //render placements or construct actors for unadmitted declarations.
         let count = usize::try_from(self.throwables.roster.sorted_start)
@@ -107,66 +118,10 @@ impl PhysicsScene {
                             events,
                         )?;
                     } else if contact.damage > 0. {
-                        let declaration = state.source.damage.clone();
-                        if let Some(declaration) = declaration {
-                            let target = contact.bodies[1].entity;
-                            let already = self
-                                .rigid_component_mut(handle)?
-                                .throwable_mut()?
-                                .damaged_in_frame(marker, target);
-                            if !already {
-                                self.rigid_component_mut(handle)?
-                                    .throwable_mut()?
-                                    .reserve_damage_target()?;
-                                let component = self.rigid_component(handle)?;
-                                let origin_velocity =
-                                    Vec3::from_array(self.entities[index].frame.velocities[0]);
-                                let direction = origin_velocity
-                                    / origin_velocity
-                                        .length_squared()
-                                        .max(f32::MIN_POSITIVE)
-                                        .sqrt();
-                                let mut params =
-                                    crate::gameplay::damage::Parameters::from_declaration(
-                                        &declaration,
-                                    );
-                                params.hit_location = Some(Vec3::from_array(contact.position));
-                                params.hit_normal = Some(Vec3::from_array(contact.normal));
-                                params.hit_direction = direction;
-                                params.inflictor = Some(id);
-                                //Rigid collision-data vtable141c74578+30 is
-                                //06d040 (BODY_REGION_NONE);780ac0 also sets bit0.
-                                params.hit_region = 0;
-                                params.affected_regions = 1;
-                                let ignore_delay = crate::platform::console::shared()
-                                    .read()
-                                    .cvars
-                                    .float("ark_physics_impulser_ignore_delay")
-                                    .ok_or("physics instigator delay absent")?;
-                                params.attacker =
-                                    if ((clock.entity_time(id).map_err(str::to_owned)?
-                                        - component.instigator_time)
-                                        as f32)
-                                        < ignore_delay
-                                    {
-                                        component.instigator.filter(|id| live.get(*id).is_some())
-                                    } else {
-                                        None
-                                    };
-                                let greater = player
-                                    .filter(|player| player.managed_entity() == params.attacker)
-                                    .filter(|player| player.carrying_greater_throw());
-                                let amount = contact.damage
-                                    * greater.map_or(1., |player| {
-                                        player.carrying_throw_damage_multiplier()
-                                    });
-                                params.set_amount(&declaration, amount.floor(), greater.is_none());
-                                self.damage_entity(live, events, target, &params)?;
-                                self.rigid_component_mut(handle)?
-                                    .throwable_mut()?
-                                    .mark_damaged_in_frame(target)?;
-                            }
-                        }
+                        self.deliver_rigid_impact_damage(
+                            live, events, clock, player, handle, contact.bodies[1].entity,
+                            contact.position, contact.normal, contact.damage, false,
+                        )?;
                     }
                     self.rigid_component_mut(handle)?
                         .throwable_mut()?
@@ -178,67 +133,11 @@ impl PhysicsScene {
                     .contact_delivery()
                     == 1
                 {
-                    let state = self.rigid_component(handle)?.throwable()?;
-                    if contact.damage > 0. && state.source.rigid.declaration_flags & 0x40 != 0 {
-                        if let Some(declaration) = state.source.damage.clone() {
-                            let other = *self
-                                .shared_indices
-                                .get(&contact.bodies[1].entity)
-                                .ok_or("self-damage other actor absent")?;
-                            let component = self.rigid_component(handle)?;
-                            let velocity =
-                                Vec3::from_array(self.entities[other].frame.velocities[0]);
-                            let direction =
-                                velocity / velocity.length_squared().max(f32::MIN_POSITIVE).sqrt();
-                            let mut params =
-                                crate::gameplay::damage::Parameters::from_declaration(&declaration);
-                            params.hit_location = Some(Vec3::from_array(contact.position));
-                            params.hit_normal = Some(Vec3::from_array(contact.normal));
-                            params.hit_direction = direction;
-                            params.inflictor = Some(contact.bodies[1].entity);
-                            params.hit_region = 0;
-                            params.affected_regions = 1;
-                            let delay = crate::platform::console::shared()
-                                .read()
-                                .cvars
-                                .float("ark_physics_impulser_ignore_delay")
-                                .ok_or("physics instigator delay absent")?;
-                            params.attacker = if ((clock.entity_time(id).map_err(str::to_owned)?
-                                - component.instigator_time)
-                                as f32)
-                                < delay
-                            {
-                                component.instigator.filter(|id| live.get(*id).is_some())
-                            } else {
-                                None
-                            };
-                            let greater = player
-                                .filter(|p| p.managed_entity() == params.attacker)
-                                .filter(|p| p.carrying_greater_throw());
-                            let amount = contact.damage
-                                * greater.map_or(1., |p| p.carrying_throw_damage_multiplier());
-                            params.set_amount(&declaration, amount.floor(), greater.is_none());
-                            //807480's fallback follows808480: it changes only
-                            //attribution, not the already evaluated damage.
-                            if params.attacker.is_none() {
-                                let body = component.body().ok_or("self-damage body absent")?;
-                                let player_owned = self
-                                    .world
-                                    .read()
-                                    .map_err(|_| "self-damage world poisoned")?
-                                    .storage
-                                    .bodies
-                                    .get(body)
-                                    .ok_or("self-damage body stale")?
-                                    .flags
-                                    & 0x80000
-                                    != 0;
-                                if player_owned {
-                                    params.attacker = player.and_then(|p| p.managed_entity());
-                                }
-                            }
-                            self.damage_entity(live, events, id, &params)?;
-                        }
+                    if contact.damage > 0. {
+                        self.deliver_rigid_impact_damage(
+                            live, events, clock, player, handle, contact.bodies[1].entity,
+                            contact.position, contact.normal, contact.damage, true,
+                        )?;
                     }
                     self.rigid_component_mut(handle)?
                         .throwable_mut()?
@@ -250,42 +149,7 @@ impl PhysicsScene {
                     .contact_delivery()
                     == 2
                 {
-                    let state = self.rigid_component(handle)?.throwable()?;
-                    if !state.first_hit() {
-                        let profile = state.damping_profile;
-                        let body = self
-                            .rigid_component(handle)?
-                            .body()
-                            .ok_or("contact damping body absent")?;
-                        if let Some(profile) = profile {
-                            let dynamic = {
-                                let world = self
-                                    .world
-                                    .read()
-                                    .map_err(|_| "contact damping world poisoned")?;
-                                world
-                                    .storage
-                                    .bodies
-                                    .get(body)
-                                    .ok_or("contact damping body stale")?
-                                    .flags
-                                    & 5
-                                    == 0
-                            };
-                            if dynamic {
-                                self.body_commands
-                                    .enqueue_motion_properties(body, profile, false)?;
-                            }
-                        }
-                        events.post(Event {
-                            id: 0x131,
-                            target: Some(id),
-                            payload: Payload::None,
-                        });
-                        self.rigid_component_mut(handle)?
-                            .throwable_mut()?
-                            .mark_first_hit();
-                    }
+                    self.notify_throwable_first_hit(handle, id, events)?;
                     self.rigid_component_mut(handle)?
                         .throwable_mut()?
                         .delivered_contact_stage(3);
@@ -321,6 +185,309 @@ impl PhysicsScene {
         }
         Ok(())
     }
+    /// 8527e0 -> 4c7b30 -> 8098e0. A collision against an ordinary wall
+    /// can damage the moving prop even when the wall has no Breakable.
+    pub(super) fn deliver_solved_rigid_impact(
+        &mut self,
+        live: &mut LiveEntities,
+        events: &mut EntityEvents,
+        clock: &crate::gameplay::game_clock_runtime::ClockRuntime,
+        player: Option<&crate::gameplay::player::Player>,
+        contact: &crate::gameplay::physics_world::contacts::SolvedContact,
+        side: usize,
+        stage: &mut u8,
+    ) -> Result<(), String> {
+        use crate::gameplay::collision_user_data::CollisionUserData;
+        let guard = self
+            .world
+            .read()
+            .map_err(|_| "contact impulse world poisoned")?;
+        let storage = &guard.storage;
+        let own = storage
+            .bodies
+            .get(contact.bodies[side])
+            .ok_or("contact impulse body absent")?;
+        if own.flags & 0x80 == 0 {
+            return Ok(());
+        }
+        let handle = CollisionUserData::decode(own.user_data)?.component;
+        let throwable = handle.class_id == self.classes[12];
+        if !throwable && handle.class_id != self.classes[8] {
+            return Ok(());
+        }
+        let component = self.rigid_component(handle)?;
+        let source = component
+            .definition()
+            .ok_or("rigid impulse declaration absent")?;
+        if !throwable && source.damage.is_none() {
+            return Ok(());
+        }
+        let dropped = throwable && component.throwable()?.dropped();
+        let index = component
+            .owner
+            .entity
+            .ok_or("contact impulse owner absent")?;
+        let entity = &self.entities[index];
+        let id = entity.shared;
+        let origin = entity.frame.pose.position;
+        let amount = if source.damage.is_some() {
+            let motion = storage
+                .motions
+                .get(own.motion_id)
+                .ok_or("contact impulse motion absent")?;
+            rigid_impact_amount(
+                &source.settings,
+                dropped,
+                entity.frame.velocities[0],
+                motion.linear_velocity[..3].try_into().unwrap(),
+                motion,
+            )?
+        } else {
+            None
+        };
+        let packet = if let Some(amount) = amount {
+            let other = storage
+                .bodies
+                .get(contact.bodies[1 - side])
+                .ok_or("impact other body absent")?;
+            let other_handle = CollisionUserData::decode(other.user_data)?.component;
+            let other_index = self
+                .owner(other_handle)?
+                .entity
+                .ok_or("impact other actor absent")?;
+            let normal = contact.normal.map(|v| if side == 0 { v } else { -v });
+            // 81aae0 averages points on the recipient's surface within 0.005
+            // of the nearest contact. Geometry stores each point on body B.
+            let points = &contact.points[..usize::from(contact.count)];
+            let nearest = points
+                .iter()
+                .map(|p| p.distance)
+                .fold(f32::INFINITY, f32::min);
+            let mut position = [0.; 3];
+            let mut selected = 0.;
+            for p in points.iter().filter(|p| p.distance <= nearest + 0.005) {
+                for (i, total) in position.iter_mut().enumerate() {
+                    *total += if side == 0 {
+                        p.position[i] + contact.normal[i] * p.distance
+                    } else {
+                        p.position[i]
+                    };
+                }
+                selected += 1.;
+            }
+            if selected == 0. {
+                return Err("contact impulse has no finite contact point".into());
+            }
+            let inverse = crate::gameplay::constraint_solver::reciprocal(selected);
+            Some((
+                self.entities[other_index].shared,
+                position.map(|v| v * inverse),
+                normal,
+                amount,
+            ))
+        } else {
+            None
+        };
+        drop(guard);
+        if let Some((other, position, normal, amount)) = packet {
+            if *stage == 0 {
+                self.deliver_rigid_impact_damage(
+                    live, events, clock, player, handle, other, position, normal, amount, false,
+                )?;
+                *stage = 1;
+            }
+            if *stage == 1 {
+                self.deliver_rigid_impact_damage(
+                    live, events, clock, player, handle, other, position, normal, amount, true,
+                )?;
+                *stage = 2;
+            }
+        }
+        if !throwable {
+            return Ok(());
+        }
+        if let Some(player) = player {
+            self.rigid_component_mut(handle)?
+                .throwable_mut()?
+                .reset_dropped_distance(origin, player.physics.position().to_array());
+        }
+        self.notify_throwable_first_hit(handle, id, events)
+    }
+
+    pub(super) fn throwable_update_membership(
+        &mut self, handle: ComponentHandle, scheduled: bool,
+    ) -> Result<(), String> {
+        if handle.class_id == self.classes[12] {
+            self.rigid_component_mut(handle)?.throwable_mut()?.update_membership_changed(scheduled);
+        }
+        Ok(())
+    }
+
+    fn notify_throwable_first_hit(
+        &mut self,
+        handle: ComponentHandle,
+        id: EntityId,
+        events: &mut EntityEvents,
+    ) -> Result<(), String> {
+        let state = self.rigid_component(handle)?.throwable()?;
+        if !state.first_hit() {
+            let profile = state.damping_profile;
+            let body = self
+                .rigid_component(handle)?
+                .body()
+                .ok_or("contact damping body absent")?;
+            if let Some(profile) = profile {
+                let dynamic = {
+                    let world = self
+                        .world
+                        .read()
+                        .map_err(|_| "contact damping world poisoned")?;
+                    world
+                        .storage
+                        .bodies
+                        .get(body)
+                        .ok_or("contact damping body stale")?
+                        .flags
+                        & 5
+                        == 0
+                };
+                if dynamic {
+                    self.body_commands
+                        .enqueue_motion_properties(body, profile, false)?;
+                }
+            }
+            events.post(Event {
+                id: 0x131,
+                target: Some(id),
+                payload: Payload::None,
+            });
+            self.rigid_component_mut(handle)?
+                .throwable_mut()?
+                .mark_first_hit();
+        }
+        Ok(())
+    }
+
+    /// 807170, shared by predictive breakthrough and ordinary solved impacts.
+    fn deliver_rigid_impact_damage(
+        &mut self,
+        live: &mut LiveEntities,
+        events: &mut EntityEvents,
+        clock: &crate::gameplay::game_clock_runtime::ClockRuntime,
+        player: Option<&crate::gameplay::player::Player>,
+        handle: ComponentHandle,
+        other: EntityId,
+        position: [f32; 3],
+        normal: [f32; 3],
+        amount: f32,
+        self_damage: bool,
+    ) -> Result<(), String> {
+        let component = self.rigid_component(handle)?;
+        let source = component
+            .definition()
+            .ok_or("rigid damage declaration absent")?;
+        if self_damage && source.declaration_flags & 0x40 == 0 {
+            return Ok(());
+        }
+        let Some(declaration) = source.damage.clone() else {
+            return Ok(());
+        };
+        let index = component
+            .owner
+            .entity
+            .ok_or("throwable damage owner absent")?;
+        let id = self.entities[index].shared;
+        let (target, inflictor) = if self_damage {
+            (id, other)
+        } else {
+            (other, id)
+        };
+        let other_index = *self
+            .shared_indices
+            .get(&inflictor)
+            .ok_or("impact inflictor absent")?;
+        let velocity = bevy_math::Vec3::from_array(self.entities[other_index].frame.velocities[0]);
+        let mut params = crate::gameplay::damage::Parameters::from_declaration(&declaration);
+        params.hit_location = Some(bevy_math::Vec3::from_array(position));
+        params.hit_normal = Some(bevy_math::Vec3::from_array(normal));
+        params.hit_direction = velocity / velocity.length_squared().max(f32::MIN_POSITIVE).sqrt();
+        params.hit_region = 0;
+        params.affected_regions = 1;
+        params.inflictor = Some(inflictor);
+        let delay = crate::platform::console::shared()
+            .read()
+            .cvars
+            .float("ark_physics_impulser_ignore_delay")
+            .ok_or("physics instigator delay absent")?;
+        let age =
+            (clock.entity_time_from_definition(id, self.entities[index].timespace)
+                .map_err(str::to_owned)? - component.instigator_time) as f32;
+        if age < delay {
+            params.attacker = component.instigator.filter(|id| live.get(*id).is_some());
+        }
+        let greater = player
+            .filter(|p| p.managed_entity() == params.attacker)
+            .filter(|p| p.carrying_greater_throw());
+        let amount = amount * greater.map_or(1., |p| p.carrying_throw_damage_multiplier());
+        params.set_amount(&declaration, amount.floor(), greater.is_none());
+        if self_damage {
+            //807480's fallback changes attribution after calculating the damage.
+            if params.attacker.is_none() {
+                let body = component.body().ok_or("self-damage body absent")?;
+                let world = self
+                    .world
+                    .read()
+                    .map_err(|_| "self-damage world poisoned")?;
+                if world
+                    .storage
+                    .bodies
+                    .get(body)
+                    .ok_or("self-damage body stale")?
+                    .flags
+                    & 0x80000
+                    != 0
+                {
+                    params.attacker = player.and_then(|p| p.managed_entity());
+                }
+            }
+        } else {
+            let marker = clock.clock().map_err(str::to_owned)?.frame_marker();
+            let history = self
+                .rigid_component_mut(handle)?
+                .damage_targets
+                .get_or_insert_with(|| Box::new((marker, Vec::new())));
+            if history.0 != marker {
+                history.0 = marker;
+                history.1.clear();
+            }
+            if history.1.contains(&target) {
+                return Ok(());
+            }
+            history
+                .1
+                .try_reserve(1)
+                .map_err(|e| format!("rigid damage targets: {e}"))?;
+        }
+        let result = self.damage_entity(live, events, target, &params)?;
+        if let (Some(trace), Some(damage)) = (
+            self.throw_observation.as_mut().filter(|t| self_damage && t.target == id),
+            result.filter(|d| d.health_damage > 0.),
+        ) {
+            if live.parent(id)?.is_none() {
+                trace.impact = Some((other, position, damage.health_damage));
+            }
+        }
+        if !self_damage {
+            self.rigid_component_mut(handle)?
+                .damage_targets
+                .as_mut()
+                .ok_or("impact target history absent")?
+                .1
+                .push(target);
+        }
+        Ok(())
+    }
+
     pub(super) fn throwable_class_is(&self, mut class: usize, name: &[u8]) -> Result<bool, String> {
         loop {
             let classes = self.types.classes();
@@ -507,49 +674,13 @@ impl PhysicsScene {
         {
             let settings = &state.source.rigid.settings;
             let speed = self.entities[index].frame.velocities[0];
-            let speed2 = (speed[1] * speed[1] + speed[0] * speed[0]) + speed[2] * speed[2];
-            let threshold = if state.dropped() {
-                settings.velocity_damage_threshold_when_dropped
-            } else {
-                settings.velocity_damage_threshold
-            }
-            .ok_or("Throwable velocity damage threshold absent")?;
-            if threshold * threshold < speed2 {
-                let inverse_mass = f32::from_bits(u32::from(motion.inverse_mass[3]) << 16);
-                let mass = settings
-                    .mass_override
-                    .filter(|value| *value != 0.)
-                    .unwrap_or_else(|| {
-                        if inverse_mass == 0. {
-                            0.
-                        } else {
-                            1. / inverse_mass
-                        }
-                    });
-                let energy = speed2 * mass * 0.5;
-                let minimum = settings
-                    .min_contact_impulse_for_damage
-                    .ok_or("Throwable minimum impulse absent")?;
-                if minimum < energy {
-                    let maximum = settings
-                        .max_contact_impulse_for_damage
-                        .ok_or("Throwable maximum impulse absent")?;
-                    let maximum_damage = settings
-                        .contact_impulse_max_damage
-                        .ok_or("Throwable maximum damage absent")?;
-                    let factor = if maximum - minimum > 0. {
-                        ((energy.abs() - minimum) / (maximum - minimum)).min(1.)
-                    } else {
-                        1.
-                    };
-                    let amount = (factor * maximum_damage).max(1.);
-                    if self.breakable_would_break_amount(live, other_id, amount, true)? {
-                        if cache.modifier_flags & 0x200000 == 0 {
-                            rows.stream_flags |= 8;
-                            rows.stream_type = 3;
-                        }
-                        damage = amount;
+            if let Some(amount) = rigid_impact_amount(settings, state.dropped(), speed, [0.; 3], motion)? {
+                if self.breakable_would_break_amount(live, other_id, amount, true)? {
+                    if cache.modifier_flags & 0x200000 == 0 {
+                        rows.stream_flags |= 8;
+                        rows.stream_type = 3;
                     }
+                    damage = amount;
                 }
             }
         }
@@ -647,6 +778,33 @@ impl PhysicsScene {
         Ok(())
     }
 
+    ///87d1e0/751d00 physical, entity and actor publication share one pose.
+    ///Authored model/body offsets stay in the existing ModelPose world delta.
+    pub(super) fn publish_entity_pose_in_registry(&mut self,index:usize,frame:ReferenceFrame,registry:&mut ComponentRegistry)->Result<(),String>{
+        if let Some(handle)=self.document_rigid(index)?{
+            if let Some(body)=self.rigid_component(handle)?.body(){
+                let shared=self.world.clone();
+                let mut guard=shared.write().map_err(|_|"entity pose world poisoned")?;
+                let world=&mut *guard;
+                let matrix=[
+                    [frame.basis[0][0],frame.basis[0][1],frame.basis[0][2],0.],
+                    [frame.basis[1][0],frame.basis[1][1],frame.basis[1][2],0.],
+                    [frame.basis[2][0],frame.basis[2][1],frame.basis[2][2],0.],
+                    [frame.position[0],frame.position[1],frame.position[2],1.],
+                ];
+                scene_publication_events!(self,registry,publication);
+                world.storage.set_body_transform(&mut world.geometry,&mut publication,body,matrix,0)?;
+            }
+        }
+        self.entities[index].frame.pose=frame;
+        if let Some(handle)=self.entities[index].components.reference_actor{
+            let actor=self.actors.actors.get_mut(handle.slot).ok_or("entity pose reference actor retired")?;
+            actor.set_transform(frame,false);
+            let generation=actor.owner.generation;
+            self.request_post_physics_actor(usize::from(handle.slot),generation)?;
+        }
+        Ok(())
+    }
     pub(in crate::app) fn publish_rigid_motion(
         &mut self,
         live: &LiveEntities,
@@ -670,34 +828,9 @@ impl PhysicsScene {
             .body()
             .ok_or("projectile body absent")?;
         let mut registry = self.registry.take().ok_or("projectile registry absent")?;
-        let result = (|| {
-            let shared = self.world.clone();
-            let mut guard = shared.write().map_err(|_| "projectile world poisoned")?;
-            let world = &mut *guard;
-            let matrix = [
-                [frame.basis[0][0], frame.basis[0][1], frame.basis[0][2], 0.],
-                [frame.basis[1][0], frame.basis[1][1], frame.basis[1][2], 0.],
-                [frame.basis[2][0], frame.basis[2][1], frame.basis[2][2], 0.],
-                [frame.position[0], frame.position[1], frame.position[2], 1.],
-            ];
-            scene_publication_events!(self, &mut registry, publication);
-            world.storage.set_body_transform(
-                &mut world.geometry,
-                &mut publication,
-                body,
-                matrix,
-                0,
-            )?;
-            Ok::<_, String>(())
-        })();
+        let result = self.publish_entity_pose_in_registry(index,frame,&mut registry);
         self.registry = Some(registry);
         result?;
-        self.entities[index].frame.pose = frame;
-        if let Some(actor) = self.entities[index].components.reference_actor {
-            self.actors.actors[usize::from(actor.slot)].set_transform(frame, false);
-            let generation = self.actors.actors[usize::from(actor.slot)].owner.generation;
-            self.request_post_physics_actor(usize::from(actor.slot), generation)?;
-        }
         self.queue_rigid_velocity(
             body,
             [linear[0], linear[1], linear[2], 0.],
@@ -759,11 +892,13 @@ impl PhysicsScene {
                 && actor.binding.offset == pose.offset
                 && actor.binding.orientation == pose.orientation
             {
+                if let Some(frame)=pose.initial_pose{self.publish_entity_pose_in_registry(child,frame,registry)?;}
                 return self.refresh_bound_body_mode(live, child, registry);
             }
             //752900 updates the local binding in place when parent identity
             //is unchanged. A new empty tag may replace a previous joint tag.
             if binding.parent == parent {
+                if let Some(frame)=pose.initial_pose{self.publish_entity_pose_in_registry(child,frame,registry)?;}
                 let handle = self.entities[child]
                     .components
                     .reference_actor
@@ -785,7 +920,11 @@ impl PhysicsScene {
                     .unwrap();
                 binding.joint = pose.joint;
                 binding.parent_placement = pose.parent_placement;
-                self.request_post_physics_actor(usize::from(handle.slot), generation)?;
+                if self.actors.actors[usize::from(handle.slot)].flags & 0x20 != 0 {
+                    self.request_pre_physics_actor(usize::from(handle.slot))?;
+                } else {
+                    self.request_post_physics_actor(usize::from(handle.slot), generation)?;
+                }
                 return self.refresh_bound_body_mode(live, child, registry);
             }
             //752900 changes parents in this same bind operation:879100
@@ -795,6 +934,12 @@ impl PhysicsScene {
             //does not occur during a direct reparent in the source.
             live.preflight_reparent(self.entities[parent].shared, self.entities[child].shared)?;
             self.detach_document(live, child)?;
+        }
+        //752900 writes explicit values through87d1e0 after an old parent is
+        //detached and BEFORE the new link/body-mode change. A pickup rotation
+        //must not be synthesized as keyframe velocity then inherited by Drop.
+        if let Some(frame)=pose.initial_pose{
+            self.publish_entity_pose_in_registry(child,frame,registry)?;
         }
         let result: Result<(), String> = (|| {
             let child_handle = self.reference_actor(child, registry)?;
@@ -843,7 +988,14 @@ impl PhysicsScene {
                 target: Some(self.entities[child].shared),
                 payload: Payload::Entity(self.entities[parent].shared),
             });
-            self.request_post_physics_actor(pa, pg)?;
+            //751c80 chooses752260 for a real alternate-body hierarchy;
+            //POST-only admission updates its mesh but never drives the bound
+            //keyframed body through7545a0's desired-velocity calculation.
+            if self.actors.actors[ca].flags & 0x20 != 0 {
+                self.request_pre_physics_actor(ca)?;
+            } else {
+                self.request_post_physics_actor(ca, cg)?;
+            }
             Ok(())
         })();
         result?;
@@ -872,28 +1024,65 @@ impl PhysicsScene {
             .and_then(entities::rigid_body_behavior_kind)
             .ok_or("bound rigid declared behavior absent")?;
         let behavior = self.bound_document_behavior(live, index, authored)?;
+        let shared = self.world.clone();
+        let mut guard = shared.write().map_err(|_| "bound body mode world poisoned")?;
+        let world = &mut *guard;
+        scene_publication_events!(self, registry, events);
+        world.storage.change_single_body_behavior(&mut world.geometry, &mut events, body, behavior)
+    }
+
+    pub(super) fn change_graph_body_behavior(&mut self, id: EntityId, behavior: Option<u8>,
+        entity_events: &mut EntityEvents) -> Result<(), String> {
+        let Some(&index) = self.shared_indices.get(&id) else { return Ok(()); };
+        // 7996b0/799550 skip entities with a bound movement owner.
+        if self.entities[index].entity_flags & 0x80 != 0 { return Ok(()); }
+        let Some(handle) = self.document_rigid(index)? else { return Ok(()); };
+        self.change_rigid_body_behavior(index, handle, behavior, entity_events)
+    }
+
+    pub(super) fn change_rigid_body_behavior(&mut self, index: usize, handle: ComponentHandle,
+        behavior: Option<u8>, entity_events: &mut EntityEvents) -> Result<(), String> {
+        let component = self.rigid_component(handle)?;
+        let Some(body) = component.body().filter(|_| component.owner.flags & 0xc == 8) else { return Ok(()); };
+        let behavior = match behavior {
+            Some(behavior) => behavior,
+            None => component.definition().and_then(|definition| definition.settings.physics_behavior.as_deref())
+                .and_then(entities::rigid_body_behavior_kind).ok_or("graph body has no declared physics behavior")?,
+        };
+        let shared = self.world.clone();
+        let mut guard = shared.write().map_err(|_| "graph body mode world poisoned")?;
+        let previous_flags = guard.storage.bodies.get(body).ok_or("graph rigid body is stale")?.flags;
+        let mut registry = self.registry.take().ok_or("graph body mode registry absent")?;
         let result = (|| {
-            let shared = self.world.clone();
-            let mut guard = shared
-                .write()
-                .map_err(|_| "bound body mode world poisoned")?;
             let world = &mut *guard;
-            scene_publication_events!(self, registry, events);
-            match behavior {
-                0 => world
-                    .storage
-                    .static_single_body(&mut world.geometry, &mut events, body),
-                1 => world
-                    .storage
-                    .keyframe_single_body(&mut world.geometry, &mut events, body),
-                2 => world
-                    .storage
-                    .dynamic_single_body(&mut world.geometry, &mut events, body),
-                _ => Err("bound body mode invalid".into()),
+            {
+                scene_publication_events!(self, &mut registry, events, &mut *entity_events);
+                world.storage.change_single_body_behavior(&mut world.geometry, &mut events, body, behavior)?;
             }
+            let flags = world.storage.bodies.get(body).ok_or("changed graph rigid body is stale")?.flags;
+            drop(guard);
+            let component = self.rigid_component_mut(handle)?;
+            component.start_behavior = Some(behavior);
+            if (previous_flags ^ flags) & 1 != 0 {
+                // The new motion can already be active without a wake from a
+                // sleeping island. Reconcile the 8097f0 rigid update owner
+                // against the resulting mode and request its existing pose task.
+                let mut entity_flags = self.entity_flags_d4[index];
+                let component = self.rigid_component_mut(handle)?;
+                component.on_body_activation(false, flags, &mut entity_flags, &mut registry, || Ok(()))?;
+                let movement = component.movement_body()?;
+                self.entity_flags_d4[index] = entity_flags;
+                let actor = self.actors.bodies.get(movement).and_then(|body| body.actor)
+                    .ok_or("changed graph rigid body has no reference actor")?;
+                let generation = self.actors.actors[actor].owner.generation;
+                self.request_post_physics_actor(actor, generation)?;
+            }
+            Ok(())
         })();
+        self.registry = Some(registry);
         result
     }
+
     pub(in crate::app) fn bind_to_player(
         &mut self,
         live: &mut LiveEntities,
@@ -933,6 +1122,9 @@ impl PhysicsScene {
                 offset,
                 orientation,
                 parent_placement: None,
+                initial_pose: Some(crate::gameplay::reference_frame::bind(
+                    if joint>=0 {crate::gameplay::reference_frame::compose(self.entities[index].frame.pose,player.reference_local_joint(joint)?)}else{self.entities[index].frame.pose},
+                    offset,orientation)),
             },
             events,
         )
@@ -960,34 +1152,16 @@ impl PhysicsScene {
                         .rigid_component(handle)?
                         .body()
                         .ok_or("bound body absent")?;
-                    let authored = self
-                        .rigid_component(handle)?
-                        .definition()
-                        .and_then(|definition| definition.settings.physics_behavior.as_deref())
-                        .and_then(entities::rigid_body_behavior_kind)
-                        .ok_or("unbound rigid declared behavior absent")?;
                     let shared = self.world.clone();
                     let mut guard = shared.write().map_err(|_| "unbind world poisoned")?;
                     let world = &mut *guard;
                     scene_publication_events!(self, &mut registry, publication);
-                    match authored {
-                        0 => world.storage.static_single_body(
-                            &mut world.geometry,
-                            &mut publication,
-                            body,
-                        )?,
-                        1 => world.storage.keyframe_single_body(
-                            &mut world.geometry,
-                            &mut publication,
-                            body,
-                        )?,
-                        2 => world.storage.dynamic_single_body(
-                            &mut world.geometry,
-                            &mut publication,
-                            body,
-                        )?,
-                        _ => return Err("unbound body mode invalid".into()),
-                    }
+                    // 8762d0 clears d0 bit7 before 727450(NULL) calls
+                    // vtable+188 (727880) with movement type 2. This is the
+                    // release request even when the spawn declaration was static.
+                    world.storage.detach_body_from_parent(&mut world.geometry, &mut publication, body)?;
+                    drop(guard);
+                    self.rigid_component_mut(handle)?.start_behavior = Some(2);
                 }
             }
             self.detach_document(live, index)
@@ -1039,16 +1213,19 @@ impl PhysicsScene {
             .entity
             .ok_or("Throwable component is unlinked")?;
         let timespace = self.entities[index].timespace as usize;
-        //4c7930 checks actual Breakable and WhaleOilTank components. Only
-        //the first currently has a factory; no tank is inferred by model name.
+        //4c7930 checks actual Breakable or WhaleOilTank component identity.
         let receiver = self.entities[index]
             .components
             .entries
             .values()
             .iter()
             .any(|&packed| {
-                ComponentHandle::from_packed(packed).is_ok_and(|h| h.class_id == self.classes[11])
-            });
+                ComponentHandle::from_packed(packed).is_ok_and(|h| h.class_id == self.classes[11]||h.class_id==self.classes[60])
+            })
+            //Host loading stages the real tank/pusher Init behind shared
+            //prototype readiness. Its typed declaration is already admitted
+            //here; preserve4c7930's predicate before that later Init drain.
+            ||self.prepared_whale_oil_tanks.iter().any(|plan|plan.actor==self.entities[index].shared);
         let shared = self.world.clone();
         let mut guard = shared
             .write()
@@ -1100,14 +1277,14 @@ impl PhysicsScene {
             .map_err(|_| "Throwable world owner is poisoned")?;
         let world = &mut *guard;
         if let Some(filter) = filter {
-            scene_publication_events!(self, registry, publication);
+            scene_publication_events!(self, registry, publication, &mut *entity_events);
             world
                 .storage
                 .set_body_filter(&mut world.geometry, &mut publication, body, filter)?;
         }
         {
             let quality = self.rigid_component(handle)?.throwable()?.quality(enabled);
-            scene_publication_events!(self, registry, publication);
+            scene_publication_events!(self, registry, publication, &mut *entity_events);
             if let Some(quality) = quality {
                 world.storage.set_body_quality(
                     &mut world.geometry,
@@ -1139,7 +1316,7 @@ impl PhysicsScene {
             .throwable()?
             .contact_events(mode);
         {
-            scene_publication_events!(self, registry, publication);
+            scene_publication_events!(self, registry, publication, &mut *entity_events);
             world.storage.set_body_user_flags(
                 &mut world.geometry,
                 &mut publication,
@@ -1419,6 +1596,7 @@ impl PhysicsScene {
                     offset,
                     orientation,
                     parent_placement: None,
+                    initial_pose: None, //The actual stick frame was published before this preserve-world bind.
                 },
                 events,
             )?;
@@ -1448,4 +1626,62 @@ impl PhysicsScene {
         }
         Ok(())
     }
+}
+
+/// 807a20 uses the signed change along the incoming velocity. Predictive
+/// breakthrough supplies zero outgoing velocity; 8098e0 reads the solved body.
+fn rigid_impact_amount(
+    settings: &crate::entities::RigidBodySettings,
+    dropped: bool,
+    incoming: [f32; 3],
+    outgoing: [f32; 3],
+    motion: &crate::gameplay::motion::Motion,
+) -> Result<Option<f32>, String> {
+    let dot = |a: [f32; 3], b: [f32; 3]| (a[1] * b[1] + a[0] * b[0]) + a[2] * b[2];
+    let speed2 = dot(incoming, incoming);
+    let threshold = if dropped {
+        settings.velocity_damage_threshold_when_dropped
+    } else {
+        settings.velocity_damage_threshold
+    }
+    .ok_or("Throwable velocity damage threshold absent")?;
+    if speed2 <= threshold * threshold {
+        return Ok(None);
+    }
+    let speed = speed2.sqrt();
+    let axis = incoming.map(|v| v / speed2.max(f32::MIN_POSITIVE).sqrt());
+    let delta = dot(axis, outgoing) - speed;
+    if delta >= 0. {
+        return Ok(None);
+    }
+    let inverse_mass = f32::from_bits(u32::from(motion.inverse_mass[3]) << 16);
+    let mass = settings
+        .mass_override
+        .filter(|&value| value != 0.)
+        .unwrap_or_else(|| {
+            if inverse_mass == 0. {
+                0.
+            } else {
+                1. / inverse_mass
+            }
+        });
+    let energy = delta * delta * mass * 0.5;
+    let minimum = settings
+        .min_contact_impulse_for_damage
+        .ok_or("Throwable minimum impulse absent")?;
+    if energy <= minimum {
+        return Ok(None);
+    }
+    let maximum = settings
+        .max_contact_impulse_for_damage
+        .ok_or("Throwable maximum impulse absent")?;
+    let maximum_damage = settings
+        .contact_impulse_max_damage
+        .ok_or("Throwable maximum damage absent")?;
+    let factor = if maximum > minimum {
+        ((energy - minimum) / (maximum - minimum)).min(1.)
+    } else {
+        1.
+    };
+    Ok(Some((factor * maximum_damage).max(1.)))
 }

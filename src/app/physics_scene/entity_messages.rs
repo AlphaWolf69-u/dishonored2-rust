@@ -38,6 +38,10 @@ impl PhysicsScene {
         mut statistics:Option<&mut crate::app::player_statistics::PlayerStatistics>,
     ) -> Result<(), String> {
         let errors = events.pump(|listener, event, _commands| {
+            if matches!(listener,Listener::Component{handle,..} if handle.class_id==self.classes[60]) {return self.dispatch_whale_oil_tank(live,listener,event);}
+            if matches!(listener,Listener::Component{handle,..} if handle.class_id==self.classes[59]) {
+                return self.constraint_message(live,registry,listener,event,_commands);
+            }
             if matches!(listener,Listener::Component{handle,..} if handle.class_id==self.classes[57]) {
                 return self.fx_component_message(listener,event);
             }
@@ -136,10 +140,16 @@ impl PhysicsScene {
         if handle.class_id == self.classes[4] {
             return self.audio_message(live, listener, event);
         }
+        if handle.class_id==self.classes[58]{return self.static_usable_message(live,registry,listener,event);}
+        if handle.class_id==self.classes[5]{return self.usable_message(live,listener,event);}
+
         //7ed9f0's A2/A5/1A6 subscribers belong to the actual Breakable
         //pool, never the RigidBody/Throwable payload projection.
         if handle.class_id == self.classes[11] {
             return self.breakable_message(live, listener, event);
+        }
+        if handle.class_id == self.classes[63] {
+            return self.flammable_message(listener, event);
         }
         if handle.class_id == self.classes[19] {
             return self.grenade_message(live,listener,event);

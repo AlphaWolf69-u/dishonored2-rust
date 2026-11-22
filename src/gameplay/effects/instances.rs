@@ -59,6 +59,7 @@ pub struct FxGraphInstances {
     story_root: Option<u64>,
     story_listeners: HashMap<String,Vec<(u64,u32)>>,
     spawner: Option<Arc<super::spawner::EntitySpawner>>,
+    player_definition: Option<Arc<str>>,
 }
 impl Index<usize> for FxGraphInstances {
     type Output = Option<FxGraphRuntime>;
@@ -256,6 +257,12 @@ impl FxGraphInstances {
         for runtime in self.runtimes.iter_mut().flatten() {runtime.set_gameflow(Some(mailbox.clone()));}
         self.gameflow=Some(mailbox);
     }
+    pub(crate) fn set_player_definition(&mut self, definition: Arc<str>) {
+        for runtime in self.runtimes.iter_mut().flatten() {
+            runtime.player_definition = Some(definition.clone());
+        }
+        self.player_definition = Some(definition);
+    }
 
     /// Runtime references versus distinct immutable definitions (diagnostics).
     pub fn definition_counts(&self) -> (usize, usize) {
@@ -305,13 +312,15 @@ impl FxGraphInstances {
         runtime.set_owner(owner.clone());
         runtime.set_gameflow(self.gameflow.clone());
         runtime.set_spawner(self.spawner.clone());
+        runtime.player_definition = self.player_definition.clone();
         runtime.random_owner = Some(Arc::clone(random));
         let effectful = runtime.definition().nodes.iter().any(|node|
-            matches!(node.class.as_str(), "arkKisculeNodeFx" | "arkKisculeNodeEntityFx") || gameflow_action(&node.class)
-                || super::story_flags::kind(&node.class).is_some());
+            matches!(node.class.as_str(), "arkKisculeNodeFx" | "arkKisculeNodeEntityFx" | "arkKisculeNodeChangeMaterial") || gameflow_action(&node.class) || usable_action(node, runtime.definition()) || damage_action(node)
+                || super::story_flags::kind(&node.class).is_some() || super::graph::sound_event(node).is_some());
         let mut targets = runtime.definition().nodes.iter().filter(|node|
-            all_nodes || node.class == "arkKisculeNodeEntityFx" || gameflow_action(&node.class)
+            all_nodes || matches!(node.class.as_str(), "arkKisculeNodeEntityFx" | "arkKisculeNodeChangeMaterial") || gameflow_action(&node.class) || usable_action(node, runtime.definition()) || damage_action(node)
                 || super::story_flags::kind(&node.class).is_some()
+                || super::graph::sound_event(node).is_some()
                 || (parent.is_some() && node.class == "arkKisculeNodeDeclExit"))
             .map(|node| node.id).collect::<Vec<_>>();
 
@@ -495,6 +504,19 @@ impl FxGraphInstances {
         }
         Ok(())
     }
+    pub fn used(&mut self, graph: u64, node: u32, instigator: Option<crate::gameplay::entity_lifetime::EntityId>) -> Result<Vec<String>, String> {
+        let index = self.instance_index(graph).ok_or("usable graph retired")?;
+        self.runtimes[index].as_mut().ok_or("usable graph busy")?
+            .used(node, instigator.map(crate::gameplay::event_graph::EntityReference::Managed))?;
+        Ok(self.collect(index))
+    }
+    pub fn usable_stage(&mut self, graph: u64, node: u32, stage: i32, started: bool,
+        instigator: Option<crate::gameplay::entity_lifetime::EntityId>) -> Result<Vec<String>, String> {
+        let index = self.instance_index(graph).ok_or("usable graph retired")?;
+        self.runtimes[index].as_mut().ok_or("usable graph busy")?.usable_stage(node, stage, started,
+            instigator.map(crate::gameplay::event_graph::EntityReference::Managed))?;
+        Ok(self.collect(index))
+    }
     pub fn broken(&mut self, id: u64, node: u32, entity: crate::gameplay::event_graph::EntityReference, step: i32, removed: bool, location: [f32; 3]) -> Result<Vec<String>, String> {
         let index = self.instance_index(id).ok_or("breakable graph retired")?;
         self.runtimes[index].as_mut().ok_or("breakable graph busy")?.broken(node, entity, step, removed, location)?;
@@ -538,10 +560,7 @@ impl FxGraphInstances {
             return Ok(None);
         };
         let runtime = self[parent].as_ref().ok_or("parent FX graph busy")?;
-        runtime
-            .input(runtime.node(instance)?, name)
-            .map(|(node, port)| kind.read(runtime, node, port))
-            .transpose()
+        kind.read_input(runtime, runtime.node(instance)?, name)
     }
     pub fn loading_end(&mut self) -> Vec<String> {
         let roots = self.runtimes.iter().enumerate().filter_map(|(index, _)|
@@ -671,6 +690,28 @@ impl FxGraphInstances {
     }
 }
 
+fn usable_action(node: &crate::assets::entities::event_graph::Node, graph: &FxGraph) -> bool {
+    if node.class == "arkKisculeNodeActionDestroy" {
+        // Keep only an actual usable notification's destruction route in a host-scoped program.
+        return node.ports.iter().filter(|port| port.kind == "InputRegular" && port.name == "In")
+            .flat_map(|port| &port.links).any(|(source, _)| graph.node(*source).is_ok_and(|n| n.class == "arkKisculeNodeUsableNotification"));
+    }
+    if !matches!(node.class.as_str(), "arkKisculeNodeActionUsable" | "arkKisculeNodeActionInteractable" | "arkKisculeNodeChangePhysicsBehavior") {
+        return false;
+    }
+    node.ports.iter().any(|port| port.kind == "InputRegular" && !port.links.is_empty() &&
+        matches!((node.class.as_str(), port.name.as_str()),
+            ("arkKisculeNodeActionUsable", "Next Stage" | "Set Stage" | "Set Usability") |
+            ("arkKisculeNodeActionInteractable", "Set") |
+            ("arkKisculeNodeChangePhysicsBehavior", "Set" | "Reset")))
+}
+
 fn gameflow_action(class: &str) -> bool {
     matches!(class, "arkKisculeNodeActionGameflowMission" | "arkKisculeNodeActionGameflowObjective" | "arkKisculeNodeActionGameflowTask" | "arkKisculeNodeActionGameflowMarkerControl")
+}
+
+fn damage_action(node: &crate::assets::entities::event_graph::Node) -> bool {
+    node.class == "arkKisculeNodeActionDamage" && node.ports.iter().any(|port| {
+        port.kind == "InputRegular" && port.name == "Hurt" && !port.links.is_empty()
+    })
 }

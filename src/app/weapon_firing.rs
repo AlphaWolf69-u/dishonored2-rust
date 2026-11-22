@@ -255,14 +255,15 @@ pub(super) fn prepare(world: &mut World) {
             .map_err(|_| "weapon aim physics owner is poisoned")?;
         let target = player.ranged_target;
         //726280 has local crosshair +X when no actual autoaim target exists.
-        let target_hit = if target.enabled || player.heart_entity().is_some() {
+        let target_hit = if target.enabled || player.heart_entity().is_some()
+        {
             ray(
                 &mut owner,
                 &queries,
                 eye,
                 eye + camera_axis.x_axis * target.maximum_distance,
                 target.layers | if player.heart_entity().is_some() { 0x0200_0000 } else { 0 },
-                0x20000,
+                0x800,
             )?
         } else {
             None
@@ -468,6 +469,73 @@ pub(super) fn prepare(world: &mut World) {
     }
     world.insert_resource(state);
     world.insert_resource(owner);
+}
+
+/// Native 639760 is sampled by 632f70 when the throwable actually fires.
+/// Keep that query off the idle frame path and write its result into the same
+/// player snapshot consumed by WeaponThrowable::prepare.
+pub(in crate::app) fn refresh_throwable_target(
+    world: &World,
+    owner: &mut Firing,
+    player: &mut Player,
+) -> Result<(), String> {
+    let (eye, camera_axis) = player.published_camera_frame();
+    let queries = world
+        .resource::<super::physics_scene::PhysicsScene>()
+        .point_queries()?;
+    let queries = queries
+        .read()
+        .map_err(|_| "throwable aim physics owner is poisoned")?;
+    let target = player.ranged_target;
+    let hit = ray(
+        owner,
+        &queries,
+        eye,
+        eye + camera_axis.x_axis * target.maximum_distance,
+        0x1ffff | if player.heart_entity().is_some() { 0x0200_0000 } else { 0 },
+        0x800,
+    )?;
+    let position = hit.map(|hit| Vec3::new(hit.position[0], hit.position[1], hit.position[2]));
+    player.set_ranged_target_hit(position);
+    let entity = hit
+        .as_ref()
+        .map(|hit| {
+            world.resource::<super::physics_scene::PhysicsScene>().collision_entity(
+                world.resource::<crate::gameplay::entity_lifetime::LiveEntities>(),
+                &hit.target,
+            )
+        })
+        .transpose()?
+        .flatten();
+    player.set_ranged_target_entity(entity);
+    Ok(())
+}
+
+pub(in crate::app) fn refresh_throwable_target_world(world: &mut World) -> Result<(), String> {
+    let Some(mut owner) = world.remove_resource::<Firing>() else {
+        return Err("throwable sight owner is absent".into());
+    };
+    let Some(mut state) = world.remove_resource::<super::player::PlayerState>() else {
+        world.insert_resource(owner);
+        return Err("throwable aim player state is absent".into());
+    };
+    let result = state.player.as_mut().map_or(Ok(()), |player| {
+        refresh_throwable_target(world, &mut owner, player)?;
+        let hit = player.ranged_target_hit();
+        let (eye, camera_axis) = player.published_camera_frame();
+        if let Some(runtime) = player.throwable.as_mut() {
+            if let Some(source) = runtime.source.as_mut() {
+                let range = hit.map_or(runtime.definition.aim.ideal_distance, |target| eye.distance(target));
+                source.eye = eye;
+                source.camera_axis = camera_axis;
+                source.aim = eye + camera_axis.x_axis * range;
+            }
+        }
+        Ok(())
+    });
+    world.insert_resource(state);
+    world.insert_resource(owner);
+    result
 }
 
 fn fire(

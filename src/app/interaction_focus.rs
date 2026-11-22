@@ -146,12 +146,20 @@ pub(super) struct DiscoveredDocuments {
     ammo_consumption_locks: i32,
     coins: i32,
     consumed_coins: i32,
+    /// Crafting stock at 435e20 +60 and NewGamePlus' tracked conversion total.
+    raw_whale_bone: f32,
+    pub(super) reserved_charms: std::collections::HashSet<std::sync::Arc<str>>,
+    pub(super) owned_charms: std::collections::HashSet<std::sync::Arc<str>>,
+    converted_blueprint_coins: i32,
     allow_auto_equip: bool,
     instant_equip_first_frame: bool,
     auto_equip_candidates: Vec<(String, u8)>,
     shortcut_settings: Option<std::sync::Arc<inventory::ShortcutSettings>>,
     shortcuts: [inventory::ShortcutSlot; 14],
     selected_shortcut: Option<usize>,
+    shortcut_action: Option<i32>,
+    shortcut_delay: f32,
+    pub(super) shortcut_input: u64,
     ammunition_dependencies: Vec<(String, String)>,
 }
 impl Default for DiscoveredDocuments {
@@ -159,12 +167,12 @@ impl Default for DiscoveredDocuments {
         Self { items: Vec::new(), maps: Vec::new(), audiographs: Vec::new(), quantities: Default::default(),
             initialized: false, modifier_changes: Default::default(), enhancements: Vec::new(), records: Default::default(),
             record_order: Vec::new(), equipped: Default::default(), changes: Default::default(), ammo_consumption_locks: 0,
-            coins: 0, consumed_coins: 0, allow_auto_equip: false,
+            coins: 0, consumed_coins: 0, raw_whale_bone: 0., converted_blueprint_coins: 0, reserved_charms: Default::default(), owned_charms: Default::default(), allow_auto_equip: false,
             // 613440 sets inventory +190 |=6: bit1 is true until the
             // first allowed 619760 arbitration clears bits0/1 with &fc.
             instant_equip_first_frame: true,
             auto_equip_candidates: Vec::new(), shortcut_settings: None, shortcuts: Default::default(),
-            selected_shortcut: None, ammunition_dependencies: Vec::new() }
+            selected_shortcut: None, shortcut_action: None, shortcut_delay: 0., shortcut_input: 0, ammunition_dependencies: Vec::new() }
     }
 }
 #[derive(Clone, Debug)]
@@ -242,7 +250,13 @@ impl DiscoveredDocuments {
             if let Some(record) = self.records.get_mut(&key) { record.is_new &= current > removed; }
             if removed == current {
                 self.auto_equip_candidates.retain(|(path, _)| path != &key);
-                if self.record(path).is_some_and(|record| record.declaration.equipment.is_some()) {
+                // 619760 skips the removal request for an acquired TYPE_AMMO
+                // actor. Its last throw still owns the empty/reload scenes.
+                // 619740 retires the empty equipped actor on actual unequip.
+                let retained_ammo = self.records.get(&key).is_some_and(|record|
+                    record.declaration.type_number == 4 && record.ever_owned)
+                    && self.equipped.iter().flatten().any(|equipped| equipped == &key);
+                if !retained_ammo && self.records.get(&key).is_some_and(|record| record.declaration.equipment.is_some()) {
                     self.changes.push_back(InventoryChange::EquipmentRemoved { path: key.clone() });
                 }
             }

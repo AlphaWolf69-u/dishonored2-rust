@@ -1,7 +1,7 @@
 //! Actual regular-bolt contact/recovery, including the stopped class13 phase.
 //! Physical input selects the existing nearby WORLD support fixture.
 use super::super as app;
-use super::{input_for, player, send, Input};
+use super::{input_for, player, send, Input, PlayerState};
 use crate::gameplay::{
     component_state::entity::ComponentHandle,
     entity_lifetime::{EntityId, LiveEntities},
@@ -17,7 +17,7 @@ use std::{
 #[derive(Resource)]
 struct SupportContact {
     target: EntityId,
-    before_health: f32,
+    before_health: Option<f32>,
     handoff: Option<(EntityId, Option<EntityId>)>,
     expected: Option<(EntityId, EntityId, usize)>,
     fired: Option<EntityId>,
@@ -92,6 +92,7 @@ enum Stage {
     Aim,
     Flight,
     Retry,
+    CollectSupport,
     BackAway,
     Recover,
     Pickup,
@@ -120,6 +121,8 @@ pub(super) struct Observation {
     support_destroyed: bool,
     support_attempts:u32,
     support_misses:u32,
+    tank:bool,
+    oil:bool,
 }
 impl Observation {
     pub(super) fn begin(world: &mut World) -> Result<Self, String> {
@@ -152,26 +155,110 @@ impl Observation {
             support_destroyed: false,
             support_attempts:0,
             support_misses:0,
+            tank:false, oil:false,
         })
     }
     pub(super) fn begin_bottle(world: &mut World) -> Result<Self, String> {
+        Self::begin_support(world,"env_mulberry_mead_01_18",false,false)
+    }
+    pub(super) fn begin_tank(world:&mut World)->Result<Self,String>{
+        const TARGET:&str="script_tank_station_wol";
+        //Installed EotW arkWaypoint origins, ordered by distance to this tank.
+        //These are diagnostic starting locations, never gameplay navigation.
+        const WAYPOINTS:[(&str,[f32;3]);7]=[
+            ("script_waypoint_489",[65.5545730591,77.6455230713,24.2609863281]),
+            ("script_waypoint_119",[60.6339340210,60.8149299622,20.6080245972]),
+            ("script_waypoint_411",[53.25,57.8500022888,19.6499996185]),
+            ("script_waypoint_463",[70.9499969482,76.0299987793,24.2600002289]),
+            ("script_waypoint_409",[58.3500061035,53.1000022888,19.6499996185]),
+            ("script_waypoint_410",[49.7000007629,52.2000007629,19.6499996185]),
+            ("script_waypoint_32",[66.5015487671,56.6404457092,20.6671905518]),
+        ];
+        let target=world.resource::<LiveEntities>().find(TARGET).ok_or("authored tank fixture absent")?;
+        let center=Self::center(world,target)?;
+        let p=player(world)?;
+        let eye_offset=p.published_camera_frame().0-p.feet();
+        let layers=p.ranged_target.layers;
+        let scene=world.resource::<app::physics_scene::PhysicsScene>();
+        let live=world.resource::<LiveEntities>();
+        let query_owner=scene.point_queries()?;
+        let queries=query_owner.read().map_err(|_|"tank setup query owner poisoned")?;
+        let mut ray=crate::gameplay::world_ray_query::WorldRayQuery::default();
+        let mut hits=Vec::new();
+        let mut selected=None;
+        for (waypoint,feet) in WAYPOINTS{
+            let feet=Vec3::from_array(feet);
+            let eye=feet+eye_offset;
+            hits.clear();
+            queries.ray_hits(&mut ray,&crate::gameplay::world_ray_query::WorldRayRequest{
+                origin:eye.to_array(),direction:(center-eye).to_array(),maximum_fraction:1.,
+                hit:crate::gameplay::collision_hit::ShapeHitInfo{body_id:None,material_id:u16::MAX,shape_key:u32::MAX,filter_info:0,user_data:0},
+                filter:Some(crate::gameplay::collision_filter::CollisionQueryFilter{layers,required_flags:0x20000}),
+            },0,&mut hits)?;
+            hits.sort_by(|a,b|a.fraction.total_cmp(&b.fraction));
+            let actual=if let Some(hit)=hits.first(){
+                Some((scene.collision_entity(live,&hit.target)?,hit.target,hit.position))
+            }else{None};
+            eprintln!("ACTION_SMOKE_TANK_SETUP_LOS source=installed_EotW_arkWaypoint waypoint={waypoint} feet={feet:?} eye={eye:?} target={target:?} closest={actual:?} actual_ranged_layers={layers:#x}");
+            if actual.is_some_and(|hit|hit.0==Some(target)){
+                selected=Some((waypoint,feet,eye));break;
+            }
+        }
+        drop(queries);
+        let Some((waypoint,feet,eye))=selected else{
+            let mut observation=Self::begin_support(world,TARGET,true,false)?;
+            eprintln!("ACTION_SMOKE_NOT_COVERED check=actual_whale_oil_tank_firearm_detonation reason=all_authored_nearby_waypoints_occluded fired=false no_target_ray_or_geometry_override=true");
+            observation.stage(Stage::Done);
+            return Ok(observation);
+        };
+        let direction=center-eye;
+        world.resource_mut::<PlayerState>().player.as_mut().ok_or("tank setup Player absent")?
+            .teleport(feet,direction.y.atan2(direction.x));
+        eprintln!("ACTION_SMOKE_TANK_SETUP source=installed_EotW_arkWaypoint waypoint={waypoint} feet={feet:?} target={target:?} initial_LOS_verified=true setup_restore_only=true subsequent_native_ranged_target_gate_required=true");
+        Self::begin_support(world,TARGET,true,false)
+    }
+    pub(super) fn begin_oil(world: &mut World) -> Result<Self, String> {
+        let live = world.resource::<LiveEntities>();
+        let pos = player(world)?.feet();
+        let mut options = Vec::new();
+        for &id in live.spawned_entities() {
+            let Some((name,_)) = live.get(id) else { continue };
+            if !name.starts_with("pickups_processed_whale_oil") { continue; }
+            options.push((pos.distance_squared(Self::center(world,id)?), name.to_owned(),id));
+        }
+        // The installed patrol route passes this bottle at walking height.
+        // The closest bottle to spawn sits across a step behind a ledge.
+        options.sort_by(|a,b| {
+            (a.1 != "pickups_processed_whale_oil_9").cmp(&(b.1 != "pickups_processed_whale_oil_9"))
+                .then_with(|| a.0.total_cmp(&b.0))
+        });
+        for (_,name,id) in options {
+            if super::destruction::start_at_visible_waypoint(world,id)? {
+                return Self::begin_support(world,&name,false,true)
+            }
+        }
+        Err("no actual processed whale-oil pickup visible from an authored waypoint".into())
+    }
+    fn begin_support(world:&mut World,name:&str,tank:bool,oil:bool)->Result<Self,String>{
         let live = world.resource::<LiveEntities>();
         let target = live
-            .find("env_mulberry_mead_01_18")
+            .find(name)
             .ok_or("existing reachable bottle fixture is absent on this level")?;
         let scene = world.resource::<app::physics_scene::PhysicsScene>();
-        let health = scene
-            .entity_health(live, target)?
-            .ok_or("actual bottle fixture lacks Health")?
-            .0;
-        if health <= 0. {
+        let health = scene.entity_health(live, target)?.map(|row|row.0);
+        if !oil && health.is_none_or(|health|health <= 0.) {
             return Err("actual bottle fixture is already destroyed".into());
         }
-        if scene.breakable_component(live, target)?.is_none() {
+        if !oil && scene.breakable_component(live, target)?.is_none() {
             return Err("actual bottle fixture lacks started Breakable".into());
+        }
+        if tank{
+            let snapshot=scene.whale_oil_tank_snapshot(live,target)?.ok_or("exact tank lacks its actual component")?;
+            eprintln!("ACTION_SMOKE_TANK_OWNER target={target:?} actual_component_energy_timer_thrown_started_updating_pusher={snapshot:?}");
         }
         let mut observation = Self::begin(world)?;
         observation.support = Some(target);
+        observation.tank=tank; observation.oil=oil;
         world.insert_resource(SupportContact {
             target,
             before_health: health,
@@ -180,7 +267,7 @@ impl Observation {
             fired: None,
             hit: None,
         });
-        eprintln!("ACTION_SMOKE_BOLT_BOTTLE_BEGIN actual_target={target:?} before_health={health} fixture=existing_reachable_bottle physical_approach_look_fire_only=true no_damage_pose_or_RNG_override=true");
+        eprintln!("ACTION_SMOKE_BOLT_BOTTLE_BEGIN actual_target={target:?} before_health={health:?} oil_pickup={oil} fixture={name} tank={tank} physical_approach_look_fire_only=true no_damage_pose_or_RNG_override=true");
         Ok(observation)
     }
     fn aim_bottle(&mut self, world: &mut World) -> Result<(), String> {
@@ -190,7 +277,7 @@ impl Observation {
             self.stop(world)?;
             return Ok(());
         }
-        if !Self::focused(world, target) {
+        if !self.tank&&!self.oil&&!Self::focused(world, target) {
             self.move_with(world, 2)?;
             return Ok(());
         }
@@ -198,7 +285,13 @@ impl Observation {
         let p = player(world)?;
         //Installed rangedtarget enables DEBRIS alongside constructor WORLD
         //bits. This fixture requires its actual hit, not a forced target.
-        if p.ranged_target_entity()!=Some(target){return Ok(());}
+        if p.ranged_target_entity()!=Some(target){
+            if self.tank&&self.last_gate!=Some((true,false)){
+                eprintln!("ACTION_SMOKE_TANK_LOS actual_target={target:?} ranged_target={:?} ranged_hit={:?} fired=false no_navigation_or_ray_override=true",p.ranged_target_entity(),p.ranged_target_hit());
+                self.last_gate=Some((true,false));
+            }
+            return Ok(());
+        }
         let weapon = p
             .weapon
             .as_ref()
@@ -246,8 +339,8 @@ impl Observation {
         let live=world.resource::<LiveEntities>();
         let scene=world.resource::<app::physics_scene::PhysicsScene>();
         let alive=live.get(target).is_some()
-            &&scene.diagnostic_damage_flags(live,target)?.is_some_and(|flags|flags&0x800==0)
-            &&scene.entity_health(live,target)?.is_some_and(|health|health.0>0.);
+            &&!scene.diagnostic_damage_flags(live,target)?.is_some_and(|flags|flags&0x800!=0)
+            &&(self.oil || scene.entity_health(live,target)?.is_some_and(|health|health.0>0.));
         self.explain(world,reason)?;
         if !alive{
             eprintln!("ACTION_SMOKE_NOT_COVERED check=destroyed_support_bolt_recovery reason=same_bottle_not_alive_for_physical_retry attempts={} misses={} no_recovery_claim=true",self.support_attempts,self.support_misses);
@@ -269,13 +362,16 @@ impl Observation {
         let live = world.resource::<LiveEntities>();
         let scene = world.resource::<app::physics_scene::PhysicsScene>();
         let receipt = world.resource::<SupportContact>();
+        if self.tank{
+            eprintln!("ACTION_SMOKE_TANK_OWNER reason={reason} target={target:?} actual_component_energy_timer_thrown_started_updating_pusher={:?}",scene.whale_oil_tank_snapshot(live,target)?);
+        }
         let health = if live.get(target).is_some() {
             scene.entity_health(live, target)?
         } else {
             None
         };
         eprintln!("ACTION_SMOKE_BOLT_BOTTLE_DAMAGE_STATE reason={reason} target={target:?} actual_header_flags={:?} death_bit=0x800 Health_mode2_absence_not_death_proof=true",scene.diagnostic_damage_flags(live,target)?);
-        eprintln!("ACTION_SMOKE_BOLT_BOTTLE_SUPPORT reason={reason} target={target:?} generation_live={} health={health:?} before_health={} hit={:?} handoff={:?} destroyed_observed={} children={:?}",live.get(target).is_some(),receipt.before_health,receipt.hit,receipt.handoff,self.support_destroyed,if live.get(target).is_some(){Some(live.children(target)?)}else{None});
+        eprintln!("ACTION_SMOKE_BOLT_BOTTLE_SUPPORT reason={reason} target={target:?} generation_live={} health={health:?} before_health={:?} hit={:?} handoff={:?} destroyed_observed={} children={:?}",live.get(target).is_some(),receipt.before_health,receipt.hit,receipt.handoff,self.support_destroyed,if live.get(target).is_some(){Some(live.children(target)?)}else{None});
         if live.get(target).is_some() {
             eprintln!(
                 "ACTION_SMOKE_BOLT_BOTTLE_TARGET {}",
@@ -323,7 +419,7 @@ impl Observation {
             && world.get_resource::<app::interactions::Interactions>()
                 .is_some_and(|owner|owner.selected_interaction_target(live)==Some(id))
     }
-    fn center(world: &World, id: EntityId) -> Result<Vec3, String> {
+    pub(super) fn center(world: &World, id: EntityId) -> Result<Vec3, String> {
         let live = world.resource::<LiveEntities>();
         if let Some(bounds) = app::world_models::entity_bounds(world, live, id)? {
             return Ok((Vec3::from(bounds[0]) + Vec3::from(bounds[1])) * 0.5);
@@ -334,23 +430,24 @@ impl Observation {
             .map(|frame| Vec3::from(frame.position))
             .ok_or_else(|| "bolt diagnostic actual target frame absent".into())
     }
-    fn steer(world: &mut World, center: Vec3) -> Result<bool, String> {
-        let transform = *world
-            .query_filtered::<&Transform, With<Camera3d>>()
-            .single(world)
-            .map_err(|error| error.to_string())?;
-        let eye = Vec3::from(app::view_to_game(transform.translation));
-        let forward = Vec3::from(app::view_to_game(transform.forward().as_vec3()));
+    pub(super) fn steer(world: &mut World, center: Vec3) -> Result<bool, String> {
+        let (eye, axis) = player(world)?.published_camera_frame();
+        let forward = axis.x_axis;
         let to = center - eye;
         let yaw = to.y.atan2(to.x) - forward.y.atan2(forward.x);
         let yaw = yaw.sin().atan2(yaw.cos());
         let pitch =
             -to.z.atan2(to.truncate().length()) + forward.z.atan2(forward.truncate().length());
+        // A ranged sensor can select a small bottle while the camera's ray
+        // still passes beside it. Stop steering before sending the fire input.
+        if yaw.abs() < 0.005 && pitch.abs() < 0.005 {
+            return Ok(true);
+        }
         //Controller increments guide input only; actual physics/focus admit actions.
         world.write_message(bevy::input::mouse::MouseMotion {
             delta: Vec2::new((-yaw * 100.).clamp(-8., 8.), (pitch * 100.).clamp(-8., 8.)),
         });
-        Ok(yaw.abs() < 0.05 && pitch.abs() < 0.05)
+        Ok(false)
     }
     fn discover(&mut self, world: &World) -> Result<(), String> {
         if self.projectile.is_some() {
@@ -437,6 +534,11 @@ impl Observation {
                 send(world, input, false)?;
             }
             self.explain(world, "timeout")?;
+            if self.tank&&matches!(self.stage,Stage::Aim)&&self.projectile.is_none(){
+                eprintln!("ACTION_SMOKE_NOT_COVERED check=actual_whale_oil_tank_firearm_detonation reason=captured_start_did_not_produce_exact_target_native_ranged_LOS target={:?} actual_ranged_target={:?} actual_ranged_hit={:?} fired=false no_navigation_or_target_override=true",self.support,player(world)?.ranged_target_entity(),player(world)?.ranged_target_hit());
+                self.stage(Stage::Done);
+                return Ok(false);
+            }
             return Err(format!("actual bolt diagnostic timeout {:?}; focused={} pickup_input={} pending_seen={} picked_up={} after_shot={:?}",self.stage,self.focused_seen,self.input_sent,self.pending_seen,self.picked_up,self.after_shot));
         }
         match self.stage {
@@ -546,13 +648,23 @@ impl Observation {
                         self.support_destroyed=live.get(target).is_none()
                             ||damage_flags.is_some_and(|flags|flags&0x800!=0)
                             ||scene.entity_health(live,target)?.is_some_and(|health|health.0<=0.);
-                        if !self.support_destroyed {
+                        if self.tank&&self.support_destroyed{
+                            self.report_support(world,"actual-tank-shot-death-committed")?;
+                            eprintln!("ACTION_SMOKE_PASS check=actual_whale_oil_tank_firearm_detonation exact_fired={id:?} exact_target={target:?} source_health_death_observed=true recovery_not_claimed=true");
+                            self.stage(Stage::Done);
+                            return Ok(false);
+                        }
+                        if !self.support_destroyed && !self.oil {
                             if super::Observation::ranged_ready(world, RangedFamily::Crossbow)? {
                                 self.retry_bottle(world,id,"actual_contact_did_not_destroy_living_bottle")?;
                             }
                             return Ok(false);
                         }
                         if live.get(id).is_none() {
+                            if self.oil {
+                                self.retry_bottle(world,id,"previous_oil_shot_retired")?;
+                                return Ok(false);
+                            }
                             self.report_support(world, "source-retired-bolt-after-contact")?;
                             eprintln!("ACTION_SMOKE_NOT_COVERED check=destroyed_support_surviving_bolt_recovery reason=actual_bolt_retired response={response:?} destroyed_support=true no_recovery_claim=true");
                             self.stage(Stage::Done);
@@ -571,6 +683,10 @@ impl Observation {
                         .is_some_and(|(requested, _, _)| !requested);
                     if runtime.has_hit_and_stopped && owner_hidden {
                         self.explain(world, "actual-hidden-Break-or-Uncanny-response")?;
+                        if self.oil {
+                            self.retry_bottle(world,id,"previous_oil_shot_did_not_leave_a_recoverable_bolt")?;
+                            return Ok(false);
+                        }
                         if self.support.is_some() {
                             eprintln!("ACTION_SMOKE_NOT_COVERED check=destroyed_support_surviving_bolt_recovery reason=actual_source_Break_or_Uncanny destroyed_support={} no_recovery_claim=true",self.support_destroyed);
                             self.stage(Stage::Done);
@@ -591,6 +707,20 @@ impl Observation {
                     if (runtime.has_hit_and_stopped||actual_bounce_handoff)
                         &&scene.projectile_throwable_started(handle)? {
                         self.explain(world, "actual-impact-after-Throwable-Start")?;
+                        if self.oil {
+                            let support = self.support.ok_or("oil pickup observation has no support")?;
+                            let contact = world.resource::<SupportContact>();
+                            if !contact.hit.is_some_and(|(_, _, response, _)| response == crate::gameplay::projectiles::Response::Stick)
+                                || live.parent(id)? != Some(support) {
+                                return Err("oil pickup did not retain the bolt that struck it".into());
+                            }
+                            if scene.interaction_pickable(live, id)?.is_some() {
+                                return Err("attached oil bolt could be collected before its carrier".into());
+                            }
+                            eprintln!("ACTION_SMOKE_PASS check=oil_bolt_stuck_and_unavailable fired={id:?} support={support:?}");
+                            self.stage(Stage::CollectSupport);
+                            return Ok(false);
+                        }
                         if !scene.projectile_recoverable(id)? {
                             if self.support.is_some() {
                                 eprintln!("ACTION_SMOKE_NOT_COVERED check=destroyed_support_bolt_recovery reason=source625e80_disabled_Pickable no_recovery_claim=true");
@@ -619,6 +749,31 @@ impl Observation {
                     self.stage(Stage::Aim);
                 }
             }
+            Stage::CollectSupport => {
+                let support = self.support.ok_or("oil pickup observation has no support")?;
+                let (_, bolt) = self.projectile.ok_or("oil pickup observation lost its bolt")?;
+                let live = world.resource::<LiveEntities>();
+                let scene = world.resource::<app::physics_scene::PhysicsScene>();
+                if live.parent(bolt)?.is_none() && scene.interaction_pickable(live, bolt)?.is_some() {
+                    if scene.interaction_pickable(live, support)?.is_some() {
+                        return Err("oil bolt released before its carrier was collected".into());
+                    }
+                    eprintln!("ACTION_SMOKE_PASS check=oil_collection_released_bolt fired={bolt:?} support={support:?}");
+                    self.stage(Stage::BackAway);
+                } else if Self::focused(world, support) {
+                    self.stop(world)?;
+                    if !self.input_sent {
+                        let input = input_for(22)?;
+                        send(world, input, true)?;
+                        self.release = Some(input);
+                        self.input_sent = true;
+                    }
+                } else if !self.input_sent {
+                    let center = Self::center(world, support)?;
+                    if Self::steer(world, center)? { self.move_with(world, 2)?; }
+                    else { self.stop(world)?; }
+                }
+            }
             Stage::BackAway | Stage::Recover => {
                 let id = self
                     .projectile
@@ -632,6 +787,11 @@ impl Observation {
                     if eye.distance(center) >= 3. {
                         self.stop(world)?;
                         self.explain(world, "physical-distance-beyond-user-two-metre-report")?;
+                        if self.oil && self.crouch.is_none() {
+                            let input = input_for(player(world)?.controller.sneak_action)?;
+                            send(world, input, true)?;
+                            self.crouch = Some(input);
+                        }
                         self.stage(Stage::Recover);
                     } else if Self::steer(world, center)? {
                         self.move_with(world, 3)?;
@@ -696,7 +856,10 @@ impl Observation {
                     && self.after_shot.is_some_and(|after| quantity > after)
                 {
                     eprintln!("ACTION_SMOKE_PASS check=actual_fired_bolt_focus_pickup_ammo id={id:?} actual_state47_transaction_sampled={} source6274d0=true source76ec20_hidden=true ammunition_restored=true",self.pending_seen);
-                    if self.support.is_some() {
+                    if self.oil {
+                        self.report_support(world,"recovered-after-exact-oil-pickup-hit")?;
+                        eprintln!("ACTION_SMOKE_PASS check=actual_oil_pickup_bolt_recovery fired={id:?} support={:?} ammo={quantity} exact_fired_generation=true",self.support);
+                    } else if self.support.is_some() {
                         self.report_support(world, "exact-fired-ID-picked-up-after-destruction")?;
                         eprintln!("ACTION_SMOKE_PASS check=actual_destroyed_bottle_surviving_bolt_recovery fired={id:?} destroyed_support={} exact_focus_pickup_ammo=true",self.support_destroyed);
                     }

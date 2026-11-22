@@ -136,7 +136,7 @@ impl PhysicsScene {
                     .creation_entered();
             }
             let body = {
-                scene_publication_events!(self, registry, events);
+                scene_publication_events!(self, registry, events, &mut *entity_events);
                 world.storage.resume_disabled_component_body(
                     &mut world.geometry,
                     &mut events,
@@ -507,7 +507,7 @@ impl PhysicsScene {
         let world = &mut *guard;
         if step == 0 {
             {
-                scene_publication_events!(self, registry, events);
+                scene_publication_events!(self, registry, events, &mut *entity_events);
                 world.storage.set_body_transform(
                     &mut world.geometry,
                     &mut events,
@@ -523,7 +523,7 @@ impl PhysicsScene {
         }
         if step <= 1 {
             if let Some(quality) = self.rigid_component(handle)?.start_quality() {
-                scene_publication_events!(self, registry, events);
+                scene_publication_events!(self, registry, events, &mut *entity_events);
                 //809d80: c87700(body,7,0) follows c85860 and must finish
                 //before c8e930 publishes this same body.
                 world.storage.set_body_quality(
@@ -537,8 +537,8 @@ impl PhysicsScene {
         }
         if step <= 2 {
             {
-                scene_publication_events!(self, registry, events);
-                world.storage.add_dynamic_body_resumable(
+                scene_publication_events!(self, registry, events, &mut *entity_events);
+                world.storage.add_body_resumable(
                     &mut world.geometry,
                     &mut events,
                     body,
@@ -551,7 +551,7 @@ impl PhysicsScene {
                 .advance_start_publication()?;
         }
         {
-            scene_publication_events!(self, registry, events);
+            scene_publication_events!(self, registry, events, &mut *entity_events);
             match behavior {
                 0 => world
                     .storage
@@ -559,10 +559,10 @@ impl PhysicsScene {
                 1 => world
                     .storage
                     .keyframe_single_body(&mut world.geometry, &mut events, body)?,
-                // 727a00 compares the current body type with the declaration.
-                // BodyInfo created this body dynamic already: equality returns
-                // without a c86800 motion conversion (including sleeping loads).
-                2 => {}
+                //727a00 compares the actual mode. A dormant body's binding
+                //may already have converted it before this Start.
+                2 => world.storage.dynamic_single_body(
+                    &mut world.geometry, &mut events, body)?,
                 _ => return Err("rigid body behavior is invalid".into()),
             }
         }
@@ -621,7 +621,6 @@ impl PhysicsScene {
             .map_err(|_| "level physics query owner is poisoned")?;
         let world = &mut *guard;
         if step == 0 {
-            world.storage.preflight_keyframe_single_body(body)?;
             let component = rigid_pool_mut!(self, handle.class_id)?
                 .get_mut(handle.slot)
                 .ok_or("rigid component slot is absent")?;
@@ -637,7 +636,7 @@ impl PhysicsScene {
         }
         if step <= 1 {
             {
-                scene_publication_events!(self, registry, events);
+                scene_publication_events!(self, registry, events, &mut *entity_events);
                 world
                     .storage
                     .unpublish_bodies(&mut world.geometry, &mut events, &[body], 0)?;
@@ -690,7 +689,7 @@ impl PhysicsScene {
                 .body()
                 .ok_or("rigid body absent")?;
             {
-                scene_publication_events!(self, registry, events);
+                scene_publication_events!(self, registry, events, &mut *entity_events);
                 world
                     .storage
                     .destroy_bodies(&mut world.geometry, &mut events, &[body], 0)?;

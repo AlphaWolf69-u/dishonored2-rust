@@ -51,6 +51,7 @@ pub(super) mod sound_volumes;
 pub(super) mod damage_zone;
 pub(in crate::app) mod occluded_sensor;
 pub(super) mod damage;
+mod contact_damage;
 mod loot;
 pub(super) mod grenades;
 mod ai_world;
@@ -74,6 +75,11 @@ mod entity_removal;
 pub(super) mod explosions;
 pub(super) mod explosion_effects;
 mod interaction_components;
+mod animated_collision;
+pub(super) mod flammable;
+mod usable_static;
+mod constraint;
+mod constraint_removal;
 mod flash_surfaces;
 mod grenade_cooking;
 pub(super) mod openable;
@@ -93,7 +99,7 @@ pub(super) mod runtime_entities;
 pub(super) mod simulation;
 mod startup;
 pub(super) mod throwable;
-mod trigger_events;
+pub(super) mod trigger_events;
 mod wind_bodies;
 mod water_bodies;
 pub(super) mod water_simulation;
@@ -102,6 +108,7 @@ pub(super) mod water_publication;
 pub(super) mod windblast;
 use interaction_components::UsableComponent;
 pub(super) mod lifetime;
+pub(super) mod whale_oil_tank;
 
 struct PhysicsEntity {
     /// Host slot reuse starts only after all native consumer acknowledgements.
@@ -127,7 +134,7 @@ pub(super) struct PhysicsScene {
     owner_id: usize,
     contact_unbent_duration: Option<f32>,
     entity_flags_d4: Vec<u8>,
-    /// Source-absence certificate for unhosted AITampering lookup in876ff0.
+    /// Source component presence for the AITampering lookup in 876ff0.
     /// One compact lane per actual header; None is never assumed absent.
     removal_tampering: Vec<Option<bool>>,
     post_updates: crate::gameplay::physics_world::update_queue::ObjectUpdateTask<usize>,
@@ -146,8 +153,8 @@ pub(super) struct PhysicsScene {
     world: Arc<RwLock<LevelPointQueries>>,
     types: Arc<ComponentTypes>,
     grapple_dependency_ranges:[Option<[i32;2]>;5],
-    factories: [u32; 58],
-    classes: [i32; 58],
+    factories: [u32; 64],
+    classes: [i32; 64],
     entities: Vec<PhysicsEntity>,
     free_entities: Vec<usize>,
     shared_indices: HashMap<crate::gameplay::entity_lifetime::EntityId, usize>,
@@ -161,13 +168,22 @@ pub(super) struct PhysicsScene {
     winds: ComponentPool<ComponentOwner>,
     audios: ComponentPool<crate::gameplay::sound::component::AudioComponent>,
     usables: ComponentPool<UsableComponent>,
+    static_usables: ComponentPool<UsableComponent>,
+    constraints: ComponentPool<crate::gameplay::constraint::Component>,
+    constraints_pending_enable: bool,
+    static_usable_updates_pending: bool,
+    usable_uses:std::collections::VecDeque<usable_static::AcceptedUse>,
     pickables: ComponentPool<crate::gameplay::pickable_component::PickableComponent>,
+    charm_pickables: ComponentPool<crate::gameplay::pickable_component::PickableComponent>,
+    charm_assignments: Vec<crate::gameplay::pickable_component::CheckedComponent>,
+    pickable_class_range: [i32; 2],
     readable_components: HashMap<String, crate::gameplay::pickable_component::CheckedComponent>,
     loots: ComponentPool<crate::gameplay::loot_component::LootComponent>,
     rigid_bodies: ComponentPool<super::rigid_body::RigidBodyComponent>,
     // Concrete subtype factories retain their own handles and generations.
     throwables: ComponentPool<super::rigid_body::RigidBodyComponent>,
     breakables: ComponentPool<breakable::BreakableComponent>,
+    pub(in crate::app) throw_observation: Option<throwable::ThrowObservation>,
     pending_breakable_journals: breakable::PendingJournals,
     prepared_breakables: Vec<super::runtime_entities::PreparedBreakable>,
     prepared_sound_volumes: Vec<super::runtime_entities::PreparedSoundVolume>,
@@ -176,6 +192,10 @@ pub(super) struct PhysicsScene {
     openable_updates_pending: bool,
     sound_volumes: ComponentPool<crate::gameplay::sound::volume_control::Component>,
     damage_zones: ComponentPool<crate::gameplay::damage_zone::Component>,
+    flammables: ComponentPool<flammable::Component>,
+    ignitions: std::collections::VecDeque<ComponentHandle>,
+    trigger_notices: Vec<trigger_events::Notice>,
+    player_triggers: Option<Box<trigger_events::PlayerTriggers>>,
     grenades: ComponentPool<crate::gameplay::grenade::Component>,
     ai_danger_zones: ComponentPool<crate::gameplay::ai_world::DangerComponent>,
     statistics: ComponentPool<crate::gameplay::ai_world::managers::Statistics>,
@@ -215,6 +235,9 @@ pub(super) struct PhysicsScene {
     openables: ComponentPool<openable::Component>,
     retargeters: ComponentPool<retargeting::Component>,
     fx_components: ComponentPool<fx_component::Component>,
+    whale_oil_tanks: ComponentPool<whale_oil_tank::Component>,
+    prepared_whale_oil_tanks: Vec<whale_oil_tank::Prepared>,
+    whale_oil_tank_updates_pending: bool,
     fx_publications: Vec<crate::gameplay::pickable_component::CheckedComponent>,
     cue_actions:std::collections::VecDeque<ai_cue_events::Action>,
     cue_update_marker:Option<i32>,
@@ -226,6 +249,10 @@ pub(super) struct PhysicsScene {
     damage_zone_effects: HashMap<(u64, u32), damage_zone::FxState>,
     projectiles: ComponentPool<super::projectiles::Component>,
     level_bodies: ComponentPool<level_bodies::PhysicsWorldComponent>,
+    animated_bodies: ComponentPool<level_bodies::PhysicsWorldComponent>,
+    animated_collision: HashMap<usize, ComponentHandle>,
+    pub(super) damage_feedback: [Option<super::hud_movie::DamageHit>; 10],
+    pub(super) flash_feedback: bool,
     animations: ComponentPool<runtime_animation::AnimBaseComponent>,
     animation_audio_pending: bool,
     free_rigid_movement: Vec<usize>,
@@ -237,6 +264,7 @@ pub(super) struct PhysicsScene {
     health: ComponentPool<damage::HealthComponent>,
     health_doors: ComponentPool<damage::DoorHealthComponent>,
     damage_player: Option<damage::PlayerDamageContext>,
+    contact_damage: HashMap<usize, contact_damage::Source>,
     faction_session: crate::gameplay::faction_registry::SessionFactionRegistry,
     faction_manager: Option<crate::gameplay::faction_registry::ActiveFactionManager>,
     audio_bindings: Vec<entities::audio::AudioBinding>,
@@ -464,6 +492,7 @@ impl PhysicsScene {
         models: &[entities::PlacedModel],
         joint_frames: &super::joint_frames::JointFrames,
         level_bodies: Option<&level_bodies::PreparedLevelBodies>,
+        constraint_admission: &super::machinery::ConstraintAdmission,
     ) -> Result<Self, String> {
         let types = ComponentTypes::acquire(catalog)?;
         let constructor_tag = types.intern_name(Some(b"MAIN"))?;
@@ -547,6 +576,12 @@ impl PhysicsScene {
             factory(b"arkCpntOpenable")?,
             factory(b"arkCpntRetargeting")?,
             factory(b"arkCpntFX")?,
+            factory(b"arkCpntUsableStatic")?,
+            factory(b"arkCpntConstraint")?,
+            factory(b"arkCpntWhaleOilTank")?,
+            factory(b"arkCpntPickable_BoneCharm")?,
+            factory(b"arkCpntPhysicsSystem")?,
+            factory(b"arkCpntFlammable")?,
         ];
         let names = types
             .classes()
@@ -576,10 +611,11 @@ impl PhysicsScene {
         let grapple_dependency_ranges=[interactable_range?,navigation_range?,movable_range?,reaction_range?,evolved_range?];
         let trigger_range = entity_range(b"arkTrigger")?;
         let area_range = entity_range(b"arkAreaVolume")?;
-        let mut classes = [0; 58];
+        let mut classes = [0; 64];
         for i in 0..factories.len() {
             classes[i] = hierarchy.type_id(types.factory(factories[i])?.class)?;
         }
+        let pickable_class_range = hierarchy.type_range(types.factory(factories[6])?.class)?;
         let dependency_ranges = [
             hierarchy.type_range(types.factory(factories[1])?.class)?,
             hierarchy.type_range(types.factory(factories[2])?.class)?,
@@ -658,6 +694,8 @@ impl PhysicsScene {
         for index in [0, 8, 12, 14] {
             world.register_collision_class_without_matrix(classes[index]);
         }
+        // 76abc0 -> 768fe0 constructs matrix-bearing userdata for each system.
+        world.register_collision_class_with_matrix(classes[62]);
         world.initialize_game_timespaces()?;
         let faction_session =
             crate::gameplay::faction_registry::SessionFactionRegistry::acquire(catalog)?;
@@ -687,11 +725,20 @@ impl PhysicsScene {
             winds: types.create_pool(factories[2], &cvars.cvars)?,
             audios: types.create_pool(factories[4], &cvars.cvars)?,
             usables: types.create_pool(factories[5], &cvars.cvars)?,
+            static_usables: types.create_pool(factories[58], &cvars.cvars)?,
+            constraints: types.create_pool(factories[59], &cvars.cvars)?,
+            constraints_pending_enable: false,
+            static_usable_updates_pending:false,
+            usable_uses:Default::default(),
             pickables: types.create_pool(factories[6], &cvars.cvars)?,
+            charm_pickables: types.create_pool(factories[61], &cvars.cvars)?,
+            charm_assignments: Vec::new(),
+            pickable_class_range,
             readable_components: HashMap::new(),
             loots: types.create_pool(factories[7], &cvars.cvars)?,
             rigid_bodies: types.create_pool(factories[8], &cvars.cvars)?,
             breakables: types.create_pool(factories[11], &cvars.cvars)?,
+            throw_observation: None,
             pending_breakable_journals: Default::default(),
             prepared_breakables: Vec::new(),
             prepared_sound_volumes: Vec::new(),
@@ -700,6 +747,10 @@ impl PhysicsScene {
             openable_updates_pending: false,
             sound_volumes: types.create_pool(factories[17], &cvars.cvars)?,
             damage_zones: types.create_pool(factories[18], &cvars.cvars)?,
+            flammables: types.create_pool(factories[63], &cvars.cvars)?,
+            ignitions: Default::default(),
+            trigger_notices: Vec::new(),
+            player_triggers: None,
             grenades: types.create_pool(factories[19], &cvars.cvars)?,
             ai_danger_zones: types.create_pool(factories[20], &cvars.cvars)?,
             statistics: types.create_pool(factories[21], &cvars.cvars)?,
@@ -739,6 +790,9 @@ impl PhysicsScene {
             openables: types.create_pool(factories[55], &cvars.cvars)?,
             retargeters: types.create_pool(factories[56], &cvars.cvars)?,
             fx_components: types.create_pool(factories[57], &cvars.cvars)?,
+            whale_oil_tanks: types.create_pool(factories[60], &cvars.cvars)?,
+            prepared_whale_oil_tanks: Vec::new(),
+            whale_oil_tank_updates_pending:false,
             fx_publications: Vec::new(),
             cue_actions:Default::default(),
             cue_update_marker:None,
@@ -750,6 +804,10 @@ impl PhysicsScene {
             throwables: types.create_pool(factories[12], &cvars.cvars)?,
             projectiles: types.create_pool(factories[13], &cvars.cvars)?,
             level_bodies: types.create_pool(factories[14], &cvars.cvars)?,
+            animated_bodies: types.create_pool(factories[62], &cvars.cvars)?,
+            animated_collision: HashMap::new(),
+            damage_feedback: [None; 10],
+            flash_feedback: false,
             animations: types.create_pool(factories[15], &cvars.cvars)?,
             animation_audio_pending: false,
             free_rigid_movement: Vec::new(),
@@ -762,6 +820,7 @@ impl PhysicsScene {
             health: types.create_pool(factories[10], &cvars.cvars)?,
             health_doors: types.create_pool(factories[16], &cvars.cvars)?,
             damage_player: None,
+            contact_damage: HashMap::new(),
             faction_session,
             faction_manager,
             audio_bindings,
@@ -1061,9 +1120,11 @@ impl PhysicsScene {
                 )?;
             }
             scene.admit_health_components(catalog, document, &mut registry)?;
+            scene.prepare_contact_damage(catalog, document)?;
             scene.prepare_placed_sound_volumes(catalog, document, models)?;
             scene.prepare_placed_breakables(catalog, document, models)?;
             scene.prepare_placed_openables(catalog, document, models, live, &mut registry)?;
+            scene.prepare_placed_whale_oil_tanks(catalog,document,models,live)?;
             if let Some(prepared) = level_bodies {
                 scene.admit_level_bodies(
                     document,
@@ -1073,12 +1134,25 @@ impl PhysicsScene {
                     constructor_tag,
                 )?;
             }
+            //The source reference lookup can resolve every constructed map
+            //header before shared component Initialize. Publish this existing
+            //identity index before constraints resolve their actual endpoints;
+            //initialized/Spawn callbacks retain their subsequent order.
+            for (index, entity) in scene.entities.iter().enumerate() {
+                if scene.shared_indices.insert(entity.shared, index)
+                    .is_some_and(|previous| previous != index) {
+                    return Err("placed scene managed identity has multiple actual headers".into());
+                }
+            }
+            scene.admit_flammables(catalog, document, live, &mut registry)?;
+            scene.prepare_animated_collision(catalog, document, models, texts, live, &mut registry)?;
+            scene.admit_placed_constraints(catalog, document, models,
+                constraint_admission, live, &mut registry)?;
             // 8aa107/8aa152 finish the entity reflection/Spawn pass before the
             // later game-local shared component initialization/Start drain.
-            for (index, entity) in scene.entities.iter().enumerate() {
+            for entity in &scene.entities {
                 live.initialized(entity.shared)?;
                 live.spawned(entity.shared)?;
-                scene.shared_indices.insert(entity.shared, index);
             }
             registry.initialize_and_start(&mut interaction_components::Startup { world: None,
                 scene: &mut scene,
@@ -1089,7 +1163,11 @@ impl PhysicsScene {
                 scene: &mut scene,
                 live,
                 events: entity_events,
-            })
+            })?;
+            if !scene.finish_constraint_admission(&mut registry, entity_events)? {
+                return Err("placed constraint awaits actual endpoint body publication".into());
+            }
+            Ok(())
         })();
         // The registry owns the in-flight callback cursor even when startup
         // fails. Restore it before invoking the canonical release owner.
@@ -1455,10 +1533,14 @@ impl ComponentLifecycleWorld for PhysicsScene {
             self.actors.actors.get(handle.slot).map(|v| &v.owner)
         } else if handle.class_id == self.classes[4] {
             self.audios.get(handle.slot).map(|v| &v.owner)
+        } else if handle.class_id == self.classes[59] {
+            self.constraints.get(handle.slot).map(|v| &v.owner)
+        } else if handle.class_id == self.classes[58] {
+            self.static_usables.get(handle.slot).map(|v| &v.owner)
         } else if handle.class_id == self.classes[5] {
             self.usables.get(handle.slot).map(|v| &v.owner)
-        } else if handle.class_id == self.classes[6] {
-            self.pickables.get(handle.slot).map(|v| &v.owner)
+        } else if self.is_pickable_class(handle.class_id) {
+            self.pickable(handle).map(|v| &v.owner)
         } else if handle.class_id == self.classes[7] {
             self.loots.get(handle.slot).map(|v| &v.owner)
         } else if handle.class_id == self.classes[8] {
@@ -1475,6 +1557,8 @@ impl ComponentLifecycleWorld for PhysicsScene {
             self.projectiles.get(handle.slot).map(|v| &v.owner)
         } else if handle.class_id == self.classes[14] {
             self.level_bodies.get(handle.slot).map(|v| &v.owner)
+        } else if handle.class_id == self.classes[62] {
+            self.animated_bodies.get(handle.slot).map(|v| &v.owner)
         } else if handle.class_id == self.classes[15] {
             self.animations.get(handle.slot).map(|v| &v.owner)
         } else if handle.class_id == self.classes[16] {
@@ -1507,6 +1591,8 @@ impl ComponentLifecycleWorld for PhysicsScene {
             self.retargeters.get(handle.slot).map(|v|&v.owner)
         } else if handle.class_id==self.classes[57] {
             self.fx_components.get(handle.slot).map(|v|&v.owner)
+        } else if handle.class_id==self.classes[60] {
+            self.whale_oil_tanks.get(handle.slot).map(|v|&v.owner)
         } else if self.is_ai_startup_class(handle.class_id) {
             self.ai_startup_owner(handle)
         } else if self.is_crew_class(handle.class_id) {
@@ -1517,6 +1603,8 @@ impl ComponentLifecycleWorld for PhysicsScene {
             self.module_owner(handle)
         } else if handle.class_id == self.classes[18] {
             self.damage_zones.get(handle.slot).map(|v| &v.owner)
+        } else if handle.class_id == self.classes[63] {
+            self.flammables.get(handle.slot).map(|v| &v.owner)
         } else {
             None
         };
@@ -1536,10 +1624,14 @@ impl ComponentLifecycleWorld for PhysicsScene {
                 .map(|v| &mut v.owner)
         } else if handle.class_id == self.classes[4] {
             self.audios.get_mut(handle.slot).map(|v| &mut v.owner)
+        } else if handle.class_id == self.classes[59] {
+            self.constraints.get_mut(handle.slot).map(|v| &mut v.owner)
+        } else if handle.class_id == self.classes[58] {
+            self.static_usables.get_mut(handle.slot).map(|v| &mut v.owner)
         } else if handle.class_id == self.classes[5] {
             self.usables.get_mut(handle.slot).map(|v| &mut v.owner)
-        } else if handle.class_id == self.classes[6] {
-            self.pickables.get_mut(handle.slot).map(|v| &mut v.owner)
+        } else if self.is_pickable_class(handle.class_id) {
+            self.pickable_mut(handle).map(|v| &mut v.owner)
         } else if handle.class_id == self.classes[7] {
             self.loots.get_mut(handle.slot).map(|v| &mut v.owner)
         } else if handle.class_id == self.classes[8] {
@@ -1556,6 +1648,8 @@ impl ComponentLifecycleWorld for PhysicsScene {
             self.projectiles.get_mut(handle.slot).map(|v| &mut v.owner)
         } else if handle.class_id == self.classes[14] {
             self.level_bodies.get_mut(handle.slot).map(|v| &mut v.owner)
+        } else if handle.class_id == self.classes[62] {
+            self.animated_bodies.get_mut(handle.slot).map(|v| &mut v.owner)
         } else if handle.class_id == self.classes[15] {
             self.animations.get_mut(handle.slot).map(|v| &mut v.owner)
         } else if handle.class_id == self.classes[16] {
@@ -1588,6 +1682,8 @@ impl ComponentLifecycleWorld for PhysicsScene {
             self.retargeters.get_mut(handle.slot).map(|v|&mut v.owner)
         } else if handle.class_id==self.classes[57] {
             self.fx_components.get_mut(handle.slot).map(|v|&mut v.owner)
+        } else if handle.class_id==self.classes[60] {
+            self.whale_oil_tanks.get_mut(handle.slot).map(|v|&mut v.owner)
         } else if self.is_ai_startup_class(handle.class_id) {
             self.ai_startup_owner_mut(handle)
         } else if self.is_crew_class(handle.class_id) {
@@ -1598,6 +1694,8 @@ impl ComponentLifecycleWorld for PhysicsScene {
             self.module_owner_mut(handle)
         } else if handle.class_id == self.classes[18] {
             self.damage_zones.get_mut(handle.slot).map(|v| &mut v.owner)
+        } else if handle.class_id == self.classes[63] {
+            self.flammables.get_mut(handle.slot).map(|v| &mut v.owner)
         } else {
             None
         };
@@ -1653,12 +1751,16 @@ impl ComponentLifecycleWorld for PhysicsScene {
                 level: &mut level,
             }
             .initialize(handle)
-        } else if handle.class_id == self.classes[6] {
+        } else if self.is_pickable_class(handle.class_id) {
+            let pool = if handle.class_id == self.classes[61] { &mut self.charm_pickables } else { &mut self.pickables };
             let target = &mut self.entities[entity];
-            self.pickables
-                .get_mut(handle.slot)
-                .ok_or("Pickable component absent")?
-                .initialize(&mut target.entity_flags, &mut target.entity_flags_d7);
+            let pickable = pool.get_mut(handle.slot).ok_or("Pickable component absent")?;
+            pickable.initialize(&mut target.entity_flags, &mut target.entity_flags_d7);
+            if pickable.definition.charm.as_ref().is_some_and(|charm| charm.fixed()) {
+                self.charm_assignments.push(crate::gameplay::pickable_component::CheckedComponent {
+                    handle, generation: pickable.owner.generation,
+                });
+            }
             Ok(())
         } else if handle.class_id == self.classes[3] {
             let pose = self.entities[entity].frame.pose;
@@ -1827,6 +1929,14 @@ impl ComponentLifecycleWorld for PhysicsScene {
             Ok(())
         } else {
             let priority = self.entities[entity_index].priority;
+            if handle.class_id == self.classes[61] {
+                let pickable = self.charm_pickables.get(handle.slot).ok_or("Bone charm Start payload absent")?;
+                if pickable.charm.is_none() && pickable.definition.charm.as_ref().is_some_and(|charm| !charm.fixed()) {
+                    self.charm_assignments.push(crate::gameplay::pickable_component::CheckedComponent {
+                        handle, generation: pickable.owner.generation,
+                    });
+                }
+            }
             let scheduled = crate::gameplay::component_state::prepare_admission(
                 &mut self.owner_mut(handle)?.flags,
                 u8::from(scheduling.priority < 8),
@@ -1838,10 +1948,14 @@ impl ComponentLifecycleWorld for PhysicsScene {
                     self.winds.schedule(handle.slot)?;
                 } else if handle.class_id == self.classes[3] {
                     self.actors.actors.schedule(handle.slot)?;
+                } else if handle.class_id == self.classes[59] {
+                    self.constraints.schedule(handle.slot)?;
+                } else if handle.class_id == self.classes[58] {
+                    self.static_usables.schedule(handle.slot)?;
                 } else if handle.class_id == self.classes[5] {
                     self.usables.schedule(handle.slot)?;
-                } else if handle.class_id == self.classes[6] {
-                    self.pickables.schedule(handle.slot)?;
+                } else if self.is_pickable_class(handle.class_id) {
+                    self.pickable_pool_mut(handle.class_id).schedule(handle.slot)?;
                 } else if handle.class_id == self.classes[7] {
                     self.loots.schedule(handle.slot)?;
                 } else if handle.class_id == self.classes[8] {
@@ -1856,6 +1970,8 @@ impl ComponentLifecycleWorld for PhysicsScene {
                     self.projectiles.schedule(handle.slot)?;
                 } else if handle.class_id == self.classes[14] {
                     self.level_bodies.schedule(handle.slot)?;
+                } else if handle.class_id == self.classes[62] {
+                    self.animated_bodies.schedule(handle.slot)?;
                 } else if handle.class_id == self.classes[15] {
                     self.animations.schedule(handle.slot)?;
                 } else if handle.class_id == self.classes[16] {
@@ -1898,8 +2014,12 @@ impl ComponentLifecycleWorld for PhysicsScene {
                     self.retargeters.schedule(handle.slot)?;
                 } else if handle.class_id==self.classes[57] {
                     self.fx_components.schedule(handle.slot)?;
+                } else if handle.class_id==self.classes[60] {
+                    self.whale_oil_tanks.schedule(handle.slot)?;
                 } else if handle.class_id == self.classes[18] {
                     self.damage_zones.schedule(handle.slot)?;
+                } else if handle.class_id == self.classes[63] {
+                    self.flammables.schedule(handle.slot)?;
                 } else {
                     return Err("scheduled physics component class is unsupported".into());
                 }

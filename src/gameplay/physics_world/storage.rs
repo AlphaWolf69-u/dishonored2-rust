@@ -32,6 +32,8 @@ mod body_policy;
 pub(crate) mod material_sources;
 pub(crate) mod collision_pairs;
 pub(crate) mod simulation;
+mod joints;
+pub(crate) use joints::{JointId,JointObservation};
 
 pub(crate) struct WorldStorage {
     pub info: WorldInfo,
@@ -72,6 +74,7 @@ pub(crate) struct WorldStorage {
     policy_progress: Option<body_policy::PolicyProgress>,
     activation_scratch: crate::gameplay::body_activation::BodyActivationController,
     simulation: simulation::SimulationScratch,
+    joint_owner: joints::JointOwner,
     simulation_busy: bool,
 }
 
@@ -313,9 +316,6 @@ impl WorldStorage {
             if crate::gameplay::shape_transform::matches_transform(body.transform, frame, f32::from_bits(0x3400_0000)) {
                 return Ok(false);
             }
-            if body.motion_id == 0 && body.broadphase_id != u32::MAX {
-                return Err("published static transform requires overlap activation ownership".into());
-            }
             if body.motion_id != 0 {
                 self.motions.get(body.motion_id).ok_or("body transform motion is missing")?;
             }
@@ -329,6 +329,8 @@ impl WorldStorage {
                 progress.step = if creation.world.bodies.get(id).ok_or("transformed body is missing")?.motion_id == 0 { 1 } else { 10 };
             }
             if progress.step == 1 {
+                // c85860 -> c88590 also handles a published static body.
+                // Its old and new bounds wake overlapping sleeping bodies.
                 let orientation = crate::assets::physworld::basis_quaternion([frame[0], frame[1], frame[2]]);
                 creation.world.update_motion_transform(id, Some(orientation), false, mode, creation.cells, creation.callbacks)?;
                 progress.step = 2;
@@ -458,6 +460,27 @@ impl WorldStorage {
         result.map(|()| true)
     }
 
+    /// c8e930 dispatches from the body's CURRENT motion-backed bit. Binding
+    /// can change a dormant component's mode before its first Start.
+    pub(crate) fn add_body_resumable<G: BodyCreationGeometry, E: PublicationEvents + BodyCreationCallbacks>(
+        &mut self, geometry: &mut G, events: &mut E, id: u32, activation: BodyActivation,
+    ) -> Result<(), String> {
+        //An accepted partial publication keeps its existing cursor; never
+        //select another branch while a callback is awaiting acknowledgement.
+        if self.static_addition.body().is_some() {
+            return self.add_static_body_resumable(geometry, events, id, activation);
+        }
+        if self.dynamic_addition.body().is_some() {
+            return self.add_dynamic_body_resumable(geometry, events, id, activation);
+        }
+        let motion_backed = self.bodies.get(id).ok_or("added body is missing")?.flags & 2 != 0;
+        if motion_backed {
+            self.add_dynamic_body_resumable(geometry, events, id, activation)
+        } else {
+            self.add_static_body_resumable(geometry, events, id, activation)
+        }
+    }
+
     pub(crate) fn add_static_body_resumable<G: BodyCreationGeometry, E: PublicationEvents + BodyCreationCallbacks>(
         &mut self, geometry: &mut G, events: &mut E, id: u32, activation: BodyActivation,
     ) -> Result<(), String> {
@@ -522,6 +545,9 @@ impl WorldStorage {
         if self.body_mode_progress.is_some() || !self.activation_scratch.is_idle() {
             return Err("body mode or activation update must finish before unpublication".into());
         }
+        //7164c0 numeric joint destruction is consolidated here before the
+        //same source Removed signal and before any endpoint body mutation.
+        if self.removal_scratch.is_idle(){self.retire_body_joints(geometry,events,ids)?;}
         let mut scratch = std::mem::take(&mut self.removal_scratch);
         let result = self.edit_bodies(geometry, events, |creation|
             creation.world.remove(ids, mode, &mut scratch, creation.callbacks));
@@ -572,6 +598,7 @@ impl WorldStorage {
                             bodies: &mut self.bodies, motions: &mut self.motions,
                             deactivation: &mut self.deactivation, broadphase: &mut self.broadphase,
                         }, &progress.ids)?;
+                        self.collision_pairs.retire_bodies(&progress.ids);
                         progress.phase = DestructionPhase::Resources;
                     }
                     DestructionPhase::Resources => {
@@ -624,6 +651,7 @@ impl WorldStorage {
     pub(crate) fn release_body_resources<G: BodyCreationGeometry>(
         &mut self, geometry: &mut G, id: u32,
     ) -> Result<(), String> {
+        self.validate_body_no_joint(id)?;
         let shape = self.bodies.get(id).ok_or("retired body is missing")?.shape;
         let mutable = geometry.is_mutable(shape)?;
         if mutable { self.registry.validate_body_removal(shape, id, geometry)?; }
@@ -632,7 +660,6 @@ impl WorldStorage {
             self.registry.remove_body(shape, id, geometry)?;
         }
         self.material_sources.remove(id);
-        self.collision_pairs.retire_body(id);
         Ok(())
     }
 
@@ -711,6 +738,7 @@ impl WorldStorage {
             constraint_heads: Vec::new(),
             constraints: Vec::new(),
             constraint_next: Vec::new(),
+            joint_owner: Default::default(),
             info,
         })
     }
@@ -988,6 +1016,7 @@ impl WorldStorage {
 
     /// Detach mutable-shape observers while the level's resources still live.
     pub fn release(&mut self, geometry: &mut impl BodyCreationGeometry) -> Result<(), String> {
+        self.validate_no_joints()?;
         self.registry.release(geometry)
     }
 

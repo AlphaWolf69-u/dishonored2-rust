@@ -401,6 +401,8 @@ pub struct Body {
     /// (arkAdditivesSettings +4..+9).
     pub additives: AnimBasicNode,
     pub additive_command: Option<AnimBasicCommand>,
+    pub hit_items: [Option<usize>; 4],
+    pub(super) hit_additive: Option<AnimBasicCommand>,
     pub jump_items: [Option<usize>; 6],
     pub lean: Lean,
     /// `m_leanLeftAnimAlias` / `m_leanUpAnimAlias` clips (paused leaves of
@@ -533,6 +535,8 @@ impl Body {
             slope_rotation: Mat3::IDENTITY,
             additives: AnimBasicNode::default(),
             additive_command: None,
+            hit_items: [None; 4],
+            hit_additive: None,
             jump_items: [None; 6],
             lean: Lean { limits: [1.0; 2], ..Lean::default() },
             lean_clips: [None; 2],
@@ -629,7 +633,8 @@ impl Body {
         // The IO entry keeps the last command posted since the tree's last
         // update (FUN_1406e1fe0 overwrites it).
         let posted: Vec<AdditiveCommand> = self.jump.commands.drain(..).collect();
-        let command = last_command(&posted, &self.jump_items).or(self.additive_command.take());
+        let hit = self.hit_additive.take();
+        let command = last_command(&posted, &self.jump_items).or(self.additive_command.take()).or(hit);
         self.additives.update(dt, command, &self.animations);
         self.follow_slope.update(&self.decl, dt, ground_normal, supported, midnight);
         self.slope_rotation = self.follow_slope.rotation(axis);
@@ -644,7 +649,7 @@ impl Body {
         let body_progress = self.body_node.progress;
         for arm in &mut self.arms {
             let rate = sync_rate(&self.decl, body_progress, body_duration, arm.loco.progress, arm.dominant_duration());
-            let command = last_command(&posted, &arm.jump_items);
+            let command = last_command(&posted, &arm.jump_items).or(hit);
             arm.update(dt, &body_stance, speed, angle, midnight, rate, command);
         }
         for side in 0..self.arms.len() {

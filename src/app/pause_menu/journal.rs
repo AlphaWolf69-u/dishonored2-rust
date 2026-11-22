@@ -132,7 +132,7 @@ pub struct Data<'w> {
     loading: Res<'w, super::super::loading_screen::Acquisition>,
     progress: Option<ResMut<'w, crate::gameplay::gameflow::State>>,
     requests: Option<ResMut<'w, readable_movie::ReadableRequests>>,
-    powers: Option<Res<'w, super::super::powers::Powers>>,
+    pub(super) powers: Option<Res<'w, super::super::powers::Powers>>,
 }
 impl Data<'_> {
     pub(super) fn tasks_notified(&mut self,ids:Vec<u32>){if let Some(progress)=self.progress.as_deref_mut(){for id in ids{progress.mark_task_notified(id);}}}

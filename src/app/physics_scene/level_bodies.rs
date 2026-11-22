@@ -20,6 +20,23 @@ pub(in crate::app) struct PreparedLevelBodies {
 }
 
 impl PhysicsScene {
+    pub(super) fn retire_level_bodies(&mut self, handle: ComponentHandle,
+        registry: &mut ComponentRegistry, events: &mut crate::gameplay::entity_events::EntityEvents,
+    ) -> Result<(), String> {
+        let shared = self.world.clone();
+        let mut guard = shared.write().map_err(|_| "physics world retirement lock poisoned")?;
+        let query = &mut *guard;
+        let scene = self;
+        scene_publication_events!(scene, registry, publication, events);
+        let pool = if handle.class_id == scene.classes[14] { &mut scene.level_bodies } else { &mut scene.animated_bodies };
+        let component = pool.get_mut(handle.slot).ok_or("retiring body batch absent")?;
+        component.retire(&mut query.storage, &mut query.geometry, &mut publication)?;
+        if let Some((placement, _)) = component.animation.take() {
+            scene.animated_collision.remove(&placement);
+        }
+        Ok(())
+    }
+
     ///7bf3e0 selects the graph through gameLocal's actual worldspawn pointer.
     ///Publish its existing managed generation, never an assumed entity name.
     pub(in crate::app) fn worldspawn_identity(&self,document:&entities::Document,
@@ -176,9 +193,10 @@ pub(super) struct PhysicsWorldComponent {
     /// 852100's +40 remap table, retained by each +10 collision-data owner.
     pub materials: Arc<[u16]>,
     pub bodies: Vec<u32>,
+    pub animation: Option<(usize, Arc<[crate::physworld::physics_system::RagdollEntry]>)>,
     shapes: Vec<usize>,
     creation: Vec<BodyInfo>,
-    created: usize,
+    initialized_bodies: usize,
     creation_entered: bool,
     creation_owner: Option<ComponentHandle>,
     registered: usize,
@@ -206,39 +224,31 @@ impl PhysicsWorldComponent {
         if creation.iter().any(|body| body.motion_type != 0) {
             return Err("level physworld contains a non-static body creation request".into());
         }
+        Ok(Self::from_creation(path, source, materials, creation))
+    }
+
+    pub(super) fn from_creation(path: String, source: Arc<ShapeSource>, materials: Vec<u16>, creation: Vec<BodyInfo>) -> Self {
         let count = creation.len();
-        Ok(Self {
+        Self {
             owner: Default::default(),
             source: Some(source),
             path,
             materials: materials.into(),
             bodies: Vec::with_capacity(count),
+            animation: None,
             shapes: Vec::with_capacity(count),
             creation,
-            created: 0,
+            initialized_bodies: 0,
             creation_entered: false,
             creation_owner: None,
             registered: 0,
             published: false,
             destroyed: false,
             retired_shapes: 0,
-        })
+        }
     }
-    pub(super) fn initialize<E: PublicationEvents + BodyCreationCallbacks>(
-        &mut self,
-        handle: ComponentHandle,
-        world: &mut WorldStorage,
-        geometry: &mut TriggerAssets,
-        events: &mut E,
-    ) -> Result<(), String> {
-        if self.destroyed {
-            return Err("level physics component is retired".into());
-        }
+    pub(super) fn register_shapes(&mut self, geometry: &mut TriggerAssets) -> Result<(), String> {
         let source = self.source.as_ref().ok_or("level physics source absent")?;
-        if self.creation_owner.is_some_and(|owner| owner != handle) {
-            return Err("level physics initialization belongs to another component".into());
-        }
-        self.creation_owner = Some(handle);
         // All fallible allocation happens before body admission. The cursor
         // keeps prior real IDs after callbacks fail, so retry never duplicates
         // a published body or its source reference.
@@ -253,29 +263,60 @@ impl PhysicsWorldComponent {
             self.shapes.push(shape);
             self.registered += 1;
         }
-        while self.created < self.creation.len() {
-            let mut info = self.creation[self.created].clone();
-            // 851760 -> 694c20 -> 18cc90: real PhysicsWorld component owner,
-            // never the static motion anchor or an artificial rigid component.
-            info.user_data = CollisionUserData { component: handle }.encode();
-            if !self.creation_entered {
-                world.begin_disabled_component_body(handle, self.owner.generation, &info)?;
-                self.creation_entered = true;
+        Ok(())
+    }
+
+    pub(super) fn reject_shapes(&mut self, geometry: &mut TriggerAssets) -> Result<(), String> {
+        if !self.bodies.is_empty() || self.creation_entered {
+            return Err("cannot reject prepared geometry after body creation".into());
+        }
+        for shape in self.shapes.drain(..) { geometry.retire_world_shape(shape)?; }
+        Ok(())
+    }
+
+    pub(super) fn initialize<E: PublicationEvents + BodyCreationCallbacks>(
+        &mut self,
+        handle: ComponentHandle,
+        world: &mut WorldStorage,
+        geometry: &mut TriggerAssets,
+        events: &mut E,
+    ) -> Result<(), String> {
+        if self.destroyed { return Err("level physics component is retired".into()); }
+        if self.creation_owner.is_some_and(|owner| owner != handle) {
+            return Err("level physics initialization belongs to another component".into());
+        }
+        self.creation_owner = Some(handle);
+        self.register_shapes(geometry)?;
+        while self.initialized_bodies < self.creation.len() {
+            let index = self.initialized_bodies;
+            if index == self.bodies.len() {
+                if !self.creation_entered {
+                    let mut info = self.creation[index].clone();
+                    info.user_data = CollisionUserData { component: handle }.encode();
+                    world.begin_disabled_component_body(handle, self.owner.generation, &info)?;
+                    self.creation_entered = true;
+                }
+                let body = world.resume_disabled_component_body(
+                    geometry,
+                    events,
+                    handle,
+                    self.owner.generation,
+                )?;
+                self.bodies.push(body);
+                self.creation_entered = false;
             }
-            let body = world.resume_disabled_component_body(
-                geometry,
-                events,
-                handle,
-                self.owner.generation,
-            )?;
-            self.bodies.push(body);
-            self.created += 1;
-            self.creation_entered = false;
-            //851760/694c20's +10 table belongs to this actual component;
-            //WorldStorage keeps the same Arc under full body generation.
-            world.register_body_materials(body, self.materials.clone())?;
+            // Keep the body recorded for rollback, and retry its registration
+            // before advancing if the material table could not be attached.
+            if !self.materials.is_empty() {
+                world.register_body_materials(self.bodies[index], self.materials.clone())?;
+            }
+            self.initialized_bodies += 1;
         }
         if !self.published {
+            if self.animation.is_some() && self.bodies.len() > 1 {
+                let source = self.source.as_ref().ok_or("animated body source absent")?;
+                world.register_system_collision_matrix(handle, &self.bodies, source);
+            }
             world.add_bodies(
                 geometry,
                 events,
@@ -312,6 +353,9 @@ impl PhysicsWorldComponent {
             // 852d60 -> c8f6b0 destroys bodies through actual observers, registry and
             // motion owners before their shape/resource references can leave.
             world.destroy_bodies(geometry, events, &self.bodies, 0)?;
+            if self.animation.is_some() && self.bodies.len() > 1 {
+                world.retire_system_collision_matrix(self.creation_owner.ok_or("animated body owner absent")?);
+            }
             self.destroyed = true;
             self.bodies.clear();
         }

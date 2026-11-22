@@ -25,6 +25,7 @@ enum Phase {
     Scale,
     Solve,
     ContactCallbacks,
+    ContactImpulses,
     TriggerEvents,
     DeferredContacts,
     ContactCommands,
@@ -40,6 +41,7 @@ struct Frame {
     solver: Option<SolverParameters>,
     cursor: usize,
     side_cursor: usize,
+    impact_stage: u8,
     velocity: Option<VelocityChange>,
 }
 struct VelocityChange {
@@ -66,6 +68,10 @@ impl PhysicsFrameDriver {
     pub(super) fn observe_world_support(&self, storage: &WorldStorage, body: u32) -> Option<crate::gameplay::physics_world::contacts::WorldSupportObservation> {
         if !self.is_idle() { return None; }
         self.contacts.observe_world_support(storage, body, self.completed?)
+    }
+    pub(super) fn observe_body_contact(&self,storage:&WorldStorage,body:u32)->Option<crate::gameplay::physics_world::contacts::BodyContactObservation>{
+        if !self.is_idle(){return None;}
+        self.contacts.observe_body_contact(storage,body,self.completed?)
     }
 
     pub(super) fn write_body_diagnostics(&self, storage: &WorldStorage, body: u32, report: &mut String) {
@@ -366,6 +372,7 @@ impl PhysicsScene {
                 solver: None,
                 cursor: 0,
                 side_cursor: 0,
+                impact_stage: 0,
                 velocity: None,
             });
         }
@@ -658,7 +665,9 @@ impl PhysicsScene {
                     if let Some(step) = frame.solver {
                         driver.last_solver = Some(step);
                     }
-                    frame.phase = Phase::TriggerEvents;
+                    frame.cursor = 0;
+                    frame.side_cursor = 0;
+                    frame.phase = Phase::ContactImpulses;
                 }
                 Phase::ContactCallbacks => {
                     let shared = self.world.clone();
@@ -687,6 +696,21 @@ impl PhysicsScene {
                         },
                     )?;
                     frame.phase = Phase::Solve;
+                }
+                Phase::ContactImpulses => {
+                    while let Some(contact) = driver.contacts.started_impulse(frame.cursor) {
+                        while frame.side_cursor < 2 {
+                            self.deliver_solved_rigid_impact(
+                                live, events, runtime, player, &contact, frame.side_cursor, &mut frame.impact_stage,
+                            )?;
+                            frame.impact_stage = 0;
+                            frame.side_cursor += 1;
+                        }
+                        frame.side_cursor = 0;
+                        frame.cursor += 1;
+                    }
+                    driver.contacts.finish_impulse_delivery();
+                    frame.phase = Phase::TriggerEvents;
                 }
                 Phase::TriggerEvents => {
                     //097bc0:094700 immediately follows completion of the
@@ -780,7 +804,9 @@ pub(in crate::app) fn update(
     player: Option<bevy::prelude::Res<super::super::player::PlayerState>>,
     wind: Option<bevy::prelude::Res<super::super::vegetation_wind::VegetationWind>>,
     world_wind: Option<bevy::prelude::Res<super::super::fog_scene::WorldWind>>,
+    profile: Option<bevy::prelude::Res<crate::frame_profile::CpuFrameProfile>>,
 ) {
+    let _span = profile.as_ref().map(|p| p.measure(crate::frame_profile::PHYSICS_FRAME));
     let Some(mut scene) = scene else {
         return;
     };

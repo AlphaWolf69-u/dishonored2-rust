@@ -1,5 +1,43 @@
 # Optimization opportunities
 
+## Havok particle collision candidates — 2026-11-21
+
+The optimized Blink arrival replay parked the main thread in Bevy's executor for one 37.88 ms wait. The worker that woke it spent 37 of 38 nearby CPU samples inside Havok particle simulation, including 21 in cached static collision. The host triangle grid rebuilt and sorted its immutable candidate list for every particle query, even when successive particles covered the same cells. The installed game performs separate leaf/contact evaluation (`140fc1370` / `140fe3360`), so the optimization shares the host's coarse list. Prediction before editing. The batch will rebuild once per run of identical cell ranges and preserve each query's exact AABB, owner and filter checks, ordered triangle keys and material results. The baseline's number of adjacent equal ranges predicts the exact number of removed gathers. Any timing reduction should appear in static particle candidate gathering and the affected PostUpdate worker.
+
+The debug Blink replay compared 4,069 candidate lists with zero mismatches. The 1920×1080 same-executable release comparison (`87e88001`, SHA256 `b8978c6dcf16fe04b18bef497c8b67771318e0db06963c0d35a1d3c933e67a09`) ran legacy/current/current/legacy, with normal level retirement in all four runs. Between cast preparation and arrival the two runs per arm made exactly 480 queries. Grid list rebuilds fell from 480 to 407, and gathering used 432,000,026 vs 404,818,083 thread cycles (6.29%). Rebuilds fall by more than cycles because each skipped list has its own cost and the aggregate includes the fixed cost of the observation path. The third PostUpdate after travel remained conspicuous, with 86.23/99.57 ms on the legacy arm and 80.37/95.35 ms on the batched arm. These four individual timings do not establish FPS or parity with the installed game.
+
+Next candidate, prediction before editing. The saved critical-thread trace contains 21 sort samples with the particle collision functions lower in the same stack. Reduce the triangle records sent to the sort by rejecting each cell entry against the exact collision bounds and active owner/filter on collection. This can cost more eligibility checks if the candidate occurs in several cells, and trades the batched arm's 15.2% skipped gathers for a much shorter sort. Both arms retain the same stage scratch buffer, exact ordered matching keys, Havok contact arithmetic, quad pairing and materials. Expected 25–40% fewer cycles in the two static collision passes for the arrival interval. Record raw entries and entries sorted for the same queries, and retain the change only after comparing the actual ordered results and measuring the complete static collision passes in the optimized executable.
+
+The development replay compared all 4,130 ordered hit lists with zero mismatches. The arrival interval sorted 3,940,759 of 5,984,255 raw triangle entries (65.85%). This establishes that only about a third of the raw entries can be culled in this case. The first model overestimated the opportunity because the control already avoids the adjacent gathers, and the candidate checks duplicate entries before deduplication. The optimized comparison times both entire static passes to include that cost.
+
+Rejected as a Blink optimization. The same optimized comparison executable (SHA256 `5114ed6f5cabd205f4eab984e6c707c879d98636a482f106229cbe2bad2b1fa6`) completed all four runs and retired normally. The pass used 1,060,088 vs 1,055,468 cycles per arrival query, with the two paired comparisons in opposite directions. Collection and ordering increased from 528,756 to 609,693 cycles per query (15.3%) even as its sort processed fewer entries. Repeating collection on adjacent cell ranges and checking duplicate keys before the sort offset the work removed. The development parity result stands. The early-filtering path has been removed from the candidate code.
+
+Ordered key-set candidate, prediction before editing. The heavy cast interval visits about 23,747 raw triangle entries per query. Each leaf key fits the immutable level-map index. Mark each occupied word once and emit keys by ascending group, word and bit, so duplicate entries and ordering require no sort over the full list. Small lists continue to use the existing sorter. Restore reuse across matching cell ranges and keep the exact owner, filter, AABB and narrowphase sequence. The representative 1,550,605-triangle level needs 196,864 bytes for the set if used. One retained set and worklist belong to the existing level FX pool, instead of retaining a worklist for every stage. Predict 20–35% fewer cycles within static collision during Blink's arrival interval, with no changes to the ordered leaf lists or GPU workload. Measure the full static passes against the faster measured control, compare key vectors on the same query inputs, and record capacity through the actual level owner.
+
+The development Blink replay verified 3,991 ordered key vectors with zero mismatches and exited through normal level retirement. It collected 26,030,399 raw keys across 3,312 rebuilds. The set ordered 2,539 rebuilds, and 113,220 keys used the ordinary sorter on the remaining short lists. The peak reported capacity of the one shared set and worklist was 1,662,208 bytes, excluding the comparison-only buffer. These are work and capacity observations from one replay.
+
+The 1920×1080 release sequence ran control, bit set, bit set, control in binary `BF3190D5665C6EAF0BD936E2022038A4DFC4191626F6843E210E070CCC4EC728`. All four Blink replays completed level retirement. Between cast preparation and arrival, the measured static collision passes used 1,292,694 thread cycles per query in the control (475 queries) and 557,904 with the bit set (490 queries), a 56.8% reduction. The reduction exceeded the prediction. The arrival interval supplied 15,739 raw keys per query in the control and 11,637 in the candidate, so pass totals include different work. The directly affected candidate-gather scope also fell from 41.17 to 9.25 cycles per raw key. Peak capacity of the shared scratch increased from 1,465,344 to 1,662,208 bytes. This counts one pooled scratch allocation in both arms. The third frame after travel showed 97.78 and 109.30 ms in PostUpdate in the control, and 72.82 and 65.53 ms with the bit set. The hitch remains. Evidence is `dh2-particle-order-release-{current-a,bitmap-b,bitmap-c,current-d}.log` in the Windows temporary directory. These timings describe the measured replay and do not establish whole-frame performance parity.
+
+## Ocean CPU readback publication — 2026-11-21
+
+Prediction before editing. `HeadQueries::record` will remove four completed-ring clones per ocean frame. Each nonempty clone allocates and copies 16 bytes per stored sample, even when that ring has no new result. The replacement copies only the GPU-mapped sample prefix into the existing shared CPU ring when its actual result completes, keeping the previous tail. This removes 64 KiB of reserved private CPU ring capacity per active ocean renderer. Expect lower CPU cycles inside ocean result publication when any completed ring is nonempty. The four GPU buffers, submission count, waits, sample values, and simulation receipt order should match the control.
+
+The same debug executable completed 447 and 442 GPU readbacks in the two 640×360 waterfront replays. Completed-ring clones fell from 45,568 samples (729,088 bytes) to zero. The measured readback and publication scope averaged 17,505 and 10,367 thread cycles per observed frame. The 1920×1080 release comparison completed 597 actual readbacks per arm over 600 frames. Sample clones fell from 61,168 (978,688 bytes) to zero, and the measured scope went from 9,432,570 to 5,328,540 thread cycles (43.51%). Both release runs retired the session normally.
+
+## Hidden runtime model visibility — 2026-11-21
+
+Prediction before measurement. `WorldModels::publish_poses` will issue zero view queries for hidden models. The removed query count should equal the number of admitted hidden models in the measured frames. Move and Show still consume current transforms. Hidden models contribute zero visible draws and zero texture area requests under both policies. Pose and draw publication remain on the existing owners. The cost reduction should appear in the measured visibility loop, with no claimed change to view fidelity, GPU passes or pose work.
+
+The same debug executable issued 2,113 and 30 runtime model queries per frame on the 640×360 waterfront replay, with zero accepted runtime models per frame in both arms. The measured loop averaged 4,497,867 and 3,920,659 thread cycles per frame over 370 and 365 frames. The 1920×1080 release comparison repeated those per-frame counts over 400 frames in each arm and used 1,311,086,068 and 1,097,413,625 thread cycles (16.30%) in the same scope.
+
+Both release comparisons used `3b122d04` (`886C05339CC60172FD8E0784ECE742CF9E0B370CD1FE53CAD1E88B8AFBD449E0`), Edge of the World, and the same waterfront route. Perf figures describe the measured scopes. The visible count covers runtime models in that loop.
+
+## Blink arrival timing — 2026-11-21
+
+In the 640×360 production debug replay, the last travelling frame and the third frame afterward took 69.66 and 143.44 ms in the main schedule. The existing physics scope rose 5.43 ms and the render scope 5.98 ms. The player update took under 0.4 ms in both frames. The saved November 19 instruction capture also found predominantly waiting main-thread samples before recharge. A second debug replay measured 3.47→3.42 ms for HUD receive wait and 4.29→3.22 ms for main-view Tome jobs across a 66.95→149.60 ms main-schedule change. The profiler also records each main schedule's wall time to locate the remaining gap.
+
+The 1920×1080 release replay measured the main schedule at 52.02→93.77 ms and PostUpdate at 46.53→87.70 ms at the same transition. The physics scope fell from 21.43 to 17.67 ms. The observed spike is inside PostUpdate. The affected replay completed normal level retirement.
+
 ## Global caster immutable plane validation — 2026-11-18
 
 Prediction before implementation: **7.5% fewer thread cycles in GlobalShadowCasterScratch::gather**, expected range5–10%. The existing passive trace assigns115.24 aggregate CPU ms/s to that function;8.64 CPU ms/s is a model, not an achieved saving or frame-time claim. Investigate a result outside5.25–9.75% before accepting; zero gain requires rejection. The gather already validates every initial active-index list and constructs every reduced list from0..plane_count. Only this proven domain can bypass repeated index validation; public/main-view validation, exact MINPS arithmetic, bounds, NaNs, ordered IDs and cascade masks remain unchanged. No camera/depth cache policy changes.
@@ -2730,3 +2768,317 @@ GPU work remains pending. No second persistent cache or extra draw/pass exists.
 Root validation must match the same-run future-layout preload receipt against
 actual visible source/key/layout, compare first-use creation times, startup
 duration/memory and unchanged output/retirement. No FPS improvement is inferred.
+
+### Local shadow source certificates — 2026-11-19
+
+Prediction before validation: changed or withdrawn static model sources will
+stop reusing stale local atlas pixels; unchanged sources keep their allocation.
+The check borrows the already-collected per-light side roster, uses palette
+weak identity, compares the exact published rigid affine matrix and existing
+runtime surface inputs. It allocates no per-frame comparison vector and copies
+no skeleton pose. Each retained cache input owns one optional Weak pointer and
+64 bytes of rigid matrix per existing model record; replacement releases those
+certificates with the same cache entry. No startup, frame-time or FPS benefit
+is claimed; actual root validation must cover pose changes, Hide/removal,
+unchanged allocation reuse, GPU completion and shutdown.
+
+Opened-owner opportunity retained: publish_local_shadow_draws constructs an
+uncached LocalStaticInputs (including runtime surface clones) before selecting
+an existing cached entry. That existing settled-frame construction could be
+deferred to the uncached branch after measuring it; this repair does not claim
+or introduce a resource/performance improvement there.
+
+### Canonical passive constraint admission — 2026-11-19
+
+Prediction before validation: previously unowned supported passive declarations
+add joint rows to existing bodies; controlled assembly admission and all body,
+shape, model and texture counts stay unchanged. No CPU/FPS improvement is
+claimed for adding missing physics behavior. Immutable per-declaration Arcs
+are shared during setup, while generic fields, endpoint-name sets and actual
+legacy-owner names are released after preparation. The settled admission path
+checks one pending flag; only unfinished real Start work scans the typed pool.
+Solver rows/history and partial callback cursors belong to the shared world
+until genuine removal acknowledgements complete. The observer borrows state
+only under the explicit action selector and retains no normal-frame history.
+
+Opened-owner opportunity: the legacy machinery recipe planner still initially
+projects all constraints before choosing its controlled graph, and typed
+passive acquisition must project the remaining actual declarations. Excluding
+confirmed legacy owners before typed resolution avoids decoding those twice,
+but the old temporary numeric projection of unowned entries could eventually
+be shared through the canonical declaration owner. This remains setup-only
+work and requires a measured source-parity refactor; no new permanent cache or
+performance claim is introduced to avoid it.
+
+WhaleOilTank admission prediction (2026-11-19). Newly admitted tank components
+retain one compact runtime plus shared typed declarations and canonical pusher
+prototype leases; they add the authored pusher draws. Expect startup/model
+residency cost for those genuinely required resources and bounded work while a
+real damage timer or ejection callback is pending. The normal update checks one
+scene dirty flag and performs no tank roster walk once settled. The pending
+walk is restricted to this component pool, never the level's entity list; it
+does not decode resources, sample RNG, or allocate a frame history. Shared
+window-tag metadata is resolved with the same Observable declaration owner.
+No CPU/RAM/FPS improvement is claimed or measured. Future named material
+parameter publication must reuse the canonical renderer override owner; do
+not introduce a per-tank material cache to hide that documented gap.
+
+Crash repair prediction (2026-11-19): rotation-limit measurement adds the
+source's one face scan when a polytope attaches to a motion; box/sphere angles
+are constants and compound flag4 skips the operation. It borrows already
+resident face metadata, allocates nothing and adds no per-frame scan/cache.
+Released placed chunks register one canonical clock record on actual demand,
+preserving the existing record when present and retiring it with the actor.
+Expect the two former abort paths to complete; no frame-time improvement or
+RAM reduction is claimed. Verification should exercise real bolt pickup,
+nest-fragment activation and speaker-support release, followed by normal exit,
+without unrelated whole-CPU benchmarks.
+
+
+Managed shader-clock name lookup (2026-11-19): prediction before editing was to remove N case-insensitive placement comparisons for each changed runtime/arm model selector, using its existing render owner first. Unchanged clock publications were already skipped. An optimized standalone CPU measurement over 8,419 installed EotW entity names (not expanded runtime placements), 10,000 calls per round/five rounds, measured median name-selection cost 5.232 us before and 0.0375 us after; duplicated lists of 16,838/33,676 entries measured 10.692/22.225 us before and 0.0379/0.0378 us after. ECS/resource lookups are excluded. Runtime actor output matched and the unchanged placed path matched for every input name. Source/measurement: ignored analysis/gameplay-repair-20261116/model-key-lookup-cost-20261119.{rs,txt}; audit: blink-endpoint-timespace-audit-20261119.md. This small lookup reduction does not explain or establish an endpoint-stall fix. Saved cast samples were predominantly waits, with unresolved/inlined IP limitations and no original Blink timing baseline. Preserve native unchanged-selector subtree traversal. Further profile-driven work should measure the real transition stage and worker dependency, rather than remove source-required traversal or invent a freeze bypass.
+# Heart owner scope churn — 2026-11-21
+
+Rejected experiment. Replacing the explicit `Hearts` remove/reinsert with `World::resource_scope` preserved behavior but still uses Bevy's resource removal internally. The follow-up release trace retained substantial `World::remove_resource_by_id` cost, so the change was reverted. A future fix needs a staged world-action queue or an interior owner without ECS resource moves.
+
+# Idle equipment admission handoff — 2026-11-21
+
+Prediction before implementation. `app::equipment_admission::advance` removed `PlayerActions`, `PlayerState`, and `DiscoveredDocuments` on every frame, including steady state with no queued admission, selection, potion, or retirement work. The new predicate returns before that handoff when both owners are idle. The affected cost should appear in Bevy resource removal and insertion, with no change to accepted equipment work or rendering. The current trace shows 882.50 ms/s in `World::remove_resource_by_id`, so idle frames should lose that repeated cost.
+
+# Idle equipment callback publication — 2026-11-22
+
+Prediction before implementation. `app::equipment_admission::publish_callbacks` removed `PlayerActions`, `PlayerState`, `DiscoveredDocuments`, and `Powers` on every frame to drain an equipment callback queue that is empty during ordinary walking. Exposing a read-only pending bit on the player should avoid all four resource moves on idle frames. The affected cost should be visible as fewer `World::remove_resource_by_id` samples, with no change to callback ordering or accepted equipment state.
+
+# Runtime prototype retirement sweep — 2026-11-22
+
+Prediction before implementation. `runtime_entities::advance` checked each prototype against the complete actor table, producing a prototype-count by actor-count scan every frame. A retained set of prototype keys referenced by actors changes this to one actor pass plus one prototype pass. Retirement eligibility and resource release stay identical. The affected CPU cost should appear inside the physics/runtime-entity update, with no extra per-frame allocation after the set reaches its level capacity.
+
+# Idle runtime-entity handoff — 2026-11-22
+
+Prediction before implementation. The runtime-entity system removed and reinserted its owner every frame even when no dependency task, prototype queue, placed startup plan, or rollback was pending. A read-only pending-work predicate should skip that handoff and the no-op placed startup calls during steady walking. Dynamic construction, placed admission, and rollback still enter the existing path whenever their queues or retirement conditions are present.
+
+# Idle AI-world creation handoff — 2026-11-22
+
+Prediction before implementation. `ai_world::creation::update` removed and reinserted its owner after the authored AI world had reached `ready`, even though its `advance` function immediately returned. Reusing the existing `startup_pending` condition should remove that steady-state resource move without changing creation, closure, or retry behavior.
+
+# Idle entity-message pump — 2026-11-22
+
+Prediction before implementation. `entity_messages::finish_accepted` removed the event registry and three receiver owners on every scheduled call, including the second call after the first pump had drained the queue. A read-only check of the existing event and inventory notification queues should skip both handoffs when no message can be delivered. Queued component, damage, power, and inventory messages still enter the existing pump unchanged.
+
+# Idle animation-effect handoff — 2026-11-22
+
+Prediction before implementation. The animation-effect capture and preparation chain removed its owner multiple times per frame after the authored revision was ready and the player had no animation-effect receipts. Reusing the existing readiness predicate plus a read-only receipt check should skip those resource moves in steady walking while preserving revision changes and accepted effect delivery.
+
+# Idle world-model admission — 2026-11-22
+
+Prediction before implementation. `world_models::advance_after_materials` removed its owner and ran the prototype cleanup sweep every frame, although the level’s entries were already published and no upload or retirement was pending. A read-only admission predicate should skip that handoff and prune call in steady state while retaining unpublished entries, upload completion, and prototype retirement work.
+
+# Idle Dark Vision update — 2026-11-22
+
+Prediction before implementation. `dark_vision::update` removed and reinserted the Dark Vision owner every frame while its authored state was `Stopped`, with no pending sound or diagnostic start. A stopped-state guard should remove that resource handoff while preserving pending start/stop transitions and the running effect update.
+
+# Idle script-spawner handoff — 2026-11-22
+
+Prediction before implementation. `script_spawner::update` removed and reinserted its owner every frame after the mailbox was idle and no accepted spawn remained. Reusing the existing pending-work predicate should skip that handoff while preserving mailbox completion and asynchronous definition admission.
+
+# Idle melee contact handoff — 2026-11-22
+
+Prediction before implementation. `melee::update` and its accepted-delivery drain removed the melee owner every frame after all queries, deliveries, FX tails, and entry admissions were settled. A read-only pending-work predicate should skip both handoffs in ordinary walking while preserving query resolution, contact FX, and retirement tails.
+
+# Idle gameplay-FX preparation — 2026-11-22
+
+Prediction before implementation. `fx_gameplay::prepare` removed its owner and walked every source entry each frame even when the immutable world-effect snapshot was unchanged and all entries were ready. A snapshot/readiness predicate should skip that work in steady state while retaining source changes, expired leases, and unfinished admissions.
+
+# Idle throwable publication — 2026-11-22
+
+Prediction before implementation. `weapon_throwing::publish` removed its owner every frame even when the player had no throwable effect receipts and no queued delivery or retirement. A read-only receipt/retirement check should skip that handoff while leaving the per-frame authored throw-source preparation unchanged.
+
+# Idle grenade-cooking HUD — 2026-11-22
+
+Prediction before implementation. The grenade-cooking HUD owner removed and reinserted itself every frame after its definition was initialized, no resource admission was requested, and no grenade was cooking. A read-only HUD/player-state check should skip that handoff while retaining first admission and active cooking updates.
+
+# Flash UI timing flag lookup — 2026-11-22
+
+Prediction before implementation. The Flash UI scope queried `DH2_DEBUG_PAUSE_TIMING` through the process environment for every rendered UI pass. A `OnceLock` preserves the same opt-in diagnostic behavior while removing repeated environment parsing and temporary option construction from the UI hot path. The affected cost should appear in `flash_ui::debug_timing::Scope` CPU samples.
+
+# Wind trigger hull reuse — 2026-11-22
+
+Prediction before implementation. `MachineryBody::update_wind_triggers` rebuilt nested transformed hull vectors for every wind body on every physics frame. Reusing a per-body buffer with the authored hull topology should remove those allocations and copies while leaving the trigger-touch geometry and enter/exit ordering unchanged. The affected cost should appear in `machinery_world::update_wind_triggers` samples and heap allocation samples.
+
+# Wind trigger overlap cache — 2026-11-22
+
+Prediction before implementation. Wind-trigger overlap recomputed convex distances for sleeping bodies whose pose and trigger activation state had not changed. Retaining the last body pose and a signature of the manager’s started/priority flags should skip unchanged overlap tests while invalidating on movement or trigger-state changes. The affected cost should appear in `trigger_volume::convex_distance` samples.
+
+# Idle machinery solver — 2026-11-22
+
+Prediction before implementation. `MachineryWorld::step` built solver velocities and constraint rows every physics frame even when no dynamic body was active. Returning before solver setup in that state should preserve motor/activation behavior because those callbacks run immediately before the step and active bodies still use the existing solver.
+
+Validation. The matched release replay `collision-1792344424409.txt` improved
+from 45.6 FPS with 22.055 ms p50 to 55.8 FPS with 17.912 ms p50. The view,
+1920×1080 viewport, 40-second warmup, and 25-second measured interval were
+identical. The remaining gap to the verified pre-feature 94.7 FPS baseline is
+still under investigation.
+
+# Idle animation callback handoff — 2026-11-22
+
+Prediction before implementation. `player_animation_events::update` removed and
+reinserted its callback owner every frame after the player event queue and the
+owner's staging and delivery queues were empty. A read-only pending check should
+avoid that ECS resource handoff in steady walking while preserving callback
+capture and delivery whenever a new animation event or retained delivery exists.
+The affected CPU time should appear in `World::remove_resource_by_id` and the
+animation callback update path, with no change to event ordering or retirement.
+
+# Idle Flash movie poll handoff — 2026-11-22
+
+Prediction before implementation. The world Flash-surface poll removed and
+reinserted its movie owner on every frame even when the level had admitted no
+movie generation. The existing entry count now gates that borrow. A worker
+event can only be valid for an admitted entry, so the active-generation poll
+and unload ordering are unchanged. The affected cost should appear in the
+Flash movie poll and ECS resource removal samples on levels without movies,
+with no change to active movie output.
+
+# Idle player audio and FX admission checks — 2026-11-22
+
+Prediction before implementation. The gameplay batch called player animation
+audio, breath audio, and persistent player-FX admission through nested resource
+scopes every frame after their revisions and reservations were ready. Existing
+revision, readiness, and closed flags now bypass those scopes in the settled
+state. New revisions, unfinished reservations, and retirement handoffs still
+enter the original preparation path. The affected CPU time should appear in
+the player action preparation and audio admission functions, with no change to
+sound ownership or effect activation.
+
+# Idle traversal-power service handoff — 2026-11-22
+
+Prediction before implementation. `power_execution::before_frame` removed and
+reinserted `ClockRuntime`, `EntityEvents`, and `PlayerActions` on every frame
+even when Blink and Far Reach had no motion, release tail, or retirement work.
+The new predicate distinguishes an admitted family from an active family. The
+power-time and admission update still runs every frame, while traversal service
+continues for active, released, or retiring owners. The affected CPU time should
+appear in the power execution and ECS resource-removal samples without changing
+aiming or traversal callbacks.
+
+# Idle power post-frame handoff — 2026-11-22
+
+Prediction before implementation. `power_execution::after_frame` removed and
+reinserted `PlayerState`, `ClockRuntime`, and `EntityEvents` every frame even
+when no power cast, traversal motion, windblast instance, Bend Time state,
+potion result, or player damage event was pending. Existing runtime queues and
+activity flags now gate that handoff. The normal power admission update and
+damage queue remain active through their own paths, while every accepted cast,
+tail, and callback still enters the original post-frame sequence. The affected
+CPU time should appear in power execution and ECS resource-removal samples.
+
+Validation. In the matched hidden debug replay, Update fell from 2.929 ms to
+2.888 ms and PostUpdate from 20.528 ms to 20.355 ms. The measured FPS changed
+from 40.6 to 40.9 with the same 20-second warmup and 25-second capture. The
+change is retained as a scoped idle-handoff reduction, not as the explanation
+for the remaining frame-time gap.
+
+# Settled runtime animation scan — 2026-11-22
+
+Prediction before implementation. The runtime animation update scanned every
+running AnimBase and entered `sample()` even when its node was settled, clean,
+and had no pending command. The update now skips exactly that no-op state,
+matching `sample()`'s existing early return while retaining dirty poses,
+pending commands, active clips, and sound-crossing delivery. The affected CPU
+time should appear in `physics_scene::runtime_animation::update` and the
+PostUpdate schedule, with unchanged animation output.
+
+Validation. In the matched hidden debug replay, Physics fell from 1.331 ms to
+0.774 ms and PostUpdate from 20.355 ms to 19.396 ms. FPS rose from 40.9 to
+42.8 with the same 20-second warmup and 25-second capture. The reduction is in
+the expected runtime-animation and PostUpdate paths.
+
+# Idle delayed-entity function pump — 2026-11-22
+
+Prediction before implementation. The delayed entity-function system entered a
+clock lookup and mutable resource scope every PostUpdate frame even when its
+FIFO was empty. The existing pending queue now gates that work, while every
+scheduled activation, removal, retry, and damage callback still follows the
+same clock and ordering path. The affected CPU time should appear in
+`entity_functions::update` and PostUpdate, with no change to queued callbacks.
+
+# Idle explosion resource pump — 2026-11-22
+
+Prediction before implementation. The PreUpdate explosion pump entered its
+mutable owner scope every frame even when no material task, retiring task, or
+active effect ticket existed. The existing owner queues now gate that scope,
+while every pending preparation and retirement still uses the same pump. The
+affected CPU time should appear in `explosions::pump_effects` and the PreUpdate
+schedule, with no change to contact or explosion effects.
+
+# Idle contact-sound handoff — 2026-11-22
+
+Prediction before implementation. The contact-sound owner entered a mutable
+resource scope every frame to drain an empty message channel and recheck an
+unchanged ground demand. The existing message, pending, dirty, and scope-count
+state now gates that work. New contact messages and ground-source changes still
+enter the same preparation and playback path. The affected CPU time should
+appear in `audio::contacts::update` and the PostUpdate schedule, with no change
+to contact sound ordering.
+
+Validation. The combined delayed-entity, explosion-pump, and contact-sound
+gates reduced the matched hidden debug replay from 19.396 ms to 19.167 ms in
+PostUpdate and from 0.774 ms to 0.717 ms in the physics phase. FPS rose from
+42.8 to 43.3 with the same warmup and measured interval. The small gain is
+retained because each gate removes an idle owner handoff without changing a
+queued callback path.
+
+# Aggregate release validation — 2026-11-22
+
+The exact fixed-6 release replay improved from 55.8 FPS with 17.912 ms p50
+after the machinery solver gate to 59.1 FPS with 16.987 ms p50 after the
+settled-animation and idle-handoff changes. The verified pre-feature replay is
+94.7 FPS with 9.924 ms p50 under the same 1920×1080, 40-second warmup, and
+25-second measured interval. The remaining gap is still open and requires
+further scoped profiling.
+
+# Rejected idle-handoff experiments — 2026-11-22
+
+The entity-removal queue gate was reverted after the matched debug replay held
+PostUpdate at 19.167→19.155 ms and fell from 43.3 to 43.2 FPS. The equipment
+selection gate was reverted after Update stayed at 2.787→2.780 ms with no FPS
+change. The ranged-preparation resource-scope refactor was reverted after
+Update fell to 2.755 ms but PostUpdate rose to 19.376 ms and FPS fell from
+43.3 to 42.9. None of these changes remains in the rewrite.
+
+# Reuse FX-event start scratch — 2026-11-22
+
+The preceding Havok body-index scratch variant was rejected. In the matched
+hidden debug replay it produced 42.9 FPS versus 43.3 FPS for the retained
+idle-pump build, with physics at 0.718 versus 0.717 ms and PostUpdate at
+19.314 versus 19.167 ms. The body list was restored to its original lifetime.
+
+The FX-event scratch variant was also rejected. The matched debug replay fell
+to 42.7 FPS, with physics at 0.726 ms and PostUpdate at 19.454 ms versus the
+retained 43.3 FPS, 0.717 ms, and 19.167 ms. The per-event temporary vector is
+restored because the shared scratch changed the measured update path without a
+scoped gain.
+
+# Idle projectile update gate — rejected 2026-11-22
+
+The producer-owned active flag variant was reverted after the matched hidden
+debug replay fell to 38.8 FPS from the retained 43.3 FPS. Physics rose from
+0.717 to 0.806 ms and PostUpdate from 19.167 to 21.185 ms. The original
+per-frame projectile scan remains because this gate did not produce a reliable
+scoped gain in the fixed view.
+
+# Skip visibility queries for hidden world models — 2026-11-22
+
+Prediction before implementation. `WorldModels::observe_visibility` asks
+Bevy for every prepared surface of every dynamic model, then overwrites the
+result with `render.hidden` when the model admission is already invisible.
+Checking the existing `visible` flag first should remove those surface scans
+while preserving the same false visibility state and recomputing immediately
+when an entry becomes visible. The affected cost should appear in
+`world_models::observe_visibility` and the PostUpdate schedule, with unchanged
+visible model counts and draw publication.
+
+Validation. In the matched hidden debug replay, the scoped function fell from
+0.729 ms to 0.015 ms per frame, a 97.9% reduction, while the visible count
+stayed 44/148806. PostUpdate measured 17.534 ms and physics 0.681 ms after the
+change, compared with 19.167 ms and 0.717 ms in the retained idle-pump build.
+The temporary instrumentation was removed after this measurement.

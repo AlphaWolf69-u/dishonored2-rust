@@ -6,6 +6,9 @@ use crate::gameplay::{
     entity_lifetime::{EntityId, LiveEntities},
 };
 use bevy::prelude::*;
+#[path = "destruction_timing.rs"]
+mod timing;
+pub(super) use timing::{measure, Owner as TimingOwner};
 
 #[derive(Resource, Default)]
 pub(super) struct Breakables {
@@ -100,6 +103,20 @@ pub(super) fn update(world: &mut World) -> Result<(), String> {
         }
         while let Some((handle, generation, effect)) = world.resource::<super::physics_scene::PhysicsScene>()
             .pending_breakable_effect().map(|(handle, generation, effect)| (handle, generation, effect.clone())) {
+            let phase = match &effect {
+                Effect::HideAndDetachChildren { .. } => "breakable_hide_detach",
+                Effect::StopOwnerRigid { .. } => "breakable_stop_rigid",
+                Effect::SpawnFx { .. } => "breakable_request_fx",
+                Effect::ReleaseChunk { .. } => "breakable_release_chunk_dispatch",
+                Effect::ChunkImpulse { .. } => "breakable_chunk_impulse",
+                Effect::KeepBindInfo { .. } => "breakable_keep_binding",
+                Effect::Damage { .. } => "breakable_delayed_damage",
+                Effect::SoundOcclusion { .. } => "breakable_sound_occlusion",
+                Effect::BrokenCallback { .. } => "breakable_graph_callback",
+                Effect::BrokenMessage { .. } => "breakable_message",
+                Effect::Remove { .. } | Effect::RemoveOrGhost { .. } => "breakable_remove_request",
+            };
+            let _timing = measure(phase, TimingOwner::Component { handle, generation });
             match effect {
                 Effect::HideAndDetachChildren { owner: id, culprit } => {
                     //7ed000 snapshots actual bound children. Each unbind removes
@@ -116,6 +133,9 @@ pub(super) fn update(world: &mut World) -> Result<(), String> {
                         super::model_motion::set_entity_visible(world, &live, id, false)?;
                         world.resource_mut::<super::physics_scene::PhysicsScene>().breakable_hidden(&live, id, true)
                     })?;
+                    if let Some(mut machinery) = world.get_resource_mut::<super::machinery::AmbientMachinery>() {
+                        machinery.retire_breakable(id);
+                    }
                 }
                 Effect::StopOwnerRigid { owner: id } => {
                     world.resource_scope(|world, mut scene: Mut<super::physics_scene::PhysicsScene>| {
@@ -123,6 +143,15 @@ pub(super) fn update(world: &mut World) -> Result<(), String> {
                             scene.breakable_stop_rigid(&mut live, &mut world.resource_mut::<EntityEvents>(), id)
                         })
                     })?;
+                    // Withdraw the placed collision snapshot when StopRigid is
+                    // accepted, before SpawnFx publishes debris against it.
+                    if world.contains_resource::<super::NavigationWorld>() {
+                        world.resource_scope(|world, mut navigation: Mut<super::NavigationWorld>| {
+                            if let Some((name, _)) = world.resource::<LiveEntities>().get(id) {
+                                navigation.0.set_owner_active(name, false);
+                            }
+                        });
+                    }
                 }
                 Effect::Remove { entity, delay } => super::entity_functions::enqueue_removal(world, entity, delay)?,
                 Effect::RemoveOrGhost { entity, delay } => super::entity_functions::enqueue_remove_or_ghost(world, entity, delay)?,
@@ -140,9 +169,17 @@ pub(super) fn update(world: &mut World) -> Result<(), String> {
                         world.resource_scope(|world, mut scene: Mut<super::physics_scene::PhysicsScene>| {
                             child_instigator(world, &mut scene, &live, entity, culprit)
                         })?;
-                        super::model_motion::set_entity_visible(world, &live, entity, true)
+                        let frame = world.resource::<super::physics_scene::PhysicsScene>()
+                            .published_entity_frame(&live, entity)?.pose;
+                        // 7ee0e0 publishes the inherited transform before showing the chunk.
+                        if super::world_models::frame(world, entity).is_some() {
+                            super::world_models::update(world, entity, frame, true)
+                        } else {
+                            super::model_motion::set_entity_visible(world, &live, entity, true)
+                        }
                     })?;
                     super::projected_decals::copy_parent_projection_contexts(world, id, entity)?;
+                    super::gameplay_action_diagnostics::destruction::speaker_chunk_released(world, id, entity);
                 }
                 Effect::ChunkImpulse { entity, point, direction, scale, falloff } => {
                     //7ee0e0 queries878230 only for positive falloff and never
@@ -210,7 +247,9 @@ pub(super) fn update(world: &mut World) -> Result<(), String> {
                         })?;
                     }
                 }
-                Effect::BrokenMessage { owner: id } => world.resource_mut::<EntityEvents>().post(Event { id: 0xa1, target: None, payload: Payload::Entity(id) }),
+                // 810210 resolves the message entity. The Openable blocker
+                // callback (74b390) subscribes to A1 on that same entity.
+                Effect::BrokenMessage { owner: id } => world.resource_mut::<EntityEvents>().post(Event { id: 0xa1, target: Some(id), payload: Payload::Entity(id) }),
             }
             world.resource_mut::<super::physics_scene::PhysicsScene>().acknowledge_breakable_effect(handle, generation)?;
         }
@@ -219,7 +258,7 @@ pub(super) fn update(world: &mut World) -> Result<(), String> {
 }
 
 fn child_instigator(
-    world: &World,
+    world: &mut World,
     scene: &mut super::physics_scene::PhysicsScene,
     live: &LiveEntities,
     child: EntityId,
@@ -235,7 +274,11 @@ fn child_instigator(
     if !scene.breakable_has_rigid(child)? {
         return Ok(());
     }
-    let clock = world.resource::<crate::gameplay::game_clock_runtime::ClockRuntime>();
+    let mut clock = world.resource_mut::<crate::gameplay::game_clock_runtime::ClockRuntime>();
+    //Placed prebuilt chunks use the same lazy874c50 clock admission as other
+    //placed actors.80e9c0 synchronization intentionally does nothing outside
+    //bent time, so it cannot be the prerequisite for7278e0's timestamp read.
+    super::time_sync::register_entity_time(scene,live,&mut clock,child)?;
     scene.set_rigid_instigator(
         live,
         child,

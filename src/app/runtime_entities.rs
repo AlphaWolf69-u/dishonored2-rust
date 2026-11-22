@@ -21,6 +21,7 @@ use std::{
 
 mod placed;
 mod openables;
+mod whale_oil_tanks;
 pub(super) mod actor_class;
 pub(in crate::app) use placed::SoundVolume as PreparedSoundVolume;
 pub(in crate::app) use placed::{Child as PreparedBreakableChild, Prepared as PreparedBreakable};
@@ -142,13 +143,28 @@ pub(super) struct RuntimeEntities {
     queue: VecDeque<PrototypeKey>,
     pending: Option<Pending>,
     actors: HashMap<EntityId, Actor>,
+    active_prototypes: HashSet<PrototypeKey>,
     cancelled: Arc<AtomicBool>,
     active_retirement: Option<EntityId>,
     placed_pending: VecDeque<PreparedBreakable>,
     placed_sound_volumes: VecDeque<PreparedSoundVolume>,
     placed_openables: Vec<super::physics_scene::openable::Prepared>,
+    placed_whale_oil_tanks:Vec<super::physics_scene::whale_oil_tank::Prepared>,
     placed_leases: HashMap<EntityId, Vec<placed::Lease>>,
     source_error: Option<String>,
+}
+impl RuntimeEntities {
+    fn has_pending_work(&self) -> bool {
+        self.pending.is_some()
+            || !self.queue.is_empty()
+            || self.active_retirement.is_some()
+            || !self.placed_pending.is_empty()
+            || !self.placed_sound_volumes.is_empty()
+            || !self.placed_openables.is_empty()
+            || !self.placed_whale_oil_tanks.is_empty()
+            || self.actors.values().any(|actor| actor.rollback && !actor.rollback_queued)
+            || self.prototypes.values().any(|prototype| prototype.owners.is_empty())
+    }
 }
 fn key(definition: &Definition) -> PrototypeKey {
     scaled_key(definition, None)
@@ -165,8 +181,9 @@ pub(super) fn activate(world: &mut World, id: EntityId) -> Result<(), String> {
 pub(in crate::app) fn activate_class(world: &mut World, id: EntityId) -> Result<bool, String> {
     actor_class::activate(world, id)
 }
-///The actual idEntity/arkProjectile/idDynamicEntity/arkBreakable event tables contain no pickedUp301
-///handler (8cf620/914fb0). Other concrete classes need their own proof.
+/// The idEntity/arkProjectile/idDynamicEntity/arkBreakable event tables have no
+/// pickedUp handler (8cf620/914fb0). arkPickup's 8b6890 handler calls the no-op
+/// at 7ac710 for event 0x12d. Both cases still dispatch the named graph event.
 pub(super) fn picked_up_builtin_absent(world: &World, id: EntityId) -> Result<bool, String> {
     let live = world
         .get_resource::<crate::gameplay::entity_lifetime::LiveEntities>()
@@ -204,7 +221,9 @@ pub(super) fn picked_up_builtin_absent(world: &World, id: EntityId) -> Result<bo
         return Err("pickedUp source class spelling differs from actual metadata".into());
     }
     match actual {
-        b"idEntity" | b"arkProjectile" | b"idDynamicEntity" | b"arkBreakable" => Ok(true),
+        b"idEntity" | b"arkProjectile" | b"idDynamicEntity" | b"arkBreakable" | b"arkPickup" => {
+            Ok(true)
+        }
         b"arkGrenade" => Ok(false),
         _ => Err(format!(
             "pickedUp builtin dispatch is not verified for {}",
@@ -308,6 +327,7 @@ pub(super) fn initialize(world: &mut World) -> Result<(), String> {
         .resource_mut::<super::physics_scene::PhysicsScene>()
         .take_prepared_sound_volumes();
     let openables=world.resource_mut::<super::physics_scene::PhysicsScene>().take_prepared_openables();
+    let tanks=world.resource_mut::<super::physics_scene::PhysicsScene>().take_prepared_whale_oil_tanks();
     world.insert_resource(RuntimeEntities {
         catalog,
         source,
@@ -317,11 +337,13 @@ pub(super) fn initialize(world: &mut World) -> Result<(), String> {
         queue: VecDeque::new(),
         pending: None,
         actors: HashMap::new(),
+        active_prototypes: HashSet::new(),
         cancelled: Arc::default(),
         active_retirement: None,
         placed_pending: placed.into(),
         placed_sound_volumes: volumes.into(),
         placed_openables:openables,
+        placed_whale_oil_tanks:tanks,
         placed_leases: HashMap::new(),
         source_error: None,
     });
@@ -593,7 +615,7 @@ fn startup_readiness(world: &World) -> Result<bool, String> {
             return Ok(false);
         }
     }
-    Ok(owner.placed_pending.is_empty() && owner.placed_sound_volumes.is_empty() && owner.placed_openables.is_empty())
+    Ok(owner.placed_pending.is_empty() && owner.placed_sound_volumes.is_empty() && owner.placed_openables.is_empty() && owner.placed_whale_oil_tanks.is_empty())
 }
 pub(super) fn startup_pending(world: &World) -> bool {
     !matches!(startup_readiness(world), Ok(true))
@@ -661,6 +683,12 @@ pub(super) fn release_for(
 /// Complete canonical dependency workers during loading and play. Requests
 /// queued by equipment/world consumers do not run their own preparation loop.
 pub(super) fn advance_frame(world: &mut World) {
+    if !world
+        .get_resource::<RuntimeEntities>()
+        .is_some_and(RuntimeEntities::has_pending_work)
+    {
+        return;
+    }
     if let Err(error) = advance(world) {
         error!("Runtime entity dependency preparation failed: {error}");
         crate::platform::client_diagnostics::record(&format!(
@@ -851,15 +879,19 @@ pub(super) fn advance(world: &mut World) -> Result<(), String> {
                 break;
             }
         }
+        owner.active_prototypes.clear();
+        owner.active_prototypes.extend(
+            owner
+                .actors
+                .values()
+                .filter_map(|actor| actor.prototype),
+        );
         let dead = owner
             .prototypes
             .iter()
             .filter_map(|(&identity, prototype)| {
                 (prototype.owners.is_empty()
-                    && !owner
-                        .actors
-                        .values()
-                        .any(|actor| actor.prototype == Some(identity))
+                    && !owner.active_prototypes.contains(&identity)
                     && owner
                         .pending
                         .as_ref()

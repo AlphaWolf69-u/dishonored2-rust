@@ -59,6 +59,11 @@ struct Slot {
     phase: Phase,
     handle: u32,
     flags: u32,
+    ///8363f0: only an equipped power replaced by another power uses the
+    ///state's shared switch scene. Other incoming powers use their own equip.
+    power_switch: bool,
+    ///Retained actual phase owner for837240's callback after mode exit.
+    owner: Option<Arc<Declaration>>,
     uid: u32,
     /// 836920: one counted request per source state, except anonymous90.
     restrictions: Vec<StateId>,
@@ -104,6 +109,9 @@ impl Runtime {
         self.slots.get(side).is_some_and(|slot| slot.requested || slot.phase != Phase::Idle)
     }
     pub fn has_request(&self, side: usize) -> bool { self.transitioning(side) }
+    pub(super) fn has_owned_phase(&self, side: usize) -> bool {
+        self.slots[side].phase != Phase::Idle && self.slots[side].owner.is_some()
+    }
     pub fn requests_other_hand(&self, side: usize) -> bool {
         self.slots.get(side).is_some_and(|slot| slot.requested
             && slot.flags & 0x104 == 0 && (slot.incoming.is_some() || slot.restore)
@@ -125,6 +133,7 @@ impl Runtime {
         let slot = &mut self.slots[side];
         slot.requested = false;
         slot.handle = 0;
+        slot.power_switch = false;
         slot.phase = if slot.equipped { Phase::Detach } else { Phase::Attach };
     }
     pub fn request(&mut self, target: Target, flags: u32, source: StateId) -> Result<u32, String> {
@@ -169,12 +178,43 @@ impl Runtime {
         slot.requested = true;
     }
     pub fn take_callbacks(&mut self) -> Vec<Callback> { self.callbacks.drain(..).collect() }
+    pub fn callbacks_pending(&self) -> bool { !self.callbacks.is_empty() }
 }
 
 /// Decisions run on the already admitted state. The outer Player applies
 /// Detach/Attach between frame borrows, then starts the incoming scene in the
 /// same simulation frame with the new entity's actual rig and clip bank.
-pub(super) fn advance(decl: &Declaration, sneaking: bool, sliding: bool,
+pub(super) fn advance(decl: &Arc<Declaration>, sneaking: bool, sliding: bool,
+    active: &[StateId], frame: &mut Frame<'_>) -> Result<bool, String> {
+    let Some(side) = decl.side() else { return Ok(true) };
+    if !frame.equipment_changes.has_request(side) { return Ok(true); }
+    if frame.equipment_changes.slots[side].owner.is_none() {
+        frame.equipment_changes.slots[side].owner = Some(decl.clone());
+    }
+    advance_owned(side, sneaking, sliding, active, frame)
+}
+
+///837240 matches the actual scene handle even after base8541a0 deactivates
+///its state. This cannot admit a fresh idle request in another mode.
+pub(super) fn continue_owned(side: usize, sneaking: bool, sliding: bool,
+    active: &[StateId], frame: &mut Frame<'_>) -> Result<(), String> {
+    if frame.equipment_changes.slots[side].phase != Phase::Idle {
+        advance_owned(side, sneaking, sliding, active, frame)?;
+    }
+    Ok(())
+}
+
+fn advance_owned(side: usize, sneaking: bool, sliding: bool,
+    active: &[StateId], frame: &mut Frame<'_>) -> Result<bool, String> {
+    let Some(decl) = frame.equipment_changes.slots[side].owner.take() else { return Ok(true) };
+    let result = advance_phase(&decl, sneaking, sliding, active, frame);
+    if frame.equipment_changes.slots[side].phase != Phase::Idle {
+        frame.equipment_changes.slots[side].owner = Some(decl);
+    }
+    result
+}
+
+fn advance_phase(decl: &Declaration, sneaking: bool, sliding: bool,
     active: &[StateId], frame: &mut Frame<'_>) -> Result<bool, String> {
     let Some(side) = decl.side() else { return Ok(true) };
     let slot = &mut frame.equipment_changes.slots[side];
@@ -200,6 +240,14 @@ pub(super) fn advance(decl: &Declaration, sneaking: bool, sliding: bool,
             slot.restore = false;
             return Ok(true);
         }
+        //8363f0 computes this before replacing either inventory reference.
+        //The resulting skip-unequip flag belongs to this accepted request,
+        //not to every item whose incoming archetype happens to be POWER.
+        slot.power_switch = permitted && slot.equipped
+            && slot.current.as_ref().is_some_and(|target| target.equipment.archetype == 5)
+            && slot.incoming.as_ref().or(slot.current.as_ref().filter(|_| slot.restore))
+                .is_some_and(|target| target.equipment.archetype == 5);
+        if slot.power_switch { slot.flags |= 0x20; }
         if slot.equipped { slot.phase = Phase::Unequip; }
         else if permitted && (slot.incoming.is_some() || slot.restore) { slot.phase = Phase::Attach; }
         else { return Ok(true); }
@@ -221,7 +269,7 @@ pub(super) fn advance(decl: &Declaration, sneaking: bool, sliding: bool,
     if matches!(slot.phase, Phase::Detach | Phase::Attach) { return Ok(false); }
     if slot.phase == Phase::Equip {
         let path = slot.current.as_ref().map(|target| {
-            if target.equipment.archetype == 5 {
+            if slot.power_switch {
                 if slot.flags & 0x10 != 0 { return Ok(None); }
                 Ok(if sliding { decl.power_switch_slide.as_ref().or(decl.power_switch.as_ref()) } else { decl.power_switch.as_ref() }.map(String::as_str))
             } else { target.equipment.equip_scene(slot.flags, sneaking) }
@@ -273,6 +321,16 @@ impl Player {
     /// 7fb350 tests controller+2d0, the swimming controller(+258)+78,
     /// not possession/cinematic state. 88a8c0/88a7a0 use the same1..3 range
     /// for the active swimming mode represented by this player owner.
+    pub fn equipment_request_uid(&self, side: usize) -> Option<u32> {
+        self.equipment_changes.slots.get(side).map(|slot| slot.uid)
+    }
+
+    pub fn shortcut_already_equipped(&self, identity: &str, ammunition: Option<&str>) -> bool {
+        let left = &self.equipment_changes.slots[0];
+        left.equipped && left.current.as_ref().is_some_and(|target| target.identity == identity)
+            && self.equipment_ammunition(identity).is_none_or(|(_, current)| ammunition.is_none() || current == ammunition)
+    }
+
     pub fn shortcut_equipment_flags(&self) -> u32 {
         if self.swimming_active { 0x30 } else { 0x20 }
     }
@@ -334,6 +392,7 @@ impl Player {
         self.request_equipment_change(target, flags, StateId::NULL)
     }
     pub fn take_equipment_callbacks(&mut self) -> Vec<Callback> { self.equipment_changes.take_callbacks() }
+    pub fn equipment_callbacks_pending(&self) -> bool { self.equipment_changes.callbacks_pending() }
 
     /// 619640: depletion destroys the actual source entity, independently of
     /// whether it is selected. Geometry retirement remains the renderer owner.
@@ -357,6 +416,7 @@ impl Player {
                 slot.phase = if slot.incoming.is_some() { Phase::Attach } else { Phase::Idle };
                 slot.handle = 0;
                 slot.requested = slot.incoming.is_some();
+                if slot.phase == Phase::Idle { slot.owner = None; }
             }
             for entity in [incoming, current].into_iter().flatten() {
                 self.withdraw_equipment_frames(entity);

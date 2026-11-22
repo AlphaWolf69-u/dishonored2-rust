@@ -1538,10 +1538,25 @@ pub(super) fn prepare(
         // collection lists them (Corvo's collection lists no power items).
         let loadout = crate::assets::inventory_item::default_loadout_definition(catalog,
             super::player::character_name(character))?;
+        let mut power_candidates: Vec<_> = limits.assignments().map(|(path, _)| path)
+            .chain(loadout.iter().flat_map(|loadout| loadout.assignments()).map(|(path, _)| path))
+            .collect();
+        if let Some(interactions) = interactions {
+            // An all-registered collection can admit a world power absent
+            // from its explicit loadout. Include the same item in Journal's
+            // definitions, without owning its equipment before collection.
+            let mut seen: std::collections::HashSet<_> = power_candidates.iter().copied().collect();
+            for binding in &interactions.carrying {
+                let path = binding.definition.item.as_str();
+                if !path.is_empty() && seen.insert(path) && limits.maximum(path) > 0
+                    && interactions.acquire_readable_item(path)?.type_number == 9 {
+                    power_candidates.push(path);
+                }
+            }
+        }
         let powers = super::powers::Powers::prepare(catalog,
             &declarations.powers, &declarations.outsider_mark, character,
-            limits.assignments().map(|(path, _)| path)
-                .chain(loadout.iter().flat_map(|loadout| loadout.assignments()).map(|(path, _)| path)))?;
+            power_candidates)?;
         // Actual owned power entities prepare their family dependencies in
         // the owned-target worker; Journal metadata alone does not load them.
         commands.insert_resource(super::power_world::PowerWorld::prepare(catalog, &[])?);
@@ -2040,6 +2055,11 @@ pub(super) fn prepare(
                 .collect(),
         })
         .collect();
+    if let Some(graphs) = effect_graphs {
+        commands.insert_resource(super::graph_materials::Bindings::prepare(
+            graphs, &expanded_placements, &render_instances, &mut resolver,
+        )?);
+    }
     let mut diffuse_image_materials = vec![Vec::new(); resolver.diffuse_image_paths.len()];
     let mut material_images = HashMap::new();
     let mut material_stage_sorts = HashMap::new();
@@ -2053,7 +2073,8 @@ pub(super) fn prepare(
             diffuse_image_materials[slot].push((cached.handle.clone(), role));
         }
     }
-    commands.insert_resource(resolver.alpha_depth_materials());
+    let alpha_materials = resolver.alpha_depth_materials();
+    commands.insert_resource(alpha_materials.clone());
     tome_render_instances.bind_texture_demands(&render_instances, &material_images);
     if env::var_os("DH2_DEBUG_LOAD_TIMING").is_some_and(|value| value == "1") {
         let bytes: usize = expanded_placements.iter().map(|placement| {
@@ -2112,12 +2133,16 @@ pub(super) fn prepare(
         );
         let surface_failures = prepare_particle_surfaces(sources.world_meshes(), &mut resolver, meshes,
             &mut particle_resources, &mut particle_world_images, &mut dynamic_particle_materials, &mut vegetation_meshes,
+            Some(&alpha_materials), &mut Default::default(),
             |surface| particle_surfaces.push(super::particle_surface::publish(commands, surface)));
         for error in surface_failures { eprintln!("Particle surface: {error}"); }
         particle_surfaces.extend(super::projected_decals::prepare(&sources, &scene.world, &render_instances,
             &mut resolver, meshes, commands));
         let mut simulation = crate::rendering::bevy_backend::camera_scene::FxSimulation::default();
         simulation.prepare_entity_graphs(graphs, &sources, live_entities)?;
+        simulation.set_player_definition(crate::entities::player::body_definition(
+            super::player::character_name(super::pause_menu::debug_character()),
+        ).into());
         commands.queue(move |world:&mut World|{
             if let Some(worldspawn)=world.get_resource::<crate::gameplay::entity_lifetime::WorldspawnEntity>() {
                 if let Err(error)=simulation.bind_story_root(worldspawn.0) {
@@ -2265,6 +2290,7 @@ pub(super) fn prepare(
         bindings: runtime_material_bindings,
         cache: std::mem::take(&mut resolver.cache),
     });
+    commands.insert_resource(super::runtime_materials::MaterialEffectTargets::default());
     let image_catalog = catalog_storage.clone();
     commands.insert_resource(render_queue);
     if let Some(catalog) = catalog_storage {
@@ -2301,6 +2327,8 @@ pub(super) fn prepare_particle_surfaces(
     world_images: &mut std::collections::HashMap<String, Vec<Arc<crate::rendering::particles::image_resources::ParticleImage>>>,
     dynamic_materials: &mut HashSet<super::MaterialHandle>,
     vegetation: &mut VegetationMeshInputs,
+    alpha_materials: Option<&super::material_loading::alpha::AlphaDepthMaterials>,
+    alpha_routes: &mut super::particle_surface::AlphaRoutes,
     mut prepared: impl FnMut(super::particle_surface::PreparedSurface),
 ) -> Vec<String> {
     let mut failures = Vec::new();
@@ -2336,6 +2364,21 @@ pub(super) fn prepare_particle_surfaces(
             },
         };
         instanced.extension.surface.particle_instances.x = 1;
+        // 1401fbad0 publishes world-program PMODELs as dynamic model
+        // surfaces. Their direct-instancing bank uses the same alpha lists
+        // and glass Z-prepass parameters as other arkDefault meshes.
+        let alpha = (instanced.base.alpha_mode == AlphaMode::Blend).then(|| {
+            let (route, glass) = alpha_routes.entry(handle.id()).or_insert_with(|| {
+                if let Some(routes) = alpha_materials.and_then(|materials| materials.0.get(&resolved_handle)) {
+                    (Arc::new(routes[1].clone()), instanced.extension.surface.glass)
+                } else {
+                    let ([_, route, _], glass) = resolver.alpha_surfaces(&material);
+                    (Arc::new(route), glass)
+                }
+            });
+            instanced.extension.surface.glass = *glass;
+            route.clone()
+        });
         let images = resolver.model_images(&material);
         let mut bindings = Vec::new();
         let mut image_failure = None;
@@ -2370,7 +2413,7 @@ pub(super) fn prepare_particle_surfaces(
             dynamic_materials.insert(super::MaterialHandle::Probe(instanced.clone()));
         }
         prepared(super::particle_surface::PreparedSurface {
-            source, material, mesh, handle: instanced, images, shadow, bounds,
+            source, material, mesh, handle: instanced, images, alpha, shadow, bounds,
         });
     }
     failures

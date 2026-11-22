@@ -8,6 +8,7 @@ use crate::gameplay::{
 pub(super) struct UsableComponent {
     pub owner: ComponentOwner,
     pub actor: usize,
+    pub(super) static_state: Option<super::usable_static::State>,
 }
 impl ComponentInstance for UsableComponent {
     fn owner(&self) -> &ComponentOwner {
@@ -19,6 +20,57 @@ impl ComponentInstance for UsableComponent {
 }
 
 impl PhysicsScene {
+    pub(in crate::app) fn has_charm_assignments(&self) -> bool { !self.charm_assignments.is_empty() }
+
+    /// A prepared level can start its components on a loader thread, before
+    /// the player's session inventory is attached. Complete 725c10/725d30
+    /// against the real inventory before any collection can be delivered.
+    pub(in crate::app) fn assign_charms(&mut self, collection: Option<&crate::assets::bone_charms::Collection>,
+        inventory: &mut super::super::interaction_focus::DiscoveredDocuments) {
+        if let Some(collection) = collection {
+            for fixed in [true, false] {
+                for checked in &self.charm_assignments {
+                    let Some(component) = self.charm_pickables.get_mut(checked.handle.slot) else { continue };
+                    let Some(place) = &component.definition.charm else { continue };
+                    if component.owner.generation != checked.generation || component.charm.is_some() || fixed != place.fixed() {
+                        continue;
+                    }
+                    // Dismantling sets separate inventory flag 8. Fresh game sessions
+                    // have no dismantled charms; pickup itself only sets ownership.
+                    component.charm = collection.assign(place, |id| inventory.reserved_charms.contains(id),
+                        |id| inventory.owned_charms.contains(id), |_| false, |path| inventory.quantity(path));
+                    if let Some(name) = component.charm.and_then(|index| collection.name(index)) {
+                        inventory.reserved_charms.insert(name.clone());
+                        if std::env::var_os("DH2_DEBUG_ACTION_SCENARIO").is_some() {
+                            eprintln!("BONE_CHARM reserved={name} entity={:?} slot={}", component.owner.entity, checked.handle.slot);
+                        }
+                    }
+                }
+            }
+        }
+        self.charm_assignments.clear();
+    }
+    pub(in crate::app) fn assigned_charm(&self, checked: crate::gameplay::pickable_component::CheckedComponent) -> Option<usize> {
+        let component = self.pickable(checked.handle)?;
+        (component.owner.generation == checked.generation).then_some(component.charm).flatten()
+    }
+    pub(super) fn is_pickable_class(&self, class: i32) -> bool {
+        class == self.classes[6] || class == self.classes[61]
+    }
+    pub(super) fn pickable_range(&self) -> [i32; 2] { self.pickable_class_range }
+    pub(super) fn pickable(&self, handle: ComponentHandle) -> Option<&crate::gameplay::pickable_component::PickableComponent> {
+        if handle.class_id == self.classes[6] { self.pickables.get(handle.slot) }
+        else if handle.class_id == self.classes[61] { self.charm_pickables.get(handle.slot) }
+        else { None }
+    }
+    pub(super) fn pickable_pool_mut(&mut self, class: i32) -> &mut ComponentPool<crate::gameplay::pickable_component::PickableComponent> {
+        debug_assert!(self.is_pickable_class(class));
+        if class == self.classes[61] { &mut self.charm_pickables } else { &mut self.pickables }
+    }
+    pub(super) fn pickable_mut(&mut self, handle: ComponentHandle) -> Option<&mut crate::gameplay::pickable_component::PickableComponent> {
+        if !self.is_pickable_class(handle.class_id) { return None; }
+        self.pickable_pool_mut(handle.class_id).get_mut(handle.slot)
+    }
     ///76e8b0 captures mode1 PhysicsBase/PhysicsSystemEvolved references at
     ///Start. These are weak checked component generations, not resource leases.
     pub(super) fn start_pickable_physics_references(&mut self,handle:ComponentHandle)->Result<(),String> {
@@ -29,7 +81,7 @@ impl PhysicsScene {
         };
         let physics_base=checked(self.document_rigid(index)?)?;
         let physics_system=checked(self.grapple_dependency(index,4,[0x20,0])?)?;
-        let refs=self.pickables.get_mut(handle.slot).ok_or("Pickable Start payload absent")?
+        let refs=self.pickable_mut(handle).ok_or("Pickable Start payload absent")?
             .references.get_or_insert_with(PickableReferences::default);
         refs.physics_base=physics_base;
         refs.physics_system=physics_system;
@@ -126,12 +178,16 @@ impl PhysicsScene {
                 indices.insert(actor.entity.clone(), index);
                 index
             };
-            let declaration =
-                self.types
-                    .declaration(self.factories[5], actor_index, actor.scheduling.clone())?;
+            let is_static=actor.definition.static_definition.is_some();
+            let factory=if is_static{58}else{5};
+            let locked=if is_static&&self.throwable_class_is(self.entities[index].class,b"arkUsable")? {
+                let edit=definitions.get(actor.entity.as_str()).and_then(|def|entities::scope(entities::field(&def.fields,"edit"))).unwrap_or(&[]);
+                entities::scene_motion::atom(edit,"m_locked")==Some("true")
+            }else{false};
+            let declaration = self.types.declaration(self.factories[factory],actor_index,actor.scheduling.clone())?;
             let handle = ComponentFactory {
                 declaration: &declaration,
-                pool: &mut self.usables,
+                pool: if is_static {&mut self.static_usables}else{&mut self.usables},
                 registry,
                 grow_one_at_a_time: false,
             }
@@ -139,9 +195,12 @@ impl PhysicsScene {
                 &mut self.entities[index].components,
                 declaration.scheduling.starts_on_spawn(),
                 |_, _, _| {
+                    let mut owner=ComponentOwner::default();
+                    if is_static{owner.request_update(1);} //4cd0f0.
                     Ok(UsableComponent {
-                        owner: Default::default(),
+                        owner,
                         actor: actor_index,
+                        static_state:is_static.then(||super::usable_static::State::new(actor.definition.clone(),locked)),
                     })
                 },
                 |_, _, _| Ok(()),
@@ -226,9 +285,7 @@ impl PhysicsScene {
                 |_, _, _| Ok(()),
             )?
             .ok_or("Pickable component creation disabled")?;
-            let generation = self
-                .pickables
-                .get(handle.slot)
+            let generation = self.pickable(handle)
                 .ok_or("new Pickable component absent")?
                 .owner
                 .generation;
@@ -238,27 +295,7 @@ impl PhysicsScene {
             );
             self.declarations.insert(handle.packed(), declaration);
             if let Some(definition) = &binding.loot {
-                let declaration = self.types.declaration(
-                    self.factories[7],
-                    Arc::as_ptr(definition) as usize,
-                    definition.scheduling.clone(),
-                )?;
-                let handle = ComponentFactory {
-                    declaration: &declaration,
-                    pool: &mut self.loots,
-                    registry,
-                    grow_one_at_a_time: false,
-                }
-                .create(
-                    &mut self.entities[index].components,
-                    declaration.scheduling.starts_on_spawn(),
-                    |_, _, _| {
-                        Ok(crate::gameplay::loot_component::LootComponent::new(definition.clone()))
-                    },
-                    |_, _, _| Ok(()),
-                )?
-                .ok_or("Loot component creation disabled")?;
-                self.declarations.insert(handle.packed(), declaration);
+                self.create_placed_loot(index, definition, registry)?;
             }
             if let Some((name, scheduling)) = &binding.faction {
                 let definition = self.faction_session.definition(name)?;
@@ -348,14 +385,15 @@ impl PhysicsScene {
             } else {
                 Some(interactions.acquire_readable_item(&binding.definition.item)?)
             };
+            let factory = if binding.definition.charm.is_some() { 61 } else { 6 };
             let declaration = self.types.declaration(
-                self.factories[6],
+                self.factories[factory],
                 Arc::as_ptr(&binding.definition) as usize,
-                binding.scheduling.clone(),
+                binding.definition.scheduling.clone(),
             )?;
             let handle = ComponentFactory {
                 declaration: &declaration,
-                pool: &mut self.pickables,
+                pool: if factory == 61 { &mut self.charm_pickables } else { &mut self.pickables },
                 registry,
                 grow_one_at_a_time: false,
             }
@@ -372,9 +410,10 @@ impl PhysicsScene {
                 |_, _, _| Ok(()),
             )?
             .ok_or("carried Pickable component creation disabled")?;
-            let generation = self
-                .pickables
-                .get(handle.slot)
+            if let Some(definition) = &binding.loot {
+                self.create_placed_loot(index, definition, registry)?;
+            }
+            let generation = self.pickable(handle)
                 .ok_or("new carried Pickable absent")?
                 .owner
                 .generation;
@@ -389,7 +428,7 @@ impl PhysicsScene {
 
     pub(super) fn start_usable_backend(&self, world: &mut bevy::prelude::World,
         handle: ComponentHandle) -> Result<(), String> {
-        let component = self.usables.get(handle.slot).ok_or("Usable Start component absent")?;
+        let component = if handle.class_id==self.classes[58]{self.static_usables.get(handle.slot)}else{self.usables.get(handle.slot)}.ok_or("Usable Start component absent")?;
         let preserve_state = component.owner.flags & (1 << 30) != 0;
         if !world.contains_resource::<super::super::interactions::Interactions>() {
             return Err("Usable Start interaction owner absent".into());
@@ -450,9 +489,7 @@ impl PhysicsScene {
         if live.stage(entity.shared) != Some(crate::gameplay::entity_lifetime::Stage::Spawned)
             || owner.flags & 0xf != 0xa
             || entity.entity_flags & 3 != 0
-            || self
-                .pickables
-                .get(reference.handle.slot)
+            || self.pickable(reference.handle)
                 .is_some_and(|component| component.interaction_flags & 0xa != 0)
         {
             return Ok(None);
@@ -477,9 +514,7 @@ impl PhysicsScene {
         let Some(identity) = self.readable_identity(entity, live)? else {
             return Ok(None);
         };
-        let item = self
-            .pickables
-            .get(identity.1.handle.slot)
+        let item = self.pickable(identity.1.handle)
             .and_then(|component| component.item.as_ref())
             .ok_or("readable Pickable item lease is absent")?;
         Ok(Some((identity, item.clone())))
@@ -501,9 +536,7 @@ impl PhysicsScene {
         let Some((id, reference)) = self.readable_identity(entity, live)? else {
             return Ok(None);
         };
-        let component = self
-            .pickables
-            .get(reference.handle.slot)
+        let component = self.pickable(reference.handle)
             .ok_or("carried Pickable disappeared")?;
         if !component.interaction_enabled
             || !component.definition.usable_by_player
@@ -512,6 +545,29 @@ impl PhysicsScene {
             return Ok(None);
         }
         Ok(Some((id, component.definition.clone())))
+    }
+
+    /// 8780d0 reads the current bounds of the contacted actor's render owner.
+    /// Level setup publishes one source per rendered placement, in placement
+    /// order. A rigid pickup already carries that placement's index.
+    pub(in crate::app) fn interaction_bounds(
+        &self,
+        live: &LiveEntities,
+        id: crate::gameplay::entity_lifetime::EntityId,
+        runtime: Option<&super::super::world_models::WorldModels>,
+        sources: &super::super::shadow_updates::ModelShadowSources,
+        placements: &super::super::RenderSourcePlacements,
+    ) -> Result<Option<[[f32; 3]; 2]>, String> {
+        if let Some(bounds) = runtime.and_then(|models| models.interaction_bounds(id)) {
+            return Ok(Some(bounds));
+        }
+        if let Some(placement) = self.shared_indices.get(&id).and_then(|i| self.rigid_placements.get(i)) {
+            let index = sources.0.binary_search_by_key(placement, |source| source.placement);
+            if let Ok(index) = index {
+                return Ok(Some(sources.0[index].bounds));
+            }
+        }
+        super::super::world_models::entity_bounds_from_parts(live, id, None, Some(sources), placements)
     }
 
     /// 8780d0's current entity bounds and pose for 3b80a0. A null render
@@ -532,9 +588,7 @@ impl PhysicsScene {
         let Some((id, reference)) = self.readable_identity(entity, live)? else {
             return Ok(None);
         };
-        let component = self
-            .pickables
-            .get(reference.handle.slot)
+        let component = self.pickable(reference.handle)
             .ok_or("carry context Pickable absent")?;
         if !component.interaction_enabled
             || !component.definition.usable_by_player
@@ -571,7 +625,8 @@ impl crate::gameplay::component_state::updates::ComponentUpdateWorld for Physics
         registry: &mut ComponentRegistry,
     ) -> Result<(), String> {
         if handle.class_id==self.classes[32]||handle.class_id==self.classes[38]{return Err("Crew update removal requires the canonical borrowed lifecycle/event host".into())}
-        registry.base_update_remove(handle, self)
+        registry.base_update_remove(handle, self)?;
+        self.throwable_update_membership(handle, false)
     }
     fn update_add(
         &mut self,
@@ -579,7 +634,8 @@ impl crate::gameplay::component_state::updates::ComponentUpdateWorld for Physics
         registry: &mut ComponentRegistry,
     ) -> Result<(), String> {
         if handle.class_id==self.classes[32]{return Err("Crew update admission requires the canonical borrowed event host".into())}
-        registry.base_update_add(handle, self)
+        registry.base_update_add(handle, self)?;
+        self.throwable_update_membership(handle, true)
     }
     fn set_update_scheduled(
         &mut self,
@@ -628,8 +684,17 @@ impl ComponentLifecycleWorld for Startup<'_> {
         registry: &mut ComponentRegistry,
     ) -> Result<(), String> {
         let result = (|| {
+            if handle.class_id == self.scene.classes[63] {
+                return self.scene.initialize_flammable(handle, self.events);
+            }
+            if handle.class_id == self.scene.classes[59] {
+                return self.scene.initialize_constraint(self.live, self.events, registry, handle);
+            }
             if handle.class_id == self.scene.classes[57] {
                 return self.scene.initialize_fx_component(self.live, handle);
+            }
+            if handle.class_id == self.scene.classes[60] {
+                return self.scene.initialize_whale_oil_tank(self.world.as_deref_mut().ok_or("WhaleOilTank Initialize requires world")?,self.live,self.events,registry,handle);
             }
             if handle.class_id == self.scene.classes[55] {
                 return self.scene.initialize_openable(
@@ -694,7 +759,7 @@ impl ComponentLifecycleWorld for Startup<'_> {
                 self.scene.initialize_breakable(handle)
             } else if handle.class_id == self.scene.classes[13] {
                 self.scene.initialize_projectile(handle)
-            } else if handle.class_id == self.scene.classes[14] {
+            } else if handle.class_id == self.scene.classes[14] || handle.class_id == self.scene.classes[62] {
                 self.scene.initialize_level_bodies(handle, registry)
             } else if handle.class_id == self.scene.classes[15] {
                 self.scene.initialize_animation(handle)
@@ -719,6 +784,10 @@ impl ComponentLifecycleWorld for Startup<'_> {
             if handle.class_id == self.scene.classes[57] {
                 self.scene.start(handle, registry)?;
                 return self.scene.start_fx_component(self.live, self.events, handle);
+            }
+            if handle.class_id == self.scene.classes[60] {
+                self.scene.start(handle,registry)?;
+                return self.scene.start_whale_oil_tank(handle);
             }
             if handle.class_id == self.scene.classes[55] {
                 self.scene.start(handle, registry)?;
@@ -781,15 +850,24 @@ impl ComponentLifecycleWorld for Startup<'_> {
             } else if handle.class_id == self.scene.classes[19] {
                 self.scene.start(handle,registry)?;
                 self.scene.start_grenade(self.world.as_deref_mut(),self.live,self.events,handle)
+            } else if handle.class_id==self.scene.classes[59] {
+                self.scene.start(handle,registry)?;
+                self.scene.start_constraint(handle)
+            } else if handle.class_id==self.scene.classes[58] {
+                self.scene.start(handle,registry)?;
+                self.scene.start_static_usable(self.live,self.events,handle)?;
+                if let Some(world)=self.world.as_deref_mut(){self.scene.start_usable_backend(world,handle)?;}
+                Ok(())
             } else if handle.class_id == self.scene.classes[5] {
                 self.scene.start(handle, registry)?;
+                self.scene.start_usable_events(self.live,self.events,handle)?;
                 //Preparation has not published Interactions yet. Its initial
                 //state/body queue already belongs to the prepared level.
                 if let Some(world) = self.world.as_deref_mut() {
                     self.scene.start_usable_backend(world, handle)?;
                 }
                 Ok(())
-            } else if handle.class_id==self.scene.classes[6] {
+            } else if self.scene.is_pickable_class(handle.class_id) {
                 self.scene.start_pickable_physics_references(handle)?;
                 self.scene.start(handle,registry)?;
                 if let Some(world)=self.world.as_deref_mut(){self.scene.heart_pickable_started(world,handle)?;}
@@ -887,6 +965,7 @@ impl crate::gameplay::component_state::updates::ComponentUpdateWorld for Startup
     ) -> Result<(), String> {
         if self.scene.is_crew_module_class(handle.class_id){self.scene.update_remove_crew_module(handle,registry,self.live,self.events)?;}
         registry.base_update_remove(handle, self)?;
+        self.scene.throwable_update_membership(handle, false)?;
         self.scene.crew_update_subscription(handle,self.events,false)
     }
     fn update_add(
@@ -895,6 +974,7 @@ impl crate::gameplay::component_state::updates::ComponentUpdateWorld for Startup
         registry: &mut ComponentRegistry,
     ) -> Result<(), String> {
         registry.base_update_add(handle, self)?;
+        self.scene.throwable_update_membership(handle, true)?;
         self.scene.crew_update_subscription(handle,self.events,true)
     }
     fn set_update_scheduled(
@@ -930,10 +1010,14 @@ impl PhysicsScene {
             membership!(self.actors.actors)
         } else if handle.class_id == self.classes[4] {
             membership!(self.audios)
+        } else if handle.class_id == self.classes[59] {
+            membership!(self.constraints)
+        } else if handle.class_id == self.classes[58] {
+            membership!(self.static_usables)
         } else if handle.class_id == self.classes[5] {
             membership!(self.usables)
-        } else if handle.class_id == self.classes[6] {
-            membership!(self.pickables)
+        } else if self.is_pickable_class(handle.class_id) {
+            if handle.class_id == self.classes[61] { membership!(self.charm_pickables) } else { membership!(self.pickables) }
         } else if handle.class_id == self.classes[7] {
             membership!(self.loots)
         } else if self.is_rigid_class(handle.class_id) {
@@ -948,6 +1032,10 @@ impl PhysicsScene {
             membership!(self.projectiles)
         } else if handle.class_id == self.classes[14] {
             membership!(self.level_bodies)
+        } else if handle.class_id == self.classes[62] {
+            membership!(self.animated_bodies)
+        } else if handle.class_id == self.classes[63] {
+            membership!(self.flammables)
         } else if handle.class_id == self.classes[15] {
             membership!(self.animations)
         } else if handle.class_id == self.classes[16] {
@@ -1032,6 +1120,8 @@ impl PhysicsScene {
             membership!(self.retargeters)
         } else if handle.class_id==self.classes[57] {
             membership!(self.fx_components)
+        } else if handle.class_id==self.classes[60] {
+            membership!(self.whale_oil_tanks)
         } else if handle.class_id == self.classes[18] {
             membership!(self.damage_zones)
         } else {
@@ -1052,7 +1142,11 @@ impl PhysicsScene {
     ) -> Result<(), String> {
         let mut host = Startup { world: Some(world), scene: self, live, events };
         registry.initialize_and_start(&mut host)?;
-        registry.drain_update_changes(&mut host)
+        registry.drain_update_changes(&mut host)?;
+        if !host.scene.finish_constraint_admission(registry, host.events)? {
+            return Err("constraint startup awaits actual endpoint body publication".into());
+        }
+        Ok(())
     }
     pub(in crate::app) fn run_runtime_startup_with_registry(
         &mut self,
@@ -1067,7 +1161,11 @@ impl PhysicsScene {
             events,
         };
         registry.initialize_and_start(&mut host)?;
-        registry.drain_update_changes(&mut host)
+        registry.drain_update_changes(&mut host)?;
+        if !host.scene.finish_constraint_admission(registry, host.events)? {
+            return Err("constraint startup awaits actual endpoint body publication".into());
+        }
+        Ok(())
     }
     fn initialize_level_bodies(
         &mut self,
@@ -1080,7 +1178,8 @@ impl PhysicsScene {
             .map_err(|_| "level physics query owner is poisoned")?;
         let world = &mut *guard;
         scene_publication_events!(self, registry, events);
-        self.level_bodies
+        let pool = if handle.class_id == self.classes[14] { &mut self.level_bodies } else { &mut self.animated_bodies };
+        pool
             .get_mut(handle.slot)
             .ok_or("PhysicsWorld component absent")?
             .initialize(handle, &mut world.storage, &mut world.geometry, &mut events)

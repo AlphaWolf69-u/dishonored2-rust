@@ -28,6 +28,12 @@ pub(super) fn install(app: &mut App) {
         .add_systems(PreUpdate, pump_effects);
 }
 fn pump_effects(world: &mut World) -> Result<(), bevy::ecs::error::BevyError> {
+    if !world
+        .get_resource::<Explosions>()
+        .is_some_and(|owner| owner.effects.pump_pending())
+    {
+        return Ok(());
+    }
     world.resource_scope(|world, mut owner: Mut<Explosions>| owner.effects.pump(world)).map_err(Into::into)
 }
 pub(super) fn prepare_owned(
@@ -203,15 +209,24 @@ pub(super) fn update(world: &mut World) -> Result<(), String> {
             let request=pending.request;
             let result=(||->Result<(),String>{
             if !owner.damage_done{let(modifiers,full)=modifiers(world,&request)?;
-            world.resource_scope(|world,mut scene:Mut<super::physics_scene::PhysicsScene>|{
+            let mut player_state = world.remove_resource::<super::player::PlayerState>();
+            let damage = world.resource_scope(|world,mut scene:Mut<super::physics_scene::PhysicsScene>|{
                 world.resource_scope(|world,mut live:Mut<crate::gameplay::entity_lifetime::LiveEntities>|{
                     world.resource_scope(|world,mut events:Mut<crate::gameplay::entity_events::EntityEvents>|{
                         scene.execute_explosion(&mut owner.queries,&mut live,&mut events,&request,
-                            modifiers,full,|live,id|super::runtime_entities::bounds_for(world,live,id))
+                            modifiers,full,player_state.as_mut().and_then(|state| state.player.as_mut()),
+                            |live,id|super::runtime_entities::bounds_for(world,live,id))
                     })
                 })
-            })?;owner.damage_done=true;}
+            });
+            if let Some(state) = player_state { world.insert_resource(state); }
+            damage?;
+            owner.damage_done=true;
+            super::gameplay_action_diagnostics::destruction::explosion_completed(world,&request,owner.queries.delivered_targets())?;
+            }
             if owner.packets.is_none(){
+                let _timing=super::breakables::measure("explosion_effect_contacts_packets",
+                    super::breakables::TimingOwner::Entity(request.inflictor));
                 let contact_hits=owner.queries.contact_hits.clone();
                 let(contacts,height)=world.resource_mut::<super::physics_scene::PhysicsScene>()
                     .explosion_effect_contacts(&mut owner.effect_queries,&request,&contact_hits)?;
@@ -224,7 +239,12 @@ pub(super) fn update(world: &mut World) -> Result<(), String> {
             }
             let mut packets=owner.packets.take().unwrap();
             let mut cursor=owner.effect_cursor;
+            let mut timing=super::breakables::measure("explosion_effect_dispatch",
+                super::breakables::TimingOwner::Entity(request.inflictor));
+            timing.count(0,packets.len());
             let result=owner.effects.dispatch(world,&packets,&mut cursor);owner.effect_cursor=cursor;
+            timing.count(1,cursor);
+            drop(timing);
             if result.is_err(){owner.packets=Some(std::mem::take(&mut packets));}result
             })();
             if let Err(error)=result{owner.failure=Some(error.clone());return Err(error)}

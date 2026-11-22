@@ -102,6 +102,9 @@ fn admit(world: &World, request: EntitySpawnRequest) -> Pending {
     pending
 }
 pub(super) fn update(world: &mut World) -> Result<(), String> {
+    if !startup_pending(world) {
+        return Ok(());
+    }
     let Some(mut owner) = world.remove_resource::<ScriptEntitySpawner>() else {
         return Ok(());
     };

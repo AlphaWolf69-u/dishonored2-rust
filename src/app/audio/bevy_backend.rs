@@ -104,8 +104,14 @@ impl Engine {
     pub(super) fn observe_output(&self) -> super::observation::OutputSnapshot {
         let Some(shared) = &self.shared else { return Default::default() };
         let shared = shared.lock().unwrap_or_else(|error| error.into_inner());
+        let world_voice=|voice:&&Voice|matches!(voice.audio.emitter(),crate::gameplay::sound::Emitter::Component{..}|crate::gameplay::sound::Emitter::ComponentJoint{..})
+            &&!voice.control.finished.load(Ordering::Relaxed);
         super::observation::OutputSnapshot {
             present: true, blocks: shared.tick, voices: shared.voices.len(),
+            paused_voices:shared.voices.iter().filter(|voice|voice.control.paused.load(Ordering::Relaxed)).count(),
+            world_component_voices:shared.voices.iter().filter(world_voice).count(),
+            paused_world_component_voices:shared.voices.iter().filter(world_voice).filter(|voice|voice.control.paused.load(Ordering::Relaxed)).count(),
+            master_target_gain:Some(shared.buses.master_next_block_gain()),
             fallback_voices: shared.fallbacks.len(), pending_actions: shared.pending_actions.len(),
             pending_plays: shared.pending_plays.len(), due: shared.due.len(),
             retiring_objects: shared.retiring_objects.len(), object_voices: shared.object_voices.values().sum(),
@@ -518,12 +524,18 @@ impl Shared {
         }
         // 1410d87b0 stores the current ID after notifying subscribers. Child
         // switches created by callbacks therefore still observe the old ID.
-        self.states.lock().unwrap_or_else(|error| error.into_inner()).set(group, value);
+        let mut states=self.states.lock().unwrap_or_else(|error|error.into_inner());
+        let duration=states.set(group,value);
+        if self.trace_retirement {
+            eprintln!("AUDIO_STATE group={group:#010x} value={value:#010x} transition_ms={duration:?} output_tick={}",self.tick);
+            states.visit_properties(|node,properties|eprintln!("AUDIO_STATE_PROPERTIES node={node:#010x} properties={properties:?}"));
+        }
         Ok(())
     }
 
     fn block(&mut self) -> Result<[f32; FRAMES * 2], String> {
         let tick = self.tick;
+        self.states.lock().unwrap_or_else(|error|error.into_inner()).publish_tick(tick);
         // Due actions execute before voice preparation/rendering (1410e6800).
         for pending in std::mem::take(&mut self.pending_actions) {
             if pending.paused_at.is_some() || pending.tick > tick { self.pending_actions.push(pending); }

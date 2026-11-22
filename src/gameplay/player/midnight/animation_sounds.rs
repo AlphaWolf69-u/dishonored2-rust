@@ -136,6 +136,7 @@ pub(super) fn cross(instances: &[Instance], nodes: &[Node; TARGETS], output: &mu
 }
 
 impl Midnight {
+    pub fn animation_effects_pending(&self) -> bool { !self.animation_effect_receipts.is_empty() }
     pub fn drain_animation_effects(&mut self)->impl Iterator<Item=AnimationEffectReceipt>+'_ {
         self.animation_effect_receipts.drain(..)
     }

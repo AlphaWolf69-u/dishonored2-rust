@@ -40,6 +40,7 @@ pub(in crate::app) fn flush_events(
     id: crate::gameplay::entity_lifetime::EntityId,
     scene:&mut super::physics_scene::PhysicsScene,
 ) -> Result<(), String> {
+    let (eye, _) = player.published_camera_frame();
     for event in player.drain_entity_events() {
         match event {
             EntityEvent::Damage {
@@ -57,6 +58,7 @@ pub(in crate::app) fn flush_events(
                     });
                     continue;
                 }
+                scene.queue_player_damage_feedback(live, id, eye, &params, result);
                 if result.incapacitated {
                     live.set_requested_entity_context(id, 2)?;
                     scene.mark_player_incapacitated(id)?;

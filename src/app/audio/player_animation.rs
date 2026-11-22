@@ -25,6 +25,10 @@ impl Admission {
             self.handoffs.push(scope);
         }
     }
+
+    pub(in crate::app) fn needs_prepare(&self, revisions: [u64; 3]) -> bool {
+        !self.ready(revisions).into_iter().all(|ready| ready) || !self.handoffs.is_empty()
+    }
 }
 
 impl Admission {
@@ -97,6 +101,17 @@ pub(in crate::app) fn prepare_player_animations(world: &mut World) -> Result<(),
         return Err("player animation Audio owner absent".into());
     }
     if !world.contains_resource::<super::super::player::PlayerState>() {
+        return Ok(());
+    }
+    let revisions = world
+        .get_resource::<super::super::player::PlayerState>()
+        .and_then(|state| state.player.as_ref())
+        .map(|player| player.lower_animation_sound_revision());
+    let Some(revisions) = revisions else { return Ok(()); };
+    if !world
+        .get_resource::<super::super::player_actions::PlayerActions>()
+        .is_some_and(|actions| actions.animation_audio.needs_prepare(revisions))
+    {
         return Ok(());
     }
     world.resource_scope(

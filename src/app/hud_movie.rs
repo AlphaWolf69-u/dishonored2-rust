@@ -6,7 +6,10 @@
 mod objectives;
 mod markers;
 mod equipment;
+pub(super) mod shortcuts;
 mod status;
+mod damage;
+pub(super) use damage::Hit as DamageHit;
 pub(in crate::app) mod notifications;
 pub(super) use equipment::{Snapshot as Equipment, snapshot as equipment_snapshot};
 use crate::assets::archive::Catalog;
@@ -16,10 +19,13 @@ use crate::rendering::bevy_backend::flash_ui::FlashFrame;
 use std::sync::Arc;
 
 pub(super) struct HudMovie {
+    shortcuts_shown: bool,
     status: status::State,
     objectives: objectives::State,
     markers: markers::State,
     player: Player,
+    damage_slots: [Option<damage::Slot>; 10],
+    screen: (f32, f32),
     images: Arc<MovieBitmaps>,
     cache: render::Cache,
     generation: u64,
@@ -36,7 +42,6 @@ pub(super) struct HudMovie {
     mana_low_level: Option<f32>,
     equipment_input: Option<Equipment>,
     currency_labels: Option<notifications::CurrencyLabels>,
-    starting_powers: Option<Vec<String>>,
     inactivity_delay: Option<f64>,
     inactivity_elapsed: f64,
     inactivity_admitted: bool,
@@ -89,9 +94,8 @@ pub(super) struct Mana {
     pub has_mark: bool,
 }
 
-fn mana_config(catalog: &Catalog) -> Result<(f32, Vec<String>, f64, notifications::CurrencyLabels), String> {
-    use crate::gameplay::options::decl::{atom, list_items, scope, unquote};
-    use crate::assets::entities::Value;
+fn mana_config(catalog: &Catalog) -> Result<(f32, f64, notifications::CurrencyLabels), String> {
+    use crate::gameplay::options::decl::{atom, scope};
     let state = crate::assets::entities::player::resolved_decl("gamelogicstateingame", "ui/gamelogic/state_ingame.gamelogicstateingame", |path| {
         Ok(catalog.read(path).map_err(|error| error.to_string())?
             .map(crate::assets::entities::owned_declaration_text))
@@ -124,14 +128,7 @@ fn mana_config(catalog: &Catalog) -> Result<(f32, Vec<String>, f64, notification
         Some(value) => value.trim_end_matches('f').parse::<f32>().map_err(|e| format!("invalid mana HUD threshold: {e}"))?,
         None => 0.5,
     };
-    let entity = format!("models/characters/player/{}/body.def", super::player::character_name(super::pause_menu::debug_character()));
-    let component = crate::assets::entities::player::entity_component(&entity, "cpntplayeroutsidermark", |path| {
-        Ok(catalog.read(path).map_err(|e| e.to_string())?.map(crate::assets::entities::owned_declaration_text))
-    })?.ok_or("player has no outsider-mark component")?;
-    let powers = scope(&component, "m_startingPowers").map(|list| list_items(list).into_iter().filter_map(|v| match v {
-        Value::Atom(path) => Some(unquote(path).to_owned()), _ => None,
-    }).collect()).unwrap_or_default();
-    Ok((low, powers, inactivity, currency_labels))
+    Ok((low, inactivity, currency_labels))
 }
 
 impl HudMovie {
@@ -198,9 +195,9 @@ impl HudMovie {
         screen: (i32, i32),
         generation: u64,
     ) -> Result<Self, String> {
-        let (mana_low_level, starting_powers, inactivity_delay,currency_labels) = match mana_config(catalog) {
-            Ok((low, powers, inactivity,currency)) => (Some(low), Some(powers), Some(inactivity),Some(currency)),
-            Err(e) => { bevy::log::warn!("HUD declaration configuration unavailable: {e}"); (None, None, None,None) }
+        let (mana_low_level, inactivity_delay,currency_labels) = match mana_config(catalog) {
+            Ok((low, inactivity,currency)) => (Some(low), Some(inactivity),Some(currency)),
+            Err(e) => { bevy::log::warn!("HUD declaration configuration unavailable: {e}"); (None, None,None) }
         };
         let path = super::pause_menu::state_movie(
             catalog,
@@ -242,10 +239,13 @@ impl HudMovie {
         ));
         let (objectives,markers)=objectives::State::load(catalog,language)?;
         Ok(Self {
+            shortcuts_shown: false,
             status: status::State::load(catalog)?,
             objectives,
             markers,
             player,
+            damage_slots: Default::default(),
+            screen: (screen.0 as f32, screen.1 as f32),
             images,
             cache,
             generation,
@@ -262,7 +262,6 @@ impl HudMovie {
             mana_low_level,
             equipment_input: None,
             currency_labels,
-            starting_powers,
             inactivity_delay,
             inactivity_elapsed: 0.0,
             inactivity_admitted: false,
@@ -396,8 +395,6 @@ impl HudMovie {
     pub(super) fn inactivity_admission(&mut self, admitted: bool) {
         self.inactivity_admitted = admitted;
     }
-
-    pub(super) fn starting_powers(&self) -> Option<Vec<String>> { self.starting_powers.clone() }
 
     pub(super) fn mana(&mut self, mana: Mana) -> Result<(), String> {
         self.hud_activity = true;

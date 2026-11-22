@@ -282,7 +282,15 @@ impl Projectile {
         damage_factor: f32,
         falloff_exempt: bool,
     ) -> Option<Parameters> {
-        let declaration = self.declaration.damage.as_ref()?;
+        // Crossbow sleep/stun bolts carry their incapacitation in the
+        // authored secondary declaration. The game selects that declaration
+        // for the contact payload instead of silently treating the bolt as a
+        // normal damage-only projectile.
+        let declaration = self
+            .declaration
+            .sleep_damage
+            .as_ref()
+            .or(self.declaration.damage.as_ref())?;
         let mut fraction = 1.;
         let distance = hit.position.distance(self.origin);
         if !falloff_exempt && self.declaration.falloff_minimum < self.declaration.falloff_maximum {

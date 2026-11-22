@@ -181,6 +181,8 @@ pub struct SkeletonBinding {
     pub calc_ref_bounds_from_joints: Option<bool>,
     /// init `ragdoll`: the physics-system resource (arkPhysicsSystemResource).
     pub ragdoll: Option<String>,
+    /// Joint declarations may override the body userdata's default hit region.
+    pub has_joint_info: bool,
 }
 
 /// Resolve independently inherited MD6 init skeleton/offset. A child can
@@ -209,6 +211,7 @@ pub(crate) fn resolve_skeleton_binding_tokens(
     let mut offset = None;
     let mut ragdoll = None;
     let mut calc_ref_bounds_from_joints = None;
+    let mut has_joint_info = false;
     // The MD6 parent chain is not truncated at a host-chosen depth (1c8cc0).
     // The visited identities below still reject an actual inheritance cycle.
     loop {
@@ -238,6 +241,9 @@ pub(crate) fn resolve_skeleton_binding_tokens(
             }
             if depth == 1 && token == "inherit" {
                 parent = tokens.get(i + 1).map(String::as_str);
+            }
+            if depth == 1 && token == "jointInfos" && tokens.get(i + 1).map(String::as_str) == Some("{") {
+                has_joint_info |= tokens.get(i + 2).is_some_and(|token| token != "}");
             }
             if (depth == 1 || init == Some(depth)) && token == "calcRefBoundsFromJoints"
                 && calc_ref_bounds_from_joints.is_none() {
@@ -301,7 +307,7 @@ pub(crate) fn resolve_skeleton_binding_tokens(
         path = format!("generated/decls/md6def/{stem}.md6.decl");
     }
     Ok((skeleton.is_some() || offset.is_some() || ragdoll.is_some() || calc_ref_bounds_from_joints.is_some())
-        .then_some(SkeletonBinding { name: skeleton, offset, ragdoll, calc_ref_bounds_from_joints }))
+        .then_some(SkeletonBinding { name: skeleton, offset, ragdoll, calc_ref_bounds_from_joints, has_joint_info }))
 }
 
 impl Reader<'_> {
@@ -846,6 +852,7 @@ mod tests {
                 offset: Some([1.0, -2.0, 3.0]),
                 calc_ref_bounds_from_joints: None,
                 ragdoll: None,
+                has_joint_info: false,
             }
         );
         assert!(

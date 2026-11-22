@@ -7,7 +7,7 @@ use crate::gameplay::{
     pickable_component::{CheckedComponent, PickableDefinition},
 };
 use bevy::prelude::{Mut, World};
-use std::sync::Arc;
+use std::{sync::Arc, time::{Duration, Instant}};
 
 ///The actual47 transaction shared by43f9b0 arrival and691970 movable catch.
 pub(in crate::app) fn request(
@@ -55,21 +55,7 @@ pub(in crate::app) fn request_borrowed(
     if !player.request_loot_object(id) {
         return Ok(false);
     }
-    interactions.pending_pickup = Some(Pending {
-        entity: id,
-        reference,
-        definition,
-        item,
-        hold,
-        maximum,
-        phase: 0,
-        admitted: 0,
-        hud_notified: false,
-        from_grapple,
-        notice: Default::default(),
-        rejected_notice: false,
-        rejected_sound: None,
-    });
+    interactions.pending_pickup = Some(Pending::new(id, reference, definition, item, hold, maximum, from_grapple));
     Ok(true)
 }
 
@@ -83,13 +69,24 @@ pub(super) struct Pending {
     pub maximum: u32,
     pub phase: u8,
     pub admitted: u32,
+    currency_notice: Option<i32>,
+    charm_label: Option<Arc<str>>,
     pub hud_notified: bool,
     pub from_grapple: bool,
     pub notice: crate::gameplay::effects::instances::PickupReceipt,
     pub rejected_notice: bool,
     pub rejected_sound: Option<u32>,
+    requested_at: Instant,
+    delay_logged: bool,
 }
 impl Pending {
+    pub(super) fn new(entity: EntityId, reference: CheckedComponent, definition: Arc<PickableDefinition>,
+        item: Option<Arc<crate::assets::inventory_item::PickableItem>>,
+        hold: Option<crate::gameplay::player::carrying::Target>, maximum: u32, from_grapple: bool) -> Self {
+        Self { entity, reference, definition, item, hold, maximum, from_grapple, phase: 0, admitted: 0,
+            currency_notice: None, charm_label: None, hud_notified: false, notice: Default::default(), rejected_notice: false, rejected_sound: None,
+            requested_at: Instant::now(), delay_logged: false }
+    }
     ///615d40/615d90: admitted ammo uses the current inventory record maximum;
     ///the collection's prepared value supplies a not-yet-hosted record.
     pub(super) fn inventory_full(
@@ -113,7 +110,7 @@ impl Pending {
 ///Read52 has its separate source841500 branch; unhosted special families must not
 ///be admitted merely because a declaration has a generic inventory record.
 pub(super) fn inventory_family_supported(item: &crate::assets::inventory_item::PickableItem) -> bool {
-    matches!(item.type_number, 0 | 1 | 2 | 3 | 4 | 6 | 10 | 11 | 14 | 15 | 17..=23 | 27)
+    matches!(item.type_number, 0..=11 | 14..=23 | 26 | 27)
 }
 pub(super) fn inventory_family_available(
     item: &crate::assets::inventory_item::PickableItem,
@@ -125,6 +122,15 @@ pub(super) fn inventory_family_available(
 }
 
 pub(super) fn update(world: &mut World) -> Result<(), String> {
+    if world.get_resource::<physics_scene::PhysicsScene>().is_some_and(|scene| scene.has_charm_assignments())
+        && world.get_resource::<interaction_focus::DiscoveredDocuments>().is_some_and(|inventory| inventory.is_initialized()) {
+        world.resource_scope(|world, mut scene: Mut<physics_scene::PhysicsScene>| {
+            world.resource_scope(|world, mut inventory: Mut<interaction_focus::DiscoveredDocuments>| {
+                scene.assign_charms(world.get_resource::<interactions::Interactions>().and_then(|owner| owner.charms.as_deref()),
+                    &mut inventory);
+            });
+        });
+    }
     update_pending(world, false)
 }
 
@@ -137,6 +143,15 @@ fn update_pending(world: &mut World, closing: bool) -> Result<(), String> {
     };
     let result = advance(world, &mut pending, closing);
     if !matches!(result, Ok(true)) {
+        if !closing && !pending.delay_logged && pending.requested_at.elapsed() >= Duration::from_secs(1) {
+            pending.delay_logged = true;
+            let live = world.get_resource::<crate::gameplay::entity_lifetime::LiveEntities>();
+            let name = live.and_then(|live| live.get(pending.entity)).map(|(name, _)| name);
+            let player = world.get_resource::<player::PlayerState>().and_then(|state| state.player.as_ref());
+            bevy::log::warn!("Pickup still pending entity={:?} name={name:?} phase={} pull={:?} offered={:?} error={:?}",
+                pending.entity, pending.phase, player.and_then(|player| player.world_pickup_target()),
+                player.and_then(|player| player.pending_loot_object()), result.as_ref().err());
+        }
         world
             .resource_mut::<interactions::Interactions>()
             .pending_pickup = Some(pending);
@@ -149,13 +164,13 @@ fn advance(world: &mut World, pending: &mut Pending, closing: bool) -> Result<bo
         //83f590's full-inventory branch sends pickedUp(false,fromGrapple)
         //before841490 posts its prepared full sound. A missing target alone
         //does not send this named notification.
-        super::entity_graphs::picked_up(
+        notify_graph(
             world,
             pending.entity,
             false,
             pending.from_grapple,
             &mut pending.notice,
-        )?;
+        );
         if let Some(event) = pending.rejected_sound.take() {
             world.write_message(super::audio::SoundEvent(
                 crate::gameplay::sound::Request::Post {
@@ -218,6 +233,18 @@ fn advance(world: &mut World, pending: &mut Pending, closing: bool) -> Result<bo
         return Ok(true);
     }
     let item=pending.item.as_ref().ok_or("Loot47 item lease disappeared")?;
+    if pending.phase == 0 && pending.definition.charm.is_some() {
+        // 841030 tests the component's derived class before type/capacity.
+        // The physical actor already reserved its precise trait at Start.
+        let name = world.resource::<physics_scene::PhysicsScene>().assigned_charm(pending.reference)
+            .and_then(|index| world.resource::<interactions::Interactions>().charms.as_ref()?.name(index)).cloned();
+        if let Some(name) = name {
+            world.resource_mut::<interaction_focus::DiscoveredDocuments>().owned_charms.insert(name.clone());
+            pending.charm_label = Some(name);
+            pending.admitted = 1;
+        }
+        pending.phase = 1;
+    }
     if !inventory_family_supported(item) {
         return Err(
             "Loot47 item family has no admitted gameplay callback owner".into(),
@@ -241,6 +268,26 @@ fn advance(world: &mut World, pending: &mut Pending, closing: bool) -> Result<bo
         } else { 0 };
         pending.admitted = world.resource_scope(
             |world, mut inventory: Mut<interaction_focus::DiscoveredDocuments>| {
+                let mut path = item.path.clone();
+                let mut count = pending.definition.quantity as u32;
+                let new_game_plus = world.get_resource::<super::powers::Powers>()
+                    .is_some_and(|powers| powers.new_game_plus);
+                if matches!(item.type_number, 7 | 8) {
+                    let powers = world.get_resource::<super::powers::Powers>();
+                    if powers.is_none_or(|powers| !powers.has_mark(&inventory)) {
+                        inventory.add_coins(pending.definition.quantity);
+                        pending.currency_notice = Some(pending.definition.quantity);
+                        return Ok(count);
+                    }
+                    count = item.rune_increase as u32;
+                    if let Some(powers) = powers {
+                        let Some(rune) = inventory.declaration(&powers.definitions.1) else {
+                            // 614f30 found no record in the player's collection.
+                            return Ok(0);
+                        };
+                        path = rune.path.clone();
+                    }
+                }
                 let mut state = world.resource_mut::<player::PlayerState>();
                 let player = state
                     .player
@@ -253,19 +300,21 @@ fn advance(world: &mut World, pending: &mut Pending, closing: bool) -> Result<bo
                     return Err("negative food health callback has no actual player identity".into());
                 }
                 inventory.register_item(item.clone(), pending.maximum);
-                //These optional families are excluded at admission above;
-                //the borrowed common frontend supplies real health/mana/RNG.
-                let mut raw_whale_bone = |_: u32| -> () { unreachable!("unadmitted crafting family") };
                 let mut negative_health = |player: &mut crate::gameplay::player::Player, amount: f32| {
                     player.inventory_health_damage(amount);
                 };
-                Ok::<_, String>(inventory.pickup(
-                    &item.path,
-                    pending.definition.quantity as u32,
+                let admitted = inventory.pickup(
+                    &path, count,
                     &attributes,
-                    &mut interaction_focus::PlayerPickupEffects { player, duplicate_blueprint_value: 0,
-                        raw_whale_bone: &mut raw_whale_bone, negative_health: &mut negative_health },
-                ))
+                    &mut interaction_focus::PlayerPickupEffects { player, negative_health: &mut negative_health },
+                );
+                if item.type_number == 16 && admitted > 1 {
+                    pending.currency_notice = Some(admitted as i32);
+                    if new_game_plus {
+                        inventory.record_converted_blueprint(admitted as i32);
+                    }
+                }
+                Ok::<_, String>(admitted)
             },
         )?;
         pending.phase = 1;
@@ -350,25 +399,30 @@ fn finish(world: &mut World, pending: &mut Pending) -> Result<(), String> {
         //is independent of9B; silent loadout/script additions do not log.
         if !pending.hud_notified {
             if let Some(item) = &pending.item {
-                if matches!(item.type_number, 1 | 15) || (pending.admitted > 0 && item.type_number != 6) {
-                    let hud = world.get_non_send_resource::<super::pause_menu::PauseMenu>()
-                        .ok_or("pickup HUD delivery owner absent")?;
-                    if matches!(item.type_number, 1 | 15) {
-                        hud.queue_currency(pending.definition.quantity)?;
-                    } else if pending.admitted > 0 && item.type_number != 6 {
-                        hud.queue_pickup(item.clone(), pending.admitted)?;
+                if pending.currency_notice.is_some() || matches!(item.type_number, 1 | 15) || (pending.admitted > 0 && item.type_number != 6) {
+                    if let Some(hud) = world.get_non_send_resource::<super::pause_menu::PauseMenu>() {
+                        let result = if let Some(value) = pending.currency_notice {
+                            hud.queue_currency(value)
+                        } else if matches!(item.type_number, 1 | 15) {
+                            hud.queue_currency(pending.definition.quantity)
+                        } else {
+                            hud.queue_named_pickup(item.clone(), pending.admitted, pending.charm_label.clone())
+                        };
+                        if let Err(error) = result {
+                            bevy::log::warn!("Pickup HUD for {}: {error}", item.path);
+                        }
                     }
                 }
             }
             pending.hud_notified = true;
         }
-        super::entity_graphs::picked_up(
+        notify_graph(
             world,
             pending.entity,
             pending.item.is_some(),
             pending.from_grapple,
             &mut pending.notice,
-        )?;
+        );
         pending.phase = 2;
     }
     if pending.phase == 2 {
@@ -377,13 +431,12 @@ fn finish(world: &mut World, pending: &mut Pending) -> Result<(), String> {
                 |world, mut sources: Mut<shadow_updates::ModelShadowSources>| {
                     world.resource_scope(
                         |world, mut hidden: Mut<interaction_focus::RetiredPlacements>| {
-                            scene.finish_document_pickup(
-                                world.resource::<crate::gameplay::entity_lifetime::LiveEntities>(),
-                                pending.reference,
-                                &mut sources,
-                                world.resource::<RenderSourcePlacements>(),
-                                &mut hidden,
-                            )
+                            world.resource_scope(|world, mut live: Mut<crate::gameplay::entity_lifetime::LiveEntities>| {
+                                world.resource_scope(|world, mut events: Mut<crate::gameplay::entity_events::EntityEvents>| {
+                                    scene.finish_document_pickup(&mut live, &mut events, pending.reference,
+                                        &mut sources, world.resource::<RenderSourcePlacements>(), &mut hidden)
+                                })
+                            })
                         },
                     )
                 },
@@ -392,10 +445,31 @@ fn finish(world: &mut World, pending: &mut Pending) -> Result<(), String> {
         pending.phase = 3;
     }
     if pending.phase == 3 {
-        world_models::set_visible(world, pending.entity, false)?;
+        world.resource_scope(|world, live: Mut<crate::gameplay::entity_lifetime::LiveEntities>| {
+            model_motion::set_entity_visible(world, &live, pending.entity, false)
+        })?;
+        world.resource_scope(|world, mut scene: Mut<physics_scene::PhysicsScene>| {
+            scene.stop_collected_audio(world, pending.entity)
+        })?;
+        // The accepted pickup leaves the rune/charm sensor roster (76e2b0).
+        super::heart::unregister_pickable(world, pending.entity);
         pending.phase = 4;
     }
     Ok(())
+}
+
+fn notify_graph(
+    world: &mut World,
+    entity: EntityId,
+    successful: bool,
+    from_grapple: bool,
+    receipt: &mut crate::gameplay::effects::instances::PickupReceipt,
+) {
+    // 841500 calls 76ec20 after named-event delivery even when a subscriber
+    // cannot run. A failed subscriber cannot take ownership of inventory.
+    if let Err(error) = super::entity_graphs::picked_up(world, entity, successful, from_grapple, receipt) {
+        bevy::log::warn!("Pickup notification for {entity:?}: {error}");
+    }
 }
 
 /// Only already accepted work is drained here. The player state owns original

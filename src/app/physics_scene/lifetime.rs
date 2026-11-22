@@ -377,6 +377,7 @@ pub(super) fn poll_owned(
     {
         return Ok(false);
     }
+    scene.finish_accepted_constraint_ignores_owned(events)?;
     if let Some(world) = world.as_deref_mut() {
         if !finish_gameplay_drain(world, scene, live, events)? {
             return Ok(false);
@@ -810,6 +811,9 @@ impl Host<'_> {
         if handle.class_id == self.scene.classes[57] {
             return self.scene.fx_component_retired(handle);
         }
+        if handle.class_id==self.scene.classes[60] {
+            return Ok(self.scene.whale_oil_tanks.get(handle.slot).ok_or("WhaleOilTank callback gate payload absent")?.ejections.is_empty());
+        }
         if handle.class_id != self.scene.classes[4] { return Ok(true); }
         let Some(world) = self.world.as_deref_mut() else { return Ok(true); };
         let component = self.scene.audios.get_mut(handle.slot)
@@ -846,11 +850,10 @@ impl Host<'_> {
             if body & 0x00ff_ffff != 0x00ff_ffff {
                 bodies.push(body);
             }
-        } else if include_world && handle.class_id == self.scene.classes[14] {
+        } else if handle.class_id == self.scene.classes[62] || (include_world && handle.class_id == self.scene.classes[14]) {
+            let pool = if handle.class_id == self.scene.classes[14] { &self.scene.level_bodies } else { &self.scene.animated_bodies };
             bodies.extend_from_slice(
-                &self
-                    .scene
-                    .level_bodies
+                &pool
                     .get(handle.slot)
                     .ok_or("retiring PhysicsWorld payload absent")?
                     .bodies,
@@ -899,10 +902,16 @@ impl ComponentLifecycleWorld for Host<'_> {
         handle: ComponentHandle,
         registry: &mut ComponentRegistry,
     ) -> Result<(), String> {
+        if handle.class_id == self.scene.classes[59] {
+            return self.scene.initialize_constraint(self.live, self.events, registry, handle);
+        }
         if handle.class_id == self.scene.classes[57] {
             return self.scene.initialize_fx_component(self.live, handle);
         }
-        if handle.class_id == self.scene.classes[55] {
+        if handle.class_id == self.scene.classes[60] {
+                return self.scene.initialize_whale_oil_tank(self.world.as_deref_mut().ok_or("WhaleOilTank Initialize requires world")?,self.live,self.events,registry,handle);
+            }
+            if handle.class_id == self.scene.classes[55] {
             return self.scene.initialize_openable(
                 self.world.as_deref_mut().ok_or("Openable Initialize requires published world")?,
                 self.live, self.events, registry, handle,
@@ -929,6 +938,9 @@ impl ComponentLifecycleWorld for Host<'_> {
         if handle.class_id==self.scene.classes[20]{return self.scene.initialize_ai_danger(self.world.as_deref_mut().ok_or("AI danger Initialize requires published world")?,self.live,handle);}
         if handle.class_id==self.scene.classes[19]{return self.scene.initialize_grenade(handle,self.live);}
         if handle.class_id==self.scene.classes[18]{return self.scene.initialize_damage_zone(handle,self.live);}
+        if handle.class_id == self.scene.classes[63] {
+            return self.scene.initialize_flammable(handle, self.events);
+        }
         if handle.class_id==self.scene.classes[7]{return self.scene.initialize_loot(handle);}
         if handle.class_id==self.scene.classes[17]{
             return self.scene.initialize_sound_volume(
@@ -947,7 +959,11 @@ impl ComponentLifecycleWorld for Host<'_> {
             self.scene.start(handle, registry)?;
             return self.scene.start_fx_component(self.live, self.events, handle);
         }
-        if handle.class_id == self.scene.classes[55] {
+        if handle.class_id == self.scene.classes[60] {
+                self.scene.start(handle,registry)?;
+                return self.scene.start_whale_oil_tank(handle);
+            }
+            if handle.class_id == self.scene.classes[55] {
             self.scene.start(handle, registry)?;
             return self.scene.start_openable(
                 self.world.as_deref_mut().ok_or("Openable Start requires published world")?,
@@ -994,8 +1010,19 @@ impl ComponentLifecycleWorld for Host<'_> {
             self.scene.start(handle,registry)?;
             return self.scene.start_grenade(self.world.as_deref_mut(),self.live,self.events,handle);
         }
+        if handle.class_id==self.scene.classes[59]{
+            self.scene.start(handle,registry)?;
+            return self.scene.start_constraint(handle);
+        }
+        if handle.class_id==self.scene.classes[58]{
+            self.scene.start(handle,registry)?;
+            self.scene.start_static_usable(self.live,self.events,handle)?;
+            if let Some(world)=self.world.as_deref_mut(){self.scene.start_usable_backend(world,handle)?;}
+            return Ok(());
+        }
         if handle.class_id==self.scene.classes[5]{
             self.scene.start(handle,registry)?;
+            self.scene.start_usable_events(self.live,self.events,handle)?;
             if let Some(world)=self.world.as_deref_mut(){self.scene.start_usable_backend(world,handle)?;}
             return Ok(());
         }
@@ -1038,6 +1065,7 @@ impl ComponentUpdateWorld for Host<'_> {
     ) -> Result<(), String> {
         if self.scene.is_crew_module_class(handle.class_id){self.scene.update_remove_crew_module(handle,registry,self.live,self.events)?;}
         registry.base_update_remove(handle, self)?;
+        self.scene.throwable_update_membership(handle, false)?;
         self.scene.crew_update_subscription(handle,self.events,false)
     }
     fn update_add(
@@ -1046,6 +1074,7 @@ impl ComponentUpdateWorld for Host<'_> {
         registry: &mut ComponentRegistry,
     ) -> Result<(), String> {
         registry.base_update_add(handle, self)?;
+        self.scene.throwable_update_membership(handle, true)?;
         self.scene.crew_update_subscription(handle,self.events,true)
     }
     fn set_update_scheduled(
@@ -1081,6 +1110,7 @@ impl ComponentReleaseWorld for Host<'_> {
             if let Some(owner)=hearts {world.insert_resource(owner);}
             if let Some(owner)=statistics {world.insert_resource(owner);}
             result?;
+            scene.finish_whale_oil_tank_ejections(world,live,registry)?;
             scene.process_openable_uses(world,live,events)?;
             return Ok(());
         }
@@ -1092,12 +1122,16 @@ impl ComponentReleaseWorld for Host<'_> {
         handle: ComponentHandle,
         registry: &mut ComponentRegistry,
     ) -> Result<(), String> {
+        if handle.class_id == self.scene.classes[59] {
+            self.scene.stop_constraint(handle)?;
+            return registry.stop_update_ownership(handle, self);
+        }
         self.retire_contacts(handle, false)?;
-        if handle.class_id==self.scene.classes[6] {
+        if self.scene.is_pickable_class(handle.class_id) {
             if let Some(world)=self.world.as_deref_mut(){self.scene.heart_pickable_stopped(world,handle)?;}
             //76eaf0 withdraws the checked references at Stop, before owners
             //can retire or reuse their component generations.
-            self.scene.pickables.get_mut(handle.slot).ok_or("Pickable Stop payload absent")?.references=None;
+            self.scene.pickable_mut(handle).ok_or("Pickable Stop payload absent")?.references=None;
         }
         let published = self.world.is_some();
         let scene = &mut self.scene;
@@ -1127,7 +1161,7 @@ impl ComponentReleaseWorld for Host<'_> {
                 .binding
                 .collision
                 .keyframed;
-            scene_publication_events!(scene, registry, events);
+            scene_publication_events!(scene, registry, events, &mut *self.events);
             crate::gameplay::trigger_body::startup::stop_trigger(
                 &mut world.storage,
                 &mut world.geometry,
@@ -1169,12 +1203,11 @@ impl ComponentReleaseWorld for Host<'_> {
                 return Err("audio Stop requires the accepted animation post backend".into());
             }
             scene.stop_audio_events(self.events, handle)?;
-        } else if handle.class_id == scene.classes[5] {
-            let actor = scene
-                .usables
-                .get(handle.slot)
-                .ok_or("usable component absent")?
-                .actor;
+        } else if handle.class_id == scene.classes[5] || handle.class_id==scene.classes[58] {
+            if handle.class_id==scene.classes[58]{scene.stop_static_usable(self.events,handle)?;}
+            else{scene.stop_usable_events(self.events,handle)?;}
+            let actor = if handle.class_id==scene.classes[58]{scene.static_usables.get(handle.slot)}else{scene.usables.get(handle.slot)}
+                .ok_or("usable component absent")?.actor;
             // Preparation has not published interactions or submitted game actions.
             let Some(world) = self.world.as_deref_mut() else {
                 return registry.stop_update_ownership(handle, &mut **scene);
@@ -1228,6 +1261,8 @@ impl ComponentReleaseWorld for Host<'_> {
             scene.stop_flash_component(self.world.as_deref_mut(),self.events,handle)?;
         } else if handle.class_id == scene.classes[55] {
             scene.stop_openable(self.events,handle)?;
+        } else if handle.class_id==scene.classes[60] {
+            scene.stop_whale_oil_tank(handle)?;
         } else if handle.class_id == scene.classes[57] {
             scene.stop_fx_component(self.events,handle)?;
         } else if handle.class_id==scene.classes[48]||handle.class_id==scene.classes[49] {
@@ -1317,6 +1352,13 @@ impl ComponentReleaseWorld for Host<'_> {
         handle: ComponentHandle,
         registry: &mut ComponentRegistry,
     ) -> Result<ReleaseStatus, String> {
+        // 7ecc90 follows the accepted break callbacks. Host commands can be
+        // created by the message pump inside this same release pass, so keep
+        // the component alive until the outer gameplay owner acknowledges them.
+        if handle.class_id == self.scene.classes[11]
+            && self.scene.breakables.get(handle.slot).is_some_and(|component| component.runtime.pending().is_some()) {
+            return Ok(ReleaseStatus::Pending);
+        }
         //708620 returns actual objects even without a preceding709020 Stop
         //(initialized hidden cue pools). Await the real backend return.
         if !self.consumer_objects_retired(handle)? {
@@ -1331,6 +1373,9 @@ impl ComponentReleaseWorld for Host<'_> {
         handle: ComponentHandle,
         registry: &mut ComponentRegistry,
     ) -> Result<(), String> {
+        if handle.class_id == self.scene.classes[59] {
+            return self.scene.deinitialize_constraint(handle, registry, self.events);
+        }
         self.retire_contacts(handle, true)?;
         if handle.class_id == self.scene.classes[57] {
             self.scene.deinitialize_fx_component(handle)?;
@@ -1350,6 +1395,7 @@ impl ComponentReleaseWorld for Host<'_> {
         if self.scene.is_smart_object_class(handle.class_id) {
             self.scene.deinitialize_smart_object(self.events,handle)?;
         }
+        if handle.class_id==self.scene.classes[60] {self.scene.deinitialize_whale_oil_tank(self.live,self.events,handle)?;}
         if handle.class_id==self.scene.classes[48]||handle.class_id==self.scene.classes[49] {
             self.scene.deinitialize_cue_component(handle)?;
         }
@@ -1362,12 +1408,15 @@ impl ComponentReleaseWorld for Host<'_> {
         if handle.class_id==self.scene.classes[20]{self.scene.deinitialize_ai_danger(self.world.as_deref_mut().ok_or("AI danger Deinitialize requires published world")?,handle)?;}
         if handle.class_id==self.scene.classes[19]{self.scene.deinitialize_grenade(self.world.as_deref_mut(),handle)?;}
         if handle.class_id==self.scene.classes[18]{self.scene.deinitialize_damage_zone(handle)?;}
+        if handle.class_id == self.scene.classes[63] {
+            self.scene.deinitialize_flammable(handle, self.events)?;
+        }
         if handle.class_id == self.scene.classes[17] {
             let component = self.scene.sound_volumes.get_mut(handle.slot).ok_or("sound volume Deinitialize payload absent")?;
             component.state.deinitialize();
             component.definition = None;
         }
-        if handle.class_id == self.scene.classes[6] {
+        if self.scene.is_pickable_class(handle.class_id) {
             if let Some(world) = self.world.as_deref_mut() {
                 super::super::carrying_resources::release_pickable(
                     world, handle, self.scene.owner(handle)?.generation,
@@ -1383,19 +1432,8 @@ impl ComponentReleaseWorld for Host<'_> {
         if handle.class_id == self.scene.classes[15] {
             self.scene.retire_animation(handle)?;
         }
-        if handle.class_id == self.scene.classes[14] {
-            let shared = self.scene.world.clone();
-            let mut query = shared
-                .write()
-                .map_err(|_| "physics world retirement lock poisoned")?;
-            let scene = &mut self.scene;
-            let query = &mut *query;
-            scene_publication_events!(scene, registry, publication);
-            scene
-                .level_bodies
-                .get_mut(handle.slot)
-                .ok_or("PhysicsWorld retiring payload absent")?
-                .retire(&mut query.storage, &mut query.geometry, &mut publication)?;
+        if handle.class_id == self.scene.classes[14] || handle.class_id == self.scene.classes[62] {
+            self.scene.retire_level_bodies(handle, registry, self.events)?;
         }
         if handle.class_id == self.scene.classes[11] {
             let index = self
@@ -1432,7 +1470,7 @@ impl ComponentReleaseWorld for Host<'_> {
                 .write()
                 .map_err(|_| "level physics query owner is poisoned")?;
             let world = &mut *query_owner;
-            scene_publication_events!(scene, registry, events);
+            scene_publication_events!(scene, registry, events, &mut *self.events);
             crate::gameplay::trigger_body::startup::deinitialize_trigger(
                 &mut world.storage,
                 &mut world.geometry,
@@ -1495,8 +1533,11 @@ impl ComponentReleaseWorld for Host<'_> {
     fn shutdown(
         &mut self,
         handle: ComponentHandle,
-        _: &mut ComponentRegistry,
+        registry: &mut ComponentRegistry,
     ) -> Result<(), String> {
+        if handle.class_id == self.scene.classes[59] {
+            return self.scene.deinitialize_constraint(handle, registry, self.events);
+        }
         let index = self
             .owner(handle)?
             .entity
@@ -1560,16 +1601,16 @@ impl ComponentReleaseWorld for Host<'_> {
                 handle,
                 scene.audios.get_mut(handle.slot).ok_or("audio absent")?,
             )
+        } else if handle.class_id==scene.classes[58] {
+            entity.components.release(handle,scene.static_usables.get_mut(handle.slot).ok_or("static usable absent")?)
         } else if handle.class_id == scene.classes[5] {
             entity.components.release(
                 handle,
                 scene.usables.get_mut(handle.slot).ok_or("usable absent")?,
             )
-        } else if handle.class_id == scene.classes[6] {
-            let component = scene
-                .pickables
-                .get_mut(handle.slot)
-                .ok_or("Pickable absent")?;
+        } else if handle.class_id == scene.classes[6] || handle.class_id == scene.classes[61] {
+            let pool = if handle.class_id == scene.classes[61] { &mut scene.charm_pickables } else { &mut scene.pickables };
+            let component = pool.get_mut(handle.slot).ok_or("Pickable absent")?;
             component.references = None;
             component.player = None;
             component.item = None;
@@ -1619,9 +1660,9 @@ impl ComponentReleaseWorld for Host<'_> {
                     .get_mut(handle.slot)
                     .ok_or("Projectile shutdown payload absent")?,
             )
-        } else if handle.class_id == scene.classes[14] {
-            let component = scene
-                .level_bodies
+        } else if handle.class_id == scene.classes[14] || handle.class_id == scene.classes[62] {
+            let pool = if handle.class_id == scene.classes[14] { &mut scene.level_bodies } else { &mut scene.animated_bodies };
+            let component = pool
                 .get_mut(handle.slot)
                 .ok_or("PhysicsWorld shutdown payload absent")?;
             if component.source.is_some() || !component.bodies.is_empty() {
@@ -1674,8 +1715,12 @@ impl ComponentReleaseWorld for Host<'_> {
             entity.components.release(handle,scene.retargeters.get_mut(handle.slot).ok_or("Retargeting absent")?)
         } else if handle.class_id==scene.classes[57] {
             entity.components.release(handle,scene.fx_components.get_mut(handle.slot).ok_or("CpntFX absent")?)
+        } else if handle.class_id==scene.classes[60] {
+            entity.components.release(handle,scene.whale_oil_tanks.get_mut(handle.slot).ok_or("WhaleOilTank absent")?)
         } else if handle.class_id == scene.classes[18] {
             entity.components.release(handle,scene.damage_zones.get_mut(handle.slot).ok_or("DamageZone absent")?)
+        } else if handle.class_id == scene.classes[63] {
+            entity.components.release(handle, scene.flammables.get_mut(handle.slot).ok_or("Flammable absent")?)
         } else {
             Err("physics shutdown class is unsupported".into())
         }
@@ -1771,10 +1816,18 @@ impl ComponentReleaseWorld for Host<'_> {
             }
         } else if handle.class_id == scene.classes[4] {
             scene.audios.release(handle.slot)?;
+        } else if handle.class_id == scene.classes[59] {
+            let component = scene.constraints.get(handle.slot).ok_or("constraint release payload absent")?;
+            if component.joint.is_some() || component.retiring_joint.is_some() {
+                return Err("constraint pool release precedes real Removed acknowledgement".into());
+            }
+            scene.constraints.release(handle.slot)?;
+        } else if handle.class_id == scene.classes[58] {
+            scene.static_usables.release(handle.slot)?;
         } else if handle.class_id == scene.classes[5] {
             scene.usables.release(handle.slot)?;
-        } else if handle.class_id == scene.classes[6] {
-            scene.pickables.release(handle.slot)?;
+        } else if scene.is_pickable_class(handle.class_id) {
+            scene.pickable_pool_mut(handle.class_id).release(handle.slot)?;
         } else if handle.class_id == scene.classes[7] {
             scene.loots.release(handle.slot)?;
         } else if handle.class_id == scene.classes[8] || handle.class_id == scene.classes[12] {
@@ -1820,6 +1873,8 @@ impl ComponentReleaseWorld for Host<'_> {
             scene.projectiles.release(handle.slot)?;
         } else if handle.class_id == scene.classes[14] {
             scene.level_bodies.release(handle.slot)?;
+        } else if handle.class_id == scene.classes[62] {
+            scene.animated_bodies.release(handle.slot)?;
         } else if handle.class_id == scene.classes[15] {
             scene.animations.release(handle.slot)?;
         } else if handle.class_id == scene.classes[16] {
@@ -1854,8 +1909,12 @@ impl ComponentReleaseWorld for Host<'_> {
             scene.retargeters.release(handle.slot)?;
         } else if handle.class_id==scene.classes[57] {
             scene.fx_components.release(handle.slot)?;
+        } else if handle.class_id==scene.classes[60] {
+            scene.whale_oil_tanks.release(handle.slot)?;
         } else if handle.class_id == scene.classes[18] {
             scene.damage_zones.release(handle.slot)?;
+        } else if handle.class_id == scene.classes[63] {
+            scene.flammables.release(handle.slot)?;
         } else {
             return Err("physics pool release class is unsupported".into());
         }

@@ -40,6 +40,11 @@ impl Default for Entry {fn default()->Self{Self{status:Default::default(),error:
 #[derive(Resource)]
 struct Movies {entries:HashMap<Key,Entry>,models:HashMap<crate::gameplay::entity_lifetime::EntityId,material::Bindings>,events:Mutex<Receiver<Event>>,sender:Sender<Event>}
 impl Default for Movies {fn default()->Self{let(sender,events)=mpsc::channel();Self{entries:HashMap::new(),models:HashMap::new(),events:Mutex::new(events),sender}}}
+impl Movies {
+    fn poll_pending(&self) -> bool {
+        !self.entries.is_empty()
+    }
+}
 /// Called during actual level preparation, before LevelLifetime captures its
 /// resource roster. Requests must not introduce an untracked level owner.
 pub(super) fn initialize(world:&mut World){world.init_resource::<Movies>();}
@@ -155,7 +160,7 @@ pub(super) fn tick(world:&mut World,dt:f32)->Result<(),String>{
 }
 /// Both ordinary frames and outgoing-level Stop call this same bounded owner.
 pub(super) fn poll(world:&mut World)->Result<(),String>{
-    if !world.contains_resource::<Movies>(){return Ok(())}
+    if !world.get_resource::<Movies>().is_some_and(Movies::poll_pending){return Ok(())}
     with_movies(world,|world,movies|{
         for entry in movies.entries.values_mut(){observe_render(entry);}
         loop {

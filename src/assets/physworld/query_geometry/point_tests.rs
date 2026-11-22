@@ -107,6 +107,7 @@ pub(super) fn compound_query_geometry() -> QueryShapes {
                     faces: Vec::new(),
                     indices: Vec::new(),
                     radius: 0.,
+                    capsule_endpoints: None,
                     connectivity: Some(PolytopeConnectivity {
                         vertex_edges: Vec::new(),
                         face_links: Vec::new(),

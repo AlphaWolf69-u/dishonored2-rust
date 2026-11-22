@@ -230,6 +230,8 @@ struct Instance {
     playing_sounds: std::collections::HashMap<(u32, Emitter), bool>,
     equipment_emitters: [Option<Emitter>; 2],
     parts: u8,
+    /// 7ce7e0/7dc120: Director is an entity-free group, not a body tree.
+    director: bool,
     /// The cast trees' md6s (body, left arm, right arm) for CONDMD6.
     md6: [String; TARGETS],
     graph: GraphState,
@@ -332,7 +334,13 @@ pub struct SceneReplacementObservation {
 
 /// FUN_14018fe90 with KeyCurve_Float slot 13 (FUN_140182e00).
 pub(crate) fn weight(curve: &Option<FloatCurve>, x: i32) -> f32 {
-    let Some(c) = curve else { return 1.0 };
+    curve.as_ref().map_or(1.0, |curve| weight_value(curve, x))
+}
+
+/// Sample an authored scalar curve without requiring an option wrapper. This
+/// is also used by material tracks, whose vector curves must remain separate
+/// from the scalar effect channels consumed by the flammable owner.
+pub(crate) fn weight_value(c: &FloatCurve, x: i32) -> f32 {
     let n = c.times.len();
     if n == 0 {
         return 1.0;
@@ -480,7 +488,7 @@ impl Midnight {
             instance.clips[target].clear();
             instance.parts &= !part;
         }
-        self.instances.retain(|instance| instance.parts != 0);
+        self.instances.retain(|instance| instance.parts != 0 || instance.director);
     }
 
     pub fn take_point_events(&mut self) -> Vec<PointEvent> { std::mem::take(&mut self.point_events) }
@@ -751,6 +759,23 @@ impl Midnight {
     /// just as Windblast initializes its bool before conditional resolution.
     pub fn start_with_variables(&mut self, prepared: &Arc<PreparedScene>, md6: [&str; TARGETS], rate: f32, cast: Cast,
         parts: u8, seconds: f32, booleans: &[(&str, bool)], loop_counts: &[(&str, i32)], random: &mut u32) -> Result<u32, String> {
+        // 7ce7e0 resolves the supplied casting against the declaration's
+        // actual group-info list. Supplying an entity for another group does
+        // not give this scene ownership of that entity's animation tree.
+        // Keep PlayerBody/PlayerCamera's shared target and the equipment aliases
+        // from cast_target; retain bindings across the whole scene graph.
+        let bound_parts = prepared.decl.groups.iter()
+            .filter_map(|(_, name)| cast_target(name))
+            .filter(|&target| !md6[target].is_empty())
+            .fold(0u8, |bound, target| bound | (1 << target));
+        let parts = parts & bound_parts;
+        // 7d5f40 admits the special Director group without a matching entity;
+        // 190c20/192d30 compare its actual name (initializer141360810).
+        // It keeps its graph lifetime but never interrupts a player tree.
+        let director = prepared.decl.groups.iter().any(|(_, name)| name == "Director");
+        if parts == 0 && !director {
+            return Err("Midnight has no corresponding player cast group".into());
+        }
         let mut graph = GraphState::new(prepared);
         for (index, node) in prepared.decl.bool_nodes.iter().enumerate() {
             if let Some((_, value)) = booleans.iter().rev().find(|(name, _)| *name == node.name) { graph.booleans[index] = *value; }
@@ -785,7 +810,7 @@ impl Midnight {
         let mut inst = Instance {
             handle: self.next_handle, scene: prepared.clone(), current: index, time, abs: 0, carry: 0.0, rate,
             clips, events, sounds, playing_sounds: Default::default(), parts, md6: md6.map(str::to_owned),
-            equipment_emitters: self.equipment_emitters,
+            equipment_emitters: self.equipment_emitters, director,
             graph,
         };
         Self::initial_sounds(&mut inst, &mut self.sound_requests);
@@ -836,7 +861,7 @@ impl Midnight {
         instance.sounds.retain(|sound| sound.sound.emitter.player_part() & removed == 0);
         instance.events.retain(|(_, target)| removed & (1 << target) == 0);
         instance.parts &= !removed;
-        if instance.parts == 0 { self.instances.remove(index); }
+        if instance.parts == 0 && !instance.director { self.instances.remove(index); }
     }
 
     /// The manager update before the component stages: the time step, the

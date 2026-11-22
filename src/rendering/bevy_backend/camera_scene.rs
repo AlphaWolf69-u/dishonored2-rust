@@ -131,6 +131,10 @@ impl FxSimulation {
         self.world_particles.set_spawner(spawner);
     }
 
+    pub(crate) fn set_player_definition(&mut self, definition: std::sync::Arc<str>) {
+        self.world_particles.set_player_definition(definition);
+    }
+
     pub(crate) fn prepare_entity_graphs(&mut self,
         definitions: &super::world_effects::WorldEffectDefinitions,
         sources: &crate::rendering::particles::world_sources::WorldFxSources,
@@ -143,10 +147,33 @@ impl FxSimulation {
         graph: std::sync::Arc<crate::assets::entities::effects::FxGraph>,
         declarations: &crate::assets::entities::effects::declarations::FxDeclarations,
         live: &crate::gameplay::entity_lifetime::LiveEntities) -> Result<u64, String> {
-        self.world_particles.admit_entity_graph(entity, graph, declarations, live)
+        self.world_particles.admit_entity_graph(entity, graph, declarations, live, false)
     }
     pub(crate) fn retire_entity_graph(&mut self, entity: crate::gameplay::entity_lifetime::EntityId) -> Result<(), String> {
         self.world_particles.retire_entity_graph(entity)
+    }
+    pub(crate) fn dispatch_used(&mut self, entity: crate::gameplay::entity_lifetime::EntityId,
+        instigator: Option<crate::gameplay::entity_lifetime::EntityId>) -> Result<(), String> {
+        self.world_particles.dispatch_used(entity, instigator)
+    }
+    pub(crate) fn dispatch_usable_stage(&mut self, entity: crate::gameplay::entity_lifetime::EntityId, stage: i32, started: bool,
+        instigator: Option<crate::gameplay::entity_lifetime::EntityId>) -> Result<(), String> {
+        self.world_particles.dispatch_usable_stage(entity, stage, started, instigator)
+    }
+    pub(crate) fn entity_actions_pending(&self) -> bool { self.world_particles.entity_actions_pending() }
+    pub(crate) fn watches_trigger(&self, entity: crate::gameplay::entity_lifetime::EntityId) -> bool {
+        self.world_particles.watches_trigger(entity)
+    }
+    pub(crate) fn has_trigger_subscribers(&self) -> bool {
+        self.world_particles.has_trigger_subscribers()
+    }
+    pub(crate) fn dispatch_trigger(&mut self, trigger: crate::gameplay::entity_lifetime::EntityId,
+        other: crate::gameplay::entity_lifetime::EntityId, entered: bool,
+        occupant: impl Fn(&str) -> Result<(bool, bool), String>) {
+        self.world_particles.dispatch_trigger(trigger, other, entered, occupant);
+    }
+    pub(crate) fn drain_entity_actions(&mut self) -> impl Iterator<Item = (crate::gameplay::entity_lifetime::EntityId, crate::gameplay::effects::graph::EntityAction)> + '_ {
+        self.world_particles.drain_entity_actions()
     }
     pub(crate) fn dispatch_broken(&mut self, entity: crate::gameplay::entity_lifetime::EntityId,
         step: i32, removed: bool, location: [f32; 3], live: &crate::gameplay::entity_lifetime::LiveEntities) -> Result<Vec<String>, String> {
@@ -1159,8 +1186,9 @@ fn render_opaque_particles(
         let CameraGpu { opaque_particles, particle_images, .. } = &mut *gpu;
         opaque_particles.as_mut().unwrap().pass.record_opaque(particle_images, &device, &queue,
             context.command_encoder(), inputs, draws)?;
-        if !*reported {
+        if !*reported && !draws.is_empty() {
             info!(draws = draws.len(), instances = draws.iter().map(|d| d.instances.len()).sum::<usize>(),
+                materials = ?draws.iter().take(8).map(|draw| draw.material.name.as_str()).collect::<Vec<_>>(),
                 "Opaque particle submission active");
             *reported = true;
         }
@@ -1324,8 +1352,9 @@ pub(crate) fn simulate_effects(
     // there are no new snapshots, allocations, counters or frame systems.
     let screen_before = trace.then(|| screen_state.lifecycle_snapshot());
     let screen = if *world_screen_fx { Ok(Vec::new()) } else {
+        let physics_delta = fx.world_frames.clock.map_or(0., |clock| clock.entity_delta);
         screen_state.advance(sources, particle_systems, water.matrices.frame,
-            water.delta_seconds, underwater, camera_frame)
+            water.delta_seconds, physics_delta, underwater, camera_frame)
     };
     if let Some(before) = screen_before {
         let after = screen_state.lifecycle_snapshot();

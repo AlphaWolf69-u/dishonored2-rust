@@ -84,6 +84,14 @@ pub(in crate::app) struct ContactSounds {
     closed: bool,
 }
 impl ContactSounds {
+    fn work_pending(&self) -> bool {
+        !self.pending.is_empty()
+            || self.ground_dirty
+            || self.ground.as_ref().is_some_and(|ground| {
+                ground.scopes.len() != ground.demand.sources.len()
+            })
+    }
+
     pub(super) fn release_level_history(&self) {
         if let Some(Ok(definitions)) = &self.definitions {
             definitions
@@ -326,6 +334,12 @@ pub(super) fn needs_update(owner: Res<ContactSounds>, messages: Res<Messages<Con
 }
 
 pub(super) fn update(world: &mut World) -> Result<(), bevy::ecs::error::BevyError> {
+    let messages_pending = world
+        .get_resource::<Messages<ContactSound>>()
+        .is_some_and(|messages| !messages.is_empty());
+    if !messages_pending && !world.get_resource::<ContactSounds>().is_some_and(ContactSounds::work_pending) {
+        return Ok(());
+    }
     world
         .resource_scope(|world, mut owner: Mut<ContactSounds>| {
             owner.collect(world)?;

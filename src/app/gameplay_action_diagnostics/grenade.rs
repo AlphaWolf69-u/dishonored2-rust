@@ -25,21 +25,42 @@ pub(in crate::app) fn exploded(world: &mut World, entity: EntityId) {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Stage {
     Select,
+    Reselect,
     Hold,
     Throw,
     Explosion,
     Done,
+}
+#[derive(Clone, Copy)]
+struct Tick {
+    wall: Instant,
+    app: Option<u32>,
+    game: Option<i32>,
+    game_time: Option<f64>,
+}
+#[derive(Default)]
+struct Progress {
+    first: Option<Tick>,
+    last: Option<Tick>,
+    call_finished: Option<Tick>,
+    longest_gap: Option<(Tick, Tick)>,
+    polls: u64,
+    signature: Option<(bool, Option<crate::gameplay::entity_lifetime::Stage>, Option<(Option<u8>, bool, Option<bool>)>)>,
 }
 pub(super) struct Observation {
     stage: Stage,
     since: Instant,
     release: Option<Input>,
     use_input: Input,
+    selection: Input,
+    request_uid: Option<u32>,
+    repeats: bool,
     held: Option<EntityId>,
     initial_progress: Option<f32>,
     before: HashSet<EntityId>,
     thrown: Option<EntityId>,
     hold_observation: Option<(u16, Option<EntityId>, Option<EntityId>)>,
+    progress: Progress,
 }
 impl Observation {
     pub(super) fn begin(world: &mut World) -> Result<Self, String> {
@@ -50,7 +71,7 @@ impl Observation {
         let (index, item, archetype) = (0..10).find_map(|index| {
             let item = inventory.wheel_shortcut_pair(index).0?;
             let archetype = p.equipment_target_metadata(item)?.0.archetype;
-            matches!(archetype, 4 | 5).then(|| (index, item.to_owned(), archetype))
+            (archetype == 4).then(|| (index, item.to_owned(), archetype))
         }).ok_or("Grenade diagnostic requires an actual owned grenade shortcut in this level/loadout")?;
         let selection = input_for(25 + index as i32)?;
         let use_input = input_for(20)?;
@@ -75,11 +96,15 @@ impl Observation {
             since: Instant::now(),
             release: Some(selection),
             use_input,
+            selection,
+            request_uid: None,
+            repeats: std::env::var_os("DH2_DEBUG_EXHAUST_GRENADES").is_some(),
             held: None,
             initial_progress: None,
             before,
             thrown: None,
             hold_observation: None,
+            progress: Progress::default(),
         })
     }
     fn stage(&mut self, stage: Stage) {
@@ -94,6 +119,7 @@ impl Observation {
         self.since = Instant::now();
     }
     pub(super) fn poll(&mut self, world: &mut World) -> Result<bool, String> {
+        if self.stage == Stage::Explosion { self.observe_progress(world)?; }
         if let Some(error) = app::runtime_materials::equipment_admission::startup_error(world) {
             return Err(format!("actual equipment publication failed during {:?}: {error}", self.stage));
         }
@@ -180,6 +206,19 @@ impl Observation {
                     );
                     self.held = Some(weapon.entity);
                     self.before.insert(weapon.entity);
+                    self.request_uid = p.equipment_request_uid(0);
+                    send(world, self.selection, true)?;
+                    self.release = Some(self.selection);
+                    self.stage(Stage::Reselect);
+                }
+            }
+            Stage::Reselect => {
+                let p = player(world)?;
+                if self.request_uid != p.equipment_request_uid(0) || p.throwable.as_ref().map(|weapon| weapon.entity) != self.held {
+                    return Err("reselecting equipped grenade started a new equipment request".into());
+                }
+                if p.equipment_action_status(0).is_some_and(|(_, equipped, changing)| equipped && !changing) {
+                    eprintln!("ACTION_SMOKE_PASS check=repeat_shortcut_preserved_equipment actual_request_uid={:?} owner={:?}", self.request_uid, self.held);
                     send(world, self.use_input, true)?;
                     self.stage(Stage::Hold);
                 }
@@ -226,6 +265,7 @@ impl Observation {
                         grenade.entity, grenade.progress
                     );
                     self.stage(Stage::Explosion);
+                    self.observe_progress(world)?;
                 }
             }
             Stage::Explosion => {
@@ -234,10 +274,29 @@ impl Observation {
                     .thrown
                     .is_some_and(|entity| world.resource::<LiveEntities>().get(entity).is_none());
                 if receipt.exploded && gone {
+                    self.write_progress();
                     eprintln!(
                         "ACTION_SMOKE_PASS check=grenade_actual_490840_completion_and_entity_retirement full_entity={:?} exit=ordinary_ExitDrain",
                         self.thrown
                     );
+                    if self.repeats {
+                        let p = player(world)?;
+                        let weapon = p.throwable.as_ref().ok_or("empty throwable retired before unequip")?;
+                        if weapon.total_ammo > 0 {
+                            self.before.extend(self.thrown.take());
+                            self.initial_progress = None;
+                            self.hold_observation = None;
+                            self.progress = Progress::default();
+                            *world.resource_mut::<Receipt>() = Receipt::default();
+                            self.stage(Stage::Select);
+                            return Ok(false);
+                        }
+                        let pose = p.body.arms.first().map(|arm| arm.equipment());
+                        if pose != Some("Empty") || p.body.equipment[0].as_ref().is_none_or(|tree| tree.visible) {
+                            return Err(format!("empty grenade retained incorrect arm/model presentation: pose={pose:?}"));
+                        }
+                        eprintln!("ACTION_SMOKE_PASS check=last_grenade_empty_hand owner={:?} ammo={} magazine={} pose={pose:?} held_model_visible=false", weapon.entity, weapon.total_ammo, weapon.magazine);
+                    }
                     self.stage(Stage::Done);
                 }
             }
@@ -247,5 +306,53 @@ impl Observation {
             }
         }
         Ok(false)
+    }
+    fn observe_progress(&mut self, world: &World) -> Result<(), String> {
+        let clock = world.get_resource::<crate::gameplay::game_clock_runtime::ClockRuntime>()
+            .and_then(|owner| owner.clock().ok());
+        let current = Tick { wall: Instant::now(),
+            app: world.get_resource::<bevy::diagnostic::FrameCount>().map(|frame| frame.0),
+            game: clock.map(|clock| clock.frame_marker()),
+            game_time: clock.and_then(|clock| clock.time(0)),
+        };
+        let progress = &mut self.progress;
+        if let Some(previous) = progress.last {
+            let gap = current.wall.duration_since(previous.wall);
+            if progress.longest_gap.is_none_or(|(before, after)| gap > after.wall.duration_since(before.wall)) {
+                progress.longest_gap = Some((previous, current));
+            }
+        }
+        progress.first.get_or_insert(current);
+        progress.last = Some(current);
+        progress.polls += 1;
+        let live = world.resource::<LiveEntities>();
+        let stage = self.thrown.and_then(|id| live.stage(id));
+        let tail = self.thrown.map(|id| world.resource::<app::physics_scene::PhysicsScene>()
+            .debug_grenade_tail(live, id)).transpose()?.flatten();
+        let signature = (world.resource::<Receipt>().exploded, stage, tail);
+        if signature.0 { progress.call_finished.get_or_insert(current); }
+        if progress.signature != Some(signature) {
+            eprintln!("ACTION_SMOKE_GRENADE_PROGRESS stage={:?} app_frame={:?} game_frame={:?} game_time={:?} actual_490840_finished={} entity_stage={stage:?} tail_call_phase_remove_on_FX_end_effect_completed={tail:?} polls={}",
+                self.stage, current.app, current.game, current.game_time, signature.0, progress.polls);
+            progress.signature = Some(signature);
+        }
+        Ok(())
+    }
+    fn write_progress(&self) {
+        let progress = &self.progress;
+        let Some((first, last)) = progress.first.zip(progress.last) else { return };
+        let app_delta = first.app.zip(last.app).map(|(a, b)| b.wrapping_sub(a));
+        let game_delta = first.game.zip(last.game).map(|(a, b)| b.wrapping_sub(a));
+        let game_seconds = first.game_time.zip(last.game_time).map(|(a, b)| b - a);
+        let gap = progress.longest_gap.map(|(a, b)| (
+            b.wall.duration_since(a.wall).as_secs_f64() * 1000., a.app, b.app, a.game, b.game));
+        let tail = progress.call_finished.map(|first| (
+            last.wall.duration_since(first.wall).as_secs_f64(),
+            first.app.zip(last.app).map(|(a,b)| b.wrapping_sub(a)),
+            first.game.zip(last.game).map(|(a,b)| b.wrapping_sub(a)),
+            first.game_time.zip(last.game_time).map(|(a,b)| b-a)));
+        eprintln!("ACTION_SMOKE_GRENADE_FRAME_GAPS polls={} wall_seconds={} app_frames={app_delta:?} game_frames={game_delta:?} game_seconds={game_seconds:?} longest_poll_gap_ms_app_before_after_game_before_after={gap:?} retirement_is_not_frame_time=true",
+            progress.polls, last.wall.duration_since(first.wall).as_secs_f64());
+        eprintln!("ACTION_SMOKE_GRENADE_FX_END_WAIT observed_490840_completion_to_retirement_wall_seconds_app_frames_game_frames_game_seconds={tail:?}");
     }
 }

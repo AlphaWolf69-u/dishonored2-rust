@@ -218,39 +218,46 @@ impl ShapeRayQuery {
                 QueryGeometry::Polytope(shape) => {
                     // World requests carry query flags separately from the
                     // collision-filter packet; the water cast uses flags0.
-                    if let Some(candidate) = super::polytope_query::ray::cast(
-                        shape,
-                        origin,
-                        direction,
-                        control.fraction,
-                        self.query_flags,
-                    )? {
+                    let candidate = if let Some(endpoints) = shape.capsule_endpoints.as_deref() {
+                        // cb3ce0 uses the capsule endpoints and A.w, which
+                        // differs from the inherited polytope radius.
+                        super::compressed_mesh_query::capsule_ray::capsule(endpoints, origin, direction,
+                            endpoints[0][3], control.fraction, self.query_flags)?
+                            .map(|hit| {
+                                let [x, y, z, _] = hit.normal;
+                                (hit.fraction, [x, y, z], hit.flags)
+                            })
+                    } else {
+                        super::polytope_query::ray::cast(shape, origin, direction, control.fraction, self.query_flags)?
+                            .map(|hit| (hit.fraction, hit.normal, hit.flags))
+                    };
+                    if let Some((fraction, normal, flags)) = candidate {
                         submit(
                             ShapeRayContact {
                                 target: hit,
-                                fraction: candidate.fraction,
+                                fraction,
                                 position: [
                                     crate::float::add(
                                         origin[0],
-                                        multiply(direction[0], candidate.fraction),
+                                        multiply(direction[0], fraction),
                                     ),
                                     crate::float::add(
                                         origin[1],
-                                        multiply(direction[1], candidate.fraction),
+                                        multiply(direction[1], fraction),
                                     ),
                                     crate::float::add(
                                         origin[2],
-                                        multiply(direction[2], candidate.fraction),
+                                        multiply(direction[2], fraction),
                                     ),
                                     0.0,
                                 ],
                                 normal: [
-                                    candidate.normal[0],
-                                    candidate.normal[1],
-                                    candidate.normal[2],
+                                    normal[0],
+                                    normal[1],
+                                    normal[2],
                                     0.0,
                                 ],
-                                flags: candidate.flags,
+                                flags,
                             },
                             control,
                         );

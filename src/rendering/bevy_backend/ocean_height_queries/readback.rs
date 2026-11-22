@@ -23,12 +23,13 @@ struct ReadbackSlot {
 }
 
 impl ReadbackSlot {
-    fn copy_mapped(&mut self, count: usize) {
+    fn copy_mapped(&mut self, count: usize, output: Option<&mut Vec<[f32; 4]>>) {
         let mapped = self.buffer.slice(..).get_mapped_range();
-        if self.completed.len() < count {
-            self.completed.resize(count, [0.0; 4]);
+        let output = output.unwrap_or(&mut self.completed);
+        if output.len() < count {
+            output.resize(count, [0.0; 4]);
         }
-        for (value, bytes) in self.completed[..count].iter_mut().zip(mapped.chunks_exact(16)) {
+        for (value, bytes) in output[..count].iter_mut().zip(mapped.chunks_exact(16)) {
             for (channel, bytes) in value.iter_mut().zip(bytes.chunks_exact(4)) {
                 *channel = f32::from_le_bytes(bytes.try_into().unwrap());
             }
@@ -55,6 +56,14 @@ pub struct OceanQueryReadbacks {
 
 impl OceanQueryReadbacks {
     pub fn new(device: &RenderDevice) -> Self {
+        Self::with_local_capacity(device, OCEAN_QUERY_CAPACITY)
+    }
+
+    pub(crate) fn for_shared_results(device: &RenderDevice) -> Self {
+        Self::with_local_capacity(device, 0)
+    }
+
+    fn with_local_capacity(device: &RenderDevice, capacity: usize) -> Self {
         Self {
             slots: std::array::from_fn(|_| ReadbackSlot {
                 buffer: device.create_buffer(&BufferDescriptor {
@@ -65,7 +74,7 @@ impl OceanQueryReadbacks {
                 }),
                 encoded: false,
                 wait: None,
-                completed: Vec::with_capacity(OCEAN_QUERY_CAPACITY),
+                completed: Vec::with_capacity(capacity),
                 mapped: {
                     let mapped: Arc<Mutex<MapState>>=Arc::default();
                     super::super::readback_lifecycle::register(super::super::readback_lifecycle::Kind::OceanHeight,&mapped);
@@ -174,7 +183,7 @@ impl OceanQueryReadbacks {
                 return Err(format!("ocean query map callback failed: {error}"));
             }
         }
-        slot.copy_mapped(count);
+        slot.copy_mapped(count, None);
         Ok(true)
     }
 
@@ -216,6 +225,7 @@ impl OceanQueryReadbacks {
         device: &RenderDevice,
         ring: usize,
         queries: &OceanQueryQueue,
+        output: Option<&mut Vec<[f32; 4]>>,
     ) -> Result<bool, String> {
         let count = queries
             .submitted_count(ring)
@@ -255,7 +265,7 @@ impl OceanQueryReadbacks {
             slot.buffer.unmap();
             return Err("ocean ring result count differs from its submission".into());
         }
-        slot.copy_mapped(count);
+        slot.copy_mapped(count, output);
         Ok(true)
     }
     pub fn buffer_bytes(&self) -> u64 {
@@ -295,7 +305,7 @@ pub(crate) fn observe_readback(device: &RenderDevice, queue: &RenderQueue) -> Re
     requests.record_submission(1)?;
     submit(&mut readbacks, 1)?;
     readbacks.map_submitted()?;
-    let read = readbacks.read_current_mapped(device, 1, &requests)?;
+    let read = readbacks.read_current_mapped(device, 1, &requests, None)?;
     let rings = readbacks.completed_rings();
     eprintln!("OCEAN_READBACK_SELECTED read={read} samples={} matches={} staging_bytes={}",
         rings[1].len(), rings[0] == rings[1] && rings[1] == samples, readbacks.buffer_bytes());

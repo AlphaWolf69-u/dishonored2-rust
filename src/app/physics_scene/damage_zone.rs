@@ -386,7 +386,7 @@ impl PhysicsScene {
                         if player.managed_entity() != Some(target) {
                             return Err("DamageZone Player damage target differs".into());
                         }
-                        player.receive_damage(&params);
+                        player.receive_declared_damage(&params, declaration);
                         super::super::player_damage::flush_events(player, live, events, target,self)?;
                     } else {
                         self.damage_entity(live, events, target, &params)?;

@@ -40,6 +40,7 @@ pub(super) fn rollback(
         .take()
         .ok_or("preparation rollback registry absent")?;
     let result: Result<(), String> = (|| {
+        scene.finish_accepted_constraint_ignores(&mut registry, entity_events)?;
         // Start and creation callbacks borrow the real component pool. Split
         // their cursors around that borrow, never move a component out of it.
         let mut handles: Vec<_> = scene
@@ -70,6 +71,10 @@ pub(super) fn rollback(
             if scene.is_rigid_class(handle.class_id) {
                 rollback_rigid(scene, &mut registry, entity_events, handle)
                     .map_err(|error| format!("RigidBody {handle:?} preparation abort: {error}"))?;
+            } else if [scene.classes[14], scene.classes[62]].contains(&handle.class_id) && scene.owner(handle)?.flags & 3 < 2 {
+                // The lifecycle skips Deinitialize before mark_initialized. Release
+                // the prepared source and unwind any interrupted world-body creation.
+                scene.retire_level_bodies(handle, &mut registry, entity_events)?;
             }
         }
         Ok(())
@@ -123,7 +128,7 @@ fn rollback_rigid(
             } else {
                 None
             };
-            scene_publication_events!(scene, registry, events);
+            scene_publication_events!(scene, registry, events, &mut *entity_events);
             match step {
                 0 => {
                     world.storage.set_body_transform(
@@ -145,7 +150,7 @@ fn rollback_rigid(
                         )?;
                     }
                 }
-                2 => world.storage.add_dynamic_body_resumable(
+                2 => world.storage.add_body_resumable(
                     &mut world.geometry,
                     &mut events,
                     body,
@@ -251,7 +256,7 @@ fn rollback_rigid(
             0 => {} // Prepared immutable source leases have no world registration.
             1 => {
                 let generation = scene.owner(handle)?.generation;
-                scene_publication_events!(scene, registry, events);
+                scene_publication_events!(scene, registry, events, &mut *entity_events);
                 world.storage.abort_disabled_component_body(
                     &mut world.geometry,
                     &mut events,
@@ -268,7 +273,7 @@ fn rollback_rigid(
                     .rigid_component(handle)?
                     .body()
                     .ok_or("rigid body absent")?;
-                scene_publication_events!(scene, registry, events);
+                scene_publication_events!(scene, registry, events, &mut *entity_events);
                 world
                     .storage
                     .destroy_bodies(&mut world.geometry, &mut events, &[body], 0)?;
@@ -313,6 +318,7 @@ pub(super) fn rollback_runtime_entities(
     events: &mut EntityEvents,
     entities: &[usize],
 ) -> Result<(), String> {
+    scene.finish_accepted_constraint_ignores_owned(events)?;
     let mut handles = Vec::new();
     for &entity in entities {
         let actor = scene.entities.get(entity).ok_or("runtime rollback actor absent")?;

@@ -1,6 +1,7 @@
 //! Selected power and real UsePower/Blink state instances. The app executes
 //! family callbacks on input/release; these states own arm scenes and motion.
 use super::{states::{Frame, Scenes, StateId}, Player};
+use super::diagnostics::{TraversalEvent, TraversalHistory};
 use crate::gameplay::powers::{self, Cast, Phase, Admission, AdmissionContext, action::{Action, Scenes as SceneHost},
     traversal::{BlinkMotion, BlinkContact, BlinkStep}};
 use bevy_math::Vec3;
@@ -42,6 +43,7 @@ pub struct Runtime {
     pub active: bool,
     pub cancel: bool,
     pub blink: Option<BlinkMotion>,
+    pub(super) traversal_history: TraversalHistory,
     pub grapple: Option<super::grapple_state::Runtime>,
     pub grapple_pending: bool,
     pub(super) grapple_feedback: std::sync::Arc<super::grapple_state::Feedback>,
@@ -52,6 +54,8 @@ pub struct Runtime {
     contacts: Vec<BlinkContact>,
     previous_posture: usize,
     pub blink_finished: bool,
+    pub(super) blink_restart_time: bool,
+    blink_from_swimming: bool,
     pub sound_events: Vec<u32>,
     camera_modifier_applied: bool,
     camera_gamepad: bool,
@@ -80,10 +84,36 @@ pub struct Runtime {
 pub struct PowerInputs { pub held: bool, pub pressure: f32, pub analog: bool }
 
 impl Runtime {
+    pub fn frame_work_pending(&self) -> bool {
+        self.selected.as_ref().is_some_and(|cast| cast.phase() != Phase::Idle)
+            || self.active
+            || self.cancel
+            || self.execution_requested
+            || self.mana_potion_requested
+            || self.grapple_pending
+            || self.blink_pending
+            || self.blink_finished
+            || self.blink_aborted
+            || self.blink_mantle_requested
+            || self.mantle_sensor_swapped
+            || self.grapple.as_ref().is_some_and(|run| run.has_activity())
+            || !self.grapple_effects.is_empty()
+            || !self.grapple_equipment_events.is_empty()
+            || !self.sound_events.is_empty()
+            || !self.lifecycle.is_empty()
+            || self.attribute_messages != 0
+            || self.wind_released
+    }
+
     pub(super) fn write_diagnostics(&self, report: &mut String) {
         use std::fmt::Write;
         let _ = writeln!(report, "  power selected={:?} phase={:?} owned={} available={} active={} cancel={} execution_requested={} action={:?} button={} pressure={} analog={} overcast={} cost_factor={} cooldown_bypass={} potion_requested={}", self.selected.as_ref().map(|cast| cast.settings.id), self.selected.as_ref().map(Cast::phase), self.owned, self.family_available, self.active, self.cancel, self.execution_requested, self.action_state, self.action_button, self.input_pressure, self.input_analog, self.health_overcast, self.cost_factor, self.cooldown_bypass, self.mana_potion_requested);
         let _ = writeln!(report, "    blink present={} pending={} finished={} aborted={} contacts={} grapple present={} pending={} effects={} equipment_events={} sound_events={} lifecycle_callbacks={}", self.blink.is_some(), self.blink_pending, self.blink_finished, self.blink_aborted, self.contacts.len(), self.grapple.is_some(), self.grapple_pending, self.grapple_effects.len(), self.grapple_equipment_events.len(), self.sound_events.len(), self.lifecycle.len());
+        if let Some(cast) = &self.selected {
+            let _ = writeln!(report, "    power clock={} last_cast={:?} cooldown={} cooldown_ready={} bypass={}", self.now, cast.last_cast_time(), cast.settings.cooldown, cast.cooldown_ready(self.now, !self.cooldown_bypass), self.cooldown_bypass);
+        }
+        if let Some(motion) = &self.blink { motion.write_diagnostics(report); }
+        self.traversal_history.write(report);
     }
 }
 #[derive(Clone, Copy, Debug)]
@@ -241,16 +271,27 @@ pub fn deactivate_use(frame: &mut Frame<'_>, sliding: bool) {
 }
 pub fn activate_blink(frame: &mut Frame<'_>) {
     let runtime = &mut *frame.powers;
+    if let Some(motion) = &runtime.blink {
+        runtime.traversal_history.record(frame.physics, frame.action_time, TraversalEvent::BlinkBegin {
+            request: motion.request.clone(), previous_velocity: motion.prior_velocity,
+        });
+    }
     runtime.blink_pending = false; runtime.blink_finished = false; runtime.blink_aborted = false;
     runtime.blink_mantle_requested = false;
     runtime.previous_posture = frame.physics.posture;
+    runtime.blink_from_swimming = frame.swimming;
     frame.controller.disable_actions(0x4000);
     frame.physics.instant_motion();
     frame.physics.disable_gravity(true);
     frame.physics.set_gravity_velocity(Vec3::ZERO);
     frame.physics.set_posture(4, 0.0);
+    // 857300 suspends the regular ledge search during transit. Sensor 2
+    // continues sampling the destination until the state hands it to mantle.
+    frame.mantle_sensor.enabled = false;
     if let Some(motion) = &runtime.blink {
-        if motion.request.camera_source != Vec3::ZERO { frame.physics.proxy.position = motion.request.camera_source; }
+        if motion.request.camera_source != Vec3::ZERO { frame.physics.set_position(motion.request.camera_source); }
+        frame.vault_sensor.enable(true, frame.physics.ground_ray_normal_average);
+        frame.vault_sensor.set_query_frame(motion.request.final_position, frame.axis);
     }
     frame.requests.push_angular(0, Vec3::ZERO);
 }
@@ -265,17 +306,36 @@ pub fn update_blink(frame: &mut Frame<'_>) -> Option<StateId> {
     frame.requests.push_angular(0, Vec3::ZERO);
     match motion.step(frame.physics.position(), frame.physics.velocity, frame.dt, &runtime.contacts) {
         Ok(BlinkStep::Velocity(velocity)) => { frame.requests.push_linear(0, velocity); None },
-        Ok(BlinkStep::Finish) => {
-            frame.requests.push_linear(0, Vec3::ZERO);
-            frame.physics.proxy.position = motion.request.final_position;
+        step => {
+            // 858950 sends a final short step, a blocking contact and low
+            // velocity through the same 858010(false) placement and posture
+            // handoff. Only the completed short step submits zero velocity.
+            if step.is_ok() {
+                frame.requests.push_linear(0, Vec3::ZERO);
+            }
+            let mut position = motion.request.final_position;
+            //858010: saved entry mode1 subtracts PhysicsPlayer+15c,
+            //the authored posture7 z_offset, from the final destination.
+            if runtime.blink_from_swimming {
+                position.z -= frame.physics.posture_settings(super::shape::POSTURE_SWIMMING).z_offset;
+            }
+            runtime.traversal_history.record(frame.physics, frame.action_time, TraversalEvent::BlinkPlace {
+                interrupted_by: step.err(), position,
+            });
+            frame.physics.set_position(position);
             runtime.blink_finished = true;
             Some(StateId(motion.request.exit_state))
         },
-        Err(_) => { runtime.blink_finished = true; runtime.blink_aborted = true; Some(StateId::NULL) },
     }
 }
 pub fn deactivate_blink(frame: &mut Frame<'_>) {
     let runtime = &mut *frame.powers;
+    // 857a30 clears the override and releases the destination sensor.
+    frame.vault_sensor.enable(false, frame.physics.ground_ray_normal_average);
+    frame.mantle_sensor.enabled = true;
+    if !runtime.blink_finished {
+        runtime.traversal_history.record(frame.physics, frame.action_time, TraversalEvent::BlinkInterrupted);
+    }
     frame.physics.disable_gravity(false);
     frame.controller.enable_actions(0x4000);
     runtime.blink_finished = true;
@@ -448,6 +508,8 @@ impl Player {
         self.powers.contacts.clear(); self.powers.contacts.extend_from_slice(contacts);
     }
     pub fn blink_finished(&self) -> bool { self.powers.blink_finished }
+    pub fn blink_aborted(&self) -> bool { self.powers.blink_aborted }
+    pub fn take_blink_mode_restart(&mut self) -> bool { std::mem::take(&mut self.powers.blink_restart_time) }
     pub fn take_finished_blink(&mut self) -> Option<BlinkMotion> {
         if self.powers.blink_finished && !self.machine.is_active(StateId::BLINKING) { self.powers.blink_finished = false; self.powers.blink.take() }
         else { None }

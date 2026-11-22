@@ -322,6 +322,11 @@ impl HudMovie {
                         sounds.push(to_uint32(*id));
                     }
                 }
+                "DamageFeedbackLocatorDisabled" => {
+                    if let Some(Value::Number(slot)) = args.first() {
+                        self.damage_locator_disabled(to_uint32(*slot) as usize);
+                    }
+                }
                 _ => {}
             }
         }

@@ -17,7 +17,7 @@ use crate::entities::Value;
 use bevy_math::Vec3;
 use std::collections::HashMap;
 
-type Fields = [(String, Value)];
+pub(super) type Fields = [(String, Value)];
 
 /// arkDeclCpntPlayerController +0x68; ctor 7f7a60, metadata 14173e090.
 pub fn trigger_threshold(fields: &Fields) -> Result<f32, String> {
@@ -28,21 +28,21 @@ fn get<'a>(fields: &'a Fields, key: &str) -> Option<&'a Value> {
     fields.iter().find(|(k, _)| k == key).map(|(_, v)| v)
 }
 
-fn atom<'a>(fields: &'a Fields, key: &str) -> Option<&'a str> {
+pub(super) fn atom<'a>(fields: &'a Fields, key: &str) -> Option<&'a str> {
     match get(fields, key)? {
         Value::Atom(text) => Some(text.trim_matches('"')),
         Value::Scope(_) => None,
     }
 }
 
-fn scope<'a>(fields: &'a Fields, key: &str) -> Option<&'a Fields> {
+pub(super) fn scope<'a>(fields: &'a Fields, key: &str) -> Option<&'a Fields> {
     match get(fields, key)? {
         Value::Scope(inner) => Some(inner),
         Value::Atom(_) => None,
     }
 }
 
-fn number(fields: &Fields, key: &str, default: f32) -> Result<f32, String> {
+pub(super) fn number(fields: &Fields, key: &str, default: f32) -> Result<f32, String> {
     match atom(fields, key) {
         None => Ok(default),
         Some(text) => text
@@ -514,6 +514,7 @@ pub fn accepts_water_damage(health: &Fields, damage: &Fields) -> Result<bool, St
 #[derive(Clone, Copy)]
 enum SupportedDefaultState {
     CancelAction,
+    Stun,
     UseHeart,
     PlayHeartBark,
     Dead, ReadNote, PowerWheel, UsePower, UseWindblast, Blinking, Grapple, Running, Sneaking, Sprinting, Jumping, Falling, Sliding,
@@ -526,6 +527,7 @@ fn supported_default_state(kind: &str) -> Option<SupportedDefaultState> {
     Some(match kind {
         "playerstatecancel"=>SupportedDefaultState::CancelAction,
         "playerstatedead" => SupportedDefaultState::Dead,
+        "playerstatestun" => SupportedDefaultState::Stun,
         "playerstatereadnote" => SupportedDefaultState::ReadNote,
         "playerstatepowerwheel" => SupportedDefaultState::PowerWheel,
         "playerstateuseheart" => SupportedDefaultState::UseHeart,
@@ -575,11 +577,11 @@ pub fn states(declarations: &PlayerDeclarations) -> Result<Vec<StateDecl>, Strin
     states_in(&declarations.states)
 }
 
-/// Equipment states retain the same authored class/slot rules in each mode.
+/// Shared states retain the same authored class/slot rules in each mode.
 /// Never synthesize default-mode states that are absent from the swim mode.
 pub fn swimming_equipment_states(declarations: &PlayerDeclarations) -> Result<Vec<StateDecl>, String> {
     Ok(states_in(&declarations.swimming_states)?.into_iter().filter(|state|
-        matches!(state.kind, Kind::EquipChange(_) | Kind::DrawEquipment(_) | Kind::Undraw(_) | Kind::LootObject(_) | Kind::GrabObject(_) | Kind::HoldObject(_) | Kind::ReleaseObject(_) | Kind::PowerWheel | Kind::CancelAction(_))).collect())
+        !matches!(state.kind, Kind::Swimming(_) | Kind::SwimMantle | Kind::Dead(_) | Kind::ReadNote)).collect())
 }
 
 fn states_in(entries: &[(String, Vec<(String, Value)>)]) -> Result<Vec<StateDecl>, String> {
@@ -588,6 +590,7 @@ fn states_in(entries: &[(String, Vec<(String, Value)>)]) -> Result<Vec<StateDecl
         let Some(supported) = supported_default_state(kind) else { continue };
         let kind = match supported {
             SupportedDefaultState::CancelAction=>Kind::CancelAction(std::sync::Arc::new(super::combat::ActionDecl::read(fields)?)),
+            SupportedDefaultState::Stun => Kind::Stun,
             SupportedDefaultState::Dead if !result.iter().any(|s: &StateDecl| matches!(s.kind, Kind::Dead(_))) => Kind::Dead(drowning_death(fields)?),
             SupportedDefaultState::ReadNote if !result.iter().any(|s: &StateDecl| matches!(s.kind, Kind::ReadNote)) => Kind::ReadNote,
             SupportedDefaultState::PowerWheel if !result.iter().any(|s: &StateDecl| matches!(s.kind, Kind::PowerWheel)) => Kind::PowerWheel,
@@ -931,6 +934,12 @@ pub fn camera_jump_aliases(body: &Fields) -> [Option<String>; 6] {
         "m_cameraJumpSneakOutAnimAlias",
     ]
     .map(|key| atom(additives, key).filter(|a| !a.is_empty()).map(str::to_owned))
+}
+
+pub(crate) fn hit_reaction_aliases(body: &Fields) -> [Option<&str>; 4] {
+    let additives = scope(body, "m_additives").unwrap_or_default();
+    ["m_hitReactFrontAnimAlias", "m_hitReactBackAnimAlias", "m_hitReactLeftAnimAlias", "m_hitReactRightAnimAlias"]
+        .map(|key| atom(additives, key).filter(|alias| !alias.is_empty()))
 }
 
 /// The body decl's `m_leanLeftAnimAlias` / `m_leanUpAnimAlias`.

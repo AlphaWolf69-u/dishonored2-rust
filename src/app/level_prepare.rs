@@ -980,13 +980,15 @@ pub(super) fn prepare_level(
     }
     let machinery_placements = (separate_placements && entity_document.is_some())
         .then(|| expanded_model_placements(&placed_models, catalog_for_machinery));
-    let machinery = super::machinery::AmbientMachinery::load_with_texts_cancellable(
+    let mut constraint_admission = super::machinery::ConstraintAdmission::default();
+    let mut machinery = super::machinery::AmbientMachinery::load_with_texts_cancellable(
         catalog_for_machinery,
         entity_document.as_ref(),
         machinery_placements.as_deref().unwrap_or(&placed_models),
         &mut physics_texts,
         &mut shape_sources,
         Some(&|| cancelled(CancellationPoint::General)),
+        Some(&mut constraint_admission),
     )
     .map_err(std::io::Error::other)?;
     drop(machinery_placements);
@@ -1005,7 +1007,6 @@ pub(super) fn prepare_level(
         .map_err(std::io::Error::other)?;
     let mut marker_positions = super::objective_markers::Positions::prepare(catalog_for_machinery, entity_document.as_ref(), objectives.as_ref(),
         &placed_models, &mut joint_frames, &machinery, &usable_animations).map_err(std::io::Error::other)?;
-    app.insert_resource(machinery);
     let mut bound_models = super::model_motion::BoundModels::new(
         entity_document
             .as_ref()
@@ -1025,8 +1026,11 @@ pub(super) fn prepare_level(
             .ok_or("physics entity resource has no map name")?;
         let mut live = crate::gameplay::entity_lifetime::LiveEntities::default();
         let mut entity_events = crate::gameplay::entity_events::EntityEvents::default();
-        let mut physics = super::physics_scene::PhysicsScene::load(catalog, document, map, &environment_volumes, &mut physics_texts, &mut shape_sources, &mut live, interactions.as_ref(), &mut entity_events, &placed_models, &joint_frames, level_bodies.as_ref())
+        let mut physics = super::physics_scene::PhysicsScene::load(catalog, document, map, &environment_volumes, &mut physics_texts, &mut shape_sources, &mut live, interactions.as_ref(), &mut entity_events, &placed_models, &joint_frames, level_bodies.as_ref(), &constraint_admission)
             .map_err(std::io::Error::other)?;
+        constraint_admission.finish(&mut machinery, &mut physics, &live, &mut entity_events)
+            .map_err(std::io::Error::other)?;
+        physics.admit_bound_rigid_motions(&live, &mut entity_events).map_err(std::io::Error::other)?;
         physics.admit_ai_section_owners(catalog, document, &mut live)
             .map_err(std::io::Error::other)?;
         app.insert_resource(super::ai_world::creation::CreationPlan::prepare(catalog, document, &level)
@@ -1041,6 +1045,9 @@ pub(super) fn prepare_level(
         if let Some(mut navigation)=app.take_resource::<NavigationWorld>(){
             physics.publish_navigation_ownership(&mut navigation.0).map_err(std::io::Error::other)?;
             app.insert_resource(navigation);
+        }
+        if let Some(waypoints) = super::gameplay_action_diagnostics::destruction::Waypoints::capture(document).map_err(std::io::Error::other)? {
+            app.insert_resource(waypoints);
         }
         app.insert_resource(physics.worldspawn_identity(document,&live).map_err(std::io::Error::other)?);
         app.insert_resource(live);
@@ -1061,6 +1068,7 @@ pub(super) fn prepare_level(
             .map_err(std::io::Error::other)?,
         );
     }
+    app.insert_resource(machinery);
     app.insert_resource(bound_models);
     app.insert_resource(marker_positions);
     app.insert_resource(joint_frames);
@@ -1095,6 +1103,7 @@ pub(super) fn prepare_level(
             app.get_resource::<crate::gameplay::entity_lifetime::LiveEntities>()))
         .transpose().map_err(std::io::Error::other)?.unwrap_or_default();
     let mut graph_declarations=crate::assets::entities::effects::declarations::FxDeclarations::default();
+    let mut clock_only_owners = std::collections::HashSet::new();
     if let (Some(document),Some(catalog))=(entity_document.as_ref(),catalog.as_ref()){
         let mut known:std::collections::HashSet<_>=graph_definitions.iter().map(|graph|graph.owner.to_ascii_lowercase()).collect();
         let mut visited=std::collections::HashSet::new();
@@ -1104,6 +1113,13 @@ pub(super) fn prepare_level(
             graph_declarations.extend_roots(&graph_definitions,catalog);
             let mut targets=crate::assets::entities::effects::named_actor_targets(
                 graph_definitions.iter().map(AsRef::as_ref).chain(graph_declarations.declarations.iter().filter_map(|graph|graph.as_ref().ok().map(AsRef::as_ref))));
+            let live = app.get_resource::<crate::gameplay::entity_lifetime::LiveEntities>();
+            for name in &targets {
+                if let Some(id) = live.and_then(|entities| entities.find(name)) { clock_only_owners.remove(&id); }
+            }
+            let mut clock_demands = graph_declarations.timed_owners(&graph_definitions);
+            clock_demands.retain(|name| !targets.contains(name) && live.is_some_and(|entities| entities.find(name).is_none()));
+            targets.extend(clock_demands.iter().cloned());
             targets.retain(|name|visited.insert(name.clone()));
             if targets.is_empty(){break;}
             let mut physics=app.take_resource::<super::physics_scene::PhysicsScene>()
@@ -1114,6 +1130,7 @@ pub(super) fn prepare_level(
             };
             let before=live.spawned_entities().len();
             let admission=physics.admit_base_targets(document,&targets,&mut live).and_then(|()|{
+                clock_only_owners.extend(clock_demands.iter().filter_map(|name| live.find(name)));
                 if live.spawned_entities().len()!=before{physics.capture_removal_components(catalog,document)?;}
                 Ok(())
             });
@@ -1158,6 +1175,7 @@ pub(super) fn prepare_level(
         .insert_resource(
             crate::rendering::bevy_backend::world_effects::WorldEffectDefinitions {
                 graphs: std::sync::Arc::new(graph_definitions),
+                clock_only_owners: std::sync::Arc::new(clock_only_owners),
                 declarations:std::sync::Arc::new(graph_declarations),
                 actors: std::sync::Arc::new(
                     entity_document

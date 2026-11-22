@@ -474,7 +474,10 @@ pub(super) fn build(base: PathBuf, requested: String, mode: HostMode)
                 super::weapon_firing::prepare,
                 gameplay_system(super::fx_gameplay::prepare),
                 gameplay_system(super::water_impacts::prepare),
-                gameplay_system(super::physics_scene::grenades::prepare),
+                (
+                    gameplay_system(super::physics_scene::grenades::prepare),
+                    gameplay_system(super::physics_scene::whale_oil_tank::update),
+                ).chain(),
                 super::weapon_throwing::prepare,
                 gameplay_system(super::grenade_cooking::prepare),
                 super::carrying_resources::prepare,
@@ -546,17 +549,21 @@ pub(super) fn build(base: PathBuf, requested: String, mode: HostMode)
             PostUpdate,
             (gameplay_system(super::damage_zones::gather),
              gameplay_system(super::damage_zones::update),
+             // GameLocal (8ad260) samples phase-4 joints before 8af460
+             // drives the bound rigid bodies and steps the physics world.
+             super::physics_scene::runtime_animation::update,
              super::physics_scene::simulation::update,
+             super::physics_scene::trigger_events::player_overlaps,
              gameplay_system(super::physics_scene::water_publication::update),
              gameplay_system(super::water_impacts::update),
              gameplay_system(super::explosions::update),
              super::entity_messages::update,
+             gameplay_system(super::physics_scene::flammable::update),
              gameplay_system(super::breakables::update),
              gameplay_system(super::physics_scene::lifetime::advance),
              super::entity_messages::update,
              gameplay_system(super::entity_functions::update),
              gameplay_system(super::entity_removal::update),
-             super::physics_scene::runtime_animation::update,
              super::physics_scene::openable::update).chain()
                 .before(super::model_motion::publish_model_poses)
                 .run_if(super::pause_menu::game_not_paused)
@@ -582,7 +589,10 @@ pub(super) fn build(base: PathBuf, requested: String, mode: HostMode)
             .before(stream_visible_models)
             .before(shadow_updates::collect_model_casters))
         .add_systems(PostUpdate, super::usable_animation::advance
-            .after(super::interactions::focus_and_interact)
+            // 8ad260 runs stage 4 before 8af460 consumes joint poses.
+            // A moving handle's collider and this frame's focus query must
+            // see the same window pose as its mesh.
+            .before(super::physics_scene::runtime_animation::update)
             .before(stream_visible_models)
             .before(shadow_updates::collect_model_casters)
             .run_if(super::loading_screen::scene_published))

@@ -459,7 +459,11 @@ impl PhysicsScene {
         // Refresh even on failure: an accepted partial journal must remain
         // reachable. Never replace, clear or synthesize its actual commands.
         self.refresh_breakable_journal(handle)?;
-        result?;
+        if result? {
+            if let Some(trace) = self.throw_observation.as_mut().filter(|trace| trace.target == id) {
+                trace.shattered |= trace.impact.is_some_and(|(other, _, _)| params.inflictor == Some(other));
+            }
+        }
         if request_update {
             self.entity_flags_d4[index] |= 4;
         }
@@ -562,12 +566,8 @@ impl PhysicsScene {
         let Some(handle) = self.breakable_component(live, id)? else {
             return Ok(false);
         };
-        //7edfa0 also writes an actual started WhaleOilTank's BD byte.
-        //Current admitted props have no such payload; do not silently take
-        //its null branch if that component is admitted in a later family.
-        if thrown && self.far_reach_component_present(id, b"arkCpntWhaleOilTank")? {
-            return Err("Breakable thrown state requires the actual WhaleOilTank BD owner".into());
-        }
+        //7edfa0 writes BD only for a nonzero thrown value.
+        if thrown { self.set_whale_oil_tank_thrown(live,id,true)?; }
         self.breakables
             .get_mut(handle.slot)
             .ok_or("breakable thrown slot absent")?
@@ -854,7 +854,6 @@ impl PhysicsScene {
         owner: EntityId,
         child: EntityId,
     ) -> Result<(), String> {
-        let frame = self.published_entity_frame(live, owner)?;
         let index = *self
             .shared_indices
             .get(&child)
@@ -862,17 +861,42 @@ impl PhysicsScene {
         if live.get(child).is_none() {
             return Err("Breakable chunk generation stale".into());
         }
-        self.entities[index].frame.pose = frame.pose;
-        self.entities[index].frame.velocities = frame.velocities;
+        let owner_frame = self.published_entity_frame(live, owner)?;
+        // A released dynamic child already has its own simulated pose.  The
+        // speaker attached to a turnbuckle is the visible case: replacing it
+        // with the support's frame resets its accumulated rotation at the
+        // instant the support breaks. Static authored chunks still inherit
+        // the breakable owner's pose as before.
+        let child_is_dynamic = self
+            .document_rigid(index)?
+            .and_then(|handle| self.rigid_component(handle).ok())
+            .and_then(|component| component.body())
+            .and_then(|body| self.world.read().ok().and_then(|world| world.storage.bodies.get(body).cloned()))
+            .is_some_and(|body| body.flags & 1 == 0);
+        let frame = if child_is_dynamic {
+            crate::gameplay::reference_frame::ReferenceFrame {
+                position: self.entities[index].frame.pose.position,
+                basis: self.entities[index].frame.pose.basis,
+            }
+        } else {
+            owner_frame.pose
+        };
+        let velocities = if child_is_dynamic {
+            self.entities[index].frame.velocities
+        } else {
+            owner_frame.velocities
+        };
+        self.entities[index].frame.pose = frame;
+        self.entities[index].frame.velocities = velocities;
         if let Some(handle) = self.entities[index].components.reference_actor {
             let actor = self
                 .actors
                 .actors
                 .get_mut(handle.slot)
                 .ok_or("Breakable chunk reference actor absent")?;
-            actor.set_transform(frame.pose, false);
-            actor.frame.published_velocities = frame.velocities;
-            actor.motion.velocities = frame.velocities;
+            actor.set_transform(frame, false);
+            actor.frame.published_velocities = velocities;
+            actor.motion.velocities = velocities;
             actor.motion.dirty = [true; 2];
         }
         self.entity_flags_d4[index] |= 4;
@@ -919,6 +943,8 @@ impl PhysicsScene {
                     )?;
                 }
             }
+            let _timing = super::super::breakables::measure("breakable_chunk_component_startup",
+                super::super::breakables::TimingOwner::Entity(Some(child)));
             self.run_runtime_startup(world, live, events, &mut registry)
         })();
         self.registry = Some(registry);
@@ -927,9 +953,9 @@ impl PhysicsScene {
             self.publish_rigid_motion(
                 live,
                 child,
-                frame.pose,
-                frame.velocities[0],
-                frame.velocities[1],
+                frame,
+                velocities[0],
+                velocities[1],
             )?;
         }
         Ok(())
@@ -970,6 +996,7 @@ impl PhysicsScene {
             offset: actor.binding.offset,
             orientation: actor.binding.orientation,
             parent_placement: placement,
+            initial_pose: Some(self.entities[index].frame.pose), //738890 copies the existing owner's actual binding/frame.
         };
         self.bind_entity(live, child, parent, pose, events)
     }
@@ -1048,7 +1075,7 @@ impl PhysicsScene {
         }
         self.set_rigid_instigator_notification(live, handle, enabled)
     }
-    fn set_rigid_instigator_notification(
+    pub(super) fn set_rigid_instigator_notification(
         &mut self,
         live: &LiveEntities,
         handle: ComponentHandle,

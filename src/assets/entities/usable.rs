@@ -40,8 +40,22 @@ impl Default for Step {
     }
 }
 
+///4cd160's immutable UsableStatic declaration shares the existing usable
+///asset owner and fake-collision projection; it has no animation/state list.
+#[derive(Clone, Debug)]
+pub(crate) struct StaticDefinition {
+    pub interaction: crate::gameplay::interaction_definition::InteractionDef,
+    pub locked_interaction: crate::gameplay::interaction_definition::InteractionDef,
+    pub labels:[[String;2];2],
+    pub usable_by_player: bool,
+    pub deactivation_delay: f32,
+    pub maximum_uses: i32,
+}
+
 #[derive(Clone, Debug)]
 pub struct DefinitionData {
+    pub(crate) static_definition: Option<StaticDefinition>,
+    pub usable_by_player: bool,
     pub starts_on_spawn: bool,
     pub initial_step: usize,
     pub fake_collision: bool,
@@ -121,8 +135,46 @@ pub fn breakable_entities(document: &Document) -> Result<HashSet<String>, String
     Ok(result)
 }
 
-/// Readable pickables declare the read state on their pickup interaction;
-/// other pickables must not be converted into notes merely by model name.
+/// Shared Loot declaration ownership for placed Pickables, including readables.
+pub(crate) fn placed_loot_definition(
+    catalog: &crate::archive::Catalog,
+    entity: &str,
+    entry: &[(String, Value)],
+    declarations: &HashMap<&str, &Definition>,
+    sources: &mut HashMap<String, Vec<(String, Value)>>,
+    definitions: &mut HashMap<String, Arc<crate::gameplay::loot_component::LootDefinition>>,
+    read: &mut impl FnMut(&str) -> Result<Option<String>, String>,
+) -> Result<Option<Arc<crate::gameplay::loot_component::LootDefinition>>, String> {
+    if components::entry_class(entry, declarations)?.as_deref() != Some("cpntloot") {
+        return Ok(None);
+    }
+    let identity = atom(entry, "mapComponentDecl").map(|name| format!("map:{name}"))
+        .or_else(|| field(entry, "inlineDecl").is_none().then(|| atom(entry, "inheritedDecl")
+            .map(|name| format!("inherited:{}", name.replace('\\', "/").to_ascii_lowercase()))).flatten());
+    if let Some(shared) = identity.as_ref().and_then(|key| definitions.get(key)) {
+        return Ok(Some(shared.clone()));
+    }
+    let Some(fields) = components::entry_fields(entry, "cpntloot", declarations, sources, read)? else { return Ok(None); };
+    // The serialized list size may include a default slot with an unset
+    // entity declaration. 744b30 creates a child only when 8ae9b0 resolves
+    // the declaration. The placed Dust District key uses such a null slot.
+    if !child(&fields, "m_itemDefs").iter().all(|(name, value)|
+        name == "num" && matches!(value, Value::Atom(value) if value.parse::<usize>().is_ok())) {
+        return Err(format!("{entity}: authored Loot children require their spawn and attachment callbacks"));
+    }
+    let definition = Arc::new(crate::gameplay::loot_component::LootDefinition {
+        scheduling: components::scheduling(&fields,
+            crate::gameplay::component_state::declaration::DeclarationScheduling::from_base_flags(0))?,
+        tags: [Arc::from(atom(&fields, "m_basicLootTag").unwrap_or("belt")),
+            Arc::from(atom(&fields, "m_specialLootTag").unwrap_or("belt02"))],
+    });
+    if !catalog.has_overlays() {
+        if let Some(key) = identity { definitions.insert(key, definition.clone()); }
+    }
+    Ok(Some(definition))
+}
+
+/// Readable pickables declare the read state on their pickup interaction.
 pub fn readable_bindings(catalog: &crate::archive::Catalog, document: &Document) -> Result<Vec<ReadableBinding>, String> {
     let mut read = |path: &str| catalog.read(path).map_err(|error| error.to_string())
         .map(|bytes| bytes.map(super::owned_declaration_text));
@@ -186,6 +238,7 @@ pub fn readable_bindings(catalog: &crate::archive::Catalog, document: &Document)
                     let name = atom(entry, "mapComponentDecl").or_else(|| atom(entry, "inheritedDecl"))
                         .ok_or("RigidBody declaration identity is absent")?;
                     let definition = Arc::new(super::rigid_body::Definition {
+                        damage: super::rigid_body::contact_damage(catalog, &fields)?,
                         settings: super::rigid_body::from_resolved("", name, &fields)?,
                         declaration_flags: super::rigid_body::declaration_flags(&fields)?,
                         scheduling: Arc::new(components::scheduling(&fields,
@@ -211,29 +264,10 @@ pub fn readable_bindings(catalog: &crate::archive::Catalog, document: &Document)
                         crate::gameplay::component_state::declaration::DeclarationScheduling::from_base_flags(0))?));
                     continue;
                 }
-                let Some(fields) = components::entry_fields(entry, "cpntloot", &declarations, &mut cache, &mut read)? else { continue; };
-                if loot.is_some() { return Err(format!("{}: multiple Loot components are unsupported", entity.id)); }
-                let identity = atom(entry, "mapComponentDecl").map(|name| format!("map:{name}"))
-                    .or_else(|| field(entry, "inlineDecl").is_none().then(|| atom(entry, "inheritedDecl")
-                        .map(|name| format!("inherited:{}", name.replace('\\', "/").to_ascii_lowercase()))).flatten());
-                if let Some(shared) = identity.as_ref().and_then(|key| loot_definitions.get(key)) {
-                    loot = Some(shared.clone());
-                    continue;
+                if kind.as_deref() != Some("cpntloot") { continue; }
+                if let Some(definition) = placed_loot_definition(catalog, &entity.id, entry, &declarations, &mut cache, &mut loot_definitions, &mut read)? {
+                    if loot.replace(definition).is_some() { return Err(format!("{}: multiple Loot components are unsupported", entity.id)); }
                 }
-                if !child(&fields, "m_itemDefs").iter().all(|(name, value)|
-                    name == "num" && matches!(value, Value::Atom(value) if value == "0")) {
-                    return Err(format!("{}: nonempty Loot requires its actual child spawn/attachment callbacks", entity.id));
-                }
-                let definition = Arc::new(crate::gameplay::loot_component::LootDefinition {
-                    scheduling: components::scheduling(&fields,
-                        crate::gameplay::component_state::declaration::DeclarationScheduling::from_base_flags(0))?,
-                    tags: [Arc::from(atom(&fields, "m_basicLootTag").unwrap_or("belt")),
-                        Arc::from(atom(&fields, "m_specialLootTag").unwrap_or("belt02"))],
-                });
-                if !catalog.has_overlays() {
-                    if let Some(key) = identity { loot_definitions.insert(key, definition.clone()); }
-                }
-                loot = Some(definition);
             }
             result.push(ReadableBinding {
                 entity: entity.id.clone(), item: item.to_owned(),
@@ -322,7 +356,7 @@ fn animation_index(fields: &[(String, Value)], name: &str) -> Result<Option<u8>,
     }
 }
 
-fn parse(fields: &[(String, Value)]) -> Result<DefinitionData, String> {
+fn parse(fields: &[(String, Value)], is_static: bool) -> Result<DefinitionData, String> {
     let initial_step = atom(fields, "m_initialStep").unwrap_or("0").parse()
         .map_err(|_| "invalid usable initial step")?;
     let interaction = child(fields, "m_usableInteraction");
@@ -372,6 +406,15 @@ fn parse(fields: &[(String, Value)]) -> Result<DefinitionData, String> {
     }
     let steps = slots.into_iter().map(Option::unwrap_or_default).collect::<Vec<_>>().into_boxed_slice();
     Ok(DefinitionData {
+        static_definition: if is_static { Some(StaticDefinition {
+            interaction: crate::gameplay::interaction_definition::InteractionDef::from_fields(interaction)?,
+            locked_interaction: crate::gameplay::interaction_definition::InteractionDef::from_fields(child(fields,"m_lockedInteraction"))?,
+            labels:[interaction,child(fields,"m_lockedInteraction")].map(|fields|["m_name","m_usageText"].map(|name|atom(fields,name).unwrap_or("").to_owned())),
+            usable_by_player: boolean(fields,"m_usableByPlayer",true)?,
+            deactivation_delay: number(child(fields,"m_deactivationDelayAfterUse"),"m_seconds",0.)?,
+            maximum_uses: atom(fields,"m_maxUsableCount").unwrap_or("-1").parse().map_err(|_|"invalid static usable count")?,
+        }) } else { None },
+        usable_by_player:boolean(fields,"m_usableByPlayer",true)?,
         starts_on_spawn: components::scheduling(fields,
             crate::gameplay::component_state::declaration::DeclarationScheduling::from_base_flags(0))?.starts_on_spawn(),
         initial_step,
@@ -411,12 +454,14 @@ pub fn bindings(document: &Document, mut read: impl FnMut(&str) -> Result<Option
             let (definition, scheduling) = if let Some(shared) = cache_key.as_ref().and_then(|k| typed_cache.get(k)) {
                 shared.clone()
             } else {
-                let fields = match components::entry_fields(entry, "cpntusablewithstatelist", &declarations, &mut source_cache, &mut read) {
+                let is_static=components::entry_class(entry,&declarations)?.as_deref()==Some("cpntusablestatic");
+                let kind=if is_static {"cpntusablestatic"} else {"cpntusablewithstatelist"};
+                let fields = match components::entry_fields(entry, kind, &declarations, &mut source_cache, &mut read) {
                     Ok(Some(fields)) => fields,
                     Ok(None) => continue,
                     Err(error) => { eprintln!("Usable component {} {key}: {error}", entity.id); continue; }
                 };
-                let definition = match parse(&fields) {
+                let definition = match parse(&fields,is_static) {
                     Ok(definition) => Arc::new(definition),
                     Err(error) => { eprintln!("Usable component {} {key}: {error}", entity.id); continue; }
                 };

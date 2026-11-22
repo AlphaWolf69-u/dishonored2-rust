@@ -57,8 +57,9 @@ impl PhysicsScene {
         let Some(checked)=self.openable_handle(live,id,true)? else{return Ok(None);};
         let component=self.checked_openable(checked)?;
         let entity=&self.entities[component.owner.entity.ok_or("Openable interaction entity absent")?];
-        //77c510 rejects actual Hide;77c530/77c640 publish usableByPlayer.
-        if entity.entity_flags&1!=0||entity.entity_flags_d7&1==0{return Ok(None);}
+        // 3b8430 checks d7 eligibility and calls 74b1c0 for the descriptor.
+        // The separate 77c510 render visibility virtual is not used here.
+        if entity.entity_flags_d7&1==0{return Ok(None);}
         let slot=match component.state{State::Animated{..}=>return Ok(None),State::Opened{..}=>1,
             State::Closed=>if component.locked{2}else if component.blocked{3}else{0}};
         Ok(Some((checked,slot,&component.definition.usages[slot],&component.definition.usage_labels[slot])))
@@ -100,7 +101,8 @@ impl PhysicsScene {
     ///Each side retains its cursor so a linked-door error cannot toggle the
     ///already accepted first leaf a second time during cleanup/retry.
     pub(in crate::app) fn process_openable_uses(&mut self,world:&mut bevy::prelude::World,
-        live:&LiveEntities,events:&mut EntityEvents)->Result<(),String>{
+        live:&mut LiveEntities,events:&mut EntityEvents)->Result<(),String>{
+        self.process_usable_uses(world,live,events)?;
         if !self.openable_uses_pending{return Ok(());}
         for position in 0..self.openables.allocated_count(){
             let slot=self.openables.roster.indices[position];
@@ -200,7 +202,7 @@ impl PhysicsScene {
         self.openable_updates_pending=pending;Ok(())
     }
     fn openables_active(&self)->bool{
-        self.openable_updates_pending
+        self.openable_updates_pending||self.static_usable_updates_pending
     }
     pub(in crate::app) fn prepare_placed_openables(&mut self,catalog:&archive::Catalog,document:&entities::Document,
         models:&[entities::PlacedModel],live:&mut LiveEntities,_registry:&mut ComponentRegistry)->Result<(),String>{
@@ -335,7 +337,13 @@ impl PhysicsScene {
             (-1,offset,orientation)
         };
         let aliases=definition.animations.iter().map(|alias|self.animation_alias(child,alias)).collect::<Result<Vec<_>,_>>()?;
-        self.bind_entity_in_registry(live,parent,child,super::throwable::BindingPose{joint,offset,orientation,parent_placement:None},events,registry)?;
+        let initial_pose=if joint>=0{
+            let hinge=self.entities[*self.shared_indices.get(&child).ok_or("Openable child header absent")?].frame.pose;
+            let joint_frame=self.initialized_joint_frame(child,joint as usize)?;
+            let joint_world=crate::gameplay::reference_frame::compose(hinge,joint_frame);
+            Some(crate::gameplay::reference_frame::bind(joint_world,offset,orientation))
+        }else{None};
+        self.bind_entity_in_registry(live,parent,child,super::throwable::BindingPose{joint,offset,orientation,parent_placement:None,initial_pose},events,registry)?;
         //74cd90 retains each successfully resolved managed blocker; the
         //presence of that roster, not a guessed entity context, blocks use.
         let linked_definition=self.openables.get(handle.slot).unwrap().linked.map(|linked|
@@ -458,7 +466,7 @@ impl PhysicsScene {
 pub(in crate::app) fn update(world:&mut bevy::prelude::World){
     if !world.get_resource::<crate::gameplay::game_clock_runtime::ClockRuntime>().is_some_and(|clock|clock.advanced())
         ||!world.get_resource::<PhysicsScene>().is_some_and(|scene|scene.openables_active()){return;}
-    if let Err(error)=super::super::runtime_entities::with_scene(world,|world,scene,live,_|scene.advance_openables(world,live)){
+    if let Err(error)=super::super::runtime_entities::with_scene(world,|world,scene,live,_|{scene.advance_static_usables(world)?;scene.advance_openables(world,live)}){
         bevy::log::error!("Openable update failed: {error}");
         crate::platform::client_diagnostics::record(&format!("Openable update failed: {error}"));
         world.write_message(bevy::app::AppExit::error());
@@ -470,6 +478,7 @@ impl PhysicsScene {
     pub(in crate::app) fn write_openable_diagnostics(&self, world:&bevy::prelude::World,
         eye:[f32;3], report:&mut String) {
         use std::fmt::Write;
+        self.write_static_usable_diagnostics(world,eye,report);
         let focus=world.get_resource::<super::super::interaction_focus::FocusedInteraction>()
             .and_then(|owner|owner.current.as_ref()).map(|prompt|prompt.entity.as_str());
         let live=world.get_resource::<LiveEntities>();

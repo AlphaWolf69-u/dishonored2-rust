@@ -119,17 +119,21 @@ pub struct Blink {
     pub breakables: Vec<Breakable>,
     lock: Option<MantleLock>,
     pub target: Option<BlinkTarget>,
+    ///Current first non-breakable initial cast hit; body/key, not posture.
+    pub obstruction: Option<Hit>,
 }
 impl Blink {
     pub fn new(settings: BlinkSettings) -> Self {
-        Self { settings, hits: Vec::new(), breakables: Vec::new(), lock: None, target: None }
+        Self { settings, hits: Vec::new(), breakables: Vec::new(), lock: None, target: None, obstruction: None }
     }
-    pub fn cancel(&mut self) { self.target = None; self.lock = None; self.breakables.clear(); self.hits.clear(); }
+    pub fn cancel(&mut self) { self.target = None; self.obstruction = None; self.lock = None; self.breakables.clear(); self.hits.clear(); }
     /// 14061ec20 prepares arkPlayerStateBlinking (state 12), then invokes
     /// shared mana payment. The host must admit that actual state before
     /// charging; a direct transform write omits collision/proxy restoration.
     pub fn cast_request(&self, input: &BlinkInput<'_>) -> Option<BlinkRequest> {
         let target = self.target.as_ref()?;
+        //61ec20 rejects only the zero-vector destination, not water depth.
+        if target.position == Vec3::ZERO { return None; }
         Some(BlinkRequest {
             position: target.position + Vec3::Z * (input.shapes[target.shape].height
                 - input.shapes[target.shape].margin - input.shapes[4].height),
@@ -153,6 +157,7 @@ impl Blink {
         let origin = Vec3::new(input.camera_position.x, input.camera_position.y,
             input.physical_position.z + current_height - crouch_height);
         self.hits.clear(); self.breakables.clear();
+        self.obstruction = None;
         world.sweep_all(4, self.settings.collision_mask, origin, d, range, &mut self.hits);
         self.hits.sort_by(|a,b| a.fraction.total_cmp(&b.fraction));
         let mut normal = None;
@@ -160,7 +165,7 @@ impl Blink {
         for hit in &self.hits {
             if let Some(body) = world.blink_breakable(hit) {
                 if !self.breakables.iter().any(|entry| entry.entity == body) { self.breakables.push(Breakable { entity: body, hit_position: hit.position }); }
-            } else { normal = Some(hit.normal); hit_distance = range * hit.fraction; break; }
+            } else { self.obstruction = Some(*hit); normal = Some(hit.normal); hit_distance = range * hit.fraction; break; }
         }
         let mut hit_position = origin + d * hit_distance;
         if let Some(target) = input.assassination_target.filter(|target| target.distance(input.camera_position) <= range) {
@@ -311,6 +316,10 @@ pub struct BlinkMotion {
     finish_next: bool,
 }
 impl BlinkMotion {
+    pub(crate) fn write_diagnostics(&self, report: &mut String) {
+        use std::fmt::Write;
+        let _ = writeln!(report, "    blink motion first_step={} finish_next={} speed={} target={:?} final={:?} prior_velocity={:?} exit_state={} posture={}", self.first_step, self.finish_next, self.settings.speed, self.request.position, self.request.final_position, self.prior_velocity, self.request.exit_state, self.request.posture);
+    }
     /// The host's 140857300 entry must first save the posture/velocity,
     /// remove ordinary movement/gravity requests, select posture shape4,
     /// zero velocity, set controller lock0x4000, disable ordinary mantle and
@@ -318,6 +327,15 @@ impl BlinkMotion {
     /// time lease described by settings; that lease ends on every exit.
     pub fn new(settings: BlinkMotionSettings, request: BlinkRequest, prior_velocity: Vec3) -> Self {
         Self { settings, request, prior_velocity, first_step: true, finish_next: false }
+    }
+    ///805fc0 enters the other mode's state12 using the same owned target.
+    ///Its constructor has no61ec20 entry camera correction to replay.
+    pub fn restart_for_mode(&mut self, swimming: bool) {
+        self.first_step = true;
+        self.finish_next = false;
+        self.request.camera_source = Vec3::ZERO;
+        //88adc0 clears the new SWIM Blink state's saved80/84/88 velocity.
+        if swimming { self.prior_velocity = Vec3::ZERO; }
     }
     pub fn step(&mut self, position: Vec3, velocity: Vec3, dt: f32, contacts: &[BlinkContact]) -> Result<BlinkStep, BlinkFailure> {
         if self.finish_next { return Ok(BlinkStep::Finish); }

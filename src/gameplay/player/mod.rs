@@ -16,6 +16,7 @@ pub mod grapple_catch;
 pub mod combat;
 mod diagnostics;
 mod damage;
+pub mod hit_reaction;
 pub mod combat_fx;
 pub mod breath_audio;
 pub mod chaos;
@@ -149,6 +150,7 @@ pub struct Player {
     pub attributes: Attributes,
     pub ranged_target: weapons::shooting::RangedTargetDecl,
     pub rune_charms: std::sync::Arc<weapons::heart::sensor::Definition>,
+    pub pickup_components: crate::assets::entities::player::PickupComponents,
     heart_entity: Option<crate::gameplay::entity_lifetime::EntityId>,
     ranged_target_hit: Option<Vec3>,
     ranged_target_entity: Option<crate::gameplay::entity_lifetime::EntityId>,
@@ -180,6 +182,8 @@ pub struct Player {
     md6: String,
     health: health::Health,
     damage_receiver: crate::gameplay::damage::Receiver,
+    pub(crate) contact_damage: damage::ContactDamage,
+    hit_reactions: std::collections::HashMap<String, hit_reaction::Reaction>,
     fall_damage: Option<std::sync::Arc<crate::assets::damage::Declaration>>,
     drowning_damage_enabled: bool,
     drowning_damage: Option<std::sync::Arc<crate::assets::damage::Declaration>>,
@@ -229,6 +233,7 @@ pub struct Player {
 
 /// Everything `Player::new` reads from the installed declarations.
 pub struct PlayerSetup {
+    pub pickup_components: crate::assets::entities::player::PickupComponents,
     pub ai_tampering_declared: bool,
     pub chaos: chaos::Definition,
     pub combat_fx: Option<std::sync::Arc<combat_fx::Definition>>,
@@ -253,6 +258,7 @@ pub struct PlayerSetup {
     /// Health decl m_health before attributes.
     pub health: health::Settings,
     pub damage_receiver: crate::gameplay::damage::Receiver,
+    pub hit_reactions: std::collections::HashMap<String, hit_reaction::Reaction>,
     pub fall_damage: Option<std::sync::Arc<crate::assets::damage::Declaration>>,
     pub slash_rules: Option<std::sync::Arc<crate::assets::slash_rules::Definition>>,
     pub mana: mana::Settings,
@@ -293,6 +299,18 @@ impl Player {
 
     pub fn take_animation_events(&mut self) -> Vec<AnimationEvent> { std::mem::take(&mut self.animation_events) }
     pub fn drain_animation_events(&mut self) -> std::vec::Drain<'_, AnimationEvent> { self.animation_events.drain(..) }
+
+    pub fn animation_events_pending(&self) -> bool {
+        !self.animation_events.is_empty()
+    }
+
+    pub fn entity_events_pending(&self) -> bool {
+        !self.entity_events.is_empty()
+    }
+
+    pub fn power_frame_pending(&self) -> bool {
+        self.powers.frame_work_pending()
+    }
 
     pub fn install_animation_scenes(&mut self, scenes: Scenes) {
         if !scenes.is_empty() {self.scenes.extend(scenes);self.animation_scene_revision=self.animation_scene_revision.wrapping_add(1);}
@@ -335,6 +353,9 @@ impl Player {
     pub fn drain_animation_effects(&mut self)->impl Iterator<Item=midnight::AnimationEffectReceipt>+'_ {
         let Body{midnight,lower_animation_effects,..}=&mut self.body;
         midnight.drain_animation_effects().chain(lower_animation_effects.drain(..))
+    }
+    pub fn animation_effects_pending(&self) -> bool {
+        !self.body.lower_animation_effects.is_empty() || self.body.midnight.animation_effects_pending()
     }
     pub fn register_animation_sound_emitter(&mut self,emitter:crate::gameplay::sound::Emitter) {
         if !self.animation_sound_emitters.contains(&emitter) {self.animation_sound_emitters.push(emitter);}
@@ -477,6 +498,16 @@ impl Player {
             self.swimming_machine.request(StateId::DEAD);
         }
         result
+    }
+
+    pub(crate) fn receive_declared_damage(&mut self, parameters: &crate::gameplay::damage::Parameters,
+        declaration: &crate::assets::damage::Declaration) {
+        let result = self.receive_damage(parameters);
+        if result.accepted && !result.incapacitated {
+            if let Some(reaction) = declaration.player_hit_reaction.as_deref() {
+                self.react_to_contact(reaction, parameters.hit_direction);
+            }
+        }
     }
 
     ///The code-referenced damage lease is acquired before Player publication.
@@ -803,6 +834,7 @@ impl Player {
             attributes: setup.attributes,
             ranged_target: setup.ranged_target,
             rune_charms: setup.rune_charms,
+            pickup_components: setup.pickup_components,
             heart_entity: None,
             ranged_target_hit: None,
             ranged_target_entity: None,
@@ -831,6 +863,8 @@ impl Player {
             md6: setup.md6,
             health,
             damage_receiver: setup.damage_receiver,
+            contact_damage: Default::default(),
+            hit_reactions: setup.hit_reactions,
             fall_damage: setup.fall_damage,
             drowning_damage_enabled: setup.drowning_damage_enabled,
             drowning_damage: setup.drowning_damage,
@@ -1002,6 +1036,7 @@ impl Player {
         let velocity = self.physics.velocity;
         let underwater = self.is_underwater();
         let mut swim_mantle_exit = false;
+        let mut swimming_motion = None;
         if let Some(water) = self.swimming_contact {
             let (height, normal) = self.swimming_settings.wave_target(
                 water.plane, water.ocean_level.unwrap_or(water.plane),
@@ -1084,6 +1119,8 @@ impl Player {
                     fall_damage: self.fall_damage.as_deref(),
                     fall_incapacitated: &mut fall_incapacitated,
                     underwater,
+                    swimming: self.swimming_active,
+                    swimming_motion,
                     swim_mantle_exit: &mut swim_mantle_exit,
                     game_over_requested: &mut self.game_over_requested,
                     drowning_fx_requested: &mut self.drowning_fx_requested,
@@ -1111,9 +1148,12 @@ impl Player {
                 let ground = self.physics.ground_distance;
                 let jump_ground = if !head_underwater && ground < 0.0
                     && self.controller.down(controller::ACTION_JUMP) { -ground } else { 0.0 };
-                let above_surface = !head_underwater && surface + 0.1 < origin.z + self.swimming_eye_height + jump_ground;
+                let above_surface = surface + 0.1 < origin.z + self.swimming_eye_height + jump_ground;
                 let too_shallow = depth < self.swimming_settings.minimum_depth;
-                !(has_ground && (above_surface || too_shallow)
+                // 889f10 evaluates the five-ray depth independently of support.
+                // A Blink crossing the surface can lose support before the
+                // depth falls below the swimming minimum.
+                !((has_ground && above_surface || too_shallow)
                     && self.controller.slipping.slope_cos < self.physics.shortest_ground_ray_normal().z)
             } else {
                 depth >= self.swimming_settings.minimum_depth
@@ -1121,7 +1161,17 @@ impl Player {
             }
         }) };
         if in_water != self.swimming_active && self.swimming_available {
-            if !in_water {
+            //8063f0 handles accepted requests before806350 exits the old
+            //mode. Settle immediate equipment callbacks through their owner;
+            //never strand/reissue a selection in the incoming mode.
+            self.machine.process_pending(&mut frame!());
+            self.apply_equipment_changes();
+            self.machine.advance_equipment_changes(&mut frame!());
+            self.machine.process_pending(&mut frame!());
+            //88a620/88a7a0 finish the outgoing Blink without snapping its
+            //destination, then805fc0 schedules12 in the incoming mode.
+            let blinking = self.machine.is_active(StateId::BLINKING) && self.powers.blink.is_some();
+            if !in_water && !blinking {
                 // 88a2e0: before restoring the previous mode, keep the
                 // standing shape's step hull above the sampled ground.
                 let step = self.physics.posture_settings(shape::POSTURE_STANDING).step_height;
@@ -1135,14 +1185,23 @@ impl Player {
             std::mem::swap(&mut self.machine, &mut self.swimming_machine);
             self.swimming_active = in_water;
             self.change_swimming_equipment(in_water);
+            if blinking {
+                if let Some(motion) = self.powers.blink.as_mut() { motion.restart_for_mode(in_water); }
+                self.powers.blink_pending = true;
+                self.powers.blink_finished = false;
+                self.powers.blink_restart_time = true;
+                self.machine.request(StateId::BLINKING);
+            }
             if in_water {
                 self.swimming_current = swimming::WaterCurrent::default();
                 self.breath.reset_for_water_entry();
-                let swim_height = self.physics.posture_settings(shape::POSTURE_SWIMMING).height;
-                let old_height = self.physics.posture_settings(self.physics.posture).height;
-                self.physics.proxy.position.z -= swim_height - old_height;
-                self.physics.set_posture(shape::POSTURE_SWIMMING, 0.0);
-                origin = self.physics.position();
+                if !blinking {
+                    let swim_height = self.physics.posture_settings(shape::POSTURE_SWIMMING).height;
+                    let old_height = self.physics.posture_settings(self.physics.posture).height;
+                    self.physics.proxy.position.z -= swim_height - old_height;
+                    self.physics.set_posture(shape::POSTURE_SWIMMING, 0.0);
+                    origin = self.physics.position();
+                }
             }
         }
         if !self.swimming_active {
@@ -1150,14 +1209,26 @@ impl Player {
         } else if !self.health.is_dead() {
             if let Some(water) = self.swimming_contact {
                 let current = self.swimming_current.update(water.current, dt, &self.swimming_settings);
-                self.physics.set_water_motion(current,
-                    Some(water.plane + self.swimming_settings.distance_above_surface - self.swimming_eye_height));
+                swimming_motion = Some((current,
+                    water.plane + self.swimming_settings.distance_above_surface - self.swimming_eye_height));
             }
         }
         if !self.health.is_dead() { self.controller.apply_mapping(&mut self.machine); }
         self.machine.think(&mut frame!());
         self.apply_equipment_changes();
         self.machine.advance_equipment_changes(&mut frame!());
+        // Arm visibility is state-owned.  A completed traversal or hold must
+        // not leave the previous state's hide bits latched after its
+        // equipment callback has retired.  Swimming, blocking and holding
+        // continue to publish their authored per-hand masks below.
+        if !self.swimming_active
+            && !self.machine.is_active(StateId::HOLD_ONE_HAND)
+            && !self.machine.is_active(StateId::HOLD_TWO_HAND)
+            && !self.machine.is_active(StateId::BLOCK)
+            && !self.machine.is_active(StateId::CATFALL)
+        {
+            self.body.arms_shown = [true; 2];
+        }
         let mut attribute_requests = std::mem::take(&mut self.attribute_requests);
         for request in attribute_requests.drain(..) {
             self.apply_attribute_modifier(&request.owner, request.index, &request.tag, request.increase, request.percentage,
@@ -1176,6 +1247,10 @@ impl Player {
             self.game_over_fallback = None;
         }
         if self.swimming_active && swim_mantle_exit {
+            self.machine.process_pending(&mut frame!());
+            self.apply_equipment_changes();
+            self.machine.advance_equipment_changes(&mut frame!());
+            self.machine.process_pending(&mut frame!());
             self.machine.leave_mode(&mut frame!());
             std::mem::swap(&mut self.machine, &mut self.swimming_machine);
             self.swimming_active = false;
@@ -1301,6 +1376,8 @@ impl Player {
         if dt != 0.0 {
             let input = MotionInput { linear: self.requests.linear, angular: self.requests.angular };
             self.physics.step(world, dt, input);
+            self.powers.traversal_history.after_physics(&self.physics, self.entity_event_time,
+                self.machine.active_states().first().copied(), input.linear, dt);
         }
         if self.machine.is_active(StateId::GRAPPLE) {
             if let Some(destination) = self.grapple_state().and_then(|run| run.beam_destination()) {

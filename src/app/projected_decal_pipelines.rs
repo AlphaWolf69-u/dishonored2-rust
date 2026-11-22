@@ -327,7 +327,7 @@ fn acknowledge(world: &mut World) {
                 let Some(properties) = pending.properties[program_index].clone() else { continue; };
                 if pending.work[index].ids.is_empty() {
                     let work = &pending.work[index];
-                    // DirectMeshSkin consumes only the current shared palette;
+                    // Direct receiver draws consume only the current shared palette;
                     // these proxies have no PreviousSkin component/history.
                     let surface = super::super::world_models::pipelines::Surface { mesh: work.mesh,
                         material: pending.programs[program_index].material.untyped(), skinned: false, cpu_skin:false, alpha:None };

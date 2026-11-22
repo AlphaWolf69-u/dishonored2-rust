@@ -189,6 +189,7 @@ pub(in crate::app) fn prepare(world:&mut World){
     let result=(||{
         for entry in owner.owned.values_mut(){advance_owned(world,entry)?;}
         let Some(player)=state.player.as_mut() else{return Ok(());};
+        player.publish_throwable_magazine();
         let (eye,camera_axis)=player.published_camera_frame();
         let hit=player.ranged_target_hit();let attacker=player.managed_entity();
         let Some(runtime)=player.throwable.as_mut() else{return Ok(());};
@@ -210,7 +211,10 @@ pub(in crate::app) fn prepare(world:&mut World){
         let definition=entry.prepared.get(entry.selected).and_then(Clone::clone);
         let Some((frame,_))=super::equipment_identity::frame(world,entry.id) else{return Ok(());};
         let settings=entry.descriptor.throwable.as_ref().ok_or("throwable declaration absent")?;
-        let aim=hit.unwrap_or(eye+camera_axis.x_axis*settings.aim.ideal_distance);
+        // 639760 uses the sensor point for range, then projects that range
+        // along the current camera forward axis for the throw sight query.
+        let range = hit.map_or(settings.aim.ideal_distance, |target| eye.distance(target));
+        let aim = eye + camera_axis.x_axis * range;
         let weapon_axis=Mat3::from_cols_array_2d(&frame.basis);
         let muzzle=Vec3::from_array(frame.position);
         runtime.source=Some(Source{definition,attacker:attacker.ok_or("throwable attacker absent")?,origin:muzzle,eye,aim,
@@ -224,6 +228,9 @@ pub(in crate::app) fn prepare(world:&mut World){
 pub(in crate::app) fn handle_animation_event(world:&mut World,event:&AnimationEvent,equipment:[Option<EntityId>;2])->Result<(),String>{
     if !matches!(event.name.as_str(),"ARK_MDNT_MSG_WEAPON_FIRE"|"ARK_MDNT_MSG_WEAPON_RELOAD"){return Ok(());}
     if equipment[0].is_none_or(|id|!owns_weapon(world,id)){return Ok(());}
+    if event.name == "ARK_MDNT_MSG_WEAPON_FIRE" {
+        super::weapon_firing::refresh_throwable_target_world(world)?;
+    }
     //638ae0 executes at Fire, not once per idle/cooking frame. The checked
     //event still owns the actual selected component before spending ammo.
     let origin=if event.name=="ARK_MDNT_MSG_WEAPON_FIRE"{
@@ -240,7 +247,9 @@ pub(in crate::app) fn handle_animation_event(world:&mut World,event:&AnimationEv
     let Some(mut inventory)=world.remove_resource::<super::interaction_focus::DiscoveredDocuments>() else{world.insert_resource(state);return Ok(());};
     let result=state.player.as_mut().map_or(Ok(()),|player|{
         if let Some((id,origin))=origin{player.set_throwable_origin(id,origin);}
-        player.handle_throwable_animation_event(event,equipment[0],&mut inventory)
+        player.handle_throwable_animation_event(event,equipment[0],&mut inventory)?;
+        player.publish_throwable_magazine();
+        Ok::<_, String>(())
     });
     world.insert_resource(inventory);world.insert_resource(state);
     result?;
@@ -291,6 +300,16 @@ fn dispatch(world:&mut World,entry:&Owned,delivery:&mut Delivery)->Result<bool,S
     }
 }
 pub(in crate::app) fn publish(world:&mut World){
+    let player_pending = world
+        .get_resource::<super::player::PlayerState>()
+        .and_then(|state| state.player.as_ref())
+        .is_some_and(crate::gameplay::player::Player::throwable_effects_pending);
+    let owner_pending = world.get_resource::<Throwing>().is_some_and(|owner|
+        !owner.deliveries.is_empty()
+            || owner.owned.values().any(|entry| entry.retired || entry.pending.is_some()));
+    if !player_pending && !owner_pending {
+        return;
+    }
     let Some(mut owner)=world.remove_resource::<Throwing>() else{return;};
     if let Some(mut state)=world.get_resource_mut::<super::player::PlayerState>(){
         if let Some(player)=state.player.as_mut(){

@@ -1,6 +1,7 @@
 //! Optional wall-time boundaries for CPU frame phases; never used for game rules.
 use bevy::{
-    app::SubApp,
+    app::{MainScheduleOrder, RunFixedMainLoop, SubApp},
+    ecs::schedule::ScheduleLabel,
     prelude::*,
     render::{pipelined_rendering::RenderExtractApp, RenderApp, RenderSystems},
 };
@@ -9,10 +10,10 @@ use std::{
         atomic::{AtomicU64, Ordering},
         Arc,
     },
-    time::Instant,
+    time::{Duration, Instant},
 };
 
-pub const LABELS: [&str; 50] = [
+pub const LABELS: [&str; 60] = [
     "main",
     "extract",
     "sync_extract_wait",
@@ -63,7 +64,21 @@ pub const LABELS: [&str; 50] = [
     "visibility_texture_demands",
     "visibility_light_outputs",
     "visibility_placed_models",
+    "physics_frame",
+    "player_update",
+    "hud_movie_wait",
+    "main_tome_jobs",
+    "first_schedule",
+    "pre_update_schedule",
+    "fixed_main_schedule",
+    "update_schedule",
+    "post_update_schedule",
+    "last_schedule",
 ];
+pub const PHYSICS_FRAME: usize = 50;
+pub const PLAYER_UPDATE: usize = 51;
+pub const HUD_MOVIE_WAIT: usize = 52;
+pub const MAIN_TOME_JOBS: usize = 53;
 pub const COUNT: usize = LABELS.len();
 
 struct Counters {
@@ -86,6 +101,10 @@ impl Default for CpuFrameProfile {
 }
 
 impl CpuFrameProfile {
+    pub fn record_duration(&self, index: usize, duration: Duration) {
+        self.0.elapsed[index].store(duration.as_nanos() as u64, Ordering::Release);
+    }
+
     pub fn measure(&self, index: usize) -> CpuSystemSpan<'_> {
         self.start(index);
         CpuSystemSpan {
@@ -125,6 +144,24 @@ fn end<const I: usize>(profile: Res<CpuFrameProfile>) {
     profile.end(I);
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, ScheduleLabel)]
+struct ScheduleBoundary {
+    index: usize,
+    end: bool,
+}
+
+fn measure_main_schedule(app: &mut App, schedule: impl ScheduleLabel + Clone, index: usize) {
+    let begin = ScheduleBoundary { index, end: false };
+    let end = ScheduleBoundary { index, end: true };
+    {
+        let mut order = app.world_mut().resource_mut::<MainScheduleOrder>();
+        order.insert_before(schedule.clone(), begin);
+        order.insert_after(schedule, end);
+    }
+    app.add_systems(begin, move |profile: Res<CpuFrameProfile>| profile.start(index));
+    app.add_systems(end, move |profile: Res<CpuFrameProfile>| profile.end(index));
+}
+
 fn wrap_extract(app: &mut SubApp, profile: CpuFrameProfile, index: usize) {
     if let Some(mut reference) = app.take_extract() {
         app.set_extract(move |main, sub| {
@@ -140,6 +177,12 @@ fn wrap_extract(app: &mut SubApp, profile: CpuFrameProfile, index: usize) {
 pub fn install(app: &mut App) {
     let profile = CpuFrameProfile::default();
     app.insert_resource(profile.clone());
+    measure_main_schedule(app, First, 54);
+    measure_main_schedule(app, PreUpdate, 55);
+    measure_main_schedule(app, RunFixedMainLoop, 56);
+    measure_main_schedule(app, Update, 57);
+    measure_main_schedule(app, PostUpdate, 58);
+    measure_main_schedule(app, Last, 59);
     app.add_systems(First, start::<0>);
     app.add_systems(Last, end::<0>);
     app.add_systems(

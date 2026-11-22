@@ -6,8 +6,8 @@
 //! (1401e78b0) and publishes each body's render state, live list and death.
 //!
 //! bevy_backend: the original steps the pipeline inside the physics world
-//! step (1400908c0, clock 0's delta) on its own schedule; the rewrite steps
-//! it right after the stage frame with the same frame delta.
+//! step (1400908c0, physics timespace 0) on its own schedule. The rewrite
+//! steps it in the FX update with that physics delta and a separate emitter clock.
 use super::{
     emitter::{EmissionContext, EmitterBindings, ParticleEmitter},
     mesh_appearance::MeshInitialState,
@@ -137,7 +137,6 @@ pub struct Collisions {
     pub solver: ContactSolver,
     pub tuning: CollideTuning,
     cache: Vec<StaticCache>,
-    scratch: CollideScratch,
     /// 14081a5d0 of m_layer, masked 0xf7dfffff.
     pub filter: u32,
     /// The hkfxEffects::SpatialPartition PhysicsCollide requires (140fbefb0
@@ -400,7 +399,6 @@ impl HavokStageSimulation {
                 },
                 tuning: CollideTuning::default(),
                 cache: vec![StaticCache::default(); capacity],
-                scratch: CollideScratch::default(),
                 filter: crate::gameplay::collision_filter::filter_info(definition.collisions.layer) & 0xf7df_ffff,
                 partition: SpatialPartition::new(capacity),
                 dynamic: DynamicCollide::new(capacity, u32::MAX).expect("the closest-point dispatch enables every shape type"),
@@ -619,9 +617,23 @@ impl HavokStageSimulation {
         Ok(())
     }
 
+    pub(crate) fn invalidate_retired_placements(&mut self, active: &[bool]) {
+        if let Some(collisions) = self.collisions.as_mut() {
+            for cached in &mut collisions.cache {
+                if cached.placed_owner.is_some_and(|owner| !active[owner.get() as usize - 1]) {
+                    // fcd1a6 bypasses reuse and the sleeping early-out when
+                    // the previous surface is marked invalid.
+                    cached.flags |= 1;
+                }
+            }
+        }
+    }
+
     /// The physics world's step of this pipeline (140ff4380) for the effects
     /// this port admits, then the post-step callback (1401e63f0).
-    pub fn step(&mut self, dt: f32, world_gravity: [f32; 4], level: Option<CollideWorld<'_>>) -> Result<(), String> {
+    pub fn step(&mut self, dt: f32, world_gravity: [f32; 4], level: Option<CollideWorld<'_>>,
+        collision_scratch: &mut CollideScratch,
+    ) -> Result<(), String> {
         let integrate = &mut self.integrate;
         let mut collisions = self.collisions.as_mut();
         self.pipeline.flush_trash(&mut |bodies, allocated| {
@@ -746,7 +758,7 @@ impl HavokStageSimulation {
                 dynamic.collide(&step, partition, &bodies, &self.pipeline.linear, states, cache, world)?;
             }
             if mode == 4 {
-                let states = collisions.solver.bodies().to_vec();
+                let states = collisions.solver.bodies();
                 physics_collide::static_ground_truth(
                     dt,
                     collisions.tuning,
@@ -759,7 +771,7 @@ impl HavokStageSimulation {
                     &|body| 3 <= states[body as usize].state,
                     &mut collisions.world,
                     &mut collisions.cache,
-                    &mut collisions.scratch,
+                    collision_scratch,
                 )?;
             } else {
                 let step = physics_collide::CachedStep {
@@ -778,7 +790,7 @@ impl HavokStageSimulation {
                     collisions.solver.bodies(),
                     &mut collisions.world,
                     &mut collisions.cache,
-                    &mut collisions.scratch,
+                    collision_scratch,
                 )?;
             }
             match &mut collisions.solver {

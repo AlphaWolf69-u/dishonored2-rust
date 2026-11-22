@@ -79,6 +79,7 @@ impl LevelLifetime {
             super::player_animation_events::finish_accepted(world)?;
         }
         super::physics_scene::grenades::finish_accepted(world)?;
+        super::physics_scene::whale_oil_tank::finish_accepted(world)?;
         // Stop/Deinit callbacks still use the real reflected-function owner.
         // Closing it with ordinary input would reject grenade/Cues teardown.
         super::entity_functions::update(world)?;
@@ -233,6 +234,7 @@ impl LevelLifetime {
         //before its actual managed worldspawn can leave the shared scene.
         world.remove_resource::<crate::gameplay::entity_lifetime::WorldspawnEntity>();
         if !self.physics_retired {
+            if !super::breakables::finish_accepted(world)? { return Ok(false); }
             if !super::physics_scene::lifetime::poll(world)? { return Ok(false); }
             self.physics_retired = true;
         }
@@ -509,6 +511,7 @@ fn reset_scene_publications(world: &mut World) {
         super::projected_decals::GeometryLayouts,
         super::projected_decals::ModelProjectionContexts,
         super::material_loading::alpha::AlphaDepthMaterials,
+        super::graph_materials::Bindings,
     );
     super::audio::begin_level(world);
     if let Some(mailbox) = world.get_resource::<super::PreparedImageMailbox>() {

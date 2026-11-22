@@ -38,6 +38,9 @@ pub struct ConvexPolytope {
     pub indices: Vec<u8>,
     pub radius: f32,
     pub connectivity: Option<PolytopeConnectivity>,
+    /// A capsule's contacts use the inherited polytope. Its own AABB and ray
+    /// methods use the serialized endpoints and the full radius in A.w.
+    pub capsule_endpoints: Option<Box<[[f32; 4]; 2]>>,
 }
 
 impl ConvexPolytope {
@@ -121,10 +124,17 @@ impl PhysWorld {
     pub fn convex_polytope(&self, bytes: &[u8], index: usize) -> Result<ConvexPolytope, String> {
         let item = self.items.get(index).ok_or("polytope shape item missing")?;
         let kind = &self.types[item.type_index].name;
-        if kind != "hknpConvexPolytopeShape" && kind != "hknpBoxShape" {
+        if !matches!(kind.as_str(), "hknpConvexPolytopeShape" | "hknpBoxShape" | "hknpCapsuleShape") {
             return Err(format!("shape {index} is {kind}, not a convex polytope"));
         }
         let shape = self.item_at(bytes, index, 0)?;
+        let capsule_endpoints = if kind == "hknpCapsuleShape" {
+            let endpoint = |name| -> Result<[f32; 4], String> {
+                let at = self.field_offset(item.type_index, name)?;
+                Ok([float(shape, at)?, float(shape, at + 4)?, float(shape, at + 8)?, float(shape, at + 12)?])
+            };
+            Some(Box::new([endpoint("a")?, endpoint("b")?]))
+        } else { None };
         let reference = |name| -> Result<usize, String> {
             Ok(le32(shape, self.field_offset(item.type_index, name)?)? as usize)
         };
@@ -188,6 +198,7 @@ impl PhysWorld {
             faces,
             indices,
             connectivity,
+            capsule_endpoints,
             radius: float(shape, self.field_offset(item.type_index, "convexRadius")?)?,
         };
         for face in 0..result.faces.len() {

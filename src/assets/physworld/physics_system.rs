@@ -29,6 +29,29 @@ pub struct PhysicsSystem {
     pub name: String,
     pub bodies: Vec<SystemBody>,
     pub constraints: Vec<SystemConstraint>,
+    source: Option<SystemCollision>,
+}
+
+#[derive(Clone)]
+struct SystemCollision(Arc<super::source::ShapeSource>);
+
+impl std::fmt::Debug for SystemCollision {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("SystemCollision").field("bytes", &self.0.bytes.len()).finish()
+    }
+}
+
+impl PhysicsSystem {
+    pub(crate) fn collision_source(&self) -> Option<&Arc<super::source::ShapeSource>> {
+        self.source.as_ref().map(|source| &source.0)
+    }
+}
+
+/// 14008ea70 reads the fixed self-collision table after the format word.
+/// The retained packed source already owns those bytes.
+pub(crate) fn self_collision_rows(bytes: &[u8]) -> Option<&[u8; 128]> {
+    (bytes.get(136..140)? == b"TAG0").then_some(())?;
+    bytes.get(4..132)?.try_into().ok()
 }
 
 /// Acquisition errors retain the caller's distinction between archive failures
@@ -56,7 +79,7 @@ fn owner(catalog: &Catalog) -> &Resources {
 }
 
 fn acquire<T: ?Sized>(catalog: &Catalog, path: &str, registry: &Mutex<Registry<T, AcquireError>>,
-    parse: impl FnOnce(&[u8]) -> Result<Arc<T>, String>) -> Result<Arc<T>, AcquireError> {
+    parse: impl FnOnce(Vec<u8>) -> Result<Arc<T>, String>) -> Result<Arc<T>, AcquireError> {
     let normalized;
     let path = if path.bytes().all(|byte| byte != b'\\' && !byte.is_ascii_uppercase()) {
         path
@@ -76,7 +99,7 @@ fn acquire<T: ?Sized>(catalog: &Catalog, path: &str, registry: &Mutex<Registry<T
             let bytes = catalog.read(path).map_err(|error| AcquireError::Read(error.to_string()))?
                 .ok_or(AcquireError::Missing)?;
             source_bytes = bytes.len();
-            parse(&bytes).map_err(AcquireError::Parse)
+            parse(bytes).map_err(AcquireError::Parse)
         });
     if trace {
         let cycles = start.zip(crate::loading::thread_cycles()).map_or(0, |(start, end)| end.saturating_sub(start));
@@ -87,11 +110,20 @@ fn acquire<T: ?Sized>(catalog: &Catalog, path: &str, registry: &Mutex<Registry<T
 }
 
 pub(crate) fn acquire_system(catalog: &Catalog, path: &str) -> Result<Arc<PhysicsSystem>, AcquireError> {
-    acquire(catalog, path, &owner(catalog).systems, |bytes| parse(bytes).map(Arc::new))
+    acquire(catalog, path, &owner(catalog).systems, |bytes| {
+        let world = parse_embedded_havok(&bytes)?;
+        let mut system = parse_system(&world, &bytes)?;
+        // Animator-driven assemblies use the retained body shapes. The
+        // constrained machinery owner only consumes mass and joint data.
+        if system.constraints.is_empty() {
+            system.source = Some(SystemCollision(super::source::ShapeSource::from_system_read(bytes, world)));
+        }
+        Ok(Arc::new(system))
+    })
 }
 
 pub(crate) fn acquire_ragdoll(catalog: &Catalog, path: &str) -> Result<Arc<[RagdollEntry]>, AcquireError> {
-    acquire(catalog, path, &owner(catalog).ragdolls, |bytes| parse_ragdoll(bytes).map(Arc::from))
+    acquire(catalog, path, &owner(catalog).ragdolls, |bytes| parse_ragdoll(&bytes).map(Arc::from))
 }
 
 pub(crate) fn register_preload(catalog: &Catalog, kind: &str, path: &str, marker: u8) -> Result<(), String> {
@@ -125,6 +157,7 @@ impl Resources {
             system.name.capacity()
                 + system.bodies.capacity() * std::mem::size_of::<SystemBody>()
                 + system.constraints.capacity() * std::mem::size_of::<SystemConstraint>()
+                + system.collision_source().map_or(0, |source| source.bytes.capacity())
                 + system.bodies.iter().map(|body| body.name.capacity()).sum::<usize>()
                 + system.constraints.iter().map(|constraint| constraint.name.capacity()).sum::<usize>()
         }, AcquireError::storage_bytes);
@@ -296,6 +329,10 @@ impl PhysWorld {
 
 pub fn parse(bytes: &[u8]) -> Result<PhysicsSystem, String> {
     let world = parse_embedded_havok(bytes)?;
+    parse_system(&world, bytes)
+}
+
+fn parse_system(world: &PhysWorld, bytes: &[u8]) -> Result<PhysicsSystem, String> {
     let root = world.items.get(1).ok_or("physics system root missing")?;
     if world.types[root.type_index].name != "hknpPhysicsSystemData" {
         return Err("root is not hknpPhysicsSystemData".into());
@@ -361,12 +398,12 @@ pub fn parse(bytes: &[u8]) -> Result<PhysicsSystem, String> {
             atoms: ragdoll_atoms(slice(atoms, 0x10, 0x170)?)?,
         });
     }
-    Ok(PhysicsSystem { name, bodies, constraints })
+    Ok(PhysicsSystem { name, bodies, constraints, source: None })
 }
 
 /// One `.ragdoll` entry (14009a670): the skeleton joint a body drives and
 /// the body-from-joint transform (three columns and the translation);
-/// 14076a180 keyframes a body as joint * transform.
+/// Body-to-joint mapping. 14076a180 applies its inverse to a world joint.
 #[derive(Clone, Copy, Debug)]
 pub struct RagdollEntry {
     pub joint: u16,

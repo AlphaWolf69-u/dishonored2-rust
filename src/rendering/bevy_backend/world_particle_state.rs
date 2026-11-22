@@ -7,12 +7,13 @@ use super::{
 use crate::{
     assets::entities::event_graph::atom,
     gameplay::effects::{
-        graph::{FxGraphWorld, FxRuntimeParameters, GraphStep},
+        graph::{FxGraphWorld, FxRuntimeParameters, GraphStep, EntityAction},
         instances::{FxGraphInstances, GraphEvent},
         pool::EffectPoolLinks,
         world_component::{ReferenceReadiness, WorldFxComponent, WorldFxComponentHost},
         world_node::{CreatedEffect, FxNode},
     },
+    gameplay::entity_lifetime::{EntityId, LiveEntities},
     gameplay::event_graph::EntityReference,
     gameplay::reference_frame::ReferenceFrame,
     rendering::particles::world_sources::{WorldEffectDefinition, WorldFxSources},
@@ -559,6 +560,9 @@ pub(crate) struct WorldParticleState {
     graphs: FxGraphInstances,
     entity_graphs: HashMap<crate::gameplay::entity_lifetime::EntityId, u64>,
     started_entity_graphs: HashSet<crate::gameplay::entity_lifetime::EntityId>,
+    usable_subscribers: HashMap<EntityId, Vec<(u64, u32)>>,
+    trigger_subscribers: HashMap<EntityId, Vec<(u64, u32)>>,
+    entity_actions: Vec<(u64, EntityId, EntityAction)>,
     breakable_subscribers: HashMap<crate::gameplay::entity_lifetime::EntityId, Vec<(u64, u32)>>,
     pickup_subscribers: HashMap<crate::gameplay::entity_lifetime::EntityId, Vec<(u64, u32)>>,
     actors_initialized: bool,
@@ -614,6 +618,9 @@ impl Default for WorldParticleState {
             entity_graphs: HashMap::new(),
             started_entity_graphs: HashSet::new(),
             pickup_subscribers: HashMap::new(),
+            usable_subscribers: HashMap::new(),
+            trigger_subscribers: HashMap::new(),
+            entity_actions: Vec::new(),
             breakable_subscribers: HashMap::new(),
             actors_initialized: false,
             closed: false,
@@ -733,6 +740,10 @@ impl WorldParticleState {
         self.graphs.set_spawner(spawner);
     }
 
+    pub(crate) fn set_player_definition(&mut self, definition: Arc<str>) {
+        self.graphs.set_player_definition(definition);
+    }
+
     /// One shared graph manager is constructed before source startup callbacks.
     /// Real admitted entities own gameplay roots; other existing map FX roots
     /// keep their explicitly host-scoped relevance filter in this same manager.
@@ -755,7 +766,7 @@ impl WorldParticleState {
             for &entity in live.spawned_entities() {
                 let (name, _) = live.get(entity).ok_or("spawned graph entity is stale")?;
                 if let Some(graph) = by_name.get(&name.to_ascii_lowercase()) {
-                    self.admit_entity_graph(entity, Arc::clone(graph), declarations, live)?;
+                    self.admit_entity_graph(entity, Arc::clone(graph), declarations, live, definitions.clock_only_owners.contains(&entity))?;
                 }
             }
         }
@@ -766,6 +777,12 @@ impl WorldParticleState {
             let root = self
                 .graphs
                 .admit_render_root(Arc::clone(graph), declarations)?;
+            if let Some(live) = live {
+                let indices = self.graphs.retirement_subtree(root).ok_or("host usable graph subtree absent")?;
+                for index in indices {
+                    self.start_usable_receivers(index, live)?;
+                }
+            }
             self.graphs.queue_loading_end(root)?;
         }
         //DeclInstance entry refresh may read another actor's variable while
@@ -793,6 +810,7 @@ impl WorldParticleState {
             .pickup_subscribers
             .values()
             .chain(self.breakable_subscribers.values())
+            .chain(self.usable_subscribers.values())
             .map(Vec::len)
             .sum();
         eprintln!(
@@ -809,6 +827,7 @@ impl WorldParticleState {
         graph: Arc<crate::assets::entities::effects::FxGraph>,
         declarations: &crate::assets::entities::effects::declarations::FxDeclarations,
         live: &crate::gameplay::entity_lifetime::LiveEntities,
+        clock_only: bool,
     ) -> Result<u64, String> {
         use crate::gameplay::entity_lifetime::Stage;
         if self.closed {
@@ -821,7 +840,11 @@ impl WorldParticleState {
         if self.entity_graphs.contains_key(&entity) || self.graphs.has_root_owner(name) {
             return Err("entity already owns a graph in the shared manager".into());
         }
-        let root = self.graphs.admit_root(graph, declarations)?;
+        let root = if clock_only {
+            self.graphs.admit_render_root(graph, declarations)?
+        } else {
+            self.graphs.admit_root(graph, declarations)?
+        };
         self.entity_graphs.insert(entity, root);
         if let Err(error) = self.start_entity_graph(entity, live) {
             self.retire_entity_graph(entity)?;
@@ -851,6 +874,7 @@ impl WorldParticleState {
                 .graphs
                 .instance_id(index)
                 .ok_or("graph generation is unavailable")?;
+            self.start_usable_receivers(index, live)?;
             let (subscriptions, errors) = self.graphs.pickup_subscriptions(graph)?;
             if !errors.is_empty() {
                 return Err(errors.join("; "));
@@ -870,6 +894,102 @@ impl WorldParticleState {
         self.started_entity_graphs.insert(entity);
         Ok(())
     }
+    fn start_usable_receivers(&mut self, index: usize, live: &LiveEntities) -> Result<(), String> {
+        let graph = self.graphs.instance_id(index).ok_or("usable graph generation absent")?;
+        let (receivers, errors) = self.graphs[index].as_ref().ok_or("usable graph busy")?
+            .notification_subscriptions("arkKisculeNodeUsableNotification");
+        for error in errors {
+            self.report(format!("{} usable notification: {error}", self.graphs.owner(index)));
+        }
+        for (node, reference) in receivers {
+            self.register_usable_receiver(graph, node, reference, live)?;
+        }
+        let (receivers, errors) = self.graphs[index].as_ref().ok_or("trigger graph busy")?
+            .notification_subscriptions("arkKisculeNodeTriggerNotification");
+        for error in errors { self.report(format!("{} trigger notification: {error}", self.graphs.owner(index))); }
+        for (node, reference) in receivers {
+            let target = match reference {
+                EntityReference::Named(name) => live.find(&name),
+                EntityReference::Managed(id) => Some(id),
+                _ => None,
+            };
+            if let Some(target) = target {
+                self.trigger_subscribers.entry(target).or_default().push((graph, node));
+            }
+        }
+        Ok(())
+    }
+
+    pub(crate) fn watches_trigger(&self, entity: EntityId) -> bool {
+        self.trigger_subscribers.contains_key(&entity)
+    }
+    pub(crate) fn has_trigger_subscribers(&self) -> bool {
+        !self.trigger_subscribers.is_empty()
+    }
+
+    pub(crate) fn dispatch_trigger(&mut self, entity: EntityId, other: EntityId, entered: bool,
+        occupant: impl Fn(&str) -> Result<(bool, bool), String>) {
+        let Some(receivers) = self.trigger_subscribers.get(&entity) else { return; };
+        let mut errors = Vec::new();
+        for &(graph, node) in receivers.iter().rev() {
+            let Some(index) = self.graphs.instance_index(graph) else { continue; };
+            if let Some(runtime) = self.graphs[index].as_mut() {
+                if let Err(error) = runtime.trigger_notification(node, other, entered, &occupant) {
+                    errors.push(format!("{} trigger node {node}: {error}", self.graphs.owner(index)));
+                }
+                errors.extend(self.graphs.collect(index));
+            }
+        }
+        for error in errors { self.report(error); }
+    }
+
+    fn register_usable_receiver(&mut self, graph: u64, node: u32, reference: EntityReference, live: &LiveEntities) -> Result<(), String> {
+        let target = match reference {
+            EntityReference::Named(name) => live.find(&name),
+            EntityReference::Managed(entity) => Some(entity),
+            EntityReference::Invalid => None,
+            // 8ad9c0 registers client zero under this name in this same entity owner.
+            EntityReference::Player => live.find("player1"),
+        };
+        if let Some(target) = target.filter(|&entity| live.stage(entity) == Some(crate::gameplay::entity_lifetime::Stage::Spawned)) {
+            let receivers = self.usable_subscribers.entry(target).or_default();
+            if !receivers.contains(&(graph, node)) {
+                receivers.push((graph, node));
+            }
+        }
+        Ok(())
+    }
+
+    pub(crate) fn dispatch_used(&mut self, entity: EntityId, instigator: Option<EntityId>) -> Result<(), String> {
+        if let Some(receivers) = self.usable_subscribers.get(&entity) {
+            for &(graph, node) in receivers.iter().rev() {
+                let errors = self.graphs.used(graph, node, instigator)?;
+                if !errors.is_empty() {
+                    return Err(errors.join("; "));
+                }
+            }
+        }
+        Ok(())
+    }
+
+    pub(crate) fn dispatch_usable_stage(&mut self, entity: EntityId, stage: i32, started: bool, instigator: Option<EntityId>) -> Result<(), String> {
+        if let Some(receivers) = self.usable_subscribers.get(&entity) {
+            for &(graph, node) in receivers.iter().rev() {
+                let errors = self.graphs.usable_stage(graph, node, stage, started, instigator)?;
+                if !errors.is_empty() {
+                    return Err(errors.join("; "));
+                }
+            }
+        }
+        Ok(())
+    }
+
+    pub(crate) fn entity_actions_pending(&self) -> bool { !self.entity_actions.is_empty() }
+
+    pub(crate) fn drain_entity_actions(&mut self) -> impl Iterator<Item = (EntityId, EntityAction)> + '_ {
+        self.entity_actions.drain(..).map(|(_, target, action)| (target, action))
+    }
+
     fn register_breakable_receiver(
         &mut self,
         graph: u64,
@@ -890,6 +1010,9 @@ impl WorldParticleState {
         if let Some(target) = target
             .filter(|id| live.stage(*id) == Some(crate::gameplay::entity_lifetime::Stage::Spawned))
         {
+            if live.get(target).is_some_and(|(name, _)| watch_destruction(name)) {
+                eprintln!("ACTION_DESTRUCTION_GRAPH_RECEIVER graph={graph} node={node} target={target:?}");
+            }
             let listeners = self.breakable_subscribers.entry(target).or_default();
             if !listeners.contains(&(graph, node)) {
                 listeners.push((graph, node));
@@ -943,6 +1066,9 @@ impl WorldParticleState {
             .cloned()
             .unwrap_or_default();
         let mut errors = Vec::new();
+        if watch_destruction(&name) {
+            eprintln!("ACTION_DESTRUCTION_GRAPH_DISPATCH name={name} target={target:?} step={step} receivers={listeners:?}");
+        }
         for (graph, node) in listeners.into_iter().rev() {
             errors.extend(self.graphs.broken(
                 graph,
@@ -1071,6 +1197,9 @@ impl WorldParticleState {
         &mut self,
         entity: crate::gameplay::entity_lifetime::EntityId,
     ) -> Result<(), String> {
+        self.entity_actions.retain(|request| request.1 != entity);
+        self.usable_subscribers.remove(&entity);
+        self.trigger_subscribers.remove(&entity);
         let indices = match self.entity_graphs.get(&entity) {
             Some(root) => self
                 .graphs
@@ -1086,6 +1215,15 @@ impl WorldParticleState {
             .iter()
             .filter_map(|&index| self.graphs.instance_id(index))
             .collect();
+        self.usable_subscribers.retain(|_, listeners| {
+            listeners.retain(|(graph, _)| !ids.contains(graph));
+            !listeners.is_empty()
+        });
+        self.trigger_subscribers.retain(|_, listeners| {
+            listeners.retain(|(graph, _)| !ids.contains(graph));
+            !listeners.is_empty()
+        });
+        self.entity_actions.retain(|request| !ids.contains(&request.0));
         self.pickup_subscribers.retain(|target, listeners| {
             listeners.retain(|(graph, _)| !ids.contains(graph));
             *target != entity && !listeners.is_empty()
@@ -1511,6 +1649,9 @@ impl WorldParticleState {
                 entity.owner = FxEntityOwner::Detached;
             }
         }
+        self.usable_subscribers.clear();
+        self.trigger_subscribers.clear();
+        self.entity_actions.clear();
         self.pickup_subscribers.clear();
         self.breakable_subscribers.clear();
         self.entity_graphs.clear();
@@ -2040,6 +2181,7 @@ impl WorldParticleState {
             let result = runtime.update_timer(
                 node,
                 &mut GraphHost {
+                    live,
                     state: self,
                     systems,
                     frames,
@@ -2082,6 +2224,7 @@ impl WorldParticleState {
             let mut runtime = self.graphs[index].take().ok_or("FX graph busy")?;
             runtime.notify(node, port);
             let result = runtime.step(&mut GraphHost {
+                live,
                 state: self,
                 systems,
                 frames,
@@ -2091,6 +2234,18 @@ impl WorldParticleState {
             });
             self.graphs[index] = Some(runtime);
             match result {
+                Ok(GraphStep::UsableReset { node }) => {
+                    let graph = self.graphs.instance_id(index).ok_or("usable reset graph retired")?;
+                    self.usable_subscribers.retain(|_, receivers| {
+                        receivers.retain(|entry| *entry != (graph, node));
+                        !receivers.is_empty()
+                    });
+                    let runtime = self.graphs[index].as_mut().ok_or("usable reset graph busy")?;
+                    runtime.reset_notification_count(node);
+                    if let Some(reference) = runtime.notification_subscription(node, "arkKisculeNodeUsableNotification")? {
+                        self.register_usable_receiver(graph, node, reference, live.ok_or("usable reset has no entity owner")?)?;
+                    }
+                }
                 Ok(GraphStep::BreakableReset { node }) => {
                     let graph = self
                         .graphs
@@ -2329,6 +2484,7 @@ impl WorldParticleState {
                         allowed_mask: 1,
                         bounds_dirty: false,
                         delta,
+                        physics_delta: clock.entity_delta,
                         target: instance.target,
                     },
                     skin_target: instance.skin_target,
@@ -2409,6 +2565,7 @@ impl WorldParticleState {
                 node,
                 handle,
                 &mut GraphHost {
+                    live,
                     state: self,
                     systems,
                     frames,
@@ -2445,7 +2602,16 @@ impl WorldParticleState {
     }
 }
 
+fn watch_destruction(name: &str) -> bool {
+    static TARGETS: std::sync::OnceLock<[Option<String>; 2]> = std::sync::OnceLock::new();
+    TARGETS.get_or_init(|| [
+        std::env::var("DH2_DEBUG_DESTRUCTION_TARGET").ok(),
+        std::env::var("DH2_DEBUG_DESTRUCTION_RELEASES").ok(),
+    ]).iter().any(|target| target.as_deref() == Some(name))
+}
+
 struct GraphHost<'a> {
+    live: Option<&'a LiveEntities>,
     state: &'a mut WorldParticleState,
     systems: &'a mut ParticleSystems,
     frames: &'a FrameReferences<'a>,
@@ -2454,6 +2620,44 @@ struct GraphHost<'a> {
     graph: usize,
 }
 impl FxGraphWorld for GraphHost<'_> {
+    fn graph_clock(&self, owner: &str) -> Result<f64, String> {
+        self.frames.managed.ok_or("graph clock has no entity owner")?.graph_clock(owner)
+    }
+    fn request_entity_action(&mut self, target: EntityId, action: EntityAction) -> Result<(), String> {
+        if matches!(action, EntityAction::Remove { attached: true })
+            && !self.live.ok_or("destroy action has no entity lifetime owner")?.children(target)?.is_empty() {
+            // 8797f0 skips children carrying entity flag d2 bit 5. The graph cannot
+            // authorize a recursive removal until that live flag is available.
+            return Err("graph removal with bound children awaits their per-child removal flags".into());
+        }
+        let owner = self.state.graphs.instance_id(self.graph).ok_or("usable action graph retired")?;
+        if let EntityAction::PhysicsBehavior(mode) = action {
+            if self.live.and_then(|live| live.get(target)).is_some_and(|(name, _)| watch_destruction(name)) {
+                eprintln!("ACTION_DESTRUCTION_GRAPH_BODY graph={owner} target={target:?} mode={mode:?}");
+            }
+        }
+        self.state.entity_actions.push((owner, target, action));
+        Ok(())
+    }
+    fn post_sound(&mut self, target: Option<&EntityReference>, event: &str) -> Result<(), String> {
+        let entity = match target {
+            Some(reference) => self.managed_entity(reference)?,
+            None => None,
+        };
+        // 797250 falls back to the active player only for an invalid target.
+        let entity = match entity {
+            Some(entity) => entity,
+            None => self.managed_entity(&EntityReference::Player)?.ok_or("sound graph has no valid audio target")?,
+        };
+        let declaration = self.sources.graph_sounds.get(event).ok_or("sound graph resource was not acquired")?
+            .as_ref().map_err(Clone::clone)?;
+        self.request_entity_action(entity, EntityAction::PostSound(declaration.clone()))
+    }
+    fn hurt(&mut self, target: EntityId, attacker: Option<EntityId>, declaration: &str, amount: i32) -> Result<(), String> {
+        let declaration = self.sources.graph_damage.get(declaration)
+            .ok_or("graph damage declaration was not prepared")?.as_ref().map_err(Clone::clone)?;
+        self.request_entity_action(target, EntityAction::Hurt { declaration: declaration.clone(), amount, attacker })
+    }
     fn managed_entity(&self,entity:&EntityReference)->Result<Option<crate::gameplay::entity_lifetime::EntityId>,String>{
         self.frames.managed.ok_or("script entity resolver is unavailable")?.entity(entity)
     }

@@ -20,6 +20,8 @@ pub(super) struct Actor {
     pub frame: crate::gameplay::reference_frame::ReferenceFrame,
     pub fake_box: Option<navigation::ComponentBox>,
     pub started: bool,
+    pub enabled: bool,
+    pub last_instigator:Option<crate::gameplay::entity_lifetime::EntityId>,
     pub scheduling: crate::gameplay::component_state::declaration::DeclarationScheduling,
     last_delta: Option<[[f32; 4]; 3]>,
 }
@@ -27,6 +29,7 @@ pub(super) struct Actor {
 #[derive(Resource)]
 pub(super) struct Interactions {
     pub catalog: Arc<Catalog>,
+    pub(super) charms: Option<Arc<crate::assets::bone_charms::Collection>>,
     pub(super) limits: Arc<crate::assets::inventory_item::ReadableLimits>,
     pub sensor: entities::usable::Sensor,
     pub actors: Vec<Actor>,
@@ -38,7 +41,6 @@ pub(super) struct Interactions {
     pub casts: crate::gameplay::interaction_sensor::Scratch,
     pub(super) physics_queries: super::physics_scene::interaction_queries::InteractionQueries,
     pub(super) pending_pickup: Option<super::pickups::Pending>,
-    parent: HashMap<String, String>,
     pub pending: Vec<PendingChange>,
     selected: Option<(SelectionKind, usize, usize)>,
     grapple_prompt:Option<(crate::gameplay::entity_lifetime::EntityId,crate::gameplay::pickable_component::CheckedComponent)>,
@@ -89,6 +91,7 @@ impl Drop for Interactions {
 
 pub(super) struct PendingChange {
     pub actor: usize,
+    pub stage:Option<(usize,bool,Option<crate::gameplay::entity_lifetime::EntityId>)>,
     pub animation: Option<crate::gameplay::player::animation::AnimBasicCommand>,
     pub stop_effect: bool,
     pub start_effect: Option<EffectSpawn>,
@@ -128,13 +131,6 @@ impl Interactions {
         let bindings = entities::usable::bindings(document, |path| read(path))?;
         let readable = entities::usable::readable_bindings(&catalog, document)?;
         let mut carrying = entities::carrying::bindings(&catalog, document)?;
-        // A component that offers both paths has one retained definition and
-        // one pool slot; the use callback selects holding before inventory.
-        for binding in &mut carrying {
-            if let Some(readable) = readable.iter().find(|value| value.entity == binding.entity) {
-                binding.definition = readable.component.clone();
-            }
-        }
         super::pause_menu::trace_readable_ui(|| {
             format!(
                 "READ_NOTE declarations admitted={} character={character}",
@@ -178,7 +174,9 @@ impl Interactions {
                 }
             };
             let started = binding.definition.starts_on_spawn;
+            let enabled=binding.definition.usable_by_player;
             actors.push(Actor {
+                enabled,last_instigator:None,
                 entity: binding.entity,
                 definition: binding.definition,
                 state,
@@ -194,19 +192,23 @@ impl Interactions {
             .enumerate()
             .map(|(i, a)| (a.entity.clone(), i))
             .collect();
-        let readable_by_entity = readable
+        let readable_by_entity: HashMap<_, _> = readable
             .iter()
             .enumerate()
             .map(|(i, a)| (a.entity.clone(), i))
             .collect();
+        // A component that offers both paths has one retained definition and
+        // one pool slot. Lookup uses the same index retained for live input.
+        for binding in &mut carrying {
+            if let Some(&index) = readable_by_entity.get(&binding.entity) {
+                binding.definition = readable[index].component.clone();
+            }
+        }
         let carrying_by_entity = carrying
             .iter()
             .enumerate()
+            .filter(|(_, binding)| binding.definition.hold.is_some())
             .map(|(i, a)| (a.entity.clone(), i))
-            .collect();
-        let parent = entities::resolved_entity_binds(document)
-            .into_iter()
-            .map(|bind| (bind.entity_id, bind.parent))
             .collect();
         let pending = actors
             .iter()
@@ -219,6 +221,7 @@ impl Interactions {
                 let change = state.initial();
                 change.start_effect.map(|effect| PendingChange {
                     actor,
+                    stage:None,
                     animation: None,
                     stop_effect: change.stop_effect,
                     start_effect: Some(effect_spawn(state, effect)),
@@ -227,18 +230,18 @@ impl Interactions {
             .collect();
         let item_sources =
             crate::assets::inventory_item::PickableSourceLease::for_catalog(&catalog)?;
+        let charms = item_sources.charm_collection(&catalog, character)?;
         Ok(Self {
             catalog,
             limits,
             sensor,
             actors,
             readable,
-            carrying,
+            carrying, charms,
             actor_by_entity,
             readable_by_entity,
             carrying_by_entity,
             casts: Default::default(),
-            parent,
             pending,
             selected: None,
             grapple_prompt:None,
@@ -303,6 +306,25 @@ impl Interactions {
         Ok(true)
     }
 
+    ///77aec0/77b3b0 authored action: mutate the one actual Usable state.
+    pub(in crate::app) fn request_usable_stage(&mut self,entity:&str,stage:Option<usize>,instant:bool)->Result<bool,String>{
+        let Some(&index)=self.actor_by_entity.get(entity) else{return Ok(false);};
+        let actor=&mut self.actors[index];
+        if !actor.started{return Ok(false);}
+        let Some(state)=actor.state.as_mut() else{return Ok(false);};
+        let changes=match stage{Some(stage)=>state.set_stage(stage,instant),None=>state.interact()};
+        let animation=changes.animation;let stop_effect=changes.stop_effect;
+        let notification=changes.stage_notification;
+        let path=changes.start_effect.map(str::to_owned);
+        let stage=notification.map(|started|(state.state,started,actor.last_instigator));
+        if notification==Some(false){actor.last_instigator=None;}
+        self.pending.push(PendingChange{actor:index,stage,animation,stop_effect,
+            start_effect:path.as_deref().map(|path|effect_spawn(state,path))});
+        self.selected=None;Ok(true)
+    }
+
+    pub(in crate::app) fn invalidate_selection(&mut self){self.selected=None;}
+
     pub fn limits(&self) -> Arc<crate::assets::inventory_item::ReadableLimits> {
         self.limits.clone()
     }
@@ -344,10 +366,11 @@ impl Interactions {
             let animation = changes.animation;
             let stop_effect = changes.stop_effect;
             let effect = changes.start_effect.map(str::to_owned);
-            PendingChange { actor: index, animation, stop_effect,
+            PendingChange { actor: index, stage:None, animation, stop_effect,
                 start_effect: effect.as_deref().map(|path| effect_spawn(state, path)) }
         });
         actor.started = true;
+        if !preserve_state{actor.enabled=actor.definition.usable_by_player;}
         if actor.definition.fake_collision && actor.fake_box.is_none() {
             let corners = entities::usable::fake_box_corners(&actor.frame, &actor.definition)
                 .map(super::game_to_view);
@@ -382,6 +405,7 @@ impl Interactions {
             return;
         }
         actor.started = false;
+        actor.enabled = false;
         if let Some(handle) = actor.fake_box.take() {
             collision.remove_interaction_box(handle);
         }
@@ -403,6 +427,10 @@ pub(super) fn stop_level(world: &mut World) {
         interactions.pending_activation = None;
         interactions.retire.clear();
         interactions.selected = None;
+        interactions.grapple_prompt = None;
+        if let Some(mut focused) = world.get_resource_mut::<super::interaction_focus::FocusedInteraction>() {
+            focused.current = None;
+        }
         // Partially prepared levels may not have published these backends.
         for (index, actor) in interactions.actors.iter_mut().enumerate() {
             actor.started = false;
@@ -450,7 +478,11 @@ fn interaction_type(name: Option<&str>) -> i32 {
 
 fn pickable_prompt(live:&crate::gameplay::entity_lifetime::LiveEntities,id:crate::gameplay::entity_lifetime::EntityId,
     pickable:&crate::gameplay::pickable_component::PickableComponent)->Option<super::interaction_focus::InteractionPrompt> {
-    let name = pickable.item.as_ref().map(|item| &item.name)
+    // 76e750 takes the item's label for books and readable items. For a
+    // painting it keeps the authored interaction title; the inventory item
+    // itself names the currency it awards.
+    let name = pickable.item.as_ref().filter(|item| item.type_number == 25 || item.note_type != -1)
+                        .map(|item| &item.name)
                         .filter(|name| !name.is_empty())
                         .unwrap_or(&pickable.definition.interaction_labels[0]);
     Some(super::interaction_focus::InteractionPrompt {
@@ -479,7 +511,7 @@ fn grapple_prompt(scene:&super::physics_scene::PhysicsScene,live:&crate::gamepla
         if live.get(id).is_none(){continue;}
         if !scene.grapple_pickup_available(live,player,id)?{continue;}
         let Some(frame)=scene.entity_frame(live,id)? else{continue;};
-        let bounds=super::world_models::entity_bounds_from_parts(live,id,models,Some(sources),placements)?.unwrap_or([frame.position;2]);
+        let bounds=scene.interaction_bounds(live,id,models,sources,placements)?.unwrap_or([frame.position;2]);
         if !crate::gameplay::player::grapple_catch::in_cone(bounds,eye,axis.x_axis,cosine){continue;}
         let Some((reference,_))=scene.grapple_pickable(live,id)? else{continue;};
         return Ok(Some((id,reference)));
@@ -506,7 +538,6 @@ pub(super) fn focus_and_interact(
     mut inventory: ResMut<super::interaction_focus::DiscoveredDocuments>,
     mut focused: ResMut<super::interaction_focus::FocusedInteraction>,
     mut entity_events: ResMut<crate::gameplay::entity_events::EntityEvents>,
-    mut occlusion: Local<crate::gameplay::interaction_sensor::OcclusionScratch>,
 ) {
     //Existing action-scenario trace only. A previous HUD prompt is not proof
     //that this frame's sensor retained a primary interaction (7fc420).
@@ -570,6 +601,8 @@ pub(super) fn focus_and_interact(
     };
     let (Some(world), Ok(camera)) = (world, camera.single()) else {
         if trace_input {eprintln!("ACTION_INTERACT_EARLY reason=navigation_or_single_camera_absent");}
+        interactions.selected = None;
+        interactions.grapple_prompt = None;
         if focused.current.is_some() {
             focused.current = None;
         }
@@ -623,7 +656,8 @@ pub(super) fn focus_and_interact(
                         return;
                     };
                     let binding = &interactions.readable[binding_index];
-                    if interactions.parent.contains_key(&read.entity)
+                    let parent=match live.parent(read.identity.0){Ok(parent)=>parent,Err(error)=>{warn!("document pickup parent identity: {error}");return;}};
+                    if parent.is_some()
                         || !binding.unsupported_pickup_components.is_empty()
                     {
                         warn!(
@@ -811,12 +845,19 @@ pub(super) fn focus_and_interact(
             &mut interactions.casts,
         ) {
             interactions.physics_queries = physics_queries;
+            interactions.selected = None;
+            interactions.grapple_prompt = None;
+            if focused.current.is_some() {
+                focused.current = None;
+            }
             warn!("Live Pickable sensor query: {error}");
             return;
         }
     }
     let mut selected = None;
-    'casts: for hits in &interactions.casts.hits {
+    // 3b8430's last two groups are for NPC targeting. An ordinary
+    // interaction descriptor can be selected from the first three groups.
+    'casts: for hits in &interactions.casts.hits[..3] {
         for hit in hits {
             let Some(entity) = hit
                 .entity
@@ -825,6 +866,27 @@ pub(super) fn focus_and_interact(
             else {
                 continue;
             };
+            let Some(target) = hit.entity.or_else(|| live.as_deref()?.find(entity)) else {
+                continue;
+            };
+            // 77af40's authored interaction body is independent of any
+            // physical body on the same actor. Only skip the navigation
+            // representation of actual rigid geometry.
+            if hit.entity.is_none()
+                && world.0.interaction_box_material_id(hit.key).is_none()
+                && physics.as_deref().zip(live.as_deref()).is_some_and(|(scene, live)| {
+                    scene.has_interaction_rigid_body(live, target)
+                })
+            {
+                continue;
+            }
+            // 878c70 excludes committed context 4 before reading any ordinary
+            // interaction descriptor, including a placed document or usable.
+            if live.as_deref().and_then(|live| live.entity_context(target).ok())
+                .is_none_or(|context| context.current == 4)
+            {
+                continue;
+            }
             // 3b8430 skips a transparent breakable before requesting its
             // interaction, using the actual contacted physics material.
             if hit.entity.is_none()
@@ -849,8 +911,8 @@ pub(super) fn focus_and_interact(
                 use crate::gameplay::interaction_definition::{ALLOW_SWIMMING,CandidateContext,admits_candidate};
                 let (Some(scene),Some(live))=(physics.as_deref(),live.as_deref()) else{continue;};
                 let frame=match scene.entity_frame(live,id){Ok(Some(frame))=>frame,_=>continue};
-                let bounds=match super::world_models::entity_bounds_from_parts(live,id,models.as_deref(),Some(&sources),&placements){
-                    Ok(Some(bounds))=>bounds,Ok(None)=>continue,Err(error)=>{warn!("Openable bounds: {error}");continue;}};
+                let bounds=match scene.interaction_bounds(live,id,models.as_deref(),&sources,&placements){
+                    Ok(bounds)=>bounds.unwrap_or([frame.position;2]),Err(error)=>{warn!("Openable bounds: {error}");continue;}};
                 let context=CandidateContext{interactable:reference,player_mode:i32::from(swimming),is_possessing:false,
                     camera:super::view_to_game(eye),point:super::view_to_game(hit.position),target_forward:frame.basis[0],
                     target_min_z:bounds[0][2],target_max_z:bounds[1][2]};
@@ -928,10 +990,26 @@ pub(super) fn focus_and_interact(
                     interactions.readable[index].allowed_swimming,
                 )
             } else if let Some(index) = actor {
+                if interactions.actors[index].definition.static_definition.is_some() {
+                    let (Some(scene),Some(live))=(physics.as_deref(),live.as_deref()) else {continue;};
+                    let Some(id)=live.find(entity) else {continue;};
+                    let Some((reference,definition))=scene.interaction_static(live,id).ok().flatten() else {continue;};
+                    let Ok(Some(frame))=scene.entity_frame(live,id) else {continue;};
+                    let Ok(bounds)=scene.interaction_bounds(live,id,models.as_deref(),&sources,&placements) else {continue;};
+                    let bounds=bounds.unwrap_or([frame.position;2]);
+                    let context=crate::gameplay::interaction_definition::CandidateContext {interactable:reference,
+                        player_mode:i32::from(swimming),is_possessing:false,camera:super::view_to_game(eye),
+                        point:super::view_to_game(hit.position),target_forward:frame.basis[0],target_min_z:bounds[0][2],target_max_z:bounds[1][2]};
+                    if !crate::gameplay::interaction_definition::admits_candidate(definition,&context,|mode,state,_|
+                        Err(format!("static usable interaction requires hosted mode{mode}/state{state}"))).unwrap_or(false){continue;}
+                    let Ok(shape)=usize::try_from(definition.occlusion_shape) else {continue;};
+                    (SelectionKind::Usable,index,0,definition.maximum_distance,shape,
+                        definition.has(crate::gameplay::interaction_definition::ALLOW_SWIMMING))
+                } else {
                 let Some(state) = interactions.actors[index].state.as_ref() else {
                     continue;
                 };
-                if !interactions.actors[index].started {
+                if !interactions.actors[index].started||!interactions.actors[index].enabled {
                     continue;
                 }
                 let step = state.state;
@@ -956,15 +1034,16 @@ pub(super) fn focus_and_interact(
                         state.definition.allowed_swimming
                     },
                 )
-            } else if let Some(id) = hit.entity {
+                }
+            } else {
+                let id = target;
                 use crate::gameplay::interaction_definition::{
                     ALLOW_SWIMMING, CandidateContext, admits_candidate,
                 };
-                let (Some(scene), Some(live), Some(player), Some(models)) = (
+                let (Some(scene), Some(live), Some(player)) = (
                     physics.as_deref(),
                     live.as_deref(),
                     player.as_deref().and_then(|state| state.player.as_ref()),
-                    models.as_deref(),
                 ) else {
                     continue;
                 };
@@ -972,22 +1051,24 @@ pub(super) fn focus_and_interact(
                     continue;
                 };
                 let carrying = pickable.definition.hold.is_some();
-                if trace_input {
-                    eprintln!("ACTION_INTERACT_PICKABLE id={id:?} reference={reference:?} carrying={carrying} item={:?} interaction_visible={} bounds={:?} frame={:?}",
-                        pickable.item.as_ref().map(|item|(&item.path,item.note_type,super::pickups::inventory_family_available(item,player))),
-                        models.interaction_visible(id),models.interaction_bounds(id),scene.entity_frame(live,id));
-                }
-                if (!carrying && pickable.item.as_ref().is_none_or(|item|item.note_type==-1&&!super::pickups::inventory_family_available(item,player)))
-                    || !models.interaction_visible(id)
-                {
+                if !carrying && pickable.item.as_ref().is_none_or(|item|
+                    item.note_type == -1 && !super::pickups::inventory_family_available(item, player)) {
                     continue;
                 }
-                let Some(bounds) = models.interaction_bounds(id) else {
-                    continue;
-                };
                 let Ok(Some(frame)) = scene.entity_frame(live, id) else {
                     continue;
                 };
+                let bounds = match scene.interaction_bounds(live, id, models.as_deref(), &sources, &placements) {
+                    Ok(bounds) => bounds.unwrap_or([frame.position; 2]),
+                    Err(error) => {
+                        warn!("Pickable model bounds: {error}");
+                        continue;
+                    }
+                };
+                if trace_input {
+                    eprintln!("ACTION_INTERACT_PICKABLE id={id:?} reference={reference:?} carrying={carrying} item={:?} bounds={bounds:?} frame={frame:?}",
+                        pickable.item.as_ref().map(|item|(&item.path,item.note_type,super::pickups::inventory_family_available(item,player))));
+                }
                 let definition = &pickable.definition.pickup_interaction;
                 let context = CandidateContext {
                     interactable: reference,
@@ -1028,8 +1109,6 @@ pub(super) fn focus_and_interact(
                     shape,
                     definition.has(ALLOW_SWIMMING),
                 )
-            } else {
-                continue;
             };
             if swimming && !allowed_swimming {
                 continue;
@@ -1045,85 +1124,31 @@ pub(super) fn focus_and_interact(
             if eye.distance_squared(hit.position) > max_distance * max_distance {
                 continue;
             }
-            if let Some(target) = hit.entity {
-                let (Some(scene), Some(live)) = (physics.as_deref(), live.as_deref()) else {
-                    continue;
-                };
-                let mut blocked = false;
-                for radius in std::iter::once(sensor.shape_radii[0]).chain(
-                    (shape > 0)
-                        .then(|| sensor.shape_radii.get(shape).copied())
-                        .flatten(),
+            let (Some(scene), Some(live)) = (physics.as_deref(), live.as_deref()) else {
+                continue;
+            };
+            for radius in std::iter::once(sensor.shape_radii[0]).chain(
+                (shape > 0).then(|| sensor.shape_radii.get(shape).copied()).flatten(),
+            ) {
+                match scene.interaction_occluded(
+                    live, target,
+                    bevy_math::Vec3::from_array(super::view_to_game(eye)),
+                    bevy_math::Vec3::from_array(super::view_to_game(hit.position)),
+                    radius, &mut physics_queries,
                 ) {
-                    match scene.interaction_occluded(
-                        live,
-                        target,
-                        bevy_math::Vec3::from_array(super::view_to_game(eye)),
-                        bevy_math::Vec3::from_array(super::view_to_game(hit.position)),
-                        radius,
-                        &mut physics_queries,
-                    ) {
-                        Ok(true) => {
-                            if trace_input {eprintln!("ACTION_INTERACT_OCCLUSION id={target:?} radius={radius} blocked=true hit={:?}",hit.position);}
-                            blocked = true;
-                            break;
+                    Ok(blocked) => {
+                        if trace_input {
+                            eprintln!("ACTION_INTERACT_OCCLUSION id={target:?} radius={radius} blocked={blocked} hit={:?}",hit.position);
                         }
-                        Ok(false) => {
-                            if trace_input {eprintln!("ACTION_INTERACT_OCCLUSION id={target:?} radius={radius} blocked=false hit={:?}",hit.position);}
-                        }
-                        Err(error) => {
-                            warn!("Live pickup occlusion: {error}");
-                            blocked = true;
-                            break;
-                        }
+                        // 3b8430 ends this group's sorted hit scan after the
+                        // first eligible descriptor reaches occlusion.
+                        if blocked { continue 'casts; }
+                    }
+                    Err(error) => {
+                        warn!("Live pickup occlusion: {error}");
+                        continue 'casts;
                     }
                 }
-                if blocked {
-                    continue;
-                }
-                selected = Some((kind, index, step));
-                break 'casts;
-            }
-            let classify = |key, owner| {
-                use crate::gameplay::interaction_sensor::OcclusionHit;
-                let owner = world.0.owner_name(owner);
-                if owner == Some(entity)
-                    || owner
-                        .and_then(|name| interactions.parent.get(name))
-                        .is_some_and(|parent| parent == entity)
-                {
-                    OcclusionHit::Target
-                } else if owner.is_some_and(live_breakable)
-                    && world
-                        .0
-                        .physics_material(key)
-                        .is_some_and(|material| material.can_blink_through())
-                {
-                    OcclusionHit::Ignore
-                } else {
-                    OcclusionHit::Block
-                }
-            };
-            if crate::gameplay::interaction_sensor::occluded(
-                &world.0,
-                eye,
-                hit.position,
-                sensor.shape_radii[0],
-                &classify,
-                &mut occlusion,
-            ) || (shape > 0
-                && sensor.shape_radii.get(shape).is_some_and(|&radius| {
-                    crate::gameplay::interaction_sensor::occluded(
-                        &world.0,
-                        eye,
-                        hit.position,
-                        radius,
-                        &classify,
-                        &mut occlusion,
-                    )
-                }))
-            {
-                continue;
             }
             selected = Some((kind, index, step));
             break 'casts;
@@ -1142,7 +1167,10 @@ pub(super) fn focus_and_interact(
         }
         interactions.grapple_prompt=Some((id,reference));
         selected=None;interactions.selected=None;
-    } else if interactions.grapple_prompt.take().is_some() || selected != interactions.selected {
+    } else if interactions.grapple_prompt.take().is_some()
+        || selected != interactions.selected
+        || selected.is_some() != focused.current.is_some()
+    {
         let prompt = selected
             .map(|(kind, index, step)| {
                 if let SelectionKind::Openable(id)=kind{
@@ -1151,6 +1179,15 @@ pub(super) fn focus_and_interact(
                     return Some(super::interaction_focus::InteractionPrompt{entity:live.get(id)?.0.to_owned(),
                         name:labels[0].clone(),usage_text:labels[1].clone(),interaction_type:definition.icon,
                         binding:"<GBA_INTERACT>".to_owned(),name_postfix:String::new(),hold:false,
+                        locked:definition.has(crate::gameplay::interaction_definition::LOCKED),player_state:String::new()});
+                }
+                if kind==SelectionKind::Usable&&interactions.actors[index].definition.static_definition.is_some(){
+                    let (Some(scene),Some(live))=(physics.as_deref(),live.as_deref()) else{return None;};
+                    let actor=&interactions.actors[index];let id=live.find(&actor.entity)?;
+                    let (reference,definition)=scene.interaction_static(live,id).ok().flatten()?;
+                    let labels=scene.static_usable_labels(reference.handle).ok()?;
+                    return Some(super::interaction_focus::InteractionPrompt{entity:actor.entity.clone(),name:labels[0].clone(),
+                        usage_text:labels[1].clone(),interaction_type:definition.icon,binding:"<GBA_INTERACT>".to_owned(),name_postfix:String::new(),hold:false,
                         locked:definition.has(crate::gameplay::interaction_definition::LOCKED),player_state:String::new()});
                 }
                 if let SelectionKind::Pickup(id) | SelectionKind::CarryLive(id) = kind {
@@ -1166,8 +1203,8 @@ pub(super) fn focus_and_interact(
                     let binding = &interactions.carrying[index];
                     return Some(super::interaction_focus::InteractionPrompt {
                         entity: binding.entity.clone(),
-                        name: binding.interaction_name.clone(),
-                        usage_text: binding.interaction_text.clone(),
+                        name: binding.definition.interaction_labels[0].clone(),
+                        usage_text: binding.definition.interaction_labels[1].clone(),
                         interaction_type: binding.definition.pickup_interaction.icon,
                         binding: "<GBA_INTERACT>".to_owned(),
                         name_postfix: String::new(),
@@ -1176,7 +1213,11 @@ pub(super) fn focus_and_interact(
                             .definition
                             .pickup_interaction
                             .has(crate::gameplay::interaction_definition::LOCKED),
-                        player_state: binding.player_state.clone(),
+                        player_state: if binding.definition.interaction_state.is_empty() {
+                            "PLAYER_STATE_LOOT_OBJECT".to_owned()
+                        } else {
+                            binding.definition.interaction_state.clone()
+                        },
                     });
                 }
                 let (entity, name, text, icon, state, locked) = if kind == SelectionKind::Readable {
@@ -1192,8 +1233,8 @@ pub(super) fn focus_and_interact(
                 } else {
                     let actor = &interactions.actors[index];
                     let def = &actor.definition;
-                    let entry = &def.steps[step];
-                    if entry.overrides_interaction {
+                    let entry = def.steps.get(step);
+                    if let Some(entry)=entry.filter(|entry|entry.overrides_interaction) {
                         (
                             &actor.entity,
                             entry.interaction_name.as_deref(),
@@ -1287,21 +1328,10 @@ pub(super) fn focus_and_interact(
                         let requested=player.request_loot_object(id);
                         if trace_input {eprintln!("ACTION_INTERACT_REQUEST id={id:?} state=47 requested={requested} item={:?}",item.path);}
                         if requested {
-                            interactions.pending_pickup = Some(super::pickups::Pending {
-                                entity: id,
-                                reference,
-                                definition: pickable.definition.clone(),
-                                item: Some(item.clone()),
-                                hold:None,
-                                maximum: interactions.limits.maximum(&item.path),
-                                phase: 0,
-                                admitted: 0,
-                                hud_notified: false,
-                                from_grapple: false,
-                                notice: Default::default(),
-                                rejected_notice: false,
-                                rejected_sound: None,
-                            });
+                            interactions.pending_pickup = Some(super::pickups::Pending::new(
+                                id, reference, pickable.definition.clone(), Some(item.clone()), None,
+                                interactions.limits.maximum(&item.path), false,
+                            ));
                         }
                     }
                 }
@@ -1370,6 +1400,19 @@ pub(super) fn focus_and_interact(
         //This host executes the Usable directly below; publish its authored
         //use notification to the shared observers without a second executor.
         let actor=&interactions.actors[index];
+        if actor.definition.static_definition.is_some(){
+            let notify=physics.as_deref().zip(live.as_deref()).and_then(|(scene,live)|live.find(&actor.entity).and_then(|id|scene.interaction_static(live,id).ok().flatten()))
+                .is_some_and(|(_,definition)|definition.has(crate::gameplay::interaction_definition::SEND_USE_NOTIFICATION));
+            if notify{
+                if let (Some(target),Some(instigator))=(live.as_deref().and_then(|live|live.find(&actor.entity)),
+                    player.as_deref().and_then(|state|state.player.as_ref()).and_then(|player|player.managed_entity())){
+                    entity_events.post(crate::gameplay::entity_events::Event{id:0x96,target:Some(target),
+                        payload:crate::gameplay::entity_events::Payload::Use{instigator:Some(instigator)}});
+                }
+            }
+            interactions.selected=None;
+            return;
+        }
         if let Some(state)=actor.state.as_ref(){
             let step=&state.definition.steps[state.state];
             let notify=if step.overrides_interaction{step.send_use_notification}else{state.definition.send_use_notification};
@@ -1381,24 +1424,6 @@ pub(super) fn focus_and_interact(
                 }
             }
         }
-        let changes = {
-            let actor = &mut interactions.actors[index];
-            let Some(state) = actor.state.as_mut() else {
-                return;
-            };
-            let changes = state.interact();
-            let animation = changes.animation;
-            let stop_effect = changes.stop_effect;
-            let path = changes.start_effect.map(str::to_owned);
-            PendingChange {
-                actor: index,
-                animation,
-                stop_effect,
-                start_effect: path.as_deref().map(|path| effect_spawn(state, path)),
-            }
-        };
-        interactions.pending.push(changes);
-        // A state may change the authored prompt without a camera movement.
         interactions.selected = None;
     }
 }
@@ -1555,7 +1580,7 @@ fn drain_accepted_pickups(
         navigation
             .0
             .mask_placed_owner_filter(&pending.entity, 0x0820_001f);
-        scene.finish_document_pickup(live, pending.identity.1, sources, placements, hidden)?;
+        scene.finish_document_pickup(live, entity_events, pending.identity.1, sources, placements, hidden)?;
         interactions.retire.remove(0);
     }
     Ok(())
@@ -1665,7 +1690,7 @@ pub(super) fn request_admitted_readable(
             // focused action, not a diagnostic-only admission path.
             if binding.locked
                 || !binding.component.usable_by_player
-                || interactions.parent.contains_key(&binding.entity)
+                || live.find(&binding.entity).map(|id|live.parent(id)).transpose()?.flatten().is_some()
                 || !binding.unsupported_pickup_components.is_empty()
             {
                 continue;

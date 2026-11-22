@@ -218,6 +218,46 @@ impl WorldModels {
         Ok(())
     }
 }
+
+#[derive(Default)]
+pub(super) struct VisibilityTiming {
+    mode: Option<bool>,
+    samples: usize,
+    cycles: u64,
+    queries: usize,
+    shown: usize,
+}
+
+const VISIBILITY_WARMUP_FRAMES: usize = 80;
+const VISIBILITY_MEASURE_FRAMES: usize = 400;
+const VISIBILITY_MEASURE_END: usize = VISIBILITY_WARMUP_FRAMES + VISIBILITY_MEASURE_FRAMES;
+
+impl VisibilityTiming {
+    fn report(&self) {
+        let Some(legacy) = self.mode else { return; };
+        eprintln!(
+            "WORLD_MODEL_VISIBILITY mode={} frames={} thread_cycles={} queries={} shown={}",
+            if legacy { "legacy" } else { "current" },
+            self.samples.saturating_sub(VISIBILITY_WARMUP_FRAMES),
+            self.cycles, self.queries, self.shown,
+        );
+    }
+}
+
+impl Drop for VisibilityTiming {
+    fn drop(&mut self) {
+        if self.samples < VISIBILITY_MEASURE_END { self.report(); }
+    }
+}
+
+fn legacy_visibility_observation() -> Option<bool> {
+    static MODE: std::sync::OnceLock<Option<bool>> = std::sync::OnceLock::new();
+    *MODE.get_or_init(|| match std::env::var("DH2_DEBUG_WORLD_MODEL_VISIBILITY").as_deref() {
+        Ok("legacy") => Some(true),
+        Ok("current") => Some(false),
+        _ => None,
+    })
+}
 #[derive(Clone)]
 struct Upload {
     surfaces: Vec<pipelines::Surface>,
@@ -618,7 +658,8 @@ pub(super) fn entity_bounds_from_parts(live:&LiveEntities,id:EntityId,runtime:Op
             merged = Some(bounds);
         }
     }
-    if merged.is_none() { return Err("authored render model has no prepared resource bounds".into()); }
+    // A placement declaration can exist without a published render model.
+    // 8780d0 tests the model pointer and uses the actual actor origin when null.
     Ok(merged)
 }
 
@@ -701,12 +742,30 @@ pub(super) fn failed(world: &mut World, error: &str) {
     }
 }
 pub(super) fn advance_after_materials(world: &mut World) {
+    let pending = world
+        .get_resource::<WorldModels>()
+        .is_some_and(WorldModels::admission_pending);
+    if !pending {
+        return;
+    }
     if let Err(error) = advance(world) {
         error!("World model admission failed: {error}");
         crate::platform::client_diagnostics::record(&format!("World model admission failed: {error}"));
         world.write_message(AppExit::error());
     }
     prune(world);
+}
+impl WorldModels {
+    fn admission_pending(&self) -> bool {
+        self.entries
+            .iter()
+            .any(|(&id, _)| !self.models.has(id))
+            || self
+                .retiring_resources
+                .iter()
+                .any(|receipt| !receipt.complete())
+            || self.prototypes.values().any(|prototype| prototype.owners.is_empty())
+    }
 }
 pub(super) fn advance(world: &mut World) -> Result<(), String> {
     let Some(mut owner) = world.remove_resource::<WorldModels>() else {
@@ -913,7 +972,11 @@ pub(super) fn publish_poses(
     world_poses: Option<Res<super::physics_scene::PhysicsScene>>,
     live: Option<Res<LiveEntities>>,
     mut projections: Option<ResMut<super::projected_decals::ModelProjectionContexts>>,
-    mut model_bounds: Query<&mut bevy::camera::primitives::Aabb, With<Mesh3d>>,
+    (mut model_bounds, mut timing, loading): (
+        Query<&mut bevy::camera::primitives::Aabb, With<Mesh3d>>,
+        Local<VisibilityTiming>,
+        Option<Res<super::loading_screen::Acquisition>>,
+    ),
 ) {
     let state = queue
         .as_ref()
@@ -922,6 +985,14 @@ pub(super) fn publish_poses(
     let query = state
         .map(crate::visibility::tome::RenderAabbQuery::from_state)
         .transpose();
+    let observation = legacy_visibility_observation();
+    let measure_window = observation.is_some() && state.is_some()
+        && loading.as_deref().is_some_and(|state| !super::loading_screen::is_loading(state));
+    let measure = measure_window
+        && (VISIBILITY_WARMUP_FRAMES..VISIBILITY_MEASURE_END).contains(&timing.samples);
+    let start = measure.then(crate::loading::thread_cycles).flatten();
+    let mut queried = 0;
+    let mut shown = 0;
     let result = (|| -> Result<(), String> {
         let query = query?;
         let WorldModels {
@@ -949,7 +1020,12 @@ pub(super) fn publish_poses(
                 }
             }
             let mut visible = entry.visible;
-            if let (Some(query), Some(state)) = (query.as_ref(), state) {
+            // 878c60's actor Hidden bit excludes these models from the view.
+            // Keep their pose current for physics, attachment and Show callbacks.
+            if !visible && observation != Some(true) {
+                entry.area = None;
+            } else if let (Some(query), Some(state)) = (query.as_ref(), state) {
+                if measure { queried += 1; }
                 let descriptor = &entry.descriptor;
                 let bounds = crate::render_model::transformed_bounds(
                     descriptor.geometry.bounds(),
@@ -979,9 +1055,24 @@ pub(super) fn publish_poses(
                 visible &= entry.area.is_some();
             }
             models.set_visible(id, visible)?;
+            if measure { shown += usize::from(visible); }
         }
         Ok(())
     })();
+    if let Some(legacy) = observation {
+        timing.mode = Some(legacy);
+    }
+    if measure_window {
+        if let Some(start) = start {
+            timing.cycles += crate::loading::thread_cycles().unwrap_or(start).saturating_sub(start);
+        }
+        if measure {
+            timing.queries += queried;
+            timing.shown += shown;
+        }
+        timing.samples += 1;
+        if timing.samples == VISIBILITY_MEASURE_END { timing.report(); }
+    }
     if let Err(error) = result {
         error!("World model visibility publication failed: {error}");
         commands.write_message(AppExit::error());
@@ -1012,13 +1103,16 @@ pub(super) fn publish_poses(
     }
     owner.models.publish_animated_bounds(&mut model_bounds, &mut commands);
 }
-pub(super) fn observe_visibility(mut owner: ResMut<WorldModels>, views: Query<&ViewVisibility>) {
+pub(super) fn observe_visibility(
+    mut owner: ResMut<WorldModels>,
+    views: Query<&ViewVisibility>,
+) {
     let WorldModels {
         models, entries, ..
     } = &mut *owner;
     for (id, entry) in entries {
         entry.render.previous = entry.render.current;
-        entry.render.current = models.view_visible(*id, &views);
+        entry.render.current = entry.visible && models.view_visible(*id, &views);
         entry.render.hidden = !entry.visible;
     }
 }
@@ -1077,12 +1171,24 @@ fn register_placed_pipelines(world:&mut World)->Result<(),String>{
         //its actual retained vertex layout owns direct source skin inputs.
         surfaces.push(pipelines::Surface{mesh:instance.mesh.id(),material,skinned:false,cpu_skin,alpha:route});
     }
+    let source_instances = queue.instances.len();
+    let mut particle_surfaces = world.query::<(&Mesh3d, &MeshMaterial3d<super::ProbeMaterial>, &super::particle_surface::ParticleSurfaceAlpha)>();
+    for (mesh, material, alpha) in particle_surfaces.iter(world) {
+        if alpha.0.depth.is_err() || alpha.0.lit.is_err() { continue; }
+        surfaces.push(pipelines::Surface {
+            mesh: mesh.0.id(),
+            material: material.0.id().untyped(),
+            skinned: false,
+            cpu_skin: false,
+            alpha: Some(alpha.0.clone()),
+        });
+    }
     if crate::rendering::bevy_backend::world_effects::trace_lifecycle()
         || std::env::var_os("DH2_TRACE_WORLD_FX").is_some() {
         let alpha_surfaces=surfaces.iter().filter(|surface|surface.alpha.is_some()).count();
         let alpha_descriptors=alpha_inputs.values().filter(|input|input.is_some()).count();
         eprintln!("FX_PLACED_PROGRAM_ROSTER source_instances={} unique_pairs={} alpha_surfaces={alpha_surfaces} alpha_descriptors={alpha_descriptors} excluded_reasons={} cpu_skin_surfaces={}",
-            queue.instances.len(),surfaces.len(),exclusions.len(),surfaces.iter().filter(|surface|surface.cpu_skin).count());
+            source_instances,surfaces.len(),exclusions.len(),surfaces.iter().filter(|surface|surface.cpu_skin).count());
     }
     drop(alpha_inputs); //Only enrolled Arc leases survive, no second cache.
     for error in exclusions {bevy::log::warn!("Placed program admission: Alpha/source coverage excluded: {error}");}

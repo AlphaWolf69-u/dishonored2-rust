@@ -36,6 +36,14 @@ impl Key {
     fn ammo(weapon: EntityId) -> Self {
         Self { weapon, slot: 0 }
     }
+
+    fn replacement(weapon: EntityId) -> Self {
+        Self { weapon, slot: usize::MAX }
+    }
+
+    fn is_ammo(self) -> bool {
+        self.slot == 0 || self.slot == usize::MAX
+    }
 }
 struct UpgradePending {
     cancelled: Arc<AtomicBool>,
@@ -118,7 +126,21 @@ pub(super) fn select(
             return Err("ammunition acquisition is closed".into());
         }
         let path = attachment.filter(|path| !path.is_empty() && !path.eq_ignore_ascii_case("NULL"));
-        if let Some(entry) = owner.live.get_mut(&Key::ammo(weapon_id)) {
+        let active = Key::ammo(weapon_id);
+        let replacement = Key::replacement(weapon_id);
+        if let Some(entry) = owner.live.get_mut(&replacement) {
+            if entry.ammunition == ammunition && path == Some(entry.path.as_str()) {
+                entry.visible = visible;
+                return Ok(());
+            }
+        }
+        if let Some(mut stale) = owner.live.remove(&replacement) {
+            if let Err(error) = withdraw(world, &mut stale, &mut owner.cancelled) {
+                owner.live.insert(replacement, stale);
+                return Err(error);
+            }
+        }
+        if let Some(entry) = owner.live.get_mut(&active) {
             if entry.ammunition == ammunition && path == Some(entry.path.as_str()) {
                 entry.visible = visible;
                 if let Some(child) = entry.child {
@@ -133,13 +155,13 @@ pub(super) fn select(
                 return Ok(());
             }
         }
-        if let Some(mut old) = owner.live.remove(&Key::ammo(weapon_id)) {
-            if let Err(error) = withdraw(world, &mut old, &mut owner.cancelled) {
-                owner.live.insert(Key::ammo(weapon_id), old);
-                return Err(error);
-            }
-        }
         let Some(path) = path else {
+            if let Some(mut old) = owner.live.remove(&active) {
+                if let Err(error) = withdraw(world, &mut old, &mut owner.cancelled) {
+                    owner.live.insert(active, old);
+                    return Err(error);
+                }
+            }
             return Ok(());
         };
         // Gun44dae0/crossbow62b1b0 initialize both tag strings with
@@ -154,8 +176,11 @@ pub(super) fn select(
         if owner.source.is_none() {
             return Err("ammunition has no canonical equipment sources".into());
         }
+        // Keep the current child while the new one acquires its geometry and
+        // first view materials. Change the visible child at publication.
+        let key = if owner.live.contains_key(&active) { replacement } else { active };
         owner.live.insert(
-            Key::ammo(weapon_id),
+            key,
             Entry {
                 weapon,
                 ammunition: ammunition.to_owned(),
@@ -201,12 +226,13 @@ pub(super) fn advance(world: &mut World) -> Result<(), String> {
             }
         }
         advance_upgrades(world, &mut owner)?;
+        let mut replacements = Vec::new();
         for (key, entry) in &mut owner.live {
             let weapon = key.weapon;
             if let Some(error) = &entry.failed {
                 return Err(error.clone());
             }
-            if key.slot == 0 && entry.pending.is_none() && entry.descriptor.is_none() {
+            if key.is_ammo() && entry.pending.is_none() && entry.descriptor.is_none() {
                 //44dd00/62b240 applies637e40 after638190 resolves the actual
                 //owned upgrade list. Publishing an unmodified child first
                 //would use the wrong model/materials until a later swap.
@@ -349,6 +375,25 @@ pub(super) fn advance(world: &mut World) -> Result<(), String> {
             {
                 return Err(error);
             }
+            if *key == Key::replacement(weapon)
+                && world.get_resource::<super::player_arms::PlayerArms>()
+                    .is_some_and(|arms| arms.attachments.has(child)) {
+                replacements.push((*key, child));
+            }
+        }
+        for (key, child) in replacements {
+            let active = Key::ammo(key.weapon);
+            if let Some(mut old) = owner.live.remove(&active) {
+                if let Err(error) = withdraw(world, &mut old, &mut owner.cancelled) {
+                    owner.live.insert(active, old);
+                    return Err(error);
+                }
+            }
+            let new = owner.live.remove(&key).ok_or("ammunition replacement disappeared")?;
+            let visible = new.visible;
+            owner.live.insert(active, new);
+            world.resource_mut::<super::player_arms::PlayerArms>()
+                .attachments.set_visible(child, visible)?;
         }
         advance_magazine_final(world, &mut owner)?;
         super::equipment_identity::poll_retirements(world)?;
@@ -418,7 +463,7 @@ pub(super) fn publish(
     let weapon = entry.weapon.clone();
     let binding = entry.binding.ok_or("prepared child binding disappeared")?;
     let parent = key.weapon;
-    let visible = entry.visible;
+    let visible = entry.visible && *key != Key::replacement(parent);
     let surfaces = prepared.pipeline_surfaces();
     world
         .resource_mut::<super::player_arms::PlayerArms>()
@@ -436,6 +481,9 @@ pub(super) fn set_visible(
     let Some(mut owner) = world.get_resource_mut::<Attachments>() else {
         return Ok(());
     };
+    if let Some(entry) = owner.live.get_mut(&Key::replacement(weapon)) {
+        entry.visible = visible;
+    }
     let Some(entry) = owner.live.get_mut(&Key::ammo(weapon)) else {
         return Ok(());
     };
@@ -470,6 +518,28 @@ pub(super) fn visible(world: &World, weapon: EntityId) -> bool {
 pub(super) fn ammo_child(world: &World, weapon: EntityId) -> Option<(EntityId, bool)> {
     let entry = world.get_resource::<Attachments>()?.live.get(&Key::ammo(weapon))?;
     Some((entry.child?, entry.visible))
+}
+
+pub(super) fn selected_ready(world: &World, weapon: EntityId, ammunition: &str) -> bool {
+    let Some(owner) = world.get_resource::<Attachments>() else {
+        return false;
+    };
+    let Some(entry) = owner
+        .live
+        .get(&Key::replacement(weapon))
+        .filter(|entry| entry.ammunition == ammunition)
+        .or_else(|| owner.live.get(&Key::ammo(weapon)))
+    else {
+        return false;
+    };
+    if entry.ammunition != ammunition || !entry.visible {
+        return false;
+    }
+    let Some(child) = entry.child else { return false; };
+    world
+        .get_resource::<super::player_arms::PlayerArms>()
+        .is_some_and(|arms| arms.attachments.has(child))
+        && matches!(super::world_models::pipelines_ready(world, child), Ok(true))
 }
 
 /// Startup observes the complete selected-child path, including source IO
@@ -873,7 +943,7 @@ pub(super) fn animate_upgrade(
             return Ok(());
         };
         for (key, entry) in &owner.live {
-            if key.weapon == weapon && key.slot != 0 && entry.animation as u8 == mode {
+            if key.weapon == weapon && !key.is_ammo() && entry.animation as u8 == mode {
                 if let Some(id) = entry.child {
                     arms.attachments.animate(id, play, mode == 1 || mode == 2)?;
                 }
@@ -939,10 +1009,11 @@ pub(super) fn current_frame_for_player(
     if !visible(world, weapon) {
         return None;
     }
-    let entry = world
-        .get_resource::<Attachments>()?
-        .live
-        .get(&Key::ammo(weapon))?;
+    let owner = world.get_resource::<Attachments>()?;
+    if owner.live.contains_key(&Key::replacement(weapon)) {
+        return None;
+    }
+    let entry = owner.live.get(&Key::ammo(weapon))?;
     let binding = entry.binding?;
     let (parent, _) = super::equipment_identity::frame(world, weapon)?;
     let joint = binding

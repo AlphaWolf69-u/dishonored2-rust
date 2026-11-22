@@ -351,6 +351,7 @@ impl Default for TriangleFaces {
                 indices: vec![0, 1, 2, 3, 2, 1, 0, 3],
                 radius: 0.,
                 connectivity: None,
+                capsule_endpoints: None,
             },
         }
     }

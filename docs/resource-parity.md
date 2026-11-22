@@ -1,5 +1,157 @@
 # Resource parity ledger
 
+## Ocean CPU result residency (2026-11-21)
+
+- `host:` `140304c40` maps the selected completed GPU staging slot and writes the initialized prefix once into the shared CPU result ring. The ocean query manager retains one set of four CPU result rings for swimming, rigid bodies and particles. The readback owner retains the four GPU staging buffers. Each ring tracks its result generation and retains the previous tail when a shorter result arrives. The shared manager releases its CPU result storage when the ocean scene retires.
+
+## Throwable launch and contact lifecycle (2026-11-21)
+
+- `host:` placed Throwable components now enter the normal rigid Initialize/Start path, acquire their authored body and material resources, and retire through the existing Stop/Deinitialize/release callbacks. Runtime throws reuse the same managed entity, projectile frame, contact witness, stick binding and renderer/effect acknowledgements. Fire-time sighting follows native `639760` target projection and `638ae0` muzzle correction, with the projectile-world ray filter. Runtime gameplay acceptance of every authored Throwable family remains separate from this lifecycle record.
+
+## Particle collision query storage (2026-11-21)
+
+- `host:` `140fc1370` / `140fe3360` run the static collision pass and visit ordered mesh leaves. The host's triangle index borrows its immutable geometry and the current active-owner snapshot. The existing level FX pool keeps one temporary ordered worklist for its sequential Havok updates. Large lists collect unique keys in a lazily sized bit set and clear occupied words as they emit. Small lists use the ordinary sort. Each pass uses the current filter and exact per-particle bounds. Per-body cached contacts and dynamic collision data stay with their simulation stage. The FX pool drops the shared worklist and bit set at level retirement.
+
+## Animated collision, breakable handoff and player FX (2026-11-21)
+
+- `host:` unconstrained keyframed PhysicsSystems use every authored RAG6 row. The same `physSystem` and ragdoll registries supply shape and joint data. `14076a180` / `140ae3540` apply the inverse body-to-joint transform. `140093a40` / `14008ea70` filter pairs within one component through the serialized self-collision rows. The component generation owns the bodies and filter rows and withdraws them together.
+- `host:` compatible assemblies with an active motor and passive companion joints use the existing typed joint owners. An assembly whose endpoints cannot all be admitted keeps its existing machinery owner. For joints hosted in the canonical physics world, `140727a00` / `14080af20` / `140c8fc00` put authored bone-less rigid attachments on their dynamic parent's motion. The attached shapes remain individually queryable. Unbinding restores the child's own motion and inherited velocities (`140c90020`). Teardown uses the existing per-body and shared-motion retirement paths. The articulated solver also publishes the body-origin velocity for Breakable's chunk handoff.
+- `host:` the street speaker's damage receiver rejected the actual pistol packet (`0x200`). Its independent gameplay rigid body then fell and took `0x10` physics damage from the support or level. The articulated setup formerly asked for an already-started Breakable before the client had constructed it. It now uses the real staged Breakable plan from level preparation. The articulated solver owns their motion and the gameplay colliders are keyframed at admission. They retain their existing shape, generation and pose publication. Normal unbind restores dynamic body behavior through `14080af20` / `140c90020`. Expect a body shot to leave the support intact and a support shot to release the speaker.
+- `verified:` four direct pistol hits reached the speaker body during the windowless replay. Each left its Health at one and its support binding intact. The destruction observer ended at its timeout because it was waiting for the target to break. A separate support hit broke the turnbuckle, unbound the speaker, and produced an explosion with 13 damage recipients before clean level retirement. Evidence is `dh2-articulated-plan-{body,support}.log` in the Windows temporary directory. The damage trace uses `RUST_LOG=warn,dh2_damage_provenance=trace` and is inactive at normal logging levels.
+- `host:` `14087c3d0` / `1407ee0e0` publish the replacement model at the inherited physics pose before Show. The existing model and shadow owners receive the same pose. `1404b01f0` retires a non-NPC's Breakable before its Flammable applies the authored burn damage. This uses the existing component release queue and prevents burn damage from selecting ordinary impact debris.
+- `host:` full placed-actor ignition playback. `1404af7d0` casts the nest through its authored `arkCpntMidnightProxy`, `1404b01f0` starts that Midnight through `1407c7d30`, and `14084efe0` sets fire propagation on the same Flammable instance. The rewrite now acquires the authored scene and its SFX declarations lazily, evaluates `materialEffects/effect` and `materialEffects/fadeValue` tracks against the live placement-to-material owner, publishes those values through the shared surface material owner, posts authored sound keys through the entity Audio component, and releases the scene and sound leases after its authored duration. The ordinary surface shader now consumes the runtime effect/fade pair for the immolation appearance. The existing one-shot world FX covers the particles. Player and environmental fire damage use their own authored collision and damage declarations.
+- `blocked:` front Black Market shutter state changes. `140497f90` and `140497ff0` drive its two Usable states through `14077b920` from the shopkeeper's manager; the front shutter's own `m_usableByPlayer` is false. The rear shutters have their own authored player actions and use the shared animated collision owner.
+- `host:` `140798e60` resolves constant linked entity references during material preparation and in the running graph. Material and image leases stay with the level's current owners. `14081ffa0` / `14081ff20` route flash damage to the player's authored effect through the existing Player FX reservation and one-shot instance lifecycle. The screen quad uses the render backend's existing captured-frame input. The executable also publishes a blackboard entry while this effect is active (`1404187b0`, `1406cc050`). The general blackboard user-variable reader remains unported.
+- `host:` selected ammunition retains its existing visible child until replacement geometry and first-view materials are admitted. The gameplay ammunition index now commits only after the replacement child has a published renderer, with a deferred sync for the asynchronous admission boundary. The normal equipment retirement path releases the outgoing actor and resources after their GPU fence. Canceled replacements use the same withdrawal path. No unselected ammunition payload is acquired by this policy.
+- `host:` throwable sighting now follows the native `639760` target projection into `638ae0` spawn-origin correction. It uses the projectile-world ray filter and retains the accepted crosshair hit in the fire-time source snapshot. This prevents a ranged-sensor layer miss from substituting an ideal-distance point while avoiding an extra idle-frame physics query. Authored throw angle, speed, low-throw selection, muzzle origin and grenade resource retirement remain unchanged.
+- Mana HUD observation: the installed HUD movie's `_C_FillManaGauge` receives the normalized current value and target (`140674d30`). At current `0.3`, a refill target of `0.7` enabled the authored refill clip and added stencil-tested draw geometry. The `1407460b0` rate and `1406481a0` potion multiplier remain unchanged. The movie observation does not confirm the appearance of a potion refill during gameplay.
+- Windowless production observations: the captured sword-window case reached Health zero and retired normally. The captured lamp glass received a sword hit and its authored break FX and sound started and retired. The complete lamp observer timed out while still waiting for the remaining contact receipts. After constraining compound motion to the canonical solver's actual joint owners, the speaker support replay caused unbinding, falling and an explosion with 13 actual damage recipients, followed by normal level retirement. The pistol nest replay and grenade throw/fuse/cleanup replay retired normally.
+
+## Pickup ambience, animated collision and damage HUD (2026-11-20)
+
+- `host:` successful collection withdraws the actor's placed looping events from the existing Audio object. The same stop cancels source work still in the playback FIFO (`141127000` / `1410e9950`). It also disables the component's deferred restart (`1407088b0`). The pickup identity stays available to scripts as in `14076ec20`, while the rune and charm sensor row leaves with its accepted pickup (`14076e2b0`). Each pickup does work proportional to the audio declarations on that actor.
+- `host:` single-body unconstrained keyframed MD6 physics systems acquire the `physSystem` and ragdoll mapping through the existing registries. The archive body geometry is shared across instances, and the canonical world owns the body IDs and shape references. The existing usable pose publisher composes the joints and mapping for `14076a180` and updates collision only when it publishes a pose. `14076abc0` / `14076b6c0` supply the authored filter and keyframing behavior. Each activated body adds its own world slot. `140093a40` consults `1406e2b60`'s system matrix only for two bodies belonging to the same userdata owner. `140cb3ce0` supplies capsule queries using the actual serialized endpoints and radius. Multiple-body systems need their self-collision matrix. The front vendor shutter's Midnight and shopkeeper state are owned by `arkCpntBlackMarketManager` and the front shutter's declaration disables direct player use.
+- `ported`: installed static and openable interaction descriptors (`1404cd330` / `14074b1c0` / `1403b8430`) use their component eligibility and state. This keeps invisible physical handles eligible for the same occlusion and range checks as other interactables.
+- `host:` authored fire-and-forget graph sound posts (`140797250` / `140709110`) acquire the level's canonical event declarations and use the live actor's existing audio component and FIFO. The candle graph selects its sound via the player's actual body declaration (`14079bc20`). Authored constant material changes (`140798e60`) resolve through the existing model material owner during level preparation and rebind placed draws in their existing render route. The level drops both dependency sets on retirement. Runtime-created models, linked material inputs and sound completion graph callbacks require their corresponding owners.
+- `host:` the HUD receives its actual player's mark status via the existing `Powers` owner (`1404c1f20` / `140674f30`). The UI worker drops its duplicate character declaration read. Damage publishes into the existing HUD movie and retires locator slots on `DamageFeedbackLocatorDisabled` (`14045a0b0` / `14045a420`). Pose changes update active locators only. No separate movie, bitmap pack or damage texture is acquired.
+- `ported`: default-mode directional Stun uses the controller's authored scene and duration (`1407f8910` / `140780670` / `140870470` / `140870ce0`). The same callback applies the authored small-hit and big-hit blend weight to the existing body and arm additive slots (`140772e40`). These clips, their events and Midnight sound tracks enter the normal Player preparation and retire with those owners. The same declaration callback serves contact damage, area damage and explosions. Separate Stumble and Knockdown scene states have their own rules and are outside this path.
+- `host:` ordinary and level release preserve a Breakable generation while its accepted destruction commands await the existing dispatcher. The source's synchronous effects precede `1407ecc90`. A command may arrive from the release-time message pump after the frame's ordinary destruction phase. The component release cursor yields in that case. No duplicate work queue or repeated level actor sweep is added.
+- `host:` the Havok FX compatibility triangle index now removes a destroyed surface from the particle query when its Breakable withdraws the real rigid owner. The existing static contact cache loses permission to reuse hits on that surface (`140fcd1a6`). Each frame borrows the same immutable owner snapshot until a placed owner changes, eliminating the previous allocation and copy in water/FX frame publication. Each Havok contact cache adds one four-byte owner index. This covers placed breakable collision and keeps the existing worldspawn geometry.
+- `host:` Kiscule Hurt (`1407929e0`, `140780a80`) prepares constant damage references through the existing Catalog registry and retains those leases with the level effect definitions. It passes the authored integer amount, target generation and optional attacker through the same entity-action queue as the other world graph commands. The existing player and world health owners still deliver the damage notifications. No archive work or scene scan runs on Hurt. The authored level fire graphs additionally require trigger notifications and ignition handling. The installed whisky-bottle and incendiary-bolt explosions explicitly exclude the Player collision layer, while their ignition type is shared with world fires. The direct Hurt path passed the game-feature type check.
+- `ported:` the Kiscule repeating timer uses the graph entity's clock, sends Tick immediately (`140537010`) and reschedules through the existing active-node roster. `140536e40` reads the live interval and duration, emits at most one Tick per update and carries over the elapsed excess. Stop marks the scheduled entry for Finished (`140537060`). Delay and Timer use the same lazily allocated graph-instance store. Graph retirement removes scheduled entries with their existing owner.
+
+## Destruction requests and retirement (2026-11-20)
+
+- `ported`: `140c85860`/`140c88590` update a moved static body's packed bounds, wake overlaps at the old and new positions and post the existing transform signals. Destruction no longer hits a host guard before reaching those callbacks. `140651a40` logs and clamps four density lanes after its minimum-density check. A light fragment entering water no longer aborts its physics frame. These paths reuse the same shapes, contacts and broadphase ownership.
+- `ported`: `1407b3830`/`1408780d0` use an origin-sized box when an explosion recipient has no RenderModel. `140718250` reads authored AABB samples or the existing animation palette and falls back to `140878230`'s model centre or entity origin. No extra pose or asset is acquired. `host:` the player collision proxy is outside the rigid-body broadphase, so its existing hull enters the burst with the same filter and radius before the existing occlusion and player damage scaling. The burst owner retains scratch capacity and uses the same Player health and event delivery path as contact damage.
+- `ported`: Breakable's `0xa1` carries the actual source entity (`140810210`). The Openable subscription (`14074bd80`/`14074b390`) receives it on that entity and removes the destroyed blocker. `host:` the world renderer can use an initialized AnimBase palette during Stop and withdraws the draw when that palette retires. Gameplay animation readers still use the started component and its established lifecycle.
+- `ported`: `140727390` checks the actual other constraint owner's LOD for freeze/thaw (`1407149f0`). An ungrouped endpoint now uses its own level instead of reading the level of the reserved world body.
+- `host:` a projected decal's retained PBR phase item may only carry `MainEntity`. Its mesh binding now uses the same `MainEntity` draw packet as geometry submission to select the shared skin palette layout. Skinned receivers without a published palette wait for that palette. The same proxy, mesh and palette remain in use and retire together.
+- Expected costs: no new work in ordinary rigid-body or clock frames. The blast recipient phase adds one filtered proxy query for an admitted player per burst and retains its small hull buffer for reuse. The bind command replaces a render-component lookup with a sparse direct-draw lookup for meshes without a regular palette. No frame-rate gain is claimed.
+- The first windowless debug run destroyed an installed bloodfly nest with a pistol, followed the street speaker from support damage through explosion, and threw and retired the last grenade. The speaker support's hidden bit was set before the explosion. A second debug build repeated the nest and glass shots and replayed the physical sword attack on the named wooden plank from the saved capture. Each process retired the level normally. These observations do not cover a grenade hit on the turbine, a player inside the speaker blast, or physically opening the unblocked door.
+
+## Loot attachments, contact damage and particle mesh passes (2026-11-20)
+
+- **Ported.** `140624300` admits a bolt on a Pickable with a started Loot component when the contact material and approach angle allow it. The placed Pickable reader shares the readable Loot declaration parser and the existing component pool. The scan of all 36 installed level entity files found 7,676 references to the empty shared declaration and one sparse key declaration in each Dust District variant. A slot with no authored entity definition produces no child (`140744b30`/`1408ae9b0`). `140623a70`/`140743c30` keep the attached bolt unavailable. Collecting the carrier releases the bolt through the normal unbind, body-mode restore, and `1404c7570`/`1407443f0` membership removal. The carrier and bolt keep their existing bodies and inventory resources. A one-shot move outside the scheduled rigid prefix requests the existing post-physics actor publication even when the host's activate command does not emit `1408097f0`'s wake callback. The first windowless run confirmed Stick and reported a pending collect with the actual bottle body moving while its entity and render bounds remained at spawn.
+- **Ported.** `14061dc90`, `1406205e0` and `14061e980` retain and move the Blink helpers for one aiming session. Switching from a ground target to a ledge changes the existing emitter transform immediately. The same prewarmed declarations and Stop callbacks own resource acquisition and retirement.
+- **Ported for player touch.** `14070dcc0` and `1403cf240` connect started ContactDamage to the source collider. The host reads the canonical character contact manifold. `1401b3c10` records the contact point relative to the player's physics origin, `14070dc10` applies the current posture step-height filter, and `14070f230` groups continuous touches by damage declaration, using the latest source and its interval. The player impulse uses `1407f8910` and the authored hit reaction strength and duration. Contact definitions share the damage declaration owner and drop with the level. The NPC solver-contact path is outside this player-touch binding.
+- **Host.** An articulated machinery endpoint with an admitted Breakable has one motion producer. Its existing scene collider follows that pose and the existing attachment owner propagates it to children. The break step detaches children, hides the placement, then releases the articulated endpoint, its constraint rows and its particle-collision shape references. The host still bridges two solvers for this case because the articulated joint provider lives with the machinery physics system.
+- **Ported clock selection, host GPU submission.** `1401dfc20` registers Havok particle stages in physics timespace zero and `1400908c0` advances them with that delta. Effect emission retains its own clock. Direct-instanced world-material PMODELs now carry their material's alpha-list and refraction routing (`1401fbad0`, `1402bb550`, `14031dce0`). The prepared route shares its material lease and is withdrawn with the proxy. The existing material gate now prepares the Alpha derivatives from the real proxy's MAIN pipeline before making its source usable. The first windowless glass shot previously created those derivatives only after impact. Alpha draws enter the existing frame lists only when the proxy has live instances, with no new pass.
+- **Ported.** Named entity-list setters (`1409318f0`/`140524300`) gather all connected producers in declaration port order, including inputs supplied by the parent instance. The change fixes the loading action that previously skipped storing the six authored beam references. Static-to-moving body changes register the promoted, published body and its motion with the active solver (`140c928e0`/`140c93230`). The host reconciles the body's existing `1408097f0` update owner and queues its post-physics reference actor once on the mode transition. Before this reconciliation the assembly callback selected dynamic motion and the tested beam's collision body fell 1.986 m while its actor and draw remained at spawn. The assembly reuses its existing bodies, shapes and graph lifetimes.
+- **Verified windowless.** The oil bolt stayed attached and unavailable until the bottle's pickup completed. It then physically fell, lost its Loot reference and became eligible in the production interaction query. The recovery driver could not reach its landing spot past the railing, so this run did not claim an ammunition increment. The speaker support shot detached the child, which fell and exploded. The separate beam assembly shot changed its watched body's mode from static to dynamic, resumed its scheduled pose updates and dropped its origin 2.016 m. The resulting actor, collision body and rendered placement had the same origin. Both destruction cases exited normally. The glass target broke and the application exited normally. The number of Alpha derivative pipelines queued after the hit changed from seven to zero at the same authored glass placement.
+
+## Pickup completion, destruction dispatch and traversal recording (2026-11-20)
+
+- **Ported.** `14076e750` uses the Pickable interaction name for valuables, including paintings. Its inventory-name substitution applies to books and readable note types. `140841030` posts HUD notices and `140841500` completes the picked-up notification and hide on the current actor. The host HUD mailbox forwards an already-loaded notice to the existing movie worker immediately. World visibility uses the shared entity render owner so no placed mesh or shadow survives pickup, including while the scene is still being populated. No new resource cache is used.
+- **Ported.** `140718c80` deducts a health hit from the pending consumable-heal target. The delayed passive regeneration target is independent.
+- **Ported for single rigid bodies.** The authored physics behavior node (`1407996b0` and `140799550`) resolves the bound list of live entities, skips bound movement owners and changes or resets existing bodies through the existing `140727880`/`140c86800` publication owner. The wood-chunk break notification connects `Step changed` to `Set`, selecting dynamic movement for its authored list. Each action updates the affected bodies once with their retained shapes and mass properties.
+- **Host.** The wgpu particle program owns a single zeroed `ParallelSamplingUniform`-sized fallback for statically reachable storage bindings. The previous fallback borrowed the instance buffer, which was 192 bytes in the recorded two-instance nest crash, while binding 120 needs 480 bytes. The substitute is shared across draws, with no frame upload or new shader pass. The fault log includes the first submitted opaque particle materials.
+- **Host diagnostic.** The existing bounded Blink and vault history now writes one automatic contact snapshot to the session log if requested horizontal movement stalls after traversal. Detection runs only inside the existing traversal follow-up window. The snapshot allocates and writes only when triggered. A pending pickup logs its target, pull and delivery phase once if it lasts a second.
+
+## Motorized rigid hinges on the gameplay bodies (2026-11-19)
+
+Placed and runtime children now share the original unbind rule. `1408762d0` clears the bound bit, `140727450(NULL)` invokes rigid virtual `+188` with movement type 2, and `140727880` applies it if the current body differs. This releases the current body to dynamic movement even when the declaration's initial mode was static or keyframed. The existing dynamic-mode owner retains the body generation and collision resources. The earlier document pickup already used this rule. No new body, geometry or per-frame work is introduced.
+
+Edge of the World capture `1795105504216` records the unbroken propeller's sleeping rigid body at Z 18.339. Its installed placement is Z 24.450. The installed rotor constraint 276 connects that dynamic 100 kg body to the static turbine head. Prediction before the change: admitting the motor on those actual bodies eliminates their separation and one simulated rotor. Its authored hub, speed, distance freeze and interaction targets should agree throughout play. This predicts no particular frame-time gain.
+
+Single motor hinges with two named rigid endpoints and no aerodynamic or attached-body dependency now transfer to the existing gameplay constraint and contact solver only after actual provider admission. The loading-only assembly recipe is dropped after selection. Unsupported motor assemblies retain their established machinery provider. The existing kernel owns motor history in either case. Source `140714cd0` wakes an enabled motor at Start. Setters `140715a60`–`140715bb0` and generator speed `140742970` update that live motor. Source `140727390` / `1407149f0` freeze it when both owners cross the far visibility threshold and restore it on return. Particle collisions borrow the current world shape transform, packed bounds and motion at view publication. The render and damage consumers use the same actor. Neither consumer creates a simulated body. An opt-in `constraints` action records the installed rotor, its two real endpoints, their live adjacency, hub displacement, motor activity, both distance levels and any duplicate ambient pose owner. The original capture establishes the prior failure. Integrated verification and timings are separate from this source change.
+
+The speaker support uses a different resource: an articulated cable's `joint6`. The attached 10 kg speaker has a physics-damage declaration. Its first break step releases a second breakable with a 2,000 kg rigid body and fall damage. That assembly's destruction effect requests eight fragments through the break step, the speaker explosion audio and `explosion_streetspeaker` through the effect. Its cable does not qualify as a two-rigid-endpoint hinge. Speaker evidence must exercise that chain separately.
+
+## Passive constraint endpoint lookup and collision suppression (2026-11-19)
+
+Actual release-candidate observation now found both real fixtures Initialized,
+Started, enabled and linked through 120 physics steps, with 218 live joints.
+Both were legitimately asleep: zero velocities, no prepared solver rows,
+maximum pivot separation squared0 and cone-axis dot1. This verifies admission
+and adjacency, not swinging or active numerical rows. Ordinary exit failed
+because RemovalHost treated another joint's global Removed notification as a
+generation error. Native716560 explicitly returns unless component+80 equals
+the emitted slot. The host now makes that same selection before retaining its
+strict matching-slot generation check and actual release acknowledgement;
+unrelated subscriptions remain attached and untouched. A subsequent coherent
+run is still required for clean retirement. The captured nearby window remains
+Started but disabled, current=None and no accepted use; no window-pose fix is
+claimed by this constraint change.
+
+The second actual integrated observation still skipped both fixtures. The
+earlier identity-index correction removed one barrier but did not establish
+admission: the pre-Initialize hostability check also called document_rigid's
+runtime policy1 lookup. Source877720/7e7390 policy1 requires Initialized
+through masks `{0x20,0}`. Actual registration writes low owner state1 and a
+queued Start sets flag0x4, producing flags5 before shared Initialize; its
+reference state0x14 cannot satisfy required0x20. This rejected constructed,
+linked membership before the lifecycle that could make it runtime eligible.
+
+Both installed fixtures are idDynamicEntity and explicitly add slotGhaN50
+with map_cpntrigidbody_decl_123: cpntRigidBody, HKT, metal, mass1 and no
+scheduling override. The placed rigid reader admits that concrete family
+independently of readable/interaction membership. Construction admission now
+borrows the same EntityComponents lookup with verified policy0 `{0,0}` and
+checks actual linkage, current pool owner state and registration membership;
+the existing pending-Start/publication fence remains. Runtime resolution,
+including Constraint Initialize's native policy1 lookup, retains its masks.
+Any remaining rejection records both full managed/component generations,
+actual actor class/header/phase, component handles/owner flags, declaration
+Start masks, registration/Start/Stop/release queues and missing-shape state.
+Only rejected loading admission formats this snapshot; no normal-frame
+history or duplicate component index is introduced. Source tracing and
+whitespace review only; the next real run must establish actual admission.
+
+The integrated EotW observation loaded but found neither actual lamp joint.
+Both authored owners were explicitly skipped by the RigidbodyBase provider
+gate: the constructed endpoint headers existed, but Scene.load populated its
+canonical managed-ID/header index only after constraint admission. That same
+index is now populated before endpoint lookup; actual initialized/Spawn
+callbacks retain their original subsequent order. No fixture names, substitute
+bodies, observer match or authored state are changed.
+
+Native 712da0→852040→851b80 body-batch suppression uses the same Constraint59
+Init boundary, after its Removed subscription and before AD/AC. NULL
+PhysicsBase enumerates the actual current worldspawn body array; numerical
+anchor0 is not substituted. The canonical filter retains 091b50 uint32
+full-generation pair reference counts and shares c87dc0's existing dynamic
+invalidation/activation policy. Accepted callback progress is completed before
+rollback/endpoint retirement. Constraint destruction has no inverse filter
+request, so no invented per-joint re-enable is added. Body-generation
+destruction prunes real references once per acknowledged batch, before reuse.
+
+Installed EotW raw source has 151 additional candidate declarations, including
+25 hanging lamps; all candidate raw owners are unbound, single-component
+idEntity. Real legacy exclusion and typed endpoint/Start/provider gates remain.
+Articulated, bound, motorized, breakable, unsupported atom and named NoShape
+body-batch providers remain explicit boundaries. No per-name exception or
+alternate solver is added.
+
+Prediction: real lamp endpoints reach the existing typed constraint owner,
+and additional genuinely supported passive joints use authored ignore pairs.
+There is one uint32 count per unique pair and one small operation cursor per
+component, with no new normal-frame roster scan. Bulk body retirement scans
+the table once per actual destruction batch, using temporary membership only.
+Source patch applicability, syntax parsing and whitespace were checked;
+no independent build, test or game launch was run. Root owns coherent runtime
+validation. No observed swinging, rendered-shadow or CPU/FPS result is claimed.
+
 ## Selected decal program pipeline admission (2026-11-18)
 
 Prediction before implementation: the two actual bullet-on-stone ContactFX
@@ -682,6 +834,10 @@ The native VIEW_PARAM enum has only FOV absolute/relative and is not the
 source of the focused-thrust DoF effect.
 
 ## World FlashSurface movies and model texture scopes (2026-11-17)
+
+The host completes first-frame admission after the current movie frame is bound
+and the actor's visibility update succeeds. A failed visibility update leaves
+the presentation pending for retry by the same owner.
 
 Owners: `assets::flash_surface`, `app::physics_scene::flash_surfaces`,
 `app::flash_surface_movie`, the existing `pause_menu` Iggy worker and
@@ -2018,9 +2174,9 @@ log lines are in `artifacts/resource-consumed-kind-owners-20261115.json`.
 
 | `blueprint` | `assets::entities::blueprint` | host: batch-owned typed child paths/transforms coalesce immutable acquisition/failure, mutable overlays bypass sharing, and definitions retire after static expansion instead of retaining unused assembly descriptors. Native1413517a0/1401c10d0/1401c1270/1401bc1f0; no installed init/common references or conditional marker-1 promotion. Verified06ec97ab: EotW/Dust/EotW placements, reads and transient descriptors unchanged; final consumer retirement clears13/10/13 successful history records. Independent Catalog scopes pass, session consumers return to0. Evidence: DH2-fx-level-lifetime/artifacts/blueprint-history-20261114-comparison.json. Source-reviewed rigid material handoff140807c80/1401bd910/1401bdd60 now borrows child model materials through the same preparation owner, forms the unique material identities in143650 case-insensitive name order (1401be980), and lets the actual parent RenderModel apply custom slots. Child/custom material paths are temporary and retire after physics-material acquisition; there is no independent assembly cache or GPU upload. The installed65blueprints contain446LWOchildren and no authored custom-material fields; existing child override handling is preserved. Combined compilation/loading verification of this new handoff is pending. No gameplay CPU/GPU gain claimed |
 
-| `boneCharmCollection` | none | none: no owner yet |
+| `boneCharmCollection` | `assets::bone_charms::Collection` | Player declaration acquires typed identities, traits and spawn requirements (610700). Level holds one shared lease. The last lease releases the rows. Session inventory retains only reserved and owned identity strings. No GPU payload. |
 
-| `boneCharmLoadout` | none | none: no owner yet |
+| `boneCharmLoadout` | `assets::bone_charms::Collection` | 60e8b0 applies the authored initial availability and ownership while preparing the player collection. The temporary declaration tree drops after preparation. |
 
 | `climb` | none | none: no owner yet |
 
@@ -2132,7 +2288,7 @@ log lines are in `artifacts/resource-consumed-kind-owners-20261115.json`.
 
 | `physSystem` | `assets::physworld::physics_system` | host: Catalog-owned selected headers, lazy shared decoded systems and immutable failures, bootstrap promotion, explicit map markers and scoped purge. Recipes retain generation leases and instantiate independent mutable bodies and constraints. Original lookup and instance boundaries `1401c9630` / `1400607f0` / `14076abc0` / `14008d7b0`. Installed four-map acquisition matches all twelve admitted recipe/mapping inputs. Bootstrap reuse, live-map purge protection, exact read-history release and final consumer release were observed at b7bacad0. Unsupported character-system parser inputs remain explicitly rejected. See physics-system registry acceptance below |
 
-| `physworld` | `assets::level`, `assets::physworld`, `app::physics_scene::level_bodies`, `gameplay::physics_world`, `gameplay::compressed_mesh_query` | ported/source-reviewed: selected map companion is read once; level preparation transfers the retained bytes/schema/shape construction tables into the actual idWorldspawn PhysicsWorld component (140852560), shared canonical body storage and shape owner. Real per-body collision userData, full body generations and the component material table are retained through query/contact consumers. Compressed section/primitive trees, packed keys, triangle/quad/convex leaves, ray/convex/point queries use retained source representation (14124e030/14124f7e0/14124faa0/14127f590), rather than a body per navigation triangle. The existing NavigationWorld representation remains for its separate player-navigation consumer. Component retirement destroys canonical bodies, invalidates contact/query references and drops geometry/material/source leases in order; failed preparation drops the same owners. No GPU upload or process-session pin. Combined-build and runtime verification of this new canonical-world admission/query/contact cohort remain pending; earlier static NavigationWorld lifecycle observations do not verify the new paths. |
+| `physworld` | `assets::level`, `assets::physworld`, `app::physics_scene::level_bodies`, `gameplay::physics_world`, `gameplay::compressed_mesh_query` | ported/source-reviewed: selected map companion is read once; level preparation transfers the retained bytes/schema/shape construction tables into the actual idWorldspawn PhysicsWorld component (140852560), shared canonical body storage and shape owner. Real per-body collision userData, full body generations and the component material table are retained through query/contact consumers. Compressed section/primitive trees, packed keys, triangle/quad/convex leaves, ray/convex/point queries use retained source representation (14124e030/14124f7e0/14124faa0/14127f590), rather than a body per navigation triangle. The existing NavigationWorld representation remains for its separate player-navigation consumer. Component retirement destroys canonical bodies, invalidates contact/query references and drops geometry/material/source leases in order; failed preparation drops the same owners. Host setup records each body before material registration so rollback can retire it, and advances only after registration succeeds. No GPU upload or process-session pin. Combined-build and runtime verification of this new canonical-world admission/query/contact cohort remain pending; earlier static NavigationWorld lifecycle observations do not verify the new paths. |
 
 | `playerLocomotion` | `assets::entities::player::DeclarationSource`, `app::player`, `gameplay::player::animation` | host: inherited declaration syntax is acquired during player setup and shared with arm/body consumers through the temporary setup owner. Runtime body/bob/arm LocoData owns model-specific clip indices, speed sets and transitions; mutable playback remains per node. Generic syntax is dropped after setup consumers, with no frame-time archive reads or permanent source cache. Original registration14138cdb0, common identity1400607f0 and animation update1406f4c70; selected native registry header/purge phases remain a host deviation, not ported |
 
@@ -23930,6 +24086,7 @@ Verification remains the parent's single coordinated compilation/runtime check.
 - `ported`:76e2b0/6274d0 pickup transfers the same projectile from its finite interface to its real Throwable, publishes/unbinds actual children using their retained actor offsets and acknowledges each child before advancing the callback cursor. Generic registry Stop6272e0 also withdraws persistent trail FX through the existing roster/FX owner. Mode2 component queries use the actual141c70e88 mask0x28; mode1 uses0x20.
 - `ported`:627110/6272e0 register and withdraw numeric14c through the canonical EntityEvents registry, scoped to the actual component generation. Source4d86c1's32-byte producer and626ff0 consumer carry the two velocity vectors, keep-finite bit and culprit identity through a typed payload. Deflection reuses priority2 actor requests, real Throwable Start, bound-aware727880 dynamic conversion and canonical7278e0 culprit/time/body-flag notification; normal and retirement message delivery borrow the same entity clock owner. This is separate from the named `pickedUp` event and its Boolean variant tags.
 - `ported`:629590 consumes published entity position/velocity, applies homing and reads the existing first priority2 request through750de0's R9=false semantics, falling back to the actual valid cached linear request. This read never advances request expiry, creates velocity shadow state or applies the request twice.626eb0 seeds the same entity/reference-actor velocity before the first finite step.83f590's full-inventory rejection delivers retained named `pickedUp(false,fromGrapple)` before the prepared full sound; lost-target rejection omits that notice and both paths avoid inventory/hide mutation.
+- `ported`: projectile contact payloads now select the authored `m_sleepDamage` declaration when present, before falling back to `m_damage`. This preserves the secondary sleep/stun effect for player and NPC contacts through the same canonical damage dispatcher instead of dropping it at the projectile boundary.
 - `ported`:627f60 post-stick model selection tests the actual projectile Pickable header after625e80 suppression and keeps the recoverable sleep-dart pickup model. Renderer replacement uses the actual frame and prewarmed descriptor; typed component append uses the same managed actor and factory resource scope. Source target Loot bookkeeping is owned by the canonical Loot component integration.
 - `ported`: runtime ammo recovery joins the existing interaction sensor with real published-body sphere casts, current renderer visibility/bounds and actual managed/checked Pickable generations. The real LootObject47 state and physical pull precede841030 inventory admission. The existing inventory item lease, collection maximum and6156e0 implementation remain canonical; one pending transaction retains their shared definitions until named `pickedUp` delivery,76ec20 hide and state/physics acknowledgements complete. Numeric query scratch belongs to the level's existing Interactions owner. A committed callback blocks source retirement until it drains; a pre-commit stale target uses the source lost-target path without inventory mutation. Authored item/interaction localization keys are prepared once in their existing typed declaration owners.
 - Prediction: these changes add missing gameplay and lifecycle callbacks; they claim no measured CPU, GPU or memory savings. `blocked: coordinated execution verification`: the parent owns the complete feature build; no separate build, tests or visible launch was performed by this worker.
@@ -23944,7 +24101,10 @@ Verification remains the parent's single coordinated compilation/runtime check.
 ### Runtime Pickable interaction query bridge (2026-11-16)
 
 - Owner: `app/physics_scene/interaction_queries.rs`; the actual `LevelPointQueries` remains the sole body/shape/material owner. The bridge retains only the existing `WorldConvexQuery` executor and numeric cast/start scratch; no actor index, collision world or decoded geometry is duplicated. Hits carry checked managed generations, not navigation indices masquerading as body IDs.
-- `ported`: source3b82c0/3b8d60 five sphere radii and group masks20cc38/408, camera-relative cast origins/displacements, tolerance3a83126f, and sorted cast contacts. Source3b7b90 occlusion uses maskc43e/required4, the actual target/direct-child identities and committed context4 exclusions. Source3b8430 Pickable admission rejects blocked casts; its NPC-only transparent-blocker highlighting output is outside this Pickable bridge. A future admitted NPC with the relevant878c70 state flags must provide its actual+368 state owner.
+- `ported`: source3b82c0/3b8d60 five sphere radii and group masks20cc38/408, camera-relative cast origins/displacements, tolerance3a83126f, and sorted cast contacts. Source3b7b90 writes the 64-bit value 0xc43e to filter+0x20. The 0996a0 and 0996d0 predicates therefore see layers 0xc43e and zero required flags. The byte 4 at filter+0x18 is a different field. Occlusion accepts the actual target/direct child and ignores committed context 4. Source3b8430 admits ordinary interactions only in groups 0–2 and ends a group's hit scan after its first eligible descriptor reaches the occlusion decision. NPC-only transparent-blocker highlighting requires the actual +368 state owner.
+- Capture 1795105504216 contains world collision words 62990081, 63506178 and 63565569. All pass the original occlusion predicate and fail the previous required-bit-4 check. It also records an empty accepted sensor selection and an active door HUD prompt. Ordinary/catch selection now reconciles the prompt when state changes invalidate the target. Gameplay, capture and level retirement use the same focus owner.
+- Replayed the installed triangle-ray kernel 141211510 and filter predicate 0996a0 against the vertical collision face in F8 1793082964979. A segment from the captured eye to the authored origin of the nearby laboratory bottle (`env_interiors_lab_bottle_03_5`, Pickable_Simple) intersects the face at fraction 0.961579 of 1.5055 m. The wall's 0x3c9ef01 passes the corrected mask and fails the old one. This segment retargets the saved eye at the bottle. The separate 2026-11-19 carry trace observed a group-2 hit, a clear 5 mm occlusion cast, and accepted F on the placed mulberry-mead bottle. Its exact eye-to-hit segment intersects zero LOD0 BWM faces in the installed level. The carry trace predates the correction.
+- Ordinary inventory items use the contacted live Pickable and the same 8780d0 actor bounds for placed and spawned objects. Null render owners return the actor origin. Level rigid pickups borrow their existing placement and spatial bounds. The navigation adapter ignores stale placed triangles for actors whose live physics body owns the query. Authored fake boxes retain their component generation and removal. No new model, shape, declaration, GPU object or per-frame string cache is acquired. Expected CPU impact is more occlusion work only on the newly eligible collision layers, fewer duplicate triangle casts against placed bodies and a binary search over existing placement records for rigid pickup bounds. No timing or gameplay observation is inferred from the capture.
 - `ported`: source61e1a0 reads traversal flags from the canonical declaration at+80 and requires an actual Breakable component. Separately,853b80/81a5f0 shape-tag filter mapping now reads the declaration's collision block flags at+68; traversal flags and solver policy flags are distinct fields.
 - Prediction: dynamic candidates add necessary query work for the existing sensor; immutable resources are borrowed and numeric buffers reuse capacity. No unmeasured CPU/memory savings are claimed. `blocked: coordinated integration verification`: projectile owner connects candidate/UI/pickup routing; root owns the combined build. No separate build, test or launch was performed here.
 
@@ -23982,7 +24142,30 @@ Verification remains the parent's single coordinated compilation/runtime check.
 Contact retirement now calls the production driver wrapper before RigidBody/Throwable/Trigger unpublication and PhysicsWorld body destruction, including entered runtime-construction rollback. It retains and dispatches ordinary contact removal callbacks with actual old rows, current real bodies/motions and accepted solver parameters, then drains trigger Exit and actual water notifications before forgetting acknowledged numeric payloads. Only afterward can body properties, shapes or pool slots retire. Ordinary final actor identity retirement also waits for all accepted water-impact packets for that actual owner to post; whole-world water shutdown keeps its separate owner.
 
 
+Body-property retirement retains the current property and deferred chain across a host callback error. Completed chains return to the free list once. Nested dispatch leaves deferred releases to the outermost dispatch.
+
 ### Runtime Loot membership for recoverable projectiles (2026-11-16)
+
+The placed health potion uses `arkPickup`. Constructor 784390 installs
+vtable 141c5e258, whose event dispatcher 8b6890 routes pickedUp (0x12d)
+to the no-op 7ac710. The runtime admits this class through the ordinary
+inventory and named event owners, with no built-in side effect to dispatch.
+
+Gameplay observations on November 20 found a separate solver failure while
+approaching a carried bottle, selecting a grenade and using Blink. The contact
+writer c583a0 maps each endpoint's inactive solver ID 0x7fffffff to the fixed
+solver lane for all stream types. The contact owner now uses that lane without
+discarding the endpoint's geometry, material, or actual motion record.
+
+In the same build the driven hinge's initialized anchor separation was 126.7 m
+before step zero. Hinge bindings now retain each pivot in its endpoint's body
+frame, as in the 713850 constraint setup. A changed motion ID reprojects the
+stored anchor to solver space without rebuilding or reallocating the joint.
+
+Shortcut publication uses the declared `Def_WheelItem.ammoMax` member already
+used by the wheel. The HUD worker records successful display before scheduling
+a hide, so releasing an input after a failed show does not call into a
+nonexistent dock.
 
 - `gameplay/loot_component.rs` and `app/physics_scene/loot.rs` own623a70 →
   743c30/743cf0 runtime membership. Target Loot uses the actual policy2 lookup;
@@ -24037,6 +24220,28 @@ Predicted cost: no per-projectile mesh/material reupload, no additional renderin
   mode2. Corrected those three lookup boundaries from0x20 to0x28 and kept
   Start's0x20 dependency lookup unchanged. Existing checked generation and
   actual pool ownership remain in force. No builds or tests were run.
+
+- **Rigid collision damage and thrown breakables (2026-11-19), ported.**
+  The carry throw (83de90) arms Breakable (7edfa0) after detachment. A drop
+  uses 4c7020. Ordinary solved impacts follow cf1a10 (positive normal impulse
+  begins on a type-zero Jacobian), 8527e0 (recipient body bit 0x80), 8098e0
+  and Throwable's 4c7b30 override. 807a20/807b10 measure speed lost along
+  the incoming direction and compute kinetic energy from the authored mass.
+  807f00, 8071e0 and 807480 apply the declared amount, instigator and
+  self-damage policy. Predictive breakthrough (4c7c50) still has its own
+  breakable-target gate. 4c7f20 clears the drop threshold on removal from
+  the physics update roster; 4c7f40 clears deferred contacts on readmission.
+  A rigid definition shares its damage declaration through the level catalog.
+  Per-body target history is allocated on first damage and released at Stop.
+  The solver reuses a list of started manifold keys through frame delivery.
+  The installed mulberry mead declaration has 2 health and collision damage
+  of 1 above energy 0.1; the small Throwable uses speed thresholds 2 for
+  throws and 15 for drops. The previous carry receipt showed collision at
+  solver frame 381 with body flags 0x8a and positive impulse 1.78866.
+  The carry diagnostic now requires post-release damage and an authored
+  breakable step on the same entity. Runtime acceptance belongs to the
+  combined gameplay build.
+
 
 Water Stop publication (2026-11-16): `physics_scene::lifetime::Host::stop` drains the actual `809880` model/event exit queue immediately after Water contact withdrawal, before component and managed identity destruction. This covers exits produced after the frame water-publication pass and during world shutdown; failed publications retain their queue rather than being discarded with the outgoing scene. No timing or appearance verification is claimed.
 
@@ -24880,7 +25085,7 @@ OPTIMIZATION OPPORTUNITY вЂ” local receiver transport reserve
 The new fixed slot capacity reserves next_power_of_two(placed_count+128) receiver records at level initialization, preventing buffer allocation/replacement at flash start. Existing uploader clears/uploads the full reserved records, so added transport per existing upload is exactly64*(next_power_of_two(placed_count+128)-next_power_of_two(placed_count)) bytes, even with no active FX. CPU clear work grows by the same record capacity. This is a known added cost, not an improvement claim. Kept for the first coherent fidelity implementation to avoid per-flash buffer growth and preserve actual Bevy cluster/light-index coverage. Follow-up should reuse the existing ShaderBufferPatches/range owner only after checking actual light-index reordering and stale-tail safety, then measure that affected clear/upload function with the same binary controls. No new buffers, guessed static index stability, broad renderer refactor or unmeasured savings claim.
 
 
-Actual-action fixture follow-up (2026-11-17): the ordinary EotW bottle has authored48, not default47; its body was not admitted and all five raw source sphere casts were empty. The acquisition owner is correcting that independent missing Throwable component closure. Pickable Start76e8b0 now captures the existing mode1 PhysicsBase/PhysicsSystemEvolved checked generations; Stop76eaf0 withdraws them before generation reuse. Null optional owners remain null. The47 pull gate was also corrected:841500 compares raw Pickable+28 to all-ones(-1), not the cached PhysicsBase+50 reference. Constructor76e030 sets+28 to managed-null0x3fff0010, and76e2b0 retains an actual previous binding parent; neither equals-1. The existing admitted birth path therefore uses the actual physical reach predicate unless nativeflag4 requests immediate completion. The separate all-ones saved-state representation is not admitted by the rewrite's current constructors, rather than being fabricated from an absent body pointer. Actual previous binding identity is retained with the same Pickable. On-demand diagnostics now resolve native CURRENT_MODE14 before displaying state admission, as production3b80a0 already does. No cast bounds/filters, target poses, state ACKs or invented collision proxies were added. Syntax-only parsing passed; root owns combined compilation and actual-input validation.
+Actual-action fixture follow-up (2026-11-17): the ordinary EotW bottle has authored48, not default47; its body was not admitted and all five raw source sphere casts were empty. The acquisition owner is correcting that independent missing Throwable component closure. Pickable Start76e8b0 now captures the existing mode1 PhysicsBase/PhysicsSystemEvolved checked generations; Stop76eaf0 withdraws them before generation reuse. Null optional owners remain null. Follow-up disassembly at 841673 confirms the checked PhysicsBase ID is Pickable+50. Start 76e8b0 writes the all-ones ID through 3dab80 for an absent component. Loot consults that checked reference and uses the authored instant admission and bone-charm branch. Otherwise it measures physical reach and submits the selected body's velocity or zero according to the same condition.
 
 FX decal axis correction (2026-11-17): assets::fx::decal::axis now reads native Cartesian X/Y/Z as0/1/2 (table141a31cb0 and its installed PE strings) as well as the existing directional table141a31c20. It preserves basis indices and geometry/resource ownership. Actual e10 crossbow contact got past m_lights admission but rejected `unknown decal projection axis X`;62 resolved combat decals use that canonical spelling. Source audit covered99 resolved combat FX,33 particulate declarations and142 typed FX descriptor field paths across pistol muzzle, crossbow/pistol/sword contacts and bottle breakage, including enabled nested references; no further unsupported enabled family or unknown typed field was found in this bounded scope. This is metadata coverage, not a claim of live GPU/audio output. Runtime validation remains pending.
 
@@ -25442,6 +25647,16 @@ not establish a fix for the reported floating bolt after destroying a bottle.
 
 Contact host scheduling: the shared material-contact producer uses the existing Bevy run condition after Player update. Only actual ground changes, incomplete source-scope admission and accepted/new packets enter its exclusive World update; canonical FX async progress and explicit retirement remain unchanged. Prediction: no settled idle exclusive contact invocation, not a measured CPU/FPS gain.
 
+Ground contact effects require a target material (140770990). A collision
+triangle can support the player without supplying one. The host preload in
+`app::player::update_player` then passes `None` to `observe_ground`, so
+the contact owner releases any previous surface's effects. A supplied ID or
+material name still has to resolve. Interaction boxes created by 14077af40
+retain body material 0 from 140ca65f0. Ray, sweep and overlap hits on a live box
+use the same preset bound by 1400932d0. The Edge of the World crash in session
+1795067795094-30316 identified a missing ground material but did not record the
+hit triangle.
+
 
 Actual58f dev acceptance (2026-11-18): game build and no-game core check passed; SHA25603D3C4D457C7F01BDC266E41BD9679171DE9E826C75AD8CD7DF2DBA0D3E2CBF7. Blink completed actual aim/cancel/cast/mana/holster/redraw, source-proven zero-weight ENV publication, real fullscreen-wobble draw and nonzero travel voice with clean exit0. Grenade reached actual arm binding, authored cooking fuse and real Iggy_Init/renderACK, then actual thrown hknpSphereShape2 body. It FAILED afterward: published equipment lost its binding parent and Throwable contact-list overflow aborted physics and retirement. No grenade detonation/clean-exit, remaining-scenario, main-release or FPS acceptance is claimed. Exact logs/results retained locally at analysis/gameplay-repair-20261116/58f-completed-actions. New landing/Loot/idle changes above remain pending compilation and runtime acceptance.
 
@@ -25676,3 +25891,534 @@ Concurrent main view/FX integration acceptance (2026-11-18): sourcec33b5cc6bed59
 The release built from 9c339553 (SHA256 CF2314CA1C817F8C977D74183797A356709C58E2392A859DCCF76505E9F1E904) completed the strict Blink camera draw, grenade and full combat input checks. Edge of the World, Dust District and Institute reached gameplay, and paused Exit to Desktop completed. This closes the previously failing shadow-atlas-to-camera submission check.
 
 The initial performance run stopped before sampling because another process had reserved the hardware. The subsequent walking comparison used the same main release executable (SHA256 E7AEDB96D1B9D98A8FB117429AF890FDD8ECE79DF02CB47B00435B547FCAC6F6) and configuration for both modes. The old breakable journal scan took 425,575 thread cycles per call across 598 calls. Looking up entities with pending work took 1,673 cycles per call across 624 calls, a 99.61% reduction against a prediction of at least 90%. Both runs retired their level resources successfully. Both maintained the same index. The timing covers selection only. Visible frame rate and first-shot latency remain unmeasured by this comparison. Receipts are in the local gameplay-repair-20261116/breakable-selector-ab-e7ae directory.
+
+### Animated joint collision, November 19
+
+The Black Market door capture (collision-1795063493159) records Opened with the opening clip settled and its keyframed rigid body 0x10001c7 still at the closed transform. AnimBase published the hinge to the renderer but requested only post-physics traversal. Original 540e20 requests 752260 after updating the bound joints; 7551c0 visits the attached actors before physics and supplies their bound velocities. Changed AnimBase joint frames now request that existing pre-physics traversal. The per-frame ancestor/generation gates, rigid-body velocity publication, broadphase and body retirement stay with their existing owners. The change adds no geometry, persistent allocation, per-frame scene scan or door-specific rule. Prediction: the same body follows its hinge when the clip opens and closes, and a settled joint issues no new motion requests.
+
+### Character proxy moving surfaces, November 19
+
+The player proxy reads contact-point velocity from the physics world's existing
+body and motion records. Original c8aae0 gives fixed, keyframed and dynamic
+contacts priorities 2, 1 and 0. Keyframed contacts use current point velocity
+(ca7240). Dynamic constraints use the previous integration velocities. The
+solver accounts for elapsed time before applying penetration recovery. Manifold
+matching (c8ae90) uses current point velocities with weight 0.1 (141ab3b0c).
+Static navigation hits need no motion lookup. The camera uses the resulting
+player position. The change adds no resources or world queries.
+
+GameLocal 8ad260 updates AnimBase in phase 4 (factory 141d046f8, callback
+950f50 to 540e20) before 8af460 begins rigid updates and simulation. The host
+now schedules its existing animation update in that order. A joint is sampled
+once per game frame, so the keyframed body and the bound renderer consume the
+same hinge sample. Animation sound messages retain their existing delivery
+phase. The expected change is matching collision and visual motion when a
+door pushes the player. Dynamic-body impulse feedback (c847a0) and movement
+inherited from a supporting body (1b4760) are separate operations.
+
+### Animated rigid-body binding, November 19
+
+`ported` — Rigid motion publisher 80b9e0 calls virtual 190 (8086a0).
+It rotates the vector from the hinge to the center of mass over the entity's
+timestep, then adds the resulting displacement divided by that timestep to
+the requested origin velocity. Throw launch subtracts the same compensation.
+Both consumers use one implementation. The installed squared-angular-speed
+cutoff at 1423cce40 is 2^-46. Stationary requests exit before the rotation.
+
+Stage 4 calls AnimBase 540e20. Virtual D8 (53e950) accepts positive entity
+time even when a clip holds the same pose. For a bound joint the reference
+actor therefore receives 752260 again, which allows the physical leaf to
+finish turning. The sampled joint matrix is shared by rendering and physics.
+Before these corrections an initially open metal leaf in Edge of the World
+ended up 1.99 m from its hinge and stayed there for 454 observed frames.
+After the fix, the hinge difference fell from 0.179 m on physics frame one
+to 0.00086 m on frame two and 0.000007 m on frame three. Player rays from
+both sides hit the open leaf and passed through the vacant doorway. During
+closure, the player and rendered camera moved 1.166 m horizontally. Across
+13 observations the camera stayed at least 0.138 m outside the panel.
+
+Usable animation and its audio admission stop when the interaction owner
+closes acquisition for the outgoing level. The existing retirement pass
+then drains pending readers before releasing that level's assets.
+
+### Captured wall thrust evidence, November 19
+
+The first completed captured-wall action result (`combat-repair-nov19-world-wall-poke.exit=1`) stopped in diagnostic fixture matching before physical thrust release. The real center ray found body16782057 at[14.394994,86.97476,23.397377] with normal[-0.55557,0.8314697,0]. The fixture had incorrectly used the last off-axis melee packet's normal. Its expected normal now comes from the cross product of the actual center-ray triangle retained at F8 report line13, which matches that observed normal. The approximately0.1m saved/new ray-position difference remains an observation, not a claimed geometry cause. No successful thrust acceptance or gameplay correction is inferred from this setup failure; no additional build or run was performed by this worker.
+
+The latest wall report collision-1795084974980 retains forward window54's WORLD body16782057/material111 point[13.894038,86.89018,23.615936]. With its actual saved feet/eye/camera and authored WORLD focus, the point is0.42135m lateral from the focus axis, outside the0.3m halfwidth; the cone passes. Native631020 genuinely calls62ee20/62f900 before player118/630890, so removing that initial rejection or widening the authored box is not justified. Installed player-melee vtable141b9d508 resolves+140=62f080 (weapon forward for thrust),+148=634990,+150=62f290,+118=630890; these source branches match the current producer. No gameplay correction is claimed from this one retained point.
+
+The subsequent `gameplay-nov19-world-wall-poke` result reached a real charged forward window and missed. Bounded numerical acquisition reused its exact frame2619/2620 hand/camera transforms and the installed `eotw_p.bphysworld`, linked against the existing debug library without rebuilding the game. Actual retained body22/shape26 produced six contacts: two initial-penetration/main pairs and two later swept contacts. The centered wall key2562981887 was therefore admitted; lack of an initial witness in the post-reduction report did not mean its delivery was absent. The cold generic pair kernel d10960 (dispatch slot5*8+3) returned bit-identical point/normal/depth to the rewrite for the saved center triangle. Initial penetration witnesses pass the authored focus before reduction, but native633a70, executed on all six prepared packets with the actual current hand origin, replaces them with the same three off-axis points retained in the rewrite. Those points fail the actual camera's WORLD focus, as recorded by the live trace. The captured inputs therefore produce the reported miss under the original collector rules too; no change to collision geometry, nearest selection, or focus bounds is justified. The window has only two observed samples (83.333336ms and100.00001ms); a differing original animation/scheduler input has not been demonstrated. Evidence/tools are ignored `analysis/gameplay-repair-20261116/{replay-wall-cold-query.rs,replay-wall-native.py,wall-cold-installed.log,wall-native-reduction.json}`. This is a numeric fidelity finding, not a successful wall-hit acceptance or a performance claim; no resource lifetime or production gameplay algorithm changed.
+
+Host diagnostic: app/melee retains at most64 numeric frames of only the latest forward window, with the actual consumed/submitted ticket generations, per-bank raw/eligible counts, up to32 retained WORLD packets with focus decisions, actual weapon/camera frames/delta and selected callback witness. It performs no new query or animation evaluation; storage is reused at the next forward window and dropped with the existing melee component owner. Dropped-frame/count bounds are explicit. world-wall-poke is an opt-in windowless production-input variant restoring this F8's feet once, equipping through real input, charging by the actual authored Slash predicate and steering back to the captured direction. It verifies the current real collision surface against the saved point/normal before releasing the physical input, and requires a new real focused-forward WORLD callback/weak FX ticket. Setup matching tolerances do not alter any production collision/focus predicate. No build, launch or test was performed by this worker; root owns the coherent runtime observation needed to identify where the centered-wall opportunity is lost.
+
+### Local model shadow cache source withdrawal — 2026-11-19
+
+`app/local_shadow_updates.rs` now validates the existing retained static
+caster source before reusing its atlas allocation. Native235880 publishes
+model dirtiness;2cc860/2cd200 discard cached model pixels, and2cca20 releases
+the old keyed allocation before replacement. Previously the host lookup
+checked only the light pose/crop/width, so Hide/removal or a changed skeletal
+palette could leave the first model draw cached indefinitely.
+
+The host bridge compares the current side-filtered caster roster using the
+same collector iterator, weak identities of its actual published palettes,
+the exact published placement affine matrix used by the model shadow draw,
+and retained runtime static surface inputs. This includes rigid rotations
+whose AABB is unchanged. A changed source uses the existing
+insert/release/new-allocation path and genuine GPU completion fence. Source
+errors retain the original deferred failure boundary; missing poses are never
+invented. Weak certificates live only with their existing cache entry and do
+not keep a second pose, skeleton or palette resource alive. Unchanged sources
+retain the same allocation. No native dynamic-caster bit, shader, deformation,
+geometry, clock or bucket policy is guessed or changed. Status: source repair;
+root's combined build and actual animated/hidden-lamp action validation pending.
+
+The separate non-swinging-lamp prerequisite remains explicit: ordinary
+arkCpntConstraint is presently represented only by the legacy machinery
+assembly owner, whose seed filter is motor/wind/PhysicsSystem-driven. Canonical
+document rigid admission must not be supplemented with duplicate simulated
+bodies or fabricated oscillation. Actual constraint/body ownership and shared
+solver integration require completion before claiming that class fixed.
+
+### Carry release world-center publication (2026-11-19)
+
+`ported` — HoldObject release safety query83c860 obtains878230's current
+render-model world-bounds center. The placed carry host now reads that center
+from the existing ModelShadowSources bounds, which ModelPose updates alongside
+the real color geometry. It previously treated a center computed from the
+already-moved placement as a spawn-space center, then applied the current held
+frame again. No body, actor, model, hand-tag or authored offset is relocated by
+this getter; the existing query and native release rules choose the position.
+
+Prediction before correction: the release query's endpoint loses the second
+spawn-to-hand transform. In particular, F-drop and LMB-throw safety casts should
+use the actual currently rendered bottle center. This is a coordinate-fidelity
+correction, with no frame-time or audible/visual acceptance claim before the
+consolidated observation. It removes one matrix inverse and redundant transforms
+per release plan; no performance benchmark or aggregate gain is claimed.
+
+`host` — Existing opt-in carry diagnostics now observe F-drop, same-generation
+repick and actual throw-owner acknowledgement. Read-only snapshots include the
+hand tag, actor/body/COM, authored baseline, current placed draw transforms and
+post-release solver/support receipts. The actual83c860 query logs its start,
+world center, fraction and chosen position only while that bounded diagnostic
+is enabled. Ordinary gameplay keeps no added history or retained asset leases.
+
+`ported` — Deferred PhysicsBase149 velocity consumption is now connected:
+80b9e0 calls80b680 after its ordinary desired-velocity publication, except on
+the original stopped-entity/static-body early returns. The existing coalesced
+727100 request is evaluated against that same collision payload, published via
+18d020's existing90200 body-command queue, optionally delivered to853220's real
+PhysicsBase notification owner, then cleared through726f50. The small flagged
+notification receipt carries actual component generation; it is drained after
+the borrowed physics read guard is released and before command dispatch. No
+second physics world, inventory, actor motion request or new asset lease is
+created. Unflagged ordinary throw packets add no allocation.
+
+Prediction before implementation: true149 throw requests now change the actual
+first post-release body velocity/angular velocity instead of falling under
+gravity alone. Existing main baseline SHA256
+07A3211A4E4D05D409AA59E0D9A2665A9C112193F9EB7DF5F5FE9ABCB9112D5A
+posted linear[-3.327558,-8.588568,4.917224] and angular
+[9.32407,-3.614101,-0.0027584126] at frame112, but frame113 retained only
+linear[0,0,-1.1445003]/angular[0,0,0]. This is execution evidence of the missing
+consumer, not a pixel or forward-distance judgement. Consolidated verification
+must observe real command/solver output; the historical throw-ACK-plus-gravity
+motion/support pass alone does not close throwing correctness. The unchanged
+per-component path adds one pending-byte check; extra publication happens only
+for actual requested149 work. No whole-frame performance claim is made.
+
+`ported` — The same November19 action run exposed a second held-binding
+defect despite successful real149 execution. Before throw, the actual body and
+reference actor remained at pickup position[-32.118763,188.04353,1.8812389],
+while the actual rendered placement was[-32.18274,187.85248,2.6382713]. Native
+751c80 selects PRE752260 when the attached actor has alternate-body hierarchy
+flag0x20, otherwise POST7521f0. The shared bind/rebind path now makes that choice
+instead of publishing only the parent's rendered traversal. This covers real
+rigid/Throwable bindings generally, preserving their existing body mode/filter.
+
+`host` — Player movement and joint sampling already replace the source Player
+movement-body publisher in player_reference. When its real hierarchy flag0x20
+is set, that existing bridge now requests the same PRE traversal before its
+POST traversal. This is the same joint-publication dependency as540e20 for
+AnimBase: bound bodies need7545a0 velocities before the solver, while808880's
+render-only update is insufficient. No new body, transform owner, traversal
+roster, asset lease, per-frame entity scan or release-time teleport is added.
+
+Prediction before implementation: held body/actor poses follow the sampled
+parent/tag through the existing keyframe solver; detachment begins from that
+pose instead of the last pickup pose. Opt-in observations now compare the
+registered body and current renderer in game space using ModelPose's actual
+retained baseline and the canonical body-world delta. Authored model/body
+offsets are preserved. Both detach branches record this comparison and the
+explicit source release shift, followed by actual completed-solver snapshots.
+Consolidated continuity acceptance remains pending; the earlier real launch
+and contact receipt alone did not close held placement correctness.
+
+Follow-up observed continuity: the next actual run reached settled pre-throw
+registered-body/render residual[0,-0.000015258789,0]m and maximum basis
+component difference0.000002503395; the first completed post-throw publication
+had exactly zero residual in the same comparison. The native no-hit release
+shift of0.27m along the camera lateral axis was explicitly present in the
+planned position and is not a stale-origin correction. An immediate F-drop
+while the just-bound body was still rotating reported residual
+[0.03253174,0.009811401,0.012250423]m; its first post-drop publication matched
+exactly. Native7522d0 restores body mode/unlinks while preserving the current
+world pose; it does not snap to the separately sampled renderer, so no such
+snap was added. These are numerical observations, not full visual acceptance.
+
+The same run timed out only in its observer: it skipped the first actual
+launch solve while sending physical mouse-up, required a strictly later clock
+marker, then rejected same-step impacts and every non-static or sideways
+contact as though persistent floor support were part of throwing. The opt-in
+observer now samples before that input-release early return and retains the
+real same-generation solved contact/shape/point/positive-impulse receipt. The
+existing support getter retains its gravity/static interpretation; a separate
+read-only contact projection shares the same canonical retained-row reader
+without those support-only restrictions. No broadphase, solver, callback,
+body lifetime or trajectory behavior changes. Missing contact evidence and
+bare disappearance still do not pass. ObjectMotion timeout now records the
+actual target/body/render/contact state instead of hiding the final trajectory.
+Prediction: a valid first-step impact is observed rather than missed by input
+bookkeeping; no new timing run or gameplay-output claim is made before the
+next consolidated action observation.
+
+### Particle contact collection during gunfire
+
+The cached static collision pass at `140fc1370` submits mesh leaf contacts to
+`140fe31e0`. One quad contributes one leaf. The host triangle map splits a
+quad into adjacent keys and returns accepted keys in order. The collector now
+consumes both halves together whenever both are present. It preserves the
+original leaf order, strict distance comparisons, second contact, and material
+key when only one half passes the bounds check. The candidate traversal borrows
+the map and reuses the stage scratch storage until the stage retires.
+
+The prediction was that the repeated scan of previously seen leaves accounted
+for nearly all CPU time in a dense query. In the main release, 210 sampled
+instruction pointers landed on the comparison loop at `static_cached+0x1005`.
+One Edge of the World shot query contained 65,956 triangles and 65,858 leaves.
+Across six alternating optimized replays of the captured candidates, mean leaf
+collection time was 630,335 µs before and 1,733 µs after. The nearest key,
+contact point, and both distances matched. This timing covers leaf collection.
+
+### Usable Kiscule notifications and component actions
+
+`ported` for the Edge of the World window and latch routes. The existing graph instance owner retains the enabled UsableNotification receiver and its notification count. It resolves linked or literal entity parameters once on startup and again on Reset, indexes receivers by managed target generation, and removes the target, graph and queued actions on retirement. Use and state-change callbacks at 1407af990, 1407af810 and 1407af8d0 publish the authored ports with their actual instigator and stage. The window handle's Used output invokes Next Stage on its separate state-list component (140797750). The two market latches invoke ActionInteractable.Set on their own listened entity (14052dc30). ActionUsable.Set Usability and Set Stage use 140797d30 and 140797c40. No additional asset loads, graph clones or GPU allocations are required.
+
+The window's first Stage changed (Start) consumes a one-notification budget and invokes ActionDestroy (140792f40) on an invisible rigid-body proxy with no attached children. Its 1cf message and reflected removal go through the level's entity-event and ordinary removal owners, which release the collision body and unregister its receivers. The direct entity branch admits leaf removal and explicit removal without children. The spawn-tag and recursive child-filtering branches of ActionDestroy require separate execution support. No performance or in-game appearance claim for this change precedes the integrated build.
+
+### Gameplay use, world audio and translucent world movies
+
+- UsableStatic now has a component owner for declaration acquisition, start,
+  notification 96, cooldown, stop and release (0x1404cd160 through 0x1404cda40).
+  Sensor candidates use the existing host fake box. Their occlusion ray uses the
+  same retained collision world as physical candidates (0x1403b7b90). The
+  existing graph and removal queues own stage notifications, latch availability
+  and removal of the window proxy.
+- The audio bank owner retains Wwise State instances, their sparse properties
+  and per-node group bindings (0x1410f6560, 0x141131aa0, 0x141113fa0).
+  Init and voice playback share each instance. The shared state registry
+  notifies subscribed voice and bus nodes at the output quantum. Subscriptions
+  retire with the node and bank references retire after their last voice tail.
+  In the installed underwater mix, bus 1973600711 selects low-pass 57 and +2 dB.
+  Exiting water restores the prior mix and the authored stop event owns the
+  surfacing sound. Effect time dilation updates its RTPC (0x14022fe30).
+- World Iggy movie meshes reuse their existing targets and batched draw
+  bindings in the host post-tone pass (0x1403386a0). Both installed square
+  materials use premultiplied RGB. Their distinct depth states are retained.
+  Level retirement clears view draws. The pipeline cache owns classifications.
+  Switching between two powers uses 0x1408363f0 and 0x140836120 and reuses
+  the equipment scene owner.
+- The swimming mode loads the shared equipment states in its own declaration,
+  with their existing scene leases. Blink mode transitions preserve the
+  authored exit offset and hand the time request to the incoming state
+  (0x140858010, 0x14088a620, 0x14088a7a0). The 1.15 s reuse cooldown remains
+  the value in the equipped Blink declaration.
+- The explosion sphere consumes the main hit collector, including contacts
+  initially overlapping the sphere (0x1407b3830, 0x140096ac0). The host still
+  executes the explosion query synchronously. Diagnostic counters record time
+  in overlap, ray, damage, impulse and component startup separately.
+
+`ported` for the level-start window sequence. In Edge of the World the global level script connects its first LoadingEnd to a shared 19-node declaration with a connected list of 20 window actors. Each iteration writes currentEntity, forwards through the shipping Log handler (1407a1750 / 140399620), calls Next Stage on the resolved actor, and starts a 10 ms Delay before incrementing the index. The installed declaration supplies the targets, order and timing. Per-instance Delay state samples the owning entity clock through 1407bbf20 / 140878030, following 1407c4470 / 1407c42c0. The same graph generation owns its scheduled callback and retirement. Only componentless base actors can gain a managed header solely to supply a clock, and those actors retain the graph actions already admitted for their programs. The authored loop advances with the game clock and receives no extra wall-clock updates while paused.
+
+The captured Edge of the World window starts at stage 0. On first load the
+level script sends its authored list of twenty window controllers through
+`foreach_auto` and requests their next stage. The 0→1 transition plays the
+outgoing stage’s opening clip. Its first stage-start event removes the separate
+collision proxy. The declaration instance owns its loop variables and 10 ms
+delay. Its clock comes from the script entity, advances with simulation, and
+retires with the graph instance. Clock-only script headers do not create
+physics bodies or render resources.
+
+### Grenade detonation completion versus particle-tail retirement
+
+`ported` — `app::physics_scene::grenades` keeps the actual exploded grenade
+identity until its one-shot FX completes. Native `140490840` installs the
+entity-removal-on-FX-end synchronizer through `1406dd720`; `1406dd550` requests
+RemoveOrGhost when that FX ends. The installed regular grenade selects
+`models/effects/weapons/grenade/grenade_expl.fx`. Its particle declaration's
+`grenadeBits` system emits one burst of 60 colliding pieces whose minimum and
+maximum life are both 10 seconds. Keeping the hidden entity and its component,
+source, callback and render-tail leases alive through that interval is expected
+lifecycle behavior, rather than a ten-second synchronous explosion call.
+
+The completed unsampled November19 action log records explosion-request work
+of 0.352 ms, effect dispatch of 0.003 ms, and a separate 10.60961-second wall
+interval from dispatch to final entity retirement. This is evidence about
+request cost and lifetime latency; it does not establish an individual frame
+gap or fix a visible freeze. The separate all-worker stack sample contains
+physics, FX, rendering and audio work and no sampled grenade explosion call.
+Its suspension totals are per-thread sampler overhead and are not interpreted
+as whole-process pause duration or normal gameplay timing.
+
+The existing opt-in grenade action observer now retains bounded counters for
+successive steady-clock polls, app frames, game-clock markers and game time.
+It reports the largest actual poll gap with its before/after frame markers,
+and separately counts frames/time from observed `490840` completion to entity
+retirement. Predicate-change receipts expose the actual call cursor,
+remove-on-FX-end flag and one-shot completion state. No per-frame log, resource
+lease, production history, new timer, earlier removal or gameplay override is
+introduced. Consolidated unsampled frame-gap validation remains pending;
+no actual frame-stall fix or whole-frame performance claim is made here.
+
+`verified` for the captured Edge of the World window's initial availability. In the global level program, first load also starts a separate 1,000 ms Delay. Its Finished output passes literal false to Set Usability on handle 135 alone. The loaded rewrite reported that handle disabled with zero uses and no cooldown, handle 136 enabled, the window actor enabled at settled stage 1 with its open joint pose, and its invisible locked proxy retired. The window-local program also listens for an arkNPC entering or leaving its authored trigger. That contact writes false or true respectively to Lock and forwards the resulting value to the same handle. Player contact alone does not satisfy that class filter. The startup capture did not exercise an NPC crossing.
+
+Player equipment requests at a swimming or mantle mode transition use the same queue and the same equipment scene as on land. Player update 8063f0 drains requests through 804850 before 806350 changes the mode. EquipChange completion 837240 identifies its scene by handle and resumes 835cf0 even after the former state deactivates. The equipment slot retains one shared declaration while the accepted scene is active and releases it when the phase ends or the equipment retires. Advancing the queue does not resample input, advance time, or spend mana again. The earlier gameplay capture lost a Blink selection at the water boundary before any cast occurred.
+
+Local light shadow reuse now compares the cached per-face list against the current runtime caster publication. The CPU frame output is cleared at entry and only published after all lights succeed. Using that output during lookup previously treated current runtime casters as absent, so a newly added caster could be skipped and an unchanged caster could force repeated rebuilds. The comparison borrows the same input used by the light collector. GPU allocation, readiness and retirement still belong to the shadow cache.
+
+In the completed Edge of the World carry run, the held bottle's rendered and registered positions matched exactly before a settled throw, and the first post-throw update also matched exactly. The no-hit release rule moved the bottle laterally by its authored 0.27 m carry offset. On the first launch step the solver returned a contact against a world shape with positive impulse 1.8385346. Dropping immediately during the pickup turn showed a 0.0364 m render/body difference before detachment and zero on the first post-drop update. The same bottle could be picked up again. Actual contact, continued motion and level teardown were observed.
+
+### Passive constraints on canonical bodies — 2026-11-19
+
+`ported` within the admitted subset: `assets/constraints.rs` owns the typed
+712640 declaration projection; `gameplay/constraint.rs` and
+`app/physics_scene/constraint.rs` own actual7125d0 component generations,
+714560/712da0 endpoint lookup,714cd0 Start, base7811f0 Stop and7149b0 Deinit.
+One shared numerical kernel serves the existing machinery wrappers and the
+canonical World's actual solver velocities; no duplicate simulated body,
+shape, skeleton, render model, physics world or authored oscillation is created.
+The component factory uses the installed class/factory metadata, not a literal
+native type number. Logical Scene slot59 is only a host table ordinal.
+
+Existing controlled assemblies remain with their existing owner. Its same
+from_recipes constructor reports actual successful unequal-endpoint joint
+admissions into a caller-owned temporary name set; Scene setup excludes those
+owners and immediately drops the set. The actual EotW source has96 declarations
+matching the initial no-suppression nonmotor hinge/cone settings, all on plain
+idEntity actors with exactly one Constraint and no authored bindInfo.31 of
+these reference hanging-lamp endpoints, including declarations141/150. These
+counts describe installed metadata; runtime admission/solver activity is not
+inferred from them.
+
+`host`: source c92dd0 enables after both endpoint publications are visible.
+The deferred host bridge waits for the successful shared Initialize/Start batch
+boundary and checks real endpoint generations/publication/pending-add state.
+It retains separate enable/time-sync cursors on failure, never fabricates an
+Added callback or advances simulation. Native098890/7163b0/7163f0 use the
+canonical MotionTimespaces factors and actual AD/AC listener edits.7164c0's
+numeric mutation is consolidated into the existing body-unpublish boundary;
+the real Removed signal still invokes716560 withdrawal and canonical7e72c0
+component release. Its resumable acknowledgement precedes joint/body reuse.
+Prepared cancellation, runtime failed admission and normal level teardown use
+the same registry and callback owner, including initialization-time release.
+
+Explicit boundaries: motors, angular welds, distance/none tethers,
+linearStabilized=false, breakable constraints, suppression requests, bound
+constraint owners, articulated joint-to-body providers and named endpoint
+providers absent from canonical admission are not represented by a substitute
+component or body0. Source-proven deleted map references retain the actual
+world0 meaning, using two compact endpoint certificates. Supported named
+endpoints must already be Started or have a real body Start in the shared
+batch. Runtime requests outside this supported provider set fail explicitly.
+The broader canonical actor LOD provider currently does not publish the
+endpoint-level transitions consumed by727390/7149f0; no private distance-based
+freeze policy is invented here. Existing controlled machinery retains its LOD
+owner and behavior.
+
+Source-only status: no build or runtime observation performed by this owner.
+The opt-in real EotW observer records actual component/joint/body generations,
+frames, solver preparation, velocities, adjacency, clocks and ordinary exit.
+It adds no forces, fixture bodies or tolerance-based visual assertion; dormant
+solver coverage is explicitly reported rather than forcing a wake. Root owns
+the coherent build and actual action/retirement validation.
+
+WhaleOilTank firearm lifecycle (2026-11-19): `ported` source741910/741980,
+741d50 Initialize,7422a0 Start,741ed0 A2,7425e0 timer and742010 Deinitialize
+through `assets/whale_oil_tank.rs`, `gameplay/whale_oil_tank.rs` and
+`app/physics_scene/whale_oil_tank.rs`. Actual tank energy, incoming damage,
+IMMOLATE/delayed-type policy, source Observable object tag and thrown BD state
+determine admission. Expiry clears the real Health infinite flag and invokes
+the existing damage/Breakable/FX owners; no new explosion or damage manager.
+The optional pusher uses canonical prepared child prototypes, managed binding,
+ordinary removal and the parent's existing prototype leases. A2/127/132
+subscriptions retain their actual component generation from Initialize through
+Deinitialize; accepted ejections drain through the same physical impulse owner
+before release. `host:` the update pump skips settled tanks while preserving
+actual entity-clock deltas and accepted callback journals. `blocked:` named
+236900 tank/pusher clip and explosion-progress render parameters have no
+generic renderer consumer yet; the fields are retained, with no fabricated
+material output or loading/shot rejection. The three installed EotW tanks have
+infinite Health and authored Breakable explosion FX, establishing why the
+component's damage receiver is required. This does not identify the user's
+unrecorded oil-bottle impact. Combined build/playback/exit validation remains
+with the root; no independent build or game launch was run for this change.
+
+### Player Midnight cast ownership during Blink aim and sword input, November 19
+
+`ported`: native7d6040→7ce370→7ce7e0 resolves supplied casting by iterating
+the scene's actual group-info names, then7d4da0/7d50b0 admits those bound
+entities and7e2ad0 writes their own animation trees. The player backend now
+intersects its requested part mask with those actual declaration groups and
+nonempty supplied models before scheduling, interruption and retained instance
+ownership. PlayerBody/PlayerCamera still alias the same body target; both arm
+and equipment group aliases remain canonical. Bindings cover the whole graph,
+so a later graph node can use an already-bound group. A scene with no matching
+player group fails before changing any existing playback, except the native
+entity-free Director group. Native7d5f40 explicitly admits Director OR a
+matched entity;190c20/192d30 compare NameId1432ce598, whose141360810 initializer
+reads the exact stringDirector at141aff240.7ce7e0 constructs that group with
+7dc120 and7d4da0 permits its owner without an actor roster. The backend keeps
+its existing graph/completion/explicit-Stop lifetime with zero player-tree
+ownership, including across unrelated target retirement; it does not invent
+a body or sound-emitter alias. Empty declarations remain rejected by the
+7d51e0/1975d0 admission boundary. Director-specific event/audio output was
+already outside this player's typed target projection and is not claimed
+implemented by this ownership correction.
+
+Previously a left-arm-only Blink loop retained every requested nonempty model
+as if it owned all five trees. Its startup, replacement or retirement could
+therefore interrupt/clear a sword tree absent from that declaration. The
+installed Blink loop has onlyPlayerLeftArm; it now owns only that target.
+This corrects the shared class of sparse-cast scenes, rather than adding a
+Blink/Slash state exception. The original controller7f8270 maps sword input19
+toSlash39, while UsePower63 owns/excludes left mask2 and Slash owns/locks right
+mask4 (constructors856350/86a710). Installed base/Corvo DEFAULT mode has no
+63→39 override, so their state-rule admission allows simultaneous aiming and
+swinging before a Blink release; state12's separate ordinary-Slash quit policy
+is unchanged.
+
+Prediction: sparse-scene start/stop will only visit and clear its actual bound
+trees; Blink aiming-loop publication will no longer claim an unrelated right
+arm. One small allocation-free group-mask fold runs at scene start, with no
+new lookup/cache/resource lease or per-frame scan. Existing instance Stop,
+partial interruption, sound/event acknowledgements and final resource drops
+use the corrected ownership mask. No CPU gain, actual in-game action result
+or visual acceptance is claimed; root owns the coherent build and playback
+validation. No independent build, game launch or test suite was run.
+
+Explicit attachment placement follows 752900 calling 87d1e0 before linking the child and changing its body mode. A release run exposed the missing order on an immediate F-drop: the bottle retained the 22–44 rad/s turn used to move from its pickup orientation into its hand pose, rolled off the dock, and the second pickup failed. Explicitly positioned attachments now publish their real starting transform to the existing body, actor and model owner before keyframing begins. A bind with no supplied transform preserves its current world pose. Drop and throw continue through the existing motion owner.
+
+Caller coverage: Player-tag holding resolves the actual parent/joint/tag pose;
+grenade cooking uses its already-resolved equipment tag frame; animation-FX
+birth uses its existing source joint-world frame; the whale-oil pusher uses
+its shared spawn frame for explicit zero offset; Breakable keep-binding copies
+the owner's existing world frame and parent/tag binding. Equipment reference,
+Loot membership, already-positioned sticky projectiles and missing-tag/bare
+parent preservation pass no initial world write. These are copied pose values,
+not another pose/asset cache. The common writer retains full body generations,
+original ModelPose baselines and the ordinary registry/publication callbacks.
+For reparenting, the old topology is removed before the explicit world write,
+then the new link/body mode is installed; unchanged-parent explicit writes
+still precede its ordinary phase request. No unbind snap or velocity reset was
+introduced. Prediction: the first held-frame release receipt no longer contains
+the artificial pickup-to-hand angular velocity; consolidated execution remains
+required. The release main run's angular vector was already44rad/s before
+F-drop and remained the same afterward, so the correction belongs to binding
+entry rather than dynamic restore or an invented drop damping rule.
+
+Blink component startup 61e3d0 builds the twenty convex query shapes used by 61e500 and 61e6c0. These are dedicated destination and sweep prisms with the installed 0efc60 vertex order and coefficients. The rewrite previously borrowed character movement hulls, whose apex and step geometry differ. Blink retains its prisms for the component lifetime, shares the vertex constructor with mantle and grapple queries, and allocates no shapes during aiming. The original permits posture 7 while swimming and applies no head-depth veto in 61ec20.
+
+Swimming navigation state update 846450 sets the physics water current and maximum Z. Its deactivation 846270 clears them. Applying those settings to the entire swimming mode restored the surface clamp during Blink travel after the swimming navigation state had already exited. Only the active swimming state now publishes those settings. Blink continues through its ordinary release, payment and movement path, with no extra physics step or asset owner.
+
+Swimming exit 889f10 evaluates the five-ray minimum-depth threshold independently of support. The above-surface branch still requires support, while the head-above-water test gates the jump adjustment to the height only. Both exit paths use the existing ground-normal check and sampled water data. The change adds no physics query, resource, or allocation.
+
+Blink exit858010 tests controller+2d0 (PLAYER_MODE) before ground/falling recovery. The rewrite incorrectly tested the separate possession state at+5d0, whose constructor8216d0 initializes14. For the admitted Default0/Swim1 modes, the existing swimming-mode identity now preserves the native underwater target-navigation/posture restoration instead of requesting an ordinary falling state. ShadowWalk2/Cinematic3 are not admitted by this player-mode owner; no guessed substitution is added for them. This changes one scalar decision, with no new resource, allocation, physics step or GPU work. Source/static review only; the parent owns actual action verification.
+
+Windowless Edge of the World gameplay completed an underwater Blink in debug revision 1f92ff34. A normal button release entered and exited state 12 without an abort, charged 20 mana exactly once, and moved the swimming feet 0.424 m to within 0.0009 m of the selected destination near the dock wall. Cooldown and re-aim completed. The player remained submerged. The same revision completed 120 physics steps with both hanging lamps linked to their real bodies and exited cleanly after withdrawing all joints. Both lamps were asleep during this observation. The opened window's physical handle matched its animated joint at Z 18.583967, and its blocking proxy had been removed.
+
+The open-water run entered swimming with Blink already equipped on land and used it without reselecting. From the same waterfront position, a physical turn and release moved the player 9.85 m while submerged. The endpoint was 1.05 cm from the requested swimming-feet position. One payment reduced mana from 100 to 80, cooldown and re-aim completed, and the level exited cleanly. The main release independently completed the shorter submerged cast beside the dock with a 0.73 mm endpoint difference.
+
+Dynamic attachment rotation limits (2026-11-19): `ported` shape virtual+68
+dispatch through the canonical retained QueryShapes owner. c92500 already
+checks body quality0x10000 and selected shape flag2 before requesting it.
+Box c82480/capsule cb3390 return bits3fc90fdb; sphere ca5ed0 returns40490fdb;
+polytope cb0e00 uses c82520's minimum authored face minHalfAngle byte shifted8,
+then multiplies by bits37c910a4 and2 in source order. Actual compound and base
+convex INT3 virtuals remain unsupported if their source predicate is violated.
+The previous adapter rejected every shape as a compound, aborting valid
+stuck-bolt pickup and nest-fragment motion attachment. Read-only installed
+metadata census covered226 bolt/nest/tank resources with zero unresolved
+formats: regular bolt HKT is type1/flags943,6 faces/min124; nest chunk02b is
+type1/flags943,67 faces/min0, and detachable01d has42 faces/min0. Actual nest
+compound roots and scaled alias wrappers are type12/flags4 and therefore
+correctly skip this virtual. Evidence: local crash-shape-census-20261119.json.
+
+Breakable released-chunk clocks (2026-11-19): `ported` canonical lazy874c50
+clock registration from the actual Scene selector before7278e0's instigator
+timestamp/delta read. Placed prebuilt chunks need not have requested a clock
+earlier, and80e9c0 synchronization intentionally does nothing outside bent
+time. Existing offsets/countdowns remain intact; normal entity retirement
+still releases the same clock record. This closes the speaker-support crash
+without swallowing a missing clock or inventing a timestamp. These changes
+have source/static validation only; root owns the combined action/exit run.
+### Placed inventory admissions and special pickup balances
+
+Level admission shares the existing Pickable declaration, item source, component
+pool and teardown for ordinary inventory pickups. The read and hold owners still
+select their own authored interactions. An installed archive census found 6,087
+ordinary pickup references, 876 reading placements, 9,270 holding placements,
+and 90 derived bone charm placements across 36 map variants. Counts include
+inactive placements and both campaign chaos variants. Edge of the World low
+chaos has 328 ordinary references and six derived charms. Dust District low
+chaos has 242 and five.
+
+At pickup, `140841030` and `1404c1f20` select the authored rune increase or
+unmarked currency. `1406156e0` pays duplicate blueprints at the player
+NewGamePlus declaration's price. `1404362a0` adds raw bone to the optional
+crafting stock. Only scalar declaration fields and balances are retained in
+addition to the existing item leases. These callbacks use no archive reads.
+
+The derived bone charm uses its registered component factory and checked slot
+through Start, the Heart sensor, interaction and retirement. 725c10 reserves
+fixed IDs and 725d30 assigns random charms through 60fad0. The player's
+default collection has 93 identities and 93 trait definitions. Filtering uses
+the authored type and spawn conditions. 60e4c0 grants the selected identity
+to the session inventory and the HUD receives its localized title. A physical
+actor holds a collection index. Reserved and owned identities survive map
+changes with the player. Charm disassembly and import of saved crafting history
+are outside this pickup path.
+
+
+### Shortcut dock, grenade magazine and first world-movie frame (2026-11-19)
+
+- **Ported.** The shortcut controller (4dfb70, 4de920, 4de150) previews the selected slot on input, resolves the equipment/ammunition pair on release, and applies the wheel delay from the installed cvar. 7fb350 suppresses a redundant equipment request while permitting ammo changes and drawing holstered equipment. 45e510/45e920, 45e780 and 45e800 drive the installed in-game movie's fourteen rows, highlight, show and hide. The existing movie worker receives inventory leases only for the update and releases them after publishing. Shortcut input adds no movie, render target, shader or level asset. Expected idle dock work is one scalar comparison per HUD sample.
+- **Ported.** 6170b0/6162b0 and 619760 retain an equipped, previously acquired TYPE_AMMO actor at zero. 639d80 selects Empty locomotion and hides a spent throwable, restoring the declared pose and model after reload. The installed regular grenade uses its own inventory record as ammunition; 84aa20 can now finish its authored out-of-ammo scene. Equipment and ammunition use existing scopes through actual unequip (619740). Expected change is one pose/visibility update per magazine transition with no asset reacquisition on the final throw.
+- **Ported / host.** FlashSurface Start (4b0d70) hides the owner while playback and the target are pending. The renderer exposes the prepared model only when its first actual frame is bound and acknowledged, including 39ed10/39ed20 configuration for the cooking display. The temporary default quad produces no draw. Static captures, movie-target retirement and scoped image ownership continue through the existing playback owner. Diagnostic receipts distinguish first presentation from subsequent fuse updates. Runtime appearance and timing require the integrated build.
+
+
+### Managed model shader-clock lookup (2026-11-19)
+
+- **Host / ported clock semantics.** `model_shader_data::keys` resolves the existing WorldModels or PlayerArms owner before searching immutable placed names. Native 87d050 writes the existing render-model pointer and clock fields; 80f620 still recurses bound children and explicit time attachments even without a selector change. Managed runtime construction and inventory part admission allocate distinct actual identities; model replacement keeps the Actor owner. Other actors retain the existing placed-name scan. No cache, clock state, model lifetime, image lease or visibility change was added. Source-only ownership review and standalone lookup comparison completed; integrated gameplay validation remains with the coordinated build.
+
+### Deferred breakable removal (2026-11-20)
+
+- **Ported.** `876ff0` uses `877720` in mode 2 and queues Remove only when its AITampering lookup is empty. The existing per-entity component-presence field makes the same decision for placed entities, including those that declared `aitampering_default`. Their existing context and retirement owners remain responsible for release. The callback reads one scalar through the existing entity slot and acquires no resources. Before the correction, the declared component made the callback fail after the destruction effects retired.
+- **Host.** `753c10` routes hidden placed models through render virtual `+38` instead of the ordinary pose submission. The host already withdraws those placements through the visibility owner. Hidden embedded-body actors continue publishing and retiring their physics frames without queueing visible poses or failing the entire traversal.
+- **Verified.** Edge of the World debug replay used pistol input to break the placed turnbuckle. Its bound speaker fell and the released chunk completed the authored explosion with 13 damage recipients on the first passing replay. The follow-up replay completed the same action and level retirement without a physics error.
+- **Host.** The interaction sensor uses the live collision witness for actors with an admitted rigid body. Static navigation triangles remain available for interaction owners without one. A duplicate navigation hit can otherwise bypass `3b7b90` at a different surface. This adds no query or retained resource.
+- **Host.** Loot uses the established reach calculation and movement request while the `841500` source PhysicsBase ID is unresolved for a runtime actor. Treating the rewrite's Start lane as that ID zeroed the accepted pull for both recovered projectiles. The ordinary pickup remains the owner of the same body, pending item, and generated actor until delivery or teardown.
+
+### Ignition and trigger-driven interactions (2026-11-20)
+
+- **Ported.** The placed Flammable owner registers the `A2` and `1A6` listeners from `1404af7d0` and withdraws them at `1404af8f0`. Direct immolation follows the bit-22 check at `1404afca0` and uses the declaration's death damage and one-shot fire effect from `1404afda0`. Declarations lease the existing Catalog damage owner. Authored `m_burningMidnights` references are retained as immutable paths and acquire their typed Midnight projections only after the first accepted ignition. Those Arc leases remain with the Flammable component for the authored scene length, then are released, or retire with the entity first. Effects enter the existing world FX admission and tail retirement. Pending work is cleared before the component slot can be reused.
+- **Host.** The player hull lives outside the rigid body roster. Its trigger contact query borrows the published level body and current player hull. The existing Trigger owner retains membership and passes transitions to subscribed Kiscule graphs. The `1407af3c0` and `1407af2b0` notification paths use the bound entity, class filter and current occupancy. Script timers run on their existing entity clock and use the authored damage declarations. BoolControl values live with the graph instance and update through `140538850`, `1405387e0`, and `1405388c0`. Graph and trigger retirement remove their own subscriptions. No new archive or geometry cache.
+- **Host.** `14077af40` publishes a Usable's configured interaction box independently of the object's rigid body. The host sensor keeps that authored box when discarding duplicate navigation hits for the rigid body. The ordinary occlusion and staged use paths stay in place.
+- **Verified.** A windowless Dust District run entered the authored street fire and applied its 2-point timed damage to the player. The installed incendiary bottle and bolt declarations both ignited an exposed bloodfly nest and applied its authored death damage. The bottle also detonated through a sword hit in Edge of the World. The bolt verification began at the explosion request.
+- **Verified.** Normal F input advanced the installed Abbey desk door and window from stage 0 to stage 1. The locker admitted an unoccluded sensor contact and advanced through its regular Use event. The real locker and desk colliders moved with their animation by about 0.83 m and 0.31 m, respectively.
+
+### Rigid-body contact history (2026-11-20)
+
+- **Ported.** `140c583a0` predicts fixed-body contact separation from the completed linear and angular integration velocities at motion `+60/+70`. `1412b2330` and `1412af533` skip that prediction when the manifold is new or its reference faces change. `1412af5c0` and `1412afc80` carry forward the offset paired with the lowest previous error when rebasing points on changed faces. The existing contact cache owns the same three arrays and retires them with the manifold. The fix adds no query, allocation, or special-case prop geometry. This should prevent impulses and rolling contacts from treating new penetration as the resting separation.
+- **Verified.** The two bottles and the basket from the Edge of the World capture settled on the installed tabletop after release 15 cm above their captured poses. The settled bottle contact depths were 0.08 mm and 0.04 mm at the same tabletop leaf. The basket base settled at Z 22.399 m beside the tabletop surface at Z 22.398 m. The captured basket had settled about 49 mm into that surface.
+- **Verified boundary.** Reinstating the already-intersecting transforms reproduces the overlapping resting state. The installed world configuration (`1400932d0` and `140c8c250`) disables global penetration recovery. The correction applies to new contacts during gameplay and retains that world setting.

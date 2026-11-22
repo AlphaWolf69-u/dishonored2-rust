@@ -2,7 +2,7 @@
 //! The renderer owns sampled joint frames; this owner retains identities and
 //! local offsets only, never another skin, clip, physics world or model cache.
 use super::*;
-use crate::gameplay::{entity_lifetime::LiveEntities, reference_frame::{ReferenceFrame, relative_binding, compose}};
+use crate::gameplay::{entity_lifetime::{EntityId, LiveEntities}, reference_frame::{ReferenceFrame, relative_binding, compose}};
 
 #[derive(Default)]
 pub(super) struct DocumentHierarchy {
@@ -207,22 +207,69 @@ impl PhysicsScene {
     /// started interface's actual movement type. No active interface means
     /// keyframed; an unbound component keeps its declaration's own type.
     pub(super) fn bound_document_behavior(&self, live: &LiveEntities, child: usize, authored: u8) -> Result<u8, String> {
-        let mut next = live.parent(self.entities[child].shared)?;
+        let next = live.parent(self.entities[child].shared)?;
         if next.is_none() { return Ok(authored); }
+        let Some(body) = self.bound_rigid_parent(live, next)? else { return Ok(1); };
+        let world = self.world.read().map_err(|_| "level physics query owner is poisoned")?;
+        let body = world.storage.bodies.get(body).ok_or("bound parent body retired")?;
+        Ok(if body.flags & 1 != 0 { 0 } else if body.flags & 4 != 0 { 1 } else { 2 })
+    }
+
+    fn bound_rigid_parent(&self, live: &LiveEntities, mut next: Option<EntityId>) -> Result<Option<u32>, String> {
         while let Some(id) = next {
             let &index = self.shared_indices.get(&id).ok_or("bound parent identity is not admitted")?;
             for &packed in self.entities[index].components.entries.values() {
                 let handle = ComponentHandle::from_packed(packed)?;
                 if !self.is_rigid_class(handle.class_id) { continue; }
                 let component = self.rigid_component(handle)?;
-                if component.owner.flags & 0xc < 8 { continue; }
-                let world = self.world.read().map_err(|_| "level physics query owner is poisoned")?;
-                let body = world.storage.bodies.get(component.body().ok_or("bound parent body absent")?).ok_or("bound parent body retired")?;
-                return Ok(if body.flags & 1 != 0 { 0 } else if body.flags & 4 != 0 { 1 } else { 2 });
+                if component.owner.flags & 0xc != 8 { continue; }
+                return component.body().map(Some).ok_or("bound parent body absent".into());
             }
             next = live.parent(id)?;
         }
-        Ok(1)
+        Ok(None)
+    }
+
+    /// 727a00 passes a dynamic parent's actual body to 80af20. Resolve
+    /// authored rigid-to-rigid bindings after both Start callbacks and after
+    /// the machinery owner has selected its solver. The reference hierarchy
+    /// still owns model, audio and other descendants.
+    pub(in crate::app) fn admit_bound_rigid_motions(&mut self, live: &LiveEntities,
+        entity_events: &mut crate::gameplay::entity_events::EntityEvents) -> Result<(), String> {
+        let mut registry = self.registry.take().ok_or("bound rigid registry absent")?;
+        let result = (|| {
+            let mut simulated = std::collections::HashSet::new();
+            self.visit_constraints(live, |constraint| {
+                if constraint.started && constraint.joint.is_some() {
+                    simulated.extend(constraint.bodies);
+                }
+                Ok(())
+            })?;
+            let shared = self.world.clone();
+            let mut world = shared.write().map_err(|_| "bound rigid motion world poisoned")?;
+            let world = &mut *world;
+            for slot in 0..self.document_hierarchy.bindings.len() {
+                let binding = &self.document_hierarchy.bindings[slot];
+                if binding.joint >= 0 { continue; }
+                let Some(handle) = self.document_rigid(binding.child)? else { continue; };
+                let component = self.rigid_component(handle)?;
+                if component.owner.flags & 0xc != 8 { continue; }
+                let body = component.body().ok_or("bound child body absent")?;
+                let parent_id = self.entities[binding.parent].shared;
+                let Some(parent) = self.bound_rigid_parent(live, Some(parent_id))? else { continue; };
+                // Only attach to motion owned by this solver. Joint-tagged
+                // machinery already has its own attachment in MachineryWorld.
+                if !simulated.contains(&parent) { continue; }
+                let parent_body = world.storage.bodies.get(parent).ok_or("bound parent body retired")?;
+                if parent_body.flags & 5 != 0 { continue; }
+                scene_publication_events!(self, &mut registry, publication, &mut *entity_events);
+                world.storage.attach_body_to_parent(&mut world.geometry, &mut publication, body, parent)?;
+                simulated.insert(body);
+            }
+            Ok(())
+        })();
+        self.registry = Some(registry);
+        result
     }
 
     /// All identities are allocated from real document definitions before the
@@ -384,6 +431,20 @@ impl PhysicsScene {
         Ok(())
     }
 
+    ///540e20→752260 admits the same PRE traversal for a placed AnimBase
+    ///owner as for a runtime AnimBase. The existing JointFrames owner supplies
+    ///phase3 samples to7506d0; this does not solve or copy another transform.
+    pub(in crate::app) fn request_placed_animation_update(&mut self,id:EntityId,clock:&crate::gameplay::game_clock::GameClock)->Result<(),String>{
+        let Some(&index)=self.shared_indices.get(&id) else{return Ok(());};
+        if self.entities[index].retired||!self.document_hierarchy.ancestors.contains_key(&index){return Ok(());}
+        let delta=clock.entity_delta(self.entities[index].timespace).ok_or("placed AnimBase entity timespace invalid")?;
+        if delta<=0.{return Ok(());}
+        if let Some(handle)=self.entities[index].components.reference_actor{
+            self.request_pre_physics_actor(usize::from(handle.slot))?;
+        }
+        Ok(())
+    }
+
     /// 808880 has a separate render virtual: it composes the parent's live
     /// render frame and phase3 joint, without moving the physics body. The
     /// existing final mesh/shadow/query publication owner consumes the delta.
@@ -415,8 +476,11 @@ impl PhysicsScene {
             if live.get(child.shared).is_none() || live.parent(child.shared)? != Some(self.entities[binding.parent].shared) {
                 return Err("bound render attachment identity is stale".into());
             }
-            let actor = child.components.reference_actor.and_then(|handle| self.actors.actors.get(handle.slot))
-                .ok_or("bound render actor absent")?;
+            let actor = child.components.reference_actor.and_then(|handle| self.actors.actors.get(handle.slot));
+            let Some(actor) = actor else {
+                if child.entity_flags & 3 != 0 || child.retired { continue; }
+                return Err("bound render actor absent".into());
+            };
             let parent = *self.document_hierarchy.render_frames.get(&binding.parent).ok_or("bound parent render frame absent")?;
             let current = if binding.joint < 0 { bind(parent, actor.binding.offset, actor.binding.orientation) } else {
                 let local=if let Some(frame)=self.document_hierarchy.external_joints.get(&(binding.parent,binding.joint)) {

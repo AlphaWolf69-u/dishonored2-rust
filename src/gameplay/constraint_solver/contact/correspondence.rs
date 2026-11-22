@@ -38,6 +38,7 @@ impl PointCorrespondence {
         faces: FacePair,
         selected: &[u8],
         projected_candidates: &[[f32; 2]],
+        distance: impl Fn(u8) -> f32,
         minimum_body_radius: f32,
         cache: &mut ContactCache,
     ) -> Result<[u8; 4], &'static str> {
@@ -113,8 +114,24 @@ impl PointCorrespondence {
         } else {
             output[..selected.len()].copy_from_slice(selected);
             output_count = selected.len();
-            // Changed reference faces retain only total normal force. Source
-            // DAT1423ccd00 is [0,1,1/2,1/3,1/4] in four replicated lanes.
+            // 1412af5c0 retains the offset paired with the lowest previous
+            // error. 1412afc80 rebases each new point against that offset.
+            let mut anchor = 0;
+            let mut lowest_error = 0.;
+            for slot in 0..usize::from(self.count) {
+                if old.position_error[slot] < lowest_error {
+                    lowest_error = old.position_error[slot];
+                    anchor = slot;
+                }
+            }
+            let offset = old.distance_offset[anchor];
+            let previous_error = old.position_error[anchor];
+            for (slot, &candidate) in selected.iter().enumerate() {
+                cache.distance_offset[slot] = offset;
+                cache.position_error[slot] = super::max(distance(candidate) - offset, previous_error);
+            }
+            // DAT1423ccd00 redistributes the total normal force across all
+            // new points with [0,1,1/2,1/3,1/4].
             let reciprocal_count = match output_count {
                 1 => 1.,
                 2 => 0.5,

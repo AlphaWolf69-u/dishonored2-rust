@@ -84,6 +84,7 @@ struct Manifold {
     /// ce4cc0's per-pair LOD bindings, copied into cache+0e by d14cb0.
     context_flags: u8,
     event_kind: u8,
+    reset_history: bool,
     response: Response,
     separation: f32,
     validation: Option<ValidationReference>,
@@ -132,6 +133,18 @@ pub(crate) struct WorldSupportObservation {
     pub points: [ContactPoint; 4],
     pub impulses: [f32; 4],
 }
+///Actual solved impulse, without interpreting its normal as floor support.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct BodyContactObservation {
+    pub completed_frame:i32,
+    pub serial:u64,
+    pub bodies:[u32;2],
+    pub shape_keys:[u32;2],
+    pub normal:[f32;3],
+    pub count:u8,
+    pub points:[ContactPoint;4],
+    pub impulses:[f32;4],
+}
 
 pub(crate) struct Contacts {
     manifolds: HashMap<Key, Manifold>,
@@ -147,6 +160,7 @@ pub(crate) struct Contacts {
     callback_admission: Option<(usize, bool)>,
     geometry: super::contact_geometry::GeometryWorkspace,
     triggers: TriggerEvents,
+    started_impulses: Vec<Key>,
     validation_commands: Vec<Key>,
     validation_cursor: usize,
     broadphase_triggers: HashMap<[u32; 2], u64>,
@@ -166,6 +180,13 @@ pub(crate) struct Contacts {
 }
 impl Contacts {
     pub(crate) fn observe_world_support(&self, world: &WorldStorage, body: u32, completed_frame: i32) -> Option<WorldSupportObservation> {
+        let row=self.observe_body_contact_inner(world,body,completed_frame,true)?;
+        Some(WorldSupportObservation{completed_frame:row.completed_frame,serial:row.serial,body:row.bodies[0],world_body:row.bodies[1],shape_keys:row.shape_keys,normal:row.normal,count:row.count,points:row.points,impulses:row.impulses})
+    }
+    pub(crate) fn observe_body_contact(&self,world:&WorldStorage,body:u32,completed_frame:i32)->Option<BodyContactObservation>{
+        self.observe_body_contact_inner(world,body,completed_frame,false)
+    }
+    fn observe_body_contact_inner(&self,world:&WorldStorage,body:u32,completed_frame:i32,support:bool)->Option<BodyContactObservation>{
         world.bodies.get(body)?;
         for key in &self.active_keys {
             let side = key.bodies.iter().position(|&id| id == body);
@@ -175,7 +196,7 @@ impl Contacts {
                 continue;
             }
             let other = world.bodies.get(key.bodies[1 - side])?;
-            if other.flags & 1 == 0 { continue; }
+            if support && other.flags & 1 == 0 { continue; }
             let Some(rows) = entry.rows.as_ref() else { continue };
             if !entry.callback_state.stream_live || rows.stream_type == 3 || rows.count == 0 {
                 continue;
@@ -184,13 +205,13 @@ impl Contacts {
             let normal = rows.normal.map(|value| value * sign);
             let gravity_dot = (normal[0] * world.info.gravity[0] + normal[1] * world.info.gravity[1])
                 + normal[2] * world.info.gravity[2];
-            if !(gravity_dot < 0.0) || !entry.state.normal_impulses[..usize::from(rows.count).min(4)]
+            if (support && !(gravity_dot < 0.0)) || !entry.state.normal_impulses[..usize::from(rows.count).min(4)]
                 .iter().any(|&impulse| impulse > 0.0) {
                 continue;
             }
-            return Some(WorldSupportObservation {
-                completed_frame, serial: self.serial, body, world_body: other.id,
-                shape_keys: key.shapes, normal, count: rows.count,
+            return Some(BodyContactObservation {
+                completed_frame, serial: self.serial, bodies:[body,other.id],
+                shape_keys: [key.shapes[side],key.shapes[1-side]], normal, count: rows.count,
                 points: entry.points, impulses: entry.state.normal_impulses,
             });
         }
@@ -245,6 +266,7 @@ impl Contacts {
             callback_admission: None,
             geometry: Default::default(),
             triggers: Default::default(),
+            started_impulses: Vec::new(),
             validation_commands: Vec::new(),
             validation_cursor: 0,
             broadphase_triggers: Default::default(),
@@ -384,6 +406,26 @@ impl Contacts {
         self.retired.clear();
         self.retired_cursor = 0;
         Ok(())
+    }
+    /// A retained Jacobian stays valid until the accepted frame has delivered
+    /// its impulse notifications. Only transitions with a live recipient enter
+    /// the list; sustained resting contacts have no per-frame publication.
+    pub(crate) fn started_impulse(&self, index: usize) -> Option<SolvedContact> {
+        let key = *self.started_impulses.get(index)?;
+        let entry = self.manifolds.get(&key).expect("accepted impulse manifold");
+        Some(SolvedContact {
+            bodies: key.bodies,
+            shape_keys: key.shapes,
+            material_ids: entry.material_ids,
+            normal: entry.normal,
+            points: entry.points,
+            impulses: entry.state.normal_impulses,
+            count: entry.correspondence.count,
+            event_kind: 1,
+        })
+    }
+    pub(crate) fn finish_impulse_delivery(&mut self) {
+        self.started_impulses.clear();
     }
     pub(crate) fn dispatch_prepared(
         &mut self,
@@ -701,6 +743,7 @@ impl<G: ContactGeometry, E: PublicationEvents + BodyCreationCallbacks> Simulatio
                         callback_state: Default::default(),
                         context_flags,
                         event_kind: if patch.new_manifold { 1 } else { 2 },
+                        reset_history: false,
                         response,
                         separation: patch.separation,
                         validation: None,
@@ -737,10 +780,14 @@ impl<G: ContactGeometry, E: PublicationEvents + BodyCreationCallbacks> Simulatio
                     {
                         return Err("contact candidate storage does not preserve source IDs".into());
                     }
+                    let first_in_batch = entry.seen != serial;
+                    let reset_history = patch.new_manifold || entry.correspondence.faces != Some(patch.faces);
+                    entry.reset_history = reset_history || (!first_in_batch && entry.reset_history);
                     let order = entry.correspondence.update(
                         patch.faces,
                         patch.selected,
                         projected,
+                        |id| patch.candidates[usize::from(id)].distance,
                         minimum_body_radius,
                         &mut entry.cache,
                     )?;
@@ -748,7 +795,6 @@ impl<G: ContactGeometry, E: PublicationEvents + BodyCreationCallbacks> Simulatio
                     entry.material_ids = patch.material_ids;
                     // A host error may resume this pair before callbacks/solve.
                     // Preserve its already-produced created event in that batch.
-                    let first_in_batch = entry.seen != serial;
                     if first_in_batch {
                         entry.event_kind = if patch.new_manifold { 1 } else { 2 };
                     }
@@ -872,27 +918,22 @@ impl<G: ContactGeometry, E: PublicationEvents + BodyCreationCallbacks> Simulatio
                     .ok_or("prepared contact motion retired")
             });
             let motions = [motions[0]?, motions[1]?];
-            let disabled_stream = entry.callback_state.modifier_flags & 0x200 != 0;
-            entry.solvers = bodies.map(|body| {
-                if body.motion_id == 0 {
-                    return None;
+            for (side, (body, motion)) in bodies.into_iter().zip(motions).enumerate() {
+                // c583a0 writes solver slot zero for the inactive sentinel
+                // independently of the stream type. A deliberately frozen
+                // body still supplies the actual contact geometry and motion.
+                if body.motion_id == 0 || motion.solver_id == 0x7fff_ffff {
+                    entry.solvers[side] = None;
+                    continue;
                 }
                 let index = self.motion_to_solver[body.motion_id as usize];
-                //c583a0 maps a sleeping motion's7fffffff solverId to the
-                //static slot for a trigger stream; no artificial wake is needed.
-                if disabled_stream && index == usize::MAX {
-                    None
-                } else {
-                    Some(index)
+                if index == usize::MAX {
+                    return Err(format!(
+                        "contact body {:#x} motion {} solver {} missing from active roster; flags={:#x}",
+                        body.id, body.motion_id, motion.solver_id, body.flags
+                    ));
                 }
-            });
-            if entry
-                .solvers
-                .iter()
-                .flatten()
-                .any(|&slot| slot == usize::MAX)
-            {
-                return Err("contact motion missing from active solver roster".into());
+                entry.solvers[side] = Some(index);
             }
             let material = entry.material_ids.map(|id| {
                 world
@@ -942,6 +983,7 @@ impl<G: ContactGeometry, E: PublicationEvents + BodyCreationCallbacks> Simulatio
                     normal: entry.normal,
                     points: &entry.points[..entry.correspondence.count as usize],
                     step,
+                    reset_history: entry.reset_history,
                     base_friction: coefficients.base_friction(),
                     friction_delta: coefficients.friction_delta(),
                     immediate_friction: entry.callback_state.cache_flags & 0x2000 != 0,
@@ -1018,6 +1060,24 @@ impl<G: ContactGeometry, E: PublicationEvents + BodyCreationCallbacks> Simulatio
                 .map(|slot| slot.map_or(zero, |i| velocities[i]));
             let (mut a, mut b) = (a, b);
             let result = rows.solve(&mut entry.state, &mut a, &mut b, phase.flags & 2 != 0);
+            // cf1a10: CONTACT_IMPULSE STARTED is an edge of the actual
+            // solved normal impulses on a type-zero stream. Its cache bit
+            // persists between steps. 8527e0 selects recipient body flag 0x80.
+            if phase.flags & 2 != 0
+                && rows.stream_type == 0
+                && entry.callback_state.modifier_flags & 0x80 != 0
+            {
+                let positive = entry.state.normal_impulses[..usize::from(rows.count)]
+                    .iter()
+                    .any(|&impulse| impulse > 0.);
+                let flags = &mut entry.callback_state.contact_flags;
+                if positive && *flags & 1 == 0 {
+                    *flags = (*flags | 1) & !6;
+                    self.started_impulses.push(*key);
+                } else if !positive {
+                    *flags &= !1;
+                }
+            }
             // c54fc9 invokes cf1fe0 once for each final phase, including the
             // optional post-pass. Preserve each validation packet in order.
             if phase.flags & 2 != 0

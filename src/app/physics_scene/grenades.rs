@@ -242,6 +242,17 @@ impl PhysicsScene {
             Err(error)=>format!("Grenade {handle:?} {error}"),
         }
     }
+    ///Opt-in action observer: the actual synchronous call cursor, native
+    ///remove-on-FX-end predicate and real one-shot completion receipt.
+    ///No ticket/source lease or history is retained by this observation.
+    pub(in crate::app) fn debug_grenade_tail(&self,
+        live: &LiveEntities, id: EntityId) -> Result<Option<(Option<u8>, bool, Option<bool>)>, String> {
+        let Some(checked) = self.grenade_component(live, id)? else { return Ok(None) };
+        let Some(resources) = self.grenade_resources.get(&self.grenade_key(checked.handle)?) else { return Ok(None) };
+        Ok(Some((resources.exploding.as_ref().map(|call| call.phase),
+            resources.remove_after_explosion,
+            resources.explosion.as_ref().map(super::super::usable_effects::effect_completed))))
+    }
     pub(super) fn initialize_grenade(
         &mut self,
         handle: ComponentHandle,
@@ -257,7 +268,7 @@ impl PhysicsScene {
         //491180 caches Pickable_Simple (DAT1439c5a30), not Throwable.
         let pickable = self.entities[index]
             .components
-            .find_component([self.classes[6]; 2], [0, 0], |h| {
+            .find_component(self.pickable_range(), [0, 0], |h| {
                 Ok(ComponentLookupState {
                     flags: self.owner(h)?.flags,
                     start_phases: self
@@ -1073,7 +1084,7 @@ impl PhysicsScene {
                 0 => self.stop_grenade_fx(world, handle)?,
                 1 => {
                     if let Some(pickable) = self.entities[index].components.find_component(
-                        [self.classes[6]; 2],
+                        self.pickable_range(),
                         [0x28, 0],
                         |h| {
                             Ok(ComponentLookupState {
@@ -1424,9 +1435,7 @@ impl PhysicsScene {
         else {
             return Ok(());
         };
-        let component = self
-            .pickables
-            .get(checked.handle.slot)
+        let component = self.pickable(checked.handle)
             .ok_or("Grenade Pickable cache is stale")?;
         if component.owner.generation != checked.generation {
             return Err("Grenade Pickable generation differs".into());
@@ -1513,17 +1522,17 @@ fn run(world: &mut World, advance: bool, after_actors:bool) -> Result<(), String
                     //Dynamic SearchSpot's update_mask1 is actual stage0;
                     //its accepted messages pump before stage1 Timers.
                     1=>scene.update_dynamic_search_spots(world,&live)?,
-                    2=>super::super::entity_messages::finish_borrowed(world,&mut scene,&live,&mut events)?,
+                    2=>super::super::entity_messages::finish_borrowed(world,&mut scene,&mut live,&mut events)?,
                     3=>scene.update_ai_timers(world,&live,&mut events)?,
-                    4=>super::super::entity_messages::finish_borrowed(world,&mut scene,&live,&mut events)?,
+                    4=>super::super::entity_messages::finish_borrowed(world,&mut scene,&mut live,&mut events)?,
                     5=>{
                         scene.finish_ai_cues(world,&mut live,&mut events,true)?;
                         scene.advance_grenades(world,&mut live,&mut events)?;
                         scene.update_ai_danger_sources(&live)?;
                     }
-                    6=>super::super::entity_messages::finish_borrowed(world,&mut scene,&live,&mut events)?,
+                    6=>super::super::entity_messages::finish_borrowed(world,&mut scene,&mut live,&mut events)?,
                     7=>scene.update_crew_decisions(world,&mut events)?,
-                    8=>super::super::entity_messages::finish_borrowed(world,&mut scene,&live,&mut events)?,
+                    8=>super::super::entity_messages::finish_borrowed(world,&mut scene,&mut live,&mut events)?,
                     9=>return Ok(()),
                     _=>return Err("AI stage retry position invalid".into()),
                 }

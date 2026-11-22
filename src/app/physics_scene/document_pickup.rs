@@ -4,7 +4,7 @@ use crate::gameplay::{entity_lifetime::{EntityId, LiveEntities}, pickable_compon
 
 impl PhysicsScene {
     pub(super) fn document_pickable(&self, live: &LiveEntities, reference: CheckedComponent) -> Result<(usize, EntityId), String> {
-        if reference.handle.class_id != self.classes[6] { return Err("pickup is not PickableSimple".into()); }
+        if !self.is_pickable_class(reference.handle.class_id) { return Err("pickup is not PickableSimple".into()); }
         let owner = self.owner(reference.handle)?;
         if owner.generation != reference.generation || owner.flags & 0xf != 0xa {
             return Err("document Pickable is stale or stopped".into());
@@ -18,7 +18,17 @@ impl PhysicsScene {
     }
 
     pub(super) fn document_rigid(&self, index: usize) -> Result<Option<ComponentHandle>, String> {
-        self.entities[index].components.find_component(self.rigid_class_range()?, [0x20,0], |handle| {
+        self.document_rigid_with_policy(index, [0x20, 0])
+    }
+
+    ///Construction admission precedes shared Initialize. Query actual linked
+    ///membership with877720 policy0; runtime callers retain policy1 above.
+    pub(super) fn document_rigid_for_construction(&self, index: usize) -> Result<Option<ComponentHandle>, String> {
+        self.document_rigid_with_policy(index, [0, 0])
+    }
+
+    fn document_rigid_with_policy(&self, index: usize, masks: [u32; 2]) -> Result<Option<ComponentHandle>, String> {
+        self.entities[index].components.find_component(self.rigid_class_range()?, masks, |handle| {
             Ok(crate::gameplay::component_state::entity_lookup::ComponentLookupState {
                 flags: self.owner(handle)?.flags,
                 start_phases: self.declarations.get(&handle.packed()).map(|declaration| declaration.scheduling.start_phases),
@@ -30,13 +40,16 @@ impl PhysicsScene {
         sources: &super::super::shadow_updates::ModelShadowSources,
         placements: &super::super::RenderSourcePlacements) -> Result<(),String> {
         let (index,id) = self.document_pickable(live,reference)?;
-        let item = self.pickables.get(reference.handle.slot).and_then(|component| component.item.as_ref())
+        let item = self.pickable(reference.handle).and_then(|component| component.item.as_ref())
             .ok_or("document item declaration absent")?;
         if !matches!(item.item_type(), "TYPE_NOTE_DOCUMENT" | "12" | "TYPE_BOOK" | "25" | "TYPE_INTERACTIVE_MAP" | "24") {
             return Err("styled portable item requires actual item-specific targeting callbacks".into());
         }
         self.validate_document_hierarchy(live, index)?;
-        if !live.children(id)?.is_empty() { return Err("portable document descendants require their actual hide virtuals".into()); }
+        let attached = live.children(id)?;
+        if !attached.is_empty() && !self.loot_contains_only_recoverable_attachments(index, attached)? {
+            return Err("portable document descendants require their actual hide virtuals".into());
+        }
         let entity = &self.entities[index];
         let metadata = self.types.classes().metadata(entity.class).ok_or("document entity class absent")?;
         if !matches!(self.types.classes().name_text(metadata.name), Some(b"idEntity" | b"arkPickup")) {
@@ -72,7 +85,7 @@ impl PhysicsScene {
             // the body type/filter. Repeated pending callbacks see null parent.
             if *step == 0 {
                 if live.parent(self.entities[index].shared)?.is_some() {
-                    self.pickables.get_mut(reference.handle.slot).ok_or("bound Pickable absent")?.pickup_parent=live.parent(self.entities[index].shared)?;
+                    self.pickable_mut(reference.handle).ok_or("bound Pickable absent")?.pickup_parent=live.parent(self.entities[index].shared)?;
                     // 8762d0 clears d0 bit7, then727450(null)/727880 restores
                     // the live movement interface to type2 before parent links
                     // disappear. The same mode cursor resumes a failed change.
@@ -83,7 +96,7 @@ impl PhysicsScene {
                             let shared = self.world.clone();
                             let mut guard = shared.write().map_err(|_| "level physics query owner is poisoned")?;
                             let world = &mut *guard;
-                            scene_publication_events!(self, &mut registry, events);
+                            scene_publication_events!(self, &mut registry, events, &mut *events);
                             world.storage.dynamic_single_body(&mut world.geometry, &mut events, body)?;
                         }
                     }
@@ -96,19 +109,19 @@ impl PhysicsScene {
                 let mut guard = shared.write().map_err(|_| "level physics query owner is poisoned")?;
                 let world = &mut *guard;
                 if *step == 0 {
-                    { scene_publication_events!(self, &mut registry, events);
+                    { scene_publication_events!(self, &mut registry, events, &mut *events);
                       world.storage.keyframe_single_body(&mut world.geometry,&mut events,body)?; }
                     *step = 1;
                 }
                 let filter = world.storage.bodies.get(body).ok_or("document body retired")?.filter_info & 0x0820_001f;
                 if *step == 1 {
-                    { scene_publication_events!(self, &mut registry, events);
+                    { scene_publication_events!(self, &mut registry, events, &mut *events);
                       world.storage.set_body_filter(&mut world.geometry,&mut events,body,filter)?; }
                     *step = 2;
                 }
                 self.entity_flags_d4[index] |= 4;
                 if *step == 2 {
-                    { scene_publication_events!(self, &mut registry, events);
+                    { scene_publication_events!(self, &mut registry, events, &mut *events);
                       world.storage.set_body_velocity(&mut world.geometry,&mut events,body,[0.;4],[0.;4],0)?; }
                     *step = 3;
                 }
@@ -116,13 +129,13 @@ impl PhysicsScene {
             }
             if *step >= 5 { return Ok(None); }
             if *step == 3 {
-                let component = self.pickables.get_mut(reference.handle.slot).ok_or("document Pickable retired")?;
+                let component = self.pickable_mut(reference.handle).ok_or("document Pickable retired")?;
                 component.interaction_flags = (component.interaction_flags & !4) | 2;
                 registry.resume_update_flags(reference.handle,&mut component.owner.flags)?;
                 *step = 4;
             }
             registry.drain_update_changes(&mut super::interaction_components::Startup{world:None,scene:self,live,events})?;
-            let sound = self.pickables.get(reference.handle.slot).ok_or("document Pickable retired")?.definition.begin_pickup_sound.clone();
+            let sound = self.pickable(reference.handle).ok_or("document Pickable retired")?.definition.begin_pickup_sound.clone();
             *step = 5;
             Ok(sound)
         })();
@@ -130,11 +143,13 @@ impl PhysicsScene {
         result
     }
 
-    pub(in crate::app) fn finish_document_pickup(&mut self, live: &LiveEntities, reference: CheckedComponent,
+    pub(in crate::app) fn finish_document_pickup(&mut self, live: &mut LiveEntities,
+        events: &mut crate::gameplay::entity_events::EntityEvents, reference: CheckedComponent,
         sources: &mut super::super::shadow_updates::ModelShadowSources,
         placements: &super::super::RenderSourcePlacements,
         hidden: &mut super::super::interaction_focus::RetiredPlacements) -> Result<(),String> {
-        let (index,_) = self.document_pickable(live,reference)?;
+        let (index, owner) = self.document_pickable(live,reference)?;
+        self.release_collected_loot(live, owner, events)?;
         // Resources, canonical body and geometry remain until real Deinitialize.
         self.entities[index].entity_flags |= 1;
         let name = &self.entities[index].name;
@@ -145,7 +160,7 @@ impl PhysicsScene {
             }
         }
         self.entities[index].entity_flags |= 2;
-        let component = self.pickables.get_mut(reference.handle.slot).ok_or("document Pickable retired")?;
+        let component = self.pickable_mut(reference.handle).ok_or("document Pickable retired")?;
         component.interaction_flags = (component.interaction_flags & !2) | 8;
         self.entity_flags_d4[index] |= 4;
         Ok(())

@@ -83,6 +83,10 @@ impl Placement {
 /// No repeated metadata decode, frame allocation or I/O occurs here.
 pub(super) fn prepare_audio(world: &mut World) -> Result<(), String> {
     if !world.get_resource::<UsableAnimations>().is_some_and(|owner| owner.audio_pending) { return Ok(()); }
+    if world.get_resource::<super::interactions::Interactions>()
+        .is_none_or(|owner| owner.acquisitions_closed.load(Ordering::Acquire)) {
+        return Ok(());
+    }
     world.resource_scope(|world, mut owner: Mut<UsableAnimations>| {
         let mut pending = false;
         for (&index, slot) in &mut owner.placements {
@@ -256,10 +260,14 @@ pub(super) fn advance(
     machinery: Option<Res<super::machinery::AmbientMachinery>>,
     mut joint_frames: Option<ResMut<super::joint_frames::JointFrames>>,
     live: Option<Res<crate::gameplay::entity_lifetime::LiveEntities>>,
+    mut physics_scene: Option<ResMut<super::physics_scene::PhysicsScene>>,
     mut events: Option<ResMut<crate::gameplay::entity_events::EntityEvents>>,
     mut exit: MessageWriter<bevy::app::AppExit>,
 ) {
     let Some(mut interactions) = interactions else { return };
+    // Once the level closes admission, retire_level_acquisitions exclusively
+    // drains pending loads. A cancelled read is expected during that drain.
+    if interactions.acquisitions_closed.load(Ordering::Acquire) { return; }
     if !owner.initialized {
         let physics = machinery.as_ref().map(|m| m.physics_placements()).unwrap_or_default();
         let shadow_sources: HashMap<_, _> = sources.0.iter().enumerate().map(|(index, source)| (source.placement, index)).collect();
@@ -301,6 +309,7 @@ pub(super) fn advance(
         if let Some(asset) = owner.lookup.get(&key).and_then(Weak::upgrade) {
             let slot = owner.placements.get_mut(&index).unwrap();
             slot.node = Some(asset.instantiate());
+            slot.initialized = false;
             slot.asset = Some(asset);
             let pending = !slot.audio_ready;
             owner.audio_pending |= pending;
@@ -326,6 +335,7 @@ pub(super) fn advance(
                     let matches = if interactions.catalog.has_overlays() { key == format!("{}#{index}", slot.model) } else { key == slot.model };
                     if interactions.actors[slot.actor].started && slot.requested && slot.asset.is_none() && matches {
                         slot.node = Some(asset.instantiate());
+                        slot.initialized = false;
                         slot.asset = Some(asset.clone());
                         owner.audio_pending |= !slot.audio_ready;
                     }
@@ -427,6 +437,13 @@ pub(super) fn advance(
                 };
                 matrices
             };
+            if let Some(scene) = physics_scene.as_deref_mut() {
+                if let Err(error) = scene.publish_animated_collision(index, &matrices) {
+                    bevy::log::error!("Usable animation collision publication: {error}");
+                    exit.write(bevy::app::AppExit::error());
+                    return;
+                }
+            }
             if slot.physics_owned {
                 slot.animation_pose = Some(matrices);
             } else {
@@ -458,21 +475,38 @@ pub(super) fn advance(
     if !advanced { return; }
     for (actor, is_playing) in playing.iter().copied().enumerate().filter_map(|(index, playing)| playing.map(|value| (index, value))) {
         let change = {
-            let Some(state) = interactions.actors[actor].state.as_mut() else { continue };
+            let actor_state=&mut interactions.actors[actor];
+            let Some(state) = actor_state.state.as_mut() else { continue };
             let change = state.tick(dt, is_playing);
+            let notification=change.stage_notification;
             let animation = change.animation;
             let stop_effect = change.stop_effect;
             let path = change.start_effect.map(str::to_owned);
-            super::interactions::PendingChange { actor, animation, stop_effect,
+            let stage=notification.map(|started|(state.state,started,actor_state.last_instigator));
+            if notification==Some(false){actor_state.last_instigator=None;}
+            super::interactions::PendingChange { actor, stage, animation, stop_effect,
                 start_effect: path.as_deref().map(|path| super::interactions::effect_spawn(state, path)) }
         };
-        if change.animation.is_some() || change.stop_effect || change.start_effect.is_some() {
+        if change.animation.is_some() || change.stop_effect || change.start_effect.is_some() || change.stage.is_some() {
             interactions.pending.push(change);
         }
     }
     // A stationary pose lives in the published palette; the source rig and
     // clips need not remain resident solely because the actor once moved.
+    let pre_clock=if advanced{clock.clock().ok()}else{None};
     for (&index, slot) in &mut owner.placements {
+        //540e20 admits the same PRE walk even for an unchanged held pose.
+        //Reuse this existing owner traversal; no second placement scan.
+        if interactions.actors[slot.actor].started&&slot.initialized{
+            if let (Some(scene),Some(live),Some(clock))=(physics_scene.as_deref_mut(),live.as_deref(),pre_clock){
+                if let Some(id)=live.find(&interactions.actors[slot.actor].entity){
+                    if let Err(error)=scene.request_placed_animation_update(id,clock){
+                        bevy::log::error!("Usable bound PRE admission: {error}");
+                        exit.write(bevy::app::AppExit::error());return;
+                    }
+                }
+            }
+        }
         let scene_active = machinery.as_deref().is_some_and(|m| m.scene_layer_active(index));
         let visible = slot.source_index.and_then(|source| sources.0.get(source))
             .is_some_and(|source| queue.instances.get(source.instances.clone()).is_some_and(|instances| instances.iter().any(|i| i.visible)));
@@ -483,9 +517,10 @@ pub(super) fn advance(
             slot.animation_pose = None;
             slot.local_pose = None;
             slot.requested = false;
-            // A later acquisition creates a fresh node. Reapply the current
-            // authored idle state instead of leaving that node at its rest pose.
-            slot.initialized = false;
+            //The placed pose remains initialized in the published skin and
+            //JointFrames. Resetting this flag here makes invisible settled
+            //actors reacquire their assets every frame as an initial demand.
+            //Actual fresh node acquisition above resets it before sampling.
         }
     }
 }
@@ -625,8 +660,8 @@ pub(super) fn write_diagnostics(world:&World,eye:[f32;3],report:&mut String) {
     for (_,distance,index) in nearest.into_iter().take(8) {
         let slot=&owner.placements[&index];
         let actor=&interactions.actors[slot.actor];
-        let _=writeln!(report,"  entity={} placement={index} distance={} started={} declared_initial={} current_state={:?} transitioning={:?} model={} requested={} failed={} initialized={} asset={} node={} command={:?} audio_ready={} physics_owned={} prepared_pose={} animation_pose={} local_pose={} source_index={:?}",
-            actor.entity,distance.sqrt(),actor.started,actor.definition.initial_step,actor.state.as_ref().map(|state|state.state),actor.state.as_ref().map(|state|state.transitioning()),
+        let _=writeln!(report,"  entity={} placement={index} distance={} started={} enabled={} declared_initial={} current_state={:?} transitioning={:?} model={} requested={} failed={} initialized={} asset={} node={} command={:?} audio_ready={} physics_owned={} prepared_pose={} animation_pose={} local_pose={} source_index={:?}",
+            actor.entity,distance.sqrt(),actor.started,actor.enabled,actor.definition.initial_step,actor.state.as_ref().map(|state|state.state),actor.state.as_ref().map(|state|state.transitioning()),
             slot.model,slot.requested,slot.failed,slot.initialized,slot.asset.is_some(),slot.node.is_some(),slot.command,slot.audio_ready,slot.physics_owned,
             slot.prepared_pose.is_some(),slot.animation_pose.is_some(),slot.local_pose.is_some(),slot.source_index);
         let _=writeln!(report,"    current_clip={:?} input_playing={:?} settled={:?} initial_command={:?} frame={:?}",
@@ -640,5 +675,25 @@ pub(super) fn write_diagnostics(world:&World,eye:[f32;3],report:&mut String) {
                 Some(Ok(skin))=>{let _=writeln!(report,"    published_skin palette={:?} matrices={} pose_hash={:016x} first_matrix={:?} instances={:?}",skin.palette.id(),skin.matrices.len(),super::diagnostics::pose_fingerprint(&skin.matrices),skin.matrices.first(),source.instances);},
             }
         }
+    }
+}
+
+///Named fixture observation only, called from the existing F8 owner dump.
+///It borrows the actual retained command/skin; no resampling or acquisition.
+pub(in crate::app) fn write_named_diagnostics(world:&World,name:&str,report:&mut String){
+    use std::fmt::Write;
+    let Some(interactions)=world.get_resource::<super::interactions::Interactions>() else{return;};
+    let Some(&actor)=interactions.actor_by_entity.get(name) else{return;};
+    let state=&interactions.actors[actor];
+    let _=writeln!(report,"  usable_state name={name} started={} enabled={} declared_initial={} current={:?} transitioning={:?} instigator={:?}",state.started,state.enabled,state.definition.initial_step,state.state.as_ref().map(|s|s.state),state.state.as_ref().map(|s|s.transitioning()),state.last_instigator);
+    let Some(owner)=world.get_resource::<UsableAnimations>() else{return;};
+    let Some((&placement,slot))=owner.placements.iter().find(|(_,slot)|slot.actor==actor) else{return;};
+    let _=writeln!(report,"    actual_animation placement={placement} asset={} initialized={} command={:?} clip={:?} playing={:?} settled={:?}",slot.asset.is_some(),slot.initialized,slot.command,slot.node.as_ref().and_then(|node|node.current_clip()),slot.node.as_ref().map(|node|node.input_playing()),slot.node.as_ref().map(|node|node.is_settled()));
+    let Some(source)=slot.source_index.and_then(|index|world.get_resource::<super::shadow_updates::ModelShadowSources>().and_then(|sources|sources.0.get(index))) else{return;};
+    if let Some(Ok(skin))=&source.skinning{
+        let _=writeln!(report,"    actual_published_palette matrices={} hash={:016x} first16={:?}",skin.matrices.len(),super::diagnostics::pose_fingerprint(&skin.matrices),&skin.matrices[..skin.matrices.len().min(16)]);
+    }
+    if let Some(asset)=&slot.asset{
+        let _=writeln!(report,"    actual_skeleton first16={:?}",&asset.rig.skeleton.joint_names[..asset.rig.skeleton.joint_names.len().min(16)]);
     }
 }

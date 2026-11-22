@@ -29,10 +29,13 @@ impl PhysicsScene {
         result
     }
     pub(in crate::app) fn bind_animation_effect(&mut self,live:&mut LiveEntities,events:&mut EntityEvents,
-        id:EntityId,parent:EntityId,pose:super::throwable::BindingPose,joint_world:Option<crate::gameplay::reference_frame::ReferenceFrame>,registry:&mut ComponentRegistry)->Result<(),String>{
+        id:EntityId,parent:EntityId,mut pose:super::throwable::BindingPose,joint_world:Option<crate::gameplay::reference_frame::ReferenceFrame>,registry:&mut ComponentRegistry)->Result<(),String>{
         let &index=self.shared_indices.get(&id).ok_or("animation FX source header absent")?;
         //64bc20 sets this actual constructor field before875e80/4903b0.
         self.entity_flags_d4[index]|=0x10;
+        let parent_index=*self.shared_indices.get(&parent).ok_or("animation FX parent header absent")?;
+        let root=joint_world.unwrap_or(self.entities[parent_index].frame.pose);
+        pose.initial_pose=Some(crate::gameplay::reference_frame::bind(root,pose.offset,pose.orientation));
         if pose.joint>=0 {
             let parent_index=*self.shared_indices.get(&parent).ok_or("animation FX parent header absent")?;
             let parent_frame=self.entities[parent_index].frame.pose;
@@ -590,6 +593,12 @@ impl PhysicsScene {
                 )?;
                 let immediate = declaration.scheduling.starts_on_spawn();
                 let handle = match &component.kind {
+                    Kind::WhaleOilTank(source)=>{
+                        let pusher=source.pusher.as_deref().map(|path|definition.startup_children.iter()
+                            .find(|child|child.entity.eq_ignore_ascii_case(path)).cloned()
+                            .ok_or("WhaleOilTank pusher source was not prepared")).transpose()?;
+                        self.create_whale_oil_tank(index,source.clone(),pusher,&declaration,&mut registry,immediate)?
+                    }
                     Kind::Openable(source)=>{
                         let child=definition.startup_children.iter().find(|child|child.entity.eq_ignore_ascii_case(&source.animated_part))
                             .cloned().ok_or("Openable animated child source was not prepared")?;
@@ -597,6 +606,12 @@ impl PhysicsScene {
                     }
                     Kind::Retargeting=>self.create_retargeting(index,&declaration,&mut registry,immediate)?,
                     Kind::Fx(source)=>self.create_fx_component(index,source.clone(),&declaration,&mut registry,immediate)?,
+                    Kind::Constraint(source) => {
+                        if !source.passive_rows_supported() {
+                            return Err("runtime constraint requires its actual motor/atom-row provider".into());
+                        }
+                        self.create_constraint_component(index,source.clone(),&declaration,&mut registry,immediate)?
+                    },
                     Kind::AISmartSpot(definition)=>self.create_smart_object(index,definition.clone(),&declaration,&mut registry,immediate)?,
                     Kind::FlashSurface(definition)=>self.create_flash_surface(index,definition.clone(),&declaration,&mut registry,immediate)?,
                     Kind::GrenadeCooking(definition)=>self.create_cooking_surface(index,definition.clone(),&declaration,&mut registry,immediate)?,
@@ -767,7 +782,7 @@ impl PhysicsScene {
                     }
                     Kind::Pickable(value) => ComponentFactory {
                         declaration: &declaration,
-                        pool: &mut self.pickables,
+                        pool: if value.charm.is_some() { &mut self.charm_pickables } else { &mut self.pickables },
                         registry: &mut registry,
                         grow_one_at_a_time: false,
                     }
@@ -851,12 +866,11 @@ impl PhysicsScene {
                     )?;
                     created_rigid = true;
                 }
-                if handle.class_id == self.classes[6] {
-                    self.pickables
-                        .get_mut(handle.slot)
+                if self.is_pickable_class(handle.class_id) {
+                    self.pickable_mut(handle)
                         .ok_or("runtime Pickable payload disappeared")?
                         .item = items.get(&component_index).cloned();
-                    let generation = self.pickables.get(handle.slot).unwrap().owner.generation;
+                    let generation = self.pickable(handle).unwrap().owner.generation;
                     self.readable_components.insert(
                         self.entities[index].name.clone(),
                         crate::gameplay::pickable_component::CheckedComponent {

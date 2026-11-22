@@ -12,7 +12,7 @@ use bevy::{
         },
     },
 };
-use std::sync::Arc;
+use std::{collections::HashMap, sync::Arc};
 
 /// Discrete material/pipeline receipts, independent of the verbose FX trace.
 pub(crate) fn trace_pipelines() -> bool {
@@ -37,6 +37,7 @@ pub struct ProjectedDecalProxy {
     pub program: Arc<DecalProgram>,
     pub layout: u32,
     pub mesh: AssetId<Mesh>,
+    pub skinned: bool,
 }
 impl bevy::render::sync_component::SyncComponent for ProjectedDecalProxy {
     type Target = Self;
@@ -141,6 +142,7 @@ pub struct DecalScene {
 pub(crate) struct ProxyReadinessBatch {
     pub generation: u64,
     pub proxies: Arc<Vec<Entity>>,
+    pub alpha: Arc<HashMap<Entity, Arc<super::alpha_depth_scene::AlphaSurface>>>,
     pub completed: Arc<std::sync::atomic::AtomicU64>,
     pub failed: Arc<std::sync::atomic::AtomicU64>,
 }
@@ -188,13 +190,14 @@ fn acknowledge_dynamic_proxies(
     request: Res<DynamicProxyReadiness>,
     specialized: Res<bevy::pbr::SpecializedMaterialPipelineCache>,
     pipelines: Res<PipelineCache>,
+    mut alpha: ResMut<super::alpha_depth_scene::AlphaGpu>,
     water: Res<super::water_scene::WaterSceneFrame>,
-    view: bevy::render::renderer::ViewQuery<(&bevy::render::sync_world::MainEntity, &bevy::render::view::ExtractedView, Option<&bevy::render::view::RenderVisibleEntities>, Option<&bevy::camera::visibility::RenderLayers>)>,
+    view: bevy::render::renderer::ViewQuery<(&bevy::render::sync_world::MainEntity, &bevy::render::view::ExtractedView, Option<&bevy::render::view::RenderVisibleEntities>, Option<&bevy::camera::visibility::RenderLayers>, &bevy::render::view::ViewTarget, &bevy::render::view::ViewDepthTexture)>,
     observation: ProxyAdmissionInputs,
     mut last_observation: Local<Option<String>>,
 ) {
     use std::sync::atomic::Ordering;
-    let (camera, view, visible, camera_layers) = view.into_inner();
+    let (camera, view, visible, camera_layers, target, depth) = view.into_inner();
     if super::world_effects::trace_lifecycle() {
         // Observe the actual render-world cache, without changing its gates,
         // specializing another pipeline, or manufacturing a proxy/binding.
@@ -237,7 +240,7 @@ fn acknowledge_dynamic_proxies(
                 let current = pending.map(|pending| pending.current_frame.iter().filter(|(_, candidate)| *candidate == main).copied().collect::<Vec<_>>());
                 let draw = observation.draws.entities.get(&main).map(|draw| match draw {
                     bevy::pbr::DirectInstanceDraw::Instances { first, count } => format!("instances:first={first},count={count}"),
-                    bevy::pbr::DirectInstanceDraw::Meshes(meshes) => format!("meshes:{}", meshes.len()),
+                    bevy::pbr::DirectInstanceDraw::Meshes { draws, .. } => format!("meshes:{}", draws.len()),
                 });
                 snapshot.push_str(&format!(" main_observation={:?} render_mapping={mapped:?} mesh_instance={} mesh_id={:?} gpu_mesh={} mesh_layers={:?} material_instance={:?} prepared_material={} base_specialize={} cpu_visible={cpu_visible:?} gpu_visible={gpu_visible:?} added={added} removed={removed} dirty_changed={} dirty_removed={} pending_prev={prev:?} pending_current={current:?} direct_draw={draw:?}",
                     cpu.map(|cpu| &cpu.main), mesh.is_some(), mesh.as_ref().map(|mesh| mesh.mesh_asset_id()),
@@ -274,10 +277,8 @@ fn acknowledge_dynamic_proxies(
         if batch.generation == 0 || batch.completed.load(Ordering::Acquire) == batch.generation
             || batch.failed.load(Ordering::Acquire) == batch.generation { continue; }
         let mut failed = false;
-        let ready = batch.proxies.iter().all(|entity| {
-            let main = bevy::render::sync_world::MainEntity::from(*entity);
-            let Some(id) = view_pipelines.get(&main) else { return false };
-            match pipelines.get_render_pipeline_state(*id) {
+        let mut pipeline_ready = |id| {
+            match pipelines.get_render_pipeline_state(id) {
                 CachedPipelineState::Ok(_) => return true,
                 CachedPipelineState::Err(bevy::shader::ShaderCacheError::ProcessShaderError(_))
                 | CachedPipelineState::Err(bevy::shader::ShaderCacheError::CreateShaderModule(_)) => {
@@ -287,7 +288,30 @@ fn acknowledge_dynamic_proxies(
                 _ => {}
             }
             false
-        });
+        };
+        let oit = !batch.alpha.is_empty()
+            && crate::platform::console::shared().read().cvars.int("r_OIT").unwrap_or(1) != 0;
+        let mut ready = true;
+        let mut alpha_error = false;
+        for &entity in batch.proxies.iter() {
+            let main = bevy::render::sync_world::MainEntity::from(entity);
+            let Some(&base) = view_pipelines.get(&main) else { ready = false; continue; };
+            if !pipeline_ready(base) { ready = false; continue; }
+            let Some(surface) = batch.alpha.get(&entity) else { continue; };
+            // Use the proxy's actual MAIN key and attachments. These
+            // derivatives must be ready before its source becomes usable.
+            match alpha.prepare_surface_pipelines(&pipelines, base, surface,
+                target.main_texture_format(), depth.texture.format(), oit) {
+                Ok(Some(ids)) => { for id in ids { ready &= pipeline_ready(id); } }
+                Ok(None) => ready = false,
+                Err(error) => {
+                    bevy::log::warn!("Runtime FX proxy Alpha pipelines for {base:?}: {error}");
+                    ready = false;
+                    alpha_error = true;
+                }
+            }
+        }
+        let failed = failed || alpha_error;
         if failed { batch.failed.store(batch.generation, Ordering::Release); }
         if ready {
             if trace_pipelines() && std::ptr::eq(batch, &request.decals) {
@@ -342,9 +366,6 @@ pub fn register(app: &mut App) {
         >::default())
         .add_plugins(bevy::render::extract_component::ExtractComponentPlugin::<
             ProjectedDecalProxy,
-        >::default())
-        .add_plugins(bevy::render::extract_component::ExtractComponentPlugin::<
-            bevy::pbr::DirectMeshSkin,
         >::default());
     if let Some(render) = app.get_sub_app_mut(bevy::render::RenderApp) {
         render.init_resource::<DecalGpu>().add_systems(
@@ -434,11 +455,11 @@ fn prepare(
             eprintln!("DECAL_LIFETIME skin_buffer_groups_retired={retired}");
         }
     }
-    for (entity, _) in &proxies {
+    for (entity, proxy) in &proxies {
         gpu.previous.push(*entity);
         draws
             .entities
-            .insert(*entity, bevy::pbr::DirectInstanceDraw::Meshes(Vec::new()));
+            .insert(*entity, bevy::pbr::DirectInstanceDraw::Meshes { draws: Vec::new(), skinned: proxy.skinned });
     }
     gpu.projections.get_mut().clear();
     gpu.receivers.get_mut().clear();
@@ -575,6 +596,10 @@ fn prepare(
                     {
                         continue;
                     }
+                    let skin_index = if proxy.skinned {
+                        let Some(index) = skins.skin_index(receiver.entity) else { continue; };
+                        index
+                    } else { 0 };
                     let first = gpu.remap.get().len() as u32;
                     for (projection, (_, _, decal)) in decals.iter().enumerate() {
                         if decal
@@ -615,7 +640,7 @@ fn prepare(
                                     UVec4::new(
                                         receiver.probe,
                                         vertices.range.start,
-                                        skins.skin_index(receiver.entity).unwrap_or(0),
+                                        skin_index,
                                         0,
                                     ),
                                 ));
@@ -648,7 +673,7 @@ fn prepare(
             }
             draws
                 .entities
-                .insert(*entity, bevy::pbr::DirectInstanceDraw::Meshes(packets));
+                .insert(*entity, bevy::pbr::DirectInstanceDraw::Meshes { draws: packets, skinned: proxy.skinned });
         }
         // bevy_backend: model-local contexts exceed the WORLD-only 8-bit
         // projection payload. Explicit u32 pairs preserve every row identity.
@@ -711,9 +736,9 @@ fn prepare(
     if let Err(error) = result {
         // Never leave partially prepared draws pointing at stale frame buffers.
         for entity in &gpu.previous {
-            draws
-                .entities
-                .insert(*entity, bevy::pbr::DirectInstanceDraw::Meshes(Vec::new()));
+            if let Some(bevy::pbr::DirectInstanceDraw::Meshes { draws, .. }) = draws.entities.get_mut(entity) {
+                draws.clear();
+            }
         }
         if reported.as_ref() != Some(&error) {
             warn!("Decal submission pending: {error}");

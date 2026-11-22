@@ -8,7 +8,7 @@ use crate::gameplay::{
     physics_actor::{
         ActorMotionBody, ActorUpdatePhase, ResolvedMotion,
         basic_body::BasicBody,
-        body_frame::body_origin_velocities,
+        body_frame::{body_origin_velocities, center_rotation_velocity},
         post_update::{BoundFrame, PostPhysicsWorld},
         pre_update::PrePhysicsWorld,
     },
@@ -62,6 +62,7 @@ struct RigidPostHost<'a> {
     pre: &'a ObjectUpdateTask<usize>,
     pre_frame: i32,
     commands: &'a crate::gameplay::physics_world::commands::PhysicsCommands,
+    motion_notifications: Vec<(ComponentHandle,u32)>,
 }
 impl RigidPostHost<'_> {
     fn basic_body(
@@ -230,7 +231,8 @@ impl RigidPostHost<'_> {
         let (component, body) = self.body(actors, actor)?;
         let body_id = body.id;
         let current = component.velocities;
-        self.publish_motion_data(actors, actor, body_id, current)
+        let pending=component.has_motion_request();
+        self.publish_motion_data(actors, actor, body_id, current,pending)
     }
 
     fn publish_component_motion(
@@ -240,8 +242,8 @@ impl RigidPostHost<'_> {
         family: usize,
         slot: u16,
     ) -> Result<(), String> {
-        let (body_id, current) = self.component_body_data(actors, actor, family, slot)?;
-        self.publish_motion_data(actors, actor, body_id, current)
+        let (body_id, current,pending) = self.component_body_data(actors, actor, family, slot)?;
+        self.publish_motion_data(actors, actor, body_id, current,pending)
     }
 
     fn publish_motion_data(
@@ -250,10 +252,12 @@ impl RigidPostHost<'_> {
         actor: usize,
         body_id: u32,
         current: crate::gameplay::collision_user_data::velocity::CollisionVelocities,
+        pending: bool,
     ) -> Result<(), String> {
         let entity = self.actor_entity(actors, actor)?;
-        if self.clock.entity_delta(self.entities[entity].timespace)
-            .ok_or("rigid timespace absent")? <= 0. {
+        let delta = self.clock.entity_delta(self.entities[entity].timespace)
+            .ok_or("rigid timespace absent")?;
+        if delta <= 0. {
             return Ok(());
         }
         let body = self.world.bodies.get(body_id).ok_or("rigid motion body generation stale")?;
@@ -276,13 +280,16 @@ impl RigidPostHost<'_> {
                 .ok_or("rigid motion absent")?
                 .pose
                 .center;
-            let values = body_origin_velocities(
-                com[..3].try_into().unwrap(),
+            //80b9e0 calls movement virtual190→8086a0: the finite COM
+            //offset chord for the accepted entity delta.80b7c0's inverse
+            //origin-velocity publication is a different operation.
+            let correction = center_rotation_velocity(
                 body.transform[3][..3].try_into().unwrap(),
-                motion.velocities[0],
+                com[..3].try_into().unwrap(),
                 angular[..3].try_into().unwrap(),
+                delta,
             );
-            linear[..3].copy_from_slice(&values[0]);
+            for i in 0..3 { linear[i] = motion.velocities[0][i] + correction[i]; }
         }
         if motion.valid[0] || motion.valid[1] || flags & 4 != 0 {
             if !motion.valid[0] && !motion.valid[1] {
@@ -297,6 +304,30 @@ impl RigidPostHost<'_> {
             crate::gameplay::collision_user_data::velocity::publish_velocities(
                 self, id, linear, angular, true,
             )?;
+        }
+        //80b9e0 always finishes with80b680, even without desired actor motion.
+        //The real149 packet overrides the ordinary desired-velocity command.
+        if !pending{return Ok(());}
+        let handle=CollisionUserData::decode(self.world.bodies.get(id)
+            .ok_or("pending motion body retired")?.user_data)?.component;
+        let family=self.rigid.iter().position(|(class,_)|*class==handle.class_id)
+            .ok_or("pending motion body has no rigid component owner")?;
+        let component=self.rigid[family].1.get(handle.slot).ok_or("pending motion component absent")?;
+        let identity=(handle,component.owner.generation);
+        let pending=component.pending_motion_request();
+        let notify=component.motion_notification_pending()||pending.is_some_and(|request|request.2);
+        if notify && !self.motion_notifications.contains(&identity){
+            self.motion_notifications.try_reserve(1).map_err(|error|format!("motion notification receipt: {error}"))?;
+            self.motion_notifications.push(identity);
+        }
+        if let Some((linear,angular,notify))=pending{
+            crate::gameplay::collision_user_data::velocity::publish_velocities(self,id,linear,angular,true)?;
+            static TRACE:std::sync::OnceLock<bool>=std::sync::OnceLock::new();
+            if *TRACE.get_or_init(||matches!(std::env::var("DH2_DEBUG_ACTION_SCENARIO").as_deref(),Ok("carry"|"full"))){
+                eprintln!("ACTION_SMOKE_MOTION149_PUBLISHED frame={} body={id} component={handle:?} linear={linear:?} angular={angular:?} notification={notify} source=80b680 queued90200=true actual_solver_consumption_required=true",self.clock.frame_marker());
+            }
+            let component=self.rigid[family].1.get_mut(handle.slot).ok_or("published motion component absent")?;
+            if notify{component.mark_motion_published();}else{component.clear_motion_request();}
         }
         Ok(())
     }
@@ -375,7 +406,7 @@ impl RigidPostHost<'_> {
         family: usize,
         slot: u16,
     ) -> Result<(), String> {
-        let (body_id, current) = self.component_body_data(actors, actor, family, slot)?;
+        let (body_id, current,_) = self.component_body_data(actors, actor, family, slot)?;
         let linear = current.requested_linear[..3].try_into().unwrap();
         let angular = current.requested_angular[..3].try_into().unwrap();
         self.publish_body_data(actors, actor, body_id, linear, angular, true)
@@ -387,7 +418,7 @@ impl RigidPostHost<'_> {
         actor: usize,
         family: usize,
         slot: u16,
-    ) -> Result<(u32, crate::gameplay::collision_user_data::velocity::CollisionVelocities), String> {
+    ) -> Result<(u32, crate::gameplay::collision_user_data::velocity::CollisionVelocities,bool), String> {
         let entity = self.actor_entity(actors, actor)?;
         let component = self.rigid[family].1.get(slot)
             .ok_or("scheduled rigid publication component absent")?;
@@ -400,7 +431,7 @@ impl RigidPostHost<'_> {
         if link.actor != Some(actor) || link.body_id != body_id {
             return Err("scheduled rigid publication interface identity differs".into());
         }
-        Ok((body_id, component.velocities))
+        Ok((body_id, component.velocities,component.has_motion_request()))
     }
 
     fn publish_body_data(
@@ -538,6 +569,12 @@ impl ActorMotionBody for RigidPostHost<'_> {
         }
         self.commands.enqueue_activation(body.id, false, false)?;
         self.publish_motion(actors, actor)?;
+        // The command can move a keyframed body that is already active in
+        // the solver, so there may be no 8097f0 wake callback to request its
+        // post-physics pose. Publish that accepted motion on the same actor
+        // queue even when the component is outside the scheduled prefix.
+        actors.request_phase_update(actor, self.post_frame, ActorUpdatePhase::PostPhysics,
+            |actors, actor| self.enqueue_post(actors, actor))?;
         Ok(1)
     }
 }
@@ -768,8 +805,15 @@ impl PostPhysicsWorld for RigidPostHost<'_> {
         });
         Ok(())
     }
-    fn defer_render_pose(&mut self, _: &mut PhysicsActorLinks, _: usize) -> Result<(), String> {
-        Err("rigid deferred render owner is not admitted".into())
+    fn defer_render_pose(&mut self, _: &mut PhysicsActorLinks, render: usize) -> Result<(), String> {
+        // 753c10 calls render +38 instead of submitting a pose with +28 when
+        // either hidden flag is set. The host visibility owner already keeps
+        // this placement out of rendering. The physics frame above remains
+        // authoritative for queries and for the next visible publication.
+        if self.entity(render)?.entity_flags & 3 == 0 {
+            return Err("rigid render deferral targeted a visible entity".into());
+        }
+        Ok(())
     }
     fn post_joint_frame(
         &mut self,
@@ -930,6 +974,11 @@ impl PhysicsScene {
                 flags: 0,
             });
         }
+        self.request_pre_physics_actor(actor_index)?;
+        Ok(())
+    }
+
+    pub(super) fn request_pre_physics_actor(&mut self, actor_index: usize) -> Result<bool, String> {
         let task = &self.pre_updates;
         self.actors.request_phase_update(
             actor_index,
@@ -942,8 +991,7 @@ impl PhysicsScene {
                 ))))?;
                 Ok(())
             },
-        )?;
-        Ok(())
+        )
     }
     ///7551c0 uses the same canonical actor/body hierarchy as753c10.
     pub(in crate::app) fn advance_rigid_pre_physics(
@@ -988,6 +1036,7 @@ impl PhysicsScene {
             pre: &self.pre_updates,
             pre_frame: self.pre_frame,
             commands: &self.body_commands,
+            motion_notifications: Vec::new(),
         };
         if queued {
             self.actors.consume_pre_updates_reuse(
@@ -1020,6 +1069,18 @@ impl PhysicsScene {
                     .map_err(|error| host.context_error(&self.actors, actor,
                         &format!("phase5 scheduled rigid class={} slot={slot}", host.rigid[family].0), error))?;
             }
+        }
+        let notifications=std::mem::take(&mut host.motion_notifications);
+        drop(host);
+        drop(world);
+        for (handle,generation) in notifications{
+            let component=self.rigid_component(handle)?;
+            if component.owner.generation!=generation{return Err("motion notification component generation changed".into());}
+            if !component.motion_notification_pending(){continue;}
+            //853220 -> PhysicsBase virtual1a0; no world-lock reentry while
+            //the shared body/constraint notification owner is called.
+            self.set_rigid_instigator_notification(live,handle,true)?;
+            self.rigid_component_mut(handle)?.clear_motion_request();
         }
         self.rigid_pre_started = false;
         Ok(())
@@ -1087,6 +1148,7 @@ impl PhysicsScene {
             pre: &self.pre_updates,
             pre_frame: self.pre_frame,
             commands: &self.body_commands,
+            motion_notifications: Vec::new(),
         };
         // The accepted frame owns this cursor: a fallible queue admission
         // cannot replay acknowledged components or lose the failed component.
@@ -1173,6 +1235,7 @@ impl PhysicsScene {
             pre: &self.pre_updates,
             pre_frame: self.pre_frame,
             commands: &self.body_commands,
+            motion_notifications: Vec::new(),
         };
         self.actors.consume_post_updates_reuse(
             &self.post_updates,
@@ -1181,37 +1244,5 @@ impl PhysicsScene {
         )?;
         self.rigid_post_started = false;
         Ok(())
-    }
-}
-
-/// Runs before model_motion::publish_model_poses; all GPU/query publication
-/// remains in that existing owner, with no new meshes or per-draw allocations.
-pub(in crate::app) fn update_rigid_actors(
-    scene: Option<bevy::prelude::ResMut<PhysicsScene>>,
-    clock: Option<bevy::prelude::Res<crate::gameplay::game_clock_runtime::ClockRuntime>>,
-    live: Option<bevy::prelude::Res<LiveEntities>>,
-    poses: Option<bevy::prelude::ResMut<ModelPoseUpdates>>,
-    joint_frames: Option<bevy::prelude::Res<super::super::joint_frames::JointFrames>>,
-) {
-    let Some(mut scene) = scene else {
-        return;
-    };
-    if scene.retirement.is_some() {
-        return;
-    }
-    let result = (|| -> Result<(), String> {
-        let clock = clock
-            .as_ref()
-            .ok_or("rigid actor game clock owner is absent")?;
-        if !clock.advanced() {
-            return Ok(());
-        }
-        let clock = clock.clock().map_err(str::to_owned)?;
-        let live = live.as_ref().ok_or("rigid actor entity owner is absent")?;
-        let mut poses = poses.ok_or("rigid actor render publication owner is absent")?;
-        scene.advance_rigid_actors(clock, live, &mut poses, joint_frames.as_deref())
-    })();
-    if let Err(error) = result {
-        bevy::log::error!("Rigid actor publication failed: {error}");
     }
 }

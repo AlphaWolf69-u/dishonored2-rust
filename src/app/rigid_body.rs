@@ -275,16 +275,6 @@ pub(super) fn prepare_draft_with_surfaces(
     }))
 }
 
-/// Body values resolved by the real material/mass and motion-property
-/// owners. They cannot be inferred from whether a render placement moves.
-pub(super) struct RigidBodyCreationValues {
-    pub mass: f32,
-    pub mass_distribution: usize,
-    pub motion_properties_id: u16,
-    /// Reflected declaration byte +0xc4 from 140806eb0.
-    pub declaration_flags: u8,
-}
-
 impl RigidBodyResources {
     pub(super) fn clone_refs(&self) -> Self {
         Self {
@@ -297,38 +287,6 @@ impl RigidBodyResources {
             body_material: self.body_material,
             filter_info: self.filter_info,
         }
-    }
-}
-
-/// 140808ea0 starts from the native 140ca65f0 body-info constructor and
-/// applies its component values. Shape and user data are bound by `create`.
-pub(super) fn body_info(
-    model: &crate::entities::PlacedModel,
-    resources: &RigidBodyResources,
-    values: RigidBodyCreationValues,
-) -> BodyInfo {
-    let basis = crate::physworld::rigid_body_basis(model.rotation.map(|v| [v[0], v[1], v[2], 0.0]));
-    let flags =
-        0x80 | if values.declaration_flags & 2 != 0 {
-            0x40000
-        } else {
-            0
-        } | if values.declaration_flags & 4 != 0 {
-            0x20000
-        } else {
-            0
-        };
-    BodyInfo {
-        flags,
-        filter_info: resources.filter_info,
-        material_id: resources.body_material,
-        motion_type: 2,
-        position: [model.position[0], model.position[1], model.position[2], 0.0],
-        orientation: crate::physworld::rotation_quaternion(basis),
-        mass: values.mass,
-        mass_distribution: values.mass_distribution,
-        motion_properties_id: values.motion_properties_id,
-        ..BodyInfo::default()
     }
 }
 
@@ -395,6 +353,8 @@ pub(super) struct RigidBodyComponent {
     ///index projects the same level WindManager payload, never a second Wind.
     pub(super) wind_triggers: Vec<(ComponentHandle, usize, i32)>,
     definition: Option<std::sync::Arc<RigidBodyDefinition>>,
+    //8071e0 allocates target history only on the first accepted damage.
+    pub(super) damage_targets: Option<Box<(i32, Vec<crate::gameplay::entity_lifetime::EntityId>)>>,
     /// The authored model's acquired physical shape/material lease, held by
     /// this component until Initialize consumes it or admission rolls back.
     /// Physical resources do not require a color-render placement. The inner
@@ -419,6 +379,7 @@ pub(super) struct RigidBodyComponent {
     requested_motion_flags: u8,
     requested_motion_additive: bool,
     requested_motion_pending: bool,
+    requested_motion_published: bool,
     /// arkCpntPhysicsBase +0xd2, written by rigid freeze/thaw callbacks.
     pub(super) freeze_state: u8,
     /// Bit 0 of +0x1ac tracks the component's own update-roster pause.
@@ -450,6 +411,7 @@ impl Default for RigidBodyComponent {
             initialize_listeners: None,
             start_listeners: None,
             activation_listener: None,
+            damage_targets: None,
             instigator: None,
             instigator_time: 0.,
             instigator_clock_delta: 0.,
@@ -459,6 +421,7 @@ impl Default for RigidBodyComponent {
             requested_motion_flags: 0,
             requested_motion_additive: false,
             requested_motion_pending: false,
+            requested_motion_published: false,
             freeze_state: 0,
             update_paused_by_body: false,
             materials: Default::default(),
@@ -678,6 +641,7 @@ impl RigidBodyComponent {
         });
         let additive = payload[25] != 0;
         self.requested_motion_pending = true;
+        self.requested_motion_published = false;
         if additive {
             for i in 0..3 {
                 self.requested_motion[i] = values[i] + self.requested_motion[i];
@@ -698,7 +662,7 @@ impl RigidBodyComponent {
     /// payload. The caller publishes it through 18d020's queued path and,
     /// when requested, runs the actual 140853220 component notification.
     pub(super) fn pending_motion_request(&self) -> Option<([f32; 4], [f32; 4], bool)> {
-        if !self.requested_motion_pending {
+        if !self.requested_motion_pending || self.requested_motion_published {
             return None;
         }
         let mut linear = [
@@ -732,12 +696,21 @@ impl RigidBodyComponent {
         Some((linear, angular, self.requested_motion_flags != 0))
     }
 
+    pub(super) fn motion_notification_pending(&self) -> bool {
+        self.requested_motion_pending && self.requested_motion_published
+    }
+    pub(super) fn has_motion_request(&self) -> bool { self.requested_motion_pending }
+    pub(super) fn mark_motion_published(&mut self) {
+        self.requested_motion_published = true;
+    }
+
     /// 140726f50 runs only after velocity publication and notification.
     pub(super) fn clear_motion_request(&mut self) {
         self.requested_motion = [0.0; 6];
         self.requested_motion_flags = 0;
         self.requested_motion_additive = false;
         self.requested_motion_pending = false;
+        self.requested_motion_published = false;
     }
 
     /// 140808ea0 registers the actual entity-scoped timespace callbacks in
@@ -1466,7 +1439,7 @@ impl RigidBodyComponent {
             progress.phase = StartPhase::Publish;
         }
         if progress.phase == StartPhase::Publish {
-            world.add_dynamic_body_resumable(geometry, events, body, progress.activation)?;
+            world.add_body_resumable(geometry, events, body, progress.activation)?;
             progress.phase = StartPhase::BodyPublished;
         }
         Ok(())
@@ -1499,7 +1472,7 @@ impl RigidBodyComponent {
             progress.phase = StartPhase::RollbackCallbacks;
         }
         if progress.phase == StartPhase::Publish {
-            world.add_dynamic_body_resumable(geometry, events, body, progress.activation)?;
+            world.add_body_resumable(geometry, events, body, progress.activation)?;
             progress.phase = StartPhase::RollbackUnpublish;
         }
         if matches!(
@@ -1579,6 +1552,7 @@ impl RigidBodyComponent {
             StopPhase::AfterUnpublish => {
                 self.start = None;
                 self.start_behavior = None;
+                self.damage_targets = None;
                 StopPhase::Complete
             }
             StopPhase::Complete => return Ok(()),
@@ -1678,6 +1652,7 @@ impl RigidBodyComponent {
         }
         if *phase == StopPhase::AfterUnpublish {
             after_unpublish()?;
+            self.damage_targets = None;
             *phase = StopPhase::Complete;
             self.start = None;
         }

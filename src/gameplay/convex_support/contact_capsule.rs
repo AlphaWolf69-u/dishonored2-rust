@@ -32,6 +32,7 @@ impl Default for CapsulePolytope {
                 ],
                 radius: 0.,
                 connectivity: None,
+                capsule_endpoints: None,
             },
         }
     }

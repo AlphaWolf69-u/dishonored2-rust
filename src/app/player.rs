@@ -102,16 +102,18 @@ impl GameCollision<'_> {
         }
         let margin = Vec3::splat(tolerance.max(0.0) + 0.01);
         let mut start = start;
+        let mut moved = Vec::new();
         for (key, triangle, owner) in self.0.triangles_in(min - margin, max + margin, filter) {
             if !accepts_owner(owner) { continue; }
             let body = if owner == u32::MAX { 0 } else { owner + 1 };
-            if let Some((fraction, contact)) = shape_cast::cast(&points, motion, &triangle, 0.001) {
-                cast.push(WorldHit { user_data: 0, body_flags: 1, material_id: None, position: to_game(contact.position), normal: to_game(contact.normal), value: fraction, body, key });
+            let initial = shape_cast::closest(&points, &triangle);
+            if let Some((fraction, contact)) = shape_cast::cast_from_contact(&points, motion, &triangle, 0.001, initial, &mut moved) {
+                cast.push(WorldHit { user_data: 0, body_flags: 1, material_id: self.0.interaction_box_material_id(key), position: to_game(contact.position), normal: to_game(contact.normal), value: fraction, body, key });
             }
             if let Some(start) = start.as_deref_mut().filter(|_| tolerance > 0.0) {
-                let contact = shape_cast::closest(&points, &triangle);
+                let contact = initial;
                 if contact.distance <= tolerance {
-                    start.push(WorldHit { user_data: 0, body_flags: 1, material_id: None, position: to_game(contact.position), normal: to_game(contact.normal), value: contact.distance, body, key });
+                    start.push(WorldHit { user_data: 0, body_flags: 1, material_id: self.0.interaction_box_material_id(key), position: to_game(contact.position), normal: to_game(contact.normal), value: contact.distance, body, key });
                 }
             }
         }
@@ -126,7 +128,7 @@ impl GameCollision<'_> {
             normal = -normal;
         }
         let body = if owner == u32::MAX { 0 } else { owner + 1 };
-        Some(RayHit { user_data: 0, body_flags: 1, material_id: None, distance, position: from + direction * distance, normal, body, key })
+        Some(RayHit { user_data: 0, body_flags: 1, material_id: self.0.interaction_box_material_id(key), distance, position: from + direction * distance, normal, body, key })
     }
 }
 
@@ -373,6 +375,7 @@ fn load_body(
     body.arms = arms;
 
     body.lean_clips = lean_clips;
+    body.hit_items = decls::hit_reaction_aliases(body_decl).map(|alias| alias.and_then(|name| node.index_of(name)));
     body.additives = node;
     body.jump_items = jump_items;
     Ok((body, scenes))
@@ -393,11 +396,24 @@ pub(super) fn load_player_setup_with_source_cancellable(catalog: &Catalog, chara
     let declarations = source.full(catalog, character_name(character))?;
     let camera = decls::camera(&declarations.camera)?;
     let states = decls::states(&declarations)?;
+    let swimming_equipment = decls::swimming_equipment_states(&declarations)?;
     let slash_rules = states.iter().find_map(|state| match &state.kind {
         crate::gameplay::player::states::Kind::Slash(declaration) => Some(declaration.rule_handler.as_str()),
         _ => None,
     }).map(|name| crate::assets::slash_rules::Definition::acquire(catalog, name)).transpose()?;
-    let scene_paths = scene_paths(&states);
+    let mut scene_paths = scene_paths(&states);
+    let hit_reactions = crate::gameplay::player::hit_reaction::read(&declarations.controller)?;
+    for (name, reaction) in &hit_reactions {
+        if matches!(name.as_str(), "PLAYER_HITREACT_STUMBLE" | "PLAYER_HITREACT_KNOCKDOWN") { continue; }
+        for path in reaction.scenes.iter().flatten() {
+            if !scene_paths.iter().any(|existing| existing.as_str() == path.as_ref()) {
+                scene_paths.push(path.to_string());
+            }
+        }
+    }
+    for path in crate::gameplay::player::states::scene_paths(&swimming_equipment) {
+        if !scene_paths.contains(&path) { scene_paths.push(path); }
+    }
     let listener = if catalog.has_overlays() || std::env::var_os("DH2_PLAYER_DECL_READ_BASELINE").is_some() {
         let trace = std::env::var_os("DH2_PLAYER_DECL_READ_TRACE").is_some();
         crate::entities::player::entity_component(
@@ -468,6 +484,7 @@ pub(super) fn load_player_setup_with_source_cancellable(catalog: &Catalog, chara
         None => false,
     };
     Ok(PlayerSetup {
+        pickup_components: declarations.pickup_components,
         ai_tampering_declared: declarations.ai_tampering_declared,
         chaos: crate::gameplay::player::chaos::Definition::acquire(catalog,&declarations.chaos)?,
         combat_fx: crate::gameplay::player::combat_fx::Definition::acquire(catalog, &declarations.fx)?,
@@ -489,6 +506,7 @@ pub(super) fn load_player_setup_with_source_cancellable(catalog: &Catalog, chara
         md6: declarations.body_model.clone(),
         health,
         damage_receiver: crate::gameplay::damage::Receiver::read(&declarations.health)?,
+        hit_reactions,
         fall_damage: decls::fall_damage_decl(&declarations)
             .map(|path| crate::assets::damage::Declaration::acquire(catalog, path)).transpose()?,
         drowning_damage: drowning_damage.map(|path| crate::assets::damage::Declaration::acquire(catalog, path)).transpose()?,
@@ -502,7 +520,7 @@ pub(super) fn load_player_setup_with_source_cancellable(catalog: &Catalog, chara
         adrenaline: decls::adrenaline(&declarations.adrenaline)?,
         swimming_settings: crate::gameplay::player::swimming::SwimmingSettings::read(&declarations.controller)?,
         swimming_states: decls::swimming_states(&declarations)?,
-        swimming_equipment: decls::swimming_equipment_states(&declarations)?,
+        swimming_equipment,
         swimming_rules: decls::rules(&declarations.swimming_mode)?,
         swimming_default_state: decls::default_state(&declarations.swimming_mode),
         swimming_has_mantle: declarations.swimming_states.iter().any(|(kind, _)| kind == "playerstateswimmantle"),
@@ -553,6 +571,7 @@ pub(super) struct PlayerInput {
     index: usize,
     mouse_moving: bool,
     cleared: bool,
+    wheel_blocked: bool,
     pub(super) held: HashSet<i32>,
 }
 
@@ -633,12 +652,14 @@ pub(super) fn sample_player_input(
     cursor: Single<&CursorOptions>,
     paused: Res<GamePaused>,
     wheel: Option<Res<super::power_wheel::State>>,
+    physical: (Option<Res<ButtonInput<KeyCode>>>, Option<Res<ButtonInput<MouseButton>>>, Query<&bevy::input::gamepad::Gamepad>),
     mut input: ResMut<PlayerInput>,
 ) {
     if wheel.as_ref().is_some_and(|wheel|wheel.blocks_input()) {
         keys.clear();buttons.clear();gamepad.clear();
         input.events.clear();input.held.clear();input.ring.fill([0.;2]);
         input.mouse_moving=false;input.cleared=true;
+        input.wheel_blocked = true;
         return;
     }
     if paused.0 {
@@ -669,6 +690,33 @@ pub(super) fn sample_player_input(
         let action = bound(key);
         if action != 0 {
             input.push(ActionEvent { action, key, value: [0.0; 2], flags: (event.state == ButtonState::Pressed) as u32 });
+        }
+    }
+    // The wheel owns button edges while open. On relinquishing input, sample
+    // the physically held movement bindings once (4f7530 resumes gameplay).
+    if std::mem::take(&mut input.wheel_blocked) {
+        use crate::gameplay::player::controller::{
+            ACTION_MOVE_BACKWARD, ACTION_MOVE_FORWARD, ACTION_MOVE_LEFT, ACTION_MOVE_RIGHT,
+            ACTION_SPRINT,
+        };
+        let (keyboard, mouse, gamepads) = physical;
+        let held_keys = keyboard.iter().flat_map(|keys| keys.get_pressed().copied().filter_map(super::engine_keys::engine_key));
+        let held_mouse = mouse.iter().flat_map(|keys| keys.get_pressed().copied().filter_map(mouse_button_key));
+        let held_gamepad = gamepads.iter().flat_map(|pad| pad.get_pressed().copied().filter_map(super::engine_keys::gamepad_key));
+        for key in held_keys.chain(held_mouse).chain(held_gamepad) {
+            let action = bound(key);
+            if matches!(
+                action,
+                ACTION_MOVE_FORWARD
+                    | ACTION_MOVE_BACKWARD
+                    | ACTION_MOVE_LEFT
+                    | ACTION_MOVE_RIGHT
+                    | ACTION_SPRINT
+            )
+                && !input.held.contains(&action)
+            {
+                input.push(ActionEvent { action, key, value: [0.; 2], flags: 1 });
+            }
         }
     }
     // The mouse only drives look while the window owns it.
@@ -799,7 +847,7 @@ pub(super) fn update_player(
     query: (Local<DebugBenchmarkWalk>, Local<std::cell::RefCell<collision::Scratch>>,
         Option<Res<super::physics_scene::PhysicsScene>>,
         Option<ResMut<crate::rendering::bevy_backend::camera_scene::FxSimulation>>,
-        ResMut<super::audio::ContactSources>),
+        ResMut<super::audio::ContactSources>, Option<Res<crate::frame_profile::CpuFrameProfile>>),
     water: Res<crate::rendering::bevy_backend::water_scene::WaterSceneFrame>,
     swimming_surface: Res<crate::rendering::bevy_backend::water_scene::SwimmingSurfaceMailbox>,
     water_scene: Option<Res<super::water_scene::WaterScene>>,
@@ -807,7 +855,8 @@ pub(super) fn update_player(
     mut actions: Option<ResMut<super::player_actions::PlayerActions>>,
     logic: Option<Res<crate::gameplay::game_logic::GameLogic>>,
 ) -> Result<(), bevy::ecs::error::BevyError> {
-    let (mut walk, query_scratch, scene, mut simulation, mut contact_sources) = query;
+    let (mut walk, query_scratch, scene, mut simulation, mut contact_sources, profile) = query;
+    let _span = profile.as_ref().map(|p| p.measure(crate::frame_profile::PLAYER_UPDATE));
     let walking = benchmark.is_some() && debug_benchmark_walk_enabled();
     if (benchmark.is_some() && !walking) || state.debug_free_fly {
         input.events.clear();
@@ -894,6 +943,7 @@ pub(super) fn update_player(
                         &events,
                         &mut inventory,
                         &mut actions,
+                        frame_delta,
                     );
                     super::player_actions::dispatch_potions(
                         player,
@@ -933,6 +983,7 @@ pub(super) fn update_player(
                     base,
                 );
             }
+            scene.update_player_contact_damage(player, &clock)?;
             //Same accepted player tick, before camera/equipment publication.
             //Borrow the actual FX owner, never a copied/default random state.
             if player.combat_fx.is_some() {
@@ -965,23 +1016,19 @@ pub(super) fn update_player(
         .map(|owner| scene.contact_effect_enabled(owner))
         .transpose()?
         .unwrap_or(false);
-    let ground = player
+    let ground_hit = player
         .physics
         .ground_material_hit
         .as_ref()
-        .filter(|_| contacts_enabled)
-        .map(|hit| {
-            if let Some(id) = hit.material_id {
-                query_world.storage.materials.definition_for_id(id)
-            } else {
-                query_world.storage.materials.contact_definition_named(
-                    world
-                        .material(hit)
-                        .ok_or("actual ground witness has no physics material")?,
-                )
-            }
-        })
-        .transpose()?;
+        .filter(|_| contacts_enabled);
+    let materials = &query_world.storage.materials;
+    let ground = match ground_hit.and_then(|hit| hit.material_id) {
+        Some(id) => Some(materials.definition_for_id(id)?),
+        None => ground_hit
+            .and_then(|hit| world.material(hit))
+            .map(|name| materials.contact_definition_named(name))
+            .transpose()?,
+    };
     contact_sources.observe_ground(ground, &player.body.contact_materials);
     while let Some(contact) = player.body.next_contact_request() {
         let owner = player

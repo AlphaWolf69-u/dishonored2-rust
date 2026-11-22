@@ -6,6 +6,56 @@ use crate::gameplay::{
 };
 
 impl PhysicsScene {
+    /// 797250 posts at the resolved actor's default Audio object. Reuse
+    /// the same accepted component FIFO used by animation sound posts.
+    pub(super) fn graph_sound(&mut self, live: &LiveEntities, entity: crate::gameplay::entity_lifetime::EntityId,
+        event: std::sync::Arc<crate::assets::wwise::SoundEventDeclaration>,
+    ) -> Result<(), String> {
+        let Some(&index) = self.shared_indices.get(&entity) else { return Ok(()); };
+        let Some(handle) = self.entities[index].components.entries.values().iter().copied()
+            .map(ComponentHandle::from_packed).filter_map(Result::ok)
+            .find(|handle| handle.class_id == self.classes[4]) else { return Ok(()); };
+        self.audio_message_identity(live, handle)?;
+        let Some(frame) = self.entity_frame(live, entity)? else { return Ok(()); };
+        let audio = self.audios.get_mut(handle.slot).ok_or("graph Audio component absent")?;
+        if audio.started {
+            use crate::gameplay::sound::component::{AnimationPost, AnimationSource};
+            audio.allocated = true;
+            audio.posts.push_back(AnimationPost { entity, frame, joint: -1, placement: AnimationSource::Runtime(entity), event });
+        }
+        Ok(())
+    }
+
+    /// Collected actors retain their component generation (76ec20), but
+    /// their placed ambience must stop and lose its deferred-start demand.
+    pub(in crate::app) fn stop_collected_audio(
+        &mut self, world: &mut bevy::prelude::World,
+        entity: crate::gameplay::entity_lifetime::EntityId,
+    ) -> Result<(), String> {
+        use crate::gameplay::sound::{Emitter, Request};
+
+        let Some(&index) = self.shared_indices.get(&entity) else { return Ok(()); };
+        for &packed in self.entities[index].components.entries.values() {
+            let handle = ComponentHandle::from_packed(packed)?;
+            if handle.class_id != self.classes[4] { continue; }
+            let audio = self.audios.get_mut(handle.slot).ok_or("collected Audio component absent")?;
+            if !audio.started { continue; }
+            let binding = match audio.runtime_definition.as_deref() {
+                Some(binding) => binding,
+                None => self.audio_bindings.get(audio.owner.declaration.ok_or("collected Audio declaration absent")?)
+                    .ok_or("collected Audio binding absent")?,
+            };
+            let emitter = Emitter::Component { handle: packed, generation: audio.owner.generation };
+            audio.startup.deferred = false;
+            audio.startup.pending = false;
+            audio.startup.max_distance = 0.;
+            for event in binding.events.iter().flatten().filter(|event| event.persistent_loop()) {
+                world.write_message(super::super::audio::SoundEvent(Request::Stop { event: event.id, emitter }));
+            }
+        }
+        Ok(())
+    }
+
     /// 708fc0 -> 7096b0: A9 belongs to Start, not resource initialization.
     pub(in crate::app) fn start_audio_events(
         &mut self, live:&LiveEntities,

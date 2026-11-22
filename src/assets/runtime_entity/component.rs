@@ -50,6 +50,7 @@ pub(super) fn from_resolved(
     let scheduling = Arc::new(entities::components::scheduling(&fields, defaults)?);
     let (native, payload) = match kind {
         "cpntfx" => ("arkCpntFX", Kind::Fx(Arc::new(assets::fx_component::Definition::read(fields)?))),
+        "cpntconstraint" => ("arkCpntConstraint", Kind::Constraint(Arc::new(assets::constraints::Definition::read(fields)?))),
         "cpntopenable" => ("arkCpntOpenable",Kind::Openable(Arc::new(assets::openable::Definition::read(catalog,fields)?))),
         "cpntretargeting" => ("arkCpntRetargeting",Kind::Retargeting),
         "cpntflashsurface" => ("arkCpntFlashSurface",Kind::FlashSurface(Arc::new(assets::flash_surface::Definition::read(fields)?))),
@@ -58,6 +59,7 @@ pub(super) fn from_resolved(
         "cpntrigidbody" => (
             "arkCpntRigidBody",
             Kind::Rigid(Arc::new(entities::rigid_body::Definition {
+                damage: entities::rigid_body::contact_damage(catalog, &fields)?,
                 settings: entities::rigid_body::from_resolved(entity, &declaration, &fields)?,
                 declaration_flags: entities::rigid_body::declaration_flags(&fields)?,
                 scheduling: scheduling.clone(),
@@ -178,6 +180,10 @@ pub(super) fn from_resolved(
             });
             ("arkCpntAudio", Kind::Audio(value))
         }
+        "cpntpickable_bonecharm" | "cpntpickablebonecharm" => (
+            "arkCpntPickable_BoneCharm",
+            Kind::Pickable(entities::carrying::charm_definition(catalog, &fields)?),
+        ),
         "cpntpickable_simple" | "cpntpickablesimple" => (
             "arkCpntPickable_Simple",
             Kind::Pickable(entities::carrying::definition(catalog, &fields)?),
@@ -195,6 +201,7 @@ pub(super) fn from_resolved(
             "arkCpntAIAttentionSource",
             Kind::AttentionSource(Arc::new(assets::ai_cues::AttentionDefinition::read(fields)?)),
         ),
+        "cpntwhaleoiltank" => ("arkCpntWhaleOilTank",Kind::WhaleOilTank(Arc::new(assets::whale_oil_tank::Definition::read(fields)?))),
         "cpntaimassist" => (
             "arkCpntAimAssist",
             Kind::Unhosted {

@@ -81,6 +81,9 @@ pub struct ContactBuild<'a> {
     pub normal: [f32; 3],
     pub points: &'a [ContactPoint],
     pub step: &'a SolverParameters,
+    /// The fixed-body manifold's +92 byte is set on cold-cache creation
+    /// (1412b2330) and after a change of contact faces (1412af533).
+    pub reset_history: bool,
     /// Native cached base + static delta * prior friction factor, already
     /// decoded from the actual pair's half-float property words.
     pub base_friction: f32,
@@ -140,6 +143,8 @@ pub fn build(
     let bodies = input.motions.map(ConstraintBody::from_motion);
     let [a, b] = bodies;
     let [va, vb] = input.motions;
+    let fixed = vb.solver_id == 0;
+    let predict_history = if fixed { !input.reset_history } else { vb.cell == 0 };
     let linear_mass = a.inverse_mass + b.inverse_mass;
     let step = input.step;
     let mut output = ContactRows {
@@ -176,15 +181,30 @@ pub fn build(
         let inertia = weighted(angular_a, angular_b, bodies);
         // c583a0's fourth lane groups Z+X, then Y+linear mass.
         let inverse_mass = (inertia[0] + inertia[2]) + (inertia[1] + linear_mass);
-        let velocity: [f32; 3] = std::array::from_fn(|i| {
-            angular_a[i] * va.angular_velocity[i]
-                + angular_b[i] * vb.angular_velocity[i]
-                + input.normal[i] * (va.linear_velocity[i] - vb.linear_velocity[i])
-        });
         let previous_error = cache.position_error[index];
         let previous_offset = cache.distance_offset[index];
-        let predicted = if vb.cell == 0 {
-            (((velocity[1] + velocity[0]) + velocity[2]) * step.seconds) + previous_error
+        let predicted = if predict_history {
+            // c583a0 predicts the change since these cached rows were built
+            // from the completed integration velocities (motion+60/+70).
+            // Current velocities can already include this frame's impulses.
+            let (linear, angular): ([f32; 3], [f32; 3]) = if fixed {
+                (
+                    std::array::from_fn(|i| va.previous_step_linear_velocity[i] * input.normal[i]),
+                    std::array::from_fn(|i| va.previous_step_angular_velocity[i] * angular_a[i]),
+                )
+            } else {
+                (
+                    std::array::from_fn(|i| {
+                        (va.previous_step_linear_velocity[i] - vb.previous_step_linear_velocity[i]) * input.normal[i]
+                    }),
+                    std::array::from_fn(|i| {
+                        va.previous_step_angular_velocity[i] * angular_a[i] + vb.previous_step_angular_velocity[i] * angular_b[i]
+                    }),
+                )
+            };
+            let sum = |v: [f32; 3]| (v[1] + v[0]) + v[2];
+            let velocity = sum(angular) + sum(linear);
+            velocity * step.seconds + previous_error
         } else {
             previous_error
         };
@@ -192,7 +212,7 @@ pub fn build(
         let distance = point.distance;
         let mut error = distance;
         if previous_offset < -f32::from_bits(0x3400_0000) || distance <= predicted - cap {
-            let correction = if vb.cell == 0 {
+            let correction = if predict_history {
                 super::min(previous_offset * input.recovery_factor, cap)
             } else {
                 super::max(super::min(distance * input.recovery_factor, cap), 0.0)

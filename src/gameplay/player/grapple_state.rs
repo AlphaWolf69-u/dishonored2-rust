@@ -76,6 +76,9 @@ impl Runtime {
     }
     pub fn beam_destination(&self) -> Option<Vec3> { self.beam_target }
     pub fn sticking(&self) -> bool { self.sticking }
+    pub fn has_activity(&self) -> bool {
+        self.motion.is_some() || (!self.finished && !self.aborted)
+    }
     pub fn target_position(&self) -> Vec3 { self.request.target_position + self.target_offset }
     fn play(&mut self, path: Option<&str>, parts: u8, frame: &mut Frame<'_>) {
         let Some(path) = path else { return };

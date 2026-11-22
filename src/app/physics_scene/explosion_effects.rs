@@ -161,6 +161,12 @@ fn contact_pair_path(database:&ContactDatabase,source:&Definition,target:&Defini
 }
 
 impl Owner {
+    pub(in crate::app) fn pump_pending(&self) -> bool {
+        !self.retiring.is_empty()
+            || !self.active.is_empty()
+            || self.scopes.values().any(|scope| scope.task.is_some())
+    }
+
     pub(in crate::app) fn debug_scope(&self,world:&World,key:&str)->String {
         let Some(scope)=self.scopes.get(key)else{return format!("contact[{key}] absent");};
         format!("contact[{key}] source={:?} ground={:?} target={:?} water={:?} task={} prepared={} rows={} source_materials={:?} error={:?}\n    resolved_pairs={:?}\n    {}",

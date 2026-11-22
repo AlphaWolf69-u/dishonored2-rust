@@ -728,6 +728,29 @@ impl PlayerActions {
             || !self.prepared_owned_metadata.is_empty()
             || !self.owned_targets.is_empty()
     }
+
+    /// The equipment bridge may skip its world/resource handoff when no
+    /// admission, selection or retirement work is queued. Keeping this cheap
+    /// predicate on the owner avoids moving three large ECS resources every
+    /// idle gameplay frame.
+    pub(super) fn equipment_admission_pending(&self) -> bool {
+        !self.loading.is_empty()
+            || !self.power_loading.is_empty()
+            || !self.metadata_loading.is_empty()
+            || !self.owned_loading.is_empty()
+            || !self.prepared_owned_equipment.is_empty()
+            || !self.prepared_owned_metadata.is_empty()
+            || !self.owned_targets.is_empty()
+            || !self.ready.is_empty()
+            || !self.power_ready.is_empty()
+            || !self.selection_requests.is_empty()
+            || !self.selected_ammunition.is_empty()
+            || !self.removed_equipment.is_empty()
+            || !self.power_targets.is_empty()
+            || !self.potion_results.is_empty()
+            || !self.metadata_order.is_empty()
+            || !self.shortcut_items.is_empty()
+    }
     pub(super) fn world_screen_fx_ready(&self) -> bool { self.fx.ready }
     pub(in crate::app) fn debug_ready_targets(&self,player:&Player)->String {
         self.ready.iter().map(|ready|format!("ready[{}] side={} can_apply={} current={} visual={} Heart={} melee={} throwable={} wanted={}",
@@ -830,6 +853,11 @@ impl PlayerActions {
     ///7fb350/7f8d60: shortcuts and the wheel enter the same source request
     ///queue; actual equipment states own the eventual selection callbacks.
     pub fn request_selection(&mut self, player: &Player, selection: ShortcutSelection) {
+        // 7fb350 returns before constructing the request if the selected
+        // left-hand actor already has this ammunition (or has no gun).
+        if player.shortcut_already_equipped(&selection.equipment, selection.ammunition.as_deref()) {
+            return;
+        }
         self.source_flags.insert(selection.equipment.clone(), player.shortcut_equipment_flags());
         self.selection_requests.push(selection);
     }
@@ -990,6 +1018,17 @@ impl PlayerActions {
             || self.far_reach.is_some()
             || self.active_far_reach.is_some()
             || !self.retiring_far_reaches.is_empty()
+    }
+    pub fn family_service_pending(&self) -> bool {
+        self.blink.as_ref().is_some_and(|owner| owner.has_activity())
+            || self.active_blink.as_ref().is_some_and(|owner| owner.has_activity())
+            || !self.retiring_blinks.is_empty()
+            || self.far_reach.as_ref().is_some_and(|owner| owner.has_activity())
+            || self.active_far_reach.as_ref().is_some_and(|owner| owner.has_activity())
+            || !self.retiring_far_reaches.is_empty()
+    }
+    pub(super) fn power_callbacks_pending(&self) -> bool {
+        !self.potion_results.is_empty() || self.family_service_pending()
     }
     pub fn needs_preparation(&self) -> bool {
         self.blink.as_ref().is_some_and(|owner| owner.cleanup)
@@ -2080,7 +2119,14 @@ pub(super) fn prepare_fx(world: &mut World) {
         return;
     }
     let Some(player) = super::player_lifetime::id(world) else { return };
-    if world.contains_resource::<PlayerActions>() && world.contains_resource::<super::usable_effects::EffectRequests>() {
+    let fx_pending = world
+        .get_resource::<PlayerActions>()
+        .is_some_and(|actions| {
+            !actions.cancelled.load(Ordering::Acquire)
+                && actions.startup_error.is_none()
+                && actions.fx.needs_prepare()
+        });
+    if fx_pending && world.contains_resource::<super::usable_effects::EffectRequests>() {
         let result = world.resource_scope(|world, mut actions: Mut<PlayerActions>| {
             if actions.cancelled.load(Ordering::Acquire) || actions.startup_error.is_some() { return Ok(()); }
             actions.fx.prepare(world, player)
