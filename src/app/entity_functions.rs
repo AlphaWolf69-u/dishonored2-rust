@@ -137,7 +137,10 @@ pub(super) fn enqueue_damage(
 /// Run after source-effect journals, before the ordinary removal batch snapshot.
 /// Even delay0 is queued until this phase (never freed inside the producer).
 pub(super) fn update(world: &mut World) -> Result<(), String> {
-    if !world.contains_resource::<EntityFunctions>() {
+    if !world
+        .get_resource::<EntityFunctions>()
+        .is_some_and(|owner| !owner.pending.is_empty())
+    {
         return Ok(());
     }
     let now = world

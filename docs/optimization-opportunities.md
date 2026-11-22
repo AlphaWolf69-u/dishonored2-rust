@@ -2980,3 +2980,12 @@ matching `sample()`'s existing early return while retaining dirty poses,
 pending commands, active clips, and sound-crossing delivery. The affected CPU
 time should appear in `physics_scene::runtime_animation::update` and the
 PostUpdate schedule, with unchanged animation output.
+
+# Idle delayed-entity function pump — 2026-11-22
+
+Prediction before implementation. The delayed entity-function system entered a
+clock lookup and mutable resource scope every PostUpdate frame even when its
+FIFO was empty. The existing pending queue now gates that work, while every
+scheduled activation, removal, retry, and damage callback still follows the
+same clock and ordering path. The affected CPU time should appear in
+`entity_functions::update` and PostUpdate, with no change to queued callbacks.
