@@ -19,12 +19,16 @@ try {
     # not let PowerShell's terminating native-error policy abort the wrapper
     # before Cargo publishes its real exit code.
     $previousErrorAction = $ErrorActionPreference
+    $hasNativeErrorPreference = $null -ne (Get-Variable PSNativeCommandUseErrorActionPreference -ErrorAction SilentlyContinue)
+    $previousNativeErrorPreference = if ($hasNativeErrorPreference) { $PSNativeCommandUseErrorActionPreference } else { $false }
     $ErrorActionPreference = 'Continue'
+    if ($hasNativeErrorPreference) { $PSNativeCommandUseErrorActionPreference = $false }
     try {
         & cargo @CargoArguments *>&1 | Tee-Object -FilePath $logPath
         $buildExitCode = $LASTEXITCODE
     }
     finally {
+        if ($hasNativeErrorPreference) { $PSNativeCommandUseErrorActionPreference = $previousNativeErrorPreference }
         $ErrorActionPreference = $previousErrorAction
     }
 }
