@@ -3167,3 +3167,12 @@ ms for the retained build. The schedule condition was reverted because it
 introduced a severe runtime regression despite the internal predicate being
 idle in the fixed view.
 
+Paired remeasurement is being performed against the fresh current-source
+control because the earlier run was collected under an uncontrolled host load.
+
+Paired validation rejected the schedule condition. The fresh controls measured
+45.85 FPS median, Update 2.531 ms, and PostUpdate 18.16 ms. Candidate runs
+measured 45.75 FPS median, Update 2.534 ms, and PostUpdate 18.21 ms. The
+single-run 23.4 FPS result was host variance, while the condition itself has no
+measurable gain and is reverted.
+
