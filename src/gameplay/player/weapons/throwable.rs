@@ -410,6 +410,7 @@ impl super::super::Player {
         }
         self.throwable_effects.drain(..)
     }
+    pub fn throwable_effects_pending(&self) -> bool { !self.throwable_effects.is_empty() }
     pub fn handle_throwable_animation_event(&mut self,event:&super::super::AnimationEvent,equipment:Option<EntityId>,inventory:&mut dyn super::AmmunitionInventory)->Result<(),String>{
         let Some(id)=equipment else{return Ok(());};
         let runtime=self.throwable.iter_mut().chain(self.holstered_throwables.values_mut()).find(|runtime|runtime.entity==id);

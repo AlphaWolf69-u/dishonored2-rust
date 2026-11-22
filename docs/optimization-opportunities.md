@@ -2887,3 +2887,7 @@ Prediction before implementation. `melee::update` and its accepted-delivery drai
 # Idle gameplay-FX preparation — 2026-11-22
 
 Prediction before implementation. `fx_gameplay::prepare` removed its owner and walked every source entry each frame even when the immutable world-effect snapshot was unchanged and all entries were ready. A snapshot/readiness predicate should skip that work in steady state while retaining source changes, expired leases, and unfinished admissions.
+
+# Idle throwable publication — 2026-11-22
+
+Prediction before implementation. `weapon_throwing::publish` removed its owner every frame even when the player had no throwable effect receipts and no queued delivery or retirement. A read-only receipt/retirement check should skip that handoff while leaving the per-frame authored throw-source preparation unchanged.

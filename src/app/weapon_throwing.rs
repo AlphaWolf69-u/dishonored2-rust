@@ -300,6 +300,16 @@ fn dispatch(world:&mut World,entry:&Owned,delivery:&mut Delivery)->Result<bool,S
     }
 }
 pub(in crate::app) fn publish(world:&mut World){
+    let player_pending = world
+        .get_resource::<super::player::PlayerState>()
+        .and_then(|state| state.player.as_ref())
+        .is_some_and(crate::gameplay::player::Player::throwable_effects_pending);
+    let owner_pending = world.get_resource::<Throwing>().is_some_and(|owner|
+        !owner.deliveries.is_empty()
+            || owner.owned.values().any(|entry| entry.retired || entry.pending.is_some()));
+    if !player_pending && !owner_pending {
+        return;
+    }
     let Some(mut owner)=world.remove_resource::<Throwing>() else{return;};
     if let Some(mut state)=world.get_resource_mut::<super::player::PlayerState>(){
         if let Some(player)=state.player.as_mut(){
