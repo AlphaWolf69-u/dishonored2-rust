@@ -28,6 +28,17 @@ and p50 frame time fell from 48.514 to 46.329 ms. Visible instances,
 diffuse residency, light counts, shadow submissions and world-model query
 counts matched. The candidate retains blocking handoff for open and modal UI.
 
+Fresh pre-feature control rebaseline. A temporary `db5bf17b` worktree used the
+same offscreen host, Edge of the World level, two-waypoint walk, 1920×1080
+target and 40-second warmup. Its two control arms measured 21.0 and 20.9 FPS
+with p50 frame times of 47.080 and 47.225 ms. The current source's HUD-control
+arm measured 20.2 FPS and 48.514 ms p50, while the retained HUD wait fix
+measured 21.2 FPS and 46.329 ms p50. Shadow submissions were 3,155.8 and
+3,097.1 draws in the pre-feature controls versus 3,239.7 and 3,239.0 in the
+current arms. These are matched offscreen relative measurements. The earlier
+90-FPS claim has no valid capture metadata in the current workspace and is not
+used as a numeric acceptance baseline.
+
 ## Published world-model iteration and owner fast path — 2026-11-22
 
 Prediction before measurement. `WorldModels::publish_poses` would scan every
