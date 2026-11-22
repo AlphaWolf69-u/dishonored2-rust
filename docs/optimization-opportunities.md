@@ -3027,16 +3027,6 @@ PostUpdate and from 0.774 ms to 0.717 ms in the physics phase. FPS rose from
 retained because each gate removes an idle owner handoff without changing a
 queued callback path.
 
-# Ranged preparation resource-scope handoff — 2026-11-22
-
-Prediction before implementation. `weapon_firing::prepare` removed and
-reinserted its `Firing` and `PlayerState` owners every frame while publishing
-the same sight ray and fire source. The existing exclusive owner scopes now
-borrow both resources in place, preserving the ray, attachment, and source
-publication order while removing two ECS resource moves from the Update path.
-The affected CPU time should appear in `World::remove_resource_by_id` and the
-weapon preparation stage, with unchanged projectile origins and aim output.
-
 # Aggregate release validation — 2026-11-22
 
 The exact fixed-6 release replay improved from 55.8 FPS with 17.912 ms p50

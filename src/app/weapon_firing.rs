@@ -229,8 +229,14 @@ pub(super) fn prepare(world: &mut World) {
     if !world.contains_resource::<Firing>() {
         world.insert_resource(Firing::default());
     }
-    let result = world.resource_scope(|world, mut owner: Mut<Firing>| {
-        world.resource_scope(|world, mut state: Mut<super::player::PlayerState>| (|| {
+    let Some(mut owner) = world.remove_resource::<Firing>() else {
+        return;
+    };
+    let Some(mut state) = world.remove_resource::<super::player::PlayerState>() else {
+        world.insert_resource(owner);
+        return;
+    };
+    let result = (|| {
         let Some(player) = state.player.as_mut() else {
             return Ok(());
         };
@@ -457,13 +463,12 @@ pub(super) fn prepare(world: &mut World) {
             weapon.bevy_backend_projectile_ready = true;
         }
         Ok::<_, String>(())
-        })())
-    });
+    })();
     if let Err(error) = result {
-        if let Some(mut owner) = world.get_resource_mut::<Firing>() {
-            owner.error = Some(error);
-        }
+        owner.error = Some(error);
     }
+    world.insert_resource(state);
+    world.insert_resource(owner);
 }
 
 /// Native 639760 is sampled by 632f70 when the throwable actually fires.
