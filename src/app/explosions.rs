@@ -28,6 +28,12 @@ pub(super) fn install(app: &mut App) {
         .add_systems(PreUpdate, pump_effects);
 }
 fn pump_effects(world: &mut World) -> Result<(), bevy::ecs::error::BevyError> {
+    if !world
+        .get_resource::<Explosions>()
+        .is_some_and(|owner| owner.effects.pump_pending())
+    {
+        return Ok(());
+    }
     world.resource_scope(|world, mut owner: Mut<Explosions>| owner.effects.pump(world)).map_err(Into::into)
 }
 pub(super) fn prepare_owned(

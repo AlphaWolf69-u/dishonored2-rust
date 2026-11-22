@@ -2989,3 +2989,12 @@ FIFO was empty. The existing pending queue now gates that work, while every
 scheduled activation, removal, retry, and damage callback still follows the
 same clock and ordering path. The affected CPU time should appear in
 `entity_functions::update` and PostUpdate, with no change to queued callbacks.
+
+# Idle explosion resource pump — 2026-11-22
+
+Prediction before implementation. The PreUpdate explosion pump entered its
+mutable owner scope every frame even when no material task, retiring task, or
+active effect ticket existed. The existing owner queues now gate that scope,
+while every pending preparation and retirement still uses the same pump. The
+affected CPU time should appear in `explosions::pump_effects` and the PreUpdate
+schedule, with no change to contact or explosion effects.
