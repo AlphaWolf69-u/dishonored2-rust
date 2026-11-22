@@ -2108,7 +2108,14 @@ pub(super) fn prepare_fx(world: &mut World) {
         return;
     }
     let Some(player) = super::player_lifetime::id(world) else { return };
-    if world.contains_resource::<PlayerActions>() && world.contains_resource::<super::usable_effects::EffectRequests>() {
+    let fx_pending = world
+        .get_resource::<PlayerActions>()
+        .is_some_and(|actions| {
+            !actions.cancelled.load(Ordering::Acquire)
+                && actions.startup_error.is_none()
+                && actions.fx.needs_prepare()
+        });
+    if fx_pending && world.contains_resource::<super::usable_effects::EffectRequests>() {
         let result = world.resource_scope(|world, mut actions: Mut<PlayerActions>| {
             if actions.cancelled.load(Ordering::Acquire) || actions.startup_error.is_some() { return Ok(()); }
             actions.fx.prepare(world, player)

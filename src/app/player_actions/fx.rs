@@ -21,6 +21,10 @@ pub(super) struct Runtime {
     blinking: bool,
 }
 impl Runtime {
+    pub fn needs_prepare(&self) -> bool {
+        !self.closed && !self.ready
+    }
+
     pub fn new(fields: &[(String, Value)]) -> Result<Self, String> {
         let path = |family: &str, field: &str| atom(child(fields, family), field)
             .filter(|path| !path.is_empty() && *path != "NULL").map(Arc::from);

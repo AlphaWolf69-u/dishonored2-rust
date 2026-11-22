@@ -8,6 +8,14 @@ pub(in crate::app) fn prepare_player_breath(world: &mut World) -> Result<(), Str
     let Some(id) = super::super::player_lifetime::id(world) else {
         return Ok(());
     };
+    if !world
+        .get_resource::<super::super::player::PlayerState>()
+        .and_then(|state| state.player.as_ref())
+        .and_then(|player| player.breath_audio())
+        .is_some_and(|audio| !audio.host_ready)
+    {
+        return Ok(());
+    }
     world.resource_scope(|world, mut state: Mut<super::super::player::PlayerState>| {
         let Some(audio) = state
             .player

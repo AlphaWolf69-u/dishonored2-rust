@@ -2931,3 +2931,14 @@ event can only be valid for an admitted entry, so the active-generation poll
 and unload ordering are unchanged. The affected cost should appear in the
 Flash movie poll and ECS resource removal samples on levels without movies,
 with no change to active movie output.
+
+# Idle player audio and FX admission checks — 2026-11-22
+
+Prediction before implementation. The gameplay batch called player animation
+audio, breath audio, and persistent player-FX admission through nested resource
+scopes every frame after their revisions and reservations were ready. Existing
+revision, readiness, and closed flags now bypass those scopes in the settled
+state. New revisions, unfinished reservations, and retirement handoffs still
+enter the original preparation path. The affected CPU time should appear in
+the player action preparation and audio admission functions, with no change to
+sound ownership or effect activation.
