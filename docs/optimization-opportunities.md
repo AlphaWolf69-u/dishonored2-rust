@@ -26,6 +26,10 @@ p50 frame time fell from 51.163 ms to 50.177 ms, visible models and diffuse
 residency matched, and directional cache rewrites fell from about 647 to
 about 414 per layer while shadow output remained populated.
 
+The follow-up borrowed-key revision avoided transient String-key cloning. Its
+same-view replay measured 19.7 FPS and 50.309 ms p50 with the same visible,
+residency and shadow-output counts, so it is retained as the final form.
+
 ## Shadow model-collection lookup — 2026-11-22
 
 Prediction before measurement. `collect_model_casters` appeared to rescan each
