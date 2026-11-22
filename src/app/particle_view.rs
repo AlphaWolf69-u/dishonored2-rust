@@ -16,8 +16,13 @@ pub(super) fn advance_view_effects(
     frame: Res<bevy::diagnostic::FrameCount>,
     mut last_error: Local<Option<String>>,
     mut screen_fade: Option<ResMut<crate::gameplay::effects::screen_fade::FxScreenFadeFrame>>,
+    navigation: Option<Res<super::NavigationWorld>>,
 ) {
-    let (Some(simulation), Some(physics)) = (simulation.as_mut(), physics.as_ref()) else { return };
+    // The level collision world precedes every FX tick (Havok particle
+    // stages collide with it from their first step).
+    let (Some(simulation), Some(physics), Some(navigation)) = (simulation.as_mut(), physics.as_ref(), navigation.as_ref())
+        else { return };
+    simulation.set_particle_collision(Some(navigation.0.map()));
     let mut cameras = cameras;
     let Ok((mut pose, mut projection)) = cameras.single_mut() else { return };
     let camera = crate::gameplay::reference_frame::ReferenceFrame {

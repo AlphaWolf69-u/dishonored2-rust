@@ -72,6 +72,12 @@ impl FxSimulation {
     ///21da80 applies registered FOV samples before the view projection is
     ///formed. Advance the ordinary manager once in that phase; particle
     ///geometry still simulates after the current view query is published.
+    /// The level collision map and active owners the Havok particle stages
+    /// collide with. The original's physics world exists before any FX ticks.
+    pub(crate) fn set_particle_collision(&mut self,
+        collision: Option<(std::sync::Arc<crate::gameplay::navigation::CollisionMap>, std::sync::Arc<[bool]>)>) {
+        self.particle_systems.collision = collision;
+    }
     pub(crate) fn advance_world(&mut self, fx: &FxUpdateInputs<'_>, frame: u32,
         camera: crate::gameplay::reference_frame::ReferenceFrame, underwater: bool,
         world: &crate::gameplay::world_point_query::level::LevelPointQueries,
