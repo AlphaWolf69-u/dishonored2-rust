@@ -2895,3 +2895,7 @@ Prediction before implementation. `weapon_throwing::publish` removed its owner e
 # Idle grenade-cooking HUD — 2026-11-22
 
 Prediction before implementation. The grenade-cooking HUD owner removed and reinserted itself every frame after its definition was initialized, no resource admission was requested, and no grenade was cooking. A read-only HUD/player-state check should skip that handoff while retaining first admission and active cooking updates.
+
+# Flash UI timing flag lookup — 2026-11-22
+
+Prediction before implementation. The Flash UI scope queried `DH2_DEBUG_PAUSE_TIMING` through the process environment for every rendered UI pass. A `OnceLock` preserves the same opt-in diagnostic behavior while removing repeated environment parsing and temporary option construction from the UI hot path. The affected cost should appear in `flash_ui::debug_timing::Scope` CPU samples.

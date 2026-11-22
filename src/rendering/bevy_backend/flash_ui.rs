@@ -1118,7 +1118,10 @@ mod debug_timing {
 
     impl Scope {
         pub fn new(batches: usize, layers: usize) -> Self {
-            Scope(std::env::var_os("DH2_DEBUG_PAUSE_TIMING").is_some_and(|v| v == "1").then(|| (Instant::now(), batches, layers)))
+            static ENABLED: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+            let enabled = *ENABLED.get_or_init(||
+                std::env::var_os("DH2_DEBUG_PAUSE_TIMING").is_some_and(|v| v == "1"));
+            Scope(enabled.then(|| (Instant::now(), batches, layers)))
         }
     }
 
