@@ -3337,3 +3337,9 @@ slots with 379--383 live handles, while the retained active-slot list visited
 only those handles in the same ascending order. The direct scope fell from
 1.2773 ms to 1.2551 ms, p50 frame time fell from 27.735 ms to 27.213 ms, and
 the replay rose from 34.2 to 34.8 FPS. The active-slot change is retained.
+
+# Parallel model-draw scratch reuse — rejected 2026-11-22
+
+The thread-local record/sort-key scratch candidate was reverted after its
+moving replay failed before a benchmark result and emitted un-applied command
+queue warnings. The original per-preparation vectors remain in use.
