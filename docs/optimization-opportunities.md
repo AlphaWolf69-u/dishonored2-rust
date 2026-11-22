@@ -2907,3 +2907,7 @@ Prediction before implementation. `MachineryBody::update_wind_triggers` rebuilt 
 # Wind trigger overlap cache — 2026-11-22
 
 Prediction before implementation. Wind-trigger overlap recomputed convex distances for sleeping bodies whose pose and trigger activation state had not changed. Retaining the last body pose and a signature of the manager’s started/priority flags should skip unchanged overlap tests while invalidating on movement or trigger-state changes. The affected cost should appear in `trigger_volume::convex_distance` samples.
+
+# Idle machinery solver — 2026-11-22
+
+Prediction before implementation. `MachineryWorld::step` built solver velocities and constraint rows every physics frame even when no dynamic body was active. Returning before solver setup in that state should preserve motor/activation behavior because those callbacks run immediately before the step and active bodies still use the existing solver.

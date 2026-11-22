@@ -1090,6 +1090,9 @@ impl MachineryWorld {
         let Some(step) = SolverParameters::from_game_deltas(&deltas, [0., 0., -9.81, 0.]) else {
             return;
         };
+        if !self.bodies.iter().any(|body| body.dynamic() && body.active) {
+            return;
+        }
         self.activate_linked();
         self.velocities.clear();
         self.velocities.extend(self.bodies.iter().map(|body| {
