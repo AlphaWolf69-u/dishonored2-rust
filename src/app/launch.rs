@@ -70,6 +70,24 @@ pub(super) fn run() -> Result<(), Box<dyn std::error::Error>> {
         HostMode::Window
     };
     let mut runtime = build(base, requested, mode)?;
+    if mode.offscreen() {
+        while runtime.app.plugins_state() == bevy::app::PluginsState::Adding {
+            bevy::tasks::tick_global_task_pools_on_main_thread();
+            std::thread::yield_now();
+        }
+        runtime.app.finish();
+        runtime.app.cleanup();
+        loop {
+            match runtime.step().map_err(std::io::Error::other)? {
+                None => {}
+                Some(bevy::app::AppExit::Success) => break,
+                Some(bevy::app::AppExit::Error(code)) => {
+                    return Err(format!("Game runtime exited with error code {code}").into());
+                }
+            }
+        }
+        return Ok(());
+    }
     if let bevy::app::AppExit::Error(code) = runtime.app.run() {
         return Err(format!("Game runtime exited with error code {code}").into());
     }

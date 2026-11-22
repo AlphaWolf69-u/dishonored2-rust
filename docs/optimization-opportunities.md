@@ -1,5 +1,24 @@
 # Optimization opportunities
 
+## HUD worker gameplay wait — 2026-11-22
+
+Prediction before measurement. The normal gameplay path waits synchronously
+for the asynchronous HUD worker's `HudFrame` event, while `hud_in_flight` is
+already retained and prevents a second tick from being sent. Returning from
+that receive loop on an empty queue during ordinary gameplay removes the main
+thread stall and lets the next frame consume the worker result. Pause and
+modal UI retain the existing synchronous handoff. The measured
+`hud_movie_wait` scope is expected to fall from about 2.27 ms to the event
+poll cost, with HUD draw frames and gameplay resource counts unchanged.
+`DH2_LEGACY_HUD_WAIT=1` keeps the blocking path for the paired A/B.
+
+Accepted after a fresh actual debug executable pair on the same offscreen
+walk. `hud_movie_wait` fell from 2.333 ms to 0.000 ms per measured frame,
+while PostUpdate fell from 19.014 to 18.848 ms. FPS rose from 20.2 to 21.2
+and p50 frame time fell from 48.514 to 46.329 ms. Visible instances,
+diffuse residency, light counts, shadow submissions and world-model query
+counts matched. The candidate retains blocking handoff for open and modal UI.
+
 ## Published world-model iteration and owner fast path — 2026-11-22
 
 Prediction before measurement. `WorldModels::publish_poses` would scan every

@@ -385,6 +385,14 @@ impl Drop for PauseMenu {
 /// shown on a later frame instead).
 const FRAME_WAIT: std::time::Duration = std::time::Duration::from_millis(100);
 
+fn legacy_hud_wait() -> bool {
+    static LEGACY: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *LEGACY.get_or_init(|| {
+        std::env::var("DH2_LEGACY_HUD_WAIT")
+            .is_ok_and(|value| matches!(value.as_str(), "1" | "true"))
+    })
+}
+
 impl Default for PauseMenu {
     fn default() -> Self {
         let (commands, inbox) = channel();
@@ -1345,6 +1353,12 @@ pub fn update_pause_menu(
                 if !menu.open && !menu.power_wheel_open && menu.modal.active.is_none() && !super::loading_screen::is_loading(&loading) { frame.0 = None; }
                 break;
             }
+            Err(std::sync::mpsc::TryRecvError::Empty)
+                if menu.hud_in_flight
+                    && !legacy_hud_wait()
+                    && !menu.open
+                    && menu.modal.active.is_none()
+                    && !super::loading_screen::is_loading(&loading) => break,
             Err(std::sync::mpsc::TryRecvError::Empty) if (menu.open && menu.ready && !framed) || menu.hud_in_flight => {
                 // Host handoff: keep the native synchronous tick ordering,
                 // but pump Iggy texture requests and failures while waiting.
