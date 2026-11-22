@@ -772,6 +772,9 @@ impl LiveEntities {
     pub(crate) fn active_removal_pending(&self) -> bool {
         self.active_removal_batch.is_some() || self.removal_batch_in_flight
     }
+    pub(crate) fn removal_pending(&self) -> bool {
+        !self.pending_removals.is_empty() || self.active_removal_pending()
+    }
     pub(crate) fn finish_active_removal_batch(&mut self, batch: super::entity_release::EntityReleaseBatch,
         completed: bool) -> Result<(), String> {
         if !self.removal_batch_in_flight || self.active_removal_batch.is_some() {

@@ -228,6 +228,10 @@ fn common_drain_work(registry: &ComponentRegistry) -> bool {
         || registry.release_events_pending
         || !registry.release_idle()
 }
+pub(in crate::app) fn removal_work_pending(scene: &PhysicsScene) -> bool {
+    scene.gameplay_component_drain.is_some()
+        || scene.registry.as_ref().is_some_and(common_drain_work)
+}
 /// Normal component Stops (including Breakable's stopped owner body) use
 ///the same registry/Host as destruction, without beginning map close.
 pub(in crate::app) fn advance(world: &mut bevy::prelude::World) -> Result<(), String> {
