@@ -3026,3 +3026,12 @@ PostUpdate and from 0.774 ms to 0.717 ms in the physics phase. FPS rose from
 42.8 to 43.3 with the same warmup and measured interval. The small gain is
 retained because each gate removes an idle owner handoff without changing a
 queued callback path.
+
+# Aggregate release validation — 2026-11-22
+
+The exact fixed-6 release replay improved from 55.8 FPS with 17.912 ms p50
+after the machinery solver gate to 59.1 FPS with 16.987 ms p50 after the
+settled-animation and idle-handoff changes. The verified pre-feature replay is
+94.7 FPS with 9.924 ms p50 under the same 1920×1080, 40-second warmup, and
+25-second measured interval. The remaining gap is still open and requires
+further scoped profiling.
