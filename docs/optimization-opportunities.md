@@ -1,5 +1,14 @@
 # Optimization opportunities
 
+## Shadow model-collection lookup — 2026-11-22
+
+Prediction before measurement. `collect_model_casters` appeared to rescan each
+source's retained render-instance range once per shadow surface. A temporary
+surface-to-instance map was tested against the original first-match lookup.
+Rejected after the paired actual debug executable replay. `model_collect` rose
+from 0.898 to 1.022 ms, while shadow counts, PostUpdate and frame rate did not
+improve. The map was removed.
+
 ## HUD worker gameplay wait — 2026-11-22
 
 Prediction before measurement. The normal gameplay path waits synchronously
