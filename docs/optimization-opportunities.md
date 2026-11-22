@@ -84,6 +84,18 @@ was 11.643 and 11.748 ms in the candidate versus 11.654 and 11.661 ms in the
 control pair. Visibility, residency, shader-buffer and shadow counts matched,
 but the frame result did not establish a gain, so the condition was removed.
 
+Fresh moving-pier control comparison. The saved pre-feature `db5bf17` release
+and the current release used the same two-waypoint walk, 1920x1080 viewport,
+shadow preset and current local configuration. The control measured 42.6 FPS
+with a 23.269 ms p50 frame, 4,267/100,172 visible instances, 1,255.9 shadow
+draws per directional submission and 1,518,232 shadow triangles. The current
+release measured 34.4 FPS with a 29.158 ms p50 frame, 4,428/100,172 visible
+instances, 1,510.5 shadow draws and 1,801,946 shadow triangles. Both paths
+uploaded the same 399,504-byte probe buffer each frame. This identifies the
+remaining regression as moving-scene dynamic model/shadow work, rather than a
+fixed-camera measurement artifact. The control checkout was temporary and was
+removed after the comparison.
+
 ## Havok particle collision candidates — 2026-11-21
 
 The optimized Blink arrival replay parked the main thread in Bevy's executor for one 37.88 ms wait. The worker that woke it spent 37 of 38 nearby CPU samples inside Havok particle simulation, including 21 in cached static collision. The host triangle grid rebuilt and sorted its immutable candidate list for every particle query, even when successive particles covered the same cells. The installed game performs separate leaf/contact evaluation (`140fc1370` / `140fe3360`), so the optimization shares the host's coarse list. Prediction before editing. The batch will rebuild once per run of identical cell ranges and preserve each query's exact AABB, owner and filter checks, ordered triangle keys and material results. The baseline's number of adjacent equal ranges predicts the exact number of removed gathers. Any timing reduction should appear in static particle candidate gathering and the affected PostUpdate worker.
