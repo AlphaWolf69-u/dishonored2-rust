@@ -171,13 +171,43 @@ pub fn collect_local_model_casters(
     view_flags: u16,
     skip_sort: bool,
 ) -> Vec<usize> {
+    let mut selected = Vec::new();
+    let mut keys = Vec::new();
+    collect_local_model_casters_into(
+        records,
+        light_clip,
+        camera_clip,
+        point,
+        dynamic,
+        view_flags,
+        skip_sort,
+        &mut selected,
+        &mut keys,
+    );
+    selected
+}
+
+/// Scratch-backed form used by the per-light preparation worker. It preserves
+/// the standalone collector's output while allowing adjacent static/dynamic
+/// buckets to reuse their temporary admission and sort-key storage.
+pub fn collect_local_model_casters_into(
+    records: &[LocalModelCasterRecord],
+    light_clip: &[[f32; 4]; 4],
+    camera_clip: &[[f32; 4]; 4],
+    point: [f32; 3],
+    dynamic: bool,
+    view_flags: u16,
+    skip_sort: bool,
+    selected: &mut Vec<usize>,
+    keys: &mut Vec<u32>,
+) {
+    selected.clear();
+    keys.clear();
     if view_flags & 2 != 0 {
-        return Vec::new();
+        return;
     }
     let point_mask = point_clip_mask(camera_clip, point);
     let clip = std::array::from_fn(|i| light_clip[i / 4][i % 4]);
-    let mut selected = Vec::new();
-    let mut keys = Vec::new();
     for (index, record) in records.iter().enumerate() {
         if dynamic && record.camera_clip_mask & (record.camera_clip_mask ^ point_mask) != 0 {
             continue;
@@ -189,9 +219,8 @@ pub fn collect_local_model_casters(
         keys.push(model_shadow_radial_sort_key(record.bounds, point));
     }
     if !skip_sort {
-        sort_model_shadow_records(&mut selected, &mut keys).expect("paired native collector keys");
+        sort_model_shadow_records(selected, keys).expect("paired native collector keys");
     }
-    selected
 }
 
 /// FUN_1403345c0's paired key/record sort. In particular, equal-key swaps

@@ -3073,3 +3073,25 @@ and PostUpdate 13.885 ms versus 59.1 FPS, p50 16.987 ms, and PostUpdate
 objects. Its large debug-only scope reduction therefore does not justify a
 release change.
 
+# Texture request-order cache — rejected 2026-11-22
+
+The proposed cache was rejected after the matched hidden debug replay. It
+measured 42.3 FPS versus 43.3 FPS for the retained idle-pump build, with main
+at 22.981 ms and PostUpdate at 19.488 ms. The request-order cache added no
+reliable scoped gain, so the original per-frame sort remains.
+
+# Reuse local-shadow caster scratch — 2026-11-22
+
+Prediction before implementation. Local-light preparation allocated temporary
+selection and sort-key vectors independently for the static and dynamic caster
+buckets of every light. Reusing those two vectors within one light should lower
+the sampled `collect_local_model_casters` allocation cost while preserving the
+same culling and native tie-order sort. The returned per-bucket caster lists
+remain independently owned.
+
+Validation. The matched hidden debug replay rose from 43.3 to 44.2 FPS, with
+PostUpdate falling from 19.167 to 18.731 ms and `model_collect` from 0.923 to
+0.896 ms. `local_cpu` stayed within run noise at 0.230 versus 0.232 ms. The
+change is retained because the affected collector and the enclosing schedule
+both improved without changing the visible count or caster totals.
+
