@@ -3136,3 +3136,18 @@ Update rising from 2.549 to 2.696 ms and PostUpdate from 18.278 to 18.884 ms.
 The condition was reverted because its predicate did not offset the policy
 owner's normal frame cost.
 
+# Gate idle grenade-cooking updates — 2026-11-22
+
+Prediction before implementation. Grenade-cooking update already computes a
+safe work predicate for closed owners, active HUD playback, and an active fuse,
+but the exclusive callback still entered the Update chain every frame. Using
+that predicate as its schedule condition should remove the idle handoff while
+preserving active fuse updates. Preparation remains unconditional because it
+must notice weapon and scene changes while the HUD is resident.
+
+Validation. The matched hidden debug replay regressed to 23.4 FPS, with Update
+at 5.449 ms and PostUpdate at 31.932 ms versus 45.5 FPS, 2.549 ms, and 18.278
+ms for the retained build. The schedule condition was reverted because it
+introduced a severe runtime regression despite the internal predicate being
+idle in the fixed view.
+
