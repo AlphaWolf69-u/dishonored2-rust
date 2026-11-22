@@ -2912,6 +2912,12 @@ Prediction before implementation. Wind-trigger overlap recomputed convex distanc
 
 Prediction before implementation. `MachineryWorld::step` built solver velocities and constraint rows every physics frame even when no dynamic body was active. Returning before solver setup in that state should preserve motor/activation behavior because those callbacks run immediately before the step and active bodies still use the existing solver.
 
+Validation. The matched release replay `collision-1792344424409.txt` improved
+from 45.6 FPS with 22.055 ms p50 to 55.8 FPS with 17.912 ms p50. The view,
+1920×1080 viewport, 40-second warmup, and 25-second measured interval were
+identical. The remaining gap to the verified pre-feature 94.7 FPS baseline is
+still under investigation.
+
 # Idle animation callback handoff — 2026-11-22
 
 Prediction before implementation. `player_animation_events::update` removed and
