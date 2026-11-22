@@ -2998,3 +2998,13 @@ active effect ticket existed. The existing owner queues now gate that scope,
 while every pending preparation and retirement still uses the same pump. The
 affected CPU time should appear in `explosions::pump_effects` and the PreUpdate
 schedule, with no change to contact or explosion effects.
+
+# Idle contact-sound handoff — 2026-11-22
+
+Prediction before implementation. The contact-sound owner entered a mutable
+resource scope every frame to drain an empty message channel and recheck an
+unchanged ground demand. The existing message, pending, dirty, and scope-count
+state now gates that work. New contact messages and ground-source changes still
+enter the same preparation and playback path. The affected CPU time should
+appear in `audio::contacts::update` and the PostUpdate schedule, with no change
+to contact sound ordering.
