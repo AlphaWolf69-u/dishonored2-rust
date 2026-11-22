@@ -3084,6 +3084,18 @@ measured 42.3 FPS versus 43.3 FPS for the retained idle-pump build, with main
 at 22.981 ms and PostUpdate at 19.488 ms. The request-order cache added no
 reliable scoped gain, so the original per-frame sort remains.
 
+# Texture request-order cache paired remeasurement — 2026-11-22
+
+The earlier single-run rejection is being rechecked against fresh controls.
+The paired controls measured 45.85 FPS median, `model_collect` 0.826 ms, and
+PostUpdate 18.16 ms. This candidate reuses an eligible order only when its
+current adjacent key ordering remains sorted, preserving exact slot order.
+
+Paired validation rejected the cache. Controls measured 45.85 FPS median, with
+PostUpdate at 18.16 ms. The two candidate runs measured 45.8 FPS median and
+18.17 ms PostUpdate, with no affected-path improvement. The original sort is
+restored.
+
 # Reuse local-shadow caster scratch — 2026-11-22
 
 Prediction before implementation. Local-light preparation allocated temporary
