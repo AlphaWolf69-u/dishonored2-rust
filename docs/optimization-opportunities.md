@@ -3066,3 +3066,10 @@ debug replay fell to 38.8 FPS from the retained 43.3 FPS. Physics rose from
 per-frame projectile scan remains because this gate did not produce a reliable
 scoped gain in the fixed view.
 
+The hidden world-model visibility gate was also reverted after release
+validation. The exact fixed-6 release replay measured 58.6 FPS, p50 16.988 ms,
+and PostUpdate 13.885 ms versus 59.1 FPS, p50 16.987 ms, and PostUpdate
+13.939 ms for the retained release. Both runs reported 44/148806 visible
+objects. Its large debug-only scope reduction therefore does not justify a
+release change.
+
