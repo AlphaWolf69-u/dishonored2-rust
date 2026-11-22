@@ -2899,3 +2899,7 @@ Prediction before implementation. The grenade-cooking HUD owner removed and rein
 # Flash UI timing flag lookup — 2026-11-22
 
 Prediction before implementation. The Flash UI scope queried `DH2_DEBUG_PAUSE_TIMING` through the process environment for every rendered UI pass. A `OnceLock` preserves the same opt-in diagnostic behavior while removing repeated environment parsing and temporary option construction from the UI hot path. The affected cost should appear in `flash_ui::debug_timing::Scope` CPU samples.
+
+# Wind trigger hull reuse — 2026-11-22
+
+Prediction before implementation. `MachineryBody::update_wind_triggers` rebuilt nested transformed hull vectors for every wind body on every physics frame. Reusing a per-body buffer with the authored hull topology should remove those allocations and copies while leaving the trigger-touch geometry and enter/exit ordering unchanged. The affected cost should appear in `machinery_world::update_wind_triggers` samples and heap allocation samples.

@@ -78,6 +78,7 @@ pub struct BodyWindState {
     pub speed_factor: f32,
     pub faces: Vec<super::aerodynamics::AeroFace>,
     hulls: Vec<crate::entities::machinery::recipes::BodyHull>,
+    transformed_hulls: Vec<Vec<[f32; 3]>>,
     convex_radius: f32,
     frame_orientation: [f32; 4],
     frame_center: [f32; 4],
@@ -190,10 +191,9 @@ impl MachineryBody {
         &mut self,
         shapes: &[(i32, bool, super::trigger_volume::TriggerVolume)],
     ) {
-        let Some(state) = &self.wind else {
-            return;
-        };
+        let Some(state) = &self.wind else { return; };
         let columns = self.body_columns(state);
+        let radius = state.convex_radius;
         let rotate = |v: [f32; 3]| -> [f32; 3] {
             std::array::from_fn(|i| {
                 (v[1] * columns[1][i] + v[0] * columns[0][i]) + v[2] * columns[2][i]
@@ -201,24 +201,24 @@ impl MachineryBody {
         };
         let offset = rotate([columns[0][3], columns[1][3], columns[2][3]]);
         let origin: [f32; 3] = std::array::from_fn(|i| self.motion.pose.center[i] - offset[i]);
-        let hulls: Vec<Vec<[f32; 3]>> = state
-            .hulls
-            .iter()
-            .map(|hull| {
-                hull.vertices
-                    .iter()
-                    .map(|v| {
-                        let r = rotate(*v);
-                        std::array::from_fn(|i| r[i] + origin[i])
-                    })
-                    .collect()
-            })
-            .collect();
-        let radius = state.convex_radius;
+        let state = self.wind.as_mut().unwrap();
+        if state.transformed_hulls.len() != state.hulls.len() {
+            state.transformed_hulls = state
+                .hulls
+                .iter()
+                .map(|hull| vec![[0.; 3]; hull.vertices.len()])
+                .collect();
+        }
+        for (transformed, hull) in state.transformed_hulls.iter_mut().zip(&state.hulls) {
+            for (output, vertex) in transformed.iter_mut().zip(&hull.vertices) {
+                let rotated = rotate(*vertex);
+                for axis in 0..3 { output[axis] = rotated[axis] + origin[axis]; }
+            }
+        }
         let inside: Vec<usize> = shapes
             .iter()
             .enumerate()
-            .filter(|(_, (_, _, shape))| shape.touches(&hulls, radius))
+            .filter(|(_, (_, _, shape))| shape.touches(&state.transformed_hulls, radius))
             .map(|(index, _)| index)
             .collect();
         let state = self.wind.as_mut().unwrap();
@@ -556,6 +556,7 @@ impl MachineryWorld {
                         speed_factor: wind.speed_factor,
                         faces: wind.faces.clone(),
                         hulls: wind.hulls.clone(),
+                        transformed_hulls: wind.hulls.iter().map(|hull| vec![[0.; 3]; hull.vertices.len()]).collect(),
                         convex_radius: wind.convex_radius,
                         frame_orientation: mass.orientation,
                         frame_center: mass.center,
