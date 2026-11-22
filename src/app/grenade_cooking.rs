@@ -106,6 +106,12 @@ pub(super) fn prepare(world: &mut World) -> Result<(), String> {
         return Ok(());
     };
     let scene = scene.grenade_cooking_owner();
+    if !world.get_resource::<Hud>().is_some_and(|hud| {
+        !hud.initialized || hud.pending.is_some() || hud.requested || hud.entity.is_some()
+            || hud.lead.is_some() || hud.closed
+    }) {
+        return Ok(());
+    }
     let Some(mut hud) = world.remove_resource::<Hud>() else {
         return Ok(());
     };
@@ -348,6 +354,9 @@ fn retire_lead(hud: &mut Hud) -> Result<(), String> {
 }
 
 pub(super) fn update(world: &mut World) -> Result<(), String> {
+    if !update_work_pending(world) {
+        return Ok(());
+    }
     let Some(mut hud) = world.remove_resource::<Hud>() else {
         return Ok(());
     };
@@ -357,6 +366,19 @@ pub(super) fn update(world: &mut World) -> Result<(), String> {
     }
     world.insert_resource(hud);
     result
+}
+fn update_work_pending(world: &World) -> bool {
+    let Some(hud) = world.get_resource::<Hud>() else {
+        return false;
+    };
+    if hud.closed || hud.active.is_some() {
+        return true;
+    }
+    world
+        .get_resource::<super::player::PlayerState>()
+        .and_then(|state| state.player.as_ref())
+        .and_then(|player| player.throwable.as_ref())
+        .is_some_and(|weapon| weapon.cooking_duration > 0.)
 }
 fn update_hud(world: &mut World, hud: &mut Hud) -> Result<(), String> {
     if hud.closed {

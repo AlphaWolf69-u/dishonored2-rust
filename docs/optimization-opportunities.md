@@ -2891,3 +2891,7 @@ Prediction before implementation. `fx_gameplay::prepare` removed its owner and w
 # Idle throwable publication — 2026-11-22
 
 Prediction before implementation. `weapon_throwing::publish` removed its owner every frame even when the player had no throwable effect receipts and no queued delivery or retirement. A read-only receipt/retirement check should skip that handoff while leaving the per-frame authored throw-source preparation unchanged.
+
+# Idle grenade-cooking HUD — 2026-11-22
+
+Prediction before implementation. The grenade-cooking HUD owner removed and reinserted itself every frame after its definition was initialized, no resource admission was requested, and no grenade was cooking. A read-only HUD/player-state check should skip that handoff while retaining first admission and active cooking updates.
