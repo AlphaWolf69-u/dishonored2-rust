@@ -978,6 +978,9 @@ pub(super) fn publish_poses(
         Option<Res<super::loading_screen::Acquisition>>,
     ),
 ) {
+    if owner.entries.is_empty() && owner.models.is_empty() {
+        return;
+    }
     let state = queue
         .as_ref()
         .and_then(|queue| queue.shadow_ordinary_query.as_ref())

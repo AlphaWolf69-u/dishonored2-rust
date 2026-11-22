@@ -69,12 +69,13 @@ pub fn inspect_runtime_lifecycles(
     let level = args
         .first()
         .ok_or("runtime observation requires an installed level")?;
-    let mode = args.get(1).ok_or("runtime observation requires quality, resize, streaming, fx, audio, ui-exit, exit-worker, exit-published or exit-reading")?;
+    let mode = args.get(1).ok_or("runtime observation requires quality, resize, streaming, benchmark, fx, audio, ui-exit, exit-worker, exit-published or exit-reading")?;
     if !matches!(
         mode.as_str(),
         "quality"
             | "resize"
             | "streaming"
+            | "benchmark"
             | "fx"
             | "audio"
             | "music"

@@ -387,6 +387,9 @@ impl Models {
     pub(in crate::app) fn has(&self, id: EntityId) -> bool {
         self.live.contains_key(&id)
     }
+    pub(in crate::app) fn is_empty(&self) -> bool {
+        self.live.is_empty()
+    }
 
     pub(in crate::app) fn animation_ready(&self, id: EntityId) -> bool {
         self.live.get(&id).is_some_and(|model| model.node.is_some())
@@ -504,10 +507,11 @@ impl Models {
                 });
             let requires_world_pose = model.world.is_some()
                 && matches!(&model.prepared.geometry, PreparedGeometry::Animated(_));
-            let world_matrices = if requires_world_pose {
+            let needs_render_pose = requires_world_pose && (model.visible || model.cast_shadows);
+            let world_matrices = if needs_render_pose {
                 world_poses.map(|scene| scene.render_animation_matrices(id)).transpose()?.flatten()
             } else { None };
-            let frame = if requires_world_pose && world_matrices.is_none() {
+            let frame = if needs_render_pose && world_matrices.is_none() {
                 // An outgoing render lease can outlive AnimBase. Withdraw
                 // its draw and bounds until the ordinary renderer retires it.
                 None
@@ -527,16 +531,19 @@ impl Models {
                     scale,
                 );
                 model.bounds = Some(bounds);
-                publish_model_lighting(
-                    bounds,
-                    &mut model.lighting,
-                    model.prepared.surfaces(),
-                    probes,
-                    lighting.as_deref_mut(),
-                    patches,
-                    buffers,
-                );
-                match &mut model.prepared.geometry {
+                if model.visible || model.cast_shadows {
+                    if model.visible {
+                        publish_model_lighting(
+                            bounds,
+                            &mut model.lighting,
+                            model.prepared.surfaces(),
+                            probes,
+                            lighting.as_deref_mut(),
+                            patches,
+                            buffers,
+                        );
+                    }
+                    match &mut model.prepared.geometry {
                     PreparedGeometry::Rigid(surfaces) => {
                         let rows =
                             render_model::affine_rows(frame.position, frame.basis, scale);
@@ -620,6 +627,7 @@ impl Models {
                                 model.shadow_skin = Some((buffers.add(buffer), palette));
                             }
                         }
+                    }
                     }
                 }
             } else {

@@ -1,5 +1,79 @@
 # Optimization opportunities
 
+## Pier gameplay-schedule isolation — 2026-11-22
+
+Prediction before measurement. The player-active pier profile spends 2.929 ms
+in Update and 16.002 ms in PostUpdate, while the pre-gameplay release artifact
+has no equivalent gameplay schedule. Temporarily suppressing the feature-owned
+Update/PostUpdate groups was intended to isolate their direct CPU cost. The
+offscreen suppression arm did not reach the renderer-ready boundary, so it
+produced no FPS or CPU result and was discarded. The normal control completed
+at 23.0 FPS in the debug build with a 22.327 ms PostUpdate schedule. This is a
+debug-only control and is not comparable with the release measurements. No
+production scheduling change is retained from this probe.
+
+No-AI grenade-phase guard, prediction before measurement. `ai_managers` invokes
+the grenade/AI bridge on every gameplay frame, and that bridge removes and
+reinserts `PhysicsScene`, `LiveEntities` and `EntityEvents` before checking its
+queues and component rosters. Levels without authored AI, active grenades,
+queued cues or timed danger work can return before those structural owner
+transfers. The expected gain is limited to the owner handoff and empty phase
+checks on those levels. Active AI and grenade rosters continue through the
+existing path unchanged. Measure the affected `ai_managers`/grenade scope and
+the player-active pier profile before retaining it. Rejected after the paired
+debug replay on the saved pier view. Control was 23.0 FPS with 22.883 ms
+PostUpdate and 2.221 ms physics, while the guard was 22.6 FPS with 22.791 ms
+PostUpdate and 1.863 ms physics. The physics difference did not survive into
+the frame result, and the guard is removed.
+
+Empty world-model publication guard, prediction before measurement. The player
+active pier profile contains zero `WorldModels` entries, yet
+`WorldModels::publish_poses` still calls the shared attachment `Models::update`
+path every frame. In the debug direct profile that scope averaged 3.325 ms for
+the empty owner. Returning only when both the owner entry table and its live
+model table are empty preserves retirement and publication work for nonempty
+owners. The affected scope should drop to the guard cost and the same-view
+draw, visibility and texture-demand counts must remain unchanged.
+
+World-model range precheck, prediction before measurement. The authored query
+function checks `in_model_region` before traversing the Tome, but the runtime
+publisher currently constructs and enters the full `visibility_and_area` path
+for every admitted world model. Repeat that exact predicate immediately after
+the existing region construction and skip the Tome traversal when the model is
+outside its authored range. The saved pier has 1,749 published runtime models,
+so the affected query scope should fall in proportion to the out-of-range
+models. Accepted visibility, area, texture demand and draw counts remain under
+the same `model_visible_area_pixels` rule.
+
+Rejected after the paired debug replay. The precheck changed the direct scope
+from 3.325 ms to 3.244 ms, within replay noise, so it was removed.
+
+Hidden world-model render publication, prediction before measurement. The pier
+contains 1,749 published runtime models whose `Models::visible` flag is false.
+`Models::update` still recomputes probe lighting, transforms, skin palettes and
+render resources for those hidden models every frame. Keep their frame and
+world bounds current for callbacks, while skipping render publication work
+until the model is visible. The direct profile's 5.102 ms `models_update`
+scope should fall substantially. Hidden surface visibility, model frames and
+retirement ownership must remain unchanged.
+
+Accepted in the paired debug replay. `models_update` fell from 5.102 ms to
+0.204 ms per frame, and the complete `publish_poses` scope fell from 3.325 ms
+to 0.747 ms in the same offscreen workload. Runtime entries remained 1,749,
+published models 1,749, and the final draw visibility remained 357/100172.
+The debug benchmark rose from 22.4 to 25.8 FPS. The retained change skips
+render publication for models whose authored visibility flag is false while
+keeping their frame and bounds current.
+
+Fresh release repeat on 2026-11-22 used the saved pier camera, 1920x1080,
+40 seconds of warmup and 25 seconds measured, with no visible window. The two
+identical runs measured 46.9 and 46.5 FPS, with p50 frame times of 21.037 and
+21.023 ms. Main averaged 14.525 and 14.571 ms, while PostUpdate averaged
+11.654 and 11.661 ms. Both runs kept 357/100172 visible draws, 4,374/4,374
+resident diffuse images, 399,504 shader-buffer bytes per frame and the same
+directional shadow draw counts. The absolute offscreen FPS is a controlled
+rewrite measurement, not a claim about the user's visible desktop FPS.
+
 ## Havok particle collision candidates — 2026-11-21
 
 The optimized Blink arrival replay parked the main thread in Bevy's executor for one 37.88 ms wait. The worker that woke it spent 37 of 38 nearby CPU samples inside Havok particle simulation, including 21 in cached static collision. The host triangle grid rebuilt and sorted its immutable candidate list for every particle query, even when successive particles covered the same cells. The installed game performs separate leaf/contact evaluation (`140fc1370` / `140fe3360`), so the optimization shares the host's coarse list. Prediction before editing. The batch will rebuild once per run of identical cell ranges and preserve each query's exact AABB, owner and filter checks, ordered triangle keys and material results. The baseline's number of adjacent equal ranges predicts the exact number of removed gathers. Any timing reduction should appear in static particle candidate gathering and the affected PostUpdate worker.
