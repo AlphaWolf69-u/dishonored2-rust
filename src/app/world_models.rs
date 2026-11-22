@@ -1112,7 +1112,7 @@ pub(super) fn observe_visibility(
     } = &mut *owner;
     for (id, entry) in entries {
         entry.render.previous = entry.render.current;
-        entry.render.current = entry.visible && models.view_visible(*id, &views);
+        entry.render.current = models.view_visible(*id, &views);
         entry.render.hidden = !entry.visible;
     }
 }
