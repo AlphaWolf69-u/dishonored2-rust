@@ -74,6 +74,16 @@ resident diffuse images, 399,504 shader-buffer bytes per frame and the same
 directional shadow draw counts. The absolute offscreen FPS is a controlled
 rewrite measurement, not a claim about the user's visible desktop FPS.
 
+Animated-bounds admission, prediction before measurement. Hidden animated
+models that neither draw nor cast shadows should not update their render AABB.
+The frame and bounds used by interactions remain owned by the world-model
+publisher. Rejected after two fresh release runs. The candidate measured 47.1
+and 46.7 FPS with 20.900 and 21.056 ms p50 frames, while the preceding pair
+measured 46.9 and 46.5 FPS with 21.037 and 21.023 ms p50 frames. PostUpdate
+was 11.643 and 11.748 ms in the candidate versus 11.654 and 11.661 ms in the
+control pair. Visibility, residency, shader-buffer and shadow counts matched,
+but the frame result did not establish a gain, so the condition was removed.
+
 ## Havok particle collision candidates — 2026-11-21
 
 The optimized Blink arrival replay parked the main thread in Bevy's executor for one 37.88 ms wait. The worker that woke it spent 37 of 38 nearby CPU samples inside Havok particle simulation, including 21 in cached static collision. The host triangle grid rebuilt and sorted its immutable candidate list for every particle query, even when successive particles covered the same cells. The installed game performs separate leaf/contact evaluation (`140fc1370` / `140fe3360`), so the optimization shares the host's coarse list. Prediction before editing. The batch will rebuild once per run of identical cell ranges and preserve each query's exact AABB, owner and filter checks, ordered triangle keys and material results. The baseline's number of adjacent equal ranges predicts the exact number of removed gathers. Any timing reduction should appear in static particle candidate gathering and the affected PostUpdate worker.
