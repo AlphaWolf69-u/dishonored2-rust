@@ -2959,3 +2959,14 @@ power-time and admission update still runs every frame, while traversal service
 continues for active, released, or retiring owners. The affected CPU time should
 appear in the power execution and ECS resource-removal samples without changing
 aiming or traversal callbacks.
+
+# Idle power post-frame handoff — 2026-11-22
+
+Prediction before implementation. `power_execution::after_frame` removed and
+reinserted `PlayerState`, `ClockRuntime`, and `EntityEvents` every frame even
+when no power cast, traversal motion, windblast instance, Bend Time state,
+potion result, or player damage event was pending. Existing runtime queues and
+activity flags now gate that handoff. The normal power admission update and
+damage queue remain active through their own paths, while every accepted cast,
+tail, and callback still enters the original post-frame sequence. The affected
+CPU time should appear in power execution and ECS resource-removal samples.

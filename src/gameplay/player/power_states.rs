@@ -84,6 +84,31 @@ pub struct Runtime {
 pub struct PowerInputs { pub held: bool, pub pressure: f32, pub analog: bool }
 
 impl Runtime {
+    pub fn frame_work_pending(&self) -> bool {
+        self.selected.as_ref().is_some_and(|cast| cast.phase() != Phase::Idle)
+            || self.active
+            || self.cancel
+            || self.execution_requested
+            || self.mana_potion_requested
+            || self.grapple_pending
+            || self.blink_pending
+            || self.blink_finished
+            || self.blink_aborted
+            || self.blink_mantle_requested
+            || self.mantle_sensor_swapped
+            || self.grapple.as_ref().is_some_and(Runtime::grapple_active)
+            || !self.grapple_effects.is_empty()
+            || !self.grapple_equipment_events.is_empty()
+            || !self.sound_events.is_empty()
+            || !self.lifecycle.is_empty()
+            || self.attribute_messages != 0
+            || self.wind_released
+    }
+
+    fn grapple_active(run: &super::grapple_state::Runtime) -> bool {
+        run.has_activity()
+    }
+
     pub(super) fn write_diagnostics(&self, report: &mut String) {
         use std::fmt::Write;
         let _ = writeln!(report, "  power selected={:?} phase={:?} owned={} available={} active={} cancel={} execution_requested={} action={:?} button={} pressure={} analog={} overcast={} cost_factor={} cooldown_bypass={} potion_requested={}", self.selected.as_ref().map(|cast| cast.settings.id), self.selected.as_ref().map(Cast::phase), self.owned, self.family_available, self.active, self.cancel, self.execution_requested, self.action_state, self.action_button, self.input_pressure, self.input_analog, self.health_overcast, self.cost_factor, self.cooldown_bypass, self.mana_potion_requested);

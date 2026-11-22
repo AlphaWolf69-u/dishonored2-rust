@@ -304,6 +304,14 @@ impl Player {
         !self.animation_events.is_empty()
     }
 
+    pub fn entity_events_pending(&self) -> bool {
+        !self.entity_events.is_empty()
+    }
+
+    pub fn power_frame_pending(&self) -> bool {
+        self.powers.frame_work_pending()
+    }
+
     pub fn install_animation_scenes(&mut self, scenes: Scenes) {
         if !scenes.is_empty() {self.scenes.extend(scenes);self.animation_scene_revision=self.animation_scene_revision.wrapping_add(1);}
     }

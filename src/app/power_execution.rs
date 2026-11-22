@@ -578,6 +578,26 @@ pub(super) fn after_frame(world: &mut World) {
     if world.resource::<GamePaused>().0 { return; }
     let Some(now) = world.get_resource::<ClockRuntime>()
         .filter(|clock| clock.advanced()).and_then(|clock| clock.player_time().ok()) else { return };
+    let player_pending = world
+        .get_resource::<super::player::PlayerState>()
+        .and_then(|state| state.player.as_ref())
+        .is_some_and(crate::gameplay::player::Player::power_frame_pending);
+    let callbacks_pending = world
+        .get_resource::<super::player_actions::PlayerActions>()
+        .is_some_and(|actions| actions.power_callbacks_pending());
+    let wind_pending = world
+        .get_resource::<super::windblast::Windblasts>()
+        .is_some_and(super::windblast::Windblasts::has_active);
+    let bend_pending = world
+        .get_resource::<super::power_world::PowerWorld>()
+        .is_some_and(|owner| owner.bend_time_active());
+    let damage_pending = world
+        .get_resource::<super::player::PlayerState>()
+        .and_then(|state| state.player.as_ref())
+        .is_some_and(crate::gameplay::player::Player::entity_events_pending);
+    if !player_pending && !callbacks_pending && !wind_pending && !bend_pending && !damage_pending {
+        return;
+    }
     let player_id = super::player_lifetime::id(world);
     let Some(mut state) = world.remove_resource::<super::player::PlayerState>() else { return };
     let Some(mut clock) = world.remove_resource::<ClockRuntime>() else {

@@ -1027,6 +1027,9 @@ impl PlayerActions {
             || self.active_far_reach.as_ref().is_some_and(|owner| owner.has_activity())
             || !self.retiring_far_reaches.is_empty()
     }
+    pub(super) fn power_callbacks_pending(&self) -> bool {
+        !self.potion_results.is_empty() || self.family_service_pending()
+    }
     pub fn needs_preparation(&self) -> bool {
         self.blink.as_ref().is_some_and(|owner| owner.cleanup)
             || self.far_reach.as_ref().is_some_and(|owner| owner.cleanup)
