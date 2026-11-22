@@ -2903,3 +2903,7 @@ Prediction before implementation. The Flash UI scope queried `DH2_DEBUG_PAUSE_TI
 # Wind trigger hull reuse — 2026-11-22
 
 Prediction before implementation. `MachineryBody::update_wind_triggers` rebuilt nested transformed hull vectors for every wind body on every physics frame. Reusing a per-body buffer with the authored hull topology should remove those allocations and copies while leaving the trigger-touch geometry and enter/exit ordering unchanged. The affected cost should appear in `machinery_world::update_wind_triggers` samples and heap allocation samples.
+
+# Wind trigger overlap cache — 2026-11-22
+
+Prediction before implementation. Wind-trigger overlap recomputed convex distances for sleeping bodies whose pose and trigger activation state had not changed. Retaining the last body pose and a signature of the manager’s started/priority flags should skip unchanged overlap tests while invalidating on movement or trigger-state changes. The affected cost should appear in `trigger_volume::convex_distance` samples.

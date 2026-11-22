@@ -79,6 +79,8 @@ pub struct BodyWindState {
     pub faces: Vec<super::aerodynamics::AeroFace>,
     hulls: Vec<crate::entities::machinery::recipes::BodyHull>,
     transformed_hulls: Vec<Vec<[f32; 3]>>,
+    last_pose: Option<BodyPose>,
+    last_shape_signature: Option<u64>,
     convex_radius: f32,
     frame_orientation: [f32; 4],
     frame_center: [f32; 4],
@@ -192,6 +194,18 @@ impl MachineryBody {
         shapes: &[(i32, bool, super::trigger_volume::TriggerVolume)],
     ) {
         let Some(state) = &self.wind else { return; };
+        let mut shape_signature = 0xcbf29ce484222325u64;
+        for (index, (priority, started, _)) in shapes.iter().enumerate() {
+            shape_signature ^= (index as u64).wrapping_add(1).wrapping_mul(0x100000001b3);
+            shape_signature = shape_signature.rotate_left(7) ^ (*priority as i64 as u64);
+            shape_signature = shape_signature.rotate_left(7) ^ u64::from(*started);
+        }
+        if state.last_pose == Some(self.motion.pose)
+            && state.last_shape_signature == Some(shape_signature)
+        {
+            return;
+        }
+        let pose = self.motion.pose;
         let columns = self.body_columns(state);
         let radius = state.convex_radius;
         let rotate = |v: [f32; 3]| -> [f32; 3] {
@@ -202,6 +216,8 @@ impl MachineryBody {
         let offset = rotate([columns[0][3], columns[1][3], columns[2][3]]);
         let origin: [f32; 3] = std::array::from_fn(|i| self.motion.pose.center[i] - offset[i]);
         let state = self.wind.as_mut().unwrap();
+        state.last_pose = Some(pose);
+        state.last_shape_signature = Some(shape_signature);
         if state.transformed_hulls.len() != state.hulls.len() {
             state.transformed_hulls = state
                 .hulls
@@ -557,6 +573,8 @@ impl MachineryWorld {
                         faces: wind.faces.clone(),
                         hulls: wind.hulls.clone(),
                         transformed_hulls: wind.hulls.iter().map(|hull| vec![[0.; 3]; hull.vertices.len()]).collect(),
+                        last_pose: None,
+                        last_shape_signature: None,
                         convex_radius: wind.convex_radius,
                         frame_orientation: mass.orientation,
                         frame_center: mass.center,
