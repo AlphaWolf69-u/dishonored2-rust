@@ -1019,6 +1019,14 @@ impl PlayerActions {
             || self.active_far_reach.is_some()
             || !self.retiring_far_reaches.is_empty()
     }
+    pub fn family_service_pending(&self) -> bool {
+        self.blink.as_ref().is_some_and(|owner| owner.has_activity())
+            || self.active_blink.as_ref().is_some_and(|owner| owner.has_activity())
+            || !self.retiring_blinks.is_empty()
+            || self.far_reach.as_ref().is_some_and(|owner| owner.has_activity())
+            || self.active_far_reach.as_ref().is_some_and(|owner| owner.has_activity())
+            || !self.retiring_far_reaches.is_empty()
+    }
     pub fn needs_preparation(&self) -> bool {
         self.blink.as_ref().is_some_and(|owner| owner.cleanup)
             || self.far_reach.as_ref().is_some_and(|owner| owner.cleanup)

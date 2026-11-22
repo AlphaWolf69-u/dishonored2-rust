@@ -2948,3 +2948,14 @@ state. New revisions, unfinished reservations, and retirement handoffs still
 enter the original preparation path. The affected CPU time should appear in
 the player action preparation and audio admission functions, with no change to
 sound ownership or effect activation.
+
+# Idle traversal-power service handoff — 2026-11-22
+
+Prediction before implementation. `power_execution::before_frame` removed and
+reinserted `ClockRuntime`, `EntityEvents`, and `PlayerActions` on every frame
+even when Blink and Far Reach had no motion, release tail, or retirement work.
+The new predicate distinguishes an admitted family from an active family. The
+power-time and admission update still runs every frame, while traversal service
+continues for active, released, or retiring owners. The affected CPU time should
+appear in the power execution and ECS resource-removal samples without changing
+aiming or traversal callbacks.

@@ -279,7 +279,7 @@ fn service_blinks(world: &mut World, player: &mut crate::gameplay::player::Playe
     clock: &mut ClockRuntime, aim: bool) -> Result<(), String> {
     world.init_resource::<PowerQueries>();
     let Some(mut actions) = world.remove_resource::<super::player_actions::PlayerActions>() else { return Ok(()) };
-    if !actions.has_family_work() { world.insert_resource(actions); return Ok(()); }
+    if !aim && !actions.family_service_pending() { world.insert_resource(actions); return Ok(()); }
     let Some(mut effects) = world.remove_resource::<super::usable_effects::EffectRequests>() else {
         world.insert_resource(actions); return Err("Blink FX request owner is absent".into());
     };
@@ -353,6 +353,12 @@ fn service_blinks(world: &mut World, player: &mut crate::gameplay::player::Playe
 /// whichever power is currently selected.
 fn service_far_reach(world: &mut World, player: &mut crate::gameplay::player::Player,
     clock: &mut ClockRuntime, events: &mut EntityEvents, aim: bool) {
+    if !aim && !world
+        .get_resource::<super::player_actions::PlayerActions>()
+        .is_some_and(|actions| actions.family_service_pending())
+    {
+        return;
+    }
     world.init_resource::<PowerQueries>();
     let Some(mut actions) = world.remove_resource::<super::player_actions::PlayerActions>() else { return };
     let mut impacts = [None, None];
@@ -440,14 +446,19 @@ pub(super) fn before_frame(world: &mut World) {
     let Some(mut state) = world.remove_resource::<super::player::PlayerState>() else { return };
     if let Some(player) = state.player.as_mut() {
         player.set_power_time(now);
-        if let Some(mut clock) = world.remove_resource::<ClockRuntime>() {
-            if let Some(mut events) = world.remove_resource::<EntityEvents>() {
-                service_far_reach(world, player, &mut clock, &mut events, false);
-                world.insert_resource(events);
+        let family_service_pending = world
+            .get_resource::<super::player_actions::PlayerActions>()
+            .is_some_and(|actions| actions.family_service_pending());
+        if family_service_pending {
+            if let Some(mut clock) = world.remove_resource::<ClockRuntime>() {
+                if let Some(mut events) = world.remove_resource::<EntityEvents>() {
+                    service_far_reach(world, player, &mut clock, &mut events, false);
+                    world.insert_resource(events);
+                }
+                let result = service_blinks(world, player, &mut clock, false);
+                world.insert_resource(clock);
+                if let Err(error) = result { power_error(world, &error); }
             }
-            let result = service_blinks(world, player, &mut clock, false);
-            world.insert_resource(clock);
-            if let Err(error) = result { power_error(world, &error); }
         }
         if let Some(id) = player.selected_power().map(|cast| cast.settings.id) {
             let owned = world.get_resource::<super::powers::Powers>()
