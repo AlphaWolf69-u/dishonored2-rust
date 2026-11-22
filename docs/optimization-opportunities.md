@@ -3044,3 +3044,24 @@ selection gate was reverted after Update stayed at 2.787→2.780 ms with no FPS
 change. The ranged-preparation resource-scope refactor was reverted after
 Update fell to 2.755 ms but PostUpdate rose to 19.376 ms and FPS fell from
 43.3 to 42.9. None of these changes remains in the rewrite.
+
+# Reuse FX-event start scratch — 2026-11-22
+
+The preceding Havok body-index scratch variant was rejected. In the matched
+hidden debug replay it produced 42.9 FPS versus 43.3 FPS for the retained
+idle-pump build, with physics at 0.718 versus 0.717 ms and PostUpdate at
+19.314 versus 19.167 ms. The body list was restored to its original lifetime.
+
+The FX-event scratch variant was also rejected. The matched debug replay fell
+to 42.7 FPS, with physics at 0.726 ms and PostUpdate at 19.454 ms versus the
+retained 43.3 FPS, 0.717 ms, and 19.167 ms. The per-event temporary vector is
+restored because the shared scratch changed the measured update path without a
+scoped gain.
+
+# Idle projectile update gate — rejected 2026-11-22
+
+The producer-owned active flag variant was reverted after the matched hidden
+debug replay fell to 38.8 FPS from the retained 43.3 FPS. Physics rose from
+0.717 to 0.806 ms and PostUpdate from 19.167 to 21.185 ms. The original
+per-frame projectile scan remains because this gate did not produce a reliable
+scoped gain in the fixed view.
