@@ -2970,3 +2970,13 @@ activity flags now gate that handoff. The normal power admission update and
 damage queue remain active through their own paths, while every accepted cast,
 tail, and callback still enters the original post-frame sequence. The affected
 CPU time should appear in power execution and ECS resource-removal samples.
+
+# Settled runtime animation scan — 2026-11-22
+
+Prediction before implementation. The runtime animation update scanned every
+running AnimBase and entered `sample()` even when its node was settled, clean,
+and had no pending command. The update now skips exactly that no-op state,
+matching `sample()`'s existing early return while retaining dirty poses,
+pending commands, active clips, and sound-crossing delivery. The affected CPU
+time should appear in `physics_scene::runtime_animation::update` and the
+PostUpdate schedule, with unchanged animation output.

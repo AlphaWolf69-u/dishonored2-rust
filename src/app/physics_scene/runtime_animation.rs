@@ -345,6 +345,12 @@ impl PhysicsScene {
             if !animation.running || animation.frame == Some(clock.frame_marker()) {
                 continue;
             }
+            if !animation.dirty
+                && animation.pending.is_none()
+                && animation.node.as_ref().is_some_and(|node| node.is_settled())
+            {
+                continue;
+            }
             if animation.rig.as_ref().is_some_and(|rig|rig.has_sounds) && !animation.audio_ready {continue;}
             let entity = animation
                 .owner
