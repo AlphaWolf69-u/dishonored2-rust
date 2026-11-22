@@ -3847,7 +3847,7 @@ pub const INITIAL_MODEL_MAX_VISIBLE_RANGE: f32 = 0.0;
 #[path = "render_model/owner_flags.rs"]
 mod owner_flags;
 pub use owner_flags::{
-    collect_local_model_casters, mark_model_owner_dirty, model_caster_sort_distance,
+    collect_local_model_casters, collect_local_model_casters_into, mark_model_owner_dirty, model_caster_sort_distance,
     model_is_dynamic_caster, model_owner_bounds_flags, model_shadow_radial_sort_key,
     point_clip_mask, prepare_model_caster_info, set_actor_dynamic_caster,
     set_actors_dynamic_caster_for_view, set_model_dynamic_caster_flag,

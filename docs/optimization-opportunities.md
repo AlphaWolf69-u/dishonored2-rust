@@ -3073,3 +3073,81 @@ and PostUpdate 13.885 ms versus 59.1 FPS, p50 16.987 ms, and PostUpdate
 objects. Its large debug-only scope reduction therefore does not justify a
 release change.
 
+# Texture request-order cache — rejected 2026-11-22
+
+The proposed cache was rejected after the matched hidden debug replay. It
+measured 42.3 FPS versus 43.3 FPS for the retained idle-pump build, with main
+at 22.981 ms and PostUpdate at 19.488 ms. The request-order cache added no
+reliable scoped gain, so the original per-frame sort remains.
+
+# Reuse local-shadow caster scratch — 2026-11-22
+
+Prediction before implementation. Local-light preparation allocated temporary
+selection and sort-key vectors independently for the static and dynamic caster
+buckets of every light. Reusing those two vectors within one light should lower
+the sampled `collect_local_model_casters` allocation cost while preserving the
+same culling and native tie-order sort. The returned per-bucket caster lists
+remain independently owned.
+
+Validation. The matched hidden debug replay rose from 43.3 to 44.2 FPS, with
+PostUpdate falling from 19.167 to 18.731 ms and `model_collect` from 0.923 to
+0.896 ms. `local_cpu` stayed within run noise at 0.230 versus 0.232 ms. The
+change is retained because the affected collector and the enclosing schedule
+both improved without changing the visible count or caster totals.
+
+# Gate idle animation-effect ownership — 2026-11-22
+
+Prediction before implementation. The animation-effect preparation and update
+systems are exclusive World callbacks, but their own work predicate is false
+after the player revision is admitted and the delivery queue is empty. Register
+that predicate as the schedule condition so idle frames avoid the exclusive
+handoff while revisions, worker completions, and accepted deliveries still run.
+
+Validation. The matched hidden debug replay improved from 44.2 to 45.5 FPS.
+Update fell from 2.732 to 2.549 ms and PostUpdate from 18.731 to 18.278 ms,
+with the same 44/148806 visible count and camera. The gate is retained because
+both affected schedules improved while pending animation-effect work remains
+eligible to run.
+
+# Gate idle FlashSurface callbacks — 2026-11-22
+
+Prediction before implementation. FlashSurface update and finish are exclusive
+World callbacks that return after polling an empty movie owner and an empty
+scene surface set. A condition that admits either active scene surfaces or
+pending movie entries should remove that idle handoff while preserving worker
+completion polling and every active surface transition.
+
+Validation. The matched hidden debug replay fell from 45.5 to 43.5 FPS, with
+PostUpdate rising from 18.278 to 19.072 ms. The condition was reverted because
+its world-level predicate cost and frame variance outweighed the idle callback
+work it removed.
+
+# Gate unchanged controller-feedback policy — 2026-11-22
+
+Prediction before implementation. Controller-feedback preparation re-entered
+an exclusive World scope every Update frame to recompute a policy that only
+changes with controller selection, loading/pause state, or the rumble cvar.
+Using that same state comparison as its run condition should remove the idle
+scope while still registering a new scene listener and applying every policy
+transition.
+
+Validation. The matched hidden debug replay fell from 45.5 to 43.9 FPS, with
+Update rising from 2.549 to 2.696 ms and PostUpdate from 18.278 to 18.884 ms.
+The condition was reverted because its predicate did not offset the policy
+owner's normal frame cost.
+
+# Gate idle grenade-cooking updates — 2026-11-22
+
+Prediction before implementation. Grenade-cooking update already computes a
+safe work predicate for closed owners, active HUD playback, and an active fuse,
+but the exclusive callback still entered the Update chain every frame. Using
+that predicate as its schedule condition should remove the idle handoff while
+preserving active fuse updates. Preparation remains unconditional because it
+must notice weapon and scene changes while the HUD is resident.
+
+Validation. The matched hidden debug replay regressed to 23.4 FPS, with Update
+at 5.449 ms and PostUpdate at 31.932 ms versus 45.5 FPS, 2.549 ms, and 18.278
+ms for the retained build. The schedule condition was reverted because it
+introduced a severe runtime regression despite the internal predicate being
+idle in the fixed view.
+

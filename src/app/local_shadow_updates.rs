@@ -115,11 +115,13 @@ fn collect_local_light_models(
         request.candidate.range,
         authored_light_cosines(light.angular_cutoff, light.angular_falloff).0,
     )?;
+    let mut selected = Vec::new();
+    let mut sort_keys = Vec::new();
     Ok(std::array::from_fn(|bucket| {
         let (records, keys) = &inputs[bucket];
         //32d4b0 initializes definition+20 to zero for both model passes;
         //3285a0/328900 therefore retain their original radial sorting.
-        render_model::collect_local_model_casters(
+        render_model::collect_local_model_casters_into(
             records,
             &volume_clip,
             camera_clip,
@@ -127,10 +129,10 @@ fn collect_local_light_models(
             bucket != 0,
             view_flags,
             false,
-        )
-        .into_iter()
-        .map(|index| keys[index])
-        .collect()
+            &mut selected,
+            &mut sort_keys,
+        );
+        selected.iter().map(|&index| keys[index]).collect()
     }))
 }
 
