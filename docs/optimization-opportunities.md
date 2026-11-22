@@ -2971,6 +2971,12 @@ damage queue remain active through their own paths, while every accepted cast,
 tail, and callback still enters the original post-frame sequence. The affected
 CPU time should appear in power execution and ECS resource-removal samples.
 
+Validation. In the matched hidden debug replay, Update fell from 2.929 ms to
+2.888 ms and PostUpdate from 20.528 ms to 20.355 ms. The measured FPS changed
+from 40.6 to 40.9 with the same 20-second warmup and 25-second capture. The
+change is retained as a scoped idle-handoff reduction, not as the explanation
+for the remaining frame-time gap.
+
 # Settled runtime animation scan — 2026-11-22
 
 Prediction before implementation. The runtime animation update scanned every
