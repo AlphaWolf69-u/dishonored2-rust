@@ -8,6 +8,11 @@ use super::{
 };
 use bevy::prelude::*;
 
+fn use_legacy_texture_demand_scratch() -> bool {
+    static LEGACY: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *LEGACY.get_or_init(|| std::env::var("DH2_LEGACY_TEXTURE_DEMAND_SCRATCH").as_deref() == Ok("1"))
+}
+
 // FUN_14037d8d0 dispatches the query jobs and waits before consuming their
 // outputs. Reuse Bevy's persistent worker pool, not per-frame OS threads.
 pub(super) fn run_tome_render_jobs(
@@ -576,7 +581,7 @@ pub(super) fn stream_visible_models(
                     query_visible.clear();
                     query_visible.resize(scene.instances.len(), false);
                     let visible = query_visible.as_mut_slice();
-                    let mapping = &scene.tome_render_instances;
+                    let mapping = &mut scene.tome_render_instances;
                     let marked = {
                         let _span = profile.as_deref().map(|p| p.measure(45));
                         mapping.mark_visible_instances(output.indices(), visible)
@@ -590,7 +595,7 @@ pub(super) fn stream_visible_models(
                         })
                         .and_then(|()| {
                             let _span = profile.as_deref().map(|p| p.measure(47));
-                            if let Some(prepared) = &mapping.image_demands {
+                            if let Some(prepared) = mapping.image_demands.as_ref() {
                                 if std::env::var("DH2_VERIFY_VISIBILITY_UPDATES").as_deref()
                                     == Ok("1")
                                 {
@@ -603,23 +608,43 @@ pub(super) fn stream_visible_models(
                                         scene.diffuse_image_demands.len(),
                                     );
                                 }
-                                return prepared
-                                    .submit(
+                                let result = if use_legacy_texture_demand_scratch() {
+                                    prepared.submit(
                                         output.indices(),
                                         output.area_metrics(),
                                         &scene.diffuse_image_demands,
                                     )
-                                    .map(|_| ());
+                                } else {
+                                    prepared.submit_with_scratch(
+                                        output.indices(),
+                                        output.area_metrics(),
+                                        &scene.diffuse_image_demands,
+                                        &mut mapping.texture_demand_scratch,
+                                    )
+                                };
+                                return result.map(|_| ());
                             }
-                            mapping
-                                .submit_material_texture_demands(
-                                    output.indices(),
-                                    output.area_metrics(),
-                                    &scene.instances,
-                                    &scene.diffuse_image_demands,
-                                    &scene.material_images,
-                                )
-                                .map(|_| ())
+                            if use_legacy_texture_demand_scratch() {
+                                mapping
+                                    .submit_material_texture_demands(
+                                        output.indices(),
+                                        output.area_metrics(),
+                                        &scene.instances,
+                                        &scene.diffuse_image_demands,
+                                        &scene.material_images,
+                                    )
+                                    .map(|_| ())
+                            } else {
+                                mapping
+                                    .submit_material_texture_demands_reusing_scratch(
+                                        output.indices(),
+                                        output.area_metrics(),
+                                        &scene.instances,
+                                        &scene.diffuse_image_demands,
+                                        &scene.material_images,
+                                    )
+                                    .map(|_| ())
+                            }
                         })
                         .and_then(|()| {
                             let _span = profile.as_deref().map(|p| p.measure(48));

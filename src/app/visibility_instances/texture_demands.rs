@@ -13,6 +13,58 @@ pub(crate) struct PreparedTextureDemands {
     images: Vec<(usize, bool)>,
 }
 
+#[derive(Debug, Default)]
+pub(crate) struct TextureDemandScratch {
+    maximum: Vec<f32>,
+    marks: Vec<u32>,
+    touched: Vec<usize>,
+    epoch: u32,
+}
+
+impl TextureDemandScratch {
+    pub(crate) fn begin(&mut self, demand_count: usize) {
+        self.touched.clear();
+        if self.maximum.len() < demand_count {
+            self.maximum.resize(demand_count, f32::NEG_INFINITY);
+            self.marks.resize(demand_count, 0);
+        }
+        self.epoch = self.epoch.wrapping_add(1);
+        if self.epoch == 0 {
+            self.marks.fill(0);
+            self.epoch = 1;
+        }
+    }
+
+    pub(super) fn update(&mut self, slot: usize, area: f32) -> Result<(), String> {
+        if slot >= self.maximum.len() || slot >= self.marks.len() {
+            return Err("render instance references an unknown material image".into());
+        }
+        if self.marks[slot] != self.epoch {
+            if area > f32::NEG_INFINITY {
+                self.marks[slot] = self.epoch;
+                self.maximum[slot] = area;
+                self.touched.push(slot);
+            }
+        } else if area > self.maximum[slot] {
+            self.maximum[slot] = area;
+        }
+        Ok(())
+    }
+
+    pub(crate) fn flush(&self, demands: &[texture::ProjectedAreaDemand]) {
+        for &slot in &self.touched {
+            let Some(&area) = self.maximum.get(slot) else {
+                continue;
+            };
+            if area >= 0.0 {
+                if let Some(demand) = demands.get(slot) {
+                    demand.submit(area);
+                }
+            }
+        }
+    }
+}
+
 impl PreparedTextureDemands {
     pub(crate) fn new(
         mapping: &TomeRenderInstanceMap,
@@ -49,10 +101,21 @@ impl PreparedTextureDemands {
         metrics: &[Option<f32>],
         demands: &[texture::ProjectedAreaDemand],
     ) -> Result<usize, String> {
+        let mut scratch = TextureDemandScratch::default();
+        self.submit_with_scratch(indices, metrics, demands, &mut scratch)
+    }
+
+    pub(crate) fn submit_with_scratch(
+        &self,
+        indices: &[u32],
+        metrics: &[Option<f32>],
+        demands: &[texture::ProjectedAreaDemand],
+        scratch: &mut TextureDemandScratch,
+    ) -> Result<usize, String> {
         if indices.len() != metrics.len() {
             return Err("Tome visibility indices and area outputs have different lengths".into());
         }
-        let mut maximum = vec![f32::NEG_INFINITY; demands.len()];
+        scratch.begin(demands.len());
         let result = (|| {
             let mut submitted = 0;
             for (&index, metric) in indices.iter().zip(metrics) {
@@ -64,13 +127,8 @@ impl PreparedTextureDemands {
                     continue;
                 };
                 for &(slot, zero) in &self.images[group.images.clone()] {
-                    let target = maximum
-                        .get_mut(slot)
-                        .ok_or("render instance references an unknown material image")?;
                     let area = if zero { 0.0 } else { *metric };
-                    if area > *target {
-                        *target = area;
-                    }
+                    scratch.update(slot, area)?;
                     submitted += 1;
                 }
                 if let Some(error) = group.error {
@@ -81,11 +139,7 @@ impl PreparedTextureDemands {
         })();
         // As in the reference consumer, an invalid later association retains
         // all contributions made before it, including a partial material list.
-        for (demand, area) in demands.iter().zip(maximum) {
-            if area >= 0.0 {
-                demand.submit(area);
-            }
-        }
+        scratch.flush(demands);
         result
     }
 

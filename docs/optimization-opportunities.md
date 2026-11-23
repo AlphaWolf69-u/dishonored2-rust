@@ -3459,6 +3459,24 @@ only those handles in the same ascending order. The direct scope fell from
 1.2773 ms to 1.2551 ms, p50 frame time fell from 27.735 ms to 27.213 ms, and
 the replay rose from 34.2 to 34.8 FPS. The active-slot change is retained.
 
+# Texture-demand scratch reuse — 2026-11-23
+
+Prediction before implementation. Static Tome visibility submitted texture
+areas through a fresh maximum-area vector and flushed every diffuse-image slot
+on each query. A level-scoped touched-slot scratch buffer with generation
+stamps should remove that allocation, full-array flush, and touched-slot reset
+while preserving maximum-area semantics, partial-prefix errors, visibility
+ordering, and image residency counts.
+
+Validation. The same diagnostics-on debug executable was replayed twice with
+the same hidden EotW moving path. The legacy allocation control measured 18.2
+FPS, p50 54.636 ms, visibility texture demands 0.616 ms, visible 6374/100172,
+and diffuse residency 4295/4295. The generation-stamped candidate measured
+18.5 FPS, p50 52.809 ms, visibility texture demands 0.612 ms, visible
+6374/100172, and diffuse residency 4295/4295. The candidate is retained as a
+small positive result. The debug target remains below 60 FPS, so no release
+build or diagnostics-off acceptance run is authorized.
+
 # Parallel model-draw scratch reuse — rejected 2026-11-22
 
 The thread-local record/sort-key scratch candidate was reverted after its

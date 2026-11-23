@@ -2,7 +2,7 @@
 use super::{texture, tome, world_mesh, HashMap, HashSet, MaterialHandle, RenderInstance};
 use bevy::prelude::*;
 mod texture_demands;
-pub(super) use texture_demands::PreparedTextureDemands;
+pub(super) use texture_demands::{PreparedTextureDemands, TextureDemandScratch};
 
 /// Flatten the authored Tome object -> BWM visibility record -> client
 /// render-instance mapping once, preserving the order and multiplicity of
@@ -15,6 +15,7 @@ pub(super) struct TomeRenderInstanceMap {
     pub(super) spatial_query_instances: Vec<SpatialQueryRenderInstance>,
     pub(super) zero_metric_instances: HashSet<usize>,
     pub(super) image_demands: Option<PreparedTextureDemands>,
+    pub(super) texture_demand_scratch: TextureDemandScratch,
     pub(super) query_cache: super::visibility_queries::TomeRenderQueryCache,
     pub(super) updates: super::visibility_queries::VisibilityUpdateScratch,
 }
@@ -64,6 +65,7 @@ impl TomeRenderInstanceMap {
             spatial_query_instances: Vec::new(),
             zero_metric_instances: HashSet::new(),
             image_demands: None,
+            texture_demand_scratch: Default::default(),
             query_cache: Default::default(),
             updates: Default::default(),
         };
@@ -183,12 +185,31 @@ impl TomeRenderInstanceMap {
         render_instances: &[RenderInstance],
         image_demands: &[texture::ProjectedAreaDemand],
     ) -> Result<usize, String> {
-        self.submit_material_texture_demands(
+        let mut scratch = TextureDemandScratch::default();
+        self.submit_texture_demands_with_scratch(
+            visible_tome_indices,
+            area_metrics,
+            render_instances,
+            image_demands,
+            &mut scratch,
+        )
+    }
+
+    pub(super) fn submit_texture_demands_with_scratch(
+        &self,
+        visible_tome_indices: &[u32],
+        area_metrics: &[Option<f32>],
+        render_instances: &[RenderInstance],
+        image_demands: &[texture::ProjectedAreaDemand],
+        scratch: &mut TextureDemandScratch,
+    ) -> Result<usize, String> {
+        self.submit_material_texture_demands_with_scratch(
             visible_tome_indices,
             area_metrics,
             render_instances,
             image_demands,
             &HashMap::new(),
+            scratch,
         )
     }
 
@@ -200,6 +221,26 @@ impl TomeRenderInstanceMap {
         image_demands: &[texture::ProjectedAreaDemand],
         bindings: &HashMap<MaterialHandle, Vec<usize>>,
     ) -> Result<usize, String> {
+        let mut scratch = TextureDemandScratch::default();
+        self.submit_material_texture_demands_with_scratch(
+            visible_tome_indices,
+            area_metrics,
+            render_instances,
+            image_demands,
+            bindings,
+            &mut scratch,
+        )
+    }
+
+    pub(super) fn submit_material_texture_demands_with_scratch(
+        &self,
+        visible_tome_indices: &[u32],
+        area_metrics: &[Option<f32>],
+        render_instances: &[RenderInstance],
+        image_demands: &[texture::ProjectedAreaDemand],
+        bindings: &HashMap<MaterialHandle, Vec<usize>>,
+        scratch: &mut TextureDemandScratch,
+    ) -> Result<usize, String> {
         if visible_tome_indices.len() != area_metrics.len() {
             return Err("Tome visibility indices and area outputs have different lengths".into());
         }
@@ -208,7 +249,7 @@ impl TomeRenderInstanceMap {
         // Fold this sequential producer's repeated image submissions first,
         // then publish through the same atomic max operation. Other producer
         // maxima still compose, and no packed streamer metadata is changed.
-        let mut maximum_area = vec![f32::NEG_INFINITY; image_demands.len()];
+        scratch.begin(image_demands.len());
         let result = (|| {
             let mut submitted = 0;
             for (&tome_object, area_metric) in visible_tome_indices.iter().zip(area_metrics) {
@@ -234,15 +275,8 @@ impl TomeRenderInstanceMap {
                         *area_metric
                     };
                     for &image_slot in slots {
-                        let Some(maximum) = maximum_area.get_mut(image_slot) else {
-                            return Err(
-                                "render instance references an unknown material image".into()
-                            );
-                        };
                         // Spatial suppression applies to every shader image role.
-                        if area > *maximum {
-                            *maximum = area;
-                        }
+                        scratch.update(image_slot, area)?;
                         submitted += 1;
                     }
                 }
@@ -251,11 +285,28 @@ impl TomeRenderInstanceMap {
         })();
         // Flush even on an invalid later mapping: retain the original prefix's
         // updates and error order, rather than discarding a partially valid list.
-        for (demand, area) in image_demands.iter().zip(maximum_area) {
-            if area >= 0.0 {
-                demand.submit(area);
-            }
-        }
+        scratch.flush(image_demands);
+        result
+    }
+
+    pub(super) fn submit_material_texture_demands_reusing_scratch(
+        &mut self,
+        visible_tome_indices: &[u32],
+        area_metrics: &[Option<f32>],
+        render_instances: &[RenderInstance],
+        image_demands: &[texture::ProjectedAreaDemand],
+        bindings: &HashMap<MaterialHandle, Vec<usize>>,
+    ) -> Result<usize, String> {
+        let mut scratch = std::mem::take(&mut self.texture_demand_scratch);
+        let result = self.submit_material_texture_demands_with_scratch(
+            visible_tome_indices,
+            area_metrics,
+            render_instances,
+            image_demands,
+            bindings,
+            &mut scratch,
+        );
+        self.texture_demand_scratch = scratch;
         result
     }
 }
