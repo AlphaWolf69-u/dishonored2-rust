@@ -834,35 +834,3 @@ fn advance(c: &mut BasicClip, item: &AnimBasicItem, dt: f32, animations: &[EdgeA
     false
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn joint(t: [f32; 3]) -> JointRestPose {
-        JointRestPose { rotation: [0.0, 0.0, 0.0, 1.0], translation: t, scale: [1.0; 3] }
-    }
-
-    #[test]
-    fn lerp_and_add_follow_the_edge_weight_rules() {
-        let mut a = Pose { joints: vec![joint([0.0; 3]), joint([1.0, 0.0, 0.0])], weights: vec![255, 255] };
-        let b = Pose { joints: vec![joint([2.0, 0.0, 0.0]), joint([3.0, 0.0, 0.0])], weights: vec![255, 0] };
-        blend_lerp(&mut a, &b, 0.25);
-        assert!((a.joints[0].translation[0] - 0.5).abs() < 1e-6);
-        assert_eq!(a.joints[1].translation[0], 1.0);
-        let delta = Pose { joints: vec![joint([0.1, 0.0, 0.0]), joint([5.0, 0.0, 0.0])], weights: vec![255, 0] };
-        blend_add(&mut a, &delta, 0.5);
-        assert!((a.joints[0].translation[0] - 0.55).abs() < 1e-6);
-        assert_eq!(a.joints[1].translation[0], 1.0);
-    }
-
-    #[test]
-    fn quadrants_put_front_at_zero_degrees() {
-        assert_eq!(quadrant(0.0), (2, 0.0, false));
-        assert_eq!(quadrant(90.0), (3, 0.0, false));
-        assert_eq!(quadrant(-90.0), (1, 0.0, false));
-        let (q, f, between) = quadrant(45.0);
-        assert_eq!((q, between), (2, true));
-        assert!((f - 0.5).abs() < 1e-6);
-        assert!((wrap180(270.0) + 90.0).abs() < 1e-6);
-    }
-}

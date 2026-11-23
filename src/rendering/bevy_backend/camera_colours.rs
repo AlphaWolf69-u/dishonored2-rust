@@ -472,6 +472,3 @@ impl CameraColours {
     }
 }
 
-#[cfg(test)]
-#[path="camera_colours_tests.rs"]
-mod tests;

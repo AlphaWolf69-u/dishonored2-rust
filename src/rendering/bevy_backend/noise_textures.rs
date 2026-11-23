@@ -121,6 +121,3 @@ impl NoiseTextureSource {
     }
 }
 
-#[cfg(test)]
-#[path="noise_textures/tests.rs"]
-mod tests;

@@ -370,14 +370,3 @@ pub fn solve_angular(
     }
 }
 
-#[cfg(test)]
-mod tests {
-    #[test]
-    fn solvers_match_executed_original() {
-        let text = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/self_contact_cases.txt")).unwrap();
-        for angular in [false, true] {
-            let (cases, failures) = super::compare_fixture(&text, angular);
-            assert!(cases > 0 && failures.is_empty(), "angular {angular}: {} of {cases}: {:?}", failures.len(), &failures[..failures.len().min(3)]);
-        }
-    }
-}

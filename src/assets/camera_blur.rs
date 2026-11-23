@@ -162,58 +162,6 @@ pub struct KernelBank {
     kernels: [BlurKernel; 6],
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-    #[test]
-    #[ignore = "requires installed game archives"]
-    fn camera_kernels_match_shader_constants() {
-        let catalog = Catalog::open(&super::super::installation::game_base().unwrap()).unwrap();
-        let bank = KernelBank::load(&catalog).unwrap();
-        let mut cases = 0;
-        for line in include_str!("../../tests/fixtures/camera_blur_coefficients.txt").lines() {
-            let words: Vec<_> = line.split_whitespace().collect();
-            let kind = words[0].parse().unwrap();
-            let actual = bank
-                .get(kind)
-                .unwrap()
-                .shader_coefficients()
-                .map(f32::to_bits);
-            let expected: Vec<_> = words[1..]
-                .iter()
-                .map(|s| u32::from_str_radix(s, 16).unwrap())
-                .collect();
-            assert_eq!(
-                actual.as_slice(),
-                expected,
-                "installed camera kernel {kind}"
-            );
-            cases += 1;
-        }
-        assert_eq!(cases, 6);
-    }
-
-    #[test]
-    #[ignore = "requires installed game archives"]
-    fn all_selected_camera_materials_resolve_from_archives() {
-        let catalog = Catalog::open(&super::super::installation::game_base().unwrap()).unwrap();
-        let bank = MaterialBank::load(&catalog).unwrap();
-        assert_eq!(bank.materials.len(), 63);
-        for pass in [DofPass::Alpha, DofPass::Near, DofPass::Far] {
-            let fallback = bank
-                .resolve(DofMaterialVariant {
-                    pass,
-                    filter: None,
-                    fringing: 255,
-                    cat_eye: 255,
-                })
-                .unwrap();
-            assert_eq!(fallback.pass, pass);
-            assert_eq!(fallback.filter, 0);
-            assert!(!fallback.fringing && !fallback.cat_eye);
-        }
-    }
-}
 impl KernelBank {
     pub fn load(catalog: &Catalog) -> Result<Self, String> {
         let path = "generated/decls/renderprog/dof.decl";

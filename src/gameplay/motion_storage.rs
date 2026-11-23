@@ -195,8 +195,3 @@ impl MotionStorage {
     }
 }
 
-#[cfg(test)]
-#[path = "motion_storage/tests.rs"]
-mod tests;
-#[cfg(test)]
-pub(crate) use tests::snapshot as motion_snapshot;

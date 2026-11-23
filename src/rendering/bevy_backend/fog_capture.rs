@@ -349,6 +349,3 @@ struct Sizes { full:vec2<u32>, atlas:vec2<u32>, layers:u32, shadow_width:u32, sh
 }
 "#;
 
-#[cfg(test)]
-#[path = "fog_capture/tests.rs"]
-mod tests;

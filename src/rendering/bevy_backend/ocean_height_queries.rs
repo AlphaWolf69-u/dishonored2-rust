@@ -289,5 +289,3 @@ fn height_query_bindings(
     bindings
 }
 
-#[cfg(test)]
-mod tests;

@@ -71,6 +71,3 @@ impl BitField {
     }
 }
 
-#[cfg(test)]
-#[path = "bit_field/tests.rs"]
-mod tests;

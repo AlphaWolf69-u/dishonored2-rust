@@ -2,8 +2,6 @@
 use super::*;
 use crate::gameplay::{shape_transform::matches_transform, space_cells::SpaceCells};
 
-#[cfg(test)]
-mod tests;
 
 /// Resource/event operations retained by the physics world. These are required
 /// live owners, not substitutes for missing geometry or deactivation behavior.

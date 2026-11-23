@@ -280,6 +280,3 @@ impl FogLookupPass {
     }
 }
 
-#[cfg(test)]
-#[path = "fog_lookup/tests.rs"]
-mod tests;

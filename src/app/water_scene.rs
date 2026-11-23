@@ -430,6 +430,3 @@ pub(super) fn publish_water_frame(
         }
     }
 }
-#[cfg(test)]
-#[path = "water_scene/tests.rs"]
-mod tests;

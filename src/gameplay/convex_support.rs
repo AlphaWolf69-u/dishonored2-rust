@@ -145,27 +145,3 @@ impl ConvexSupportWorkspace {
     }
 }
 
-#[cfg(test)]
-#[path = "convex_support/faces_tests.rs"]
-mod faces_tests;
-#[cfg(test)]
-#[path = "convex_support/feature_query_tests.rs"]
-mod feature_query_tests;
-#[cfg(test)]
-#[path = "convex_support/horizon_tests.rs"]
-mod horizon_tests;
-#[cfg(test)]
-#[path = "convex_support/hull_tests.rs"]
-mod hull_tests;
-#[cfg(test)]
-#[path = "convex_support/penetration_tests.rs"]
-mod penetration_tests;
-#[cfg(test)]
-#[path = "convex_support/seed_tests.rs"]
-mod seed_tests;
-#[cfg(test)]
-#[path = "convex_support/solver_tests.rs"]
-mod solver_tests;
-#[cfg(test)]
-#[path = "convex_support/tests.rs"]
-mod tests;

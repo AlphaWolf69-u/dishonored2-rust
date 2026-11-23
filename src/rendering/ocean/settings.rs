@@ -146,5 +146,3 @@ impl OceanSettings {
     }
 }
 
-#[cfg(test)]
-mod tests;

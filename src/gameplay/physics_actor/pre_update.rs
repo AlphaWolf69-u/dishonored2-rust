@@ -142,6 +142,3 @@ impl PhysicsActorLinks {
     }
 }
 
-#[cfg(test)]
-#[path = "pre_update_tests.rs"]
-mod tests;

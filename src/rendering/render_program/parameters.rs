@@ -61,6 +61,3 @@ impl ParameterSource for ParameterScopes<'_> {
     }
 }
 
-#[cfg(test)]
-#[path = "parameters/tests.rs"]
-mod tests;

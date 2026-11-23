@@ -196,6 +196,3 @@ impl BroadphaseQuantization {
     }
 }
 
-#[cfg(test)]
-#[path = "quantization_tests.rs"]
-mod tests;

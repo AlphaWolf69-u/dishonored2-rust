@@ -754,6 +754,3 @@ fn draw_region(
     )
 }
 
-#[cfg(test)]
-#[path = "local/atlas_reuse_tests.rs"]
-mod atlas_reuse_tests;

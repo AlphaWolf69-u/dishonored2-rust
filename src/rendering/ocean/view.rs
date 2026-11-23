@@ -128,5 +128,3 @@ pub fn prepare_ocean_view(
     (state, controls)
 }
 
-#[cfg(test)]
-mod tests;

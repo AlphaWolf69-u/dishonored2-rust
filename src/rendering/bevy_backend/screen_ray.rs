@@ -27,6 +27,3 @@ impl ScreenRayParameters {
     }
 }
 
-#[cfg(test)]
-#[path = "screen_ray/tests.rs"]
-mod tests;

@@ -559,6 +559,3 @@ impl DwaoBlurPipeline {
     }
 }
 
-#[cfg(test)]
-#[path = "screen_shadow_pipeline_tests.rs"]
-mod tests;

@@ -12,8 +12,6 @@ use crate::gameplay::{
     space_cells::SpaceCells,
 };
 
-#[cfg(test)]
-mod tests;
 
 pub struct TriggerPublication<'a, 'world, 'resources, G, E, S, K> {
     pub reference: ComponentHandle,

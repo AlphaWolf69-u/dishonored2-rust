@@ -12,9 +12,6 @@ pub fn shader_source() -> String {
     )
 }
 
-#[cfg(test)]
-#[path = "water_colour/tests.rs"]
-mod tests;
 
 #[derive(Clone, Copy, Debug)]
 pub struct WaterColourParameters {

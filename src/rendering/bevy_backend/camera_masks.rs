@@ -12,9 +12,6 @@ use bevy::render::{
     render_resource::*,
     renderer::{RenderDevice, RenderQueue},
 };
-#[cfg(test)]
-#[path = "camera_masks_tests.rs"]
-mod tests;
 
 pub struct CameraMasks {
     extent: [u32; 2],

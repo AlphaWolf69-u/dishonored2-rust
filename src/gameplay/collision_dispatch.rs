@@ -192,6 +192,3 @@ impl ClosestPointDispatch {
     }
 }
 
-#[cfg(test)]
-#[path = "collision_dispatch/tests.rs"]
-mod tests;

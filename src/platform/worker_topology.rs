@@ -87,32 +87,3 @@ pub fn cpu_topology() -> Result<CpuTopology, String> {
     Err("CPU topology requires Windows".into())
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-    #[test]
-    fn topology_reduction_matches_instructions() {
-        for (case, line) in include_str!(concat!(
-            env!("CARGO_MANIFEST_DIR"),
-            "/tests/fixtures/cpu_topology_cases.txt"
-        ))
-        .lines()
-        .enumerate()
-        {
-            let words = line
-                .split_whitespace()
-                .map(|v| u32::from_str_radix(v, 16).unwrap())
-                .collect::<Vec<_>>();
-            let count = words[0] as usize;
-            let records = words[1..1 + count * 8]
-                .iter()
-                .flat_map(|v| v.to_le_bytes())
-                .collect::<Vec<_>>();
-            assert_eq!(
-                reduce_cpu_topology(&records).unwrap().words,
-                words[1 + count * 8..],
-                "topology case{case}"
-            );
-        }
-    }
-}

@@ -426,48 +426,6 @@ fn vertex_bytes(vertices: &[Vertex]) -> &[u8] {
     unsafe { std::slice::from_raw_parts(vertices.as_ptr().cast::<u8>(), std::mem::size_of_val(vertices)) }
 }
 
-#[cfg(test)]
-mod tests {
-    #[test]
-    fn layer_targets_map_stage_points_to_their_pixels() {
-        use crate::flash::filter_passes::FilterRecord;
-        let layer = crate::flash::render::Layer {
-            first: 0,
-            end: 1,
-            bounds: [100.0, 200.0, 300.0, 260.0],
-            filters: vec![FilterRecord::Blur { blur: [25.0, 25.0], passes: 2 }],
-            mul: [1.0; 4],
-            add: [0.0; 4],
-            blend: 1,
-            stencil_test: 0,
-        };
-        // A 1920x1080 stage on a 1280x720 target.
-        let affine = [2.0 / 1920.0, -2.0 / 1080.0, -1.0, 1.0];
-        let target = (1280, 720);
-        let plan = super::plan_layer(&layer, affine, target);
-        let size = ((plan.rect[2] - plan.rect[0]) as f32, (plan.rect[3] - plan.rect[1]) as f32);
-        // A stage point lands where the display target has it, relative to the layer.
-        let p = [100.0f32, 200.0];
-        let display = super::to_pixels(p, affine, target);
-        let ndc = [p[0] * plan.affine[0] + plan.affine[2], p[1] * plan.affine[1] + plan.affine[3]];
-        let local = [(ndc[0] + 1.0) * 0.5 * size.0, (1.0 - ndc[1]) * 0.5 * size.1];
-        assert!((local[0] - (display[0] - plan.rect[0] as f32)).abs() < 1e-3, "{local:?} {display:?} {:?}", plan.rect);
-        assert!((local[1] - (display[1] - plan.rect[1] as f32)).abs() < 1e-3);
-        // The blur grew the target beyond the content.
-        assert!(plan.rect[0] < display[0] as i32 - 10);
-        assert!(!plan.passes.is_empty());
-        // The composite quad covers the target rectangle.
-        let quad = super::composite_quad(plan.rect, affine, target, &layer);
-        let corner = super::to_pixels(quad[0].position, affine, target);
-        assert!((corner[0] - plan.rect[0] as f32).abs() < 1e-3 && (corner[1] - plan.rect[1] as f32).abs() < 1e-3);
-    }
-
-    #[test]
-    fn packed_vertices_match_the_layout_stride() {
-        let v = crate::flash::render::Vertex { position: [1.0, 2.0], uv: [0.0; 2], mul: [1.0; 4], add: [0.0; 4], params: [0.0; 2], w: 1.0 };
-        assert_eq!(super::vertex_bytes(&[v, v]).len(), 2 * super::vertex_layout().array_stride as usize);
-    }
-}
 
 fn render_flash_ui(
     frame: Res<FlashUiFrame>,

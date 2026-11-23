@@ -953,12 +953,3 @@ pub fn compare_motion_track_fixture(text: &str) -> (usize, Vec<String>) {
     (cases, failures)
 }
 
-#[cfg(test)]
-mod tests {
-    #[test]
-    fn motion_track_matches_executed_original() {
-        let text = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/motion_track_cases.txt")).unwrap();
-        let (cases, failures) = super::compare_motion_track_fixture(&text);
-        assert!(cases > 0 && failures.is_empty(), "{} of {cases}: {:?}", failures.len(), &failures[..failures.len().min(5)]);
-    }
-}

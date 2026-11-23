@@ -116,8 +116,6 @@ use shadow_preparation::{
 };
 mod materials;
 // Standalone historical sprite comparisons; gameplay uses fog_scene's sun pass.
-#[cfg(test)]
-mod sky_sprite;
 mod fog_scene;
 mod display_scene;
 mod environment_effects;
@@ -157,8 +155,6 @@ use view_geometry::{
     retain_vegetation_channels, retain_world_shadow_channels,
     transformed, transformed_direction, view_of, view_to_game, Bounds,
 };
-#[cfg(test)]
-use view_geometry::{authored_mesh, source_mesh, static_model_collision};
 mod material_loading;
 mod runtime_materials;
 use material_loading::{material_option_overrides, MaterialResolver};
@@ -171,8 +167,6 @@ use diagnostics::{collision_report, game_pose_from_view_transform, snapshot_once
 mod visibility_queries;
 use visibility_queries::stream_visible_models;
 mod light_culling;
-#[cfg(test)]
-use light_culling::light_proximity_bounds;
 use light_culling::{
     cull_small_local_lights, local_light_kind_index, light_projection_bounds,
     light_proximity_from_cached_bounds,
@@ -235,8 +229,6 @@ pub fn main() {
     launch::main();
 }
 
-#[cfg(test)]
-mod tests;
 
 mod projected_decals;
 

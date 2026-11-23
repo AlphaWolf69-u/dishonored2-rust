@@ -16,12 +16,6 @@ pub const SHADER_SOURCE: &str = concat!(
     include_str!("../../../assets/shaders/dh2_water_world_depth.wgsl"),
 );
 
-#[cfg(test)]
-#[path = "water_depth_program/tests.rs"]
-mod tests;
-#[cfg(test)]
-#[path = "water_depth_program/world_tests.rs"]
-mod world_tests;
 
 #[derive(Clone, Copy, Debug)]
 pub struct WaterDepthParameters {

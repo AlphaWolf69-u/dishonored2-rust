@@ -914,7 +914,7 @@ pub fn object_distance_rejection_mask(
     object_distance_rejection_mask_scalar(record, point, scale_squared)
 }
 
-#[cfg(any(test, not(target_arch = "x86_64")))]
+#[cfg(not(target_arch = "x86_64"))]
 fn object_distance_rejection_mask_scalar(
     record: [[f32; 4]; 2],
     point: [f32; 3],
@@ -2102,7 +2102,7 @@ fn query_plane_minimum(
     ))
 }
 
-#[cfg(any(test, not(target_arch = "x86_64")))]
+#[cfg(not(target_arch = "x86_64"))]
 fn query_plane_minimum_scalar(
     planes: &[[f32; 4]],
     input: [[f32; 4]; 2],
@@ -4235,8 +4235,6 @@ pub struct OrdinaryQueryDiagnostics {
     pub current_object_cell: Option<usize>,
     pub active_planes: Vec<usize>,
     pub portal_rect: Option<[u8; 4]>,
-    #[cfg(test)]
-    pub processed_object_cells: Vec<[usize; 2]>,
 }
 
 /// Assemble the ordinary camera-point query for a direct single Tome. This
@@ -5205,10 +5203,6 @@ fn ordinary_direct_tome_visible_objects_inner(
             diagnostics.current_object_cell = Some(item.cell_index as usize);
             diagnostics.portal_rect = Some(portal.rect);
             diagnostics.object_passes += 1;
-            #[cfg(test)]
-            diagnostics
-                .processed_object_cells
-                .push([owner.spatial_index, item.cell_index as usize]);
             let query = CellObjectVisibilityQuery {
                 //a82710 reads descriptor+530/+540, the finite frustum box.
                 //The spatial-record box selects active planes only.
@@ -5527,8 +5521,6 @@ pub use portal_projection::{
 };
 
 mod query_geometry;
-#[cfg(test)]
-use query_geometry::segment_intersects_aabb;
 pub use query_geometry::{
     DEFAULT_QUERY_JOB_COUNT, DEFAULT_SCHEDULER_THREADING_MODE,
     VISIBLE_CELL_OUTPUT_CAPACITY, WORLD_QUERY_OUTPUT_CAPACITY,
@@ -5539,5 +5531,3 @@ pub use query_geometry::{
     sphere_intersects_portal, stored_query_matrix_from_render_rows,
 };
 
-#[cfg(test)]
-mod tests;

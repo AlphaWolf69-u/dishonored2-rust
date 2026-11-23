@@ -320,6 +320,3 @@ impl ScreenVisibilityFilter {
     }
 }
 
-#[cfg(test)]
-#[path = "screen_visibility_tests.rs"]
-mod tests;

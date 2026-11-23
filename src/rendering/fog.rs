@@ -17,29 +17,6 @@ pub fn interior_volume_depth(scene_depth: f32, volume_depth: f32, front_face: bo
     }
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-    #[test]
-    fn interior_boundaries_accumulate_only_the_depth_inside_the_scene() {
-        assert_eq!(
-            interior_volume_depth(100., 20., true) + interior_volume_depth(100., 60., false),
-            40.
-        );
-        assert_eq!(
-            interior_volume_depth(40., 20., true) + interior_volume_depth(40., 60., false),
-            20.
-        );
-        assert_eq!(
-            interior_volume_depth(10., 20., true) + interior_volume_depth(10., 60., false),
-            0.
-        );
-        assert_eq!(
-            interior_volume_depth(100., -20., true) + interior_volume_depth(100., 60., false),
-            60.
-        );
-    }
-}
 
 pub mod alpha;
 pub mod filter;

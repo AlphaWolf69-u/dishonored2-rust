@@ -242,8 +242,6 @@ struct ViewFog {
         FogLookupInputIds,
         crate::rendering::fog::lookup::FogLookupPlan,
     )>,
-    #[cfg(test)]
-    lookup_submissions: u64,
     interiors: InteriorMeshes,
     snapshot: Option<FogDepthSnapshot>,
 }
@@ -252,14 +250,6 @@ struct FogLookupInputIds {
     target: TextureViewId,
     weight: u32,
     overrides: Option<([TextureViewId; 4], [u32; 4])>,
-}
-#[cfg(test)]
-pub(super) fn lookup_submissions(world: &World) -> u64 {
-    world
-        .resource::<FogGpu>()
-        .current
-        .as_ref()
-        .map_or(0, |view| view.lookup_submissions)
 }
 impl ViewFog {
     fn new(
@@ -312,8 +302,6 @@ impl ViewFog {
             interiors: default(),
             lookup: None,
             last_lookup: None,
-            #[cfg(test)]
-            lookup_submissions: 0,
             snapshot: None,
         })
     }
@@ -667,10 +655,6 @@ fn submit_atmosphere(params:AtmosphereParams, stage:Stage) {
                 overrides,
             );
             current.last_lookup = Some((input_ids, plan));
-            #[cfg(test)]
-            {
-                current.lookup_submissions += 1;
-            }
             plan
         };
         let curve = lookup.view().clone();

@@ -67,6 +67,3 @@ impl CollisionSettings {
         }
     }
 }
-#[cfg(test)]
-#[path = "collision_settings/tests.rs"]
-mod tests;

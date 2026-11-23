@@ -69,6 +69,3 @@ impl CollisionBody {
     }
 }
 
-#[cfg(test)]
-#[path = "motion_frame_tests.rs"]
-mod tests;

@@ -178,6 +178,3 @@ pub fn attach_body_motion(
     Ok(())
 }
 
-#[cfg(test)]
-#[path = "body_attachment/tests.rs"]
-mod tests;

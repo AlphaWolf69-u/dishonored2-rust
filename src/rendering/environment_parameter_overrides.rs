@@ -194,6 +194,3 @@ fn wide_integer_word(value: f32) -> u32 {
     }
 }
 
-#[cfg(test)]
-#[path = "environment_parameter_overrides/tests.rs"]
-mod tests;

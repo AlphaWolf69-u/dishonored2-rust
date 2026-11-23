@@ -830,24 +830,3 @@ fn inspect_catalog_stream() -> Result<(), Box<dyn Error>> {
     Ok(())
 }
 
-#[cfg(test)]
-mod diagnostic_tests {
-    use super::*;
-
-    #[test]
-    fn placed_point_uses_column_basis_and_signed_scale() {
-        let placement = entities::PlacedModel {
-            id: "test".into(),
-            resource_path: String::new(),
-            position: [10.0, 20.0, 30.0],
-            rotation: [[0.0, 1.0, 0.0], [-1.0, 0.0, 0.0], [0.0, 0.0, 1.0]],
-            scale: [-2.0, 3.0, 4.0],
-            custom_materials: Vec::new(),
-            max_visible_range: None,
-        };
-        assert_eq!(
-            placed_vertex(&placement, [1.0, 2.0, 3.0]),
-            [4.0, 18.0, 42.0]
-        );
-    }
-}

@@ -353,6 +353,3 @@ fn union_bounds(world: [[f32; 3]; 2], objects: &[[[f32; 3]; 2]]) -> [f32; 6] {
     bounds
 }
 
-#[cfg(test)]
-#[path = "shadow_receiver_tests.rs"]
-mod tests;

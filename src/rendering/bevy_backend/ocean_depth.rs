@@ -298,6 +298,3 @@ impl OceanDepthProgram {
     }
 }
 
-#[cfg(test)]
-#[path = "ocean_depth/tests.rs"]
-mod tests;

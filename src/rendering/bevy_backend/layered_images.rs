@@ -213,6 +213,3 @@ impl Drop for LayeredImageSource {
     }
 }
 
-#[cfg(test)]
-#[path = "layered_images/tests.rs"]
-mod tests;

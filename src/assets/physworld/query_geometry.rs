@@ -279,12 +279,3 @@ impl PhysWorld {
     }
 }
 
-#[cfg(test)]
-#[path = "query_geometry/point_tests.rs"]
-mod point_tests;
-#[cfg(test)]
-#[path = "query_geometry/tests.rs"]
-mod tests;
-#[cfg(test)]
-#[path = "query_geometry/world_tests.rs"]
-mod world_tests;

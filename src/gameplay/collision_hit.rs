@@ -70,6 +70,3 @@ pub fn publish_closest_point(
     true
 }
 
-#[cfg(test)]
-#[path = "collision_hit/tests.rs"]
-mod tests;

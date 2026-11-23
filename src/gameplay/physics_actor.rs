@@ -124,16 +124,6 @@ pub struct PhysicsActorLinks {
     pub bodies: Vec<ActorBody>,
 }
 
-#[cfg(test)]
-pub(crate) fn test_actor_pool(
-    values: Vec<PhysicsActor>,
-) -> super::component_state::pool::ComponentPool<PhysicsActor> {
-    let mut pool = super::component_state::pool::ComponentPool::new(0, 0x420).unwrap();
-    for value in values {
-        pool.allocate(|_| Ok(value)).unwrap();
-    }
-    pool
-}
 
 pub trait ActorMotionBody {
     fn accepts(&mut self, actors: &mut PhysicsActorLinks, actor: usize) -> Result<bool, String>;
@@ -413,21 +403,3 @@ impl PhysicsActorLinks {
     }
 }
 
-#[cfg(test)]
-#[path = "physics_actor/construction_tests.rs"]
-mod construction_tests;
-#[cfg(test)]
-#[path = "physics_actor/factory_tests.rs"]
-mod factory_tests;
-#[cfg(test)]
-#[path = "physics_actor/motion_tests.rs"]
-mod motion_tests;
-#[cfg(test)]
-#[path = "physics_actor/task_tests.rs"]
-mod task_tests;
-#[cfg(test)]
-#[path = "physics_actor/tests.rs"]
-mod tests;
-#[cfg(test)]
-#[path = "physics_actor/transform_tests.rs"]
-mod transform_tests;

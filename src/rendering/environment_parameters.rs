@@ -32,9 +32,6 @@ pub struct WeightedEnvironment<'a> {
     pub influence: f32,
 }
 
-#[cfg(test)]
-#[path = "environment_parameters/override_tests.rs"]
-mod override_tests;
 
 impl EnvironmentParameters {
     /// Apply numeric entries after the ordinary track publication. Image

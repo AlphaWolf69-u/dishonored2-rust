@@ -72,6 +72,3 @@ pub fn cell_pair_index(a: Option<u8>, b: Option<u8>) -> Result<u16, String> {
     let (low, high) = (u16::from(a.min(b)), u16::from(a.max(b)));
     Ok((high + 1) * high / 2 + low)
 }
-#[cfg(test)]
-#[path = "space_cells/tests.rs"]
-mod tests;

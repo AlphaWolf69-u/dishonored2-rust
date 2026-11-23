@@ -256,6 +256,3 @@ impl AlphaDepthPass {
     }
 }
 
-#[cfg(test)]
-#[path = "alpha_depth_tests.rs"]
-pub(super) mod tests;

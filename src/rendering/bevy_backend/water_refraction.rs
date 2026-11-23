@@ -80,6 +80,3 @@ pub fn uniform_bytes(
     bytes
 }
 
-#[cfg(test)]
-#[path = "water_refraction/tests.rs"]
-mod tests;

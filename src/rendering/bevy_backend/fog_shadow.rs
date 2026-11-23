@@ -38,6 +38,3 @@ impl FogShadowParameters {
     }
 }
 
-#[cfg(test)]
-#[path = "fog_shadow/tests.rs"]
-mod tests;

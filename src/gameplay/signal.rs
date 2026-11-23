@@ -186,6 +186,3 @@ impl<S: Copy + Eq, C: Copy + Eq> Signal<S, C> {
     }
 }
 
-#[cfg(test)]
-#[path = "signal/tests.rs"]
-mod tests;

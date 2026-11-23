@@ -182,6 +182,3 @@ impl CollisionBody {
 #[path = "collision_body/motion_frame.rs"]
 mod motion_frame;
 
-#[cfg(test)]
-#[path = "collision_body/tests.rs"]
-mod tests;

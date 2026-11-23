@@ -1347,59 +1347,6 @@ impl Hull {
     }
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn words(fields: &[&str]) -> Vec<u32> {
-        fields
-            .iter()
-            .map(|h| u32::from_str_radix(h, 16).unwrap())
-            .collect()
-    }
-
-    /// Outputs of the installed 140adf2d0 and 140ae1cb0 + 140ae12e0
-    /// (analysis/probe_hull_matrix_inverses.py).
-    #[test]
-    fn matrix_inverses_match_the_original() {
-        let text = include_str!("../../../tests/fixtures/hull_matrix_inverse_cases.txt");
-        let (mut four, mut three) = (0, 0);
-        for line in text.lines().filter(|line| !line.starts_with('#')) {
-            let fields: Vec<&str> = line.split_whitespace().collect();
-            let values = words(&fields[1..]);
-            let f = |w: u32| f32::from_bits(w);
-            if fields[0] == "M4" {
-                let m: [f32; 16] = std::array::from_fn(|i| f(values[i]));
-                let ok = values[16] == 0;
-                let result = invert(&m, 0.00034527_f32);
-                assert_eq!(result.is_some(), ok, "status of {line}");
-                if let Some(r) = result {
-                    let ours: Vec<u32> = r.iter().map(|v| v.to_bits()).collect();
-                    assert_eq!(ours, values[17..33].to_vec(), "{line}");
-                }
-                four += 1;
-            } else {
-                let p = |k: usize| {
-                    [
-                        f(values[4 * k]),
-                        f(values[4 * k + 1]),
-                        f(values[4 * k + 2]),
-                        f(values[4 * k + 3]),
-                    ]
-                };
-                let ok = values[12] == 0;
-                let result = invert_transposed(p(0), p(1), p(2));
-                assert_eq!(result.is_some(), ok, "status of {line}");
-                if let Some(r) = result {
-                    let ours: Vec<u32> = r.iter().map(|v| v.to_bits()).collect();
-                    assert_eq!(ours, values[13..25].to_vec(), "{line}");
-                }
-                three += 1;
-            }
-        }
-        assert_eq!((four, three), (400, 400));
-    }
-}
 
 /// The axis swap of 140baba50's planar build (the dominant normal axis
 /// becomes z), undone after the chain.

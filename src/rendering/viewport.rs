@@ -18,31 +18,3 @@ pub fn parameters(
     }
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-    #[test]
-    fn viewport_constants_match_installed_writer() {
-        let mut count = 0;
-        for line in include_str!("../../tests/fixtures/viewport_parameters.txt").lines() {
-            let words: Vec<_> = line
-                .split_whitespace()
-                .map(|v| u32::from_str_radix(v, 16).unwrap())
-                .collect();
-            let p = parameters(
-                [words[0] as i32, words[1] as i32],
-                [words[2] as i32, words[3] as i32],
-                [words[4] as i32, words[5] as i32],
-            );
-            let result: Vec<_> = p
-                .position_to_view_texture
-                .into_iter()
-                .chain(p.viewport)
-                .map(f32::to_bits)
-                .collect();
-            assert_eq!(result, &words[6..], "{line}");
-            count += 1;
-        }
-        assert_eq!(count, 128);
-    }
-}

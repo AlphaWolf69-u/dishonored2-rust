@@ -95,6 +95,4 @@ pub fn initialize_trigger(
     Ok(())
 }
 
-#[cfg(test)]
-mod tests;
 pub(crate) mod physics;

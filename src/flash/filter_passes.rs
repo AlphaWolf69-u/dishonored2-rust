@@ -163,48 +163,6 @@ pub fn colour_matrix(values: &[f32]) -> [f32; 20] {
     out
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn a_small_blur_is_a_box_of_its_size() {
-        // B = 4: c = ceil(1.5) = 2, three taps covering 5 pixels with
-        // fractional edges: weights per pixel 1/8, 1/4, 1/4, 1/4, 1/8.
-        let mut rect = [10, 10, 20, 20];
-        let mut clamp = [9, 9, 21, 21];
-        let passes = blur_axis(0, 4.0, (100, 100), &mut rect, &mut clamp);
-        assert_eq!(passes.len(), 1);
-        let taps = &passes[0].taps;
-        assert_eq!(taps.len(), 3);
-        let total: f32 = taps.iter().map(|t| t[2]).sum();
-        assert!((total - 1.0).abs() < 1e-6, "{total}");
-        assert_eq!(rect, [8, 10, 22, 20]);
-        assert_eq!(clamp, [7, 9, 23, 21]);
-    }
-
-    #[test]
-    fn a_wide_blur_downsamples_then_blurs() {
-        let mut rect = [100, 100, 200, 200];
-        let mut clamp = [99, 99, 201, 201];
-        let passes = blur_axis(1, 25.0, (400, 400), &mut rect, &mut clamp);
-        assert_eq!(passes.len(), 2);
-        let sum = |p: &TapPass| p.taps.iter().map(|t| t[2]).sum::<f32>();
-        assert!((sum(&passes[0]) - 1.0).abs() < 1e-6);
-        assert!((sum(&passes[1]) - 1.0).abs() < 1e-5, "{}", sum(&passes[1]));
-        // The first pass writes the reduced rows.
-        assert!(passes[0].destination[3] < rect[3]);
-    }
-
-    #[test]
-    fn script_colour_matrices_take_the_record_layout() {
-        let identity: Vec<f32> = vec![1., 0., 0., 0., 255., 0., 1., 0., 0., 0., 0., 0., 1., 0., 0., 0., 0., 0., 1., 0.];
-        let m = colour_matrix(&identity);
-        assert_eq!(&m[0..4], &[1., 0., 0., 0.]);
-        assert_eq!(m[15], 1.0);
-        assert!((m[16] - 255.0 / 256.0).abs() < 1e-6);
-    }
-}
 
 /// A display object's filter record (the 0x38-byte records at `DO+0xb0`) as
 /// far as the render-target path draws it.

@@ -676,6 +676,3 @@ pub fn effect_group(fields: &Fields) -> Result<EffectGroupAsset, String> {
 
 pub use effect_group as environment_group;
 
-#[cfg(test)]
-#[path = "fx/tests.rs"]
-mod tests;

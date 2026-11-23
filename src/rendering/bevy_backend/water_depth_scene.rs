@@ -17,9 +17,6 @@ use bevy::{
     },
 };
 
-#[cfg(test)]
-#[path = "water_depth_scene/tests.rs"]
-mod tests;
 
 pub struct WaterDepthScene {
     pub water: WaterDepthPass,

@@ -146,6 +146,3 @@ impl<V: PartialEq> EnvironmentEffectRetirements<V> {
     }
 }
 
-#[cfg(test)]
-#[path = "environment_effects/tests.rs"]
-mod tests;

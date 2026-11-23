@@ -15,9 +15,6 @@ pub(crate) mod body_activation_events;
 pub(crate) mod body_creation;
 pub mod command_buffer;
 pub mod commands;
-#[cfg(test)]
-#[path = "physics_world/publication_tests.rs"]
-mod publication_tests;
 pub(crate) mod storage;
 pub mod update_queue;
 

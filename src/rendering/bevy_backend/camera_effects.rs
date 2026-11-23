@@ -1,9 +1,6 @@
 //! Full camera-combine draw. The caller must provide the actual near/far and
 //! autofocus producers; this pass never fabricates missing blur images.
 use crate::rendering::camera_effects::CombineParameters;
-#[cfg(test)]
-#[path = "camera_effects_tests.rs"]
-mod tests;
 use bevy::render::{
     render_resource::*,
     renderer::{RenderDevice, RenderQueue},

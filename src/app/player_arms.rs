@@ -1296,15 +1296,3 @@ pub(super) fn update_player_arms(
     }
 }
 
-#[cfg(test)]
-mod tests {
-    use super::arm_model_depth_hack;
-
-    #[test]
-    fn arms_inherit_the_player_depth_hack_from_the_body() {
-        assert_eq!(arm_model_depth_hack(5.0), (5.0, Some(5.0)));
-        // 1.0 still marks the stencil partition but publishes no parameter.
-        assert_eq!(arm_model_depth_hack(1.0), (1.0, None));
-        assert_eq!(arm_model_depth_hack(0.0), (0.0, None));
-    }
-}

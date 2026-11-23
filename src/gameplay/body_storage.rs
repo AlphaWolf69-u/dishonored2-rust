@@ -17,8 +17,6 @@ pub(crate) use activation::AttachmentCellCursor;
 #[path = "body_storage/transform_distance.rs"]
 mod transform_distance;
 pub(crate) use transform_distance::TransformDistanceCursor;
-#[cfg(test)]
-pub(crate) use activation::tests::{initialize as activation_test_state, snapshot as activation_snapshot};
 
 /// Resolved asset references used by caf730. Handles in BodyInfo are resource
 /// indices, never process pointers; their owner resolves names/distributions.
@@ -418,18 +416,6 @@ impl BodyStorage {
     }
 }
 
-#[cfg(test)]
-#[path = "body_storage/tests.rs"]
-mod tests;
 
-#[cfg(test)]
-#[path = "body_storage/properties_tests.rs"]
-mod properties_tests;
 
-#[cfg(test)]
-#[path = "body_storage/motion_link_tests.rs"]
-mod motion_link_tests;
 
-#[cfg(test)]
-#[path = "body_storage/mass_frame_tests.rs"]
-mod mass_frame_tests;

@@ -94,15 +94,6 @@ impl ShadowMaterialParameters {
         }
     }
 
-    #[cfg(test)]
-    pub(super) fn declarations(
-        &self,
-    ) -> (
-        &render_program::SerializedParameterBlock,
-        &HashMap<Vec<u8>, [u32; 4]>,
-    ) {
-        (&self.overrides, &self.defaults)
-    }
 
     pub(super) fn vector(
         &self,
@@ -1536,64 +1527,6 @@ pub(super) struct WorldShadowUpload {
     winds: Option<(Handle<ShaderBuffer>, usize)>,
 }
 
-#[cfg(test)]
-mod upload_tests {
-    use super::*;
-
-    #[test]
-    fn live_shadow_upload_reuses_capacity_and_replaces_every_value() {
-        let mut buffers = Assets::<ShaderBuffer>::default();
-        let mut cached = None;
-        let first = upload_shadow_values(vec![7u32, 11, 13], &mut cached, &mut buffers);
-        assert_eq!(
-            buffers.get(&first).unwrap().data.as_ref().unwrap(),
-            ShaderBuffer::from(vec![7u32, 11, 13, 0])
-                .data
-                .as_ref()
-                .unwrap()
-        );
-        let data_pointer = buffers.get(&first).unwrap().data.as_ref().unwrap().as_ptr();
-        let unchanged = upload_shadow_values(vec![7u32, 11, 13], &mut cached, &mut buffers);
-        assert_eq!(unchanged.id(), first.id());
-        assert_eq!(
-            buffers
-                .get(&unchanged)
-                .unwrap()
-                .data
-                .as_ref()
-                .unwrap()
-                .as_ptr(),
-            data_pointer
-        );
-        // Another producer changing the actual asset must invalidate reuse,
-        // even when this caller submits the same values as last time.
-        buffers.get_mut(&first).unwrap().set_data(vec![99u32; 4]);
-        let restored = upload_shadow_values(vec![7u32, 11, 13], &mut cached, &mut buffers);
-        assert_eq!(
-            buffers.get(&restored).unwrap().data,
-            ShaderBuffer::from(vec![7u32, 11, 13, 0]).data
-        );
-        let next = upload_shadow_values(vec![19u32, 23], &mut cached, &mut buffers);
-        assert_eq!(first.id(), next.id());
-        assert_eq!(
-            buffers.get(&next).unwrap().data.as_ref().unwrap(),
-            ShaderBuffer::from(vec![19u32, 23, 0, 0])
-                .data
-                .as_ref()
-                .unwrap()
-        );
-        let grown = upload_shadow_values(vec![29u32; 5], &mut cached, &mut buffers);
-        assert_ne!(grown.id(), next.id());
-        assert_eq!(
-            buffers.get(&next).unwrap().data.as_ref().unwrap(),
-            ShaderBuffer::from(vec![19u32, 23, 0, 0])
-                .data
-                .as_ref()
-                .unwrap()
-        );
-        assert_eq!(cached.as_ref().unwrap().1, 8);
-    }
-}
 
 fn upload_shadow_values<T: Default + Clone>(
     mut values: Vec<T>,

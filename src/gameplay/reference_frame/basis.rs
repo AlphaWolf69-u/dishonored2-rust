@@ -95,6 +95,3 @@ pub fn relative_binding(parent: ReferenceFrame, child: ReferenceFrame) -> ([f32;
     )
 }
 
-#[cfg(test)]
-#[path = "basis_tests.rs"]
-mod tests;

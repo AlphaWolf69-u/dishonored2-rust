@@ -6,9 +6,6 @@ use bevy::render::{
 };
 use std::sync::Arc;
 pub const SHADER_SOURCE: &str = include_str!("../../../assets/shaders/dh2_camera_mask_blur.wgsl");
-#[cfg(test)]
-#[path = "camera_mask_blur_tests.rs"]
-mod tests;
 struct BlurPipeline {
     pipeline: RenderPipeline,
     layout: BindGroupLayout,

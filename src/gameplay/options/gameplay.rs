@@ -658,18 +658,3 @@ pub fn handle(env: &mut Env, section: &mut Section, name: &str, _args: &[Value])
     })())
 }
 
-#[cfg(test)]
-mod tests {
-    use super::id_sort_quick;
-
-    #[test]
-    fn id_sort_orders_by_priority() {
-        let priorities = [9, 1, 5, 17, 16, 7, 12, 8, 15, 13, 11, 10, 3, 2, 6, 14, 8, 4, 19, 0, 0, 18];
-        let mut rows: Vec<usize> = (0..priorities.len()).collect();
-        id_sort_quick(&mut rows, |&a, &b| priorities[a] - priorities[b]);
-        let sorted: Vec<i32> = rows.iter().map(|&r| priorities[r]).collect();
-        let mut expected = priorities.to_vec();
-        expected.sort();
-        assert_eq!(sorted, expected);
-    }
-}

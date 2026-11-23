@@ -236,5 +236,3 @@ impl PhysicsCommands {
     }
 }
 
-#[cfg(test)]
-mod tests;

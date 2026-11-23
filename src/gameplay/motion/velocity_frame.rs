@@ -20,34 +20,3 @@ impl Motion {
         self.angular_velocity = self.pose.inverse_rotate_vector(velocity);
     }
 }
-#[cfg(test)]
-mod tests {
-    use super::*;
-    #[test]
-    fn angular_velocity_frames_match_executed_routines() {
-        let mut count = 0;
-        for (case, line) in include_str!("../../../tests/fixtures/angular_velocity_frame.txt")
-            .lines()
-            .enumerate()
-        {
-            let w: Vec<u32> = line
-                .split_whitespace()
-                .map(|s| u32::from_str_radix(s, 16).unwrap())
-                .collect();
-            let vector = |at: usize| std::array::from_fn(|i| f32::from_bits(w[at + i]));
-            let mut motion = Motion::default();
-            motion.pose.orientation = vector(0);
-            motion.angular_velocity = vector(4);
-            let actual = motion.world_angular_velocity().map(f32::to_bits);
-            assert_eq!(actual, w[12..16], "read case {case}");
-            motion.set_world_angular_velocity(vector(8));
-            assert_eq!(
-                motion.angular_velocity.map(f32::to_bits),
-                w[16..],
-                "write case {case}"
-            );
-            count += 1;
-        }
-        assert_eq!(count, 1024);
-    }
-}

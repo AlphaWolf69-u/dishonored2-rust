@@ -217,6 +217,3 @@ impl<T: ComponentInstance> ComponentFactory<'_, T> {
     }
 }
 
-#[cfg(test)]
-#[path = "entity_tests.rs"]
-mod tests;

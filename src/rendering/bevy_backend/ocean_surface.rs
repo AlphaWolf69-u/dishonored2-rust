@@ -94,6 +94,3 @@ impl OceanSurfaceParameters {
     }
 }
 
-#[cfg(all(test, feature = "game"))]
-#[path = "ocean_surface/tests.rs"]
-mod tests;

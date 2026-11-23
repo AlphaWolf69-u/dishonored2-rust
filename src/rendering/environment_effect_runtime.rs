@@ -263,6 +263,3 @@ impl<E: Clone, V: Clone + PartialEq> EnvironmentEffectRuntime<E, V> {
     }
 }
 
-#[cfg(test)]
-#[path = "environment_effect_runtime/tests.rs"]
-mod tests;

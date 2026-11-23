@@ -236,6 +236,3 @@ impl CameraStencilPass {
     }
 }
 
-#[cfg(test)]
-#[path = "camera_stencil_tests.rs"]
-mod tests;

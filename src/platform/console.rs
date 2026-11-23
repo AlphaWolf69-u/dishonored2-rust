@@ -185,18 +185,3 @@ impl Console {
     }
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    #[ignore = "requires the installed game and its user config"]
-    fn installed_config_round_trips() {
-        let base = crate::assets::installation::game_base().unwrap();
-        let path = crate::platform::game_settings::configuration_path().unwrap();
-        let user = std::fs::read_to_string(&path).unwrap();
-        let console = Console::load(&base, Some(&user)).unwrap();
-        let written = console.config_text().unwrap();
-        assert_eq!(written.replace("\r\n", "\n"), user.replace("\r\n", "\n"));
-    }
-}

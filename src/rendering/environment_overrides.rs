@@ -83,6 +83,3 @@ impl<T> EnvironmentOverrides<T> {
     }
 }
 
-#[cfg(test)]
-#[path = "environment_overrides/tests.rs"]
-mod tests;

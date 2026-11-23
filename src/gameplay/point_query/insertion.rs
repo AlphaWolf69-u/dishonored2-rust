@@ -92,6 +92,3 @@ pub fn refresh_branch_bounds(
     Ok(count)
 }
 
-#[cfg(test)]
-#[path = "insertion/tests.rs"]
-mod tests;

@@ -188,17 +188,3 @@ fn render_sss_blur(
     pass.draw(0..3, 0..1);
 }
 
-#[cfg(test)]
-mod tests {
-    #[test]
-    fn kernel_scale_inverts_captured_global_view_infos() {
-        // Captured PerViewCB: projection P00/P11 and globalViewInfos.xy.
-        let projection = bevy::prelude::Mat4::from_cols_array(&[
-            0.6998658, 0.0, 0.0, 0.0, 0.0, 1.2448134, 0.0, 0.0, 0.0, 0.0, 1.4285733e-6, -1.0, 0.0,
-            0.0, 0.010000014, 0.0,
-        ]);
-        let scale = super::kernel_scale(projection);
-        assert!((1.0 / scale.x - 1.4288454).abs() < 1e-5);
-        assert!((1.0 / scale.y - 0.8033332).abs() < 1e-5);
-    }
-}

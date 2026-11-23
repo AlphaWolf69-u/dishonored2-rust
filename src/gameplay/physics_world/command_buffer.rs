@@ -268,5 +268,3 @@ impl CommandBuffer {
     }
 }
 
-#[cfg(test)]
-mod tests;

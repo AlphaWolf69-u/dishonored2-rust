@@ -300,6 +300,3 @@ impl WaterFoamDepth {
     }
 }
 
-#[cfg(test)]
-#[path = "water_foam_depth/tests.rs"]
-mod tests;

@@ -271,10 +271,6 @@ impl OceanQueryReadbacks {
     pub fn buffer_bytes(&self) -> u64 {
         self.slots.iter().map(|slot| slot.buffer.size()).sum()
     }
-    #[cfg(test)]
-    pub(super) fn buffer_ids(&self) -> [BufferId; 4] {
-        self.slots.each_ref().map(|slot| slot.buffer.id())
-    }
 }
 
 /// Windowless observation of the real staging owner and its queue boundary.

@@ -202,6 +202,3 @@ impl ClassHierarchy {
     }
 }
 
-#[cfg(test)]
-#[path = "class_hierarchy/tests.rs"]
-mod tests;

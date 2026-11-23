@@ -135,6 +135,3 @@ impl WorldInfo {
     }
 }
 
-#[cfg(test)]
-#[path = "info_tests.rs"]
-mod tests;

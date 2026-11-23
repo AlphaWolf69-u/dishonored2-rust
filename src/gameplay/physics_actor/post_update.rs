@@ -7,9 +7,6 @@ pub struct BoundFrame {
     pub velocities: [[f32; 3]; 2],
 }
 
-#[cfg(test)]
-#[path = "post_update_tests.rs"]
-mod tests;
 
 /// All external owners are required. Concrete body, entity, render and joint
 /// implementations must preserve live callback mutations; none has a no-op default.

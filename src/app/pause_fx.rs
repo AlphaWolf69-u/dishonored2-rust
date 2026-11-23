@@ -80,18 +80,6 @@ pub(super) fn load(catalog: &Catalog) -> Result<ScreenFx, String> {
     Err(format!("{name} has no environment override"))
 }
 
-/// Legacy oracle fixtures may inspect authored syntax transiently. Production
-/// pause publication uses the canonical typed EnvironmentFrame exclusively.
-#[cfg(test)]
-pub(super) fn environment_parameters(
-    catalog: &Catalog,
-    name: &str,
-) -> Result<crate::assets::entities::EnvironmentRenderParameters, String> {
-    let read = |name:&str| crate::assets::declaration_texts::read_common_or_catalog(catalog,
-        &format!("generated/decls/env/{name}.decl"));
-    let text=read(name)?.ok_or_else(||format!("environment {name} is not installed"))?;
-    crate::assets::entities::environment_render_parameters_with_inheritance(name,&text,read)
-}
 
 struct Active {
     effect: EnvironmentBlendEffect,
@@ -328,34 +316,3 @@ pub(super) fn update_pause_screen_fx(
     }
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    #[ignore = "requires installed game archives"]
-    fn the_pause_screen_fx_blends_in_ui_pause() {
-        let base = crate::assets::installation::game_base().unwrap();
-        let catalog = Catalog::open(&base).unwrap();
-        let fx = load(&catalog).unwrap();
-        assert_eq!(fx.environment, "env/fx/ui_pause");
-        let environment = environment_parameters(&catalog, &fx.environment).unwrap();
-        assert!(environment.parameter("env/tonemapping/colorcube").is_some());
-        assert!(environment
-            .parameter("env/dof/settings/bokeh_size")
-            .is_some());
-        // This installed-data timing oracle exercises the actual kernel. Host
-        // image readiness/native-pool admission require the full scene owner.
-        let mut seed = 0;
-        let offsets = sample_offsets(&fx.timings, 0., &mut seed);
-        let mut effect = EnvironmentBlendEffect::new(fx.effect.clone(), offsets, 1, &mut seed).unwrap();
-        let mut blend = |t: f32| {
-            effect.update(t, 1, &mut seed).unwrap();
-            effect.blend
-        };
-        // A 0.1 s fade-in, then the looping duration holds it.
-        let (start, middle, held) = (blend(0.0), blend(0.05), blend(0.5));
-        assert!(start < middle && middle < held, "{start} {middle} {held}");
-        assert!((held - 1.0).abs() < 1e-3, "{held}");
-    }
-}

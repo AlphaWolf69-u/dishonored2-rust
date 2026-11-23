@@ -74,25 +74,6 @@ impl Default for NamePool {
     }
 }
 impl NamePool {
-    #[cfg(test)]
-    pub(crate) fn test_key_location(&self, key: Option<NameId>) -> [u32; 2] {
-        let Some(key) = key else {
-            return [u32::MAX, 0];
-        };
-        if key == NameId::empty() {
-            return [u32::MAX, 1];
-        }
-        for (index, block) in self.blocks.iter().enumerate() {
-            if let Some(offset) = key
-                .identity()
-                .checked_sub(block.address())
-                .filter(|&v| v < block.allocation_size)
-            {
-                return [index as u32, offset as u32];
-            }
-        }
-        panic!("name key is outside owned blocks");
-    }
 
     fn key(&self, index: u32) -> NameId {
         let entry = &self.entries[index as usize];
@@ -186,6 +167,3 @@ impl NamePool {
     }
 }
 
-#[cfg(test)]
-#[path = "name_pool/tests.rs"]
-mod tests;

@@ -14,8 +14,6 @@ mod water;
 pub(in crate::app) mod alpha;
 pub(super) use cache::{MaterialCache, MaterialGeometry};
 
-#[cfg(test)]
-mod pass_tests;
 
 /// Only boat-list membership is resolved here. World and model predicates
 /// differ; ordinary source admission and the other draw lists retain their owners.

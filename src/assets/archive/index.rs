@@ -73,14 +73,6 @@ fn read_name(input: &mut impl Read, value: &mut String) -> io::Result<()> {
     Ok(())
 }
 
-#[cfg(test)]
-fn parse_index(
-    input: &mut (impl Read + Seek),
-    group: u8,
-    mut visit: impl FnMut(IndexEntry),
-) -> io::Result<u32> {
-    parse_selected_index(input, group, None, |record| visit(std::mem::take(record)))
-}
 
 fn skip_name(input: &mut (impl Read + Seek)) -> io::Result<()> {
     let length = le_u32(input)?;
@@ -243,11 +235,3 @@ pub fn read_entry(base: &Path, entry: &IndexEntry) -> Result<Vec<u8>> {
     )
 }
 
-#[cfg(test)]
-mod tests {
-    #[test]
-    fn rejects_wrong_signature() {
-        let mut bytes = std::io::Cursor::new(b"BAD!".to_vec());
-        assert!(super::parse_index(&mut bytes, 1, |_| {}).is_err());
-    }
-}

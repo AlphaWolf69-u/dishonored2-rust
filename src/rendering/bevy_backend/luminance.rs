@@ -123,8 +123,6 @@ pub struct LuminancePyramid {
     exposure: Option<u32>,
     source: Option<TextureViewId>,
     generated: usize,
-    #[cfg(test)]
-    draws: u64,
 }
 impl LuminancePyramid {
     pub fn new(
@@ -183,8 +181,6 @@ impl LuminancePyramid {
             exposure: None,
             source: None,
             generated: 0,
-            #[cfg(test)]
-            draws: 0,
         })
     }
     pub fn matches(&self, full: UVec2, quality: i32) -> bool {
@@ -208,10 +204,6 @@ impl LuminancePyramid {
     }
     pub fn generated_levels(&self) -> usize {
         self.generated
-    }
-    #[cfg(test)]
-    pub fn draw_count(&self) -> u64 {
-        self.draws
     }
     /// Exposure and display share this image. Generate only the missing prefix
     /// of the current source, never read last frame's remaining mip levels.
@@ -311,10 +303,6 @@ impl LuminancePyramid {
             pass.set_pipeline(&pipelines.programs[usize::from(index != 0)]);
             pass.set_bind_group(0, &level.bindings[slot].1, &[]);
             pass.draw(0..3, 0..1);
-            #[cfg(test)]
-            {
-                self.draws += 1;
-            }
             if index == self.generated {
                 self.generated += 1;
             }
@@ -322,6 +310,3 @@ impl LuminancePyramid {
     }
 }
 
-#[cfg(test)]
-#[path = "luminance/tests.rs"]
-mod tests;

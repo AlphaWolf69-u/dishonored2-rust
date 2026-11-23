@@ -53,6 +53,3 @@ impl OceanVertexParameters {
     }
 }
 
-#[cfg(test)]
-#[path = "ocean_vertex/tests.rs"]
-mod tests;

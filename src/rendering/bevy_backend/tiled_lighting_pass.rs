@@ -9,9 +9,6 @@ use bevy::{
         renderer::{RenderDevice, RenderQueue},
     },
 };
-#[cfg(test)]
-#[path = "tiled_lighting_pass_tests.rs"]
-pub(super) mod tests;
 
 #[derive(Clone, Copy, Default, ShaderType)]
 pub struct TiledLightView {

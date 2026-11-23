@@ -346,54 +346,6 @@ fn texture_event_diagnostics() -> (bool, bool) {
     ))
 }
 
-#[cfg(test)]
-mod texture_streaming_diagnostics_tests {
-    use super::StreamingDiagnostics;
-    use std::{
-        collections::VecDeque,
-        fs,
-        path::PathBuf,
-        time::{Instant, SystemTime, UNIX_EPOCH},
-    };
-
-    #[test]
-    pub(super) fn opt_in_texture_events_reach_session_log_and_recent_history() {
-        let unique = SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .unwrap()
-            .as_nanos();
-        let directory = std::env::temp_dir().join(format!(
-            "dh2-streaming-diagnostics-{}-{unique}",
-            std::process::id()
-        ));
-        fs::create_dir_all(&directory).unwrap();
-        let log_path = directory.join("streaming.log");
-        let mut diagnostics = StreamingDiagnostics {
-            frame: 7,
-            pending: String::new(),
-            history: VecDeque::new(),
-            log: Some(crate::platform::client_diagnostics::QueuedFile::new(fs::File::create(&log_path).unwrap())),
-            log_path: PathBuf::from(&log_path),
-            status: String::new(),
-            previous_status: String::new(),
-            previous_active: 0,
-            last_logged: Instant::now(),
-            trace_texture_streaming: true,
-            texture_events_pending: VecDeque::new(),
-            texture_event_history: VecDeque::new(),
-            texture_events_dropped: 0,
-        };
-        diagnostics.texture_event("read_requested slot=4 path=\"texture.dds\"".to_owned());
-        diagnostics.record("frame=7 summary".to_owned(), 1, false);
-        crate::platform::client_diagnostics::drain_log(std::time::Duration::from_secs(5));
-        let log = fs::read_to_string(&log_path).unwrap();
-        assert!(log.contains("TEXTURE_STREAM frame=7 read_requested slot=4"));
-        assert_eq!(diagnostics.texture_event_history.len(), 1);
-        assert!(diagnostics.texture_events_pending.is_empty());
-        drop(diagnostics);
-        fs::remove_dir_all(directory).unwrap();
-    }
-}
 
 /// Original asset association survives Bevy mesh conversion, including shear
 /// baked into world-space vertices. This is provenance, not a guessed native

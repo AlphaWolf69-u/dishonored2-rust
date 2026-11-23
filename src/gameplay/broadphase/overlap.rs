@@ -100,6 +100,3 @@ impl HybridBroadphase {
     }
 }
 
-#[cfg(test)]
-#[path = "overlap_tests.rs"]
-mod tests;

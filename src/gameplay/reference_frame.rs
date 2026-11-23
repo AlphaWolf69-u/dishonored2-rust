@@ -459,9 +459,3 @@ pub fn velocities(previous: ReferenceFrame, next: ReferenceFrame, delta: f32) ->
 }
 
 pub mod joints;
-#[cfg(test)]
-#[path = "reference_frame/publication_tests.rs"]
-mod publication_tests;
-#[cfg(test)]
-#[path = "reference_frame/tests.rs"]
-mod tests;

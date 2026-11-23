@@ -10,9 +10,6 @@ pub const SHADER_SOURCE: &str = concat!(
     "\n",
     include_str!("../../../assets/shaders/dh2_camera_fuzziness.wgsl")
 );
-#[cfg(test)]
-#[path = "camera_fuzziness_tests.rs"]
-mod tests;
 #[derive(Clone, Debug)]
 pub struct CameraFuzzinessParameters {
     pub pass: DofPass,

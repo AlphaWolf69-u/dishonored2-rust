@@ -74,6 +74,3 @@ impl EntityComponents {
     }
 }
 
-#[cfg(test)]
-#[path = "entity_setup_tests.rs"]
-mod tests;

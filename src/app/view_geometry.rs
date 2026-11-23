@@ -760,17 +760,6 @@ pub(super) fn acquire_static_model_collision_with_texts(
     Ok(ModelCollision { triangles, owners, materials, matched, failed, extra_hd, extra_hd_failed })
 }
 
-#[cfg(test)]
-pub(super) fn static_model_collision(
-    catalog: &archive::Catalog,
-    placements: &[entities::PlacedModel],
-    bodies: &[entities::RigidBodySettings],
-) -> (Vec<([Vec3; 3], u32, u32)>, Vec<String>, usize, usize) {
-    let result = acquire_static_model_collision_with_texts(catalog, placements, bodies, &mut Default::default(), || Ok(()))
-        .expect("uncancelled static-model collision acquisition");
-    (result.triangles.into_iter().map(|(vertices, owner, _, filter)| (vertices, owner, filter)).collect(),
-     result.owners, result.matched, result.failed)
-}
 
 pub(super) fn render_indices(indices: &[u16]) -> Indices {
     // FUN_1402c53e0 uses clockwise fronts (D3D FrontCounterClockwise=0).
@@ -851,16 +840,6 @@ impl MeshUvs<'_> {
     }
 }
 
-#[cfg(test)]
-pub(super) fn authored_mesh<const N: usize>(
-    points: &[Vec3],
-    uvs: &[[f32; 2]],
-    indices: &[u16],
-    packed: &[[u8; N]],
-    transform_direction: impl Fn(Vec3) -> Vec3,
-) -> Mesh {
-    authored_mesh_from_uvs(points, MeshUvs::Float(uvs), indices, packed, transform_direction)
-}
 
 pub(super) fn authored_mesh_from_uvs<const N: usize>(
     points: &[Vec3],

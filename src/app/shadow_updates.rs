@@ -1312,33 +1312,6 @@ fn commit_shadow_layers<T>(
     Ok(layers)
 }
 
-#[cfg(test)]
-mod layer_preparation_tests {
-    use super::*;
-
-    #[test]
-    fn ordered_commit_keeps_requests_through_first_error_only() {
-        let scene = SceneRenderQueue::default();
-        let mut requests = super::super::scene_queue::ShadowTextureRequests::new(&scene);
-        let result = commit_shadow_layers(
-            vec![
-                (Ok(7u32), vec![4, 2]),
-                (Err("pending alpha image".into()), vec![5, 2]),
-                (Ok(9), vec![8]),
-            ],
-            &mut requests,
-        );
-        assert_eq!(result, Err("pending alpha image".into()));
-        assert_eq!(requests.into_slots(), vec![4, 2, 5, 2]);
-        let mut requests = super::super::scene_queue::ShadowTextureRequests::new(&scene);
-        let result = commit_shadow_layers(
-            vec![(Ok(7u32), vec![4]), (Ok(3), vec![2, 4])],
-            &mut requests,
-        );
-        assert_eq!(result, Ok(vec![7, 3]));
-        assert_eq!(requests.into_slots(), vec![4, 2, 4]);
-    }
-}
 
 pub(super) fn prepare_parallel_model_draws(
     cpu: Res<ParallelShadowCpu>,

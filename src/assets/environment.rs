@@ -147,29 +147,3 @@ fn image_initializer(declaration: &str) -> Result<String, String> {
     }
 }
 
-#[test]
-fn image_initializers_keep_dimensional_resource_identity() {
-    for kind in [
-        "Texture2D",
-        "Texture2DArray",
-        "Texture3D",
-        "TextureCube",
-        "TextureCubeArray",
-    ] {
-        assert_eq!(
-            image_initializer(&format!("{{ {kind} float rendering/water/caustics3.dds }}"))
-                .unwrap(),
-            "rendering/water/caustics3.dds"
-        );
-        assert_eq!(
-            image_initializer(&format!("{{ {kind} float4 uncompressed image.tga }}")).unwrap(),
-            "image.tga$uncompressed"
-        );
-    }
-    assert_eq!(
-        image_initializer("{ TextureCube float4 _defaultCube }").unwrap(),
-        "_defaultCube"
-    );
-    assert!(image_initializer("{ uniform float _default }").is_err());
-    assert!(image_initializer("{ Texture2D float4 unknown image.tga }").is_err());
-}

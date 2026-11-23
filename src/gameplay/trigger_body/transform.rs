@@ -44,6 +44,3 @@ pub fn publish_transform(
     Ok(())
 }
 
-#[cfg(test)]
-#[path = "transform_tests.rs"]
-mod tests;

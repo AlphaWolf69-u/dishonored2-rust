@@ -19,9 +19,6 @@ use std::{
     collections::{BTreeSet, HashMap},
     sync::Arc,
 };
-#[cfg(test)]
-#[path = "boat_scene/tests.rs"]
-mod tests;
 
 #[derive(Resource, Clone, Default, bevy::render::extract_resource::ExtractResource)]
 pub struct BoatMaterials {

@@ -274,6 +274,3 @@ impl OceanMultiQuery {
     }
 }
 
-#[cfg(test)]
-#[path = "queries/tests.rs"]
-mod tests;

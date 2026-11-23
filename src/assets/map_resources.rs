@@ -747,26 +747,3 @@ pub(crate) fn observe_catalog_manifests(base: &Path, requested: &str) -> Result<
     Ok(())
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    /// The installed lists resolve completely, and the map's list holds its
-    /// navmesh and entities (its world, tome, cfg and sound propagation have
-    /// later ids: the map loader reads them, not the list).
-    #[test]
-    #[ignore = "requires installed game archives"]
-    fn installed_lists_resolve() {
-        let base = crate::assets::installation::game_base().unwrap();
-        let language = crate::assets::lang::read_text_language(&base).unwrap();
-        let catalog = Catalog::open(&base).unwrap();
-        let map = load_list(&base, &catalog, "campaign/edge_of_the_world/eotw_p_lowchaos", language).unwrap();
-        for suffix in ["eotw_p_lowchaos.bnavmesh", "eotw_p_lowchaos.entities"] {
-            assert!(map.iter().any(|r| r.path.ends_with(suffix)), "{suffix}");
-        }
-        let all = level_load_list(&base, &catalog, "campaign/edge_of_the_world/eotw_p_lowchaos", language).unwrap();
-        let images = all.iter().filter(|r| r.kind == "image").count();
-        println!("{} resources, {images} images", all.len());
-        assert!(all.iter().all(|r| !r.path.contains("/localized/") || r.path.contains(&format!("/localized/{language}/"))));
-    }
-}

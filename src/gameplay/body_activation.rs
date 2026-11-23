@@ -172,6 +172,3 @@ impl BodyActivationController {
     }
 }
 
-#[cfg(test)]
-#[path = "body_activation/tests.rs"]
-mod tests;

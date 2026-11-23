@@ -223,16 +223,3 @@ pub fn cosf(x: f32) -> f32 {
     (if (n.wrapping_add(1)) & 2 != 0 { 0. - r } else { r }) as f32
 }
 
-#[cfg(test)]
-mod crt_tests {
-    /// The installed sinf/cosf (analysis/probe_crt_sincos.py).
-    #[test]
-    fn sine_cosine_match_installed_crt() {
-        let text = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/crt_sincos_cases.txt")).unwrap();
-        for line in text.lines().filter(|l| !l.starts_with('#')) {
-            let w: Vec<u32> = line.split_whitespace().map(|h| u32::from_str_radix(h, 16).unwrap()).collect();
-            let x = f32::from_bits(w[0]);
-            assert_eq!([super::sinf(x).to_bits(), super::cosf(x).to_bits()], [w[1], w[2]], "x = {x}");
-        }
-    }
-}

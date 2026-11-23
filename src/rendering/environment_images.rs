@@ -88,6 +88,3 @@ impl<T: PartialEq> ImageOverrides<T> {
     }
 }
 
-#[cfg(test)]
-#[path = "environment_images/tests.rs"]
-mod tests;

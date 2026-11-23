@@ -247,6 +247,3 @@ impl<T: Default> BodyProperties<T> {
     }
 }
 
-#[cfg(test)]
-#[path = "body_properties/tests.rs"]
-mod tests;

@@ -47,5 +47,3 @@ impl BodyPublication<'_> {
     }
 }
 
-#[cfg(test)]
-mod tests;

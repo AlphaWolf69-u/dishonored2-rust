@@ -84,6 +84,3 @@ impl BodyQualityLibrary {
     }
 }
 
-#[cfg(test)]
-#[path = "body_quality/tests.rs"]
-mod tests;

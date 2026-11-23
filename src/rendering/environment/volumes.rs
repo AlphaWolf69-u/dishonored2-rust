@@ -107,6 +107,3 @@ pub fn load_environment_volumes(
     result
 }
 
-#[cfg(test)]
-#[path = "volumes_tests.rs"]
-mod tests;

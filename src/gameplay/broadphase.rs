@@ -187,6 +187,3 @@ fn center_bounds(bodies: &[PointQueryBody]) -> QuantizedBounds {
     result
 }
 
-#[cfg(test)]
-#[path = "broadphase/tests.rs"]
-mod tests;

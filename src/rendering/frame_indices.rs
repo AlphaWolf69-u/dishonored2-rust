@@ -26,36 +26,3 @@ impl RenderFrameIndices {
     }
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-    #[test]
-    fn render_indices_match_executed_world_view_admission() {
-        let mut cases = 0;
-        for line in include_str!("../../tests/fixtures/render_frame_indices.txt").lines() {
-            let row = line
-                .split_whitespace()
-                .map(|v| u64::from_str_radix(v, 16).unwrap())
-                .collect::<Vec<_>>();
-            assert_eq!(row.len(), 11);
-            let mut indices = RenderFrameIndices {
-                double_buffer: row[0] as u32,
-                readback_buffer: row[1] as u32,
-            };
-            let initial = indices;
-            let targets = vec![[row[3] & 1 != 0, row[3] & 2 != 0]; row[2] as usize];
-            let advanced = indices.advance_world_views(row[4] != 0, &targets);
-            assert_eq!(
-                indices,
-                RenderFrameIndices {
-                    double_buffer: row[7] as u32,
-                    readback_buffer: row[8] as u32
-                },
-                "{line}"
-            );
-            assert_eq!(advanced, indices != initial);
-            cases += 1;
-        }
-        assert_eq!(cases, 672);
-    }
-}

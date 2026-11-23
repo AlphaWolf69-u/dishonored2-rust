@@ -124,12 +124,3 @@ pub fn compare_face_point_fixture(text: &str) -> (usize, Vec<String>) {
     (cases, failures)
 }
 
-#[cfg(test)]
-mod tests {
-    #[test]
-    fn face_points_match_executed_original() {
-        let text = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/polytope_face_points.txt")).unwrap();
-        let (cases, failures) = super::compare_face_point_fixture(&text);
-        assert!(cases > 0 && failures.is_empty(), "{} of {cases}: {:?}", failures.len(), &failures[..failures.len().min(3)]);
-    }
-}

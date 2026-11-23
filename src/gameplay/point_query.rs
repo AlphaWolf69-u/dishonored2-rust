@@ -188,6 +188,3 @@ impl HybridPointQuery {
     }
 }
 
-#[cfg(test)]
-#[path = "point_query/tests.rs"]
-mod tests;

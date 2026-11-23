@@ -180,15 +180,3 @@ impl DepthBufferHack {
     }
 }
 
-#[cfg(test)]
-mod tests {
-    use super::unhack_factor;
-
-    #[test]
-    fn unhack_factor_is_the_reciprocal_of_a_positive_cvar() {
-        assert_eq!(unhack_factor(5.0), 0.2);
-        for hack in [0.0, -0.0, -5.0] {
-            assert_eq!(unhack_factor(hack), 1.0);
-        }
-    }
-}

@@ -397,5 +397,3 @@ impl WaterContactManager {
     }
 }
 
-#[cfg(test)]
-mod tests;

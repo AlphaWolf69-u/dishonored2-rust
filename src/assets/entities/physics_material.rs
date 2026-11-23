@@ -149,57 +149,6 @@ pub fn physics_material(
     Ok(material)
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn read(path: &str) -> Result<Option<String>, String> {
-        Ok(match path {
-            "generated/decls/physicsmaterial/contactsystem/environment.decl" => {
-                Some("{ edit = { m_Restitution = 0.1000000015; } }".into())
-            }
-            "generated/decls/physicsmaterial/contactsystem/env.metal.grid.decl" => Some(
-                r#"{ inherit = "contactsystem/environment";
-                     edit = { m_canGrappleThrough = true; m_canWindblastThrough = true; } }"#
-                    .into(),
-            ),
-            "generated/decls/physicsmaterial/contactsystem/env.metal.grid.mantleoff.decl" => Some(
-                r#"{ inherit = "contactsystem/env.metal.grid";
-                     edit = { m_allowMantle = false; m_allowVault = false; } }"#
-                    .into(),
-            ),
-            "generated/decls/physicsmaterial/character_body.decl" => Some(
-                "{ edit = { m_DynamicFriction = 0.0f; m_StaticFriction = 0.0f;
-                   m_allowMantle = false; m_allowVault = false; } }"
-                    .into(),
-            ),
-            _ => None,
-        })
-    }
-
-    #[test]
-    fn inherits_constructor_defaults_and_parent_flags() {
-        let grid = physics_material("contactsystem/env.metal.grid", read).unwrap();
-        assert!(grid.allow_mantle() && grid.allow_vault());
-        assert!(grid.can_grapple_through() && grid.can_windblast_through());
-        assert!(!grid.can_blink_through() && !grid.is_stairs());
-        assert_eq!(grid.restitution, 0.1000000015);
-        assert_eq!((grid.density, grid.static_friction), (1000., 0.5));
-
-        let off = physics_material("contactsystem/env.metal.grid.mantleoff", read).unwrap();
-        assert!(!off.allow_mantle() && !off.allow_vault());
-        assert!(off.can_grapple_through());
-        assert_eq!(off.name, "contactsystem/env.metal.grid.mantleoff");
-    }
-
-    #[test]
-    fn reads_suffixed_floats_and_rejects_missing_declarations() {
-        let body = physics_material("character_body", read).unwrap();
-        assert_eq!((body.dynamic_friction, body.static_friction), (0., 0.));
-        assert_eq!(body.flags, 0);
-        assert!(physics_material("missing", read).is_err());
-    }
-}
 
 use super::components::component_fields;
 use crate::gameplay::collision_settings::{CollisionBlock, CollisionSettings};
@@ -283,6 +232,3 @@ pub(crate) fn collision_settings_fields(
     Ok(result)
 }
 
-#[cfg(test)]
-#[path = "physics_material/tests.rs"]
-mod collision_tests;

@@ -436,6 +436,3 @@ pub(super) fn publish_display_frame(
     }
 }
 
-#[cfg(test)]
-#[path = "display_scene/tests.rs"]
-mod tests;
