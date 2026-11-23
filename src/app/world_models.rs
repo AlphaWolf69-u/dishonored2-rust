@@ -955,29 +955,18 @@ pub(super) fn shutdown(world: &mut World) -> Result<bool, String> {
 }
 pub(super) fn publish_poses(
     mut owner: ResMut<WorldModels>,
-    scene: Option<Res<super::SceneData>>,
     queue: Option<Res<super::SceneRenderQueue>>,
-    mut visibility: Query<&mut Visibility>,
-    mut transforms: Query<
-        (&mut Transform, &mut GlobalTransform),
-        (With<Mesh3d>, Without<Camera3d>),
-    >,
-    mut lighting: Option<ResMut<super::model_motion::ModelProbeLighting>>,
-    mut patches: ResMut<crate::rendering::bevy_backend::shader_buffer_patches::ShaderBufferPatches>,
-    mut buffers: ResMut<Assets<super::ShaderBuffer>>,
     mut commands: Commands,
-    mut inverse: ResMut<Assets<bevy::mesh::skinning::SkinnedMeshInverseBindposes>>,
-    mut joints: Query<&mut GlobalTransform, Without<Mesh3d>>,
-    clock: Option<Res<crate::gameplay::game_clock_runtime::ClockRuntime>>,
     world_poses: Option<Res<super::physics_scene::PhysicsScene>>,
     live: Option<Res<LiveEntities>>,
     mut projections: Option<ResMut<super::projected_decals::ModelProjectionContexts>>,
-    (mut model_bounds, mut timing, loading): (
-        Query<&mut bevy::camera::primitives::Aabb, With<Mesh3d>>,
+    mut shadow_bounds: ResMut<WorldModelShadowBounds>,
+    (mut timing, loading): (
         Local<VisibilityTiming>,
         Option<Res<super::loading_screen::Acquisition>>,
     ),
 ) {
+    shadow_bounds.0.clear();
     if owner.entries.is_empty() && owner.models.is_empty() {
         return;
     }
@@ -1079,6 +1068,39 @@ pub(super) fn publish_poses(
     if let Err(error) = result {
         error!("World model visibility publication failed: {error}");
         commands.write_message(AppExit::error());
+        return;
+    }
+    // The shadow CPU frame reads only these entry bounds; publishing them here
+    // lets render-pose publication below run beside shadow preparation.
+    shadow_bounds.0.extend(owner.shadow_bounds());
+}
+
+/// Bounds of visible shadow-casting world models after this frame's entry
+/// publication (`publish_poses`), read by the parallel shadow CPU frame.
+#[derive(Resource, Default)]
+pub(super) struct WorldModelShadowBounds(pub(super) Vec<[[f32; 3]; 2]>);
+
+/// Render-pose publication of the world models whose frames and visibility
+/// `publish_poses` set this frame. It writes only the live render models.
+pub(super) fn publish_render_poses(
+    mut owner: ResMut<WorldModels>,
+    scene: Option<Res<super::SceneData>>,
+    mut visibility: Query<&mut Visibility>,
+    mut transforms: Query<
+        (&mut Transform, &mut GlobalTransform),
+        (With<Mesh3d>, Without<Camera3d>),
+    >,
+    mut lighting: Option<ResMut<super::model_motion::ModelProbeLighting>>,
+    mut patches: ResMut<crate::rendering::bevy_backend::shader_buffer_patches::ShaderBufferPatches>,
+    mut buffers: ResMut<Assets<super::ShaderBuffer>>,
+    mut commands: Commands,
+    mut inverse: ResMut<Assets<bevy::mesh::skinning::SkinnedMeshInverseBindposes>>,
+    mut joints: Query<&mut GlobalTransform, Without<Mesh3d>>,
+    clock: Option<Res<crate::gameplay::game_clock_runtime::ClockRuntime>>,
+    world_poses: Option<Res<super::physics_scene::PhysicsScene>>,
+    mut model_bounds: Query<&mut bevy::camera::primitives::Aabb, With<Mesh3d>>,
+) {
+    if owner.entries.is_empty() && owner.models.is_empty() {
         return;
     }
     if let Err(error) = owner.models.update(

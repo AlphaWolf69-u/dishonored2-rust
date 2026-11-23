@@ -806,7 +806,11 @@ impl Plugin for SoundPlugin {
         app.add_systems(Startup, (contacts::initialize, index_banks, preload_level_events).chain())
             .add_systems(Update, contacts::update.after(super::player::update_player).run_if(contacts::needs_update))
             .add_systems(PostUpdate, (animation::prepare, super::entity_messages::update, bevy_backend::retire, spatial::update, reservations::advance, prepare_level_sounds, level::update, music::update.run_if(super::loading_screen::is_playing), audiographs::update, effects::update, stimulus::scheduled, update_playing_volume, play_events, reap_retiring_objects)
-                .chain().after(super::model_motion::publish_model_poses).after(super::model_motion::publish_bound_model_poses).after(super::machinery::pose_scene_systems));
+                .chain().after(super::model_motion::publish_model_poses).after(super::model_motion::publish_bound_model_poses).after(super::machinery::pose_scene_systems)
+                // Audio reads local Transforms only, which propagation leaves
+                // unchanged; running after it keeps the chain off the path to
+                // view visibility (the long level update otherwise delays it).
+                .after(bevy::transform::TransformSystems::Propagate));
     }
 }
 

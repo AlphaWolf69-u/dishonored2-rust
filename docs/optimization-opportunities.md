@@ -43,6 +43,34 @@ serial chain: physics -> model poses -> view effects -> visible-model streaming
 through `WorldModels`) -> parallel shadow CPU (2.0) -> world shadow draws (1.9)
 -> local light culling and local shadow draws (2.7) -> shadow frame publication.
 
+## PostUpdate critical-path schedule — 2026-11-23
+
+Bevy 0.19's multithreaded executor starts any other ready system ahead of a
+ready exclusive one, and every explicit or auto-inserted `ApplyDeferred` is
+exclusive. With the trace timeline the serial chain resolved to scheduling,
+not work: (1) the fx_lights `ApplyDeferred` carried the `scene_published`
+condition, so Bevy added a second sync point, and both waited for the 1.9 ms
+world shadow draw preparation, delaying light culling and model shadow draws;
+(2) `publish_poses` held `WorldModels` mutably through render-pose publication
+although the shadow CPU frame reads only the entry bounds; (3) the auto sync
+point after render poses blocked `particle_view::publish` (no entity reads)
+until shadow preparation ended; (4) the audio chain ran ahead of transform
+propagation and delayed visibility streaming, though audio reads only local
+Transforms. Changes: the condition stays on `fx_lights::publish` and the sync
+precedes world shadow draws; `publish_poses` publishes entries plus a
+`WorldModelShadowBounds` snapshot and `publish_render_poses` runs beside shadow
+preparation; `particle_view::publish` orders after render poses without a sync
+point; the audio chain runs after `TransformSystems::Propagate`. Also: cached
+local shadow sides no longer build discarded inputs, reused static layers are
+not re-stored, and the WORLD mask AND works on 8-byte words.
+
+Prediction: PostUpdate wall time 2-3 ms lower with unchanged counts. Trace
+timeline: PostUpdate 20.15 -> 17.50 ms; streaming starts at 5.2 instead of 7.6
+ms. Interleaved debug pair (control, candidate, candidate, control): FPS
+42.1/41.7 -> 45.7/44.0, p50 23.27/23.53 -> 21.69/22.55 ms, p99 41.3/41.8 ->
+25.9/27.6 ms, PostUpdate 19.95/20.18 -> 18.08/18.89 ms; visible 6374/100172
+and visible lights [8, 10, 94, 17] in every arm. Retained.
+
 ## Heart idle sensor guard — 2026-11-23
 
 Prediction before measurement. `heart::update_frame` was projecting every

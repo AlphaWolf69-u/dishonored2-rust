@@ -878,8 +878,16 @@ impl ShadowInstanceMasks {
         if mask.len() != world.len() {
             return Err("WORLD and Tome instance mask lengths differ".into());
         }
-        for (selected, &broad) in mask.iter_mut().zip(world) {
-            *selected &= broad;
+        // Eight bytes at a time: a word AND equals the byte-wise AND.
+        let mut selected = mask.chunks_exact_mut(8);
+        let mut broad = world.chunks_exact(8);
+        for (a, b) in (&mut selected).zip(&mut broad) {
+            let word = u64::from_ne_bytes((&*a).try_into().unwrap())
+                & u64::from_ne_bytes(b.try_into().unwrap());
+            a.copy_from_slice(&word.to_ne_bytes());
+        }
+        for (a, &b) in selected.into_remainder().iter_mut().zip(broad.remainder()) {
+            *a &= b;
         }
         Ok(())
     }

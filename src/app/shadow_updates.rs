@@ -1646,6 +1646,7 @@ pub(super) fn prepare_parallel_world_draws(
             };
             let cached = frame.slice_plans[layer].write_static_cache
                 || frame.slice_plans[layer].reuse_static_cache;
+            let reused = prepared.is_none();
             let mut built = match prepared {
                 Some(prepared) => {
                     let matrices = draws.matrices.clone();
@@ -1663,7 +1664,9 @@ pub(super) fn prepare_parallel_world_draws(
                 }
                 None => draws.static_layers[layer].as_ref().unwrap().1.clone(),
             };
-            if cached {
+            // A reused layer is the stored entry of this same generation, whose
+            // cache op was set when it was stored; storing it again is a no-op.
+            if cached && !reused {
                 built.cache = shadow_pass::ShadowCacheOp::Retained {
                     generation: u64::from(generation),
                     static_instances: built.instances.len(),
@@ -1704,7 +1707,7 @@ pub(super) fn prepare_parallel_shadow_cpu(
     queue: Res<SceneRenderQueue>,
     world: Option<Res<TomeWorld>>,
     caster_world: Option<Res<ShadowCasterWorld>>,
-    model_bounds: (Res<ShadowModelBoundsSources>, Option<Res<super::world_models::WorldModels>>),
+    model_bounds: (Res<ShadowModelBoundsSources>, Option<Res<super::world_models::WorldModelShadowBounds>>),
     retired: Option<Res<super::interaction_focus::RetiredPlacements>>,
     cameras: Query<(&Camera, &Transform, &Projection), With<Camera3d>>,
     coarse: Res<coarse_depth::CoarseDepthMailbox>,
@@ -1934,7 +1937,7 @@ pub(super) fn prepare_parallel_shadow_cpu(
             override_center: false,
         });
         let mut dynamic_bounds = model_bounds.0.active_bounds(&queue, retired.as_deref())?;
-        if let Some(models) = &model_bounds.1 { dynamic_bounds.extend(models.shadow_bounds()); }
+        if let Some(models) = &model_bounds.1 { dynamic_bounds.extend(models.0.iter().copied()); }
         let ray = toward_sun.map(|value| f32::from_bits(value.to_bits() ^ 0x8000_0000));
         let mut depth_projection = ReceiverDepthProjection {
             receiver_rows: [[0.0; 4]; 4],

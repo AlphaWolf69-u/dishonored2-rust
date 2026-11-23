@@ -430,20 +430,22 @@ pub(super) fn publish_local_shadow_draws(
                     (allocation.rect[3] - allocation.rect[1] + 1) as u32,
                 ];
                 let cache = side.cache.as_ref().map(|c| c.allocation);
-                let mut uncached = LocalStaticInputs {
-                    clip,
-                    world: light.world_casters[side_index].clone(),
-                    models: local_side_models(&light.model_casters[0], clip, &model_sources),
-                    model_poses: Vec::new(),
-                    runtime_surfaces: local_side_runtime_surfaces(&light.model_casters[0], clip, cpu.runtime_surfaces.as_ref()),
-                    clocks,
-                    dimensions,
-                    prepared: None,
-                };
+                // Cached sides read their stored inputs; build fresh inputs only
+                // for uncached sides.
+                let mut uncached = None;
                 let input = if let Some(cache) = cache {
                     draws.static_inputs.get_mut(&cache.id).unwrap()
                 } else {
-                    &mut uncached
+                    uncached.insert(LocalStaticInputs {
+                        clip,
+                        world: light.world_casters[side_index].clone(),
+                        models: local_side_models(&light.model_casters[0], clip, &model_sources),
+                        model_poses: Vec::new(),
+                        runtime_surfaces: local_side_runtime_surfaces(&light.model_casters[0], clip, cpu.runtime_surfaces.as_ref()),
+                        clocks,
+                        dimensions,
+                        prepared: None,
+                    })
                 };
                 if input.prepared.is_none() {
                     let target = shadow_pass::ParallelShadowTargetDimensions {

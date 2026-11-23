@@ -687,8 +687,15 @@ pub(super) fn build(base: PathBuf, requested: String, mode: HostMode)
             .before(shadow_updates::collect_particle_casters)
             .before(shadow_updates::prepare_parallel_shadow_cpu)
             .before(bevy::asset::AssetEventSystems))
-        .add_systems(PostUpdate, super::model_motion::publish_shader_clocks
+        .init_resource::<super::world_models::WorldModelShadowBounds>()
+        .add_systems(PostUpdate, super::world_models::publish_render_poses
             .after(super::world_models::publish_poses)
+            .before(VisibilitySystems::VisibilityPropagate)
+            .before(VisibilitySystems::CheckVisibility)
+            .before(shadow_updates::collect_particle_casters)
+            .before(bevy::asset::AssetEventSystems))
+        .add_systems(PostUpdate, super::model_motion::publish_shader_clocks
+            .after(super::world_models::publish_render_poses)
             .after(game_clock_runtime::ClockSystems::PublishView)
             .before(shadow_updates::collect_particle_casters)
             .before(shadow_updates::prepare_parallel_model_draws)
@@ -696,7 +703,7 @@ pub(super) fn build(base: PathBuf, requested: String, mode: HostMode)
             .before(super::vegetation_wind::update_vegetation_wind)
             .before(bevy::asset::AssetEventSystems))
         .add_systems(PostUpdate, super::projected_decals::sync_model_projections
-            .after(super::world_models::publish_poses)
+            .after(super::world_models::publish_render_poses)
             .after(crate::rendering::bevy_backend::camera_scene::simulate_effects))
         .add_systems(PostUpdate, super::world_models::observe_visibility
             .after(VisibilitySystems::CheckVisibility))
@@ -847,7 +854,9 @@ pub(super) fn build(base: PathBuf, requested: String, mode: HostMode)
             super::particle_view::publish
                 .after(super::water_scene::publish_water_frame)
                 .after(super::usable_effects::publish)
-                .after(super::world_models::publish_poses)
+                // Reads no entities: its order after render poses needs no sync
+                // point (an exclusive barrier there waits for shadow preparation).
+                .after_ignore_deferred(super::world_models::publish_render_poses)
                 .after(super::visibility_queries::stream_visible_models),
         )
         .add_systems(
@@ -866,10 +875,15 @@ pub(super) fn build(base: PathBuf, requested: String, mode: HostMode)
         )
         .add_systems(
             PostUpdate,
-            (super::fx_lights::publish, bevy::ecs::schedule::ApplyDeferred).chain()
+            // The condition stays on publish only: a conditioned ApplyDeferred
+            // is not an explicit sync point, so Bevy would add a second one.
+            // Bevy starts other ready systems ahead of a waiting exclusive one,
+            // so the sync also precedes the long world shadow draw preparation.
+            (super::fx_lights::publish.run_if(super::loading_screen::scene_published),
+                bevy::ecs::schedule::ApplyDeferred).chain()
                 .after(crate::rendering::bevy_backend::camera_scene::simulate_effects)
                 .before(cull_small_local_lights)
-                .run_if(super::loading_screen::scene_published),
+                .before(shadow_updates::prepare_parallel_world_draws),
         )
         .add_systems(
             PostUpdate,
