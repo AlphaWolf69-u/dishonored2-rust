@@ -155,6 +155,14 @@ Shadow CPU frame follow-ups, rejected or dropped after measurement:
   still starts 0.13 ms after the shadow frame ends). Next: record the executor's
   ready-set per system (bevy_ecs is not vendored; a timeline of when each
   system becomes ready versus when it starts) to find what holds it.
+- Foldhash for the per-frame physics lookup maps (`shared_indices`,
+  `rigid_placements`, `initial_rigid_frames`, `animated_collision`) and
+  map lookups instead of nested key-string rebuilding in
+  `usable_effects::publish`. Three interleaved debug arms per side:
+  `physics_frame` 1.578/1.680/2.370 -> 1.581/1.705/1.813 ms, PostUpdate
+  16.22/16.49/17.78 -> 16.46/16.69/17.04 ms; no gain (the usable-effects slow
+  path does not run on most walk frames, and hashing is not what the physics
+  frame pays for). Reverted.
 
 ## Heart idle sensor guard — 2026-11-23
 
