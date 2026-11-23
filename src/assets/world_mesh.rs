@@ -61,6 +61,9 @@ pub struct WorldMesh {
     /// 295fa0's immutable receiver tree belongs to this loaded WORLD, shared
     /// by shadow and projected-decal consumers. Geometry release preserves it.
     pub(crate) spatial_query_cache: std::sync::OnceLock<std::sync::Arc<crate::local_caster_query::LocalWorldQuery>>,
+    /// Whether every object's visibility range lies inside `visibility`;
+    /// both are immutable after load, so the shadow gather checks it once.
+    object_ranges_valid: std::sync::OnceLock<bool>,
     pub meshes: Vec<Mesh>,
     /// Row-major 3x4 affine transforms in game coordinates (Z up).
     pub matrices: Vec<[f32; 12]>,
@@ -323,9 +326,10 @@ impl WorldMesh {
         }
         // Validate before starting: native objects always reference their first
         // visibility record, even when that object's selection turns out empty.
-        if self.objects.iter().any(|o| {
+        let valid = *self.object_ranges_valid.get_or_init(|| !self.objects.iter().any(|o| {
             o.matrix_start >= count || o.matrix_start > o.matrix_end || o.matrix_end > count
-        }) {
+        }));
+        if !valid {
             return Err("world shadow object range is outside visibility records".into());
         }
         let mut result = WorldShadowGather::default();
@@ -854,6 +858,7 @@ fn parse_stream(
     }
     Ok(WorldMesh {
         spatial_query_cache: Default::default(),
+        object_ranges_valid: Default::default(),
         meshes,
         matrices: decoded_matrices,
         visibility,

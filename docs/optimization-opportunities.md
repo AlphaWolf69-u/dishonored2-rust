@@ -240,6 +240,17 @@ per-run random under std. Pair against the deferred-buffer build: FPS
 54.8/55.6/54.4 -> 56.6/55.9/53.9, PostUpdate 14.62/14.35/14.71 ->
 14.16/14.37/14.97 ms; within spread, equal or better, identical results.
 
+World-mesh object range validation cached. `gather_shadow_packets_with_auxiliary`
+checked every object's visibility range on each call (once per directional
+layer and per local shadow side each frame); the mesh is immutable after load,
+so the result is computed once (`object_ranges_valid`). Also forced inlining of
+`ShadowObjectDistanceQuery::accepts`. Three interleaved arms per side against
+main: local draws 2.080/1.923/1.454 -> 1.377/1.830/1.124 ms, PostUpdate
+15.21/14.93/14.14 -> 13.88/14.76/13.93 ms, FPS 53.1/54.1/56.6 ->
+57.3/54.6/57.4; `shadow_tome_gather` unchanged (1.72/1.69/1.84 vs
+1.88/1.65/1.74 ms), so the inline hint itself gained nothing measurable.
+Retained.
+
 ## Heart idle sensor guard — 2026-11-23
 
 Prediction before measurement. `heart::update_frame` was projecting every

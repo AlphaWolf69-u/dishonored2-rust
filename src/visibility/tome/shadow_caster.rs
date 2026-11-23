@@ -715,6 +715,7 @@ impl ShadowObjectDistanceQuery {
 
     /// The original +0x48 record is lower XYZ / near², upper XYZ / far².
     /// Reuse the independently verified ordered SIMD comparison rule.
+    #[inline(always)]
     pub fn accepts(self, record: Option<[[f32; 4]; 2]>) -> bool {
         record.is_none_or(|record| {
             object_distance_rejection_mask(record, self.point, self.scale_squared) == 0
