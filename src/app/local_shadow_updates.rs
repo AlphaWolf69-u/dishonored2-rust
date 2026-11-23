@@ -1051,7 +1051,7 @@ pub(super) fn prepare_local_shadow_cpu(
             .len()
             .div_ceil(owner.query_job_count as usize)
             .max(1);
-        let mut projected = bevy::tasks::ComputeTaskPool::get().scope(|scope| {
+        let mut projected = bevy::tasks::ComputeTaskPool::get().scope_with_executor(crate::platform::worker_topology::scope_ticks_pool(), None, |scope| {
             for (chunk, requests) in requests.chunks(chunk_size).enumerate() {
                 let source_lights = &sources;
                 let camera = &camera_fit;

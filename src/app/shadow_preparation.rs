@@ -686,7 +686,7 @@ pub(super) fn skin_streams(
         skin(0..count)?
     } else {
         let skin = &skin;
-        let parts = bevy::tasks::ComputeTaskPool::get().scope(|scope| {
+        let parts = bevy::tasks::ComputeTaskPool::get().scope_with_executor(crate::platform::worker_topology::scope_ticks_pool(), None, |scope| {
             for start in (0..count).step_by(CHUNK) {
                 scope.spawn(async move { skin(start..(start + CHUNK).min(count)) });
             }

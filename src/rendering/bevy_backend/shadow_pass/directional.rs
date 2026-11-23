@@ -133,7 +133,7 @@ pub(super) fn record_layers(
     // Each slice has its own static cache and draws into its own atlas
     // layer, so the encoders touch disjoint subresources.
     // Publish and submit in the owner's order after all recording finishes.
-    let mut encoded = bevy::tasks::ComputeTaskPool::get().scope(|scope| {
+    let mut encoded = bevy::tasks::ComputeTaskPool::get().scope_with_executor(crate::platform::worker_topology::scope_ticks_pool(), None, |scope| {
         for (index, layer) in layers.iter().enumerate() {
             scope.spawn(async move {
                 let result = (|| {

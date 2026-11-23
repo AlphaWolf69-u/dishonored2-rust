@@ -1297,11 +1297,13 @@ fn prepare_shadow_layers<T: Send + std::fmt::Debug + PartialEq + 'static>(
     if !parallel {
         return (0..count).map(prepare).collect();
     }
-    let mut jobs = bevy::tasks::ComputeTaskPool::get().scope(|scope| {
+    let scope_started = std::time::Instant::now();
+    let mut jobs = bevy::tasks::ComputeTaskPool::get().scope_with_executor(crate::platform::worker_topology::scope_ticks_pool(), None, |scope| {
         for layer in 0..count {
             let prepare = &prepare;
             scope.spawn(async move {
                 let started = job_times_enabled().then(std::time::Instant::now);
+                if job_times_enabled() { record_job_time("shadow_layer_start_delay", layer, scope_started); }
                 let result = prepare(layer);
                 if let Some(started) = started { record_job_time("shadow_layer", layer, started); }
                 (layer, result)
@@ -2073,11 +2075,13 @@ pub(super) fn prepare_parallel_shadow_cpu(
                         .publish(hits, &scene.world.tome_object_instances)?;
                 }
             } else {
-                let mut gathered = bevy::tasks::ComputeTaskPool::get().scope(|scope| {
+                let gather_scope_started = std::time::Instant::now();
+                let mut gathered = bevy::tasks::ComputeTaskPool::get().scope_with_executor(crate::platform::worker_topology::scope_ticks_pool(), None, |scope| {
                     for (job, scratch) in cpu.gather.iter_mut().enumerate() {
                         let caster_tome = &caster_world.0;
                         scope.spawn(async move {
                             let started = job_times_enabled().then(std::time::Instant::now);
+                            if job_times_enabled() { record_job_time("gather_start_delay", job, gather_scope_started); }
                             let result = (
                                 job,
                                 scratch
@@ -2095,6 +2099,7 @@ pub(super) fn prepare_parallel_shadow_cpu(
                         });
                     }
                 });
+                if job_times_enabled() { record_job_time("gather_scope", 0, gather_scope_started); }
                 gathered.sort_by_key(|(job, _)| *job);
                 if !cpu.gather_verified
                     && std::env::var_os("DH2_VERIFY_PARALLEL_CASTER_JOBS").is_some()

@@ -87,3 +87,12 @@ pub fn cpu_topology() -> Result<CpuTopology, String> {
     Err("CPU topology requires Windows".into())
 }
 
+
+/// Whether a thread waiting on one of the frame's compute scopes also runs
+/// unrelated compute-pool tasks while it waits (Bevy's `scope()` default).
+/// It does not: a waiting scope could otherwise pick up a long foreign task
+/// and return late. debug_: DH2_DEBUG_LEGACY_SCOPE_TICK=1 restores ticking.
+pub fn scope_ticks_pool() -> bool {
+    static LEGACY: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *LEGACY.get_or_init(|| std::env::var("DH2_DEBUG_LEGACY_SCOPE_TICK").as_deref() == Ok("1"))
+}

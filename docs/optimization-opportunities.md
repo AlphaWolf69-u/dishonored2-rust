@@ -284,6 +284,21 @@ executable, arms legacy/table/table/legacy: merge 0.267/0.291/0.314 and
 0.272/0.289/0.301 ms vs 0.250/0.278/0.282 and 0.247/0.273/0.287 ms (about
 7 percent of the merge). Retained.
 
+Scope waiters no longer tick the compute pool. Job start delays showed the
+gather jobs starting within 0.11 ms and finishing by about 0.98 ms while the
+gather scope took 1.40 ms: Bevy's `scope()` lets the waiting thread run
+unrelated compute-pool tasks and return late (the earlier "Keep Bevy scope
+waiters from running Tome query jobs" row). The five per-frame shadow scopes
+(caster gather, layer preparation, local projections, world mask parts and
+the render thread's directional encoding) now use `scope_with_executor(false,
+None, ..)`; `DH2_DEBUG_LEGACY_SCOPE_TICK=1` restores ticking. Same executable,
+arms legacy/new interleaved three each: gather scope 1.47/1.40/1.37-1.56 ->
+1.09-1.25 ms, `shadow_tome_gather` 1.809/1.673/1.707 -> 1.525/1.447/1.454 ms,
+world draws 2.152/2.196/2.299 -> 2.083/1.952/2.010 ms, local draws
+2.018/2.057/2.283 -> 1.648/1.877/1.958 ms, `render_total` 13.61/13.75/13.84 ->
+13.34/12.91/12.89 ms, PostUpdate 15.35/15.24/15.86 -> 14.94/14.76/14.91 ms, FPS
+52.4/52.9/51.1 -> 53.8/54.5/54.1; visible counts unchanged. Retained.
+
 ## Heart idle sensor guard — 2026-11-23
 
 Prediction before measurement. `heart::update_frame` was projecting every
