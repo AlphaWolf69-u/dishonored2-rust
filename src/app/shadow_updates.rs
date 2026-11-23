@@ -441,20 +441,19 @@ pub(super) fn collect_model_casters(
             .ok_or("caster quality is unavailable")?
             .cull_distance;
         let mut collected = Vec::new();
+        // One surface scratch for every source (was a new Vec per source).
+        let mut surfaces = Vec::new();
         for (source_index, source) in sources.0.iter().enumerate() {
             if source.flags_18bc&8==0 {continue;}
             if retired.as_ref().is_some_and(|retired| retired.0.contains(&source.placement)) { continue; }
-            let surfaces = source
-                .surfaces
-                .iter()
-                .map(|&(_, vertices, ref flags)| {
-                    if vertices <= 0 {
-                        Ok((vertices, 0))
-                    } else {
-                        Ok((vertices, flags.clone()?))
-                    }
-                })
-                .collect::<Result<Vec<_>, String>>()?;
+            surfaces.clear();
+            for &(_, vertices, ref flags) in &source.surfaces {
+                surfaces.push(if vertices <= 0 {
+                    (vertices, 0)
+                } else {
+                    (vertices, flags.as_ref().map_err(Clone::clone).copied()?)
+                });
+            }
             let info = render_model::prepare_model_caster_info(
                 source.bounds,
                 source.flags_1c30,

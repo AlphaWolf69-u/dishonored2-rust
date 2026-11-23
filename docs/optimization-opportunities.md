@@ -191,6 +191,12 @@ result is unchanged. `DH2_DEBUG_LEGACY_NAME_COMPARE=1` restores the old order.
 Same trace executable, system timeline, arms legacy/fast/fast/legacy:
 `publish_poses` 1.344/1.488 ms (legacy) vs 1.123/1.100 ms (fast). Retained.
 
+Model caster collection allocated a `surfaces` vector per caster source per
+frame (collected through cloned `Result`s); one scratch vector now serves every
+source with the same values and first-error order. Three arms per side:
+`model_collect` 0.919/0.932/0.955 -> 0.551/0.553/0.568 ms; visible counts
+unchanged. Retained.
+
 ## Heart idle sensor guard — 2026-11-23
 
 Prediction before measurement. `heart::update_frame` was projecting every
