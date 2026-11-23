@@ -115,6 +115,18 @@ runs of one executable at the EotW view differ in about 80k pixels by more than
 8 levels (animated water, particles, clocks); compare candidates against that
 noise floor, not against zero.
 
+Visibility streaming scans. The texture-demand fold called a fallible
+`update` per image entry although slot bounds and association errors are fixed
+when the table is prepared; a clean table now takes an infallible fold. The
+100k-entry bool counts and 64-instance block tests read eight bytes at a time.
+Prediction 0.3-0.5 ms off `stream_visible_models`. Three interleaved arms per
+side: `visibility_texture_demands` 0.657/0.658/0.640 -> 0.546/0.539/0.569 ms,
+mapping 1.382/1.407/1.382 -> 1.228/1.230/1.284 ms, visibility total
+1.800/1.860/1.814 -> 1.628/1.641/1.711 ms; visible 6374/100172 and diffuse
+residency 4295/4295 in every arm. The gain (about 0.16 ms) is under half the
+prediction: the instance update loop moved only 0.40 -> 0.38 ms, so the byte
+scans cost less at opt-level 1 than estimated. Retained.
+
 ## Heart idle sensor guard — 2026-11-23
 
 Prediction before measurement. `heart::update_frame` was projecting every

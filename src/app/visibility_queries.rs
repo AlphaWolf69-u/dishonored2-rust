@@ -681,7 +681,7 @@ pub(super) fn stream_visible_models(
                         });
                     match mapped {
                         Ok(()) => {
-                            mapped_count = visible.iter().filter(|&&visible| visible).count();
+                            mapped_count = count_true(visible);
                             let bwm_lod_before_suppression = scene.trace_bwm_lod.then(|| {
                                 bwm_lod_visibility_counts(
                                     &scene.world_lods_by_render_instance,
@@ -693,7 +693,7 @@ pub(super) fn stream_visible_models(
                                 visible,
                             );
                             suppressed =
-                                mapped_count - visible.iter().filter(|&&visible| visible).count();
+                                mapped_count - count_true(visible);
                             let bwm_lod_report = bwm_lod_before_suppression.map(|before| {
                                 let after = bwm_lod_visibility_counts(
                                     &scene.world_lods_by_render_instance,
@@ -814,10 +814,10 @@ pub(super) fn stream_visible_models(
     let instance_count = scene.instances.len();
     for block in (0..instance_count).step_by(64) {
         let block_end = (block + 64).min(instance_count);
-        if !updates.visible[block..block_end].contains(&true)
+        if !any_true(&updates.visible[block..block_end])
             && tome_visibility
                 .as_ref()
-                .is_none_or(|result| !result[block..block_end].contains(&true))
+                .is_none_or(|result| !any_true(&result[block..block_end]))
         {
             continue;
         }
@@ -1038,4 +1038,29 @@ pub(super) fn stream_visible_models(
         timing.mapping_ns += mapping_ns;
         timing.update_ns += update_started.elapsed().as_nanos();
     }
+}
+
+/// The bytes of a bool slice: each is 0 or 1.
+fn bool_bytes(values: &[bool]) -> &[u8] {
+    // SAFETY: bool has the size and alignment of u8, and only 0/1 patterns.
+    unsafe { std::slice::from_raw_parts(values.as_ptr().cast::<u8>(), values.len()) }
+}
+
+/// Number of true values, eight at a time.
+fn count_true(values: &[bool]) -> usize {
+    let bytes = bool_bytes(values);
+    let mut words = bytes.chunks_exact(8);
+    let mut count = 0;
+    for word in &mut words {
+        count += u64::from_ne_bytes(word.try_into().unwrap()).count_ones() as usize;
+    }
+    count + words.remainder().iter().map(|&byte| usize::from(byte)).sum::<usize>()
+}
+
+/// Whether any value is true, eight at a time.
+fn any_true(values: &[bool]) -> bool {
+    let bytes = bool_bytes(values);
+    let mut words = bytes.chunks_exact(8);
+    (&mut words).any(|word| u64::from_ne_bytes(word.try_into().unwrap()) != 0)
+        || words.remainder().iter().any(|&byte| byte != 0)
 }

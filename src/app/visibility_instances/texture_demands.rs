@@ -11,6 +11,11 @@ struct Group {
 pub(crate) struct PreparedTextureDemands {
     groups: Vec<Group>,
     images: Vec<(usize, bool)>,
+    /// No group carries an association error; with `slot_bound`, the fold
+    /// below cannot fail and takes the unchecked path.
+    clean: bool,
+    /// One past the largest image slot any group references.
+    slot_bound: usize,
 }
 
 #[derive(Debug, Default)]
@@ -39,6 +44,13 @@ impl TextureDemandScratch {
         if slot >= self.maximum.len() || slot >= self.marks.len() {
             return Err("render instance references an unknown material image".into());
         }
+        self.update_known(slot, area);
+        Ok(())
+    }
+
+    /// `update` for a slot already known to be in range.
+    #[inline]
+    fn update_known(&mut self, slot: usize, area: f32) {
         if self.marks[slot] != self.epoch {
             if area > f32::NEG_INFINITY {
                 self.marks[slot] = self.epoch;
@@ -48,7 +60,6 @@ impl TextureDemandScratch {
         } else if area > self.maximum[slot] {
             self.maximum[slot] = area;
         }
-        Ok(())
     }
 
     pub(crate) fn flush(&self, demands: &[texture::ProjectedAreaDemand]) {
@@ -92,6 +103,8 @@ impl PreparedTextureDemands {
                 error,
             });
         }
+        result.clean = result.groups.iter().all(|group| group.error.is_none());
+        result.slot_bound = result.images.iter().map(|&(slot, _)| slot + 1).max().unwrap_or(0);
         result
     }
 
@@ -116,6 +129,30 @@ impl PreparedTextureDemands {
             return Err("Tome visibility indices and area outputs have different lengths".into());
         }
         scratch.begin(demands.len());
+        if self.clean && self.slot_bound <= scratch.maximum.len().min(scratch.marks.len()) {
+            // Same fold as below without per-image Result checks: every slot
+            // is in range and no group carries an association error.
+            let mut submitted = 0;
+            let result = (|| {
+                for (&index, metric) in indices.iter().zip(metrics) {
+                    let group = self
+                        .groups
+                        .get(index as usize)
+                        .ok_or("visible Tome index exceeds render-instance mapping")?;
+                    let Some(metric) = *metric else {
+                        continue;
+                    };
+                    let images = &self.images[group.images.clone()];
+                    for &(slot, zero) in images {
+                        scratch.update_known(slot, if zero { 0.0 } else { metric });
+                    }
+                    submitted += images.len();
+                }
+                Ok(submitted)
+            })();
+            scratch.flush(demands);
+            return result;
+        }
         let result = (|| {
             let mut submitted = 0;
             for (&index, metric) in indices.iter().zip(metrics) {
