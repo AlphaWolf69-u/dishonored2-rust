@@ -225,11 +225,16 @@ struct Model {
     /// Current game-space skin palette shared by both custom shadow passes.
     /// Kept with the actual actor through the existing retirement receipt.
     shadow_skin: Option<(Handle<ShaderBuffer>, Vec<[[f32; 4]; 3]>)>,
+    /// Frame, basis and scale whose rigid transforms were last written; an
+    /// unchanged frame needs no rewrite (and no Changed Transform).
+    published_rigid: Option<([f32; 3], [[f32; 3]; 3], [f32; 3])>,
 }
 
 #[derive(Default)]
 pub(in crate::app) struct Models {
-    live: HashMap<EntityId, Model>,
+    // Per-entry lookups every frame: foldhash (iteration order was already
+    // per-run random under std's RandomState).
+    live: bevy::platform::collections::HashMap<EntityId, Model>,
 }
 impl Models {
     /// World actors share geometry/material/skinning primitives, while their
@@ -240,7 +245,7 @@ impl Models {
         let node = None;
         let cast_shadows=prepared.descriptor.cast_shadows;
         self.live.insert(id, Model { prepared, cast_shadows, weapon:None,parent:None,binding:None,world:Some(frame),world_scale:None,node,command:None,
-            visible,shown:false,frame:Some(frame),bounds:None,lighting:Default::default(),render_rows:Vec::new(),shadow_skin:None });
+            visible,shown:false,frame:Some(frame),bounds:None,lighting:Default::default(),render_rows:Vec::new(),shadow_skin:None, published_rigid: None });
         Ok(())
     }
     pub(in crate::app) fn set_world_frame(&mut self, id:EntityId, frame:ReferenceFrame)->Result<(),String>{
@@ -364,7 +369,7 @@ impl Models {
                 bounds: None,
                 lighting: Default::default(),
                 render_rows: Vec::new(),
-                shadow_skin: None,
+                shadow_skin: None, published_rigid: None,
             },
         );
         Ok(())
@@ -550,6 +555,11 @@ impl Models {
                     }
                     match &mut model.prepared.geometry {
                     PreparedGeometry::Rigid(surfaces) => {
+                        let key = (frame.position, frame.basis, scale);
+                        if model.published_rigid == Some(key) && !legacy_rigid_writes() {
+                            // Same frame as the transforms already written.
+                        } else {
+                        model.published_rigid = Some(key);
                         let rows =
                             render_model::affine_rows(frame.position, frame.basis, scale);
                         let matrix = std::array::from_fn(|index| rows[index / 4][index % 4]);
@@ -561,6 +571,7 @@ impl Models {
                                 .map_err(|_| "attachment surface transform is absent")?;
                             *local = transform;
                             *published = global;
+                        }
                         }
                     }
                     PreparedGeometry::Animated(arm) => {
@@ -718,4 +729,10 @@ impl Models {
         }
         Ok(())
     }
+}
+
+/// debug_: DH2_DEBUG_LEGACY_RIGID_WRITES=1 rewrites unchanged rigid transforms.
+fn legacy_rigid_writes() -> bool {
+    static LEGACY: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *LEGACY.get_or_init(|| std::env::var("DH2_DEBUG_LEGACY_RIGID_WRITES").as_deref() == Ok("1"))
 }

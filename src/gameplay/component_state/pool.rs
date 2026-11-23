@@ -117,6 +117,7 @@ impl<T> ComponentPool<T> {
         Ok(())
     }
 
+    #[inline]
     pub fn get(&self, index: u16) -> Option<&T> {
         self.chunks
             .get(index as usize / self.items_per_chunk)?

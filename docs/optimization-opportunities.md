@@ -197,6 +197,18 @@ source with the same values and first-error order. Three arms per side:
 `model_collect` 0.919/0.932/0.955 -> 0.551/0.553/0.568 ms; visible counts
 unchanged. Retained.
 
+Batch (one trace build, runtime switch for attribution):
+- Rigid world-model transforms are rewritten only when the frame, basis or
+  scale changed (`DH2_DEBUG_LEGACY_RIGID_WRITES=1` restores every-frame
+  writes). Timeline, arms legacy/new/new/legacy: `publish_render_poses`
+  1.189/1.176 -> 0.463/0.431 ms, `mark_dirty_trees` 0.111/0.116 ->
+  0.088/0.077 ms. PostUpdate wall time is unchanged (15.74-15.88 ms): render
+  poses already run beside the shadow CPU frame, so this is worker CPU saved,
+  not critical path.
+- The attachment `Models` map uses foldhash and `ComponentPool::get` is
+  `#[inline]`. `publish_poses` measured 0.94-1.12 ms against 1.10-1.12 ms
+  earlier the same session; equal at worst, identical results. Retained.
+
 ## Heart idle sensor guard — 2026-11-23
 
 Prediction before measurement. `heart::update_frame` was projecting every
