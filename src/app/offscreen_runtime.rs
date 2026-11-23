@@ -98,7 +98,7 @@ impl Runtime {
 }
 
 #[derive(Resource)]
-struct Target {
+pub(super) struct Target {
     image: Handle<Image>,
     enabled: bool,
     suspended: HashMap<Entity, (Camera3d, bool)>,
@@ -219,5 +219,13 @@ fn assert_offscreen(world: &mut World) {
             matches!(target, bevy::camera::RenderTarget::Image(_)),
             "offscreen camera must target an image before update/extraction"
         );
+    }
+}
+
+impl Target {
+    /// A screenshot of the offscreen final display image (the window
+    /// screenshot path has no window to read here).
+    pub(super) fn screenshot(&self) -> bevy::render::view::screenshot::Screenshot {
+        bevy::render::view::screenshot::Screenshot::image(self.image.clone())
     }
 }

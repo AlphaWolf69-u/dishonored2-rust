@@ -95,6 +95,26 @@ Prediction 0.4-0.6 ms of PostUpdate. Quiet interleaved pair: FPS 48.4/48.1 ->
 the same executable an hour earlier (machine load), so only same-session
 controls are compared. Retained.
 
+Deferred shadow buffer writes, rejected. World and local shadow draw
+preparation serialize on `Assets<ShaderBuffer>` and `WorldMatrices`. A
+`DeferredAssets` writer (reserved handles for new buffers, staged copies for
+rewritten ones, applied by a commit system) and a separate matrix-bank upload
+let both preparations hold shared borrows. Prediction: about 0.6 ms off the
+shadow tail. The trace timeline confirmed the overlap (local draws started 0.64
+ms before world draws ended) for a net 0.4-0.6 ms. The first debug pair showed
+47.2/45.7 -> 50.3/49.8 FPS, but a second pair gave controls 50.4/46.5 FPS and
+one candidate 49.1 FPS; control spread (PostUpdate 16.2-17.6 ms) exceeded the
+effect. The other candidate arm ended with DXGI_ERROR_DEVICE_REMOVED
+(0x887A0005), the only device removal in about 45 runs that session. No
+established gain and an unexplained device loss: reverted. If revisited, run it
+with `WGPU_VALIDATION=1` first and confirm the device loss is unrelated.
+
+The benchmark screenshot (`DH2_BENCHMARK_SCREENSHOT`) now reads the offscreen
+host's final image, so matched-view pixel checks need no visible window. Two
+runs of one executable at the EotW view differ in about 80k pixels by more than
+8 levels (animated water, particles, clocks); compare candidates against that
+noise floor, not against zero.
+
 ## Heart idle sensor guard — 2026-11-23
 
 Prediction before measurement. `heart::update_frame` was projecting every

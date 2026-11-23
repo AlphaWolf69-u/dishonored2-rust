@@ -241,7 +241,7 @@ pub(super) fn benchmark_frames(
     ),
     mut readiness: Local<(f32, bool, Option<bevy::math::UVec2>, bool)>,
     mut cpu_metrics: Local<CpuBenchmarkMetrics>,
-    (mut exit, mut commands): (MessageWriter<AppExit>, Commands),
+    (mut exit, mut commands, offscreen): (MessageWriter<AppExit>, Commands, Option<Res<super::offscreen_runtime::Target>>),
 ) {
     let Some(target) = target else {
         return;
@@ -319,7 +319,7 @@ pub(super) fn benchmark_frames(
         }
         if let Some(path) = std::env::var_os("DH2_BENCHMARK_SCREENSHOT").filter(|_| screenshot_delay() == 0.) {
             commands
-                .spawn(bevy::render::view::screenshot::Screenshot::primary_window())
+                .spawn(offscreen.as_deref().map_or_else(bevy::render::view::screenshot::Screenshot::primary_window, |target| target.screenshot()))
                 .observe(bevy::render::view::screenshot::save_to_disk(std::path::PathBuf::from(path)));
         }
     }
@@ -328,7 +328,7 @@ pub(super) fn benchmark_frames(
     if delay > 0. && previous_elapsed < target.1 + delay && *elapsed >= target.1 + delay {
         if let Some(path) = std::env::var_os("DH2_BENCHMARK_SCREENSHOT") {
             commands
-                .spawn(bevy::render::view::screenshot::Screenshot::primary_window())
+                .spawn(offscreen.as_deref().map_or_else(bevy::render::view::screenshot::Screenshot::primary_window, |target| target.screenshot()))
                 .observe(bevy::render::view::screenshot::save_to_disk(std::path::PathBuf::from(path)));
         }
     }
