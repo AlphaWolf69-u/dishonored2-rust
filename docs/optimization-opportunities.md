@@ -44,6 +44,16 @@ cache versus 19.8 FPS and 50.45 ms p50 with the legacy per-frame rebuild.
 PostUpdate fell from 21.87 to 21.38 ms, while visibility and diffuse residency
 remained 6374/100172 and 4295/4295. The cache is retained.
 
+## Projected-decal candidate-list cache — 2026-11-23
+
+Prediction before measurement. Projected-decal preparation repeatedly called
+the same material-selection predicate for every receiver/projection pair.
+Persistent ordered candidate lists keyed by proxy material, world class and
+receiver opacity preserve projection order and depth-box filtering while
+avoiding repeated scans and temporary vectors. Diagnostics-on debug validation
+measured 20.0 FPS and 50.00 ms p50 with visibility 6374/100172 and diffuse
+residency 4295/4295. The candidate is retained for the next paired workload.
+
 ## Shadow model-collection lookup — 2026-11-22
 
 Prediction before measurement. `collect_model_casters` appeared to rescan each

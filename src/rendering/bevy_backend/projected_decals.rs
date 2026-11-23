@@ -12,7 +12,7 @@ use bevy::{
         },
     },
 };
-use std::{collections::HashMap, sync::Arc};
+use std::{collections::HashMap, hash::{Hash, Hasher}, sync::Arc};
 
 /// Discrete material/pipeline receipts, independent of the verbose FX trace.
 pub(crate) fn trace_pipelines() -> bool {
@@ -392,6 +392,8 @@ struct DecalGpu {
     bilinear: Option<Sampler>,
     // Physical slot identity and immutable probe-bank identity bound the cache.
     lighting: std::collections::HashMap<u32, (u64, usize, [f32; 3], [[f32; 4]; 9])>,
+    candidate_signature: u64,
+    candidate_lists: HashMap<(String, bool, bool), Arc<Vec<usize>>>,
 }
 
 pub(super) fn release_level(world: &mut World) {
@@ -404,6 +406,8 @@ pub(super) fn release_level(world: &mut World) {
     gpu.receiver_indices.clear();
     gpu.world_target_floors.clear();
     gpu.lighting.clear();
+    gpu.candidate_signature = 0;
+    gpu.candidate_lists.clear();
     gpu.projections.get_mut().clear();
     gpu.receivers.get_mut().clear();
     gpu.remap.get_mut().clear();
@@ -472,6 +476,19 @@ fn prepare(
         let decals = &publication.0.as_ref()
             .filter(|frame| frame.camera == water.camera && frame.frame == water.matrices.frame)
             .ok_or("decal publication awaits the FX update")?.decals;
+        let mut signature = std::collections::hash_map::DefaultHasher::new();
+        decals.len().hash(&mut signature);
+        for (index, (slot, owner, decal)) in decals.iter().enumerate() {
+            index.hash(&mut signature);
+            slot.hash(&mut signature);
+            owner.hash(&mut signature);
+            (Arc::as_ptr(&decal.description.material) as usize).hash(&mut signature);
+        }
+        let signature = signature.finish();
+        if gpu.candidate_signature != signature {
+            gpu.candidate_signature = signature;
+            gpu.candidate_lists.clear();
+        }
         gpu.lighting
             .retain(|slot, _| decals.iter().any(|(live, _, _)| live == slot));
         if decals.is_empty() {
@@ -549,8 +566,16 @@ fn prepare(
         let mut model_projection_indices=std::collections::HashMap::<(u32,u64,[[u32;4];4]),u32>::new();
         for (entity, proxy) in &proxies {
             let mut packets = Vec::new();
+            let depth_key = (proxy.material.clone(), true, true);
+            let depth_candidates = gpu.candidate_lists.entry(depth_key).or_insert_with(|| Arc::new(
+                decals.iter().enumerate().filter_map(|(projection, (_, _, decal))|
+                    (decal.description.material.select(true, true) == Some(&proxy.material))
+                        .then_some(projection)
+                ).collect()
+            )).clone();
             if proxy.program.kind == crate::rendering::decals::material::ProjectionKind::DepthBox {
-                for (projection, (_, _, decal)) in decals.iter().enumerate() {
+                for &projection in depth_candidates.iter() {
+                    let (_, _, decal) = &decals[projection];
                     // 298ee0 sets the opaque depth-box bit only for overlapping
                     // WORLD receivers; the receiver depth is read in the PS.
                     let visible = receivers.0.iter().any(|receiver| {
@@ -601,15 +626,15 @@ fn prepare(
                         index
                     } else { 0 };
                     let first = gpu.remap.get().len() as u32;
-                    for (projection, (_, _, decal)) in decals.iter().enumerate() {
-                        if decal
-                            .description
-                            .material
-                            .select(receiver.opaque, proxy.world)
-                            != Some(&proxy.material)
-                        {
-                            continue;
-                        }
+                    let key = (proxy.material.clone(), proxy.world, receiver.opaque);
+                    let candidates = gpu.candidate_lists.entry(key).or_insert_with(|| Arc::new(
+                        decals.iter().enumerate().filter_map(|(projection, (_, _, decal))|
+                            (decal.description.material.select(receiver.opaque, proxy.world) == Some(&proxy.material))
+                                .then_some(projection)
+                        ).collect()
+                    )).clone();
+                    for &projection in candidates.iter() {
+                        let (_, _, decal) = &decals[projection];
                         let admitted = if let Some(world) = receiver.world_instance {
                             let depth_box = decal.description.material.opaque_instanced.as_deref()
                                 .and_then(|name| scene.programs.get(name)).and_then(|variants| variants[1].as_ref())
