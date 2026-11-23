@@ -259,6 +259,15 @@ legacy/keys/keys/legacy: `advance_view_effects` 1.262/1.321 ms (legacy) vs
 1.292/1.275 ms (keys); no difference, so the test is not memory bound.
 Reverted.
 
+Rejected in one batch (three interleaved arms / two trace timelines):
+- Vegetation wind centre samples memoised per frame: `update_vegetation_wind`
+  0.897/0.942 ms vs 0.871-0.895 ms in earlier same-night timelines; sources
+  rarely share centres on this map. Reverted.
+- `PreparedRecordCache::new` building sorted, deduplicated ID vectors instead
+  of three hash sets: `shadow_prepare_records` 2.883/2.834/2.917 ->
+  3.085/2.943/3.043 ms (worse; sorting costs more than the foldhash sets).
+  Reverted.
+
 ## Heart idle sensor guard — 2026-11-23
 
 Prediction before measurement. `heart::update_frame` was projecting every
