@@ -176,6 +176,21 @@ side: `shadow_tome_gather` 1.561/1.475/1.467 -> 1.436/1.362/1.426 ms,
 `parallel_cpu` 2.315/2.202/2.190 -> 2.176/2.080/2.174 ms; PostUpdate and
 frame time within run spread; visible counts unchanged. Retained.
 
+Word-skipping the shadow packet gather's mask scan (`WorldMesh::
+gather_shadow_packets_with_auxiliary`, 49 samples in the 40-second capture).
+Three arms per side: world draws 1.968/1.948/2.052 -> 1.937/1.976/1.878 ms,
+local draws 1.678/1.745/1.781 -> 1.618/1.771/1.664 ms; overlapping, no
+established gain. Reverted.
+
+Exact-name fast path in `PhysicsScene::entity_frame`. In the 40-second
+capture 37 of `publish_poses`' 80 samples were `entity_frame` itself, called
+for each of about 1,749 live world-model entries per frame; its identity check
+lowercased both names byte by byte. Exact equality (a memory compare) now runs
+first; the case-insensitive compare remains for differing spellings, so the
+result is unchanged. `DH2_DEBUG_LEGACY_NAME_COMPARE=1` restores the old order.
+Same trace executable, system timeline, arms legacy/fast/fast/legacy:
+`publish_poses` 1.344/1.488 ms (legacy) vs 1.123/1.100 ms (fast). Retained.
+
 ## Heart idle sensor guard — 2026-11-23
 
 Prediction before measurement. `heart::update_frame` was projecting every

@@ -325,7 +325,15 @@ impl PhysicsScene {
             .entities
             .get(index)
             .ok_or("entity frame index is stale")?;
-        if entity.class != class || !entity.name.eq_ignore_ascii_case(name) {
+        // Exact equality implies the case-insensitive match and is a plain
+        // memory compare; the byte-wise lowercase compare runs only otherwise.
+        // debug_: DH2_DEBUG_LEGACY_NAME_COMPARE=1 measures the old order.
+        let same_name = if legacy_name_compare() {
+            entity.name.eq_ignore_ascii_case(name)
+        } else {
+            entity.name == name || entity.name.eq_ignore_ascii_case(name)
+        };
+        if entity.class != class || !same_name {
             return Err("entity frame owner differs".into());
         }
         if live.stage(id) != Some(crate::gameplay::entity_lifetime::Stage::Spawned) {
@@ -2052,4 +2060,9 @@ impl PhysicsScene {
             .hierarchy()
             .type_range(self.types.factory(self.factories[0])?.class)
     }
+}
+
+fn legacy_name_compare() -> bool {
+    static LEGACY: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *LEGACY.get_or_init(|| std::env::var("DH2_DEBUG_LEGACY_NAME_COMPARE").as_deref() == Ok("1"))
 }
