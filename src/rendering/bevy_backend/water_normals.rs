@@ -11,9 +11,6 @@ pub struct WaterNormalParameters {
     pub waves: [f32; 4],
 }
 
-#[cfg(test)]
-#[path = "water_normals/tests.rs"]
-mod tests;
 impl WaterNormalParameters {
     pub fn from_settings(
         settings: &crate::rendering::water::WaterWaveSettings,

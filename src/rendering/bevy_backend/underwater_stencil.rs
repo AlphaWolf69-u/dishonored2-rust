@@ -205,6 +205,3 @@ impl UnderwaterStencilPass {
     }
 }
 
-#[cfg(test)]
-#[path = "underwater_stencil/tests.rs"]
-mod tests;

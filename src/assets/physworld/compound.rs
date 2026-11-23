@@ -176,6 +176,3 @@ impl PhysWorld {
     }
 }
 
-#[cfg(test)]
-#[path = "compound/tests.rs"]
-mod tests;

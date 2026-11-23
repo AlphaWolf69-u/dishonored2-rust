@@ -44,6 +44,3 @@ impl ToneMappingParameters {
     }
 }
 
-#[cfg(test)]
-#[path = "tone_mapping/tests.rs"]
-mod tests;

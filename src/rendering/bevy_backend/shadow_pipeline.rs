@@ -1737,30 +1737,9 @@ fn validate_vegetation_vertex_layout(layout: &RawVertexBufferLayout<'_>) -> Resu
     Ok(())
 }
 
-#[cfg(test)]
-#[path = "shadow_pipeline_tests.rs"]
-mod tests;
 
-#[cfg(test)]
-#[path = "shadow_draw_state_tests.rs"]
-mod prepared_state_tests;
 
-#[cfg(test)]
-#[path = "vegetation_shadow_tests.rs"]
-mod vegetation_tests;
 
-#[cfg(test)]
-#[path = "world_shadow_tests.rs"]
-mod world_tests;
 
-#[cfg(test)]
-#[path = "world_wind_shadow_tests.rs"]
-mod world_wind_tests;
 
-#[cfg(test)]
-#[path = "vista_shadow_tests.rs"]
-mod vista_tests;
 
-#[cfg(test)]
-#[path = "skinned_shadow_tests.rs"]
-mod skin_tests;

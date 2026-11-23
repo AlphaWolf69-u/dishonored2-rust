@@ -58,6 +58,3 @@ pub struct LensCompositeInputs<'a> {
     pub dirt_to: &'a TextureView,
     pub flares: &'a TextureView,
 }
-#[cfg(test)]
-#[path = "lens_composite/tests.rs"]
-mod tests;

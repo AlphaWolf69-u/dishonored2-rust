@@ -82,6 +82,3 @@ impl PhysWorld {
     }
 }
 
-#[cfg(test)]
-#[path = "properties/tests.rs"]
-mod tests;

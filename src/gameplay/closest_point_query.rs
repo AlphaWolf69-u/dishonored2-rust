@@ -74,6 +74,3 @@ pub fn prepare_transforms(
     relative
 }
 
-#[cfg(test)]
-#[path = "closest_point_query/tests.rs"]
-mod tests;

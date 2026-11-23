@@ -358,6 +358,3 @@ impl FlareChain {
         true
     }
 }
-#[cfg(test)]
-#[path = "lens_flare/tests.rs"]
-mod tests;

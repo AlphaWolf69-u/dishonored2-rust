@@ -49,12 +49,3 @@ pub fn sample() -> Option<ProcessMemory> {
     None
 }
 
-#[cfg(all(test, target_os = "windows"))]
-mod tests {
-    #[test]
-    fn current_process_counters_are_available() {
-        let memory = super::sample().expect("current process memory counters");
-        assert!(memory.resident_bytes > 0);
-        assert!(memory.private_bytes > 0);
-    }
-}

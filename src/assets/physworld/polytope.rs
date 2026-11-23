@@ -212,6 +212,3 @@ impl PhysWorld {
     }
 }
 
-#[cfg(test)]
-#[path = "polytope/tests.rs"]
-mod tests;

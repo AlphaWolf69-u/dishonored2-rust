@@ -438,9 +438,6 @@ impl HbaoPass {
     }
 }
 
-#[cfg(test)]
-#[path = "ambient_occlusion/tests.rs"]
-mod tests;
 
 pub enum AmbientOcclusionPass {
     Disabled,

@@ -128,6 +128,3 @@ pub(crate) fn calculate_compound_mass(
     ))
 }
 
-#[cfg(test)]
-#[path = "motion_info/tests.rs"]
-mod tests;

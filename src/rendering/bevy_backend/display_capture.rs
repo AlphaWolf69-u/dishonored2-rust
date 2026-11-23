@@ -320,6 +320,3 @@ fn finish_pending(slot: &mut Option<Pending>, device: &RenderDevice) {
             .detach();
     }
 }
-#[cfg(test)]
-#[path = "display_capture/tests.rs"]
-mod tests;

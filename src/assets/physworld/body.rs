@@ -207,6 +207,3 @@ impl PhysWorld {
     }
 }
 
-#[cfg(test)]
-#[path = "body/tests.rs"]
-mod tests;

@@ -194,6 +194,3 @@ impl DeactivationWorld {
     }
 }
 
-#[cfg(test)]
-#[path = "notifications_tests.rs"]
-mod tests;

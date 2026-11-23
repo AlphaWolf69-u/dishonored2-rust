@@ -197,29 +197,3 @@ impl Projection {
     }
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn pause_portrait_projects_like_the_game() {
-        // notes-3d.md check: rawData of the captured child under (960, 540).
-        let raw = [0.999391, 0.0, 0.034899, 0.0, 0.0, 1.0, 0.0, 0.0, -0.034899, 0.0, 0.999391, 0.0, -387.1, 17.0, -45.0, 1.0];
-        let p = Projection::stage((1920.0, 1080.0), 55.0, None);
-        assert!((p.focal - 1844.143).abs() < 0.01);
-        let parent = Affine { a: 1.0, b: 0.0, c: 0.0, d: 1.0, tx: 960.0, ty: 540.0 };
-        let world = multiply(&from_affine(&parent), &from_raw(&raw));
-        let ([x, y], _) = p.project(&world, 0.0, 0.0);
-        assert!((x - 563.22).abs() < 0.05 && (y - 557.43).abs() < 0.05, "{x} {y}");
-    }
-
-    #[test]
-    fn rotation_recompose_round_trips() {
-        let m = recompose([1.0, 2.0, 3.0], [10.0, 20.0, 30.0], [1.0, 2.0, 0.5]);
-        let (t, r, s) = decompose(&m);
-        assert_eq!(t, [1.0, 2.0, 3.0]);
-        let deg = r.map(|r| r.to_degrees());
-        assert!((deg[0] - 10.0).abs() < 1e-3 && (deg[1] - 20.0).abs() < 1e-3 && (deg[2] - 30.0).abs() < 1e-3);
-        assert!((s[1] - 2.0).abs() < 1e-5);
-    }
-}

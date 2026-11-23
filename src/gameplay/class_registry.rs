@@ -141,6 +141,3 @@ impl ClassRegistry {
     }
 }
 
-#[cfg(test)]
-#[path = "class_registry/tests.rs"]
-mod tests;

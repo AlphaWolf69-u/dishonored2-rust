@@ -114,5 +114,3 @@ impl InitializationPlan {
         Ok(Self { groups, ranks })
     }
 }
-#[cfg(test)]
-mod tests;

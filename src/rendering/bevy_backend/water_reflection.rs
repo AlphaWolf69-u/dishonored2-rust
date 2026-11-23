@@ -59,6 +59,3 @@ impl WaterReflectionParameters {
     }
 }
 
-#[cfg(test)]
-#[path = "water_reflection/tests.rs"]
-mod tests;

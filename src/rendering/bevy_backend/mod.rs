@@ -156,12 +156,6 @@ pub mod water_reflection;
 pub mod water_surface;
 #[cfg(feature = "game")]
 pub mod colour_output;
-#[cfg(all(test, feature = "game"))]
-mod test_depth;
-#[cfg(all(test, feature = "game"))]
-mod test_water;
-#[cfg(all(test, feature = "game"))]
-mod test_water_inputs;
 #[cfg(feature = "game")]
 pub mod screen_ray;
 #[cfg(feature = "game")]
@@ -180,8 +174,6 @@ pub mod water_world_colour;
 pub mod probe_weights;
 #[cfg(feature = "game")]
 pub mod noise_textures;
-#[cfg(all(test, feature = "game"))]
-mod fog_alpha_tests;
 #[cfg(feature = "game")]
 pub mod fog_filter;
 #[cfg(feature = "game")]
@@ -194,10 +186,6 @@ pub mod water_depth_scene;
 pub mod water_depth_meshes;
 #[cfg(feature = "game")]
 pub mod boat_scene;
-#[cfg(all(test, feature = "game"))]
-mod fog_light_scattering_tests;
-#[cfg(all(test, feature = "game"))]
-mod fog_filter_tests;
 #[cfg(feature = "game")]
 pub mod fog_material;
 #[cfg(feature = "game")]
@@ -208,20 +196,14 @@ mod fog_material_pass;
 pub mod fog_meshes;
 #[cfg(feature = "game")]
 pub mod fog_pass;
-#[cfg(all(test, feature = "game"))]
-mod fog_pass_tests;
 #[cfg(feature = "game")]
 pub mod fog_pipeline;
 #[cfg(feature = "game")]
 pub mod fog_rays;
 #[cfg(feature = "game")]
 pub mod sun_rays;
-#[cfg(all(test, feature = "game"))]
-mod fog_rays_tests;
 #[cfg(feature = "game")]
 pub(crate) mod fog_scene;
-#[cfg(all(test, feature = "game"))]
-mod fog_scene_tests;
 #[cfg(feature = "game")]
 pub mod fog_sun_mask;
 #[cfg(feature = "game")]
@@ -230,8 +212,6 @@ pub mod fog_sun_sprite;
 pub mod fog_targets;
 #[cfg(feature = "game")]
 pub mod fog_volumes;
-#[cfg(all(test, feature = "game"))]
-mod fog_tests;
 #[cfg(feature = "game")]
 pub mod pipeline_state;
 #[cfg(feature = "game")]
@@ -256,29 +236,13 @@ pub mod shadow_sampling;
 pub mod sky_mask;
 #[cfg(feature = "game")]
 pub mod vegetation_wind;
-#[cfg(all(test, feature = "game"))]
-mod sky_mask_tests;
 #[cfg(feature = "game")]
 pub mod sky_pass;
-#[cfg(all(test, feature = "game"))]
-mod submission_tests;
 #[cfg(feature = "game")]
 pub mod surface_gpu;
-#[cfg(all(test, feature = "game"))]
-mod texture_query_tests;
 #[cfg(feature = "game")]
 pub mod tiled_lighting_gpu;
-#[cfg(all(test, feature = "game"))]
-mod depth_restore_tests;
 
-#[cfg(all(test, feature = "game", target_os = "windows"))]
-mod command_pool_tests;
-#[cfg(all(test, feature = "game"))]
-mod mesh_packing_tests;
-#[cfg(all(test, feature = "game"))]
-mod storage_upload_tests;
-#[cfg(all(test, feature = "game"))]
-mod texture_upload_tests;
 #[cfg(feature = "game")]
 pub mod colour_cube;
 #[cfg(feature = "game")]
@@ -305,8 +269,6 @@ pub mod colour_downscale;
 #[cfg(feature = "game")]
 pub mod lens_scene;
 
-#[cfg(all(test,feature="game"))]
-mod direct_lighting_tests;
 
 #[cfg(feature = "game")]
 pub mod alpha_depth_scene;

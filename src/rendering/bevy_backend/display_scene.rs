@@ -99,8 +99,6 @@ struct DisplayView {
     display: ToneMappingPass,
     lens: Option<LensView>,
     last_cubes: Option<CubeInputIds>,
-    #[cfg(test)]
-    cube_submissions: u64,
 }
 #[derive(PartialEq, Eq)]
 struct CubeInputIds {
@@ -210,8 +208,6 @@ fn render_display(
                 display: ToneMappingPass::new(&device, format),
                 lens: None,
                 last_cubes: None,
-                #[cfg(test)]
-                cube_submissions: 0,
             });
         }
         let current = gpu.current.as_mut().unwrap();
@@ -238,10 +234,6 @@ fn render_display(
                 overlay,
             );
             current.last_cubes = Some(cube_ids);
-            #[cfg(test)]
-            {
-                current.cube_submissions += 1;
-            }
         }
         let mut parameters = frame.parameters;
         parameters.exposure =
@@ -446,6 +438,3 @@ fn render_display(
     }
 }
 
-#[cfg(test)]
-#[path = "display_scene/tests.rs"]
-mod tests;

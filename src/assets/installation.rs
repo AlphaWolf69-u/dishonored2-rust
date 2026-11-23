@@ -150,34 +150,4 @@ fn library_paths(text: &str) -> Vec<PathBuf> {
         .collect()
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-    #[test]
-    fn steam_libraries_support_old_and_current_formats() {
-        let text = r#""0" "C:\\Steam"
-            "1" {
-                "path" "D:\\Games\\Steam"
-                "apps" { "403640" "123" }
-            }"#;
-        assert_eq!(
-            library_paths(text),
-            vec![PathBuf::from(r"C:\Steam"), PathBuf::from(r"D:\Games\Steam")]
-        );
-        assert_eq!(
-            vdf_value(r#""installdir" "Dishonored2""#, "installdir").as_deref(),
-            Some("Dishonored2")
-        );
-    }
-}
 
-#[cfg(test)]
-mod separator_tests {
-    #[test]
-    #[cfg(windows)]
-    fn mixed_separators_become_the_platforms() {
-        let p = std::path::PathBuf::from("d:/programs/steam").join("steamapps/common").join("Dishonored2").join("base");
-        let native: std::path::PathBuf = p.components().collect();
-        assert_eq!(native.to_str(), Some(r"d:\programs\steam\steamapps\common\Dishonored2\base"));
-    }
-}

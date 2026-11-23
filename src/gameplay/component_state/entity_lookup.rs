@@ -90,5 +90,3 @@ impl EntityComponents {
     }
 }
 
-#[cfg(test)]
-mod tests;

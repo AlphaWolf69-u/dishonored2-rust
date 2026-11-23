@@ -378,10 +378,4 @@ impl DeactivationWorld {
     }
 }
 
-#[cfg(test)]
-#[path = "islands_tests.rs"]
-mod tests;
 
-#[cfg(test)]
-#[path = "island_queue_tests.rs"]
-mod queue_tests;

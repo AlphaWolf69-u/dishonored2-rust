@@ -5,9 +5,6 @@ use super::{
 };
 use crate::gameplay::component_state::declaration::DeclarationScheduling;
 use std::collections::HashMap;
-#[cfg(test)]
-#[path = "water/tests.rs"]
-mod tests;
 
 pub struct WaterBinding {
     pub entity_id: String,

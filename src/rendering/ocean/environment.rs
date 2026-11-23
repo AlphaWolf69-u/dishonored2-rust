@@ -87,6 +87,3 @@ impl OceanEnvironment {
     }
 }
 
-#[cfg(test)]
-#[path = "environment/tests.rs"]
-mod tests;

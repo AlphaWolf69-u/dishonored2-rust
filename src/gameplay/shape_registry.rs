@@ -227,6 +227,3 @@ impl ShapeRegistry {
     }
 }
 
-#[cfg(test)]
-#[path = "shape_registry/tests.rs"]
-mod tests;

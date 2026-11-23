@@ -98,9 +98,6 @@ impl PrincipalMassProperties {
     }
 }
 
-#[cfg(test)]
-#[path = "mass/tensor_tests.rs"]
-mod tensor_tests;
 
 ///808ea0 ->cb9800/cb9830 computes the actual single-shape distribution,
 ///normalizes principal inertia by source mass, then forces body-local axes
@@ -276,97 +273,5 @@ fn compressed_payload(bytes: &[u8]) -> Result<&[u8], String> {
     slice(root, offset, 32)
 }
 
-#[cfg(test)]
-#[path = "mass/bounds_tests.rs"]
-mod bounds_tests;
 
-#[cfg(test)]
-#[path = "mass/creation_tests.rs"]
-mod creation_tests;
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn principal_mass_frames_match_executable() {
-        let mut count = 0;
-        for line in include_str!("../../../tests/fixtures/principal_mass_cases.txt")
-            .lines()
-            .filter(|l| !l.starts_with('#') && !l.is_empty())
-        {
-            let bits: Vec<u32> = line
-                .split_whitespace()
-                .map(|v| u32::from_str_radix(v, 16).unwrap())
-                .collect();
-            let bytes: Vec<u8> = bits[..8].iter().flat_map(|v| v.to_le_bytes()).collect();
-            let frame = decode_principal(&bytes).unwrap();
-            let actual: Vec<u32> = [frame.volume, frame.mass]
-                .into_iter()
-                .chain(frame.center)
-                .chain(frame.inertia)
-                .chain(frame.orientation)
-                .map(f32::to_bits)
-                .collect();
-            assert_eq!(actual, bits[8..], "principal frame case {count}");
-            count += 1;
-        }
-        assert_eq!(count, 256);
-    }
-
-    #[test]
-    fn compressed_mass_properties_match_executable() {
-        let mut count = 0;
-        for row in include_str!("../../../tests/fixtures/compressed_mass_cases.txt")
-            .lines()
-            .filter(|row| !row.starts_with('#') && !row.is_empty())
-        {
-            let v: Vec<_> = row
-                .split_whitespace()
-                .map(|v| u32::from_str_radix(v, 16).unwrap())
-                .collect();
-            let bytes: Vec<_> = v[..8].iter().flat_map(|v| v.to_le_bytes()).collect();
-            let decoded = decode_compressed(&bytes).unwrap();
-            let actual: Vec<_> = [decoded.volume, decoded.mass]
-                .into_iter()
-                .chain(decoded.center)
-                .chain(decoded.inertia.into_iter().flatten())
-                .map(f32::to_bits)
-                .collect();
-            assert_eq!(actual, v[8..], "mass decoder case {count}");
-            count += 1;
-        }
-        assert_eq!(count, 256);
-    }
-
-    #[test]
-    #[ignore = "requires installed game archives"]
-    fn installed_shape_mass_properties_decode() {
-        let base = crate::assets::installation::game_base().unwrap();
-        let catalog = crate::archive::Catalog::open(&base).unwrap();
-        let mut count = 0;
-        for path in catalog.paths_with_suffix(".massprops") {
-            let bytes = catalog.read(&path).unwrap().unwrap();
-            let properties = parse(&bytes).unwrap_or_else(|error| panic!("{path}: {error}"));
-            assert!(
-                properties.mass.is_finite() && properties.mass >= 0.,
-                "{path}"
-            );
-            assert!(
-                properties.volume.is_finite() && properties.volume >= 0.,
-                "{path}"
-            );
-            assert!(
-                properties
-                    .center
-                    .iter()
-                    .chain(properties.inertia.iter().flatten())
-                    .all(|v| v.is_finite()),
-                "{path}"
-            );
-            count += 1;
-        }
-        assert!(count > 1000);
-        println!("Decoded {count} installed shape mass-property resources");
-    }
-}

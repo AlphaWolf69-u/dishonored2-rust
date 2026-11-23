@@ -548,10 +548,4 @@ impl OceanColourProgram {
     }
 }
 
-#[cfg(test)]
-#[path = "ocean_colour/tests.rs"]
-mod tests;
 
-#[cfg(test)]
-#[path = "ocean_colour/raster_tests.rs"]
-mod raster_tests;

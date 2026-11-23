@@ -51,10 +51,6 @@ bevy_gilrs = { path = "vendor/bevy_gilrs-0.19.1" }
 lewton = { path = "vendor/lewton-0.10.2" }
 ww2ogg = { path = "vendor/ww2ogg-0.1.0" }
 
-[dev-dependencies]
-# Already in the graph through Bevy; tests compare against its helpers.
-wgpu = "=29.0.4"
-
 [features]
 game = ["dep:bevy", "dep:log"]
 launcher = ["dep:slint", "dep:git2", "dep:serde_json"]

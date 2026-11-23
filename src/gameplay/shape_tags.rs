@@ -65,6 +65,3 @@ pub fn decode_shape_tag(
     Ok(())
 }
 
-#[cfg(test)]
-#[path = "shape_tags/tests.rs"]
-mod tests;

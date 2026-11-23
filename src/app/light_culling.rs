@@ -92,16 +92,6 @@ pub(super) fn light_proximity_from_cached_bounds(
     (center.is_finite() && radius.is_finite() && radius >= 0.0).then_some((center, radius))
 }
 
-#[cfg(test)]
-pub(super) fn light_proximity_bounds(
-    max_visible_range: f32,
-    clip_to_world: Option<Mat4>,
-) -> Option<(Vec3, f32)> {
-    light_proximity_from_cached_bounds(
-        max_visible_range,
-        clip_to_world.and_then(light_projection_bounds),
-    )
-}
 
 pub(super) fn light_proximity_pass(view_origin: Vec3, center: Vec3, radius: f32) -> bool {
     // FUN_14031bcc0 compares the maximum absolute component, not Euclidean distance.

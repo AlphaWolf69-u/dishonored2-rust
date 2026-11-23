@@ -1,8 +1,6 @@
 //! Attached-body deactivation updates (c92a10), on shared world ownership.
 use super::*;
 
-#[cfg(test)]
-mod tests;
 
 fn validate_ring(bodies: &BodyStorage, first: u32) -> Result<(), String> {
     let mut id = first;

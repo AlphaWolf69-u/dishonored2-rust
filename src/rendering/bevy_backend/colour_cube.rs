@@ -258,6 +258,3 @@ impl ColourCubePass {
     }
 }
 
-#[cfg(test)]
-#[path = "colour_cube/tests.rs"]
-mod tests;

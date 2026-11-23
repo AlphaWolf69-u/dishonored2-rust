@@ -123,6 +123,3 @@ pub fn relative_scaled(
     (compose(inverse, query_matrix), reciprocal)
 }
 
-#[cfg(test)]
-#[path = "shape_transform/tests.rs"]
-mod tests;

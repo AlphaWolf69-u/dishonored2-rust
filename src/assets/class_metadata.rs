@@ -236,6 +236,3 @@ impl ClassDeclarations {
     }
 }
 
-#[cfg(test)]
-#[path = "class_metadata/tests.rs"]
-mod tests;

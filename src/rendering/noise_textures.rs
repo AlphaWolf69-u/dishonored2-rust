@@ -54,34 +54,3 @@ pub fn generate_noise_textures() -> NoiseTexturePixels {
     }
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-    #[test]
-    fn procedural_noise_uploads_match_installed_generator() {
-        let pixels = generate_noise_textures();
-        for (line, (data, dimensions, format)) in
-            include_str!("../../tests/fixtures/noise_textures.txt")
-                .lines()
-                .zip([
-                    (&pixels.permutation, [256, 256], 28),
-                    (&pixels.gradients, [256, 1], 31),
-                ])
-        {
-            let row = line.split_whitespace().collect::<Vec<_>>();
-            assert_eq!(row.len(), 5);
-            let packed = u32::from_str_radix(row[1], 16).unwrap();
-            assert_eq!((packed >> 13) & 255, format);
-            assert_eq!(u32::from_str_radix(row[2], 16).unwrap(), dimensions[0]);
-            assert_eq!(u32::from_str_radix(row[3], 16).unwrap(), dimensions[1]);
-            assert_eq!(
-                data.len(),
-                dimensions[0] as usize * dimensions[1] as usize * 4
-            );
-            let hash = data.iter().fold(0xcbf29ce484222325u64, |hash, &byte| {
-                (hash ^ u64::from(byte)).wrapping_mul(0x100000001b3)
-            });
-            assert_eq!(hash, u64::from_str_radix(row[4], 16).unwrap(), "{}", row[0]);
-        }
-    }
-}

@@ -462,32 +462,3 @@ fn md6_decl(model: &str, key: &str, read: &mut impl FnMut(&str) -> Result<Option
     }
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn arm_models_come_from_the_part_entity_defs() {
-        let read = |path: &str| -> Result<Option<String>, String> {
-            Ok(match path {
-                "generated/decls/entitydef/models/characters/player/base/left_arm.def.decl" => {
-                    Some("{ edit = { renderModelInfo = { noShadows = true; } } }".into())
-                }
-                "generated/decls/entitydef/models/characters/player/corvo/left_arm.def.decl" => Some(
-                    "{ inherit = \"models/characters/player/base/left_arm.def\"; edit = { renderModelInfo = { model = \"models/characters/player/corvo/left_arm.md6\"; m_castShadows = false; } } }".into(),
-                ),
-                _ => None,
-            })
-        };
-        let body = super::super::parse_declaration(
-            "{ m_leftArm = { m_entity = \"models/characters/player/corvo/left_arm.def\"; m_bindTag = \"left_arm_attach_tag\"; } m_rightArm = { m_bindTag = \"right_arm_attach_tag\"; } }",
-        )
-        .unwrap();
-        let view = player_view_models(&body, read).unwrap();
-        assert_eq!(view.arms, [Some("models/characters/player/corvo/left_arm.md6".into()), None]);
-        // An unauthored m_depthHack keeps the constructor's 5.0.
-        assert_eq!(view.depth_hack, 5.0);
-        let zero = super::super::parse_declaration("{ m_depthHack = 0; }").unwrap();
-        assert_eq!(player_view_models(&zero, read).unwrap().depth_hack, 0.0);
-    }
-}

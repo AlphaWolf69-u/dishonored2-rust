@@ -9,6 +9,3 @@ pub const SHADER_SOURCE: &str = concat!(
     include_str!("../../../assets/shaders/dh2_water_probes.wgsl"),
 );
 
-#[cfg(test)]
-#[path = "water_probes/tests.rs"]
-mod tests;

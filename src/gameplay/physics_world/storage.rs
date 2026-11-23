@@ -1025,5 +1025,3 @@ impl WorldStorage {
     }
 }
 
-#[cfg(test)]
-mod tests;

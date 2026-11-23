@@ -9,7 +9,7 @@ Keep this file short and operational. It is not a roadmap or a research log.
 - `140166830` returns in the installed executable. The static dump falsely marks it as nonreturning; inspect caller assembly after that call before translating a diagnostic into a fatal error.
 - Implement behavior in the rewrite only when it is supported by original game files, decompiled game code, or measured game behavior. Never invent or substitute any unsupported behavior, regardless of subsystem or implementation detail. If the original behavior is not yet understood, investigate it until it can be implemented from evidence.
 - When correcting writing code, first trace how the original game handles the relevant path, then rewrite that behavior in Rust. A special case is not a replacement for the game's algorithm.
-- Before starting any research or implementation step, quickly search the Rust rewrite source in `src/`, the existing executable probes and test cases in `analysis/` and `src/` for that original game function or behavior. Use `rg --no-ignore` for `analysis/` (normal ripgrep skips these local-only probes). Reuse work already verified against the game
+- Before starting any research or implementation step, quickly search the Rust rewrite source in `src/`, and the existing executable probes in `analysis/` for that original game function or behavior. Use `rg --no-ignore` for `analysis/` (normal ripgrep skips these local-only probes). Reuse work already verified against the game
 - Never commit or publish copyrighted game data.
 
 ## Ownership and failure response
@@ -34,13 +34,13 @@ Keep this file short and operational. It is not a roadmap or a research log.
 ## Working in this repository
 
 - Write project text as UTF-8. Prefer `apply_patch`; never overwrite source or documentation with the Windows default code page.
-- Build and test with the debug (dev) profile, or `cargo check` when only compilation matters. Use `--release` only for the main branch build the user tests from and for performance measurements (timings, frame rate, latency); the release profile uses LTO and takes several times longer.
+- Build with the debug (dev) profile, or `cargo check` when only compilation matters. Use `--release` only for the main branch build the user tests from and for performance measurements (timings, frame rate, latency); the release profile uses LTO and takes several times longer.
 - ChatGPT/Codex agents only (not Claude): do not check build progress, poll build sessions, inspect build logs/processes for progress, or spend time waiting for builds. For any heavy command that may outlive the current turn, launch `build-and-resume.ps1` windowless with the current `CODEX_THREAD_ID` and the full command in `-CargoArguments`. It records the output and uses `tools/codex-app-notify.mjs` to send the completion result through the desktop app's native `send_message_to_thread` channel. Continue useful project work while the command runs; read its final result only after its chat notification arrives or when the command is otherwise known to have ended.
 - The main release invocation is `build --release --locked --features game --bin dishonored2-rust`; pass those arguments through the wrapper rather than launching a foreground release build.
-- Game behavior is the naming default: name files, modules, types, functions, fields, constants, shaders and fixtures by responsibility without redundant `Native`, `Original`, `native_` or `original_` qualifiers. This also applies to project-authored dependency patches and diagnostic controls. Mark host integration or deliberate deviations explicitly (for example `bevy_backend`, `debug_` or `approximate_`); keep meaningful comparison provenance in comments and test descriptions. Preserve installed resource names and historical evidence paths.
+- Game behavior is the naming default: name files, modules, types, functions, fields, constants and shaders by responsibility without redundant `Native`, `Original`, `native_` or `original_` qualifiers. This also applies to project-authored dependency patches and diagnostic controls. Mark host integration or deliberate deviations explicitly (for example `bevy_backend`, `debug_` or `approximate_`); keep meaningful comparison provenance in comments. Preserve installed resource names and historical evidence paths.
 - Prefer a general asset-format or engine-rule fix over addingdate object-name exceptions. If an exception is needed, record why it is specific.
 - When a reported example exposes a class of failures (fish, shutters, pickups, rigid bodies, constraints, or anything else), investigate and implement the class-wide rule. State which asset and entity types are covered and which remain unsupported; do not present an example-specific parser as a complete systemic fix.
-- Write a test only when its expected values come from outside the code under test: outputs of the original executable (oracle probes), live measurements of the running game, or installed game data. Never write circular tests that assert code returns what it already returns, tests for behavior you invented, or heuristic tests whose pass/fail threshold is an unsourced number. Spend the time on implementation and evidence instead.
+- Verify with in-game behaviour, measurements and matched-view screenshots; do not add automated tests unless the user asks. The only kept test is the resource-parity ledger check below.
 - Keep performance measurable: distinguish startup cost, CPU time, GPU load, frame time, draw calls, and memory rather than guessing from FPS alone.
 - Ghidra Large responses are preserved by the project extension under `artifacts/ghidra-tool-output/`; read the named capture or use a smaller Ghidra window to retrieve omitted text.
 - DH2 Ghidra MCP uses the shared backend in `.pi/mcp.json`; `.pi/tools/ensure-ghidra.py` starts its single project owner automatically. Use `program: "Dishonored2.exe"`; do not switch projects during concurrent research. After an ACP update, run `node analysis/probe_pi_delegate_tools.mjs` to check that read-only delegates retain `codemode`, `tool_search`, and the `dh2_*` register tools.
@@ -58,7 +58,7 @@ Take the first option that fully works:
 
 - Each resource class of the original (image, model, sound bank/source, decl, Iggy file, ...) has one owner module that ports its whole lifecycle from the decompilation: load, GPU upload, residency, streaming, unload, with the original's addresses cited. Other systems request resources from the owner; they never read, upload or cache them their own way.
 - `docs/resource-parity.md` is the ledger: per class, its owner, its original lifecycle functions and each one's status (`ported`, `verified`, `blocked: <reason and next step>`, `host: <why the backend differs>`). Update it in the same change that touches an owner. `loading::tests` fails when a kind in the installed load lists has no ledger entry.
-- Memory and load cost are compared with the original per memory tag (`TAG_IMAGE`, `TAG_SOUND`, ...), from captures of the original running the same level; the budgets live in `tests/fixtures/` and a regression past them fails a test. Never fix performance without first measuring how the original spends the same resource.
+- Memory and load cost are compared with the original per memory tag (`TAG_IMAGE`, `TAG_SOUND`, ...), from captures of the original running the same level. Never fix performance without first measuring how the original spends the same resource.
 - Where Bevy or wgpu forces a different mechanism, mark the code `bevy_backend`/`approximate_`, state the original behavior it stands in for, and record it as `host:` in the ledger. It is never `ported`.
 
 ## Performance work
@@ -89,7 +89,6 @@ Take the first option that fully works:
   clocks, entity runtime and navigation; `src/platform/` owns system settings.
 - `src/app/` composes the client in focused modules. `src/bin/` contains entry
   points and diagnostic tools, all using the same library.
-- `tests/fixtures/` contains numerical comparisons; `assets/shaders/` contains
-  rewrite-authored WGSL. `docs/architecture.md` documents boundaries and checks.
+- `assets/shaders/` contains rewrite-authored WGSL. `docs/architecture.md` documents boundaries and checks.
 - `vendor/` contains licensed patched dependencies. `artifacts/`, `bin/`,
   `reference/`, and `.pi/` are local-only. No extraction is needed to launch.

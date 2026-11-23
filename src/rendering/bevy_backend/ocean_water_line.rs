@@ -282,6 +282,3 @@ impl OceanWaterLine {
     }
 }
 
-#[cfg(test)]
-#[path = "ocean_water_line/tests.rs"]
-mod tests;

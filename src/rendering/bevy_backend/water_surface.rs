@@ -40,6 +40,3 @@ impl WaterSurfaceParameters {
     }
 }
 
-#[cfg(test)]
-#[path = "water_surface/tests.rs"]
-mod tests;

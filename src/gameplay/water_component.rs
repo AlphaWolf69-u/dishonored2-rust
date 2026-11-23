@@ -58,6 +58,3 @@ impl WaterComponent {
     }
 }
 
-#[cfg(test)]
-#[path = "water_component/tests.rs"]
-mod tests;

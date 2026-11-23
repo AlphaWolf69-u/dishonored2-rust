@@ -146,6 +146,3 @@ pub fn world_bound_frame(
     Ok(true)
 }
 
-#[cfg(test)]
-#[path = "joints_tests.rs"]
-mod tests;

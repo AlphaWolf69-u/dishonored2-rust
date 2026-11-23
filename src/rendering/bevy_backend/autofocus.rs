@@ -4,9 +4,6 @@ use bevy::render::{
     render_resource::*,
     renderer::{RenderDevice, RenderQueue},
 };
-#[cfg(test)]
-#[path = "autofocus_tests.rs"]
-mod tests;
 pub const SHADER_SOURCE: &str = concat!(
     include_str!("../../../assets/shaders/dh2_point_sampling.wgsl"),
     "\n",

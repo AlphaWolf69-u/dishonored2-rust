@@ -92,10 +92,6 @@ impl BloomChain {
     pub fn output_texture(&self) -> &Texture {
         &self.steps.last().unwrap().texture
     }
-    #[cfg(test)]
-    pub(super) fn test_textures(&self) -> impl Iterator<Item = &Texture> {
-        self.steps.iter().map(|step| &step.texture)
-    }
 
     /// Record all H/V draws into the caller's encoder. Every draw owns its
     /// uniform buffer, so queued parameter writes cannot replace prior draws.

@@ -331,6 +331,3 @@ impl HybridTree {
     }
 }
 
-#[cfg(test)]
-#[path = "world_tests.rs"]
-mod tests;

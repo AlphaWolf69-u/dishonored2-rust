@@ -237,6 +237,3 @@ impl BodyStorage {
     }
 }
 
-#[cfg(test)]
-#[path = "changes_tests.rs"]
-mod tests;

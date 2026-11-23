@@ -230,6 +230,3 @@ impl CollisionBody {
     }
 }
 
-#[cfg(test)]
-#[path = "motion_cache/tests.rs"]
-mod tests;

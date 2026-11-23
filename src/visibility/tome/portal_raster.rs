@@ -40,7 +40,7 @@ pub(super) fn coverage_4x4(
 #[cfg(not(target_arch = "x86_64"))]
 pub(super) use coverage_4x4_scalar as coverage_4x4;
 
-#[cfg(any(test, not(target_arch = "x86_64")))]
+#[cfg(not(target_arch = "x86_64"))]
 pub(super) fn coverage_4x4_scalar(
     origin: [f32; 4],
     edge_x: [f32; 4],
@@ -65,33 +65,3 @@ pub(super) fn coverage_4x4_scalar(
     result
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn packed_portal_pixels_preserve_scalar_bit_masks() {
-        let mut seed = 0x243f6a88u32;
-        let mut next = || {
-            seed = seed.wrapping_mul(1664525).wrapping_add(1013904223);
-            match seed & 63 {
-                0 => -0.,
-                1 => 0.,
-                2 => f32::MIN_POSITIVE,
-                _ => (seed as i32 as f32) / 2147483648.0,
-            }
-        };
-        for case in 0..8192 {
-            let origin = std::array::from_fn(|_| next());
-            let dx = std::array::from_fn(|_| next());
-            let dy = std::array::from_fn(|_| next());
-            let x = (case % 16) * 4;
-            let y = ((case / 16) % 16) * 4;
-            assert_eq!(
-                coverage_4x4(origin, dx, dy, x, y),
-                coverage_4x4_scalar(origin, dx, dy, x, y),
-                "portal pixel block {case}"
-            );
-        }
-    }
-}

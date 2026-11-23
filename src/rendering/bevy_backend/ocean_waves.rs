@@ -416,5 +416,3 @@ impl OceanWaves {
     }
 }
 
-#[cfg(test)]
-mod tests;

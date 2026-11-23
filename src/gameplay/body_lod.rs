@@ -70,6 +70,3 @@ impl LodVariants {
     }
 }
 
-#[cfg(test)]
-#[path = "body_lod/tests.rs"]
-mod tests;

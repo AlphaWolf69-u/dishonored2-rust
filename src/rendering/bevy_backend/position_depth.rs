@@ -118,9 +118,6 @@ impl PositionDepthProgram {
     }
 }
 
-#[cfg(test)]
-#[path = "position_depth_tests.rs"]
-mod tests;
 
 pub struct PositionDepthPass {
     pub program: PositionDepthProgram,

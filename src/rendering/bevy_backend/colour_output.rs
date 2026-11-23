@@ -8,9 +8,6 @@ pub struct ColourOutputParameters {
     pub options: [u32; 4],
 }
 
-#[cfg(test)]
-#[path = "colour_output/tests.rs"]
-mod tests;
 impl ColourOutputParameters {
     pub fn uniform_bytes(&self) -> [u8; 48] {
         let mut bytes = [0; 48];

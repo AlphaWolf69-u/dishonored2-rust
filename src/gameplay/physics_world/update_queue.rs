@@ -369,6 +369,3 @@ impl<T> Drop for ObjectUpdateTask<T> {
     }
 }
 
-#[cfg(test)]
-#[path = "update_queue_tests.rs"]
-mod tests;

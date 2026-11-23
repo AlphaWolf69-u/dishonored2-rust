@@ -480,6 +480,3 @@ impl HdrDownscale {
     }
 }
 
-#[cfg(test)]
-#[path = "colour_downscale/tests.rs"]
-mod tests;

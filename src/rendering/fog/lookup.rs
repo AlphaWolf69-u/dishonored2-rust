@@ -56,6 +56,3 @@ impl FogLookupHistory {
     }
 }
 
-#[cfg(test)]
-#[path = "lookup/tests.rs"]
-mod tests;

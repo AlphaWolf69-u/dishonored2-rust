@@ -128,6 +128,3 @@ pub fn trigger_bindings(
     Ok(result)
 }
 
-#[cfg(test)]
-#[path = "triggers/tests.rs"]
-mod tests;

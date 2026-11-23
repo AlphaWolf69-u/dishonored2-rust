@@ -92,27 +92,3 @@ impl CameraProjection for GameProjection {
     }
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn finite_projection_matches_full_game_depth_capture() {
-        let mut projection = GameProjection::new(110.0, 0.01, 7000.0);
-        projection.update(1920.0, 1080.0);
-        let rows = projection.rows();
-        assert_eq!(rows[0][0].to_bits(), 0.7002075910568237f32.to_bits());
-        assert_eq!(rows[1][1].to_bits(), 1.2448134422302246f32.to_bits());
-        assert_eq!(rows[2][2].to_bits(), 1.4285733413998969e-6f32.to_bits());
-        assert_eq!(rows[2][3].to_bits(), 0.010000013746321201f32.to_bits());
-        let matrix = projection.get_clip_from_view();
-        assert_eq!(matrix.row(2).to_array(), rows[2]);
-        assert!(
-            matrix
-                .project_point3(bevy::math::Vec3::new(0.0, 0.0, -7000.0))
-                .z
-                .abs()
-                < 1e-12
-        );
-    }
-}

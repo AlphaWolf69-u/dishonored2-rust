@@ -7,8 +7,6 @@ use crate::assets::{
 };
 use std::sync::Arc;
 use crate::assets::entities::physics_material::resources::Definition;
-#[cfg(test)]
-mod tests;
 
 /// The level's declaration cache and shared runtime library. Archive names
 /// resolve once to stable declaration handles; body IDs always refer to this

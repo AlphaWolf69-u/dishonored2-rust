@@ -43,8 +43,4 @@ impl ShadowPipelineStore {
         self.indices.insert(key, id);
         id
     }
-    #[cfg(test)]
-    pub fn get_mut(&mut self, key: &PipelineKey) -> Option<&mut CachedPipeline> {
-        self.id(key).map(|id| self.by_id_mut(id))
-    }
 }

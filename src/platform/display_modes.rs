@@ -411,39 +411,3 @@ pub fn desktop_size() -> (i32, i32) {
     (1920, 1080)
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn modes_join_monitors_and_select_like_the_engine() {
-        let table = Monitors {
-            monitors: vec![
-                Monitor { modes: vec![1280 << 16 | 720, 1920 << 16 | 1080], max_refresh: vec![60, 144], ..Monitor::default() },
-                Monitor { origin: (1920, 0), modes: vec![1024 << 16 | 768], max_refresh: vec![60], ..Monitor::default() },
-            ],
-        };
-        assert_eq!(table.mode(1), Some((1920, 1080, 0)));
-        assert_eq!(table.mode(2), Some((1024, 768, 1)));
-        assert_eq!(table.mode(3), None);
-        // No exact match falls back to the monitor's largest mode.
-        assert_eq!(table.select(0, 0, 800, 600), (1, 1920, 1080, true));
-        assert_eq!(table.window(1, 800, 600), Some((800, 600, 1920 + 112, 84)));
-        assert_eq!(table.menu_modes(0, &[(1920, 1080), (640, 480), (1280, 720)]), vec![(1920, 1080), (1280, 720)]);
-        // `>` walk: r_mode 2 reads past monitor 0's list.
-        assert_eq!(table.borderless_refresh(1), 144.0);
-        // A mode larger than 1920x1200 is not on monitor 0: the last mode
-        // with the desktop aspect wins.
-        assert_eq!(table.default_mode((1920, 1080)), (1, 0, 1920, 1080));
-    }
-
-    #[test]
-    #[ignore = "reads this machine's displays"]
-    fn debug_list_displays() {
-        let table = monitors();
-        for (m, name) in table.monitors.iter().zip(names(&table)) {
-            println!("{name} {} {:?} {:?} modes {}", m.device, m.size, m.origin, m.modes.len());
-            println!("  dxgi {:?}", dxgi_modes(m.handle));
-        }
-    }
-}

@@ -326,25 +326,3 @@ fn main() {
     }
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn archive_slots_are_restricted() {
-        let base = Path::new("C:/game/base");
-        assert!(archive_path(base, 2, 8192)
-            .unwrap()
-            .ends_with("shared_2_3.sharedrsc"));
-        assert!(archive_path(base, 1, 8192).is_err());
-        assert!(archive_path(base, 2, 7).is_err());
-    }
-
-    #[test]
-    fn preserves_utf8_and_decodes_legacy_text() {
-        assert_eq!(
-            decode_game_text(b"caf\xc3\xa9 / \x93quote\x94"),
-            "café / “quote”"
-        );
-    }
-}

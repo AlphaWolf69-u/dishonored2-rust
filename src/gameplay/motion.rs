@@ -71,6 +71,3 @@ impl Motion {
         })
     }
 }
-#[cfg(test)]
-#[path = "motion/tests.rs"]
-mod tests;

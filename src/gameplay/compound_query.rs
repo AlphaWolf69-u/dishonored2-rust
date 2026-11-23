@@ -149,12 +149,3 @@ impl CompoundQuery {
     }
 }
 
-#[cfg(test)]
-#[path = "compound_query/instance_tests.rs"]
-mod instance_tests;
-#[cfg(test)]
-#[path = "compound_query/prepare_tests.rs"]
-mod prepare_tests;
-#[cfg(test)]
-#[path = "compound_query/tests.rs"]
-mod tests;

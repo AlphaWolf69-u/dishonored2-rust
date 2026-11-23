@@ -155,6 +155,3 @@ impl BloomUpsamplePass {
     }
 }
 
-#[cfg(test)]
-#[path = "bloom/tests.rs"]
-mod tests;

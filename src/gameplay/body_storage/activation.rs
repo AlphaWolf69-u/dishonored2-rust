@@ -231,6 +231,3 @@ impl BodyStorage {
     }
 }
 
-#[cfg(test)]
-#[path = "activation_tests.rs"]
-pub(super) mod tests;

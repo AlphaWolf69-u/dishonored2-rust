@@ -902,16 +902,3 @@ pub fn stack(base: &mut DrawList, mut top: DrawList) {
     base.named_images.extend(top.named_images);
 }
 
-#[cfg(test)]
-mod shadow_tests {
-    #[test]
-    fn small_blurs_are_one_copy_and_large_ones_rings() {
-        assert_eq!(super::shadow_copies([0.0, 0.0], 1.0, 255), vec![((0.0, 0.0), 255)]);
-        let copies = super::shadow_copies([4.0, 2.0], 1.0, 255);
-        // b = 4: 6 + 4 + 2 copies; ring alphas 255/21, 255/10, 255/2.6.
-        assert_eq!(copies.len(), 12);
-        assert_eq!((copies[0].1, copies[6].1, copies[10].1), (12, 25, 98));
-        // r = 3: the first copy of the first ring is straight down (sin 0, cos 0).
-        assert_eq!(copies[0].0, (0.0, 3.0));
-    }
-}

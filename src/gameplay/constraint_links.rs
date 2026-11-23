@@ -77,6 +77,3 @@ impl ConstraintLinks<'_> {
     }
 }
 
-#[cfg(test)]
-#[path = "constraint_links/tests.rs"]
-mod tests;

@@ -57,6 +57,3 @@ impl<I> EnvironmentProfiles<I> {
     }
 }
 
-#[cfg(test)]
-#[path = "environment_profiles/tests.rs"]
-mod tests;

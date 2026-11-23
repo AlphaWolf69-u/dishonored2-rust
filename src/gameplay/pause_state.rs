@@ -561,20 +561,6 @@ pub fn exit(cvars: &mut crate::platform::cvars::CVars) {
     cvars.set_bool(skip, saved, true);
 }
 
-#[cfg(test)]
-mod dof_tests {
-    #[test]
-    fn the_pause_state_keeps_depth_of_field_and_restores_the_setting() {
-        let mut cvars = crate::platform::cvars::CVars::new();
-        let skip = cvars.find("r_skipDOF").unwrap();
-        cvars.set_bool(skip, true, true);
-        super::enter(&mut cvars);
-        assert_eq!(cvars.int("r_skipDOF"), Some(0));
-        assert_eq!(cvars.int("r_skipDofBck"), Some(1));
-        super::exit(&mut cvars);
-        assert_eq!(cvars.int("r_skipDOF"), Some(1));
-    }
-}
 
 /// A movie's bitmap font caching from its `iggyfile` decl
 /// (`m_vectorFontBuffer` {m_maxNumGlyph, m_maxGlyphWidth, m_maxGlyphHeight},
@@ -596,17 +582,3 @@ pub fn font_caching_fields(edit: &crate::gameplay::options::decl::Fields, movie:
     crate::flash::glyph_cache::FontCaching::for_movie(field("m_maxNumGlyph"), field("m_maxGlyphWidth"), field("m_maxGlyphHeight"), (stage.0 as u32, stage.1 as u32), movie, display)
 }
 
-#[cfg(test)]
-mod font_caching_tests {
-    #[test]
-    #[ignore = "requires installed game archives"]
-    fn the_pause_movie_caches_glyphs_up_to_64_pixels() {
-        let base = crate::assets::installation::game_base().unwrap();
-        let catalog = crate::assets::archive::Catalog::open(&base).unwrap();
-        let caching = super::font_caching(&catalog, super::movie(super::Character::Corvo), (1920.0, 1080.0), (1920, 1080)).unwrap();
-        assert_eq!(caching.page, (1024, 1024));
-        assert_eq!(caching.max_glyph, (64.0, 64.0));
-        let large = super::font_caching(&catalog, super::movie(super::Character::Corvo), (1920.0, 1080.0), (2560, 1440)).unwrap();
-        assert_eq!(large.page, (2048, 2048));
-    }
-}

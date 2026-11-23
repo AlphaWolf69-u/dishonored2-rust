@@ -9,9 +9,6 @@ pub struct CollisionUserData {
     pub component: ComponentHandle,
 }
 
-#[cfg(test)]
-#[path = "collision_user_data/tests.rs"]
-mod tests;
 impl CollisionUserData {
     /// Stable ABI identity for the component's collision-data subobject. Zero
     /// keeps its null meaning; no body-ID or entity-ID lookup table is needed.

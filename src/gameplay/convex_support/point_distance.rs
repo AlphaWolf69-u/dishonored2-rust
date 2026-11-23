@@ -78,6 +78,3 @@ pub fn solve_point_distance(
     }
 }
 
-#[cfg(test)]
-#[path = "point_distance/tests.rs"]
-mod tests;

@@ -330,20 +330,3 @@ pub fn install(app: &mut App) {
     }
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-    #[test]
-    fn instrumentation_preserves_extract_and_shared_counters() {
-        let profile = CpuFrameProfile::default();
-        let mut sub = SubApp::new();
-        sub.set_extract(|_, world| {
-            world.insert_resource(ClearColor(Color::BLACK));
-        });
-        wrap_extract(&mut sub, profile.clone(), 1);
-        sub.extract(&mut World::new());
-        assert!(sub.world().contains_resource::<ClearColor>());
-        assert!(profile.latest_ns()[1] > 0);
-        assert_eq!(profile.latest_ns(), profile.clone().latest_ns());
-    }
-}

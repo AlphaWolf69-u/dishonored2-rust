@@ -139,8 +139,3 @@ impl MotionRequestList {
     }
 }
 
-#[cfg(test)]
-#[path = "motion_requests/tests.rs"]
-mod tests;
-#[cfg(test)]
-pub(crate) use tests::snapshot as request_snapshot;

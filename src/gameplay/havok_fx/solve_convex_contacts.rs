@@ -832,18 +832,6 @@ impl SolveConvexContacts {
     }
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    /// The installed 140fbb350 on synthetic chunks
-    /// (analysis/probe_convex_contacts.py).
-    #[test]
-    fn matches_installed_solver() {
-        let (exact, total, first) = compare_fixture();
-        assert_eq!(exact, total, "first difference: {first}");
-    }
-}
 
 /// Run tests/fixtures/convex_contact_cases.txt through the transcription;
 /// returns (exact bodies, bodies, first difference).

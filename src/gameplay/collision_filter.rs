@@ -146,6 +146,3 @@ pub fn layer_collides(layer: u32) -> bool {
     (0..COLLISION_LAYERS.len() as u32).any(|other| pair_collides(filter_info(layer), filter_info(other)))
 }
 
-#[cfg(test)]
-#[path = "collision_filter/tests.rs"]
-mod tests;

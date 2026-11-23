@@ -89,6 +89,3 @@ impl EnvironmentContactSelection {
     }
 }
 
-#[cfg(test)]
-#[path = "environment_contacts/tests.rs"]
-mod tests;

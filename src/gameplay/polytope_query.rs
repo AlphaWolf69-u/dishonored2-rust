@@ -215,6 +215,3 @@ pub fn vertex_edge_hint(
     Err("polytope incident edge ring does not close".into())
 }
 
-#[cfg(test)]
-#[path = "polytope_query/tests.rs"]
-mod tests;

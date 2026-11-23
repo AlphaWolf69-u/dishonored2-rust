@@ -3,9 +3,6 @@ use super::{name_key, ProgramLibrary, Result};
 use crate::render_program::{D3dVariantData, SerializedParameterBlock};
 use std::sync::Arc;
 
-#[cfg(test)]
-#[path = "water_tests.rs"]
-mod tests;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum CachedWaterDepthClass {

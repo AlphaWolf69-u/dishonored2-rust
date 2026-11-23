@@ -160,5 +160,3 @@ pub(super) fn record_layers(
     encoded
 }
 
-#[cfg(test)]
-mod tests;

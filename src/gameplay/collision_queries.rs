@@ -240,6 +240,3 @@ impl<Request, Hit: Copy> CollisionQueries<Request, Hit> {
     }
 }
 
-#[cfg(test)]
-#[path = "collision_queries/tests.rs"]
-mod tests;

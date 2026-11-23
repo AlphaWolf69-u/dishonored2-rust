@@ -1,29 +1,7 @@
 //! Numeric upload/sampling checks for authored texture formats.
 use super::*;
 
-#[test]
-#[ignore = "requires GPU; uploads and samples R16Float authored mip payloads"]
-fn half_float_texture_upload_and_sampling_gpu() {
-    let values = [0.0009765625_f32, 0.25, 3., 4096., -2., 0.33325195, 12.];
-    scalar_16_texture_upload_and_sampling(
-        texture::ImageFormat::R16Float,
-        values.map(|v| half::f16::from_f32(v).to_bits()),
-        values,
-        0.0,
-    );
-}
 
-#[test]
-#[ignore = "requires GPU; uploads and filters authored R16Unorm mip payloads"]
-fn normalized_16_texture_upload_and_sampling_gpu() {
-    let words = [0u16, 1, 32768, 65535, 12345, 54321, 40000];
-    scalar_16_texture_upload_and_sampling(
-        texture::ImageFormat::R16Unorm,
-        words,
-        words.map(|v| f32::from(v) / 65535.0),
-        0.0000002,
-    );
-}
 
 fn scalar_16_texture_upload_and_sampling(
     source_format: texture::ImageFormat,

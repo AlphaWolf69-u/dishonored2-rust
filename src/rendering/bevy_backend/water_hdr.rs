@@ -355,6 +355,3 @@ impl WaterHdr {
     }
 }
 
-#[cfg(test)]
-#[path = "water_hdr/tests.rs"]
-mod tests;

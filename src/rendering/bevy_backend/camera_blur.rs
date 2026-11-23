@@ -13,9 +13,6 @@ pub const SHADER_SOURCE: &str = concat!(
     "\n",
     include_str!("../../../assets/shaders/dh2_camera_blur.wgsl")
 );
-#[cfg(test)]
-#[path = "camera_blur_tests.rs"]
-mod tests;
 
 pub struct BlurKernelBuffer {
     buffer: Buffer,

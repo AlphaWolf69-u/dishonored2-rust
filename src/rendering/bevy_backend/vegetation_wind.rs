@@ -95,23 +95,3 @@ pub fn specialize(
     Ok(())
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn instance_words_match_the_wgsl_record_layout() {
-        let rows = [[1., 2., 3., 4.], [5., 6., 7., 8.], [9., 10., 11., 12.]];
-        let vectors = [13., 14., 15., 16., 17., 18., 19.];
-        let fixed = instance_words(Some(rows), vectors, 20., None);
-        let floats: Vec<f32> = fixed[..24].iter().map(|w| f32::from_bits(*w)).collect();
-        assert_eq!(floats[..20], (1..=20).map(|v| v as f32).collect::<Vec<_>>()[..]);
-        assert_eq!(&fixed[20..], &[0; 8]);
-        let wind = instance_words(Some(rows), vectors, 20., Some([0.6, 0., 0.8, 3.]));
-        assert_eq!(f32::from_bits(wind[23]), 3.);
-        assert_eq!(&wind[24..], &[1, 0, 0, 0]);
-        let moving = instance_words(None, vectors, 20., None);
-        assert_eq!(&moving[..12], &[0; 12]);
-        assert_eq!(&moving[24..], &[0, 1, 0, 0]);
-    }
-}

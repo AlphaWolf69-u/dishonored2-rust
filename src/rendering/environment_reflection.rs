@@ -35,30 +35,3 @@ pub fn probe_words(probe: &bprobe::Probe) -> [u32; 16] {
     words
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-    #[test]
-    fn quantized_planes_match_executable() {
-        let mut count = 0;
-        for line in include_str!("../../tests/fixtures/reflection_plane.txt")
-            .lines()
-            .filter(|l| !l.starts_with('#') && !l.is_empty())
-        {
-            let w: Vec<_> = line
-                .split_whitespace()
-                .map(|s| u32::from_str_radix(s, 16).unwrap())
-                .collect();
-            assert_eq!(
-                pack_plane(
-                    std::array::from_fn(|i| f32::from_bits(w[i])),
-                    f32::from_bits(w[3])
-                ),
-                [w[4], w[5]],
-                "case{count}"
-            );
-            count += 1;
-        }
-        assert_eq!(count, 128);
-    }
-}

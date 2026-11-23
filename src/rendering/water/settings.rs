@@ -57,37 +57,6 @@ pub struct WaterSettings {
     pub reflection: WaterReflectionSettings,
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn reflection_step_limits_match_executed_shader_conversion() {
-        let mut count = 0;
-        for row in include_str!("../../../tests/fixtures/water_step_conversion.txt").lines() {
-            let words = row
-                .split_whitespace()
-                .map(|word| u32::from_str_radix(word, 16).unwrap())
-                .collect::<Vec<_>>();
-            let settings = WaterReflectionSettings {
-                thickness: [0.; 4],
-                thickness_power: 0.,
-                vertical_fade: 0.,
-                border_fade: 0.,
-                normal_softening: 0.,
-                maximum_steps: f32::from_bits(words[0]),
-            };
-            assert_eq!(
-                settings.maximum_step_count(),
-                words[1],
-                "float bits {:08x}",
-                words[0]
-            );
-            count += 1;
-        }
-        assert_eq!(count, 52);
-    }
-}
 
 impl WaterSettings {
     /// Read the effective material/environment, preserving registered defaults

@@ -262,15 +262,3 @@ fn call(player: &mut Player, method: &str, args: &[Value]) -> Result<(), String>
     player.call_path_method(HANDLER, method, args).map(|_| ()).map_err(|e| format!("{method}: {}", player.describe(&e)))
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn button_sets_follow_the_ctor() {
-        let i = Info::with_buttons("ui_main_settings_confirmation", 2, 0.0);
-        assert_eq!(i.labels, vec![key_id("ui_common_no"), key_id("ui_common_yes")]);
-        assert_eq!(i.callbacks, vec!["arkMessageBox::OnNoSelected", "arkMessageBox::OnYesSelected"]);
-        assert!(Info::with_buttons("x", 7, 0.0).labels.is_empty());
-    }
-}

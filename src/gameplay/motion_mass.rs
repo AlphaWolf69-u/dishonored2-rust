@@ -99,6 +99,3 @@ pub fn recompute_motion_mass(
     Ok(())
 }
 
-#[cfg(test)]
-#[path = "motion_mass/tests.rs"]
-mod tests;

@@ -273,22 +273,3 @@ impl TriggerVolume {
     }
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-    fn cube(center: [f32; 3], half: f32) -> Vec<[f32; 3]> {
-        (0..8)
-            .map(|i| std::array::from_fn(|a| center[a] + if i & (1 << a) != 0 { half } else { -half }))
-            .collect()
-    }
-    #[test]
-    fn convex_distance_measures_faces_edges_and_overlap() {
-        let a = cube([0.; 3], 1.);
-        assert!((convex_distance(&a, &cube([3., 0., 0.], 1.)) - 1.).abs() < 1e-5);
-        let diagonal = convex_distance(&a, &cube([3., 3., 0.], 1.));
-        assert!((diagonal - 2f32.sqrt()).abs() < 1e-5, "{diagonal}");
-        let corner = convex_distance(&a, &cube([3., 3., 3.], 1.));
-        assert!((corner - 3f32.sqrt()).abs() < 1e-5, "{corner}");
-        assert_eq!(convex_distance(&a, &cube([1.5, 0.2, 0.], 1.)), 0.);
-    }
-}

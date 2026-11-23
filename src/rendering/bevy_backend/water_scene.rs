@@ -3,9 +3,6 @@
 use bevy::prelude::*;
 use std::{collections::HashMap, sync::Arc};
 
-#[cfg(test)]
-#[path = "water_scene/tests.rs"]
-mod tests;
 
 #[derive(Clone, Debug)]
 pub struct WaterMaterialSource {

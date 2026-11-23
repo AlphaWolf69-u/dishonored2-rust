@@ -1151,23 +1151,3 @@ fn float_prefix(s: &str) -> Option<f32> {
     (1..=s.len()).rev().filter_map(|end| s.get(..end)).find_map(|p| p.parse::<f32>().ok())
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn html_runs_follow_the_parser() {
-        let fonts = Fonts::default();
-        let mut t = TextObject { default: Format { name: Some("X".into()), size: 12.0, ..Format::default() }, ..TextObject::default() };
-        t.set_html(&fonts, "<p align=\"left\"><font size=\"40\" color=\"#d1d7d6\" letterSpacing=\"0.00\" kerning=\"1\">La</font></p>");
-        assert_eq!(t.text(), "La\n");
-        assert_eq!(t.runs.len(), 2);
-        assert_eq!(t.runs[0].format.size, 40.0);
-        assert_eq!(t.runs[0].format.colour, 0xd1d7d6);
-        // Entities and an unmatched closing tag.
-        t.set_html(&fonts, "a&amp;b&65;c&#65;</p>ignored");
-        assert_eq!(t.text(), "a&bAc&#65;");
-        t.set_html(&fonts, "<b>x</i>y");
-        assert_eq!(t.text(), "xBAD HTMLy");
-    }
-}

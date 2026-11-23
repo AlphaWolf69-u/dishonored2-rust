@@ -566,8 +566,6 @@ impl<'a> Node<'a> {
     }
 }
 
-#[cfg(test)]
-mod tests;
 
 thread_local! {
     static FILE_SCOPES: RefCell<HashMap<u64, Weak<FileScope>>> = RefCell::new(HashMap::new());

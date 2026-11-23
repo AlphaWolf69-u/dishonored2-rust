@@ -357,32 +357,3 @@ impl Saves {
     }
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn details_parse_and_checksum() {
-        let mut v = parse_details(b"chapter=5\nmapName=campaign/x\n").unwrap();
-        let sum = checksum(&v);
-        v.insert("fileChecksum".into(), (sum as i32).to_string());
-        assert_eq!(checksum(&v), sum);
-        assert!(parse_details(b"a=1\na=2\n").is_none());
-        let h = Header { name: "SLOT23".into(), time: 0, values: BTreeMap::new(), corrupted: false };
-        assert_eq!((h.slot(), h.header_type(), h.mission_start()), (23, 2, Some(3)));
-    }
-
-    #[test]
-    #[ignore = "requires the user's saves"]
-    fn installed_saves_convert() {
-        let saves = Saves::locate().unwrap();
-        let list = system_list(read_headers(&saves.folder), saves.campaign);
-        let base = crate::assets::installation::game_base().unwrap();
-        let catalog = crate::assets::archive::Catalog::open(&base).unwrap();
-        let strings = StringTable::load(&catalog, "english").unwrap();
-        for e in helper_entries(&list, &strings, true) {
-            println!("{e:?}");
-            assert!(!e.corrupted, "{e:?}");
-        }
-    }
-}

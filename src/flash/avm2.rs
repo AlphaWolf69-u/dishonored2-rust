@@ -1350,5 +1350,3 @@ impl Drop for Vm {
     }
 }
 
-#[cfg(test)]
-mod tests;

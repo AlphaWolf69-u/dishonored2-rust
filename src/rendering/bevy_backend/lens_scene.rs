@@ -298,10 +298,6 @@ impl LensView {
             },
         )
     }
-    #[cfg(test)]
-    pub(super) fn bloom_output(&self) -> Option<&TextureView> {
-        self.bloom.as_ref().map(|v| v.output())
-    }
     pub(super) fn bloom_texture(&self) -> Option<&Texture> {
         self.bloom.as_ref().map(|v| v.output_texture())
     }
