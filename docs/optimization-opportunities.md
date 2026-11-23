@@ -164,6 +164,18 @@ Shadow CPU frame follow-ups, rejected or dropped after measurement:
   path does not run on most walk frames, and hashing is not what the physics
   frame pays for). Reverted.
 
+Hot predicates from a 40-second stack sample (1,548 rounds) of the walk.
+The caster gather's leaves were `plane_minimum` (82 samples),
+`object_distance_rejection_mask` (42) and Tome `word` (29): per-object SSE
+helpers left as calls at opt-level 1. They and `sum_yxzw` are now
+`#[inline(always)]`. A third of the view-FX step was particle collision against
+level triangles (`TriangleBatch::hits` filter and `closest_on_triangle`);
+`Triangle::overlaps` now tests the box first, per axis, before the filter and
+owner lookups (pure predicates, same result). Three interleaved debug arms per
+side: `shadow_tome_gather` 1.561/1.475/1.467 -> 1.436/1.362/1.426 ms,
+`parallel_cpu` 2.315/2.202/2.190 -> 2.176/2.080/2.174 ms; PostUpdate and
+frame time within run spread; visible counts unchanged. Retained.
+
 ## Heart idle sensor guard — 2026-11-23
 
 Prediction before measurement. `heart::update_frame` was projecting every

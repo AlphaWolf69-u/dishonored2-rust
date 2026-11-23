@@ -985,10 +985,16 @@ impl CollisionMap {
 }
 
 impl Triangle {
+    /// Pure predicates, so their order does not change the result: the box
+    /// test (which rejects most cell candidates) runs first, per axis without
+    /// a closure or indexed component access (slow at opt-level 1).
+    #[inline]
     fn overlaps(&self, min: Vec3, max: Vec3, filter: QueryFilter, owners: &[bool]) -> bool {
-        (self.owner == u32::MAX || owners.get(self.owner as usize).copied().unwrap_or(false))
+        self.min.x <= max.x && self.max.x >= min.x
+            && self.min.y <= max.y && self.max.y >= min.y
+            && self.min.z <= max.z && self.max.z >= min.z
             && filter.accepts(self.filter)
-            && (0..3).all(|axis| self.min[axis] <= max[axis] && self.max[axis] >= min[axis])
+            && (self.owner == u32::MAX || owners.get(self.owner as usize).copied().unwrap_or(false))
     }
 }
 
