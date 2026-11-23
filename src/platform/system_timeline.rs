@@ -1,10 +1,10 @@
-//! Diagnostic only (`debug_` control): per-system timing inside PostUpdate,
-//! from the `system` spans Bevy emits when built with `--features bevy/trace`.
+//! Diagnostic only (`debug_` control): per-system timing inside the main
+//! world's frame schedules (First, PreUpdate, Update, PostUpdate, Last), from
+//! the `system` spans Bevy emits when built with `--features bevy/trace`.
 //! `DH2_DEBUG_SYSTEM_TIMELINE=1` (with `bevy_ecs=info` in RUST_LOG) prints each
-//! system's mean start, duration and end relative to the PostUpdate schedule
-//! start, so the frame's serial chain of systems can be read off directly.
-//! Never used for game rules; without the trace feature it records nothing.
-use hashbrown::{HashMap};
+//! system's mean start, duration and end relative to its schedule's start, so
+//! the frame's serial chains can be read off directly. Never used for game
+//! rules; without the trace feature it records nothing.
 use bevy::log::tracing::{
     field::{Field, Visit},
     span::{Attributes, Id},
@@ -13,7 +13,7 @@ use bevy::log::tracing::{
 use bevy::log::tracing_subscriber::{layer::Context, registry::LookupSpan, Layer};
 use std::{
     sync::{
-        atomic::{AtomicBool, AtomicU64, Ordering},
+        atomic::{AtomicU64, AtomicUsize, Ordering},
         Mutex, OnceLock,
     },
     time::Instant,
@@ -23,6 +23,10 @@ pub fn enabled() -> bool {
     static ENABLED: OnceLock<bool> = OnceLock::new();
     *ENABLED.get_or_init(|| std::env::var("DH2_DEBUG_SYSTEM_TIMELINE").as_deref() == Ok("1"))
 }
+
+/// The main-world frame schedules that are timed, in frame order.
+const SCHEDULES: [&str; 5] = ["First", "PreUpdate", "Update", "PostUpdate", "Last"];
+const NONE: usize = usize::MAX;
 
 struct Name(String);
 struct Entered(u64);
@@ -36,14 +40,15 @@ struct Stat {
 
 #[derive(Default)]
 struct State {
-    systems: HashMap<String, Stat>,
+    systems: hashbrown::HashMap<(usize, String), Stat>,
     frames: u64,
-    frame_ns: u64,
+    schedule_ns: [u64; 5],
 }
 
 static EPOCH: OnceLock<Instant> = OnceLock::new();
-static IN_POST_UPDATE: AtomicBool = AtomicBool::new(false);
-static POST_UPDATE_START: AtomicU64 = AtomicU64::new(0);
+/// Index into SCHEDULES of the schedule currently running, or NONE.
+static CURRENT: AtomicUsize = AtomicUsize::new(NONE);
+static SCHEDULE_START: AtomicU64 = AtomicU64::new(0);
 static STATE: Mutex<Option<State>> = Mutex::new(None);
 const REPORT_FRAMES: u64 = 300;
 
@@ -86,11 +91,15 @@ impl<S: Subscriber + for<'a> LookupSpan<'a>> Layer<S> for SystemTimeline {
             return;
         }
         let at = now();
-        if kind == "schedule"
-            && span.extensions().get::<Name>().is_some_and(|name| name.0 == "PostUpdate")
-        {
-            POST_UPDATE_START.store(at, Ordering::Relaxed);
-            IN_POST_UPDATE.store(true, Ordering::Release);
+        if kind == "schedule" {
+            let index = span
+                .extensions()
+                .get::<Name>()
+                .and_then(|name| SCHEDULES.iter().position(|label| *label == name.0));
+            if let Some(index) = index {
+                SCHEDULE_START.store(at, Ordering::Relaxed);
+                CURRENT.store(index, Ordering::Release);
+            }
         }
         let mut extensions = span.extensions_mut();
         extensions.remove::<Entered>();
@@ -107,24 +116,27 @@ impl<S: Subscriber + for<'a> LookupSpan<'a>> Layer<S> for SystemTimeline {
         let (Some(entered), Some(name)) = (extensions.get::<Entered>(), extensions.get::<Name>()) else {
             return;
         };
-        let base = POST_UPDATE_START.load(Ordering::Relaxed);
         let mut state = STATE.lock().unwrap();
         let state = state.get_or_insert_with(State::default);
         if kind == "schedule" {
-            if name.0 == "PostUpdate" {
-                IN_POST_UPDATE.store(false, Ordering::Release);
-                state.frames += 1;
-                state.frame_ns += at - entered.0;
-                if state.frames >= REPORT_FRAMES {
-                    report(state);
+            if let Some(index) = SCHEDULES.iter().position(|label| *label == name.0) {
+                CURRENT.store(NONE, Ordering::Release);
+                state.schedule_ns[index] += at - entered.0;
+                if index == 3 {
+                    state.frames += 1;
+                    if state.frames >= REPORT_FRAMES {
+                        report(state);
+                    }
                 }
             }
             return;
         }
-        if !IN_POST_UPDATE.load(Ordering::Acquire) || entered.0 < base {
+        let current = CURRENT.load(Ordering::Acquire);
+        let base = SCHEDULE_START.load(Ordering::Relaxed);
+        if current == NONE || entered.0 < base {
             return;
         }
-        let stat = state.systems.entry(name.0.clone()).or_default();
+        let stat = state.systems.entry((current, name.0.clone())).or_default();
         stat.count += 1;
         stat.duration += at - entered.0;
         stat.start += entered.0 - base;
@@ -134,23 +146,29 @@ impl<S: Subscriber + for<'a> LookupSpan<'a>> Layer<S> for SystemTimeline {
 
 fn report(state: &mut State) {
     let frames = state.frames as f64;
-    let mut rows: Vec<_> = state.systems.iter().map(|(name, stat)| (name.clone(), *stat)).collect();
-    rows.sort_by_key(|(_, stat)| std::cmp::Reverse(stat.end / stat.count.max(1)));
     eprintln!(
-        "SYSTEM_TIMELINE frames={} post_update_ms={:.3}",
+        "SYSTEM_TIMELINE frames={} post_update_ms={:.3} schedules_ms={}",
         state.frames,
-        state.frame_ns as f64 / frames / 1e6
+        state.schedule_ns[3] as f64 / frames / 1e6,
+        SCHEDULES
+            .iter()
+            .zip(state.schedule_ns)
+            .map(|(label, ns)| format!("{label}:{:.3}", ns as f64 / frames / 1e6))
+            .collect::<Vec<_>>()
+            .join(",")
     );
-    for (name, stat) in rows {
+    let mut rows: Vec<_> = state.systems.iter().map(|(key, stat)| (key.clone(), *stat)).collect();
+    rows.sort_by_key(|((schedule, _), stat)| (*schedule, std::cmp::Reverse(stat.end / stat.count.max(1))));
+    for ((schedule, name), stat) in rows {
         let count = stat.count.max(1) as f64;
-        let duration = stat.duration as f64 / count / 1e6;
         if stat.duration as f64 / frames / 1e6 < 0.03 {
             continue;
         }
         eprintln!(
-            "SYSTEM_TIMELINE start={:.3} dur={:.3} end={:.3} per_frame={:.3} runs={:.2} {}",
+            "SYSTEM_TIMELINE schedule={} start={:.3} dur={:.3} end={:.3} per_frame={:.3} runs={:.2} {}",
+            SCHEDULES[schedule],
             stat.start as f64 / count / 1e6,
-            duration,
+            stat.duration as f64 / count / 1e6,
             stat.end as f64 / count / 1e6,
             stat.duration as f64 / frames / 1e6,
             stat.count as f64 / frames,
