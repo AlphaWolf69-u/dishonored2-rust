@@ -586,6 +586,14 @@ pub(super) fn stream_visible_models(
                         let _span = profile.as_deref().map(|p| p.measure(45));
                         mapping.mark_visible_instances(output.indices(), visible)
                     };
+                    // Placed-model area queries (pure) run on a worker beside the
+                    // texture-demand fold; their acceptances are applied after the
+                    // fold and light outputs, in the original order.
+                    let mut placed_result: Option<Result<Vec<(std::ops::Range<usize>, f32)>, String>> = None;
+                    let instance_count = visible.len();
+                    let placed_camera = view_to_game(transform.translation);
+                    let placed_viewport = [viewport.x, viewport.y];
+                    let placed_groups = placed_model_queries.as_deref().map(|groups| groups.0.as_slice());
                     let mapped = marked
                         .and_then(|()| {
                             let _span = profile.as_deref().map(|p| p.measure(46));
@@ -595,6 +603,19 @@ pub(super) fn stream_visible_models(
                         })
                         .and_then(|()| {
                             let _span = profile.as_deref().map(|p| p.measure(47));
+                            let placed_state = output.state.as_ref();
+                            let mut fold_result = None;
+                            let placed = bevy::tasks::ComputeTaskPool::get().scope_with_executor(false, None, |scope| {
+                                if let (Some(groups), Some(state)) = (placed_groups, placed_state) {
+                                    scope.spawn(async move {
+                                        let mut accepted = Vec::new();
+                                        super::view_geometry::query_placed_models(
+                                            instance_count, groups, state, placed_camera, placed_viewport,
+                                            |indices, area| { accepted.push((indices, area)); Ok(()) },
+                                        ).map(|_| accepted)
+                                    });
+                                }
+                                fold_result = Some((|| -> Result<(), String> {
                             if let Some(prepared) = mapping.image_demands.as_ref() {
                                 if std::env::var("DH2_VERIFY_VISIBILITY_UPDATES").as_deref()
                                     == Ok("1")
@@ -645,6 +666,10 @@ pub(super) fn stream_visible_models(
                                     )
                                     .map(|_| ())
                             }
+                                })());
+                            });
+                            placed_result = placed.into_iter().next();
+                            fold_result.expect("texture demand fold ran")
                         })
                         .and_then(|()| {
                             let _span = profile.as_deref().map(|p| p.measure(48));
@@ -652,16 +677,9 @@ pub(super) fn stream_visible_models(
                         })
                         .and_then(|()| {
                             let _span = profile.as_deref().map(|p| p.measure(49));
-                            if let (Some(groups), Some(state)) =
-                                (placed_model_queries.as_ref(), output.state.as_ref())
-                            {
-                                super::view_geometry::query_placed_models(
-                                    visible.len(),
-                                    &groups.0,
-                                    state,
-                                    view_to_game(transform.translation),
-                                    [viewport.x, viewport.y],
-                                    |indices, area| {
+                            if let Some(accepted) = placed_result.take() {
+                                for (indices, area) in accepted? {
+                                    (|| -> Result<(), String> {
                                         visible[indices.clone()].fill(true);
                                         for instance in &scene.instances[indices] {
                                             let slots = scene.material_images.get(&instance.material)
@@ -674,8 +692,8 @@ pub(super) fn stream_visible_models(
                                             }
                                         }
                                         Ok(())
-                                    },
-                                )?;
+                                    })()?;
+                                }
                             }
                             Ok(())
                         });

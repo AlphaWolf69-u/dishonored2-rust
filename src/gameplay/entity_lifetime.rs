@@ -34,14 +34,15 @@ impl Hash for Name {
     fn hash<H: Hasher>(&self, state: &mut H) { hash_name(&self.0, state); }
 }
 impl PartialEq for Name {
-    fn eq(&self, other: &Self) -> bool { self.0.eq_ignore_ascii_case(&other.0) }
+    // Exact equality first (a memory compare), same result.
+    fn eq(&self, other: &Self) -> bool { self.0 == other.0 || self.0.eq_ignore_ascii_case(&other.0) }
 }
 impl Eq for Name {}
 impl Hash for NameQuery<'_> {
     fn hash<H: Hasher>(&self, state: &mut H) { hash_name(self.0, state); }
 }
 impl Equivalent<Name> for NameQuery<'_> {
-    fn equivalent(&self, name: &Name) -> bool { self.0.eq_ignore_ascii_case(&name.0) }
+    fn equivalent(&self, name: &Name) -> bool { *self.0 == *name.0 || self.0.eq_ignore_ascii_case(&name.0) }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]

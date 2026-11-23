@@ -209,6 +209,18 @@ Batch (one trace build, runtime switch for attribution):
   `#[inline]`. `publish_poses` measured 0.94-1.12 ms against 1.10-1.12 ms
   earlier the same session; equal at worst, identical results. Retained.
 
+Batch (one trace build, control/candidate/candidate/control timelines):
+- `stream_visible_models` computes placed-model area queries (pure) on a
+  worker beside the texture-demand fold (`scope_with_executor(false, ..)`, so
+  the waiting thread runs no unrelated pool work) and applies the accepted
+  groups after the fold and light outputs in the original order, so the last
+  demand submitter and error steps are unchanged. `stream_visible_models`
+  1.589/1.638 -> 1.225/1.245 ms; visible 6374/100172, diffuse residency
+  4295/4295 and mip upgrades 568 in every arm.
+- Entity `Name` equality and `NameQuery` lookups compare exactly before
+  case-insensitively (same result). `publish_poses` 0.991/1.130 ->
+  0.962/0.976 ms; other rows within spread. Retained.
+
 ## Heart idle sensor guard — 2026-11-23
 
 Prediction before measurement. `heart::update_frame` was projecting every
