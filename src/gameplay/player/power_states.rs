@@ -32,7 +32,7 @@ pub struct Runtime {
     /// 140619640/14061c1a0: an owned power entity survives unequip. Move
     /// its one mutable Cast between this table and selected, preserving
     /// native cooldown/free-window timestamps until actual item depletion.
-    owned_casts: std::collections::HashMap<i32, (Cast, Scenes)>,
+    owned_casts: hashbrown::HashMap<i32, (Cast, Scenes)>,
     scenes: Scenes,
     action: Action,
     pub now: f64,

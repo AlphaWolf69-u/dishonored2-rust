@@ -1,5 +1,6 @@
 //! Typed runtime entitydef prototype. Entity inheritance and component slot
 //! order follow87a4b0; no generic declaration tree survives acquisition.
+use hashbrown::{HashMap, HashSet};
 use super::entities;
 use crate::{
     archive::Catalog,
@@ -7,7 +8,7 @@ use crate::{
 };
 use entities::scene_motion::{atom, child};
 use std::{
-    collections::{HashMap, HashSet},
+    collections::{},
     sync::Arc,
 };
 pub(crate) mod component;

@@ -1,6 +1,7 @@
 //! Shared continuation stacks and parallel-branch ownership
 //! (14111ba70 / 14111bc60 / 14111bd70 / 14111bea0 / 141116b50).
-use std::{collections::HashMap, sync::{Arc, Mutex}};
+use hashbrown::{HashMap};
+use std::{collections::{}, sync::{Arc, Mutex}};
 use crate::assets::wwise::TransitionMode;
 
 pub enum Entry<T> {

@@ -52,7 +52,7 @@ fn ordered_bindings<'a>(
     authored: &HashMap<String, entities::EntityBind>,
     seeds: impl Iterator<Item = &'a str>,
 ) -> Result<Vec<String>, String> {
-    let mut requested = std::collections::HashSet::new();
+    let mut requested = hashbrown::HashSet::new();
     let mut ordered = Vec::new();
     for seed in seeds {
         let mut path = Vec::new();
@@ -238,7 +238,7 @@ impl PhysicsScene {
         entity_events: &mut crate::gameplay::entity_events::EntityEvents) -> Result<(), String> {
         let mut registry = self.registry.take().ok_or("bound rigid registry absent")?;
         let result = (|| {
-            let mut simulated = std::collections::HashSet::new();
+            let mut simulated = hashbrown::HashSet::new();
             self.visit_constraints(live, |constraint| {
                 if constraint.started && constraint.joint.is_some() {
                     simulated.extend(constraint.bodies);

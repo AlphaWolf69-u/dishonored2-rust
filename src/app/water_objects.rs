@@ -14,7 +14,7 @@ pub(super) fn prepare_world_geometry(
     matrices: &mut WorldMatrices,
     buffers: &mut dyn AssetWrite<ShaderBuffer>,
 ) -> WaterWorldMeshes {
-    let objects: std::collections::HashMap<_, _> = sources
+    let objects: hashbrown::HashMap<_, _> = sources
         .objects
         .iter()
         .filter(|source| matches!(source.material, Some(MaterialHandle::Water(_) | MaterialHandle::BoatVolume(_))))

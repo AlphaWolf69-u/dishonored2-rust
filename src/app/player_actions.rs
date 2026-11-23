@@ -1,6 +1,7 @@
 //! bevy_backend: demanded player equipment preparation on the existing IO
 //! pool. The live clip banks keep animating; workers acquire only missing
 //! compressed resources and publish stable indices after source completion.
+use hashbrown::{HashMap, HashSet};
 use super::interaction_focus::{DiscoveredDocuments, ShortcutSelection, ShortcutSettings};
 use crate::{
     assets::{
@@ -23,7 +24,7 @@ use bevy::{
     tasks::{IoTaskPool, Task, block_on, futures_lite::future::poll_once},
 };
 use std::{
-    collections::{HashMap, HashSet, VecDeque},
+    collections::{VecDeque},
     sync::{
         Arc, Mutex,
         atomic::{AtomicBool, Ordering},

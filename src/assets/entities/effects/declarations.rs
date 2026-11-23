@@ -1,4 +1,5 @@
 //! Installed Kiscule declarations shared by independently owned instances.
+use hashbrown::{HashMap, HashSet};
 use super::{child, parse_graph, FxGraph};
 use crate::{
     archive::Catalog,
@@ -7,7 +8,7 @@ use crate::{
         Value,
     },
 };
-use std::{collections::{HashMap, HashSet}, sync::Arc};
+use std::{collections::{}, sync::Arc};
 
 /// Keep the reflected variable record intact until its runtime type consumes
 /// it. Entity lists and other values must not be coerced into scalar defaults.

@@ -1,8 +1,9 @@
 //! The controller's directional hit reaction settings (1407f8910).
+use hashbrown::{HashMap};
 use super::states::StateId;
 use crate::assets::entities::Value;
 use bevy_math::{Mat3, Vec3};
-use std::{collections::HashMap, sync::Arc};
+use std::{collections::{}, sync::Arc};
 
 #[derive(Debug, Clone)]
 pub struct Reaction {

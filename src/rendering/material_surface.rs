@@ -1,6 +1,6 @@
 //! Authored arkDefault material inputs. Formulas and defaults come from the
 //! installed arkDefaultHelpers and renderParm declarations, not a PBR preset.
-use std::collections::HashMap;
+use hashbrown::HashMap;
 
 pub const TEXTURE_PARAMETERS: [&str; 35] = [
     "diffusemap",

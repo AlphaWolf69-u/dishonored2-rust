@@ -2,7 +2,8 @@
 //! 2 MiB cached blocking device with 16 KiB granularity. Host: a dedicated
 //! reader submits no filesystem work on the audio callback. Cache entries
 //! share package ranges; active leases count against the same byte budget.
-use std::{collections::{HashMap, HashSet, VecDeque}, fs::File, io::{self, Read, Seek, SeekFrom},
+use hashbrown::{HashMap, HashSet};
+use std::{collections::{VecDeque}, fs::File, io::{self, Read, Seek, SeekFrom},
     path::{Path, PathBuf}, sync::{Arc, Condvar, Mutex, OnceLock},
     sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering}, thread};
 
@@ -336,8 +337,8 @@ fn run(shared: Arc<Shared>) {
         let started = std::time::Instant::now();
         let result = (|| {
             let file = match files.entry(key.path.clone()) {
-                std::collections::hash_map::Entry::Occupied(entry) => entry.into_mut(),
-                std::collections::hash_map::Entry::Vacant(entry) => entry.insert(File::open(key.path.as_ref())?),
+                hashbrown::hash_map::Entry::Occupied(entry) => entry.into_mut(),
+                hashbrown::hash_map::Entry::Vacant(entry) => entry.insert(File::open(key.path.as_ref())?),
             };
             file.seek(SeekFrom::Start(key.offset))?;
             let mut bytes = vec![0; key.length];

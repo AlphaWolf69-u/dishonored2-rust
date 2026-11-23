@@ -535,7 +535,7 @@ pub(crate) fn visit_animset_movement(
     Ok(())
 }
 
-pub fn animset_aliases(source: &str, aliases: &mut std::collections::HashMap<String, String>) -> Result<(), String> {
+pub fn animset_aliases(source: &str, aliases: &mut hashbrown::HashMap<String, String>) -> Result<(), String> {
     visit_animset_aliases(source, |name, alias| { aliases.insert(name, alias.animation); Ok(()) })
 }
 

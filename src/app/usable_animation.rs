@@ -1,7 +1,8 @@
 //! Per-instance AnimBasic playback for authored usable components.
 //! Rig/mesh acquisition runs on the IO worker; immutable assets are shared
 //! only while placements actually retain them.
-use std::{collections::HashMap, sync::{Arc, Weak, atomic::Ordering}};
+use hashbrown::{HashMap};
+use std::{collections::{}, sync::{Arc, Weak, atomic::Ordering}};
 use bevy::{prelude::*, tasks::{IoTaskPool, Task, block_on, futures_lite::future::poll_once}};
 use crate::{assets::animation_rig::BasicRig, gameplay::player::animation::{AnimBasicCommand, AnimBasicNode}};
 
@@ -626,7 +627,7 @@ pub(super) fn observe_resources(catalog: &crate::archive::Catalog,
         }
         eprintln!("ANIMBASIC_SKIN_SOURCE path={path} vertices={vertices} indices={indices} render_bytes={render_bytes} signature={}", signature.finalize());
     }
-    let mut unique = std::collections::HashSet::new();
+    let mut unique = hashbrown::HashSet::new();
     let mut aliases = 0;
     let mut logical_payload_bytes = 0;
     for node in nodes.iter().chain(assets.values().filter_map(|asset|

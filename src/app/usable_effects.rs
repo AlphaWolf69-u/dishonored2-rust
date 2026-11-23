@@ -3,8 +3,9 @@
 //! Setup, screen effects and world effects all use this same cache. Runtime
 //! requests borrow it only on the IO worker; they never decode assets on the
 //! gameplay frame. Dropping the level releases the owner's reference.
+use hashbrown::{HashMap};
 use bevy::{prelude::Resource, tasks::{IoTaskPool, Task}};
-use std::{collections::HashMap, sync::{Arc, Mutex, Weak, atomic::{AtomicBool, Ordering}}};
+use std::{collections::{}, sync::{Arc, Mutex, Weak, atomic::{AtomicBool, Ordering}}};
 mod prepared_resources;
 
 #[derive(Resource, Clone)]
@@ -277,7 +278,7 @@ pub(super) fn player_published(world: &bevy::prelude::World, name: &str, path: &
 ///Called only when that immutable snapshot changes, never on a steady frame.
 pub(super) fn gameplay_sources(world:&bevy::prelude::World)->Vec<Arc<Sources>> {
     let Some(owner)=world.get_resource::<UsableEffects>()else{return Vec::new();};
-    let mut seen=std::collections::HashSet::new();
+    let mut seen=hashbrown::HashSet::new();
     owner.ready.values().filter(|source|seen.insert(Arc::as_ptr(source)))
         .cloned().collect()
 }
@@ -387,7 +388,7 @@ pub(super) struct UsableEffects {
     cancelled: Arc<AtomicBool>,
     wanted: HashMap<EffectOwner, Wanted>,
     reservations: HashMap<Arc<str>, Vec<String>>,
-    reservations_ready: std::collections::HashSet<Arc<str>>,
+    reservations_ready: hashbrown::HashSet<Arc<str>>,
     pub(super) placements: HashMap<EffectOwner, super::interactions::EffectSpawn>,
     entity_placements: HashMap<EffectOwner, EntityPlacement>,
     world_placements: HashMap<EffectOwner, crate::gameplay::reference_frame::ReferenceFrame>,

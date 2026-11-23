@@ -1,6 +1,7 @@
 //! Independently owned declaration instances with one shared action stack.
 //! 7bc1d0 constructs children eagerly. 7bb9d0 routes entries/exits while
 //! inserting notifications, before ordinary actions can be popped.
+use hashbrown::{HashMap};
 use super::graph::FxGraphRuntime;
 use crate::{
     assets::entities::{
@@ -13,7 +14,7 @@ use crate::{
     gameplay::event_graph::GraphInputs,
 };
 use std::{
-    collections::HashMap,
+    collections::{},
     ops::{Index, IndexMut},
     sync::{Arc, Mutex, atomic::{AtomicU64, Ordering}},
 };
@@ -266,7 +267,7 @@ impl FxGraphInstances {
 
     /// Runtime references versus distinct immutable definitions (diagnostics).
     pub fn definition_counts(&self) -> (usize, usize) {
-        let pointers: std::collections::HashSet<_> = self.runtimes.iter().flatten()
+        let pointers: hashbrown::HashSet<_> = self.runtimes.iter().flatten()
             .map(|runtime| runtime.definition() as *const FxGraph).collect();
         (self.runtimes.iter().flatten().count(), pointers.len())
     }

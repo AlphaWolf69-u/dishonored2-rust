@@ -1,5 +1,6 @@
 //!8755c0 -> normalA7 ->64bc20. AnimSet crossings create actual idEntity /
 //!CpntFX actors through the canonical factory, never player-as-SELF effects.
+use hashbrown::{HashMap, HashSet};
 use crate::{
     assets::{animation_rig::animset_effects::Effect, runtime_entity::Definition},
     gameplay::{
@@ -13,7 +14,7 @@ use bevy::{
     tasks::{block_on, futures_lite::future::poll_once, IoTaskPool, Task},
 };
 use std::{
-    collections::{HashMap, HashSet, VecDeque},
+    collections::{VecDeque},
     sync::{
         atomic::{AtomicBool, Ordering},
         Arc, Mutex,

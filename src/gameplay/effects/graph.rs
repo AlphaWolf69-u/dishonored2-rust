@@ -1,6 +1,7 @@
 //! World particle FX graph execution. Links append in authored order and
 //! ordinary actions pop newest-first (7beee0/7c10b0). The world owner supplies
 //! real effect allocation, entity clocks and inter-graph queue phases.
+use hashbrown::{HashMap, HashSet};
 use super::variables::{GraphValue, GraphVariables, SharedVariables};
 use super::world_node::{CreatedEffect, FxNode, FxNodeWorld};
 use crate::{
@@ -15,7 +16,7 @@ use crate::{
     },
 };
 use std::{
-    collections::{HashMap, HashSet},
+    collections::{},
     sync::{Arc, Mutex, RwLock},
 };
 

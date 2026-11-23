@@ -14,7 +14,7 @@ use super::geom::{Affine, Colour};
 use super::player::{self, CharRef};
 use super::tessellate::{fill_edges, triangulate};
 use crate::assets::iggy::shape::{Fill, Gradient, Shape};
-use std::collections::HashMap;
+use hashbrown::HashMap;
 
 /// Fill sampling mode in the shader.
 pub mod mode {

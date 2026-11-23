@@ -122,7 +122,7 @@ pub fn live_reserved_bytes(name: &str) -> Option<isize> {
 
 /// Live blocks of at least `BIG_BYTES`, with the stack that allocated them.
 #[cfg(feature = "debug_allocations")]
-static BIG: std::sync::Mutex<Option<std::collections::HashMap<usize, (usize, u8, std::backtrace::Backtrace)>>> =
+static BIG: std::sync::Mutex<Option<hashbrown::HashMap<usize, (usize, u8, std::backtrace::Backtrace)>>> =
     std::sync::Mutex::new(None);
 #[cfg(feature = "debug_allocations")]
 const BIG_BYTES: usize = 1 << 20;
@@ -163,7 +163,7 @@ pub fn big_blocks() -> Vec<(String, usize, usize)> {
     {
         let _diagnostic_tag = tag("untagged");
         let _ = RECORDING.try_with(|r| r.set(true));
-        let mut groups = std::collections::HashMap::<String, (usize, usize)>::new();
+        let mut groups = hashbrown::HashMap::<String, (usize, usize)>::new();
         if let Some(big) = BIG.lock().unwrap_or_else(|e| e.into_inner()).as_ref() {
             for (size, _, trace) in big.values() {
                 if *size < BIG_BYTES { continue; }
@@ -265,7 +265,7 @@ pub fn retained_callers() -> Vec<(&'static str, String, usize, usize)> {
         let _diagnostic_tag = tag("untagged");
         let _ = RECORDING.try_with(|recording| recording.set(true));
         let names = NAMES.lock().unwrap_or_else(|error| error.into_inner()).clone();
-        let mut groups = std::collections::HashMap::<(u8, String), (usize, usize)>::new();
+        let mut groups = hashbrown::HashMap::<(u8, String), (usize, usize)>::new();
         if let Some(blocks) = BIG.lock().unwrap_or_else(|error| error.into_inner()).as_ref() {
             for (size, allocation_tag, trace) in blocks.values() {
                 if *size >= BIG_BYTES { continue; }

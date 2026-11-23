@@ -503,7 +503,7 @@ pub fn inspect_audiograph_resources(base: &std::path::Path, args: &[String]) -> 
         .library
         .event_ids()
         .into_iter()
-        .collect::<std::collections::HashSet<_>>();
+        .collect::<hashbrown::HashSet<_>>();
     let sources = crate::assets::inventory_item::PickableSourceLease::for_catalog(&catalog)?;
     let mut recordings = 0;
     let mut admitted = 0;
@@ -537,7 +537,7 @@ pub fn inspect_audiograph_resources(base: &std::path::Path, args: &[String]) -> 
         let available = recording
             .events
             .iter()
-            .filter(|event| events.contains(event))
+            .filter(|event| events.contains(*event))
             .count();
         recordings += 1;
         if available != 0 {

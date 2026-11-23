@@ -8,7 +8,7 @@
 
 use crate::render_program::StageBytecode;
 use flate2::read::DeflateDecoder;
-use std::collections::HashMap;
+use hashbrown::HashMap;
 use std::fs::File;
 use std::io::{Read, Seek, SeekFrom};
 use std::path::Path;

@@ -18,7 +18,7 @@ use bevy::input::{
 };
 use bevy::window::{CursorGrabMode, CursorOptions};
 use bevy::prelude::*;
-use std::collections::HashMap;
+use hashbrown::HashMap;
 use std::sync::mpsc::{channel, Receiver, Sender, SyncSender};
 use std::sync::{Arc, Mutex};
 

@@ -8,7 +8,7 @@ use super::value::{self, Value};
 use super::{Builtins, Error, Result, Vm};
 use crate::flash::native_decl::{self, ClassDecl, Imp};
 use std::cell::RefCell;
-use std::collections::HashMap;
+use hashbrown::HashMap;
 use std::rc::Rc;
 
 pub const AS3: &str = native_class::AS3;

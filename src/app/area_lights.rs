@@ -1,7 +1,7 @@
 //! Resident authored area-light images, shared by the scene light-list owner.
 use super::SceneData;
 use bevy::prelude::*;
-use std::collections::HashMap;
+use hashbrown::HashMap;
 
 #[derive(Resource)]
 pub(super) struct AreaLightSources(pub Result<Vec<Option<Handle<Image>>>, String>);

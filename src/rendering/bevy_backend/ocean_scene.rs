@@ -1,4 +1,5 @@
 //! Gameplay owner for the existing ocean grid, wave simulation and raster stages.
+use hashbrown::{HashMap};
 use super::{
     ocean_depth::OceanDepthProgram,
     ocean_mesh::{OceanMeshBuffers, OceanPatchDraw},
@@ -17,7 +18,7 @@ use bevy::{
         renderer::{RenderDevice, RenderQueue},
     },
 };
-use std::{collections::HashMap, sync::Arc};
+use std::{collections::{}, sync::Arc};
 mod head_queries;
 
 /// 302960's seven program slots, loaded from the installed material declarations.

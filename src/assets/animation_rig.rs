@@ -2,7 +2,7 @@
 use crate::archive::Catalog;
 use crate::gameplay::player::decls;
 use bevy_math::{Mat3, Vec3};
-use std::collections::HashMap;
+use hashbrown::HashMap;
 mod acquisition;
 pub(crate) mod animset;
 pub(crate) mod animset_sounds;
@@ -129,7 +129,7 @@ fn load_rig(catalog: &Catalog, model: &str) -> Result<Rig, String> {
     // 1401cab73 inherits animBasicDecl when absent; 1401c7c80 searches
     // each layer's animsets in reverse, then follows the parent model.
     let mut layers = Vec::<std::sync::Arc<declaration::Declaration>>::new();
-    let mut visited = std::collections::HashSet::new();
+    let mut visited = hashbrown::HashSet::new();
     let mut name = model.to_owned();
     let mut md6_bytes = 0usize;
     loop {

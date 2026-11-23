@@ -4,7 +4,7 @@ use super::player::CharRef;
 use crate::assets::archive::Catalog;
 use crate::assets::iggy::shape::TextureEntry;
 use crate::assets::iggy::IggyFile;
-use std::collections::HashMap;
+use hashbrown::HashMap;
 
 /// Decoded RGBA8 images of library bitmaps (mip 0 of each iggytex entry).
 #[derive(Default)]

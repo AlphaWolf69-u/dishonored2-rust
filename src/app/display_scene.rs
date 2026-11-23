@@ -15,7 +15,7 @@ use crate::{
     },
 };
 use bevy::prelude::*;
-use std::collections::HashMap;
+use hashbrown::HashMap;
 
 const NAMES: [&str; 18] = [
     "env/tonemapping/overbright_level",

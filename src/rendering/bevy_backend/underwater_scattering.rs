@@ -1,4 +1,5 @@
 //! Underwater radiance into the fog source, before its filtering and upscale.
+use hashbrown::{HashMap};
 use super::{
     coarse_depth::DepthPyramid,
     layered_images::LayeredImage,
@@ -14,7 +15,7 @@ use bevy::{
         view::ViewTarget,
     },
 };
-use std::{collections::HashMap, sync::Arc};
+use std::{collections::{}, sync::Arc};
 
 pub struct UnderwaterProgram {
     pub state: crate::render_state::RenderState,

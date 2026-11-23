@@ -2,7 +2,7 @@
 //! limits come from 140034ba0 -> 1402df160/1402e3460 (cache kind 1).
 use super::TextureKey;
 use bevy::render::render_resource::{Texture, TextureView};
-use std::collections::HashMap;
+use hashbrown::HashMap;
 use std::sync::{Arc, Weak};
 
 use crate::flash::bitmap_resources::MovieBitmaps;

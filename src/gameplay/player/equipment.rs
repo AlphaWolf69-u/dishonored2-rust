@@ -44,7 +44,7 @@ pub struct EquipmentTree {
     pub rig: Arc<Rig>,
     pub model: String,
     pub animations: Vec<EdgeAnimation>,
-    pub animation_aliases: std::collections::HashMap<String, usize>,
+    pub animation_aliases: hashbrown::HashMap<String, usize>,
     pub input: EquipmentInput,
     pub binding: EquipmentBinding,
     pub equipped_attachment: AttachmentBinding,

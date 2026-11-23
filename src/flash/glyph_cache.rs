@@ -19,7 +19,7 @@
 //! by GDraw). Glyph shaders (exe 0x229dac0, 0x229dd30) multiply the page's
 //! `.x` by the premultiplied colour.
 use crate::assets::iggy::shape::{PathPoint, Segment};
-use std::collections::HashMap;
+use hashbrown::HashMap;
 use std::sync::Arc;
 
 /// `player+0x1eac`: rasterisation at (K + 1)× with the box blur.

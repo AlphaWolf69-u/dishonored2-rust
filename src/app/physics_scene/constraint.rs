@@ -312,9 +312,9 @@ impl PhysicsScene {
         admission: &super::super::machinery::ConstraintAdmission, live: &mut LiveEntities,
         registry: &mut ComponentRegistry,
     ) -> Result<(), String> {
-        let authored_names: std::collections::HashSet<_> = document.definitions.iter()
+        let authored_names: hashbrown::HashSet<_> = document.definitions.iter()
             .filter(|entry| entry.kind == "entity").map(|entry| entry.id.as_str()).collect();
-        let bound_owners: std::collections::HashSet<_> = entities::resolved_entity_binds(document)
+        let bound_owners: hashbrown::HashSet<_> = entities::resolved_entity_binds(document)
             .into_iter().map(|binding| binding.entity_id).collect();
         let mut available = Vec::new();
         for binding in crate::assets::constraints::bindings(catalog, document, &admission.legacy)? {
@@ -389,6 +389,7 @@ impl PhysicsScene {
         }
         let ready_names = available.iter().map(|(binding, _)| binding.entity.as_str()).collect();
         let unavailable = admission.unavailable_assemblies(&ready_names);
+        drop(ready_names);
         for (binding, missing) in available {
             if unavailable.contains(binding.entity.as_str()) { continue; }
             let id = if let Some(entity) = self.entities.iter()

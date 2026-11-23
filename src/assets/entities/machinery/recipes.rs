@@ -1,11 +1,12 @@
 //! Archive-backed physical recipes for constrained ambient assemblies.
+use hashbrown::{HashMap, HashSet};
 use super::{constraints, ConstraintSettings};
 use crate::{
     archive::Catalog,
     entities::{self, Document, PlacedModel},
     physworld::{self, mass::PrincipalMassProperties},
 };
-use std::collections::{HashMap, HashSet};
+use std::collections::{};
 pub struct BodyRecipe {
     pub entity_id: String,
     pub placement: usize,
@@ -270,7 +271,7 @@ pub(crate) fn load_with_sources(
         if visited.contains(&seed) {
             continue;
         }
-        let mut selected = HashSet::from([seed]);
+        let mut selected: HashSet<_> = [seed].into_iter().collect();
         let mut ids: HashSet<&str> = [joint.entity_a.as_deref(), joint.entity_b.as_deref()]
             .into_iter()
             .flatten()

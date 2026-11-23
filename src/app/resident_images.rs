@@ -1,8 +1,9 @@
 //! Registered image views and named UI leases, shared with scene residency.
+use hashbrown::{HashMap};
 use crate::rendering::bevy_backend::asset_preparation::{AssetBatch, AssetWrite};
 use super::{archive, texture_streaming::{initial_separate_mip, read_resident_diffuse_image, DiffuseMipLevel, SharedImages}, SceneRenderQueue};
 use bevy::prelude::*;
-use std::{collections::HashMap, sync::{Arc, Mutex, Weak, atomic::{AtomicBool, Ordering}}};
+use std::{collections::{}, sync::{Arc, Mutex, Weak, atomic::{AtomicBool, Ordering}}};
 
 /// A binding may precede off-thread batch publication (1400607f0 placeholders).
 /// Dimensions belong to the identity, so UI layout never waits for that batch.
@@ -293,7 +294,7 @@ impl ResidentImages {
     /// 14005feb0 returns the registered resource, not a new upload per caller.
     /// Only equivalent base views qualify; the scene's mip minimum stays intact.
     pub(super) fn scene_views(&self, catalog: &archive::Catalog, paths: &[String],
-        preferred: Option<u8>, inline_slots: &std::collections::HashSet<usize>) -> HashMap<usize, Arc<ResidentImage>> {
+        preferred: Option<u8>, inline_slots: &hashbrown::HashSet<usize>) -> HashMap<usize, Arc<ResidentImage>> {
         if separate_scene_views() { return HashMap::new(); }
         let registry = self.registry.lock().unwrap();
         paths.iter().enumerate().filter_map(|(slot, path)| {
@@ -663,7 +664,7 @@ impl ResidentImages {
         });
         // Catalog read history normalizes case and separators. Most owner
         // keys are already canonical; only exceptional aliases need copies.
-        let mut aliases = std::collections::HashSet::<String>::new();
+        let mut aliases = hashbrown::HashSet::<String>::new();
         let paths = shared.resident_paths()
             .chain(registry.resident.keys().map(String::as_str))
             .chain(registry.inline.keys().map(String::as_str))

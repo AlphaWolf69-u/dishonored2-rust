@@ -2,7 +2,8 @@
 //! marker writes, bootstrap promotion and scoped purge follow
 //! 1400607f0/14005feb0/1400661e0/140060b60/140060180. Class owners supply
 //! their parser, dependency acquisition and locking/publication boundary.
-use std::{collections::HashMap, sync::{Arc, Weak}};
+use hashbrown::{HashMap};
+use std::{collections::{}, sync::{Arc, Weak}};
 
 struct Entry<T: ?Sized, E> {
     marker: u8,

@@ -1,7 +1,7 @@
 //! Project the actual default-leaf/Midnight/snapshot tree onto the existing
 //! executors. Validate connections and node operations, never a resource name.
 use crate::entities::declaration_lexemes;
-use std::collections::HashMap;
+use hashbrown::HashMap;
 
 struct Node<'a> {
     kind: &'a str,

@@ -1,5 +1,6 @@
 //! Level-owned trigger bodies and component lifecycle. Render views borrow this
 //! world; they do not build a second collision world for environment queries.
+use hashbrown::{HashMap};
 use crate::{
     archive,
     assets::entities::triggers::TriggerAssets,
@@ -29,7 +30,7 @@ use crate::{
 };
 use bevy::prelude::{default, Resource};
 use std::{
-    collections::HashMap,
+    collections::{},
     sync::{
         atomic::{AtomicUsize, Ordering},
         Arc, RwLock,
@@ -1203,7 +1204,7 @@ impl PhysicsScene {
     pub(super) fn admit_base_targets(
         &mut self,
         document: &entities::Document,
-        requested: &std::collections::HashSet<String>,
+        requested: &hashbrown::HashSet<String>,
         live: &mut crate::gameplay::entity_lifetime::LiveEntities,
     ) -> Result<(), String> {
         let tag = self.types.intern_name(Some(b"MAIN"))?;

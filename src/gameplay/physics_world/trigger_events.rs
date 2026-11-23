@@ -7,7 +7,7 @@ use super::{
     BodyEventCallback,
 };
 use crate::gameplay::component_state::entity::ComponentHandle;
-use std::collections::HashMap;
+use hashbrown::HashMap;
 struct Overlap {
     trigger: u32,
     count: u32,

@@ -1,5 +1,6 @@
 //! Particle FX instances consume their parent owner, camera and shared RNG.
 //! Stage simulation and draw publication retain their slots.
+use hashbrown::{HashMap};
 use crate::rendering::particles::definition::ParticleDefinition;
 use crate::{
     gameplay::{
@@ -15,7 +16,7 @@ use crate::{
         material::ParticleMaterial,
     },
 };
-use std::{collections::HashMap, sync::Arc};
+use std::{collections::{}, sync::Arc};
 use crate::gameplay::particles::trail::TrailVertex;
 
 /// A mesh renderer whose material has a world MAIN program. The original
@@ -75,7 +76,7 @@ pub(crate) struct ParticleSystem {
     beam_noise: Option<Arc<crate::gameplay::particles::beam_noise::SimplexTable>>,
     pub materials: HashMap<String, Arc<ParticleMaterial>>,
     /// World-program mesh materials, drawn as material surfaces (1401fbad0).
-    pub world_mesh_materials: Arc<std::collections::HashSet<String>>,
+    pub world_mesh_materials: Arc<hashbrown::HashSet<String>>,
     pub system_seed: u32,
     pub first_simulation: bool,
     pub publication: Option<ParticlePublication>,
@@ -179,7 +180,7 @@ impl ParticleSystem {
         // Prefetch inactive renderers too, before their next burst activates.
         for image in &self.texture_images { image.demand.submit_dynamic(self.texture_area); }
         if self.world_texture_images.is_none() {
-            let mut seen = std::collections::HashSet::new();
+            let mut seen = hashbrown::HashSet::new();
             let mut images = Vec::new();
             for stage in &self.stages {
                 let definition = &stage.declaration.stages[stage.index];
@@ -734,7 +735,7 @@ impl ParticleSystem {
             .filter_map(|name| definition.materials.get(name))
             .collect();
         let force_visible = texture_materials.iter().any(|material| material.darkvision_layer != 0);
-        let mut seen = std::collections::HashSet::new();
+        let mut seen = hashbrown::HashSet::new();
         let texture_images = texture_materials.iter().flat_map(|material| material.images.values())
             .filter(|image| image.scene_owned && seen.insert(image.path.clone()))
             .cloned().collect();

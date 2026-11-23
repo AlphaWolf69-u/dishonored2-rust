@@ -491,7 +491,7 @@ pub(crate) struct RestRig {
 pub(crate) struct RestRigSources {
     catalog: u64,
     share: bool,
-    rigs: std::collections::HashMap<String, RestRig>,
+    rigs: hashbrown::HashMap<String, RestRig>,
 }
 impl RestRigSources {
     pub(crate) fn new(catalog: &crate::archive::Catalog) -> Self {

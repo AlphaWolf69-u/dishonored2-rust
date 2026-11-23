@@ -26,7 +26,7 @@ use crate::gameplay::{
         step::{SolverParameters, SolverPhase},
     },
 };
-use std::collections::HashMap;
+use hashbrown::HashMap;
 
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct ManifoldCandidate {
@@ -727,7 +727,7 @@ impl<G: ContactGeometry, E: PublicationEvents + BodyCreationCallbacks> Simulatio
                     });
                     let response = Response::from_leaf_materials([materials[0]?, materials[1]?])?;
                     let slot = manifolds.entry(key);
-                    let created = matches!(&slot, std::collections::hash_map::Entry::Vacant(_));
+                    let created = matches!(&slot, hashbrown::hash_map::Entry::Vacant(_));
                     let entry = slot.or_insert_with(|| Manifold {
                         key,
                         seen: serial.wrapping_sub(1),

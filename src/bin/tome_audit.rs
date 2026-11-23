@@ -173,7 +173,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let unique = ids
         .iter()
         .copied()
-        .collect::<std::collections::HashSet<_>>()
+        .collect::<hashbrown::HashSet<_>>()
         .len();
     println!(
         "Object IDs: {} entries, {} distinct; first 8: {:?}",
@@ -188,7 +188,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         gates
             .iter()
             .copied()
-            .collect::<std::collections::HashSet<_>>()
+            .collect::<hashbrown::HashSet<_>>()
             .len(),
         &gates[..gates.len().min(8)]
     );
@@ -645,7 +645,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         }
         println!("BWM LOD (object, instance) counts: {lod_counts:?}");
         println!("BWM parent/child LOD suppression pairs: {suppression_lods:?}");
-        let id_set: std::collections::HashSet<u32> = ids.iter().copied().collect();
+        let id_set: hashbrown::HashSet<u32> = ids.iter().copied().collect();
         let matched: Vec<u32> = world
             .visibility
             .iter()
@@ -655,7 +655,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         let matched_unique = matched
             .iter()
             .copied()
-            .collect::<std::collections::HashSet<_>>()
+            .collect::<hashbrown::HashSet<_>>()
             .len();
         println!("BWM {world_path}: {} transforms, {} visibility records, {} matched instances, {} matched unique IDs, {} unmatched instances",
             world.matrices.len(), world.visibility.len(), matched.len(), matched_unique,
@@ -701,7 +701,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             .iter()
             .zip(&world.tome_object_instances)
             .filter_map(|(&id, instances)| instances.is_empty().then_some(id))
-            .collect::<std::collections::HashSet<_>>();
+            .collect::<hashbrown::HashSet<_>>();
         let mut referenced = vec![false; world.visibility.len()];
         for (id, instances) in ids.iter().zip(&world.tome_object_instances) {
             for &index in instances {
@@ -744,8 +744,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             .count();
         println!("Post-Tome BWM lists: counts {auxiliary_counts:?}, new instances {auxiliary_new:?}; separate spatial list adds {spatial_new}; {} instances absent from all decoded lists",
             covered.iter().filter(|&&value| !value).count());
-        let mut group_parents = std::collections::HashSet::new();
-        let mut group_children = std::collections::HashSet::new();
+        let mut group_parents = hashbrown::HashSet::new();
+        let mut group_children = hashbrown::HashSet::new();
         for group in &world.visibility_groups {
             group_parents.insert(group.parent);
             group_children.extend(group.children.iter().copied());
@@ -810,14 +810,14 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         );
         let empty_unmatched = unmatched_ids
             .keys()
-            .filter(|id| empty_group_ids.contains(id))
+            .filter(|id| empty_group_ids.contains(*id))
             .count();
         let bwm_ids = world
             .visibility
             .iter()
             .map(|record| record.umbra_id)
-            .collect::<std::collections::HashSet<_>>();
-        let tome_only_ids = ids.iter().filter(|id| !bwm_ids.contains(id)).count();
+            .collect::<hashbrown::HashSet<_>>();
+        let tome_only_ids = ids.iter().filter(|id| !bwm_ids.contains(*id)).count();
         println!("Tome groups with no BWM instances: {}; Tome IDs absent from BWM: {tome_only_ids}; empty-group IDs present in BWM: {}; unmatched BWM IDs also in empty groups: {empty_unmatched}",
             empty_group_ids.len(), empty_group_ids.intersection(&bwm_ids).count());
         let mut materials = unmatched_materials.into_iter().collect::<Vec<_>>();

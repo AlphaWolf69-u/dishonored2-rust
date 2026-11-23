@@ -1,7 +1,8 @@
 //! Session-owned cpntFaction declaration-class identities (05fc00/0610d0).
 //! The real preload/declaration owner registers headers before parsing, preserving
 //! registration order and sharing the same resolved declaration leases.
-use std::{borrow::Borrow, collections::HashMap, sync::{Arc, Mutex, Weak}};
+use hashbrown::{HashMap};
+use std::{borrow::Borrow, collections::{}, sync::{Arc, Mutex, Weak}};
 use crate::{assets::archive::Catalog, gameplay::faction_manager::Definition};
 use super::options::decl::field;
 
@@ -98,7 +99,7 @@ impl FactionRegistry {
         }
         // Appending later registrations does not renumber any live row.
         self.entries.try_reserve(1).map_err(|e| format!("faction declaration list: {e}"))?;
-        self.indices.try_reserve(1).map_err(|e| format!("faction declaration lookup: {e}"))?;
+        self.indices.try_reserve(1).map_err(|e| format!("faction declaration lookup: {e:?}"))?;
         let text = self.names.get(&normalized).and_then(Weak::upgrade).unwrap_or_else(|| {
             let text: Arc<str> = Arc::from(normalized.as_str());
             self.names.insert(normalized.clone(), Arc::downgrade(&text));
@@ -248,7 +249,7 @@ impl SessionFactionRegistry {
         // Deferred bootstrap parses inherit that original creation phase,
         // including dependencies of a previously decoded declaration.
         let mut pending = vec![definition.clone()];
-        let mut seen = std::collections::HashSet::new();
+        let mut seen = hashbrown::HashSet::new();
         while let Some(value) = pending.pop() {
             if !seen.insert(value.name.clone()) { continue; }
             for name in value.parent.iter().chain(value.relationships.iter().map(|entry| &entry.0)) {

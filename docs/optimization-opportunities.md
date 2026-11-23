@@ -221,6 +221,25 @@ Batch (one trace build, control/candidate/candidate/control timelines):
   case-insensitively (same result). `publish_poses` 0.991/1.130 ->
   0.962/0.976 ms; other rows within spread. Retained.
 
+Deferred shadow buffer writes, retried and retained. The earlier rejection
+rested on one DXGI_ERROR_DEVICE_REMOVED in a candidate arm. The same change
+ran a full walk with `WGPU_VALIDATION=1` (D3D12 debug layer and wgpu
+validation): no validation errors and no device loss, so the device removal
+was not caused by this buffer handling. World and local shadow draw
+preparation now stage buffer writes (`DeferredAssets`, committed by
+`commit_shadow_buffer_writes`) and read the matrix bank uploaded by
+`upload_world_matrices`, so they no longer serialize on
+`Assets<ShaderBuffer>`. Same-session pair, three interleaved arms each against
+a main build: FPS 53.1/49.7/50.7 -> 53.3/53.3/54.0, PostUpdate
+15.15/16.30/15.90 -> 15.08/15.03/14.81 ms; visible counts unchanged.
+
+Std `HashMap`/`HashSet` (SipHash) replaced by hashbrown's (foldhash)
+throughout `src/` (about 280 files; `DefaultHasher`/`RandomState` uses that
+compute hashes deliberately are unchanged). Iteration order was already
+per-run random under std. Pair against the deferred-buffer build: FPS
+54.8/55.6/54.4 -> 56.6/55.9/53.9, PostUpdate 14.62/14.35/14.71 ->
+14.16/14.37/14.97 ms; within spread, equal or better, identical results.
+
 ## Heart idle sensor guard — 2026-11-23
 
 Prediction before measurement. `heart::update_frame` was projecting every

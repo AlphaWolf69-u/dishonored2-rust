@@ -1,10 +1,11 @@
 //! Installed executable's constant class declarations and startup order.
 //! Reads metadata only; no game code is loaded or executed and no extraction is
 //! required. The audited compiler layout and executable version are explicit.
+use hashbrown::{HashMap, HashSet};
 use super::executable::{word, Image};
 use crate::gameplay::class_registry::{ClassDefinition, ClassRegistry};
 use std::{
-    collections::{HashMap, HashSet},
+    collections::{},
     fs,
     path::Path,
 };

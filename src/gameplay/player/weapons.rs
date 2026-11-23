@@ -2,7 +2,7 @@
 //! 619ea0 is the equipment constructor, 1416f2eb0 its metadata, 6376c0 the
 //! ranged constructor. Runtime preparation uses the normal player rig owners.
 use crate::entities::{scene_motion::{atom, child, items}, Value};
-use std::collections::HashMap;
+use hashbrown::HashMap;
 pub mod shooting;
 pub mod heart;
 pub mod throwable;

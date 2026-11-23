@@ -2,12 +2,13 @@
 //! No Winit plugin, native window handle, swapchain, synthetic clock or GPU
 //! completion is created. Loading, gameplay, audio and retirement stay owned by
 //! the same production schedules as the visible client.
+use hashbrown::{HashMap};
 use bevy::{
     app::MainScheduleOrder,
     ecs::{schedule::ScheduleLabel, system::RunSystemOnce},
     prelude::*,
 };
-use std::{collections::HashMap, path::Path};
+use std::{collections::{}, path::Path};
 
 /// Rust drops fields in declaration order: consumers before session caches.
 pub(crate) struct Runtime {

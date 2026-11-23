@@ -16,7 +16,7 @@ pub(super) struct Audit { source_crc: u32, source_bytes: usize, identity: usize,
 struct LegacyRigLayout {
     skeleton: Arc<crate::edge_skeleton::EdgeSkeleton>,
     root: crate::edge_skeleton::JointRestPose,
-    aliases: std::collections::HashMap<String, String>,
+    aliases: hashbrown::HashMap<String, String>,
     animsets: Vec<String>,
     tokens: Vec<String>,
     property_groups: Vec<super::PropertyGroup>,
@@ -95,7 +95,7 @@ fn report(model: &str, mode: &str, start: Option<Instant>, cycles: Option<u64>, 
     let legacy_reserved_before = crate::platform::allocation_tags::live_reserved_bytes("animset-legacy-reconstruction");
     let legacy_tag = cfg!(feature = "debug_allocations").then(||
         crate::platform::allocation_tags::tag("animset-legacy-reconstruction"));
-    let mut flattened = std::collections::HashMap::<String, String>::new();
+    let mut flattened = hashbrown::HashMap::<String, String>::new();
     let mut legacy_paths = Vec::<String>::new();
     for set in rig.animsets.iter().rev() {
         let name = set.path.strip_prefix("generated/decls/animset/")

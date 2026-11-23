@@ -23,7 +23,7 @@ pub(in crate::app) struct Music {
     manager: Option<Manager<EntityId>>,
     emitter: Option<Emitter>,
     suspense: bool,
-    ancestry: std::collections::HashMap<EntityId, Arc<[Box<str>]>>,
+    ancestry: hashbrown::HashMap<EntityId, Arc<[Box<str>]>>,
     receiving_requests: bool,
     receiving_player: bool,
     cursor: bevy::ecs::message::MessageCursor<MusicEvent>,
@@ -68,7 +68,7 @@ struct Host<'a, 'w> {
     worldspawn: Option<EntityId>,
     events: &'a mut MessageWriter<'w, SoundEvent>,
     entity_events: Option<&'a mut crate::gameplay::entity_events::EntityEvents>,
-    ancestry: &'a std::collections::HashMap<EntityId, Arc<[Box<str>]>>,
+    ancestry: &'a hashbrown::HashMap<EntityId, Arc<[Box<str>]>>,
     receiving_requests: &'a mut bool,
     receiving_player: &'a mut bool,
 }

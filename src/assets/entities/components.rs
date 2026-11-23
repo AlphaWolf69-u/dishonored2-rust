@@ -1,6 +1,6 @@
 //! Shared component declaration inheritance and inline field overlays.
 use super::{field, parse_declaration, scope, Definition, Value};
-use std::collections::HashMap;
+use hashbrown::HashMap;
 pub(crate) type Fields = Vec<(String, Value)>;
 
 ///Canonical serialized uint identifier, also retained by arkAreaTag's4-byte
@@ -197,7 +197,7 @@ pub(super) fn component_fields(
     let first_key = format!("generated/decls/{kind}/{name}.decl").replace('\\', "/").to_ascii_lowercase();
     if let Some(fields) = cache.get(&first_key) { return Ok(fields.clone()); }
     let mut layers = Vec::new();
-    let mut active = std::collections::HashSet::new();
+    let mut active = hashbrown::HashSet::new();
     let mut next = Some(name.to_owned());
     let mut resolved = loop {
         let Some(current) = next.take() else { break Vec::new() };

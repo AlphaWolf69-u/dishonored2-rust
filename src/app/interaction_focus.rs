@@ -29,7 +29,7 @@ pub(super) struct FocusedInteraction {
 /// Model placements whose owning entity has actually been removed by a
 /// gameplay event. Most levels never populate this set.
 #[derive(Resource, Default)]
-pub(super) struct RetiredPlacements(pub std::collections::HashSet<usize>);
+pub(super) struct RetiredPlacements(pub hashbrown::HashSet<usize>);
 
 /// The initial loadout is prepared off-thread and consumed once by the
 /// session inventory, independently of level interaction availability.
@@ -133,13 +133,13 @@ pub(super) struct DiscoveredDocuments {
     items: Vec<DocumentEntry>,
     maps: Vec<JournalItem>,
     audiographs: Vec<JournalItem>,
-    quantities: std::collections::HashMap<String, u32>,
+    quantities: hashbrown::HashMap<String, u32>,
     initialized: bool,
     modifier_changes: std::collections::VecDeque<ModifierChange>,
     enhancements: Vec<OwnedEnhancement>,
     /// Metadata for the same quantity records, retaining the declaration
     /// identity across level retirement (63c630). No quantities live here.
-    records: std::collections::HashMap<String, InventoryRecord>,
+    records: hashbrown::HashMap<String, InventoryRecord>,
     record_order: Vec<String>,
     equipped: [Option<String>; 16],
     changes: std::collections::VecDeque<InventoryChange>,
@@ -148,8 +148,8 @@ pub(super) struct DiscoveredDocuments {
     consumed_coins: i32,
     /// Crafting stock at 435e20 +60 and NewGamePlus' tracked conversion total.
     raw_whale_bone: f32,
-    pub(super) reserved_charms: std::collections::HashSet<std::sync::Arc<str>>,
-    pub(super) owned_charms: std::collections::HashSet<std::sync::Arc<str>>,
+    pub(super) reserved_charms: hashbrown::HashSet<std::sync::Arc<str>>,
+    pub(super) owned_charms: hashbrown::HashSet<std::sync::Arc<str>>,
     converted_blueprint_coins: i32,
     allow_auto_equip: bool,
     instant_equip_first_frame: bool,
@@ -200,7 +200,7 @@ impl DiscoveredDocuments {
     pub fn maps(&self) -> &[JournalItem] { &self.maps }
     pub fn audiographs(&self) -> &[JournalItem] { &self.audiographs }
     pub fn is_initialized(&self) -> bool { self.initialized }
-    pub fn quantity_snapshot(&self) -> std::collections::HashMap<String, u32> { self.quantities.clone() }
+    pub fn quantity_snapshot(&self) -> hashbrown::HashMap<String, u32> { self.quantities.clone() }
     /// The same session inventory owns power items and readable items.
     pub fn quantity(&self, path: &str) -> u32 {
         if path.bytes().all(|byte| !byte.is_ascii_uppercase() && byte != b'\\') {

@@ -19,7 +19,7 @@ pub(in crate::app) struct Retirement {
     requested: usize,
     complete: bool,
     retire_next: usize,
-    stopped: std::collections::HashSet<(u64, u32)>,
+    stopped: hashbrown::HashSet<(u64, u32)>,
     /// Host: source pool addresses survive the component drain. Retain the
     /// same typed slots until entity destructors remove reciprocal bindings.
     pub(super) retained_actors: Vec<(ComponentHandle, u32)>,
@@ -159,7 +159,7 @@ fn transfer_gameplay_actors(
     target
         .actor_owners
         .try_reserve(count)
-        .map_err(|error| format!("component drain actor identities: {error}"))?;
+        .map_err(|error| format!("component drain actor identities: {error:?}"))?;
     // Validate before moving the sole receipt owner out of Scene.
     if source.retained_actors.iter().any(|(handle, generation)| {
         !source
@@ -303,7 +303,7 @@ pub(in crate::app) fn advance(world: &mut bevy::prelude::World) -> Result<(), St
             state
                 .stopped
                 .try_reserve(registry.pending_stop.count() as usize)
-                .map_err(|error| format!("normal Stop receipt batch: {error}"))?;
+                .map_err(|error| format!("normal Stop receipt batch: {error:?}"))?;
             scene.gameplay_component_drain = Some(state);
         }
         finish_gameplay_drain(world, &mut scene, &mut live, &mut events)?;
@@ -407,10 +407,10 @@ pub(super) fn poll_owned(
                 components.push((handle, scene.owner(handle)?.generation));
             }
         }
-        let mut stopped = std::collections::HashSet::new();
+        let mut stopped = hashbrown::HashSet::new();
         stopped
             .try_reserve(components.len())
-            .map_err(|error| format!("physics Stop completion snapshot: {error}"))?;
+            .map_err(|error| format!("physics Stop completion snapshot: {error:?}"))?;
         scene.retirement = Some(Retirement {
             components,
             stopped,
@@ -602,7 +602,7 @@ pub(super) fn poll_entity_components(
         state
             .stopped
             .try_reserve(components.len())
-            .map_err(|error| format!("entity Stop completion snapshot: {error}"))?;
+            .map_err(|error| format!("entity Stop completion snapshot: {error:?}"))?;
         state.components = components;
         state.snapshot_ready = true;
     }
@@ -689,7 +689,7 @@ pub(in crate::app) fn request_component_release(
     state
         .stopped
         .try_reserve(1)
-        .map_err(|error| format!("batch Stop receipts: {error}"))?;
+        .map_err(|error| format!("batch Stop receipts: {error:?}"))?;
     let mut registry = scene
         .registry
         .take()
@@ -1298,7 +1298,7 @@ impl ComponentReleaseWorld for Host<'_> {
             self.retirement_mut()?
                 .stopped
                 .try_reserve(1)
-                .map_err(|error| format!("component Stop completion receipt: {error}"))?;
+                .map_err(|error| format!("component Stop completion receipt: {error:?}"))?;
             self.stop(handle, registry)?;
             // Capacity was reserved before any callback. Failed callbacks retry
             // against their real body cursor; completed Stop is never replayed.
@@ -1586,7 +1586,7 @@ impl ComponentReleaseWorld for Host<'_> {
             state
                 .actor_owners
                 .try_reserve(1)
-                .map_err(|error| format!("retiring actor owner receipts: {error}"))?;
+                .map_err(|error| format!("retiring actor owner receipts: {error:?}"))?;
             state.actor_owners.insert(receipt, index);
             if actor.current_body != actor.default_body {
                 return Err("reference actor still owns a component body".into());

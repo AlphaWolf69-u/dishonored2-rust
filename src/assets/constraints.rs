@@ -68,13 +68,13 @@ pub(crate) struct Binding {
 pub(crate) fn bindings(
     catalog: &crate::archive::Catalog,
     document: &crate::assets::entities::Document,
-    excluded: &std::collections::HashSet<String>,
+    excluded: &hashbrown::HashSet<String>,
 ) -> Result<Vec<Binding>, String> {
     use crate::assets::entities::{components, event_graph::atom, player};
     let declarations = document.definitions.iter().filter(|entry| entry.kind == "component")
         .map(|entry| (entry.id.as_str(), entry)).collect();
-    let mut cache = std::collections::HashMap::new();
-    let mut typed = std::collections::HashMap::<String, std::sync::Arc<Definition>>::new();
+    let mut cache = hashbrown::HashMap::new();
+    let mut typed = hashbrown::HashMap::<String, std::sync::Arc<Definition>>::new();
     let mut read = |path: &str| crate::assets::declaration_texts::read_common_or_catalog(catalog, path);
     let mut result = Vec::new();
     for entity in document.definitions.iter().filter(|entry| entry.kind == "entity") {

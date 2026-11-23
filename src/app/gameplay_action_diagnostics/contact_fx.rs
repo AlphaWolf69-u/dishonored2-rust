@@ -7,7 +7,7 @@ struct Metadata {
     first: usize,
     through: usize,
     definition: std::sync::Weak<crate::assets::breakable::Definition>,
-    expected: std::collections::HashMap<String,usize>,
+    expected: hashbrown::HashMap<String,usize>,
 }
 impl Metadata {
     fn advance(&mut self, through: usize, definition: &crate::assets::breakable::Definition) -> Result<(),String> {
@@ -86,7 +86,7 @@ impl ContactEffects {
                 }
             }
         }
-        let mut expected=std::collections::HashMap::<&str,usize>::new();
+        let mut expected=hashbrown::HashMap::<&str,usize>::new();
         for row in &self.metadata{
             for (path,count) in &row.expected{*expected.entry(path.as_str()).or_default()+=count;}
         }

@@ -85,7 +85,7 @@ fn prepare_sounds_using(
     mut resolve: impl FnMut(&str) -> Result<u32, String>,
 ) -> Result<Vec<Vec<PreparedSound>>, String> {
     let trace = std::env::var("DH2_DEBUG_LOAD_TIMING").as_deref() == Ok("1");
-    let mut ids = std::collections::HashMap::new();
+    let mut ids = hashbrown::HashMap::new();
     let mut sounds = vec![Vec::new(); decl.scenes.len()];
     for (index, scene) in decl.scenes.iter().enumerate() {
         for group in &scene.groups {
@@ -227,7 +227,7 @@ struct Instance {
     clips: [Vec<Clip>; TARGETS],
     events: Vec<(crate::entities::midnight::EventKey, usize)>,
     sounds: Vec<ScheduledSound>,
-    playing_sounds: std::collections::HashMap<(u32, Emitter), bool>,
+    playing_sounds: hashbrown::HashMap<(u32, Emitter), bool>,
     equipment_emitters: [Option<Emitter>; 2],
     parts: u8,
     /// 7ce7e0/7dc120: Director is an entity-free group, not a body tree.
@@ -563,7 +563,7 @@ impl Midnight {
 
     /// Capture each scene segment once across an action; repeated frames do
     /// not allocate. This retains transitions even if F8 is pressed later.
-    pub fn capture_action_scenes(&self, scenes: &std::collections::HashMap<String, Arc<PreparedScene>>,
+    pub fn capture_action_scenes(&self, scenes: &hashbrown::HashMap<String, Arc<PreparedScene>>,
         history: &mut Vec<ActionSceneDiagnostic>) {
         for instance in &self.instances {
             let scene_uid = instance.scene.decl.scenes[instance.current].uid;
@@ -596,7 +596,7 @@ impl Midnight {
         // The native walker has no fixed graph-depth limit. A host validation
         // rejects a repeated pure CONDMD6 node instead of truncating valid
         // declaration chains at an arbitrary number of elements.
-        let mut visited = std::collections::HashSet::new();
+        let mut visited = hashbrown::HashSet::new();
         let mut path = Vec::new();
         loop {
             if !scene.decl.loops.is_empty() { path.push(next); }

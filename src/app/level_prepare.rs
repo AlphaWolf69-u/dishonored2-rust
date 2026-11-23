@@ -1103,10 +1103,10 @@ pub(super) fn prepare_level(
             app.get_resource::<crate::gameplay::entity_lifetime::LiveEntities>()))
         .transpose().map_err(std::io::Error::other)?.unwrap_or_default();
     let mut graph_declarations=crate::assets::entities::effects::declarations::FxDeclarations::default();
-    let mut clock_only_owners = std::collections::HashSet::new();
+    let mut clock_only_owners = hashbrown::HashSet::new();
     if let (Some(document),Some(catalog))=(entity_document.as_ref(),catalog.as_ref()){
-        let mut known:std::collections::HashSet<_>=graph_definitions.iter().map(|graph|graph.owner.to_ascii_lowercase()).collect();
-        let mut visited=std::collections::HashSet::new();
+        let mut known:hashbrown::HashSet<_>=graph_definitions.iter().map(|graph|graph.owner.to_ascii_lowercase()).collect();
+        let mut visited=hashbrown::HashSet::new();
         loop {
             // One canonical declaration index grows with actual demanded
             // programs, including references in nested source declarations.

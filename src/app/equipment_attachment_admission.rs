@@ -1,5 +1,6 @@
 //! Selected-ammo entity requests through the existing equipment Sources and
 //! material worker. Old draw/source leases retire through PlayerArms' fence.
+use hashbrown::{HashMap};
 use crate::{
     assets::equipment::{
         Descriptor as Weapon,
@@ -16,7 +17,7 @@ use bevy::{
     tasks::{IoTaskPool, Task, block_on, futures_lite::future::poll_once},
 };
 use std::{
-    collections::HashMap,
+    collections::{},
     sync::{
         Arc, Mutex,
         atomic::{AtomicBool, Ordering},

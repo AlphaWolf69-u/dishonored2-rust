@@ -298,7 +298,7 @@ fn check_generation(generation: u64) -> io::Result<()> {
     if generation == media_generation() { Ok(()) }
     else { Err(io::Error::new(io::ErrorKind::Interrupted, "sound bank generation retired")) }
 }
-pub(super) fn retain_media(sounds: &std::collections::HashSet<u32>) -> u64 {
+pub(super) fn retain_media(sounds: &hashbrown::HashSet<u32>) -> u64 {
     let generation = MEDIA_GENERATION.fetch_add(1, Ordering::AcqRel).wrapping_add(1);
     MEDIA.lock().unwrap_or_else(|e| e.into_inner()).retain(|((sound, _), _), _| sounds.contains(sound));
     STREAMED.lock().unwrap_or_else(|e| e.into_inner()).retain(|((sound, _), _), _| sounds.contains(sound));

@@ -1,7 +1,8 @@
 //! Authored motion-only scene loops and the entity graphs that start them.
+use hashbrown::{HashMap};
 use super::{field, float, parse_declaration, scope, vector, Document, Value};
 use crate::archive::Catalog;
-use std::{collections::HashMap, sync::Arc};
+use std::{collections::{}, sync::Arc};
 
 pub type Fields = Vec<(String, Value)>;
 #[derive(Clone, Copy, Debug)]
@@ -65,7 +66,7 @@ pub fn parse_clip(text: &str) -> Result<MotionClip, String> {
 pub struct AnimatedMotionClip {
     pub motion: MotionClip,
     pub animations: HashMap<u32, Vec<super::midnight::AnimKey>>,
-    pub motion_groups: std::collections::HashSet<u32>,
+    pub motion_groups: hashbrown::HashSet<u32>,
     pub blend_out_seconds: f32,
 }
 
@@ -76,7 +77,7 @@ pub fn parse_animated_clip(text: &str) -> Result<AnimatedMotionClip, String> {
     Ok(AnimatedMotionClip { motion, animations, motion_groups, blend_out_seconds })
 }
 
-fn parse_clip_tracks(text: &str, animated: bool) -> Result<(MotionClip, HashMap<u32, Vec<super::midnight::AnimKey>>, std::collections::HashSet<u32>, f32), String> {
+fn parse_clip_tracks(text: &str, animated: bool) -> Result<(MotionClip, HashMap<u32, Vec<super::midnight::AnimKey>>, hashbrown::HashSet<u32>, f32), String> {
     let fields = parse_declaration(text)?;
     let edit = child(&fields, "edit");
     let blend_out = if animated { number(child(edit, "m_settings"), "m_blendOutTime", 0.3)? } else { 0.3 };
@@ -117,7 +118,7 @@ fn parse_clip_tracks(text: &str, animated: bool) -> Result<(MotionClip, HashMap<
     let infos: Vec<_> = items(child(edit, "m_groupsInfo")).collect();
     let mut groups = Vec::new();
     let mut animations = HashMap::new();
-    let mut motion_groups = std::collections::HashSet::new();
+    let mut motion_groups = hashbrown::HashSet::new();
     for wrapper in items(child(scene, "m_groups")) {
         let group = object(wrapper);
         if atom(group, "m_isDisabled") == Some("true") {

@@ -1,3 +1,4 @@
+use hashbrown::{HashSet};
 use dishonored2_rust::archive;
 #[allow(dead_code)]
 use dishonored2_rust::entities;
@@ -5,7 +6,7 @@ use dishonored2_rust::material;
 use dishonored2_rust::material_surface;
 use dishonored2_rust::texture;
 use dishonored2_rust::world_mesh;
-use std::collections::{BTreeMap, HashSet};
+use std::collections::{BTreeMap};
 use std::error::Error;
 use std::fs;
 

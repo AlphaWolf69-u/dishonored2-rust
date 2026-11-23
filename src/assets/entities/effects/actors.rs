@@ -7,7 +7,7 @@ use crate::{
         Document, Value,
     },
 };
-use std::collections::HashMap;
+use hashbrown::HashMap;
 
 #[derive(Clone)]
 pub struct ActorDefinition {

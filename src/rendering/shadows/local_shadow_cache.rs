@@ -70,7 +70,7 @@ impl LocalShadowCache {
     }
     ///32cea0 publishes this bit only for the allocation that actually received
     ///static model draws. A completed older allocation cannot mark its reuse.
-    pub fn acknowledge_models(&mut self, allocations: &std::collections::HashMap<u32, bool>) {
+    pub fn acknowledge_models(&mut self, allocations: &hashbrown::HashMap<u32, bool>) {
         for entries in &mut self.banks {
             for entry in entries.values_mut() {
                 if let Some(&contains_models) = allocations.get(&entry.allocation.id) {

@@ -463,7 +463,7 @@ impl MaterialWork {
             .collect();
         let expected = world_meshes.len();
         let mut surfaces = Vec::new();
-        let mut world_images = std::collections::HashMap::new();
+        let mut world_images = hashbrown::HashMap::new();
         let mut dynamic_materials = HashSet::new();
         let mut alpha_routes = super::particle_surface::AlphaRoutes::new();
         let mut dependencies: HashMap<MaterialKey, HashSet<MaterialConsumer>> =
@@ -943,7 +943,7 @@ impl MaterialBinding {
 }
 
 fn refresh_images(world: &mut World, state: &RuntimeMaterialCoordinator) {
-    let mut surfaces = std::collections::HashMap::new();
+    let mut surfaces = hashbrown::HashMap::new();
     let mut images = Vec::new();
     for ((_, material), surface) in &state.surfaces {
         surfaces

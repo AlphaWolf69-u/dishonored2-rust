@@ -10,7 +10,7 @@
 //! share this sampler; versus retains its separate input producer.
 use crate::edge_animation::{slerp, EdgeAnimation};
 use crate::edge_skeleton::JointRestPose;
-use std::collections::HashMap;
+use hashbrown::HashMap;
 
 /// A sampled pose with its per-joint weights (0..255).
 #[derive(Clone, Debug, PartialEq)]

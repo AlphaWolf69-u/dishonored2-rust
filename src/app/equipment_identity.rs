@@ -2,12 +2,13 @@
 //! 619380 marks player equipment +d4 bit3 before 8aecc0/657ae0 registration;
 //! 44dd00/62b240 spawn the ammo child normally, then set bit4 and bind it.
 //! Model leases/fences remain with PlayerArms, not with this identity table.
+use hashbrown::{HashMap};
 use crate::gameplay::{
     component_state::types::ComponentTypes,
     entity_lifetime::{EntityId, LiveEntities, Stage},
 };
 use bevy::prelude::*;
-use std::{collections::HashMap, sync::Arc};
+use std::{collections::{}, sync::Arc};
 
 #[derive(Clone, Hash, PartialEq, Eq)]
 enum Role { Equipment, Attachment, Arm }

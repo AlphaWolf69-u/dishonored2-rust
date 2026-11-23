@@ -1,7 +1,7 @@
 //! Authored hinge motor bindings. Positions and basis vectors remain Z-up.
 use super::components::{atom, component_fields, overlay};
 use super::{field, scope, vector, Document};
-use std::collections::HashMap;
+use hashbrown::HashMap;
 pub mod recipes;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

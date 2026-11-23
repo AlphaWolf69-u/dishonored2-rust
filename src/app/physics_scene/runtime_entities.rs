@@ -467,7 +467,7 @@ impl PhysicsScene {
         }
         self.shared_indices
             .try_reserve(1)
-            .map_err(|error| format!("runtime actor identities: {error}"))?;
+            .map_err(|error| format!("runtime actor identities: {error:?}"))?;
         let tag = self.types.intern_name(Some(b"MAIN"))?;
         let id = if let Some(name) = authored_name {
             live.allocate_managed(name, class, None, flags, tag)?

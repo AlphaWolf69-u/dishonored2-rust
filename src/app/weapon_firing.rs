@@ -1,5 +1,6 @@
 //! Real ranged callbacks: prepared entity birth, source aiming and retained
 //! equipment children. This is the single consumer of the weapon queue.
+use hashbrown::{HashMap};
 use crate::{
     assets::projectiles::Prepared,
     gameplay::{
@@ -23,7 +24,7 @@ use crate::{
 };
 use bevy::{camera::CameraProjection, prelude::*};
 use std::{
-    collections::{HashMap, VecDeque},
+    collections::{VecDeque},
     sync::Arc,
 };
 mod owned;

@@ -311,7 +311,7 @@ pub(crate) fn release_marker(catalog: &Catalog, marker: u8) {
             .chain(owner.characters.live_values())
             .chain(owner.voices.live_values())
             .flat_map(|definition| definition.source_paths.clone())
-            .collect::<std::collections::HashSet<_>>();
+            .collect::<hashbrown::HashSet<_>>();
         for kind in ["speechBarks", "speechCharacter", "speechVoice"] {
             let registry = owner.registry(kind);
             crate::loading::retain_catalog_kind(catalog.identity(), kind, |path| {

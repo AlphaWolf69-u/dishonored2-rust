@@ -1,5 +1,6 @@
 //! Main-thread consumers of the source FX manager gameplay-event FIFO.
 //! Canonical entity/explosion owners retain preparation and spawned lifetimes.
+use hashbrown::{HashMap};
 use crate::{
     assets::{explosions::Declaration, runtime_entity::Definition},
     gameplay::effects::gameplay::Request,
@@ -10,7 +11,7 @@ use crate::{
 };
 use bevy::prelude::*;
 use std::{
-    collections::HashMap,
+    collections::{},
     sync::{Arc, Weak, atomic::Ordering},
 };
 enum Source {

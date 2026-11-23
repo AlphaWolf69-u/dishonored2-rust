@@ -4,7 +4,7 @@ use super::{
     event_graph::{parse_node, Node},
     field, scope, Document, Value,
 };
-use std::collections::HashMap;
+use hashbrown::HashMap;
 pub mod declarations;
 pub mod actors;
 
@@ -155,8 +155,8 @@ pub(crate) fn load_with_entities(document: &Document,
 ///6cb0d0 resolves the actual entity header before its program variable. Only
 ///literal source-qualified names are demands; unknown runtime values cannot
 ///create a stand-in actor or a name-only program alias.
-pub(crate) fn named_actor_targets<'a>(graphs:impl IntoIterator<Item=&'a FxGraph>)->std::collections::HashSet<String>{
-    let mut targets=std::collections::HashSet::new();
+pub(crate) fn named_actor_targets<'a>(graphs:impl IntoIterator<Item=&'a FxGraph>)->hashbrown::HashSet<String>{
+    let mut targets=hashbrown::HashSet::new();
     for node in graphs.into_iter().flat_map(|graph|&graph.nodes){
         if !matches!(node.class.as_str(),"arkKisculeNodeNamedVariableBool"|"arkKisculeNodeNamedVariableInt"|
             "arkKisculeNodeNamedVariableFloat"|"arkKisculeNodeNamedVariableVec3"|"arkKisculeNodeNamedVariableEntityReference"){continue;}

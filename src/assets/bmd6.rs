@@ -142,7 +142,7 @@ fn resolve_mesh_with(
 ) -> Result<String, String> {
     let mut declaration =
         declaration_path(compiled_guess).ok_or("not a compiled MD6 model path")?;
-    let mut visited = std::collections::HashSet::new();
+    let mut visited = hashbrown::HashSet::new();
     // 1c9630 admits the actual inherited declaration; cycle rejection below
     // protects the host traversal without truncating a valid parent chain.
     loop {
@@ -206,7 +206,7 @@ pub(crate) fn resolve_skeleton_binding_tokens(
     mut read: impl FnMut(&str) -> Result<Option<std::sync::Arc<[String]>>, String>,
 ) -> Result<Option<SkeletonBinding>, String> {
     let mut path = declaration_path(compiled_guess).ok_or("not a compiled MD6 model path")?;
-    let mut visited = std::collections::HashSet::new();
+    let mut visited = hashbrown::HashSet::new();
     let mut skeleton = None;
     let mut offset = None;
     let mut ragdoll = None;
@@ -724,8 +724,8 @@ impl SkinModel {
 pub(crate) struct ModelSources {
     catalog: u64,
     share: bool,
-    models: std::collections::HashMap<String, std::sync::Arc<ModelInfo>>,
-    paths: std::collections::HashMap<String, String>,
+    models: hashbrown::HashMap<String, std::sync::Arc<ModelInfo>>,
+    paths: hashbrown::HashMap<String, String>,
 }
 impl ModelSources {
     pub(crate) fn new(catalog: &crate::archive::Catalog) -> Self {

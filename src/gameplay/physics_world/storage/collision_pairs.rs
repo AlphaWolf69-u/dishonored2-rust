@@ -1,9 +1,10 @@
 //! arkCollisionFilter's actual body-pair ignores (093b00) and the admitted
 //! component userdata virtuals consumed by093a40. No shape/entity-equality
 //! shortcut substitutes for an authored self-collision matrix.
+use hashbrown::{HashMap};
 use crate::{assets::physworld::source::ShapeSource, gameplay::{collision_body::CollisionBody,
     collision_user_data::CollisionUserData, component_state::entity::ComponentHandle}};
-use std::{collections::HashMap, sync::Arc};
+use std::{collections::{}, sync::Arc};
 
 #[derive(Default)]
 pub(crate) struct CollisionPairs {
@@ -81,7 +82,7 @@ impl CollisionPairs {
         if bodies.len() == 1 { self.retire_body(bodies[0]); return; }
         //One actual destruction batch, after its callback acknowledgement and
         //before any generation is recycled. No retained reverse-owner cache.
-        let retired: std::collections::HashSet<_> = bodies.iter().copied().collect();
+        let retired: hashbrown::HashSet<_> = bodies.iter().copied().collect();
         self.ignored.retain(|pair, _| !pair.iter().any(|body| retired.contains(body)));
     }
 }

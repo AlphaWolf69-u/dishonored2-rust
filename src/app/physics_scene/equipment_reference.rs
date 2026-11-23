@@ -83,7 +83,7 @@ impl PhysicsScene {
             }
             self.shared_indices
                 .try_reserve(1)
-                .map_err(|e| format!("equipment identity projection: {e}"))?;
+                .map_err(|e| format!("equipment identity projection: {e:?}"))?;
             let owner = PhysicsEntity {
                 retired: false,
                 external: true,

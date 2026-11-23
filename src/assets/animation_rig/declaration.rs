@@ -1,9 +1,10 @@
 //! Registered idDeclMD6 identities and their immutable declaration metadata.
 //! A record can exist before its declaration is loaded; looking up an absent
 //! record never admits it or reads the archive.
+use hashbrown::{HashMap};
 use super::animset;
 use crate::assets::archive::Catalog;
-use std::{borrow::Cow, cell::RefCell, collections::HashMap, sync::{Arc, Mutex, Weak, atomic::{AtomicU8, Ordering}}};
+use std::{borrow::Cow, cell::RefCell, collections::{}, sync::{Arc, Mutex, Weak, atomic::{AtomicU8, Ordering}}};
 
 pub(crate) struct Declaration {
     pub path: Arc<str>,
@@ -345,7 +346,7 @@ pub(crate) fn register(catalog: &Catalog, path: &str, scope: LoadContext) -> Res
         return Ok(Lease { path: stored.clone(), record: record.clone() });
     }
     let _tag = cfg!(feature = "debug_allocations").then(|| crate::platform::allocation_tags::tag("md6-declaration-registry"));
-    registry.records.try_reserve(1).map_err(|error| format!("MD6 record registry: {error}"))?;
+    registry.records.try_reserve(1).map_err(|error| format!("MD6 record registry: {error:?}"))?;
     registry.order.try_reserve(1).map_err(|error| format!("MD6 record order: {error}"))?;
     let path: Arc<str> = path.as_ref().into();
     let record = Arc::new(Record { scope: AtomicU8::new(scope as u8), value: Mutex::new(Snapshot::default()) });

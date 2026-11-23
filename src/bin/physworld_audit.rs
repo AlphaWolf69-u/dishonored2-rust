@@ -501,7 +501,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     if start.is_some() {
         println!("Compressed meshes near spawn (<5m AABB): {compressed_near}");
     }
-    let compressed_bounds: std::collections::HashMap<usize, ([f32; 3], [f32; 3])> = collision
+    let compressed_bounds: hashbrown::HashMap<usize, ([f32; 3], [f32; 3])> = collision
         .compressed
         .iter()
         .map(|shape| {
@@ -556,12 +556,12 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     if !verbose {
         return Ok(());
     }
-    let reached_convex: std::collections::HashSet<_> = collision
+    let reached_convex: hashbrown::HashSet<_> = collision
         .convex
         .iter()
         .map(|shape| shape.source_shape_item)
         .collect();
-    let reached_mesh: std::collections::HashSet<_> = collision
+    let reached_mesh: hashbrown::HashSet<_> = collision
         .compressed
         .iter()
         .map(|shape| shape.source_shape_item)
@@ -586,12 +586,12 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         };
         let missing: Vec<_> = all
             .iter()
-            .filter(|index| !reached.contains(index))
+            .filter(|index| !reached.contains(*index))
             .take(20)
             .collect();
         println!(
             "Shape reachability {name}: {}/{} unique reached; first missing {missing:?}",
-            all.iter().filter(|index| reached.contains(index)).count(),
+            all.iter().filter(|index| reached.contains(*index)).count(),
             all.len()
         );
     }

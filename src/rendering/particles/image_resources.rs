@@ -1,7 +1,8 @@
 //! Level acquisition of particle images. Image registry 1400607f0/14005feb0
 //! shares a resource independently of its material and render state.
+use hashbrown::{HashMap};
 use crate::{archive::Catalog, texture::BimageInfo};
-use std::{collections::HashMap, sync::{Arc, Mutex, Weak}};
+use std::{collections::{}, sync::{Arc, Mutex, Weak}};
 
 /// Stable image identity survives retirement of its one-shot upload bytes.
 /// Host: queue upload copies compiled bytes; material/pass rebuilds reuse GPU
@@ -84,7 +85,7 @@ impl ParticleImages {
 
     pub fn report_scene_overlap(&self, paths: &[String]) {
         if std::env::var("DH2_DEBUG_LOAD_TIMING").as_deref() != Ok("1") { return; }
-        let paths: std::collections::HashSet<_> = paths.iter().map(String::as_str).collect();
+        let paths: hashbrown::HashSet<_> = paths.iter().map(String::as_str).collect();
         let overlap: Vec<_> = self.images.iter().filter(|(path, _)| paths.contains(path.as_ref()))
             .filter_map(|(_, image)| image.upgrade()).collect();
         eprintln!("MEMORY particle/scene images: particle_2d={} particle_3d={} shared_paths={} shared_payload_bytes={}",

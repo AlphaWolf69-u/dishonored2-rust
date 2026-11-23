@@ -1,7 +1,8 @@
 //! Shared declaration-text acquisition for physics, contact FX and sound.
 //! Session init/common and map-only snapshots retain distinct lifetimes.
+use hashbrown::{HashMap};
 use crate::assets::archive::Catalog;
-use std::{borrow::Cow, collections::HashMap, sync::Arc};
+use std::{borrow::Cow, collections::{}, sync::Arc};
 
 // Archive source buffers reserve an extra byte for oversized-stream detection.
 // The native lexer rules remain in entities::declaration_text (140135f70).

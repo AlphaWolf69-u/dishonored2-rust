@@ -61,7 +61,7 @@ pub(super) struct ParticleSurfaceShadow {
 #[derive(Component)]
 pub(super) struct ParticleSurfaceAlpha(pub Arc<crate::rendering::bevy_backend::alpha_depth_scene::AlphaSurface>);
 
-pub(super) type AlphaRoutes = std::collections::HashMap<AssetId<super::ProbeMaterial>,
+pub(super) type AlphaRoutes = hashbrown::HashMap<AssetId<super::ProbeMaterial>,
     (Arc<crate::rendering::bevy_backend::alpha_depth_scene::AlphaSurface>, Vec4)>;
 
 /// Game-local positions of a sprite grid (Some(level)) or a PMODEL surface,

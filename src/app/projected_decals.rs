@@ -1,4 +1,5 @@
 //! Prepare FX decal bindings with the ordinary material and geometry owners.
+use hashbrown::{HashMap};
 use super::{
     MaterialHandle, MaterialResolver, RenderInstance, RenderModelSurface, SceneRenderQueue,
     ShadowMaterials,
@@ -11,7 +12,7 @@ use bevy::{
     render::{sync_world::MainEntity, Extract, ExtractSchedule, RenderApp},
 };
 use std::{
-    collections::HashMap,
+    collections::{},
     sync::Arc,
 };
 
@@ -300,7 +301,7 @@ pub(super) fn publish_runtime(
             }
             scene.receiver_range_ends = ends;
     }
-    let wanted: std::collections::HashSet<_> = request.prepared.iter().map(|item| (item.name.clone(), item.world)).collect();
+    let wanted: hashbrown::HashSet<_> = request.prepared.iter().map(|item| (item.name.clone(), item.world)).collect();
     let obsolete: Vec<_> = state.owned.iter().filter(|(key, current)| {
         layouts_changed || !wanted.contains(*key) || request.prepared.iter().find(|item| item.name == key.0 && item.world == key.1)
             .is_some_and(|item| item.handle.id() != current._prepared.handle.id()

@@ -210,7 +210,7 @@ fn main() -> Result<(), String> {
     if args.iter().any(|a| a == "--external-names") {
         // Names used by property ops that no trait of this ABC declares.
         use swf::avm2::types::Trait;
-        let mut declared = std::collections::HashSet::new();
+        let mut declared = hashbrown::HashSet::new();
         let mut add = |traits: &[Trait]| {
             for t in traits {
                 if let Some(Multiname::QName { name, .. }) = abc.constant_pool.multinames.get(t.name.0 as usize - 1) {

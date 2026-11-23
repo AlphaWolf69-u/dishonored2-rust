@@ -246,7 +246,7 @@ pub(super) struct CameraGpu {
     /// 14031d7e0's occlusion query pass for this view.
     occlusion_queries: Option<super::occlusion_query_pass::OcclusionQueryPass>,
     particle_images: super::particle_images::ParticleImagesGpu,
-    particle_programs: std::collections::HashMap<(bevy::render::render_resource::TextureFormat, bevy::render::render_resource::TextureFormat), std::sync::Arc<super::particle_pass::ParticlePrograms>>,
+    particle_programs: hashbrown::HashMap<(bevy::render::render_resource::TextureFormat, bevy::render::render_resource::TextureFormat), std::sync::Arc<super::particle_pass::ParticlePrograms>>,
 }
 pub(super) struct ParticlePublicationFrame {
     pub camera: Entity,

@@ -1,6 +1,7 @@
 //! bevy_backend: one device/window for engine bootstrap, map acquisition and play.
 //! The early image draw follows 140369120; map acquisition is a distinct
 //! phase (140062ce0), and readiness comes from the resource owners' gates.
+use hashbrown::{HashMap, HashSet};
 use crate::assets::{archive::Catalog, level::LevelResources};
 use bevy::{
     ecs::{
@@ -10,7 +11,7 @@ use bevy::{
     prelude::*,
 };
 use std::{
-    collections::{HashMap, HashSet, VecDeque},
+    collections::{VecDeque},
     path::PathBuf,
     sync::{Arc, Mutex, mpsc},
 };

@@ -1,5 +1,6 @@
 //! Generic19f710/31da70 screen-quad material submission. Images are borrowed
 //! from the same ParticleImagesGpu residency owner as other FX programs.
+use hashbrown::{HashMap};
 use crate::{
     assets::fx::screen_quad::ScreenQuadStage,
     rendering::screen_quad::{Program, ScreenQuadMaterial},
@@ -12,7 +13,7 @@ use bevy::{
     },
 };
 use std::{
-    collections::HashMap,
+    collections::{},
     sync::{Arc, Weak},
 };
 type Frame = crate::gameplay::effects::screen_quad::Frame;

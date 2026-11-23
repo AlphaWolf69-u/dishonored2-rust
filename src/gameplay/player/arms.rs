@@ -50,7 +50,7 @@ pub struct Arm {
     pub skeleton: ArmSkeleton,
     pub animations: Vec<EdgeAnimation>,
     /// Stable indices in this arm's bank, retained for demanded acquisition.
-    pub animation_aliases: std::collections::HashMap<String, usize>,
+    pub animation_aliases: hashbrown::HashMap<String, usize>,
     pub loco: LocoNode,
     pub additives: AnimBasicNode,
     pub grapple: super::animation::PausedAdditives,
@@ -59,8 +59,8 @@ pub struct Arm {
     /// +0x2b0 m_speedInterpolation.
     speed_interpolation: f32,
     equipment: String,
-    equipment_stances: std::collections::HashMap<String, std::collections::HashMap<String, String>>,
-    equipment_jump_items: std::collections::HashMap<String, [Option<usize>; 6]>,
+    equipment_stances: hashbrown::HashMap<String, hashbrown::HashMap<String, String>>,
+    equipment_jump_items: hashbrown::HashMap<String, [Option<usize>; 6]>,
 }
 
 impl Arm {
@@ -110,7 +110,7 @@ impl Arm {
     /// scene preparation can append clips while this demand is in flight;
     /// refusing that stale result protects every live scene's indices.
     pub fn append_equipment(&mut self, base: usize, prepared: PreparedEquipment,
-        animations: Vec<EdgeAnimation>, aliases: std::collections::HashMap<String, usize>) -> Result<(), String> {
+        animations: Vec<EdgeAnimation>, aliases: hashbrown::HashMap<String, usize>) -> Result<(), String> {
         if self.animations.len() != base { return Err("arm clip bank changed during equipment preparation".into()); }
         if aliases.values().any(|index| *index >= animations.len()) { return Err("equipment worker returned an invalid clip index".into()); }
         self.animations.extend(animations);
@@ -182,7 +182,7 @@ pub struct PreparedEquipment {
     pub(crate) animation_sounds: super::midnight::AnimationSoundBank,
     name: String,
     data: super::animation::LocoData,
-    stances: std::collections::HashMap<String, String>,
+    stances: hashbrown::HashMap<String, String>,
     jump_items: [Option<usize>; 6],
 }
 impl PreparedEquipment {
@@ -240,7 +240,7 @@ impl EquipmentDefinition {
 /// host; existing clips continue animating without copying their payload.
 pub fn prepare_equipment(
     clips: &mut crate::assets::animation_rig::Clips<'_>,
-    existing: &std::collections::HashMap<String, usize>,
+    existing: &hashbrown::HashMap<String, usize>,
     base: usize,
     definition: &EquipmentDefinition,
     additive_items: &[super::animation::AnimBasicItem],
@@ -258,7 +258,7 @@ pub fn prepare_equipment(
         };
         let mut data = LocoData::default();
         data.idle_blend = definition.idle_blend;
-        let mut stances = std::collections::HashMap::new();
+        let mut stances = hashbrown::HashMap::new();
         for stance in &definition.stances {
             check()?;
             let key = equip_key(&stance.name, &definition.name);

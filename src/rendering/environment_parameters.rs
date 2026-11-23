@@ -1,12 +1,13 @@
 //! Immutable typed environment inputs resolved before gameplay. No archive reads or
 //! declaration parsing are needed when camera-area tracks evaluate a frame.
+use hashbrown::{HashMap};
 use crate::assets::{
     archive::Catalog,
     entities::EnvironmentRenderParameters,
     environment::{ParameterReader, ParameterSource},
 };
 use bevy_math::Vec4;
-use std::{cell::RefCell, collections::HashMap};
+use std::{cell::RefCell, collections::{}};
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum EnvironmentValue {

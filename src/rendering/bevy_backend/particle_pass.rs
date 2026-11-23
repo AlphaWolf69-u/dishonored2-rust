@@ -1,5 +1,6 @@
 //! Instanced particle colour submission. The scene owner supplies effective
 //! draw state, clipping, selected volume fog and current view resources.
+use hashbrown::{HashMap};
 use super::fog_objects::FogObjectParameters;
 use crate::rendering::particles::{
     geometry::SpriteGrid, material::ParticleMaterial, ParticleInstance,
@@ -12,7 +13,7 @@ use bevy::{
         storage::ShaderBuffer,
     },
 };
-use std::{collections::HashMap, sync::Arc};
+use std::{collections::{}, sync::Arc};
 mod transparency;
 
 /// The existing installed-material sampler image, shared with ordinary surfaces.
@@ -1554,7 +1555,7 @@ impl ParticlePass {
         device: &RenderDevice,
         queue: &RenderQueue,
         materials: impl Iterator<Item = &'a Arc<ParticleMaterial>>,
-        strips: &std::collections::HashSet<String>,
+        strips: &hashbrown::HashSet<String>,
         cvars: &crate::platform::cvars::CVars,
         surface_sampler: &Sampler,
         max_created: Option<usize>,

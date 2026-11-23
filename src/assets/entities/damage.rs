@@ -2,7 +2,7 @@
 //! attached to their actual owning entity; no collider implies health.
 use super::{components::{entry_class, entry_fields, scheduling}, field, scope, Document};
 use crate::gameplay::{component_state::declaration::DeclarationScheduling, damage::Receiver};
-use std::collections::HashMap;
+use hashbrown::HashMap;
 
 pub struct HealthBinding {
     pub entity_id: String,

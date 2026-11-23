@@ -123,8 +123,8 @@ impl PhysicsScene {
                         burning_midnights.iter().map(|path| path.to_string()).collect::<Vec<_>>(),
                     ))
                 {
-                    std::collections::hash_map::Entry::Occupied(entry) => Arc::clone(entry.get()),
-                    std::collections::hash_map::Entry::Vacant(entry) => Arc::clone(
+                    hashbrown::hash_map::Entry::Occupied(entry) => Arc::clone(entry.get()),
+                    hashbrown::hash_map::Entry::Vacant(entry) => Arc::clone(
                         entry.insert(Arc::new(Definition {
                             death: death
                                 .map(|name| {

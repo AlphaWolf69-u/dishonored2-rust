@@ -778,7 +778,7 @@ pub(super) fn effect_definition(object: &[u8], shared: bool) -> io::Result<Effec
     Ok(EffectDefinition { id, shared, plugin, parameters, media, curves, values })
 }
 
-pub(super) fn global_parameters(bytes: &[u8]) -> io::Result<(f32, std::collections::HashMap<u32, f32>, Vec<StateGroup>)> {
+pub(super) fn global_parameters(bytes: &[u8]) -> io::Result<(f32, hashbrown::HashMap<u32, f32>, Vec<StateGroup>)> {
     let mut reader = Reader { bytes, offset: 0 };
     let threshold = reader.f32()?;
     reader.u16()?; // Voice limit.
@@ -801,7 +801,7 @@ pub(super) fn global_parameters(bytes: &[u8]) -> io::Result<(f32, std::collectio
         reader.records(points, 12)?;
     }
     let count = reader.u32()?;
-    let mut parameters = std::collections::HashMap::new();
+    let mut parameters = hashbrown::HashMap::new();
     for _ in 0..count {
         let id = reader.u32()?;
         parameters.insert(id, reader.f32()?);
@@ -898,7 +898,7 @@ pub(super) fn switch_playback(object: &[u8], feedback: bool) -> io::Result<Switc
         let value = reader.u32()?;
         let count = reader.u32()?;
         let mut children = Vec::new();
-        let mut seen = std::collections::HashSet::new();
+        let mut seen = hashbrown::HashSet::new();
         for _ in 0..count {
             let child = reader.u32()?;
             if !seen.insert(child) { return Err(invalid("duplicate Wwise switch case child")); }

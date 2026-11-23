@@ -1,7 +1,8 @@
 //! Container readers live with the catalogue (14006a680 / 14006a310).
 //! Host: exclusive leased cursors preserve parallel resource acquisition.
+use hashbrown::{HashMap};
 use super::*;
-use std::{collections::HashMap, ops::{Deref, DerefMut}, sync::Mutex};
+use std::{collections::{}, ops::{Deref, DerefMut}, sync::Mutex};
 
 type Key = (u8, u16);
 

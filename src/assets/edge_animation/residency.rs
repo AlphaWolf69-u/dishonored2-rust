@@ -2,9 +2,10 @@
 //! 0607f0 creates/loads; 05feb0 only resolves an existing record.
 //! 24adf0 owns the installed sample blob. The installed 05fde0 static
 //! registration roster contains no animation-class references.
+use hashbrown::{HashMap};
 use super::{AnimationData, EdgeAnimation};
 use crate::assets::{archive::Catalog, map_resources::{self, Resource}};
-use std::{borrow::Cow, collections::HashMap, sync::{Arc, Mutex, OnceLock, Weak, atomic::{AtomicU8, Ordering}}};
+use std::{borrow::Cow, collections::{}, sync::{Arc, Mutex, OnceLock, Weak, atomic::{AtomicU8, Ordering}}};
 
 #[derive(Default)]
 struct Snapshot {

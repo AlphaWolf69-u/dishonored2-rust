@@ -3,7 +3,7 @@ use super::name::{Pools, QName};
 use super::object::{Binding, Class, Method, MethodKind, Slot, Traits};
 use super::value::Value;
 use std::cell::RefCell;
-use std::collections::HashMap;
+use hashbrown::HashMap;
 use std::rc::Rc;
 use swf::avm2::read::Reader;
 use swf::avm2::types::{AbcFile, DefaultValue, Op, Trait, TraitKind};

@@ -1,8 +1,9 @@
 //! Authored bus ducking (14111efc0/141120b80/1411210f0). Activity is the
 //! source bus's first/last playing voice, independently of audio amplitude.
+use hashbrown::{HashMap};
 use super::mix::{interpolate, ln, power10, Mixer};
 use crate::assets::wwise::BusDuck;
-use std::{cmp::Reverse, collections::{BinaryHeap, HashMap}};
+use std::{cmp::Reverse, collections::{BinaryHeap}};
 
 const FRAMES: u32 = 1024; // 142427c30
 const RATE: u32 = 48000; // 142427c24

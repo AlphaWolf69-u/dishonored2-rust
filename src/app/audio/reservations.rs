@@ -3,10 +3,11 @@
 //! sources; 141160cc0 releases a file source and its stream state. Readiness
 //! therefore includes decoded resident media and streaming headers/prefetch,
 //! never an eager acquisition of every possible branch of a streamed graph.
+use hashbrown::{HashMap};
 use super::{DecodeClient, SoundDecodeQueue, WwiseRegistry};
 use crate::assets::wwise::SoundEventDeclaration;
 use bevy::prelude::*;
-use std::{collections::HashMap, sync::Arc};
+use std::{collections::{}, sync::Arc};
 
 struct Scope {
     generation: u64,

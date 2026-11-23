@@ -1,9 +1,10 @@
 //!79dc40's host handoff. Receipts retain the actual graph generation/node;
 //!entity outputs retain managed generations rather than reusable names.
+use hashbrown::{HashSet};
 use crate::gameplay::{
     entity_lifetime::EntityId, event_graph::EntityReference, reference_frame::ReferenceFrame,
 };
-use std::{collections::HashSet, sync::Mutex};
+use std::{collections::{}, sync::Mutex};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct Receipt {

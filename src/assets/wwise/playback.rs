@@ -1,9 +1,10 @@
 //! Loaded actor, action and event registries (1410d64e0 / 1410f5a80).
 //! References are global; media keeps the bank that owns its source object.
+use hashbrown::{HashMap, HashSet};
 use super::{bank, bank_chunks, bank_feedback, bank_objects, invalid, invalid_owned, BankMediaIndex,
     media_from_sound, read_u32_slice, MediaProperties, MediaVariant, PlaybackCommand,
     PlaybackContainer, PlaybackNode, PlaybackSwitch, MediaBytes};
-use std::{borrow::Cow, collections::{HashMap, HashSet}, io, ops::Range,
+use std::{borrow::Cow, collections::{}, io, ops::Range,
     sync::{Arc, Mutex, OnceLock, Weak, atomic::{AtomicU64, Ordering}}};
 mod music;
 
@@ -212,6 +213,7 @@ impl<'a> PlaybackBanks<'a> {
         let media_index = range(b"DIDX");
         let media_data = range(b"DATA");
         let media_index_ordered = media_index.as_ref().is_some_and(|range| BankMediaIndex::ordered(&bytes[range.clone()]));
+        drop(chunks);
         self.banks.push(LoadedBank { bytes, feedback, media_index, media_data, media_index_ordered });
         for (id, state) in states { self.states.entry(id).or_insert(state); }
         for (id, object) in records {
@@ -510,8 +512,8 @@ impl<'a> PlaybackBanks<'a> {
             // All references to a loaded Sound share its resident source
             // (1410f1910 / 141122400). Cases must not duplicate WEM storage.
             let source = match sources.entry(id) {
-                std::collections::hash_map::Entry::Occupied(entry) => entry.get().clone(),
-                std::collections::hash_map::Entry::Vacant(entry) => {
+                hashbrown::hash_map::Entry::Occupied(entry) => entry.get().clone(),
+                hashbrown::hash_map::Entry::Vacant(entry) => {
                     let bank = &self.banks[object.bank];
                     let (index, data) = bank.media_sections()?;
                     let index = index.map(|bytes| BankMediaIndex { bytes, ordered: bank.media_index_ordered });

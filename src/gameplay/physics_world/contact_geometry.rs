@@ -40,7 +40,7 @@ use crate::{
         },
     },
 };
-use std::collections::HashMap;
+use hashbrown::HashMap;
 
 #[derive(Clone, Copy)]
 struct Leaf<'a> {

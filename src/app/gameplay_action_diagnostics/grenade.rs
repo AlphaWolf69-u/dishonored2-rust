@@ -1,11 +1,12 @@
 //! Opt-in real-input grenade hold→world gauge ACK→throw→Sphere→explosion.
 //! No inventory, source, target, time, body or renderer state is substituted.
+use hashbrown::{HashSet};
 use super::super as app;
 use super::{Input, input_for, player, send};
 use crate::gameplay::entity_lifetime::{EntityId, LiveEntities};
 use bevy::prelude::*;
 use std::{
-    collections::HashSet,
+    collections::{},
     time::{Duration, Instant},
 };
 

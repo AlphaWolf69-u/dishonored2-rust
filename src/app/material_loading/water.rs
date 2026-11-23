@@ -312,7 +312,7 @@ pub(super) fn colour_sources(
 
 struct ParameterCache<'a> {
     material: &'a str,
-    scopes: std::collections::HashMap<String, ColourParameters>,
+    scopes: hashbrown::HashMap<String, ColourParameters>,
 }
 impl<'a> ParameterCache<'a> {
     fn new(material: &'a str) -> Self { Self { material, scopes: Default::default() } }

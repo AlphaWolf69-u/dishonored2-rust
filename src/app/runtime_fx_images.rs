@@ -1,6 +1,7 @@
 //! Runtime particle-image leases using the scene's existing streaming slots.
+use hashbrown::{HashMap};
 use bevy::prelude::*;
-use std::{collections::HashMap, sync::{Arc, Weak, atomic::Ordering}};
+use std::{collections::{}, sync::{Arc, Weak, atomic::Ordering}};
 use crate::rendering::{bevy_backend::particle_images::SceneParticleImages, particles::image_resources::ParticleImage};
 
 struct Slot {
@@ -56,7 +57,7 @@ pub(super) struct RuntimeFxImages {
     first_owned_slot: Option<usize>,
     seen_revision: Option<u64>,
     seen_world_revision: Option<u64>,
-    world_entries: std::collections::HashSet<String>,
+    world_entries: hashbrown::HashSet<String>,
     pub(super) requested: Vec<usize>,
     pub(super) failure: Option<(u64, String)>,
 }

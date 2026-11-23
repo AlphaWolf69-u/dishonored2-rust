@@ -1,5 +1,6 @@
 //! Canonical per-view environment FX projection and88e220 publication. Source
 //! acquisition, timing and pool admission remain with their original owners.
+use hashbrown::{HashMap};
 use crate::{
     rendering::{
         bevy_backend::{
@@ -17,7 +18,7 @@ use bevy::{
     tasks::{block_on, futures_lite::future::poll_once, IoTaskPool, Task},
 };
 use std::{
-    collections::HashMap,
+    collections::{},
     sync::{
         atomic::{AtomicBool, Ordering},
         Arc, Mutex, Weak,

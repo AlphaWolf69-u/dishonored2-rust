@@ -3,7 +3,7 @@
 use super::{MediaProperties, MediaVariant, SourceTransition, DestinationTransition, TransitionSegment,
     CurvePoint};
 use crate::gameplay::sound::{music_clip::Clip, music::timing::{Meter, Segment}};
-use std::collections::HashMap;
+use hashbrown::HashMap;
 
 #[derive(Clone, Debug)]
 pub struct MusicRule {

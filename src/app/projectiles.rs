@@ -46,11 +46,11 @@ pub(super) struct Projectiles {
     /// Per-frame membership for the ordered flight batch. The batch vector
     /// remains the source of iteration order, while this set avoids rescanning
     /// it once for every already-delivering projectile.
-    batch_ids: std::collections::HashSet<EntityId>,
-    deliveries: std::collections::HashMap<EntityId, Delivery>,
+    batch_ids: hashbrown::HashSet<EntityId>,
+    deliveries: hashbrown::HashMap<EntityId, Delivery>,
     hull: Vec<[f32; 4]>,
-    trails: std::collections::HashMap<EntityId, Trail>,
-    impacts: std::collections::HashMap<EntityId, Trail>,
+    trails: hashbrown::HashMap<EntityId, Trail>,
+    impacts: hashbrown::HashMap<EntityId, Trail>,
     completed: Vec<EntityId>,
     trail_tails: Vec<(EntityId, Trail)>,
     // Generic contact sounds may acknowledge their source after impact. Keep

@@ -615,6 +615,22 @@ pub(super) struct ParallelWorldDraws {
     uploads: Vec<Vec<super::shadow_preparation::WorldShadowUpload>>,
     static_uploads: Vec<Vec<super::shadow_preparation::WorldShadowUpload>>,
     last_error: Option<String>,
+    buffer_writes: Option<crate::rendering::bevy_backend::asset_preparation::AssetWrites<ShaderBuffer>>,
+}
+
+/// Applies the shader-buffer writes staged by the world and local shadow draw
+/// preparations (bevy_backend: see `DeferredAssets`).
+pub(super) fn commit_shadow_buffer_writes(
+    mut world: ResMut<ParallelWorldDraws>,
+    mut local: ResMut<super::local_shadow_updates::LocalShadowDraws>,
+    mut buffers: ResMut<Assets<ShaderBuffer>>,
+) {
+    if let Some(writes) = world.buffer_writes.take() {
+        writes.publish(&mut buffers);
+    }
+    if let Some(writes) = local.buffer_writes.take() {
+        writes.publish(&mut buffers);
+    }
 }
 
 #[derive(Resource, Default)]
@@ -1519,10 +1535,10 @@ pub(super) fn prepare_parallel_world_draws(
     images: Res<Assets<Image>>,
     queue: Res<SceneRenderQueue>,
     mut commands: Commands,
-    mut buffers: ResMut<Assets<ShaderBuffer>>,
+    live_buffers: Res<Assets<ShaderBuffer>>,
     mut draws: ResMut<ParallelWorldDraws>,
     profile: Option<Res<frame_profile::CpuFrameProfile>>,
-    mut matrix_bank: ResMut<super::world_instances::WorldMatrices>,
+    matrix_bank: Res<super::world_instances::WorldMatrices>,
 ) {
     let _span = profile.as_deref().map(|p| p.measure(22));
     draws.current = None;
@@ -1530,6 +1546,9 @@ pub(super) fn prepare_parallel_world_draws(
         return;
     };
     let mut shadow_textures = super::scene_queue::ShadowTextureRequests::new(&queue);
+    // bevy_backend: buffer writes are staged and committed by
+    // commit_shadow_buffer_writes, so local shadow preparation can run beside.
+    let mut buffers = crate::rendering::bevy_backend::asset_preparation::DeferredAssets::new(&live_buffers);
     let admission = super::shadow_preparation::WorldShadowAdmission::new(
         &scene.world,
         &sources,
@@ -1601,7 +1620,7 @@ pub(super) fn prepare_parallel_world_draws(
         // Resolve every selected program/image first; failed preparation owns
         // no transient GPU buffers. The immutable BWM matrix bank is shared.
         if draws.matrices.is_none() {
-            draws.matrices = matrix_bank.get_or_upload(&scene.world.matrices, &mut buffers);
+            draws.matrices = matrix_bank.handle();
         }
         let mut layers = Vec::with_capacity(count);
         for (layer, prepared) in plans.into_iter().enumerate() {
@@ -1650,6 +1669,7 @@ pub(super) fn prepare_parallel_world_draws(
         Ok(layers)
     })();
     shadow_textures.submit(&mut commands);
+    draws.buffer_writes = Some(buffers.into_writes());
     match result {
         Ok(layers) => {
             if draws.last_error.take().is_some() {

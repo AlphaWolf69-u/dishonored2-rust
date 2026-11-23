@@ -1,10 +1,11 @@
 //! Opt-in, windowless production-input smoke. Expectations come from installed
 //! Corvo shortcut/loadout data and source C8 firing / draw / Undraw contracts.
 //! No fake assets, actor births, animation keys, clock ticks or upload ACKs.
+use hashbrown::{HashSet};
 use super::{interaction_focus::DiscoveredDocuments, player::PlayerState};
 use crate::{gameplay::{entity_lifetime::EntityId, player::{Player, states::StateId, weapons::RangedFamily}}, platform::{bindings, console}};
 use bevy::{input::{ButtonState, keyboard::{KeyboardInput, Key, NativeKey}, mouse::MouseButtonInput}, prelude::*};
-use std::{collections::HashSet, time::{Duration, Instant}};
+use std::{collections::{}, time::{Duration, Instant}};
 mod blink;
 mod blink_water;
 mod bolt;

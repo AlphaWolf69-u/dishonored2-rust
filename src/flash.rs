@@ -59,7 +59,7 @@ pub struct Native {
     /// Bitmap smoothing.
     pub flag: bool,
     /// Native fields reached through Iggy's shared field accessors.
-    pub fields: std::collections::HashMap<u32, Value>,
+    pub fields: hashbrown::HashMap<u32, Value>,
 }
 
 /// `flash.utils.getTimer`: milliseconds since the VM (player) was created.
@@ -222,8 +222,8 @@ impl Player {
         // order, loading each resource once in this player's VM. Source bytes
         // still come from the single shared Iggy owner.
         let mut resources = Vec::new();
-        let mut loaded = std::collections::HashSet::new();
-        let mut active = std::collections::HashSet::new();
+        let mut loaded = hashbrown::HashSet::new();
+        let mut active = hashbrown::HashSet::new();
         let mut pending = Vec::new();
         active.insert(movie_path.to_ascii_lowercase().replace('\\', "/"));
         for import in info.imports.iter().rev() {

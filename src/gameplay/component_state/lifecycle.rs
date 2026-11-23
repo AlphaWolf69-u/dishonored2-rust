@@ -1,7 +1,7 @@
 //! Component initialization/start batches7ea340, preserving callback mutation.
 use super::{entity::ComponentHandle, ComponentOwner, ComponentRegistry};
 use crate::storage::PointerList;
-use std::collections::HashMap;
+use hashbrown::HashMap;
 
 #[derive(Clone, Copy, Default)]
 enum ReleasePhase { #[default] Idle, Stop, StopPoll, StopFinish, ReleasePreflight, Deinitialize, Release, ReleaseFinish, Restore }

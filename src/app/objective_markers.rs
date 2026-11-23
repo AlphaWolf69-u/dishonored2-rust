@@ -1,12 +1,13 @@
 //! Objective marker admission 4e8970/66d760/66fa10. Positions borrow the
 //! existing entity pose publication; no entity/model/resource cache is built.
+use hashbrown::{HashMap, HashSet};
 use crate::gameplay::{
     entity_lifetime::{EntityId, LiveEntities},
     gameflow::State,
 };
 use crate::rendering::bevy_backend::world_effects::WorldEffectFrames;
 use bevy::{camera::CameraProjection, prelude::*};
-use std::collections::{HashMap, HashSet};
+use std::collections::{};
 
 const STYLES: [&str; 8] = [
     "MARKER_OBJECTIVE",
@@ -101,6 +102,7 @@ impl Positions {
             }
         }
         joints.prepare_optional_tags(catalog, models, &requests, machinery, animations)?;
+        drop(unique);
         Ok(Self {
             targets,
             tags,

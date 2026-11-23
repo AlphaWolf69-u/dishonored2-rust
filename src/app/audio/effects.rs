@@ -23,13 +23,13 @@ pub(super) struct EffectAudio {
     source: Option<Arc<WorldFxSources>>,
     events: Vec<Option<PreparedEvent>>,
     free_events: Vec<u32>,
-    retiring_events: std::collections::HashSet<u32>,
-    dynamic_decodes: std::collections::HashSet<u32>,
+    retiring_events: hashbrown::HashSet<u32>,
+    dynamic_decodes: hashbrown::HashSet<u32>,
     reported_playback: bool,
     trace_frame: u32,
-    pending_media: std::collections::HashMap<crate::gameplay::sound::playing::PlayingId, Vec<super::graph::StreamHold>>,
-    pending_events: std::collections::HashSet<u32>,
-    failed_events: std::collections::HashMap<u32, String>,
+    pending_media: hashbrown::HashMap<crate::gameplay::sound::playing::PlayingId, Vec<super::graph::StreamHold>>,
+    pending_events: hashbrown::HashSet<u32>,
+    failed_events: hashbrown::HashMap<u32, String>,
     pub(super) last_error: Option<String>,
 }
 
@@ -55,7 +55,7 @@ pub(super) fn update(mut state: ResMut<EffectAudio>, sources: Option<Res<WorldEf
     bridge.pump_notifications();
     let state = &mut *state;
     if !state.pending_events.is_empty() {
-        let needed: std::collections::HashSet<u32> = sources.0.effects.values()
+        let needed: hashbrown::HashSet<u32> = sources.0.effects.values()
             .filter_map(|effect| effect.as_ref().ok()).flat_map(|effect| &effect.groups)
             .flat_map(|group| &group.sounds).flat_map(|sound| [&sound.start, &sound.stop])
             .flatten().map(|event| event.declaration.id).collect();
@@ -103,8 +103,8 @@ pub(super) fn update(mut state: ResMut<EffectAudio>, sources: Option<Res<WorldEf
             let mut references = bridge.events.clone();
             let mut events = Vec::new();
             let mut waiting = false;
-            let mut active_names = std::collections::HashSet::new();
-            let mut active_ids = std::collections::HashSet::new();
+            let mut active_names = hashbrown::HashSet::new();
+            let mut active_ids = hashbrown::HashSet::new();
             let mut appended = 0usize;
             for effect in sources.0.effects.values().filter_map(|effect| effect.as_ref().ok()) {
                 for group in &effect.groups {
@@ -351,7 +351,7 @@ pub(super) fn update(mut state: ResMut<EffectAudio>, sources: Option<Res<WorldEf
                 bridge.released.push(emitter);
                 continue;
             }
-            if let std::collections::hash_map::Entry::Vacant(entry) = retiring.0.entry(emitter) {
+            if let hashbrown::hash_map::Entry::Vacant(entry) = retiring.0.entry(emitter) {
                 entry.insert(super::ObjectRetirement::Queued);
                 sound_events.write(super::SoundEvent(crate::gameplay::sound::Request::Retire { emitter }));
             }

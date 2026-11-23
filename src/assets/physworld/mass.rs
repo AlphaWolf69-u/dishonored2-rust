@@ -230,7 +230,7 @@ pub(crate) enum MassSourceError {
 /// overrides operate on a copy (140caf5c0), never the shared source value.
 pub(crate) struct MassSources {
     share: bool,
-    values: std::collections::HashMap<String, std::sync::Arc<Option<PrincipalMassProperties>>>,
+    values: hashbrown::HashMap<String, std::sync::Arc<Option<PrincipalMassProperties>>>,
 }
 impl MassSources {
     pub(crate) fn new(catalog: &crate::archive::Catalog) -> Self {

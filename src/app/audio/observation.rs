@@ -17,8 +17,8 @@ use std::{
 pub(in crate::app) struct Observation {
     notifications: Arc<Mutex<Vec<Notification>>>,
     admissions: Mutex<Vec<Admission>>,
-    ended: Mutex<std::collections::HashSet<u32>>,
-    ready: Mutex<std::collections::HashSet<u32>>,
+    ended: Mutex<hashbrown::HashSet<u32>>,
+    ready: Mutex<hashbrown::HashSet<u32>>,
     source_samples: SourceSamples,
     blink_epoch:Arc<AtomicU64>,
     next_blink_epoch:u64,
@@ -536,7 +536,7 @@ pub(in crate::app) struct Scenario {
     fx_reference: u32,
     fx_name: String,
     requests: Vec<usize>,
-    accepted: std::collections::HashSet<u32>,
+    accepted: hashbrown::HashSet<u32>,
     fx_handle: SoundHandle<Emitter, PlayingId>,
     fx_object: Option<Emitter>,
     fx_id: Option<u32>,
@@ -824,7 +824,7 @@ pub(in crate::app) fn poll_scenario(
             scenario.phase = Phase::Burst;
         }
         Phase::Burst if observed_requests => {
-            let burst_messages: std::collections::HashSet<_> =
+            let burst_messages: hashbrown::HashSet<_> =
                 scenario.requests.iter().rev().take(17).copied().collect();
             let attempts: Vec<_> = state
                 .admissions

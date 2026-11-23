@@ -1,7 +1,8 @@
 //! Accepted event registrations and their pending-action/voice ownership.
 //! The playing ID exists before actions execute (1410c96c0/1410e0fe0).
+use hashbrown::{HashMap};
 use crate::gameplay::sound::Emitter;
-use std::{collections::HashMap, sync::{Arc, Mutex, Weak, atomic::{AtomicBool, AtomicU32, Ordering}}};
+use std::{collections::{}, sync::{Arc, Mutex, Weak, atomic::{AtomicBool, AtomicU32, Ordering}}};
 
 /// One Wwise PostEvent ID namespace shared by ordinary and FX producers.
 #[derive(Clone, Default)]
@@ -107,8 +108,8 @@ impl PlayingEvents {
         let id = PlayingId(id);
         if self.active.contains_key(&id) { return Err("audio playing ID is already retained".into()); }
         if !self.can_register_object(event.object) { return Err("sound object cookie pool is full".into()); }
-        self.active.try_reserve(1).map_err(|error| format!("playing event allocation: {error}"))?;
-        self.object_counts.try_reserve(1).map_err(|error| format!("sound object cookie allocation: {error}"))?;
+        self.active.try_reserve(1).map_err(|error| format!("playing event allocation: {error:?}"))?;
+        self.object_counts.try_reserve(1).map_err(|error| format!("sound object cookie allocation: {error:?}"))?;
         let registration = Arc::new(Registration {
             id, event, completions: self.completions.clone(), source_ready: AtomicBool::new(false),
         });

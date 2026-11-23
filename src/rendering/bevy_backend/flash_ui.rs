@@ -19,7 +19,7 @@ use bevy::{
         RenderApp,
     },
 };
-use std::collections::HashMap;
+use hashbrown::HashMap;
 use std::sync::Arc;
 mod textures;
 mod world_surfaces;

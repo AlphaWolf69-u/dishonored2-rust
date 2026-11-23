@@ -3,7 +3,7 @@
 //! idDeclFX registers at 1413630d0 and releases backing at 1401c5990.
 //! Resolved syntax stays temporary: callers retain only their typed FX data.
 use crate::{archive::Catalog, assets::entities::{self, Value}};
-use std::collections::HashSet;
+use hashbrown::HashSet;
 
 type Fields = Vec<(String, Value)>;
 pub(crate) fn read_with(name: &str,
@@ -13,7 +13,7 @@ pub(crate) fn read_with(name: &str,
     // Ordinary definitions retain the former move-only edit-block path.
     let Some(parent) = parent else { return Ok(first) };
     let mut layers = vec![first];
-    let mut active = HashSet::from([key(name)]);
+    let mut active: HashSet<_> = [key(name)].into_iter().collect();
     let mut next = Some(parent);
     while let Some(name) = next {
         let path = key(&name);

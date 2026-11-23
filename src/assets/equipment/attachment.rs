@@ -1,10 +1,11 @@
 //! Ammo44dd00/62b240 and upgrade61a2b0 child entities. Geometry, rig
 //! and clips stay with their canonical format owners; only actual declared
 //! components select an animator. Native61a650 posts AnimBasic input zero.
+use hashbrown::{HashMap};
 use super::{SourceRead, check_active};
 use crate::assets::{animation_rig::BasicRig, archive::Catalog, bmd6, bmodel, entities};
 use std::{
-    collections::HashMap,
+    collections::{},
     sync::{Arc, Weak},
 };
 

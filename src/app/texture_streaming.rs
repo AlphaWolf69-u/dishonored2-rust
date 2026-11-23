@@ -68,10 +68,10 @@ pub(super) fn image_demand(path: &str, sampling_priority: u8) -> texture::Projec
 /// No registry lookup or lock is added to ordinary gameplay streaming.
 #[derive(Resource, Default, Clone)]
 pub(super) struct SharedImages {
-    paths: std::collections::HashSet<String>,
-    editable: std::collections::HashSet<String>,
-    resident: std::collections::HashMap<String, (Option<u8>, Handle<Image>, DiffuseMipState)>,
-    pending: std::collections::HashMap<AssetId<Image>, residency::SharedReplacement>,
+    paths: hashbrown::HashSet<String>,
+    editable: hashbrown::HashSet<String>,
+    resident: hashbrown::HashMap<String, (Option<u8>, Handle<Image>, DiffuseMipState)>,
+    pending: hashbrown::HashMap<AssetId<Image>, residency::SharedReplacement>,
 }
 
 impl SharedImages {
@@ -98,7 +98,7 @@ impl SharedImages {
 
     pub fn new(catalog: &archive::Catalog) -> Result<Self, String> {
         let language = crate::assets::lang::read_text_language(catalog.base())?;
-        let mut paths = std::collections::HashSet::new();
+        let mut paths = hashbrown::HashSet::new();
         for name in ["init", "common"] {
             let list = crate::assets::map_resources::acquire_list(
                 catalog.base(),
@@ -298,8 +298,8 @@ pub(super) fn initialize_scene_images(
 
 #[derive(Resource, Default)]
 pub(super) struct PreparedBaseImages {
-    payloads: std::collections::HashMap<usize, StreamedDiffuse>,
-    views: std::collections::HashMap<usize, Arc<super::resident_images::ResidentImage>>,
+    payloads: hashbrown::HashMap<usize, StreamedDiffuse>,
+    views: hashbrown::HashMap<usize, Arc<super::resident_images::ResidentImage>>,
     incoming: Option<Mutex<Receiver<Result<BaseImageBatch, String>>>>,
 }
 
@@ -399,7 +399,7 @@ pub(super) fn publish_initial_images(
 
 pub(super) fn prepare_base_images(catalog: &Arc<archive::Catalog>, queue: &SceneRenderQueue, shared: &SharedImages,
     resident: &super::resident_images::ResidentImages,
-    inline_slots: &std::collections::HashSet<usize>,
+    inline_slots: &hashbrown::HashSet<usize>,
     batch_budget: Option<usize>,
     check_cancelled: &impl Fn() -> Result<(), String>,
 ) -> Result<(PreparedBaseImages, Option<BaseImageReader>), String> {
@@ -868,7 +868,7 @@ pub(super) struct TextureReadWorker {
     pub(super) inflight_count: usize,
     /// Last base-read or base-upload error for each scene slot. Fine-mip
     /// failures leave the existing resident image usable and are tracked separately.
-    pub(super) initial_failures: std::collections::HashMap<usize, InitialTextureFailure>,
+    pub(super) initial_failures: hashbrown::HashMap<usize, InitialTextureFailure>,
 }
 
 struct TextureReadRequests {

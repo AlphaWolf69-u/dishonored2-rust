@@ -1,7 +1,8 @@
 //! Source-backed arkFactionManager resource owner (6038f0/604f90/604c60).
 //! The caller supplies the actual registered cpntFaction declarations in the
 //! declaration-class registry's order; this owner never scans the catalog.
-use std::{collections::{HashMap, HashSet}, sync::Arc};
+use hashbrown::{HashMap, HashSet};
+use std::{collections::{}, sync::Arc};
 use crate::assets::entities::spawn::ComponentDeclarationLease;
 use crate::gameplay::{entity_lifetime::EntityId, faction_registry::ResourceName};
 
@@ -163,7 +164,7 @@ impl FactionManager {
         if self.entities.contains_key(&entity) { return Err("entity faction already admitted".into()); }
         let (canonical, &index) = self.indices.get_key_value(faction).ok_or("entity faction declaration not registered")?;
         if !canonical.same_identity(faction) { return Err("entity faction belongs to another session".into()); }
-        self.entities.try_reserve(1).map_err(|e| format!("faction entity allocation: {e}"))?;
+        self.entities.try_reserve(1).map_err(|e| format!("faction entity allocation: {e:?}"))?;
         self.rows[index].members.try_reserve(1).map_err(|e| format!("faction member allocation: {e}"))?;
         let representative = self.rows[index].members.first().copied()
             .filter(|_| self.rows[index].declaration.propagate_overrides);

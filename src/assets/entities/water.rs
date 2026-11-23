@@ -4,7 +4,7 @@ use super::{
     field, scope, vector, Document, Value,
 };
 use crate::gameplay::component_state::declaration::DeclarationScheduling;
-use std::collections::HashMap;
+use hashbrown::HashMap;
 
 pub struct WaterBinding {
     pub entity_id: String,

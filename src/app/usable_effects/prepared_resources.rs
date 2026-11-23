@@ -1,7 +1,8 @@
 //! Host material readiness depends on immutable inputs, not playing actors.
 //! These are weak identities only; actual source/material owners retain data.
+use hashbrown::{HashMap, HashSet};
 use super::Sources;
-use std::{collections::{HashMap, HashSet}, sync::{Arc, Weak}};
+use std::{collections::{}, sync::{Arc, Weak}};
 
 #[derive(Clone, Default)]
 pub(super) struct Inputs {

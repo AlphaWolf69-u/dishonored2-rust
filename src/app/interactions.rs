@@ -1,4 +1,5 @@
 //! Level-owned readable and usable component instances.
+use hashbrown::{HashMap};
 use crate::{
     archive::Catalog,
     entities::{self, Document},
@@ -6,7 +7,7 @@ use crate::{
 };
 use bevy::prelude::*;
 use std::{
-    collections::HashMap,
+    collections::{},
     sync::{
         Arc,
         atomic::{AtomicBool, Ordering},

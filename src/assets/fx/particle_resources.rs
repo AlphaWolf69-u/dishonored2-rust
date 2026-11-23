@@ -2,8 +2,9 @@
 //! 140060b60 promotes bootstrap headers; 1400661e0 explicitly marks selected
 //! map headers; 140060180 releases only the requested marker. Payload decoding
 //! stays demand driven, a host deviation from eager preload deserialization.
+use hashbrown::{HashMap};
 use crate::{archive::Catalog, assets::{fx::particle_declaration::ParticleDeclaration, particle_model::ParticleModel}};
-use std::{collections::HashMap, sync::{Arc, Mutex, Weak}};
+use std::{collections::{}, sync::{Arc, Mutex, Weak}};
 use crate::assets::resource_registry::Registry;
 
 /// Separate class locks: a declaration may acquire its mesh dependencies while

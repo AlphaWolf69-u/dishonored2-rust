@@ -6,7 +6,7 @@ use super::avm2::{Result, Vm};
 use crate::assets::iggy::timeline::Timeline;
 use crate::assets::iggy::IggyFile;
 use std::cell::RefCell;
-use std::collections::HashMap;
+use hashbrown::HashMap;
 use std::rc::Rc;
 
 /// A character in one loaded library.

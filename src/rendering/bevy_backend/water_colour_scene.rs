@@ -1,5 +1,6 @@
 //! Placed WORLD water colour between fog production and HDR composition.
 //! Uses retained raw meshes, selected material ABIs and current view resources.
+use hashbrown::{HashMap};
 use super::{
     coarse_depth::DepthPyramid, layered_images::LayeredImage, noise_textures::NoiseTextures,
     water_hdr::WaterHdr, water_scene::*, water_world_colour::*,
@@ -17,7 +18,7 @@ use bevy::{
     },
 };
 use std::{
-    collections::{BTreeSet, HashMap},
+    collections::{BTreeSet},
     ops::Range,
     sync::Arc,
 };

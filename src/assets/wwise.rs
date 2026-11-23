@@ -688,7 +688,7 @@ pub fn event_id(name: &str) -> u32 {
 pub fn event_media(
     bank: &[u8],
     event: u32,
-    package_media: &std::collections::HashMap<u32, Vec<u8>>,
+    package_media: &hashbrown::HashMap<u32, Vec<u8>>,
 ) -> io::Result<Option<Vec<MediaGroup>>> {
     event_media_with(bank, event, |id| Ok(package_media.get(&id).cloned()))
 }
@@ -910,7 +910,7 @@ impl MediaProperties {
 pub struct BankMix {
     pub buses: Vec<NodeProperties>,
     pub effects: Vec<EffectDefinition>,
-    pub parameters: std::collections::HashMap<u32, f32>,
+    pub parameters: hashbrown::HashMap<u32, f32>,
     pub state_groups: Vec<StateGroup>,
     pub states: Vec<(u32, std::sync::Arc<NodeStateDefinition>)>,
     pub volume_threshold_db: f32,
@@ -1017,7 +1017,7 @@ pub fn bank_mix(bytes: &[u8]) -> io::Result<Option<BankMix>> {
 
 /// Diagnostic: media ids read for streamed or prefetched sources (stream
 /// type != 0): (stream type, full size, size of the bank's DIDX entry).
-pub static STREAMED_MEDIA: std::sync::LazyLock<std::sync::Mutex<std::collections::HashMap<u32, (u8, usize, Option<usize>)>>> =
+pub static STREAMED_MEDIA: std::sync::LazyLock<std::sync::Mutex<hashbrown::HashMap<u32, (u8, usize, Option<usize>)>>> =
     std::sync::LazyLock::new(Default::default);
 
 static STREAM_DIAGNOSTIC_MODE: std::sync::OnceLock<(bool, bool)> = std::sync::OnceLock::new();
@@ -1184,8 +1184,8 @@ pub fn bank_event_ids(bank: &[u8]) -> io::Result<Vec<u32>> {
     Ok(ids)
 }
 
-type BankChunks<'a> = std::collections::HashMap<[u8; 4], &'a [u8]>;
-type BankObjects<'a> = std::collections::HashMap<(u8, u32), &'a [u8]>;
+type BankChunks<'a> = hashbrown::HashMap<[u8; 4], &'a [u8]>;
+type BankObjects<'a> = hashbrown::HashMap<(u8, u32), &'a [u8]>;
 
 fn bank_feedback(chunks: &BankChunks<'_>) -> io::Result<bool> {
     let header = chunks.get(b"BKHD").ok_or_else(|| invalid("Wwise bank has no BKHD"))?;

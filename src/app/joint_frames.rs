@@ -1,6 +1,6 @@
 //! Demand-only attachment frames from the same poses used for skinning.
 //! 879930/256080 resolve tags/joints; 53d3f0 and 53de90 compose bindings.
-use std::collections::HashMap;
+use hashbrown::HashMap;
 use bevy::prelude::Resource;
 use crate::{archive::Catalog, entities::PlacedModel, gameplay::reference_frame::{self, ReferenceFrame}};
 use crate::gameplay::sound::component::AnimationSource;
@@ -58,8 +58,8 @@ impl JointFrames {
         for (placement, name, group) in requests {
             let model = models.get(*placement).ok_or("joint attachment placement is absent")?;
             let rig = if let Some(rig) = animations.prepared_rig(*placement) { rig } else { match rigs.entry(model.resource_path.clone()) {
-                std::collections::hash_map::Entry::Occupied(entry) => entry.into_mut(),
-                std::collections::hash_map::Entry::Vacant(entry) => {
+                hashbrown::hash_map::Entry::Occupied(entry) => entry.into_mut(),
+                hashbrown::hash_map::Entry::Vacant(entry) => {
                     let declaration = crate::bmd6::declaration_path(&model.resource_path)
                         .ok_or("joint attachment parent is not an MD6 model")?;
                     let path = declaration.strip_prefix("generated/decls/md6def/")
@@ -86,10 +86,10 @@ impl JointFrames {
                 frames.bindings.insert((group.clone(), name.clone()), binding);
                 continue;
             }
-            if let std::collections::hash_map::Entry::Vacant(entry) = frames.joints.entry(binding.joint) {
+            if let hashbrown::hash_map::Entry::Vacant(entry) = frames.joints.entry(binding.joint) {
                 let matrices = match initial.entry(*placement) {
-                    std::collections::hash_map::Entry::Occupied(entry) => entry.into_mut(),
-                    std::collections::hash_map::Entry::Vacant(entry) => entry.insert(Self::initial_matrices(*placement, &rig, machinery, animations)?),
+                    hashbrown::hash_map::Entry::Occupied(entry) => entry.into_mut(),
+                    hashbrown::hash_map::Entry::Vacant(entry) => entry.insert(Self::initial_matrices(*placement, &rig, machinery, animations)?),
                 };
                 let matrix = *usize::try_from(binding.joint).ok().and_then(|joint| matrices.get(joint))
                     .ok_or("bound joint is outside initialized pose bank")?;
@@ -115,8 +115,8 @@ impl JointFrames {
             let Some(declaration) = crate::bmd6::declaration_path(&model.resource_path) else { continue; };
             let rig = if let Some(rig) = animations.prepared_rig(*placement) { rig } else {
                 match rigs.entry(model.resource_path.clone()) {
-                    std::collections::hash_map::Entry::Occupied(entry) => entry.into_mut(),
-                    std::collections::hash_map::Entry::Vacant(entry) => {
+                    hashbrown::hash_map::Entry::Occupied(entry) => entry.into_mut(),
+                    hashbrown::hash_map::Entry::Vacant(entry) => {
                         let (binding, _) = crate::assets::animation_rig::declaration::resolve_binding(catalog,
                             &model.resource_path, crate::assets::animation_rig::declaration::LoadContext::Level)?;
                         if !binding.is_some_and(|binding| binding.name.is_some()) { continue; }
@@ -129,8 +129,8 @@ impl JointFrames {
             let Some((joint, offset, orientation)) = rig.optional_tag_quaternion_in_group("_info", name)? else { continue; };
             let joint = i16::try_from(joint).map_err(|_| "marker joint exceeds signed representation")?;
             let matrices = match initial.entry(*placement) {
-                std::collections::hash_map::Entry::Occupied(entry) => entry.into_mut(),
-                std::collections::hash_map::Entry::Vacant(entry) => entry.insert(Self::initial_matrices(*placement, &rig, machinery, animations)?),
+                hashbrown::hash_map::Entry::Occupied(entry) => entry.into_mut(),
+                hashbrown::hash_map::Entry::Vacant(entry) => entry.insert(Self::initial_matrices(*placement, &rig, machinery, animations)?),
             };
             let matrix = *usize::try_from(joint).ok().and_then(|joint| matrices.get(joint))
                 .ok_or("marker tag joint is outside initialized pose bank")?;

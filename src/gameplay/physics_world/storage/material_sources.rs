@@ -1,10 +1,11 @@
 //! 853b80 resolves a hit's actual component (+10) material table. Geometry
 //! aliases may be shared by components with different tables; body generations
 //! and userData identify the owner, never the shape resource index.
+use hashbrown::{HashMap};
 use crate::gameplay::{
     collision_hit::ShapeHitInfo, materials::MaterialOwner, shape_tags::ShapeTagSource,
 };
-use std::{collections::HashMap, sync::Arc};
+use std::{collections::{}, sync::Arc};
 
 struct Source {
     user_data: u64,

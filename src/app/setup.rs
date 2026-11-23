@@ -1545,7 +1545,7 @@ pub(super) fn prepare(
             // An all-registered collection can admit a world power absent
             // from its explicit loadout. Include the same item in Journal's
             // definitions, without owning its equipment before collection.
-            let mut seen: std::collections::HashSet<_> = power_candidates.iter().copied().collect();
+            let mut seen: hashbrown::HashSet<_> = power_candidates.iter().copied().collect();
             for binding in &interactions.carrying {
                 let path = binding.definition.item.as_str();
                 if !path.is_empty() && seen.insert(path) && limits.maximum(path) > 0
@@ -2091,7 +2091,7 @@ pub(super) fn prepare(
     commands.insert_resource(ShadowModelBoundsSources(shadow_model_bounds));
     commands.insert_resource(shadow_updates::ModelShadowSources(model_shadow_sources));
     let mut ocean_image_slots = Vec::new();
-    let mut ocean_inline_slots = std::collections::HashSet::new();
+    let mut ocean_inline_slots = hashbrown::HashSet::new();
     let mut particle_resources = crate::rendering::particles::definition::ParticleResources::default();
     if std::env::var("DH2_DEBUG_SEPARATE_PARTICLE_IMAGES").as_deref() != Ok("1") {
         particle_resources.use_scene_images();
@@ -2123,7 +2123,7 @@ pub(super) fn prepare(
     // World FX load after the water and ocean programs, as before. Particle
     // surface proxies may register further images: extend the tables.
     let mut particle_surfaces = Vec::new();
-    let mut particle_world_images = std::collections::HashMap::new();
+    let mut particle_world_images = hashbrown::HashMap::new();
     let mut dynamic_particle_materials = HashSet::new();
     if let (Some(catalog), Some(graphs)) = (catalog, effect_graphs) {
         let programs = resolver.programs.as_deref_mut().expect("world FX program library").as_mut()
@@ -2324,7 +2324,7 @@ pub(super) fn prepare_particle_surfaces(
     resolver: &mut MaterialResolver,
     meshes: &mut dyn AssetWrite<Mesh>,
     resources: &mut crate::rendering::particles::definition::ParticleResources,
-    world_images: &mut std::collections::HashMap<String, Vec<Arc<crate::rendering::particles::image_resources::ParticleImage>>>,
+    world_images: &mut hashbrown::HashMap<String, Vec<Arc<crate::rendering::particles::image_resources::ParticleImage>>>,
     dynamic_materials: &mut HashSet<super::MaterialHandle>,
     vegetation: &mut VegetationMeshInputs,
     alpha_materials: Option<&super::material_loading::alpha::AlphaDepthMaterials>,

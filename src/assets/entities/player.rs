@@ -5,7 +5,7 @@
 //! chain, then `inlineDecl`.
 use super::components::{atom, component_fields, overlay, Fields};
 use super::{field, scope, Value};
-use std::collections::HashMap;
+use hashbrown::HashMap;
 
 #[derive(Clone, Debug, Default)]
 pub struct PlayerDeclarations {
@@ -226,7 +226,7 @@ fn kind_of(name: &str) -> Option<&str> {
 /// The entity def chain from the root ancestor to `name`.
 pub(crate) fn entity_chain(name: &str, read: &mut impl FnMut(&str) -> Result<Option<String>, String>) -> Result<Vec<Fields>, String> {
     let mut chain = Vec::new();
-    let mut active = std::collections::HashSet::new();
+    let mut active = hashbrown::HashSet::new();
     let mut next = Some(name.to_owned());
     while let Some(name) = next.take() {
         let path = format!("generated/decls/entitydef/{name}.decl");
@@ -446,7 +446,7 @@ pub fn player_view_models(
 fn md6_decl(model: &str, key: &str, read: &mut impl FnMut(&str) -> Result<Option<String>, String>) -> Result<Option<String>, String> {
     let Some(stem) = model.strip_suffix(".md6") else { return Ok(None) };
     let mut path = format!("generated/decls/md6def/{stem}.md6.decl");
-    let mut active = std::collections::HashSet::new();
+    let mut active = hashbrown::HashSet::new();
     loop {
         if !active.insert(path.replace('\\', "/").to_ascii_lowercase()) {
             return Err(format!("{model}: md6 declaration inheritance cycle at {path}"));

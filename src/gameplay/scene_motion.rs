@@ -1,5 +1,6 @@
 //! Startup execution for autonomous motion scenes. Cinematic/non-motion tracks
 //! and weather-event production remain separate integrations.
+use hashbrown::{HashMap, HashSet};
 use super::event_graph::GraphInputs;
 use super::machinery_world::MachineryWorld;
 use super::motion_curve::angle_basis;
@@ -7,7 +8,7 @@ use crate::entities::{
     scene_motion::{atom, retain_clip, Graph, MotionClip, Node},
     PlacedModel,
 };
-use std::{collections::{HashMap, HashSet, VecDeque}, sync::Arc};
+use std::{collections::{VecDeque}, sync::Arc};
 
 use crate::random::MwcRandom;
 

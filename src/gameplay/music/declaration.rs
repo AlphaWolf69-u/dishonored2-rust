@@ -1,7 +1,8 @@
 //! arkDeclMusicAndAmbianceManager: constructor 140662be0 and reflected
 //! fields 141804e20 / 1418052b0 / 1418054d0. Only compact resolved inputs
 //! survive acquisition; sound bytes remain with the existing sound owner.
-use std::{collections::HashMap, sync::Arc};
+use hashbrown::{HashMap};
+use std::{collections::{}, sync::Arc};
 use crate::assets::entities::Value;
 use crate::gameplay::options::decl::{atom, enum_key, field, scope};
 

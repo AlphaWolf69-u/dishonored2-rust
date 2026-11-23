@@ -239,6 +239,7 @@ pub(super) struct LocalShadowDraws {
     matrices: Option<Handle<ShaderBuffer>>,
     error: Option<String>,
     reported: bool,
+    pub(super) buffer_writes: Option<crate::rendering::bevy_backend::asset_preparation::AssetWrites<ShaderBuffer>>,
 }
 
 fn local_side_models(
@@ -306,14 +307,14 @@ pub(super) fn publish_local_shadow_draws(
     vegetation: Res<VegetationMeshInputs>,
     clocks: Res<game_clock_runtime::GameplayViewClock>,
     queue: Res<SceneRenderQueue>,
-    mut buffers: ResMut<Assets<ShaderBuffer>>,
+    live_buffers: Res<Assets<ShaderBuffer>>,
     mut draws: ResMut<LocalShadowDraws>,
     mut output: ResMut<shadow_pass::LocalShadowSceneFrame>,
-    (completion, profile, mut commands, mut matrix_bank, (vegetation_wind, world_wind), model_data): (
+    (completion, profile, mut commands, matrix_bank, (vegetation_wind, world_wind), model_data): (
         Res<shadow_pass::LocalShadowCompletion>,
         Option<Res<frame_profile::CpuFrameProfile>>,
         Commands,
-        ResMut<super::world_instances::WorldMatrices>,
+        Res<super::world_instances::WorldMatrices>,
         (
             Option<Res<super::vegetation_wind::VegetationWind>>,
             Option<Res<super::fog_scene::WorldWind>>,
@@ -327,6 +328,8 @@ pub(super) fn publish_local_shadow_draws(
         return;
     };
     let mut shadow_textures = super::scene_queue::ShadowTextureRequests::new(&queue);
+    // bevy_backend: staged buffer writes, committed by commit_shadow_buffer_writes.
+    let mut buffers = crate::rendering::bevy_backend::asset_preparation::DeferredAssets::new(&live_buffers);
     let result = (|| -> Result<shadow_pass::LocalShadowSubmission, String> {
         let clocks = *clocks.clocks().map_err(str::to_owned)?;
         let quality = scene
@@ -396,7 +399,7 @@ pub(super) fn publish_local_shadow_draws(
             })
         });
         if draws.matrices.is_none() {
-            draws.matrices = matrix_bank.get_or_upload(&scene.world.matrices, &mut buffers);
+            draws.matrices = matrix_bank.handle();
         }
         let matrices = draws.matrices.clone();
         let mut layers = Vec::new();
@@ -642,6 +645,7 @@ pub(super) fn publish_local_shadow_draws(
         })
     })();
     shadow_textures.submit(&mut commands);
+    draws.buffer_writes = Some(buffers.into_writes());
     match result {
         Ok(frame) => {
             if draws.error.take().is_some() || !draws.reported {

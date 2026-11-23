@@ -1,8 +1,9 @@
 //! Compare installed levels by authored entity/component diversity.
+use hashbrown::{HashSet};
 use dishonored2_rust::archive;
 use dishonored2_rust::entities;
 
-use std::collections::{BTreeMap, HashSet};
+use std::collections::{BTreeMap};
 use std::{env, path::Path};
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {

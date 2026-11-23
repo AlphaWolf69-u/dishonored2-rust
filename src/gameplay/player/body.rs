@@ -352,11 +352,11 @@ impl JumpAnim {
 pub struct Body {
     /// Installed model tags and joint names, for the same controlled pose used
     /// by attached render models (53dac0/53d3f0).
-    pub tags: std::collections::HashMap<String, (usize, Vec3, Mat3)>,
+    pub tags: hashbrown::HashMap<String, (usize, Vec3, Mat3)>,
     pub skeleton: BodySkeleton,
     pub animations: Vec<EdgeAnimation>,
     /// Stable model alias indices for later demanded action scenes.
-    pub animation_aliases: std::collections::HashMap<String, usize>,
+    pub animation_aliases: hashbrown::HashMap<String, usize>,
     pub decl: BodyDecl,
     pub body_node: LocoNode,
     pub bob_node: LocoNode,
@@ -582,7 +582,7 @@ impl Body {
     }
 
     /// Transition durations for the states' posture timing (FUN_140771270).
-    pub fn stance_transition_durations(&self) -> std::collections::HashMap<(String, String), f32> {
+    pub fn stance_transition_durations(&self) -> hashbrown::HashMap<(String, String), f32> {
         self.body_node.data.transitions.iter().map(|(key, t)| (key.clone(), self.animations[t.clip].duration())).collect()
     }
 

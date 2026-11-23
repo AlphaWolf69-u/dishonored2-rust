@@ -1,7 +1,8 @@
 //! Parser for textual `.entities` files. Unknown fields remain in the tree.
 pub mod blueprint;
 mod light_sources;
-use std::collections::{HashMap, HashSet};
+use hashbrown::{HashMap, HashSet};
+use std::collections::{};
 use crate::render_light::ScatteringParameters;
 pub(crate) mod components;
 mod processed_decl;

@@ -35,7 +35,7 @@ impl PhysicsScene {
             .ok_or("DSM Initialize requires actual admitted navigation resource")?
             .graph(area)?;
         let count = graph.cells.len();
-        let mut access = std::collections::HashMap::with_capacity(count);
+        let mut access = hashbrown::HashMap::with_capacity(count);
         let mut areas = Vec::with_capacity(count);
         for (index, cell) in graph.cells.iter().enumerate() {
             //5bc4d0 overwrites duplicate quantized keys with the later index.

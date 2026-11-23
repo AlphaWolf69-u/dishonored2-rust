@@ -2,10 +2,10 @@
 //! handle allocator. Publication transfers each payload once; no second owner,
 //! GPU upload path, or independently allocated asset identity is introduced.
 use bevy::{
-    asset::{Asset, AssetHandleProvider, AssetMut},
+    asset::{Asset, AssetHandleProvider, AssetId, AssetMut},
     prelude::*,
 };
-use std::collections::HashMap;
+use hashbrown::HashMap;
 
 pub trait AssetWrite<A: Asset> {
     fn add(&mut self, value: A) -> Handle<A>;
@@ -82,5 +82,59 @@ impl<A: Asset> AssetWrite<A> for AssetBatch<A> {
     }
     fn get_mut(&mut self, handle: &Handle<A>) -> Option<&mut A> {
         self.values.get_mut(&handle.id()).map(|(_, value)| value)
+    }
+}
+
+/// bevy_backend: an asset writer over a shared `Assets<A>` borrow. New values
+/// receive reserved handles and changed existing values are staged as copies;
+/// `AssetWrites::publish` applies both later. Systems that only add or rewrite
+/// assets can then hold `Res<Assets<A>>` and run beside each other.
+pub(crate) struct DeferredAssets<'a, A: Asset> {
+    live: &'a Assets<A>,
+    writes: AssetWrites<A>,
+}
+pub(crate) struct AssetWrites<A: Asset> {
+    added: AssetBatch<A>,
+    replaced: HashMap<AssetId<A>, A>,
+}
+impl<'a, A: Asset> DeferredAssets<'a, A> {
+    pub fn new(live: &'a Assets<A>) -> Self {
+        Self { live, writes: AssetWrites { added: AssetBatch::new(live), replaced: HashMap::new() } }
+    }
+    pub fn into_writes(self) -> AssetWrites<A> {
+        self.writes
+    }
+}
+impl<A: Asset + Clone> AssetWrite<A> for DeferredAssets<'_, A> {
+    fn add(&mut self, value: A) -> Handle<A> {
+        self.writes.added.add(value)
+    }
+    fn get(&self, handle: &Handle<A>) -> Option<&A> {
+        self.writes.added.get(handle)
+            .or_else(|| self.writes.replaced.get(&handle.id()))
+            .or_else(|| self.live.get(handle))
+    }
+    fn get_mut(&mut self, handle: &Handle<A>) -> Option<&mut A> {
+        let id = handle.id();
+        if self.writes.added.contains(id) {
+            return self.writes.added.get_mut(handle);
+        }
+        if !self.writes.replaced.contains_key(&id) {
+            let current = self.live.get(handle)?.clone();
+            self.writes.replaced.insert(id, current);
+        }
+        self.writes.replaced.get_mut(&id)
+    }
+}
+impl<A: Asset> AssetWrites<A> {
+    /// Inserts the reserved values and rewrites the changed ones (a
+    /// modification, as a direct `get_mut` would have been).
+    pub fn publish(self, assets: &mut Assets<A>) {
+        self.added.publish(assets);
+        for (id, value) in self.replaced {
+            if let Some(mut current) = assets.get_mut(id) {
+                *current = value;
+            }
+        }
     }
 }

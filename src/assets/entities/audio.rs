@@ -1,9 +1,10 @@
 //! Level audio components, retaining map-local declarations, inherited edits,
 //! null event slots and component scheduling.
+use hashbrown::{HashMap};
 use super::{components::{atom, entry_fields, scheduling}, field, scope, Document};
 use crate::{assets::wwise::SoundEventDeclaration, gameplay::{component_state::declaration::DeclarationScheduling,
     sound::component::{Settings, Startup}}};
-use std::{collections::HashMap, sync::Arc};
+use std::{collections::{}, sync::Arc};
 
 pub struct AudioBinding {
     pub entity_id: String,

@@ -5,7 +5,7 @@ use super::value::Value;
 use super::{Result, Vm};
 use std::any::Any;
 use std::cell::{Ref, RefCell, RefMut};
-use std::collections::HashMap;
+use hashbrown::HashMap;
 use std::fmt;
 use std::rc::Rc;
 

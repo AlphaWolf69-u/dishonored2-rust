@@ -1,7 +1,7 @@
 //! Authored power and upgrade metadata used by the journal.
 //! Item ownership remains with the shared inventory. Level setup resolves
 //! these definitions once for casting and Journal snapshots.
-use std::collections::HashMap;
+use hashbrown::HashMap;
 use crate::assets::{archive::Catalog, entities::{self, Value}};
 use crate::gameplay::options::decl::{atom, enum_key, list_items, scope};
 

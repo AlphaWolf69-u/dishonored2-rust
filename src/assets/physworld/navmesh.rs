@@ -22,7 +22,7 @@ pub(crate) struct Layer {
 #[derive(Debug)]
 pub(crate) struct Metadata {
     pub(crate) layers: Vec<Layer>, bytes: Vec<u8>,
-    graphs: Mutex<std::collections::HashMap<(usize, usize), std::sync::Weak<Graph>>>,
+    graphs: Mutex<hashbrown::HashMap<(usize, usize), std::sync::Weak<Graph>>>,
 }
 
 #[derive(Default)]

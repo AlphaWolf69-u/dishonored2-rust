@@ -1,5 +1,6 @@
 //! Runtime entity admission8aecc0/87a4b0. Source prototypes prepare without
 //! managed IDs; only accepted Spawn allocates the actual entity/component set.
+use hashbrown::{HashMap, HashSet};
 use crate::{
     assets::{
         equipment::attachment::Geometry,
@@ -12,7 +13,7 @@ use bevy::{
     tasks::{IoTaskPool, Task, block_on, futures_lite::future::poll_once},
 };
 use std::{
-    collections::{HashMap, HashSet, VecDeque},
+    collections::{VecDeque},
     sync::{
         Arc, Mutex, Weak,
         atomic::{AtomicBool, Ordering},
@@ -83,7 +84,7 @@ struct Prototype {
     error: Option<String>,
     fx_key: Arc<str>,
     contact_key: Arc<str>,
-    owners: std::collections::HashSet<Arc<str>>,
+    owners: hashbrown::HashSet<Arc<str>>,
 }
 struct PreparedDependencies {
     fired_sound: Option<Arc<crate::assets::wwise::SoundEventDeclaration>>,
@@ -492,7 +493,7 @@ fn request_inner(
             error: None,
             contact_key: Arc::from(format!("{fx_key}:contact")),
             fx_key,
-            owners: std::collections::HashSet::from([scope.clone()]),
+            owners: hashbrown::HashSet::from([scope.clone()]),
         },
     );
     owner.queue.push_back(identity);

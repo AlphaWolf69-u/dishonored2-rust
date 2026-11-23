@@ -1,6 +1,6 @@
 //! Per-body state and activation signals owned by the game-world wrapper.
 //! 1400941e0/140094130/140094280/140094460/1400943d0.
-use std::collections::HashMap;
+use hashbrown::HashMap;
 use crate::gameplay::{component_state::entity::ComponentHandle, signal::Signal};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

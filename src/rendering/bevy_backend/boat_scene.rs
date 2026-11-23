@@ -1,4 +1,5 @@
 //! Boat list publication and the two distinct world/model mask states.
+use hashbrown::{HashMap};
 use super::{
     water_depth_meshes::{DepthSurface, WaterDepthMeshes},
     water_scene::WaterWorldMeshes,
@@ -16,7 +17,7 @@ use bevy::{
     },
 };
 use std::{
-    collections::{BTreeSet, HashMap},
+    collections::{BTreeSet},
     sync::Arc,
 };
 

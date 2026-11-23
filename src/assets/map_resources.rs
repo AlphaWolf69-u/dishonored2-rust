@@ -9,9 +9,10 @@
 //! first big-endian word is a resource id. Ids number the records of the
 //! index of the archive that holds the `.mapResources` file's bytes; a localized decl
 //! has one record per language under the same id.
+use hashbrown::{HashMap, HashSet};
 use super::archive::index::{self, IndexEntry};
 use super::archive::Catalog;
-use std::collections::{HashMap, HashSet};
+use std::collections::{};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, Weak};
 

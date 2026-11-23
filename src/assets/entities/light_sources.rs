@@ -1,7 +1,8 @@
 //! Temporary entityDef source ownership for light preparation.
 //! Registration141352590; identity1400607f0; parent-before-child140022fd0.
+use hashbrown::{HashMap};
 use super::{Value, light_atom, parse_declaration};
-use std::{collections::HashMap, sync::Arc};
+use std::{collections::{}, sync::Arc};
 type Fields = Vec<(String, Value)>;
 pub(super) struct Source {
     parent: Option<Arc<Source>>,

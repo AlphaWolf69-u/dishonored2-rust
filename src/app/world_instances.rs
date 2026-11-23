@@ -24,5 +24,21 @@ impl WorldMatrices {
         }
         self.0.clone()
     }
+    /// The uploaded bank, after `upload_world_matrices` ran this frame.
+    pub(super) fn handle(&self) -> Option<Handle<ShaderBuffer>> {
+        self.0.clone()
+    }
+}
+
+/// Uploads the immutable BWM matrix bank once, before the shadow draw
+/// preparations that share it read the handle.
+pub(super) fn upload_world_matrices(
+    scene: Option<Res<super::SceneData>>,
+    mut bank: ResMut<WorldMatrices>,
+    mut buffers: ResMut<Assets<ShaderBuffer>>,
+) {
+    if let (None, Some(scene)) = (&bank.0, scene) {
+        bank.get_or_upload(&scene.world.matrices, &mut buffers);
+    }
 }
 

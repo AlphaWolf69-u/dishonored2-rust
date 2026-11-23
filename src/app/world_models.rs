@@ -1,6 +1,7 @@
 //! Runtime world render actors (874c50/329120/31ad30). Prototypes prepare
 //! shared geometry/materials before input without allocating managed actors.
 //! Real entity generations instantiate draws only after GPU upload ack.
+use hashbrown::{HashMap};
 use super::player_arms::{
     attachment::{Models, Template},
     RetiredModel,
@@ -14,7 +15,7 @@ use crate::{
 };
 use bevy::prelude::*;
 use std::{
-    collections::HashMap,
+    collections::{},
     sync::{
         atomic::{AtomicBool, Ordering},
         Arc, Weak,
@@ -53,7 +54,7 @@ struct Prototype {
     uploaded: Arc<AtomicBool>,
     pipeline_error: Arc<pipelines::Failure>,
     error: Option<String>,
-    owners: std::collections::HashSet<Arc<str>>,
+    owners: hashbrown::HashSet<Arc<str>>,
     lease: Arc<()>,
 }
 #[derive(Resource, Default)]
@@ -145,7 +146,7 @@ impl WorldModels {
         let surfaces=local.into_iter().enumerate().map(|(surface,bounds)|(surface,crate::render_model::transformed_bounds(bounds,entry.frame.position,entry.frame.basis,entry.scale))).collect();
         Some((model,surfaces))
     }
-    pub(super) fn projection_receivers(&self,layouts:&std::collections::HashMap<bevy::asset::AssetId<Mesh>,u32>,materials:&super::ShadowMaterials,
+    pub(super) fn projection_receivers(&self,layouts:&hashbrown::HashMap<bevy::asset::AssetId<Mesh>,u32>,materials:&super::ShadowMaterials,
         visibility:&Query<&ViewVisibility>,contexts:&super::projected_decals::ModelProjectionContexts,
         output:&mut Vec<crate::rendering::bevy_backend::projected_decals::Receiver>){
         for (&id,entry) in &self.entries{
@@ -1153,12 +1154,12 @@ fn register_placed_pipelines(world:&mut World)->Result<(),String>{
     let deformed=super::skin_publication::deformed_placements(
         world.get_resource::<super::machinery::AmbientMachinery>(),
         world.get_resource::<super::interactions::Interactions>(),&placements.0);
-    let mut seen=std::collections::HashSet::new();
+    let mut seen=hashbrown::HashSet::new();
     let mut surfaces=Vec::new();
-    let mut exclusions=std::collections::HashSet::new();
+    let mut exclusions=hashbrown::HashSet::new();
     //Transient roster-build interning only: the selected source metadata
     //depends on material/route, not on each mesh using that material.
-    let mut alpha_inputs=std::collections::HashMap::new();
+    let mut alpha_inputs=hashbrown::HashMap::new();
     for instance in &queue.instances {
         let material=match &instance.material {
             super::MaterialHandle::Probe(handle)=>handle.id().untyped(),

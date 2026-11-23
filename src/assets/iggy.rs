@@ -6,8 +6,9 @@
 //! is followed by a relocation program (a type-zero section) that marks which
 //! fields are self-relative 64-bit pointers. The reader keeps the original
 //! bytes and resolves only the fields that program names as pointers.
+use hashbrown::{HashMap};
 use std::cell::RefCell;
-use std::collections::{BTreeSet, HashMap};
+use std::collections::{BTreeSet};
 use std::rc::{Rc, Weak};
 use std::fmt;
 use std::ops::Range;
@@ -114,7 +115,7 @@ pub struct IggyFile {
     // Host: 14102bd60 attaches the font provider to its serialized record.
     // Decoded providers share that identity while movies use them, without
     // a file -> font -> file strong-reference cycle.
-    shared_fonts: std::cell::RefCell<std::collections::HashMap<usize, std::rc::Weak<font::Font>>>,
+    shared_fonts: std::cell::RefCell<hashbrown::HashMap<usize, std::rc::Weak<font::Font>>>,
 }
 
 impl Clone for IggyFile {

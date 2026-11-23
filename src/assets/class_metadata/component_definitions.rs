@@ -10,7 +10,7 @@ fn decoder(bytes: &[u8], address: u64) -> Decoder<'_> {
     let _tag = crate::platform::allocation_tags::tag("Host executable decoder metadata");
     Decoder::with_ip(64, bytes, address, DecoderOptions::NONE)
 }
-use std::collections::HashMap;
+use hashbrown::HashMap;
 
 #[derive(Debug)]
 pub struct ComponentDependencyDeclaration {

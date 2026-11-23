@@ -343,7 +343,7 @@ pub struct SystemState {
 
 #[derive(Default)]
 pub struct MachineryWorld {
-    windmills: std::collections::HashMap<String, WindmillMotor>,
+    windmills: hashbrown::HashMap<String, WindmillMotor>,
     pub bodies: Vec<MachineryBody>,
     pub systems: Vec<SystemState>,
     joints: Vec<Joint>,
@@ -435,7 +435,7 @@ impl MachineryWorld {
     fn attach_bound_bodies<'a>(
         &mut self,
         bodies: &'a [crate::entities::machinery::recipes::BodyRecipe],
-        indices: &mut std::collections::HashMap<&'a str, usize>,
+        indices: &mut hashbrown::HashMap<&'a str, usize>,
     ) -> Result<(), String> {
         use crate::physworld::mass::{combine_mass, MassElement, MassProperties};
         let root = |mut i: usize| {
@@ -532,7 +532,7 @@ impl MachineryWorld {
     pub(crate) fn append_recipes(&mut self, recipes: &crate::entities::machinery::recipes::MachineryRecipes,
         mut admitted: impl FnMut(&str)) -> Result<(), String> {
         let world = self;
-        let mut indices = std::collections::HashMap::<&str, usize>::new();
+        let mut indices = hashbrown::HashMap::<&str, usize>::new();
         for assembly in &recipes.assemblies {
             for body in &assembly.bodies {
                 if indices.contains_key(body.entity_id.as_str()) || body.attached_to.is_some() {
@@ -588,7 +588,7 @@ impl MachineryWorld {
         // 14076abc0 -> 14008e560: physics-system bodies at the entity transform
         // applied to each body cinfo pose, added awake; its constraints are
         // the ragdoll atom stacks between body frames.
-        let mut system_keys = std::collections::HashMap::<String, usize>::new();
+        let mut system_keys = hashbrown::HashMap::<String, usize>::new();
         for system in &recipes.systems {
             let group = world.bodies.len();
             let mut members = Vec::new();

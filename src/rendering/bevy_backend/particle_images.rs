@@ -1,9 +1,10 @@
 //! Backend residency of immutable particle images. The game's image registry
 //! (1400607f0/14005feb0) owns one image independently of material draw states.
 //! Compiled blocks are uploaded unchanged; samplers belong to material bindings.
+use hashbrown::{HashMap};
 use bevy::render::{render_resource::*, renderer::{RenderDevice, RenderQueue}};
 use bevy::{prelude::{Resource, Handle, Image}, render::{extract_resource::ExtractResource, render_asset::RenderAssets, texture::GpuImage}};
-use std::{collections::HashMap, sync::{Arc, Weak}, time::{Duration, Instant}};
+use std::{collections::{}, sync::{Arc, Weak}, time::{Duration, Instant}};
 
 type SceneHandles = HashMap<Arc<str>, Handle<Image>>;
 
@@ -29,7 +30,7 @@ pub(super) struct ParticleImagesGpu {
     scene_handles: Weak<SceneHandles>,
     scene_views_current: bool,
     scene_views: HashMap<Arc<str>, TextureView>,
-    pub changed_paths: std::collections::HashSet<Arc<str>>,
+    pub changed_paths: hashbrown::HashSet<Arc<str>>,
     shared: bool,
     timing: bool,
     requests: usize,
@@ -161,7 +162,7 @@ impl Drop for ParticleImagesGpu {
 pub(crate) fn observe_scene_retirement(
     sources: &SceneParticleImages,
     images: &RenderAssets<GpuImage>,
-    retired: &std::collections::HashSet<bevy::asset::AssetId<Image>>,
+    retired: &hashbrown::HashSet<bevy::asset::AssetId<Image>>,
 ) -> Result<(), String> {
     let handles: SceneHandles = sources.handles.iter().filter(|(_, handle)| images.get(handle.id()).is_some())
         .map(|(path, handle)| (path.clone(), handle.clone())).collect();

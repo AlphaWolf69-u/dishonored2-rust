@@ -1,6 +1,7 @@
 //! Actual model-local projected-decal contexts. The shared FX projection
 //! manager retains descriptions/materials; these rows retain only identity,
 //! matrices and source surface masks (233a30/234ab0/235680/1c0a10).
+use hashbrown::{HashMap, HashSet};
 use super::*;
 pub(in crate::app) use crate::app::model_motion::ModelKey;
 use crate::{
@@ -9,7 +10,7 @@ use crate::{
 };
 use bevy::prelude::*;
 use std::{
-    collections::{HashMap, HashSet},
+    collections::{},
     sync::Arc,
 };
 #[derive(Resource, Default)]

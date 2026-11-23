@@ -170,7 +170,7 @@ fn report_selection_facts(world:&World,id:EntityId,target:Option<EntityId>,alrea
         && !*TRACE.get_or_init(||std::env::var("DH2_DEBUG_AUDIO_RESOURCES").as_deref()==Ok("1")){return;}
     let facts=super::super::heart_context::Facts::read(world,id,target,already);
     let mut facts=match facts{Ok(facts)=>facts,Err(error)=>{eprintln!("HEART_BARK_SELECTION_FACT_ERROR actor={id:?} error={error}");return;}};
-    let mut seen=std::collections::HashSet::new();
+    let mut seen=hashbrown::HashSet::new();
     for condition in definition.handlers.iter().flat_map(|(_,handlers)|handlers).flat_map(|handler|&handler.rules).flat_map(|rule|&rule.conditions){
         if !seen.insert(condition.variable.as_ref()){continue;}
         use crate::assets::slash_rules::barks::Expected;

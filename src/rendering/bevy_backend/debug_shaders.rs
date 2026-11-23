@@ -1,9 +1,10 @@
 //! Opt-in source editing for the running renderer. Normal builds use embedded
 //! shaders. DH2_DEBUG_SHADER_ROOT points at a rewrite checkout; only shader
 //! assets already owned/registered by the application are replaced in place.
+use hashbrown::{HashMap};
 use bevy::{prelude::*, shader::Source};
 use std::{
-    collections::HashMap,
+    collections::{},
     path::{Path, PathBuf},
     time::{Duration, Instant, SystemTime},
 };
@@ -19,7 +20,7 @@ struct ShaderSources {
     vendor: Option<PathBuf>,
     watched: HashMap<AssetId<Shader>, Watched>,
     checked: Option<Instant>,
-    missing: std::collections::HashSet<String>,
+    missing: hashbrown::HashSet<String>,
 }
 
 pub(super) fn register(app: &mut App) {
@@ -77,7 +78,7 @@ fn reload(mut sources: ResMut<ShaderSources>, mut shaders: ResMut<Assets<Shader>
     let registered = shaders
         .iter()
         .map(|(_, shader)| shader.import_path.clone())
-        .collect::<std::collections::HashSet<_>>();
+        .collect::<hashbrown::HashSet<_>>();
     for (_, shader) in shaders.iter() {
         for import in &shader.imports {
             if !registered.contains(import) {

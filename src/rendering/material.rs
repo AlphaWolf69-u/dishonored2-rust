@@ -264,9 +264,9 @@ pub fn transparency(bytes: &[u8]) -> Transparency {
 
 /// Render-program declarations contain default options, parms and state before
 /// their HLSL blocks. A material need not repeat the program's blend state.
-fn render_fields(bytes: &[u8]) -> std::collections::HashMap<String, String> {
+fn render_fields(bytes: &[u8]) -> hashbrown::HashMap<String, String> {
     let text = crate::entities::declaration_text(bytes);
-    let mut values = std::collections::HashMap::new();
+    let mut values = hashbrown::HashMap::new();
     for line in text.lines() {
         let line = line.split("//").next().unwrap_or("").trim();
         let mut fields = line.split_whitespace();

@@ -1,9 +1,10 @@
 //! Inventory collection/loadout declaration identities and their item lists.
 //! 613ae0/613b60 construct them, 011a20 loads their inherited edit data,
 //! and the shared 613930 destructor releases the lists before 022c10.
+use hashbrown::{HashMap};
 use super::{Catalog, PickableSourceLease, atom};
 use crate::entities::{self, Value};
-use std::{collections::HashMap, sync::{Arc, Weak}};
+use std::{collections::{}, sync::{Arc, Weak}};
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Scope { Level = 0, PersistentHeap = 1, Permanent = 2 }

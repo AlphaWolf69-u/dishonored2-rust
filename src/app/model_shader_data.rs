@@ -134,7 +134,7 @@ pub(in crate::app) fn set_in_water(
     entered: bool,
 ) -> Result<(), String> {
     let mut stack = vec![root];
-    let mut visited = std::collections::HashSet::new();
+    let mut visited = hashbrown::HashSet::new();
     while let Some(id) = stack.pop() {
         if !visited.insert(id) {
             return Err("cyclic model water-state binding".into());

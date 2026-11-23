@@ -18,7 +18,8 @@
 //!
 //! Adding a system: read its resources through the catalog during startup
 //! or behind a gate, and never lazily during play.
-use std::collections::{HashMap, HashSet};
+use hashbrown::{HashMap, HashSet};
+use std::collections::{};
 use std::sync::Mutex;
 
 #[derive(Default)]
@@ -289,7 +290,7 @@ pub(crate) fn read_catalog(catalog: u64, kind: &str, path: &str) {
             matches!(kind, "fx" | "soundevent" | "physicsMaterial") && history.common_kind(normalized) == Some(kind) && texts.contains_key(normalized));
         let (inserted, new_kind) = if shared { (false, false) } else if separate {
             // Diagnostic control: reproduce the former per-read key allocations.
-            use std::collections::hash_map::Entry;
+            use hashbrown::hash_map::Entry;
             match history.loaded.entry(kind.to_owned()) {
                 Entry::Occupied(mut entry) => (entry.get_mut().insert(Box::<str>::from(path.as_ref())), false),
                 Entry::Vacant(entry) => {
@@ -612,7 +613,7 @@ pub(crate) fn report_iter<'a>(list: impl IntoIterator<Item = &'a crate::assets::
 #[cfg(test)]
 mod tests {
     /// Kinds of `docs/resource-parity.md`'s ledger table (rows `| \`kind\` |`).
-    fn ledger_kinds() -> std::collections::HashSet<String> {
+    fn ledger_kinds() -> hashbrown::HashSet<String> {
         let ledger = include_str!("../docs/resource-parity.md");
         ledger
             .lines()

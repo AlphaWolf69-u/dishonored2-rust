@@ -36,8 +36,8 @@ impl PhysicsScene {
                 // that behavior to the system even when its Cinfo is dynamic.
                 if !matches!(atom(&fields, "m_PhysicsBehavior"), None | Some("BEHAVIOR_KEYFRAMED")) { continue; }
                 let binding = match bindings.entry(model.resource_path.as_str()) {
-                    std::collections::hash_map::Entry::Occupied(entry) => entry.into_mut(),
-                    std::collections::hash_map::Entry::Vacant(entry) => {
+                    hashbrown::hash_map::Entry::Occupied(entry) => entry.into_mut(),
+                    hashbrown::hash_map::Entry::Vacant(entry) => {
                         entry.insert(crate::bmd6::resolve_skeleton_binding(&model.resource_path, |path| read(path).ok().flatten())?)
                     }
                 };

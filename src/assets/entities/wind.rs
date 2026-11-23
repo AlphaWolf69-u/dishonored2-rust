@@ -6,7 +6,7 @@ use super::{
     field, scope, vector, Definition, Document, Value,
 };
 use bevy_math::Vec3;
-use std::collections::HashMap;
+use hashbrown::HashMap;
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct WindSettings {
     pub direction: Vec3,

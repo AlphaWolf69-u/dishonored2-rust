@@ -17,7 +17,7 @@ pub use interpreter::{loose_equals, strict_equals};
 use name::{Name, Namespace, PoolName, QName};
 use object::{Binding, Class, Function, Kind, Method, MethodKind, Obj, ObjectData, Scope, Traits};
 use std::cell::Cell;
-use std::collections::HashMap;
+use hashbrown::HashMap;
 use std::rc::Rc;
 use unit::Unit;
 use value::Value;

@@ -6,7 +6,7 @@ use super::{
 use crate::gameplay::trigger_body::{
     trigger_shape_request, TriggerCollisionSettings, TriggerShapeRequest,
 };
-use std::collections::HashMap;
+use hashbrown::HashMap;
 #[path = "triggers/resources.rs"]
 mod resources;
 pub use resources::{TriggerAssets, TriggerShapeAsset};

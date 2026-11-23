@@ -1,6 +1,7 @@
 //! Original resource-index records shared by loading and diagnostic tools.
+use hashbrown::{HashSet};
 use std::{
-    collections::HashSet,
+    collections::{},
     error::Error,
     fs::{self, File},
     io::{self, BufReader, Read, Seek},

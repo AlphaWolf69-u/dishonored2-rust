@@ -7,7 +7,7 @@ use bevy::{
         renderer::{RenderDevice, RenderQueue},
     },
 };
-use std::collections::HashMap;
+use hashbrown::HashMap;
 
 ///Present only for the view's real WorldFX quad publication. Particle-only
 ///vector accumulation has no screen-quad owner, exposure binding or clock.

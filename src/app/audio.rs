@@ -50,7 +50,7 @@ struct DecodeJob {
     result: Option<Result<Arc<Vec<SourceAction>>, String>>,
 }
 #[derive(Resource, Default)]
-struct SoundDecodeQueue(std::collections::HashMap<u32, DecodeJob>);
+struct SoundDecodeQueue(hashbrown::HashMap<u32, DecodeJob>);
 impl SoundDecodeQueue {
     fn request(&mut self, event: u32, client: DecodeClient, registry: &WwiseRegistry) {
         let job = self.0.entry(event).or_insert_with(|| {
@@ -95,7 +95,7 @@ impl SoundDecodeQueue {
         if let Some(job) = self.0.get_mut(&event) { job.clients &= !(client as u8); }
         self.0.retain(|_, job| job.clients != 0 || job.task.is_some());
     }
-    fn retain_client(&mut self, client: DecodeClient, wanted: &std::collections::HashSet<u32>) {
+    fn retain_client(&mut self, client: DecodeClient, wanted: &hashbrown::HashSet<u32>) {
         self.0.retain(|event, job| {
             if !wanted.contains(event) { job.clients &= !(client as u8); }
             job.clients != 0 || job.task.is_some()
@@ -109,18 +109,18 @@ impl SoundDecodeQueue {
 pub(super) struct SoundCompletions {
     // Host subscriptions have generations: cancel/re-watch must not resurrect
     // an older pending post or let its End complete the replacement.
-    waiting: std::collections::HashMap<(u32, Emitter), u64>,
+    waiting: hashbrown::HashMap<(u32, Emitter), u64>,
     next_watch: u64,
-    completed: std::collections::HashMap<(u32, Emitter), bool>,
-    active: std::collections::HashMap<(u32, Emitter), crate::gameplay::sound::playing::PlayingId>,
+    completed: hashbrown::HashMap<(u32, Emitter), bool>,
+    active: hashbrown::HashMap<(u32, Emitter), crate::gameplay::sound::playing::PlayingId>,
     playing: crate::gameplay::sound::playing::PlayingEvents,
-    started: std::collections::HashSet<crate::gameplay::sound::playing::PlayingId>,
-    decode_failures: std::collections::HashMap<u32, String>,
-    dynamic_sources: std::collections::HashSet<u32>,
+    started: hashbrown::HashSet<crate::gameplay::sound::playing::PlayingId>,
+    decode_failures: hashbrown::HashMap<u32, String>,
+    dynamic_sources: hashbrown::HashSet<u32>,
     retired_sources: Vec<u32>,
     ///709110 host handoff keyed by the SAME SoundEvent message identity.
-    component_posts: std::collections::HashMap<usize, animation::Cookie>,
-    component_cookies: std::collections::HashMap<crate::gameplay::sound::playing::PlayingId, animation::Cookie>,
+    component_posts: hashbrown::HashMap<usize, animation::Cookie>,
+    component_cookies: hashbrown::HashMap<crate::gameplay::sound::playing::PlayingId, animation::Cookie>,
     notifications: std::collections::VecDeque<crate::gameplay::sound::playing::Notification>,
 }
 impl SoundCompletions {
@@ -211,13 +211,13 @@ struct WwiseRegistry {
     banks: Arc<Vec<Bank>>,
     packages: HashMap<PathBuf, Arc<crate::assets::wwise::Package>>,
     shared_banks: usize,
-    shared_attenuations: std::collections::HashSet<u32>,
+    shared_attenuations: hashbrown::HashSet<u32>,
     attenuations: Arc<HashMap<u32, Arc<crate::assets::wwise::Attenuation>>>,
     library: Arc<crate::assets::wwise::PlaybackBanks<'static>>,
     sources: HashMap<u32, Arc<Vec<SourceAction>>>,
     /// Runtime source admission shares one event graph. The bits represent
     /// the existing FX/watched owners and the prototype reservation owner.
-    dynamic_source_clients: std::collections::HashMap<u32, u8>,
+    dynamic_source_clients: hashbrown::HashMap<u32, u8>,
     scheduled_selections: graph::Selections,
     states: bevy_backend::StateGroups,
     /// The level's listed sound events were prepared at load.
@@ -469,7 +469,7 @@ struct PendingSounds(Vec<PendingSound>);
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum ObjectRetirement { Queued, Submitted, Complete }
 #[derive(Resource, Default)]
-struct RetiringSounds(std::collections::HashMap<Emitter, ObjectRetirement>);
+struct RetiringSounds(hashbrown::HashMap<Emitter, ObjectRetirement>);
 
 fn request_emitter(request: &Request) -> Emitter {
     match *request {
@@ -622,7 +622,7 @@ fn reap_retiring_objects(engine: Res<bevy_backend::Engine>, mut retiring: ResMut
         if sounds.as_ref().is_some_and(|sounds| { let sounds = sounds.lock();
             sounds.playing.references_object(emitter) || sounds.stimuli.iter().any(|packet|packet.object == emitter)
         }) { continue; }
-        let events: std::collections::HashSet<_> = completions.waiting.keys().chain(completions.active.keys())
+        let events: hashbrown::HashSet<_> = completions.waiting.keys().chain(completions.active.keys())
             .filter_map(|&(event, object)| (object == emitter).then_some(event)).collect();
         completions.waiting.retain(|(_, object), _| *object != emitter);
         completions.active.retain(|(_, object), _| *object != emitter);
@@ -721,7 +721,7 @@ pub(super) fn begin_level(world: &mut World) {
     let keep = registry.shared_banks;
     Arc::make_mut(&mut registry.library).truncate(keep);
     Arc::make_mut(&mut registry.banks).truncate(keep);
-    let actors: std::collections::HashSet<_> = registry.library.actor_ids().collect();
+    let actors: hashbrown::HashSet<_> = registry.library.actor_ids().collect();
     // Global history belongs to its retained actor; object-scoped history
     // belongs to the outgoing objects. Keep the same Arc for live UI voices.
     registry.scheduled_selections.lock().unwrap_or_else(|e| e.into_inner())
@@ -729,7 +729,7 @@ pub(super) fn begin_level(world: &mut World) {
     let sound_ids = registry.library.sound_ids().collect();
     let shared_attenuations = registry.shared_attenuations.clone();
     Arc::make_mut(&mut registry.attenuations).retain(|id, _| shared_attenuations.contains(id));
-    let packages: std::collections::HashSet<_> = registry.banks.iter().map(|bank| bank.path.clone()).collect();
+    let packages: hashbrown::HashSet<_> = registry.banks.iter().map(|bank| bank.path.clone()).collect();
     registry.packages.retain(|path, _| packages.contains(path));
     registry.stream_io.retain_packages(&packages);
     registry.preloaded = false;
@@ -816,8 +816,8 @@ impl Plugin for SoundPlugin {
 
 /// The packages and bank ids the original loads for the current map.
 struct LevelBanks {
-    packages: Vec<String>, banks: std::collections::HashSet<u32>,
-    shared_packages: std::collections::HashSet<String>, shared_banks: std::collections::HashSet<u32>,
+    packages: Vec<String>, banks: hashbrown::HashSet<u32>,
+    shared_packages: hashbrown::HashSet<String>, shared_banks: hashbrown::HashSet<u32>,
 }
 
 /// Wwise names its ids by FNV-1 of the lowercase name (verified on the
@@ -1183,7 +1183,7 @@ fn play_events(
         return;
     }
     for event in std::mem::take(&mut completions.retired_sources) { registry.release_dynamic_source(event, DecodeClient::Watched); }
-    let wanted_decodes: std::collections::HashSet<_> = completions.waiting.keys().map(|(event, _)| *event).collect();
+    let wanted_decodes: hashbrown::HashSet<_> = completions.waiting.keys().map(|(event, _)| *event).collect();
     decodes.retain_client(DecodeClient::Watched, &wanted_decodes);
     decodes.poll();
     for event in wanted_decodes {
@@ -1430,7 +1430,7 @@ fn play_events(
     // Cancellation releases only this client's preparation lease. A shared FX
     // decode keeps its own client, and a running task cannot republish here
     // once the last watched request has gone.
-    let wanted: std::collections::HashSet<_> = completions.waiting.keys().map(|(event, _)| *event).collect();
+    let wanted: hashbrown::HashSet<_> = completions.waiting.keys().map(|(event, _)| *event).collect();
     decodes.retain_client(DecodeClient::Watched, &wanted);
 }
 

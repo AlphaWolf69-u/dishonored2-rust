@@ -166,7 +166,7 @@ fn elapsed_cycles(start: Option<u64>) -> u64 {
 ///No declaration/model acquisition or future scene/animation prediction.
 pub(super) fn deformed_placements(machinery:Option<&super::machinery::AmbientMachinery>,
     interactions:Option<&super::interactions::Interactions>,placements:&[crate::entities::PlacedModel])
-    ->std::collections::HashSet<usize>{
+    ->hashbrown::HashSet<usize>{
     let mut deformed = machinery.map(|m| m.deformed_placements()).unwrap_or_default();
     if let Some(interactions) = interactions {
         for (index, placement) in placements.iter().enumerate() {

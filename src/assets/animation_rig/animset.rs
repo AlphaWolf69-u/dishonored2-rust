@@ -1,7 +1,8 @@
 //! Catalog-owned AnimSet declaration leases. 140247a40 resolves aliases on
 //! the actual AnimSet; the model or Midnight group retains that declaration.
+use hashbrown::{HashMap};
 use crate::assets::archive::Catalog;
-use std::{collections::HashMap, sync::{Arc, Mutex, OnceLock, Weak}};
+use std::{collections::{}, sync::{Arc, Mutex, OnceLock, Weak}};
 
 // Immutable declaration values do not need String's spare-capacity word.
 // Keep the parser's transient type separate so forceLoad still runs before

@@ -1,8 +1,9 @@
 //! 4b0b50/4b0d00 request the existing Iggy owner; 39efb0 invokes the map movie.
+use hashbrown::{HashMap};
 use super::{Command, Event, Key, Operation};
 use crate::{flash::{Player, render, bitmap_resources::{MovieBitmaps,PackLifetime}},
     rendering::bevy_backend::flash_ui::FlashFrame};
-use std::{collections::HashMap,sync::{Arc,mpsc::Sender}};
+use std::{collections::{},sync::{Arc,mpsc::Sender}};
 
 #[derive(Default)]
 pub(in crate::app) struct Worker { movies: HashMap<Key, Movie> }

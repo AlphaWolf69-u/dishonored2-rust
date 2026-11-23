@@ -41,7 +41,7 @@ pub(crate) fn trace_lifecycle() -> bool {
 pub struct WorldEffectDefinitions {
     // An admitted timer owner keeps its host program's execution scope. A clock
     // demand alone must not start unrelated gameplay or component programs.
-    pub(crate) clock_only_owners: Arc<std::collections::HashSet<crate::gameplay::entity_lifetime::EntityId>>,
+    pub(crate) clock_only_owners: Arc<hashbrown::HashSet<crate::gameplay::entity_lifetime::EntityId>>,
     pub graphs: Arc<Vec<Arc<crate::assets::entities::effects::FxGraph>>>,
     pub declarations: Arc<crate::assets::entities::effects::declarations::FxDeclarations>,
     pub actors: Arc<Vec<crate::assets::entities::effects::actors::ActorDefinition>>,

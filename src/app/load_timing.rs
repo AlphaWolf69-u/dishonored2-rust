@@ -92,7 +92,7 @@ pub(super) fn level_ready(
     asset_bytes(&meshes, &images);
     if std::env::var_os("DH2_DEBUG_LOAD_TIMING").is_some_and(|v| v == "1") {
         if let Some(water) = water {
-            let handles: std::collections::HashSet<_> = water.ocean.values().map(|handle| handle.id()).collect();
+            let handles: hashbrown::HashSet<_> = water.ocean.values().map(|handle| handle.id()).collect();
             let cpu_payload_bytes: usize = handles.iter().filter_map(|handle| images.get(*handle))
                 .map(|image| image.data.as_ref().map_or(0, Vec::len)).sum();
             eprintln!("MEMORY ocean image backing: references={} unique_handles={} cpu_payload_bytes={cpu_payload_bytes}",
@@ -152,7 +152,7 @@ pub(super) fn asset_bytes(meshes: &bevy::prelude::Assets<bevy::prelude::Mesh>, i
     sizes.sort_unstable_by(|a, b| b.0.cmp(&a.0));
     let total: usize = sizes.iter().map(|s| s.0).sum();
     // Which builders keep CPU copies: held meshes grouped by attribute set.
-    let mut groups: std::collections::HashMap<String, (usize, usize)> = Default::default();
+    let mut groups: hashbrown::HashMap<String, (usize, usize)> = Default::default();
     for (_, m) in meshes.iter() {
         let Ok(attributes) = m.try_attributes() else { continue };
         let mut names: Vec<&str> = Vec::new();
@@ -210,7 +210,7 @@ fn gpu_allocations(device: Option<&bevy::render::renderer::RenderDevice>) {
     let Some(report) = device.and_then(|d| d.wgpu_device().generate_allocator_report()) else {
         return eprintln!("LOAD gpu: no allocator report");
     };
-    let mut by_name: std::collections::HashMap<&str, (u64, usize)> = Default::default();
+    let mut by_name: hashbrown::HashMap<&str, (u64, usize)> = Default::default();
     for a in &report.allocations {
         let e = by_name.entry(if a.name.is_empty() { "--" } else { a.name.as_str() }).or_default();
         e.0 += a.size;

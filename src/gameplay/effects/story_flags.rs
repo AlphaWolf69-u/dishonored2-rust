@@ -7,7 +7,7 @@ use std::sync::{Arc, RwLock, Weak};
 
 #[derive(Default)]
 pub(super) struct State {
-    pub bindings: std::collections::HashMap<u32,Binding>,
+    pub bindings: hashbrown::HashMap<u32,Binding>,
     pub updates: Vec<Binding>,
     pub ready: bool,
     pub named_ready: bool,

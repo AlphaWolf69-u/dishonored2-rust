@@ -9,7 +9,7 @@ fn distance(a: [f32; 3], b: [f32; 3]) -> f32 {
 }
 
 pub(super) fn write(world: &World, eye: [f32; 3], report: &mut String) {
-    let mut relevant_materials = std::collections::HashSet::new();
+    let mut relevant_materials = hashbrown::HashSet::new();
     let _ = writeln!(report, "\nParticle ribbon receipt (F8 only; borrowed current owners; nearest 8 per section):");
     let view = world.get_resource::<WaterSceneFrame>().and_then(|frame| frame.0.as_ref());
     let _ = writeln!(report, "  view_clock={:?}", view.map(|frame| (frame.matrices.frame, frame.local_time)));

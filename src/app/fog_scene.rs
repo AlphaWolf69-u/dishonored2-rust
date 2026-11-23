@@ -8,7 +8,7 @@ use crate::rendering::{
     fog::settings::FogSettings,
 };
 use bevy::prelude::*;
-use std::collections::HashMap;
+use hashbrown::HashMap;
 
 /// 2ff520 consumes the game's forward/left/up camera axes at 3a9c/3aa8/3ab4.
 /// Host +X points right; the native left axis is host -X, as in view history.

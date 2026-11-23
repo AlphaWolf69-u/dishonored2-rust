@@ -1,8 +1,9 @@
 //! Contact-system FX database (FUN_1400040a0 / FUN_1400041a0).
 //! Entries retain the authored hash; material-pair lookup uses the game's
 //! filename construction (140003cd0) and inheritance order (140002c60).
+use hashbrown::{HashMap, HashSet};
 use super::{declaration_name_hash, parse_declaration, Parser, Token, Value};
-use std::{collections::{HashMap, HashSet}, sync::Arc};
+use std::{collections::{}, sync::Arc};
 
 #[derive(Clone)]
 pub struct ContactDatabase {

@@ -1,5 +1,6 @@
 //! Client wiring for archive-defined constrained ambient machinery.
 mod rigid_motors;
+use hashbrown::{HashMap};
 use super::model_motion::{ModelPose, ModelPoseUpdates};
 use crate::{
     archive::Catalog,
@@ -7,7 +8,7 @@ use crate::{
     gameplay::{game_clock_runtime::ClockRuntime, machinery_world::MachineryWorld},
 };
 use bevy::prelude::*;
-use std::{collections::HashMap, sync::Arc};
+use std::{collections::{}, sync::Arc};
 
 struct SceneAsset {
     animation: crate::gameplay::scene_animation::SceneAnimation,
@@ -27,8 +28,8 @@ struct SceneSkin {
 /// Loading-only handoff. Articulated bodies and wind-driven rigs retain their existing provider.
 #[derive(Default)]
 pub(super) struct ConstraintAdmission {
-    pub legacy: std::collections::HashSet<String>,
-    pub motors: std::collections::HashSet<String>,
+    pub legacy: hashbrown::HashSet<String>,
+    pub motors: hashbrown::HashSet<String>,
     rigid: Vec<crate::entities::machinery::recipes::AssemblyRecipe>,
     windmills: Vec<crate::entities::machinery::WindmillSettings>,
 }
@@ -64,8 +65,8 @@ impl ConstraintAdmission {
 
     // Each connected assembly has one solver owner. If any companion joint
     // cannot be hosted by the gameplay world, preserve the existing assembly.
-    pub(super) fn unavailable_assemblies(&self, available: &std::collections::HashSet<&str>)
-        -> std::collections::HashSet<&str> {
+    pub(super) fn unavailable_assemblies(&self, available: &hashbrown::HashSet<&str>)
+        -> hashbrown::HashSet<&str> {
         self.rigid.iter()
             .filter(|assembly| assembly.joints.iter().any(|joint| !available.contains(joint.constraint_id.as_str())))
             .flat_map(|assembly| assembly.joints.iter().map(|joint| joint.constraint_id.as_str()))
@@ -165,10 +166,10 @@ impl AmbientMachinery {
         Ok(self.moving.clone())
     }
     /// Placements whose MD6 vertices are re-posed from simulated bodies.
-    pub(super) fn deformed_placements(&self) -> std::collections::HashSet<usize> {
+    pub(super) fn deformed_placements(&self) -> hashbrown::HashSet<usize> {
         self.skins.iter().map(|s| s.placement()).chain(self.scene_skins.keys().copied()).collect()
     }
-    pub(super) fn physics_placements(&self) -> std::collections::HashSet<usize> {
+    pub(super) fn physics_placements(&self) -> hashbrown::HashSet<usize> {
         self.skins.iter().map(|s| s.placement()).collect()
     }
     pub(super) fn scene_layer_active(&self, placement: usize) -> bool {

@@ -396,7 +396,7 @@ fn inspect_worker_images(
         handles.push(handle);
     }
     let started = std::time::Instant::now();
-    let mut completed = std::collections::HashSet::new();
+    let mut completed = hashbrown::HashSet::new();
     while completed.len() < handles.len() {
         render_epoch(&mut app)?;
         let mut state = mailbox.0.lock().unwrap();
@@ -458,16 +458,16 @@ fn acquire_water_images(world: &World, step: usize) -> Result<(), String> {
     let device = world.resource::<RenderDevice>();
     let queue = world.resource::<RenderQueue>();
     for (kind, aliases) in [("cube", &sources.skies), ("array", &sources.caustics)] {
-        let mut images = std::collections::HashMap::new();
+        let mut images = hashbrown::HashMap::new();
         let mut reuses = 0;
         for source in aliases.values() {
             let image = source.acquire(device, queue)?;
             let key = std::sync::Arc::as_ptr(source);
             match images.entry(key) {
-                std::collections::hash_map::Entry::Occupied(entry) => {
+                hashbrown::hash_map::Entry::Occupied(entry) => {
                     reuses += usize::from(std::sync::Arc::ptr_eq(entry.get(), &image));
                 }
-                std::collections::hash_map::Entry::Vacant(entry) => { entry.insert(image); }
+                hashbrown::hash_map::Entry::Vacant(entry) => { entry.insert(image); }
             }
         }
         eprintln!("RESOURCE_SCENE_LAYERED step={step} kind={kind} aliases={} sources={} reuses={reuses}", aliases.len(), images.len());
@@ -581,8 +581,8 @@ fn inspect_runtime_fx(app: &mut App, catalog: &archive::Catalog, effects: &[Stri
     if meshes == 0 && decals == 0 { return Err("installed FX has no admitted world meshes or decals".into()); }
     eprintln!("RESOURCE_RUNTIME_FX_REQUEST meshes={meshes} decals={decals}");
     let baseline_slots = world.resource::<SceneRenderQueue>().diffuse_image_paths.len();
-    let baseline_meshes: std::collections::HashSet<_> = world.resource::<Assets<Mesh>>().ids().collect();
-    let baseline_decals: std::collections::HashSet<_> = world.resource::<Assets<DecalMaterial>>().ids().collect();
+    let baseline_meshes: hashbrown::HashSet<_> = world.resource::<Assets<Mesh>>().ids().collect();
+    let baseline_decals: hashbrown::HashSet<_> = world.resource::<Assets<DecalMaterial>>().ids().collect();
 
     let request = |world: &mut World, generation, sources: Arc<WorldFxSources>, leases: Arc<Vec<std::sync::Weak<WorldFxSources>>>| {
         let mut materials = world.resource_mut::<DynamicWorldMaterials>();
@@ -647,12 +647,12 @@ fn inspect_runtime_fx(app: &mut App, catalog: &archive::Catalog, effects: &[Stri
     let proxies = &world.resource::<DynamicProxyReadiness>().world_meshes.proxies;
     let queue = world.resource::<SceneRenderQueue>();
     let slots = world.resource::<runtime_fx_images::RuntimeFxImages>();
-    let images: std::collections::HashSet<_> = world.resource::<DynamicWorldMaterials>().extra_images.iter()
+    let images: hashbrown::HashSet<_> = world.resource::<DynamicWorldMaterials>().extra_images.iter()
         .filter_map(|image| slots.slot(&image.path)).filter(|&slot| slot >= baseline_slots)
         .filter_map(|slot| queue.diffuse_image_handles[slot].as_ref().map(Handle::id)).collect();
-    let meshes: std::collections::HashSet<_> = proxies.iter().filter_map(|&entity| world.get::<Mesh3d>(entity))
+    let meshes: hashbrown::HashSet<_> = proxies.iter().filter_map(|&entity| world.get::<Mesh3d>(entity))
         .map(|mesh| mesh.0.id()).filter(|id| !baseline_meshes.contains(id)).collect();
-    let decal_materials: std::collections::HashSet<_> = world.resource::<DynamicDecalMaterials>().prepared.iter()
+    let decal_materials: hashbrown::HashSet<_> = world.resource::<DynamicDecalMaterials>().prepared.iter()
         .map(|decal| decal.handle.id()).filter(|id| !baseline_decals.contains(id)).collect();
     eprintln!("RESOURCE_RUNTIME_FX_PUBLISH proxies={} images={} meshes={} decal_materials={}",
         proxies.len(), images.len(), meshes.len(), decal_materials.len());

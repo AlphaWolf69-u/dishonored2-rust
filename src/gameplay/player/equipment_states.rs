@@ -1,9 +1,10 @@
 //! Equipment switches (835e00/8363f0/836f60), owning the exact source
 //! request and its two animation phases. Decoding stays in asset owners;
 //! accepted state callbacks alone change the equipped tree and inventory.
+use hashbrown::{HashMap};
 use super::{equipment::EquipmentTree, states::{Frame, StateId, StateMachine}, weapons::Equipment, Player};
 use crate::entities::{scene_motion::atom, Value};
-use std::{collections::{HashMap, VecDeque}, sync::{Arc, atomic::{AtomicU32, Ordering}}};
+use std::{collections::{VecDeque}, sync::{Arc, atomic::{AtomicU32, Ordering}}};
 mod default_animation;
 
 static NEXT_REQUEST: AtomicU32 = AtomicU32::new(1);

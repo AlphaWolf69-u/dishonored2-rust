@@ -303,8 +303,8 @@ pub fn render_parameter_kind(source: &str) -> Result<RenderParameterKind, String
 /// declaration paths, never guessed from a parameter's spelling/checksum.
 pub fn render_parameter_schema(
     catalog: &crate::archive::Catalog,
-) -> Result<std::collections::HashMap<Vec<u8>, RenderParameterKind>, String> {
-    let mut schema = std::collections::HashMap::new();
+) -> Result<hashbrown::HashMap<Vec<u8>, RenderParameterKind>, String> {
+    let mut schema = hashbrown::HashMap::new();
     visit_render_parameters(catalog, |name, kind, _| { schema.insert(name.to_vec(), kind); Ok(()) })?;
     Ok(schema)
 }

@@ -1,5 +1,6 @@
 //! Actual regular-bolt contact/recovery, including the stopped class13 phase.
 //! Physical input selects the existing nearby WORLD support fixture.
+use hashbrown::{HashSet};
 use super::super as app;
 use super::{input_for, player, send, Input, PlayerState};
 use crate::gameplay::{
@@ -9,7 +10,7 @@ use crate::gameplay::{
 };
 use bevy::prelude::*;
 use std::{
-    collections::HashSet,
+    collections::{},
     time::{Duration, Instant},
 };
 

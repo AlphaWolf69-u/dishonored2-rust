@@ -85,7 +85,7 @@ struct Level {
     bindings: Vec<(TextureViewId, BindGroup)>,
 }
 #[derive(Resource, Default)]
-pub struct LuminanceViews(std::collections::HashMap<Entity, LuminancePyramid>);
+pub struct LuminanceViews(hashbrown::HashMap<Entity, LuminancePyramid>);
 impl LuminanceViews {
     pub fn prepare(
         &mut self,

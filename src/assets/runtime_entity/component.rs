@@ -2,6 +2,7 @@
 //! and Projectile627f60's same-entity component attachments. Generic syntax
 //! exists only during acquisition; the real factory and resource owners are
 //! retained by Component's typed payload and declaration scheduling.
+use hashbrown::{HashMap};
 use super::{Component, Kind};
 use crate::{
     archive::Catalog,
@@ -9,7 +10,7 @@ use crate::{
     gameplay::component_state::{declaration::DeclarationScheduling, types::ComponentTypes},
 };
 use entities::scene_motion::{atom, child};
-use std::{collections::HashMap, sync::Arc};
+use std::{collections::{}, sync::Arc};
 
 pub(crate) struct Resolved {
     pub component: Component,

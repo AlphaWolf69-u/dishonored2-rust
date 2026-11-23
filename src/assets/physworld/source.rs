@@ -1,8 +1,9 @@
 //! Demand-loaded bootstrap and level ownership for immutable HKX shape sources.
 //! 140779530 -> 14008c840 acquires physhape identity through 1400607f0.
+use hashbrown::{HashMap};
 use super::{parse_hkx, PhysWorld, TagField, TagItem, TagType};
 use crate::assets::archive::Catalog;
-use std::{borrow::Cow, collections::HashMap, sync::{Arc, Mutex, OnceLock, Weak}};
+use std::{borrow::Cow, collections::{}, sync::{Arc, Mutex, OnceLock, Weak}};
 
 // Host: map payloads retain the accepted temporary area sharing policy rather
 // than being pinned until purge. Read credits have their own owner, independent
@@ -411,7 +412,7 @@ impl ShapeSources {
     pub(crate) fn acquire_standalone(&mut self, catalog: &Catalog, path: &str, role: ShapeUse)
         -> Result<Option<StandaloneShape>, String> {
         let mut path = path.to_owned();
-        let mut visited = std::collections::HashSet::new();
+        let mut visited = hashbrown::HashSet::new();
         let mut wrappers = Vec::new();
         let mut inherited_session = false;
         loop {

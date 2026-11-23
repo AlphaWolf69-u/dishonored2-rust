@@ -3,9 +3,10 @@
 //! Definitions are separate from live progression: a map name or an authored
 //! `m_autoActivate` flag alone does not establish that a mission is active.
 pub mod program;
+use hashbrown::{HashMap, HashSet};
 use crate::assets::{archive::Catalog, entities::Value};
 use crate::gameplay::options::decl::{atom, boolean, list_items, scope};
-use std::collections::{HashMap, HashSet};
+use std::collections::{};
 use std::sync::Arc;
 
 #[derive(Clone, Debug)]

@@ -192,7 +192,7 @@ pub struct ProbeLighting {
 // Only probe sets own gameplay EnvProbe identities. Keep their shared read
 // history while any set or in-flight load is alive, and retire it when the
 // final owner releases its data (140060180's map resource boundary).
-static PROBE_OWNERS: std::sync::LazyLock<std::sync::Mutex<std::collections::HashMap<u64, usize>>> =
+static PROBE_OWNERS: std::sync::LazyLock<std::sync::Mutex<hashbrown::HashMap<u64, usize>>> =
     std::sync::LazyLock::new(Default::default);
 #[derive(Debug)]
 struct ProbeLease(u64);
@@ -376,7 +376,7 @@ fn load_world_probes(
         if retain_samples { bprobe::parse(&scratch) } else { bprobe::parse_for_lighting(&scratch, keep_samples) }
     };
     let sample_start = trace_staging.then(crate::loading::thread_cycles).flatten();
-    let mut cells_by_probe = std::collections::HashMap::new();
+    let mut cells_by_probe = hashbrown::HashMap::new();
     let mut next_cell = Vec::new();
     let mut built_cells = Vec::new();
     if !retain_samples {
@@ -466,6 +466,7 @@ fn load_world_probes(
     if let Some(path) = std::env::var_os("DH2_DEBUG_PROBE_QUERY_FIXTURE") {
         cell_tree.write_fixture(std::path::Path::new(&path), &cell_geometry, &spatial.runtime_tetrahedra)?;
     }
+    drop(cells_by_probe);
     Ok(Some(ProbeLightingSet {
         network_resource,
         probes,

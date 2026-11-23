@@ -6,7 +6,7 @@ use crate::assets::{
     entities::declaration_text,
     physworld,
 };
-use std::collections::HashMap;
+use hashbrown::HashMap;
 
 fn trace_collision_sources() -> bool {
     static ENABLED: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
@@ -250,7 +250,7 @@ impl TriggerAssets {
             }
             return Ok(index);
         }
-        self.standalone_keys.try_reserve(1).map_err(|error| format!("standalone geometry identities: {error}"))?;
+        self.standalone_keys.try_reserve(1).map_err(|error| format!("standalone geometry identities: {error:?}"))?;
         let key = std::sync::Arc::new(key);
         let query_shapes = lease.query_shapes()?;
         let (query_shapes, _standalone_extra) = match extra {

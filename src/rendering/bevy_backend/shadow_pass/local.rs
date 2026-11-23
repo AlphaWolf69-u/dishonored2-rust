@@ -2,7 +2,7 @@
 use super::*;
 use crate::render_shadow::AtlasAllocation;
 use crate::shadow_depth_copy::ShadowDepthCopy;
-use std::collections::HashMap;
+use hashbrown::HashMap;
 #[path = "local/receiver_trace.rs"]
 mod receiver_trace;
 

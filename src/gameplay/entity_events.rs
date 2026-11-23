@@ -7,7 +7,8 @@
 //! Normal messages use +0xc8e8 (1408103f0/1408101f0); messages posted by
 //! 140810410 use +0xc918 and are drained by 140810200 only after the
 //! game-local removal batches (1408ab380), through the same listeners.
-use std::collections::{HashMap, VecDeque};
+use hashbrown::{HashMap};
+use std::collections::{VecDeque};
 
 use super::{component_state::entity::ComponentHandle, entity_lifetime::EntityId};
 

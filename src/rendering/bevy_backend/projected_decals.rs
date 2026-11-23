@@ -1,6 +1,7 @@
 //! Host submission inputs for ordinary animated decal projections.
 //! Mesh/image assets remain with the existing geometry/material owners; the
 //! FX manager supplies only the bounded projection records.
+use hashbrown::{HashMap};
 use crate::rendering::decals::material::DecalProgram;
 use bevy::{
     prelude::*,
@@ -12,7 +13,7 @@ use bevy::{
         },
     },
 };
-use std::{collections::HashMap, hash::{Hash, Hasher}, sync::Arc};
+use std::{collections::{}, hash::{Hash, Hasher}, sync::Arc};
 
 /// Discrete material/pipeline receipts, independent of the verbose FX trace.
 pub(crate) fn trace_pipelines() -> bool {
@@ -127,12 +128,12 @@ pub struct Receiver {
 }
 #[derive(Resource, Default)]
 pub struct DecalReceivers(pub Vec<Receiver>);
-pub(super) type ProgramTable = std::collections::HashMap<String, [Option<Arc<DecalProgram>>; 2]>;
+pub(super) type ProgramTable = hashbrown::HashMap<String, [Option<Arc<DecalProgram>>; 2]>;
 #[derive(Resource, Clone, Default, bevy::render::extract_resource::ExtractResource)]
 pub struct DecalScene {
     pub tree: Option<Arc<crate::local_caster_query::LocalWorldQuery>>,
     pub receiver_range_ends: [u32; 2],
-    pub programs: Arc<std::collections::HashMap<String, [Option<Arc<DecalProgram>>; 2]>>,
+    pub programs: Arc<hashbrown::HashMap<String, [Option<Arc<DecalProgram>>; 2]>>,
     pub failures: Arc<Vec<String>>,
 }
 
@@ -386,12 +387,12 @@ struct DecalGpu {
     receiver_indices: Vec<Option<u32>>,
     world_target_floors: Vec<u32>,
     previous: Vec<bevy::render::sync_world::MainEntity>,
-    bindings: std::collections::HashMap<BufferId, BindGroup>,
+    bindings: hashbrown::HashMap<BufferId, BindGroup>,
     identities: Option<(BufferId, BufferId, BufferId)>,
     skin_buffers: Option<(BufferId, BufferId)>,
     bilinear: Option<Sampler>,
     // Physical slot identity and immutable probe-bank identity bound the cache.
-    lighting: std::collections::HashMap<u32, (u64, usize, [f32; 3], [[f32; 4]; 9])>,
+    lighting: hashbrown::HashMap<u32, (u64, usize, [f32; 3], [[f32; 4]; 9])>,
     candidate_signature: u64,
     candidate_lists: HashMap<(String, bool, bool), Arc<Vec<usize>>>,
 }
@@ -563,7 +564,7 @@ fn prepare(
             Vec4::new(0., 1., 0., 0.),
             Vec4::W,
         );
-        let mut model_projection_indices=std::collections::HashMap::<(u32,u64,[[u32;4];4]),u32>::new();
+        let mut model_projection_indices=hashbrown::HashMap::<(u32,u64,[[u32;4];4]),u32>::new();
         for (entity, proxy) in &proxies {
             let mut packets = Vec::new();
             let depth_key = (proxy.material.clone(), true, true);

@@ -1,6 +1,7 @@
 //! Owned melee components, authored active frames and deferred query results.
 //! 630180/6302a0 own dependencies,637160 submits,636b40 receives,631020
 //! filters,634320 damages and635c90 posts the canonical material-contact FX.
+use hashbrown::{HashMap};
 use super::physics_scene::{
     PhysicsScene,
     melee::{Contact, Hit, MeleeQueries, Ray, Shape, Sweep},
@@ -18,7 +19,7 @@ use crate::gameplay::{
 };
 use bevy::prelude::*;
 use std::{
-    collections::{HashMap, VecDeque},
+    collections::{VecDeque},
     sync::Arc,
 };
 

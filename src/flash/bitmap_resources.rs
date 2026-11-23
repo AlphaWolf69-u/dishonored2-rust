@@ -1,7 +1,8 @@
 //! Library bitmap residency. GDraw `1402e2c00` uploads raw iggytex blocks
 //! directly (format 13 -> DXGI_FORMAT_BC7_UNORM), without an RGBA copy.
+use hashbrown::{HashMap};
 use crate::assets::{archive::Catalog, iggy::{shape::TextureEntry, IggyFile}, texture::ImageFormat};
-use std::{collections::HashMap, ops::{Deref, Range}, sync::{Arc, Mutex, Weak}};
+use std::{collections::{}, ops::{Deref, Range}, sync::{Arc, Mutex, Weak}};
 
 /// Installed contiguous blocks can share their source member; decoded or
 /// partial records own their existing per-image output.

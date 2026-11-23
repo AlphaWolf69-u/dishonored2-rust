@@ -1,11 +1,12 @@
 //! Authored model material changes (140798e60). Keep the existing model,
 //! mesh, texture-streaming and render-queue owners.
+use hashbrown::{HashMap, HashSet};
 use super::{DecalMaterial, MaterialHandle, MaterialResolver, ProbeMaterial, RenderInstance,
     RenderModelSurface, ResolvedMaterial, SceneRenderQueue};
 use crate::{assets::entities::PlacedModel, gameplay::effects::graph::material_change,
     rendering::bevy_backend::world_effects::WorldEffectDefinitions};
 use bevy::prelude::*;
-use std::collections::{HashMap, HashSet};
+use std::collections::{};
 
 #[derive(Resource, Default)]
 pub(super) struct Bindings {

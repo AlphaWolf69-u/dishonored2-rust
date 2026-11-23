@@ -215,7 +215,7 @@ impl WorldFxSources {
 
     /// Every particle material of the level's world FX.
     /// Names of the materials the level's FX draw as trail strips.
-    pub fn strip_materials(&self) -> std::collections::HashSet<String> {
+    pub fn strip_materials(&self) -> hashbrown::HashSet<String> {
         self.effects
             .values()
             .filter_map(|e| e.as_ref().ok())

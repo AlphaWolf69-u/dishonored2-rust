@@ -6,7 +6,7 @@
 //! (`FUN_140165560` hashes with `FUN_140145960`, then compares with
 //! `FUN_1401435f0`).
 use super::archive::Catalog;
-use std::collections::HashMap;
+use hashbrown::HashMap;
 use std::path::Path;
 use std::sync::Arc;
 
@@ -295,12 +295,12 @@ impl StringTable {
                     let lower = key.to_ascii_lowercase();
                     let id = key_hash(&lower);
                     match hashes.entry(id) {
-                        std::collections::hash_map::Entry::Occupied(previous) => {
+                        hashbrown::hash_map::Entry::Occupied(previous) => {
                             return Err(format!(
                                 "Computed a duplicate ID for strings {} and {key}", previous.get()
                             ));
                         }
-                        std::collections::hash_map::Entry::Vacant(entry) => {
+                        hashbrown::hash_map::Entry::Vacant(entry) => {
                             entry.insert(key);
                         }
                     }

@@ -1,11 +1,12 @@
 //! Per-instance Kiscule variables. Setup copies authored defaults into current
 //! values (7bc710); entry refresh only replaces connected parent inputs.
+use hashbrown::{HashMap};
 use crate::{
     assets::entities::{effects::declarations::GraphVariable, event_graph::{Node, atom}},
     gameplay::event_graph::{EntityReference, GraphInputs},
 };
 use std::{
-    collections::HashMap,
+    collections::{},
     sync::{Arc, RwLock},
 };
 

@@ -4,6 +4,7 @@
 //! clocks are published after gameplay and extracted for native rendering.
 //! Camera construction, model lifecycle and save/time-stream transition
 //! ownership remain separate integrations.
+use hashbrown::{HashMap};
 use crate::{
     game_clock::{
         self, ClockControls, ClockStepInputs, CounterMicroseconds, FrameTimingEstimator, GameClock,
@@ -16,7 +17,7 @@ use bevy::render::extract_resource::{ExtractResource, ExtractResourcePlugin};
 use crate::gameplay::entity_lifetime::EntityId;
 use crate::gameplay::powers::world_effects::{TimeLease, TimeRequest, TimeRequests};
 use crate::platform::performance_counter as platform;
-use std::collections::{HashMap, VecDeque};
+use std::collections::{VecDeque};
 
 struct EntityClock {
     timespace: u32,

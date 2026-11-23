@@ -4,6 +4,7 @@
 //! system's mean start, duration and end relative to the PostUpdate schedule
 //! start, so the frame's serial chain of systems can be read off directly.
 //! Never used for game rules; without the trace feature it records nothing.
+use hashbrown::{HashMap};
 use bevy::log::tracing::{
     field::{Field, Visit},
     span::{Attributes, Id},
@@ -11,7 +12,7 @@ use bevy::log::tracing::{
 };
 use bevy::log::tracing_subscriber::{layer::Context, registry::LookupSpan, Layer};
 use std::{
-    collections::HashMap,
+    collections::{},
     sync::{
         atomic::{AtomicBool, AtomicU64, Ordering},
         Mutex, OnceLock,

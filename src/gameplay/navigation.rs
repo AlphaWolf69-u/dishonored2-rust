@@ -2,10 +2,11 @@
 //! authored Havok physics world, with owner activation for collected pickups.
 //! Coordinates are Bevy Y-up metres; the player queries it through
 //! `player::character_proxy::PlayerWorld`.
+use hashbrown::{HashMap};
 use super::collision_filter::{filter_info, layer, QueryFilter};
 use crate::entities::physics_material::PhysicsMaterial;
 use bevy_math::Vec3;
-use std::{collections::HashMap, sync::{Arc, OnceLock, atomic::{AtomicU64, Ordering::Relaxed}}};
+use std::{collections::{}, sync::{Arc, OnceLock, atomic::{AtomicU64, Ordering::Relaxed}}};
 
 /// `material` value of a triangle whose physics material is not resolved.
 pub const NO_MATERIAL: u32 = u32::MAX;

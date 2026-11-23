@@ -1,6 +1,7 @@
 //! Reflected rigid-body fields from the resolved component declaration.
 //! Missing values follow the original 140806eb0 constructor; malformed
 //! authored values are errors rather than silently selecting a default.
+use hashbrown::{HashMap};
 use super::{RigidBodySettings, Value};
 
 /// One immutable decoded declaration shared by admitted components and their
@@ -48,7 +49,7 @@ pub(crate) fn bindings(
     document: &super::Document,
 ) -> Result<Vec<Binding>, String> {
     use super::{components, field, scope};
-    use std::{collections::HashMap, sync::Arc};
+    use std::{collections::{}, sync::Arc};
     let declarations = document
         .definitions
         .iter()

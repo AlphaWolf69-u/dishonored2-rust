@@ -1,5 +1,6 @@
 //! Installed particle definitions and shared material preparation. Both player
 //! and world FX use this loader; playback ownership stays with their caller.
+use hashbrown::{HashMap, HashSet};
 use super::material::ParticleMaterial;
 use crate::{
     archive::Catalog,
@@ -11,7 +12,7 @@ use crate::{
     shader_cache::ProgramLibrary,
 };
 use std::{
-    collections::{HashMap, HashSet},
+    collections::{},
     sync::{Arc, Weak},
 };
 

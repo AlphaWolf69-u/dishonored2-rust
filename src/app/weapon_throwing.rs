@@ -1,7 +1,8 @@
 //! WeaponThrowable633520/632f70: the equipped source component and actual
 //! spawned grenade keep distinct managed identities and shared resource leases.
+use hashbrown::{HashMap};
 use bevy::{prelude::*, tasks::{IoTaskPool, Task, block_on, futures_lite::future::poll_once}};
-use std::{collections::{HashMap, VecDeque}, sync::{Arc, Mutex, atomic::{AtomicBool, Ordering}}};
+use std::{collections::{VecDeque}, sync::{Arc, Mutex, atomic::{AtomicBool, Ordering}}};
 use crate::{assets::{equipment::Descriptor, runtime_entity::Definition, wwise::SoundEventDeclaration},
     gameplay::{entity_lifetime::EntityId, player::{AnimationEvent, weapons::throwable::{Effect, GrenadeState, Source}},
         reference_frame::ReferenceFrame, sound::{Emitter, Request}}};

@@ -1,8 +1,9 @@
 //! Resolve effect profiles once, retaining supplied parameters and prepared
 //! image identities. Each cache belongs to one immutable subsystem schema.
+use hashbrown::{HashMap};
 use super::environment_parameters::{EnvironmentParameters, EnvironmentValue};
 use crate::assets::{archive::Catalog, entities};
-use std::{collections::HashMap, sync::Arc};
+use std::{collections::{}, sync::Arc};
 
 pub struct PreparedEnvironmentProfile<I> {
     pub parameters: EnvironmentParameters,

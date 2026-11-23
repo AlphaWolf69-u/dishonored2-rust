@@ -1,7 +1,7 @@
 //! Generated 946640 factory bindings. Capacity globals are runtime inputs,
 //! not defaults read from uninitialized executable storage.
 use super::{word, ClassDeclaration, Image};
-use std::collections::HashMap;
+use hashbrown::HashMap;
 
 #[derive(Debug)]
 pub struct ComponentPoolDeclaration {
@@ -110,7 +110,7 @@ fn read_capacity_names(
         .enumerate()
         .map(|(i, p)| (p.initial_count_rva, i))
         .collect();
-    let mut seen = std::collections::HashSet::new();
+    let mut seen = hashbrown::HashSet::new();
     for section in image.sections.iter().filter(|s| s.executable) {
         let code = section.raw(image.bytes)?;
         for at in 14..code.len().saturating_sub(32) {

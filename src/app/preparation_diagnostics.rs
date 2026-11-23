@@ -299,7 +299,7 @@ pub fn inspect_ui_bitmap_ownership(base: &Path, movies: &[String])
         active.push(acquire(movie, "opened", lifetime)?);
     }
     if loading_first && active.len() > 1 {
-        let loading_ids: std::collections::HashSet<_> = active[0].values().map(Arc::as_ptr).collect();
+        let loading_ids: hashbrown::HashSet<_> = active[0].values().map(Arc::as_ptr).collect();
         let reused = active[1].values().filter(|image| loading_ids.contains(&Arc::as_ptr(image))).count();
         println!("UI_BITMAP_OWNERSHIP loading_transfer_images={reused}");
     }
@@ -317,7 +317,7 @@ pub fn inspect_ui_bitmap_ownership(base: &Path, movies: &[String])
         overlapping = acquire(movie, "reopened-with-earlier-maps", lifetime)?;
         active.push(overlapping.clone());
     }
-    let mut observed = std::collections::HashMap::new();
+    let mut observed = hashbrown::HashMap::new();
     for images in &active {
         for image in images.values() {
             observed.entry(Arc::as_ptr(image)).or_insert_with(|| Arc::downgrade(image));

@@ -290,10 +290,10 @@ impl PhysicsScene {
             let frame=Self::joint_frame(matrix);
             let current=self.document_hierarchy.external_joints.entry((parent,binding.joint));
             match current{
-                std::collections::hash_map::Entry::Occupied(mut current)=>{
+                hashbrown::hash_map::Entry::Occupied(mut current)=>{
                     if current.get().position!=frame.position||current.get().basis!=frame.basis{current.insert(frame);schedule=true;}
                 },
-                std::collections::hash_map::Entry::Vacant(current)=>{current.insert(frame);schedule=true;}
+                hashbrown::hash_map::Entry::Vacant(current)=>{current.insert(frame);schedule=true;}
             }
         }
         if schedule{

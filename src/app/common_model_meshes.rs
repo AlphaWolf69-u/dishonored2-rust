@@ -1,8 +1,9 @@
 //! bevy_backend: device-local residency for immutable common BML1 meshes.
 //! Resource lookup/promotion1400607f0/140060b60 and surface release14026a240
 //! retain the common identity. Host allocation domains keep map buffers separate.
+use hashbrown::{HashMap};
 use bevy::{asset::AssetId, prelude::*, render::{extract_resource::ExtractResource, mesh::allocator::{MeshAllocator, allocate_added_common_meshes}, Render, RenderApp, RenderSystems}};
-use std::{collections::HashMap, sync::{Arc, Mutex}};
+use std::{collections::{}, sync::{Arc, Mutex}};
 use crate::rendering::bevy_backend::asset_preparation::AssetWrite;
 
 #[derive(Clone, Hash, PartialEq, Eq)]
@@ -146,12 +147,12 @@ impl Prepared {
 /// The real upload observer must see disjoint physical buffers, not just keys.
 pub(super) fn observe_gpu(app: &App, step: usize, phase: &str) -> Result<(), String> {
     use bevy::render::{mesh::{RenderMesh, RenderMeshBufferInfo}, render_asset::RenderAssets};
-    let ids = app.world().resource::<Shared>().ids().into_iter().collect::<std::collections::HashSet<_>>();
+    let ids = app.world().resource::<Shared>().ids().into_iter().collect::<hashbrown::HashSet<_>>();
     let world = app.sub_app(RenderApp).world();
     let allocator = world.resource::<MeshAllocator>();
     let meshes = world.resource::<RenderAssets<RenderMesh>>();
-    let mut persistent = std::collections::HashMap::new();
-    let mut transient = std::collections::HashSet::new();
+    let mut persistent = hashbrown::HashMap::new();
+    let mut transient = hashbrown::HashSet::new();
     let mut missing_vertices = 0;
     let mut missing_indices = 0;
     for (id, mesh) in meshes.iter() {

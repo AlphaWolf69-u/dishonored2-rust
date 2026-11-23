@@ -7,7 +7,7 @@ use crate::assets::physworld::{
     body::{BodyInfo, MassDistribution},
     shape::ShapeHeader,
 };
-use std::collections::HashMap;
+use hashbrown::HashMap;
 #[path = "body_storage/changes.rs"]
 mod changes;
 pub use changes::{BodyActivation, BodyChange};

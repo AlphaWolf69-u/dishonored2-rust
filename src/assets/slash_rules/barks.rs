@@ -1,5 +1,6 @@
 //! Typed DEVICE_BARK projection of the shared ruleHandler resource.
 //! Declaration693.../696c50, context8959b0 and native selection8958c0.
+use hashbrown::{HashMap};
 use super::{Fields, Operator};
 use crate::{
     archive::Catalog,
@@ -8,7 +9,7 @@ use crate::{
         event_graph::{atom, child},
     },
 };
-use std::{collections::HashMap, sync::Arc};
+use std::{collections::{}, sync::Arc};
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum Expected {

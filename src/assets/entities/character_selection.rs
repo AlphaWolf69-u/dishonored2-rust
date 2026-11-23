@@ -2,9 +2,10 @@
 //! acquiring placements/components. The original executes these authored
 //! LoadingEnd -> declaration -> TestBool -> Destroy paths after loading.
 //! No entity/item names or declaration names are used as selection rules.
+use hashbrown::{HashMap, HashSet};
 use super::{event_graph::{atom, child, items, parse_node, Node}, Document};
 use crate::archive::Catalog;
-use std::collections::{HashMap, HashSet};
+use std::collections::{};
 
 struct Projection<'a> {
     catalog: &'a Catalog,

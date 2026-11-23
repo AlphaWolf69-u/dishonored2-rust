@@ -3,7 +3,7 @@
 //! performs conditional resource-class purge. Device and shared owners
 //! belong to the session; entities and mutable scene publications do not.
 use bevy::{ecs::component::ComponentId, prelude::*};
-use std::collections::HashSet;
+use hashbrown::HashSet;
 
 /// A host service entity whose lifetime spans loaded worlds (audio output).
 #[derive(Component)]

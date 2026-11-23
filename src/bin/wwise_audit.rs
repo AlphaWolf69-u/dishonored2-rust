@@ -1,5 +1,6 @@
+use hashbrown::{HashMap};
 use dishonored2_rust::assets::wwise::Package;
-use std::{collections::{BTreeMap, HashMap}, env, error::Error, fs::File, path::PathBuf};
+use std::{collections::{BTreeMap}, env, error::Error, fs::File, path::PathBuf};
 
 fn main() -> Result<(), Box<dyn Error>> {
     let mut arguments = env::args_os().skip(1);
@@ -583,13 +584,13 @@ fn main() -> Result<(), Box<dyn Error>> {
             println!("event {id:#010x} is not present in the selected installed banks");
             return Ok(());
         }
-        let mut files = std::collections::HashMap::<usize, File>::new();
+        let mut files = hashbrown::HashMap::<usize, File>::new();
         let media = |owner: usize, media_id| {
             let (path, package, entry) = &owners[owner];
             let Some(media) = package.media_file(u64::from(media_id), entry.language_id) else { return Ok(None); };
             let file = match files.entry(owner) {
-                std::collections::hash_map::Entry::Occupied(entry) => entry.into_mut(),
-                std::collections::hash_map::Entry::Vacant(entry) => entry.insert(File::open(path)?),
+                hashbrown::hash_map::Entry::Occupied(entry) => entry.into_mut(),
+                hashbrown::hash_map::Entry::Vacant(entry) => entry.insert(File::open(path)?),
             };
             println!("media {media_id:#010x}: {} bank={:#010x}", path.display(), entry.id);
             package.read_entry(file, media).map(Some)
@@ -669,7 +670,7 @@ fn main() -> Result<(), Box<dyn Error>> {
         println!("  id={:#x} lang={} offset={:#x} size={}", entry.id, entry.language_id, entry.offset, entry.size);
     }
     let mut file = File::open(path)?;
-    let mut package_media = std::collections::HashMap::new();
+    let mut package_media = hashbrown::HashMap::new();
     if resolve_events {
         let language_id = package.banks.first().map_or(0, |bank| bank.language_id);
         for item in package.media().iter().chain(package.external_media())
@@ -708,8 +709,8 @@ struct MediaInfo { samples: usize, channels: u16, sample_rate: u32, loop_points:
 #[derive(Default)]
 struct Inspection {
     media: HashMap<u32, MediaInfo>,
-    described: std::collections::HashSet<(u32, Option<u32>)>,
-    properties: std::collections::HashSet<u32>,
+    described: hashbrown::HashSet<(u32, Option<u32>)>,
+    properties: hashbrown::HashSet<u32>,
 }
 
 fn print_playback(node: &dishonored2_rust::assets::wwise::PlaybackNode, depth: usize,
@@ -768,8 +769,8 @@ fn print_playback(node: &dishonored2_rust::assets::wwise::PlaybackNode, depth: u
             // can appear in many cases: validate its actual media once and
             // retain only metadata, rather than keeping decoded PCM resident.
             let audio = match metadata.media.entry(*node) {
-                std::collections::hash_map::Entry::Occupied(entry) => *entry.get(),
-                std::collections::hash_map::Entry::Vacant(entry) => {
+                hashbrown::hash_map::Entry::Occupied(entry) => *entry.get(),
+                hashbrown::hash_map::Entry::Vacant(entry) => {
                     let audio = decode_wem_pcm(&variant.media)?;
                     *entry.insert(MediaInfo { samples: audio.samples.len(), channels: audio.channels,
                         sample_rate: audio.sample_rate, loop_points: audio.loop_points })

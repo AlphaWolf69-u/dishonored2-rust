@@ -24,7 +24,7 @@ use super::physics::{PlayerPhysics, UNSET};
 use super::sensors::{AutoCrouchSensor, CatfallSensor, LeanSensor};
 use super::shape::{POSTURE_AUTOCROUCHING, POSTURE_KEEP_PREVIOUS, POSTURE_SLIDING, POSTURE_SNEAKING, POSTURE_STANDING};
 use bevy_math::{Mat3, Vec3};
-use std::collections::HashMap;
+use hashbrown::HashMap;
 mod throw_weapon_state;
 pub mod use_heart;
 pub mod play_heart_bark;
@@ -1032,7 +1032,7 @@ struct Slide {
 }
 
 /// The installed midnight scenes the states play, by decl path.
-pub type Scenes = std::collections::HashMap<String, Arc<PreparedScene>>;
+pub type Scenes = hashbrown::HashMap<String, Arc<PreparedScene>>;
 
 /// Midnight resources required by the player states currently hosted here.
 pub fn scene_paths(states: &[StateDecl]) -> Vec<String> {

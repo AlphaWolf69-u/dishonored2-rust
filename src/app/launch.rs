@@ -766,6 +766,21 @@ pub(super) fn build(base: PathBuf, requested: String, mode: HostMode)
         )
         .add_systems(
             PostUpdate,
+            super::world_instances::upload_world_matrices
+                .before(shadow_updates::prepare_parallel_world_draws)
+                .before(local_shadow_updates::publish_local_shadow_draws),
+        )
+        .add_systems(
+            PostUpdate,
+            shadow_updates::commit_shadow_buffer_writes
+                .after(shadow_updates::prepare_parallel_world_draws)
+                .after(local_shadow_updates::publish_local_shadow_draws)
+                .before(shadow_updates::publish_parallel_shadow_frame)
+                .before(super::fog_lights::publish)
+                .before(bevy::asset::AssetEventSystems),
+        )
+        .add_systems(
+            PostUpdate,
             shadow_updates::publish_parallel_shadow_frame
                 .after(shadow_updates::prepare_parallel_world_draws)
                 .after(shadow_updates::prepare_parallel_model_draws)

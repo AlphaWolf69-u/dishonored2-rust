@@ -152,7 +152,7 @@ pub fn physics_material(
 
 use super::components::component_fields;
 use crate::gameplay::collision_settings::{CollisionBlock, CollisionSettings};
-use std::collections::HashMap;
+use hashbrown::HashMap;
 /// Resolve the complete inherited edit before the settings post-parse conversion
 /// (98aeb0). Runtime material IDs and material maps belong to the world owner.
 pub fn collision_settings(

@@ -14,7 +14,7 @@ use bevy::{
     },
 };
 
-use std::collections::HashMap;
+use hashbrown::HashMap;
 
 type Patch = (AssetId<ShaderBuffer>, u64, Vec<u8>);
 

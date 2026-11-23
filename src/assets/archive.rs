@@ -125,7 +125,7 @@ pub struct Catalog {
     pub(crate) kiscule_resources: std::sync::OnceLock<std::sync::Mutex<crate::assets::resource_registry::Registry<crate::assets::entities::effects::FxGraph>>>,
     pub(crate) particle_resources: std::sync::OnceLock<crate::assets::fx::particle_resources::Owner>,
     pub(crate) render_parameters: std::sync::OnceLock<crate::assets::render_parameter::Owner>,
-    pub(crate) shader_indices: std::sync::OnceLock<std::sync::Mutex<std::collections::HashMap<
+    pub(crate) shader_indices: std::sync::OnceLock<std::sync::Mutex<hashbrown::HashMap<
         crate::assets::shader_cache::ShaderCacheBackend, std::sync::Arc<crate::assets::shader_cache::ShaderIndex>>>>,
     /// Inventory/history leases can outlive a map's item acquisition table.
     pub(crate) pickable_sources: std::sync::OnceLock<std::sync::Arc<std::sync::Mutex<crate::assets::inventory_item::PickableSources>>>,

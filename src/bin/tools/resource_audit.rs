@@ -1,5 +1,6 @@
 //! Resource acquisition diagnostics over installed game assets. These commands
 //! measure real owner costs and output equivalence; they do not run tests.
+use hashbrown::{HashSet};
 use dishonored2_rust::entities;
 use std::{env, io, path::Path};
 type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
@@ -15,7 +16,7 @@ fn observe_decal_leases(
     use dishonored2_rust::{assets::decal::DecalMaterials, rendering::particles::{
         definition::ParticleResources, world_sources::WorldFxSources,
     }};
-    use std::{collections::{BTreeMap, HashSet}, sync::{Arc, Weak}};
+    use std::{collections::{BTreeMap}, sync::{Arc, Weak}};
 
     if effects.len() < 2 { return Err(invalid("decal lease observation requires two installed effects").into()); }
     for share in [false, true] {
@@ -239,7 +240,7 @@ pub fn run(command: &str, base: &Path, args: &[String]) -> Result<()> {
             }
             let acquisition = start.elapsed();
             let unique = owners.iter().map(|query| std::sync::Arc::as_ptr(query) as usize)
-                .collect::<std::collections::HashSet<_>>().len();
+                .collect::<hashbrown::HashSet<_>>().len();
             let acquired_bytes = dishonored2_rust::platform::allocation_tags::report().into_iter()
                 .find(|(name, _)| *name == "WORLD spatial queries").map_or(0, |(_, bytes)| bytes) - before;
             // Real WORLD bounds exercise the unchanged original query path.
@@ -417,7 +418,7 @@ pub fn run(command: &str, base: &Path, args: &[String]) -> Result<()> {
             for eager in [true, false] {
                 let before = dishonored2_rust::platform::allocation_tags::report()
                     .into_iter()
-                    .collect::<std::collections::HashMap<_, _>>();
+                    .collect::<hashbrown::HashMap<_, _>>();
                 env::set_var(
                     "DH2_DEBUG_EAGER_FONT_OUTLINES",
                     if eager { "1" } else { "0" },

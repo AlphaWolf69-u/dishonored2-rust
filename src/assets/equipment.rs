@@ -2,6 +2,7 @@
 //! rigs, model geometry and compressed clips keep their existing owners.
 //! 619380/619640 admit the inventory item's actual equipment entity; 61ac10
 //! posts its default alias, 61aed0/61b010 bind it to an arm or the body.
+use hashbrown::{HashMap};
 use super::{
     animation_rig::{Clips, Rig},
     archive::Catalog,
@@ -12,7 +13,7 @@ use crate::gameplay::player::{
     weapons::{Equipment, Ranged, RangedFamily},
 };
 use std::{
-    collections::HashMap,
+    collections::{},
     sync::{Arc, Weak},
 };
 

@@ -17,7 +17,7 @@ use bevy::{
         sync_world::MainEntity,
     },
 };
-use std::collections::HashMap;
+use hashbrown::HashMap;
 
 /// Main-world marker of a world-material particle surface.
 #[derive(Component, Clone)]

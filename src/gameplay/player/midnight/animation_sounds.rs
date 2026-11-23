@@ -12,8 +12,8 @@ pub struct AnimationSound {
 
 #[derive(Default, Debug)]
 pub struct AnimationSoundBank {
-    clips: [std::collections::HashMap<usize, Arc<[AnimationSound]>>; TARGETS],
-    effects:[std::collections::HashMap<usize,Arc<[crate::assets::animation_rig::animset_effects::Effect]>>;TARGETS],
+    clips: [hashbrown::HashMap<usize, Arc<[AnimationSound]>>; TARGETS],
+    effects:[hashbrown::HashMap<usize,Arc<[crate::assets::animation_rig::animset_effects::Effect]>>;TARGETS],
     revision: u64,
 }
 impl AnimationSoundBank {
@@ -43,8 +43,8 @@ impl AnimationSoundBank {
         Ok(())
     }
     pub fn revision(&self)->u64 {self.revision}
-    pub fn is_empty(&self)->bool {self.clips.iter().all(std::collections::HashMap::is_empty)
-        &&self.effects.iter().all(std::collections::HashMap::is_empty)}
+    pub fn is_empty(&self)->bool {self.clips.iter().all(hashbrown::HashMap::is_empty)
+        &&self.effects.iter().all(hashbrown::HashMap::is_empty)}
     pub fn visit(&self,mut visit:impl FnMut(usize,&AnimationSound)) {
         for (target,clips) in self.clips.iter().enumerate() {
             for sound in clips.values().flat_map(|sounds|sounds.iter()) {visit(target,sound);}
@@ -64,14 +64,14 @@ impl AnimationSoundBank {
     pub(crate) fn absorb(&mut self,other:Self) {
         for (target,clips) in other.clips.into_iter().enumerate() {
             for (clip,sounds) in clips {
-                if let std::collections::hash_map::Entry::Vacant(entry)=self.clips[target].entry(clip) {
+                if let hashbrown::hash_map::Entry::Vacant(entry)=self.clips[target].entry(clip) {
                     entry.insert(sounds);self.revision=self.revision.wrapping_add(1);
                 }
             }
         }
         for (target,clips) in other.effects.into_iter().enumerate() {
             for (clip,effects) in clips {
-                if let std::collections::hash_map::Entry::Vacant(entry)=self.effects[target].entry(clip) {
+                if let hashbrown::hash_map::Entry::Vacant(entry)=self.effects[target].entry(clip) {
                     entry.insert(effects);self.revision=self.revision.wrapping_add(1);
                 }
             }

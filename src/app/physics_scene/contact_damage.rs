@@ -1,4 +1,5 @@
 //! Placed arkCpntContactDamage sources and the player's touch consumer.
+use hashbrown::{HashMap};
 use super::PhysicsScene;
 use crate::{
     archive::Catalog,
@@ -6,7 +7,7 @@ use crate::{
     gameplay::{collision_user_data::CollisionUserData, component_state::lifecycle::ComponentLifecycleWorld,
         damage::Parameters, game_clock_runtime::ClockRuntime, player::Player},
 };
-use std::{collections::HashMap, sync::Arc};
+use std::{collections::{}, sync::Arc};
 
 pub(super) struct Source {
     damage: Arc<Declaration>,

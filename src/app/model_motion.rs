@@ -75,7 +75,7 @@ pub(super) fn set_entity_shadow_casting(
     }).transpose()?;
     let inherited=render_model::parent_model_depth_state(parent_model);
     let mut stack=vec![(root,inherited)];
-    let mut visited=std::collections::HashSet::new();
+    let mut visited=hashbrown::HashSet::new();
     while let Some((id,inherited))=stack.pop(){
         if !visited.insert(id){return Err("cyclic live model-depth hierarchy".into())}
         let keys=shader_data::keys(world,live,id)?.into_iter().filter(|&key|shadow_depth_input(world,key).is_some()).collect::<Vec<_>>();

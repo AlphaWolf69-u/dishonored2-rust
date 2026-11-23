@@ -16,7 +16,7 @@ use bevy::{
         Render, RenderApp, RenderStartup, RenderSystems,
     },
 };
-use std::collections::HashMap;
+use hashbrown::HashMap;
 #[derive(Component, Clone, Copy, ExtractComponent, ShaderType, Debug)]
 #[require(bevy::camera::Hdr)]
 pub struct ExposureParameters {

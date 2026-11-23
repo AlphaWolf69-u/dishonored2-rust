@@ -1,9 +1,10 @@
 //! Pickable_Simple hold-and-throw projection (14076e0e0/141738440).
 //! The level owns these compact declarations; no inventory item, model, rigid
 //! body or converted asset is acquired by this reader.
+use hashbrown::{HashMap};
 use super::{Definition, Document, Value, components, field, scope};
 use crate::gameplay::interaction_definition::InteractionDef;
-use std::{collections::HashMap, sync::Arc};
+use std::{collections::{}, sync::Arc};
 
 type Fields = [(String, Value)];
 

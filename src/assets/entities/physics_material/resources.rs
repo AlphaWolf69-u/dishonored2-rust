@@ -118,7 +118,7 @@ pub(crate) fn observe_resource_scopes(base: &std::path::Path, map: &str) -> Resu
     drop(common);
 
     let common_paths = list.sections().take(2).flatten().filter(|entry| entry.kind == "physicsMaterial")
-        .map(|entry| entry.path.as_str()).collect::<std::collections::HashSet<_>>();
+        .map(|entry| entry.path.as_str()).collect::<hashbrown::HashSet<_>>();
     let map_path = list.sections().nth(2).into_iter().flatten()
         .find(|entry| entry.kind == "physicsMaterial" && !common_paths.contains(entry.path.as_str()))
         .ok_or("map physics material outside common is absent")?.path.clone();
@@ -153,6 +153,7 @@ pub(crate) fn observe_resource_scopes(base: &std::path::Path, map: &str) -> Resu
     if persistent_weak.strong_count() != 0 {
         return Err("persistent material survived its conditional purge".into());
     }
+    drop(common_paths);
     drop(list);
     drop(catalog);
     if common_weak.strong_count() != 1 {

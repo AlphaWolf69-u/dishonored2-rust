@@ -47,8 +47,8 @@ pub struct LoadingInfo {
 struct MapInfoRegistry {
     paths: Vec<String>,
     next: usize,
-    targets: std::collections::HashMap<String, usize>,
-    declarations: std::collections::HashMap<usize, Arc<Fields>>,
+    targets: hashbrown::HashMap<String, usize>,
+    declarations: hashbrown::HashMap<usize, Arc<Fields>>,
     reference: bool,
 }
 

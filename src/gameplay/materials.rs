@@ -14,7 +14,7 @@ use crate::assets::entities::physics_material::resources::Definition;
 pub(crate) struct MaterialOwner<S, C> {
     pub library: MaterialLibrary<S, C>,
     declarations: Vec<Arc<Definition>>,
-    names: std::collections::HashMap<String, usize>,
+    names: hashbrown::HashMap<String, usize>,
 }
 impl<S: Copy + Eq, C: Copy + Eq> MaterialOwner<S, C> {
     pub fn new(constants: Arc<MaterialConstants>, capacity: usize) -> Result<Self, String> {

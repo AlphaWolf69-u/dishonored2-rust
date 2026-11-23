@@ -1,6 +1,7 @@
 //!770990→60a480/60a8b0 material contacts feed the SAME whole-FX owner.
 //!This module owns only map metadata and actual ground-demand admission.
 //!No projected sound/group cache, audio objects, custom RNG or tail manager.
+use hashbrown::{HashMap};
 use crate::{
     archive::Catalog,
     assets::{
@@ -11,7 +12,7 @@ use crate::{
 };
 use bevy::prelude::*;
 use std::{
-    collections::{HashMap, VecDeque},
+    collections::{VecDeque},
     sync::Arc,
 };
 

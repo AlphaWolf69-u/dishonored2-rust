@@ -1,7 +1,8 @@
 //! Scene-driven MD6 tracks; immutable resources are shared by instances.
+use hashbrown::{HashMap};
 use crate::{archive::Catalog, assets::animation_rig::{Clips, Rig}, edge_animation::EdgeAnimation,
     assets::midnight_scene::AnimatedScene, gameplay::midnight_timing::MarkerTiming};
-use std::{collections::HashMap, sync::Arc};
+use std::{collections::{}, sync::Arc};
 
 struct Clip {
     key: usize,

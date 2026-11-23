@@ -5,7 +5,7 @@ use dishonored2_rust::entities;
 use dishonored2_rust::material;
 use dishonored2_rust::physworld;
 use dishonored2_rust::texture;
-use std::collections::HashMap;
+use hashbrown::HashMap;
 use std::error::Error;
 use std::fs;
 
@@ -598,7 +598,7 @@ fn main() -> Result<(), Box<dyn Error>> {
     }
     if filter.as_deref() == Some("--missing-textures") {
         let mut missing = std::collections::BTreeMap::<(String, String), usize>::new();
-        let mut checked = std::collections::HashMap::<String, bool>::new();
+        let mut checked = hashbrown::HashMap::<String, bool>::new();
         for object in &placed {
             let Some(bytes) = catalog.read(&object.resource_path)? else {
                 continue;

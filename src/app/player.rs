@@ -3,6 +3,7 @@
 //! engine's bound action events (the IN_GAME binding set), answers its world
 //! queries from the level collision, updates it on simulated game-clock
 //! frames and places the Bevy camera at its view.
+use hashbrown::{HashMap, HashSet};
 use super::{game_to_view, view_to_game, BenchmarkSeconds, CursorGrabMode, CursorOptions, NavigationWorld, Projection};
 use crate::archive::Catalog;
 use crate::assets::animation_rig::{anim_basic, Clips, Rig};
@@ -25,7 +26,7 @@ use bevy::input::keyboard::KeyboardInput;
 use bevy::input::mouse::{AccumulatedMouseMotion, MouseButtonInput};
 use bevy::input::ButtonState;
 use bevy::prelude::*;
-use std::collections::{HashMap, HashSet};
+use std::collections::{};
 
 fn to_view(v: Vec3) -> Vec3 {
     game_to_view(v.to_array())

@@ -1,6 +1,7 @@
 //! Compose real family owners with the player's shared cast state. Admission
 //! precedes state activation; only the family's accepted execution pays mana.
 //! Source ordering: 61bce0/61bea0, Bend Time 61c670, Blink 61ec20.
+use hashbrown::{HashMap};
 use bevy::prelude::*;
 use crate::gameplay::{
     entity_events::{EntityEvents, Event, Payload},
@@ -11,7 +12,7 @@ use crate::gameplay::{
 };
 
 use crate::gameplay::{entity_lifetime::EntityId, reference_frame::ReferenceFrame, event_graph::EntityReference};
-use std::{collections::HashMap, sync::Arc};
+use std::{collections::{}, sync::Arc};
 
 #[derive(Resource, Default)]
 struct WorldEffectSequence(u64);

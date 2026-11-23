@@ -821,13 +821,13 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         bodies.iter().filter(|body| body.mass_override.is_some()).count(),
         bodies.iter().filter(|body| body.density_override.is_some()).count(),
         bodies.iter().filter(|body| body.lock_rotation.iter().any(|&locked| locked)).count());
-    let entity_ids: std::collections::HashSet<&str> = document
+    let entity_ids: hashbrown::HashSet<&str> = document
         .definitions
         .iter()
         .filter(|definition| definition.kind == "entity")
         .map(|definition| definition.id.as_str())
         .collect();
-    let body_ids: std::collections::HashSet<&str> =
+    let body_ids: hashbrown::HashSet<&str> =
         bodies.iter().map(|body| body.entity_id.as_str()).collect();
     let endpoints: Vec<&str> = links
         .iter()
@@ -849,7 +849,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     for endpoint in endpoints.iter().filter(|id| !entity_ids.contains(**id)) {
         println!("Unresolved constraint endpoint: {endpoint}");
     }
-    let classes: std::collections::HashMap<&str, &str> = document
+    let classes: hashbrown::HashMap<&str, &str> = document
         .definitions
         .iter()
         .filter(|definition| definition.kind == "entity")
@@ -873,7 +873,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     } else {
         start.position
     };
-    let body_by_id: std::collections::HashMap<_, _> = bodies
+    let body_by_id: hashbrown::HashMap<_, _> = bodies
         .iter()
         .map(|body| (body.entity_id.as_str(), body))
         .collect();
@@ -1013,7 +1013,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             pickup.position
         );
     }
-    let pickup_ids: std::collections::HashSet<&str> = document.definitions.iter()
+    let pickup_ids: hashbrown::HashSet<&str> = document.definitions.iter()
         .filter(|definition| definition.kind == "entity" && definition.fields.iter().any(|(key, value)| {
             key == "class" && matches!(value, entities::Value::Atom(name) if name.trim_matches('"') == "arkPickup")
         }))

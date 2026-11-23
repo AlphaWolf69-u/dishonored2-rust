@@ -15,7 +15,7 @@ use super::states::{
 use crate::entities::player::PlayerDeclarations;
 use crate::entities::Value;
 use bevy_math::Vec3;
-use std::collections::HashMap;
+use hashbrown::HashMap;
 
 pub(super) type Fields = [(String, Value)];
 

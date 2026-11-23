@@ -1,4 +1,5 @@
 //! The in-game journal movie and its per-open resource ownership.
+use hashbrown::{HashMap};
 use super::interaction_focus::{DocumentEntry, JournalItem};
 use crate::assets::inventory_item::{self, ReadableKind};
 use crate::{
@@ -8,7 +9,7 @@ use crate::{
     platform::bindings::{self, Keyboard},
     rendering::bevy_backend::flash_ui::FlashFrame,
 };
-use std::{collections::HashMap, sync::Arc};
+use std::{collections::{}, sync::Arc};
 
 pub(super) struct PowerData {
     pub definitions: Arc<(Vec<crate::assets::power_journal::Power>, String)>,

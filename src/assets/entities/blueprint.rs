@@ -4,7 +4,7 @@
 //! Host: typed definitions live only through each static expansion batch.
 use super::{field, float, parse_declaration, scope, vector, PlacedModel, Value};
 use crate::archive::Catalog;
-use std::collections::HashMap;
+use hashbrown::HashMap;
 
 // Host: expanded instances need their construction credit until the map ends,
 // although their unused assembly descriptors can retire earlier than the native
@@ -177,7 +177,7 @@ impl<'a> Sources<'a> {
     }
     pub(crate) fn material_paths(&mut self, parent: &PlacedModel) -> Result<MaterialPaths, String> {
         let mut paths = Vec::new();
-        self.collect_material_paths(parent, &mut std::collections::HashSet::new(), &mut paths)?;
+        self.collect_material_paths(parent, &mut hashbrown::HashSet::new(), &mut paths)?;
         //1bdd60->1be980 compares material+8 names with143650 (ASCII Icmp).
         paths.sort_by(|a, b| {
             a.bytes()
@@ -190,7 +190,7 @@ impl<'a> Sources<'a> {
     fn collect_material_paths(
         &mut self,
         parent: &PlacedModel,
-        active: &mut std::collections::HashSet<String>,
+        active: &mut hashbrown::HashSet<String>,
         paths: &mut Vec<String>,
     ) -> Result<(), String> {
         let identity = parent.resource_path.replace('\\', "/").to_ascii_lowercase();
@@ -250,8 +250,8 @@ impl<'a> Sources<'a> {
         };
         let result = if shared {
             let definition = match self.definitions.entry(path) {
-                std::collections::hash_map::Entry::Occupied(entry) => entry.into_mut(),
-                std::collections::hash_map::Entry::Vacant(entry) => {
+                hashbrown::hash_map::Entry::Occupied(entry) => entry.into_mut(),
+                hashbrown::hash_map::Entry::Vacant(entry) => {
                     self.reads += 1;
                     let definition = load(entry.key());
                     entry.insert(definition)

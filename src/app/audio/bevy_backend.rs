@@ -92,8 +92,8 @@ struct Shared {
     action_serial: u64,
     failed: bool,
     error: Option<String>,
-    retiring_objects: std::collections::HashSet<crate::gameplay::sound::Emitter>,
-    object_voices: std::collections::HashMap<crate::gameplay::sound::Emitter, usize>,
+    retiring_objects: hashbrown::HashSet<crate::gameplay::sound::Emitter>,
+    object_voices: hashbrown::HashMap<crate::gameplay::sound::Emitter, usize>,
     idle_retirements: Vec<crate::gameplay::sound::Emitter>,
     trace_retirement: bool,
 }
@@ -146,7 +146,7 @@ impl Engine {
         Ok(())
     }
 
-    pub fn retain_nodes(&self, actors: &std::collections::HashSet<u32>) {
+    pub fn retain_nodes(&self, actors: &hashbrown::HashSet<u32>) {
         let Some(shared) = &self.shared else { return };
         let shared = shared.lock().unwrap_or_else(|e| e.into_inner());
         let mut switches = shared.switches.lock().unwrap_or_else(|e| e.into_inner());
@@ -204,7 +204,7 @@ impl Engine {
             matches!(entry, Due::Retire(retire) if retire.emitter == emitter)))
     }
 
-    pub(super) fn level_emitters(&self) -> std::collections::HashSet<crate::gameplay::sound::Emitter> {
+    pub(super) fn level_emitters(&self) -> hashbrown::HashSet<crate::gameplay::sound::Emitter> {
         let Some(shared) = &self.shared else { return Default::default(); };
         let shared = shared.lock().unwrap_or_else(|error| error.into_inner());
         shared.voices.iter().map(|voice| voice.audio.emitter())
@@ -370,8 +370,8 @@ impl Shared {
         });
     }
 
-    fn voice_removed(counts: &mut std::collections::HashMap<crate::gameplay::sound::Emitter, usize>,
-        retiring: &std::collections::HashSet<crate::gameplay::sound::Emitter>,
+    fn voice_removed(counts: &mut hashbrown::HashMap<crate::gameplay::sound::Emitter, usize>,
+        retiring: &hashbrown::HashSet<crate::gameplay::sound::Emitter>,
         idle: &mut Vec<crate::gameplay::sound::Emitter>, emitter: crate::gameplay::sound::Emitter) {
         let Some(count) = counts.get_mut(&emitter) else { debug_assert!(false, "sound voice has no object owner"); return };
         *count -= 1;
