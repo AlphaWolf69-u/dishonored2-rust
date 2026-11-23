@@ -71,6 +71,18 @@ ms. Interleaved debug pair (control, candidate, candidate, control): FPS
 25.9/27.6 ms, PostUpdate 19.95/20.18 -> 18.08/18.89 ms; visible 6374/100172
 and visible lights [8, 10, 94, 17] in every arm. Retained.
 
+Vegetation wind compute/upload split and hidden world-model view checks.
+`update_vegetation_wind` held `Assets<ShaderBuffer>` mutably for its whole
+0.78 ms, so it queued behind world shadow draw preparation; it now computes the
+instance words from shared reads and `upload_vegetation_wind` only commits them
+(words reset when a new instance table is built). `observe_visibility` queried
+every surface of ~1,749 world models; a model not shown keeps every surface
+Hidden, so it can no longer be view-visible and is skipped. Prediction: about
+1 ms of PostUpdate wall time. A first pair ran while another session compiled
+(12 rustc processes) and is discarded. Quiet interleaved pair: FPS 41.2/43.7 ->
+44.6/44.7, PostUpdate 20.19/19.03 -> 18.43/18.44 ms; visible counts unchanged.
+Retained.
+
 ## Heart idle sensor guard — 2026-11-23
 
 Prediction before measurement. `heart::update_frame` was projecting every

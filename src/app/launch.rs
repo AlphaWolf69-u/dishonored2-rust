@@ -829,6 +829,13 @@ pub(super) fn build(base: PathBuf, requested: String, mode: HostMode)
             super::vegetation_wind::update_vegetation_wind
                 .after(game_clock_runtime::ClockSystems::PublishView),
         )
+        .init_resource::<super::vegetation_wind::VegetationWindWords>()
+        .add_systems(
+            PostUpdate,
+            super::vegetation_wind::upload_vegetation_wind
+                .after(super::vegetation_wind::update_vegetation_wind)
+                .before(bevy::asset::AssetEventSystems),
+        )
         .add_systems(
             PostUpdate,
             super::water_scene::publish_water_frame

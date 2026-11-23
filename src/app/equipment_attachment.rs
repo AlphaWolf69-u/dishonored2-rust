@@ -316,7 +316,9 @@ impl Models {
         self.live.values().flat_map(|model|model.prepared.surfaces().iter().map(|surface|surface.entity))
     }
     pub(in crate::app) fn view_visible(&self,id:EntityId,views:&Query<&ViewVisibility>)->bool{
-        self.live.get(&id).is_some_and(|model|model.prepared.surfaces().iter().any(|surface|views.get(surface.entity).is_ok_and(|visibility| visibility.get())))
+        // A model not shown keeps every surface Hidden (Models::update), so
+        // none can be view-visible; skip its per-surface queries.
+        self.live.get(&id).is_some_and(|model|model.shown&&model.prepared.surfaces().iter().any(|surface|views.get(surface.entity).is_ok_and(|visibility| visibility.get())))
     }
     pub(in crate::app) fn submit_area(&self,id:EntityId,area:f32,bindings:&bevy::platform::collections::HashMap<MaterialHandle,Vec<usize>>,demands:&[crate::texture::ProjectedAreaDemand])->Result<(),String>{
         let Some(model)=self.live.get(&id).filter(|model|model.shown)else{return Ok(())};

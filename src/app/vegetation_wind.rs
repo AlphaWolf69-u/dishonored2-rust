@@ -80,7 +80,6 @@ pub(super) struct VegetationWind {
     center_indices: Vec<i16>,
     sources: Vec<InstanceSource>,
     instances: Handle<ShaderBuffer>,
-    uploaded: bool,
 }
 
 /// Builds the slot table and instance sources after setup has resolved every
@@ -221,13 +220,14 @@ pub(super) fn initialize_vegetation_wind(
     if let Some(mut buffer) = buffers.get_mut(&materials.instances) {
         buffer.set_data(vec![0u32; sources.len().max(1) * INSTANCE_WORDS]);
     }
+    // A new instance table starts without uploaded words.
+    commands.insert_resource(VegetationWindWords::default());
     commands.insert_resource(VegetationWind {
         manager,
         centers,
         center_indices,
         sources,
         instances: materials.instances.clone(),
-        uploaded: false,
     });
 }
 
@@ -273,21 +273,23 @@ impl VegetationWind {
 
 /// Rewrites every instance record. The record count never changes, so the
 /// GPU buffer and material bindings stay in place.
+/// Computing reads the wind state only; `upload_vegetation_wind` commits the
+/// words, so the shared shader-buffer assets are held only for the copy.
 pub(super) fn update_vegetation_wind(
     clock: Res<ClockRuntime>,
     view: Res<GameplayViewClock>,
     world_wind: Res<WorldWind>,
-    wind: Option<ResMut<VegetationWind>>,
-    mut buffers: ResMut<Assets<ShaderBuffer>>,
+    wind: Option<Res<VegetationWind>>,
+    mut output: ResMut<VegetationWindWords>,
     mut last_error: Local<Option<String>>,
     model_data: Option<Res<super::model_motion::ModelProbeLighting>>,
     model_state: Res<super::model_motion::ModelShaderData>,
 ) {
-    let Some(mut wind) = wind else {
+    let Some(wind) = wind else {
         return;
     };
     let advanced = clock.advanced();
-    if wind.uploaded && !advanced && !model_state.is_changed() {
+    if output.uploaded && !advanced && !model_state.is_changed() {
         return;
     }
     let result = (|| -> Result<Vec<u32>, String> {
@@ -319,10 +321,8 @@ pub(super) fn update_vegetation_wind(
     })();
     match result {
         Ok(words) => {
-            if let Some(mut buffer) = buffers.get_mut(&wind.instances) {
-                buffer.set_data(words);
-            }
-            wind.uploaded = true;
+            output.words = Some(words);
+            output.uploaded = true;
             *last_error = None;
         }
         Err(error) => {
@@ -331,5 +331,25 @@ pub(super) fn update_vegetation_wind(
                 *last_error = Some(error);
             }
         }
+    }
+}
+
+/// This frame's instance words from `update_vegetation_wind`, until uploaded.
+#[derive(Resource, Default)]
+pub(super) struct VegetationWindWords {
+    words: Option<Vec<u32>>,
+    uploaded: bool,
+}
+
+pub(super) fn upload_vegetation_wind(
+    wind: Option<Res<VegetationWind>>,
+    mut output: ResMut<VegetationWindWords>,
+    mut buffers: ResMut<Assets<ShaderBuffer>>,
+) {
+    let (Some(wind), Some(words)) = (wind, output.words.take()) else {
+        return;
+    };
+    if let Some(mut buffer) = buffers.get_mut(&wind.instances) {
+        buffer.set_data(words);
     }
 }
