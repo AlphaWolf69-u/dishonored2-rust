@@ -143,6 +143,18 @@ Shadow CPU frame follow-ups, rejected or dropped after measurement:
   is an exclusive system, so it remains a schedule barrier whatever the
   predicate says; its 0.2 ms body sits inside the already serial
   usable-effects chain. Left unchanged.
+- Open: `simulate_effects` (about 0.55 ms) starts only when
+  `prepare_parallel_shadow_cpu` ends, about 0.8 ms after its last ordered
+  predecessor (`particle_view::publish`) finished, and the fx_lights sync and
+  world shadow draws wait behind it. Ruled out by measurement or inspection:
+  data conflicts (PostUpdate ambiguity report lists none between them), auto
+  sync points (no predecessor has deferred parameters; ignoring the render-pose
+  sync for `publish_shader_clocks` changed nothing), the executor running on
+  the main thread (bevy_ecs 0.19 uses `scope_with_executor(false, ..)`), and
+  compute-pool saturation by the caster gather (4 jobs instead of 8: simulation
+  still starts 0.13 ms after the shadow frame ends). Next: record the executor's
+  ready-set per system (bevy_ecs is not vendored; a timeline of when each
+  system becomes ready versus when it starts) to find what holds it.
 
 ## Heart idle sensor guard — 2026-11-23
 
