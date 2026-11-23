@@ -3477,6 +3477,32 @@ and diffuse residency 4295/4295. The generation-stamped candidate measured
 small positive result. The debug target remains below 60 FPS, so no release
 build or diagnostics-off acceptance run is authorized.
 
+# Physics derived-motion lookup cache — rejected 2026-11-23
+
+Prediction before implementation. The Scale phase repeatedly searched the two
+motion timespaces for the same derived motion-property IDs. A per-physics-frame
+property-to-timespace cache was expected to remove those repeated mapping
+scans without cross-frame invalidation.
+
+Validation. The same diagnostics-on debug executable measured 19.4 FPS with
+the original lookup and 18.6 FPS with the cache. Physics-frame time rose from
+4.165 ms to 4.893 ms and p50 frame time rose from 50.665 ms to 52.955 ms. The
+hash-map lookup cost outweighed the saved scan, so the candidate was reverted.
+
+# Precomputed placed-model viewport pixels — rejected 2026-11-23
+
+Prediction before implementation. `query_placed_models` called the model-area
+wrapper for every placed group, repeating the viewport product and wrapper
+checks. Reusing the checked pixel count and calling the existing pixel-based
+routine was expected to reduce the `visibility_placed_models` phase while
+preserving eligibility, error ordering, accepted groups, and texture demands.
+
+Validation. The same diagnostics-on debug executable measured 19.6 FPS with
+the legacy path and 19.1 FPS with the precomputed path. The scoped phase fell
+from 0.457 ms to 0.439 ms, but p50 frame time rose from 50.591 ms to 51.083 ms,
+and directional shadow draw counts varied. The candidate was reverted because
+the end-to-end replay regressed.
+
 # Parallel model-draw scratch reuse — rejected 2026-11-22
 
 The thread-local record/sort-key scratch candidate was reverted after its
