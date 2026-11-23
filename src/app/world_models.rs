@@ -956,7 +956,7 @@ pub(super) fn shutdown(world: &mut World) -> Result<bool, String> {
 pub(super) fn publish_poses(
     mut owner: ResMut<WorldModels>,
     queue: Option<Res<super::SceneRenderQueue>>,
-    mut commands: Commands,
+    mut exit: MessageWriter<AppExit>,
     world_poses: Option<Res<super::physics_scene::PhysicsScene>>,
     live: Option<Res<LiveEntities>>,
     mut projections: Option<ResMut<super::projected_decals::ModelProjectionContexts>>,
@@ -1067,7 +1067,7 @@ pub(super) fn publish_poses(
     }
     if let Err(error) = result {
         error!("World model visibility publication failed: {error}");
-        commands.write_message(AppExit::error());
+        exit.write(AppExit::error());
         return;
     }
     // The shadow CPU frame reads only these entry bounds; publishing them here

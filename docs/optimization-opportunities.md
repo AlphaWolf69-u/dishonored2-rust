@@ -83,6 +83,18 @@ Hidden, so it can no longer be view-visible and is skipped. Prediction: about
 44.6/44.7, PostUpdate 20.19/19.03 -> 18.43/18.44 ms; visible counts unchanged.
 Retained.
 
+Sync point before the parallel shadow CPU frame. `publish_poses` took
+`Commands` only to send `AppExit` on error and `stream_visible_models` spawns
+scene instances lazily; with both ordered before `prepare_parallel_shadow_cpu`
+Bevy inserted an exclusive sync point that waited for unrelated systems (audio,
+water). `publish_poses` now writes the exit message directly and the shadow CPU
+frame (resources and camera only) follows streaming without a sync point.
+Prediction 0.4-0.6 ms of PostUpdate. Quiet interleaved pair: FPS 48.4/48.1 ->
+49.8/48.9, p50 20.47/20.63 -> 20.06/20.22 ms, PostUpdate 16.87/17.09 ->
+16.36/16.72 ms; visible counts unchanged. The control arm ran 4 FPS faster than
+the same executable an hour earlier (machine load), so only same-session
+controls are compared. Retained.
+
 ## Heart idle sensor guard — 2026-11-23
 
 Prediction before measurement. `heart::update_frame` was projecting every

@@ -736,8 +736,10 @@ pub(super) fn build(base: PathBuf, requested: String, mode: HostMode)
         )
         .add_systems(
             PostUpdate,
+            // Reads resources and the camera only: the lazily spawned scene
+            // instances of streaming need no sync point before it.
             shadow_updates::prepare_parallel_shadow_cpu
-                .after(stream_visible_models)
+                .after_ignore_deferred(stream_visible_models)
                 .after(shadow_updates::collect_model_casters)
                 .after(game_clock_runtime::ClockSystems::PublishView),
         )
