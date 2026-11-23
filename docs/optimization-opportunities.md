@@ -268,6 +268,22 @@ Rejected in one batch (three interleaved arms / two trace timelines):
   3.085/2.943/3.043 ms (worse; sorting costs more than the foldhash sets).
   Reverted.
 
+Shadow job balance (`DH2_DEBUG_JOB_TIMES=1`, per-job means over 300 frames):
+caster gather jobs 0:0.66 1:0.56 2:0.45 3:0.88 4:0.67 5:0.28 6:0.68 7:0.70 ms
+and a 0.28 ms serial merge inside a 1.70 ms `shadow_tome_gather` span; world
+shadow layer plans 0:0.34 1:0.21 2:0.37 3:0.73 ms in parallel, then serial
+builds 0:0.02 1:0.04 2:0.15 3:0.58 ms inside a 2.13 ms `world_draws` span.
+About 0.5-0.6 ms of each span is outside the measured jobs (dispatch or
+waiting for workers): next to investigate. Layer 3 (far cascade) dominates
+both its plan and its build.
+
+Cascade remap table: the gather merge mapped each hit's logical cascade bits
+through a per-hit fold; a 2^active lookup table built once per frame gives the
+same masks (`DH2_DEBUG_LEGACY_CASCADE_REMAP=1` restores the fold). Same
+executable, arms legacy/table/table/legacy: merge 0.267/0.291/0.314 and
+0.272/0.289/0.301 ms vs 0.250/0.278/0.282 and 0.247/0.273/0.287 ms (about
+7 percent of the merge). Retained.
+
 ## Heart idle sensor guard — 2026-11-23
 
 Prediction before measurement. `heart::update_frame` was projecting every

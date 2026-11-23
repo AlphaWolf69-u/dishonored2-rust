@@ -1300,7 +1300,12 @@ fn prepare_shadow_layers<T: Send + std::fmt::Debug + PartialEq + 'static>(
     let mut jobs = bevy::tasks::ComputeTaskPool::get().scope(|scope| {
         for layer in 0..count {
             let prepare = &prepare;
-            scope.spawn(async move { (layer, prepare(layer)) });
+            scope.spawn(async move {
+                let started = job_times_enabled().then(std::time::Instant::now);
+                let result = prepare(layer);
+                if let Some(started) = started { record_job_time("shadow_layer", layer, started); }
+                (layer, result)
+            });
         }
     });
     jobs.sort_unstable_by_key(|job| job.0);
@@ -1624,6 +1629,7 @@ pub(super) fn prepare_parallel_world_draws(
         }
         let mut layers = Vec::with_capacity(count);
         for (layer, prepared) in plans.into_iter().enumerate() {
+            let build_started = job_times_enabled().then(std::time::Instant::now);
             let Some((generation, prepared)) = prepared else {
                 layers.push(shadow_pass::ShadowLayer {
                     ops: shadow_pass::ShadowLayerOps {
@@ -1665,6 +1671,7 @@ pub(super) fn prepare_parallel_world_draws(
                 draws.static_layers[layer] = Some((generation, built.clone()));
             }
             layers.push(built);
+            if let Some(started) = build_started { record_job_time("world_build", layer, started); }
         }
         Ok(layers)
     })();
@@ -2070,7 +2077,8 @@ pub(super) fn prepare_parallel_shadow_cpu(
                     for (job, scratch) in cpu.gather.iter_mut().enumerate() {
                         let caster_tome = &caster_world.0;
                         scope.spawn(async move {
-                            (
+                            let started = job_times_enabled().then(std::time::Instant::now);
+                            let result = (
                                 job,
                                 scratch
                                     .gather(
@@ -2081,7 +2089,9 @@ pub(super) fn prepare_parallel_shadow_cpu(
                                         },
                                     )
                                     .map(|hits| hits.to_vec()),
-                            )
+                            );
+                            if let Some(started) = started { record_job_time("caster_gather", job, started); }
+                            result
                         });
                     }
                 });
@@ -2112,21 +2122,27 @@ pub(super) fn prepare_parallel_shadow_cpu(
                         "Parallel caster jobs verified: all eight index/mask lists match serial execution"
                     );
                 }
+                let merge_started = job_times_enabled().then(std::time::Instant::now);
                 let mut physical_results = Vec::with_capacity(gathered.len());
+                // Logical-to-physical cascade bits for every logical mask the
+                // active cascades can produce (same fold, evaluated once).
+                let remap = |logical: u32| active.iter().enumerate().fold(0, |mask, (index, &physical)| {
+                    mask | if logical & (1u32 << index) != 0 { 1u32 << physical } else { 0 }
+                });
+                let table: Vec<u32> = if active.len() <= 8
+                    && std::env::var_os("DH2_DEBUG_LEGACY_CASCADE_REMAP").is_none()
+                {
+                    (0..1u32 << active.len()).map(remap).collect()
+                } else {
+                    Vec::new()
+                };
                 for (_, result) in gathered {
                     let mut hits = result?;
                     for hit in &mut hits {
-                        hit.cascade_mask =
-                            active
-                                .iter()
-                                .enumerate()
-                                .fold(0, |mask, (index, &physical)| {
-                                    mask | if hit.cascade_mask & (1u32 << index) != 0 {
-                                        1u32 << physical
-                                    } else {
-                                        0
-                                    }
-                                });
+                        hit.cascade_mask = table
+                            .get(hit.cascade_mask as usize)
+                            .copied()
+                            .unwrap_or_else(|| remap(hit.cascade_mask));
                     }
                     cpu.masks
                         .as_mut()
@@ -2134,6 +2150,7 @@ pub(super) fn prepare_parallel_shadow_cpu(
                         .publish(&hits, &scene.world.tome_object_instances)?;
                     physical_results.push(hits);
                 }
+                if let Some(started) = merge_started { record_job_time("gather_merge", 0, started); }
                 if let Some(cached) = &cached {
                     assert_eq!(
                         cached.as_ref(),
@@ -2292,5 +2309,29 @@ pub(super) fn prepare_parallel_shadow_cpu(
                 cpu.last_error = Some(error);
             }
         }
+    }
+}
+
+/// debug_: DH2_DEBUG_JOB_TIMES=1 prints the mean duration of each parallel
+/// shadow job (per layer / per gather slice) every 300 frames, to expose
+/// imbalance between jobs that run in one scope.
+fn job_times_enabled() -> bool {
+    static ENABLED: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ENABLED.get_or_init(|| std::env::var("DH2_DEBUG_JOB_TIMES").as_deref() == Ok("1"))
+}
+fn record_job_time(kind: &'static str, index: usize, started: std::time::Instant) {
+    static TIMES: std::sync::Mutex<Option<hashbrown::HashMap<(&'static str, usize), (u64, u64)>>> = std::sync::Mutex::new(None);
+    let nanos = started.elapsed().as_nanos() as u64;
+    let mut times = TIMES.lock().unwrap();
+    let times = times.get_or_insert_with(Default::default);
+    let entry = times.entry((kind, index)).or_default();
+    entry.0 += nanos;
+    entry.1 += 1;
+    if index == 0 && entry.1 % 300 == 0 {
+        let mut rows: Vec<_> = times.iter().filter(|((k, _), _)| *k == kind)
+            .map(|((_, i), (sum, n))| (*i, *sum as f64 / *n as f64 / 1e6)).collect();
+        rows.sort_by_key(|row| row.0);
+        eprintln!("JOB_TIMES {kind} {}", rows.iter().map(|(i, ms)| format!("{i}:{ms:.3}")).collect::<Vec<_>>().join(" "));
+        times.retain(|(k, _), _| *k != kind);
     }
 }
