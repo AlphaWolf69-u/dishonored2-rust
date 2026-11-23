@@ -1070,9 +1070,6 @@ impl ProgramLibrary {
                 let error = "invalid world shadow DXBC extent/container";
                 let Some(checksum) = self.cache.stage_checksum(&stage.bytecode, [error; 2])?
                     else { continue; };
-                // Explicit offline test capture only; never writes game data
-                // from production. Capture unsupported pairs before rejection
-                // so the next class is ported from its real installed shader.
                 match stage.kind {
                     0 if vertex.is_none() => vertex = Some(checksum),
                     1 if pixel.is_none() => pixel = Some(checksum),

@@ -115,7 +115,6 @@ use shadow_preparation::{
     VegetationMeshInputs, WorldShadowDrawSettings, WorldShadowMeshSources,
 };
 mod materials;
-// Standalone historical sprite comparisons; gameplay uses fog_scene's sun pass.
 mod fog_scene;
 mod display_scene;
 mod environment_effects;
