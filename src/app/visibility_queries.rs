@@ -48,7 +48,7 @@ fn run_tome_jobs(
             Some(pool) => pool,
             None => bevy::tasks::ComputeTaskPool::get(),
         };
-        pool.scope(|scope| {
+        pool.scope_with_executor(crate::platform::worker_topology::scope_ticks_pool(), None, |scope| {
             for job in 0..count {
                 let run = &run;
                 scope.spawn(async move { run(job) });

@@ -275,7 +275,7 @@ impl ParticleSystems {
         let errors = if workers == 1 {
             vec![simulate(0, &mut systems, &mut self.workers[0])]
         } else {
-            pool.scope(|scope| {
+            pool.scope_with_executor(crate::platform::worker_topology::scope_ticks_pool(), None, |scope| {
                 for (chunk_index, (systems, scratch)) in systems
                     .chunks_mut(chunk)
                     .zip(self.workers.iter_mut())

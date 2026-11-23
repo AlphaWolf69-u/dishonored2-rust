@@ -163,7 +163,7 @@ fn render_chunks_in_parallel<BPI: BinnedPhaseItem>(
             ops.load = LoadOp::Load;
         }
     }
-    let results: Vec<(usize, wgpu::CommandEncoder, Result<(), DrawError>)> = pool.scope(|scope| {
+    let results: Vec<(usize, wgpu::CommandEncoder, Result<(), DrawError>)> = pool.scope_with_executor(crate::renderer::scope_ticks_pool(), None, |scope| {
         for (index, (range, worker)) in chunks.iter().zip(workers).enumerate() {
             let (colors, depth) = if index == 0 {
                 (&first_colors, &first_depth)

@@ -1079,7 +1079,7 @@ fn prepare_all(registry: &mut WwiseRegistry, events: &[u32], acquisition_pool: O
     let shared = &*registry;
     let pool = acquisition_pool.unwrap_or_else(|| bevy::tasks::ComputeTaskPool::get());
     let threads = pool.thread_num().max(1);
-    let prepared: Vec<(u32, Vec<SourceAction>)> = pool.scope(|scope| {
+    let prepared: Vec<(u32, Vec<SourceAction>)> = pool.scope_with_executor(crate::platform::worker_topology::scope_ticks_pool(), None, |scope| {
         for chunk in events.chunks(events.len().div_ceil(threads).max(1)) { scope.spawn(async move {
             let _tag = crate::platform::allocation_tags::tag("sound preparation");
             chunk.iter().filter_map(|&event| match shared.decode_event(event) {

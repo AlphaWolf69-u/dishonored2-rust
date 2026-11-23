@@ -299,6 +299,16 @@ world draws 2.152/2.196/2.299 -> 2.083/1.952/2.010 ms, local draws
 13.34/12.91/12.89 ms, PostUpdate 15.35/15.24/15.86 -> 14.94/14.76/14.91 ms, FPS
 52.4/52.9/51.1 -> 53.8/54.5/54.1; visible counts unchanged. Retained.
 
+The same waiter rule on the remaining per-frame scopes: audio source
+preparation, early Tome query jobs, particle systems, and the vendored
+renderer's GPU preprocessing batching (two scopes), chunked render passes and
+`bevy_pbr` mesh preparation. Same executable, switch covering all scopes,
+three arms each: FPS 56.4/52.0/56.1 (legacy) vs 55.8/55.1/55.9, `prepare`
+1.190/1.232/1.181 vs 1.147/1.206/1.140 ms; equal or slightly better. The
+command-buffer finishing scope (`render_context` take) got worse without
+ticking (`host_queue_submit` 2.977/3.503/2.966 vs 3.132/3.222/3.170 ms): there
+the render thread usefully helps finish encoders, so it keeps Bevy's default.
+
 ## Heart idle sensor guard — 2026-11-23
 
 Prediction before measurement. `heart::update_frame` was projecting every

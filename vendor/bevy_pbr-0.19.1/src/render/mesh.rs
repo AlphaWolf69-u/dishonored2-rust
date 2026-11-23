@@ -2469,7 +2469,7 @@ pub fn collect_meshes_for_gpu_building(
         let morph_indices = &*morph_indices;
 
         // Spawn workers on the taskpool to prepare and update meshes in parallel.
-        ComputeTaskPool::get().scope(|scope| {
+        ComputeTaskPool::get().scope_with_executor(bevy_render::renderer::scope_ticks_pool(), None, |scope| {
             // Iterate through each queue, spawning a task for each queue. This loop completes quickly
             // as it does very little work, it is just spawning and moving data into tasks in a loop.
             for queue in render_mesh_instance_queues.iter_mut() {
