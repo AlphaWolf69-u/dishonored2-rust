@@ -1,5 +1,48 @@
 # Optimization opportunities
 
+## Offscreen benchmark pipelining and D3D12 debug layer — 2026-11-23
+
+The offscreen benchmark host disabled Bevy's pipelined rendering, so main and
+render worlds ran back to back. The visible client keeps pipelining, so
+offscreen frame times were roughly main + render instead of the larger of the
+two. Prediction: the p50 frame would fall from about 52 ms to about 28 ms, with
+unchanged phase costs and counts. The host now keeps pipelining;
+`DH2_DEBUG_SERIAL_OFFSCREEN=1` restores the serial step for comparisons with
+earlier offscreen numbers. Runtime lifecycle observations remain serial.
+
+Same debug executable, offscreen 1920x1080 EotW low-chaos two-waypoint walk,
+diagnostics on, arms interleaved. Serial: 18.2 and 18.9 FPS, p50 53.59 and
+52.17 ms. Pipelined: 32.4 and 34.0 FPS, p50 29.85 and 28.36 ms. Visible
+6374/100172 in every arm. Accepted.
+
+Debug builds inherited wgpu's `InstanceFlags::debugging()`, which enables the
+D3D12 debug layer and validates every recorded command during encoder finish.
+Prediction: `host_queue_submit` (14 ms) would fall to a few ms. Same executable
+with `WGPU_VALIDATION=0 WGPU_DEBUG=0`: pipelined 40.6 and 41.5 FPS, p50 23.73
+and 23.54 ms; `host_queue_submit` 15.0/14.5 -> 3.2/3.2 ms, `render_total`
+27.1/25.9 -> 13.5/13.6 ms; visible counts unchanged. The launch now uses the
+release instance flags in every profile; `WGPU_VALIDATION=1` / `WGPU_DEBUG=1`
+opt back in for validation sessions. The main thread (about 22 ms, PostUpdate
+dominated) is now the bound.
+
+Render micro-batch, same session: particle instance/strip records packed as
+whole words instead of byte iterators, particle material lookups by borrowed
+name instead of a cloned String per draw, particle index-buffer and stencil
+binds skipped when unchanged, and shadow draw counters added once per pass
+instead of two shared atomics per draw. Prediction: `host_core3d_schedule` /
+`host_camera_driver` 0.2-1 ms lower. Measured against the two validation-off
+arms above: `render_total` 13.50/13.55 -> 13.35/13.06 ms, `host_camera_driver`
+7.00/6.97 -> 6.93/6.77, `local_render` 1.78/1.85 -> 1.67/1.68; FPS 41.0/41.1,
+visible counts unchanged. Smaller than predicted but not worse; retained.
+
+`DH2_DEBUG_SYSTEM_TIMELINE=1` (diagnostic build with `--features bevy/trace`
+and `bevy_ecs=info` in RUST_LOG) prints each system's mean start, duration and
+end inside PostUpdate. The first run showed PostUpdate (~19 ms) as an almost
+serial chain: physics -> model poses -> view effects -> visible-model streaming
+-> world-model pose publication (2.3 ms, conflicts with the shadow CPU frame
+through `WorldModels`) -> parallel shadow CPU (2.0) -> world shadow draws (1.9)
+-> local light culling and local shadow draws (2.7) -> shadow frame publication.
+
 ## Heart idle sensor guard — 2026-11-23
 
 Prediction before measurement. `heart::update_frame` was projecting every

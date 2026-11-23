@@ -1566,6 +1566,7 @@ impl ShadowDepthPipeline {
         let mut previous_index = None;
         let mut previous_resources = None;
         let mut previous_uniform = None;
+        let mut triangles = 0u64;
         if let Some(region) = viewport {
             pass.set_viewport(
                 region.x as f32,
@@ -1618,9 +1619,11 @@ impl ShadowDepthPipeline {
                 draw.base_vertex,
                 draw.instances.clone(),
             );
-            DRAWS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-            TRIANGLES.fetch_add(draw.indices.len() as u64 / 3 * draw.instances.len() as u64, std::sync::atomic::Ordering::Relaxed);
+            triangles += draw.indices.len() as u64 / 3 * draw.instances.len() as u64;
         }
+        // Diagnostic totals: one shared-counter update per pass, not per draw.
+        DRAWS.fetch_add(draws.len() as u64, std::sync::atomic::Ordering::Relaxed);
+        TRIANGLES.fetch_add(triangles, std::sync::atomic::Ordering::Relaxed);
         Ok(())
     }
 }

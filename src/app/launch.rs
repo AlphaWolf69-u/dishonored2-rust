@@ -36,7 +36,9 @@ impl Drop for CatalogSession {
 #[derive(Clone, Copy)]
 pub(super) enum HostMode {
     Window,
-    Offscreen { extent: UVec2 },
+    /// `pipelined` keeps the visible client's overlapped main/render frame;
+    /// lifecycle observations step both worlds serially to inspect each frame.
+    Offscreen { extent: UVec2, pipelined: bool },
 }
 impl HostMode {
     fn offscreen(self) -> bool { matches!(self, Self::Offscreen { .. }) }
@@ -65,7 +67,11 @@ pub(super) fn run() -> Result<(), Box<dyn std::error::Error>> {
         if extent.min_element() == 0 {
             return Err("benchmark dimensions must be positive".into());
         }
-        HostMode::Offscreen { extent }
+        // DH2_DEBUG_SERIAL_OFFSCREEN=1 restores the serial main/render step
+        // for paired comparisons with earlier offscreen measurements.
+        let pipelined = env::var("DH2_DEBUG_SERIAL_OFFSCREEN").as_deref() != Ok("1");
+        println!("Offscreen host: pipelined rendering {}", if pipelined { "on" } else { "off" });
+        HostMode::Offscreen { extent, pipelined }
     } else {
         HostMode::Window
     };
@@ -194,6 +200,12 @@ pub(super) fn build(base: PathBuf, requested: String, mode: HostMode)
         game_settings::read_presentation_settings().map_err(std::io::Error::other)?;
     let mut display_state = None;
     let mut graphics = bevy::render::settings::WgpuSettings::default();
+    // bevy_backend: debug builds otherwise inherit wgpu's debugging flags, which
+    // enable the D3D12 debug layer and validate every command at encoder finish.
+    // Use the release flags in every profile; WGPU_VALIDATION=1 / WGPU_DEBUG=1
+    // still opt in for validation sessions.
+    graphics.instance_flags =
+        bevy::render::settings::InstanceFlags::VALIDATION_INDIRECT_CALL.with_env();
     #[cfg(target_os = "windows")]
     if env::var_os("WGPU_BACKEND").is_none() {
         graphics.backends = Some(bevy::render::settings::Backends::DX12);
@@ -239,7 +251,7 @@ pub(super) fn build(base: PathBuf, requested: String, mode: HostMode)
                 // The loading owner drains the canonical level before the
                 // runner drops the world. Window close uses that same path.
                 close_when_requested: false,
-                primary_window: Some(if let HostMode::Offscreen { extent } = mode {
+                primary_window: Some(if let HostMode::Offscreen { extent, .. } = mode {
                     bevy::window::Window {
                         resolution: bevy::window::WindowResolution::new(extent.x, extent.y).with_scale_factor_override(1.0),
                         mode: bevy::window::WindowMode::Windowed,
@@ -297,8 +309,10 @@ pub(super) fn build(base: PathBuf, requested: String, mode: HostMode)
             });
     if mode.offscreen() {
         plugins = plugins.disable::<bevy::winit::WinitPlugin>()
-            .disable::<bevy::audio::AudioPlugin>()
-            .disable::<bevy::render::pipelined_rendering::PipelinedRenderingPlugin>();
+            .disable::<bevy::audio::AudioPlugin>();
+    }
+    if matches!(mode, HostMode::Offscreen { pipelined: false, .. }) {
+        plugins = plugins.disable::<bevy::render::pipelined_rendering::PipelinedRenderingPlugin>();
     }
     app.add_plugins(plugins);
     if compute_threads.is_some() {
@@ -420,7 +434,7 @@ pub(super) fn build(base: PathBuf, requested: String, mode: HostMode)
     // This session owner and its render acknowledgement must survive scene
     // publication withdrawal, so register before the loading schedule snapshot.
     super::environment_effects::register(&mut app);
-    if let HostMode::Offscreen { extent } = mode {
+    if let HostMode::Offscreen { extent, .. } = mode {
         super::offscreen_runtime::install(&mut app, extent)?;
     }
     let loading_schedules = super::loading_screen::Schedules::capture(&mut app);

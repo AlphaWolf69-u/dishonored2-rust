@@ -223,10 +223,15 @@ pub fn record(message: &str) {
 }
 
 pub fn log_layer(_: &mut bevy::app::App) -> Option<bevy::log::BoxedLayer> {
-    SESSION_LOG.get()?;
-    Some(Box::new(
+    use bevy::log::tracing_subscriber::Layer;
+    let timeline = super::system_timeline::enabled().then_some(super::system_timeline::SystemTimeline);
+    let session = SESSION_LOG.get().map(|_| {
         bevy::log::tracing_subscriber::fmt::layer()
             .with_ansi(false)
-            .with_writer(SessionOutput),
-    ))
+            .with_writer(SessionOutput)
+    });
+    match (session, timeline) {
+        (None, None) => None,
+        (session, timeline) => Some(Box::new(Layer::and_then(session, timeline))),
+    }
 }

@@ -2,6 +2,8 @@
 pub mod client_diagnostics;
 #[cfg(feature = "game")]
 pub mod frame_profile;
+#[cfg(feature = "game")]
+pub mod system_timeline;
 pub mod bindings;
 pub mod console;
 pub mod cvars;

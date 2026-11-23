@@ -716,7 +716,7 @@ pub struct ParticlePass {
     _unused_cube: Texture,
     unused_cube_view: TextureView,
     /// Keyed by material, state, phase and strip geometry.
-    materials: HashMap<(String, crate::render_state::RenderState, ParticlePhase, bool), MaterialGpu>,
+    materials: bevy::platform::collections::HashMap<MaterialKey, MaterialGpu>,
     /// r_particleAlphaTestDepth and r_particleAlphaTestLit: the opaque
     /// passes' particleAlphaTest (140321860 / 14031dce0 set the parameter
     /// from these cvars per pass; capture: 0.035 prepass, 0.01569 colour).
@@ -824,6 +824,12 @@ impl ParticlePass {
     /// The GPU binding is a cache, not an effect owner. Call at effect/level
     /// retirement after definitions and live instances have released their
     /// references; active sources keep their existing bindings and pipelines.
+    /// The prepared material of one draw (prepared before recording).
+    fn material_gpu(&self, name: &str, state: crate::render_state::RenderState,
+        phase: ParticlePhase, strip: bool) -> &MaterialGpu {
+        prepared_material(&self.materials, name, state, phase, strip)
+    }
+
     pub(super) fn retire_unused_materials(&mut self) {
         let trace = super::world_effects::trace_lifecycle();
         let before = self.materials.len();
@@ -1066,7 +1072,7 @@ impl ParticlePass {
             comparison: super::shadow_pipeline::shadow_comparison_sampler(device),
             _unused_cube: unused_cube,
             unused_cube_view,
-            materials: HashMap::new(),
+            materials: Default::default(),
             opaque_alpha_tests: [0.035, 0.01569],
             pipeline_requests: 0,
             pipeline_creations: 0,
@@ -1695,36 +1701,20 @@ impl ParticlePass {
     fn upload_instances(&mut self, queue: &RenderQueue, draws: &[ParticleDraw]) {
         self.instance_bytes.clear();
         for (tag, draw) in draws.iter().enumerate() {
+            let fade = [draw.clip_fade_distance, if draw.mesh.is_some() {1.} else {0.}, draw.masking_factor, 0.];
+            let clip = draw.clip_plane.to_array();
             for instance in &draw.instances {
-                for v in [
-                    Vec3::from_array(instance.position).extend(instance.axes[0][0]),
-                    Vec3::from_array(instance.axes[1]).extend(instance.axes[0][1]),
-                    Vec3::from_array(instance.axes[2]).extend(instance.axes[0][2]),
-                ] {
-                    self.instance_bytes
-                        .extend(v.to_array().into_iter().flat_map(f32::to_le_bytes));
-                }
-                self.instance_bytes.extend(
-                    [
-                        instance.parameters.colour,
-                        instance.parameters.flipbook_seed_uv,
-                        instance.parameters.size,
-                        tag as u32,
-                    ]
-                    .into_iter()
-                    .flat_map(u32::to_le_bytes),
-                );
-                self.instance_bytes.extend(
-                    draw.clip_plane
-                        .to_array()
-                        .into_iter()
-                        .flat_map(f32::to_le_bytes),
-                );
-                self.instance_bytes.extend(
-                    [draw.clip_fade_distance, if draw.mesh.is_some() {1.} else {0.}, draw.masking_factor, 0.]
-                        .into_iter()
-                        .flat_map(f32::to_le_bytes),
-                );
+                let f = f32::to_bits;
+                let words: [u32; 24] = [
+                    f(instance.position[0]), f(instance.position[1]), f(instance.position[2]), f(instance.axes[0][0]),
+                    f(instance.axes[1][0]), f(instance.axes[1][1]), f(instance.axes[1][2]), f(instance.axes[0][1]),
+                    f(instance.axes[2][0]), f(instance.axes[2][1]), f(instance.axes[2][2]), f(instance.axes[0][2]),
+                    instance.parameters.colour, instance.parameters.flipbook_seed_uv, instance.parameters.size, tag as u32,
+                    f(clip[0]), f(clip[1]), f(clip[2]), f(clip[3]),
+                    f(fade[0]), f(fade[1]), f(fade[2]), f(fade[3]),
+                ];
+                // One 96-byte record per instance; little-endian words as before.
+                self.instance_bytes.extend_from_slice(&words_le_bytes(words));
             }
         }
         if !self.instance_bytes.is_empty() {
@@ -1736,14 +1726,7 @@ impl ParticlePass {
     fn upload_strips(&mut self, device: &RenderDevice, queue: &RenderQueue, draws: &[ParticleDraw]) {
         self.strip_bytes.clear();
         for draw in draws {
-            for vertex in &draw.strip {
-                self.strip_bytes.extend(vertex.position.iter().flat_map(|v| v.to_le_bytes()));
-                self.strip_bytes.extend(vertex.texcoord.iter().flat_map(|v| v.to_le_bytes()));
-                self.strip_bytes.extend(vertex.normal.to_le_bytes());
-                self.strip_bytes.extend(vertex.tangent.to_le_bytes());
-                self.strip_bytes.extend(vertex.colour.to_le_bytes());
-                self.strip_bytes.extend(vertex.texcoord5.iter().flat_map(|v| v.to_le_bytes()));
-            }
+            self.strip_bytes.extend_from_slice(trail_vertex_bytes(&draw.strip));
         }
         if !self.strip_bytes.is_empty() {
             let needed = self.strip_bytes.len() as u64;
@@ -1844,11 +1827,11 @@ impl ParticlePass {
         });
         let mut first = 0u32;
         let mut strip_first = 0u32;
+        let mut previous_indices: Option<&Buffer> = None;
         for draw in draws {
             let level = draw.grid_level.min(5) as usize;
             let strip = draw.strip.len() as u32;
-            let material = &self.materials[&(draw.material.name.clone(), opaque_depth_state(draw.material.state),
-                ParticlePhase::OpaqueDepth, strip != 0)];
+            let material = self.material_gpu(&draw.material.name, opaque_depth_state(draw.material.state), ParticlePhase::OpaqueDepth, strip != 0);
             pass.set_pipeline(&material.pipeline);
             if strip != 0 {
                 pass.set_bind_group(0, &self.view_bindings.as_ref().unwrap().1[0], &[]);
@@ -1864,7 +1847,10 @@ impl ParticlePass {
             } else { (&self.grids[level], &self.view_bindings.as_ref().unwrap().1[level]) };
             pass.set_bind_group(0, binding, &[]);
             pass.set_bind_group(1, &material.binding, &[]);
-            pass.set_index_buffer(*geometry.indices.slice(..), IndexFormat::Uint16);
+            if !previous_indices.is_some_and(|indices| std::ptr::eq(indices, &geometry.indices)) {
+                pass.set_index_buffer(*geometry.indices.slice(..), IndexFormat::Uint16);
+                previous_indices = Some(&geometry.indices);
+            }
             let instances = draw.instances.len() as u32;
             pass.draw_indexed(0..geometry.count, 0, first..first + instances);
             first += instances;
@@ -2321,15 +2307,21 @@ impl ParticlePass {
         pass.set_bind_group(3, &self.lighting_binding.as_ref().unwrap().1, &[]);
         let mut first = 0u32;
         let mut strip_first = 0u32;
+        let mut previous_stencil = None;
+        let mut previous_indices: Option<&Buffer> = None;
         for draw in draws {
             let strip = draw.strip.len() as u32;
             if draw.material.distortion || (masking && !(draw.masking_factor > 0.0)) {
                 first += draw.instances.len() as u32; strip_first += strip; continue;
             }
             let level = draw.grid_level.min(5) as usize;
-            let material = &self.materials[&(draw.material.name.clone(), draw_state(draw), phase, strip != 0)];
+            let material = self.material_gpu(&draw.material.name, draw_state(draw), phase, strip != 0);
             pass.set_pipeline(&material.pipeline);
-            pass.set_stencil_reference(if masking || opaque { 0 } else { draw.stencil_reference });
+            let stencil = if masking || opaque { 0 } else { draw.stencil_reference };
+            if previous_stencil != Some(stencil) {
+                pass.set_stencil_reference(stencil);
+                previous_stencil = Some(stencil);
+            }
             if strip != 0 {
                 pass.set_bind_group(0, &self.view_bindings.as_ref().unwrap().1[0], &[]);
                 pass.set_bind_group(1, &material.binding, &[]);
@@ -2344,7 +2336,11 @@ impl ParticlePass {
             } else {(&self.grids[level],&self.view_bindings.as_ref().unwrap().1[level])};
             pass.set_bind_group(0, binding, &[]);
             pass.set_bind_group(1, &material.binding, &[]);
-            pass.set_index_buffer(*geometry.indices.slice(..), IndexFormat::Uint16);
+            // wgpu replays every index-buffer bind at finish; bind on change only.
+            if !previous_indices.is_some_and(|indices| std::ptr::eq(indices, &geometry.indices)) {
+                pass.set_index_buffer(*geometry.indices.slice(..), IndexFormat::Uint16);
+                previous_indices = Some(&geometry.indices);
+            }
             let count = draw.instances.len() as u32;
             pass.draw_indexed(0..geometry.count, 0, first..first + count);
             first += count;
@@ -2395,7 +2391,7 @@ impl ParticlePass {
                 let count = draw.instances.len() as u32;
                 let strip = draw.strip.len() as u32;
                 if draw.material.distortion && strip != 0 {
-                    let material = &self.materials[&(draw.material.name.clone(), draw.state, ParticlePhase::Colour, true)];
+                    let material = prepared_material(&self.materials, &draw.material.name, draw.state, ParticlePhase::Colour, true);
                     pass.set_pipeline(&material.pipeline);
                     pass.set_stencil_reference(draw.stencil_reference);
                     pass.set_bind_group(0, &self.view_bindings.as_ref().unwrap().1[0], &[]);
@@ -2404,7 +2400,7 @@ impl ParticlePass {
                     pass.draw(0..strip, first..first + 1);
                 } else if draw.material.distortion {
                     let level = draw.grid_level.min(5) as usize;
-                    let material = &self.materials[&(draw.material.name.clone(), draw.state, ParticlePhase::Colour, false)];
+                    let material = prepared_material(&self.materials, &draw.material.name, draw.state, ParticlePhase::Colour, false);
                     pass.set_pipeline(&material.pipeline);
                     pass.set_stencil_reference(draw.stencil_reference);
                     let (geometry,binding)=if let Some((source,_))=&draw.mesh {
@@ -2509,3 +2505,41 @@ impl Drop for ParticlePass {
     }
 }
 
+/// Little-endian bytes of one instance record (the target is little-endian).
+#[cfg(target_endian = "little")]
+fn words_le_bytes(words: [u32; 24]) -> [u8; 96] {
+    // SAFETY: [u32; 24] and [u8; 96] have the same size; every bit pattern is valid.
+    unsafe { std::mem::transmute(words) }
+}
+
+/// Vertex format 4 bytes of a strip: `TrailVertex` is `repr(C)`, 40 bytes,
+/// without padding, so its memory is the little-endian vertex layout.
+#[cfg(target_endian = "little")]
+fn trail_vertex_bytes(vertices: &[crate::gameplay::particles::trail::TrailVertex]) -> &[u8] {
+    const _: () = assert!(std::mem::size_of::<crate::gameplay::particles::trail::TrailVertex>() == 40);
+    // SAFETY: plain-old-data fields (f32/u16/u32) with no padding bytes.
+    unsafe { std::slice::from_raw_parts(vertices.as_ptr().cast::<u8>(), std::mem::size_of_val(vertices)) }
+}
+
+fn prepared_material<'a>(materials: &'a bevy::platform::collections::HashMap<MaterialKey, MaterialGpu>,
+    name: &str, state: crate::render_state::RenderState, phase: ParticlePhase, strip: bool) -> &'a MaterialGpu {
+    materials.get(&MaterialKeyRef(name, state, phase, strip))
+        .expect("particle material prepared before recording")
+}
+
+type MaterialKey = (String, crate::render_state::RenderState, ParticlePhase, bool);
+
+/// Borrowed form of `MaterialKey`: per-draw lookups hash the material name in
+/// place instead of cloning it. Hashes exactly like the owned tuple.
+#[derive(Clone, Copy)]
+struct MaterialKeyRef<'a>(&'a str, crate::render_state::RenderState, ParticlePhase, bool);
+impl std::hash::Hash for MaterialKeyRef<'_> {
+    fn hash<H: std::hash::Hasher>(&self, state: &mut H) {
+        (self.0, &self.1, &self.2, &self.3).hash(state);
+    }
+}
+impl bevy::platform::collections::Equivalent<MaterialKey> for MaterialKeyRef<'_> {
+    fn equivalent(&self, key: &MaterialKey) -> bool {
+        self.0 == key.0 && self.1 == key.1 && self.2 == key.2 && self.3 == key.3
+    }
+}

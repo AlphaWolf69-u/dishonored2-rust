@@ -37,7 +37,7 @@ impl Runtime {
         let mut runtime = super::launch::build(
             base.to_owned(),
             level.to_owned(),
-            super::launch::HostMode::Offscreen { extent },
+            super::launch::HostMode::Offscreen { extent, pipelined: false },
         )?;
         // Match the normal runner's plugin-readiness boundary before finish.
         // This services initialization tasks, without advancing a game frame.
