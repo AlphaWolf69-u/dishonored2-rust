@@ -309,6 +309,15 @@ command-buffer finishing scope (`render_context` take) got worse without
 ticking (`host_queue_submit` 2.977/3.503/2.966 vs 3.132/3.222/3.170 ms): there
 the render thread usefully helps finish encoders, so it keeps Bevy's default.
 
+With non-ticking waiters the gather jobs started up to 0.32 ms after the scope
+(workers busy with concurrent systems) and the scope was bounded by the
+slowest job's start plus duration. The waiting thread now runs last frame's
+slowest gather job itself (`spawn_on_scope`); hits are still merged in job
+order (`DH2_DEBUG_LEGACY_GATHER_CALLER=1` spawns every job). Same executable,
+three arms each: `shadow_tome_gather` 1.445/1.572/1.464 -> 1.407/1.379/1.407
+ms, gather scope 1.08-1.25 -> 0.98-1.11 ms; visible counts unchanged.
+Retained.
+
 ## Heart idle sensor guard — 2026-11-23
 
 Prediction before measurement. `heart::update_frame` was projecting every

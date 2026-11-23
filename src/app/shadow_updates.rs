@@ -541,6 +541,8 @@ pub(super) struct ParallelShadowCpu {
     projection_cache: Vec<query_cache::ProjectionMaskCache>,
     masks: Option<ShadowInstanceMasks>,
     gather_count: usize,
+    /// Last frame's duration of each caster gather job (nanoseconds).
+    gather_job_nanos: Vec<u64>,
     world_query: Option<Arc<crate::local_caster_query::LocalWorldQuery>>,
     shadow_extent: crate::rendering::environment::EnvironmentScalar,
     last_shadow_extent: Option<f32>,
@@ -588,6 +590,7 @@ impl Default for ParallelShadowCpu {
             reset_frame: None,
             initialized: [false; 4],
             gather: Vec::new(),
+            gather_job_nanos: Vec::new(),
             gather_verified: false,
             gather_cache: Default::default(),
             projection_cache: Vec::new(),
@@ -2076,10 +2079,17 @@ pub(super) fn prepare_parallel_shadow_cpu(
                 }
             } else {
                 let gather_scope_started = std::time::Instant::now();
+                // The waiting thread runs last frame's slowest job itself
+                // (no dispatch delay); the rest go to the workers. Hits are
+                // merged in job order, so the result does not depend on this.
+                let caller_job = (std::env::var_os("DH2_DEBUG_LEGACY_GATHER_CALLER").is_none())
+                    .then(|| cpu.gather_job_nanos.iter().enumerate().max_by_key(|(_, nanos)| **nanos).map(|(job, _)| job))
+                    .flatten();
                 let mut gathered = bevy::tasks::ComputeTaskPool::get().scope_with_executor(crate::platform::worker_topology::scope_ticks_pool(), None, |scope| {
                     for (job, scratch) in cpu.gather.iter_mut().enumerate() {
                         let caster_tome = &caster_world.0;
-                        scope.spawn(async move {
+                        let task = async move {
+                            let job_started = std::time::Instant::now();
                             let started = job_times_enabled().then(std::time::Instant::now);
                             if job_times_enabled() { record_job_time("gather_start_delay", job, gather_scope_started); }
                             let result = (
@@ -2095,11 +2105,19 @@ pub(super) fn prepare_parallel_shadow_cpu(
                                     .map(|hits| hits.to_vec()),
                             );
                             if let Some(started) = started { record_job_time("caster_gather", job, started); }
-                            result
-                        });
+                            (result, job_started.elapsed().as_nanos() as u64)
+                        };
+                        if Some(job) == caller_job {
+                            scope.spawn_on_scope(task);
+                        } else {
+                            scope.spawn(task);
+                        }
                     }
                 });
                 if job_times_enabled() { record_job_time("gather_scope", 0, gather_scope_started); }
+                gathered.sort_by_key(|((job, _), _)| *job);
+                cpu.gather_job_nanos = gathered.iter().map(|(_, nanos)| *nanos).collect();
+                let mut gathered: Vec<_> = gathered.into_iter().map(|(result, _)| result).collect();
                 gathered.sort_by_key(|(job, _)| *job);
                 if !cpu.gather_verified
                     && std::env::var_os("DH2_VERIFY_PARALLEL_CASTER_JOBS").is_some()
