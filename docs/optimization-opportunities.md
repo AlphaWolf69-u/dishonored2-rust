@@ -127,6 +127,23 @@ residency 4295/4295 in every arm. The gain (about 0.16 ms) is under half the
 prediction: the instance update loop moved only 0.40 -> 0.38 ms, so the byte
 scans cost less at opt-level 1 than estimated. Retained.
 
+Shadow CPU frame follow-ups, rejected or dropped after measurement:
+- Running the cascade projection queries beside the caster gather: the
+  `shadow_world_query` span is 0.06 ms per frame (its projection cache hits),
+  so there is nothing to overlap. Not implemented.
+- Twelve instead of the original eight aligned caster gather jobs (merged hits
+  are identical for any count). Same executable, three interleaved arms each:
+  `shadow_tome_gather` 1.433/1.329/1.524 ms (8) vs 1.320/1.305/1.285 ms (12),
+  about 0.13 ms where a third (about 0.45 ms) was predicted. The gather is not
+  bound by its job count (job imbalance or its serial merge); the original
+  count is kept. Next step there: time each job and the merge separately.
+- World-model admission (`advance_after_materials`) runs every frame because
+  prototypes prewarmed without a scope have no owners, which
+  `admission_pending` counts as pending even while entries reference them. It
+  is an exclusive system, so it remains a schedule barrier whatever the
+  predicate says; its 0.2 ms body sits inside the already serial
+  usable-effects chain. Left unchanged.
+
 ## Heart idle sensor guard — 2026-11-23
 
 Prediction before measurement. `heart::update_frame` was projecting every
