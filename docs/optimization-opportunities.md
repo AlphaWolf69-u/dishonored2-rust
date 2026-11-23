@@ -3666,3 +3666,19 @@ the end-to-end replay regressed.
 The thread-local record/sort-key scratch candidate was reverted after its
 moving replay failed before a benchmark result and emitted un-applied command
 queue warnings. The original per-preparation vectors remain in use.
+
+# Animated model rows and projectile delivery membership — retained 2026-11-23
+
+Prediction before implementation. Reusing each model's transformed-row
+buffer was expected to remove per-frame animated-model vector allocation, and a
+per-frame projectile ID set was expected to replace repeated delivery-batch
+membership scans. The changes were expected to preserve row contents, delivery
+order, duplicate suppression, visibility, and resource counts.
+
+Validation. Fresh diagnostics-on debug replays on the same EotW moving path
+measured 48.2 FPS for the candidate and 46.1 FPS for the control. Candidate
+main time was 19.059 ms versus 19.926 ms, PostUpdate was 17.109 ms versus
+17.815 ms, model collection was 0.947 ms versus 1.018 ms, and physics was
+1.789 ms versus 2.287 ms. Both runs reported 6374/100172 visible instances and
+4295/4295 diffuse textures resident. The pair is retained, with the target
+still below 60 FPS.

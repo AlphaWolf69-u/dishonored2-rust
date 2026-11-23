@@ -24,11 +24,13 @@ pub(crate) struct TextureDemandScratch {
     marks: Vec<u32>,
     touched: Vec<usize>,
     epoch: u32,
+    active_count: usize,
 }
 
 impl TextureDemandScratch {
     pub(crate) fn begin(&mut self, demand_count: usize) {
         self.touched.clear();
+        self.active_count = demand_count;
         if self.maximum.len() < demand_count {
             self.maximum.resize(demand_count, f32::NEG_INFINITY);
             self.marks.resize(demand_count, 0);
@@ -41,7 +43,10 @@ impl TextureDemandScratch {
     }
 
     pub(super) fn update(&mut self, slot: usize, area: f32) -> Result<(), String> {
-        if slot >= self.maximum.len() || slot >= self.marks.len() {
+        // `maximum`/`marks` retain their largest level capacity.  Validate
+        // against this fold's active image domain, just like the old fresh
+        // vector did, so a retired slot still reports the authored error.
+        if slot >= self.active_count || slot >= self.maximum.len() || slot >= self.marks.len() {
             return Err("render instance references an unknown material image".into());
         }
         self.update_known(slot, area);
@@ -62,15 +67,15 @@ impl TextureDemandScratch {
         }
     }
 
-    pub(crate) fn flush(&self, demands: &[texture::ProjectedAreaDemand]) {
-        for &slot in &self.touched {
-            let Some(&area) = self.maximum.get(slot) else {
-                continue;
-            };
+    pub(crate) fn flush(&mut self, demands: &[texture::ProjectedAreaDemand]) {
+        // The previous dense fold flushed in image-slot order.  Retain that
+        // order while publishing only slots whose maximum changed.
+        self.touched.sort_unstable();
+        for index in 0..self.touched.len() {
+            let slot = self.touched[index];
+            let area = self.maximum[slot];
             if area >= 0.0 {
-                if let Some(demand) = demands.get(slot) {
-                    demand.submit(area);
-                }
+                demands[slot].submit(area);
             }
         }
     }

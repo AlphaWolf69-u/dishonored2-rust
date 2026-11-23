@@ -220,6 +220,8 @@ struct Model {
     frame: Option<ReferenceFrame>,
     bounds: Option<[[f32; 3]; 2]>,
     lighting: crate::probe_lighting::ProbeQuery,
+    /// Reused transformed joint rows for the next animated publication.
+    render_rows: Vec<[[f32; 4]; 3]>,
     /// Current game-space skin palette shared by both custom shadow passes.
     /// Kept with the actual actor through the existing retirement receipt.
     shadow_skin: Option<(Handle<ShaderBuffer>, Vec<[[f32; 4]; 3]>)>,
@@ -238,7 +240,7 @@ impl Models {
         let node = None;
         let cast_shadows=prepared.descriptor.cast_shadows;
         self.live.insert(id, Model { prepared, cast_shadows, weapon:None,parent:None,binding:None,world:Some(frame),world_scale:None,node,command:None,
-            visible,shown:false,frame:Some(frame),bounds:None,lighting:Default::default(),shadow_skin:None });
+            visible,shown:false,frame:Some(frame),bounds:None,lighting:Default::default(),render_rows:Vec::new(),shadow_skin:None });
         Ok(())
     }
     pub(in crate::app) fn set_world_frame(&mut self, id:EntityId, frame:ReferenceFrame)->Result<(),String>{
@@ -361,6 +363,7 @@ impl Models {
                 frame: None,
                 bounds: None,
                 lighting: Default::default(),
+                render_rows: Vec::new(),
                 shadow_skin: None,
             },
         );
@@ -581,39 +584,41 @@ impl Models {
                         let axis = Mat3::from_cols_array_2d(&frame.basis)
                             * Mat3::from_diagonal(Vec3::from_array(scale));
                         let position = Vec3::from_array(frame.position);
-                        let rows = matrices
-                            .iter()
-                            .map(|rows| {
-                                let local_position = Vec3::new(rows[0][3], rows[1][3], rows[2][3]);
-                                let local_axis =
-                                    Mat3::from_cols_array_2d(&std::array::from_fn(|column| {
-                                        std::array::from_fn(|row| rows[row][column])
-                                    }));
-                                let point = position + axis * local_position;
-                                let rotation = axis * local_axis;
-                                std::array::from_fn(|row| {
-                                    [
-                                        rotation.x_axis[row],
-                                        rotation.y_axis[row],
-                                        rotation.z_axis[row],
-                                        point[row],
-                                    ]
-                                })
-                            })
-                            .collect();
+                        model.render_rows.clear();
+                        model.render_rows.reserve(matrices.len());
+                        for rows in matrices {
+                            let local_position = Vec3::new(rows[0][3], rows[1][3], rows[2][3]);
+                            let local_axis =
+                                Mat3::from_cols_array_2d(&std::array::from_fn(|column| {
+                                    std::array::from_fn(|row| rows[row][column])
+                                }));
+                            let point = position + axis * local_position;
+                            let rotation = axis * local_axis;
+                            model.render_rows.push(std::array::from_fn(|row| {
+                                [
+                                    rotation.x_axis[row],
+                                    rotation.y_axis[row],
+                                    rotation.z_axis[row],
+                                    point[row],
+                                ]
+                            }));
+                        }
+                        let joints = std::mem::take(&mut model.render_rows);
                         let render = ArmRender {
                             model: arm.model.clone(),
                             managed_entity: None,
-                            joints: rows,
+                            joints,
                             visible: shown,
                         };
-                        let palette = publish_model_skin(
+                        let palette_result = publish_model_skin(
                             arm,
                             &render,
                             commands,
                             inverse_bindposes,
                             joint_transforms,
-                        )?;
+                        );
+                        model.render_rows = render.joints;
+                        let palette = palette_result?;
                         if model.cast_shadows {
                             if let Some((handle, previous)) = &mut model.shadow_skin {
                                 if *previous != palette {
