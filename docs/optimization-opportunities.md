@@ -3477,6 +3477,20 @@ and diffuse residency 4295/4295. The generation-stamped candidate measured
 small positive result. The debug target remains below 60 FPS, so no release
 build or diagnostics-off acceptance run is authorized.
 
+# Particle surface grouping scratch — rejected 2026-11-23
+
+Prediction before implementation. Particle surface publication rebuilt a
+borrowed-key hash map and per-key vectors every render preparation. Retained
+interned source/material IDs and reusable index buckets were expected to
+remove that allocation churn while preserving proxy order, duplicate-key
+consumption, missing-proxy diagnostics, lighting indices, and draw counts.
+
+Validation. The corrected candidate completed without the initial missing-bucket
+panic, but the matched diagnostics-on replay regressed from 19.2 to 19.1 FPS.
+P50 frame time rose from 51.521 ms to 51.923 ms and PostUpdate rose from
+22.484 ms to 22.981 ms, with identical visibility and diffuse residency. The
+candidate was reverted.
+
 # Physics derived-motion lookup cache — rejected 2026-11-23
 
 Prediction before implementation. The Scale phase repeatedly searched the two
