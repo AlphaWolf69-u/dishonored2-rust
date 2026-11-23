@@ -134,9 +134,10 @@ impl PreparedTextureDemands {
             return Err("Tome visibility indices and area outputs have different lengths".into());
         }
         scratch.begin(demands.len());
-        if self.clean && self.slot_bound <= scratch.maximum.len().min(scratch.marks.len()) {
+        if self.clean && self.slot_bound <= scratch.active_count {
             // Same fold as below without per-image Result checks: every slot
-            // is in range and no group carries an association error.
+            // is inside this fold's active image domain (begin sized the
+            // scratch to at least it) and no group carries an error.
             let mut submitted = 0;
             let result = (|| {
                 for (&index, metric) in indices.iter().zip(metrics) {
