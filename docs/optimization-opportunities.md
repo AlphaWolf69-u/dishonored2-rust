@@ -318,6 +318,14 @@ three arms each: `shadow_tome_gather` 1.445/1.572/1.464 -> 1.407/1.379/1.407
 ms, gather scope 1.08-1.25 -> 0.98-1.11 ms; visible counts unchanged.
 Retained.
 
+Raw-word shadow uploads, rejected. `upload_shadow_values` encodes `u32` and
+`[u32; 8]` arrays through encase, then compares bytes with the live buffer;
+their storage encoding equals their memory (a verification run asserting both
+encodings matched found no difference). Same executable, arms legacy/raw
+three each: layer 3 build 0.565/0.612/0.609 vs 0.570/0.571/0.589 ms, world
+draws 2.021/2.183/2.046 vs 2.029/2.027/2.061 ms; no gain. Encoding is not the
+far cascade's build cost. Reverted.
+
 ## Heart idle sensor guard — 2026-11-23
 
 Prediction before measurement. `heart::update_frame` was projecting every
