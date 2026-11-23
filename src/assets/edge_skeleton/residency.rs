@@ -2,7 +2,7 @@
 use hashbrown::{HashMap};
 use super::EdgeSkeleton;
 use crate::archive::Catalog;
-use std::{borrow::Cow, collections::{}, sync::{Arc, Condvar, Mutex, OnceLock, Weak}};
+use std::{borrow::Cow, sync::{Arc, Condvar, Mutex, OnceLock, Weak}};
 
 enum State { Empty, Loading { waiters: usize }, Ready { weak: Weak<EdgeSkeleton>, handoff: Option<Arc<EdgeSkeleton>>, pending: usize }, Failed { error: String, pending: usize } }
 struct Entry { state: Mutex<State>, ready: Condvar }

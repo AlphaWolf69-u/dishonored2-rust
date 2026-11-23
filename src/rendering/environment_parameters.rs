@@ -7,7 +7,7 @@ use crate::assets::{
     environment::{ParameterReader, ParameterSource},
 };
 use bevy_math::Vec4;
-use std::{cell::RefCell, collections::{}};
+use std::{cell::RefCell};
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum EnvironmentValue {

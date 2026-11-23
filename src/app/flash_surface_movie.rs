@@ -5,7 +5,7 @@ use super::flash_surfaces::Key;
 use crate::{assets::flash_surface::{Definition,MapDefinition},rendering::bevy_backend::flash_ui::{
     FlashFrame,FlashWorldAcknowledgement,FlashWorldFrame,FlashWorldFrames,FlashWorldKey}};
 use bevy::prelude::*;
-use std::{collections::{},sync::{Arc,Mutex,mpsc::{self,Sender,Receiver}}};
+use std::{sync::{Arc,Mutex,mpsc::{self,Sender,Receiver}}};
 mod worker;
 mod material;
 pub(super) use worker::Worker;

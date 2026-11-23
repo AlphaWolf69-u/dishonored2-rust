@@ -8,7 +8,7 @@ use bevy::{
     ecs::{schedule::ScheduleLabel, system::RunSystemOnce},
     prelude::*,
 };
-use std::{collections::{}, path::Path};
+use std::{path::Path};
 
 /// Rust drops fields in declaration order: consumers before session caches.
 pub(crate) struct Runtime {

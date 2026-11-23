@@ -2,7 +2,7 @@
 //! its real packet until the canonical ContactFX owner accepts that packet.
 use hashbrown::{HashMap};
 use bevy::prelude::*;
-use std::{collections::{}, sync::Arc};
+use std::{sync::Arc};
 #[derive(Resource, Default)]
 struct WaterImpacts {
     database: Option<Arc<crate::assets::entities::contacts::ContactDatabase>>,

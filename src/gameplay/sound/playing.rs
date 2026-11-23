@@ -2,7 +2,7 @@
 //! The playing ID exists before actions execute (1410c96c0/1410e0fe0).
 use hashbrown::{HashMap};
 use crate::gameplay::sound::Emitter;
-use std::{collections::{}, sync::{Arc, Mutex, Weak, atomic::{AtomicBool, AtomicU32, Ordering}}};
+use std::{sync::{Arc, Mutex, Weak, atomic::{AtomicBool, AtomicU32, Ordering}}};
 
 /// One Wwise PostEvent ID namespace shared by ordinary and FX producers.
 #[derive(Clone, Default)]

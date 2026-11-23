@@ -9,7 +9,7 @@ use crate::{
     platform::bindings::{self, Keyboard},
     rendering::bevy_backend::flash_ui::FlashFrame,
 };
-use std::{collections::{}, sync::Arc};
+use std::{sync::Arc};
 
 pub(super) struct PowerData {
     pub definitions: Arc<(Vec<crate::assets::power_journal::Power>, String)>,

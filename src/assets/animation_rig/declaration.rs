@@ -4,7 +4,7 @@
 use hashbrown::{HashMap};
 use super::animset;
 use crate::assets::archive::Catalog;
-use std::{borrow::Cow, cell::RefCell, collections::{}, sync::{Arc, Mutex, Weak, atomic::{AtomicU8, Ordering}}};
+use std::{borrow::Cow, cell::RefCell, sync::{Arc, Mutex, Weak, atomic::{AtomicU8, Ordering}}};
 
 pub(crate) struct Declaration {
     pub path: Arc<str>,

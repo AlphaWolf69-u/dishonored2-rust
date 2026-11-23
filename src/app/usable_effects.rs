@@ -5,7 +5,7 @@
 //! gameplay frame. Dropping the level releases the owner's reference.
 use hashbrown::{HashMap};
 use bevy::{prelude::Resource, tasks::{IoTaskPool, Task}};
-use std::{collections::{}, sync::{Arc, Mutex, Weak, atomic::{AtomicBool, Ordering}}};
+use std::{sync::{Arc, Mutex, Weak, atomic::{AtomicBool, Ordering}}};
 mod prepared_resources;
 
 #[derive(Resource, Clone)]

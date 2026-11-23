@@ -4,7 +4,7 @@
 use hashbrown::{HashMap};
 use crate::{assets::physworld::source::ShapeSource, gameplay::{collision_body::CollisionBody,
     collision_user_data::CollisionUserData, component_state::entity::ComponentHandle}};
-use std::{collections::{}, sync::Arc};
+use std::{sync::Arc};
 
 #[derive(Default)]
 pub(crate) struct CollisionPairs {

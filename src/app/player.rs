@@ -26,7 +26,6 @@ use bevy::input::keyboard::KeyboardInput;
 use bevy::input::mouse::{AccumulatedMouseMotion, MouseButtonInput};
 use bevy::input::ButtonState;
 use bevy::prelude::*;
-use std::collections::{};
 
 fn to_view(v: Vec3) -> Vec3 {
     game_to_view(v.to_array())

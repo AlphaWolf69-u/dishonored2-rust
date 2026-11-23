@@ -2,7 +2,7 @@
 //! These are weak identities only; actual source/material owners retain data.
 use hashbrown::{HashMap, HashSet};
 use super::Sources;
-use std::{collections::{}, sync::{Arc, Weak}};
+use std::{sync::{Arc, Weak}};
 
 #[derive(Clone, Default)]
 pub(super) struct Inputs {

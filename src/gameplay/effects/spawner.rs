@@ -4,7 +4,7 @@ use hashbrown::{HashSet};
 use crate::gameplay::{
     entity_lifetime::EntityId, event_graph::EntityReference, reference_frame::ReferenceFrame,
 };
-use std::{collections::{}, sync::Mutex};
+use std::{sync::Mutex};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct Receipt {

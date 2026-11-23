@@ -10,7 +10,7 @@ use crate::{
     },
     gameplay::{entity_lifetime::EntityId, reference_frame::ReferenceFrame},
 };
-use std::{collections::{}, sync::Arc};
+use std::{sync::Arc};
 
 pub(in crate::app) struct PreparedModel {
     descriptor: Arc<Descriptor>,

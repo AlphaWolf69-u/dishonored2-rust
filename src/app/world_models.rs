@@ -15,7 +15,6 @@ use crate::{
 };
 use bevy::prelude::*;
 use std::{
-    collections::{},
     sync::{
         atomic::{AtomicBool, Ordering},
         Arc, Weak,

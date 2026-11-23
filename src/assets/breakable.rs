@@ -9,7 +9,7 @@ use crate::{
 };
 use entities::scene_motion::{atom, child};
 use entities::{field, scope};
-use std::{collections::{}, sync::Arc};
+use std::{sync::Arc};
 
 #[derive(Clone, Debug)]
 pub struct Fx {

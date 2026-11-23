@@ -5,7 +5,6 @@ use hashbrown::{HashMap};
 use super::{SourceRead, check_active};
 use crate::assets::{animation_rig::BasicRig, archive::Catalog, bmd6, bmodel, entities};
 use std::{
-    collections::{},
     sync::{Arc, Weak},
 };
 

@@ -8,7 +8,7 @@ use crate::{
         Value,
     },
 };
-use std::{collections::{}, sync::Arc};
+use std::{sync::Arc};
 
 /// Keep the reflected variable record intact until its runtime type consumes
 /// it. Entity lists and other values must not be coerced into scalar defaults.

@@ -12,7 +12,7 @@ use crate::{
     },
 };
 use bevy::{camera::CameraProjection, prelude::*};
-use std::{collections::{}, sync::Arc};
+use std::{sync::Arc};
 mod barks;
 
 struct Entry {

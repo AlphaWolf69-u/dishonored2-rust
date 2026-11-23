@@ -18,7 +18,7 @@ use bevy::{
         renderer::{RenderDevice, RenderQueue},
     },
 };
-use std::{collections::{}, sync::Arc};
+use std::{sync::Arc};
 mod head_queries;
 
 /// 302960's seven program slots, loaded from the installed material declarations.

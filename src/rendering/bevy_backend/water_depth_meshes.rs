@@ -18,7 +18,7 @@ use bevy::{
         storage::GpuShaderBuffer,
     },
 };
-use std::{collections::{}, ops::Range};
+use std::{ops::Range};
 #[derive(Clone)]
 pub struct DepthSurface {
     pub mesh: AssetId<Mesh>,

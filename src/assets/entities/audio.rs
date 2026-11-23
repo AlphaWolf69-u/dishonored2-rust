@@ -4,7 +4,7 @@ use hashbrown::{HashMap};
 use super::{components::{atom, entry_fields, scheduling}, field, scope, Document};
 use crate::{assets::wwise::SoundEventDeclaration, gameplay::{component_state::declaration::DeclarationScheduling,
     sound::component::{Settings, Startup}}};
-use std::{collections::{}, sync::Arc};
+use std::{sync::Arc};
 
 pub struct AudioBinding {
     pub entity_id: String,

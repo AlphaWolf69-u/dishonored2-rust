@@ -4,7 +4,6 @@
 use hashbrown::{HashMap};
 use bevy::{prelude::*, shader::Source};
 use std::{
-    collections::{},
     path::{Path, PathBuf},
     time::{Duration, Instant, SystemTime},
 };

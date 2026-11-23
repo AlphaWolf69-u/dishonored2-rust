@@ -6,7 +6,6 @@ use super::{DecalMaterial, MaterialHandle, MaterialResolver, ProbeMaterial, Rend
 use crate::{assets::entities::PlacedModel, gameplay::effects::graph::material_change,
     rendering::bevy_backend::world_effects::WorldEffectDefinitions};
 use bevy::prelude::*;
-use std::collections::{};
 
 #[derive(Resource, Default)]
 pub(super) struct Bindings {

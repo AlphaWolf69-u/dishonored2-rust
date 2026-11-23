@@ -5,7 +5,6 @@
 use hashbrown::{HashMap, HashSet};
 use super::{event_graph::{atom, child, items, parse_node, Node}, Document};
 use crate::archive::Catalog;
-use std::collections::{};
 
 struct Projection<'a> {
     catalog: &'a Catalog,

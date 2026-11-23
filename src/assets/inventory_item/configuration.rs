@@ -4,7 +4,7 @@
 use hashbrown::{HashMap};
 use super::{Catalog, PickableSourceLease, atom};
 use crate::entities::{self, Value};
-use std::{collections::{}, sync::{Arc, Weak}};
+use std::{sync::{Arc, Weak}};
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Scope { Level = 0, PersistentHeap = 1, Permanent = 2 }

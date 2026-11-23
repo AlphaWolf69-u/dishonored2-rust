@@ -13,7 +13,7 @@ use bevy::{
         storage::ShaderBuffer,
     },
 };
-use std::{collections::{}, sync::Arc};
+use std::{sync::Arc};
 mod transparency;
 
 /// The existing installed-material sampler image, shared with ordinary surfaces.

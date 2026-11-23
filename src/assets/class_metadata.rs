@@ -5,7 +5,6 @@ use hashbrown::{HashMap, HashSet};
 use super::executable::{word, Image};
 use crate::gameplay::class_registry::{ClassDefinition, ClassRegistry};
 use std::{
-    collections::{},
     fs,
     path::Path,
 };

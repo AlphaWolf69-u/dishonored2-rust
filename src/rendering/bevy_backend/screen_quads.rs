@@ -13,7 +13,6 @@ use bevy::{
     },
 };
 use std::{
-    collections::{},
     sync::{Arc, Weak},
 };
 type Frame = crate::gameplay::effects::screen_quad::Frame;

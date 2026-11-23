@@ -1,7 +1,7 @@
 //! 0607f0 item-declaration leases shared by world reading and Journal opens.
 use hashbrown::{HashMap, HashSet};
 use super::*;
-use std::{collections::{}, ops::Deref, sync::{Arc, Mutex, Weak}};
+use std::{ops::Deref, sync::{Arc, Mutex, Weak}};
 
 fn allocation_scope() -> Option<crate::platform::allocation_tags::Guard> {
     cfg!(feature = "debug_allocations").then(|| crate::platform::allocation_tags::tag("inventory-item-owner"))

@@ -12,7 +12,6 @@ use crate::{
     shader_cache::ProgramLibrary,
 };
 use std::{
-    collections::{},
     sync::{Arc, Weak},
 };
 

@@ -2,7 +2,7 @@
 //! shares a resource independently of its material and render state.
 use hashbrown::{HashMap};
 use crate::{archive::Catalog, texture::BimageInfo};
-use std::{collections::{}, sync::{Arc, Mutex, Weak}};
+use std::{sync::{Arc, Mutex, Weak}};
 
 /// Stable image identity survives retirement of its one-shot upload bytes.
 /// Host: queue upload copies compiled bytes; material/pass rebuilds reuse GPU

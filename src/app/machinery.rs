@@ -8,7 +8,7 @@ use crate::{
     gameplay::{game_clock_runtime::ClockRuntime, machinery_world::MachineryWorld},
 };
 use bevy::prelude::*;
-use std::{collections::{}, sync::Arc};
+use std::{sync::Arc};
 
 struct SceneAsset {
     animation: crate::gameplay::scene_animation::SceneAnimation,

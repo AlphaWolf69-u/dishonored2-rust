@@ -5,7 +5,7 @@
 //! only requested metadata. GPU uniforms/textures belong to their own owners.
 use hashbrown::{HashMap};
 use crate::archive::Catalog;
-use std::{borrow::Cow, collections::{}, sync::{Arc, Mutex, OnceLock}};
+use std::{borrow::Cow, sync::{Arc, Mutex, OnceLock}};
 
 #[derive(Default)]
 pub(crate) struct Owner {

@@ -49,7 +49,7 @@ pub(crate) fn bindings(
     document: &super::Document,
 ) -> Result<Vec<Binding>, String> {
     use super::{components, field, scope};
-    use std::{collections::{}, sync::Arc};
+    use std::{sync::Arc};
     let declarations = document
         .definitions
         .iter()

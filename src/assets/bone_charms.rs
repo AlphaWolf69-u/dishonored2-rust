@@ -1,7 +1,7 @@
 //! Authored charm identities and spawn eligibility (610700, 60fad0).
 use hashbrown::{HashMap};
 use crate::{archive::Catalog, assets::entities::{self,Value}, gameplay::options::decl::{atom, scope, list_items}};
-use std::{collections::{}, sync::Arc};
+use std::{sync::Arc};
 
 type Fields = [(String, Value)];
 

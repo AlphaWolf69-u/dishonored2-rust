@@ -1,7 +1,7 @@
 //! arkCpntAudio deferred startup and retained default sound objects.
 use hashbrown::{HashMap};
 use bevy::prelude::*;
-use std::{collections::{}, sync::{Arc, Mutex}};
+use std::{sync::{Arc, Mutex}};
 use crate::gameplay::sound::{acoustic_world::AcousticWorld, admission::{Admission, Query as AdmissionQuery},
     component::StartupAction, paths::{self, ListenerState}, positions, propagation, Emitter, Request};
 use super::spatial::{Position, Propagated, Scene};

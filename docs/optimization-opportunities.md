@@ -251,6 +251,14 @@ main: local draws 2.080/1.923/1.454 -> 1.377/1.830/1.124 ms, PostUpdate
 1.88/1.65/1.74 ms), so the inline hint itself gained nothing measurable.
 Retained.
 
+Compact triangle keys for particle collision, rejected. The per-candidate
+filter in `TriangleBatch::hits` was 18 of 93 view-FX samples; a 32-byte
+box/owner/filter array instead of full 76-byte triangle records was expected
+to cut memory traffic. Same trace executable with a legacy switch, arms
+legacy/keys/keys/legacy: `advance_view_effects` 1.262/1.321 ms (legacy) vs
+1.292/1.275 ms (keys); no difference, so the test is not memory bound.
+Reverted.
+
 ## Heart idle sensor guard — 2026-11-23
 
 Prediction before measurement. `heart::update_frame` was projecting every

@@ -2,7 +2,7 @@
 //! in the user's executable rather than this repository.
 use hashbrown::{HashMap};
 use super::executable::{word, Image};
-use std::{collections::{}, path::Path};
+use std::{path::Path};
 
 pub fn matrix_delays(game_base: &Path) -> Result<[f32; 16], String> {
     let executable = game_base.parent().ok_or("game asset folder has no parent")?.join("Dishonored2.exe");

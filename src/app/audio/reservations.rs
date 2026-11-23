@@ -7,7 +7,7 @@ use hashbrown::{HashMap};
 use super::{DecodeClient, SoundDecodeQueue, WwiseRegistry};
 use crate::assets::wwise::SoundEventDeclaration;
 use bevy::prelude::*;
-use std::{collections::{}, sync::Arc};
+use std::{sync::Arc};
 
 struct Scope {
     generation: u64,

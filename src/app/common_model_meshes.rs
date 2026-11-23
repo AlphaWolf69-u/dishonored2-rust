@@ -3,7 +3,7 @@
 //! retain the common identity. Host allocation domains keep map buffers separate.
 use hashbrown::{HashMap};
 use bevy::{asset::AssetId, prelude::*, render::{extract_resource::ExtractResource, mesh::allocator::{MeshAllocator, allocate_added_common_meshes}, Render, RenderApp, RenderSystems}};
-use std::{collections::{}, sync::{Arc, Mutex}};
+use std::{sync::{Arc, Mutex}};
 use crate::rendering::bevy_backend::asset_preparation::AssetWrite;
 
 #[derive(Clone, Hash, PartialEq, Eq)]

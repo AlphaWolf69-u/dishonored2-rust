@@ -6,7 +6,6 @@ pub mod program;
 use hashbrown::{HashMap, HashSet};
 use crate::assets::{archive::Catalog, entities::Value};
 use crate::gameplay::options::decl::{atom, boolean, list_items, scope};
-use std::collections::{};
 use std::sync::Arc;
 
 #[derive(Clone, Debug)]

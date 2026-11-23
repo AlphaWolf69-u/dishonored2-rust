@@ -2,7 +2,7 @@
 use hashbrown::{HashMap};
 use super::archive::Catalog;
 use crate::rendering::depth_of_field::{BlurKernel, DofMaterialVariant, DofPass};
-use std::{collections::{}, sync::Arc};
+use std::{sync::Arc};
 
 /// Immutable inputs prepared during level loading and shared with render views.
 #[derive(Clone, Debug, PartialEq)]

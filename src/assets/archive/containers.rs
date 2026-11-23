@@ -2,7 +2,7 @@
 //! Host: exclusive leased cursors preserve parallel resource acquisition.
 use hashbrown::{HashMap};
 use super::*;
-use std::{collections::{}, ops::{Deref, DerefMut}, sync::Mutex};
+use std::{ops::{Deref, DerefMut}, sync::Mutex};
 
 type Key = (u8, u16);
 

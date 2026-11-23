@@ -2,7 +2,7 @@
 use hashbrown::{HashMap};
 use crate::assets::wwise::{MusicPlaylistItem, SelectionMode};
 use super::super::containers::{Selection, Loops};
-use std::{collections::{}, sync::{Arc, Mutex}};
+use std::{sync::{Arc, Mutex}};
 
 pub type History = Arc<Mutex<HashMap<(u32, u32), Selection>>>;
 #[derive(Debug)]

@@ -6,7 +6,7 @@ use hashbrown::{HashMap};
 use super::collision_filter::{filter_info, layer, QueryFilter};
 use crate::entities::physics_material::PhysicsMaterial;
 use bevy_math::Vec3;
-use std::{collections::{}, sync::{Arc, OnceLock, atomic::{AtomicU64, Ordering::Relaxed}}};
+use std::{sync::{Arc, OnceLock, atomic::{AtomicU64, Ordering::Relaxed}}};
 
 /// `material` value of a triangle whose physics material is not resolved.
 pub const NO_MATERIAL: u32 = u32::MAX;

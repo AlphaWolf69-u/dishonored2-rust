@@ -2,7 +2,7 @@
 //! The caller supplies the actual registered cpntFaction declarations in the
 //! declaration-class registry's order; this owner never scans the catalog.
 use hashbrown::{HashMap, HashSet};
-use std::{collections::{}, sync::Arc};
+use std::{sync::Arc};
 use crate::assets::entities::spawn::ComponentDeclarationLease;
 use crate::gameplay::{entity_lifetime::EntityId, faction_registry::ResourceName};
 

@@ -2,7 +2,7 @@
 use hashbrown::{HashMap};
 use super::{field, float, parse_declaration, scope, vector, Document, Value};
 use crate::archive::Catalog;
-use std::{collections::{}, sync::Arc};
+use std::{sync::Arc};
 
 pub type Fields = Vec<(String, Value)>;
 #[derive(Clone, Copy, Debug)]

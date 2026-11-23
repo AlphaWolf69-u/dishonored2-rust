@@ -3,7 +3,7 @@
 //! is temporary and the existing registered resource owner controls residency.
 use hashbrown::{HashMap, HashSet};
 use crate::{archive::Catalog, assets::entities::{self, EnvironmentRenderParameters}};
-use std::{collections::{}, sync::{Arc, atomic::AtomicBool}};
+use std::{sync::{Arc, atomic::AtomicBool}};
 
 #[derive(Clone, Debug)]
 pub enum PreparedValue { Float([f32;4]), Unsigned([u32;4]), Signed([i32;4]), Boolean(bool), Image(String), Material(Option<String>) }

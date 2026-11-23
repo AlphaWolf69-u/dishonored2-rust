@@ -6,7 +6,6 @@ use crate::{
     entities::{self, Document, PlacedModel},
     physworld::{self, mass::PrincipalMassProperties},
 };
-use std::collections::{};
 pub struct BodyRecipe {
     pub entity_id: String,
     pub placement: usize,

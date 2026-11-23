@@ -3,7 +3,7 @@
 //! Keep token ranges until inheritance has been processed: the ordinary
 //! `Value` projection deliberately discards header and scalar token spacing.
 use hashbrown::{HashMap};
-use std::{borrow::Cow, collections::{}, ops::Range, sync::Arc};
+use std::{borrow::Cow, ops::Range, sync::Arc};
 
 #[derive(Clone, Debug)]
 pub(super) struct Source {

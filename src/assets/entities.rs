@@ -2,7 +2,6 @@
 pub mod blueprint;
 mod light_sources;
 use hashbrown::{HashMap, HashSet};
-use std::collections::{};
 use crate::render_light::ScatteringParameters;
 pub(crate) mod components;
 mod processed_decl;

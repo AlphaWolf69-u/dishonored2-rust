@@ -12,7 +12,6 @@
 use hashbrown::{HashMap, HashSet};
 use super::archive::index::{self, IndexEntry};
 use super::archive::Catalog;
-use std::collections::{};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, Weak};
 

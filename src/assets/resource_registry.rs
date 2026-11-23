@@ -3,7 +3,7 @@
 //! 1400607f0/14005feb0/1400661e0/140060b60/140060180. Class owners supply
 //! their parser, dependency acquisition and locking/publication boundary.
 use hashbrown::{HashMap};
-use std::{collections::{}, sync::{Arc, Weak}};
+use std::{sync::{Arc, Weak}};
 
 struct Entry<T: ?Sized, E> {
     marker: u8,

@@ -16,7 +16,7 @@ use crate::{
         material::ParticleMaterial,
     },
 };
-use std::{collections::{}, sync::Arc};
+use std::{sync::Arc};
 use crate::gameplay::particles::trail::TrailVertex;
 
 /// A mesh renderer whose material has a world MAIN program. The original

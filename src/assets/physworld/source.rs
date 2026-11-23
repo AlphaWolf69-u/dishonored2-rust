@@ -3,7 +3,7 @@
 use hashbrown::{HashMap};
 use super::{parse_hkx, PhysWorld, TagField, TagItem, TagType};
 use crate::assets::archive::Catalog;
-use std::{borrow::Cow, collections::{}, sync::{Arc, Mutex, OnceLock, Weak}};
+use std::{borrow::Cow, sync::{Arc, Mutex, OnceLock, Weak}};
 
 // Host: map payloads retain the accepted temporary area sharing policy rather
 // than being pinned until purge. Read credits have their own owner, independent

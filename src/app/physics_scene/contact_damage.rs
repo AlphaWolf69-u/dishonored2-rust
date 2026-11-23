@@ -7,7 +7,7 @@ use crate::{
     gameplay::{collision_user_data::CollisionUserData, component_state::lifecycle::ComponentLifecycleWorld,
         damage::Parameters, game_clock_runtime::ClockRuntime, player::Player},
 };
-use std::{collections::{}, sync::Arc};
+use std::{sync::Arc};
 
 pub(super) struct Source {
     damage: Arc<Declaration>,

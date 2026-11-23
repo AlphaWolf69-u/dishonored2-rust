@@ -17,7 +17,6 @@ use bevy::{
     tasks::{IoTaskPool, Task, block_on, futures_lite::future::poll_once},
 };
 use std::{
-    collections::{},
     sync::{
         Arc, Mutex,
         atomic::{AtomicBool, Ordering},

@@ -25,7 +25,7 @@ use crate::{
     },
 };
 use bevy::prelude::Resource;
-use std::{collections::{}, sync::Arc};
+use std::{sync::Arc};
 
 /// Canonical FX owner implements this interface. Its acquired definitions,
 /// render handles, sound callbacks and emitted tails remain in that owner.

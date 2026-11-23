@@ -1,7 +1,7 @@
 //! Runtime particle-image leases using the scene's existing streaming slots.
 use hashbrown::{HashMap};
 use bevy::prelude::*;
-use std::{collections::{}, sync::{Arc, Weak, atomic::Ordering}};
+use std::{sync::{Arc, Weak, atomic::Ordering}};
 use crate::rendering::{bevy_backend::particle_images::SceneParticleImages, particles::image_resources::ParticleImage};
 
 struct Slot {

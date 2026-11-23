@@ -12,7 +12,6 @@ use bevy::{
     render::{sync_world::MainEntity, Extract, ExtractSchedule, RenderApp},
 };
 use std::{
-    collections::{},
     sync::Arc,
 };
 

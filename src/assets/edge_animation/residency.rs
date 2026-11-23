@@ -5,7 +5,7 @@
 use hashbrown::{HashMap};
 use super::{AnimationData, EdgeAnimation};
 use crate::assets::{archive::Catalog, map_resources::{self, Resource}};
-use std::{borrow::Cow, collections::{}, sync::{Arc, Mutex, OnceLock, Weak, atomic::{AtomicU8, Ordering}}};
+use std::{borrow::Cow, sync::{Arc, Mutex, OnceLock, Weak, atomic::{AtomicU8, Ordering}}};
 
 #[derive(Default)]
 struct Snapshot {

@@ -19,7 +19,6 @@ use bevy::{
         Extract, ExtractSchedule, Render, RenderApp, RenderSystems,
     },
 };
-use std::collections::{};
 
 pub(super) struct DecalPassPlugin;
 impl Plugin for DecalPassPlugin {

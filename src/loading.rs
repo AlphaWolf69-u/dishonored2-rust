@@ -19,7 +19,6 @@
 //! Adding a system: read its resources through the catalog during startup
 //! or behind a gate, and never lazily during play.
 use hashbrown::{HashMap, HashSet};
-use std::collections::{};
 use std::sync::Mutex;
 
 #[derive(Default)]

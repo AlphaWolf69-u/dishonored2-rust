@@ -5,7 +5,7 @@ use hashbrown::{HashMap};
 use crate::gameplay::{
     collision_hit::ShapeHitInfo, materials::MaterialOwner, shape_tags::ShapeTagSource,
 };
-use std::{collections::{}, sync::Arc};
+use std::{sync::Arc};
 
 struct Source {
     user_data: u64,

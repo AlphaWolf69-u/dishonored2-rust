@@ -30,7 +30,6 @@ use crate::{
 };
 use bevy::prelude::{default, Resource};
 use std::{
-    collections::{},
     sync::{
         atomic::{AtomicUsize, Ordering},
         Arc, RwLock,

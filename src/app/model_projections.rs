@@ -10,7 +10,6 @@ use crate::{
 };
 use bevy::prelude::*;
 use std::{
-    collections::{},
     sync::Arc,
 };
 #[derive(Resource, Default)]

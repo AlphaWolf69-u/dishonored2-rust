@@ -13,7 +13,6 @@ use crate::gameplay::player::{
     weapons::{Equipment, Ranged, RangedFamily},
 };
 use std::{
-    collections::{},
     sync::{Arc, Weak},
 };
 

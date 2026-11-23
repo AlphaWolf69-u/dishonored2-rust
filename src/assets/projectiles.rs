@@ -8,7 +8,6 @@ use crate::{
     gameplay::damage::{atom, number},
 };
 use std::{
-    collections::{},
     sync::{Arc, Weak},
 };
 

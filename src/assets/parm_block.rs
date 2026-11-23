@@ -6,7 +6,6 @@ use crate::{
     render_program::{NumericStorage, ParameterMetadata, RenderParameterKind},
 };
 use std::{
-    collections::{},
     sync::{Arc, Mutex, Weak},
 };
 

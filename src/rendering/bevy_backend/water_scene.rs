@@ -2,7 +2,7 @@
 //! effective view/material parameters must be prepared before raster submission.
 use hashbrown::{HashMap};
 use bevy::prelude::*;
-use std::{collections::{}, sync::Arc};
+use std::{sync::Arc};
 
 
 #[derive(Clone, Debug)]

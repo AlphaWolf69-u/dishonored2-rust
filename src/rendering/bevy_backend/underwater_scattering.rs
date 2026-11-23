@@ -15,7 +15,7 @@ use bevy::{
         view::ViewTarget,
     },
 };
-use std::{collections::{}, sync::Arc};
+use std::{sync::Arc};
 
 pub struct UnderwaterProgram {
     pub state: crate::render_state::RenderState,

@@ -7,7 +7,6 @@ use crate::gameplay::{
 };
 use crate::rendering::bevy_backend::world_effects::WorldEffectFrames;
 use bevy::{camera::CameraProjection, prelude::*};
-use std::collections::{};
 
 const STYLES: [&str; 8] = [
     "MARKER_OBJECTIVE",

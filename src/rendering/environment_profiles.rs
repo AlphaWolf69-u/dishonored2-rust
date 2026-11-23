@@ -3,7 +3,7 @@
 use hashbrown::{HashMap};
 use super::environment_parameters::{EnvironmentParameters, EnvironmentValue};
 use crate::assets::{archive::Catalog, entities};
-use std::{collections::{}, sync::Arc};
+use std::{sync::Arc};
 
 pub struct PreparedEnvironmentProfile<I> {
     pub parameters: EnvironmentParameters,

@@ -4,7 +4,7 @@
 use hashbrown::{HashMap};
 use super::{Definition, Document, Value, components, field, scope};
 use crate::gameplay::interaction_definition::InteractionDef;
-use std::{collections::{}, sync::Arc};
+use std::{sync::Arc};
 
 type Fields = [(String, Value)];
 

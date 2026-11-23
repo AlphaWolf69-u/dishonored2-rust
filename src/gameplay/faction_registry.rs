@@ -2,7 +2,7 @@
 //! The real preload/declaration owner registers headers before parsing, preserving
 //! registration order and sharing the same resolved declaration leases.
 use hashbrown::{HashMap};
-use std::{borrow::Borrow, collections::{}, sync::{Arc, Mutex, Weak}};
+use std::{borrow::Borrow, sync::{Arc, Mutex, Weak}};
 use crate::{assets::archive::Catalog, gameplay::faction_manager::Definition};
 use super::options::decl::field;
 

@@ -3,7 +3,7 @@ use hashbrown::{HashMap};
 use crate::rendering::bevy_backend::asset_preparation::{AssetBatch, AssetWrite};
 use super::{archive, texture_streaming::{initial_separate_mip, read_resident_diffuse_image, DiffuseMipLevel, SharedImages}, SceneRenderQueue};
 use bevy::prelude::*;
-use std::{collections::{}, sync::{Arc, Mutex, Weak, atomic::{AtomicBool, Ordering}}};
+use std::{sync::{Arc, Mutex, Weak, atomic::{AtomicBool, Ordering}}};
 
 /// A binding may precede off-thread batch publication (1400607f0 placeholders).
 /// Dimensions belong to the identity, so UI layout never waits for that batch.

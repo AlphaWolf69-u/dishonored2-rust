@@ -8,7 +8,7 @@ use crate::gameplay::{
     entity_lifetime::{EntityId, LiveEntities, Stage},
 };
 use bevy::prelude::*;
-use std::{collections::{}, sync::Arc};
+use std::{sync::Arc};
 
 #[derive(Clone, Hash, PartialEq, Eq)]
 enum Role { Equipment, Attachment, Arm }

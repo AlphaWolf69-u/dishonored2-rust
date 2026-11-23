@@ -2,7 +2,7 @@
 //! is dropped after the level's component bindings have been resolved.
 use hashbrown::{HashMap, HashSet};
 use super::{components, field, scope, Definition, Document, Value};
-use std::{collections::{}, sync::Arc};
+use std::{sync::Arc};
 
 #[derive(Clone, Debug)]
 pub struct Step {

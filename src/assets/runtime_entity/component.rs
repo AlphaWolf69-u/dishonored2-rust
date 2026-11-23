@@ -10,7 +10,7 @@ use crate::{
     gameplay::component_state::{declaration::DeclarationScheduling, types::ComponentTypes},
 };
 use entities::scene_motion::{atom, child};
-use std::{collections::{}, sync::Arc};
+use std::{sync::Arc};
 
 pub(crate) struct Resolved {
     pub component: Component,

@@ -3,7 +3,7 @@ use hashbrown::{HashMap};
 use super::states::StateId;
 use crate::assets::entities::Value;
 use bevy_math::{Mat3, Vec3};
-use std::{collections::{}, sync::Arc};
+use std::{sync::Arc};
 
 #[derive(Debug, Clone)]
 pub struct Reaction {

@@ -12,7 +12,6 @@ use bevy::log::tracing::{
 };
 use bevy::log::tracing_subscriber::{layer::Context, registry::LookupSpan, Layer};
 use std::{
-    collections::{},
     sync::{
         atomic::{AtomicBool, AtomicU64, Ordering},
         Mutex, OnceLock,

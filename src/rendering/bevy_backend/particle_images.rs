@@ -4,7 +4,7 @@
 use hashbrown::{HashMap};
 use bevy::render::{render_resource::*, renderer::{RenderDevice, RenderQueue}};
 use bevy::{prelude::{Resource, Handle, Image}, render::{extract_resource::ExtractResource, render_asset::RenderAssets, texture::GpuImage}};
-use std::{collections::{}, sync::{Arc, Weak}, time::{Duration, Instant}};
+use std::{sync::{Arc, Weak}, time::{Duration, Instant}};
 
 type SceneHandles = HashMap<Arc<str>, Handle<Image>>;
 

@@ -3,7 +3,7 @@
 //! filename construction (140003cd0) and inheritance order (140002c60).
 use hashbrown::{HashMap, HashSet};
 use super::{declaration_name_hash, parse_declaration, Parser, Token, Value};
-use std::{collections::{}, sync::Arc};
+use std::{sync::Arc};
 
 #[derive(Clone)]
 pub struct ContactDatabase {

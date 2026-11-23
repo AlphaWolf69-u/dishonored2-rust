@@ -13,7 +13,7 @@ use bevy::{
         },
     },
 };
-use std::{collections::{}, hash::{Hash, Hasher}, sync::Arc};
+use std::{hash::{Hash, Hasher}, sync::Arc};
 
 /// Discrete material/pipeline receipts, independent of the verbose FX trace.
 pub(crate) fn trace_pipelines() -> bool {

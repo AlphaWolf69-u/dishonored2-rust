@@ -12,7 +12,7 @@ use crate::gameplay::{
 };
 
 use crate::gameplay::{entity_lifetime::EntityId, reference_frame::ReferenceFrame, event_graph::EntityReference};
-use std::{collections::{}, sync::Arc};
+use std::{sync::Arc};
 
 #[derive(Resource, Default)]
 struct WorldEffectSequence(u64);

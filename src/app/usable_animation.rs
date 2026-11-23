@@ -2,7 +2,7 @@
 //! Rig/mesh acquisition runs on the IO worker; immutable assets are shared
 //! only while placements actually retain them.
 use hashbrown::{HashMap};
-use std::{collections::{}, sync::{Arc, Weak, atomic::Ordering}};
+use std::{sync::{Arc, Weak, atomic::Ordering}};
 use bevy::{prelude::*, tasks::{IoTaskPool, Task, block_on, futures_lite::future::poll_once}};
 use crate::{assets::animation_rig::BasicRig, gameplay::player::animation::{AnimBasicCommand, AnimBasicNode}};
 
