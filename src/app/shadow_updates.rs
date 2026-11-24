@@ -1576,7 +1576,7 @@ pub(super) fn prepare_parallel_world_draws(
                         &meshes,
                         &images,
                         &mut requests,
-                        std::slice::from_ref(mask),
+                        &[super::shadow_preparation::WorldShadowSelection::Mask(mask)],
                         clip,
                         Some(time),
                         None,

@@ -464,12 +464,6 @@ pub(super) fn publish_local_shadow_draws(
                         exclude_lod: true,
                         depth_clip: 1,
                     };
-                    let mut mask = vec![0; scene.world.visibility.len()];
-                    for &id in &input.world {
-                        *mask
-                            .get_mut(id as usize)
-                            .ok_or("local WORLD ID exceeds world records")? = 1;
-                    }
                     let plans =
                         super::shadow_preparation::prepare_world_shadow_masks_with_admission(
                             &settings,
@@ -477,7 +471,7 @@ pub(super) fn publish_local_shadow_draws(
                             &meshes,
                             &images,
                             &mut shadow_textures,
-                            &[mask],
+                            &[super::shadow_preparation::WorldShadowSelection::Ids(&input.world)],
                             &input.clip,
                             Some(
                                 input

@@ -1086,17 +1086,26 @@ pub(super) fn prepare_world_shadow_masks_with_settings(
     clock_error: Option<&str>,
 ) -> Result<Vec<WorldShadowMaskPlan>, String> {
     let admission = WorldShadowAdmission::new(world, sources, materials);
+    let selections: Vec<_> = masks.iter().map(|mask| WorldShadowSelection::Mask(mask)).collect();
     prepare_world_shadow_masks_with_admission(
         owner,
         &admission,
         meshes,
         images,
         queue,
-        masks,
+        &selections,
         clip,
         local_time,
         clock_error,
     )
+}
+
+/// The WORLD records one shadow gather selects.
+pub(super) enum WorldShadowSelection<'a> {
+    /// One byte per visibility record (nonzero = selected).
+    Mask(&'a [u8]),
+    /// The selected record IDs (any order; duplicates select once).
+    Ids(&'a [u32]),
 }
 
 pub(super) fn prepare_world_shadow_masks_with_admission(
@@ -1105,7 +1114,7 @@ pub(super) fn prepare_world_shadow_masks_with_admission(
     meshes: &Assets<Mesh>,
     images: &Assets<Image>,
     queue: &mut super::scene_queue::ShadowTextureRequests<'_>,
-    masks: &[Vec<u8>],
+    masks: &[WorldShadowSelection<'_>],
     clip: &render_shadow::ShadowMatrix,
     local_time: Option<[f32; 2]>,
     clock_error: Option<&str>,
@@ -1130,8 +1139,10 @@ pub(super) fn prepare_world_shadow_masks_with_admission(
 
     let mut plans = Vec::with_capacity(masks.len());
     for (mask_index, mask) in masks.iter().enumerate() {
-        let mut gathered = world
-            .gather_shadow_packets(mask, flags48)
+        let mut gathered = match mask {
+            WorldShadowSelection::Mask(mask) => world.gather_shadow_packets(mask, flags48),
+            WorldShadowSelection::Ids(ids) => world.gather_shadow_packets_for_ids(ids, flags48),
+        }
             .map_err(|error| format!("whole-view mask {mask_index}: {error}"))?;
         gathered.sort_for_shadow_draw(owner.sort_shadows_ccw);
         for &id in &gathered.instance_ids {

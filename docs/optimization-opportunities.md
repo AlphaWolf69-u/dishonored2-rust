@@ -3942,3 +3942,25 @@ so the patch was reverted. The sampled frees are rare long syscalls, not a
 steady per-frame cost. The trace timeline's `extract_render_asset<RenderMesh>`
 and `alpha_depth_pass::extract` durations had no samples in the non-trace
 build and are trace overhead, not targets.
+
+# Sparse world-shadow gather for local light sides — retained 2026-11-24
+
+Prediction before implementation. Every uncached local light side rebuilt its
+WORLD shadow plan each frame from a dense mask: a zeroed byte per visibility
+record (100,172), then `gather_shadow_packets` walked every flagged object's
+whole record range. The side's casters are already a short ID list. A walk
+stack sample put 17 of 26 `publish_local_shadow_draws` samples in that
+gather, so gathering from the IDs (owner object per record, built once; sort
+by object then record; same packets, auxiliary values and errors; dense
+fallback if object ranges overlap) was expected to save about 0.4 ms on the
+PostUpdate tail.
+
+Validation. A verification run compared sparse and dense gathers for every
+side (about 6,000 gathers, 13 logged checks, 0 mismatches). Three interleaved
+pairs: main 15.902/16.192/16.104 -> 14.589/14.951/14.981 ms, PostUpdate
+14.012/14.264/14.196 -> 12.745/13.093/13.114 ms, FPS 58.8/57.7/58.0 ->
+64.0/62.4/62.5; visible counts 6374/100172 in every arm. The gain is about
+1.15 ms, roughly three times the prediction: about three uncached sides per
+frame each allocated, zeroed, scanned and freed the 100 KB mask, and the
+20 ms stack sampler undercounted those short calls. Cascade layers keep the
+dense mask path, since their masks come dense from the Tome gather.

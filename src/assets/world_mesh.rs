@@ -64,6 +64,10 @@ pub struct WorldMesh {
     /// Whether every object's visibility range lies inside `visibility`;
     /// both are immutable after load, so the shadow gather checks it once.
     object_ranges_valid: std::sync::OnceLock<bool>,
+    /// bevy_backend: each visibility record's owning object, or `None` when
+    /// object ranges overlap (a record would then belong to several objects,
+    /// so only the dense mask walk reproduces the gather).
+    record_objects: std::sync::OnceLock<Option<Vec<u32>>>,
     pub meshes: Vec<Mesh>,
     /// Row-major 3x4 affine transforms in game coordinates (Z up).
     pub matrices: Vec<[f32; 12]>,
@@ -367,6 +371,80 @@ impl WorldMesh {
                     flipped_key: u32::from(object.flipped),
                 });
             }
+        }
+        Ok(result)
+    }
+
+    /// `gather_shadow_packets` for a selection given as record IDs instead of
+    /// a dense per-record mask. bevy_backend: the gather walks every flagged
+    /// object's records and keeps the selected ones; a selection of a few
+    /// records (a local light side) yields the same packets, in the same
+    /// object then record order, from its own IDs. Overlapping object ranges
+    /// fall back to the dense walk.
+    pub fn gather_shadow_packets_for_ids(
+        &self,
+        ids: &[u32],
+        material_flags48: &[u8],
+    ) -> Result<WorldShadowGather, String> {
+        let count = self.visibility.len();
+        let owners = self.record_objects.get_or_init(|| {
+            let mut owners = vec![u32::MAX; count];
+            for (index, object) in self.objects.iter().enumerate() {
+                for owner in owners.get_mut(object.matrix_start..object.matrix_end)? {
+                    if *owner != u32::MAX { return None; }
+                    *owner = index as u32;
+                }
+            }
+            Some(owners)
+        });
+        let Some(owners) = owners else {
+            let mut mask = vec![0; count];
+            for &id in ids {
+                *mask.get_mut(id as usize).ok_or("local WORLD ID exceeds world records")? = 1;
+            }
+            return self.gather_shadow_packets(&mask, material_flags48);
+        };
+        if count > 0x00ff_ffff || material_flags48.len() != self.objects.len() {
+            return Err("world shadow gather domain mismatch".into());
+        }
+        let valid = *self.object_ranges_valid.get_or_init(|| !self.objects.iter().any(|o| {
+            o.matrix_start >= count || o.matrix_start > o.matrix_end || o.matrix_end > count
+        }));
+        if !valid {
+            return Err("world shadow object range is outside visibility records".into());
+        }
+        let mut selected = Vec::with_capacity(ids.len());
+        for &id in ids {
+            let owner = *owners.get(id as usize).ok_or("local WORLD ID exceeds world records")?;
+            if owner != u32::MAX && material_flags48[owner as usize] & 1 != 0 {
+                selected.push((owner, id));
+            }
+        }
+        selected.sort_unstable();
+        selected.dedup();
+        let mut result = WorldShadowGather::default();
+        for group in selected.chunk_by(|a, b| a.0 == b.0) {
+            let index = group[0].0 as usize;
+            let (object, flags) = (&self.objects[index], material_flags48[index]);
+            let start = result.instance_ids.len();
+            let auxiliary_start = (flags & 0x40 != 0).then_some(result.auxiliary.len() as u16);
+            result.instance_ids.extend(group.iter().map(|&(_, id)| id));
+            if flags & 0x40 != 0 {
+                let value = std::array::from_fn(|i| WORLD_SHADOW_AUXILIARY_DEFAULT[i & 3]);
+                result.auxiliary.extend(std::iter::repeat_n(value, group.len()));
+            }
+            let end = result.instance_ids.len();
+            if end > 0x00ff_ffff || result.auxiliary.len() > 0x00ff_ffff {
+                return Err("world shadow gather exceeds packed count domain".into());
+            }
+            result.packets.push(WorldShadowPacket {
+                object: index,
+                start: start as u32,
+                end: end as u32,
+                auxiliary_start,
+                visibility_field: self.visibility[object.matrix_start].trailing_field,
+                flipped_key: u32::from(object.flipped),
+            });
         }
         Ok(result)
     }
@@ -849,6 +927,7 @@ fn parse_stream(
     Ok(WorldMesh {
         spatial_query_cache: Default::default(),
         object_ranges_valid: Default::default(),
+        record_objects: Default::default(),
         meshes,
         matrices: decoded_matrices,
         visibility,
