@@ -907,7 +907,8 @@ pub(super) fn update_player(
     query: (Local<DebugBenchmarkWalk>, Local<std::cell::RefCell<collision::Scratch>>,
         Option<Res<super::physics_scene::PhysicsScene>>,
         Option<ResMut<crate::rendering::bevy_backend::camera_scene::FxSimulation>>,
-        ResMut<super::audio::ContactSources>, Option<Res<crate::frame_profile::CpuFrameProfile>>),
+        ResMut<super::audio::ContactSources>, Option<Res<crate::frame_profile::CpuFrameProfile>>,
+        Option<Res<super::state::BenchmarkRunning>>),
     water: Res<crate::rendering::bevy_backend::water_scene::WaterSceneFrame>,
     swimming_surface: Res<crate::rendering::bevy_backend::water_scene::SwimmingSurfaceMailbox>,
     water_scene: Option<Res<super::water_scene::WaterScene>>,
@@ -915,10 +916,12 @@ pub(super) fn update_player(
     mut actions: Option<ResMut<super::player_actions::PlayerActions>>,
     logic: Option<Res<crate::gameplay::game_logic::GameLogic>>,
 ) -> Result<(), bevy::ecs::error::BevyError> {
-    let (mut walk, query_scratch, scene, mut simulation, mut contact_sources, profile) = query;
+    let (mut walk, query_scratch, scene, mut simulation, mut contact_sources, profile, running) = query;
     let _span = profile.as_ref().map(|p| p.measure(crate::frame_profile::PLAYER_UPDATE));
 
     let walking = benchmark.is_some() && debug_benchmark_walk_enabled();
+    // The walk waits for complete rendering, like the measured window.
+    let walk_started = running.is_some();
     if (benchmark.is_some() && !walking) || state.debug_free_fly {
         input.events.clear();
         return Ok(());
@@ -973,7 +976,7 @@ pub(super) fn update_player(
             let frame_delta = game_clock.delta(0).unwrap_or(0.0);
             player.set_entity_event_time(game_clock.time(2).expect("five clock groups"));
             let mut events = std::mem::take(&mut input.events);
-            if walking {
+            if walking && walk_started {
                 events.extend(walk.steer(player, dt));
                 if let Some(inventory) = inventory.as_deref() {
                     let walk = &mut *walk;

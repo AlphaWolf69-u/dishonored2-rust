@@ -176,6 +176,15 @@ impl Default for CpuBenchmarkMetrics {
     }
 }
 
+fn benchmark_frame_window() -> Option<(u32, u32)> {
+    static WINDOW: std::sync::OnceLock<Option<(u32, u32)>> = std::sync::OnceLock::new();
+    *WINDOW.get_or_init(|| {
+        let value = std::env::var("DH2_BENCHMARK_FRAMES").ok()?;
+        let (warmup, measured) = value.split_once(',')?;
+        Some((warmup.trim().parse().ok()?, measured.trim().parse().ok()?))
+    })
+}
+
 pub(super) fn benchmark_frames(
     // Performance must include stalls; gameplay Time clamps deltas to 250 ms.
     time: Res<Time<bevy::time::Real>>,
@@ -249,12 +258,20 @@ pub(super) fn benchmark_frames(
         );
         readiness.1 = false;
         readiness.3 = true;
+        commands.insert_resource(super::state::BenchmarkRunning);
     }
+    // debug_: DH2_BENCHMARK_FRAMES=<warmup>,<measured> counts the warmup and
+    // measured windows in frames instead of seconds. With the fixed game step
+    // every run then simulates the same gameplay, whatever its frame rate.
+    let frames = benchmark_frame_window();
+    let (warmup_end, measure_end) = frames.map_or((target.1, target.0), |(warmup, measured)| {
+        (warmup as f32, (warmup + measured) as f32)
+    });
     let previous_elapsed = *elapsed;
-    *elapsed += time.delta_secs();
+    *elapsed += if frames.is_some() { 1.0 } else { time.delta_secs() };
     // DH2_BENCHMARK_SCREENSHOT=<png>: the first measured frame, for
     // comparing rendering before and after a change at a fixed view.
-    if previous_elapsed < target.1 && *elapsed >= target.1 {
+    if previous_elapsed < warmup_end && *elapsed >= warmup_end {
         bevy::render::renderer::reset_gpu_timeline();
         // Visibility timing likewise covers the measured frames, not loading.
         if let Some(timing) = visibility_timing.as_deref_mut() {
@@ -272,14 +289,14 @@ pub(super) fn benchmark_frames(
     }
     // debug_: DH2_BENCHMARK_SCREENSHOT_DELAY=<seconds> into the measured frames.
     let delay = screenshot_delay();
-    if delay > 0. && previous_elapsed < target.1 + delay && *elapsed >= target.1 + delay {
+    if delay > 0. && previous_elapsed < warmup_end + delay && *elapsed >= warmup_end + delay {
         if let Some(path) = std::env::var_os("DH2_BENCHMARK_SCREENSHOT") {
             commands
                 .spawn(offscreen.as_deref().map_or_else(bevy::render::view::screenshot::Screenshot::primary_window, |target| target.screenshot()))
                 .observe(bevy::render::view::screenshot::save_to_disk(std::path::PathBuf::from(path)));
         }
     }
-    if previous_elapsed >= target.1 {
+    if previous_elapsed >= warmup_end {
         // A minimized or resized window renders a different pixel count;
         // its GPU times are not comparable with the requested view.
         let viewport = camera.iter().next().and_then(|(view, _)| view.physical_viewport_size());
@@ -322,7 +339,7 @@ pub(super) fn benchmark_frames(
             }
         }
     }
-    if *elapsed >= target.0 {
+    if *elapsed >= measure_end {
         if let Some((view, transform)) = camera.iter().next() {
             println!(
                 "BENCHMARK_INPUT viewport={:?} direction_game_xyz={:?} up_game_xyz={:?}",

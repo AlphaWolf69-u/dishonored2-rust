@@ -4264,3 +4264,25 @@ change touches physics. Main minus physics: 17.556 -> 17.614 and
 Measurement note: on the real walk, physics varies by about 1 ms between runs
 with the same view (weapon and power outcomes differ), so comparisons of
 non-physics changes use main minus physics_frame on matching-view pairs.
+
+# Deterministic benchmark walk — 2026-11-24
+
+Why runs diverged. The game clock steps by real elapsed frame time (the
+original's default variable step), and physics, projectiles, the walk and the
+equipment cycle all advance by it, so each run integrated a different step
+sequence and weapon/power outcomes diverged (18-30 equipment uses, different
+final views). Walk runs now use the original's fixed step: `g_gameFixedDt "1"`
+(ClockControls::force_fixed_step, every frame advances DEFAULT_STEP = 1/30 s).
+It is not a retail cvar (flags 0x9), so like the original only a developer
+build accepts it: the (local) benchmark wrapper writes a copy of the host config
+with it and sets `DH2_DEBUG_DEVELOPER=1` (no other non-retail cvar is set by the
+default or host configs). `DH2_BENCHMARK_FRAMES=<warmup>,<measured>` (wrapper
+default 240,900 for walks) counts the windows in frames, so every run simulates
+the same gameplay, and the walk and equipment cycle start when rendering is
+complete (`BenchmarkRunning`), not after a load of varying length.
+
+Check: two runs of one build traced the player's step, game time and feet for
+the first 400 walk frames with no difference; both made 23 equipment uses and
+ended 0.36 m apart (visible 4084 vs 4166, physics 3.990 vs 3.867 ms). A smaller
+divergence later in the run remains (projectile/physics order is the next
+suspect).

@@ -98,6 +98,12 @@ pub(super) struct SnapshotPath(pub(super) PathBuf);
 #[derive(Resource)]
 pub(super) struct BenchmarkSeconds(pub(super) f32, pub(super) f32);
 
+/// debug_: inserted once benchmark rendering is complete (warmup starts), so
+/// the benchmark walk starts at the same point of every run however long
+/// pipeline preparation took.
+#[derive(Resource)]
+pub(super) struct BenchmarkRunning;
+
 #[derive(Resource)]
 pub(super) struct LocalLightCullEnabled(pub(super) bool);
 
