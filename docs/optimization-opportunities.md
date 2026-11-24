@@ -4154,3 +4154,27 @@ Main 15.009/14.650/15.515 -> 14.362/14.555/14.787 ms, PostUpdate
 13.133/12.788/13.593 -> 12.491/12.693/12.915 ms, visible counts unchanged.
 Matched-view screenshots: 0 pixels above 8 levels between control and
 candidate, as between two controls.
+
+# Batch b40 — rejected 2026-11-24
+
+Parallel dense world gather. Cascade layer plans scan every flagged object's
+record range against the layer mask (about half of layer 3's 0.75 ms plan).
+Splitting the object loop into four compute-pool ranges, concatenated in object
+order with the same packed-count checks, was expected to cut layer 3 to about
+0.5 ms and world_draws by about 0.2 ms. The split matched the single walk
+(0 mismatches over about 2,500 gathers), but world_draws measured
+2.089/2.087/1.926 -> 2.190/1.950/2.016 ms and layer 3's job rose to 1.016 ms:
+each layer job already runs beside the other three, so the nested split only
+added dispatch and contention (the sampled masks also selected few records).
+
+One-time BWM matrix finiteness instead of the per-ID check in the layer plans:
+real but proportional to the gathered IDs (78 in the sampled frame), with no
+measurable effect in the same pairs. Both reverted.
+
+Device removal. A 10 s screenshot run of the candidate lost the D3D12 device
+(0x887A0005 during command signature creation, then a get_mapped_range
+validation panic) while pipelines were still being prepared. The candidate's
+changes were CPU-only and verified identical; an earlier unrelated candidate
+(deferred shadow buffers) hit the same removal once and a validation run showed
+no cause there. Recorded as an intermittent startup device loss to investigate
+separately (GetDeviceRemovedReason / DRED capture during pipeline preparation).
