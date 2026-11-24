@@ -326,6 +326,20 @@ three each: layer 3 build 0.565/0.612/0.609 vs 0.570/0.571/0.589 ms, world
 draws 2.021/2.183/2.046 vs 2.029/2.027/2.061 ms; no gain. Encoding is not the
 far cascade's build cost. Reverted.
 
+Environment switches. Literal `DH2_*` reads were cached per call site
+(`env_is!` / `env_present!` in src/lib.rs; 446 reads). Three arms each against
+the previous build: FPS 53.0/51.7/51.7 -> 57.1/51.3/52.9, PostUpdate
+15.20/15.56/15.56 -> 13.93/15.71/15.25 ms; inconclusive, equal or better.
+Most of the switches were then removed outright: 444 distinct `DH2_*`
+variables were read, nearly all debug overrides, legacy A/B, verify and trace
+toggles of finished experiments. 352 were deleted with their non-default
+branches, helpers and three debug-only files (about 7,900 lines); 92 remain
+(configuration, benchmark harness, the profiles and timelines in use, and
+diagnostics wired into the runtime-lifecycle and action harnesses). An
+offscreen walk after the removal kept visible 6374/100172, lights
+[80, 44, 395, 91] / [8, 10, 94, 17], diffuse residency 4295/4295, 568 mip
+upgrades and the same shadow atlases, at 57.2 FPS.
+
 ## Heart idle sensor guard — 2026-11-23
 
 Prediction before measurement. `heart::update_frame` was projecting every

@@ -114,7 +114,6 @@ impl PickableSourceLease {
         let owner = catalog.pickable_sources.get_or_init(|| Arc::new(Mutex::new(
             PickableSources { catalog_identity: Some(catalog.identity()), ..Default::default() }
         ))).clone();
-        if tracing() { eprintln!("PICKABLE_OWNER catalog={} identity={:p}", catalog.identity(), Arc::as_ptr(&owner)); }
         Ok(Self(owner))
     }
 }
@@ -136,7 +135,6 @@ pub(crate) fn register_preload(catalog: &Catalog, path: &str,
         entry.retired = false;
         entry.resident = entry.current.upgrade();
     }
-    if tracing() { eprintln!("PICKABLE_HEADER catalog={} path={name} marker={:?} reused={existed}", catalog.identity(), entry.marker); }
     Ok(())
 }
 
@@ -148,13 +146,8 @@ pub(crate) fn promote_bootstrap(catalog: &Catalog) -> Result<(), String> {
             entry.retired = false;
             if entry.resident.is_none() { entry.resident = entry.current.upgrade(); }
         }
-        if tracing() { eprintln!("PICKABLE_BOOTSTRAP catalog={} headers={}", catalog.identity(), owner.items.len()); }
     }
     Ok(())
-}
-pub(super) fn tracing() -> bool {
-    static TRACE: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    *TRACE.get_or_init(|| std::env::var_os("DH2_DEBUG_PICKABLE_RESOURCES").is_some())
 }
 impl PickableSources {
     pub fn acquire(&mut self, catalog: &Catalog, path: &str) -> Result<Arc<PickableItem>, String> {
@@ -171,7 +164,6 @@ impl PickableSources {
         if !catalog.has_overlays() {
             if let Some(item) = self.items.get(&key).and_then(|entry| entry.current.upgrade()) {
                 self.items.get_mut(&key).ok_or("inventory item record disappeared")?.resident = Some(item.clone());
-                if tracing() { eprintln!("PICKABLE_ITEM path={key} identity={:p} reused=true", Arc::as_ptr(&item)); }
                 return Ok(item);
             }
         }
@@ -204,7 +196,6 @@ impl PickableSources {
         entry.resident = Some(item.clone());
         entry.previous.retain(|generation| generation.strong_count() != 0);
         if previous.strong_count() != 0 { entry.previous.push(previous); }
-        if tracing() { eprintln!("PICKABLE_ITEM path={} identity={:p} reused=false", item.path, Arc::as_ptr(&item)); }
         Ok(item)
     }
     pub(super) fn read_fields(&mut self, catalog: &Catalog, item: &str) -> Result<ItemFields, String> {
@@ -217,7 +208,6 @@ impl PickableSources {
             if entry.retired { entry.retired = false; entry.marker = None; entry.resident = entry.current.upgrade(); }
             if !catalog.has_overlays() {
                 if let Some(error) = &entry.failure {
-                    if tracing() { eprintln!("PICKABLE_FAILURE path={key} reused=true"); }
                     return Err(error.to_string());
                 }
             }
@@ -245,7 +235,6 @@ impl PickableSources {
                 if !catalog.has_overlays() {
                     self.items.get_mut(&key).ok_or("inventory item record disappeared")?.failure = Some(Arc::from(error.as_str()));
                 }
-                if tracing() { eprintln!("PICKABLE_FAILURE path={key} reused=false"); }
                 Err(error)
             }
         }
@@ -270,23 +259,15 @@ impl PickableSources {
         if let Some(catalog) = self.catalog_identity {
             for path in retired.difference(&live) { crate::loading::forget(catalog, "inventoryitem", path); }
         }
-        if tracing() { eprintln!("PICKABLE_RETIRE live_generations={} live_paths={} retired_paths={}", self.reads.len(), live.len(), retired.difference(&live).count()); }
     }
     pub(crate) fn release_session(&mut self, catalog: &Catalog) {
-        let before = self.items.len();
         for entry in self.items.values_mut() { entry.retired = true; entry.resident = None; entry.failure = None; }
         self.configurations.release_session(catalog);
         self.retire_unused();
-        if tracing() { eprintln!("PICKABLE_SESSION_RELEASE catalog={} before={before} removed={} retained_live={}", catalog.identity(), before - self.items.len(), self.items.len()); }
     }
     pub(crate) fn release_level(&mut self, catalog: &Catalog) {
-        let before = self.items.len();
-        let mut matched = 0usize;
-        let mut resident = 0usize;
         for entry in self.items.values_mut() {
             if !entry.retired && (entry.marker.is_none() || entry.marker == Some(0)) {
-                matched += 1;
-                resident += usize::from(entry.resident.is_some());
                 entry.retired = true;
                 entry.resident = None;
                 entry.failure = None;
@@ -294,10 +275,5 @@ impl PickableSources {
         }
         self.retire_unused();
         self.configurations.release(catalog, super::configuration::Scope::Level);
-        if tracing() {
-            let permanent = self.items.values().filter(|entry| entry.marker == Some(2) && !entry.retired).count();
-            let retired_live = self.items.values().filter(|entry| entry.retired).count();
-            eprintln!("PICKABLE_PURGE catalog={} marker=level before={before} matched={matched} resident_released={resident} removed={} retained={} permanent={permanent} retired_live={retired_live}", catalog.identity(), before - self.items.len(), self.items.len());
-        }
     }
 }

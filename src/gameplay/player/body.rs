@@ -818,22 +818,10 @@ impl Body {
                 *r = turn * *r;
             }
         }
-        static TRACE_PARENTS: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-        static COPY_PARENTS: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-        let trace = *TRACE_PARENTS.get_or_init(|| std::env::var_os("DH2_DEBUG_PLAYER_PARENT_CYCLES").is_some_and(|v| v == "1"));
-        let copy = *COPY_PARENTS.get_or_init(|| std::env::var_os("DH2_DEBUG_COPY_PLAYER_PARENTS").is_some_and(|v| v == "1"));
-        let start = trace.then(crate::loading::thread_cycles).flatten();
-        let shared_skeleton = skeleton.data.clone();
-        let debug_copied_parents = copy.then(|| skeleton.parents.clone());
-        let cycles = start.zip(if trace { crate::loading::thread_cycles() } else { None }).map(|(a, b)| b.saturating_sub(a));
-        if trace { eprintln!("PLAYER_PARENT_SOURCE copied={} parent_count={} copied_bytes={} thread_cycles={cycles:?}",
-            copy, skeleton.parents.len(), debug_copied_parents.as_ref().map_or(0, |v| v.len() * std::mem::size_of::<Option<usize>>())); }
         Ok(BodyPose {
             positions,
             rotations,
-
-            skeleton: shared_skeleton,
-            debug_copied_parents,
+            skeleton: skeleton.data.clone(),
             camera: skeleton.camera,
             controls: skeleton.controls,
         })

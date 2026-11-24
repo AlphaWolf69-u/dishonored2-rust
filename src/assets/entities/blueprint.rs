@@ -21,7 +21,7 @@ impl Drop for HistoryLease {
     fn drop(&mut self) {
         HISTORY.release(self.0, || {
             let (entries, bytes, _) = crate::loading::forget_catalog_kind(self.0, "blueprint").unwrap_or_default();
-            if std::env::var("DH2_DEBUG_LOAD_TIMING").as_deref() == Ok("1") {
+            if crate::env_is!("DH2_DEBUG_LOAD_TIMING", "1") {
                 eprintln!("BLUEPRINT_HISTORY_RELEASE catalog={} entries={entries} path_capacity_bytes={bytes}", self.0);
             }
         });
@@ -159,7 +159,6 @@ pub struct Sources<'a> {
     requests: usize,
     reads: usize,
     trace: bool,
-    separate: bool,
     // Drop cached descriptor data before releasing its acquisition history.
     _history: std::sync::Arc<HistoryLease>,
 }
@@ -171,8 +170,7 @@ impl<'a> Sources<'a> {
             definitions: HashMap::new(),
             requests: 0,
             reads: 0,
-            trace: std::env::var("DH2_DEBUG_LOAD_TIMING").as_deref() == Ok("1"),
-            separate: std::env::var("DH2_DEBUG_SEPARATE_BLUEPRINTS").as_deref() == Ok("1"),
+            trace: crate::env_is!("DH2_DEBUG_LOAD_TIMING", "1"),
         }
     }
     pub(crate) fn material_paths(&mut self, parent: &PlacedModel) -> Result<MaterialPaths, String> {
@@ -240,7 +238,7 @@ impl<'a> Sources<'a> {
         self.requests += 1;
         let mut path = parent.resource_path.replace('\\', "/");
         path.make_ascii_lowercase();
-        let shared = !self.separate && !self.catalog.has_overlay_file(&path);
+        let shared = !self.catalog.has_overlay_file(&path);
         let load = |path: &str| -> Result<Option<Blueprint>, String> {
             self.catalog
                 .read(path)

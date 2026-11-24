@@ -413,7 +413,7 @@ pub(super) fn release_level(world: &mut World) {
     gpu.receivers.get_mut().clear();
     gpu.remap.get_mut().clear();
     // Preserve upload capacity; release world/skinning references separately.
-    if std::env::var("DH2_DEBUG_LOAD_TIMING").as_deref() == Ok("1") {
+    if crate::env_is!("DH2_DEBUG_LOAD_TIMING", "1") {
         eprintln!("MEMORY decal release: resource_bindings={bindings}");
     }
 }
@@ -433,7 +433,6 @@ fn prepare(
     mut draws: ResMut<bevy::pbr::DirectInstanceDraws>,
     view: bevy::render::renderer::ViewQuery<&bevy::render::sync_world::MainEntity>,
     mut reported: Local<Option<String>>,
-    mut traced: Local<Option<(usize, usize, usize)>>,
 ) {
     let Some(water) = water.0.as_ref() else {
         return;
@@ -452,13 +451,8 @@ fn prepare(
     // The renderer normally swaps current/previous every frame; that is the
     // same pair and must not trigger a scan.
     if !gpu.skin_buffers.is_some_and(|old| old == skin_buffers || old == (skin_buffers.1, skin_buffers.0)) {
-        let before = gpu.bindings.len();
         gpu.bindings.retain(|id, _| *id == skin_buffers.0 || *id == skin_buffers.1);
         gpu.skin_buffers = Some(skin_buffers);
-        let retired = before - gpu.bindings.len();
-        if retired != 0 && std::env::var_os("DH2_TRACE_DECALS").is_some() {
-            eprintln!("DECAL_LIFETIME skin_buffer_groups_retired={retired}");
-        }
     }
     for (entity, proxy) in &proxies {
         gpu.previous.push(*entity);
@@ -538,26 +532,6 @@ fn prepare(
         }
         gpu.receiver_indices.clear();
         gpu.receiver_indices.resize(receivers.0.len(), None);
-        // Diagnostic A/B of the previous eager receiver publication. The
-        // production path records only meshes actually referenced by a pair.
-        if std::env::var("DH2_DEBUG_ALL_DECAL_RECEIVERS").as_deref() == Ok("1") {
-            for (number, receiver) in receivers.0.iter().enumerate() {
-                let Some(vertices) = allocator.mesh_vertex_slice(&receiver.mesh) else {
-                    continue;
-                };
-                let index = gpu.receivers.get().len() as u32;
-                gpu.receiver_indices[number] = Some(index);
-                gpu.receivers.get_mut().push(GpuReceiver::new(
-                    receiver.model,
-                    UVec4::new(
-                        receiver.probe,
-                        vertices.range.start,
-                        skins.skin_index(receiver.entity).unwrap_or(0),
-                        0,
-                    ),
-                ));
-            }
-        }
         let axes = Mat4::from_cols(
             Vec4::X,
             Vec4::new(0., 0., -1., 0.),
@@ -705,18 +679,6 @@ fn prepare(
         // projection payload. Explicit u32 pairs preserve every row identity.
         if gpu.receivers.get().len()>u32::MAX as usize || gpu.projections.get().len()>u32::MAX as usize {
             return Err("decal record indices exceed u32".into());
-        }
-        if std::env::var_os("DH2_TRACE_DECALS").is_some() {
-            let counts = (
-                gpu.projections.get().len(),
-                gpu.receivers.get().len(),
-                gpu.remap.get().len(),
-            );
-            if *traced != Some(counts) {
-                info!(frame=water.matrices.frame, projections=counts.0, receivers=counts.1, pairs=counts.2,
-                    first_colour=?gpu.projections.get().first().map(|p| p.colour.to_array()), "Decal publication");
-                *traced = Some(counts);
-            }
         }
         if gpu.remap.get().is_empty() {
             return Ok(());

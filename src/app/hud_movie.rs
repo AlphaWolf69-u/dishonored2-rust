@@ -47,11 +47,6 @@ pub(super) struct HudMovie {
     inactivity_admitted: bool,
     hud_activity: bool,
     master_visible: Option<bool>,
-    timing_since: Option<std::time::Instant>,
-    timing_ticks: u64,
-    timing_lists: u64,
-    timing_tick_cost: std::time::Duration,
-    timing_list_cost: std::time::Duration,
     _residency: Option<super::pause_menu::MovieResidency>,
 }
 
@@ -267,13 +262,6 @@ impl HudMovie {
             inactivity_admitted: false,
             hud_activity: true,
             master_visible: None,
-            timing_since: std::env::var_os("DH2_DEBUG_HUD_TIMING")
-                .filter(|v| v == "1")
-                .map(|_| std::time::Instant::now()),
-            timing_ticks: 0,
-            timing_lists: 0,
-            timing_tick_cost: std::time::Duration::ZERO,
-            timing_list_cost: std::time::Duration::ZERO,
             _residency: residency,
         })
     }
@@ -465,19 +453,13 @@ impl HudMovie {
             // from the frame-phase debt, including delayed worker commands.
             let step = std::mem::take(&mut self.timer_elapsed);
             self.accumulated = (self.accumulated - self.interval).max(0.0);
-            let started = self.timing_since.map(|_| std::time::Instant::now());
             self.player
                 .tick(step)
                 .map_err(|e| self.player.describe(&e))?;
-            if let Some(started) = started {
-                self.timing_ticks += 1;
-                self.timing_tick_cost += started.elapsed();
-            }
         }
         if changed {
             sounds = self.objective_notifications();
             self.serial += 1;
-            let started = self.timing_since.map(|_| std::time::Instant::now());
             self.last = Some(FlashFrame {
                 list: Arc::new(render::draw_list_cached(&self.player.vm, &mut self.cache)),
                 images: self.images.clone(),
@@ -485,27 +467,6 @@ impl HudMovie {
                 generation: self.generation,
                 serial: self.serial,
             });
-            if let Some(started) = started {
-                self.timing_lists += 1;
-                self.timing_list_cost += started.elapsed();
-            }
-        }
-        if let Some(since) = self.timing_since {
-            if since.elapsed().as_secs_f64() >= 5.0 {
-                bevy::log::info!(
-                    "HUD movie over {:.1}s: {} ticks ({:.1} us each), {} draw lists ({:.1} us each)",
-                    since.elapsed().as_secs_f64(),
-                    self.timing_ticks,
-                    self.timing_tick_cost.as_secs_f64() * 1e6 / self.timing_ticks.max(1) as f64,
-                    self.timing_lists,
-                    self.timing_list_cost.as_secs_f64() * 1e6 / self.timing_lists.max(1) as f64
-                );
-                self.timing_ticks = 0;
-                self.timing_lists = 0;
-                self.timing_tick_cost = std::time::Duration::ZERO;
-                self.timing_list_cost = std::time::Duration::ZERO;
-                self.timing_since = Some(std::time::Instant::now());
-            }
         }
         Ok((
             if changed || force {

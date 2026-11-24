@@ -1910,7 +1910,7 @@ pub(super) fn refresh_shadow_settings(world: &mut World, mut generation: Local<O
                     owner.settings = local_settings;
                 }
             }
-            if std::env::var("DH2_DEBUG_LOAD_TIMING").as_deref() == Ok("1") {
+            if crate::env_is!("DH2_DEBUG_LOAD_TIMING", "1") {
                 eprintln!("MEMORY shadow settings replacement: generation={current} parallel={parallel_changed} local={local_changed} parallel_reallocated={parallel_reallocate} local_reallocated={local_reallocate} dimensions={dimensions:?} local_settings={local_settings:?}");
             }
             Ok(())

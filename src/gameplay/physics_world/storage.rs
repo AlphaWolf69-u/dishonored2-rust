@@ -571,9 +571,6 @@ impl WorldStorage {
         if self.body_mode_progress.is_some() || !self.activation_scratch.is_idle() {
             return Err("body mode or activation update must finish before destruction".into());
         }
-        let trace = std::env::var("DH2_DEBUG_COLLISION_SOURCES").as_deref() == Ok("1");
-        let start = if trace { crate::loading::thread_cycles() } else { None };
-        let before = if trace { self.removal_scratch.retained_bytes() } else { 0 };
         let mut progress = if let Some(progress) = self.destruction.take() {
             if progress.ids != ids || progress.mode != mode {
                 self.destruction = Some(progress);
@@ -638,13 +635,7 @@ impl WorldStorage {
             }
         })();
         if result.is_err() { self.destruction = Some(progress); }
-        result?;
-        if trace {
-            let cycles = start.and_then(|start| crate::loading::thread_cycles().map(|end| end.saturating_sub(start)));
-            eprintln!("MEMORY collision body retirement: bodies={} mode={mode} scratch_before={before} scratch_after={} cycles={cycles:?}",
-                ids.len(), self.removal_scratch.retained_bytes());
-        }
-        Ok(())
+        result
     }
 
     /// 140ceab10 and 140cdffd0 release the property chain and mutable-shape registration.

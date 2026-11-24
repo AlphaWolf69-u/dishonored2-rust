@@ -104,9 +104,6 @@ pub struct Vm {
     pub native_report: Vec<String>,
     /// The `findpropstrict` holder of `natives`, rebuilt when they change.
     pub native_holder: Option<Obj>,
-    /// Diagnostic: `DH2_DEBUG_AVM_CALLS=<substring>` logs matching method
-    /// entries and their errors to stderr.
-    debug_calls: Option<String>,
     pub random: u64,
 }
 
@@ -129,7 +126,6 @@ impl Vm {
             table_classes: HashMap::new(),
             native_report: Vec::new(),
             native_holder: None,
-            debug_calls: std::env::var("DH2_DEBUG_AVM_CALLS").ok().filter(|f| !f.is_empty()),
             random: 0x9e37_79b9_7f4a_7c15,
         };
         builtins::install(&mut vm);
@@ -1126,10 +1122,6 @@ impl Vm {
             MethodKind::Bytecode { unit, index } => unit.method_label(*index),
             _ => method.name.clone(),
         });
-        let debug = self.debug_calls.as_ref().is_some_and(|f| self.stack.last().is_some_and(|l| l.contains(f.as_str())));
-        if debug {
-            eprintln!("avm2 {:>3} > {}", self.depth, self.stack.last().unwrap());
-        }
         let result = match &method.kind {
             MethodKind::Native(f) => f(self, &this, args),
             MethodKind::Unimplemented(address) => Err(Error::Internal(format!(
@@ -1143,11 +1135,6 @@ impl Vm {
             }
         };
         self.depth -= 1;
-        if debug {
-            if let Err(e) = &result {
-                eprintln!("avm2 {:>3} ! {} {e:?}", self.depth + 1, self.stack.last().unwrap());
-            }
-        }
         if result.is_err() && self.failure_stack.is_none() {
             self.failure_stack = Some(self.stack.clone());
         }
@@ -1333,20 +1320,17 @@ fn dictionary_set(entries: &mut Vec<(Value, Value)>, key: Value, value: Value) {
 
 impl Drop for Vm {
     fn drop(&mut self) {
-        let cleanup = std::env::var("DH2_DEBUG_RETAIN_UI_RUNTIME").as_deref() != Ok("1");
-        if cleanup {
-            for unit in &self.units { unit.release_runtime(); }
-            self.scripts.clear();
-            self.definitions.clear();
-            self.natives.clear();
-            self.vectors.clear();
-            self.native_holder = None;
-            self.table_classes.clear();
-            self.builtins = None;
-            self.units.clear();
-            self.host = Box::new(());
-        }
-        self.heap.release(cleanup);
+        for unit in &self.units { unit.release_runtime(); }
+        self.scripts.clear();
+        self.definitions.clear();
+        self.natives.clear();
+        self.vectors.clear();
+        self.native_holder = None;
+        self.table_classes.clear();
+        self.builtins = None;
+        self.units.clear();
+        self.host = Box::new(());
+        self.heap.release();
     }
 }
 

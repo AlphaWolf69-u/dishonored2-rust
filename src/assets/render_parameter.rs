@@ -39,9 +39,8 @@ impl Parameter {
 pub(crate) fn acquire(catalog: &Catalog, name: &str) -> Result<Arc<Parameter>, String> {
     let _tag = crate::platform::allocation_tags::tag("Render parameter resources");
     let path = format!("generated/decls/renderparm/{}.decl", name.replace('\\', "/").to_ascii_lowercase());
-    let shared = !catalog.has_overlay_file(&path)
-        && std::env::var("DH2_DEBUG_SEPARATE_RENDER_PARAMETERS").as_deref() != Ok("1");
-    let trace = std::env::var("DH2_DEBUG_LOAD_TIMING").as_deref() == Ok("1");
+    let shared = !catalog.has_overlay_file(&path);
+    let trace = crate::env_is!("DH2_DEBUG_LOAD_TIMING", "1");
     let mut read = false;
     let mut load = |path: Arc<str>| {
         read = true;
@@ -68,7 +67,7 @@ pub(crate) fn acquire(catalog: &Catalog, name: &str) -> Result<Arc<Parameter>, S
     result
 }
 pub(crate) fn report(catalog: &Catalog, phase: &str) {
-    if std::env::var("DH2_DEBUG_LOAD_TIMING").as_deref() != Ok("1") { return; }
+    if !crate::env_is!("DH2_DEBUG_LOAD_TIMING", "1") { return; }
     if let Some(owner) = catalog.render_parameters.get() {
         let entries = owner.entries.lock().unwrap_or_else(|error| error.into_inner());
         let mut source_bytes = 0; let mut source_capacity = 0; let mut metadata = 0; let mut floating = 0;

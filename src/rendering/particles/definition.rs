@@ -101,7 +101,7 @@ impl ParticleResources {
         if self.parameter_blocks.as_mut().is_some_and(|blocks| blocks.retire_unused()) {
             self.parameter_blocks = None;
         }
-        if std::env::var("DH2_DEBUG_LOAD_TIMING").as_deref() == Ok("1") {
+        if crate::env_is!("DH2_DEBUG_LOAD_TIMING", "1") {
             eprintln!("MEMORY particle cache retirement: declarations={} materials={} models={} fields={} images={} acquisition_payload_bytes={}",
                 before.0 - self.declarations.len(), before.1 - self.materials.len(),
                 before.2 - self.models.len(), before.3 - self.field_images.len(), images, payload_bytes);

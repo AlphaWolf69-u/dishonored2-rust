@@ -30,7 +30,6 @@ fn owner(catalog: &Catalog) -> &Owner { catalog.particle_resources.get_or_init(O
 fn key(path: &str) -> String { path.replace('\\', "/").to_ascii_lowercase() }
 fn share(catalog: &Catalog, shared: bool) -> bool {
     shared && !catalog.has_overlays()
-        && std::env::var_os("DH2_DEBUG_SEPARATE_PARTICLE_RESOURCES").is_none_or(|value| value != "1")
 }
 
 pub(crate) fn register_preload(catalog: &Catalog, kind: &str, path: &str,

@@ -3,32 +3,27 @@
 //! Shared scopes are graph nodes: counting their Values once per closure would
 //! incorrectly collect a scope still owned by another closure or active frame.
 use super::super::{object::{Kind, Obj, ObjectData, Scope}, value::Value};
-use std::{cell::RefCell, hash::BuildHasher, rc::{Rc, Weak}};
+use std::{cell::RefCell, rc::{Rc, Weak}};
 use hashbrown::HashMap;
 
-struct Graph<S: BuildHasher> {
-    objects: HashMap<usize, usize, S>,
+struct Graph {
+    objects: HashMap<usize, usize>,
     scopes: Vec<Rc<[Scope]>>,
-    scope_indices: HashMap<usize, usize, S>,
+    scope_indices: HashMap<usize, usize>,
     edges: Vec<usize>,
     starts: Vec<usize>,
-    debug_nested: Option<Vec<Vec<usize>>>,
     incoming: Vec<usize>,
     object_count: usize,
 }
 
-impl<S: BuildHasher> Graph<S> {
+impl Graph {
     fn edge(&mut self, from: usize, to: usize) {
-        if let Some(edges) = &mut self.debug_nested { edges[from].push(to); }
-        else { self.edges.push(to); }
+        self.edges.push(to);
         self.incoming[to] += 1;
     }
 
     fn outgoing(&self, index: usize) -> &[usize] {
-        match &self.debug_nested {
-            Some(edges) => &edges[index],
-            None => &self.edges[self.starts[index]..self.starts[index + 1]],
-        }
+        &self.edges[self.starts[index]..self.starts[index + 1]]
     }
 
     fn object(&mut self, from: usize, object: &Obj) {
@@ -48,7 +43,6 @@ impl<S: BuildHasher> Graph<S> {
             let index = self.incoming.len();
             self.scopes.push(scope.clone());
             self.scope_indices.insert(address, index);
-            if let Some(edges) = &mut self.debug_nested { edges.push(Vec::new()); }
             self.incoming.push(0);
             index
         };
@@ -134,21 +128,12 @@ impl<S: BuildHasher> Graph<S> {
 }
 
 pub(super) fn collect(objects: &[Weak<RefCell<ObjectData>>]) -> Option<(usize, usize)> {
-    if std::env::var("DH2_DEBUG_UI_GC_NESTED_EDGES").as_deref() == Ok("1") {
-        collect_with_hasher::<std::collections::hash_map::RandomState>(objects)
-    } else {
-        collect_with_hasher::<hashbrown::DefaultHashBuilder>(objects)
-    }
-}
-
-fn collect_with_hasher<S: BuildHasher + Default>(objects: &[Weak<RefCell<ObjectData>>]) -> Option<(usize, usize)> {
     let live: Vec<_> = objects.iter().filter_map(Weak::upgrade).collect();
     let count = live.len();
-    let mut graph: Graph<S> = Graph {
+    let mut graph = Graph {
         objects: live.iter().enumerate().map(|(i, object)| (Rc::as_ptr(object) as usize, i)).collect(),
         scopes: Vec::new(), scope_indices: HashMap::default(),
         edges: Vec::new(), starts: Vec::with_capacity(count + 1),
-        debug_nested: (std::env::var("DH2_DEBUG_UI_GC_NESTED_EDGES").as_deref() == Ok("1")).then(|| vec![Vec::new(); count]),
         incoming: vec![0; count], object_count: count,
     };
     for (index, object) in live.iter().enumerate() {

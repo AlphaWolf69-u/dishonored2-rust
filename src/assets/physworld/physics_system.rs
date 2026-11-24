@@ -87,26 +87,13 @@ fn acquire<T: ?Sized>(catalog: &Catalog, path: &str, registry: &Mutex<Registry<T
         normalized = path.replace('\\', "/").to_ascii_lowercase();
         &normalized
     };
-    let trace = std::env::var_os("DH2_DEBUG_PHYSICS_SYSTEM_RESOURCES").is_some_and(|value| value == "1");
-    let start = trace.then(crate::loading::thread_cycles).flatten();
-    let shared = !catalog.has_overlay_file(path)
-        && std::env::var_os("DH2_DEBUG_SEPARATE_PHYSICS_SYSTEM_RESOURCES").is_none_or(|value| value != "1");
-    let mut read = false;
-    let mut source_bytes = 0;
-    let result = registry.lock().map_err(|_| AcquireError::Read("physics-system registry is poisoned".into()))?
+    let shared = !catalog.has_overlay_file(path);
+    registry.lock().map_err(|_| AcquireError::Read("physics-system registry is poisoned".into()))?
         .acquire_with_sharing(path, 0, shared, |_| {
-            read = true;
             let bytes = catalog.read(path).map_err(|error| AcquireError::Read(error.to_string()))?
                 .ok_or(AcquireError::Missing)?;
-            source_bytes = bytes.len();
             parse(bytes).map_err(AcquireError::Parse)
-        });
-    if trace {
-        let cycles = start.zip(crate::loading::thread_cycles()).map_or(0, |(start, end)| end.saturating_sub(start));
-        eprintln!("PHYSICS_SYSTEM_ACQUIRE catalog={} path={path} shared={shared} read={read} bytes={source_bytes} cycles={cycles} success={}",
-            catalog.identity(), result.is_ok());
-    }
-    result
+        })
 }
 
 pub(crate) fn acquire_system(catalog: &Catalog, path: &str) -> Result<Arc<PhysicsSystem>, AcquireError> {

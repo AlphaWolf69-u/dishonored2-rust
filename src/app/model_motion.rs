@@ -327,7 +327,6 @@ impl ModelProbeLighting {
     pub(super) fn asset_id(&self) -> AssetId<super::ShaderBuffer> { self.handle.id() }
 
     pub(super) fn new(handle: Handle<super::ShaderBuffer>, first: usize, buffer: &mut super::ShaderBuffer) -> Self {
-        let retain_full = std::env::var_os("DH2_DEBUG_RETAIN_PROBE_RECORDS").is_some_and(|value| value == "1");
         // bevy_backend: only the final unused SH alpha lane holds model time.
         // Other alpha lanes retain reflection and rigid-water inputs. NaN is
         // the host default-clock selector; no lighting RGB component changes.
@@ -335,11 +334,11 @@ impl ModelProbeLighting {
             record[140..144].copy_from_slice(&0x7fc00000u32.to_le_bytes());
         }
         let bytes = buffer.data.as_deref().expect("instance probe upload prepared");
-        let records = (!retain_full).then(|| {
+        let records = Some(
             bytes[first * size_of::<ProbeRecord>()..].chunks_exact(size_of::<ProbeRecord>())
                 .map(|record| record.try_into().expect("probe record extent"))
                 .collect::<Vec<ProbeRecord>>()
-        });
+        );
         if std::env::var_os("DH2_DEBUG_LOAD_TIMING").is_some_and(|value| value == "1") {
             let mut crc = flate2::Crc::new();
             crc.update(bytes);
@@ -347,9 +346,7 @@ impl ModelProbeLighting {
             eprintln!("INSTANCE_PROBE_RECORDS bytes={} retained_cpu_bytes={retained} crc32={:08x}", bytes.len(), crc.sum());
         }
         let next = bytes.len() / size_of::<ProbeRecord>();
-        if records.is_some() {
-            buffer.asset_usage = bevy::asset::RenderAssetUsages::RENDER_WORLD;
-        }
+        buffer.asset_usage = bevy::asset::RenderAssetUsages::RENDER_WORLD;
         Self { handle, first, records, next, dynamic_start: next, capacity: next,
             returned: Default::default(), free: Vec::new(), shader_clocks:HashMap::new(), default_shader_clock:None }
     }

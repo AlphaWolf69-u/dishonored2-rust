@@ -71,7 +71,7 @@ pub(super) struct ParticleMeshBuffers {
 
 pub(super) fn release_level(world: &mut World) {
     let retired = std::mem::take(&mut *world.resource_mut::<ParticleMeshBuffers>());
-    if retired.instances.is_some() && std::env::var("DH2_DEBUG_LOAD_TIMING").as_deref() == Ok("1") {
+    if retired.instances.is_some() && crate::env_is!("DH2_DEBUG_LOAD_TIMING", "1") {
         let gpu_bytes = retired.instances.iter().chain(&retired.lighting).map(|buffer| buffer.size()).sum::<u64>();
         let staging_bytes = retired.instance_bytes.capacity() + retired.lighting_bytes.capacity();
         eprintln!("MEMORY particle mesh buffers retired: gpu_bytes={gpu_bytes} staging_bytes={staging_bytes}");

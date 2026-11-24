@@ -40,7 +40,6 @@ pub(super) struct UiTextures {
     owner_track_time: std::time::Duration,
     owner_track_frames: u64,
     trace: bool,
-    unbounded: bool,
 }
 impl Default for UiTextures {
     fn default() -> Self {
@@ -62,8 +61,7 @@ impl Default for UiTextures {
             owner_scans: 0,
             owner_track_time: std::time::Duration::ZERO,
             owner_track_frames: 0,
-            trace: std::env::var("DH2_DEBUG_LOAD_TIMING").as_deref() == Ok("1"),
-            unbounded: std::env::var("DH2_DEBUG_RETAIN_UI_TEXTURES").as_deref() == Ok("1"),
+            trace: crate::env_is!("DH2_DEBUG_LOAD_TIMING", "1"),
         }
     }
 }
@@ -84,9 +82,6 @@ impl UiTextures {
         self.entries.keys()
     }
     pub fn touch(&mut self, key: &TextureKey) -> bool {
-        if self.unbounded {
-            return self.entries.contains_key(key);
-        }
         if let Some(entry) = self.entries.get_mut(key) {
             entry.used = self.frame;
             if self.trace && matches!(key, TextureKey::Bitmap(_)) { self.bitmap_reuses += 1; }
@@ -184,7 +179,7 @@ impl UiTextures {
     /// retain the whole current draw list instead of flushing/waiting for GPU
     /// fences inside UI rendering; submitted command buffers own their leases.
     pub fn trim(&mut self) {
-        if self.unbounded || !self.over_budget() {
+        if !self.over_budget() {
             return;
         }
         self.pressure.clear();
@@ -229,13 +224,13 @@ impl UiTextures {
     }
     pub fn report(&self, phase: &str) {
         if self.trace {
-            eprintln!("MEMORY UI texture cache: phase={phase} entries={} payload_bytes={} peak_entries={} peak_payload_bytes={} pressure_evictions={} unowned_retirements={} bitmap_uploads={} bitmap_batch_reuses={} key_build_frames={} key_build_us={:.1} owner_scans={} owner_scan_us={:.1} owner_track_frames={} owner_track_us={:.1} active_over_budget={} unbounded={}",
+            eprintln!("MEMORY UI texture cache: phase={phase} entries={} payload_bytes={} peak_entries={} peak_payload_bytes={} pressure_evictions={} unowned_retirements={} bitmap_uploads={} bitmap_batch_reuses={} key_build_frames={} key_build_us={:.1} owner_scans={} owner_scan_us={:.1} owner_track_frames={} owner_track_us={:.1} active_over_budget={}",
                 self.entries.len(), self.bytes, self.peak_entries, self.peak_bytes,
                 self.evictions, self.unowned_retirements, self.bitmap_uploads, self.bitmap_reuses,
                 self.key_build_frames, self.key_build_time.as_secs_f64() * 1e6,
                 self.owner_scans, self.owner_scan_time.as_secs_f64() * 1e6,
                 self.owner_track_frames, self.owner_track_time.as_secs_f64() * 1e6,
-                self.over_budget(), self.unbounded);
+                self.over_budget());
         }
     }
 }

@@ -10,10 +10,8 @@ use std::{collections::{VecDeque}, fs::File, io::{self, Read, Seek, SeekFrom},
 pub(crate) const BLOCK_BYTES: usize = 0x4000;
 const DEVICE_BYTES: usize = 0x200000;
 
-pub(crate) fn enabled() -> bool {
-    static ENABLED: OnceLock<bool> = OnceLock::new();
-    *ENABLED.get_or_init(|| std::env::var("DH2_DEBUG_BOUNDED_SOUND_STREAMS").as_deref() != Ok("0"))
-}
+/// Bounded file-source streaming is always on; kept for its existing callers.
+pub(crate) fn enabled() -> bool { true }
 
 #[derive(Clone, PartialEq, Eq, Hash)]
 struct Key { path: Arc<PathBuf>, offset: u64, length: usize }
@@ -129,7 +127,7 @@ impl ReadPool {
     }
 
     pub(crate) fn report(&self) {
-        if std::env::var("DH2_DEBUG_LOAD_TIMING").as_deref() != Ok("1") { return; }
+        if !crate::env_is!("DH2_DEBUG_LOAD_TIMING", "1") { return; }
         let state = self.shared.state.lock().unwrap_or_else(|e| e.into_inner());
         let used = self.shared.budget.used.lock().unwrap_or_else(|e| e.into_inner());
         eprintln!("MEMORY sound IO device: reads={} bytes={} resident_bytes={} peak_bytes={} cached={} pending={} cancellations={}",
@@ -287,7 +285,7 @@ fn run(shared: Arc<Shared>) {
         };
         if let Some(packages) = packages {
             files.retain(|path, _| packages.contains(path.as_ref()));
-            if std::env::var("DH2_DEBUG_LOAD_TIMING").as_deref() == Ok("1") {
+            if crate::env_is!("DH2_DEBUG_LOAD_TIMING", "1") {
                 eprintln!("MEMORY sound IO package retirement: open_handles={} allowed_packages={}", files.len(), packages.len());
             }
         }
@@ -375,7 +373,7 @@ impl Drop for ReadPool {
         drop(used);
         if let Some(Ok(worker)) = self.worker.take() { let _ = worker.join(); }
         self.shared.state.lock().unwrap_or_else(|e| e.into_inner()).entries.clear();
-        if std::env::var("DH2_DEBUG_LOAD_TIMING").as_deref() == Ok("1") {
+        if crate::env_is!("DH2_DEBUG_LOAD_TIMING", "1") {
             eprintln!("MEMORY sound IO device release: reads={} bytes={} peak_bytes={} cancellations={} read_ms={:.3}",
                 self.shared.reads.load(Ordering::Relaxed), self.shared.bytes.load(Ordering::Relaxed),
                 self.shared.budget.peak.load(Ordering::Relaxed), self.shared.cancellations.load(Ordering::Relaxed),

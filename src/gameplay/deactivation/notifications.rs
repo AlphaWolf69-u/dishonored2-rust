@@ -14,10 +14,6 @@ pub(crate) struct ActivationNotifyProgress {
     step: u8,
     members: Vec<u32>,
 }
-impl ActivationNotifyProgress {
-    pub(crate) fn retained_bytes(&self) -> usize { self.members.capacity() * std::mem::size_of::<u32>() }
-}
-
 impl DeactivationWorld {
     /// Resume cd7ce0 without repeating an already delivered activation
     /// signal if a later island operation reports an error.

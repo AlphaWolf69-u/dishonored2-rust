@@ -108,9 +108,8 @@ fn resource_path(name: &str) -> String {
 fn acquire_declaration(catalog: &Catalog, name: &str, inherited_scope: u8)
     -> Result<(Arc<FxGraph>, u8), String> {
     let path = resource_path(name);
-    let shared = !catalog.has_overlays()
-        && std::env::var("DH2_DEBUG_SEPARATE_GRAPH_RESOURCES").as_deref() != Ok("1");
-    let trace = std::env::var("DH2_DEBUG_LOAD_TIMING").as_deref() == Ok("1");
+    let shared = !catalog.has_overlays();
+    let trace = crate::env_is!("DH2_DEBUG_LOAD_TIMING", "1");
     let mut registry = catalog.kiscule_resources.get_or_init(Default::default).lock()
         .map_err(|_| "Kiscule resource registry is poisoned")?;
     let mut decoded = false;

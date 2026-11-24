@@ -66,12 +66,6 @@ pub(crate) fn prepare_sounds_owned(
     decl: &MidnightScene,
     casting: &[(&str, &str, Emitter)],
 ) -> Result<Vec<Vec<PreparedSound>>, String> {
-    if std::env::var("DH2_DEBUG_SEPARATE_MIDNIGHT_SOUND_EVENTS").as_deref() == Ok("1") {
-        return prepare_sounds(decl, casting, |path| {
-            Ok(catalog.read(path).map_err(|error| error.to_string())?
-                .map(crate::entities::owned_declaration_text))
-        });
-    }
     prepare_sounds_using(decl, casting, |name| {
         crate::assets::wwise::event_resources::acquire_with(catalog, name, |path|
             crate::assets::declaration_texts::read_common_or_catalog(catalog, path))
@@ -84,7 +78,7 @@ fn prepare_sounds_using(
     casting: &[(&str, &str, Emitter)],
     mut resolve: impl FnMut(&str) -> Result<u32, String>,
 ) -> Result<Vec<Vec<PreparedSound>>, String> {
-    let trace = std::env::var("DH2_DEBUG_LOAD_TIMING").as_deref() == Ok("1");
+    let trace = crate::env_is!("DH2_DEBUG_LOAD_TIMING", "1");
     let mut ids = hashbrown::HashMap::new();
     let mut sounds = vec![Vec::new(); decl.scenes.len()];
     for (index, scene) in decl.scenes.iter().enumerate() {

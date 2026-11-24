@@ -5,7 +5,7 @@ use super::{bank, bank_chunks, bank_feedback, bank_objects, invalid, invalid_own
     media_from_sound, read_u32_slice, MediaProperties, MediaVariant, PlaybackCommand,
     PlaybackContainer, PlaybackNode, PlaybackSwitch, MediaBytes};
 use std::{borrow::Cow, io, ops::Range,
-    sync::{Arc, Mutex, OnceLock, Weak, atomic::{AtomicU64, Ordering}}};
+    sync::{Arc, Mutex, Weak}};
 mod music;
 
 #[derive(Clone)]
@@ -17,32 +17,10 @@ struct LoadedBank<'a> {
     media_index_ordered: bool,
 }
 
-static MEDIA_SECTION_MODE: OnceLock<(bool, bool)> = OnceLock::new();
-static MEDIA_SECTION_LOOKUPS: AtomicU64 = AtomicU64::new(0);
-static MEDIA_SECTION_CYCLES: AtomicU64 = AtomicU64::new(0);
-
 impl LoadedBank<'_> {
     fn media_sections(&self) -> io::Result<(Option<&[u8]>, Option<&[u8]>)> {
-        let &(walk, trace) = MEDIA_SECTION_MODE.get_or_init(|| (
-            std::env::var_os("DH2_DEBUG_WALK_WWISE_BANK_CHUNKS").is_some_and(|v| v == "1"),
-            std::env::var_os("DH2_DEBUG_WWISE_MEDIA_SECTIONS").is_some_and(|v| v == "1"),
-        ));
-        let started = trace.then(crate::loading::thread_cycles).flatten();
-        let sections = if walk {
-            let chunks = bank_chunks(&self.bytes)?;
-            (chunks.get(b"DIDX").copied(), chunks.get(b"DATA").copied())
-        } else {
-            (self.media_index.as_ref().map(|range| &self.bytes[range.clone()]),
-                self.media_data.as_ref().map(|range| &self.bytes[range.clone()]))
-        };
-        if trace {
-            MEDIA_SECTION_LOOKUPS.fetch_add(1, Ordering::Relaxed);
-            if let Some(cycles) = started.zip(crate::loading::thread_cycles())
-                .map(|(start, end)| end.saturating_sub(start)) {
-                MEDIA_SECTION_CYCLES.fetch_add(cycles, Ordering::Relaxed);
-            }
-        }
-        Ok(sections)
+        Ok((self.media_index.as_ref().map(|range| &self.bytes[range.clone()]),
+            self.media_data.as_ref().map(|range| &self.bytes[range.clone()])))
     }
 }
 
@@ -61,9 +39,6 @@ impl std::ops::Deref for BankBytes<'_> {
 
 impl BankBytes<'_> {
     fn media(&self, bytes: &[u8]) -> MediaBytes {
-        if std::env::var("DH2_DEBUG_SOUND_COPIED_MEDIA").as_deref() == Ok("1") {
-            return bytes.into();
-        }
         match self {
             Self::Borrowed(_) => bytes.into(),
             Self::Shared(owner) => {
@@ -236,16 +211,8 @@ impl<'a> PlaybackBanks<'a> {
     pub fn actor_count(&self) -> usize { self.actors.len() }
     pub fn actor_ids(&self) -> impl Iterator<Item = u32> + '_ { self.actors.keys().copied() }
     #[cfg(feature = "game")]
-    pub(crate) fn report_media_sections(&self) {
-        if let Some(&(walk, true)) = MEDIA_SECTION_MODE.get() {
-            let lookups = MEDIA_SECTION_LOOKUPS.swap(0, Ordering::Relaxed);
-            let cycles = MEDIA_SECTION_CYCLES.swap(0, Ordering::Relaxed);
-            let directory_walks = if walk { lookups } else { 0 };
-            let banks = self.banks.len();
-            let range_bytes = banks * 2 * std::mem::size_of::<Option<Range<usize>>>();
-            println!("WWISE_MEDIA_SECTIONS banks={banks} range_bytes={range_bytes} lookups={lookups} directory_walks={directory_walks} cycles={cycles}");
-        }
-    }
+    /// Section lookup timing is no longer collected; kept for its existing caller.
+    pub(crate) fn report_media_sections(&self) {}
     pub fn music_actor_ids(&self) -> impl Iterator<Item = (u32, u8)> + '_ {
         self.actors.iter().filter_map(|(&id, object)|
             matches!(object.kind, 10..=13).then_some((id, object.kind)))
@@ -432,12 +399,10 @@ impl<'a> PlaybackBanks<'a> {
 
     fn node_hierarchy(&self, mut id: u32) -> io::Result<super::property_chains::Chain> {
         let root = id;
-        if !super::property_chains::separate() {
-            let existing = self.property_chains.lock().unwrap().get(&root).and_then(Weak::upgrade);
-            if let Some(chain) = existing {
-                super::property_chains::requested(root, &chain);
-                return Ok(chain);
-            }
+        let existing = self.property_chains.lock().unwrap().get(&root).and_then(Weak::upgrade);
+        if let Some(chain) = existing {
+            super::property_chains::requested(root, &chain);
+            return Ok(chain);
         }
         let mut nodes = Vec::new();
         let mut visited = HashSet::new();
@@ -459,7 +424,7 @@ impl<'a> PlaybackBanks<'a> {
             nodes.push(node);
         }
         let chain = super::property_chains::make(nodes);
-        let chain = if super::property_chains::separate() { chain } else {
+        let chain = {
             let mut cached = self.property_chains.lock().unwrap();
             if let Some(existing) = cached.get(&root).and_then(Weak::upgrade) { existing }
             else { cached.insert(root, Arc::downgrade(&chain)); chain }

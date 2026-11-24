@@ -131,12 +131,6 @@ impl Interactions {
         let bindings = entities::usable::bindings(document, |path| read(path))?;
         let readable = entities::usable::readable_bindings(&catalog, document)?;
         let mut carrying = entities::carrying::bindings(&catalog, document)?;
-        super::pause_menu::trace_readable_ui(|| {
-            format!(
-                "READ_NOTE declarations admitted={} character={character}",
-                readable.len()
-            )
-        });
         let limits = Arc::new(crate::assets::inventory_item::ReadableLimits::load(
             &catalog, character,
         )?);
@@ -280,7 +274,6 @@ impl Interactions {
             return;
         }
         let item = self.readable[index].item.clone();
-        super::pause_menu::trace_readable_ui(|| format!("READ_NOTE item requested path={item}"));
         let entity = self.readable[index].entity.clone();
         // The admitted component already owns the exact item generation.
         // Reacquiring here could select a different editable generation.
@@ -576,22 +569,6 @@ pub(super) fn focus_and_interact(
             player.carrying.trace("frontend-input22",target,22,pressed);
         }
     }
-    if pressed {
-        super::pause_menu::trace_readable_ui(|| {
-            format!(
-                "INTERACT entry resource={} player_read_note={:?} focus={:?}",
-                interactions.is_some(),
-                player
-                    .as_deref()
-                    .and_then(|runtime| runtime.player.as_ref())
-                    .and_then(|player| player.read_note_state_allowed()),
-                focused
-                    .current
-                    .as_ref()
-                    .map(|prompt| (&prompt.entity, prompt.locked))
-            )
-        });
-    }
     let Some(mut interactions) = interactions else {
         if trace_input {eprintln!("ACTION_INTERACT_EARLY reason=interaction_owner_absent");}
         if focused.current.is_some() {
@@ -763,11 +740,6 @@ pub(super) fn focus_and_interact(
                         step: 0,
                     });
                 }
-                super::pause_menu::trace_readable_ui(|| {
-                    format!(
-                        "READ_NOTE activation accepted inventory={accepted} portable={portable}"
-                    )
-                });
                 requests.open.push_back(presentation);
             }
         }
@@ -780,9 +752,6 @@ pub(super) fn focus_and_interact(
                 if !read_is_live(&read, physics.as_deref(), live.as_deref()) {
                     return;
                 }
-                super::pause_menu::trace_readable_ui(|| {
-                    format!("READ_NOTE item acquired path={}", read.path)
-                });
                 if let Some(player) = player
                     .as_deref_mut()
                     .and_then(|runtime| runtime.player.as_mut())
@@ -790,9 +759,6 @@ pub(super) fn focus_and_interact(
                     if player.read_note_state_allowed() == Some(true)
                         && player.request_read_note(presentation.clone())
                     {
-                        super::pause_menu::trace_readable_ui(|| {
-                            format!("READ_NOTE activation requested path={}", read.path)
-                        });
                         interactions.pending_activation = Some((read, presentation));
                     }
                 }

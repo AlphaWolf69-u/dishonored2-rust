@@ -94,7 +94,7 @@ impl FileMedia {
     fn prepared(pool: Arc<ReadPool>, path: Arc<PathBuf>, offset: u64, size: usize,
         format: StreamFormat, codec: Codec, prefix: Option<super::MediaBytes>, acquired: usize) -> io::Result<Self> {
         pool.start()?;
-        if std::env::var("DH2_DEBUG_LOAD_TIMING").as_deref() == Ok("1") {
+        if crate::env_is!("DH2_DEBUG_LOAD_TIMING", "1") {
             let (kind, retained) = match &codec { Codec::Vorbis { seek, .. } => ("Vorbis", seek.len()), Codec::Adpcm => ("IMA ADPCM", 0) };
             eprintln!("MEMORY file sound metadata: representation={kind} source_bytes={size} prefix_bytes={acquired} retained_seek_bytes={retained} bank_prefix_bytes={}", prefix.as_ref().map_or(0, |prefix| prefix.len()));
         }

@@ -58,7 +58,7 @@ pub(super) fn run() -> Result<(), Box<dyn std::error::Error>> {
             &base, &[requested, mode],
         );
     }
-    let mode = if env::var("DH2_BENCHMARK_OFFSCREEN").as_deref() == Ok("1") {
+    let mode = if crate::env_is!("DH2_BENCHMARK_OFFSCREEN", "1") {
         let size = env::var("DH2_BENCHMARK_SIZE").unwrap_or_else(|_| "1920x1080".to_owned());
         let (width, height) = size
             .split_once('x')
@@ -69,7 +69,7 @@ pub(super) fn run() -> Result<(), Box<dyn std::error::Error>> {
         }
         // DH2_DEBUG_SERIAL_OFFSCREEN=1 restores the serial main/render step
         // for paired comparisons with earlier offscreen measurements.
-        let pipelined = env::var("DH2_DEBUG_SERIAL_OFFSCREEN").as_deref() != Ok("1");
+        let pipelined = !crate::env_is!("DH2_DEBUG_SERIAL_OFFSCREEN", "1");
         println!("Offscreen host: pipelined rendering {}", if pipelined { "on" } else { "off" });
         HostMode::Offscreen { extent, pipelined }
     } else {
@@ -105,14 +105,9 @@ pub(super) fn run() -> Result<(), Box<dyn std::error::Error>> {
 pub(super) fn build(base: PathBuf, requested: String, mode: HostMode)
     -> Result<super::offscreen_runtime::Runtime, Box<dyn std::error::Error>> {
 
-    let light_area_cull = env::var("DH2_LIGHT_AREA_CULL").as_deref() != Ok("0");
     println!(
-        "Local-light culling: {} (initial map Umbra candidates + non-Umbra fallback; fallback minimum {:.0} px; DH2_LIGHT_AREA_CULL=0 disables)",
-        if light_area_cull {
-            "enabled"
-        } else {
-            "disabled"
-        },
+        "Local-light culling: {} (initial map Umbra candidates + non-Umbra fallback; fallback minimum {:.0} px)",
+        "enabled",
         LOCAL_LIGHT_MIN_AREA_PIXELS,
     );
     super::load_timing::mark("start");
@@ -158,23 +153,14 @@ pub(super) fn build(base: PathBuf, requested: String, mode: HostMode)
     // bursts while new areas come into view. Frame work runs on the compute
     // pool, which gets every hardware thread: the main and render threads
     // mostly wait on it, and idle I/O and async threads park. On the eotw
-    // camera path with 4 cores (DH2_DEBUG_TOTAL_THREADS=4, affinity 0x55),
-    // compute 2 (the remainder) ran 65 fps, 3 ran 81 and 4 ran 89; on 12
-    // threads, 9 and 12 measured the same.
+    // camera path with 4 cores (affinity 0x55), compute 2 (the remainder)
+    // ran 65 fps, 3 ran 81 and 4 ran 89; on 12 threads, 9 and 12 measured
+    // the same.
     let mut task_pools = bevy::app::TaskPoolOptions::default();
     task_pools.io.percent = 0.1;
     task_pools.async_compute.percent = 0.15;
-    // DH2_DEBUG_TOTAL_THREADS sizes the pools for a smaller CPU (measurement,
-    // with the process affinity limited to that many cores).
-    let total_override = env::var("DH2_DEBUG_TOTAL_THREADS")
-        .ok()
-        .and_then(|value| value.parse::<usize>().ok());
-    if let Some(total) = total_override {
-        task_pools.min_total_threads = total;
-        task_pools.max_total_threads = total;
-    }
-    task_pools.compute.min_threads = total_override
-        .unwrap_or_else(|| std::thread::available_parallelism().map_or(1, |threads| threads.get()));
+    task_pools.compute.min_threads =
+        std::thread::available_parallelism().map_or(1, |threads| threads.get());
     if let Some(threads) = compute_threads {
         if !(1..=32).contains(&threads) {
             return Err("DH2_COMPUTE_THREADS must be between 1 and 32".into());
@@ -207,7 +193,7 @@ pub(super) fn build(base: PathBuf, requested: String, mode: HostMode)
     graphics.instance_flags =
         bevy::render::settings::InstanceFlags::VALIDATION_INDIRECT_CALL.with_env();
     #[cfg(target_os = "windows")]
-    if env::var_os("WGPU_BACKEND").is_none() {
+    if !crate::env_present!("WGPU_BACKEND") {
         graphics.backends = Some(bevy::render::settings::Backends::DX12);
     }
     graphics.features |= bevy::render::settings::WgpuFeatures::DEPTH_CLIP_CONTROL
@@ -237,8 +223,8 @@ pub(super) fn build(base: PathBuf, requested: String, mode: HostMode)
             .set(bevy::audio::AudioPlugin {
                 global_volume: bevy::audio::GlobalVolume::new(
                     if mode.offscreen() || (benchmark_resolution.is_some() || env::var("DH2_BENCHMARK_SECONDS").is_ok())
-                        && env::var("DH2_DEBUG_BENCHMARK_AUDIO").as_deref() != Ok("1")
-                        || env::var("DH2_DEBUG_MUTE").as_deref() == Ok("1")
+                        && !crate::env_is!("DH2_DEBUG_BENCHMARK_AUDIO", "1")
+                        || crate::env_is!("DH2_DEBUG_MUTE", "1")
                     {
                         bevy::audio::Volume::SILENT
                     } else {
@@ -270,7 +256,7 @@ pub(super) fn build(base: PathBuf, requested: String, mode: HostMode)
                             resizable: benchmark_resolution.is_none(),
                             mode: if benchmark_resolution.is_some() {
                                 bevy::window::WindowMode::Windowed
-                            } else if env::var("DH2_BORDERLESS").as_deref() != Ok("0") {
+                            } else if !crate::env_is!("DH2_BORDERLESS", "0") {
                                 bevy::window::WindowMode::BorderlessFullscreen(
                                     bevy::window::MonitorSelection::Primary,
                                 )
@@ -283,10 +269,8 @@ pub(super) fn build(base: PathBuf, requested: String, mode: HostMode)
                                 .or(Some(presentation.frame_latency())),
                             // The uncapped game uses composited DISCARD presentation.
                             // The DX12 host bridge implements that path for Mailbox.
-                            present_mode: if env::var("DH2_NO_VSYNC").as_deref() != Ok("0") {
-                                if cfg!(target_os = "windows")
-                                    && env::var("DH2_DEBUG_DIRECT_PRESENT").as_deref() != Ok("1")
-                                {
+                            present_mode: if !crate::env_is!("DH2_NO_VSYNC", "0") {
+                                if cfg!(target_os = "windows") {
                                     bevy::window::PresentMode::Mailbox
                                 } else {
                                     bevy::window::PresentMode::AutoNoVsync
@@ -331,10 +315,10 @@ pub(super) fn build(base: PathBuf, requested: String, mode: HostMode)
             .parse()
             .unwrap_or(log::LevelFilter::Trace),
     );
-    if env::var("DH2_CPU_PROFILE").as_deref() == Ok("1") {
+    if crate::env_is!("DH2_CPU_PROFILE", "1") {
         println!("CPU_PROFILE log_max_level={}", log::max_level());
     }
-    if env::var("DH2_RENDER_PROFILE").as_deref() == Ok("1") {
+    if crate::env_is!("DH2_RENDER_PROFILE", "1") {
         println!(
             "Bevy render profiling enabled (GPU timestamps and pipeline stats require Vulkan or DX12)"
         );
@@ -343,58 +327,29 @@ pub(super) fn build(base: PathBuf, requested: String, mode: HostMode)
             bevy::render::diagnostic::RenderDiagnosticsPlugin,
         ));
     }
-    if env::var("DH2_RENDER_PROFILE").as_deref() == Ok("1")
-        || env::var("DH2_CPU_PROFILE").as_deref() == Ok("1")
+    if crate::env_is!("DH2_RENDER_PROFILE", "1")
+        || crate::env_is!("DH2_CPU_PROFILE", "1")
     {
         frame_profile::install(&mut app);
     }
-    let parallel_finalization = env::var("DH2_PARALLEL_COMMAND_FINALIZATION")
-        .map_or(cfg!(target_os = "windows"), |value| value != "0");
-    if let Some(chunk_size) = env::var("DH2_CAMERA_DRAW_CHUNK_SIZE")
-        .ok()
-        .or_else(|| {
-            // Each chunk records and finishes on its own thread. At the eotw
-            // view (release, PresentMon, 3-5 runs each) 4096 left the main
-            // opaque encoder's 1.32 ms finish as the frame's last task:
-            // p50 11.29 ms; 1024 10.89, 512 10.86, 256 10.94, 128 11.14.
-            (cfg!(target_os = "windows") && parallel_finalization).then(|| "512".to_owned())
-        })
-        .and_then(|value| value.parse::<usize>().ok())
-        .filter(|size| *size > 0 && *size <= 16384)
-    {
+    let parallel_finalization = cfg!(target_os = "windows");
+    // Each chunk records and finishes on its own thread. At the eotw
+    // view (release, PresentMon, 3-5 runs each) 4096 left the main
+    // opaque encoder's 1.32 ms finish as the frame's last task:
+    // p50 11.29 ms; 1024 10.89, 512 10.86, 256 10.94, 128 11.14.
+    if let Some(chunk_size) = (cfg!(target_os = "windows") && parallel_finalization).then_some(512usize) {
         if let Some(render) = app.get_sub_app_mut(bevy::render::RenderApp) {
             render.insert_resource(bevy::render::render_phase::CameraDrawChunking::new(
                 chunk_size,
             ));
         }
     }
-    let shared_depth = env::var("DH2_SHARE_DEPTH_PIPELINES").as_deref() != Ok("0");
-    let material_free_depth = env::var("DH2_MATERIAL_FREE_DEPTH").as_deref() != Ok("0");
-    if shared_depth {
-        if let Some(render) = app.get_sub_app_mut(RenderApp) {
-            render.insert_resource(super::materials::depth_prepass_material_keys(
-                material_free_depth,
-            ));
-        }
+    if let Some(render) = app.get_sub_app_mut(RenderApp) {
+        render.insert_resource(super::materials::depth_prepass_material_keys());
     }
     if parallel_finalization {
         if let Some(render) = app.get_sub_app_mut(bevy::render::RenderApp) {
             render.insert_resource(bevy::render::renderer::ParallelCommandFinalization);
-        }
-    }
-    // Encoders finish on Bevy's compute pool; DH2_RENDER_FINALIZATION_THREADS
-    // (measurement only) gives them a private pool instead. Private pools
-    // over-subscribe the hardware once their work overlaps with the frame's.
-    if let Some(threads) = env::var("DH2_RENDER_FINALIZATION_THREADS")
-        .ok()
-        .and_then(|value| value.parse::<usize>().ok())
-        .filter(|threads| *threads > 0 && *threads <= 32)
-    {
-        if let Some(render) = app.get_sub_app_mut(RenderApp) {
-            render.add_systems(bevy::render::RenderStartup,
-                (move |mut pending: ResMut<bevy::render::renderer::PendingCommandBuffers>| {
-                    pending.set_finalization_threads(threads);
-                }).after(bevy::render::init_gpu_resource::<bevy::render::renderer::PendingCommandBuffers>));
         }
     }
     if let Some(render) = app.get_sub_app_mut(RenderApp) {
@@ -490,7 +445,7 @@ pub(super) fn build(base: PathBuf, requested: String, mode: HostMode)
         .insert_resource(VisibilityElapsedTiming::default())
         .init_resource::<super::model_motion::ModelPoseUpdates>()
         .init_resource::<super::model_motion::ModelMotionBindings>()
-        .insert_resource(LocalLightCullEnabled(light_area_cull))
+        .insert_resource(LocalLightCullEnabled(true))
         .insert_resource(LocalLightCullStats::default())
         .add_systems(
             Startup,
@@ -1011,13 +966,13 @@ pub(super) fn build(base: PathBuf, requested: String, mode: HostMode)
         );
         app.insert_resource(prepared_images);
     }
-    if env::var("DH2_DEBUG_QUALITY_RESIDENCY").as_deref() == Ok("1") {
+    if crate::env_is!("DH2_DEBUG_QUALITY_RESIDENCY", "1") {
         app.add_systems(PostUpdate, super::resource_diagnostics::observe_quality
             .after(super::fog_scene::publish_fog_frame)
             .after(shadow_updates::publish_parallel_shadow_frame)
             .after(local_shadow_updates::publish_local_shadow_draws)
             .run_if(super::loading_screen::is_playing));
-    } else if env::var("DH2_DEBUG_RESIZE_RESIDENCY").as_deref() == Ok("1") {
+    } else if crate::env_is!("DH2_DEBUG_RESIZE_RESIDENCY", "1") {
         app.add_systems(PostUpdate, super::resource_diagnostics::observe_resize
             .run_if(super::loading_screen::is_playing));
     }

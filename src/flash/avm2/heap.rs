@@ -36,7 +36,6 @@ impl Heap {
     pub fn collect(&self, force: bool) {
         if force { self.forced.set(true); }
         if !self.forced.get() && self.allocations.get() < self.threshold.get() { return; }
-        if std::env::var("DH2_DEBUG_RETAIN_UI_GARBAGE").as_deref() == Ok("1") { return; }
         let started = std::time::Instant::now();
         let Some((visited, collected)) = tracing::collect(&self.objects.borrow()) else { return };
         self.forced.set(false);
@@ -44,30 +43,28 @@ impl Heap {
         objects.retain(|object| object.strong_count() != 0);
         self.allocations.set(0);
         self.threshold.set(objects.len().max(1));
-        if std::env::var("DH2_DEBUG_LOAD_TIMING").as_deref() == Ok("1") {
+        if crate::env_is!("DH2_DEBUG_LOAD_TIMING", "1") {
             eprintln!("MEMORY UI collect: visited={visited} collected={collected} remaining={} collect_ms={:.3}",
                 objects.len(), started.elapsed().as_secs_f64() * 1000.0);
         }
     }
 
-    pub fn release(&self, enabled: bool) {
+    pub fn release(&self) {
         let started = std::time::Instant::now();
         let weak = std::mem::take(&mut *self.objects.borrow_mut());
         let live: Vec<_> = weak.iter().filter_map(Weak::upgrade).collect();
-        if enabled {
-            // Keep the allocations alive together while breaking their edges:
-            // this avoids recursive destruction of a deeply nested display tree.
-            for object in &live {
-                let mut data = object.borrow_mut();
-                if let Some(class) = &data.class { clear_class(class); }
-                if let Kind::Class(class) = &data.kind { clear_class(class); }
-                *data = ObjectData::plain(None);
-            }
+        // Keep the allocations alive together while breaking their edges:
+        // this avoids recursive destruction of a deeply nested display tree.
+        for object in &live {
+            let mut data = object.borrow_mut();
+            if let Some(class) = &data.class { clear_class(class); }
+            if let Kind::Class(class) = &data.kind { clear_class(class); }
+            *data = ObjectData::plain(None);
         }
         let count = live.len();
         drop(live);
-        if std::env::var("DH2_DEBUG_LOAD_TIMING").as_deref() == Ok("1") {
-            eprintln!("MEMORY UI runtime release: cleanup={enabled} tracked={} live={count} remaining={} teardown_ms={:.3}",
+        if crate::env_is!("DH2_DEBUG_LOAD_TIMING", "1") {
+            eprintln!("MEMORY UI runtime release: cleanup=true tracked={} live={count} remaining={} teardown_ms={:.3}",
                 weak.len(), weak.iter().filter(|object| object.strong_count() != 0).count(),
                 started.elapsed().as_secs_f64() * 1000.0);
         }

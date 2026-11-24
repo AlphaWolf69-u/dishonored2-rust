@@ -126,10 +126,6 @@ pub(super) struct PlayerArms {
     body_models: usize,
     pub(super) attachments: attachment::Models,
     retiring_equipment: Vec<equipment::RetiredModel>,
-    /// `DH2_DEBUG_REST_ARMS=1`: draw the arm skeletons' rest pose 0.5 m in
-    /// front of the camera instead of `Player::arms()`; another number sets
-    /// that distance in metres (a diagnostic only).
-    debug_rest: Option<f32>,
     action_active: [bool; 3],
     action_history: [Option<RenderActionHistory>; 3],
     /// Opt-in; capture holds at most 64 frames per action/model until the
@@ -672,7 +668,7 @@ pub(super) fn load_player_arms(
             commands,
         )?);
     }
-    let capture_geometry = std::env::var("DH2_DEBUG_HAND_GEOMETRY").as_deref() == Ok("1");
+    let capture_geometry = crate::env_is!("DH2_DEBUG_HAND_GEOMETRY", "1");
     crate::platform::client_diagnostics::record(&format!(
         "Hand action geometry recording enabled={capture_geometry}"
     ));
@@ -682,13 +678,6 @@ pub(super) fn load_player_arms(
         attachments: Default::default(),
         arms,
         retiring_equipment: Vec::new(),
-        debug_rest: std::env::var("DH2_DEBUG_REST_ARMS").ok().and_then(|value| {
-            if value == "1" {
-                Some(0.5)
-            } else {
-                value.parse().ok()
-            }
-        }),
         action_active: [false; 3],
         action_history: [None; 3],
         capture_geometry,
@@ -835,39 +824,6 @@ fn prepare_model(
             1.0
         },
     })
-}
-
-/// The rest pose with the arm entity frame placed in front of the camera,
-/// oriented like the body's spine03 rest frame (local x left, y up, z
-/// forward). Diagnostic geometry only.
-fn debug_rest_arms(arms: &PlayerArms, camera: &Transform, distance: f32) -> Vec<ArmRender> {
-    let direction = |v: Vec3| Vec3::from_array(view_to_game(v));
-    let forward = direction(*camera.forward());
-    let up = direction(*camera.up());
-    let left = -direction(*camera.right());
-    let origin =
-        Vec3::from_array(view_to_game(camera.translation)) + forward * distance - up * 0.15;
-    let rotation = Quat::from_mat3(&Mat3::from_cols(left, up, forward));
-    let root = edge_skeleton::JointRestPose {
-        rotation: rotation.to_array(),
-        translation: origin.to_array(),
-        scale: [1.0; 3],
-    };
-    arms.arms
-        .iter()
-        .take(arms.body_models)
-        .filter_map(|arm| {
-            let joints =
-                edge_skeleton::pose_matrices(&arm.skeleton.rest, &arm.skeleton.hierarchy, &root)
-                    .ok()?;
-            Some(ArmRender {
-                managed_entity: arm.managed_entity,
-                model: arm.model.clone(),
-                joints,
-                visible: true,
-            })
-        })
-        .collect()
 }
 
 /// The installed skin stream in bind pose for GPU skinning: game-space
@@ -1034,22 +990,12 @@ pub(super) fn update_player_arms(
     identities: Option<Res<super::equipment_identity::Identities>>,
     clock: Option<Res<crate::gameplay::game_clock_runtime::ClockRuntime>>,
     mut last_error: Local<Option<String>>,
-    mut trace_frame: Local<u64>,
 ) {
     let Some(mut arms) = arms else { return };
     arms.retiring_equipment.retain(|entry| !entry.complete());
-    *trace_frame += 1;
-    let trace = std::env::var_os("DH2_PLAYER_VISIBILITY_TRACE").is_some();
-    let renders: Cow<[ArmRender]> = if let Some(distance) = arms.debug_rest {
-        match cameras.single() {
-            Ok((camera, _)) => Cow::Owned(debug_rest_arms(&arms, camera, distance)),
-            Err(_) => Cow::Borrowed(&[]),
-        }
-    } else {
-        match state.as_deref().and_then(|state| state.player.as_ref()) {
-            Some(player) => Cow::Borrowed(player.arms()),
-            None => Cow::Borrowed(&[]),
-        }
+    let renders: Cow<[ArmRender]> = match state.as_deref().and_then(|state| state.player.as_ref()) {
+        Some(player) => Cow::Borrowed(player.arms()),
+        None => Cow::Borrowed(&[]),
     };
     let probes = scene
         .as_ref()
@@ -1204,28 +1150,6 @@ pub(super) fn update_player_arms(
             None => false,
         };
         let skin_error = render.is_some() && !show;
-        if trace {
-            let player = state.as_deref().and_then(|state| state.player.as_ref());
-            let states = player
-                .map(|player| player.machine.active_states())
-                .unwrap_or_default();
-            let animated = states.iter().any(|id| matches!(id.0, 4 | 7 | 8));
-            if show != arm.shown || (animated && *trace_frame % 12 == 0) {
-                let published = renders.iter().find(|render| {
-                    render.model == arm.model && render.managed_entity == arm.managed_entity
-                });
-                eprintln!(
-                    "PLAYER VISIBILITY states={states:?} model={} published={:?} joints={} skinned={} shown={} legs={:?}/{}",
-                    arm.model,
-                    published.map(|render| render.visible),
-                    published.map_or(0, |render| render.joints.len()),
-                    show,
-                    arm.shown,
-                    player.map(|player| player.body.legs_visible),
-                    player.map_or(0, |player| player.body.desired_legs),
-                );
-            }
-        }
         if show != arm.shown {
             for part in &arm.surfaces {
                 if let Ok(mut visibility) = visibility.get_mut(part.entity) {

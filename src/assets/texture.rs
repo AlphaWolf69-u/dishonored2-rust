@@ -355,13 +355,7 @@ pub(crate) fn append_separate_mip(
     chain_capacity: impl FnOnce(u32, u32) -> usize,
     cancelled: Option<&dyn Fn() -> bool>,
 ) -> Result<Option<(u32, u32)>, String> {
-    static MODE: std::sync::OnceLock<(bool, bool)> = std::sync::OnceLock::new();
-    let (buffered, trace) = *MODE.get_or_init(|| (
-        std::env::var_os("DH2_DEBUG_BUFFER_SEPARATE_MIPS").is_some_and(|value| value == "1"),
-        std::env::var_os("DH2_DEBUG_SEPARATE_MIP_ACQUISITION").is_some_and(|value| value == "1"),
-    ));
-    let streamed = !buffered && !catalog.has_overlays();
-    let start = trace.then(crate::loading::thread_cycles).flatten();
+    let streamed = !catalog.has_overlays();
     let offset = payload.len();
     let reserve = |output: &mut Vec<u8>, width, height, bytes| {
         let needed = if offset == 0 { chain_capacity(width, height).max(bytes) } else { bytes };
@@ -386,10 +380,6 @@ pub(crate) fn append_separate_mip(
         Ok(Some((mip.width, mip.height)))
     };
     if result.is_err() { payload.truncate(offset); }
-    if let (Some(start), Ok(Some(_))) = (start, &result) {
-        let cycles = crate::loading::thread_cycles().unwrap_or(start).saturating_sub(start);
-        eprintln!("MEMORY separate mip acquisition: path={path} streamed={streamed} member_bytes={} cycles={cycles}", payload.len() - offset + 20);
-    }
     result
 }
 

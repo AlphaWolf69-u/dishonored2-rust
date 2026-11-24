@@ -124,13 +124,11 @@ impl WaterScene {
                     let chain = resident.layered(catalog, &key, false, || {
                         let bytes = catalog.read(&key).map_err(|e| e.to_string())?
                             .ok_or_else(|| format!("missing water caustics {key}"))?;
-                        let copy = std::env::var("DH2_DEBUG_COPY_LAYERED_STAGING").as_deref() == Ok("1");
                         let input_bytes = bytes.len();
-                        let chain = if copy { crate::texture::compressed_inline_array(&bytes) }
-                            else { crate::texture::compressed_inline_array_owned(bytes) }
+                        let chain = crate::texture::compressed_inline_array_owned(bytes)
                             .map_err(|e| format!("{key}: {e}"))?;
-                        if std::env::var("DH2_DEBUG_LOAD_TIMING").as_deref() == Ok("1") {
-                            eprintln!("MEMORY layered preparation: path={key} copy={copy} input_bytes={input_bytes} payload_bytes={} full_payload_allocations={}", chain.payload.len(), usize::from(copy));
+                        if crate::env_is!("DH2_DEBUG_LOAD_TIMING", "1") {
+                            eprintln!("MEMORY layered preparation: path={key} copy=false input_bytes={input_bytes} payload_bytes={} full_payload_allocations=0", chain.payload.len());
                         }
                         Ok(crate::rendering::bevy_backend::layered_images::LayeredImageSource::array(key.clone(), chain))
                     })?;
@@ -189,9 +187,7 @@ impl WaterScene {
         }
         // Fixed inline views use the same image owner and render-only asset
         // extraction as other game images, with their selected base preserved.
-        let ocean_resident = if std::env::var("DH2_DEBUG_SEPARATE_OCEAN_IMAGES").as_deref() == Ok("1") {
-            super::resident_images::ResidentImages::default()
-        } else { resident.clone() };
+        let ocean_resident = resident.clone();
         for name in ocean_environment.image_sources() {
             if sources.skies.contains_key(name) || sources.caustics.contains_key(name) {
                 continue;

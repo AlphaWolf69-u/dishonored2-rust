@@ -1,6 +1,5 @@
 //! Reuse immutable GPU allocation metadata only across unchanged asset epochs.
 use super::*;
-use bevy::render::render_resource::{BufferId, IndexFormat};
 
 struct EntryAllocation {
     allocation: Arc<ShadowMeshAllocation>,
@@ -16,18 +15,15 @@ pub(super) struct MeshAllocationCache {
     epoch: Option<(u64, u64)>,
     entries: HashMap<AssetId<Mesh>, EntryAllocation>,
     frame: u64,
-    verify: bool,
-    pub hits: u64,
-    pub misses: u64,
 }
 
 impl MeshAllocationCache {
-    pub fn begin_frame(&mut self, allocator: &MeshAllocator, enabled: bool) {
+    pub fn begin_frame(&mut self, allocator: &MeshAllocator) {
         let (generation, freed) = allocator.freed_meshes();
         let epoch = (allocator.slab_buffer_replacements(), generation);
         match self.epoch {
-            Some(previous) if enabled && previous == epoch => {}
-            Some((replacements, previous)) if enabled && replacements == epoch.0 && previous + 1 == generation => {
+            Some(previous) if previous == epoch => {}
+            Some((replacements, previous)) if replacements == epoch.0 && previous + 1 == generation => {
                 for id in freed { self.entries.remove(id); }
             }
             _ => self.entries.clear(),
@@ -37,8 +33,7 @@ impl MeshAllocationCache {
             self.entries.clear();
             self.frame = 1;
         }
-        self.epoch = enabled.then_some(epoch);
-        self.verify = { static FLAG: std::sync::OnceLock<bool> = std::sync::OnceLock::new(); *FLAG.get_or_init(|| std::env::var("DH2_VERIFY_SHADOW_MESH_ALLOCATIONS").as_deref() == Ok("1")) };
+        self.epoch = Some(epoch);
     }
 
     pub fn finish_frame(&mut self, complete: bool) {
@@ -61,28 +56,12 @@ impl MeshAllocationCache {
     ) -> Result<&Arc<ShadowMeshAllocation>, String> {
         use bevy::platform::collections::hash_map::Entry;
         match self.entries.entry(id) {
-            Entry::Occupied(mut entry) => {
-                let cached = entry.get_mut();
-                if cached.used_frame != self.frame {
-                    self.hits += 1;
-                    if self.verify {
-                        let fresh = Self::fresh(id, allocator, meshes)?;
-                        assert!(
-                            cached.allocation.layout == fresh.layout,
-                            "cached mesh layout changed"
-                        );
-                        assert_eq!(
-                            Self::snapshot(&cached.allocation),
-                            Self::snapshot(&fresh),
-                            "cached GPU allocation changed"
-                        );
-                    }
-                    cached.used_frame = self.frame;
-                }
-                Ok(&entry.into_mut().allocation)
+            Entry::Occupied(entry) => {
+                let cached = entry.into_mut();
+                cached.used_frame = self.frame;
+                Ok(&cached.allocation)
             }
             Entry::Vacant(entry) => {
-                self.misses += 1;
                 let allocation = Arc::new(Self::fresh(id, allocator, meshes)?);
                 Ok(&entry
                     .insert(EntryAllocation {
@@ -122,26 +101,6 @@ impl MeshAllocationCache {
             indices: index.range.clone(),
             index_format,
         })
-    }
-
-    fn snapshot(
-        value: &ShadowMeshAllocation,
-    ) -> (
-        u64,
-        BufferId,
-        i32,
-        BufferId,
-        std::ops::Range<u32>,
-        IndexFormat,
-    ) {
-        (
-            value.layout_key,
-            value.vertex.id(),
-            value.base_vertex,
-            value.index.id(),
-            value.indices.clone(),
-            value.index_format,
-        )
     }
 }
 

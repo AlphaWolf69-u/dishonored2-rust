@@ -583,17 +583,7 @@ pub fn load(
     path: &str,
     cancelled: impl Fn() -> bool,
 ) -> Result<WorldMesh, String> {
-    let world = if std::env::var_os("DH2_DEBUG_BUFFER_WORLD_MEMBER").is_some_and(|v| v == "1") {
-        let bytes = {
-            let _tag = crate::platform::allocation_tags::tag("BWM whole decoded member");
-            catalog.read(path).map_err(|error| error.to_string())?
-        };
-        bytes.as_deref().map(|bytes| {
-            parse_stream(&mut std::io::Cursor::new(bytes), bytes.len(), &cancelled)
-        }).transpose()?
-    } else {
-        catalog.with_stream(path, |input, size| parse_stream(input, size, &cancelled))?
-    };
+    let world = catalog.with_stream(path, |input, size| parse_stream(input, size, &cancelled))?;
     world.ok_or_else(|| format!("missing indexed world {path}"))
 }
 

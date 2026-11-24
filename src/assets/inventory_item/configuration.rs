@@ -26,7 +26,7 @@ struct Item {
 
 /// One immutable generation, including its actual inherited declaration.
 pub(super) struct Definition {
-    path: Arc<str>,
+    _path: Arc<str>,
     all_registered: bool,
     pub(super) clear: bool,
     pub(super) allow_auto_equip: bool,
@@ -45,11 +45,6 @@ impl Definition {
             normalized = name.replace('\\', "/").to_ascii_lowercase(); normalized.as_str()
         } else { name };
         self.first.get(name).map_or(u32::from(self.all_registered), |&index| self.items[index].quantity.max(0) as u32)
-    }
-}
-impl Drop for Definition {
-    fn drop(&mut self) {
-        if super::sources::tracing() { eprintln!("INVENTORY_DECL_RELEASE path={} identity={:p}", self.path, self); }
     }
 }
 
@@ -103,14 +98,12 @@ impl Registry {
         if !catalog.has_overlays() {
             if let Some(value) = record.current.upgrade() {
                 record.resident = Some(value.clone());
-                if super::sources::tracing() { eprintln!("INVENTORY_DECL_ACQUIRE path={path} identity={:p} reused=true source_bytes=0", Arc::as_ptr(&value)); }
                 return Ok(value);
             }
         }
         active.push(path.clone());
         let result = (|| {
             let bytes = catalog.read(&path).map_err(|error| error.to_string())?.ok_or_else(|| format!("inventory configuration missing: {path}"))?;
-            let source_bytes = bytes.len();
             let fields = entities::parse_declaration(&entities::declaration_text(&bytes)).map_err(|error| format!("{path}: {error}"))?;
             drop(bytes);
             let parent = atom(&fields, "inherit").filter(|name| !name.is_empty() && *name != "NULL")
@@ -156,13 +149,12 @@ impl Registry {
             }
             let mut first = HashMap::new();
             for (index, item) in items.iter().enumerate() { if let Some(name) = &item.declaration { first.entry(name.clone()).or_insert(index); } }
-            let value = Arc::new(Definition { path: path.clone(), all_registered, clear, allow_auto_equip, items, first, _parent: parent });
+            let value = Arc::new(Definition { _path: path.clone(), all_registered, clear, allow_auto_equip, items, first, _parent: parent });
             let record = self.records.get_mut(&path).expect("configuration header remains registered");
             if record.current.strong_count() != 0 { record.previous.push(record.current.clone()); }
             record.current = Arc::downgrade(&value);
             record.resident = Some(value.clone());
             record.previous.retain(|generation| generation.strong_count() != 0);
-            if super::sources::tracing() { eprintln!("INVENTORY_DECL_ACQUIRE path={path} identity={:p} reused=false source_bytes={source_bytes}", Arc::as_ptr(&value)); }
             Ok(value)
         })();
         active.pop();
@@ -176,7 +168,6 @@ impl Registry {
     }
     pub(super) fn release_session(&mut self, catalog: &Catalog) {
         self.records.clear();
-        if super::sources::tracing() { eprintln!("INVENTORY_DECL_SESSION_RELEASE catalog={}", catalog.identity()); }
     }
     pub(super) fn release(&mut self, catalog: &Catalog, scope: Scope) {
         // Release matching payloads together before testing parent/child leases.
@@ -187,7 +178,6 @@ impl Registry {
             if !keep { if let Some(kind) = catalog.kind(path) { crate::loading::forget(catalog.identity(), kind, path); } }
             keep
         });
-        if super::sources::tracing() { eprintln!("INVENTORY_DECL_PURGE catalog={} marker={} retained={}", catalog.identity(), scope as u8, self.records.len()); }
     }
 }
 

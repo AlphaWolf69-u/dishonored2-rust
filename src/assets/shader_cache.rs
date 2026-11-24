@@ -83,20 +83,9 @@ pub struct ShaderCache {
     admission: StageAdmission,
 }
 
-#[derive(Debug)]
+#[derive(Debug, Default)]
 struct StageAdmission {
-    checksums: Option<HashMap<u32, [u8; 16]>>,
-    trace: bool,
-}
-
-impl Default for StageAdmission {
-    fn default() -> Self {
-        let reuse = std::env::var_os("DH2_DEBUG_SEPARATE_SHADER_STAGES").is_none_or(|value| value != "1");
-        Self {
-            checksums: reuse.then(HashMap::new),
-            trace: std::env::var_os("DH2_DEBUG_TRACE_SHADER_STAGES").is_some_and(|value| value == "1"),
-        }
-    }
+    checksums: HashMap<u32, [u8; 16]>,
 }
 
 fn dxbc_checksum(bytes: &[u8], errors: [&str; 2]) -> Result<[u8; 16]> {
@@ -137,8 +126,6 @@ impl std::ops::Deref for ShaderCache {
 type IndexKey = (std::path::PathBuf, ShaderCacheBackend);
 struct IndexEntry {
     current: Weak<ShaderIndex>,
-    // Same-build observation of the former process-wide strong cache.
-    _debug_resident: Option<Arc<ShaderIndex>>,
 }
 static INDICES: LazyLock<Mutex<HashMap<IndexKey, IndexEntry>>> = LazyLock::new(Default::default);
 
@@ -210,8 +197,7 @@ impl ShaderCache {
         let key = (base.to_owned(), backend);
         let mut indices = INDICES.lock().unwrap_or_else(|error| error.into_inner());
         indices.retain(|_, entry| entry.current.strong_count() != 0);
-        let shared = std::env::var("DH2_DEBUG_UNSHARED_SHADER_METADATA").as_deref() != Ok("1");
-        if let Some(index) = indices.get(&key).filter(|_| shared).and_then(|entry| entry.current.upgrade()) {
+        if let Some(index) = indices.get(&key).and_then(|entry| entry.current.upgrade()) {
             let cache = Self {
                 index,
                 definitions: open("rpd")?,
@@ -233,19 +219,13 @@ impl ShaderCache {
             open("rpvd")?,
             open("ucd")?,
         )?;
-        if shared {
-            indices.insert(key, IndexEntry {
-                current: Arc::downgrade(&cache.index),
-                _debug_resident: (std::env::var("DH2_DEBUG_RETAIN_SHADER_INDEX").as_deref() == Ok("1"))
-                    .then(|| cache.index.clone()),
-            });
-        }
+        indices.insert(key, IndexEntry { current: Arc::downgrade(&cache.index) });
         cache.report_index(false, bytes, started);
         Ok(cache)
     }
 
     fn report_index(&self, reused: bool, read_bytes: usize, started: std::time::Instant) {
-        if std::env::var("DH2_DEBUG_LOAD_TIMING").as_deref() == Ok("1") {
+        if crate::env_is!("DH2_DEBUG_LOAD_TIMING", "1") {
             eprintln!("MEMORY shader index acquisition: reused={reused} read_bytes={read_bytes} programs={} stages={} identity={:p} acquire_ms={:.3}",
                 self.programs.len(), self.stages.len(), Arc::as_ptr(&self.index), started.elapsed().as_secs_f64() * 1000.0);
         }
@@ -387,24 +367,12 @@ impl ShaderCache {
             StageBytecode::Inline(bytes) => return dxbc_checksum(bytes, errors).map(Some),
             StageBytecode::Cached(id) => *id,
         };
-        let start = self.admission.trace.then(crate::loading::thread_cycles).flatten();
-        let resident = self.admission.checksums.as_ref()
-            .and_then(|checksums| checksums.get(&id)).copied();
-        let (checksum, decoded_bytes) = if let Some(checksum) = resident {
-            (checksum, 0)
-        } else {
-            let stage = self.stage(id as usize)?;
-            let checksum = dxbc_checksum(&stage.bytes, errors)?;
-            if let Some(checksums) = &mut self.admission.checksums {
-                checksums.insert(id, checksum);
-            }
-            (checksum, stage.bytes.len())
-        };
-        if self.admission.trace {
-            let cycles = start.zip(crate::loading::thread_cycles())
-                .map_or(0, |(start, end)| end.saturating_sub(start));
-            eprintln!("SHADER_STAGE_ADMISSION id={id} decoded_bytes={decoded_bytes} cycles={cycles} checksum={checksum:02x?}");
+        if let Some(&checksum) = self.admission.checksums.get(&id) {
+            return Ok(Some(checksum));
         }
+        let stage = self.stage(id as usize)?;
+        let checksum = dxbc_checksum(&stage.bytes, errors)?;
+        self.admission.checksums.insert(id, checksum);
         Ok(Some(checksum))
     }
 }
@@ -560,13 +528,11 @@ impl ProgramLibrary {
     ) -> Result<Self> {
         let cache = ShaderCache::open(base, backend)?;
         let parameters = parameters::acquire(catalog)?;
-        if std::env::var("DH2_DEBUG_UNSHARED_SHADER_METADATA").as_deref() != Ok("1") {
-            // Host lifetime for the original engine-global cache (140064e00,
-            // 1402c8d50): reusable between maps, retired with this session.
-            catalog.shader_indices.get_or_init(Default::default).lock()
-                .map_err(|_| "shader-index session owner is poisoned")?
-                .entry(backend).or_insert_with(|| cache.index.clone());
-        }
+        // Host lifetime for the original engine-global cache (140064e00,
+        // 1402c8d50): reusable between maps, retired with this session.
+        catalog.shader_indices.get_or_init(Default::default).lock()
+            .map_err(|_| "shader-index session owner is poisoned")?
+            .entry(backend).or_insert_with(|| cache.index.clone());
         Ok(Self {
             cache,
             parameter_kinds: parameters.kinds,
@@ -1000,25 +966,6 @@ impl ProgramLibrary {
             } else if vertex == Some(vegetation_vertex) && pixel == Some(vegetation_pixel) {
                 CachedRigidShadowClass::Vegetation
             } else {
-                if let Some(directory) = std::env::var_os("DH2_EXPORT_UNSUPPORTED_SHADOWS") {
-                    let directory = Path::new(&directory);
-                    std::fs::create_dir_all(directory).map_err(|e| e.to_string())?;
-                    for stage in &variant.stages {
-                        let bytes = match &stage.bytecode {
-                            crate::render_program::StageBytecode::Absent => continue,
-                            crate::render_program::StageBytecode::Inline(bytes) => bytes.clone(),
-                            crate::render_program::StageBytecode::Cached(id) => {
-                                self.cache.stage(*id as usize)?.bytes
-                            }
-                        };
-                        let stem = String::from_utf8_lossy(name).replace(['/', '\\'], "_");
-                        std::fs::write(
-                            directory.join(format!("{stem}-{hash:08x}-{}.dxbc", stage.kind)),
-                            bytes,
-                        )
-                        .map_err(|e| e.to_string())?;
-                    }
-                }
                 return Err(format!(
                     "unsupported shadow bytecode pair for {} signature={hash:08x} VS={vertex:02x?} PS={pixel:02x?}",
                     String::from_utf8_lossy(name),

@@ -18,7 +18,7 @@ use std::sync::{Arc, Mutex, Weak};
 type Result<T> = std::result::Result<T, String>;
 
 type ListKey = (PathBuf, String, String);
-type CachedLevel = (Weak<LevelList>, Option<Arc<LevelList>>);
+type CachedLevel = Weak<LevelList>;
 
 /// Init/common descriptors belong to the catalog. A combined list normally
 /// survives only while an acquisition or publication consumer holds it.
@@ -215,7 +215,7 @@ fn load_manifest_batch(base: &Path, catalog: &Catalog, language: &str,
             }
             ordinal += 1;
         }).map_err(|error| error.to_string())?;
-        if std::env::var("DH2_DEBUG_LOAD_TIMING").as_deref() == Ok("1") {
+        if crate::env_is!("DH2_DEBUG_LOAD_TIMING", "1") {
             eprintln!("MEMORY grouped manifest index: path={} requested_ids={} full_ids={} selected_records={} retained_records={}",
                 path.display(), selection.ids.len(), selection.full_ids.len(), ordinal,
                 selection.records.values().map(Vec::len).sum::<usize>());
@@ -240,7 +240,7 @@ fn materialize_manifest(catalog: &Catalog, manifest: &str, language: &str, heade
         let combined = masks.entry(id).or_insert([0; 24]);
         for (destination, source) in combined.iter_mut().zip(mask) { *destination |= *source; }
     }
-    if std::env::var("DH2_DEBUG_LOAD_TIMING").as_deref() == Ok("1") {
+    if crate::env_is!("DH2_DEBUG_LOAD_TIMING", "1") {
         eprintln!("MEMORY manifest metadata: manifest={manifest} discovery_scans=0 requested_entries={} index_selection_ids={} index_selection_records={}",
             requested.len(), records.len(), records.values().map(Vec::len).sum::<usize>());
     }
@@ -278,7 +278,7 @@ fn materialize_manifest(catalog: &Catalog, manifest: &str, language: &str, heade
     headers.sort_unstable_by_key(|(ordinal, _)| *ordinal);
     headers.dedup_by_key(|(ordinal, _)| *ordinal);
     let headers: Vec<HeaderSelection> = headers.into_iter().map(|(_, header)| header).collect();
-    if std::env::var("DH2_DEBUG_LOAD_TIMING").as_deref() == Ok("1") {
+    if crate::env_is!("DH2_DEBUG_LOAD_TIMING", "1") {
         eprintln!("MEMORY manifest header selection: manifest={manifest} headers={} capacity={} retained_bytes={}",
             headers.len(), headers.capacity(), headers.capacity() * std::mem::size_of::<HeaderSelection>());
     }
@@ -316,8 +316,7 @@ fn acquire_source_list(base: &Path, catalog: &Catalog, name: &str, language: &st
     let mut lists = manifest_cache(catalog).sources.lock().unwrap();
     if let Some(list) = lists.get(&key) { return Ok(list.clone()); }
     let list = std::sync::Arc::new(load_source_list(base, catalog, name, language)?);
-    if matches!(name, "init" | "common")
-        || std::env::var("DH2_DEBUG_RETAIN_LEVEL_MANIFESTS").as_deref() == Ok("1") {
+    if matches!(name, "init" | "common") {
         lists.insert(key, list.clone());
     }
     Ok(list)
@@ -390,7 +389,7 @@ impl LevelList {
             catalog.release_persistent_level_resources();
         }
         let map_count = self.register_declaration_headers(catalog, 2, &[0; 24], context, persistent_heap)?;
-        if std::env::var("DH2_DEBUG_LOAD_TIMING").as_deref() == Ok("1") {
+        if crate::env_is!("DH2_DEBUG_LOAD_TIMING", "1") {
             eprintln!("MEMORY animation header registration: bootstrap={} map={map_count} persistent_heap={persistent_heap}", bootstrap);
         }
         // Store only a successfully registered map. No per-frame comparison.
@@ -660,21 +659,20 @@ pub fn acquire_level_list(base: &Path, catalog: &Catalog, map: &str, language: &
     // to its active consumers, not every map visited during this session.
     let key = (base.to_owned(), map.to_ascii_lowercase(), language.to_ascii_lowercase());
     let mut lists = manifest_cache(catalog).levels.lock().unwrap();
-    lists.retain(|_, (list, _)| list.strong_count() != 0);
-    if let Some(list) = lists.get(&key).and_then(|(list, _)| list.upgrade()) {
-        if std::env::var("DH2_DEBUG_LOAD_TIMING").as_deref() == Ok("1") {
+    lists.retain(|_, list| list.strong_count() != 0);
+    if let Some(list) = lists.get(&key).and_then(Weak::upgrade) {
+        if crate::env_is!("DH2_DEBUG_LOAD_TIMING", "1") {
             eprintln!("LOAD manifest reuse: {map} identity={:p}", std::sync::Arc::as_ptr(&list));
         }
         return Ok(list);
     }
     let list = std::sync::Arc::new(LevelList::acquire(base, catalog, map, language)?);
-    if std::env::var("DH2_DEBUG_LOAD_TIMING").as_deref() == Ok("1") {
+    if crate::env_is!("DH2_DEBUG_LOAD_TIMING", "1") {
         eprintln!("LOAD manifest acquire: {map} identity={:p} entries={}", std::sync::Arc::as_ptr(&list), list.len());
     }
-    let retained = (std::env::var("DH2_DEBUG_RETAIN_LEVEL_MANIFESTS").as_deref() == Ok("1")).then(|| list.clone());
-    lists.insert(key, (std::sync::Arc::downgrade(&list), retained));
-    if std::env::var("DH2_DEBUG_LOAD_TIMING").as_deref() == Ok("1") {
-        let bytes = lists.values().filter_map(|(list, _)| list.upgrade()).map(|list| list.logical_descriptor_bytes()).sum::<usize>();
+    lists.insert(key, std::sync::Arc::downgrade(&list));
+    if crate::env_is!("DH2_DEBUG_LOAD_TIMING", "1") {
+        let bytes = lists.values().filter_map(Weak::upgrade).map(|list| list.logical_descriptor_bytes()).sum::<usize>();
         eprintln!("MEMORY combined manifests: lists={} logical_section_bytes={bytes}", lists.len());
     }
     Ok(list)

@@ -121,20 +121,11 @@ pub(super) fn collect_particle_casters(
     cameras: Query<(&Transform, &Projection), With<Camera3d>>,
     mut output: ResMut<RuntimeSurfaceCasters>,
     mut reported: Local<bool>,
-    mut debug_frames: Local<u64>,
     world_models: Option<Res<super::world_models::WorldModels>>,
     materials: Res<ShadowMaterials>,
     frame_count: Res<bevy::diagnostic::FrameCount>,
     model_shader_data: Res<super::model_motion::ModelShaderData>,
 ) {
-    if std::env::var_os("DH2_DEBUG_PARTICLE_SHADOWS").is_some() {
-        *debug_frames += 1;
-        if *debug_frames % 300 == 0 {
-            let draws = DEBUG_PARTICLE_SHADOW_DRAWS.swap(0, std::sync::atomic::Ordering::Relaxed);
-            println!("DEBUG_PARTICLE_SHADOWS draws_per_frame={:.1} systems={}", draws as f64 / 300.0,
-                output.current.as_ref().map_or(0, |(_, c)| c.len()));
-        }
-    }
     output.current = None;
     let (frame, draws) = publication.world_meshes().map_or((frame_count.0, &[][..]), |(frame, draws)| (frame, draws));
     let result = (|| -> Result<Vec<RuntimeSurfaceCaster>, String> {
@@ -247,11 +238,6 @@ pub(super) fn collect_particle_casters(
     }
 }
 
-/// DH2_DEBUG_PARTICLE_SHADOWS=1: particle shadow draws since the last
-/// report (measurement only). DH2_DEBUG_PARTICLE_SHADOW_NO_INSTANCE_CULL=1
-/// disables the per-instance cull for A/B comparison.
-static DEBUG_PARTICLE_SHADOW_DRAWS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
-
 /// Rigid or current-palette MD6 shadows of admitted runtime surfaces. The
 /// caller uses the source model bounds and static/dynamic bucket rules.
 /// bevy_backend: one draw per particle instance where the original issues one
@@ -300,7 +286,7 @@ pub(super) fn prepare_runtime_surface_shadows<'a>(
         } else {
             render_model::transformed_aabb_clip_cull(&flat, bounds[0], bounds[1])
         };
-        if culled.culled && !debug_no_instance_cull() {
+        if culled.culled {
             continue;
         }
         let raster_model = surface.skin.as_ref().map_or(model, |skin| &skin.raster_model);
@@ -361,13 +347,7 @@ pub(super) fn prepare_runtime_surface_shadows<'a>(
         });
         }
     }
-    DEBUG_PARTICLE_SHADOW_DRAWS.fetch_add(instances.len() as u64, std::sync::atomic::Ordering::Relaxed);
     Ok(instances)
-}
-
-fn debug_no_instance_cull() -> bool {
-    static VALUE: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    *VALUE.get_or_init(|| std::env::var("DH2_DEBUG_PARTICLE_SHADOW_NO_INSTANCE_CULL").as_deref() == Ok("1"))
 }
 
 /// The cutout material of a rigid shadow program: the reference diffuse and
@@ -536,7 +516,6 @@ pub(super) struct ParallelShadowCpu {
     reset_frame: Option<u32>,
     initialized: [bool; 4],
     gather: Vec<GlobalShadowCasterScratch>,
-    gather_verified: bool,
     gather_cache: query_cache::CasterQueryCache,
     projection_cache: Vec<query_cache::ProjectionMaskCache>,
     masks: Option<ShadowInstanceMasks>,
@@ -591,7 +570,6 @@ impl Default for ParallelShadowCpu {
             initialized: [false; 4],
             gather: Vec::new(),
             gather_job_nanos: Vec::new(),
-            gather_verified: false,
             gather_cache: Default::default(),
             projection_cache: Vec::new(),
             masks: None,
@@ -1005,11 +983,6 @@ pub(super) fn publish_parallel_shadow_frame(
             },
         };
         shadow_sampling::ParallelSamplingUniform::from_owner_receiver(&receiver)?;
-        if std::env::var_os("DH2_TRACE_SHADOW_GEOMETRY").is_some() && frame.frame%300==0 {
-            eprintln!("Directional geometry frame={} fars={fars:?} view={:?} sun={direction:?} matrices={:?} counts={:?}",
-                frame.frame,frame.camera_view,receiver.world_to_shadow,
-                frame.masks.iter().map(|mask|mask.iter().filter(|&&v|v!=0).count()).collect::<Vec<_>>());
-        }
         Ok(receiver)
     })();
     match result {
@@ -1295,8 +1268,7 @@ fn prepare_shadow_layers<T: Send + std::fmt::Debug + PartialEq + 'static>(
     count: usize,
     prepare: impl Fn(usize) -> (Result<T, String>, Vec<usize>) + Sync,
 ) -> Vec<(Result<T, String>, Vec<usize>)> {
-    let parallel =
-        count > 1 && std::env::var("DH2_PARALLEL_SHADOW_PREPARATION").as_deref() != Ok("0");
+    let parallel = count > 1;
     if !parallel {
         return (0..count).map(prepare).collect();
     }
@@ -1314,15 +1286,7 @@ fn prepare_shadow_layers<T: Send + std::fmt::Debug + PartialEq + 'static>(
         }
     });
     jobs.sort_unstable_by_key(|job| job.0);
-    let results: Vec<_> = jobs.into_iter().map(|(_, result)| result).collect();
-    if std::env::var("DH2_VERIFY_SHADOW_PREPARATION").as_deref() == Ok("1") {
-        let serial: Vec<_> = (0..count).map(prepare).collect();
-        assert_eq!(
-            results, serial,
-            "parallel shadow preparation changed ordered draw inputs or texture requests"
-        );
-    }
-    results
+    jobs.into_iter().map(|(_, result)| result).collect()
 }
 
 fn commit_shadow_layers<T>(
@@ -1720,7 +1684,6 @@ pub(super) fn prepare_parallel_shadow_cpu(
     clocks: Res<game_clock_runtime::GameplayViewClock>,
     model_frame: Res<ModelCasterFrame>,
     mut cpu: ResMut<ParallelShadowCpu>,
-    mut receiver_dumped: Local<bool>,
     profile: Option<Res<frame_profile::CpuFrameProfile>>,
 ) {
     let _span = profile.as_deref().map(|p| p.measure(21));
@@ -1735,8 +1698,6 @@ pub(super) fn prepare_parallel_shadow_cpu(
             .as_ref()
             .map_or(0, |world| world.last_changed().get()),
     );
-    let cache_queries = std::env::var("DH2_CACHE_SHADOW_QUERIES").as_deref() != Ok("0");
-    let verify_queries = std::env::var("DH2_VERIFY_SHADOW_QUERY_CACHE").as_deref() == Ok("1");
     let result = (|| -> Result<ParallelCasterFrame, String> {
         let world = world
             .as_deref()
@@ -1842,25 +1803,6 @@ pub(super) fn prepare_parallel_shadow_cpu(
         } else {
             -1.0
         };
-        // A stationary original camera keeps the far computed at its last
-        // translation (FUN_140330630); this seeds that history from a capture.
-        let effective_far = std::env::var("DH2_DEBUG_ADAPTIVE_FAR").ok()
-            .and_then(|value| value.parse::<f32>().ok())
-            .filter(|_| effective_far != -1.0)
-            .unwrap_or(effective_far);
-        if std::env::var_os("DH2_TRACE_SHADOW_GEOMETRY").is_some() && frame_count.0 % 300 == 0 {
-            eprintln!(
-                "Adaptive candidate frame={} far={effective_far}",
-                frame_count.0
-            );
-        }
-        // The selected preparation's projections and coarse depth, for
-        // comparison with an original capture's 64x64 grid.
-        if let Some(path) = std::env::var_os("DH2_DEBUG_ADAPTIVE_DUMP").filter(|_| frame_count.0 % 300 == 0) {
-            let mut report = String::new();
-            super::shadow_diagnostics::append_adaptive_input(&mut report, &cpu);
-            std::fs::write(path, report).map_err(|error| error.to_string())?;
-        }
         let reset_frame = *cpu.reset_frame.get_or_insert(frame_count.0);
         let far_input = render_shadow::CascadeFarInput {
             parsed_authored_fars: Some(owner.cascade_fars),
@@ -1964,40 +1906,6 @@ pub(super) fn prepare_parallel_shadow_cpu(
             &mut depth_projection,
         )?;
         drop(receiver_span);
-        // Optional numerical replay evidence; no framebuffer or image capture.
-        if !*receiver_dumped && frame_count.0 >= 300 {
-            if let Some(path) = std::env::var_os("DH2_SHADOW_RECEIVER_DUMP") {
-                let mut bytes = b"DHR2".to_vec();
-                bytes.extend_from_slice(&(dynamic_bounds.len() as u32).to_le_bytes());
-                for value in ordinary
-                    .render_rows
-                    .iter()
-                    .flatten()
-                    .chain(ordinary.camera_point.iter())
-                    .chain(ray.iter())
-                    .chain(
-                        [
-                            cpu.prepared.receiver_maximum_distance(count)?,
-                            ordinary.maximum_depth,
-                        ]
-                        .iter(),
-                    )
-                    .chain(tome::global_bounds(&world.bytes)?.iter().flatten())
-                    .chain(dynamic_bounds.iter().flatten().flatten())
-                    .chain(depth.iter())
-                    .chain([receiver.distance, receiver.cutoff].iter())
-                    .chain(receiver.bounds.iter())
-                    .chain(depth_projection.receiver_rows.iter().flatten())
-                {
-                    bytes.extend_from_slice(&value.to_le_bytes());
-                }
-                for value in depth_projection.mask.iter() {
-                    bytes.extend_from_slice(&value.to_le_bytes());
-                }
-                std::fs::write(path, bytes).map_err(|error| error.to_string())?;
-                *receiver_dumped = true;
-            }
-        }
         if cpu.masks.is_none() {
             cpu.masks = Some(ShadowInstanceMasks::new(
                 scene.world.visibility.len(),
@@ -2058,19 +1966,13 @@ pub(super) fn prepare_parallel_shadow_cpu(
                 job: 0,
                 jobs: 8,
             };
-            let key = cache_queries.then(|| {
-                query_cache::CasterQueryKey::new(
-                    common_input,
-                    source_versions,
-                    &caster_world.0 as *const _ as usize,
-                    &active,
-                )
-            });
-            let cached = key.as_ref().and_then(|key| cpu.gather_cache.get(key));
-            let force_fresh_query = verify_queries
-                || (!cpu.gather_verified
-                    && std::env::var_os("DH2_VERIFY_PARALLEL_CASTER_JOBS").is_some());
-            if let Some(cached) = cached.as_ref().filter(|_| !force_fresh_query) {
+            let key = query_cache::CasterQueryKey::new(
+                common_input,
+                source_versions,
+                &caster_world.0 as *const _ as usize,
+                &active,
+            );
+            if let Some(cached) = cpu.gather_cache.get(&key) {
                 for hits in cached.iter() {
                     cpu.masks
                         .as_mut()
@@ -2082,9 +1984,7 @@ pub(super) fn prepare_parallel_shadow_cpu(
                 // The waiting thread runs last frame's slowest job itself
                 // (no dispatch delay); the rest go to the workers. Hits are
                 // merged in job order, so the result does not depend on this.
-                let caller_job = (std::env::var_os("DH2_DEBUG_LEGACY_GATHER_CALLER").is_none())
-                    .then(|| cpu.gather_job_nanos.iter().enumerate().max_by_key(|(_, nanos)| **nanos).map(|(job, _)| job))
-                    .flatten();
+                let caller_job = cpu.gather_job_nanos.iter().enumerate().max_by_key(|(_, nanos)| **nanos).map(|(job, _)| job);
                 let mut gathered = bevy::tasks::ComputeTaskPool::get().scope_with_executor(crate::platform::worker_topology::scope_ticks_pool(), None, |scope| {
                     for (job, scratch) in cpu.gather.iter_mut().enumerate() {
                         let caster_tome = &caster_world.0;
@@ -2119,32 +2019,6 @@ pub(super) fn prepare_parallel_shadow_cpu(
                 cpu.gather_job_nanos = gathered.iter().map(|(_, nanos)| *nanos).collect();
                 let mut gathered: Vec<_> = gathered.into_iter().map(|(result, _)| result).collect();
                 gathered.sort_by_key(|(job, _)| *job);
-                if !cpu.gather_verified
-                    && std::env::var_os("DH2_VERIFY_PARALLEL_CASTER_JOBS").is_some()
-                {
-                    let mut serial = GlobalShadowCasterScratch::new(
-                        caster_world.0.object_count(),
-                        active.len(),
-                    );
-                    for (job, result) in &gathered {
-                        let expected = serial.gather(
-                            &caster_world.0,
-                            &GlobalShadowCasterInput {
-                                job: *job as u32,
-                                ..common_input
-                            },
-                        )?;
-                        if result.as_ref().map_err(Clone::clone)?.as_slice() != expected {
-                            return Err(format!(
-                                "parallel caster job {job} differs from serial gather"
-                            ));
-                        }
-                    }
-                    cpu.gather_verified = true;
-                    eprintln!(
-                        "Parallel caster jobs verified: all eight index/mask lists match serial execution"
-                    );
-                }
                 let merge_started = job_times_enabled().then(std::time::Instant::now);
                 let mut physical_results = Vec::with_capacity(gathered.len());
                 // Logical-to-physical cascade bits for every logical mask the
@@ -2152,9 +2026,7 @@ pub(super) fn prepare_parallel_shadow_cpu(
                 let remap = |logical: u32| active.iter().enumerate().fold(0, |mask, (index, &physical)| {
                     mask | if logical & (1u32 << index) != 0 { 1u32 << physical } else { 0 }
                 });
-                let table: Vec<u32> = if active.len() <= 8
-                    && std::env::var_os("DH2_DEBUG_LEGACY_CASCADE_REMAP").is_none()
-                {
+                let table: Vec<u32> = if active.len() <= 8 {
                     (0..1u32 << active.len()).map(remap).collect()
                 } else {
                     Vec::new()
@@ -2174,27 +2046,9 @@ pub(super) fn prepare_parallel_shadow_cpu(
                     physical_results.push(hits);
                 }
                 if let Some(started) = merge_started { record_job_time("gather_merge", 0, started); }
-                if let Some(cached) = &cached {
-                    assert_eq!(
-                        cached.as_ref(),
-                        &physical_results,
-                        "cached caster query differs from reference eight-job gather"
-                    );
-                }
-                if let Some(key) = key {
-                    cpu.gather_cache.store(key, Arc::new(physical_results));
-                }
+                cpu.gather_cache.store(key, Arc::new(physical_results));
             }
             drop(gather_span);
-            if cache_queries
-                && std::env::var_os("DH2_TRACE_SHADOW_QUERY_CACHE").is_some()
-                && frame_count.0 % 300 == 0
-            {
-                eprintln!(
-                    "CASTER_QUERY_CACHE hits={} misses={}",
-                    cpu.gather_cache.hits, cpu.gather_cache.misses
-                );
-            }
             cpu.masks.as_mut().unwrap().suppress_parents(
                 scene
                     .world
@@ -2214,26 +2068,17 @@ pub(super) fn prepare_parallel_shadow_cpu(
                 let cascade = &cpu.prepared.cascades[layer];
                 let clip = cascade.clip;
                 let margin = cascade.depth_offset;
-                let broad = if cache_queries {
-                    let ParallelShadowCpu {
-                        world_query,
-                        projection_cache,
-                        ..
-                    } = &mut *cpu;
-                    projection_cache[layer].query(clip, margin, verify_queries, || {
-                        world_query
-                            .as_ref()
-                            .unwrap()
-                            .query_projection(&clip, margin)
-                    })
-                } else {
-                    Arc::new(
-                        cpu.world_query
-                            .as_ref()
-                            .unwrap()
-                            .query_projection(&clip, margin),
-                    )
-                };
+                let ParallelShadowCpu {
+                    world_query,
+                    projection_cache,
+                    ..
+                } = &mut *cpu;
+                let broad = projection_cache[layer].query(clip, margin, false, || {
+                    world_query
+                        .as_ref()
+                        .unwrap()
+                        .query_projection(&clip, margin)
+                });
                 cpu.masks
                     .as_mut()
                     .unwrap()
@@ -2241,22 +2086,6 @@ pub(super) fn prepare_parallel_shadow_cpu(
             }
         }
         drop(broad_span);
-        if cache_queries
-            && std::env::var_os("DH2_TRACE_SHADOW_QUERY_CACHE").is_some()
-            && frame_count.0 % 300 == 0
-        {
-            eprintln!(
-                "WORLD_PROJECTION_CACHE hits={} misses={}",
-                cpu.projection_cache
-                    .iter()
-                    .map(|cache| cache.hits)
-                    .sum::<u64>(),
-                cpu.projection_cache
-                    .iter()
-                    .map(|cache| cache.misses)
-                    .sum::<u64>()
-            );
-        }
         let slice_plans: Vec<_> = (0..count)
             .map(|layer| {
                 render_shadow::parallel_shadow_slice_plan(
@@ -2340,7 +2169,7 @@ pub(super) fn prepare_parallel_shadow_cpu(
 /// imbalance between jobs that run in one scope.
 fn job_times_enabled() -> bool {
     static ENABLED: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    *ENABLED.get_or_init(|| std::env::var("DH2_DEBUG_JOB_TIMES").as_deref() == Ok("1"))
+    *ENABLED.get_or_init(|| crate::env_is!("DH2_DEBUG_JOB_TIMES", "1"))
 }
 fn record_job_time(kind: &'static str, index: usize, started: std::time::Instant) {
     static TIMES: std::sync::Mutex<Option<hashbrown::HashMap<(&'static str, usize), (u64, u64)>>> = std::sync::Mutex::new(None);

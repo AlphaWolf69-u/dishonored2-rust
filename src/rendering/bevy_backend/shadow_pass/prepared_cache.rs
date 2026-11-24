@@ -128,10 +128,10 @@ impl PreparedRecordCache {
     ) -> bool {
         // The per-mesh allocator lookups are the costly test; a moving camera
         // changes the uniforms every frame, so test those first.
-        let reason = if self.ring != ring || self.stride != stride || self.depth_32_bits != depth_32_bits {
-            Some(1)
+        let missed = if self.ring != ring || self.stride != stride || self.depth_32_bits != depth_32_bits {
+            true
         } else if self.uniforms != uniforms {
-            Some(2)
+            true
         } else if self.layers.len() != layers.len()
             || !self.layers.iter().zip(layers).all(|(a, b)| {
                 a.instances.len() == b.instances.len()
@@ -141,30 +141,18 @@ impl PreparedRecordCache {
                         .all(|(a, b)| same_descriptor(a, b))
             })
         {
-            Some(3)
+            true
         } else if self.geometry_epoch != geometry_epoch
             && !self.meshes.iter().all(|(id, slices)| {
                 meshes.get(*id).is_some() && mesh_slices(allocator, id) == *slices
             })
         {
-            Some(0)
+            true
         } else {
-            None
+            false
         };
         self.geometry_epoch = geometry_epoch;
-        if let Some(reason) = reason {
-            // Diagnostic: DH2_TRACE_SHADOW_CACHE=1 counts which test missed.
-            if std::env::var_os("DH2_TRACE_SHADOW_CACHE").is_some() {
-                static MISSES: [std::sync::atomic::AtomicU64; 4] =
-                    [const { std::sync::atomic::AtomicU64::new(0) }; 4];
-                let count = MISSES[reason].fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-                if count % 300 == 0 {
-                    eprintln!(
-                        "DH2_SHADOW_CACHE miss [geometry epoch, ring, uniforms, descriptors] = {:?}",
-                        MISSES.each_ref().map(|value| value.load(std::sync::atomic::Ordering::Relaxed))
-                    );
-                }
-            }
+        if missed {
             return false;
         }
         if self.resource_epoch != resource_epoch {
@@ -248,24 +236,3 @@ fn same_descriptor(a: &ShadowInstance, b: &ShadowInstance) -> bool {
         _ => false,
     }
 }
-
-pub(super) fn verify_records(a: &[PreparedShadowRecord], b: &[PreparedShadowRecord]) {
-    assert_eq!(a.len(), b.len(), "prepared shadow record count changed");
-    for (a, b) in a.iter().zip(b) {
-        assert!(
-            a.layer == b.layer
-                && a.scissor == b.scissor
-                && a.pipeline == b.pipeline
-                && a.uniform_offset == b.uniform_offset
-                && a.instances == b.instances
-                && a.allocation.vertex.id() == b.allocation.vertex.id()
-                && a.allocation.base_vertex == b.allocation.base_vertex
-                && a.allocation.index.id() == b.allocation.index.id()
-                && a.allocation.indices == b.allocation.indices
-                && a.allocation.index_format == b.allocation.index_format
-                && a.resources.as_ref().map(|v| v.id()) == b.resources.as_ref().map(|v| v.id()),
-            "retained shadow descriptor differs from fresh preparation"
-        );
-    }
-}
-

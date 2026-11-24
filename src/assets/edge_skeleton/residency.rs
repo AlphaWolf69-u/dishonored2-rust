@@ -9,9 +9,7 @@ struct Entry { state: Mutex<State>, ready: Condvar }
 #[derive(Default)]
 pub(crate) struct Registry(Mutex<HashMap<Arc<str>, Arc<Entry>>>);
 static TRACE: OnceLock<bool> = OnceLock::new();
-static SEPARATE: OnceLock<bool> = OnceLock::new();
-fn tracing() -> bool { *TRACE.get_or_init(|| std::env::var_os("DH2_DEBUG_SKELETON_ACQUISITION").is_some_and(|v| v == "1") || std::env::var_os("DH2_DEBUG_RIG_ACQUISITION").is_some_and(|v| v == "1") || std::env::var_os("DH2_DEBUG_LOAD_TIMING").is_some_and(|v| v == "1")) }
-fn separate() -> bool { *SEPARATE.get_or_init(|| std::env::var_os("DH2_DEBUG_SEPARATE_SKELETON_RESOURCES").is_some_and(|v| v == "1")) }
+fn tracing() -> bool { *TRACE.get_or_init(|| std::env::var_os("DH2_DEBUG_LOAD_TIMING").is_some_and(|v| v == "1")) }
 
 impl Drop for Registry {
     fn drop(&mut self) {
@@ -116,9 +114,9 @@ pub(crate) fn acquire(catalog: &Catalog, path: &str) -> Result<Arc<EdgeSkeleton>
         path.make_ascii_lowercase();
         Cow::Owned(path)
     };
-    if catalog.has_overlays() || separate() {
+    if catalog.has_overlays() {
         let skeleton = wrap(load(catalog, &normalized)?);
-        report(&normalized, if catalog.has_overlays() { "overlay" } else { "separate" }, cycles, &skeleton);
+        report(&normalized, "overlay", cycles, &skeleton);
         return Ok(skeleton);
     }
     let registry = catalog.skeleton_resources.get_or_init(Default::default);

@@ -336,7 +336,7 @@ pub(super) fn install(
             .filter(|name| !name.is_empty())
             .map(str::to_owned)
             .collect(),
-        debug_sequence_active: std::env::var_os("DH2_DEBUG_LEVEL_SEQUENCE").is_some(),
+        debug_sequence_active: crate::env_present!("DH2_DEBUG_LEVEL_SEQUENCE"),
         played_seconds: 0.0,
         last_loading_update: std::time::Instant::now(),
         max_loading_gap: std::time::Duration::ZERO,
@@ -492,7 +492,7 @@ fn acquire(world: &mut World) {
     let gap = now - state.last_loading_update;
     if gap > state.max_loading_gap {
         state.max_loading_gap = gap;
-        if std::env::var("DH2_DEBUG_LOAD_TIMING").as_deref() == Ok("1") {
+        if crate::env_is!("DH2_DEBUG_LOAD_TIMING", "1") {
             eprintln!("LOAD window gap: {:.3} ms frame={} movie={} worker={} published={} gpu_phase={}",
                 gap.as_secs_f64()*1000., state.frames, state.movie_visible, state.result.is_some(), state.published,
                 state.gpu.0.load(std::sync::atomic::Ordering::Acquire));
@@ -653,7 +653,7 @@ fn acquire(world: &mut World) {
             return;
         }
         if !player_pending { crate::loading::complete("initial player resources"); }
-        else if std::env::var("DH2_DEBUG_LOAD_TIMING").as_deref() == Ok("1") {
+        else if crate::env_is!("DH2_DEBUG_LOAD_TIMING", "1") {
             eprintln!("LOAD player startup pending: actions[{}] equipment={} admission[{}]",
                 world.get_resource::<super::player_actions::PlayerActions>().map_or(String::new(), |a| a.debug_startup_pending()),
                 super::runtime_materials::equipment_admission::startup_pending(world),
@@ -695,7 +695,7 @@ fn acquire(world: &mut World) {
     if state.published {
         let pending = crate::loading::pending();
         if pending != state.pending {
-            if std::env::var("DH2_DEBUG_LOAD_TIMING").as_deref() == Ok("1") {
+            if crate::env_is!("DH2_DEBUG_LOAD_TIMING", "1") {
                 eprintln!("LOAD waiting: {pending:?}");
             }
             state.pending = pending;
@@ -885,7 +885,7 @@ fn acquire(world: &mut World) {
                     fail_initial_images(world, &error);
                 }
                 state.published = true;
-                if std::env::var("DH2_DEBUG_LOAD_TIMING").as_deref() == Ok("1") {
+                if crate::env_is!("DH2_DEBUG_LOAD_TIMING", "1") {
                     let windows: Vec<_> = world
                         .query_filtered::<Entity, With<Window>>()
                         .iter(world)
@@ -952,10 +952,9 @@ pub(super) fn limit_loading_uploads(world: &mut World) {
 }
 
 pub(super) fn initial_image_batch_bytes(world: &World) -> Option<usize> {
-    (!std::env::var_os("DH2_DEBUG_STAGE_ALL_BASE_IMAGES").is_some_and(|v| v == "1"))
-        .then(|| world.resource::<bevy::render::render_asset::RenderAssetBytesPerFrame>().max_bytes
-            .filter(|bytes| *bytes != 0)
-            .unwrap_or((super::texture_streaming::TEXTURE_UPLOAD_BUDGET_KB * 1024.) as usize))
+    Some(world.resource::<bevy::render::render_asset::RenderAssetBytesPerFrame>().max_bytes
+        .filter(|bytes| *bytes != 0)
+        .unwrap_or((super::texture_streaming::TEXTURE_UPLOAD_BUDGET_KB * 1024.) as usize))
 }
 
 fn finish_loading(
@@ -978,7 +977,7 @@ fn finish_loading(
         for mut cursor in &mut cursors {
             cursor.visible = false;
             cursor.grab_mode = bevy::window::CursorGrabMode::Locked;
-            if std::env::var("DH2_DEBUG_LOAD_TIMING").as_deref() == Ok("1") {
+            if crate::env_is!("DH2_DEBUG_LOAD_TIMING", "1") {
                 eprintln!("LOAD cursor handoff: visible={} grab={:?}", cursor.visible, cursor.grab_mode);
             }
         }
@@ -990,7 +989,7 @@ fn finish_loading(
         state.movie = None;
         frame.0 = None;
         super::load_timing::mark("loading presentation closed");
-        if std::env::var("DH2_DEBUG_LOAD_TIMING").as_deref() == Ok("1") {
+        if crate::env_is!("DH2_DEBUG_LOAD_TIMING", "1") {
             eprintln!("LOAD window update maximum gap: {:.3} ms; movie visible {:.3} ms; restored upload budget {:?}", state.max_loading_gap.as_secs_f64()*1000., state.movie_max_gap.as_secs_f64()*1000., uploads.max_bytes);
         }
     }
@@ -1035,7 +1034,7 @@ pub(super) fn install_scene_image_requests(app: &mut App) {
 /// resource present, but release the completed phase's old world ID list.
 pub(super) fn retire_scene_image_requests(world: &mut World) {
     let Some(mut request) = world.get_resource_mut::<SceneImageRequests>() else { return };
-    if std::env::var("DH2_DEBUG_LOAD_TIMING").as_deref() == Ok("1") {
+    if crate::env_is!("DH2_DEBUG_LOAD_TIMING", "1") {
         eprintln!("MEMORY loading image IDs retired: phase={} generation={} records={} capacity_bytes={} owners={}",
             request.phase, request.generation, request.images.len(),
             request.images.capacity() * std::mem::size_of::<bevy::asset::AssetId<Image>>(),
@@ -1186,7 +1185,7 @@ fn gpu_ready(
         mailbox.0.lock().unwrap().pending.len(),
     );
     if *last != Some(counts) {
-        if std::env::var("DH2_DEBUG_LOAD_TIMING").as_deref() == Ok("1") {
+        if crate::env_is!("DH2_DEBUG_LOAD_TIMING", "1") {
             eprintln!(
                 "LOAD GPU waiting: {} pipelines, {} image uploads",
                 counts.0, counts.1
@@ -1197,7 +1196,7 @@ fn gpu_ready(
     if counts != (0, 0) {
         return;
     }
-    if std::env::var("DH2_DEBUG_LOAD_TIMING").as_deref() == Ok("1") {
+    if crate::env_is!("DH2_DEBUG_LOAD_TIMING", "1") {
         eprintln!("LOAD pipeline inventory: {}", pipelines.pipelines().count());
     }
     state.0.store(2, Ordering::Release);
@@ -1251,9 +1250,9 @@ fn loading_input(
         && (matches!(
             std::env::var("DH2_DEBUG_CONTINUE_LOADING").as_deref(),
             Ok("1" | "mouse")
-        ) || std::env::var_os("DH2_BENCHMARK_SECONDS").is_some())
+        ) || crate::env_present!("DH2_BENCHMARK_SECONDS"))
     {
-        if std::env::var("DH2_DEBUG_CONTINUE_LOADING").as_deref() == Ok("mouse") {
+        if crate::env_is!("DH2_DEBUG_CONTINUE_LOADING", "mouse") {
             pause.loading_button(true, 0);
             pause.loading_button(false, 0);
         } else {

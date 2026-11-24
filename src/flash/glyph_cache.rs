@@ -130,9 +130,6 @@ pub struct GlyphCache {
 impl GlyphCache {
     pub fn new(caching: FontCaching) -> GlyphCache {
         let (w, h) = caching.page;
-        if std::env::var_os("DH2_TRACE_FONT_RESOURCES").is_some() {
-            eprintln!("Font glyph page: {w}x{h} coverage_bytes={} former_rgba_bytes={}", w as u64 * h as u64, w as u64 * h as u64 * 4);
-        }
         GlyphCache {
             caching,
             page: Arc::new(Page { id: NEXT_ID.fetch_add(1, std::sync::atomic::Ordering::Relaxed), width: w, height: h, coverage: vec![0; (w * h) as usize], version: 0, dirty_base: 0, dirty: [0; 4] }),

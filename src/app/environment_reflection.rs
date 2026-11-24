@@ -87,7 +87,6 @@ pub(super) fn load(
     }
     let mut data = Vec::new();
     let mut growths = 0usize;
-    let copy = std::env::var("DH2_DEBUG_COPY_LAYERED_STAGING").as_deref() == Ok("1");
     let mut spec = None;
     let mut cube_indices = Vec::<u32>::with_capacity(count);
     if let Some(probes) = probes {
@@ -109,7 +108,7 @@ pub(super) fn load(
                 if previous != info {
                     return Err(format!("reflection cube descriptors disagree: {path}"));
                 }
-            } else if !copy {
+            } else {
                 let one_cube: usize = ranges.iter().map(|range| range.len()).sum();
                 let total = one_cube.checked_mul(count).ok_or("reflection array size overflow")?;
                 data.try_reserve_exact(total).map_err(|error| format!("reflection array allocation: {error}"))?;
@@ -118,36 +117,22 @@ pub(super) fn load(
             spec = Some(info);
             cube_indices.push(cube_indices.len().try_into().map_err(|_| "too many reflection cubes")?);
             let start = data.len();
-            if copy {
-                let cube = texture::compressed_inline_cube(&bytes).map_err(|e| format!("{path}: {e}"))?;
-                // Bevy consumes layer-major; installed records are mip-major.
-                for face in 0..6 {
-                    let mut offset = 0;
-                    for level in 0..info.mip_count {
-                        let width = (info.width >> level).max(1);
-                        let size = info.format.mip_bytes(width, width);
-                        append(&mut data, &cube.payload[offset + face * size..offset + (face + 1) * size], &mut growths);
-                        offset += 6 * size;
-                    }
-                }
-            } else {
-                for face in 0..6usize {
-                    for level in 0..info.mip_count as usize {
-                        append(&mut data, &bytes[ranges[level * 6 + face].clone()], &mut growths);
-                    }
+            for face in 0..6usize {
+                for level in 0..info.mip_count as usize {
+                    append(&mut data, &bytes[ranges[level * 6 + face].clone()], &mut growths);
                 }
             }
-            if std::env::var("DH2_DEBUG_LOAD_TIMING").as_deref() == Ok("1") {
+            if crate::env_is!("DH2_DEBUG_LOAD_TIMING", "1") {
                 let mut crc = flate2::Crc::new();
                 crc.update(&data[start..]);
-                eprintln!("MEMORY reflection preparation: path={path} copy={copy} extent={}x{} mips={} format={:?} payload_bytes={} full_payload_allocations={} signature={:08x}",
-                    info.width, info.height, info.mip_count, info.format, data.len()-start, usize::from(copy), crc.sum());
+                eprintln!("MEMORY reflection preparation: path={path} copy=false extent={}x{} mips={} format={:?} payload_bytes={} full_payload_allocations=0 signature={:08x}",
+                    info.width, info.height, info.mip_count, info.format, data.len()-start, crc.sum());
             }
             words.extend(crate::rendering::environment_reflection::probe_words(probe));
         }
     }
-    if std::env::var("DH2_DEBUG_LOAD_TIMING").as_deref() == Ok("1") {
-        eprintln!("MEMORY reflection array: copy={copy} probes={count} payload_bytes={} capacity={} growths={growths}", data.len(), data.capacity());
+    if crate::env_is!("DH2_DEBUG_LOAD_TIMING", "1") {
+        eprintln!("MEMORY reflection array: copy=false probes={count} payload_bytes={} capacity={} growths={growths}", data.len(), data.capacity());
     }
     let (width, mips) = spec.map_or((4, 1), |s| (s.width, s.mip_count));
     if count == 0 {

@@ -128,35 +128,17 @@ impl Propagation {
     }
 
     pub fn load(catalog: &super::archive::Catalog, path: &str) -> Result<Option<Self>, String> {
-        let trace = std::env::var_os("DH2_DEBUG_ACOUSTIC_STAGING").is_some_and(|v| v == "1");
-        let buffered = std::env::var_os("DH2_DEBUG_BUFFER_ACOUSTICS").is_some_and(|v| v == "1");
         // The archive reader allocates a 64 KiB buffer. Small members are
         // cheaper to borrow whole, including menu and Void acoustic files.
-        if !buffered && catalog.resource_size(path).is_some_and(|bytes| bytes > 2 * 65_536) {
+        if catalog.resource_size(path).is_some_and(|bytes| bytes > 2 * 65_536) {
             return catalog.with_stream(path, |reader, size| {
                 let mut input = Input { source: Source::Stream { reader, scratch: Vec::new() }, remaining: size };
-                let graph = Self::read(&mut input).map_err(|error| error.to_string())?;
-                if trace {
-                    let Source::Stream { scratch, .. } = &input.source else { unreachable!() };
-                    graph.report_staging(path, size, 65_536 + scratch.capacity(), true);
-                }
-                Ok(graph)
+                Self::read(&mut input).map_err(|error| error.to_string())
             });
         }
         let Some(bytes) = catalog.read(path).map_err(|error| error.to_string())? else { return Ok(None) };
         let graph = Self::parse(&bytes).map_err(|error| error.to_string())?;
-        if trace { graph.report_staging(path, bytes.len(), bytes.capacity(), false); }
         Ok(Some(graph))
-    }
-
-    fn report_staging(&self, path: &str, member_bytes: usize, staging_bytes: usize, streamed: bool) {
-        let mut digest = blake3::Hasher::new();
-        for zone in &self.zones { digest.update(format!("{zone:?}").as_bytes()); }
-        for portal in &self.portals { digest.update(format!("{portal:?}").as_bytes()); }
-        digest.update(&self.routes.zone_count.to_le_bytes());
-        digest.update(&self.routes.bytes);
-        eprintln!("ACOUSTIC_STAGING path={path} streamed={streamed} member_bytes={member_bytes} staging_bytes={staging_bytes} route_bytes={} signature={}",
-            self.routes.bytes.len(), digest.finalize());
     }
 
     /// Measure only route lookup and reading its records over the real zones.

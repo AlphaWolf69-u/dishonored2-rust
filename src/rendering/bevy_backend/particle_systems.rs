@@ -227,18 +227,10 @@ impl ParticleSystems {
         // Systems are independent (each reads the shared world snapshot and
         // writes only itself), so they are simulated on several workers.
         // Errors are reported in slot order, as the serial loop did.
-        // DH2_SERIAL_PARTICLE_SIMULATION=1 keeps one worker (measurement).
-        static SERIAL: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
         let mut systems: Vec<&mut ParticleSystem> = self.slots.iter_mut().flatten().collect();
         let pool = bevy::tasks::ComputeTaskPool::get();
-        let workers = if *SERIAL.get_or_init(|| {
-            std::env::var("DH2_SERIAL_PARTICLE_SIMULATION").as_deref() == Ok("1")
-        }) {
-            1
-        } else {
-            // This thread also runs scope tasks while it waits.
-            (pool.thread_num() + 1).min(systems.len().div_ceil(4)).max(1)
-        };
+        // This thread also runs scope tasks while it waits.
+        let workers = (pool.thread_num() + 1).min(systems.len().div_ceil(4)).max(1);
         while self.workers.len() < workers {
             self.workers.push((
                 crate::gameplay::world_point_query::WorldPointQuery::new(u32::MAX)?,

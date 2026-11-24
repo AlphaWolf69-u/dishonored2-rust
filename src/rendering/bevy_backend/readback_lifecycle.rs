@@ -5,7 +5,7 @@ use std::{
 };
 const LIMIT: usize = 64;
 static ENABLED: LazyLock<bool> =
-    LazyLock::new(|| std::env::var("DH2_DEBUG_READBACK_LIFETIME").as_deref() == Ok("1"));
+    LazyLock::new(|| crate::env_is!("DH2_DEBUG_READBACK_LIFETIME", "1"));
 static STATE: Mutex<Trace> = Mutex::new(Trace {
     entries: Vec::new(),
     counts: [Counts::ZERO; 2],

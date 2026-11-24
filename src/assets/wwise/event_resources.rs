@@ -8,12 +8,11 @@ use super::SoundEventDeclaration;
 
 pub fn acquire_with(catalog: &Catalog, name: &str,
     mut read: impl FnMut(&str) -> Result<Option<String>, String>) -> Result<Arc<SoundEventDeclaration>, String> {
-    let trace = std::env::var("DH2_DEBUG_LOAD_TIMING").as_deref() == Ok("1");
+    let trace = crate::env_is!("DH2_DEBUG_LOAD_TIMING", "1");
     let acquisition_start = if trace { crate::loading::thread_cycles() } else { None };
     let name = name.replace('\\', "/").to_ascii_lowercase();
     let path = format!("generated/decls/soundevent/{name}.decl");
-    let shared = !catalog.has_overlays()
-        && std::env::var("DH2_DEBUG_SEPARATE_SOUND_EVENTS").as_deref() != Ok("1");
+    let shared = !catalog.has_overlays();
     let mut decoded = false;
     let mut cycles = 0;
     let mut load = |_| {

@@ -43,13 +43,12 @@ const MANAGER: &str =
     "generated/decls/difficultymanager/difficulty/difficultysettings.difficultymanager.decl";
 fn shared(catalog: &Catalog) -> bool {
     !catalog.has_overlays()
-        && std::env::var("DH2_DEBUG_SEPARATE_DIFFICULTY_RESOURCES").as_deref() != Ok("1")
 }
 pub(crate) fn acquire_manager(
     catalog: &Catalog,
     parse: impl FnOnce(u8) -> Result<Definition, String>,
 ) -> Result<Arc<Definition>, String> {
-    let trace = std::env::var("DH2_DEBUG_LOAD_TIMING").as_deref() == Ok("1");
+    let trace = crate::env_is!("DH2_DEBUG_LOAD_TIMING", "1");
     let mut decoded = false;
     let load = |marker| {
         decoded = true;
@@ -91,7 +90,7 @@ pub(crate) fn acquire_preset(
         .lock()
         .map_err(|_| "difficulty preset registry is poisoned")?
         .acquire_with_sharing(&path, marker, shared(catalog), load);
-    if std::env::var("DH2_DEBUG_LOAD_TIMING").as_deref() == Ok("1") {
+    if crate::env_is!("DH2_DEBUG_LOAD_TIMING", "1") {
         eprintln!(
             "DIFFICULTY_PRESET_ACQUIRE path={path} decoded={decoded} success={}",
             value.is_ok()

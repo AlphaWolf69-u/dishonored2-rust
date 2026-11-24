@@ -303,7 +303,7 @@ pub(super) fn colour_sources(
     let root = parameters.acquire(library, bytes, main)?;
     let world = colour_source(library, bytes, main, reference, state, 2, &mut parameters);
     let model = colour_source(library, bytes, main, reference, state, 0, &mut parameters);
-    if std::env::var("DH2_DEBUG_LOAD_TIMING").as_deref() == Ok("1") {
+    if crate::env_is!("DH2_DEBUG_LOAD_TIMING", "1") {
         eprintln!("MEMORY water unused preparation: path={path} declaration_bytes={} main_name_bytes={} option_bytes={}",
             bytes.len(), main.len(), parameter_bytes(std::slice::from_ref(reference)));
     }
@@ -318,20 +318,18 @@ impl<'a> ParameterCache<'a> {
     fn new(material: &'a str) -> Self { Self { material, scopes: Default::default() } }
     fn acquire(&mut self, library: &mut shader_cache::ProgramLibrary, bytes: &[u8], main: &str)
         -> Result<ColourParameters, String> {
-        static SEPARATE: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-        let separate = *SEPARATE.get_or_init(|| std::env::var("DH2_DEBUG_SEPARATE_WATER_PARAMETERS").as_deref() == Ok("1"));
         let key = main.to_ascii_lowercase();
-        let existing = if separate { None } else { self.scopes.get(&key).cloned() };
+        let existing = self.scopes.get(&key).cloned();
         let reused = existing.is_some();
         let scopes = if let Some(scopes) = existing { scopes }
             else { colour_parameters(library, bytes, main)? };
-        if std::env::var("DH2_DEBUG_LOAD_TIMING").as_deref() == Ok("1") {
+        if crate::env_is!("DH2_DEBUG_LOAD_TIMING", "1") {
             let mut crc = flate2::Crc::new();
             crc.update(format!("{scopes:?}").as_bytes());
             eprintln!("MEMORY water parameter scopes: material={} program={key} reused={reused} bytes={} signature={:08x}",
                 self.material, parameter_bytes(scopes.as_slice()), crc.sum());
         }
-        if !separate && !reused { self.scopes.insert(key, scopes.clone()); }
+        if !reused { self.scopes.insert(key, scopes.clone()); }
         Ok(scopes)
     }
 }

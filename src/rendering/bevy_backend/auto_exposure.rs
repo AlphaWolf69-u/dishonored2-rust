@@ -92,11 +92,7 @@ struct GpuView {
     settings: UniformBuffer<ExposureParameters>,
     histogram: Buffer,
     state: Buffer,
-    tick: u64,
-    start: std::time::Instant,
 }
-#[derive(Resource, Default)]
-struct TraceCopies(Vec<(Buffer, u64, f64, std::path::PathBuf)>);
 
 pub(super) fn release_level(world: &mut World) {
     world.resource_mut::<Views>().0.clear();
@@ -134,9 +130,7 @@ impl Plugin for ExposurePlugin {
             .insert_resource(ShaderHandle(shader))
             .init_resource::<Views>()
             .init_resource::<LuminanceViews>()
-            .init_resource::<TraceCopies>()
             .add_systems(RenderStartup, initialize)
-            .add_systems(Render, map_trace.in_set(RenderSystems::Cleanup))
             .add_systems(Render, retire_views.in_set(RenderSystems::PrepareResources))
             .add_systems(
                 Core3d,
@@ -222,7 +216,6 @@ fn expose(
     pyramid_programs: Res<LuminancePipelines>,
     mut pyramids: ResMut<LuminanceViews>,
     buffers: Res<RenderAssets<GpuShaderBuffer>>,
-    mut copies: ResMut<TraceCopies>,
     mut context: RenderContext,
 ) {
     let entity = view.entity();
@@ -271,8 +264,6 @@ fn expose(
                     .collect::<Vec<_>>(),
                 usage: BufferUsages::STORAGE | BufferUsages::COPY_SRC,
             }),
-            tick: 0,
-            start: std::time::Instant::now(),
         }
     });
     gpu.settings.set(*settings);
@@ -337,51 +328,6 @@ fn expose(
         pass.dispatch_workgroups(width.div_ceil(16), height.div_ceil(16), 1);
         pass.set_pipeline(adapt);
         pass.dispatch_workgroups(1, 1, 1);
-    }
-    gpu.tick += 1;
-    if let Some(path) = std::env::var_os("DH2_TRACE_EXPOSURE") {
-        if gpu.tick <= 30 || gpu.tick % 60 == 0 {
-            let staging = device.create_buffer(&BufferDescriptor {
-                label: Some("exposure numerical trace"),
-                size: 32,
-                usage: BufferUsages::COPY_DST | BufferUsages::MAP_READ,
-                mapped_at_creation: false,
-            });
-            context
-                .command_encoder()
-                .copy_buffer_to_buffer(state, 0, &staging, 0, 32);
-            copies.0.push((
-                staging,
-                gpu.tick,
-                gpu.start.elapsed().as_secs_f64(),
-                path.into(),
-            ));
-        }
-    }
-}
-fn map_trace(mut copies: ResMut<TraceCopies>) {
-    for (buffer, tick, seconds, path) in copies.0.drain(..) {
-        let callback = buffer.clone();
-        buffer.slice(..).map_async(MapMode::Read, move |result| {
-            if result.is_err() {
-                return;
-            }
-            let data = callback.slice(..).get_mapped_range();
-            let words = data
-                .chunks_exact(4)
-                .map(|b| f32::from_le_bytes(b.try_into().unwrap()))
-                .collect::<Vec<_>>();
-            use std::io::Write;
-            if let Ok(mut file) = std::fs::OpenOptions::new()
-                .create(true)
-                .append(true)
-                .open(path)
-            {
-                let _ = writeln!(file, "{tick} {seconds:.6} {words:?}");
-            }
-            drop(data);
-            callback.unmap();
-        });
     }
 }
 

@@ -20,7 +20,7 @@ pub(super) type Selections = Arc<Mutex<HashMap<(u32, Option<Emitter>), Selection
 /// playing, as Wwise does; PCM media are decoded when the event is prepared.
 #[derive(Clone)]
 enum Samples { Pcm(PcmAudio), Vorbis(Arc<crate::assets::wwise::EncodedVorbis>), Adpcm(Arc<crate::assets::wwise::EncodedAdpcm>),
-    File(Arc<crate::assets::wwise::file_source::FileMedia>, Option<Arc<Samples>>),
+    File(Arc<crate::assets::wwise::file_source::FileMedia>),
     Silence(crate::gameplay::sound::silence::Parameters), Streamed(Arc<StreamedSource>) }
 
 /// Package location of a streamed source's media.
@@ -72,7 +72,7 @@ impl StreamHold {
 
 impl Drop for StreamRead {
     fn drop(&mut self) {
-        if std::env::var("DH2_DEBUG_LOAD_TIMING").as_deref() == Ok("1") {
+        if crate::env_is!("DH2_DEBUG_LOAD_TIMING", "1") {
             let unclaimed = self.state.get_mut().unwrap_or_else(|e| e.into_inner()).task.is_some();
             eprintln!("MEMORY sound read release: unclaimed={unclaimed}");
         }
@@ -125,15 +125,13 @@ impl StreamedSource {
 
 fn read_streamed(locator: &StreamLocator, prefix: Option<crate::assets::wwise::MediaBytes>) -> io::Result<Samples> {
     use std::io::{Read, Seek, SeekFrom};
-    let started = (std::env::var("DH2_DEBUG_LOAD_TIMING").as_deref() == Ok("1")).then(std::time::Instant::now);
+    let started = (crate::env_is!("DH2_DEBUG_LOAD_TIMING", "1")).then(std::time::Instant::now);
     let bounded = if crate::assets::wwise::stream_io::enabled() {
         crate::assets::wwise::file_source::FileMedia::open(locator.pool.clone(), Arc::new(locator.path.clone()), locator.offset, locator.size, prefix)?
     } else { None };
-    if let Some(media) = bounded.as_ref() {
+    if let Some(media) = bounded {
         if media.format.channels == 0 { return Err(invalid("invalid streamed source format")); }
-        if std::env::var("DH2_DEBUG_COMPARE_STREAM_PCM").as_deref() != Ok("1") {
-            return Ok(Samples::File(Arc::new(bounded.unwrap()), None));
-        }
+        return Ok(Samples::File(Arc::new(media)));
     }
     let mut file = std::fs::File::open(&locator.path)?;
     file.seek(SeekFrom::Start(locator.offset))?;
@@ -149,26 +147,21 @@ fn read_streamed(locator: &StreamLocator, prefix: Option<crate::assets::wwise::M
         eprintln!("MEMORY streamed source acquisition: bytes={} io_ms={:.3} total_ms={:.3}",
             locator.size, io_ms.unwrap(), started.elapsed().as_secs_f64() * 1000.0);
     }
-    match bounded {
-        Some(media) => Ok(Samples::File(Arc::new(media), Some(Arc::new(prepared?)))),
-        None => prepared,
-    }
+    prepared
 }
 
 /// A voice's decoder over its encoded media.
 enum EncodedCursor {
     Vorbis(crate::assets::wwise::VorbisCursor), Adpcm(crate::assets::wwise::AdpcmCursor),
-    File { cursor: crate::assets::wwise::file_source::FileCursor, reference: Option<Box<EncodedCursor>>,
-        failed: bool, compared: u64, differences: u64, maximum_error: f32 },
+    File { cursor: crate::assets::wwise::file_source::FileCursor, failed: bool },
 }
 impl EncodedCursor {
     fn new(samples: &Samples) -> Option<Self> {
         match samples {
             Samples::Vorbis(media) => Some(Self::Vorbis(crate::assets::wwise::VorbisCursor::new(media.clone()))),
             Samples::Adpcm(media) => Some(Self::Adpcm(crate::assets::wwise::AdpcmCursor::new(media.clone()))),
-            Samples::File(media, reference) => Some(Self::File { cursor: crate::assets::wwise::file_source::FileCursor::new(media.clone()),
-                reference: reference.as_ref().and_then(|reference| Self::new(reference)).map(Box::new),
-                failed: false, compared: 0, differences: 0, maximum_error: 0.0 }),
+            Samples::File(media) => Some(Self::File { cursor: crate::assets::wwise::file_source::FileCursor::new(media.clone()),
+                failed: false }),
             _ => None,
         }
     }
@@ -176,35 +169,16 @@ impl EncodedCursor {
         match self {
             Self::Vorbis(cursor) => cursor.sample(frame, channel),
             Self::Adpcm(cursor) => cursor.sample(frame, channel),
-            Self::File { cursor, reference, failed, compared, differences, maximum_error } => {
+            Self::File { cursor, failed } => {
                 if *failed { return None; }
                 match cursor.sample(frame, channel) {
-                    Ok(value) => {
-                        if let (Some(value), Some(reference)) = (value, reference.as_mut()) {
-                            let expected = reference.sample(frame, channel);
-                            *compared += 1;
-                            if expected != Some(value) {
-                                *differences += 1;
-                                *maximum_error = maximum_error.max(expected.map_or(f32::INFINITY, |expected| (expected - value).abs()));
-                                if *differences == 1 { eprintln!("STREAM_PCM_DIFFERENCE frame={frame} channel={channel} expected={expected:?} actual={value}"); }
-                            }
-                        }
-                        value
-                    }
+                    Ok(value) => value,
                     Err(error) => { warn!("Streamed sound decoder failed: {error}"); *failed = true; None }
                 }
             }
         }
     }
     fn waiting(&self) -> bool { matches!(self, Self::File { cursor, failed: false, .. } if cursor.waiting()) }
-}
-
-impl Drop for EncodedCursor {
-    fn drop(&mut self) {
-        if let Self::File { reference: Some(_), compared, differences, maximum_error, .. } = self {
-            eprintln!("STREAM_PCM_COMPARISON samples={compared} differences={differences} maximum_error={maximum_error}");
-        }
-    }
 }
 
 enum Stream {
@@ -243,7 +217,7 @@ impl Stream {
                 if let Some(samples) = &next.resident {
                     *decoder = EncodedCursor::new(samples);
                     *failed = decoder.is_none();
-                    if std::env::var("DH2_DEBUG_LOAD_TIMING").as_deref() == Ok("1") {
+                    if crate::env_is!("DH2_DEBUG_LOAD_TIMING", "1") {
                         eprintln!("MEMORY sound selected source ready: source={:08x} source_bytes={} prefetched={} failed={failed}",
                             source.sound, source.locator.size, source.prefetched.is_some());
                     }
@@ -271,12 +245,6 @@ impl Stream {
         match self { Self::Resident(cursor) => cursor.waiting(),
             Self::Streamed { decoder, failed, .. } => !*failed && decoder.as_ref().is_none_or(EncodedCursor::waiting) }
     }
-}
-
-/// Temporary same-build control of the former all-child admission path.
-pub(super) fn preload_event_streams() -> bool {
-    static ENABLED: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    *ENABLED.get_or_init(|| std::env::var("DH2_DEBUG_PRELOAD_EVENT_STREAMS").as_deref() == Ok("1"))
 }
 
 /// Prepared media by (Wwise sound id, media size). A sound's media is
@@ -323,15 +291,11 @@ fn prepare_streamed(sound: (u32, u32), media: &crate::assets::wwise::MediaBytes,
         check_generation(generation)?;
         if let Some(prepared) = cache.get(&(sound, media.source_size())) { return Ok(prepared.clone()); }
     }
-    let format = if media.is_prefetched() || std::env::var("DH2_DEBUG_EAGER_STREAM_ACQUISITION").as_deref() != Ok("1") {
-        crate::assets::wwise::stream_format(media, media.source_size())?
-    } else { None };
+    let format = crate::assets::wwise::stream_format(media, media.source_size())?;
     let (channels, rate, frames, points) = if let Some(format) = format {
         (format.channels, format.sample_rate, format.frames, format.loop_points)
     } else {
-        let format = if std::env::var("DH2_DEBUG_SOUND_COPIED_MEDIA").as_deref() == Ok("1") {
-            crate::assets::wwise::prepare_wem(media)?
-        } else { crate::assets::wwise::prepare_shared_wem(media)? };
+        let format = crate::assets::wwise::prepare_shared_wem(media)?;
         let (channels, rate, frames, points) = match format {
             crate::assets::wwise::SourceMedia::Vorbis(media) => (media.channels, media.sample_rate, media.frames, media.loop_points),
             crate::assets::wwise::SourceMedia::Adpcm(media) => (media.channels, media.sample_rate, media.frames, media.loop_points),
@@ -342,11 +306,9 @@ fn prepare_streamed(sound: (u32, u32), media: &crate::assets::wwise::MediaBytes,
     let channels = ChannelCount::new(channels).ok_or_else(|| invalid("invalid Wwise streamed channel count"))?;
     let rate = SampleRate::new(rate).ok_or_else(|| invalid("invalid Wwise streamed sample rate"))?;
     let prefix = media.is_prefetched().then(|| media.clone());
-    let prefetched = if std::env::var("DH2_DEBUG_COMPARE_STREAM_PCM").as_deref() != Ok("1") {
-        prefix.as_ref().map(|prefix| crate::assets::wwise::file_source::FileMedia::from_prefetch(
+    let prefetched = prefix.as_ref().map(|prefix| crate::assets::wwise::file_source::FileMedia::from_prefetch(
             locator.pool.clone(), Arc::new(locator.path.clone()), locator.offset, locator.size, prefix.clone()))
-            .transpose()?.flatten().map(|media| Arc::new(Samples::File(Arc::new(media), None)))
-    } else { None };
+            .transpose()?.flatten().map(|media| Arc::new(Samples::File(Arc::new(media))));
     let source = StreamedSource { sound: sound.0, session: super::session::handle().map_err(io::Error::other)?,
         locator, prefix, prefetched, resident: Mutex::new(std::sync::Weak::new()), loading: Mutex::new(std::sync::Weak::new()) };
     let prepared = (Samples::Streamed(Arc::new(source)), channels, rate, frames, points);
@@ -364,9 +326,7 @@ fn prepare_media(sound: (u32, u32), media: &crate::assets::wwise::MediaBytes, ge
         if let Some(prepared) = cache.get(&(sound, media.len())) { return Ok(prepared.clone()); }
     }
     let _tag = crate::platform::allocation_tags::tag("sound media");
-    let source = if std::env::var("DH2_DEBUG_SOUND_COPIED_MEDIA").as_deref() == Ok("1") {
-        crate::assets::wwise::prepare_wem(media)?
-    } else { crate::assets::wwise::prepare_shared_wem(media)? };
+    let source = crate::assets::wwise::prepare_shared_wem(media)?;
     let prepared = match source {
         crate::assets::wwise::SourceMedia::Vorbis(media) => {
             let channels = ChannelCount::new(media.channels).ok_or_else(|| invalid("invalid Wwise Vorbis channel count"))?;
@@ -406,7 +366,7 @@ pub(super) fn resident_media_stats() -> std::collections::BTreeMap<&'static str,
             Samples::Vorbis(media) => ("Vorbis", media.ogg.len()),
             Samples::Adpcm(media) => ("IMA ADPCM", media.data.len()),
             Samples::Pcm(media) => ("decoded PCM", media.samples.len() * std::mem::size_of::<f32>()),
-            Samples::Silence(_) | Samples::Streamed(_) | Samples::File(_, _) => continue,
+            Samples::Silence(_) | Samples::Streamed(_) | Samples::File(_) => continue,
         };
         let entry = result.entry(representation).or_insert((0, 0, 0));
         entry.0 += 1; entry.1 += source_bytes; entry.2 += logical_bytes;
@@ -423,29 +383,6 @@ pub(super) fn resident_allocations() -> Vec<(usize, usize)> {
     }).collect()
 }
 
-/// Numeric capture of the actual prepared source bytes and playback metadata.
-/// Optional: reading every encoded byte is inappropriate for ordinary loads.
-pub(super) fn capture_media_signatures() {
-    use std::hash::{Hash, Hasher};
-    if std::env::var("DH2_DEBUG_STREAM_FORMATS").as_deref() == Ok("1") {
-        for (&((sound, _media), size), (_, channels, rate, frames, points)) in STREAMED.lock().unwrap_or_else(|e| e.into_inner()).iter() {
-            println!("STREAM source={sound:08x} size={size} channels={} rate={} frames={frames} loops={points:?}", channels.get(), rate.get());
-        }
-    }
-    if std::env::var("DH2_DEBUG_SOUND_HASHES").as_deref() != Ok("1") { return; }
-    let cache = MEDIA.lock().unwrap_or_else(|e| e.into_inner());
-    for (&((sound, _media), size), (samples, channels, rate, frames, points)) in cache.iter() {
-        let mut hash = std::collections::hash_map::DefaultHasher::new();
-        match samples {
-            Samples::Vorbis(media) => media.ogg.as_ref().hash(&mut hash),
-            Samples::Adpcm(media) => media.data.as_ref().hash(&mut hash),
-            Samples::Pcm(pcm) => for value in pcm.samples.iter() { value.to_bits().hash(&mut hash); },
-            _ => continue,
-        }
-        println!("MEDIA source={sound:08x} size={size} channels={} rate={} frames={frames} loops={points:?} hash={:016x}",
-            channels.get(), rate.get(), hash.finish());
-    }
-}
 struct Sound {
     samples: Samples,
     channels: ChannelCount,
@@ -463,7 +400,7 @@ impl Sound {
         stream: Option<&mut Stream>) -> Option<f32> {
         match &self.samples {
             Samples::Pcm(pcm) => resampler.sample_looped(&pcm.samples, usize::from(self.channels.get()), channel, looping),
-            Samples::Vorbis(_) | Samples::Adpcm(_) | Samples::File(_, _) | Samples::Streamed(_) => {
+            Samples::Vorbis(_) | Samples::Adpcm(_) | Samples::File(_) | Samples::Streamed(_) => {
                 let stream = stream?;
                 resampler.sample_with(|frame| {
                     let frame = match looping { Some(looping) => looping.frame(frame as u64)?, None => frame };
@@ -684,7 +621,6 @@ impl Definition {
             filters: (0..self.sounds.len()).map(|_| [AtomicU32::new(0), AtomicU32::new(0)]).collect(),
             source_ready: AtomicU32::new(0), threshold_db: AtomicU32::new(mixer.volume_threshold_db.to_bits()), stops: Mutex::new(Vec::new()),
             music_update: Mutex::new(None), observe_sources: observation::enabled(scene), source_observer:scene.source_observer(), blink_epoch:scene.blink_epoch(),
-            music_cost: self.music.as_ref().and_then(|_| music::UpdateCosts::new(self.nodes[self.root].id, self.sounds.len())),
             routes: Mutex::new(Arc::new(Vec::new())), switch_count: AtomicU32::new(0), activity: mixer.activity.clone(),
             registrations: self.sounds.iter().map(|sound| mixer.activity.as_ref()
                 .map(|activity| activity.registration(sound.properties.bus)).transpose()).collect::<Result<Vec<_>, String>>()? });
@@ -706,37 +642,10 @@ struct Control { source_ready: AtomicU32, spatial: Vec<[AtomicU32; 16]>, rays: V
     source_observer:Option<super::observation::SourceSamples>,
     blink_epoch:Option<Arc<std::sync::atomic::AtomicU64>>,
     music_update: Mutex<Option<MusicUpdate>>,
-    music_cost: Option<music::UpdateCosts>,
     transitions: Vec<AtomicU32>,
     threshold_db: AtomicU32, stops: Mutex<Vec<(Option<u32>, i32, u8)>>, routes: Mutex<Arc<Vec<VoiceRoute>>>,
     switch_count: AtomicU32, activity: Option<Arc<crate::gameplay::sound::activity::Activity>>,
     registrations: Vec<Option<crate::gameplay::sound::activity::Registration>> }
-
-impl Drop for Control {
-    fn drop(&mut self) {
-        let Some(cost) = &self.music_cost else { return; };
-        // Diagnostic only, outside update/render timing: compare the actual
-        // published control products in cached and forced-rebuild runs.
-        let mut crc = flate2::Crc::new();
-        for word in self.spatial.iter().flatten().chain(self.rays.iter().flatten())
-            .chain(self.volumes_db.iter()).chain(self.pitches.iter())
-            .chain(self.filters.iter().flatten()).chain(std::iter::once(&self.threshold_db)) {
-            crc.update(&word.load(Ordering::Relaxed).to_le_bytes());
-        }
-        let routes = self.routes.lock().unwrap_or_else(|error| error.into_inner());
-        for route in routes.iter() {
-            crc.update(&route.routing.bus.to_le_bytes());
-            for value in [route.routing.volume_db, route.routing.makeup_db, route.routing.dry_db,
-                route.routing.output_filters[0], route.routing.output_filters[1]] { crc.update(&value.to_bits().to_le_bytes()); }
-            crc.update(&[u8::from(route.auxiliary_enabled)]);
-            for send in &route.sends {
-                crc.update(&send.bus.to_le_bytes()); crc.update(&send.gain.to_bits().to_le_bytes());
-                crc.update(&[u8::from(send.kind == crate::gameplay::sound::auxiliary::SendKind::User)]);
-            }
-        }
-        eprintln!("MUSIC_CONTROL_SIGNATURE root={:08x} signature={:08x}", cost.root, crc.sum());
-    }
-}
 
 struct VoiceRoute {
     routing: crate::gameplay::sound::mix::VoiceRouting,
@@ -785,7 +694,6 @@ impl Playing {
         self.control.stops.lock().unwrap_or_else(|error| error.into_inner()).push((None, milliseconds, curve));
     }
     pub fn update(&self, mixer: &Mixer, scene: &super::spatial::Scene) -> Result<(), String> {
-        let mut cost = self.control.music_cost.as_ref().map(music::UpdateCosts::sample);
         let parameters = scene.parameters(self.emitter, self.parameter);
         // Host: immutable 2D music controls stand in for Wwise's RTPC
         // subscriptions. Dormant tracks need no per-frame routing rebuild.
@@ -802,9 +710,8 @@ impl Playing {
                 && cache.parameters.iter().all(|&(id, value)| mixer.parameters.get(&id).is_some_and(|current| current.to_bits() == value))
                 && cache.object_parameters.len() == parameters.len()
                 && cache.object_parameters.iter().zip(&parameters).all(|(&(id, value), &(current_id, current))| id == current_id && current.to_bits() == value);
-            if unchanged && !music::rebuild_controls() { return Ok(()); }
+            if unchanged { return Ok(()); }
         }
-        if let Some(cost) = &mut cost { cost.rebuild = true; }
         for (node, target) in self.definition.nodes.iter().zip(&self.control.transitions) {
             if let Kind::Container(container) = &node.kind {
                 target.store(mixer.transition_seconds(&container.properties, &parameters)?.to_bits(), Ordering::Relaxed);
@@ -955,7 +862,7 @@ impl Runtime {
                 let count = sound.loop_count.sample(random15);
                 let silence = match sound.samples {
                     Samples::Silence(parameters) => Some(crate::gameplay::sound::silence::Voice::new(parameters, sound.sample_rate.get(), count, random15)),
-                    Samples::Pcm(_) | Samples::Vorbis(_) | Samples::Adpcm(_) | Samples::File(_, _) | Samples::Streamed(_) => None,
+                    Samples::Pcm(_) | Samples::Vorbis(_) | Samples::Adpcm(_) | Samples::File(_) | Samples::Streamed(_) => None,
                 };
                 let stream = Stream::new(&sound.samples, now);
                 State::Sound { frame: 0, random, silence, stream,
@@ -1222,10 +1129,7 @@ impl Runtime {
                         }
                         if route.auxiliary_enabled { *auxiliary_initialized = true; }
                     }
-                    // DH2_DEBUG_VIRTUAL_VOICES=0 keeps every voice decoding (measurement).
-                    static ENABLED: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-                    let enabled = *ENABLED.get_or_init(|| std::env::var("DH2_DEBUG_VIRTUAL_VOICES").as_deref() != Ok("0"));
-                    if let (true, Some(context), Some(route)) = (enabled, routing.as_deref(), route) {
+                    if let (Some(context), Some(route)) = (routing.as_deref(), route) {
                         // 1410fc0f0 gives each connection the voice volume, its
                         // loudest ray of that connection's kind and its mixing
                         // bus volume; 1410fcf50 finds the voice inaudible when
@@ -1252,12 +1156,6 @@ impl Runtime {
                 // 1410fdda0's below-threshold behaviour (1410dd720 resolves it).
                 use crate::assets::wwise::{BelowThreshold, VirtualReturn};
                 let (behaviour, queue) = sound.threshold;
-                static TRACE: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-                if audible.is_some_and(|audible| audible == *virtualized || behaviour == BelowThreshold::Kill && !audible)
-                    && *TRACE.get_or_init(|| std::env::var("DH2_TRACE_VIRTUAL_VOICES").as_deref() == Ok("1"))
-                {
-                    eprintln!("virtual voice {:#010x}: audible={audible:?} behaviour={behaviour:?} return={queue:?} frame={frame}", node.id);
-                }
                 match audible {
                     Some(true) if *virtualized => {
                         *virtualized = false;
@@ -1515,13 +1413,6 @@ impl Playback {
         // separately from command acceptance or predecoding its media.
         let count = self.audio.control.source_ready.swap(0, Ordering::Relaxed);
         if let Some(event) = &self.audio.event {
-            //Observe the actual source-processing witness without requesting
-            //new middleware/gameplay notifications or changing callback masks.
-            static TRACE: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-            if count != 0 && *TRACE.get_or_init(|| std::env::var("DH2_DEBUG_AUDIO_RESOURCES").as_deref() == Ok("1")) {
-                eprintln!("AUDIO_SOURCE_PROCESSED event={:#010x} playing_id={} object={:?} sources={count} source_frame={}",
-                    event.event().declaration, event.id().value(), event.event().object, self.frame);
-            }
             for _ in 0..count { event.source_ready(); }
         }
     }

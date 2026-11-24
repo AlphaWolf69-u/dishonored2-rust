@@ -5051,8 +5051,6 @@ fn ordinary_direct_tome_visible_objects_inner(
     mut output_state: Option<&mut RenderQueryState>,
 ) -> Result<Option<VisibleObjectIndexOutput>, String> {
     *diagnostics = OrdinaryQueryDiagnostics::default();
-    let profile_cost = { static FLAG: std::sync::OnceLock<bool> = std::sync::OnceLock::new(); *FLAG.get_or_init(|| std::env::var_os("DH2_PROFILE_TOME_QUERY").is_some()) };
-    let setup_started = profile_cost.then(std::time::Instant::now);
     diagnostics.stage = "setup";
     //a77560 normalizes the first depth plane before either the global
     //selection or cell-object clipping. Keep the same prepared planes used
@@ -5085,10 +5083,6 @@ fn ordinary_direct_tome_visible_objects_inner(
     let mut worklists = SpatialCellWorklists::new_for_query();
     let mut pool = CellWorkNodePool::new_for_query()?;
     let mut coverage = VisitedCellCoverage::default();
-    if let Some(started) = setup_started {
-        diagnostics.cost_ns[0] += started.elapsed().as_nanos();
-    }
-    let seed_started = profile_cost.then(std::time::Instant::now);
     diagnostics.stage = "global_seed";
     let Some(mut global) = tree.seed_ordinary_camera_global_query(
         bytes,
@@ -5110,10 +5104,6 @@ fn ordinary_direct_tome_visible_objects_inner(
         diagnostics.stage = "outside_tome_root";
         return Err("Tome query input outside root bounds (error 5)".into());
     };
-    if let Some(started) = seed_started {
-        diagnostics.cost_ns[1] += started.elapsed().as_nanos();
-    }
-    let setup_started = profile_cost.then(std::time::Instant::now);
     diagnostics.root_accepted = true;
     diagnostics.global_nodes_visited = global.nodes_visited;
     diagnostics.link_target_records = global
@@ -5142,9 +5132,6 @@ fn ordinary_direct_tome_visible_objects_inner(
         cell_count,
         VISIBLE_CELL_OUTPUT_CAPACITY,
     ));
-    if let Some(started) = setup_started {
-        diagnostics.cost_ns[0] += started.elapsed().as_nanos();
-    }
     while let Some(activation) = global.activate_next_spatial_record(
         tree,
         input.camera_point,
@@ -5157,7 +5144,6 @@ fn ordinary_direct_tome_visible_objects_inner(
         diagnostics.spatial_records_activated += 1;
         diagnostics.current_spatial_record = Some(activation.spatial_node_index);
         diagnostics.stage = "record_setup";
-        let record_started = profile_cost.then(std::time::Instant::now);
         worklists.bind_active_cells_to_spatial_record(
             activation.spatial_node_index,
             &mut pool,
@@ -5188,9 +5174,6 @@ fn ordinary_direct_tome_visible_objects_inner(
             center: setup.link_center,
             tolerance: setup.link_tolerance,
         };
-        if let Some(started) = record_started {
-            diagnostics.cost_ns[2] += started.elapsed().as_nanos();
-        }
         let mut process_recycled = |item: CellWorkItem,
                                     owner: TraversalCellId,
                                     state: &VisitedCellCoverage|
@@ -5229,18 +5212,13 @@ fn ordinary_direct_tome_visible_objects_inner(
                 point_occlusion_near_offset: Some(0.0),
                 objects: data.and_then(|data| data.objects.as_ref()),
             };
-            let object_started = profile_cost.then(std::time::Instant::now);
             let result = cells.append_visible_object_candidates(
                 bytes,
                 item.cell_index as usize,
                 &query,
                 &mut output,
             );
-            if let Some(started) = object_started {
-                diagnostics.cost_ns[3] += started.elapsed().as_nanos();
-            }
             let result = result.and_then(|()| {
-                let depth_started = profile_cost.then(std::time::Instant::now);
                 let result = (|| {
                     // 140a82710 emits cell depth after objects, before cells.
                     if let (Some(depth_query), Some(state)) =
@@ -5270,9 +5248,6 @@ fn ordinary_direct_tome_visible_objects_inner(
                         output.cells.as_mut(),
                     )
                 })();
-                if let Some(started) = depth_started {
-                    diagnostics.cost_ns[4] += started.elapsed().as_nanos();
-                }
                 result
             });
             diagnostics.accepted_cells = output

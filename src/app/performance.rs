@@ -7,14 +7,8 @@ use super::{
 };
 use bevy::prelude::*;
 
-pub(super) fn map_scoped_overlay() -> bool {
-    std::env::var_os("DH2_DEBUG_MAP_SCOPED_OVERLAY").is_some_and(|value| value == "1")
-}
-
 pub(super) fn bootstrap_overlay(commands: Commands) {
-    if !map_scoped_overlay() {
-        spawn_overlay(&mut super::setup_commands::SetupCommands::Direct(commands));
-    }
+    spawn_overlay(&mut super::setup_commands::SetupCommands::Direct(commands));
 }
 
 /// The host's performance overlay shares the session lifetime of its font.
@@ -72,7 +66,6 @@ pub(super) fn finish_streaming_diagnostics(
         &Visibility,
     )>,
     frame: Res<bevy::diagnostic::FrameCount>,
-    clusters: Query<&bevy::light::cluster::Clusters>,
     keys: Res<ButtonInput<KeyCode>>,
 ) {
     let mut render_metrics = render_diagnostics
@@ -96,38 +89,7 @@ pub(super) fn finish_streaming_diagnostics(
         format!("\nrender_diagnostics {}", render_metrics.join(" "))
     };
     light_culling.visible_by_kind = [0; 4];
-    let trace_lights = (frame.0 < 4 || frame.0 % 120 == 0)
-        && std::env::var_os("DH2_TRACE_LIGHT_VISIBILITY").is_some();
-    if trace_lights {
-        for clusters in &clusters {
-            eprintln!(
-                "Light grid frame={} dimensions={:?} near={} far={}",
-                frame.0, clusters.dimensions, clusters.near, clusters.far
-            );
-        }
-    }
-    for (entity, visibility, light, authored_visibility) in &local_lights {
-        if trace_lights && (*authored_visibility != Visibility::Hidden || visibility.get()) {
-            let memberships: Vec<_> = clusters
-                .iter()
-                .map(|clusters| match &clusters.clusterable_objects {
-                    bevy::light::cluster::ClusterableObjects::Cpu(cells) => Some(
-                        cells
-                            .iter()
-                            .filter(|cell| cell.iter().any(|id| *id == entity))
-                            .count(),
-                    ),
-                    bevy::light::cluster::ClusterableObjects::Gpu => None,
-                })
-                .collect();
-            eprintln!(
-                "Light visibility frame={} hash={} position={:?} authored={authored_visibility:?} bevy={} clusters={memberships:?}",
-                frame.0,
-                light.definition_name_hash,
-                light.initial_sphere,
-                visibility.get()
-            );
-        }
+    for (_, visibility, light, _) in &local_lights {
         if visibility.get() {
             if let Some(kind_index) = local_light_kind_index(light.kind) {
                 light_culling.visible_by_kind[kind_index] += 1;
@@ -252,7 +214,6 @@ pub(super) fn benchmark_frames(
     let probe_boundary = |phase: &str, elapsed: f32| {
         // Independent of probe diagnostics: these are the same actual warmup
         // and measured-walk boundaries, excluding load and retirement totals.
-        if let Some(physics) = physics.as_ref() { physics.report_breakable_selector(phase); }
         if scene.as_ref().and_then(|scene| scene.environment_probes.as_ref())
             .is_some_and(|probes| probes.write_query_diagnostics(phase)) {
             println!("PROBE_QUERY_WALK_BOUNDARY phase={phase} elapsed={elapsed} clock_frame={:?} player_time={:?}",
@@ -298,7 +259,6 @@ pub(super) fn benchmark_frames(
             "BENCHMARK complete rendering ready after {:.2}s; starting warmup",
             readiness.0
         );
-        crate::rendering::bevy_backend::debug_graphics_capture::mark_rendering_ready();
         readiness.1 = false;
         readiness.3 = true;
     }

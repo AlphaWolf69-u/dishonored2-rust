@@ -60,8 +60,6 @@ impl Plugin for DisplayPlugin {
         super::alpha_depth_scene::register(app);
         super::world_movies::register(app);
         super::display_capture::register(app);
-        super::debug_graphics_capture::register(app);
-        super::debug_shaders::register(app);
         super::shader_buffer_patches::register(app);
         app.init_resource::<DisplaySceneFrame>()
             .add_plugins(ExtractResourcePlugin::<DisplaySceneFrame>::default());
@@ -285,7 +283,7 @@ fn render_display(
                 None
             }
         };
-        let capture_source = (capture_request.is_pending() || capture.motion_enabled())
+        let capture_source = capture_request.is_pending()
             .then(|| target.main_texture().clone());
         let post = target.post_process_write();
         let lens_drawn = if let (Some(inputs), Some(lens)) = (lens_inputs, frame.lens.as_ref()) {
@@ -324,26 +322,6 @@ fn render_display(
         if lens_drawn {
             if let Some(source) = capture_source.as_ref() {
                 let lens = frame.lens.as_ref().unwrap();
-                if let Some(bloom) = current
-                    .lens
-                    .as_ref()
-                    .and_then(|owner| owner.bloom_texture())
-                {
-                    capture.record_motion(
-                        &capture_request,
-                        &device,
-                        &queue,
-                        context.command_encoder(),
-                        [source, post.destination_texture, bloom],
-                        &exposure.buffer,
-                        [
-                            139.26 * camera.exposure,
-                            lens.veil_strength,
-                            lens.white_level,
-                            lens.dirt_strength,
-                        ],
-                    );
-                }
                 if capture_request.is_pending() {
                     let mut planes = vec![("hdr", source), ("display", post.destination_texture)];
                     if let Some(water) = &water_frame.0 {

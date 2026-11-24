@@ -4,11 +4,7 @@ use super::{CachedMaterial, HashMap};
 
 fn trace_source() -> bool {
     static TRACE: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    *TRACE.get_or_init(|| std::env::var("DH2_DEBUG_LOAD_TIMING").as_deref() == Ok("1"))
-}
-fn separate_source() -> bool {
-    static SEPARATE: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    *SEPARATE.get_or_init(|| std::env::var("DH2_DEBUG_SEPARATE_MATERIAL_SOURCE").as_deref() == Ok("1"))
+    *TRACE.get_or_init(|| crate::env_is!("DH2_DEBUG_LOAD_TIMING", "1"))
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -120,7 +116,7 @@ impl MaterialCache {
             self.source_bytes += bytes.len();
             self.source_crc.get_or_insert_with(flate2::Crc::new).update(&bytes);
         }
-        if separate_source() { None } else { Some(bytes) }
+        Some(bytes)
     }
 
     pub(in crate::app) fn record_source(&mut self, path: &str, bytes: &[u8], admission: Option<u8>) {
@@ -136,12 +132,11 @@ impl MaterialCache {
     /// End the caster-to-material source handoff before retaining this cache.
     /// All future requests use the typed entries or acquire their own source.
     pub(in crate::app) fn retire_staged_source(&mut self) {
-        let retain = std::env::var("DH2_DEBUG_RETAIN_MATERIAL_STAGING").as_deref() == Ok("1");
         let before = self.pending_source.as_ref().map_or(0, |(name, bytes)| name.capacity() + bytes.capacity());
-        if !retain { self.pending_source = None; }
-        if std::env::var("DH2_DEBUG_LOAD_TIMING").as_deref() == Ok("1") {
+        self.pending_source = None;
+        if crate::env_is!("DH2_DEBUG_LOAD_TIMING", "1") {
             let after = self.pending_source.as_ref().map_or(0, |(name, bytes)| name.capacity() + bytes.capacity());
-            eprintln!("MATERIAL_SOURCE_RETIRE retain={retain} before_bytes={before} after_bytes={after}");
+            eprintln!("MATERIAL_SOURCE_RETIRE retain=false before_bytes={before} after_bytes={after}");
         }
     }
 

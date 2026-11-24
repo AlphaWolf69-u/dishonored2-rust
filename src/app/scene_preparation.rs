@@ -27,9 +27,6 @@ impl SceneGpuInputs {
         };
         app.init_resource::<Self>()
             .add_plugins(ExtractResourcePlugin::<Self>::default());
-        if std::env::var_os("DH2_DEBUG_MIX_BOOTSTRAP_MESH_SLABS").is_some_and(|v| v == "1") {
-            return;
-        }
         if let Some(render) = app.get_sub_app_mut(RenderApp) {
             fn scene_has_meshes(inputs: Res<SceneGpuInputs>) -> bool {
                 !inputs.meshes.is_empty()

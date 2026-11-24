@@ -184,16 +184,16 @@ impl Observation {
         if super::player::debug_benchmark_walk_enabled() {
             return Err("action smoke requires benchmark walking disabled; it must not steer or teleport while firing".into());
         }
-        let melee_only=std::env::var("DH2_DEBUG_ACTION_SCENARIO").as_deref()==Ok("melee");
-        let poke_only=std::env::var("DH2_DEBUG_ACTION_SCENARIO").as_deref()==Ok("poke");
+        let melee_only=crate::env_is!("DH2_DEBUG_ACTION_SCENARIO", "melee");
+        let poke_only=crate::env_is!("DH2_DEBUG_ACTION_SCENARIO", "poke");
         let world_poke=matches!(std::env::var("DH2_DEBUG_ACTION_SCENARIO").as_deref(),Ok("world-poke"|"world-power-poke"));
         let world_power=matches!(std::env::var("DH2_DEBUG_ACTION_SCENARIO").as_deref(),Ok("world-power"|"world-power-poke"));
-        let world_only=world_power||world_poke||std::env::var("DH2_DEBUG_ACTION_SCENARIO").as_deref()==Ok("world");
-        let contact_only=melee_only || poke_only || std::env::var("DH2_DEBUG_ACTION_SCENARIO").as_deref()==Ok("contact");
-        let carry_only=contact_only || std::env::var("DH2_DEBUG_ACTION_SCENARIO").as_deref()==Ok("carry");
-        let grenade_only=std::env::var("DH2_DEBUG_ACTION_SCENARIO").as_deref()==Ok("grenade");
-        let constraint_only=std::env::var("DH2_DEBUG_ACTION_SCENARIO").as_deref()==Ok("constraints");
-        let pickup_only=std::env::var("DH2_DEBUG_ACTION_SCENARIO").as_deref()==Ok("placed-pickup");
+        let world_only=world_power||world_poke||crate::env_is!("DH2_DEBUG_ACTION_SCENARIO", "world");
+        let contact_only=melee_only || poke_only || crate::env_is!("DH2_DEBUG_ACTION_SCENARIO", "contact");
+        let carry_only=contact_only || crate::env_is!("DH2_DEBUG_ACTION_SCENARIO", "carry");
+        let grenade_only=crate::env_is!("DH2_DEBUG_ACTION_SCENARIO", "grenade");
+        let constraint_only=crate::env_is!("DH2_DEBUG_ACTION_SCENARIO", "constraints");
+        let pickup_only=crate::env_is!("DH2_DEBUG_ACTION_SCENARIO", "placed-pickup");
         if !heart_only && !carry_only && !world_only && !grenade_only && !constraint_only && !pickup_only {
             for (key, expected) in [(KeyCode::Digit1,25),(KeyCode::Digit3,27)] {
                 if binding(Input::Key(key)) != Some(expected) { return Err(format!("installed shortcut input contract differs: {key:?} expected action{expected}")); }
@@ -201,8 +201,8 @@ impl Observation {
         }
         let named_contact=contact_fixture::Named::begin(world,melee_only||poke_only)?;
         world.insert_resource(Receipts::default());
-        let blink=if std::env::var("DH2_DEBUG_ACTION_SCENARIO").as_deref()==Ok("blink"){Some(blink::Observation::begin(world)?)}else{None};
-        let blink_water=if std::env::var("DH2_DEBUG_ACTION_SCENARIO").as_deref()==Ok("blink-water"){Some(blink_water::Observation::begin(world)?)}else{None};
+        let blink=if crate::env_is!("DH2_DEBUG_ACTION_SCENARIO", "blink"){Some(blink::Observation::begin(world)?)}else{None};
+        let blink_water=if crate::env_is!("DH2_DEBUG_ACTION_SCENARIO", "blink-water"){Some(blink_water::Observation::begin(world)?)}else{None};
         let bolt=match std::env::var("DH2_DEBUG_ACTION_SCENARIO").as_deref(){Ok("bolt")=>Some(bolt::Observation::begin(world)?),Ok("bolt-bottle")=>Some(bolt::Observation::begin_bottle(world)?),Ok("bolt-tank")=>Some(bolt::Observation::begin_tank(world)?),Ok("bolt-oil")=>Some(bolt::Observation::begin_oil(world)?),_=>None};
         let destruction=match std::env::var("DH2_DEBUG_ACTION_SCENARIO").as_deref(){
             Ok("gun-speaker")=>Some(destruction::Observation::begin(world,true)?),
@@ -211,13 +211,13 @@ impl Observation {
         };
         let constraints=if constraint_only{Some(constraints::Observation::begin(world)?)}else{None};
         let placed_pickup=if pickup_only{Some(placed_pickup::Observation::begin(world)?)}else{None};
-        let vault = if std::env::var("DH2_DEBUG_ACTION_SCENARIO").as_deref() == Ok("vault") {
+        let vault = if crate::env_is!("DH2_DEBUG_ACTION_SCENARIO", "vault") {
             Some(vault::Observation::begin(world)?)
         } else { None };
         let grenade=if grenade_only{Some(grenade::Observation::begin(world)?)}else{None};
-        let wall=if std::env::var("DH2_DEBUG_ACTION_SCENARIO").as_deref()==Ok("world-wall-poke"){Some(wall_thrust::Observation::begin(world)?)}else{None};
+        let wall=if crate::env_is!("DH2_DEBUG_ACTION_SCENARIO", "world-wall-poke"){Some(wall_thrust::Observation::begin(world)?)}else{None};
         let audio_admissions=super::audio::observation::snapshot(world).admissions.len();
-        eprintln!("ACTION_SMOKE_BEGIN provenance=installed_Corvo_loadout+03ab70_input+4de920_shortcuts+63a2b0_C8+802f90_Undraw setup={} no_fake_ACK=true",if std::env::var("DH2_DEBUG_ACTION_SCENARIO").as_deref()==Ok("bolt-tank"){"authored_waypoint_with_actual_LOS_restore_once"}else if wall.is_some()||blink_water.is_some(){"captured_F8_feet_restore_once"}else{"actual_level_spawn no_teleport=true"});
+        eprintln!("ACTION_SMOKE_BEGIN provenance=installed_Corvo_loadout+03ab70_input+4de920_shortcuts+63a2b0_C8+802f90_Undraw setup={} no_fake_ACK=true",if crate::env_is!("DH2_DEBUG_ACTION_SCENARIO", "bolt-tank"){"authored_waypoint_with_actual_LOS_restore_once"}else if wall.is_some()||blink_water.is_some(){"captured_F8_feet_restore_once"}else{"actual_level_spawn no_teleport=true"});
         Ok(Self { bolt,placed_pickup,vault,stage:Stage::Begin,since:Instant::now(),release:None,held:None,before_ammo:0,initial_gun_ammo:None,
             seen_projectiles:HashSet::new(),shot_count:0,empty_scene:None,heart_before:0,heart_action:0,projectile_seen:false,object:None,object_motion_seen:false,object_drop_seen:false,object_throw_frame:None,object_motion_frame:None,object_contact:None,
             shot_frame_time:None,longest_shot_frame:Duration::ZERO,shot_frames:0,

@@ -557,7 +557,7 @@ impl Models {
                     match &mut model.prepared.geometry {
                     PreparedGeometry::Rigid(surfaces) => {
                         let key = (frame.position, frame.basis, scale);
-                        if model.published_rigid == Some(key) && !legacy_rigid_writes() {
+                        if model.published_rigid == Some(key) {
                             // Same frame as the transforms already written.
                         } else {
                         model.published_rigid = Some(key);
@@ -730,10 +730,4 @@ impl Models {
         }
         Ok(())
     }
-}
-
-/// debug_: DH2_DEBUG_LEGACY_RIGID_WRITES=1 rewrites unchanged rigid transforms.
-fn legacy_rigid_writes() -> bool {
-    static LEGACY: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    *LEGACY.get_or_init(|| std::env::var("DH2_DEBUG_LEGACY_RIGID_WRITES").as_deref() == Ok("1"))
 }

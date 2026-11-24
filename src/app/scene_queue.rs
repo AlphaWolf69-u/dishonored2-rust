@@ -1,6 +1,6 @@
 //! Scene queue.
 use super::{
-    env, render_model, surface_gpu, texture, tome, BTreeMap, DiffuseMipState, HashMap,
+    env, render_model, surface_gpu, texture, tome, DiffuseMipState, HashMap,
     MaterialHandle, RenderInstance, RenderModelSurface, TomeRenderInstanceMap,
     TomeWorld,
 };
@@ -142,9 +142,6 @@ pub(super) struct SceneRenderQueue {
     /// the light-only diagnostic that deliberately removes the depth grid.
     pub(super) shadow_ordinary_query: Option<tome::RenderQueryObjectOutput>,
     pub(super) visibility_suppression_groups: Vec<RenderSuppressionGroup>,
-    pub(super) trace_bwm_lod: bool,
-    pub(super) world_lods_by_render_instance: Vec<Option<usize>>,
-    pub(super) last_bwm_lod_visibility_report: Option<BwmLodVisibilityReport>,
     pub(super) diffuse_image_demands: Vec<texture::ProjectedAreaDemand>,
     pub(super) diffuse_image_paths: Vec<String>,
     pub(super) diffuse_image_materials: Vec<Vec<(MaterialHandle, surface_gpu::ImageRole)>>,
@@ -209,15 +206,6 @@ impl SceneRenderQueue {
             .extend_from_slice(output.cell_indices());
         self.visible_cell_mask = mask;
         self.light_query_state = output.state.clone();
-        // Diagnostic A/B keeps traversal identical and selects the existing
-        // no-grid descriptor path only for downstream model/light queries.
-        if env::var_os("DH2_PERF_PROFILE").is_some()
-            && env::var_os("DH2_PERF_WITHOUT_QUERY_DEPTH").is_some()
-        {
-            if let Some(state) = self.light_query_state.as_mut() {
-                state.depth_grid = None;
-            }
-        }
         Ok(())
     }
 }
@@ -305,24 +293,3 @@ impl RenderSuppressionGroup {
         }
     }
 }
-
-pub(super) type BwmLodVisibilityCounts = BTreeMap<usize, (usize, usize)>;
-pub(super) type BwmLodVisibilityReport = (BwmLodVisibilityCounts, BwmLodVisibilityCounts);
-
-/// Count world render instances by authored BWM LOD tag. Values are
-/// `(total instances, visible instances)`; `None` tags are non-world draws.
-pub(super) fn bwm_lod_visibility_counts(
-    lod_by_render_instance: &[Option<usize>],
-    visible: &[bool],
-) -> BwmLodVisibilityCounts {
-    let mut counts = BTreeMap::<usize, (usize, usize)>::new();
-    for (lod, &is_visible) in lod_by_render_instance.iter().zip(visible) {
-        if let Some(lod) = lod {
-            let entry = counts.entry(*lod).or_default();
-            entry.0 += 1;
-            entry.1 += usize::from(is_visible);
-        }
-    }
-    counts
-}
-

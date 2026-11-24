@@ -104,7 +104,6 @@ fn physics_systems(
             .flatten()
             .map(entities::owned_declaration_text)
     };
-    let trace = std::env::var_os("DH2_DEBUG_PHYSICS_SYSTEM_RESOURCES").is_some_and(|value| value == "1");
     let mut systems = Vec::new();
     for binding in entities::component_bindings(document) {
         if binding.class != "cpntPhysicsSystem" {
@@ -153,12 +152,6 @@ fn physics_systems(
             })?;
             if ragdoll.len() != system.bodies.len() {
                 return Err(format!("{id}: ragdoll map does not cover every body"));
-            }
-            if trace {
-                let mut fingerprint = blake3::Hasher::new();
-                fingerprint.update(format!("{system:?}").as_bytes());
-                fingerprint.update(format!("{ragdoll:?}").as_bytes());
-                eprintln!("PHYSICS_SYSTEM_RECIPE entity={id} system={path} ragdoll={map} signature={}", fingerprint.finalize());
             }
             let basis = physworld::rigid_body_basis(p.rotation.map(|v| [v[0], v[1], v[2], 0.]));
             Ok(Some(SystemRecipe {

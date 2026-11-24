@@ -98,7 +98,7 @@ impl Observation {
             use_input,
             selection,
             request_uid: None,
-            repeats: std::env::var_os("DH2_DEBUG_EXHAUST_GRENADES").is_some(),
+            repeats: crate::env_present!("DH2_DEBUG_EXHAUST_GRENADES"),
             held: None,
             initial_progress: None,
             before,

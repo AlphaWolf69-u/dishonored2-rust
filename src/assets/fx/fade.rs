@@ -60,8 +60,7 @@ impl Fade {
 /// controller owns its clock; this owner retains only immutable curves.
 pub(crate) fn acquire(catalog: &crate::archive::Catalog, path: &str) -> Result<std::sync::Arc<Fade>, String> {
     let path = path.replace(char::from(92), "/").to_ascii_lowercase();
-    let shared = !catalog.has_overlays()
-        && std::env::var_os("DH2_DEBUG_SEPARATE_FADES").is_none_or(|value| value != "1");
+    let shared = !catalog.has_overlays();
     catalog.fade_resources.get_or_init(Default::default).lock()
         .map_err(|_| "fade resource registry is poisoned")?
         .acquire_with_sharing(&path, 0, shared, |_| {

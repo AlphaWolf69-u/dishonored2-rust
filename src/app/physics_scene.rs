@@ -327,12 +327,7 @@ impl PhysicsScene {
             .ok_or("entity frame index is stale")?;
         // Exact equality implies the case-insensitive match and is a plain
         // memory compare; the byte-wise lowercase compare runs only otherwise.
-        // debug_: DH2_DEBUG_LEGACY_NAME_COMPARE=1 measures the old order.
-        let same_name = if legacy_name_compare() {
-            entity.name.eq_ignore_ascii_case(name)
-        } else {
-            entity.name == name || entity.name.eq_ignore_ascii_case(name)
-        };
+        let same_name = entity.name == name || entity.name.eq_ignore_ascii_case(name);
         if entity.class != class || !same_name {
             return Err("entity frame owner differs".into());
         }
@@ -628,27 +623,7 @@ impl PhysicsScene {
             hierarchy.type_range(types.factory(factories[1])?.class)?,
             hierarchy.type_range(types.factory(factories[2])?.class)?,
         ];
-        let trace_shape_cpu = std::env::var("DH2_DEBUG_TRIGGER_SOURCE_CPU").as_deref() == Ok("1");
-        let shape_cpu_start = if trace_shape_cpu {
-            crate::loading::thread_cycles()
-        } else {
-            None
-        };
         let geometry = TriggerAssets::load_with_sources(document, map, catalog, shape_sources)?;
-        if let (Some(start), Some(end)) = (
-            shape_cpu_start,
-            if trace_shape_cpu {
-                crate::loading::thread_cycles()
-            } else {
-                None
-            },
-        ) {
-            eprintln!(
-                "MEMORY trigger acquisition CPU: shapes={} cycles={}",
-                geometry.shapes.len(),
-                end.saturating_sub(start)
-            );
-        }
         let read = |name: &str| {
             catalog
                 .read(name)
@@ -2060,9 +2035,4 @@ impl PhysicsScene {
             .hierarchy()
             .type_range(self.types.factory(self.factories[0])?.class)
     }
-}
-
-fn legacy_name_compare() -> bool {
-    static LEGACY: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    *LEGACY.get_or_init(|| std::env::var("DH2_DEBUG_LEGACY_NAME_COMPARE").as_deref() == Ok("1"))
 }

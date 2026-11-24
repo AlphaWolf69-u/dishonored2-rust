@@ -57,29 +57,6 @@ fn sort(rows: &mut [Row]) {
 }
 
 impl CellTree {
-    /// A local-only executable-oracle packet, requested explicitly by diagnostics.
-    /// No fixture or copied game data is retained during normal gameplay.
-    pub(super) fn write_fixture(&self, path: &std::path::Path, cells: &[CellGeometry],
-                               tetrahedra: &[crate::pnetwork::RuntimeTetrahedron]) -> Result<(), String> {
-        use std::io::Write;
-        let mut output = std::io::BufWriter::new(std::fs::File::create(path).map_err(|e| e.to_string())?);
-        output.write_all(b"VOROTR01").map_err(|e| e.to_string())?;
-        for count in [self.nodes.len(), tetrahedra.len()] {
-            output.write_all(&(count as u32).to_le_bytes()).map_err(|e| e.to_string())?;
-        }
-        for node in &self.nodes { for word in [node.branches, node.cell] {
-            output.write_all(&word.to_le_bytes()).map_err(|e| e.to_string())?;
-        } }
-        for cell in cells { for word in cell.center {
-            output.write_all(&word.to_le_bytes()).map_err(|e| e.to_string())?;
-        } }
-        for tetrahedron in tetrahedra {
-            for row in tetrahedron.positions.iter().chain(&tetrahedron.face_normals) { for word in row {
-                output.write_all(&word.to_le_bytes()).map_err(|e| e.to_string())?;
-            } }
-        }
-        output.flush().map_err(|e| e.to_string())
-    }
     pub(super) fn build(cells: &[CellGeometry]) -> Result<Self, String> {
         if cells.len() >= 1 << 29 { return Err("Voronoi tree exceeds packed child index".into()); }
         let mut axes: [Vec<Row>; 3] = std::array::from_fn(|axis| {

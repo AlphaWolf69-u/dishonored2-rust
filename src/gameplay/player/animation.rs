@@ -562,11 +562,7 @@ pub struct AnimBasicNode {
 
 impl Clone for AnimBasicNode {
     fn clone(&self) -> Self {
-        let items = if std::env::var("DH2_DEBUG_SEPARATE_ANIMBASIC_ITEMS").as_deref() == Ok("1") {
-            let _tag = crate::platform::allocation_tags::tag("AnimBasic item definitions");
-            self.items.to_vec().into()
-        } else { std::sync::Arc::clone(&self.items) };
-        Self { items, stop_blend_out: self.stop_blend_out,
+        Self { items: std::sync::Arc::clone(&self.items), stop_blend_out: self.stop_blend_out,
             clips: self.clips.clone(), deferred: self.deferred }
     }
 }

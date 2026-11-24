@@ -25,17 +25,6 @@ use std::sync::{Arc, Mutex};
 /// `GBA_PAUSE`.
 const PAUSE_ACTION: i32 = 43;
 
-/// Bounded host diagnostics: only request/readiness transitions call this;
-/// disabled runs do no formatting, resource scans, or file writes.
-pub(super) fn readable_ui_diagnostics_enabled() -> bool {
-    static ENABLED: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    *ENABLED.get_or_init(|| std::env::var("DH2_TRACE_READABLE_UI").as_deref() == Ok("1"))
-}
-pub(super) fn trace_readable_ui(message: impl FnOnce() -> String) {
-    if readable_ui_diagnostics_enabled() {
-        crate::platform::client_diagnostics::record(&format!("Readable UI: {}", message()));
-    }
-}
 mod journal;
 pub(super) use journal::presentation as readable_presentation;
 
@@ -159,7 +148,7 @@ pub(super) fn library_images(catalog: &Catalog, player: &Player, resources: &[(u
             PackRequest::Cold(work) => cold.push((*index, work)),
         }
     }
-    if cold.len() > 1 && std::env::var_os("DH2_DEBUG_SERIAL_UI_PACKS").is_none_or(|v| v != "1") {
+    if cold.len() > 1 {
         if let Some(pool) = bevy::tasks::IoTaskPool::try_get().filter(|pool| pool.thread_num() > 1) {
             // Do not run unrelated streaming tasks on the latency-sensitive
             // movie thread while waiting for these specific pack reads.
@@ -224,8 +213,7 @@ pub(super) struct MovieResidency {
 }
 impl MovieResidency {
     pub(super) fn new(label: &'static str, catalog: &Catalog, resources: &[(usize, String)], images: &MovieBitmaps) -> Option<Self> {
-        if !super::ui_lifecycle_diagnostics::enabled()
-            && !std::env::var_os("DH2_DEBUG_UI_RESIDENCY").is_some_and(|v| v == "1") { return None; }
+        if !super::ui_lifecycle_diagnostics::enabled() { return None; }
         let libraries = resources.iter().map(|(index, path)| {
             let members: Vec<_> = images.iter().filter(|(id, _)| id.library == *index).map(|(_, image)| image).collect();
             let bytes = members.iter().map(|image| image.bytes.len()).sum();
@@ -308,12 +296,6 @@ pub struct PauseMenu {
     modal: journal::Session,
     /// The screen size the next player was last prepared for.
     prepared_for: Option<(i32, i32)>,
-    /// `DH2_DEBUG_OPEN_PAUSE_AFTER` has opened the pause state.
-    debug_opened: bool,
-    /// The next `DH2_DEBUG_PAUSE_INPUT` action.
-    debug_step: usize,
-    /// Diagnostic frame-time accumulation (`DH2_DEBUG_PAUSE_TIMING`).
-    debug_frames: (u32, f64, Option<std::time::Instant>),
     /// The movie has produced a frame since it was opened: each frame then
     /// waits for its own tick's draw list.
     ready: bool,
@@ -338,11 +320,6 @@ pub struct PauseMenu {
     hud_elapsed: f64,
     hud_phase: f64,
     hud_force: bool,
-    hud_timing_since: Option<std::time::Instant>,
-    hud_dispatches: u64,
-    hud_acks: u64,
-    hud_waits: u64,
-    hud_wait_time: std::time::Duration,
 }
 
 type TextureReply = SyncSender<Result<crate::flash::iggy_functions::BoundTexture, String>>;
@@ -385,14 +362,6 @@ impl Drop for PauseMenu {
 /// shown on a later frame instead).
 const FRAME_WAIT: std::time::Duration = std::time::Duration::from_millis(100);
 
-fn legacy_hud_wait() -> bool {
-    static LEGACY: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    *LEGACY.get_or_init(|| {
-        std::env::var("DH2_LEGACY_HUD_WAIT")
-            .is_ok_and(|value| matches!(value.as_str(), "1" | "true"))
-    })
-}
-
 impl Default for PauseMenu {
     fn default() -> Self {
         let (commands, inbox) = channel();
@@ -426,8 +395,7 @@ impl Default for PauseMenu {
                 run(inbox, outbox);
             })
             .expect("pause movie thread");
-        let hud_timing_since = std::env::var_os("DH2_DEBUG_HUD_TIMING").filter(|value| value == "1").map(|_| std::time::Instant::now());
-        Self { commands, events, textures, texture_wait, worker: Some(worker), open: false, cursor_restore: HashMap::new(), cursor_ui_open: false, modal: Default::default(), ready: false, prepared_for: None, debug_opened: false, debug_step: 0, debug_frames: (0, 0.0, None), hud_started: false, hud_epoch: 0, hud_in_flight: false, hud_in_flight_force: false, hud_in_flight_before_ready: false, hud_failed: false, power_wheel_open: false, hud_interaction: None, hud_oxygen: None, hud_health: None, hud_mana: None, hud_equipment: None, hud_shortcuts: (0, false), hud_notifications: Mutex::new(Default::default()), hud_objectives: Vec::new(), marker_buffer: Some(Vec::new()), hud_admission: None, hud_interval: 0.0, hud_elapsed: 0.0, hud_phase: 0.0, hud_force: true, hud_timing_since, hud_dispatches: 0, hud_acks: 0, hud_waits: 0, hud_wait_time: std::time::Duration::ZERO }
+        Self { commands, events, textures, texture_wait, worker: Some(worker), open: false, cursor_restore: HashMap::new(), cursor_ui_open: false, modal: Default::default(), ready: false, prepared_for: None, hud_started: false, hud_epoch: 0, hud_in_flight: false, hud_in_flight_force: false, hud_in_flight_before_ready: false, hud_failed: false, power_wheel_open: false, hud_interaction: None, hud_oxygen: None, hud_health: None, hud_mana: None, hud_equipment: None, hud_shortcuts: (0, false), hud_notifications: Mutex::new(Default::default()), hud_objectives: Vec::new(), marker_buffer: Some(Vec::new()), hud_admission: None, hud_interval: 0.0, hud_elapsed: 0.0, hud_phase: 0.0, hud_force: true }
     }
 }
 
@@ -596,7 +564,6 @@ fn prepare(screen: (i32, i32)) -> Result<Prepared, String> {
 
 fn load(screen: (i32, i32), prepared: Option<Prepared>) -> Result<Loaded, String> {
     let started = std::time::Instant::now();
-    let mut phases: Vec<(&str, std::time::Instant)> = vec![("start", started)];
     let base = installation::game_base().map_err(|e| e.to_string())?;
     let catalog = installed_catalog()?;
     let language = lang::read_text_language(&base)?;
@@ -607,7 +574,6 @@ fn load(screen: (i32, i32), prepared: Option<Prepared>) -> Result<Loaded, String
     };
     // `getTimer` counts from the open, as for a player created now.
     player.vm.started = std::time::Instant::now();
-    phases.push(("movie, libraries and images", std::time::Instant::now()));
     let state = pause_state::current_state(&player, &language, &catalog);
     let config = game_settings::configuration_path().ok();
     // A message box loads its own `global.iggy` (`FUN_1404627e0`).
@@ -618,14 +584,8 @@ fn load(screen: (i32, i32), prepared: Option<Prepared>) -> Result<Loaded, String
         Ok((g, resources))
     });
     let mut pause = pause_state::Pause::with_options(&mut player, options, &base, state, config, load_global)?;
-    phases.push(("pause state", std::time::Instant::now()));
     pause.on_flash_loaded(&mut player)?;
     pause.show(&mut player)?;
-    phases.push(("loaded and shown", std::time::Instant::now()));
-    if std::env::var_os("DH2_DEBUG_PAUSE_TIMING").is_some_and(|v| v == "1") {
-        let parts: Vec<String> = phases.windows(2).map(|w| format!("{} {:.0} ms", w[1].0, (w[1].1 - w[0].1).as_secs_f64() * 1000.0)).collect();
-        info!("Pause open timing: {}", parts.join(", "));
-    }
     let frame_interval = 1.0 / player.state.borrow().frame_rate;
     info!("Pause movie {movie} ({language}) loaded in {:.2} s", started.elapsed().as_secs_f64());
     let stage = player.state.borrow().stage_size;
@@ -715,13 +675,11 @@ fn run(inbox: Receiver<Command>, outbox: Sender<Event>) {
     let mut generation = 0u64;
     let mut serial = 0u64;
     let mut unhandled = Vec::new();
-    let mut timing = debug_timing::Timing::default();
     let mut prepared: Option<Prepared> = None;
     // The last frame sent; it is sent again while nothing changed the movie
     // (no tick, input, notification or request), and keeps its uploaded vertices.
     let mut last_frame: Option<FlashFrame> = None;
     while let Some(commands) = batch(&inbox) {
-      let batch_started = std::time::Instant::now();
       let mut changed = false;
       for command in commands {
         match command {
@@ -735,7 +693,6 @@ fn run(inbox: Receiver<Command>, outbox: Sender<Event>) {
             },
             Command::Shutdown => return,
             Command::StartHud { screen, epoch } => {
-                trace_readable_ui(|| format!("HUD worker loading epoch={epoch}"));
                 hud_epoch = epoch;
                 generation += 1;
                 let result = installed_catalog().and_then(|catalog| {
@@ -744,7 +701,7 @@ fn run(inbox: Receiver<Command>, outbox: Sender<Event>) {
                     super::hud_movie::HudMovie::load(&catalog, language, screen, generation)
                 });
                 match result {
-                    Ok(movie) => { trace_readable_ui(|| format!("HUD worker ready epoch={epoch} interval={}", movie.interval())); let _ = outbox.send(Event::HudReady(epoch, movie.interval())); hud = Some(movie); }
+                    Ok(movie) => { let _ = outbox.send(Event::HudReady(epoch, movie.interval())); hud = Some(movie); }
                     Err(error) => { let _ = outbox.send(Event::HudFailed(epoch, error)); }
                 }
             }
@@ -942,11 +899,8 @@ fn run(inbox: Receiver<Command>, outbox: Sender<Event>) {
                 }
                 report_uncaught(target, "Pause");
             }
-            Command::Tick(dt, sent) => {
+            Command::Tick(dt, _sent) => {
                 let Some(l) = loaded.as_mut() else { continue };
-                let tick_started = std::time::Instant::now();
-                let mut phases = [std::time::Duration::ZERO; 4];
-                phases[0] = tick_started - batch_started;
                 // `IggyPlayerReadyToTick`/`FUN_141021b40`: one tick per frame interval.
                 l.pending += dt;
                 if l.pending >= l.frame_interval {
@@ -964,7 +918,6 @@ fn run(inbox: Receiver<Command>, outbox: Sender<Event>) {
                         report_uncaught(g, "Global");
                     }
                 }
-                phases[1] = tick_started.elapsed();
                 let pressed = l.pressed.take();
                 changed |= pressed.is_some();
                 let handled = l.pause.update(&mut l.player, pressed).and_then(|mut r| {
@@ -1015,13 +968,10 @@ fn run(inbox: Receiver<Command>, outbox: Sender<Event>) {
                 for name in unhandled.drain(..) {
                     debug!("Pause movie notification not handled yet: {name}");
                 }
-                phases[2] = tick_started.elapsed() - phases[1];
-                // Diagnostic: DH2_DEBUG_FLASH_ALL=1 also draws hidden objects.
                 let frame = match last_frame.as_ref().filter(|f| !changed && f.generation == generation) {
                     Some(f) => f.clone(),
                     None => {
-                        let debug_all = std::env::var_os("DH2_DEBUG_FLASH_ALL").is_some_and(|v| v == "1");
-                        let mut list = if debug_all { render::debug_draw_all(&l.player.vm) } else { render::draw_list_cached(&l.player.vm, &mut l.draw_cache) };
+                        let mut list = render::draw_list_cached(&l.player.vm, &mut l.draw_cache);
                         if let Some(g) = l.pause.boxes.global() {
                             // The message box player is replaced on GlobalChanged.
                             render::stack(&mut list, render::draw_list_cached(&g.vm, &mut l.global_cache));
@@ -1033,8 +983,6 @@ fn run(inbox: Receiver<Command>, outbox: Sender<Event>) {
                 last_frame = Some(frame.clone());
                 changed = false;
                 let _ = outbox.send(Event::Frame(frame));
-                phases[3] = tick_started.elapsed() - phases[1] - phases[2];
-                timing.record(batch_started.duration_since(sent), batch_started.elapsed(), phases);
             }
         }
       }
@@ -1081,7 +1029,6 @@ pub fn update_pause_menu(
     }
     let hud_starting = !super::loading_screen::is_loading(&loading) && !menu.hud_started;
     if hud_starting {
-        trace_readable_ui(|| format!("HUD requested epoch={}", menu.hud_epoch));
         let size = windows.iter().next().map_or((1920, 1080), |w| (w.physical_width(), w.physical_height()));
         if let Err(error) = menu.commands.send(Command::StartHud { screen: pause_state::screen_size(size, size), epoch: menu.hud_epoch }) {
             menu.hud_failed = true;
@@ -1182,63 +1129,13 @@ pub fn update_pause_menu(
                     menu.hud_in_flight = true;
                     menu.hud_in_flight_force = force;
                     menu.hud_in_flight_before_ready = menu.hud_interval <= 0.0;
-                    if menu.hud_timing_since.is_some() { menu.hud_dispatches += 1; }
                 }
                 Err(error) => { menu.hud_failed = true; warn!("HUD worker unavailable: {error}"); }
             }
         }
     }
-    // Diagnostic: DH2_DEBUG_OPEN_PAUSE_AFTER=<seconds> opens the pause state
-    // once, that long after start (captures without keyboard input).
-    let debug_open = !super::loading_screen::is_loading(&loading) && !menu.debug_opened
-        && std::env::var("DH2_DEBUG_OPEN_PAUSE_AFTER").ok().and_then(|v| v.parse::<f64>().ok()).is_some_and(|after| time.elapsed_secs_f64() >= after);
-    if debug_open && !menu.open {
-        menu.debug_opened = true;
-        let size = windows.iter().next().map_or((1920, 1080), |w| (w.physical_width(), w.physical_height()));
-        menu.open_pause(size);
-    }
-    // Diagnostic: DH2_DEBUG_PAUSE_INPUT="click:X,Y@SECONDS;move:X,Y@SECONDS"
-    // moves to movie pixel (X, Y) and clicks, or only moves, that long after
-    // start (with the menu open), in order.
-    if menu.open {
-        let actions: Vec<(bool, f64, f64, f64)> = std::env::var("DH2_DEBUG_PAUSE_INPUT")
-            .unwrap_or_default()
-            .split(';')
-            .filter_map(|a| {
-                let (kind, rest) = a.trim().split_once(':')?;
-                let (xy, at) = rest.split_once('@')?;
-                let (x, y) = xy.split_once(',')?;
-                Some((kind == "click", x.parse().ok()?, y.parse().ok()?, at.parse().ok()?))
-            })
-            .collect();
-        while let Some(&(click, x, y, _)) = actions.get(menu.debug_step).filter(|a| time.elapsed_secs_f64() >= a.3) {
-            menu.debug_step += 1;
-            let _ = menu.commands.send(Command::Cursor { x, y });
-            if click {
-                let _ = menu.commands.send(Command::MouseButton { code: 0xe0, down: true });
-                let _ = menu.commands.send(Command::MouseButton { code: 0xe0, down: false });
-            }
-        }
-    }
-    if std::env::var_os("DH2_DEBUG_PAUSE_TIMING").is_some_and(|v| v == "1") {
-        let (frames, total, since) = &mut menu.debug_frames;
-        *frames += 1;
-        *total += time.delta_secs_f64();
-        let since = *since.get_or_insert_with(std::time::Instant::now);
-        if since.elapsed().as_secs_f64() >= 1.0 {
-            info!("Frame timing (pause open: {}): {} frames, avg {:.1} ms", menu.open, *frames, *total * 1000.0 / *frames as f64);
-            menu.debug_frames = (0, 0.0, None);
-        }
-    }
     for input in keys.read() {
         if menu.power_wheel_open { continue; }
-        if readable_ui_diagnostics_enabled() && !input.repeat && input.state == ButtonState::Pressed {
-            if let Some(key) = super::engine_keys::engine_key(input.key_code) {
-                if crate::platform::console::shared().read().bindings.sets[bindings::IN_GAME][key as usize].action == 44 {
-                    trace_readable_ui(|| format!("Journal keyboard entry key={key:#x} loading={} pause={} modal={:?}", super::loading_screen::is_loading(&loading), menu.open, menu.modal.active));
-                }
-            }
-        }
         if super::loading_screen::is_loading(&loading) { continue; }
         // Engine keyboard events do not repeat.
         if input.repeat {
@@ -1277,7 +1174,6 @@ pub fn update_pause_menu(
         let Some(key) = super::engine_keys::gamepad_key(event.button) else { continue };
         if event.state != ButtonState::Pressed || menu.open || menu.modal.active.is_some() { continue; }
         if crate::platform::console::shared().read().bindings.sets[bindings::IN_GAME][key as usize].action != 44 { continue; }
-        trace_readable_ui(|| format!("Journal pad entry key={key:#x} loading={}", super::loading_screen::is_loading(&loading)));
         if super::loading_screen::is_loading(&loading) { continue; }
         if let Err(error) = menu.modal.open_journal(menu.hud_epoch, modal_screen, &mut journal_data,
             documents.as_deref(), &menu.commands) { warn!("Journal: {error}"); }
@@ -1355,18 +1251,15 @@ pub fn update_pause_menu(
             }
             Err(std::sync::mpsc::TryRecvError::Empty)
                 if menu.hud_in_flight
-                    && !legacy_hud_wait()
                     && !menu.open
                     && menu.modal.active.is_none()
                     && !super::loading_screen::is_loading(&loading) => break,
             Err(std::sync::mpsc::TryRecvError::Empty) if (menu.open && menu.ready && !framed) || menu.hud_in_flight => {
                 // Host handoff: keep the native synchronous tick ordering,
                 // but pump Iggy texture requests and failures while waiting.
-                let started = menu.hud_timing_since.filter(|_| menu.hud_in_flight).map(|_| std::time::Instant::now());
                 let wait_started = profile.as_ref().map(|_| std::time::Instant::now());
                 let result = menu.events.recv_timeout(FRAME_WAIT);
                 if let Some(wait_started) = wait_started { movie_wait += wait_started.elapsed(); }
-                if let Some(started) = started { menu.hud_waits += 1; menu.hud_wait_time += started.elapsed(); }
                 match result {
                     Ok(e) => e,
                     Err(std::sync::mpsc::RecvTimeoutError::Timeout) if menu.hud_in_flight => continue,
@@ -1406,7 +1299,6 @@ pub fn update_pause_menu(
                     // the authored rate. Account for that consumed phase once.
                     menu.hud_phase = (menu.hud_phase - menu.hud_interval).max(0.0);
                 }
-                if menu.hud_timing_since.is_some() { menu.hud_acks += 1; }
                 if f.is_none() && forced { menu.hud_force = true; }
                 if !menu.open && !menu.power_wheel_open && menu.modal.active.is_none() && !super::loading_screen::is_loading(&loading) {
                     if let Some(f) = f { frame.0 = Some(f); }
@@ -1414,20 +1306,17 @@ pub fn update_pause_menu(
             }
             Event::HudFrame(_, _, _) => {},
             Event::HudReady(epoch, interval) if epoch == menu.hud_epoch && menu.hud_started && !super::loading_screen::is_loading(&loading) && interval.is_finite() && interval > 0.0 => {
-                trace_readable_ui(|| format!("HUD ready accepted epoch={epoch} interval={interval}"));
                 menu.modal.hud_ready();
                 menu.hud_interval = interval;
                 menu.hud_force = true;
             }
             Event::HudReady(epoch, interval) => {
-                trace_readable_ui(|| format!("HUD ready rejected epoch={epoch} current={} started={} loading={} interval={interval}", menu.hud_epoch, menu.hud_started, super::loading_screen::is_loading(&loading)));
             },
             Event::HudFailed(epoch, error) if epoch == menu.hud_epoch => {
                 menu.hud_in_flight = false;
                 menu.hud_in_flight_force = false;
                 menu.hud_in_flight_before_ready = false;
                 menu.hud_failed = true;
-                trace_readable_ui(|| format!("HUD failed epoch={epoch}: {error}"));
                 warn!("HUD movie unavailable: {error}");
                 if !menu.open && !menu.power_wheel_open && menu.modal.active.is_none() && !super::loading_screen::is_loading(&loading) { frame.0 = None; }
             },
@@ -1476,18 +1365,6 @@ pub fn update_pause_menu(
     if let Some(profile) = profile.as_deref() {
         profile.record_duration(crate::frame_profile::HUD_MOVIE_WAIT, movie_wait);
     }
-    if let Some(since) = menu.hud_timing_since {
-        if since.elapsed().as_secs_f64() >= 5.0 {
-            info!("HUD handoff over {:.1}s: dispatches={} acknowledgements={} in_flight={} waits={} wait_ms={:.2}",
-                since.elapsed().as_secs_f64(), menu.hud_dispatches, menu.hud_acks, menu.hud_in_flight,
-                menu.hud_waits, menu.hud_wait_time.as_secs_f64() * 1000.0);
-            menu.hud_dispatches = 0;
-            menu.hud_acks = 0;
-            menu.hud_waits = 0;
-            menu.hud_wait_time = std::time::Duration::ZERO;
-            menu.hud_timing_since = Some(std::time::Instant::now());
-        }
-    }
     if !menu.open {
         // Build the next open's player while the menu is closed.
         if let Some(w) = windows.iter().next() {
@@ -1531,53 +1408,3 @@ pub fn game_not_paused(paused: Res<GamePaused>) -> bool {
     !paused.0
 }
 
-/// Diagnostic: `DH2_DEBUG_PAUSE_TIMING=1` logs, once a second, how long a
-/// frame's tick waited in the movie thread's queue and how long it took.
-mod debug_timing {
-    use std::time::{Duration, Instant};
-
-    #[derive(Default)]
-    pub struct Timing {
-        since: Option<Instant>,
-        ticks: u32,
-        waited: Duration,
-        waited_max: Duration,
-        work: Duration,
-        work_max: Duration,
-        /// Input, player tick, options and notifications, draw list.
-        phases: [Duration; 4],
-    }
-
-    impl Timing {
-        pub fn record(&mut self, waited: Duration, work: Duration, phases: [Duration; 4]) {
-            if std::env::var_os("DH2_DEBUG_PAUSE_TIMING").is_none_or(|v| v != "1") {
-                return;
-            }
-            let since = *self.since.get_or_insert_with(Instant::now);
-            self.ticks += 1;
-            self.waited += waited;
-            self.waited_max = self.waited_max.max(waited);
-            self.work += work;
-            self.work_max = self.work_max.max(work);
-            for (sum, p) in self.phases.iter_mut().zip(phases) {
-                *sum += p;
-            }
-            if since.elapsed() >= Duration::from_secs(1) {
-                let n = self.ticks.max(1);
-                bevy::log::info!(
-                    "Pause timing: {} ticks/s, queue wait avg {:.1} ms max {:.1} ms, work avg {:.1} ms max {:.1} ms (input {:.1}, tick {:.1}, options {:.1}, draw list {:.1})",
-                    self.ticks,
-                    self.waited.as_secs_f64() * 1000.0 / n as f64,
-                    self.waited_max.as_secs_f64() * 1000.0,
-                    self.work.as_secs_f64() * 1000.0 / n as f64,
-                    self.work_max.as_secs_f64() * 1000.0,
-                    self.phases[0].as_secs_f64() * 1000.0 / n as f64,
-                    self.phases[1].as_secs_f64() * 1000.0 / n as f64,
-                    self.phases[2].as_secs_f64() * 1000.0 / n as f64,
-                    self.phases[3].as_secs_f64() * 1000.0 / n as f64
-                );
-                *self = Timing { since: Some(Instant::now()), ..Default::default() };
-            }
-        }
-    }
-}

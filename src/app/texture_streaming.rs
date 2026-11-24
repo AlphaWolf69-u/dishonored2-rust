@@ -155,7 +155,7 @@ impl SharedImages {
                 .insert(path.clone(), (queue.preferred_mip, handle.clone(), state));
             count += 1;
         }
-        if std::env::var("DH2_DEBUG_LOAD_TIMING").as_deref() == Ok("1") {
+        if crate::env_is!("DH2_DEBUG_LOAD_TIMING", "1") {
             eprintln!(
                 "LOAD shared scene images: {count} captured, {} retained",
                 self.resident.len()
@@ -551,7 +551,6 @@ pub(super) struct UploadScratch {
     completed: Vec<AssetId<Image>>,
     failed: Vec<(AssetId<Image>, String)>,
     generation: Option<u64>,
-    separate: bool,
     timing: bool,
     waiting_growth_frames: usize,
     completed_growth_frames: usize,
@@ -562,8 +561,7 @@ impl Default for UploadScratch {
         Self {
             pending: Vec::new(), waiting: Vec::new(), completed: Vec::new(), failed: Vec::new(),
             generation: None,
-            separate: std::env::var("DH2_DEBUG_ALLOCATE_TEXTURE_UPLOAD_SCRATCH").as_deref() == Ok("1"),
-            timing: std::env::var("DH2_DEBUG_LOAD_TIMING").as_deref() == Ok("1"),
+            timing: crate::env_is!("DH2_DEBUG_LOAD_TIMING", "1"),
             waiting_growth_frames: 0, completed_growth_frames: 0, failed_growth_frames: 0,
         }
     }
@@ -583,23 +581,16 @@ pub(super) fn report_prepared_diffuse_images(
     // 14030d1e0 limits actual uploads, not only game-thread staging.
     let mut budget = texture::MipUploadBudget::new(settings.upload_kb);
     let mut frame_bytes = 0u64;
-    if scratch.separate {
-        // Same-build reference for the former per-frame allocation path.
-        scratch.pending = Vec::new();
-        scratch.waiting = Vec::new();
-        scratch.completed = Vec::new();
-        scratch.failed = Vec::new();
-    }
-    let UploadScratch { pending, waiting, completed, failed, generation, separate, timing,
+    let UploadScratch { pending, waiting, completed, failed, generation, timing,
         waiting_growth_frames, completed_growth_frames, failed_growth_frames } = &mut *scratch;
     {
         let mut state = mailbox.0.lock().unwrap();
         if *generation != Some(state.generation) {
             if *timing && generation.is_some() {
-                eprintln!("MEMORY texture upload scratch map release: generation={} capacities={}/{}/{}/{} empty={}/{}/{}/{} growth_frames={}/{}/{} separate={}",
+                eprintln!("MEMORY texture upload scratch map release: generation={} capacities={}/{}/{}/{} empty={}/{}/{}/{} growth_frames={}/{}/{} separate=false",
                     state.generation, pending.capacity(), waiting.capacity(), completed.capacity(), failed.capacity(),
                     pending.len(), waiting.len(), completed.len(), failed.len(),
-                    waiting_growth_frames, completed_growth_frames, failed_growth_frames, separate);
+                    waiting_growth_frames, completed_growth_frames, failed_growth_frames);
             }
             // A mailbox reset retires the outgoing generation. These vectors
             // are map scratch, so do not retain their peak capacity.
@@ -680,10 +671,10 @@ pub(super) fn report_prepared_diffuse_images(
     stats.peak_frame_bytes = stats.peak_frame_bytes.max(frame_bytes);
     if stats.frames % 600 == 0 && *timing {
         eprintln!("MEMORY texture upload scratch: frames={} separate={} growth_frames={}/{}/{} empty={}/{}/{}/{}",
-            stats.frames, separate, waiting_growth_frames, completed_growth_frames, failed_growth_frames,
+            stats.frames, false, waiting_growth_frames, completed_growth_frames, failed_growth_frames,
             pending.len(), waiting.len(), completed.len(), failed.len());
     }
-    if stats.frames % 600 == 0 && std::env::var("DH2_DEBUG_LOAD_TIMING").as_deref() == Ok("1") {
+    if stats.frames % 600 == 0 && crate::env_is!("DH2_DEBUG_LOAD_TIMING", "1") {
         eprintln!("MEMORY texture GPU uploads: frames={} jobs={} upload_bytes={} deferred_jobs={} peak_frame_bytes={} peak_job_bytes={} budget_kb={}",
             stats.frames, stats.uploads, stats.bytes, stats.deferred, stats.peak_frame_bytes, stats.peak_job_bytes, settings.upload_kb);
     }
@@ -1067,29 +1058,8 @@ pub(super) fn read_resident_diffuse_image(catalog: &archive::Catalog, stem: &str
 fn read_resident_image(catalog: &archive::Catalog, stem: &str, preferred: Option<u8>,
     cancelled: Option<&dyn Fn() -> bool>,
 ) -> Result<Option<StreamedDiffuse>, String> {
-    static MODE: std::sync::OnceLock<(bool, bool)> = std::sync::OnceLock::new();
-    let (split, trace) = *MODE.get_or_init(|| (
-        std::env::var("DH2_DEBUG_SPLIT_RESIDENT_MIPS").as_deref() == Ok("1"),
-        std::env::var("DH2_DEBUG_IMAGE_PACKING").as_deref() == Ok("1"),
-    ));
-    let result = read_diffuse_image(catalog, stem, TextureReadTarget::Initial(preferred), !split, cancelled)
+    let result = read_diffuse_image(catalog, stem, TextureReadTarget::Initial(preferred), true, cancelled)
         .map_err(|error| format!("{stem}: {error}"))?;
-    if trace {
-        if let Some(image) = &result {
-            let mut crc = flate2::Crc::new();
-            let bytes = if let Some(data) = &image.image.data {
-                crc.update(data); data.len()
-            } else {
-                for mip in &image.uploads { crc.update(&mip.payload); }
-                image.uploads.iter().map(|mip|mip.payload.len()).sum()
-            };
-            let descriptor = &image.image.texture_descriptor;
-            eprintln!("MEMORY image packing: path={stem} preferred={preferred:?} mip_buffers={} mip_buffer_bytes={} final_bytes={bytes} extent={}x{} mips={} format={:?} checksum={:08x} resource_mip={:?} next_separate_suffix={:?}",
-                image.uploads.len(), image.uploads.iter().map(|mip|mip.payload.len()).sum::<usize>(),
-                descriptor.size.width, descriptor.size.height, descriptor.mip_level_count, descriptor.format, crc.sum(),
-                image.level.resource_mip, image.level.next_separate_suffix);
-        }
-    }
     Ok(result)
 }
 
@@ -1151,9 +1121,9 @@ fn read_diffuse_image(catalog: &archive::Catalog, stem: &str, target: TextureRea
     }
     static STAGING: std::sync::OnceLock<(bool, bool, bool, bool)> = std::sync::OnceLock::new();
     let (copy_inline, report_staging, buffer_resident, copy_worker_inline) = *STAGING.get_or_init(|| (
-        std::env::var("DH2_DEBUG_COPY_INLINE_MIPS").as_deref() == Ok("1"),
-        std::env::var("DH2_DEBUG_IMAGE_STAGING").as_deref() == Ok("1"),
-        std::env::var("DH2_DEBUG_BUFFER_RESIDENT_IMAGES").as_deref() == Ok("1"),
+        crate::env_is!("DH2_DEBUG_COPY_INLINE_MIPS", "1"),
+        crate::env_is!("DH2_DEBUG_IMAGE_STAGING", "1"),
+        crate::env_is!("DH2_DEBUG_BUFFER_RESIDENT_IMAGES", "1"),
         std::env::var_os("DH2_DEBUG_COPY_WORKER_INLINE_MIPS").is_some_and(|value| value == "1"),
     ));
     let highest_separate = (0..=15)
@@ -1619,8 +1589,7 @@ struct FrameRequests {
     initial_view_ready: bool,
     flags: Vec<bool>,
     order: Vec<usize>,
-    allocate_each_frame: bool,
-    timing: bool,
+        timing: bool,
     flag_growth_frames: usize,
     order_growth_frames: usize,
     collect_completions: bool,
@@ -1636,12 +1605,11 @@ impl Default for FrameRequests {
     fn default() -> Self {
         Self { flags: Vec::new(), order: Vec::new(), flag_growth_frames: 0, order_growth_frames: 0, pressure: Default::default(),
             instance_slots: Default::default(), initial_view_ready: false,
-            collect_completions: std::env::var("DH2_DEBUG_COLLECT_TEXTURE_COMPLETIONS").as_deref() == Ok("1"),
+            collect_completions: crate::env_is!("DH2_DEBUG_COLLECT_TEXTURE_COMPLETIONS", "1"),
             completion_batches: 0, completion_items: 0, completion_temp_bytes: 0,
-            clone_completion_paths: std::env::var("DH2_DEBUG_CLONE_TEXTURE_COMPLETION_PATHS").as_deref() == Ok("1"),
+            clone_completion_paths: crate::env_is!("DH2_DEBUG_CLONE_TEXTURE_COMPLETION_PATHS", "1"),
             completion_path_clones: 0, completion_path_bytes: 0,
-            allocate_each_frame: std::env::var("DH2_DEBUG_ALLOCATE_TEXTURE_REQUESTS").as_deref() == Ok("1"),
-            timing: std::env::var("DH2_DEBUG_LOAD_TIMING").as_deref() == Ok("1") }
+            timing: crate::env_is!("DH2_DEBUG_LOAD_TIMING", "1") }
     }
 }
 impl Drop for FrameRequests {
@@ -1700,12 +1668,11 @@ pub(super) fn stream_visible_textures(
     let worker = &mut *worker;
     queue.texture_stream_frame += 1;
     let frame = queue.texture_stream_frame;
-    let FrameRequests { instance_slots, initial_view_ready, flags: requested, order: request_order, allocate_each_frame, timing,
+    let FrameRequests { instance_slots, initial_view_ready, flags: requested, order: request_order, timing,
         flag_growth_frames, order_growth_frames, collect_completions, completion_batches,
         completion_items, completion_temp_bytes, clone_completion_paths, completion_path_clones,
         completion_path_bytes, pressure } = &mut worker.frame;
     let requests = &worker.requests;
-    if *allocate_each_frame { *requested = Vec::new(); *request_order = Vec::new(); }
     let flag_capacity = requested.capacity();
     let order_capacity = request_order.capacity();
     requested.resize(queue.diffuse_image_paths.len(), false);
@@ -2116,7 +2083,7 @@ pub(super) fn stream_visible_textures(
     }
     *order_growth_frames += usize::from(request_order.capacity() > order_capacity);
     if *timing && frame % 600 == 0 {
-        eprintln!("MEMORY texture request scratch: frames={frame} allocate_each_frame={allocate_each_frame} flag_growth_frames={flag_growth_frames} order_growth_frames={order_growth_frames} flags_capacity={} order_capacity={}",
+        eprintln!("MEMORY texture request scratch: frames={frame} allocate_each_frame=false flag_growth_frames={flag_growth_frames} order_growth_frames={order_growth_frames} flags_capacity={} order_capacity={}",
             requested.capacity(), request_order.capacity());
     }
     let request_count = request_order.len();

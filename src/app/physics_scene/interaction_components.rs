@@ -41,7 +41,7 @@ impl PhysicsScene {
                         |id| inventory.owned_charms.contains(id), |_| false, |path| inventory.quantity(path));
                     if let Some(name) = component.charm.and_then(|index| collection.name(index)) {
                         inventory.reserved_charms.insert(name.clone());
-                        if std::env::var_os("DH2_DEBUG_ACTION_SCENARIO").is_some() {
+                        if crate::env_present!("DH2_DEBUG_ACTION_SCENARIO") {
                             eprintln!("BONE_CHARM reserved={name} entity={:?} slot={}", component.owner.entity, checked.handle.slot);
                         }
                     }

@@ -216,9 +216,7 @@ fn prepare(world: &mut World, item: &mut Work, view: MeshPipelineKey, prepass: P
         let future=if item.surface.cpu_skin {
             let output=super::super::shadow_preparation::SkinnedStreams::output_layout(&current.0,
                 &mut world.resource_mut::<bevy::mesh::MeshVertexBufferLayouts>());
-            static TRACE:std::sync::OnceLock<bool>=std::sync::OnceLock::new();
-            if crate::rendering::bevy_backend::world_effects::trace_lifecycle()
-                || *TRACE.get_or_init(||std::env::var_os("DH2_TRACE_WORLD_FX").is_some()){
+            if crate::rendering::bevy_backend::world_effects::trace_lifecycle(){
                 use std::hash::{Hash,Hasher};
                 let mut before=std::collections::hash_map::DefaultHasher::new();current.hash(&mut before);
                 let mut after=std::collections::hash_map::DefaultHasher::new();output.hash(&mut after);
@@ -334,9 +332,7 @@ fn queue_layout_properties(world:&mut World,surface:&Surface,view:MeshPipelineKe
                 properties,
             )
             .map_err(|error| format!("world model specialization: {error}"))?;
-            static TRACE: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-            if model_diagnostics && (crate::rendering::bevy_backend::world_effects::trace_lifecycle()
-                || *TRACE.get_or_init(|| std::env::var_os("DH2_TRACE_WORLD_FX").is_some())) {
+            if model_diagnostics && crate::rendering::bevy_backend::world_effects::trace_lifecycle() {
                 let state = match world
                     .resource::<PipelineCache>()
                     .get_render_pipeline_state(id)

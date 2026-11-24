@@ -556,7 +556,6 @@ pub(crate) struct WorldParticleState {
     fades: super::world_screen_fades::Systems,
     skin_decals: super::world_skin_decals::Systems,
     decal_programs: Arc<super::projected_decals::ProgramTable>,
-    debug_effect: Option<String>,
     graphs: FxGraphInstances,
     entity_graphs: HashMap<crate::gameplay::entity_lifetime::EntityId, u64>,
     started_entity_graphs: HashSet<crate::gameplay::entity_lifetime::EntityId>,
@@ -618,7 +617,6 @@ impl Default for WorldParticleState {
             fades: Default::default(),
             skin_decals: Default::default(),
             decal_programs: Arc::new(Default::default()),
-            debug_effect: std::env::var("DH2_DEBUG_PLAY_FX").ok(),
             graphs: FxGraphInstances::default(),
             entity_graphs: HashMap::new(),
             started_entity_graphs: HashSet::new(),
@@ -808,7 +806,7 @@ impl WorldParticleState {
         Ok(())
     }
     fn report_graph_lifetime(&self, phase: &str) {
-        if std::env::var("DH2_DEBUG_LOAD_TIMING").as_deref() != Ok("1") {
+        if !crate::env_is!("DH2_DEBUG_LOAD_TIMING", "1") {
             return;
         }
         let (instances, definitions) = self.graphs.definition_counts();
@@ -1017,9 +1015,6 @@ impl WorldParticleState {
         if let Some(target) = target
             .filter(|id| live.stage(*id) == Some(crate::gameplay::entity_lifetime::Stage::Spawned))
         {
-            if live.get(target).is_some_and(|(name, _)| watch_destruction(name)) {
-                eprintln!("ACTION_DESTRUCTION_GRAPH_RECEIVER graph={graph} node={node} target={target:?}");
-            }
             let listeners = self.breakable_subscribers.entry(target).or_default();
             if !listeners.contains(&(graph, node)) {
                 listeners.push((graph, node));
@@ -1073,9 +1068,6 @@ impl WorldParticleState {
             .cloned()
             .unwrap_or_default();
         let mut errors = Vec::new();
-        if watch_destruction(&name) {
-            eprintln!("ACTION_DESTRUCTION_GRAPH_DISPATCH name={name} target={target:?} step={step} receivers={listeners:?}");
-        }
         for (graph, node) in listeners.into_iter().rev() {
             errors.extend(self.graphs.broken(
                 graph,
@@ -1192,7 +1184,7 @@ impl WorldParticleState {
         }
         let receivers=receipt.receivers.len();
         let errors=receipt.errors;
-        if std::env::var("DH2_DEBUG_LOAD_TIMING").as_deref() == Ok("1") {
+        if crate::env_is!("DH2_DEBUG_LOAD_TIMING", "1") {
             eprintln!(
                 "ENTITY_GRAPH_PICKUP target={target:?} receivers={receivers} successful={successful} from_grapple={from_grapple} errors={}",
                 errors.len()
@@ -1600,43 +1592,7 @@ impl WorldParticleState {
     /// Actual component Stop and graph destruction precede this owner phase;
     /// the host's synthetic FX entities are cleared here with their owner.
     pub(super) fn shutdown(&mut self, systems: &mut ParticleSystems) -> Result<(), String> {
-        let trace = std::env::var_os("DH2_DEBUG_FX_RESOURCES").is_some();
-        let started = trace.then(std::time::Instant::now);
-        let cycles = trace.then(crate::loading::thread_cycles).flatten();
-        let before = trace.then(|| {
-            (
-                self.slots.iter().flatten().count(),
-                self.handles.len(),
-                self.pending_starts.len(),
-                systems.allocated_count(),
-                self.sound_systems.allocated_count(),
-                self.decals.allocated_count(),
-            )
-        });
-        let result = self.shutdown_inner(systems);
-        if let Some((instances, handles, starts, particles, sounds, decals)) = before {
-            let elapsed = started.expect("trace start").elapsed().as_secs_f64() * 1000.0;
-            let cycles = cycles
-                .zip(crate::loading::thread_cycles())
-                .map(|(start, end)| end.saturating_sub(start));
-            eprintln!(
-                "FX_RESOURCES shutdown_ok={} instances={}->{} handles={}->{} pending_starts={}->{} shared_particle_slots={}->{} sound_slots={}->{} decal_slots={}->{} elapsed_ms={elapsed:.3} thread_cycles={cycles:?}",
-                result.is_ok(),
-                instances,
-                self.slots.iter().flatten().count(),
-                handles,
-                self.handles.len(),
-                starts,
-                self.pending_starts.len(),
-                particles,
-                systems.allocated_count(),
-                sounds,
-                self.sound_systems.allocated_count(),
-                decals,
-                self.decals.allocated_count()
-            );
-        }
-        result
+        self.shutdown_inner(systems)
     }
 
     fn shutdown_inner(&mut self, systems: &mut ParticleSystems) -> Result<(), String> {
@@ -2113,72 +2069,13 @@ impl WorldParticleState {
         let clock = frames
             .clock
             .ok_or("world FX awaits actual gameplay clocks")?;
-        // Diagnostic preview: request an installed effect through the SAME
-        // placed-actor start, admission, deferred groups and pool lifecycle.
-        // No alternate simulation, shader or material is used by this control.
-        if self.debug_effect.is_some()
-            && super::debug_graphics_capture::rendering_ready_age()
-                .is_some_and(|age| age.as_secs_f64() >= debug_effect_start())
-        {
-            let effect = self.debug_effect.take().unwrap();
-            let pose = frames
-                .resolve(&EntityReference::Player, "")?
-                .ok_or("FX preview awaits the player pose")?;
-            let id = self.next_entity;
-            self.next_entity = id.wrapping_add(1);
-            self.entity_order.push(id);
-            self.entities.insert(
-                id,
-                FxEntity {
-                    owner: FxEntityOwner::Actor {
-                        name: "debug.fx-preview".into(),
-                        active: None,
-                        remove_on_end: false,
-                    },
-                    parameters: FxRuntimeParameters {
-                        effect: Some(effect.clone()),
-                        location: Some(EntityReference::Player),
-                        update_position: false,
-                        stop_on_parent_removal: false,
-                        ..Default::default()
-                    },
-                    component: Default::default(),
-                    suspended: false,
-                    pose,
-                    local: None,
-                    dynamic_sources: None,
-                    dynamic_retirement: None,
-                    entity_context: None,
-                    explicit_target: None,
-                    motion: crate::gameplay::particles::spawn::SpawnVelocity {
-                        center: pose.position,
-                        ..Default::default()
-                    },
-                },
-            );
-            self.pending_actor_starts.push(id);
-            bevy::log::info!(effect, position=?pose.position, "Debug FX preview requested through actor playback");
-        }
         // Reserve placed actor instances before ordinary graph actions can
         // query whether those actors are already playing (87e8e0/52ce40).
         let pending = std::mem::take(&mut self.pending_actor_starts);
-        let attempted = pending.len();
-        let mut acquired = 0;
-        let mut rejected = 0;
         for id in pending {
-            match self.start_actor(id, systems, frames, sources) {
-                Ok(Some(_)) => acquired += 1,
-                Ok(None) => {}
-                Err(error) => {
-                    rejected += 1;
-                    self.report(error);
-                }
+            if let Err(error) = self.start_actor(id, systems, frames, sources) {
+                self.report(error);
             }
-        }
-        if attempted != 0 && std::env::var_os("DH2_TRACE_WORLD_FX").is_some() {
-            eprintln!(
-                "World FX actor startup: attempted={attempted} acquired={acquired} rejected={rejected}"
-            );
         }
         // Action tasks use their FX entity's actual clock, separately from
         // the manager's group2 delta multiplied by entity scale during update.
@@ -2618,14 +2515,6 @@ impl WorldParticleState {
     }
 }
 
-fn watch_destruction(name: &str) -> bool {
-    static TARGETS: std::sync::OnceLock<[Option<String>; 2]> = std::sync::OnceLock::new();
-    TARGETS.get_or_init(|| [
-        std::env::var("DH2_DEBUG_DESTRUCTION_TARGET").ok(),
-        std::env::var("DH2_DEBUG_DESTRUCTION_RELEASES").ok(),
-    ]).iter().any(|target| target.as_deref() == Some(name))
-}
-
 struct GraphHost<'a> {
     live: Option<&'a LiveEntities>,
     state: &'a mut WorldParticleState,
@@ -2647,11 +2536,6 @@ impl FxGraphWorld for GraphHost<'_> {
             return Err("graph removal with bound children awaits their per-child removal flags".into());
         }
         let owner = self.state.graphs.instance_id(self.graph).ok_or("usable action graph retired")?;
-        if let EntityAction::PhysicsBehavior(mode) = action {
-            if self.live.and_then(|live| live.get(target)).is_some_and(|(name, _)| watch_destruction(name)) {
-                eprintln!("ACTION_DESTRUCTION_GRAPH_BODY graph={owner} target={target:?} mode={mode:?}");
-            }
-        }
         self.state.entity_actions.push((owner, target, action));
         Ok(())
     }
@@ -2964,9 +2848,6 @@ impl WorldFxComponentHost for InstanceHost<'_> {
         let target = self.target_pose()?.unwrap_or_default();
         let skin_target = self.skin_target()?;
         let name = parameters.effect.as_ref().ok_or("world FX effect absent")?;
-        if std::env::var_os("DH2_TRACE_WORLD_FX").is_some() {
-            bevy::log::info!(effect = name, "World FX play requested");
-        }
         let sources = self
             .entity
             .dynamic_sources
@@ -3029,9 +2910,6 @@ impl WorldFxComponentHost for InstanceHost<'_> {
                     .completed
                     .store(true, std::sync::atomic::Ordering::Release);
             }
-            if std::env::var_os("DH2_TRACE_WORLD_FX").is_some() {
-                bevy::log::info!(effect = name, "World FX instance pool exhausted");
-            }
             return Ok(None);
         }
         let id = self.state.next_instance;
@@ -3092,9 +2970,6 @@ impl WorldFxComponentHost for InstanceHost<'_> {
         if let FxEntityOwner::Node { graph, node } = self.entity.owner {
             self.state.started.push((graph, node, id));
         }
-        if std::env::var_os("DH2_TRACE_WORLD_FX").is_some() {
-            bevy::log::info!(effect = name, instance = id, position = ?pose.position, "World FX instance acquired");
-        }
         bevy::log::debug!(
             effect = name,
             instance = id,
@@ -3151,10 +3026,4 @@ impl WorldFxComponentHost for InstanceHost<'_> {
         }
         Ok(())
     }
-}
-
-/// DH2_DEBUG_PLAY_FX_START=<seconds after complete rendering> (default 2).
-fn debug_effect_start() -> f64 {
-    static VALUE: std::sync::OnceLock<f64> = std::sync::OnceLock::new();
-    *VALUE.get_or_init(|| std::env::var("DH2_DEBUG_PLAY_FX_START").ok().and_then(|value| value.parse().ok()).unwrap_or(2.0))
 }

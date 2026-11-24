@@ -22,11 +22,6 @@ pub(super) use state::ScreenEffectState;
 pub(crate) use state::ScreenLifecycleSnapshot;
 use std::sync::Arc;
 
-fn trace_fullscreen_distortion() -> bool {
-    static ENABLED: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    *ENABLED.get_or_init(|| std::env::var("DH2_DEBUG_ACTION_SCENARIO").as_deref() == Ok("blink"))
-}
-
 #[derive(Resource, Clone, Default, ExtractResource)]
 pub struct ScreenEffectMaterials(pub Option<Arc<ScreenEffectSources>>);
 
@@ -69,7 +64,6 @@ pub(super) struct ScreenEffects {
     )>,
     completed: bool,
     fullscreen_recorded: bool,
-    last_fullscreen_receipt: Option<(u32, [u32; 7], bool)>,
 }
 #[derive(Clone, Copy, PartialEq, Eq)]
 struct ScreenConfig {
@@ -82,7 +76,6 @@ impl ScreenEffects {
     pub(super) fn clear_frame(&mut self) {
         self.completed = false;
         self.fullscreen_recorded = false;
-        self.last_fullscreen_receipt = None;
     }
     /// Command recording only: device execution and pixels need a capture.
     pub(super) fn fullscreen_recorded(&self) -> bool { self.fullscreen_recorded }
@@ -92,7 +85,7 @@ impl ScreenEffects {
         // matching dimensions cannot make them valid for a different world.
         let released = self.gpu.take().is_some();
         self.clear_frame();
-        if std::env::var("DH2_DEBUG_LOAD_TIMING").as_deref() == Ok("1") {
+        if crate::env_is!("DH2_DEBUG_LOAD_TIMING", "1") {
             eprintln!("MEMORY screen-effect release: material_owner={released}");
         }
     }
@@ -121,7 +114,6 @@ impl ScreenEffects {
     ) -> Result<(), String> {
         self.completed = false;
         self.fullscreen_recorded = false;
-        if !fullscreen.active() { self.last_fullscreen_receipt = None; }
         let wave_record = dark_vision_wave::DarkVisionWave::active(fullscreen.dark_vision);
         if draws.is_empty() && !fullscreen.active() && wave_record.is_none()
             && !quad_frame.iter().any(|draw| matches!(draw.asset.stage,ScreenQuadStage::MotionVectorBegin|ScreenQuadStage::MotionVectorEnd)) {
@@ -131,7 +123,6 @@ impl ScreenEffects {
         // r_skipDistortionSurfaces. Its scope includes quads and UberMV.
         if crate::platform::console::shared().read().cvars
             .int("r_skipDistortionSurfaces").unwrap_or(0) != 0 {
-            self.last_fullscreen_receipt = None;
             return Ok(());
         }
         let config = ScreenConfig {
@@ -198,20 +189,6 @@ impl ScreenEffects {
         hdr.finish_source(encoder);
         self.completed = true;
         self.fullscreen_recorded = fullscreen.active();
-        if self.fullscreen_recorded && trace_fullscreen_distortion() {
-            let frame = fullscreen.frame;
-            let options = u32::from(frame.radial_blur) | (u32::from(frame.lens) << 1)
-                | (u32::from(frame.wobble) << 2) | (u32::from(frame.sand_storm) << 3)
-                | (u32::from(frame.camera_blur) << 4);
-            let wobble = [frame.wobble_low_bound, frame.wobble_high_bound, frame.wobble_speed, frame.wobble_strength];
-            let camera = [frame.camera_blur_strength, frame.camera_blur_start_depth, frame.camera_blur_end_depth];
-            let moved = fullscreen.matrices.current.view_projection != fullscreen.matrices.previous.view_projection;
-            let signature = (options, [wobble[0], wobble[1], wobble[2], wobble[3], camera[0], camera[1], camera[2]].map(f32::to_bits), moved);
-            if self.last_fullscreen_receipt != Some(signature) {
-                eprintln!("ACTION_SMOKE_FSDISTO_RENDER frame={} extent={extent:?} downsample={downsample} options={options:#x} wobble={wobble:?} camera_blur={camera:?} camera_moved={moved} parameters_uploaded=true pipeline_bound=true vector_draws=1 resolves=2 host_hdr_finished=true gpu_execution_verified=false pixels_verified=false", fullscreen.matrices.frame);
-                self.last_fullscreen_receipt = Some(signature);
-            }
-        }
         Ok(())
     }
     pub(super) fn capture_planes(&self) -> Vec<(&'static str, &Texture)> {

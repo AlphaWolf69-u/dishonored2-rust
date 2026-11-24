@@ -25,11 +25,6 @@ impl<T> Deref for SceneView<T> { type Target = T; fn deref(&self) -> &T { &self.
 impl<T: fmt::Debug> fmt::Debug for SceneView<T> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result { fmt::Debug::fmt(self.data.as_ref(), f) }
 }
-impl<T: Clone> SceneView<T> {
-    pub(crate) fn duplicate(&self) -> Arc<Self> {
-        Arc::new(Self { data: Arc::new((*self.data).clone()), definition: Arc::clone(&self.definition) })
-    }
-}
 pub type MotionScene = SceneView<MotionClip>;
 pub type AnimatedScene = SceneView<AnimatedMotionClip>;
 pub type PlayerScene = SceneView<MidnightScene>;
@@ -68,8 +63,7 @@ fn owner(catalog: &Catalog) -> &Mutex<Registry<Definition>> {
 pub(crate) fn acquire_reference(catalog: &Catalog, name: &str) -> Result<Arc<Definition>, Error> {
     let path=path(name);
     if !catalog.contains(&path) {return Err(Error::Absent(path));}
-    let shared=!catalog.has_overlays()
-        && std::env::var("DH2_DEBUG_SEPARATE_MIDNIGHT_RESOURCES").as_deref()!=Ok("1");
+    let shared=!catalog.has_overlays();
     owner(catalog).lock().map_err(|_|Error::Source("Midnight resource registry is poisoned".into()))?
         .acquire_with_sharing(&path,0,shared,|_|Ok(Arc::new(Definition::new(&path))))
         .map_err(Error::Source)
@@ -81,7 +75,7 @@ fn projected<T>(definition: &Arc<Definition>, catalog: &Catalog, cancelled: Opti
     let mut projection = select(definition).0.lock().map_err(|_| Error::Source("Midnight projection owner is poisoned".into()))?;
     active(cancelled)?;
     if let Some(view) = projection.view.as_ref().and_then(Weak::upgrade) {
-        if std::env::var("DH2_DEBUG_LOAD_TIMING").as_deref() == Ok("1") {
+        if crate::env_is!("DH2_DEBUG_LOAD_TIMING", "1") {
             eprintln!("MIDNIGHT_VIEW_ACQUIRE path={} view={view_name} decoded=false identity={:p} payload={:p}",
                 definition.path, Arc::as_ptr(definition), Arc::as_ptr(&view.data));
         }
@@ -92,7 +86,7 @@ fn projected<T>(definition: &Arc<Definition>, catalog: &Catalog, cancelled: Opti
     if projection.data.is_none() {
         let _tag = crate::platform::allocation_tags::tag("Midnight scene declarations");
         let loaded = (|| {
-            let trace = std::env::var("DH2_DEBUG_LOAD_TIMING").as_deref() == Ok("1");
+            let trace = crate::env_is!("DH2_DEBUG_LOAD_TIMING", "1");
             let read_start = trace.then(crate::loading::thread_cycles).flatten();
             let bytes = catalog.read_cancellable(&definition.path, cancelled)
                 .map_err(|error| Error::Source(error.to_string()))?
@@ -128,7 +122,7 @@ fn projected<T>(definition: &Arc<Definition>, catalog: &Catalog, cancelled: Opti
     active(cancelled)?;
     if pending.is_some() { projection.data = pending; }
     projection.view = Some(Arc::downgrade(&view));
-    if std::env::var("DH2_DEBUG_LOAD_TIMING").as_deref() == Ok("1") {
+    if crate::env_is!("DH2_DEBUG_LOAD_TIMING", "1") {
         eprintln!("MIDNIGHT_VIEW_ACQUIRE path={} view={view_name} decoded={decoded} identity={:p} payload={:p}",
             definition.path, Arc::as_ptr(definition), Arc::as_ptr(&view.data));
     }
@@ -139,8 +133,7 @@ fn acquire<T>(catalog: &Catalog, name: &str, cancelled: Option<&dyn Fn() -> bool
     -> Result<Arc<SceneView<T>>, Error> {
     active(cancelled)?;
     let path = path(name);
-    let shared = !catalog.has_overlays()
-        && std::env::var("DH2_DEBUG_SEPARATE_MIDNIGHT_RESOURCES").as_deref() != Ok("1");
+    let shared = !catalog.has_overlays();
     let mut prepared = None;
     let mut load = |_| {
         let definition = Arc::new(Definition::new(&path));
@@ -193,7 +186,7 @@ pub(crate) fn report_retirement(catalog: &Catalog) {
     }
 }
 fn report_views(owner: &Registry<Definition>, catalog: u64, phase: &str) {
-    if std::env::var("DH2_DEBUG_LOAD_TIMING").as_deref() != Ok("1") { return; }
+    if !crate::env_is!("DH2_DEBUG_LOAD_TIMING", "1") { return; }
     fn status<T>(value: &Projection<T>) -> [usize; 3] {
         let value = value.0.lock().unwrap_or_else(|error| error.into_inner());
         [usize::from(matches!(value.data, Some(Ok(_)))),

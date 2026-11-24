@@ -1025,7 +1025,7 @@ fn inspect_scene_resources(
             prepared.publish(app.world_mut());
             lifetime.published(app.world(), &before);
             resource_snapshot(app.world(), step, "published");
-            if std::env::var("DH2_DEBUG_MUTABLE_SHAPE_OWNERS").as_deref() == Ok("1") {
+            if crate::env_is!("DH2_DEBUG_MUTABLE_SHAPE_OWNERS", "1") {
                 let physics = app.world().get_resource::<super::physics_scene::PhysicsScene>()
                     .ok_or("published mutable-shape observation has no canonical physics owner")?;
                 let owner = physics.point_queries()?;

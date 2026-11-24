@@ -152,8 +152,8 @@ pub struct LayeredImageSource {
 fn source_mode() -> (bool, bool) {
     static MODE: std::sync::OnceLock<(bool, bool)> = std::sync::OnceLock::new();
     *MODE.get_or_init(|| (
-        std::env::var("DH2_DEBUG_SEPARATE_LAYERED_IMAGES").as_deref() == Ok("1"),
-        std::env::var("DH2_DEBUG_LOAD_TIMING").as_deref() == Ok("1"),
+        crate::env_is!("DH2_DEBUG_SEPARATE_LAYERED_IMAGES", "1"),
+        crate::env_is!("DH2_DEBUG_LOAD_TIMING", "1"),
     ))
 }
 impl LayeredImageSource {

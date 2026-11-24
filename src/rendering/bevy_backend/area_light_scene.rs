@@ -42,7 +42,7 @@ impl AreaLightScene {
             let queue = world.resource::<RenderQueue>().clone();
             world.resource_mut::<bevy::pbr::AreaLightBindings>().publish_tiles(&queue, records, heads, pool, [0; 4]);
         }
-        if std::env::var("DH2_DEBUG_LOAD_TIMING").as_deref() == Ok("1") {
+        if crate::env_is!("DH2_DEBUG_LOAD_TIMING", "1") {
             eprintln!("MEMORY area-light release: image_handles={images}");
         }
     }

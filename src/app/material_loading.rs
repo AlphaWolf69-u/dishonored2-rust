@@ -518,7 +518,6 @@ pub(super) struct MaterialResolver<'a> {
     pub(super) blended: usize,
     pub(super) probe_samples: usize,
     pub(super) probe_sample_misses: usize,
-    pub(super) lit: bool,
 }
 
 pub(super) fn material_float_vectors<const N: usize>(
@@ -607,24 +606,20 @@ impl MaterialResolver<'_> {
         Ok(admission)
     }
     pub(super) fn append_probe_record(&mut self, game_position: [f32; 3]) -> u32 {
-        let record = if self.lit {
-            match self
-                .probes
-                .and_then(|probes| probes.interpolate_static_sh(game_position))
-            {
-                Some(lighting) => {
-                    self.probe_samples += 1;
-                    lighting.object_shader_record()
-                }
-                None => {
-                    if self.probes.is_some() {
-                        self.probe_sample_misses += 1;
-                    }
-                    [[0.0; 4]; 9]
-                }
+        let record = match self
+            .probes
+            .and_then(|probes| probes.interpolate_static_sh(game_position))
+        {
+            Some(lighting) => {
+                self.probe_samples += 1;
+                lighting.object_shader_record()
             }
-        } else {
-            [[0.0; 4]; 9]
+            None => {
+                if self.probes.is_some() {
+                    self.probe_sample_misses += 1;
+                }
+                [[0.0; 4]; 9]
+            }
         };
         let record = record.map(Vec4::from_array);
         let index = self.probe_sh_records.len() as u32;
@@ -1244,9 +1239,6 @@ impl MaterialResolver<'_> {
             | (u32::from(two_sided_lighting) << 2)
             // LQ_FetchMasks treats cloth's vertex/combined mask as one.
             | (u32::from(program_is_decal && material::program_option(bytes, program, "isCloth")) << 10);
-        if env::var("DH2_TRACE_MATERIAL").ok().as_deref() == Some(path) {
-            println!("MATERIAL {path}: {uniform:#?}");
-        }
         // Resolve this Uniform through the same token/registry path as every
         // other material parameter. Program/parameter names are case-insensitive;
         // real arkdecal declarations need the same offset as arkDecal.
@@ -1360,8 +1352,7 @@ impl MaterialResolver<'_> {
             base_color_texture: None,
             alpha_mode,
             depth_bias: 0.0,
-            unlit: !self.lit
-                || (surface.program() == material_surface::Program::Filling
+            unlit: (surface.program() == material_surface::Program::Filling
                     && uniform.filling_flags.y == 0)
                 || surface.main_program.as_deref().is_some_and(|p| {
                     p.eq_ignore_ascii_case("arkSky")

@@ -38,10 +38,6 @@ pub struct BodyActivationController {
 
 impl BodyActivationController {
     pub(crate) fn is_idle(&self) -> bool { self.pending_activation.is_none() }
-    pub(crate) fn retained_bytes(&self) -> usize {
-        (self.affected.capacity() + self.attached.capacity()) * std::mem::size_of::<u32>()
-            + self.activation_notification.retained_bytes()
-    }
 
     /// c91230 activation used by static-body removal. Keep the completed
     /// stages when an observer or later owner operation reports an error.

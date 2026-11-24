@@ -219,45 +219,6 @@ impl WorldModels {
     }
 }
 
-#[derive(Default)]
-pub(super) struct VisibilityTiming {
-    mode: Option<bool>,
-    samples: usize,
-    cycles: u64,
-    queries: usize,
-    shown: usize,
-}
-
-const VISIBILITY_WARMUP_FRAMES: usize = 80;
-const VISIBILITY_MEASURE_FRAMES: usize = 400;
-const VISIBILITY_MEASURE_END: usize = VISIBILITY_WARMUP_FRAMES + VISIBILITY_MEASURE_FRAMES;
-
-impl VisibilityTiming {
-    fn report(&self) {
-        let Some(legacy) = self.mode else { return; };
-        eprintln!(
-            "WORLD_MODEL_VISIBILITY mode={} frames={} thread_cycles={} queries={} shown={}",
-            if legacy { "legacy" } else { "current" },
-            self.samples.saturating_sub(VISIBILITY_WARMUP_FRAMES),
-            self.cycles, self.queries, self.shown,
-        );
-    }
-}
-
-impl Drop for VisibilityTiming {
-    fn drop(&mut self) {
-        if self.samples < VISIBILITY_MEASURE_END { self.report(); }
-    }
-}
-
-fn legacy_visibility_observation() -> Option<bool> {
-    static MODE: std::sync::OnceLock<Option<bool>> = std::sync::OnceLock::new();
-    *MODE.get_or_init(|| match std::env::var("DH2_DEBUG_WORLD_MODEL_VISIBILITY").as_deref() {
-        Ok("legacy") => Some(true),
-        Ok("current") => Some(false),
-        _ => None,
-    })
-}
 #[derive(Clone)]
 struct Upload {
     surfaces: Vec<pipelines::Surface>,
@@ -961,10 +922,6 @@ pub(super) fn publish_poses(
     live: Option<Res<LiveEntities>>,
     mut projections: Option<ResMut<super::projected_decals::ModelProjectionContexts>>,
     mut shadow_bounds: ResMut<WorldModelShadowBounds>,
-    (mut timing, loading): (
-        Local<VisibilityTiming>,
-        Option<Res<super::loading_screen::Acquisition>>,
-    ),
 ) {
     shadow_bounds.0.clear();
     if owner.entries.is_empty() && owner.models.is_empty() {
@@ -977,14 +934,6 @@ pub(super) fn publish_poses(
     let query = state
         .map(crate::visibility::tome::RenderAabbQuery::from_state)
         .transpose();
-    let observation = legacy_visibility_observation();
-    let measure_window = observation.is_some() && state.is_some()
-        && loading.as_deref().is_some_and(|state| !super::loading_screen::is_loading(state));
-    let measure = measure_window
-        && (VISIBILITY_WARMUP_FRAMES..VISIBILITY_MEASURE_END).contains(&timing.samples);
-    let start = measure.then(crate::loading::thread_cycles).flatten();
-    let mut queried = 0;
-    let mut shown = 0;
     let result = (|| -> Result<(), String> {
         let query = query?;
         let WorldModels {
@@ -1014,10 +963,9 @@ pub(super) fn publish_poses(
             let mut visible = entry.visible;
             // 878c60's actor Hidden bit excludes these models from the view.
             // Keep their pose current for physics, attachment and Show callbacks.
-            if !visible && observation != Some(true) {
+            if !visible {
                 entry.area = None;
             } else if let (Some(query), Some(state)) = (query.as_ref(), state) {
-                if measure { queried += 1; }
                 let descriptor = &entry.descriptor;
                 let bounds = crate::render_model::transformed_bounds(
                     descriptor.geometry.bounds(),
@@ -1047,24 +995,9 @@ pub(super) fn publish_poses(
                 visible &= entry.area.is_some();
             }
             models.set_visible(id, visible)?;
-            if measure { shown += usize::from(visible); }
         }
         Ok(())
     })();
-    if let Some(legacy) = observation {
-        timing.mode = Some(legacy);
-    }
-    if measure_window {
-        if let Some(start) = start {
-            timing.cycles += crate::loading::thread_cycles().unwrap_or(start).saturating_sub(start);
-        }
-        if measure {
-            timing.queries += queried;
-            timing.shown += shown;
-        }
-        timing.samples += 1;
-        if timing.samples == VISIBILITY_MEASURE_END { timing.report(); }
-    }
     if let Err(error) = result {
         error!("World model visibility publication failed: {error}");
         exit.write(AppExit::error());
@@ -1208,8 +1141,7 @@ fn register_placed_pipelines(world:&mut World)->Result<(),String>{
             alpha: Some(alpha.0.clone()),
         });
     }
-    if crate::rendering::bevy_backend::world_effects::trace_lifecycle()
-        || std::env::var_os("DH2_TRACE_WORLD_FX").is_some() {
+    if crate::rendering::bevy_backend::world_effects::trace_lifecycle() {
         let alpha_surfaces=surfaces.iter().filter(|surface|surface.alpha.is_some()).count();
         let alpha_descriptors=alpha_inputs.values().filter(|input|input.is_some()).count();
         eprintln!("FX_PLACED_PROGRAM_ROSTER source_instances={} unique_pairs={} alpha_surfaces={alpha_surfaces} alpha_descriptors={alpha_descriptors} excluded_reasons={} cpu_skin_surfaces={}",

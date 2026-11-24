@@ -7,11 +7,6 @@ use crate::rendering::{
     particles::world_sources::{WorldFxSources, WorldSoundEvent},
 };
 
-fn trace_fx_sound_limits() -> bool {
-    static TRACE: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    *TRACE.get_or_init(|| std::env::var("DH2_TRACE_FX_SOUND_LIMITS").as_deref() == Ok("1"))
-}
-
 struct PreparedEvent {
     declaration: Arc<WorldSoundEvent>,
     actions: Arc<Vec<SourceAction>>,
@@ -26,7 +21,6 @@ pub(super) struct EffectAudio {
     retiring_events: hashbrown::HashSet<u32>,
     dynamic_decodes: hashbrown::HashSet<u32>,
     reported_playback: bool,
-    trace_frame: u32,
     pending_media: hashbrown::HashMap<crate::gameplay::sound::playing::PlayingId, Vec<super::graph::StreamHold>>,
     pending_events: hashbrown::HashSet<u32>,
     failed_events: hashbrown::HashMap<u32, String>,
@@ -40,7 +34,6 @@ pub(super) fn update(mut state: ResMut<EffectAudio>, sources: Option<Res<WorldEf
     mix: Res<AudioMix>, identities: Res<super::objects::EffectObjects>,
     level: Option<ResMut<super::level::LevelAudio>>, mut scene: ResMut<super::spatial::Scene>,
     engine: Res<super::bevy_backend::Engine>, mut commands: Commands,
-    playing: Query<(Entity, &super::AudioTarget, &super::graph::Playing)>,
     paused: Option<Res<crate::gameplay::game_clock_runtime::GamePaused>>,
     (loading_screen, exit, observer): (
         Option<Res<super::super::loading_screen::Acquisition>>,
@@ -177,14 +170,6 @@ pub(super) fn update(mut state: ResMut<EffectAudio>, sources: Option<Res<WorldEf
                 info!(declarations = bridge.declarations.len(), unavailable = bridge.events.values().filter(|event| event.is_err()).count(),
                     "World FX sound dependencies prepared");
             }
-            // DH2_TRACE_FX_SOUND_LIMITS=1: each FX event's Wwise playback limits.
-            if trace_fx_sound_limits() {
-                for event in state.events.iter().flatten() {
-                    let id = event.declaration.declaration.id;
-                    eprintln!("FX_SOUND_LIMITS {} id={id:#010x} chains={:?}", event.declaration.name,
-                        registry.library.play_limits(id).map_err(|error| error.to_string()));
-                }
-            }
             if let Some(started) = source_started {
                 eprintln!("FX_LIFECYCLE audio_sources waiting={waiting} cpu_ms={:.3}", started.elapsed().as_secs_f64() * 1000.0);
             }
@@ -218,9 +203,6 @@ pub(super) fn update(mut state: ResMut<EffectAudio>, sources: Option<Res<WorldEf
                 released.push(index);
             }
             for index in released { state.retiring_events.remove(&index); }
-        }
-        if trace_fx_sound_limits() && !bridge.released.is_empty() {
-            eprintln!("FX_SOUND_RELEASED {} frame={}", bridge.released.len(), state.trace_frame);
         }
         let detail = crate::platform::console::shared().read().cvars.int("s_environmentalDetailLevel")
             .ok_or("environmental audio detail is absent")?;
@@ -274,25 +256,8 @@ pub(super) fn update(mut state: ResMut<EffectAudio>, sources: Option<Res<WorldEf
                 .ok_or("accepted FX event declaration is absent")?;
             let object = bridge.objects.get(&event.object).ok_or("accepted FX event object is absent")?;
             let parameter = object.energy;
-            let mut holds = Vec::new();
-            let mut loading = false;
-            if super::graph::preload_event_streams() {
-                for action in prepared.actions.iter() {
-                    let SourceAction::Play { definition, .. } = action else { continue };
-                    for source in definition.streamed() {
-                        match source.acquire() {
-                            Ok(hold) => { loading |= !hold.is_ready(); holds.push(hold); },
-                            Err(error) => warn!("FX event {} streamed media unavailable: {error}", prepared.declaration.name),
-                        }
-                    }
-                }
-            }
+            let holds = Vec::new();
             drop(previous_media);
-            if loading {
-                state.pending_media.insert(ticket.id(), holds);
-                loading_tickets.push(ticket);
-                continue;
-            }
             let playing_id = ticket.id().value();
             for action in prepared.actions.iter() {
                 match action {
@@ -326,10 +291,6 @@ pub(super) fn update(mut state: ResMut<EffectAudio>, sources: Option<Res<WorldEf
                                 match admission {
                                     Ok(voice) => {
                                         submitted += 1;
-                                        if trace_fx_sound_limits() {
-                                            eprintln!("FX_SOUND_VOICE {} object={:?} position={:?} range={}", prepared.declaration.name, event.object,
-                                                object.position, prepared.declaration.declaration.max_distance);
-                                        }
                                         let target = super::AudioTarget { event: prepared.declaration.declaration.id,
                                             emitter: event.object, paused: false, world_paused: false,
                                             clock_frozen: scene.frozen(event.object), clock_paused: false };
@@ -357,23 +318,6 @@ pub(super) fn update(mut state: ResMut<EffectAudio>, sources: Option<Res<WorldEf
             }
         }
 
-        // DH2_TRACE_FX_SOUND_LIMITS=1: FX voices playing at once, every 2 s.
-        if trace_fx_sound_limits() && state.trace_frame % 120 == 0 {
-            let mut voices = std::collections::BTreeMap::<String, Vec<String>>::new();
-            for (_, target, voice) in &playing {
-                let name = state.events.iter().flatten().find(|event| event.declaration.declaration.id == target.event)
-                    .map_or_else(|| format!("event:{}", target.event), |event| event.declaration.name.clone());
-                let levels = voice.debug_levels().iter().map(|(id, volume, peak)| format!("{id}:{volume:.1}dB*{peak:.3}")).collect::<Vec<_>>().join("+");
-                let chain = voice.debug_chain().iter().map(u32::to_string).collect::<Vec<_>>().join(">");
-                voices.entry(name).or_default().push(format!("[{chain}] {levels}"));
-            }
-            let total = voices.values().map(Vec::len).sum::<usize>();
-            let objects = bridge.objects.values().filter(|object| object.has_events()).collect::<Vec<_>>();
-            eprintln!("FX_SOUND_PLAYING total={total} objects_with_events={} audible={} listener={:?}", objects.len(),
-                objects.iter().filter(|object| object.audible_mask != 0).count(), scene.listener().map(|l| l.position));
-            for (name, levels) in voices { eprintln!("FX_SOUND_PLAYING {name} n={} {}", levels.len(), levels.join(" ")); }
-        }
-        state.trace_frame = state.trace_frame.wrapping_add(1);
         if submitted != 0 && !state.reported_playback {
             info!(voices = submitted, "World FX sound playback submitted to shared output");
             state.reported_playback = true;

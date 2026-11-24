@@ -199,18 +199,6 @@ pub struct EntityEvents {
     listeners: HashMap<(u16, Option<EntityId>), Vec<Listener>>,
     queues: [VecDeque<Event>; 2],
     pending: Vec<Change>,
-    trace: Option<Trace>,
-}
-
-#[derive(Default)]
-struct Trace {
-    pumps: u64,
-    events: u64,
-    deliveries: u64,
-    failures: u64,
-    peak_queue: usize,
-    peak_pending: usize,
-    elapsed: std::time::Duration,
 }
 
 impl Default for EntityEvents {
@@ -219,20 +207,6 @@ impl Default for EntityEvents {
             listeners: HashMap::new(),
             queues: std::array::from_fn(|_| VecDeque::new()),
             pending: Vec::new(),
-            trace: (std::env::var("DH2_DEBUG_ENTITY_EVENTS").as_deref() == Ok("1"))
-                .then(Trace::default),
-        }
-    }
-}
-
-impl Drop for EntityEvents {
-    fn drop(&mut self) {
-        if let Some(trace) = &self.trace {
-            if trace.pumps != 0 {
-                eprintln!("ENTITY_EVENTS pumps={} events={} deliveries={} errors={} peak_queue={} peak_changes={} pump_ms={:.3}",
-                    trace.pumps, trace.events, trace.deliveries, trace.failures, trace.peak_queue,
-                    trace.peak_pending, trace.elapsed.as_secs_f64() * 1000.0);
-            }
         }
     }
 }
@@ -359,23 +333,12 @@ impl EntityEvents {
     where
         F: FnMut(Listener, &Event, &mut Commands) -> Result<(), String>,
     {
-        let started = self.trace.as_ref().map(|_| std::time::Instant::now());
-        let mut events = 0u64;
-        let mut deliveries = 0u64;
-        let mut peak_queue = self.queues[phase.index()].len();
-        let mut peak_pending = self.pending.len();
         let mut errors = Vec::new();
         let mut commands = Commands::default();
         self.apply_pending(false);
         while let Some(event) = self.queues[phase.index()].pop_front() {
-            if started.is_some() {
-                events += 1;
-            }
             if let Some(global) = self.listeners.get(&(event.id, None)) {
                 for &listener in global {
-                    if started.is_some() {
-                        deliveries += 1;
-                    }
                     if let Err(error) = dispatch(listener, &event, &mut commands) {
                         errors.push(error);
                     }
@@ -384,9 +347,6 @@ impl EntityEvents {
             if let Some(target) = event.target {
                 if let Some(local) = self.listeners.get(&(event.id, Some(target))) {
                     for &listener in local {
-                        if started.is_some() {
-                            deliveries += 1;
-                        }
                         if let Err(error) = dispatch(listener, &event, &mut commands) {
                             errors.push(error);
                         }
@@ -401,22 +361,9 @@ impl EntityEvents {
             let available = 0x400usize.saturating_sub(self.pending.len());
             self.pending
                 .extend(commands.changes.drain(..).take(available));
-            if started.is_some() {
-                peak_queue = peak_queue.max(self.queues[phase.index()].len());
-                peak_pending = peak_pending.max(self.pending.len());
-            }
             self.apply_pending(true);
         }
         self.apply_pending(false);
-        if let (Some(started), Some(trace)) = (started, self.trace.as_mut()) {
-            trace.pumps += 1;
-            trace.events += events;
-            trace.deliveries += deliveries;
-            trace.failures += errors.len() as u64;
-            trace.peak_queue = trace.peak_queue.max(peak_queue);
-            trace.peak_pending = trace.peak_pending.max(peak_pending);
-            trace.elapsed += started.elapsed();
-        }
         errors
     }
 

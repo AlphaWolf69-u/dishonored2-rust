@@ -54,8 +54,7 @@ pub fn parse(bytes: &[u8]) -> Result<ParticleModel, String> {
 /// bounded archive reader inflates blocks without a whole-member staging Vec.
 pub(crate) fn load(catalog: &crate::archive::Catalog, path: &str,
     cancelled: Option<&dyn Fn() -> bool>) -> Result<Option<ParticleModel>, String> {
-    let buffered = std::env::var_os("DH2_DEBUG_BUFFERED_PARTICLE_MODELS").is_some_and(|value| value == "1");
-    if !buffered && !catalog.has_overlays()
+    if !catalog.has_overlays()
         && catalog.resource_size(path).is_some_and(|size| size >= STREAM_THRESHOLD) {
         return catalog.with_stream_cancellable(path, cancelled, read_stream)
             .map_err(|error| format!("{path}: {error}"));

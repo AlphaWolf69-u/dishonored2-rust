@@ -95,8 +95,8 @@ pub fn inspect_runtime_lifecycles(
     if mode == "exit-reading" && !cfg!(feature = "debug_allocations") {
         return Err("active texture-read observation requires debug_allocations counters".into());
     }
-    if std::env::var("DH2_DEBUG_QUALITY_RESIDENCY").as_deref() == Ok("1")
-        && std::env::var("DH2_DEBUG_RESIZE_RESIDENCY").as_deref() == Ok("1") {
+    if crate::env_is!("DH2_DEBUG_QUALITY_RESIDENCY", "1")
+        && crate::env_is!("DH2_DEBUG_RESIZE_RESIDENCY", "1") {
         return Err("quality and resize observations must run separately".into());
     }
     for (selected, control) in [

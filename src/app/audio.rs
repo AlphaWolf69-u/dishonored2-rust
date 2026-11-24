@@ -266,7 +266,7 @@ impl WwiseRegistry {
             media_generation: self.media_generation,
             ..Default::default() }
     }
-    fn playback(&self, event: u32, resident_streams: bool,
+    fn playback(&self, event: u32,
         locators: &mut HashMap<(usize, u32), graph::StreamLocator>,
     ) -> Result<Vec<crate::assets::wwise::PlaybackCommand>, Box<dyn std::error::Error>> {
         let mut files = HashMap::<usize, std::fs::File>::new();
@@ -275,7 +275,7 @@ impl WwiseRegistry {
                 std::io::ErrorKind::InvalidData, "Wwise source bank ownership is absent"))?;
             let Some(media) = bank.package.media_file(media_id as u64, bank.entry.language_id) else { return Ok(None); };
             let size = usize::try_from(media.size).map_err(|_| std::io::Error::other("Wwise media too large"))?;
-            if !resident_streams && stream_type != 0 {
+            if stream_type != 0 {
                 locators.entry((owner, media_id)).or_insert_with(|| graph::StreamLocator {
                     path: bank.path.clone(), offset: media.offset, size,
                     pool: self.stream_io.clone(),
@@ -294,14 +294,10 @@ impl WwiseRegistry {
             if stream_type == 2 {
                 use std::io::{Seek, SeekFrom};
                 let started = std::time::Instant::now();
-                let header_only = std::env::var("DH2_DEBUG_EAGER_STREAM_ACQUISITION").as_deref() != Ok("1")
-                    && !resident_streams;
-                let acquired = if header_only {
-                    file.seek(SeekFrom::Start(media.offset))?;
-                    let header = crate::assets::wwise::read_stream_header(file, size)?;
-                    if crate::assets::wwise::stream_format(&header, size)?.is_some() {
-                        crate::assets::wwise::MediaBytes::stream_header(header, size)
-                    } else { bank.package.read_resident_entry(file, media)? }
+                file.seek(SeekFrom::Start(media.offset))?;
+                let header = crate::assets::wwise::read_stream_header(file, size)?;
+                let acquired = if crate::assets::wwise::stream_format(&header, size)?.is_some() {
+                    crate::assets::wwise::MediaBytes::stream_header(header, size)
                 } else { bank.package.read_resident_entry(file, media)? };
                 let mut totals = self.stream_acquisition.lock().unwrap_or_else(|e| e.into_inner());
                 totals.0 += 1;
@@ -315,16 +311,14 @@ impl WwiseRegistry {
         // A second event may reuse the bank owner's immutable music graph.
         // Its source callback then does not run again: derive package extents
         // from the source's owning bank, without rereading encoded headers.
-        if !resident_streams {
-            for action in &actions {
-                let crate::assets::wwise::PlaybackCommand::Play { node: crate::assets::wwise::PlaybackNode::Music(graph), .. } = action else { continue; };
-                for (owner, media_id) in graph.media.iter().filter_map(|source| source.variant.streamed) {
-                    if locators.contains_key(&(owner, media_id)) { continue; }
-                    let bank = self.banks.get(owner).ok_or("music source bank ownership is absent")?;
-                    let media = bank.package.media_file(u64::from(media_id), bank.entry.language_id).ok_or("music package extent is absent")?;
-                    locators.insert((owner, media_id), graph::StreamLocator { path: bank.path.clone(), offset: media.offset,
-                        size: usize::try_from(media.size)?, pool: self.stream_io.clone(), source_jobs: self.source_jobs.clone() });
-                }
+        for action in &actions {
+            let crate::assets::wwise::PlaybackCommand::Play { node: crate::assets::wwise::PlaybackNode::Music(graph), .. } = action else { continue; };
+            for (owner, media_id) in graph.media.iter().filter_map(|source| source.variant.streamed) {
+                if locators.contains_key(&(owner, media_id)) { continue; }
+                let bank = self.banks.get(owner).ok_or("music source bank ownership is absent")?;
+                let media = bank.package.media_file(u64::from(media_id), bank.entry.language_id).ok_or("music package extent is absent")?;
+                locators.insert((owner, media_id), graph::StreamLocator { path: bank.path.clone(), offset: media.offset,
+                    size: usize::try_from(media.size)?, pool: self.stream_io.clone(), source_jobs: self.source_jobs.clone() });
             }
         }
         Ok(actions)
@@ -342,11 +336,10 @@ impl WwiseRegistry {
     /// The event's actions with every Play source decoded.
     fn decode_event(&self, event: u32) -> Result<Vec<SourceAction>, Box<dyn std::error::Error>> {
         use crate::assets::wwise::PlaybackCommand;
-        let resident_streams = std::env::var_os("DH2_DEBUG_RESIDENT_STREAMS").is_some_and(|v| v == "1");
         let mut locators = HashMap::new();
         let graph_actions = {
             let _tag = crate::platform::allocation_tags::tag("sound bank lookup");
-            self.playback(event, resident_streams, &mut locators)?
+            self.playback(event, &mut locators)?
         };
         let _tag = crate::platform::allocation_tags::tag("sound graph");
         let mut actions = Vec::new();
@@ -890,8 +883,6 @@ fn prepare_banks(registry: &mut WwiseRegistry, mix: &mut AudioMix,
 
         let mut output_mix = None;
         let before = registry.banks.len();
-        let trace_backing = std::env::var_os("DH2_DEBUG_WWISE_BANK_BACKING").is_some_and(|v| v == "1");
-        let copy_backing = std::env::var_os("DH2_DEBUG_COPY_WWISE_BANK_BACKING").is_some_and(|v| v == "1");
         for shared in [true, false] {
         for path in &paths {
             let package = if let Some(package) = registry.packages.get(path) {
@@ -917,23 +908,7 @@ fn prepare_banks(registry: &mut WwiseRegistry, mix: &mut AudioMix,
                     && bank.entry.id == entry.id && bank.entry.language_id == entry.language_id) { continue; }
                 let indexed = (|| -> Result<_, Box<dyn std::error::Error>> {
                     let mut file = std::fs::File::open(&path)?;
-                    let start = trace_backing.then(crate::loading::thread_cycles).flatten();
-                    let bytes: crate::assets::wwise::MediaBytes = if copy_backing {
-                        package.read_entry(&mut file, entry)?.into()
-                    } else {
-                        package.read_resident_entry(&mut file, entry)?
-                    };
-                    if trace_backing {
-                        let cycles = start.zip(crate::loading::thread_cycles())
-                            .map_or(0, |(start, end)| end.saturating_sub(start));
-                        let mut crc = flate2::Crc::new();
-                        crc.update(&bytes);
-                        let copied_bytes = if copy_backing { bytes.len() } else { 0 };
-                        eprintln!(
-                            "WWISE_BANK_BACKING package={} id={} language={} bytes={} copied_bytes={copied_bytes} cycles={cycles} crc={:08x}",
-                            path.display(), entry.id, entry.language_id, bytes.len(), crc.sum(),
-                        );
-                    }
+                    let bytes: crate::assets::wwise::MediaBytes = package.read_resident_entry(&mut file, entry)?;
                     Ok((crate::assets::wwise::bank_mix(&bytes)?, crate::assets::wwise::bank_attenuations(&bytes)?, bytes))
                 })();
                 match indexed {
@@ -956,7 +931,7 @@ fn prepare_banks(registry: &mut WwiseRegistry, mix: &mut AudioMix,
         }
         info!("Wwise map acquisition: {} banks acquired, {before} reused, {} packages resident",
             registry.banks.len() - before, registry.packages.len());
-        if std::env::var("DH2_DEBUG_LOAD_TIMING").as_deref() == Ok("1") {
+        if crate::env_is!("DH2_DEBUG_LOAD_TIMING", "1") {
             eprintln!("LOAD shared sound banks: count={} first_owners={:?}", registry.shared_banks,
                 registry.library.resident_allocations().take(registry.shared_banks).take(4).collect::<Vec<_>>());
         }
@@ -1024,9 +999,9 @@ fn prepare_listed_events(registry: &mut WwiseRegistry, acquisition_pool: Option<
         let mut hits = 0usize;
         let mut reads = 0usize;
         let mut decoded_bytes = 0usize;
-        let trace = std::env::var("DH2_DEBUG_LOAD_TIMING").as_deref() == Ok("1");
+        let trace = crate::env_is!("DH2_DEBUG_LOAD_TIMING", "1");
         // Mutable overlays can change between the two acquisition phases.
-        let reuse = !catalog.has_overlays() && std::env::var("DH2_DEBUG_SEPARATE_CONTACT_TEXTS").as_deref() != Ok("1");
+        let reuse = !catalog.has_overlays();
         for resource in list.iter().filter(|r| r.kind == "soundevent") {
             let Some(name) = resource.path.strip_prefix("generated/decls/soundevent/").and_then(|p| p.strip_suffix(".decl")) else { continue };
             let asset = crate::assets::fx::SoundEventAsset { delay: [0.0; 2], event: Some(name.to_owned()) };
@@ -1106,7 +1081,6 @@ fn prepare_all(registry: &mut WwiseRegistry, events: &[u32], acquisition_pool: O
             banks.values().sum::<usize>(), sources.iter().copied().collect::<HashMap<_, _>>().values().sum::<usize>(),
             owners.values().sum::<usize>(), sources.iter().copied().collect::<HashMap<_, _>>().len(),
             sources.iter().filter(|(id, _)| banks.contains_key(id)).count());
-        graph::capture_media_signatures();
         registry.library.report_media_sections();
         crate::assets::wwise::Package::report_media_lookup();
         crate::assets::wwise::report_bank_index_lookup();
@@ -1350,32 +1324,8 @@ fn play_events(
             continue;
         }
         if let Some(actions) = registry.sources.get(&event).cloned() {
-            let mut holds = Vec::new();
-            let mut loading = false;
-            let mut stream_failed = false;
-            if graph::preload_event_streams() {
-                for action in actions.iter() {
-                    let SourceAction::Play { definition, .. } = action else { continue };
-                    for source in definition.streamed() {
-                        match source.acquire() {
-                            Ok(hold) => { loading |= !hold.is_ready(); holds.push(hold); },
-                            Err(error) => { stream_failed = true; warn!("Wwise event {event:#010x} streamed media unavailable: {error}"); },
-                        }
-                    }
-                }
-            }
-            // All previously ready sources now have replacement holds. Keep
-            // the old ones alive through acquisition, then transfer ownership.
+            let holds = Vec::new();
             drop(queued.media);
-            if stream_failed && queued.watched.is_some() {
-                completions.failed_watch(event, emitter, queued.watched);
-                continue;
-            }
-            if loading {
-                waiting.push(emitter);
-                pending.0.push(PendingSound { request, message_id: queued.message_id, media: holds, watched: queued.watched, ticket: queued.ticket, component: queued.component });
-                continue;
-            }
             let tracked = queued.ticket.take();
             let playing_id = tracked.as_ref().expect("admitted ordinary post").id().value();
             if queued.watched.is_some() {
@@ -1529,12 +1479,11 @@ impl AudioPreparation {
         // Host: cold media reads/decodes must not occupy the frame executor.
         // Keep its existing parallelism rather than the smaller async pool,
         // and release these workers before scene preparation continues.
-        let pool = (std::env::var("DH2_DEBUG_SOUND_FRAME_POOL").as_deref() != Ok("1"))
-            .then(|| bevy::tasks::TaskPoolBuilder::new()
-                .num_threads(bevy::tasks::ComputeTaskPool::get().thread_num().max(1))
-                .thread_name("sound acquisition".to_owned())
-                .build());
-        prepare_listed_events(&mut self.registry, pool.as_ref(), contacts.declarations(), &catalog, map);
+        let pool = bevy::tasks::TaskPoolBuilder::new()
+            .num_threads(bevy::tasks::ComputeTaskPool::get().thread_num().max(1))
+            .thread_name("sound acquisition".to_owned())
+            .build();
+        prepare_listed_events(&mut self.registry, Some(&pool), contacts.declarations(), &catalog, map);
         commands.insert_resource(contacts);
     }
     pub fn publish(self, world: &mut World) {

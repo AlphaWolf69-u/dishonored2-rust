@@ -25,12 +25,6 @@ use std::sync::{
 fn trace() -> bool {
     crate::rendering::bevy_backend::projected_decals::trace_pipelines()
 }
-fn deferred() -> bool {
-    static VALUE: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    *VALUE.get_or_init(|| {
-        std::env::var_os("DH2_DEBUG_DEFER_DECAL_PIPELINES").is_some_and(|value| value == "1")
-    })
-}
 #[derive(Default)]
 struct Failure {
     failed: AtomicBool,
@@ -67,10 +61,6 @@ pub(super) fn prepare(
     layouts: &mut GeometryLayouts,
 ) -> Inputs {
     let mut result = Inputs::default();
-    if deferred() {
-        result.complete.store(true, Ordering::Release);
-        return result;
-    }
     let Some(catalog) = resolver.catalog else {
         result.complete.store(true, Ordering::Release);
         return result;

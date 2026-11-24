@@ -161,13 +161,6 @@ impl LiveEntities {
     /// optional explicit index is used by the real caller that selects it;
     /// otherwise the entity's actual +0xd4 bit 3 chooses the allocator range.
     pub fn allocate_managed(&mut self, name: Arc<str>, class: usize, requested: Option<u16>, runtime_flags: u8, constructor_spawn_tag: NameId) -> Result<EntityId, String> {
-        static REPORT_LAYOUT: std::sync::Once = std::sync::Once::new();
-        REPORT_LAYOUT.call_once(|| {
-            if std::env::var_os("DH2_DEBUG_ENTITY_RESOURCES").is_some() {
-                eprintln!("entity managed layout: slot={} entry={} bytes (excluding heap buffers)",
-                    std::mem::size_of::<Slot>(), std::mem::size_of::<Entry>());
-            }
-        });
         if self.by_name.contains_key(&NameQuery(&name)) { return Err(format!("entity already live: {name}")); }
         const LIMIT: usize = 0x4000;
         let index = if let Some(index) = requested {

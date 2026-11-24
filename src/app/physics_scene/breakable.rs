@@ -19,11 +19,6 @@ use crate::{
 #[derive(Default)]
 pub(super) struct PendingJournals {
     entities: std::collections::BTreeMap<usize, std::collections::BTreeMap<u64, u32>>,
-    observed_calls: std::sync::atomic::AtomicU64,
-    timed_calls: std::sync::atomic::AtomicU64,
-    thread_cycles: std::sync::atomic::AtomicU64,
-    compared: std::sync::atomic::AtomicU64,
-    mismatched: std::sync::atomic::AtomicU64,
 }
 impl PendingJournals {
     fn refresh(&mut self, entity: usize, handle: ComponentHandle, generation: u32, pending: bool) {
@@ -41,36 +36,6 @@ impl PendingJournals {
             if components.get(&handle.packed()) == Some(&generation) { components.remove(&handle.packed()); }
             !components.is_empty()
         });
-    }
-    fn record_cycles(&self, start: Option<u64>, end: Option<u64>) {
-        use std::sync::atomic::Ordering::Relaxed;
-        if let Some(cycles) = start.zip(end).and_then(|(start, end)| end.checked_sub(start)) {
-            self.thread_cycles.fetch_add(cycles, Relaxed);
-            self.timed_calls.fetch_add(1, Relaxed);
-        }
-    }
-    fn report(&self, phase: &str) {
-        if journal_selector() == JournalSelector::Indexed { return; }
-        use std::sync::atomic::Ordering::Relaxed;
-        eprintln!("BREAKABLE_SELECTOR phase={phase} mode={:?} calls={} timed_calls={} thread_cycles={} compared={} mismatched={} pending_entities={}",
-            journal_selector(), self.observed_calls.load(Relaxed), self.timed_calls.load(Relaxed),
-            self.thread_cycles.load(Relaxed), self.compared.load(Relaxed), self.mismatched.load(Relaxed), self.entities.len());
-    }
-}
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum JournalSelector { Indexed, IndexedObserved, Legacy, Verify }
-fn journal_selector() -> JournalSelector {
-    static MODE: std::sync::OnceLock<JournalSelector> = std::sync::OnceLock::new();
-    *MODE.get_or_init(|| match std::env::var("DH2_DEBUG_BREAKABLE_SELECTOR").as_deref() {
-        Ok("indexed") => JournalSelector::IndexedObserved,
-        Ok("legacy") => JournalSelector::Legacy,
-        Ok("verify") => JournalSelector::Verify,
-        _ => JournalSelector::Indexed,
-    })
-}
-impl Drop for PendingJournals {
-    fn drop(&mut self) {
-        self.report("drop");
     }
 }
 
@@ -121,9 +86,6 @@ impl PhysicsScene {
         Ok(())
     }
 
-    pub(in crate::app) fn report_breakable_selector(&self, phase: &str) {
-        self.pending_breakable_journals.report(phase);
-    }
     fn refresh_breakable_journal(&mut self, handle: ComponentHandle) -> Result<(), String> {
         let component = self.breakables.get(handle.slot).ok_or("Breakable journal owner absent")?;
         let entity = component.owner.entity.ok_or("Breakable journal owner unlinked")?;
@@ -600,43 +562,7 @@ impl PhysicsScene {
     pub(in crate::app) fn pending_breakable_effect(
         &self,
     ) -> Option<(ComponentHandle, u32, &Effect)> {
-        use std::sync::atomic::Ordering::Relaxed;
-        let mode = journal_selector();
-        if mode != JournalSelector::Indexed {
-            self.pending_breakable_journals.observed_calls.fetch_add(1, Relaxed);
-        }
-        if mode == JournalSelector::Legacy {
-            let start = crate::loading::thread_cycles();
-            let selected = self.pending_breakable_effect_legacy();
-            let end = crate::loading::thread_cycles();
-            self.pending_breakable_journals.record_cycles(start, end);
-            return selected;
-        }
-        if mode == JournalSelector::IndexedObserved {
-            let start = crate::loading::thread_cycles();
-            let selected = self.pending_breakable_effect_indexed();
-            let end = crate::loading::thread_cycles();
-            self.pending_breakable_journals.record_cycles(start, end);
-            return selected;
-        }
-        let indexed = self.pending_breakable_effect_indexed();
-        if mode == JournalSelector::Verify {
-            let legacy = self.pending_breakable_effect_legacy();
-            // Identical handle + full component generation + address of the
-            // canonical journal front proves the exact same stored command,
-            // including all floats, resource refs and target generations.
-            let equal = match (&indexed, &legacy) {
-                (None, None) => true,
-                (Some((a, ag, ae)), Some((b, bg, be))) => a == b && ag == bg && std::ptr::eq(*ae, *be),
-                _ => false,
-            };
-            self.pending_breakable_journals.compared.fetch_add(1, Relaxed);
-            if !equal {
-                self.pending_breakable_journals.mismatched.fetch_add(1, Relaxed);
-                panic!("Breakable pending journal index differs from canonical reference: indexed={indexed:?} legacy={legacy:?}");
-            }
-        }
-        indexed
+        self.pending_breakable_effect_indexed()
     }
     #[inline(never)]
     fn pending_breakable_effect_indexed(&self) -> Option<(ComponentHandle, u32, &Effect)> {
@@ -653,22 +579,6 @@ impl PhysicsScene {
                 Some((handle, *generation, component.runtime.pending()?))
             })
         })
-    }
-    #[inline(never)]
-    fn pending_breakable_effect_legacy(&self) -> Option<(ComponentHandle, u32, &Effect)> {
-        self.entities
-            .iter()
-            .flat_map(|entity| entity.components.entries.values())
-            .filter_map(|&packed| ComponentHandle::from_packed(packed).ok())
-            .filter(|handle| handle.class_id == self.classes[11])
-            .find_map(|handle| {
-                let component = self.breakables.get(handle.slot)?;
-                Some((
-                    handle,
-                    component.owner.generation,
-                    component.runtime.pending()?,
-                ))
-            })
     }
     pub(in crate::app) fn acknowledge_breakable_effect(
         &mut self,
@@ -943,8 +853,6 @@ impl PhysicsScene {
                     )?;
                 }
             }
-            let _timing = super::super::breakables::measure("breakable_chunk_component_startup",
-                super::super::breakables::TimingOwner::Entity(Some(child)));
             self.run_runtime_startup(world, live, events, &mut registry)
         })();
         self.registry = Some(registry);

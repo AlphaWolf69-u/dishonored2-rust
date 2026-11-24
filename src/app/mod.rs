@@ -130,7 +130,7 @@ use materials::{
 mod scene_queue;
 mod decal_pass;
 use scene_queue::{
-    bwm_lod_visibility_counts, ShadowModelBoundsSource, ShadowModelBoundsSources,
+    ShadowModelBoundsSource, ShadowModelBoundsSources,
     PlacedModelQueries, PlacedModelQueryGroup, RenderSuppressionGroup, SceneRenderQueue,
 };
 mod texture_streaming;

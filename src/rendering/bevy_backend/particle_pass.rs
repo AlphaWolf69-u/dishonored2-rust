@@ -917,7 +917,7 @@ impl ParticlePass {
         let programs = cached
             .filter(|programs| programs.formats == (colour_format, depth_format))
             .unwrap_or_else(|| Arc::new(ParticlePrograms::new(device, (colour_format, depth_format))));
-        if std::env::var("DH2_DEBUG_LOAD_TIMING").as_deref() == Ok("1") {
+        if crate::env_is!("DH2_DEBUG_LOAD_TIMING", "1") {
             eprintln!("MEMORY particle program acquisition: reused={reused} cached_pipelines={} formats={colour_format:?}/{depth_format:?}", programs.pipelines.len());
         }
         let storage = |label, size| {
@@ -1459,7 +1459,6 @@ impl ParticlePass {
                 step_mode: VertexStepMode::Vertex,
                 attributes: &strip_attributes,
             }];
-            let started = super::screen_effects::passes::trace_pipeline_start();
             let pipeline = device.create_render_pipeline(&RawRenderPipelineDescriptor {
                 label: Some(match (strip, phase == ParticlePhase::OpaqueDepth) {
                     (true, true) => "particle strip depth",
@@ -1510,7 +1509,6 @@ impl ParticlePass {
                 multiview_mask: None,
                 cache: None,
             });
-            super::screen_effects::passes::trace_pipeline_end(started,"particle_create_render_pipeline",&source.name);
             self.pipeline_creations += 1;
             Arc::make_mut(&mut self.programs).pipelines.insert(pipeline_key, pipeline.clone());
             pipeline
@@ -2498,7 +2496,7 @@ fn mesh_geometry(device:&RenderDevice,model:&crate::assets::particle_model::Part
 impl Drop for ParticlePass {
     fn drop(&mut self) {
         if self.pipeline_requests != 0
-            && std::env::var("DH2_DEBUG_LOAD_TIMING").as_deref() == Ok("1") {
+            && crate::env_is!("DH2_DEBUG_LOAD_TIMING", "1") {
             eprintln!("MEMORY particle pipeline release: requests={} unique={} reused={} binding_refreshes={} created={}",
                 self.pipeline_requests, self.programs.pipelines.len(),
                 self.pipeline_requests.saturating_sub(self.pipeline_creations), self.binding_refreshes, self.pipeline_creations);

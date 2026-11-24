@@ -3,9 +3,7 @@
 use super::*;
 
 pub(super) fn enabled(scene: &super::super::spatial::Scene) -> bool {
-    static TRACE: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
     scene.observes_sources()
-        || *TRACE.get_or_init(|| std::env::var("DH2_DEBUG_AUDIO_RESOURCES").as_deref() == Ok("1"))
 }
 
 pub(super) struct Meter {

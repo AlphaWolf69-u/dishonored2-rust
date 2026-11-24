@@ -19,8 +19,6 @@ pub(crate) struct RuntimeEnvironmentVolume {
     pub is_water_volume: bool,
     pub surface_material: Option<String>,
     pub ambiance: Option<std::sync::Arc<crate::gameplay::music::Event>>,
-    // Diagnostic comparison keeps the preparation payload alive.
-    pub _retained: Option<Box<EnvironmentVolume>>,
 }
 
 pub(super) fn resolve(
@@ -35,10 +33,6 @@ fn resolve_with_cache(
     catalog: &archive::Catalog,
     cache: Option<&mut entities::EnvironmentParentCache>,
 ) -> Result<EnvironmentVolume, String> {
-    static TRACE: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    let trace = *TRACE.get_or_init(|| std::env::var("DH2_DEBUG_ENVIRONMENT_ACQUISITIONS").as_deref() == Ok("1"));
-    let mut reads = 0usize;
-    let mut decoded_bytes = 0usize;
     let ambiance = entities::environment_sound_event(&placement.environment_decl)?
         .map(|name| crate::gameplay::music::Event::acquire(catalog, &name)).transpose()?;
     let parameters = entities::environment_parameters_with_parent_cache(
@@ -48,7 +42,6 @@ fn resolve_with_cache(
             let bytes = catalog
                 .read(&format!("generated/decls/env/{parent}.decl"))
                 .map_err(|e| e.to_string())?;
-            if trace { reads += 1; decoded_bytes += bytes.as_ref().map_or(0, Vec::len); }
             Ok(bytes.map(|bytes| crate::assets::declaration_texts::adopt_utf8(bytes, "area-env")))
         }, cache,
     )?;
@@ -66,20 +59,6 @@ fn resolve_with_cache(
     } else {
         None
     };
-    if trace {
-        let mut crc = flate2::Crc::new();
-        crc.update(format!("{parameters:?}{is_water_volume:?}{surface_material:?}").as_bytes());
-        eprintln!("MEMORY environment acquisition: id={} reads={reads} decoded_bytes={decoded_bytes} signature={:08x}", placement.id, crc.sum());
-        if std::env::var("DH2_DEBUG_ENVIRONMENT_LAYERS").as_deref() == Ok("1") {
-            for layer in &parameters.layers {
-                let mut crc = flate2::Crc::new();
-                crc.update(format!("{:?}", layer.parameters).as_bytes());
-                let capacity = layer.resource.capacity() + layer.parameters.capacity() * std::mem::size_of::<(String, String)>()
-                    + layer.parameters.iter().map(|(key, value)| key.capacity() + value.capacity()).sum::<usize>();
-                eprintln!("MEMORY environment layer: resource={} capacity={capacity} signature={:08x}", layer.resource, crc.sum());
-            }
-        }
-    }
     Ok(EnvironmentVolume {
         ambiance,
         surface_material,
@@ -95,9 +74,7 @@ pub fn load_environment_volumes(
     document: &entities::Document,
     catalog: &archive::Catalog,
 ) -> Result<Vec<EnvironmentVolume>, String> {
-    let shared = !catalog.has_overlays()
-        && std::env::var("DH2_DEBUG_SEPARATE_ENVIRONMENT_PROFILES").as_deref() != Ok("1")
-        && std::env::var("DH2_DEBUG_SEPARATE_ENVIRONMENT_PARENTS").as_deref() != Ok("1");
+    let shared = !catalog.has_overlays();
     let mut cache = entities::EnvironmentParentCache::default();
     let result = entities::placed_environment_volumes(document)
         .into_iter()

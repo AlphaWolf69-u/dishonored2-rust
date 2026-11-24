@@ -306,9 +306,7 @@ pub fn load_for_world(
 pub(crate) fn load_for_rendered_world(
     catalog: &archive::Catalog, world: &str, instances: usize,
 ) -> Result<Option<ProbeLightingSet>, String> {
-    let copy = std::env::var_os("DH2_DEBUG_COPY_PROBE_INDICES").is_some_and(|v| v == "1");
-    let retain_samples = std::env::var_os("DH2_DEBUG_RETAIN_PROBE_SAMPLES").is_some_and(|v| v == "1");
-    load_world_probes(catalog, world, (!copy).then_some(instances), retain_samples)
+    load_world_probes(catalog, world, Some(instances), false)
 }
 
 fn load_world_probes(
@@ -322,8 +320,6 @@ fn load_world_probes(
     let lease = ProbeLease::acquire(catalog.identity());
     // 1402b15e0 consumes the network from its input stream. Parse in the
     // same order from the archive decoder, keeping only the required tables.
-    let probe_cpu_start = (std::env::var("DH2_DEBUG_PNW_CPU").as_deref() == Ok("1"))
-        .then(pnetwork::thread_cpu_100ns).flatten();
     let expected_size = catalog.resource_size(&network_resource)
         .ok_or_else(|| format!("missing probe network {network_resource}"))?;
     let (names, secondary_resources, spatial, vertex_references) = catalog
@@ -332,46 +328,17 @@ fn load_world_probes(
             pnetwork::read_stream(source, size, instances)
         })?
         .ok_or_else(|| format!("missing probe network {network_resource}"))?;
-    if let Some(start) = probe_cpu_start {
-        if let Some(now) = pnetwork::thread_cpu_100ns() {
-            eprintln!("MEMORY probe network input CPU: path={network_resource} cpu_100ns={}", now.saturating_sub(start));
-        }
-    }
-    if std::env::var("DH2_DEBUG_PNW_FINGERPRINT").as_deref() == Ok("1") {
-        eprintln!("MEMORY probe network records: path={network_resource} fingerprint={:08x}",
-            pnetwork::fingerprint(&names, &secondary_resources, &spatial, &vertex_references));
-    }
-    let trace_staging = std::env::var("DH2_DEBUG_LOAD_TIMING").as_deref() == Ok("1");
+    let trace_staging = crate::env_is!("DH2_DEBUG_LOAD_TIMING", "1");
     if trace_staging {
         eprintln!("MEMORY probe network stream: phase=before_probes path={network_resource} source_bytes={expected_size} peak_input_buffer_bytes=65536 primary={} secondary={} cells={} tetrahedra={} vertex_indices={} instance_offsets={}",
             names.len(), secondary_resources.len(), spatial.cells.len(), spatial.tetrahedra.len(), vertex_references.tetrahedron_indices.len(), vertex_references.instance_offsets.len());
     }
     let mut probes = Vec::with_capacity(names.len());
     let mut reflection_probes = Vec::with_capacity(secondary_resources.len());
-    let separate = std::env::var_os("DH2_DEBUG_SEPARATE_PROBE_RECORDS").is_some_and(|v| v == "1");
-    let trace_records = std::env::var_os("DH2_DEBUG_PROBE_RECORD_ACQUISITION").is_some_and(|v| v == "1");
     let mut scratch = Vec::new();
-    let mut acquisitions = 0;
-    let mut growths = 0;
-    let mut peak = 0;
-    let mut read_cycles = 0u64;
-    let mut source_crc = flate2::Crc::new();
     let mut read_probe = |path: &str, keep_samples| {
-        if separate { scratch = Vec::new(); }
-        let before = scratch.capacity();
-        let started = trace_records.then(crate::loading::thread_cycles).flatten();
         if !catalog.read_into(path, &mut scratch).map_err(|error| error.to_string())? {
             return Err(format!("missing probe resource {path}"));
-        }
-        if trace_records {
-            acquisitions += 1;
-            growths += usize::from(scratch.capacity() > before);
-            peak = peak.max(scratch.capacity());
-            if let Some((start, end)) = started.zip(crate::loading::thread_cycles()) {
-                read_cycles = read_cycles.saturating_add(end.saturating_sub(start));
-            }
-            source_crc.update(path.as_bytes());
-            source_crc.update(&scratch);
         }
         if retain_samples { bprobe::parse(&scratch) } else { bprobe::parse_for_lighting(&scratch, keep_samples) }
     };
@@ -434,9 +401,6 @@ fn load_world_probes(
         }
     }
     drop(scratch);
-    if trace_records {
-        eprintln!("PROBE_RECORD_ACQUISITION separate={separate} reads={acquisitions} growths={growths} peak_scratch_bytes={peak} read_cycles={read_cycles} source_crc={:08x}", source_crc.sum());
-    }
     let cell_geometry = if retain_samples {
         spatial.cells.iter().map(|cell| {
             let name = format!("{}.bprobe", cell.probe_name);
@@ -463,9 +427,6 @@ fn load_world_probes(
     }
     let cell_tree = tree::CellTree::build(&cell_geometry)?;
     let query_diagnostics = query_diagnostics::Diagnostics::from_environment()?;
-    if let Some(path) = std::env::var_os("DH2_DEBUG_PROBE_QUERY_FIXTURE") {
-        cell_tree.write_fixture(std::path::Path::new(&path), &cell_geometry, &spatial.runtime_tetrahedra)?;
-    }
     drop(cells_by_probe);
     Ok(Some(ProbeLightingSet {
         network_resource,
@@ -505,7 +466,6 @@ impl ProbeLightingSet {
     /// queries still use primary probes and the spatial reflection indices.
     #[cfg(feature = "game")]
     pub(crate) fn release_reflection_preparation(&mut self) {
-        let retain = std::env::var_os("DH2_DEBUG_RETAIN_REFLECTION_PROBE_SOURCES").is_some_and(|v| v == "1");
         let trace = std::env::var_os("DH2_DEBUG_LOAD_TIMING").is_some_and(|v| v == "1");
         let capacity = |set: &Self| {
             let records = set.reflection_probes.capacity() * size_of::<bprobe::Probe>();
@@ -515,13 +475,11 @@ impl ProbeLightingSet {
             (records, names)
         };
         let before = trace.then(|| capacity(self));
-        if !retain {
-            self.reflection_probes = Vec::new();
-            self.secondary_resources = Vec::new();
-        }
+        self.reflection_probes = Vec::new();
+        self.secondary_resources = Vec::new();
         if let Some((records, names)) = before {
             let (remaining_records, remaining_names) = capacity(self);
-            eprintln!("REFLECTION_PROBE_SOURCES retain={retain} records_bytes={records} names_bytes={names} remaining_records={remaining_records} remaining_names={remaining_names}");
+            eprintln!("REFLECTION_PROBE_SOURCES records_bytes={records} names_bytes={names} remaining_records={remaining_records} remaining_names={remaining_names}");
         }
     }
 
@@ -536,18 +494,15 @@ impl ProbeLightingSet {
             set.spatial.cells.iter().map(|c|c.occluder_samples.capacity()).sum::<usize>() * std::mem::size_of::<usize>(),
         ];
         let before = capacities(self);
-        let retain = std::env::var("DH2_DEBUG_RETAIN_PROBE_SAMPLES").as_deref() == Ok("1");
-        if !retain {
-            for probe in &mut self.probes { probe.samples = Vec::new(); }
-            for probe in &mut self.reflection_probes {
-                probe.samples = Vec::new();
-                if let Some(alternate) = &mut probe.alternate_results { alternate.samples = Vec::new(); }
-            }
-            for cell in &mut self.spatial.cells { cell.occluder_samples = Vec::new(); }
+        for probe in &mut self.probes { probe.samples = Vec::new(); }
+        for probe in &mut self.reflection_probes {
+            probe.samples = Vec::new();
+            if let Some(alternate) = &mut probe.alternate_results { alternate.samples = Vec::new(); }
         }
-        if std::env::var("DH2_DEBUG_LOAD_TIMING").as_deref() == Ok("1") {
+        for cell in &mut self.spatial.cells { cell.occluder_samples = Vec::new(); }
+        if crate::env_is!("DH2_DEBUG_LOAD_TIMING", "1") {
             let after = capacities(self);
-            eprintln!("MEMORY probe preparation retirement: retain={retain} primary_bytes={}->{} reflection_bytes={}->{} alternate_bytes={}->{} index_bytes={}->{} geometry_cells={} geometry_quads={} primary_probes={} reflection_probes={}",
+            eprintln!("MEMORY probe preparation retirement: primary_bytes={}->{} reflection_bytes={}->{} alternate_bytes={}->{} index_bytes={}->{} geometry_cells={} geometry_quads={} primary_probes={} reflection_probes={}",
                 before[0], after[0], before[1], after[1], before[2], after[2], before[3], after[3],
                 self.cell_geometry.len(), self.cell_geometry.iter().map(|g|g.quads.len()).sum::<usize>(), self.probes.len(), self.reflection_probes.len());
         }

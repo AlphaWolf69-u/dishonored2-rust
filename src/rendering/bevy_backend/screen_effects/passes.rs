@@ -18,23 +18,6 @@ pub(in crate::rendering::bevy_backend) struct QuadInputs<'a> {
     pub shader_time:f32,
 }
 
-/// Opt-in cold pipeline timing; cached draws never enter this scope.
-pub(in crate::rendering::bevy_backend) fn trace_pipeline_start() -> Option<(std::time::Instant, Option<u64>)> {
-    static ENABLED: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    ENABLED.get_or_init(|| std::env::var_os("DH2_TRACE_WORLD_FX").is_some())
-        .then(|| (std::time::Instant::now(), crate::loading::thread_cycles()))
-}
-pub(in crate::rendering::bevy_backend) fn trace_pipeline_end(
-    start: Option<(std::time::Instant, Option<u64>)>, stage: &str, name: &str,
-) {
-    if let Some((start, cycles)) = start {
-        let elapsed = start.elapsed();
-        let cycles = cycles.zip(crate::loading::thread_cycles()).map(|(a,b)|b.saturating_sub(a));
-        let event_us = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default().as_micros();
-        eprintln!("FX_PIPELINE event_us={event_us} thread={:?} stage={stage} name={name:?} elapsed_ms={:.3} thread_cycles={cycles:?}",std::thread::current().id(),elapsed.as_secs_f64()*1000.);
-    }
-}
-
 struct MaterialGpu {
     _images: [Texture; 3],
     views: [TextureView; 3],
@@ -71,7 +54,6 @@ pub(in crate::rendering::bevy_backend) fn pipeline(
 ) -> Result<RenderPipeline, String> {
     let target = crate::render_state::blend_state(state).targets[0]
         .ok_or("screen effect target state absent")?;
-    let started = trace_pipeline_start();
     let pipeline = device.create_render_pipeline(&RawRenderPipelineDescriptor {
         label: Some(label),
         layout,
@@ -100,7 +82,6 @@ pub(in crate::rendering::bevy_backend) fn pipeline(
         multiview_mask: None,
         cache: None,
     });
-    trace_pipeline_end(started, "screen_create_render_pipeline", label);
     Ok(pipeline)
 }
 impl DistortionPasses {

@@ -79,8 +79,6 @@ pub struct BodyPose {
     pub positions: Vec<Vec3>,
     pub rotations: Vec<Mat3>,
     pub skeleton: std::sync::Arc<crate::edge_skeleton::EdgeSkeleton>,
-    /// Opt-in comparison against the former per-pose parent allocation.
-    pub debug_copied_parents: Option<Vec<Option<usize>>>,
     pub camera: usize,
     /// head, neck, arms (center_spine03) control joints.
     pub controls: [usize; 3],
@@ -98,7 +96,7 @@ impl JointControl {
 
 impl BodyPose {
     pub(super) fn descends_from(&self, mut joint: usize, ancestor: usize) -> bool {
-        let parents = self.debug_copied_parents.as_deref().unwrap_or(self.skeleton.parents.as_slice());
+        let parents = self.skeleton.parents.as_slice();
         loop {
             if joint == ancestor {
                 return true;

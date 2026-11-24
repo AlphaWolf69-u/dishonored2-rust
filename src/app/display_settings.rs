@@ -112,8 +112,7 @@ pub fn shown(table: &Monitors) -> Option<Shown> {
 /// (approximation, reported once).
 fn present_mode(interval: i32) -> PresentMode {
     match interval {
-        0 if cfg!(target_os = "windows")
-            && std::env::var("DH2_DEBUG_DIRECT_PRESENT").as_deref() != Ok("1") =>
+        0 if cfg!(target_os = "windows") =>
         {
             PresentMode::Mailbox
         }
@@ -216,14 +215,14 @@ fn initial_placement(window: &mut Window, chosen: &Shown, table: &Monitors) {
 /// The diagnostic overrides `DH2_BENCHMARK_SIZE` and `DH2_BORDERLESS` keep
 /// the window as launch.rs sets it.
 fn window_overridden() -> bool {
-    std::env::var_os("DH2_BENCHMARK_SIZE").is_some() || std::env::var_os("DH2_BORDERLESS").is_some()
+    crate::env_present!("DH2_BENCHMARK_SIZE") || crate::env_present!("DH2_BORDERLESS")
 }
 
 /// `r_swapInterval` and `r_swapChainTripleBufferEnable` on the window (the
 /// overrides `DH2_NO_VSYNC` and `DH2_FRAME_LATENCY` keep their effect).
 fn present(window: &mut Window, warned: &mut bool) {
     let c = console::shared().read();
-    if std::env::var_os("DH2_NO_VSYNC").is_none() {
+    if !crate::env_present!("DH2_NO_VSYNC") {
         let interval = int(&c, "r_swapInterval");
         if interval > 1 && !*warned {
             warn!("approximate: r_swapInterval {interval} presents at the full refresh rate");
@@ -231,7 +230,7 @@ fn present(window: &mut Window, warned: &mut bool) {
         }
         window.present_mode = present_mode(interval);
     }
-    if std::env::var_os("DH2_FRAME_LATENCY").is_none() {
+    if !crate::env_present!("DH2_FRAME_LATENCY") {
         // 368b80: 1 + r_swapChainTripleBufferEnable frames of latency.
         window.desired_maximum_frame_latency =
             std::num::NonZeroU32::new(1 + (int(&c, "r_swapChainTripleBufferEnable") != 0) as u32);

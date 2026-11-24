@@ -11,7 +11,7 @@ use std::{
     collections::hash_map::RandomState,
     hash::Hash,
     io,
-    sync::{Arc, LazyLock, Mutex, OnceLock},
+    sync::{Arc, LazyLock, Mutex},
 };
 
 pub struct PacketIndex {
@@ -125,25 +125,9 @@ impl<F: Copy> PacketLookup<'_, F> {
 type PacketCache<F, T> = LazyLock<Mutex<HashMap<PacketKey<F>, T, RandomState>>>;
 
 fn cached_packet<F: Copy + Eq + Hash, T: Clone>(
-    cache: &PacketCache<F, T>, lookup: &PacketLookup<'_, F>, kind: &str,
+    cache: &PacketCache<F, T>, lookup: &PacketLookup<'_, F>,
 ) -> Option<T> {
-    static OBSERVE: OnceLock<bool> = OnceLock::new();
-    static COPY_KEYS: OnceLock<bool> = OnceLock::new();
-    let observe = *OBSERVE.get_or_init(|| std::env::var_os("DH2_DEBUG_VORBIS_KEYS").is_some_and(|value| value == "1"));
-    let copy_keys = observe && *COPY_KEYS.get_or_init(|| std::env::var_os("DH2_DEBUG_COPY_VORBIS_KEYS").is_some_and(|value| value == "1"));
-    let started = if observe { crate::loading::thread_cycles() } else { None };
-    let found = if copy_keys {
-        let key = lookup.owned();
-        cache.lock().unwrap_or_else(|e| e.into_inner()).get(&key).cloned()
-    } else {
-        cache.lock().unwrap_or_else(|e| e.into_inner()).get(lookup).cloned()
-    };
-    if observe {
-        let cycles = started.zip(crate::loading::thread_cycles()).map_or(0, |(a, b)| b.saturating_sub(a));
-        let copied_bytes = if copy_keys { lookup.bytes.len() } else { 0 };
-        eprintln!("VORBIS_KEY kind={kind} hit={} copied_bytes={copied_bytes} cycles={cycles}", found.is_some());
-    }
-    found
+    cache.lock().unwrap_or_else(|e| e.into_inner()).get(lookup).cloned()
 }
 
 type SetupFormat = (u8, (u8, u8));
@@ -158,41 +142,11 @@ pub(super) fn wwise_headers(bytes: &[u8], layout: &WwiseLayout) -> io::Result<De
     // Codebooks can share across sample rates; the identification header
     // cannot. 1411606d0 reads each source's fmt sample rate independently.
     let lookup = PacketLookup { bytes: setup, format: ((layout.channels, layout.blocksizes), layout.sample_rate) };
-    if let Some(headers) = cached_packet(&WWISE_HEADERS, &lookup, "wwise") {
+    if let Some(headers) = cached_packet(&WWISE_HEADERS, &lookup) {
         return Ok(headers);
     }
 
-    static MODE: OnceLock<(bool, bool, bool)> = OnceLock::new();
-    let (converted, compare, trace) = *MODE.get_or_init(|| (
-        std::env::var_os("DH2_DEBUG_CONVERT_VORBIS_HEADERS").is_some_and(|value| value == "1"),
-        std::env::var_os("DH2_DEBUG_COMPARE_VORBIS_HEADERS").is_some_and(|value| value == "1"),
-        std::env::var_os("DH2_DEBUG_VORBIS_HEADER_ACQUISITION").is_some_and(|value| value == "1"),
-    ));
-    let started = trace.then(crate::loading::thread_cycles).flatten();
-    let (headers, prefix_bytes, ogg_bytes) = if converted {
-        converted_headers(bytes, layout)?
-    } else {
-        (decoder_headers(setup, layout)?, 0, 0)
-    };
-    if trace {
-        let cycles = started.zip(crate::loading::thread_cycles()).map_or(0, |(a, b)| b.saturating_sub(a));
-        eprintln!("VORBIS_HEADER_ACQUISITION converted={converted} prefix_bytes={prefix_bytes} ogg_bytes={ogg_bytes} cycles={cycles}");
-    }
-    if compare && !converted {
-        let (reference, _, _) = converted_headers(bytes, layout)?;
-        // shared_setup compares the complete reconstructed setup packet and
-        // its format before returning an existing decoded setup identity.
-        let a = &headers.0;
-        let b = &reference.0;
-        let ident_equal = a.audio_channels == b.audio_channels && a.audio_sample_rate == b.audio_sample_rate
-            && a.bitrate_maximum == b.bitrate_maximum && a.bitrate_nominal == b.bitrate_nominal
-            && a.bitrate_minimum == b.bitrate_minimum && a.blocksize_0 == b.blocksize_0 && a.blocksize_1 == b.blocksize_1;
-        let setup_equal = Arc::ptr_eq(&headers.1, &reference.1);
-        eprintln!("VORBIS_HEADER_COMPARISON ident_equal={ident_equal} setup_equal={setup_equal}");
-        if !ident_equal || !setup_equal {
-            return Err(invalid("installed Vorbis setup differs from the converted header"));
-        }
-    }
+    let headers = decoder_headers(setup, layout)?;
     Ok(WWISE_HEADERS.lock().unwrap_or_else(|e| e.into_inner()).entry(lookup.owned()).or_insert(headers).clone())
 }
 
@@ -219,17 +173,6 @@ fn decoder_headers(record: &[u8], layout: &WwiseLayout) -> io::Result<DecoderHea
         .map_err(|error| invalid(&error.to_string()))?;
     let setup = shared_setup(&setup_packet, layout.channels, layout.blocksizes)?;
     Ok((Arc::new(ident), setup))
-}
-
-/// Diagnostic control for the previous in-process header conversion.
-fn converted_headers(bytes: &[u8], layout: &WwiseLayout) -> io::Result<(DecoderHeaders, usize, usize)> {
-    let mut header = bytes[..layout.data.start + layout.first_audio].to_vec();
-    header[layout.data.start - 4..layout.data.start].copy_from_slice(&(layout.first_audio as u32).to_le_bytes());
-    let riff = (header.len() - 8) as u32;
-    header[4..8].copy_from_slice(&riff.to_le_bytes());
-    let converted = super::decode_wem(&header)?;
-    let index = PacketIndex::new(&converted)?;
-    Ok(((index.ident, index.setup), header.len(), converted.len()))
 }
 
 /// Compare the real in-process decoder on installed package entries.
@@ -277,37 +220,30 @@ static SETUPS: PacketCache<SetupFormat, Arc<SetupHeader>> = LazyLock::new(Defaul
 /// Final session retirement drops cache ownership even when a decoder still
 /// holds a header. Those decoder Arcs remain valid until their own retirement.
 pub(crate) fn retire_headers() {
-    if std::env::var("DH2_DEBUG_RETAIN_SOUND_HEADERS").as_deref() == Ok("1") { return; }
-    let header_count = super::retire_cache(&WWISE_HEADERS, "headers", |cache| (cache.len(), cache.capacity()), |cache| cache.clear());
-    let setup_count = super::retire_cache(&SETUPS, "setups", |cache| (cache.len(), cache.capacity()), |cache| cache.clear());
-    if std::env::var("DH2_DEBUG_AUDIO_RESOURCES").as_deref() == Ok("1") {
-        eprintln!("AUDIO_SESSION_HEADERS retired_headers={header_count} retired_setups={setup_count} remaining_headers=0 remaining_setups=0");
-    }
+    super::retire_cache(&WWISE_HEADERS, "headers", |cache| (cache.len(), cache.capacity()), |cache| cache.clear());
+    super::retire_cache(&SETUPS, "setups", |cache| (cache.len(), cache.capacity()), |cache| cache.clear());
 }
 
 /// Bank/source release (141122400/1410f1910) also ends ownership of decoder
 /// definitions. Host sharing must not make unused codebooks process resident.
 /// Run after outgoing voices and prepared media have released their references.
 pub(crate) fn release_unused_headers() {
-    let retain = std::env::var("DH2_DEBUG_RETAIN_SOUND_HEADERS").as_deref() == Ok("1");
     let mut headers = WWISE_HEADERS.lock().unwrap_or_else(|e| e.into_inner());
     let before_headers = headers.len();
-    if !retain {
-        // Ident is private to this header identity. A live PacketIndex holds
-        // it too; setup alone also has the SETUPS cache reference below.
-        headers.retain(|_, (ident, _)| Arc::strong_count(ident) > 1);
-    }
+    // Ident is private to this header identity. A live PacketIndex holds
+    // it too; setup alone also has the SETUPS cache reference below.
+    headers.retain(|_, (ident, _)| Arc::strong_count(ident) > 1);
     let mut setups = SETUPS.lock().unwrap_or_else(|e| e.into_inner());
     let before_setups = setups.len();
-    if !retain { setups.retain(|_, setup| Arc::strong_count(setup) > 1); }
-    if std::env::var("DH2_DEBUG_LOAD_TIMING").as_deref() == Ok("1") {
-        eprintln!("MEMORY sound header release: retain={retain} headers={before_headers}->{} setups={before_setups}->{}", headers.len(), setups.len());
+    setups.retain(|_, setup| Arc::strong_count(setup) > 1);
+    if crate::env_is!("DH2_DEBUG_LOAD_TIMING", "1") {
+        eprintln!("MEMORY sound header release: retain=false headers={before_headers}->{} setups={before_setups}->{}", headers.len(), setups.len());
     }
 }
 
 fn shared_setup(packet: &[u8], channels: u8, blocksizes: (u8, u8)) -> io::Result<Arc<SetupHeader>> {
     let lookup = PacketLookup { bytes: packet, format: (channels, blocksizes) };
-    if let Some(setup) = cached_packet(&SETUPS, &lookup, "decoder") {
+    if let Some(setup) = cached_packet(&SETUPS, &lookup) {
         return Ok(setup);
     }
     let setup = Arc::new(read_header_setup(packet, channels, blocksizes)
@@ -362,31 +298,6 @@ impl PacketIndex {
             frame += decoded;
         }
         starts.push(frame);
-        if std::env::var("DH2_DEBUG_SOUND_SEEK_METADATA").as_deref() == Ok("1") {
-            // Observe actual production media preparation. 141160ba0's sparse
-            // seek entries are cumulative (u16 frames, u16 bytes), with offsets
-            // relative to the end of the table, not the first audio packet.
-            // A bounded reader must preserve the decoder's priming convention.
-            let mut deltas = std::collections::BTreeMap::<(i64, i64), usize>::new();
-            let (mut seek_frame, mut seek_bytes, mut missing) = (0u64, 0usize, 0usize);
-            let table = bytes.get(layout.data.start..layout.data.start + layout.setup)
-                .ok_or_else(|| invalid("Wwise seek table outside data"))?;
-            for entry in table.chunks_exact(4) {
-                seek_frame += u64::from(u16::from_le_bytes([entry[0], entry[1]]));
-                seek_bytes += usize::from(u16::from_le_bytes([entry[2], entry[3]]));
-                let offset = layout.data.start + layout.setup + seek_bytes;
-                match raw.binary_search_by_key(&offset, |((start, _, _), _)| *start as usize - header) {
-                    Ok(packet) => {
-                        let delta = (starts[packet] as i64 - seek_frame as i64,
-                            starts[packet + 1] as i64 - seek_frame as i64);
-                        *deltas.entry(delta).or_default() += 1;
-                    }
-                    Err(_) => missing += 1,
-                }
-            }
-            eprintln!("MEMORY sound seek metadata: source_bytes={} source_frames={sample_count} entries={} missing_packets={missing} frame_deltas={deltas:?}",
-                bytes.len(), table.len() / 4);
-        }
         let wwise_long = layout.mod_packets.then(|| raw.iter().map(|&(_, long)| long).collect());
         Ok(Self { ident, setup, packets: raw.into_iter().map(|(packet, _)| packet).collect(), joined: Vec::new(), starts, wwise_long })
     }

@@ -1913,7 +1913,6 @@ fn update_convex_horizon(
     (a, b): (usize, usize),
 ) {
     const INDEX_THRESHOLD: usize = 64;
-    static LINEAR_SEARCH: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
 
     if let Some(positions) = positions {
         // Repeated directed edges are possible. Match the first reversed
@@ -1936,9 +1935,7 @@ fn update_convex_horizon(
         edges.swap_remove(index);
     } else {
         edges.push((a, b));
-        if edges.len() == INDEX_THRESHOLD && !*LINEAR_SEARCH.get_or_init(|| {
-            std::env::var_os("DH2_DEBUG_LINEAR_CONVEX_HORIZON").is_some_and(|value| value == "1")
-        }) {
+        if edges.len() == INDEX_THRESHOLD {
             *positions = Some(edges.iter().enumerate().map(|(index, &(x, y))| (x, y, index)).collect());
         }
     }

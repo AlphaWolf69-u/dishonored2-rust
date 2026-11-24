@@ -2352,7 +2352,7 @@ pub fn write_batched_instance_buffers<GFBD>(
     let render_device = &*render_device;
     let render_queue = &*render_queue;
 
-    ComputeTaskPool::get().scope_with_executor(crate::renderer::scope_ticks_pool(), None, |scope| {
+    ComputeTaskPool::get().scope_with_executor(false, None, |scope| {
         scope.spawn(async {
             #[cfg(feature = "trace")]
             let _span = bevy_log::info_span!("write_current_input_buffers").entered();
@@ -2654,7 +2654,7 @@ pub fn write_indirect_parameters_buffers(
 ) {
     let render_device = &*render_device;
     let render_queue = &*render_queue;
-    ComputeTaskPool::get().scope_with_executor(crate::renderer::scope_ticks_pool(), None, |scope| {
+    ComputeTaskPool::get().scope_with_executor(false, None, |scope| {
         for phase_indirect_parameters_buffers in indirect_parameters_buffers.values_mut() {
             scope.spawn(async {
                 #[cfg(feature = "trace")]

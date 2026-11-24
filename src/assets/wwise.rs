@@ -508,10 +508,6 @@ pub struct Package {
     file_size: u64,
 }
 
-static PACKAGE_LOOKUP_MODE: std::sync::OnceLock<(bool, bool)> = std::sync::OnceLock::new();
-static PACKAGE_LOOKUPS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
-static PACKAGE_LOOKUP_CYCLES: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
-
 impl Package {
     pub fn file_size(&self) -> u64 {
         self.file_size
@@ -604,41 +600,21 @@ impl Package {
     pub fn external_media(&self) -> &[Entry] { &self.external_media }
 
     pub fn media_file(&self, id: u64, language_id: u32) -> Option<Entry> {
-        use std::sync::atomic::Ordering::Relaxed;
-        let &(scan, trace) = PACKAGE_LOOKUP_MODE.get_or_init(|| (
-            std::env::var_os("DH2_DEBUG_SCAN_WWISE_PACKAGE_MEDIA").is_some_and(|v| v == "1"),
-            std::env::var_os("DH2_DEBUG_WWISE_MEDIA_SECTIONS").is_some_and(|v| v == "1"),
-        ));
-        let started = trace.then(crate::loading::thread_cycles).flatten();
         // 1400caec0 / 1400caf40 search the authored (id, language) order.
         let key = (id, language_id);
         let key_of = |entry: &Entry| (entry.id, entry.language_id);
-        let found = if self.ordered_media && !scan {
+        if self.ordered_media {
             let lookup = |entries: &[Entry]| entries.get(entries.partition_point(|entry| key_of(entry) < key))
                 .filter(|entry| key_of(entry) == key).copied();
             lookup(&self.media).or_else(|| lookup(&self.external_media))
         } else {
             self.media.iter().chain(&self.external_media).copied().find(|entry| key_of(entry) == key)
-        };
-        if trace {
-            PACKAGE_LOOKUPS.fetch_add(1, Relaxed);
-            if let Some(cycles) = started.zip(crate::loading::thread_cycles())
-                .map(|(start, end)| end.saturating_sub(start)) {
-                PACKAGE_LOOKUP_CYCLES.fetch_add(cycles, Relaxed);
-            }
         }
-        found
     }
 
     #[cfg(feature = "game")]
-    pub(crate) fn report_media_lookup() {
-        use std::sync::atomic::Ordering::Relaxed;
-        if let Some(&(scan, true)) = PACKAGE_LOOKUP_MODE.get() {
-            let lookups = PACKAGE_LOOKUPS.swap(0, Relaxed);
-            let cycles = PACKAGE_LOOKUP_CYCLES.swap(0, Relaxed);
-            println!("WWISE_PACKAGE_LOOKUP linear_control={scan} lookups={lookups} cycles={cycles}");
-        }
-    }
+    /// Lookup timing is no longer collected; kept for its existing caller.
+    pub(crate) fn report_media_lookup() {}
 
     fn seek_entry<R: Seek>(&self, reader: &mut R, entry: Entry) -> io::Result<usize> {
         let end = entry.offset.checked_add(entry.size).ok_or_else(|| invalid("Wwise entry range overflow"))?;
@@ -1020,37 +996,14 @@ pub fn bank_mix(bytes: &[u8]) -> io::Result<Option<BankMix>> {
 pub static STREAMED_MEDIA: std::sync::LazyLock<std::sync::Mutex<hashbrown::HashMap<u32, (u8, usize, Option<usize>)>>> =
     std::sync::LazyLock::new(Default::default);
 
-static STREAM_DIAGNOSTIC_MODE: std::sync::OnceLock<(bool, bool)> = std::sync::OnceLock::new();
-static STREAM_DIAGNOSTIC_REQUESTS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
-static STREAM_DIAGNOSTIC_INSERTS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
-static STREAM_DIAGNOSTIC_SIGNATURE: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
-fn stream_diagnostic_mode() -> (bool, bool) {
-    *STREAM_DIAGNOSTIC_MODE.get_or_init(|| (
-        (std::env::var("DH2_DEBUG_LOAD_TIMING").as_deref() == Ok("1")
-            && std::env::var("DH2_DEBUG_STREAM_DIAGNOSTIC_OFF").as_deref() != Ok("1"))
-            || std::env::var("DH2_DEBUG_RETAIN_STREAMED_MEDIA_DIAGNOSTICS").as_deref() == Ok("1"),
-        std::env::var("DH2_DEBUG_STREAM_DIAGNOSTIC_METRICS").as_deref() == Ok("1"),
-    ))
+fn stream_diagnostic_tracking() -> bool {
+    crate::env_is!("DH2_DEBUG_LOAD_TIMING", "1")
 }
-/// Diagnostic counters; no tracking is performed in ordinary play.
-pub(crate) fn report_stream_diagnostics() {
-    if !stream_diagnostic_mode().1 { return; }
-    use std::sync::atomic::Ordering::Relaxed;
-    eprintln!("MEMORY stream diagnostic table: requests={} inserts={} entries={} signature={:016x}",
-        STREAM_DIAGNOSTIC_REQUESTS.load(Relaxed), STREAM_DIAGNOSTIC_INSERTS.load(Relaxed),
-        STREAMED_MEDIA.lock().unwrap_or_else(|e| e.into_inner()).len(), STREAM_DIAGNOSTIC_SIGNATURE.load(Relaxed));
-}
+/// Diagnostic counters are no longer collected; kept for its existing caller.
+pub(crate) fn report_stream_diagnostics() {}
 
 pub(crate) fn retire_stream_diagnostics() {
-    let (track, metrics) = stream_diagnostic_mode();
-    if std::env::var("DH2_DEBUG_RETAIN_STREAMED_MEDIA_DIAGNOSTICS").as_deref() == Ok("1") { return; }
-    if track { retire_cache(&STREAMED_MEDIA, "stream-diagnostics", |cache| (cache.len(), cache.capacity()), |cache| cache.clear()); }
-    if metrics {
-        use std::sync::atomic::Ordering::Relaxed;
-        STREAM_DIAGNOSTIC_REQUESTS.store(0, Relaxed);
-        STREAM_DIAGNOSTIC_INSERTS.store(0, Relaxed);
-        STREAM_DIAGNOSTIC_SIGNATURE.store(0, Relaxed);
-    }
+    if stream_diagnostic_tracking() { retire_cache(&STREAMED_MEDIA, "stream-diagnostics", |cache| (cache.len(), cache.capacity()), |cache| cache.clear()); }
 }
 
 const BANK_MEDIA_RECORD_BYTES: usize = 12;
@@ -1061,10 +1014,6 @@ struct BankMediaIndex<'a> {
     bytes: &'a [u8],
     ordered: bool,
 }
-
-static BANK_INDEX_MODE: std::sync::OnceLock<(bool, bool)> = std::sync::OnceLock::new();
-static BANK_INDEX_LOOKUPS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
-static BANK_INDEX_CYCLES: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
 
 impl<'a> BankMediaIndex<'a> {
     fn id(record: &BankMediaRecord) -> u32 {
@@ -1077,38 +1026,18 @@ impl<'a> BankMediaIndex<'a> {
     }
 
     fn entry(self, id: u32) -> Option<&'a BankMediaRecord> {
-        use std::sync::atomic::Ordering::Relaxed;
-        let &(scan, trace) = BANK_INDEX_MODE.get_or_init(|| (
-            std::env::var_os("DH2_DEBUG_SCAN_WWISE_BANK_MEDIA").is_some_and(|v| v == "1"),
-            std::env::var_os("DH2_DEBUG_WWISE_MEDIA_SECTIONS").is_some_and(|v| v == "1"),
-        ));
-        let started = trace.then(crate::loading::thread_cycles).flatten();
         let (rows, _) = self.bytes.as_chunks::<BANK_MEDIA_RECORD_BYTES>();
-        let result = if self.ordered && !scan {
+        if self.ordered {
             rows.get(rows.partition_point(|row| Self::id(row) < id)).filter(|row| Self::id(row) == id)
         } else {
             rows.iter().find(|row| Self::id(row) == id)
-        };
-        if trace {
-            BANK_INDEX_LOOKUPS.fetch_add(1, Relaxed);
-            if let Some(cycles) = started.zip(crate::loading::thread_cycles())
-                .map(|(start, end)| end.saturating_sub(start)) {
-                BANK_INDEX_CYCLES.fetch_add(cycles, Relaxed);
-            }
         }
-        result
     }
 }
 
 #[cfg(feature = "game")]
-pub(crate) fn report_bank_index_lookup() {
-    use std::sync::atomic::Ordering::Relaxed;
-    if let Some(&(scan, true)) = BANK_INDEX_MODE.get() {
-        let lookups = BANK_INDEX_LOOKUPS.swap(0, Relaxed);
-        let cycles = BANK_INDEX_CYCLES.swap(0, Relaxed);
-        println!("WWISE_BANK_INDEX_LOOKUP linear_control={scan} lookups={lookups} cycles={cycles}");
-    }
-}
+/// Lookup timing is no longer collected; kept for its existing caller.
+pub(crate) fn report_bank_index_lookup() {}
 
 fn media_from_sound(
     sound: &[u8],
@@ -1133,20 +1062,12 @@ fn media_from_descriptor(media_id: u32, stream_type: u8,
     // contain only a prefetch prefix, which must not replace the full media.
     if stream_type != 0 {
         if let Some(mut media) = package_media(media_id, stream_type)? {
-            let (track, metrics) = stream_diagnostic_mode();
+            let track = stream_diagnostic_tracking();
             let prefetched = stream_type == 1 && media.is_stream_header();
             let entry = if track || prefetched { media_index.and_then(|index| index.entry(media_id)) } else { None };
-            if metrics {
-                use std::sync::atomic::Ordering::Relaxed;
-                STREAM_DIAGNOSTIC_REQUESTS.fetch_add(1, Relaxed);
-                let signature = (u64::from(media_id) << 32) ^ (media.source_size() as u64)
-                    ^ (u64::from(stream_type) << 56);
-                STREAM_DIAGNOSTIC_SIGNATURE.fetch_add(signature, Relaxed);
-            }
             if track {
                 let prefix = entry.and_then(|record| read_u32_slice(record, 8).ok().map(|size| size as usize));
                 STREAMED_MEDIA.lock().unwrap_or_else(|e| e.into_inner()).insert(media_id, (stream_type, media.source_size(), prefix));
-                if metrics { STREAM_DIAGNOSTIC_INSERTS.fetch_add(1, std::sync::atomic::Ordering::Relaxed); }
             }
             if prefetched {
                 let bank_prefix = entry.zip(media_data).map(|(entry, data)| {

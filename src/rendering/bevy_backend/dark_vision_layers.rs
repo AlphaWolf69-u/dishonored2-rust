@@ -140,11 +140,6 @@ impl DarkVisionLayers {
         meshes: &RenderAssets<RenderMesh>) -> Result<(), String> {
         let surfaces: Vec<&DarkVisionSurface> = inputs.surfaces.iter().filter(|surface| layer_enabled(inputs.mask, surface.layer)).collect();
         if surfaces.is_empty() { return Ok(()); }
-        if std::env::var_os("DH2_TRACE_DARK_VISION_LAYERS").is_some() {
-            let device = surfaces.iter().filter(|surface| surface.layer == 1).count();
-            eprintln!("DARK_VISION_LAYERS mask={:#x} device={device} pickup={} reveal={:?} power={}",
-                inputs.mask, surfaces.len() - device, inputs.record.reveal_radius, inputs.record.reveal_power);
-        }
         // 1402bb270 copies hdrBuffer before the layers read it as ColorIn.
         if self.targets.as_ref().is_none_or(|(extent, format, ..)| *extent != inputs.extent || *format != inputs.format) {
             let size = Extent3d { width: inputs.extent[0], height: inputs.extent[1], depth_or_array_layers: 1 };

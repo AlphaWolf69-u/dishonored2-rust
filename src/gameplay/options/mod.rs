@@ -165,8 +165,7 @@ pub fn read(read: &mut dyn FnMut(&str) -> Option<Vec<u8>>, console: &mut Console
 }
 pub fn read_with_resources(catalog: Option<&crate::archive::Catalog>, read: &mut dyn FnMut(&str) -> Option<Vec<u8>>, console: &mut Console) -> Result<Options> {
     let _tag = crate::platform::allocation_tags::tag("Option section resources");
-    let trace = std::env::var("DH2_DEBUG_LOAD_TIMING").as_deref() == Ok("1");
-    let retain_syntax = std::env::var("DH2_DEBUG_RETAIN_OPTION_SYNTAX").as_deref() == Ok("1");
+    let trace = crate::env_is!("DH2_DEBUG_LOAD_TIMING", "1");
     let pause = decl::read_edit(read, "pausemenusectionoptions", "ui/gamelogic/pause/sections/options.pausemenusectionoptions")?;
     let defs = decl::scope(&pause, "m_optionsDefs").ok_or("options decl without m_optionsDefs")?;
     let mut sections = Vec::new();
@@ -190,7 +189,7 @@ pub fn read_with_resources(catalog: Option<&crate::archive::Catalog>, read: &mut
         // These constructors are the last readers of parser syntax. The
         // live section owns typed settings, presets and quality tables only.
         let syntax_before = trace.then(|| crate::entities::fields_storage_bytes(&decl.edit));
-        if !retain_syntax { decl.edit = Vec::new(); }
+        decl.edit = Vec::new();
         if let Some(before) = syntax_before {
             let after = crate::entities::fields_storage_bytes(&decl.edit);
             let typed = format!("{:?}", (id, decl.label, &decl.screen_class_name,

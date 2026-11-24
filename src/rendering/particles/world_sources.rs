@@ -399,20 +399,6 @@ impl WorldFxSources {
             declarations,
             ..Default::default()
         };
-        if std::env::var_os("DH2_TRACE_WORLD_FX").is_some() {
-            for declaration in &result.declarations.declarations {
-                match declaration {
-                    Ok(graph) => eprintln!(
-                        "World FX graph prepared: {} nodes={} variables={} effects={}",
-                        graph.owner,
-                        graph.nodes.len(),
-                        graph.variables.len(),
-                        graph.effects.len()
-                    ),
-                    Err(error) => eprintln!("World FX graph preparation failed: {error}"),
-                }
-            }
-        }
         // Preserve graph/node order for preparation and share declaration and
         // material storage across all node references to the same FX resource.
         let mut names = Vec::new();
@@ -450,19 +436,9 @@ impl WorldFxSources {
                     if let Some(effect) = &parameters.effect {
                         names.push(effect.clone());
                     }
-                    if std::env::var_os("DH2_TRACE_WORLD_FX").is_some() {
-                        eprintln!(
-                            "World FX actor prepared: {} effect={:?} start_off={}",
-                            actor.owner, parameters.effect, parameters.start_off
-                        );
-                    }
                 }
                 Err(error) => eprintln!("World FX actor preparation failed: {error}"),
             }
-        }
-        // Opt-in installed FX preview uses the same acquisition owner.
-        if let Ok(effect) = std::env::var("DH2_DEBUG_PLAY_FX") {
-            names.push(effect);
         }
         result.load_named_into(names, catalog, library, resources, None);
         result
@@ -505,7 +481,6 @@ impl WorldFxSources {
     ) -> bool {
         let cancelled = || cancellation.is_some_and(|stop| stop());
         let result = self;
-        let trace = std::env::var_os("DH2_TRACE_WORLD_FX").is_some();
         let mut sound_events = HashMap::new();
         // Sub-FX declarations (m_subFXs) are loaded as further effects, in
         // reference order after the declarations that name them.
@@ -736,15 +711,6 @@ impl WorldFxSources {
             let loaded = load().map_err(|error| format!("{name}: {error}"));
             if cancelled() {
                 return false;
-            }
-            if trace {
-                match &loaded {
-                    Ok(definition) => eprintln!(
-                        "World FX definition acquired: {name} groups={}",
-                        definition.groups.len()
-                    ),
-                    Err(error) => eprintln!("World FX definition rejected: {error}"),
-                }
             }
             result.effects.insert(name.clone(), loaded);
             names.extend(children);

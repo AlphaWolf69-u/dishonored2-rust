@@ -23,49 +23,12 @@ pub(super) struct HeadQueries {
     texture_ids: [TextureViewId; 2],
     pub snapshot: Option<HeadWaterSnapshot>,
     recorded: Option<u32>,
-    publication_observer: Option<PublicationObserver>,
-}
-
-#[derive(Default)]
-struct PublicationObserver {
-    clone_rings: bool,
-    frames: u32,
-    cycles: u64,
-    cloned_samples: u64,
-    readbacks: u32,
-}
-
-impl PublicationObserver {
-    fn report(&self) {
-        eprintln!(
-            "OCEAN_QUERY_PUBLICATION mode={} frames={} cycles={} readbacks={} cloned_samples={}",
-            if self.clone_rings { "legacy" } else { "current" },
-            self.frames, self.cycles, self.readbacks, self.cloned_samples,
-        );
-    }
-}
-
-impl Drop for PublicationObserver {
-    fn drop(&mut self) {
-        if (1..600).contains(&self.frames) {
-            self.report();
-        }
-    }
 }
 
 impl HeadQueries {
     fn new(device: &RenderDevice, textures: OceanHeightTextures<'_>, first_ring: usize) -> Self {
         let texture_ids = [textures.shore_distance.id(), textures.amplitude_mask.id()];
-        let publication_observer = match std::env::var("DH2_DEBUG_OCEAN_QUERY_PUBLICATION").as_deref() {
-            Ok("legacy") => Some(PublicationObserver { clone_rings: true, ..Default::default() }),
-            Ok("current") => Some(PublicationObserver::default()),
-            _ => None,
-        };
-        let readbacks = if publication_observer.as_ref().is_some_and(|observer| observer.clone_rings) {
-            OceanQueryReadbacks::new(device)
-        } else {
-            OceanQueryReadbacks::for_shared_results(device)
-        };
+        let readbacks = OceanQueryReadbacks::for_shared_results(device);
         Self {
             texture_ids,
             queries: OceanHeightQueries::new(device, textures),
@@ -76,7 +39,6 @@ impl HeadQueries {
             ring: first_ring,
             snapshot: None,
             recorded: None,
-            publication_observer,
         }
     }
     /// Consume the CPU ring published by an earlier renderer update.
@@ -163,32 +125,13 @@ impl HeadQueries {
         self.recorded = Some(frame.matrices.frame);
         // Publish only after the frame's CPU simulation has consumed its ring.
         let crate::rendering::ocean::SharedOceanQueries { queue, completed, register_ring, .. } = &mut *shared;
-        let observer = self.publication_observer.as_mut();
-        let clone_rings = observer.as_ref().is_some_and(|observer| observer.clone_rings);
-        let start = observer.as_ref().filter(|observer| observer.frames < 600)
-            .and_then(|_| crate::loading::thread_cycles());
-        let destination = (!clone_rings).then(|| &mut completed[self.ring]);
-        let read = self.readbacks.read_current_mapped(device, self.ring, queue, destination)?;
-        if read {
-            queue.mark_completed(self.ring)?;
-        }
         // 304c40 writes the selected CPU ring once. Both the renderer and
         // gameplay clients read those words under the existing queue owner.
-        if clone_rings {
-            *completed = self.readbacks.completed_rings().map(<[[f32; 4]]>::to_vec);
+        let destination = Some(&mut completed[self.ring]);
+        if self.readbacks.read_current_mapped(device, self.ring, queue, destination)? {
+            queue.mark_completed(self.ring)?;
         }
         *register_ring = (self.ring + 3) & 3;
-        if let Some(observer) = observer.filter(|observer| observer.frames < 600) {
-            if let Some(start) = start {
-                observer.cycles += crate::loading::thread_cycles().unwrap_or(start).saturating_sub(start);
-            }
-            if clone_rings {
-                observer.cloned_samples += completed.iter().map(|ring| ring.len() as u64).sum::<u64>();
-            }
-            observer.frames += 1;
-            observer.readbacks += u32::from(read);
-            if observer.frames == 600 { observer.report(); }
-        }
         Ok(())
     }
 }

@@ -78,13 +78,6 @@ impl DynamicAdditionScratch {
 }
 impl RemovalScratch {
     pub(crate) fn is_idle(&self) -> bool { self.progress.is_none() }
-    pub(crate) fn retained_bytes(&self) -> usize {
-        self.published.capacity() * std::mem::size_of::<u32>()
-            + self.hits.capacity() * std::mem::size_of::<u32>()
-            + self.locations.capacity() * std::mem::size_of::<(u32, u32)>()
-            + self.request.capacity() * std::mem::size_of::<u32>()
-            + self.activation.retained_bytes()
-    }
 }
 
 /// Required resource/event boundaries. Geometry must use the selected shape's

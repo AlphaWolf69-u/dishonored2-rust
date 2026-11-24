@@ -389,21 +389,6 @@ fn publish_particles(
     let (opaque_draws, draws): (Vec<_>, Vec<_>) = draws.into_iter().partition(|draw: &super::particle_pass::ParticleDraw| draw.material.opaque);
     // 14033d320 merges keys 0x13 and 0x15 into the FORWARD_DYNAMIC lists.
     use super::particle_pass::ParticleList;
-    // debug_: DH2_DEBUG_PARTICLE_MATERIAL=<substring> logs that material's
-    // published draws once.
-    if let Ok(filter) = std::env::var("DH2_DEBUG_PARTICLE_MATERIAL") {
-        static LOGGED: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
-        for draw in draws.iter().filter(|draw| draw.material.name.contains(&filter)) {
-            if LOGGED.fetch_add(1, std::sync::atomic::Ordering::Relaxed) < 8 {
-                let first = draw.instances.first();
-                info!(list = ?draw.list, state = ?draw.state, stencil = draw.stencil_reference,
-                    mode = draw.transparency.mode, clip = ?draw.clip_plane, fade = draw.clip_fade_distance,
-                    position = ?first.map(|i| i.position), axes = ?first.map(|i| i.axes),
-                    colour = ?first.map(|i| i.parameters.colour), size = ?first.map(|i| i.parameters.size),
-                    strip = draw.strip.len(), "debug_ particle draw");
-            }
-        }
-    }
     let (mut draws, rest): (Vec<_>, Vec<_>) = draws.into_iter()
         .partition(|draw| draw.list == ParticleList::DynamicAlpha);
     let (predicated_alpha, mut underwater_draws): (Vec<_>, Vec<_>) = rest.into_iter()
@@ -464,11 +449,7 @@ pub(super) fn release_level(world: &mut World) {
     }
     gpu.screen_quads = Default::default();
     gpu.particle_images = Default::default();
-    if std::env::var("DH2_DEBUG_RETAIN_WORLD_BINDINGS").as_deref() == Ok("1") {
-        gpu.screen_effects.clear_frame();
-    } else {
-        gpu.screen_effects.release_level();
-    }
+    gpu.screen_effects.release_level();
 }
 impl CameraGpu {
     pub(super) fn is_complete(&self, camera: Entity, frame: u32) -> bool {
@@ -517,13 +498,6 @@ pub(super) fn register(app: &mut App) {
     app.init_resource::<super::world_effects::DynamicEffects>();
     app.init_resource::<super::world_effects::DynamicMaterialPrewarm>();
     app.init_resource::<super::world_sounds::WorldSounds>();
-    // Opt-in comparison with the former extraction only. The gameplay owner
-    // remains the sole simulator in either mode.
-    if std::env::var("DH2_DEBUG_EFFECT_FRAME_EXTRACTION").as_deref() == Ok("1") {
-        app.add_plugins(bevy::render::extract_resource::ExtractResourcePlugin::<
-            super::world_effects::WorldEffectFrames,
-        >::default());
-    }
     app.add_plugins(bevy::render::extract_resource::ExtractResourcePlugin::<
         super::world_effects::WorldEffectSources,
     >::default());
@@ -782,7 +756,6 @@ fn render_particles(
                 gpu.particle_programs.insert((particles.colour_format, particles.depth_format), particles.pass.reusable_programs());
             }
             let cached = gpu.particle_programs.remove(&(colour_format, depth_format));
-            let cached = if std::env::var("DH2_DEBUG_RECREATE_PARTICLE_PROGRAMS").as_deref() == Ok("1") {None} else {cached};
             let pass = super::particle_pass::ParticlePass::new_with_programs(
                 &device, &queue, instances, draw_capacity, colour_format, depth_format, cached,
             )?;

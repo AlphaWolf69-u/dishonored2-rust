@@ -31,7 +31,6 @@ pub(super) struct ParticleImagesGpu {
     scene_views_current: bool,
     scene_views: HashMap<Arc<str>, TextureView>,
     pub changed_paths: hashbrown::HashSet<Arc<str>>,
-    shared: bool,
     timing: bool,
     requests: usize,
     uploads: usize,
@@ -45,8 +44,7 @@ impl Default for ParticleImagesGpu {
         Self {
             resident: Default::default(), scene_handles: Weak::new(), scene_views_current: false,
             scene_views: Default::default(), changed_paths: Default::default(),
-            shared: std::env::var("DH2_DEBUG_DUPLICATE_PARTICLE_IMAGES").as_deref() != Ok("1"),
-            timing: std::env::var("DH2_DEBUG_LOAD_TIMING").as_deref() == Ok("1"),
+            timing: crate::env_is!("DH2_DEBUG_LOAD_TIMING", "1"),
             requests: 0, uploads: 0, bytes: 0, cpu_released_bytes: 0, elapsed: Duration::ZERO,
         }
     }
@@ -128,22 +126,18 @@ impl ParticleImagesGpu {
             return Ok(view);
         }
         let key = (descriptor.dimension, Arc::as_ptr(source) as usize);
-        if self.shared {
-            if let Some(image) = self.resident.get(&key) {
-                if let Some(started) = started { self.elapsed += started.elapsed(); }
-                return Ok(image.view.clone());
-            }
+        if let Some(image) = self.resident.get(&key) {
+            if let Some(started) = started { self.elapsed += started.elapsed(); }
+            return Ok(image.view.clone());
         }
         let (texture, released) = source.upload(|bytes| device.create_texture_with_data(queue, descriptor, order, bytes))?;
         self.cpu_released_bytes += released;
         let view = texture.create_view(&Default::default());
         self.uploads += 1;
         self.bytes += source.payload_bytes;
-        if self.shared {
-            self.resident.insert(key, ResidentImage {
-                _source: source.clone(), _texture: texture, view: view.clone(),
-            });
-        }
+        self.resident.insert(key, ResidentImage {
+            _source: source.clone(), _texture: texture, view: view.clone(),
+        });
         if let Some(started) = started { self.elapsed += started.elapsed(); }
         Ok(view)
     }
@@ -152,8 +146,8 @@ impl ParticleImagesGpu {
 impl Drop for ParticleImagesGpu {
     fn drop(&mut self) {
         if self.timing && self.requests != 0 {
-            eprintln!("MEMORY particle image GPU release: shared={} requests={} uploads={} upload_bytes={} cached={} cpu_released_bytes={} shared_2d={} acquire_ms={:.3}",
-                self.shared, self.requests, self.uploads, self.bytes, self.resident.len(), self.cpu_released_bytes, self.scene_views.len(), self.elapsed.as_secs_f64() * 1000.0);
+            eprintln!("MEMORY particle image GPU release: requests={} uploads={} upload_bytes={} cached={} cpu_released_bytes={} shared_2d={} acquire_ms={:.3}",
+                self.requests, self.uploads, self.bytes, self.resident.len(), self.cpu_released_bytes, self.scene_views.len(), self.elapsed.as_secs_f64() * 1000.0);
         }
     }
 }

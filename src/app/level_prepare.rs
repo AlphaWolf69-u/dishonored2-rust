@@ -103,7 +103,6 @@ pub(super) fn prepare_level(
     };
     let check_cancelled = || check_at(CancellationPoint::General);
     check_cancelled()?;
-    let profile = env::var("DH2_PERF_PROFILE").as_deref() == Ok("1");
     let startup = Instant::now();
     let level_reads = LevelSourceReads { catalog: catalog.clone(), level };
     let level = &level_reads.level;
@@ -141,14 +140,10 @@ pub(super) fn prepare_level(
     let mut physics_texts = crate::assets::declaration_texts::PhysicsSeed::new(
         catalog.as_ref().unwrap(), language,
     );
-    let world_started = profile.then(Instant::now);
     let world = level.load_world(catalog.as_ref().unwrap(), || cancelled(CancellationPoint::General))
         .map_err(|error| format!("{}: {error}", path.display()))?;
     super::load_timing::mark("world mesh");
     check_cancelled()?;
-    if let Some(started) = world_started {
-        println!("PERF world mesh read and parse: {:.3}s", started.elapsed().as_secs_f64());
-    }
     let character = super::player::character_name(super::pause_menu::debug_character());
     let (player_start, placed_models, entity_document) =
         match level.read_entities(catalog.as_ref().unwrap())? {
@@ -216,50 +211,6 @@ pub(super) fn prepare_level(
         }
         super::interaction_focus::InitialInventory { items: Some(Vec::new()), declarations: Some(declarations), loadout }
     } else { super::interaction_focus::InitialInventory::default() };
-    if env::var("DH2_TRANSFORM_AUDIT").as_deref() == Ok("1") {
-        let samples = [
-            [0.0, 0.0, 0.0],
-            [1.0, 0.0, 0.0],
-            [0.0, 1.0, 0.0],
-            [0.0, 0.0, 1.0],
-        ];
-        let mut worst_world = (0.0f32, 0usize);
-        let mut mismatches_world = 0usize;
-        for (index, matrix) in world.matrices.iter().enumerate() {
-            let converted = game_affine_to_view(matrix).to_matrix();
-            for sample in samples {
-                let difference = converted
-                    .transform_point3(game_to_view(sample))
-                    .distance(transformed(matrix, sample));
-                if difference > worst_world.0 {
-                    worst_world = (difference, index);
-                }
-                if difference > 0.01 {
-                    mismatches_world += 1;
-                }
-            }
-        }
-        let mut worst_placed = (0.0f32, String::new());
-        let mut mismatches_placed = 0usize;
-        for placement in &placed_models {
-            let converted = placed_transform(placement).to_matrix();
-            for sample in samples {
-                let difference = converted
-                    .transform_point3(game_to_view(sample))
-                    .distance(placed_vertex(placement, sample));
-                if difference > worst_placed.0 {
-                    worst_placed = (difference, placement.id.clone());
-                }
-                if difference > 0.01 {
-                    mismatches_placed += 1;
-                }
-            }
-        }
-        println!(
-            "TRANSFORM AUDIT: world worst={worst_world:?}m, samples exceeding 1cm={mismatches_world}; placed worst={worst_placed:?}m, samples exceeding 1cm={mismatches_placed}"
-        );
-        return Ok(super::loading_screen::PreparedLevel::diagnostic_exit());
-    }
     println!(
         "Viewing {} meshes and {} objects from {}",
         world.meshes.len(),
@@ -389,8 +340,7 @@ pub(super) fn prepare_level(
         .flatten();
     let mut light_source_reads = 0usize;
     let mut light_source_bytes = 0usize;
-    let reuse_light_sources = catalog.as_ref().is_some_and(|catalog| !catalog.has_overlays())
-        && std::env::var("DH2_DEBUG_SEPARATE_LIGHT_SOURCES").as_deref() != Ok("1");
+    let reuse_light_sources = catalog.as_ref().is_some_and(|catalog| !catalog.has_overlays());
     let placed_lights = entity_document
         .as_ref()
         .map(|document| {
@@ -406,7 +356,7 @@ pub(super) fn prepare_level(
         })
         .transpose()?
         .unwrap_or_default();
-    if std::env::var("DH2_DEBUG_LOAD_TIMING").as_deref() == Ok("1") {
+    if crate::env_is!("DH2_DEBUG_LOAD_TIMING", "1") {
         eprintln!("LIGHT_SOURCE_PREPARATION reads={light_source_reads} source_bytes={light_source_bytes} lights={} signature={}",
             placed_lights.len(), blake3::hash(format!("{placed_lights:?}").as_bytes()));
     }
@@ -423,12 +373,9 @@ pub(super) fn prepare_level(
             .unwrap_or((None, None, 1.0));
     let mut shape_sources = crate::physworld::source::ShapeSources::new(catalog.as_ref().unwrap());
     app.insert_resource(ShapeHistoryScope(shape_sources.history_lease()));
-    let trace_environment_cpu = env::var("DH2_DEBUG_ENVIRONMENT_CPU").as_deref() == Ok("1");
-    let environment_cpu_start = if trace_environment_cpu { crate::loading::thread_cycles() } else { None };
     let (area_environments, environment_volumes) = match (entity_document.as_ref(), catalog.as_ref()) {
         (Some(document), Some(catalog)) => {
-            let separate = catalog.has_overlays()
-                || env::var("DH2_DEBUG_SEPARATE_ENVIRONMENT_PROFILES").as_deref() == Ok("1");
+            let separate = catalog.has_overlays();
             if separate {
                 let areas = crate::rendering::environment::load_area_environments_with_sources(document, catalog, &mut shape_sources)
                     .map_err(std::io::Error::other)?;
@@ -446,9 +393,6 @@ pub(super) fn prepare_level(
         _ => (Vec::new(), Vec::new()),
     };
     shape_sources.finish_areas();
-    if let (Some(start), Some(end)) = (environment_cpu_start, if trace_environment_cpu { crate::loading::thread_cycles() } else { None }) {
-        eprintln!("MEMORY environment preparation CPU: areas={} volumes={} cycles={}", area_environments.len(), environment_volumes.len(), end.saturating_sub(start));
-    }
     println!(
         "Loaded {} area environment trigger shapes",
         area_environments.len()
@@ -551,13 +495,8 @@ pub(super) fn prepare_level(
                 eprintln!("LOAD tome decoded {field}: {} KB", bytes >> 10);
             }
         }
-        let query_job_count = env::var("DH2_UMBRA_QUERY_JOBS")
-            .map(|value| value.parse::<u32>())
-            .unwrap_or(Ok(tome::DEFAULT_QUERY_JOB_COUNT))?;
-        let threading_mode = env::var("DH2_SCHEDULER_THREADING_MODE")
-            .map(|value| value.parse::<u32>())
-            .unwrap_or(Ok(tome::DEFAULT_SCHEDULER_THREADING_MODE))?;
-        let query_job_count = tome::world_query_job_count(query_job_count, threading_mode)?;
+        let threading_mode = tome::DEFAULT_SCHEDULER_THREADING_MODE;
+        let query_job_count = tome::world_query_job_count(tome::DEFAULT_QUERY_JOB_COUNT, threading_mode)?;
         println!(
             "Loaded original Tome from {}: {} spatial nodes, {} initially enabled gates; cell-slot rows {} Г— {} bits",
             tome_path.display(),
@@ -585,19 +524,6 @@ pub(super) fn prepare_level(
             }
             Err(error) => eprintln!("Shadow Tome cache unavailable: {error}"),
         }
-        let query_threads = env::var("DH2_TOME_QUERY_THREADS")
-            .ok()
-            .map(|value| value.parse::<usize>())
-            .transpose()?
-            .unwrap_or(0);
-        if query_threads > 32 {
-            return Err("Tome query worker count exceeds 32".into());
-        }
-        let query_pool = (query_threads > 0).then(|| {
-            println!("Host Tome query workers: {query_threads} dedicated; {query_job_count} unchanged query jobs");
-            bevy::tasks::TaskPoolBuilder::new().num_threads(query_threads)
-                .thread_name("Tome Query".into()).build()
-        });
         app.insert_resource(TomeWorld {
             sphere_graph: {
                 let _tag = crate::platform::allocation_tags::tag("tome sphere graph");
@@ -608,7 +534,7 @@ pub(super) fn prepare_level(
             gate_states,
             query_data: query_data.into(),
             query_job_count,
-            query_pool: query_pool.map(std::sync::Arc::new),
+            query_pool: None,
         });
     } else {
         println!(
@@ -620,26 +546,10 @@ pub(super) fn prepare_level(
     check_cancelled()?;
     if let Some(physics_bytes) = level.read_physics(catalog.as_ref().unwrap())? {
         check_cancelled()?;
-        let physics_start = std::time::Instant::now();
-        let stage_triangles = env::var_os("DH2_DEBUG_STAGE_COLLISION_TRIANGLES").is_some_and(|value| value == "1");
-        let keep_details = env::var_os("DH2_DEBUG_KEEP_COLLISION_DETAILS").is_some_and(|value| value == "1");
-        let trace_physics = env::var_os("DH2_DEBUG_PHYSICS_SIGNATURES").is_some_and(|value| value == "1");
         let physics = physworld::parse(&physics_bytes)?;
         let world_triangles = {
-            let shape_cycles = trace_physics.then(crate::loading::thread_cycles).flatten();
-            let geometry = physics.collision_for_navigation(&physics_bytes, keep_details,
+            let geometry = physics.collision_for_navigation(&physics_bytes, false,
                 &|| cancelled(CancellationPoint::CollisionShapes))?;
-            if let Some(start) = shape_cycles {
-                let cycles = crate::loading::thread_cycles().unwrap_or(start).saturating_sub(start);
-                eprintln!("MEMORY collision extraction: details={keep_details} detail_capacity_bytes={} cycles={cycles}",
-                    geometry.detail_capacity_bytes());
-            }
-            if profile {
-                println!(
-                    "PERF authored physics parse and decode: {:.3}s",
-                    physics_start.elapsed().as_secs_f64()
-                );
-            }
             println!(
                 "Authored collision: {} convex shapes, {} compressed meshes, {} triangles; {} compressed meshes remain undecoded",
                 geometry.convex_count(),
@@ -650,7 +560,6 @@ pub(super) fn prepare_level(
             geometry.triangles
         };
         check_cancelled()?;
-        let model_start = std::time::Instant::now();
         let model_collision = if let Some(catalog) = catalog.as_ref() {
             let bodies = entity_document
                 .as_ref()
@@ -660,11 +569,6 @@ pub(super) fn prepare_level(
                 catalog, &placed_models, &bodies, &mut physics_texts,
                 || check_at(CancellationPoint::PlacedCollision),
             )?;
-            if trace_physics {
-                let mut crc = flate2::Crc::new();
-                crc.update(format!("{:?}", collision.materials).as_bytes());
-                eprintln!("MEMORY model collision materials: count={} signature={:08x}", collision.materials.len(), crc.sum());
-            }
             println!(
                 "Placed static-model collision: {} matched authored root HKX bodies, {} triangles, {} failures/unsupported recipes; ExtraHD: {} acquired, {} unresolved",
                 collision.matched,
@@ -677,12 +581,6 @@ pub(super) fn prepare_level(
         } else {
             super::view_geometry::ModelCollision::default()
         };
-        if profile {
-            println!(
-                "PERF placed model collision decode: {:.3}s",
-                model_start.elapsed().as_secs_f64()
-            );
-        }
         // FUN_1406798b0 loads each listed arkPhysicsMaterial declaration.
         let mut missing_materials = Vec::new();
         let materials: Vec<_> = physics
@@ -698,15 +596,6 @@ pub(super) fn prepare_level(
                 })
             })
             .collect();
-        if trace_physics {
-            let mut crc = flate2::Crc::new();
-            for (name, material) in physics.materials.iter().zip(&materials) {
-                crc.update(name.as_bytes());
-                crc.update(format!("{material:?}").as_bytes());
-                crc.update(&[0]);
-            }
-            eprintln!("MEMORY physics material output: count={} signature={:08x}", materials.len(), crc.sum());
-        }
         if !missing_materials.is_empty() {
             println!("Physics materials unresolved: {missing_materials:?}");
         }
@@ -724,8 +613,6 @@ pub(super) fn prepare_level(
             })
             .collect();
         check_cancelled()?;
-        let index_start = std::time::Instant::now();
-        let index_cycles = trace_physics.then(crate::loading::thread_cycles).flatten();
         // FUN_140853b80 hands each world-table tag's material block flags to
         // the triangle's filter word; an unresolved declaration keeps the
         // arkCollisionSettings_t default.
@@ -772,28 +659,11 @@ pub(super) fn prepare_level(
                 (triangle, owner, material, filter, false)
             },
         );
-        let (mut world, staging_bytes) = if stage_triangles {
-            // Retain the previous borrowed-input allocation for measurement.
-            let staged: Vec<_> = world_triangles.iter().map(&mut resolve_triangle).collect();
-            let bytes = staged.capacity() * std::mem::size_of::<([Vec3; 3], u32, u32, u32, bool)>();
-            (
-                navigation::CollisionWorld::with_quads_until(
-                    staged.into_iter().chain(placed_triangles), model_collision.owners, resolved,
-                    || cancelled(CancellationPoint::CollisionIndex),
-                )?,
-                bytes,
-            )
-        } else {
-            let level_triangles = world_triangles.into_iter().map(|triangle| resolve_triangle(&triangle));
-            (
-                navigation::CollisionWorld::with_quads_until(
-                    level_triangles.chain(placed_triangles), model_collision.owners, resolved,
-                    || cancelled(CancellationPoint::CollisionIndex),
-                )?,
-                0,
-            )
-        };
-        let retained_source_bytes = physics_bytes.capacity();
+        let level_triangles = world_triangles.into_iter().map(|triangle| resolve_triangle(&triangle));
+        let mut world = navigation::CollisionWorld::with_quads_until(
+            level_triangles.chain(placed_triangles), model_collision.owners, resolved,
+            || cancelled(CancellationPoint::CollisionIndex),
+        )?;
         let world_materials = materials.into_iter().collect::<Result<Vec<_>,_>>()
             .map_err(|()| "level physics material declaration unresolved")?;
         let path = level.physics.clone().ok_or("loaded physics resource has no path")?;
@@ -803,11 +673,6 @@ pub(super) fn prepare_level(
             path, source, materials: world_materials,
         });
         check_cancelled()?;
-        if let Some(start) = index_cycles {
-            let cycles = crate::loading::thread_cycles().unwrap_or(start).saturating_sub(start);
-            eprintln!("MEMORY collision staging: staged={stage_triangles} source_capacity_bytes={retained_source_bytes} tuple_capacity_bytes={staging_bytes} cycles={cycles} signature={:08x}",
-                world.preparation_signature());
-        }
         if undecoded_filters > 0 {
             println!(
                 "Collision filters: {undecoded_filters} triangles keep a partly decoded shape-tag path"
@@ -815,12 +680,6 @@ pub(super) fn prepare_level(
         }
         if let Some(interactions) = interactions.as_mut() {
             interactions.start_boxes(&mut world);
-        }
-        if profile {
-            println!(
-                "PERF triangle collision index: {:.3}s",
-                index_start.elapsed().as_secs_f64()
-            );
         }
         super::load_timing::mark("physics and collision");
         check_cancelled()?;
@@ -834,115 +693,6 @@ pub(super) fn prepare_level(
                 world.large_triangle_count(),
                 world.nearby_triangle_count(game_to_view(start.position), 2.0)
             );
-        }
-        if let Ok(ray) = env::var("DH2_NAV_RAY") {
-            let values = ray
-                .split(',')
-                .map(str::parse::<f32>)
-                .collect::<Result<Vec<_>, _>>()?;
-            if values.len() != 6 {
-                return Err("DH2_NAV_RAY needs x,y,z,dx,dy,dz".into());
-            }
-            let start = game_to_view([values[0], values[1], values[2]]);
-            let direction = game_to_view([values[3], values[4], values[5]]).normalize();
-            {
-                use crate::gameplay::collision_filter::{QueryFilter, filter_info, layer};
-                for (label, filter) in [
-                    (
-                        "player proxy",
-                        QueryFilter::World(filter_info(layer::PLAYER) & 0xfbffffff),
-                    ),
-                    ("mantle 0x2b", QueryFilter::layers(0x2b, 1 << layer::PLAYER)),
-                ] {
-                    let hit = world.first_hit_details(start, start + direction * 40.0, filter);
-                    println!(
-                        "NAV RAY {label} hit={:?}",
-                        hit.map(|(distance, index, _, vertices)| (
-                            distance,
-                            world.collision_filter(index).map(|f| format!("{f:#x}")),
-                            vertices.map(view_to_game)
-                        ))
-                    );
-                }
-            }
-            let hit = world.first_hit_details(
-                start,
-                start + direction * 40.0,
-                crate::gameplay::collision_filter::QueryFilter::ALL,
-            );
-            if let Some((_, index, _, _)) = hit {
-                println!(
-                    "NAV RAY all-layers filter word={:?}",
-                    world.collision_filter(index).map(|f| format!("{f:#x}"))
-                );
-            }
-            println!(
-                "NAV RAY hit={:?}",
-                hit.map(|(distance, index, owner, vertices)| (
-                    distance,
-                    world
-                        .physics_material(index)
-                        .map(|material| material.name.as_str()),
-                    world.owner_name(owner),
-                    vertices.map(view_to_game)
-                ))
-            );
-            if let Some(owner) = hit.and_then(|(_, _, owner, _)| world.owner_name(owner)) {
-                if let Some(catalog) = &catalog {
-                    for placement in expanded_model_placements(&placed_models, catalog)
-                        .iter()
-                        .filter(|placement| placement.id == owner)
-                    {
-                        println!("NAV RAY placement={placement:?}");
-                    }
-                }
-                if let Some(document) = &entity_document {
-                    for body in entities::rigid_body_settings(document)
-                        .iter()
-                        .filter(|body| body.entity_id == owner)
-                    {
-                        println!("NAV RAY body={body:?}");
-                    }
-                }
-            }
-            return Ok(super::loading_screen::PreparedLevel::diagnostic_exit());
-        }
-        if let Ok(point) = env::var("DH2_NAV_POINT") {
-            let coordinates = point
-                .split(',')
-                .map(str::parse::<f32>)
-                .collect::<Result<Vec<_>, _>>()?;
-            if coordinates.len() != 3 {
-                return Err("DH2_NAV_POINT needs x,y,z".into());
-            }
-            let point = game_to_view([coordinates[0], coordinates[1], coordinates[2]]);
-            println!(
-                "NAV POINT {:?}: floor={:?} floor-20cm={:?} floor-40cm={:?} nearby={}",
-                point,
-                world.floor_at(point, 0.05, 5.0),
-                world.floor_at(point - Vec3::Y * 0.2, 0.05, 5.0),
-                world.floor_at(point - Vec3::Y * 0.4, 0.05, 5.0),
-                world.nearby_triangle_count(point, 2.0)
-            );
-            let feet = Vec3::from(coordinates.clone().try_into().unwrap_or([0.0; 3]));
-            super::player::probe_player(catalog.as_ref().unwrap(), &world, feet, 0.0, false)?;
-            return Ok(super::loading_screen::PreparedLevel::diagnostic_exit());
-        }
-        if env::var("DH2_ANIM_PROBE").as_deref() == Ok("1") {
-            super::player::probe_animation(catalog.as_ref().unwrap())?;
-            return Ok(super::loading_screen::PreparedLevel::diagnostic_exit());
-        }
-        if env::var("DH2_NAV_PROBE").as_deref() == Ok("1") {
-            let start = player_start.ok_or("navigation probe needs a player start")?;
-            let yaw = start.forward_xy[1].atan2(start.forward_xy[0]);
-            super::player::probe_player(
-                catalog.as_ref().unwrap(),
-                &world,
-                Vec3::from(start.position),
-                yaw,
-                true,
-            )?;
-            return Ok(super::loading_screen::PreparedLevel::diagnostic_exit());
         }
         app.insert_resource(NavigationWorld(world));
     } else {
@@ -971,9 +721,7 @@ pub(super) fn prepare_level(
     }
     let mut placed_models = placed_models;
     let catalog_for_machinery = catalog.as_ref().unwrap();
-    let separate_placements = catalog_for_machinery.has_overlays()
-        || env::var_os("DH2_DEBUG_SEPARATE_BLUEPRINT_PLACEMENTS").is_some_and(|v| v == "1")
-        || env::var_os("DH2_DEBUG_RETAIN_PLACEMENT_STAGING").is_some_and(|v| v == "1");
+    let separate_placements = catalog_for_machinery.has_overlays();
     let expanded_placement_roots = (!separate_placements).then_some(placed_models.len());
     if !separate_placements {
         super::view_geometry::expand_model_placements(&mut placed_models, catalog_for_machinery);

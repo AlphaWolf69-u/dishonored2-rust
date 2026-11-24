@@ -41,7 +41,6 @@ pub struct ModelInfo {
     pub skeleton_reference: Option<u16>,
     pub has_decoded_geometry: bool,
     pub authored_bounds: [[f32; 3]; 2],
-    audit: Option<ModelAudit>,
 }
 
 #[derive(Debug)]
@@ -55,23 +54,6 @@ pub struct ModelTail {
     pub material_bindings: Vec<MaterialBinding>,
     /// 25aa00 retains only bit zero of the serialized load flag.
     pub load_flags: u8,
-}
-
-#[derive(Debug)]
-struct ModelAudit {
-    source_crc: u32,
-    source_bytes: usize,
-    decoded_crc: std::sync::OnceLock<u32>,
-    identity: usize,
-    logical_bytes: usize,
-}
-impl Drop for ModelAudit {
-    fn drop(&mut self) {
-        if self.identity != 0 {
-            eprintln!("MODEL_RELEASE identity={:#x} logical_bytes={} tick={:?}", self.identity, self.logical_bytes,
-                crate::platform::performance_counter::counter().ok());
-        }
-    }
 }
 
 #[derive(Debug)]
@@ -610,106 +592,23 @@ fn inspect_model<const RENDER_DATA: bool>(bytes: &[u8], cancelled: Option<&dyn F
         skeleton_reference,
         has_decoded_geometry,
         authored_bounds,
-        audit: None,
     })
 }
 
-/// Installed BMD6 acquisition and optional diagnostics. Preparation scopes
-/// share decoded identities explicitly; an additional process-wide registry
-/// was removed after the four-map comparison saved no reads or decodes.
+/// Installed BMD6 acquisition. Preparation scopes share decoded identities
+/// explicitly; an additional process-wide registry was removed after the
+/// four-map comparison saved no reads or decodes.
 mod acquisition {
     use super::ModelInfo;
-    use std::{sync::{Arc, OnceLock}, time::Instant};
-
-    static TRACE: OnceLock<bool> = OnceLock::new();
-    pub(super) fn tracing() -> bool {
-        *TRACE.get_or_init(|| std::env::var_os("DH2_DEBUG_MODEL_ACQUISITION").is_some_and(|v| v == "1"))
-    }
 
     pub(super) fn decoded<const RENDER_DATA: bool>(catalog: &crate::archive::Catalog, path: &str, cancelled: Option<&dyn Fn() -> bool>)
         -> Result<ModelInfo, String> {
-        let tracing = tracing();
-        let cycles = tracing.then(crate::loading::thread_cycles).flatten();
         let bytes = catalog.read_cancellable(path, cancelled).map_err(|error| error.to_string())?
             .ok_or_else(|| format!("{path} is absent"))?;
-        let mut model = super::inspect_model::<RENDER_DATA>(&bytes, cancelled)?;
+        let model = super::inspect_model::<RENDER_DATA>(&bytes, cancelled)?;
         if model.tail.is_none() { return Err(format!("{path}: installed MD6 resource has no closing tail")); }
-        let decode_cycles = cycles.zip(if tracing { crate::loading::thread_cycles() } else { None })
-            .map(|(start, end)| end.saturating_sub(start));
-        if tracing {
-            // The diagnostic checksum scan follows the measured read/decode.
-            let mut crc = flate2::Crc::new();
-            crc.update(&bytes);
-            model.audit = Some(super::ModelAudit { source_crc: crc.sum(), source_bytes: bytes.len(), decoded_crc: OnceLock::new(), identity: 0, logical_bytes: 0 });
-            eprintln!("MODEL_DECODE path={path} read_decode_cycles={decode_cycles:?}");
-        }
         Ok(model)
     }
-
-    fn logical_bytes(model: &ModelInfo) -> usize {
-        std::mem::size_of::<ModelInfo>() + model.skeleton_name.len()
-            + model.tail.as_ref().map_or(0, |tail| tail.material_bindings.len() * std::mem::size_of::<super::MaterialBinding>()
-                + tail.material_bindings.iter().map(|binding| binding.material_path.len()).sum::<usize>())
-            + model.surfaces.len() * std::mem::size_of::<super::SurfaceInfo>()
-            + model.surfaces.iter().map(|surface| surface.name.len() + surface.material_path.len()
-                + surface.positions.len() * std::mem::size_of::<[f32; 3]>()
-                + surface.uvs.len() * std::mem::size_of::<[half::f16; 2]>()
-                + surface.packed_channels.len() * std::mem::size_of::<[u8; 12]>()
-                + surface.skin_weights.len() * std::mem::size_of::<[u8; 8]>()
-                + surface.skin_indices.len() * std::mem::size_of::<[u8; 8]>()
-                + surface.indices.len() * std::mem::size_of::<u16>()).sum::<usize>()
-    }
-    pub(super) fn wrap(model: ModelInfo) -> Arc<ModelInfo> {
-        let mut model = Arc::new(model);
-        if model.audit.is_some() {
-            let identity = Arc::as_ptr(&model) as usize;
-            let bytes = logical_bytes(&model);
-            if let Some(audit) = Arc::get_mut(&mut model).and_then(|model| model.audit.as_mut()) {
-                audit.identity = identity; audit.logical_bytes = bytes;
-            }
-        }
-        model
-    }
-    pub(super) fn report(resource: &str, mode: &str, start: Option<Instant>, cycles: Option<u64>, model: &Arc<ModelInfo>) {
-        let Some(start) = start else { return };
-        let elapsed = start.elapsed().as_micros();
-        let cpu = cycles.zip(crate::loading::thread_cycles()).map(|(a, b)| b.saturating_sub(a));
-        let audit = model.audit.as_ref();
-        let decoded_crc = audit.map(|audit| *audit.decoded_crc.get_or_init(|| {
-            let mut crc = flate2::Crc::new();
-            crc.update(model.skeleton_name.as_bytes());
-            crc.update(&[u8::from(model.has_skeleton), u8::from(model.has_decoded_geometry)]);
-            crc.update(&model.skeleton_reference.unwrap_or(u16::MAX).to_le_bytes());
-            for bound in model.authored_bounds.iter().flatten() { crc.update(&bound.to_bits().to_le_bytes()); }
-            if let Some(tail) = &model.tail {
-                crc.update(&[tail.load_flags]);
-                for binding in &tail.material_bindings {
-                    crc.update(binding.material_path.as_bytes());
-                    for word in binding.words { crc.update(&word.to_le_bytes()); }
-                }
-            }
-            for surface in &model.surfaces {
-                crc.update(surface.name.as_bytes());
-                crc.update(surface.material_path.as_bytes());
-                for value in [surface.cpu_vertex_declaration, surface.gpu_vertex_declaration, surface.vertex_count,
-                    surface.index_count, surface.attachment_count] { crc.update(&value.to_le_bytes()); }
-                crc.update(&surface.matrix_offset.to_le_bytes());
-                crc.update(&[surface.skin_influences]);
-                for value in surface.positions.iter().flatten() { crc.update(&value.to_le_bytes()); }
-                // Keep the existing comparison signature in decoded float form.
-                for value in surface.uvs.iter().flatten() { crc.update(&value.to_f32().to_le_bytes()); }
-                for value in &surface.packed_channels { crc.update(value); }
-                for value in &surface.skin_weights { crc.update(value); }
-                for value in &surface.skin_indices { crc.update(value); }
-                for value in &surface.indices { crc.update(&value.to_le_bytes()); }
-            }
-            crc.sum()
-        }));
-        let logical_bytes = logical_bytes(model);
-        eprintln!("MODEL_SOURCE path={resource} result={mode} us={elapsed} thread_cycles={cpu:?} identity={:p} source_crc={:?} source_bytes={:?} decoded_crc={decoded_crc:?} logical_bytes={logical_bytes} tick={:?}",
-            Arc::as_ptr(model), audit.map(|audit| audit.source_crc), audit.map(|audit| audit.source_bytes), crate::platform::performance_counter::counter().ok());
-    }
-
 }
 
 /// Bind-pose streams for an already-published usable mesh. Render-only
@@ -742,19 +641,10 @@ impl ModelSources {
     pub(crate) fn acquire_skin_for_rig(catalog: &crate::archive::Catalog, resource: &str,
         rig: &crate::assets::animation_rig::Rig, cancelled: Option<&dyn Fn() -> bool>,
     ) -> Result<SkinModel, String> {
-        static MODE: std::sync::OnceLock<(bool, bool)> = std::sync::OnceLock::new();
-        let (full, separate) = *MODE.get_or_init(|| (
-            std::env::var_os("DH2_DEBUG_KEEP_USABLE_MODEL_RENDER_DATA").is_some_and(|value| value == "1"),
-            std::env::var_os("DH2_DEBUG_SEPARATE_RIG_MESH_DECLARATION").is_some_and(|value| value == "1"),
-        ));
-        let admitted = || if separate { None } else { rig.model_reference().compiled_mesh() };
+        let admitted = || rig.model_reference().compiled_mesh();
         // This short scope cannot mix skin-only entries with render consumers.
         let mut sources = Self::new(catalog);
-        let model = if full {
-            sources.acquire_resolved::<true>(catalog, resource, cancelled, admitted)
-        } else {
-            sources.acquire_resolved::<false>(catalog, resource, cancelled, admitted)
-        }?;
+        let model = sources.acquire_resolved::<false>(catalog, resource, cancelled, admitted)?;
         Ok(SkinModel(model))
     }
 
@@ -762,8 +652,6 @@ impl ModelSources {
         cancelled: Option<&dyn Fn() -> bool>, admitted_mesh: impl FnOnce() -> Option<String>,
     ) -> Result<std::sync::Arc<ModelInfo>, String> {
         check_model_acquisition(cancelled)?;
-        let started = acquisition::tracing().then(std::time::Instant::now);
-        let cycles = acquisition::tracing().then(crate::loading::thread_cycles).flatten();
         if self.catalog != catalog.identity() {
             self.models.clear();
             self.paths.clear();
@@ -772,23 +660,14 @@ impl ModelSources {
         }
         if self.share {
             if let Some(model) = self.paths.get(resource).and_then(|path| self.models.get(path)) {
-                acquisition::report(resource, "local", started, cycles, model);
                 return Ok(model.clone());
             }
         }
-        let selection_start = started.and_then(|_| crate::loading::thread_cycles());
-        let mut declaration_reads = 0;
-        let mut declaration_bytes = 0;
         let admitted = if self.share { admitted_mesh() } else { None };
-        let reused_declaration = admitted.is_some();
         let path = match admitted {
             Some(path) => path,
             None => resolve_mesh_with(resource, |decl| {
                 catalog.read_cancellable(decl, cancelled).ok().flatten().map(|bytes| {
-                    if started.is_some() {
-                        declaration_reads += 1;
-                        declaration_bytes += bytes.len();
-                    }
                     crate::assets::declaration_texts::adopt_utf8(bytes, "md6")
                 })
             }, |declaration, source, mesh| {
@@ -800,11 +679,6 @@ impl ModelSources {
                 }
             })?,
         };
-        if started.is_some() {
-            let cycles = selection_start.zip(crate::loading::thread_cycles())
-                .map_or(0, |(start, end)| end.saturating_sub(start));
-            eprintln!("MODEL_LOD_SOURCE resource={resource} path={path} reused={reused_declaration} reads={declaration_reads} bytes={declaration_bytes} cycles={cycles}");
-        }
         // A validated alias resolves to the same catalog identity despite
         // differences in ASCII case or slash direction (140140da0/140140de0).
         let key = if path.bytes().all(|byte| byte != b'\\' && !byte.is_ascii_uppercase()) {
@@ -818,19 +692,17 @@ impl ModelSources {
             if let Some(model) = self.models.get(key.as_ref()) {
                 let model = model.clone();
                 self.paths.insert(resource.to_owned(), key.into_owned());
-                acquisition::report(resource, "alias", started, cycles, &model);
                 return Ok(model);
             }
         }
         let decoded = acquisition::decoded::<RENDER_DATA>(catalog, &path, cancelled)?;
         check_model_acquisition(cancelled)?;
-        let model = acquisition::wrap(decoded);
+        let model = std::sync::Arc::new(decoded);
         if self.share {
             let key = key.into_owned();
             self.models.insert(key.clone(), model.clone());
             self.paths.insert(resource.to_owned(), key);
         }
-        acquisition::report(resource, if !self.share { "overlay" } else { "decode" }, started, cycles, &model);
         Ok(model)
     }
 }

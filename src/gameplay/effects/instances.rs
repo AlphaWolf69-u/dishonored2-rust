@@ -298,10 +298,6 @@ impl FxGraphInstances {
         path: &mut Vec<String>,
         all_nodes: bool,
     ) -> usize {
-        // Diagnostic A/B retains the former per-instance deep-copy cost.
-        let graph = if std::env::var("DH2_DEBUG_SHARED_FX_GRAPHS").as_deref() == Ok("0") {
-            Arc::new((*graph).clone())
-        } else { graph };
         let children = graph
             .nodes
             .iter()

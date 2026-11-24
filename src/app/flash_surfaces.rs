@@ -84,7 +84,7 @@ pub(super) fn update(world: &mut World) -> Result<(), String> {
             })?;
         if show {
             super::runtime_entities::with_scene(world, |world, scene, live, _| {
-                if std::env::var_os("DH2_DEBUG_ACTION_SCENARIO").is_some() {
+                if crate::env_present!("DH2_DEBUG_ACTION_SCENARIO") {
                     let was_visible = scene.runtime_actor_visible(live, key.entity)?;
                     eprintln!("ACTION_SMOKE_WORLD_MOVIE_FIRST_DRAW entity={:?} generation={} previously_visible={was_visible} configured={} target_rendered_and_bound={}", key.entity, key.generation, status.configured, status.captured);
                 }

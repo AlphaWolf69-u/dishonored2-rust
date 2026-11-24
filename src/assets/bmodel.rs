@@ -12,7 +12,6 @@ const READ_BLOCK_SIZE: usize = 8 * 1024;
 pub(crate) struct CommonModels {
     paths: HashSet<String>,
     models: Mutex<HashMap<String, Arc<Model>>>,
-    reuse: bool,
 }
 
 impl CommonModels {
@@ -29,8 +28,7 @@ impl CommonModels {
                 paths.extend(list.iter().filter(|resource| resource.kind.eq_ignore_ascii_case("model"))
                     .map(|resource| resource.path.clone()));
             }
-            let reuse = std::env::var("DH2_DEBUG_SEPARATE_COMMON_MODELS").as_deref() != Ok("1");
-            Ok(Self { paths, models: Mutex::default(), reuse })
+            Ok(Self { paths, models: Mutex::default() })
         }).as_ref().ok()
     }
 }
@@ -85,14 +83,7 @@ pub(crate) fn acquire(
     let Some(common) = common.filter(|owner| owner.paths.contains(path)) else {
         return Ok(read()?.map(ModelSource::Level));
     };
-    let trace = std::env::var("DH2_DEBUG_LOAD_TIMING").as_deref() == Ok("1");
-    if !common.reuse {
-        let model = read()?;
-        if trace {
-            if let Some(model) = &model { report_model(path, model, "acquired"); }
-        }
-        return Ok(model.map(ModelSource::Level));
-    }
+    let trace = crate::env_is!("DH2_DEBUG_LOAD_TIMING", "1");
     let mut models = common.models.lock().unwrap_or_else(|error| error.into_inner());
     if let Some(model) = models.get(path) {
         crate::loading::read_catalog(catalog.identity(), "model", path);
@@ -135,7 +126,7 @@ static HISTORY_SCOPES: crate::loading::CatalogHistoryScopes = crate::loading::Ca
 pub(crate) struct ModelHistoryLease(Arc<super::archive::Catalog>);
 impl ModelHistoryLease {
     pub(crate) fn acquire(catalog: &Arc<super::archive::Catalog>) -> Arc<Self> {
-        let trace = std::env::var("DH2_DEBUG_LOAD_TIMING").as_deref() == Ok("1");
+        let trace = crate::env_is!("DH2_DEBUG_LOAD_TIMING", "1");
         let start = trace.then(crate::loading::thread_cycles).flatten();
         HISTORY_SCOPES.acquire(catalog.identity());
         let lease = Arc::new(Self(catalog.clone()));

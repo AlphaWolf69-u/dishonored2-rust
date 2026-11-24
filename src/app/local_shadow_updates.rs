@@ -91,7 +91,6 @@ pub(super) struct LocalShadowCpu {
     pub runtime_surfaces: Option<std::sync::Arc<Vec<shadow_updates::RuntimeSurfaceCaster>>>,
     error: Option<String>,
     reported: bool,
-    verified_parallel: bool,
 }
 
 type LocalProjection = (Vec<render_shadow::ShadowMatrix>, Vec<[f32; 4]>);
@@ -1088,57 +1087,6 @@ pub(super) fn prepare_local_shadow_cpu(
             }
         });
         projected.sort_by_key(|(chunk, _)| *chunk);
-        if !cpu.verified_parallel
-            && !requests.is_empty()
-            && pixels.is_some()
-            && env::var_os("DH2_VERIFY_LOCAL_PROJECTION_PARALLEL").is_some()
-        {
-            let bits = |result: &Result<LocalProjection, String>| {
-                result
-                    .as_ref()
-                    .map(|(clips, crops)| {
-                        clips
-                            .iter()
-                            .flatten()
-                            .flatten()
-                            .chain(crops.iter().flatten())
-                            .map(|v| v.to_bits())
-                            .collect::<Vec<_>>()
-                    })
-                    .map_err(Clone::clone)
-            };
-            let mut scratch = render_shadow::ProjectionFitScratch::default();
-            for (request, result) in requests
-                .iter()
-                .zip(projected.iter().flat_map(|(_, results)| results))
-            {
-                let serial = project_local_shadow(
-                    request,
-                    sources[&request.candidate.source].1,
-                    owner.view_flags,
-                    &camera_fit,
-                    &mut scratch,
-                );
-                let serial_models = collect_local_light_models(
-                    request,
-                    sources[&request.candidate.source].1,
-                    owner.view_flags,
-                    &vp,
-                    &model_inputs,
-                );
-                if bits(&serial) != bits(&result.0) || serial_models != result.1 {
-                    return Err(format!(
-                        "parallel local preparation differs from serial source helpers for light{}",
-                        request.candidate.source
-                    ));
-                }
-            }
-            println!(
-                "Local preparation parallel verification: {} projections and caster lists bitwise equal to serial original helpers",
-                requests.len()
-            );
-            cpu.verified_parallel = true;
-        }
         let mut output = Vec::with_capacity(requests.len());
         for (request, (projected, model_casters)) in requests
             .into_iter()
@@ -1303,44 +1251,6 @@ pub(super) fn prepare_local_shadow_cpu(
     })();
     match result {
         Ok(lights) => {
-            // Explicit numerical replay diagnostics; never inspect framebuffer
-            // images to decide light/caster admission or cache correctness.
-            if frame.0 % 120 == 0 {
-                if let Some(path) = env::var_os("DH2_CAPTURE_LOCAL_CPU") {
-                    use std::fmt::Write;
-                    let mut text = format!("frame={}\n", frame.0);
-                    for light in &lights {
-                        let _ = writeln!(
-                            text,
-                            "source={} position={:?} kind={} resolution={:?} priority={} clips={:?} crops={:?} models={:?} world={:?}",
-                            light.request.candidate.source,
-                            light.request.candidate.position,
-                            light.request.candidate.kind,
-                            light.request.resolution,
-                            light.request.priority,
-                            light.clips,
-                            light.crops,
-                            light.model_casters,
-                            light.world_casters
-                        );
-                        for (index, side) in light.sides.iter().enumerate() {
-                            let _ = writeln!(
-                                text,
-                                "side={index} state={:?}",
-                                side.as_ref().map(|side| (
-                                    side.allocation,
-                                    side.cache_key,
-                                    side.cache.as_ref().map(|c| c.allocation),
-                                    side.cache_match
-                                ))
-                            );
-                        }
-                    }
-                    if let Err(error) = std::fs::write(path, text) {
-                        eprintln!("Local CPU capture: {error}");
-                    }
-                }
-            }
             if cpu.error.take().is_some() || !cpu.reported {
                 println!(
                     "Local shadow CPU projections online: {} lights, {} sides; GPU submission pending",

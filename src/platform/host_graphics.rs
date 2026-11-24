@@ -5,7 +5,7 @@ use std::path::{Path, PathBuf};
 /// Prefer an installed DXC compiler over FXC's much slower compilation path.
 /// Explicit wgpu compiler selections remain authoritative; no SDK is required.
 pub fn prefer_installed_dxc(settings: &mut WgpuSettings) {
-    if std::env::var_os("WGPU_DX12_COMPILER").is_some() {
+    if crate::env_present!("WGPU_DX12_COMPILER") {
         return;
     }
     if let Some(path) = installed_dxc() {

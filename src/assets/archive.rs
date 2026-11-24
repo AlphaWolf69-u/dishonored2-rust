@@ -167,9 +167,6 @@ impl Drop for Catalog {
             owner.lock().unwrap_or_else(|error| error.into_inner()).release_session();
         }
         self.animset_declarations.get_mut().unwrap_or_else(|error| error.into_inner()).release_session();
-        if std::env::var_os("DH2_DEBUG_ANIMSET_LIFETIMES").is_some_and(|value| value == "1") {
-            eprintln!("ANIMSET_SESSION_RELEASE catalog={}", self.identity);
-        }
         self.environment_resources.take();
         self.fx_resources.take();
         crate::assets::fx::fade::report_retirement(self);
@@ -407,7 +404,7 @@ impl Catalog {
     pub(crate) fn release_shared(identity: u64) {
         let retired = SHARED.lock().unwrap_or_else(|e| e.into_inner())
             .take_if(|entry| entry.catalog.identity() == identity);
-        if std::env::var("DH2_DEBUG_LOAD_TIMING").as_deref() == Ok("1") {
+        if crate::env_is!("DH2_DEBUG_LOAD_TIMING", "1") {
             if let Some(entry) = &retired {
                 eprintln!("MEMORY catalog session release: catalog={identity} matching_root=true remaining_consumers={}", std::sync::Arc::strong_count(&entry.catalog) - 1);
             } else {
@@ -424,25 +421,19 @@ impl Catalog {
         if let Some(entry) = shared.as_ref().filter(|entry| entry.requested == base) {
             return Ok(entry.catalog.clone());
         }
-        static SEPARATE: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-        let separate = *SEPARATE.get_or_init(|| std::env::var("DH2_DEBUG_SEPARATE_CATALOG_ALIASES").as_deref() == Ok("1"));
-        if !separate {
-            if let Some(entry) = shared.as_ref().filter(|entry| entry.alias.as_deref() == Some(base)) {
-                return Ok(entry.catalog.clone());
-            }
+        if let Some(entry) = shared.as_ref().filter(|entry| entry.alias.as_deref() == Some(base)) {
+            return Ok(entry.catalog.clone());
         }
         let canonical = std::fs::canonicalize(base)?;
-        if !separate {
-            if let Some(entry) = shared.as_mut().filter(|entry| entry.canonical == canonical) {
-                entry.alias = Some(base.to_path_buf());
-                if std::env::var("DH2_DEBUG_LOAD_TIMING").as_deref() == Ok("1") {
-                    eprintln!("CATALOG_ALIAS_REUSE catalog={} path={base:?} canonical={canonical:?}", entry.catalog.identity());
-                }
-                return Ok(entry.catalog.clone());
+        if let Some(entry) = shared.as_mut().filter(|entry| entry.canonical == canonical) {
+            entry.alias = Some(base.to_path_buf());
+            if crate::env_is!("DH2_DEBUG_LOAD_TIMING", "1") {
+                eprintln!("CATALOG_ALIAS_REUSE catalog={} path={base:?} canonical={canonical:?}", entry.catalog.identity());
             }
+            return Ok(entry.catalog.clone());
         }
         let catalog = std::sync::Arc::new(Self::open(base)?);
-        if std::env::var("DH2_DEBUG_LOAD_TIMING").as_deref() == Ok("1") {
+        if crate::env_is!("DH2_DEBUG_LOAD_TIMING", "1") {
             eprintln!("CATALOG_SHARED_CREATE catalog={} path={base:?} canonical={canonical:?}", catalog.identity());
         }
         let retired = shared.replace(SharedCatalog { requested: base.to_path_buf(), catalog: catalog.clone(), canonical, alias: None });
@@ -452,22 +443,11 @@ impl Catalog {
     }
 
     pub fn open(base: &Path) -> Result<Self> {
-        let retain_name_buffers = !std::env::var_os("DH2_DEBUG_SEPARATE_INDEX_NAMES").is_some_and(|v| v == "1");
-        let trace = std::env::var_os("DH2_DEBUG_CATALOG_INDEX_NAMES").is_some_and(|v| v == "1");
-        let started = trace.then(crate::loading::thread_cycles).flatten();
-        let mut growths = [0usize; 3];
-        let mut rows = 0;
         let mut entries = Vec::new();
         let mut kinds: Vec<String> = Vec::new();
         let mut image_sources = Vec::new();
         for group in 1..=4 {
-            let mut capacities = [0; 3];
             index::visit_group_records(base, group, |record| {
-                if trace {
-                    rows += 1;
-                    let read = [record.kind.capacity(), record.source.capacity(), record.path.capacity()];
-                    for index in 0..3 { growths[index] += usize::from(read[index] > capacities[index]); }
-                }
                 let mut path = std::mem::take(&mut record.path);
                 path.make_ascii_lowercase();
                 if path.contains('\\') {
@@ -501,8 +481,6 @@ impl Catalog {
                         flags: record.flags,
                     },
                 ));
-                if !retain_name_buffers { *record = index::IndexEntry::default(); }
-                if trace { capacities = [record.kind.capacity(), record.source.capacity(), record.path.capacity()]; }
             })?;
         }
         // The original map overwrote duplicate paths as later index groups
@@ -544,18 +522,10 @@ impl Catalog {
         image_programs.dedup();
         let packed = |pairs: Vec<(String, usize)>| {
             let indices = pairs.iter().map(|&(_, i)| i as u32).collect();
-            let names = if retain_name_buffers {
-                Names::new(pairs.into_iter().map(|(name, _)| name))
-            } else {
-                Names::new(pairs.iter().map(|(name, _)| name.as_str()))
-            };
+            let names = Names::new(pairs.into_iter().map(|(name, _)| name));
             (names, indices)
         };
-        let paths = if retain_name_buffers {
-            Names::new(entries.iter_mut().map(|(path, _)| std::mem::take(path)))
-        } else {
-            Names::new(entries.iter().map(|(path, _)| path.as_str()))
-        };
+        let paths = Names::new(entries.iter_mut().map(|(path, _)| std::mem::take(path)));
         let catalog = Self {
             identity: NEXT_IDENTITY.fetch_add(1, std::sync::atomic::Ordering::Relaxed),
             animset_declarations: Default::default(),
@@ -615,40 +585,7 @@ impl Catalog {
             image_programs: packed(image_programs),
             overlay: crate::platform::home::layers().files,
         };
-        if trace {
-            let cycles = started.zip(crate::loading::thread_cycles()).map_or(0, |(start, end)| end.saturating_sub(start));
-            eprintln!("CATALOG_INDEX_NAMES retained_scratch={retain_name_buffers} rows={rows} kind_growths={} source_growths={} path_growths={} selected={} name_bytes={} cycles={cycles}",
-                growths[0], growths[1], growths[2], catalog.paths.len(), catalog.paths.text.len());
-            catalog.report_index_identity();
-        }
         Ok(catalog)
-    }
-
-    fn report_index_identity(&self) {
-        let mut hash = blake3::Hasher::new();
-        let name = |hash: &mut blake3::Hasher, value: &str| {
-            hash.update(&(value.len() as u64).to_le_bytes());
-            hash.update(value.as_bytes());
-        };
-        for (path, entry) in self.paths.iter().zip(&self.entries) {
-            name(&mut hash, path);
-            name(&mut hash, &self.kinds[usize::from(entry.kind)]);
-            hash.update(&[entry.group, entry.header_groups]);
-            hash.update(&entry.offset.to_le_bytes());
-            hash.update(&entry.size.to_le_bytes());
-            hash.update(&entry.stored_size.to_le_bytes());
-            hash.update(&entry.slot.to_le_bytes());
-            hash.update(&entry.flags.to_le_bytes());
-        }
-        for (names, indices) in [&self.image_sources, &self.image_programs] {
-            hash.update(&(names.len() as u64).to_le_bytes());
-            for (source, &index) in names.iter().zip(indices) {
-                name(&mut hash, source);
-                hash.update(&index.to_le_bytes());
-            }
-        }
-        eprintln!("CATALOG_INDEX_IDENTITY digest={} image_aliases={} program_aliases={}",
-            hash.finalize(), self.image_sources.0.len(), self.image_programs.0.len());
     }
 
     /// The overlay file replacing `path`, if any.
@@ -855,12 +792,7 @@ impl Catalog {
             && path.rsplit_once('.').and_then(|(_, extension)| extension.get(..MIP_EXTENSION.len()))
                 .is_some_and(|prefix| prefix.eq_ignore_ascii_case(MIP_EXTENSION))
         {
-            static RETAIN: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-            if !*RETAIN.get_or_init(|| {
-                std::env::var_os("DH2_DEBUG_RETAIN_STREAMED_MIP_HISTORY").is_some_and(|value| value == "1")
-            }) {
-                return;
-            }
+            return;
         }
         crate::loading::read_catalog(self.identity, kind, path);
     }

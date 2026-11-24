@@ -204,7 +204,7 @@ impl CVar {
 /// sets it, so a config may set debug cvars.
 pub fn developer() -> bool {
     static DEVELOPER: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    *DEVELOPER.get_or_init(|| std::env::var("DH2_DEBUG_DEVELOPER").as_deref() == Ok("1"))
+    *DEVELOPER.get_or_init(|| crate::env_is!("DH2_DEBUG_DEVELOPER", "1"))
 }
 
 #[derive(Clone, Debug)]

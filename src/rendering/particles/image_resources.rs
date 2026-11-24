@@ -18,24 +18,23 @@ pub struct ParticleImage {
     pub depth: u32,
     pub payload_bytes: usize,
     payload: Mutex<Option<Vec<u8>>>,
-    retain_payload: bool,
 }
 
 impl ParticleImage {
-    fn new(path: Arc<str>, info: BimageInfo, depth: u32, payload: Vec<u8>, retain_payload: bool) -> Self {
-        Self { path, info, scene_owned: false, sampling_priority: std::sync::atomic::AtomicU8::new(1), demand: Arc::default(), depth, payload_bytes: payload.len(), payload: Mutex::new(Some(payload)), retain_payload }
+    fn new(path: Arc<str>, info: BimageInfo, depth: u32, payload: Vec<u8>) -> Self {
+        Self { path, info, scene_owned: false, sampling_priority: std::sync::atomic::AtomicU8::new(1), demand: Arc::default(), depth, payload_bytes: payload.len(), payload: Mutex::new(Some(payload)) }
     }
 
     fn scene(path: Arc<str>, info: BimageInfo) -> Self {
         Self { path, info, scene_owned: true, sampling_priority: std::sync::atomic::AtomicU8::new(1), demand: Arc::default(), depth: 1,
-            payload_bytes: 0, payload: Mutex::new(None), retain_payload: false }
+            payload_bytes: 0, payload: Mutex::new(None) }
     }
 
     pub(crate) fn upload<T>(&self, upload: impl FnOnce(&[u8]) -> T) -> Result<(T, usize), String> {
         let mut payload = self.payload.lock().unwrap_or_else(|error| error.into_inner());
         let bytes = payload.as_ref().ok_or("particle image GPU residency lost after source retirement")?;
         let result = upload(bytes);
-        let released = if self.retain_payload { 0 } else { payload.take().map_or(0, |bytes| bytes.len()) };
+        let released = payload.take().map_or(0, |bytes| bytes.len());
         Ok((result, released))
     }
 }
@@ -43,9 +42,7 @@ impl ParticleImage {
 pub(crate) struct ParticleImages {
     images: HashMap<Arc<str>, Weak<ParticleImage>>,
     volumes: HashMap<Arc<str>, Weak<ParticleImage>>,
-    shared: bool,
     scene_images: bool,
-    retain_payload: bool,
     requests: usize,
     reads: usize,
     bytes: usize,
@@ -56,16 +53,13 @@ impl Default for ParticleImages {
         Self {
             images: Default::default(), volumes: Default::default(),
             scene_images: false,
-            shared: std::env::var("DH2_DEBUG_DUPLICATE_PARTICLE_IMAGES").as_deref() != Ok("1"),
-            retain_payload: std::env::var("DH2_DEBUG_RETAIN_PARTICLE_IMAGE_DATA").as_deref() == Ok("1")
-                || std::env::var("DH2_DEBUG_DUPLICATE_PARTICLE_IMAGES").as_deref() == Ok("1"),
             requests: 0, reads: 0, bytes: 0,
         }
     }
 }
 
 impl ParticleImages {
-    pub fn use_scene_images(&mut self) { self.scene_images = self.shared; }
+    pub fn use_scene_images(&mut self) { self.scene_images = true; }
     pub fn images(&self) -> impl Iterator<Item = Arc<ParticleImage>> + '_ { self.images.values().filter_map(Weak::upgrade) }
     pub fn scene_image(&mut self, catalog: &Catalog, name: &str) -> Result<Option<Arc<ParticleImage>>, String> {
         if self.scene_images { self.image(catalog, name).map(Some) } else { Ok(None) }
@@ -84,7 +78,7 @@ impl ParticleImages {
     }
 
     pub fn report_scene_overlap(&self, paths: &[String]) {
-        if std::env::var("DH2_DEBUG_LOAD_TIMING").as_deref() != Ok("1") { return; }
+        if !crate::env_is!("DH2_DEBUG_LOAD_TIMING", "1") { return; }
         let paths: hashbrown::HashSet<_> = paths.iter().map(String::as_str).collect();
         let overlap: Vec<_> = self.images.iter().filter(|(path, _)| paths.contains(path.as_ref()))
             .filter_map(|(_, image)| image.upgrade()).collect();
@@ -97,7 +91,7 @@ impl ParticleImages {
         let path: Arc<str> = crate::material::image_load_resource(catalog, source)
             .ok_or_else(|| format!("particle image unresolved: {source}"))?
             .replace('\\', "/").to_ascii_lowercase().into();
-        if self.shared && !catalog.image_has_overlay(&path) {
+        if !catalog.image_has_overlay(&path) {
             if let Some(image) = self.images.get(&path).and_then(Weak::upgrade) { return Ok(image); }
         }
         let image = if self.scene_images {
@@ -112,11 +106,11 @@ impl ParticleImages {
             Arc::new(ParticleImage::scene(path.clone(), info))
         } else {
             let image = crate::material::load_2d_image(catalog, source).map_err(|error| format!("{source}: {error}"))?;
-            Arc::new(ParticleImage::new(path.clone(), image.info, 1, image.payload, self.retain_payload))
+            Arc::new(ParticleImage::new(path.clone(), image.info, 1, image.payload))
         };
         self.reads += 1;
         self.bytes += image.payload_bytes;
-        if self.shared { self.images.insert(path, Arc::downgrade(&image)); }
+        self.images.insert(path, Arc::downgrade(&image));
         Ok(image)
     }
 
@@ -125,11 +119,11 @@ impl ParticleImages {
         let path: Arc<str> = crate::material::image_load_resource(catalog, source)
             .ok_or_else(|| format!("particle volume unresolved: {source}"))?
             .replace('\\', "/").to_ascii_lowercase().into();
-        if self.shared && !catalog.image_has_overlay(&path) {
+        if !catalog.image_has_overlay(&path) {
             if let Some(image) = self.volumes.get(&path).and_then(Weak::upgrade) { return Ok(image); }
         }
         let image = crate::material::load_3d_image(catalog, source)?;
-        if std::env::var("DH2_DEBUG_LOAD_TIMING").as_deref() == Ok("1") {
+        if crate::env_is!("DH2_DEBUG_LOAD_TIMING", "1") {
             let full = if path.starts_with('_') {
                 Some([image.info.width, image.info.height])
             } else {
@@ -144,19 +138,19 @@ impl ParticleImages {
                 image.info.width, image.info.height, image.depth, image.info.mip_count, image.payload.len());
         }
 
-        let image = Arc::new(ParticleImage::new(path.clone(), image.info, image.depth, image.payload, self.retain_payload));
+        let image = Arc::new(ParticleImage::new(path.clone(), image.info, image.depth, image.payload));
         self.reads += 1;
         self.bytes += image.payload_bytes;
-        if self.shared { self.volumes.insert(path, Arc::downgrade(&image)); }
+        self.volumes.insert(path, Arc::downgrade(&image));
         Ok(image)
     }
 }
 
 impl Drop for ParticleImages {
     fn drop(&mut self) {
-        if std::env::var("DH2_DEBUG_LOAD_TIMING").as_deref() == Ok("1") && self.requests != 0 {
-            eprintln!("MEMORY particle image acquisition: shared={} requests={} reads={} bytes={}",
-                self.shared, self.requests, self.reads, self.bytes);
+        if crate::env_is!("DH2_DEBUG_LOAD_TIMING", "1") && self.requests != 0 {
+            eprintln!("MEMORY particle image acquisition: requests={} reads={} bytes={}",
+                self.requests, self.reads, self.bytes);
         }
     }
 }

@@ -15,7 +15,7 @@ pub fn game_base_or_ask() -> Result<Option<PathBuf>, String> {
             return Ok(Some(base));
         }
     }
-    if std::env::var_os("DH2_GAME_BASE").is_some() {
+    if crate::env_present!("DH2_GAME_BASE") {
         return Err(installation::game_base().unwrap_err().to_string());
     }
     let mut prompt = "Select your Dishonored 2 installation folder (the one containing \"base\").";

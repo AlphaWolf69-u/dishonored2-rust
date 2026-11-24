@@ -38,7 +38,7 @@ impl Containers {
             let reader = state.idle.get_mut(&key).and_then(Vec::pop);
             state.reused += u64::from(reader.is_some());
             if state.requests % 1024 == 0
-                && std::env::var("DH2_DEBUG_LOAD_TIMING").as_deref() == Ok("1") {
+                && crate::env_is!("DH2_DEBUG_LOAD_TIMING", "1") {
                 state.report("active");
             }
             reader
@@ -78,7 +78,7 @@ impl Drop for Lease<'_> {
 }
 impl Drop for Containers {
     fn drop(&mut self) {
-        if std::env::var("DH2_DEBUG_LOAD_TIMING").as_deref() == Ok("1") {
+        if crate::env_is!("DH2_DEBUG_LOAD_TIMING", "1") {
             let state = self.0.get_mut().unwrap_or_else(|e| e.into_inner());
             state.report("release");
         }

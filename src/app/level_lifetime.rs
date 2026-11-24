@@ -288,7 +288,7 @@ impl LevelLifetime {
         if let Some(mut patches) = world.get_resource_mut::<crate::rendering::bevy_backend::shader_buffer_patches::ShaderBufferPatches>() {
             patches.release_level();
         }
-        let timing = std::env::var("DH2_DEBUG_LOAD_TIMING").as_deref() == Ok("1");
+        let timing = crate::env_is!("DH2_DEBUG_LOAD_TIMING", "1");
         let entities_started = timing.then(std::time::Instant::now);
         world.resource_scope(
             |world, mut shared: Mut<super::texture_streaming::SharedImages>| {
@@ -436,7 +436,7 @@ pub(super) fn retire_level_acquisitions(world: &mut World) -> bool {
 /// Reset their map payloads while retaining the plugins/device themselves.
 fn reset_scene_publications(world: &mut World) {
     use crate::rendering::bevy_backend as backend;
-    if std::env::var("DH2_DEBUG_LOAD_TIMING").as_deref() == Ok("1") {
+    if crate::env_is!("DH2_DEBUG_LOAD_TIMING", "1") {
         if let Some(inputs) = world.get_resource::<super::scene_preparation::SceneGpuInputs>() {
             let bytes = inputs.images.capacity() * std::mem::size_of::<bevy::asset::AssetId<Image>>()
                 + inputs.meshes.capacity() * std::mem::size_of::<bevy::asset::AssetId<Mesh>>()
@@ -448,11 +448,6 @@ fn reset_scene_publications(world: &mut World) {
         }
     }
     super::loading_screen::retire_scene_image_requests(world);
-    if std::env::var_os("DH2_TRACE_DECALS").is_some() {
-        let handles = world.get_resource::<super::projected_decals::GeometryLayouts>()
-            .map_or(0, super::projected_decals::GeometryLayouts::sample_handle_count);
-        eprintln!("DECAL_LIFETIME world_layout_retired sample_mesh_handles={handles}");
-    }
     macro_rules! reset { ($($ty:ty),* $(,)?) => { $(world.insert_resource(<$ty>::default());)* }; }
     reset!(
         super::scene_queue::VisibleSceneInstances,

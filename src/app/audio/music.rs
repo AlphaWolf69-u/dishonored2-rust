@@ -74,9 +74,6 @@ struct Host<'a, 'w> {
 }
 impl logic::Host<EntityId> for Host<'_, '_> {
     fn post(&mut self, event: &Event) -> bool {
-        if std::env::var("DH2_DEBUG_MUSIC").as_deref() == Ok("1") {
-            eprintln!("MUSIC_EVENT id={:08x} declaration={} emitter={:?}", event.id, event.declaration, self.emitter);
-        }
         self.events.write(SoundEvent(Request::Post { event: event.id, emitter: self.emitter }));
         true
     }

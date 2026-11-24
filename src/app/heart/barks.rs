@@ -165,9 +165,7 @@ fn frequency(value: &str) -> Result<usize, String> {
     })
 }
 fn report_selection_facts(world:&World,id:EntityId,target:Option<EntityId>,already:bool,definition:&barks::Definition){
-    static TRACE:std::sync::OnceLock<bool>=std::sync::OnceLock::new();
-    if !world.contains_resource::<super::super::audio::observation::Observation>()
-        && !*TRACE.get_or_init(||std::env::var("DH2_DEBUG_AUDIO_RESOURCES").as_deref()==Ok("1")){return;}
+    if !world.contains_resource::<super::super::audio::observation::Observation>(){return;}
     let facts=super::super::heart_context::Facts::read(world,id,target,already);
     let mut facts=match facts{Ok(facts)=>facts,Err(error)=>{eprintln!("HEART_BARK_SELECTION_FACT_ERROR actor={id:?} error={error}");return;}};
     let mut seen=hashbrown::HashSet::new();

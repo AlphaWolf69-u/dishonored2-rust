@@ -34,7 +34,6 @@ pub(super) struct GeometryLayouts {
     runtime: HashMap<bevy::asset::AssetId<Mesh>, (std::sync::Weak<()>,Handle<Mesh>,bool)>,
 }
 impl GeometryLayouts {
-    pub(super) fn sample_handle_count(&self) -> usize { self.samples.len() }
 }
 
 struct RuntimeDecalProxySet {
@@ -366,11 +365,7 @@ pub(super) fn publish_runtime(
     // Check after publishing replacements to avoid dropping a needed cube.
     if state.cube.is_some() && !state.owned.values().any(|item| item._prepared.program.kind == crate::rendering::decals::material::ProjectionKind::DepthBox) {
         if let Some(cube) = state.cube.take() {
-            let removed = meshes.remove(cube.id()).is_some();
-            if std::env::var_os("DH2_TRACE_DECALS").is_some() {
-                eprintln!("DECAL_LIFETIME dynamic_depth_cube_retired asset_removed={} static_scene={} remaining_dynamic={}",
-                    removed, !state.owns_scene_geometry && scene.tree.is_some(), state.owned.len());
-            }
+            meshes.remove(cube.id());
         }
     }
     if ready {

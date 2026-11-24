@@ -229,9 +229,6 @@ impl ShapeSourceError {
 #[derive(Clone, Copy)]
 pub(crate) enum ShapeUse { Area, Physics, Wind, Machinery }
 
-#[derive(Default)]
-struct Counts { requests: usize, reads: usize, bytes: usize, hits: usize }
-
 fn source_key(path: &str) -> Cow<'_, str> {
     if path.bytes().all(|byte| byte != b'\\' && !byte.is_ascii_uppercase()) {
         Cow::Borrowed(path)
@@ -240,13 +237,11 @@ fn source_key(path: &str) -> Cow<'_, str> {
     }
 }
 
-fn read_source(catalog: &Catalog, path: &str, counts: &mut Counts)
+fn read_source(catalog: &Catalog, path: &str)
     -> Result<Option<ShapeSource>, ShapeSourceError>
 {
-    counts.reads += 1;
     let history = owner(catalog).history.acquire(path);
     let Some(bytes) = catalog.read(path).map_err(|error| ShapeSourceError::Read(error.to_string()))? else { return Ok(None); };
-    counts.bytes += bytes.len();
     // 14008c9a0 reads the signed material count independently of the alias
     // byte. A compact resource may therefore have a nonzero four-byte header;
     // the model-triangle reader's narrower recognition is not this format.
@@ -335,7 +330,7 @@ impl AcquiredSource {
     }
 }
 
-fn acquire_source(catalog: &Catalog, path: &str, inherited_session: bool, counts: &mut Counts)
+fn acquire_source(catalog: &Catalog, path: &str, inherited_session: bool)
     -> Result<Option<AcquiredSource>, ShapeSourceError>
 {
     let key = source_key(path);
@@ -346,14 +341,12 @@ fn acquire_source(catalog: &Catalog, path: &str, inherited_session: bool, counts
     }
     let entry = registered.get_mut(key.as_ref()).filter(|entry| entry.marker == 2);
     let session = inherited_session || entry.is_some();
-    let shared = !catalog.has_overlays()
-        && std::env::var_os("DH2_DEBUG_SEPARATE_SHAPE_RESOURCES").is_none_or(|value| value != "1");
+    let shared = !catalog.has_overlays();
     if let Some(entry) = entry.filter(|_| shared) {
         if let Some(source) = &entry.source {
-            counts.hits += 1;
             return Ok(Some(AcquiredSource::Shared(source.clone())));
         }
-        let Some(mut source) = read_source(catalog, key.as_ref(), counts)? else { return Ok(None); };
+        let Some(mut source) = read_source(catalog, key.as_ref())? else { return Ok(None); };
         source.session = true;
         let source = Arc::new(source);
         entry.source = Some(source.clone());
@@ -362,7 +355,7 @@ fn acquire_source(catalog: &Catalog, path: &str, inherited_session: bool, counts
     // Map inputs keep one-shot ownership; do not rebuild the rejected cache of
     // all alias targets. The existing ShapeSources area cache remains separate.
     drop(registered);
-    let Some(mut source) = read_source(catalog, key.as_ref(), counts)? else { return Ok(None); };
+    let Some(mut source) = read_source(catalog, key.as_ref())? else { return Ok(None); };
     source.session = session;
     Ok(Some(AcquiredSource::OneShot(source)))
 }
@@ -372,22 +365,16 @@ fn acquire_source(catalog: &Catalog, path: &str, inherited_session: bool, counts
 pub(crate) struct ShapeSources {
     enabled: bool,
     accepting: bool,
-    trace: bool,
     sources: HashMap<String, Arc<ShapeSource>>,
     standalone_sources: HashMap<StandaloneSourceKey, Vec<Weak<ShapeSource>>>,
     alias_resources: HashMap<AliasKey, Weak<ShapeAlias>>,
-    counts: [Counts; 4],
-    source_capacity: usize,
-    schema_capacity: usize,
-    key_capacity: usize,
     // Retire history after the acquired source data drops.
     history: Arc<ShapeHistoryLease>,
 }
 
 impl ShapeSources {
     pub(crate) fn new(catalog: &Catalog) -> Self {
-        let enabled = !catalog.has_overlays()
-            && std::env::var("DH2_DEBUG_SEPARATE_TRIGGER_SOURCES").as_deref() != Ok("1");
+        let enabled = !catalog.has_overlays();
         Self::with_sharing(catalog, enabled)
     }
 
@@ -397,10 +384,9 @@ impl ShapeSources {
     }
 
     fn with_sharing(catalog: &Catalog, enabled: bool) -> Self {
-        let trace = std::env::var("DH2_DEBUG_TRIGGER_SOURCES").as_deref() == Ok("1");
         Self {
-            history: ShapeHistoryLease::acquire(&owner(catalog).history), enabled, accepting: enabled, trace,
-            sources: HashMap::new(), standalone_sources: HashMap::new(), alias_resources: HashMap::new(), counts: Default::default(), source_capacity: 0, schema_capacity: 0, key_capacity: 0,
+            history: ShapeHistoryLease::acquire(&owner(catalog).history), enabled, accepting: enabled,
+            sources: HashMap::new(), standalone_sources: HashMap::new(), alias_resources: HashMap::new(),
         }
     }
 
@@ -409,7 +395,7 @@ impl ShapeSources {
 
     /// 14008c9a0 acquires one typed source generation, then wraps that same
     /// resource rather than flattening its authored compound into triangles.
-    pub(crate) fn acquire_standalone(&mut self, catalog: &Catalog, path: &str, role: ShapeUse)
+    pub(crate) fn acquire_standalone(&mut self, catalog: &Catalog, path: &str, _role: ShapeUse)
         -> Result<Option<StandaloneShape>, String> {
         let mut path = path.to_owned();
         let mut visited = hashbrown::HashSet::new();
@@ -418,16 +404,15 @@ impl ShapeSources {
         loop {
             let key = source_key(&path).into_owned();
             if !visited.insert(key.clone()) { return Err(format!("physics shape alias cycle at {path}")); }
-            self.counts[role as usize].requests += 1;
             let identity = StandaloneSourceKey { catalog: catalog.identity(), path: key.clone() };
             let retained = (!catalog.has_overlays()).then(|| {
                 self.sources.get(&key).cloned().or_else(|| self.standalone_sources.get(&identity)
                     .and_then(|values| values.iter().find_map(Weak::upgrade)))
             }).flatten();
             let source = match retained {
-                Some(source) => { self.counts[role as usize].hits += 1; source },
+                Some(source) => source,
                 None => {
-                    let Some(source) = acquire_source(catalog, &key, inherited_session, &mut self.counts[role as usize])
+                    let Some(source) = acquire_source(catalog, &key, inherited_session)
                         .map_err(ShapeSourceError::message)? else { return Ok(None); };
                     let source = source.into_shared();
                     if !catalog.has_overlays() {
@@ -440,7 +425,6 @@ impl ShapeSources {
             };
             if source.bytes.len() < 5 { return Err(format!("physics shape header is truncated: {key}")); }
             let header = u32::from_le_bytes(source.bytes[..4].try_into().unwrap());
-            log_source(self.trace, role, &key, &source, false);
             inherited_session |= source.session;
             if let Some((target, scale)) = &source.alias {
                 if !scale.is_finite() { return Err(format!("physics shape alias scale is non-finite: {key}")); }
@@ -478,54 +462,36 @@ impl ShapeSources {
     pub(crate) fn acquire(&mut self, catalog: &Catalog, path: &str, role: ShapeUse)
         -> Result<Option<Arc<ShapeSource>>, ShapeSourceError>
     {
-        let counts = &mut self.counts[role as usize];
-        counts.requests += 1;
         let key = source_key(path);
         if self.enabled {
             if let Some(source) = self.sources.get(key.as_ref()) {
                 source.require_hkx()?;
-                counts.hits += 1;
-                log_source(self.trace, role, path, source, true);
                 return Ok(Some(source.clone()));
             }
         }
-        let hits = counts.hits;
-        let Some(source) = acquire_source(catalog, path, false, counts)? else { return Ok(None); };
+        let Some(source) = acquire_source(catalog, path, false)? else { return Ok(None); };
         source.require_hkx()?;
         let source = source.into_shared();
-        log_source(self.trace, role, path, &source, counts.hits != hits);
         if self.accepting && matches!(role, ShapeUse::Area) {
-            let key = key.into_owned();
-            if self.trace {
-                self.key_capacity += key.capacity();
-                self.source_capacity += source.bytes.capacity();
-                self.schema_capacity += schema_capacity(&source.physics);
-            }
-            self.sources.insert(key, source.clone());
+            self.sources.insert(key.into_owned(), source.clone());
         }
         Ok(Some(source))
     }
 
     /// Derive one-shot geometry without allocating an Arc for an uncached
     /// source. Existing shared area sources are borrowed when available.
-    pub(crate) fn geometry(&mut self, catalog: &Catalog, path: &str, role: ShapeUse)
+    pub(crate) fn geometry(&mut self, catalog: &Catalog, path: &str, _role: ShapeUse)
         -> Result<Option<super::CollisionExtraction>, String>
     {
-        let counts = &mut self.counts[role as usize];
-        counts.requests += 1;
         let key = source_key(path);
         if self.enabled {
             if let Some(source) = self.sources.get(key.as_ref()) {
                 source.require_hkx().map_err(ShapeSourceError::message)?;
-                counts.hits += 1;
-                log_source(self.trace, role, path, source, true);
                 return source.physics.standalone_shapes(&source.bytes).map(Some);
             }
         }
-        let hits = counts.hits;
-        let Some(source) = acquire_source(catalog, path, false, counts).map_err(ShapeSourceError::message)? else { return Ok(None); };
+        let Some(source) = acquire_source(catalog, path, false).map_err(ShapeSourceError::message)? else { return Ok(None); };
         source.require_hkx().map_err(ShapeSourceError::message)?;
-        log_source(self.trace, role, path, &source, counts.hits != hits);
         source.physics.standalone_shapes(&source.bytes).map(Some)
     }
 }
@@ -544,17 +510,8 @@ fn load_model_source(catalog: &Catalog, path: &str, depth: usize, inherited_sess
     if depth > 4 {
         return Err("HKX alias chain exceeds four links".into());
     }
-    let trace = std::env::var_os("DH2_DEBUG_TRIGGER_SOURCES").is_some_and(|value| value == "1");
-    let start = trace.then(crate::loading::thread_cycles).flatten();
-    let mut counts = Counts::default();
-    let source = acquire_source(catalog, path, inherited_session, &mut counts).map_err(ShapeSourceError::message)?
+    let source = acquire_source(catalog, path, inherited_session).map_err(ShapeSourceError::message)?
         .ok_or_else(|| format!("HKX target not indexed: {path}"))?;
-    if trace {
-        let cycles = start.zip(crate::loading::thread_cycles()).map_or(0, |(start, end)| end.saturating_sub(start));
-        let mut crc = flate2::Crc::new(); crc.update(&source.bytes);
-        eprintln!("MEMORY model shape source: path={path} reads={} bytes={} hits={} session={} signature={:08x} cycles={cycles}",
-            counts.reads, counts.bytes, counts.hits, source.session, crc.sum());
-    }
     if let Some((target, factor)) = &source.alias {
         let mut triangles = load_model_source(catalog, target, depth + 1, source.session)?;
         for triangle in &mut triangles {
@@ -580,28 +537,6 @@ fn load_model_source(catalog: &Catalog, path: &str, depth: usize, inherited_sess
         .collect())
 }
 
-
-fn log_source(trace: bool, role: ShapeUse, path: &str, source: &ShapeSource, reused: bool) {
-    if !trace { return; }
-    let mut crc = flate2::Crc::new(); crc.update(&source.bytes);
-    let role = match role { ShapeUse::Area => "area", ShapeUse::Physics => "physics", ShapeUse::Wind => "wind", ShapeUse::Machinery => "machinery" };
-    eprintln!("MEMORY shape source request: role={role} path={path} bytes={} signature={:08x} reused={reused}", source.bytes.len(), crc.sum());
-}
-
-impl Drop for ShapeSources {
-    fn drop(&mut self) {
-        if !self.trace { return; }
-        for (name, count) in ["area", "physics", "wind", "machinery"].into_iter().zip(&self.counts) {
-            eprintln!("MEMORY shape source owner: role={name} enabled={} requests={} reads={} bytes={} hits={}",
-                self.enabled, count.requests, count.reads, count.bytes, count.hits);
-        }
-        let sole = self.sources.values().filter(|source| Arc::strong_count(source) == 1).count();
-        let sole_bytes: usize = self.sources.values().filter(|source| Arc::strong_count(source) == 1).map(|source| source.bytes.capacity()).sum();
-        let sole_schema: usize = self.sources.values().filter(|source| Arc::strong_count(source) == 1).map(|source| schema_capacity(&source.physics)).sum();
-        eprintln!("MEMORY shape source release: entries={} sole={} source_capacity={} schema_capacity={} key_capacity={} sole_source_capacity={sole_bytes} sole_schema_capacity={sole_schema}",
-            self.sources.len(), sole, self.source_capacity, self.schema_capacity, self.key_capacity);
-    }
-}
 
 pub(crate) fn schema_capacity(physics: &PhysWorld) -> usize {
     physics.sdk_version.capacity()

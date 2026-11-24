@@ -175,7 +175,7 @@ impl<T: ?Sized, E: Clone> Registry<T, E> {
     /// intentionally excluded. Weak identities do not keep decoded payloads.
     pub(crate) fn report_with(&self, catalog: u64, kind: &str, phase: &str,
         nested_bytes: impl Fn(&T) -> usize, failure_bytes: impl Fn(&E) -> usize) {
-        if std::env::var("DH2_DEBUG_LOAD_TIMING").as_deref() != Ok("1") { return; }
+        if !crate::env_is!("DH2_DEBUG_LOAD_TIMING", "1") { return; }
         let mut record_storage_bytes = self.entries.capacity() * std::mem::size_of::<(String, Entry<T, E>)>()
             + self.entries.iter().map(|(path, entry)| path.capacity()
                 + entry.failure.as_ref().map_or(0, &failure_bytes)).sum::<usize>();

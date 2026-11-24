@@ -411,12 +411,3 @@ pub async fn initialize_renderer(
         additional_vulkan_features,
     )
 }
-
-/// DH2 (project patch): whether a thread waiting on a per-frame compute scope
-/// also runs unrelated pool tasks (Bevy's `scope()` default). It does not, so
-/// a waiter cannot pick up a long foreign task and return late.
-/// `DH2_DEBUG_LEGACY_SCOPE_TICK=1` restores ticking for measurement.
-pub fn scope_ticks_pool() -> bool {
-    static LEGACY: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    *LEGACY.get_or_init(|| std::env::var("DH2_DEBUG_LEGACY_SCOPE_TICK").as_deref() == Ok("1"))
-}

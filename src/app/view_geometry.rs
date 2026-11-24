@@ -968,11 +968,6 @@ pub(super) fn source_mesh_from_uvs<const N: usize>(
     packed: &[[u8; N]],
     flipped: bool,
 ) -> Mesh {
-    // Diagnostic A/B: DH2_DEBUG_FLOAT_VERTICES=1 builds the expanded float layout.
-    if std::env::var_os("DH2_DEBUG_FLOAT_VERTICES").is_some_and(|v| v == "1") {
-        let points: Vec<_> = positions.iter().copied().map(game_to_view).collect();
-        return mirrored_render_mesh(authored_mesh_from_uvs(&points, uvs, indices, packed, |n| game_to_view(n.to_array())), indices, flipped);
-    }
     // Transfer the converted positions straight into the packed mesh asset.
     let view_positions = positions.iter().copied().map(|p| game_to_view(p).to_array()).collect();
     mirrored_render_mesh(packed_authored_mesh(view_positions, uvs, indices, packed), indices, flipped)

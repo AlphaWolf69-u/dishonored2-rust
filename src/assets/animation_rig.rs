@@ -94,18 +94,8 @@ fn text_of(catalog: &Catalog, path: &str) -> Result<Option<String>, String> {
     Ok(catalog.read(path).map_err(|e| e.to_string())?.map(crate::entities::owned_declaration_text))
 }
 
-fn track_crc(crc: &mut flate2::Crc, bytes: &[u8], cycles: &mut u64, measure: bool) {
-    let start = measure.then(crate::loading::thread_cycles).flatten();
-    crc.update(bytes);
-    if let Some((a, b)) = start.zip(if measure { crate::loading::thread_cycles() } else { None }) {
-        *cycles = cycles.saturating_add(b.saturating_sub(a));
-    }
-}
-
 fn load_rig(catalog: &Catalog, model: &str) -> Result<Rig, String> {
-    let audit_cycles = acquisition::tracing().then(crate::loading::thread_cycles).flatten();
-    let trace = std::env::var("DH2_DEBUG_LOAD_TIMING").as_deref() == Ok("1") || acquisition::tracing();
-    let mut checksum_cycles = 0;
+    let trace = crate::env_is!("DH2_DEBUG_LOAD_TIMING", "1");
     let mut source_crc = flate2::Crc::new();
     let mut animset_count = 0usize;
     let mut animset_bytes = 0usize;
@@ -124,7 +114,7 @@ fn load_rig(catalog: &Catalog, model: &str) -> Result<Rig, String> {
     // Composite signature uses the raw skeleton CRC followed by MD6/animset
     // bytes; this avoids rereading a skeleton already held by another owner.
     let skeleton_bytes = skeleton.source_audit().map_or(0, |(_, bytes)| bytes);
-    if trace { track_crc(&mut source_crc, &skeleton.source_audit().map_or(0, |(crc, _)| crc).to_le_bytes(), &mut checksum_cycles, audit_cycles.is_some()); }
+    if trace { source_crc.update(&skeleton.source_audit().map_or(0, |(crc, _)| crc).to_le_bytes()); }
     let root = crate::edge_skeleton::JointRestPose { rotation: [0.0, 0.0, 0.0, 1.0], translation: binding.offset.unwrap_or([0.0; 3]), scale: [1.0; 3] };
     // 1401cab73 inherits animBasicDecl when absent; 1401c7c80 searches
     // each layer's animsets in reverse, then follows the parent model.
@@ -145,11 +135,7 @@ fn load_rig(catalog: &Catalog, model: &str) -> Result<Rig, String> {
         };
         md6_bytes += md6.source_bytes;
         if trace {
-            let start = audit_cycles.is_some().then(crate::loading::thread_cycles).flatten();
             source_crc.combine(md6.source_crc.as_ref().ok_or("MD6 declaration diagnostic digest is absent")?);
-            if let (Some(start), Some(end)) = (start, crate::loading::thread_cycles()) {
-                checksum_cycles = checksum_cycles.saturating_add(end.saturating_sub(start));
-            }
         }
         let parent = md6.parent.map(|index| md6.tokens[index].clone());
         layers.push(md6);
@@ -161,11 +147,7 @@ fn load_rig(catalog: &Catalog, model: &str) -> Result<Rig, String> {
                 if trace {
                     animset_count += 1;
                     animset_bytes += set.source_bytes();
-                    let start = audit_cycles.is_some().then(crate::loading::thread_cycles).flatten();
                     source_crc.combine(set.source_crc().ok_or("AnimSet diagnostic digest is absent")?);
-                    if let (Some(start), Some(end)) = (start, crate::loading::thread_cycles()) {
-                        checksum_cycles = checksum_cycles.saturating_add(end.saturating_sub(start));
-                    }
                 }
                 {
                     let _tag = cfg!(feature = "debug_allocations").then(|| crate::platform::allocation_tags::tag("animset-owner"));
@@ -195,13 +177,10 @@ fn load_rig(catalog: &Catalog, model: &str) -> Result<Rig, String> {
         inherited = child;
     }
     let property_groups = inherited;
-    if let Some((start, end)) = audit_cycles.zip(if audit_cycles.is_some() { crate::loading::thread_cycles() } else { None }) {
-        eprintln!("RIG_DECODE model={model} read_parse_cycles={} checksum_cycles={checksum_cycles}", end.saturating_sub(start).saturating_sub(checksum_cycles));
-    }
     if trace {
         eprintln!("MEMORY rig acquisition: model={model} skeleton_bytes={skeleton_bytes} md6_bytes={} animsets={animset_count} animset_bytes={animset_bytes} signature={:08x}", md6_bytes, source_crc.sum());
     }
-    let audit = trace.then(|| acquisition::Audit::new(source_crc.sum(), skeleton_bytes + md6_bytes + animset_bytes));
+    let audit = trace.then(acquisition::Audit::default);
     let model_reference = declaration::reference_generation(catalog,
         layers.first().ok_or("MD6 declaration is absent")?.clone())?;
     Ok(Rig { skeleton, root, binding, animsets, declarations: layers, model_reference, property_groups, path, audit })
@@ -345,36 +324,17 @@ impl Rig {
     pub fn animation_markers(&self, catalog: &Catalog, alias: &str) -> Result<Vec<(String, u32)>, String> {
         let animation = self.alias(alias).ok_or_else(|| format!("no animset alias {alias}"))?;
         let mut markers = Vec::new();
-        let separate = std::env::var("DH2_DEBUG_SEPARATE_ANIMSET_DECLARATIONS").as_deref() == Ok("1");
         for set in &self.animsets {
             let path = &set.path;
             let mutable = catalog.has_overlay_file(path);
-            if !mutable && !separate && set.alias(alias).is_none() { continue; }
-            if animset::tracing() { eprintln!("ANIMSET_MARKER_READ_BEGIN path={path} catalog={} separate={separate} mutable={mutable}", catalog.identity()); }
-            let read_start = animset::tracing().then(crate::loading::thread_cycles).flatten();
+            if !mutable && set.alias(alias).is_none() { continue; }
             let source = text_of(catalog, path)?.ok_or_else(|| format!("{path} is absent"))?;
-            if animset::tracing() {
-                let cycles = read_start.zip(crate::loading::thread_cycles()).map(|(start, end)| end.saturating_sub(start));
-                eprintln!("ANIMSET_MARKER_READ path={path} catalog={} separate={separate} mutable={mutable} source_bytes={} read_cycles={cycles:?}",
-                    catalog.identity(), source.len());
-            }
-            if mutable || separate {
+            if mutable {
                 let mut aliases = HashMap::new();
-                let start = animset::tracing().then(crate::loading::thread_cycles).flatten();
-                let parsed = crate::edge_animation::animset_aliases(&source, &mut aliases);
-                if animset::tracing() {
-                    let cycles = start.zip(crate::loading::thread_cycles()).map(|(start, end)| end.saturating_sub(start));
-                    eprintln!("ANIMSET_MARKER_ALIAS_PARSE path={path} cycles={cycles:?}");
-                }
-                parsed?;
+                crate::edge_animation::animset_aliases(&source, &mut aliases)?;
                 if !aliases.contains_key(alias) { continue; }
             }
-            let start = animset::tracing().then(crate::loading::thread_cycles).flatten();
             let tokens = crate::entities::declaration_lexemes(&source);
-            if animset::tracing() {
-                let cycles = start.zip(crate::loading::thread_cycles()).map(|(start, end)| end.saturating_sub(start));
-                eprintln!("ANIMSET_MARKER_TOKENS path={path} cycles={cycles:?}");
-            }
             let tokens = tokens?;
             let mut i = 0;
             while i + 2 < tokens.len() {

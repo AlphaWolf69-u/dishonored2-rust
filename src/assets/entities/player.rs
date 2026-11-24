@@ -79,26 +79,13 @@ impl DeclarationSource {
         -> Result<std::borrow::Cow<'a, PlayerDeclarations>, String>
     {
         if !self.matches(catalog, character, true) {
-            let trace = std::env::var_os("DH2_PLAYER_DECL_READ_TRACE").is_some();
-            let baseline = std::env::var_os("DH2_PLAYER_DECL_READ_BASELINE").is_some();
-            let mut value = player_declarations_with_listener(character, Self::can_share(catalog) && !baseline, |path| {
-                if trace && player_listener_trace_path(path) { eprintln!("PLAYER_DECL_READ owner=bundle character={character} path={path}"); }
+            let mut value = player_declarations_with_listener(character, Self::can_share(catalog), |path| {
                 Ok(catalog.read(path).map_err(|error| error.to_string())?
                     .map(super::owned_declaration_text))
             })?;
             // Keep the public parser complete, and only compact this private
             // setup copy after every authored declaration has been resolved.
-            let state_trace = std::env::var_os("DH2_PLAYER_STATE_RETAIN_TRACE").is_some();
-            let state_baseline = std::env::var_os("DH2_PLAYER_STATE_RETAIN_BASELINE").is_some();
-            let before = state_trace.then(|| (value.states.len(), state_tree_capacity(&value.states)));
-            if !state_baseline {
-                value.states.retain(|(kind, _)| crate::gameplay::player::decls::retains_default_state(kind));
-            }
-            if let Some((before_records, before_bytes)) = before {
-                let after_bytes = state_tree_capacity(&value.states);
-                eprintln!("PLAYER_STATE_RETAIN character={character} baseline={} before_records={before_records} retained_records={} before_capacity_bytes={before_bytes} retained_capacity_bytes={after_bytes}",
-                    u8::from(state_baseline), value.states.len());
-            }
+            value.states.retain(|(kind, _)| crate::gameplay::player::decls::retains_default_state(kind));
             if Self::can_share(catalog) {
                 self.cached = Some((catalog.identity(), character.to_owned(), true, value));
             } else {
@@ -125,13 +112,6 @@ impl DeclarationSource {
         }
         self.cached = Some((id, name, false, value));
     }
-}
-
-/// Owned capacities for this temporary subtree, including retained vector
-/// backing; excludes allocator metadata, shared sources and process RSS.
-fn state_tree_capacity(states: &Vec<(String, Vec<(String, Value)>)>) -> usize {
-    states.capacity() * std::mem::size_of::<(String, Vec<(String, Value)>)>()
-        + states.iter().map(|(kind, fields)| kind.capacity() + super::fields_storage_bytes(fields)).sum::<usize>()
 }
 
 /// Narrow setup diagnostic: only the exact sources shared by body and listener.

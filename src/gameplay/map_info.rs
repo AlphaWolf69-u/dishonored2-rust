@@ -60,8 +60,7 @@ impl MapInfoRegistry {
         let paths = catalog.paths_containing("generated/decls/mapinfo/");
         // A live overlay may change between calls. Preserve the existing scan
         // semantics for it instead of retaining a stale metadata index.
-        let reference = std::env::var("DH2_DEBUG_SCAN_MAPINFO").as_deref() == Ok("1")
-            || catalog.has_overlay_declaration("generated/decls/mapinfo/");
+        let reference = catalog.has_overlay_declaration("generated/decls/mapinfo/");
         Self { paths, next: 0, targets: Default::default(), declarations: Default::default(), reference }
     }
 
@@ -162,17 +161,10 @@ pub fn find(catalog: &Catalog, map: &str) -> Option<Arc<Fields>> {
     }
     let mut counts = LookupCounts::default();
     let result = registry.lookup(catalog, map, &mut counts);
-    if std::env::var("DH2_DEBUG_LOAD_TIMING").as_deref() == Ok("1") {
-        let signature = if std::env::var("DH2_DEBUG_MAPINFO_SIGNATURES").as_deref() == Ok("1") {
-            result.as_ref().map(|edit| {
-                let mut crc = flate2::Crc::new();
-                crc.update(format!("{edit:?}").as_bytes());
-                crc.sum()
-            })
-        } else { None };
+    if crate::env_is!("DH2_DEBUG_LOAD_TIMING", "1") {
         let index_bytes = registry.paths.iter().map(String::len).sum::<usize>()
             + registry.targets.keys().map(String::len).sum::<usize>();
-        eprintln!("MEMORY mapinfo lookup: map={map} reference={} reads={} decoded_bytes={} scanned={} indexed={} index_string_bytes={} shared={} signature={signature:?}",
+        eprintln!("MEMORY mapinfo lookup: map={map} reference={} reads={} decoded_bytes={} scanned={} indexed={} index_string_bytes={} shared={} signature=None",
             registry.reference, counts.reads, counts.bytes, counts.scanned, registry.targets.len(), index_bytes, counts.shared);
     }
     result

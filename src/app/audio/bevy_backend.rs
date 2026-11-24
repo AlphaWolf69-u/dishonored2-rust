@@ -95,7 +95,6 @@ struct Shared {
     retiring_objects: hashbrown::HashSet<crate::gameplay::sound::Emitter>,
     object_voices: hashbrown::HashMap<crate::gameplay::sound::Emitter, usize>,
     idle_retirements: Vec<crate::gameplay::sound::Emitter>,
-    trace_retirement: bool,
 }
 
 impl Engine {
@@ -224,7 +223,7 @@ impl Engine {
         let buses = Buses::new(mixer, &base, activity.clone())?;
         let shared = Arc::new(Mutex::new(Shared { buses, activity: activity.clone(), ducking, tick: 0,
             voices: Vec::new(), states, switches: Arc::new(Mutex::new(graph::SwitchControls::default())),
-            pending_actions: Vec::new(), due: Vec::new(), fallbacks: Vec::new(), pending_plays: Vec::new(), action_serial: 0, failed: false, error: None, retiring_objects: Default::default(), object_voices: Default::default(), idle_retirements: Vec::new(), trace_retirement: std::env::var("DH2_DEBUG_AUDIO_RESOURCES").as_deref() == Ok("1") }));
+            pending_actions: Vec::new(), due: Vec::new(), fallbacks: Vec::new(), pending_plays: Vec::new(), action_serial: 0, failed: false, error: None, retiring_objects: Default::default(), object_voices: Default::default(), idle_retirements: Vec::new() }));
         let output = OutputAudio { shared: shared.clone(), channels: ChannelCount::new(2).ok_or("invalid host stereo format")?,
             rate: SampleRate::new(48000).ok_or("invalid host processing rate")? };
         Ok((Self { shared: Some(shared), activity: Some(activity), playing_ids: Default::default() }, output))
@@ -343,9 +342,6 @@ impl Engine {
             shared.pending_plays.push(PendingPlay { tick, serial, control: control.clone(), paused_at: None });
         }
         *shared.object_voices.entry(audio.emitter()).or_default() += 1;
-        if shared.trace_retirement {
-            eprintln!("AUDIO_VOICE_ADMITTED event={event:#010x} playing_id={playing_id} object={:?} delay_quanta={quanta} output_tick={}", audio.emitter(), shared.tick);
-        }
         shared.voices.push(Voice { audio, control: control.clone(), event });
         Ok(VoiceHandle(control))
     }
@@ -393,7 +389,6 @@ impl Shared {
     }
 
     fn begin_retirement(&mut self, emitter: crate::gameplay::sound::Emitter) {
-        if self.trace_retirement { eprintln!("AUDIO_OBJECT_RETURN emitter={emitter:?} tick={} voices={}", self.tick, self.object_voices.get(&emitter).copied().unwrap_or(0)); }
         self.pending_actions.retain(|pending| pending.emitter != emitter);
         self.due.retain(|due| !matches!(due, Due::Action(action) if action.emitter == emitter));
         self.stop_actor(None, Some(emitter), 0, 4);
@@ -415,7 +410,6 @@ impl Shared {
             self.switches.lock().unwrap_or_else(|error| error.into_inner())
                 .controllers.retain_objects(|object| object != emitter);
             self.retiring_objects.remove(&emitter);
-            if self.trace_retirement { eprintln!("AUDIO_OBJECT_IDLE emitter={emitter:?} tick={}", self.tick); }
         }
     }
 
@@ -525,11 +519,7 @@ impl Shared {
         // 1410d87b0 stores the current ID after notifying subscribers. Child
         // switches created by callbacks therefore still observe the old ID.
         let mut states=self.states.lock().unwrap_or_else(|error|error.into_inner());
-        let duration=states.set(group,value);
-        if self.trace_retirement {
-            eprintln!("AUDIO_STATE group={group:#010x} value={value:#010x} transition_ms={duration:?} output_tick={}",self.tick);
-            states.visit_properties(|node,properties|eprintln!("AUDIO_STATE_PROPERTIES node={node:#010x} properties={properties:?}"));
-        }
+        states.set(group,value);
         Ok(())
     }
 

@@ -32,15 +32,10 @@ pub(crate) fn acquire_with(
 ) -> Result<Arc<Definition>, String> {
     let path = format!("generated/decls/physicsmaterial/{}.decl",
         name.replace('\\', "/").to_ascii_lowercase());
-    let trace = std::env::var_os("DH2_DEBUG_PHYSICS_MATERIAL_RESOURCES").is_some_and(|value| value == "1");
-    let shared = !catalog.has_overlays()
-        && std::env::var_os("DH2_DEBUG_SEPARATE_PHYSICS_MATERIAL_RESOURCES").is_none_or(|value| value != "1");
-    let start = trace.then(crate::loading::thread_cycles).flatten();
-    let mut decoded = false;
-    let value = catalog.physics_material_resources.get_or_init(Default::default).lock()
+    let shared = !catalog.has_overlays();
+    catalog.physics_material_resources.get_or_init(Default::default).lock()
         .map_err(|_| "physics material registry is poisoned")?
         .acquire_with_sharing(&path, 0, shared, |_| {
-            decoded = true;
             let mut read = read;
             let mut chain = Vec::new();
             let material = super::physics_material(name, |path| {
@@ -54,16 +49,7 @@ pub(crate) fn acquire_with(
                 Ok(text)
             })?;
             Ok(Arc::new(Definition { material, contact_chain: chain.into_boxed_slice() }))
-        });
-    if trace {
-        let cycles = start.zip(crate::loading::thread_cycles())
-            .map_or(0, |(start, end)| end.saturating_sub(start));
-        let mut signature = blake3::Hasher::new();
-        if let Ok(value) = &value { signature.update(format!("{value:?}").as_bytes()); }
-        eprintln!("PHYSICS_MATERIAL_ACQUIRE catalog={} path={path} shared={shared} decoded={decoded} cycles={cycles} success={} signature={}",
-            catalog.identity(), value.is_ok(), signature.finalize());
-    }
-    value
+        })
 }
 
 pub(crate) fn register_preload(catalog: &Catalog, path: &str, marker: u8, persistent: bool) -> Result<(), String> {

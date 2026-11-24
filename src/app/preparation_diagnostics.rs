@@ -62,14 +62,14 @@ pub fn inspect_cpu_preparation(base: &Path, levels: &[String])
             // AudioMix initializes these once per session after map preload.
             // Observe the same resource owner, without a device or audio output.
             if engine_controls.is_none()
-                && std::env::var("DH2_DEBUG_CPU_AUDIO_CONTROLS").as_deref() == Ok("1") {
+                && crate::env_is!("DH2_DEBUG_CPU_AUDIO_CONTROLS", "1") {
                 let controls = crate::assets::wwise::engine_controls::EngineControls::acquire(&catalog)?;
                 eprintln!("SOUND_ENGINE_CONTROLS values={controls:?}");
                 engine_controls = Some(controls);
             }
             // Exercise the actual contact source owner too when measuring its
             // handoff, rather than just the earlier physics-material subset.
-            let contact_texts = if std::env::var("DH2_DEBUG_CPU_CONTACT_TEXTS").as_deref() == Ok("1") {
+            let contact_texts = if crate::env_is!("DH2_DEBUG_CPU_CONTACT_TEXTS", "1") {
                 let seed = prepared.take_resource::<super::level_prepare::PreparedPhysicsTexts>()
                     .ok_or("prepared physics text seed is absent")?;
                 let map = crate::gameplay::map_info::current_map().ok_or("current map is absent")?;
@@ -77,7 +77,7 @@ pub fn inspect_cpu_preparation(base: &Path, levels: &[String])
                 Some(crate::assets::declaration_texts::acquire(base, &catalog, &map, language, seed.0)
                     .map_err(std::io::Error::other)?)
             } else { None };
-            if std::env::var("DH2_DEBUG_CPU_USABLE_ANIMATION_RESOURCES").as_deref() == Ok("1") {
+            if crate::env_is!("DH2_DEBUG_CPU_USABLE_ANIMATION_RESOURCES", "1") {
                 let interactions = prepared.get_resource::<super::interactions::Interactions>()
                     .ok_or("prepared interactions are absent")?;
                 let scene = prepared.get_resource::<super::SceneData>().ok_or("prepared scene is absent")?;
@@ -92,11 +92,11 @@ pub fn inspect_cpu_preparation(base: &Path, levels: &[String])
             )?;
             drop(player);
             drop(declarations);
-            if std::env::var("DH2_DEBUG_CPU_DIFFICULTY_RESOURCES").as_deref() == Ok("1") {
+            if crate::env_is!("DH2_DEBUG_CPU_DIFFICULTY_RESOURCES", "1") {
                 let manager = super::player::load_difficulty(&catalog).ok_or("player difficulty acquisition failed")?;
                 eprintln!("DIFFICULTY_PLAYER_INPUTS signature={}", blake3::hash(format!("{manager:?}").as_bytes()));
             }
-            if std::env::var("DH2_DEBUG_CPU_OPTIONS_RESOURCES").as_deref() == Ok("1") {
+            if crate::env_is!("DH2_DEBUG_CPU_OPTIONS_RESOURCES", "1") {
                 // Actual options acquisition without a movie, window, callbacks
                 // or config writes. Preset initialization changes this copy only.
                 let mut console = crate::platform::console::shared().read().clone();
@@ -105,7 +105,7 @@ pub fn inspect_cpu_preparation(base: &Path, levels: &[String])
                 eprintln!("OPTIONS_RESOURCE_PREPARATION step={step} sections={} console_signature={}", options.sections.len(), blake3::hash(format!("{values:?}").as_bytes()));
                 drop(options);
             }
-            if std::env::var("DH2_DEBUG_CPU_PARTICLE_RESOURCES").as_deref() == Ok("1") {
+            if crate::env_is!("DH2_DEBUG_CPU_PARTICLE_RESOURCES", "1") {
                 // The same already-prepared graphs and shader library feed
                 // setup::prepare. No fabricated FX or renderer is introduced.
                 let graphs = prepared.take_resource::<crate::rendering::bevy_backend::world_effects::WorldEffectDefinitions>()
@@ -154,7 +154,6 @@ pub fn inspect_cpu_preparation(base: &Path, levels: &[String])
         if let Some(bytes) = crate::platform::allocation_tags::live_bytes("Motion scene resources") {
             eprintln!("MOTION_SCENE_MEMORY phase=level-released step={step} bytes={bytes}");
         }
-        crate::assets::declaration_texts::report_text_handoff("level-released");
         if let Some(bytes) = crate::platform::allocation_tags::live_bytes("inventory-item-owner") {
             eprintln!("PICKABLE_MEMORY phase=level-released step={step} bytes={bytes}");
         }

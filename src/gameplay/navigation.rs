@@ -6,7 +6,7 @@ use hashbrown::{HashMap};
 use super::collision_filter::{filter_info, layer, QueryFilter};
 use crate::entities::physics_material::PhysicsMaterial;
 use bevy_math::Vec3;
-use std::{sync::{Arc, OnceLock, atomic::{AtomicU64, Ordering::Relaxed}}};
+use std::sync::Arc;
 
 /// `material` value of a triangle whose physics material is not resolved.
 pub const NO_MATERIAL: u32 = u32::MAX;
@@ -84,10 +84,6 @@ impl TriangleOrder {
         }
         true
     }
-
-    fn capacity_bytes(&self) -> usize {
-        (self.words.capacity() + self.populated.capacity()) * std::mem::size_of::<u64>()
-    }
 }
 
 
@@ -98,106 +94,11 @@ pub(crate) struct TriangleBatch<'a, 's> {
     found: &'s mut Vec<usize>,
     order: &'s mut TriangleOrder,
     last_cells: Option<TriangleCells>,
-    observation: Option<&'static TriangleObservation>,
-    verification: Vec<usize>,
-    queries: u64,
-    adjacent: u64,
-    gathers: u64,
-    cycles: u64,
-    raw_keys: u64,
-    sorted_keys: u64,
-    bitmap_gathers: u64,
-    pass_started: Option<u64>,
-    compared: u64,
-    mismatches: u64,
 }
 
-#[derive(Copy, Clone, PartialEq, Eq)]
-enum TriangleMode {
-    Legacy,
-    Current,
-    Verify,
-    Bitmap,
-    VerifyBitmap,
-}
-
-struct TriangleObservation {
-    mode: TriangleMode,
-    queries: AtomicU64,
-    adjacent: AtomicU64,
-    gathers: AtomicU64,
-    cycles: AtomicU64,
-    raw_keys: AtomicU64,
-    sorted_keys: AtomicU64,
-    bitmap_gathers: AtomicU64,
-    peak_scratch_bytes: AtomicU64,
-    pass_cycles: AtomicU64,
-    compared: AtomicU64,
-    mismatches: AtomicU64,
-}
-
-fn triangle_observation() -> Option<&'static TriangleObservation> {
-    static OBSERVATION: OnceLock<Option<TriangleObservation>> = OnceLock::new();
-    OBSERVATION.get_or_init(|| {
-        let mode = match std::env::var("DH2_DEBUG_PARTICLE_TRIANGLE_BATCH").as_deref() {
-            Ok("legacy") => TriangleMode::Legacy,
-            Ok("current") => TriangleMode::Current,
-            Ok("verify") => TriangleMode::Verify,
-            Ok("bitmap") => TriangleMode::Bitmap,
-            Ok("verify-bitmap") => TriangleMode::VerifyBitmap,
-            _ => return None,
-        };
-        Some(TriangleObservation {
-            mode, queries: AtomicU64::new(0), adjacent: AtomicU64::new(0),
-            gathers: AtomicU64::new(0), cycles: AtomicU64::new(0), compared: AtomicU64::new(0),
-            raw_keys: AtomicU64::new(0), sorted_keys: AtomicU64::new(0), pass_cycles: AtomicU64::new(0),
-            bitmap_gathers: AtomicU64::new(0), peak_scratch_bytes: AtomicU64::new(0),
-            mismatches: AtomicU64::new(0),
-        })
-    }).as_ref()
-}
-
+/// debug_: the former batch-statistics report; kept for its diagnostic caller.
 #[cfg(feature = "game")]
-pub(crate) fn report_triangle_batches(phase: &str) {
-    let Some(o) = triangle_observation() else { return; };
-    let mode = match o.mode {
-        TriangleMode::Legacy => "legacy",
-        TriangleMode::Current => "current",
-        TriangleMode::Verify => "verify",
-        TriangleMode::Bitmap => "bitmap",
-        TriangleMode::VerifyBitmap => "verify-bitmap",
-    };
-    eprintln!(
-        "PARTICLE_TRIANGLE_BATCH phase={phase} mode={mode} queries={} adjacent={} gathers={} cycles={} raw_keys={} sorted_keys={} pass_cycles={} bitmap_gathers={} peak_scratch_bytes={} compared={} mismatches={}",
-        o.queries.load(Relaxed), o.adjacent.load(Relaxed), o.gathers.load(Relaxed),
-        o.cycles.load(Relaxed), o.raw_keys.load(Relaxed), o.sorted_keys.load(Relaxed),
-        o.pass_cycles.load(Relaxed), o.bitmap_gathers.load(Relaxed), o.peak_scratch_bytes.load(Relaxed),
-        o.compared.load(Relaxed), o.mismatches.load(Relaxed),
-    );
-}
-
-impl Drop for TriangleBatch<'_, '_> {
-    fn drop(&mut self) {
-        if let Some(o) = self.observation {
-            if let Some(start) = self.pass_started {
-                let end = crate::loading::thread_cycles().unwrap_or(start);
-                o.pass_cycles.fetch_add(end.saturating_sub(start), Relaxed);
-            }
-            o.queries.fetch_add(self.queries, Relaxed);
-            o.adjacent.fetch_add(self.adjacent, Relaxed);
-            o.gathers.fetch_add(self.gathers, Relaxed);
-            o.cycles.fetch_add(self.cycles, Relaxed);
-            o.raw_keys.fetch_add(self.raw_keys, Relaxed);
-            o.sorted_keys.fetch_add(self.sorted_keys, Relaxed);
-            o.bitmap_gathers.fetch_add(self.bitmap_gathers, Relaxed);
-            let scratch_bytes = self.found.capacity() * std::mem::size_of::<usize>()
-                + self.order.capacity_bytes();
-            o.peak_scratch_bytes.fetch_max(scratch_bytes as u64, Relaxed);
-            o.compared.fetch_add(self.compared, Relaxed);
-            o.mismatches.fetch_add(self.mismatches, Relaxed);
-        }
-    }
-}
+pub(crate) fn report_triangle_batches(_phase: &str) {}
 
 pub struct CollisionWorld {
     map: Arc<CollisionMap>,
@@ -482,23 +383,19 @@ impl CollisionWorld {
             + build_index.large.capacity() * std::mem::size_of::<usize>()
             + build_index.cells.values().map(|v| v.capacity() * std::mem::size_of::<usize>()).sum::<usize>()
             + build_index.cells.capacity() * std::mem::size_of::<((i32, i32, i32), Vec<usize>)>();
-        if std::env::var("DH2_DEBUG_COLLISION_EXPANDED").as_deref() == Ok("1") {
-            world.index = TriangleIndex::Expanded(build_index);
-        } else {
-            let count: usize = build_index.cells.values().map(Vec::len).sum();
-            let mut indices = Vec::with_capacity(count);
-            let mut cells = hashbrown::HashMap::with_capacity(build_index.cells.len());
-            for (cell_index, (cell, list)) in build_index.cells.into_iter().enumerate() {
-                if cell_index % 4096 == 0 { check_cancelled()?; }
-                let start = indices.len();
-                indices.extend(list.into_iter().map(|id| u32::try_from(id).expect("collision shape key exceeds u32")));
-                cells.insert(cell, start..indices.len());
-            }
-            let large = build_index.large.into_iter().map(|id| u32::try_from(id).expect("collision shape key exceeds u32")).collect();
-            world.triangles.shrink_to_fit();
-            world.index = TriangleIndex::Packed { cells, indices: indices.into_boxed_slice(), large };
+        let count: usize = build_index.cells.values().map(Vec::len).sum();
+        let mut indices = Vec::with_capacity(count);
+        let mut cells = hashbrown::HashMap::with_capacity(build_index.cells.len());
+        for (cell_index, (cell, list)) in build_index.cells.into_iter().enumerate() {
+            if cell_index % 4096 == 0 { check_cancelled()?; }
+            let start = indices.len();
+            indices.extend(list.into_iter().map(|id| u32::try_from(id).expect("collision shape key exceeds u32")));
+            cells.insert(cell, start..indices.len());
         }
-        if std::env::var("DH2_DEBUG_LOAD_TIMING").as_deref() == Ok("1") {
+        let large = build_index.large.into_iter().map(|id| u32::try_from(id).expect("collision shape key exceeds u32")).collect();
+        world.triangles.shrink_to_fit();
+        world.index = TriangleIndex::Packed { cells, indices: indices.into_boxed_slice(), large };
+        if crate::env_is!("DH2_DEBUG_LOAD_TIMING", "1") {
             let bytes = match &world.index {
                 TriangleIndex::Expanded(_) => expanded_bytes,
                 TriangleIndex::Packed { cells, indices, large } => {
@@ -722,9 +619,6 @@ impl CollisionWorld {
     }
 
     fn candidates_into(&self, min: Vec3, max: Vec3, filter: QueryFilter, found: &mut Vec<usize>) {
-        static TIMING: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-        let started = (*TIMING.get_or_init(|| std::env::var("DH2_DEBUG_COLLISION_TIMING").as_deref() == Ok("1")))
-            .then(std::time::Instant::now);
         let low = cell(min);
         let high = cell(max);
         found.clear();
@@ -753,20 +647,6 @@ impl CollisionWorld {
         });
         found.sort_unstable();
         found.dedup();
-        if let Some(started) = started {
-            thread_local! {
-                static COST: std::cell::Cell<(u64, u128, u64)> = const { std::cell::Cell::new((0, 0, 0)) };
-            }
-            let elapsed = started.elapsed().as_nanos();
-            COST.with(|cost| {
-                let (calls, ns, hits) = cost.get();
-                let next = (calls + 1, ns + elapsed, hits + found.len() as u64);
-                cost.set(next);
-                if next.0 % 512 == 0 {
-                    println!("PERF collision candidates: calls={} ns={} candidates={}", next.0, next.1, next.2);
-                }
-            });
-        }
     }
 
     /// Highest walkable surface below/within one step above the proposed feet.
@@ -962,14 +842,7 @@ impl CollisionMap {
         found: &'s mut Vec<usize>,
         order: &'s mut TriangleOrder,
     ) -> TriangleBatch<'a, 's> {
-        let observation = triangle_observation();
-        TriangleBatch {
-            map: self, found, order, last_cells: None, observation,
-            verification: Vec::new(), queries: 0, adjacent: 0, gathers: 0, cycles: 0, compared: 0,
-            raw_keys: 0, sorted_keys: 0, bitmap_gathers: 0,
-            pass_started: observation.and_then(|_| crate::loading::thread_cycles()),
-            mismatches: 0,
-        }
+        TriangleBatch { map: self, found, order, last_cells: None }
     }
 
     fn gather_triangle_cells(&self, [low, high]: TriangleCells, found: &mut Vec<usize>) {
@@ -1013,47 +886,16 @@ impl<'a> TriangleBatch<'a, '_> {
         let [low, high] = [cell(min), cell(max)];
         let cells = [low, high];
         let same_cells = self.last_cells == Some(cells);
-        let mode = self.observation.map(|o| o.mode);
-        let bitmap = matches!(mode, None | Some(TriangleMode::Bitmap | TriangleMode::VerifyBitmap));
         let map = self.map;
         let eligible = move |key: usize| map.triangles[key].overlaps(min, max, filter, owner_active);
-        let verify = matches!(mode, Some(TriangleMode::Verify | TriangleMode::VerifyBitmap));
-        if self.observation.is_some() {
-            self.queries += 1;
-            self.adjacent += u64::from(same_cells);
-            if verify {
-                self.map.gather_triangle_cells(cells, &mut self.verification);
-            }
-        }
-        let start = self.observation.and_then(|_| crate::loading::thread_cycles());
-        if !same_cells || mode == Some(TriangleMode::Legacy) {
+        if !same_cells {
             self.found.clear();
             map.cells_into(low, high, self.found);
-            let raw_keys = self.found.len();
-            let used_bitmap = bitmap && self.order.try_order(map.triangles.len(), self.found);
-            if !used_bitmap {
+            if !self.order.try_order(map.triangles.len(), self.found) {
                 self.found.sort_unstable();
                 self.found.dedup();
             }
-            if self.observation.is_some() {
-                self.raw_keys += raw_keys as u64;
-                self.bitmap_gathers += u64::from(used_bitmap);
-                if !used_bitmap {
-                    self.sorted_keys += raw_keys as u64;
-                }
-                self.gathers += 1;
-            }
             self.last_cells = Some(cells);
-        }
-        if let Some(start) = start {
-            self.cycles += crate::loading::thread_cycles().unwrap_or(start).saturating_sub(start);
-        }
-        if verify {
-            self.compared += 1;
-            if self.found.as_slice() != self.verification {
-                self.mismatches += 1;
-                std::mem::swap(self.found, &mut self.verification);
-            }
         }
         self.found.iter().filter_map(move |&index| {
             eligible(index).then(|| map.triangle_hit(index))

@@ -85,20 +85,19 @@ impl AlphaGpu {
     /// descriptor before an actor exists; it never manufactures a visible draw.
     pub(crate) fn prepare_lit_pipeline(
         &mut self, cache: &PipelineCache, base: CachedRenderPipelineId,
-        route: AlphaLitRoute, colour: TextureFormat, depth: TextureFormat, role: &'static str,
+        route: AlphaLitRoute, colour: TextureFormat, depth: TextureFormat,
     ) -> Result<Option<CachedRenderPipelineId>, String> {
         let key = (base, route, colour, depth);
         if let Some(id) = self.lit_pipelines.get(&key) { return Ok(Some(*id)); }
         if cache.get_render_pipeline(base).is_none() { return Ok(None); }
         let id = cache.queue_render_pipeline(lit_descriptor(cache, base, route, colour, depth)?);
         self.lit_pipelines.insert(key, id);
-        trace_pipeline_queued(role,"lit",base,id,&key);
         Ok(Some(id))
     }
 
     ///Same selected source pass, bindings and descriptor as visible prepare.
     fn prepare_depth_pipeline(&mut self,cache:&PipelineCache,base:CachedRenderPipelineId,
-        material:&AlphaDepthMaterial,pass:u8,depth_format:TextureFormat,role:&'static str)
+        material:&AlphaDepthMaterial,pass:u8,depth_format:TextureFormat)
         ->Result<CachedRenderPipelineId,String>{
         let state=crate::rendering::render_model::depth_alpha_draw_state(material.state,material.flags49,pass)?.state;
         let key = (base, state, pass, depth_format);
@@ -147,12 +146,11 @@ impl AlphaGpu {
             descriptor.multisample.alpha_to_coverage_enabled = false;
             let id = cache.queue_render_pipeline(descriptor);
             self.pipelines.insert(key, id);
-            trace_pipeline_queued(role,"depth",base,id,&key);
             id
         };
         Ok(pipeline)
     }
-    fn prepare_hair_pipeline(&mut self,cache:&PipelineCache,base:CachedRenderPipelineId,kind:u8,role:&'static str)
+    fn prepare_hair_pipeline(&mut self,cache:&PipelineCache,base:CachedRenderPipelineId,kind:u8)
         ->Result<Option<CachedRenderPipelineId>,String>{
         let key = (base, kind);
         let pipeline = if let Some(id) = self.hair_pipelines.get(&key) {
@@ -182,7 +180,6 @@ impl AlphaGpu {
             }
             let id = cache.queue_render_pipeline(descriptor);
             self.hair_pipelines.insert(key, id);
-            trace_pipeline_queued(role,"hair",base,id,&key);
             id
         };
         Ok(Some(pipeline))
@@ -198,15 +195,15 @@ impl AlphaGpu {
         for pass in 0..3u8 {
             if !material.pass_enabled(pass as usize){continue;}
             ids.push(self.prepare_depth_pipeline(cache,base,material,pass,
-                if pass==2{depth}else{TextureFormat::Depth32FloatStencil8},"preload")?);
+                if pass==2{depth}else{TextureFormat::Depth32FloatStencil8})?);
         }
         if surface.hair {
             for kind in 0..2u8 {
-                let Some(id)=self.prepare_hair_pipeline(cache,base,kind,"preload")? else{return Ok(None);};
+                let Some(id)=self.prepare_hair_pipeline(cache,base,kind)? else{return Ok(None);};
                 ids.push(id);
             }
         }else if let Some(route)=surface.lit.as_ref().map_err(Clone::clone)? {
-            let Some(id)=self.prepare_lit_pipeline(cache,base,AlphaLitRoute{accumulate:oit,..*route},colour,depth,"preload")? else{return Ok(None);};
+            let Some(id)=self.prepare_lit_pipeline(cache,base,AlphaLitRoute{accumulate:oit,..*route},colour,depth)? else{return Ok(None);};
             ids.push(id);
         }
         Ok(Some(ids))
@@ -364,7 +361,7 @@ fn prepare(
                                     TextureFormat::Depth32FloatStencil8
                                 };
                                 let pipeline = gpu.prepare_depth_pipeline(&cache, item.pipeline,
-                                    material, pass as u8, depth_format,"visible")?;
+                                    material, pass as u8, depth_format)?;
                                 if cache.get_render_pipeline(pipeline).is_some() {
                                     for member in index..(index + count).min(source.items.len()) {
                                         selected[pass].add_retained(copy_item(
@@ -393,7 +390,7 @@ fn prepare(
                 let is_hair = sources.0.get(&item.entity.1).is_some_and(|surface| surface.hair);
                 if is_hair {
                     for kind in 0..2u8 {
-                        let Some(pipeline) = gpu.prepare_hair_pipeline(&cache, item.pipeline, kind,"visible")? else {
+                        let Some(pipeline) = gpu.prepare_hair_pipeline(&cache, item.pipeline, kind)? else {
                             pending = true;
                             break;
                         };
@@ -456,7 +453,7 @@ fn prepare(
                     let format = target.main_texture_format();
                     // 31dce0 tests zBuffer, the view depth.
                     let depth_format = main_depth.texture.format();
-                    let pipeline = gpu.prepare_lit_pipeline(&cache, item.pipeline, route, format, depth_format,"visible")?;
+                    let pipeline = gpu.prepare_lit_pipeline(&cache, item.pipeline, route, format, depth_format)?;
                     // A compiling pipeline keeps its surfaces out of both paths
                     // for that frame, as the ordinary pipelines do.
                     if let Some(pipeline) = pipeline.filter(|id| cache.get_render_pipeline(*id).is_some()) {
@@ -873,15 +870,5 @@ fn ensure_hair_resolve(gpu: &mut AlphaGpu, device: &RenderDevice, format: Textur
             cache: None,
         });
         gpu.hair_resolve = Some((format, layout, pipeline));
-    }
-}
-
-///No history or new observer: a receipt only when the canonical cache queues
-///a new derived program. Cache-hit rendering does not call this function.
-fn trace_pipeline_queued(role:&'static str,kind:&'static str,
-    base:CachedRenderPipelineId,derived:CachedRenderPipelineId,key:&impl std::fmt::Debug){
-    static TRACE:std::sync::OnceLock<bool>=std::sync::OnceLock::new();
-    if *TRACE.get_or_init(||std::env::var_os("DH2_TRACE_WORLD_FX").is_some()){
-        eprintln!("FX_ALPHA_PIPELINE role={role} kind={kind} base={base:?} derived={derived:?} key={key:?}");
     }
 }

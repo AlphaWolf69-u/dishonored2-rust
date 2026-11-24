@@ -76,3 +76,23 @@ pub mod platform;
 pub mod random;
 pub mod rendering;
 pub mod visibility;
+
+/// Whether environment variable `$name` equals `$value`, read once per call
+/// site (debug and diagnostic switches do not change while the game runs; a
+/// per-frame `std::env::var` costs a process-wide lock and a UTF-16 lookup).
+#[macro_export]
+macro_rules! env_is {
+    ($name:literal, $value:literal) => {{
+        static VALUE: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+        *VALUE.get_or_init(|| std::env::var($name).as_deref() == Ok($value))
+    }};
+}
+
+/// Whether environment variable `$name` is set, read once per call site.
+#[macro_export]
+macro_rules! env_present {
+    ($name:literal) => {{
+        static VALUE: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+        *VALUE.get_or_init(|| std::env::var_os($name).is_some())
+    }};
+}

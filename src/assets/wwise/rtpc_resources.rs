@@ -7,11 +7,10 @@ use crate::archive::Catalog;
 
 pub fn acquire_with(catalog: &Catalog, name: &str,
     read: impl FnMut(&str) -> Result<Option<String>, String>) -> Result<Arc<super::RtpcDeclaration>, String> {
-    let trace = std::env::var("DH2_DEBUG_LOAD_TIMING").as_deref() == Ok("1");
+    let trace = crate::env_is!("DH2_DEBUG_LOAD_TIMING", "1");
     let acquisition_start = if trace { crate::loading::thread_cycles() } else { None };
     let path = format!("generated/decls/soundrtpc/{}.decl", name.replace('\\', "/").to_ascii_lowercase());
-    let shared = !catalog.has_overlays()
-        && std::env::var("DH2_DEBUG_SEPARATE_SOUND_RTPCS").as_deref() != Ok("1");
+    let shared = !catalog.has_overlays();
     let mut decoded = false;
     let mut cycles = 0;
     let mut load = |_| {

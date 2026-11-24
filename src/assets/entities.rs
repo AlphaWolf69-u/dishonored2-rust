@@ -1189,19 +1189,11 @@ struct CachedEnvironmentParent {
 #[derive(Default)]
 pub(crate) struct EnvironmentParentCache {
     parents: HashMap<String, CachedEnvironmentParent>,
-    hits: usize,
-    misses: usize,
 }
 
 impl EnvironmentParentCache {
-    pub(crate) fn report(&self) {
-        if std::env::var("DH2_DEBUG_ENVIRONMENT_ACQUISITIONS").as_deref() != Ok("1") { return; }
-        let bytes = self.parents.iter().map(|(key, value)| key.capacity() + value.layer.resource.capacity()
-            + value.parent.as_ref().map_or(0, String::capacity)
-            + value.layer.parameters.capacity() * std::mem::size_of::<(String, String)>()
-            + value.layer.parameters.iter().map(|(name, value)| name.capacity() + value.capacity()).sum::<usize>()).sum::<usize>();
-        eprintln!("MEMORY environment parent cache: entries={} hits={} misses={} string_vector_capacity={bytes}", self.parents.len(), self.hits, self.misses);
-    }
+    /// Cache statistics are no longer collected; kept for its existing caller.
+    pub(crate) fn report(&self) {}
 }
 
 pub(crate) fn environment_parameters_with_parent_cache<F>(
@@ -1220,10 +1212,8 @@ where F: FnMut(&str) -> Result<Option<String>, String> {
         if visited.iter().any(|existing| existing == &parent) { break; }
         let cached = cache.as_deref().and_then(|owner| owner.parents.get(&parent)).cloned();
         let entry = if let Some(entry) = cached {
-            if let Some(owner) = cache.as_deref_mut() { owner.hits += 1; }
             entry
         } else {
-            if let Some(owner) = cache.as_deref_mut() { owner.misses += 1; }
             let Some(source) = resolve(&parent)? else { break; };
             let source = decode_environment_source(&source);
             let entry = CachedEnvironmentParent {
@@ -2112,7 +2102,7 @@ pub(crate) fn placed_lights_from_sources(
     mut read: impl FnMut(&str) -> Result<Option<String>, String>,
     reuse: bool,
 ) -> Result<Vec<PlacedLight>, String> {
-    let trace = std::env::var("DH2_DEBUG_LOAD_TIMING").as_deref() == Ok("1");
+    let trace = crate::env_is!("DH2_DEBUG_LOAD_TIMING", "1");
     let mut sources = light_sources::Sources::default();
     let mut result = Vec::new();
     for definition in &document.definitions {

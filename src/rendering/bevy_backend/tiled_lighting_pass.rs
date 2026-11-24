@@ -335,9 +335,3 @@ impl TiledLightingPass {
         Ok(())
     }
 }
-
-impl Drop for TiledLightingPass {
-    fn drop(&mut self) {
-        super::tiled_lighting_gpu::report_uploads();
-    }
-}

@@ -19,8 +19,7 @@ pub(super) fn value_metadata(catalog: &Catalog, name: &str) -> Result<crate::ren
 pub(super) fn acquire(catalog: &Catalog) -> Result<Parameters> {
     let started = std::time::Instant::now();
     // A loose declaration can change while the catalog identity remains the same.
-    let shared = !catalog.has_overlay_declaration("generated/decls/renderparm/")
-        && std::env::var("DH2_DEBUG_UNSHARED_SHADER_METADATA").as_deref() != Ok("1");
+    let shared = !catalog.has_overlay_declaration("generated/decls/renderparm/");
     let mut resident = shared.then(|| {
         catalog.render_parameters.get_or_init(Default::default).shader_metadata
             .lock().unwrap_or_else(|error| error.into_inner())
@@ -41,7 +40,7 @@ pub(super) fn acquire(catalog: &Catalog) -> Result<Parameters> {
         if let Some(slot) = resident.as_mut() { **slot = Some(parameters.clone()); }
         (parameters, false)
     };
-    if std::env::var("DH2_DEBUG_LOAD_TIMING").as_deref() == Ok("1") {
+    if crate::env_is!("DH2_DEBUG_LOAD_TIMING", "1") {
         eprintln!("MEMORY shader parameter acquisition: reused={reused} kinds={} options={} identity={:p} acquire_ms={:.3}",
             parameters.kinds.len(), parameters.options.len(), Arc::as_ptr(&parameters.kinds), started.elapsed().as_secs_f64() * 1000.0);
     }

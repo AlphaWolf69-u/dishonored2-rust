@@ -236,15 +236,11 @@ impl OceanScene {
     fn update_viewport(&mut self, extent: [u32; 2]) {
         if self.viewport == Some(extent) { return; }
         let previous = self.viewport.replace(extent);
-        static RETAIN: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-        if *RETAIN.get_or_init(|| std::env::var("DH2_DEBUG_RETAIN_RESIZED_OCEAN_TARGETS").as_deref() == Ok("1")) {
-            return;
-        }
         let colour = self.colour_targets.as_ref().is_some_and(|targets| targets.extent != extent);
         let underwater = self.underwater.as_ref().is_some_and(|targets| targets.extent != UVec2::from_array(extent));
         if colour { self.colour_targets = None; }
         if underwater { self.underwater = None; }
-        if (colour || underwater) && std::env::var("DH2_DEBUG_LOAD_TIMING").as_deref() == Ok("1") {
+        if (colour || underwater) && crate::env_is!("DH2_DEBUG_LOAD_TIMING", "1") {
             eprintln!("MEMORY ocean viewport retirement: previous={previous:?} extent={extent:?} colour={colour} underwater={underwater}");
         }
     }
@@ -269,7 +265,7 @@ impl OceanScene {
                 if self.images.contains_key(name) { continue; }
                 return Err(format!("ocean image awaits GPU preparation: {name}"));
             };
-            if std::env::var("DH2_DEBUG_LOAD_TIMING").as_deref() == Ok("1") {
+            if crate::env_is!("DH2_DEBUG_LOAD_TIMING", "1") {
                 eprintln!("MEMORY ocean image view: path={name} image={:?} view={:?}", handle.id(), image.texture_view.id());
             }
             self.images.insert(name.clone(), image.texture_view.clone());

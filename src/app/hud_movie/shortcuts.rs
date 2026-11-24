@@ -127,7 +127,7 @@ impl HudMovie {
                 .call_path_method("_shortcuts", "_C_InputEvent", &[(slot as i32).into()])
                 .map_err(|error| self.player.describe(&error))?;
         }
-        if std::env::var_os("DH2_DEBUG_ACTION_SCENARIO").is_some() {
+        if crate::env_present!("DH2_DEBUG_ACTION_SCENARIO") {
             if let Some(index) = update.slot {
                 let (provider, slot) = if index < 10 {
                     ("shortcutPCData", index)

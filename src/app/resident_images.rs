@@ -110,13 +110,11 @@ impl Registry {
 #[derive(Resource, Clone)]
 pub(super) struct ResidentImages {
     registry: Arc<Mutex<Registry>>,
-    separate: bool,
     layered_batch: Option<Arc<()>>,
 }
 impl Default for ResidentImages {
     fn default() -> Self {
-        Self { registry: Arc::default(), separate:
-            std::env::var("DH2_DEBUG_SEPARATE_RESIDENT_IMAGES").as_deref() == Ok("1"), layered_batch: None }
+        Self { registry: Arc::default(), layered_batch: None }
     }
 }
 impl ResidentImages {
@@ -129,7 +127,7 @@ impl ResidentImages {
         let key=crate::material::compiled_image_stem(catalog,name).ok_or_else(||format!("unresolved display colour cube {name}"))?;
         let mut registry=self.registry.lock().map_err(|_|"resident image registry poisoned")?;
         registry.requests+=1;
-        let share=!self.separate && !catalog.image_has_overlay(&key);
+        let share=!catalog.image_has_overlay(&key);
         if share {if let Some(image)=registry.volumes.get(&key){return Ok(image.clone());}}
         let bytes=catalog.read(&key).map_err(|error|error.to_string())?.ok_or_else(||format!("missing colour cube {key}"))?;
         let volume=crate::texture::compressed_inline_volume_owned(bytes)?;
@@ -159,19 +157,14 @@ impl ResidentImages {
     /// renderer bootstrap. Use the same owner as their subsequent consumers.
     pub(super) fn prepare_intrinsics(&self, catalog: &archive::Catalog,
         images: &mut dyn AssetWrite<Image>) -> Result<(), String> {
-        if self.separate || std::env::var_os("DH2_DEBUG_DEFER_INTRINSIC_IMAGES").is_some_and(|v| v == "1") {
-            return Ok(());
-        }
         for name in ["_default", "_black", "_white"] {
             if !catalog.image_has_overlay(name) {
                 self.acquire(catalog, name, images)?;
             }
         }
-        if std::env::var_os("DH2_DEBUG_MAP_DEFAULT_COLOUR_CUBE").is_none_or(|v| v != "1") {
-            self.registry.lock().unwrap().default_colour_cube.get_or_insert_with(|| {
-                images.add(crate::rendering::bevy_backend::colour_cube::identity_image())
-            });
-        }
+        self.registry.lock().unwrap().default_colour_cube.get_or_insert_with(|| {
+            images.add(crate::rendering::bevy_backend::colour_cube::identity_image())
+        });
         Ok(())
     }
 
@@ -209,10 +202,8 @@ impl ResidentImages {
             registry.scene_leases.remove(path);
         }
     }
-    /// Diagnostic restores the former per-consumer identity boundary.
     pub(super) fn consumer(&self) -> Self {
-        if self.separate { Self { registry: Arc::default(), separate: true, layered_batch: None } }
-        else { self.clone() }
+        self.clone()
     }
     fn acquire(&self, catalog: &archive::Catalog, name: &str,
         images: &mut dyn AssetWrite<Image>) -> Result<Arc<ResidentImage>, String> {
@@ -266,8 +257,8 @@ impl ResidentImages {
             initial_view: true, discarded: AtomicBool::new(false) });
         registry.loads += 1;
         registry.bytes += bytes;
-        if std::env::var("DH2_DEBUG_LOAD_TIMING").as_deref() == Ok("1") {
-            eprintln!("MEMORY resident image load: path={path} bytes={bytes} separate={} preferred={preferred:?}", self.separate);
+        if crate::env_is!("DH2_DEBUG_LOAD_TIMING", "1") {
+            eprintln!("MEMORY resident image load: path={path} bytes={bytes} separate=false preferred={preferred:?}");
         }
         if editable {
             if let Handle::Strong(handle) = &image.handle {
@@ -295,7 +286,6 @@ impl ResidentImages {
     /// Only equivalent base views qualify; the scene's mip minimum stays intact.
     pub(super) fn scene_views(&self, catalog: &archive::Catalog, paths: &[String],
         preferred: Option<u8>, inline_slots: &hashbrown::HashSet<usize>) -> HashMap<usize, Arc<ResidentImage>> {
-        if separate_scene_views() { return HashMap::new(); }
         let registry = self.registry.lock().unwrap();
         paths.iter().enumerate().filter_map(|(slot, path)| {
             if catalog.image_has_overlay(path) { return None; }
@@ -313,7 +303,7 @@ impl ResidentImages {
         let mut registry = self.registry.lock().unwrap();
         if registry.inline.get(path).is_some_and(|image| image.handle.id() != current.id()) {
             let old = registry.inline.remove(path).unwrap();
-            if std::env::var("DH2_DEBUG_LOAD_TIMING").as_deref() == Ok("1") {
+            if crate::env_is!("DH2_DEBUG_LOAD_TIMING", "1") {
                 eprintln!("MEMORY replaced inline image lease: path={path} old={:?} current={:?} bytes={}", old.handle.id(), current.id(), old.bytes);
             }
         }
@@ -324,7 +314,6 @@ impl ResidentImages {
     /// Called at commits, never for unchanged images in the streaming hot loop.
     pub(super) fn publish_view(&self, path: &str, replaced: Option<AssetId<Image>>, handle: &Handle<Image>,
         level: DiffuseMipLevel, mip_count: u32) {
-        if separate_scene_views() { return; }
         let mut registry = self.registry.lock().unwrap();
         let Some(previous) = registry.resident.get(path) else { return; };
         if Some(previous.handle.id()) != replaced { return; }
@@ -405,7 +394,7 @@ impl ResidentImages {
             generations.retain(|generation| generation.strong_count() != 0);
             !generations.is_empty()
         });
-        if std::env::var("DH2_DEBUG_LOAD_TIMING").as_deref() == Ok("1") {
+        if crate::env_is!("DH2_DEBUG_LOAD_TIMING", "1") {
             eprintln!("MEMORY resident image registry purge: requests={} loads={} uploaded_bytes={} released={} retained_persistent={} retained_bytes={} live_leases={}",
                 registry.requests, registry.loads, registry.bytes, before-registry.resident.len(),
                 registry.resident.len(), registry.resident.values().map(|image|image.bytes).sum::<usize>(), registry.leases.len());
@@ -443,9 +432,6 @@ impl ResidentImages {
 /// Observe the same view admission using a real separate mip and its inline
 /// chain. No gameplay view, GPU upload or movie is required for this lookup.
 pub(super) fn inspect_view_replacement(catalog: &archive::Catalog, path: &str) -> Result<(), String> {
-    if std::env::var_os("DH2_DEBUG_DISCARD_IMAGE_BATCH").is_some_and(|value| value == "1") {
-        return observe_discarded_batch(catalog, path);
-    }
     let registry = ResidentImages::default();
     let mut ui = UiImages::new(registry.clone());
     let mut images = Assets::<Image>::default();
@@ -493,47 +479,6 @@ pub(super) fn inspect_view_replacement(catalog: &archive::Catalog, path: &str) -
     eprintln!("RESOURCE_RESIDENT_VIEWS path={path} full={full_mip:?} streamed={:?} shared={shared} restored={:?} full_crc={expected_crc:?} restored_crc={:?}",
         streamed.level.resource_mip, reacquired.level.resource_mip, checksum(&images, &reacquired));
     Ok(())
-}
-
-fn observe_discarded_batch(catalog: &archive::Catalog, path: &str) -> Result<(), String> {
-    const RETAINED: &str = "generated/image/models/effects/env/animals/stink_bug/bug01_n.bimage7";
-    let registry = ResidentImages::default();
-    let mut ui = UiImages::new(registry.clone());
-    let mut assets = Assets::<Image>::default();
-    let published = registry.acquire(catalog, "_white", &mut assets)?;
-    let _retained = registry.acquire(catalog, RETAINED, &mut assets)?;
-    let other_catalog = archive::Catalog::open(catalog.base()).map_err(|error| error.to_string())?;
-    other_catalog.read(path).map_err(|error| error.to_string())?.ok_or("image absent in independent catalog")?;
-    let mut batch = PreparedImages::new(&assets, registry.clone(), SharedImages::default());
-    batch.begin_acquisition(Some(catalog));
-    let staged = registry.acquire(catalog, path, batch.assets())?;
-    let staged_bytes = batch.assets().get(&staged.handle).and_then(|image| image.data.as_ref())
-        .ok_or("installed image did not create a staged payload")?;
-    let expected = blake3::hash(staged_bytes);
-    let pending = ui.acquire(catalog, path, &mut assets, None, None)?;
-    let pending_id = pending.owner::<Arc<ResidentImage>>().ok_or("missing staged UI lease")?.handle.id();
-    let recorded = crate::loading::catalog_read_recorded(catalog.identity(), "image", path);
-    drop(batch);
-    let read_retired = !crate::loading::catalog_read_recorded(catalog.identity(), "image", path);
-    let committed_read = crate::loading::catalog_read_recorded(catalog.identity(), "image", RETAINED);
-    let other_read = crate::loading::catalog_read_recorded(other_catalog.identity(), "image", path);
-    let replacement = ui.acquire(catalog, path, &mut assets, None, None)?;
-    let retry_read = crate::loading::catalog_read_recorded(catalog.identity(), "image", path);
-    eprintln!("DISCARDED_IMAGE_READ_HISTORY recorded={recorded} retired={read_retired} committed={committed_read} other_catalog={other_read} reacquired={retry_read}");
-    if !(recorded && read_retired && committed_read && other_read && retry_read) {
-        return Err("discarded image did not retire only its own acquisition credit".into());
-    }
-    let replacement_id = replacement.owner::<Arc<ResidentImage>>().ok_or("missing replacement UI lease")?.handle.id();
-    let matched = assets.get(replacement_id).and_then(|image| image.data.as_ref())
-        .is_some_and(|bytes| blake3::hash(bytes) == expected);
-    let preserved = registry.acquire(catalog, "_white", &mut assets)?.handle == published.handle;
-    let invalidated = staged.discarded.load(Ordering::Relaxed) && !assets.contains(pending_id);
-    let retried = replacement_id != pending_id && pending_id == staged.handle.id();
-    eprintln!("DISCARDED_IMAGE_BATCH invalidated={invalidated} retried={retried} matched={matched} preserved={preserved} payload={expected}");
-    if !(invalidated && retried && matched && preserved) {
-        return Err("discarded image batch left a stale registration or changed published bytes".into());
-    }
-    observe_discarded_layered_batch(catalog, &registry, &mut assets)
 }
 
 fn observe_discarded_layered_batch(catalog: &archive::Catalog, registry: &ResidentImages,
@@ -619,7 +564,7 @@ impl UiImages {
                 return Ok(binding);
             }
         }
-        let current = if editable || separate_scene_views() { None } else {
+        let current = if editable { None } else {
             scene.and_then(|scene| {
                 let slot = scene.diffuse_image_paths.iter().position(|source| source == &path)?;
                 Some((scene.diffuse_image_handles[slot].clone()?, scene.diffuse_mip_states[slot].resident?))
@@ -649,7 +594,7 @@ impl ResidentImages {
     /// resident image. Original 140060180 purges outgoing map resources.
     fn release_read_history(&self, catalog: u64, shared: &SharedImages,
         images: Option<&Assets<Image>>, named: Option<&UiImages>) {
-        let trace = std::env::var("DH2_DEBUG_LOAD_TIMING").as_deref() == Ok("1");
+        let trace = crate::env_is!("DH2_DEBUG_LOAD_TIMING", "1");
         let started = trace.then(crate::loading::thread_cycles).flatten();
         let mut registry = self.registry.lock().unwrap();
         if let Some(images) = images {
@@ -746,7 +691,7 @@ impl UiImageService<'_> {
     ) {
         for request in pause.texture_requests() {
             let result = self.cache.acquire(catalog, &request.name, &mut self.images, self.scene.as_deref(), self.shared.as_deref());
-            if std::env::var("DH2_DEBUG_LOAD_TIMING").as_deref() == Ok("1") {
+            if crate::env_is!("DH2_DEBUG_LOAD_TIMING", "1") {
                 eprintln!("LOAD UI texture binding: {} {result:?}", request.name);
             }
             super::ui_lifecycle_diagnostics::reply(&request.name, &result);
@@ -772,9 +717,4 @@ pub(super) fn service_ui_images_for_catalog(
     pause: NonSend<super::pause_menu::PauseMenu>,
 ) {
     service.service(&pause, &catalog);
-}
-
-fn separate_scene_views() -> bool {
-    static SEPARATE: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    *SEPARATE.get_or_init(|| std::env::var("DH2_DEBUG_SEPARATE_SCENE_IMAGE_VIEWS").as_deref() == Ok("1"))
 }

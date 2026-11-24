@@ -124,14 +124,6 @@ impl Observation {
             self.stage, self.since.elapsed().as_secs_f64(), p.active_player_states(),
             p.selected_power().map(|cast| (cast.settings.id, cast.phase())), p.feet(),
             p.published_camera_frame(), p.mana(), self.owners[0], self.owners[1]);
-        if let Some(phase) = match next {
-            Stage::Cast => Some("prepare_cast"),
-            Stage::Recharge => Some("arrival"),
-            Stage::Done => Some("done"),
-            _ => None,
-        } {
-            crate::gameplay::navigation::report_triangle_batches(phase);
-        }
         self.stage = next; self.since = Instant::now(); self.aiming_ready = None; Ok(())
     }
     fn hold_use(&mut self, world: &mut World) -> Result<(), String> {

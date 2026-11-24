@@ -166,7 +166,7 @@ impl Movie {
         }
         let list = render::draw_list_cached(&self.player.vm, &mut self.cache);
         if !self.reported && !list.batches.is_empty() {
-            if std::env::var("DH2_DEBUG_LOAD_TIMING").as_deref() == Ok("1") {
+            if crate::env_is!("DH2_DEBUG_LOAD_TIMING", "1") {
                 let game_images: Vec<_> = list
                     .batches
                     .iter()

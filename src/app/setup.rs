@@ -48,118 +48,21 @@ fn capacity_bytes<T>(values: &Vec<T>) -> usize {
 
 struct TransformScratch {
     points: Vec<Vec3>,
-    separate: bool,
-    observation: Option<TransformScratchObservation>,
-}
-
-#[derive(Default)]
-struct TransformScratchObservation {
-    fills: usize,
-    growths: usize,
-    vertices: usize,
-    peak_capacity: usize,
-    cycles: u64,
 }
 
 impl TransformScratch {
-    fn new(separate: bool, observe: bool) -> Self {
-        Self { points: Vec::new(), separate, observation: observe.then(TransformScratchObservation::default) }
+    fn new() -> Self {
+        Self { points: Vec::new() }
     }
 
     fn fill(&mut self, positions: &[[f32; 3]], transform: impl Fn([f32; 3]) -> Vec3) {
-        let started = self.observation.as_ref().and_then(|_| crate::loading::thread_cycles());
-        let capacity = if self.separate { 0 } else { self.points.capacity() };
         let transformed = positions.iter().copied().map(transform);
-        if self.separate {
-            self.points = Vec::new();
-            self.points = transformed.collect();
-        } else {
-            self.points.clear();
-            self.points.reserve_exact(positions.len());
-            self.points.extend(transformed);
-        }
-        if let Some(observation) = &mut self.observation {
-            observation.fills += 1;
-            observation.growths += usize::from(self.points.capacity() > capacity);
-            observation.vertices += positions.len();
-            observation.peak_capacity = observation.peak_capacity.max(self.points.capacity());
-            if let Some(started) = started {
-                observation.cycles += crate::loading::thread_cycles().unwrap_or(started).saturating_sub(started);
-            }
-        }
-    }
-
-    fn report(self, phase: &str) {
-        if let Some(observation) = self.observation {
-            eprintln!("SCENE_TRANSFORM_SCRATCH phase={phase} separate={} fills={} growths={} vertices={} peak_bytes={} cycles={}",
-                self.separate, observation.fills, observation.growths, observation.vertices,
-                observation.peak_capacity * std::mem::size_of::<Vec3>(), observation.cycles);
-        }
+        self.points.clear();
+        self.points.reserve_exact(positions.len());
+        self.points.extend(transformed);
     }
 }
 
-#[derive(Default)]
-struct ModelMeshObservation {
-    enabled: bool,
-    repeated: bool,
-    initializations: usize,
-    skinned_vertices: usize,
-    cycles: u64,
-}
-
-impl ModelMeshObservation {
-    fn prepare(&mut self, skinned_vertices: usize, initialize: impl FnOnce()) {
-        let start = self.enabled.then(crate::loading::thread_cycles).flatten();
-        initialize();
-        if self.enabled {
-            self.initializations += 1;
-            self.skinned_vertices += skinned_vertices;
-            if let Some(start) = start {
-                self.cycles += crate::loading::thread_cycles().unwrap_or(start).saturating_sub(start);
-            }
-        }
-    }
-
-    fn report(&self, marker: &str, meshes: &dyn AssetWrite<Mesh>, instances: &[RenderInstance],
-        common: Option<&super::common_model_meshes::Prepared>) {
-        if !self.enabled { return; }
-        let mut known = HashMap::new();
-        let mut digest = blake3::Hasher::new();
-        for instance in instances {
-            let ordinal = known.len();
-            let index = known.entry(instance.mesh.id()).or_insert_with(|| {
-                let mesh = meshes.get(&instance.mesh)
-                    .or_else(|| common.and_then(|common| common.debug_mesh(instance.mesh.id())))
-                    .expect("prepared model mesh or enabled common-mesh observation");
-                digest.update(&mesh.count_vertices().to_le_bytes());
-                for (attribute, values) in mesh.attributes() {
-                    digest.update(format!("{:?}", attribute).as_bytes());
-                    let bytes = values.get_bytes();
-                    digest.update(&bytes.len().to_le_bytes());
-                    digest.update(bytes);
-                }
-                match mesh.indices() {
-                    Some(bevy::mesh::Indices::U16(indices)) => {
-                        digest.update(&[2]);
-                        digest.update(&indices.len().to_le_bytes());
-                        for index in indices { digest.update(&index.to_le_bytes()); }
-                    }
-                    Some(bevy::mesh::Indices::U32(indices)) => {
-                        digest.update(&[4]);
-                        digest.update(&indices.len().to_le_bytes());
-                        for index in indices { digest.update(&index.to_le_bytes()); }
-                    }
-                    None => { digest.update(&[0]); }
-                }
-                ordinal
-            });
-            digest.update(&index.to_le_bytes());
-        }
-        eprintln!("{marker} repeated={} instances={} meshes={} initializations={} skinned_vertices={} cycles={} signature={}",
-            self.repeated, instances.len(), known.len(), self.initializations, self.skinned_vertices,
-            self.cycles, digest.finalize());
-    }
-}
 impl std::ops::Deref for SceneSkeletalModel {
     type Target = bmd6::ModelInfo;
     fn deref(&self) -> &Self::Target {
@@ -347,35 +250,10 @@ pub(super) fn prepare(
         commands.insert_resource(fog);
         commands.insert_resource(display);
     }
-    if super::performance::map_scoped_overlay() {
-        super::performance::spawn_overlay(commands);
-    }
-    let preferred_mip = env::var("DH2_TEXTURE_MIP")
-        .ok()
-        .and_then(|value| value.parse::<u8>().ok())
-        .filter(|&value| value <= 15);
-    let lit = env::var("DH2_LIT").as_deref() != Ok("0");
     // The game-derived atlas owners render shadows and honor m_NoShadows.
     // Backend light components transport radiance only: enabling Bevy maps
     // creates a second set of shadow views and multiplies local attenuation.
-    // Profiling switch: leave probe/environment lighting on while isolating scene lights.
-    let scene_lights_enabled = env::var("DH2_SCENE_LIGHTS").as_deref() != Ok("0");
     super::load_timing::mark("setup: start");
-    let trace_startup = env::var("DH2_TRACE_STARTUP").as_deref() == Ok("1");
-    let trace_bwm_lod = env::var("DH2_TRACE_BWM_LOD").as_deref() == Ok("1");
-    if trace_bwm_lod {
-        eprintln!(
-            "BWM LOD visibility trace enabled; reports appear when authored-tag visibility counts change"
-        );
-    }
-    if trace_startup {
-        eprintln!(
-            "Startup trace: beginning world setup ({} BWM objects, {} world meshes, {} placed models)",
-            scene.world.objects.len(),
-            scene.world.meshes.len(),
-            scene.expanded_placement_roots.unwrap_or(scene.placed_models.len())
-        );
-    }
     // Preserve ordered primary probe IDs in binding100; per-object records
     // are appended after them. World geometry uses its PNW instance offset.
     let mut records = scene
@@ -385,13 +263,7 @@ pub(super) fn prepare(
             set.probes
                 .iter()
                 .map(|probe| {
-                    probe.render_lighting_sh.map(|v| {
-                        if lit {
-                            Vec4::new(v[0], v[1], v[2], 0.0)
-                        } else {
-                            Vec4::ZERO
-                        }
-                    })
+                    probe.render_lighting_sh.map(|v| Vec4::new(v[0], v[1], v[2], 0.0))
                 })
                 .collect::<Vec<_>>()
         })
@@ -402,17 +274,11 @@ pub(super) fn prepare(
     // The CPU references build only this GPU buffer. Write the host WGSL
     // layout straight into its upload backing, then retire setup-only arrays.
     let trace_probe = env::var_os("DH2_DEBUG_LOAD_TIMING").is_some_and(|v| v == "1");
-    let copy_probe = env::var_os("DH2_DEBUG_COPY_VERTEX_PROBE_BUFFER").is_some_and(|v| v == "1");
-    let copy_indices = env::var_os("DH2_DEBUG_COPY_PROBE_INDICES").is_some_and(|v| v == "1");
     let started = trace_probe.then(crate::loading::thread_cycles).flatten();
-    let mut word_capacity_bytes = 0;
+    let word_capacity_bytes = 0;
     let mut reuse_index_backing = false;
     let mut vertex_probe_buffer = if let Some(set) = scene.environment_probes.as_mut() {
-        let buffer = if copy_probe {
-            let words = set.vertex_shader_words();
-            word_capacity_bytes = words.capacity() * size_of::<u32>();
-            ShaderBuffer::from(words)
-        } else if let Some(set) = Arc::get_mut(set).filter(|_| !copy_indices) {
+        let buffer = if let Some(set) = Arc::get_mut(set) {
             let (bytes, direct) = set.take_vertex_shader_bytes();
             reuse_index_backing = direct;
             ShaderBuffer { data: Some(bytes), ..default() }
@@ -425,16 +291,13 @@ pub(super) fn prepare(
         if let Some(set) = std::sync::Arc::get_mut(set) {
             set.vertex_references.instance_offsets = Vec::new();
             set.vertex_references.tetrahedron_indices = Default::default();
-            let retain_source = env::var_os("DH2_DEBUG_RETAIN_VERTEX_PROBE_SOURCES").is_some_and(|v| v == "1");
             if trace_probe {
                 let position_bytes = set.spatial.vertex_positions.capacity() * size_of::<[f32; 3]>();
                 let table_bytes = set.vertex_references.cell_probe_indices.capacity() * size_of::<[u32; 4]>();
-                eprintln!("MEMORY vertex probe source retirement: retain={retain_source} position_bytes={position_bytes} table_bytes={table_bytes}");
+                eprintln!("MEMORY vertex probe source retirement: retain=false position_bytes={position_bytes} table_bytes={table_bytes}");
             }
-            if !retain_source {
-                set.spatial.vertex_positions = Vec::new();
-                set.vertex_references.cell_probe_indices = Vec::new();
-            }
+            set.spatial.vertex_positions = Vec::new();
+            set.vertex_references.cell_probe_indices = Vec::new();
         }
         buffer
     } else {
@@ -451,7 +314,7 @@ pub(super) fn prepare(
         let mut crc = flate2::Crc::new();
         crc.update(data);
         eprintln!(
-            "MEMORY vertex probe buffer: copy={copy_probe} bytes={bytes} capacity={} word_capacity_bytes={word_capacity_bytes} cycles={cycles} signature={:08x} reuse_index_backing={reuse_index_backing}",
+            "MEMORY vertex probe buffer: copy=false bytes={bytes} capacity={} word_capacity_bytes={word_capacity_bytes} cycles={cycles} signature={:08x} reuse_index_backing={reuse_index_backing}",
             data.capacity(), crc.sum(),
         );
     }
@@ -590,7 +453,6 @@ pub(super) fn prepare(
         blended: 0,
         probe_samples: 0,
         probe_sample_misses: 0,
-        lit,
     };
     let runtime_material_bindings = super::runtime_materials::MaterialBindings::capture(&resolver);
     let mut whole_world = Bounds::empty();
@@ -616,10 +478,7 @@ pub(super) fn prepare(
             }
         }
     }
-    let separate_points = env::var_os("DH2_DEBUG_SEPARATE_TRANSFORM_SCRATCH").is_some_and(|value| value == "1");
-    let observe_points = env::var_os("DH2_DEBUG_TRANSFORM_SCRATCH").is_some_and(|value| value == "1");
-    let mut world_points = TransformScratch::new(separate_points, observe_points);
-    let world_mesh_start = render_instances.len();
+    let mut world_points = TransformScratch::new();
     let mut bwm_visibility_render_instances = vec![Vec::new(); scene.world.visibility.len()];
     for (object_number, object) in scene.world.objects.iter().enumerate() {
         if object_number % 32 == 0 {
@@ -631,18 +490,6 @@ pub(super) fn prepare(
         let _growth = super::load_timing::Growth::new(format!("BWM object {object_number} material {}", object.material_path));
         *authored_lod_instances.entry(object.lod).or_default() +=
             object.matrix_end - object.matrix_start;
-        if trace_startup {
-            eprintln!(
-                "Startup trace: BWM object {}/{} mesh={} lod={} matrices={}..{} material={}",
-                object_number + 1,
-                scene.world.objects.len(),
-                object.mesh_index,
-                object.lod,
-                object.matrix_start,
-                object.matrix_end,
-                object.material_path
-            );
-        }
         // Preserve every serialized BWM representation until the native
         // model/world draw selector is traced. FUN_140a82710 is the Tome
         // object-visibility query implemented in tome.rs, not an LOD selector;
@@ -701,16 +548,10 @@ pub(super) fn prepare(
         for matrix_index in object.matrix_start..object.matrix_end {
             let matrix = &scene.world.matrices[matrix_index];
             let visibility_record = &scene.world.visibility[matrix_index];
-            if matrix_index != object.matrix_start || separate_points {
+            if matrix_index != object.matrix_start {
                 world_points.fill(source.positions(), |position| transformed(matrix, position));
             }
             let points = world_points.points.as_slice();
-            if trace_startup {
-                eprintln!(
-                    "Startup trace: resolving BWM material object={} matrix={} path={}",
-                    object_number, matrix_index, object.material_path
-                );
-            }
             let mat = if matrix_index == object.matrix_start {
                 first_material.clone()
             } else {
@@ -814,31 +655,14 @@ pub(super) fn prepare(
             render_instances.push(render_instance);
         }
     }
-    world_points.report("world");
-    if observe_points {
-        ModelMeshObservation { enabled: true, ..Default::default() }
-            .report("WORLD_MESH_PREPARATION", meshes, &render_instances[world_mesh_start..], common_meshes.as_deref());
-    }
     super::load_timing::mark("setup: world geometry and materials");
     // Only the later placed-model and arm writers can update their records.
     let writable_probe_start = resolver.probe_sh_records.len();
 
-    if trace_startup {
-        eprintln!(
-            "Startup trace: BWM setup finished ({} render instances, {} diffuse paths discovered); beginning placed-model setup",
-            render_instances.len(),
-            resolver.diffuse_image_paths.len()
-        );
-    }
     let prepared_root_count = scene.expanded_placement_roots.take();
     let root_placement_count = prepared_root_count.unwrap_or(scene.placed_models.len());
-    let mut expanded_placements =
-        if env::var_os("DH2_DEBUG_RETAIN_PLACEMENT_STAGING").is_some_and(|value| value == "1") {
-            scene.placed_models.clone()
-        } else {
-            // RenderSourcePlacements is the only live owner after setup.
-            std::mem::take(&mut scene.placed_models)
-        };
+    // RenderSourcePlacements is the only live owner after setup.
+    let mut expanded_placements = std::mem::take(&mut scene.placed_models);
     if let Some(catalog) = catalog.filter(|_| prepared_root_count.is_none()) {
         super::view_geometry::expand_model_placements(&mut expanded_placements, catalog);
     }
@@ -846,15 +670,12 @@ pub(super) fn prepare(
         report_placement_storage(&scene.placed_models, &expanded_placements);
     }
     let trace_model_staging = env::var_os("DH2_DEBUG_LOAD_TIMING").is_some_and(|value| value == "1");
-    let retain_static_sources = env::var_os("DH2_DEBUG_RETAIN_STATIC_MODEL_STAGING").is_some_and(|value| value == "1");
     let placement_start = trace_model_staging.then(crate::loading::thread_cycles).flatten();
     let mut model_cache = HashMap::new();
-    if !retain_static_sources {
-        for (number, placement) in expanded_placements.iter().enumerate() {
-            let path = placement.resource_path.as_str();
-            if uses_static_model(path) {
-                model_cache.insert(path, StaticModelSlot { last_placement: number, source: None, level_bytes: 0 });
-            }
+    for (number, placement) in expanded_placements.iter().enumerate() {
+        let path = placement.resource_path.as_str();
+        if uses_static_model(path) {
+            model_cache.insert(path, StaticModelSlot { last_placement: number, source: None, level_bytes: 0 });
         }
     }
     let mut static_live_bytes = 0;
@@ -867,12 +688,6 @@ pub(super) fn prepare(
     let mut model_sources = catalog.map(bmd6::ModelSources::new);
     let mut md6_rest_pose_instances = 0usize;
     let mut model_mesh_handles = HashMap::<(String, usize, bool, u8), Handle<Mesh>>::new();
-    let placed_mesh_start = render_instances.len();
-    let mut mesh_observation = ModelMeshObservation {
-        enabled: env::var_os("DH2_DEBUG_MODEL_MESH_PREPARATION").is_some_and(|value| value == "1"),
-        repeated: env::var_os("DH2_DEBUG_REPEAT_MODEL_MESH_PREPARATION").is_some_and(|value| value == "1"),
-        ..Default::default()
-    };
     let mut model_instances = 0usize;
     let mut model_surfaces = 0usize;
     let mut placed_model_queries = Vec::new();
@@ -889,19 +704,10 @@ pub(super) fn prepare(
             expanded_placements.get(index).map(|placement| (placement.resource_path.as_str(), model))
         }).collect()
     } else { HashMap::new() };
-    let mut placed_points = TransformScratch::new(separate_points, observe_points);
+    let mut placed_points = TransformScratch::new();
     for (number, placement) in expanded_placements.iter().enumerate() {
         if number % 32 == 0 {
             check_cancelled()?;
-        }
-        if trace_startup {
-            eprintln!(
-                "Startup trace: placed model {}/{} id={} resource={}",
-                number + 1,
-                expanded_placements.len(),
-                placement.id,
-                placement.resource_path
-            );
         }
         if placement.resource_path.ends_with(".blueprint.decl") {
             continue;
@@ -985,29 +791,23 @@ pub(super) fn prepare(
                         && needs_exact_world_mesh(&instance, &surface.positions, points);
                     let skin_influences = resolver.shadow_materials.skin_influences(&mat.handle);
                     let flipped = instance.to_matrix().determinant() < 0.0;
-                    let repeated = mesh_observation.repeated;
-                    let pose_vertices = if skin_influences != 0 && skinning.is_ok() {
-                        surface.positions.len()
-                    } else { 0 };
-                    let mut initialize_mesh = |mesh: &mut Mesh| {
-                        mesh_observation.prepare(pose_vertices, || {
-                            retain_model_shadow_position(mesh, &surface.positions);
-                            // Physics-system skinning re-poses these every frame.
-                            if deforms {
-                                mesh.asset_usage |= bevy::asset::RenderAssetUsages::MAIN_WORLD;
+                    let initialize_mesh = |mesh: &mut Mesh| {
+                        retain_model_shadow_position(mesh, &surface.positions);
+                        // Physics-system skinning re-poses these every frame.
+                        if deforms {
+                            mesh.asset_usage |= bevy::asset::RenderAssetUsages::MAIN_WORLD;
+                        }
+                        retain_skin_inputs(mesh, surface);
+                        if skin_influences != 0 {
+                            if let Err(error) = skinning.as_ref().map_err(Clone::clone).and_then(|skin| {
+                                apply_rest_pose(mesh, surface, &skin.matrices, skin_influences, placement, world_baked)
+                            }) {
+                                eprintln!("Model rest pose pending {}: {error}", placement.resource_path);
                             }
-                            retain_skin_inputs(mesh, surface);
-                            if skin_influences != 0 {
-                                if let Err(error) = skinning.as_ref().map_err(Clone::clone).and_then(|skin| {
-                                    apply_rest_pose(mesh, surface, &skin.matrices, skin_influences, placement, world_baked)
-                                }) {
-                                    eprintln!("Model rest pose pending {}: {error}", placement.resource_path);
-                                }
-                            }
-                        });
+                        }
                     };
                     let mut prepare_mesh = |mut mesh: Mesh| {
-                        if !repeated { initialize_mesh(&mut mesh); }
+                        initialize_mesh(&mut mesh);
                         meshes.add(mesh)
                     };
                     let uvs = MeshUvs::Packed(&surface.uvs);
@@ -1055,9 +855,6 @@ pub(super) fn prepare(
                             instance,
                         )
                     };
-                    if repeated {
-                        initialize_mesh(meshes.get_mut(&mesh).expect("prepared skeletal mesh"));
-                    }
                     vegetation_meshes.prepare(
                         resolver.needs_vegetation_channels(&mat.handle),
                         &mesh,
@@ -1147,14 +944,7 @@ pub(super) fn prepare(
         }
         // Authoring helpers have no slot because they are not visible objects.
         let path = placement.resource_path.as_str();
-        let slot = if retain_static_sources && uses_static_model(path) {
-            model_cache.entry(path).or_insert(StaticModelSlot {
-                last_placement: number, source: None, level_bytes: 0,
-            })
-        } else {
-            let Some(slot) = model_cache.get_mut(path) else { continue; };
-            slot
-        };
+        let Some(slot) = model_cache.get_mut(path) else { continue; };
         let StaticModelSlot { last_placement, source, level_bytes } = slot;
         let model = source.get_or_insert_with(|| {
             let catalog = catalog.as_ref()?;
@@ -1232,10 +1022,7 @@ pub(super) fn prepare(
             let bounds = render_bounds(points);
             let instance = placed_transform(placement);
             let world_baked = needs_exact_world_mesh(&instance, &surface.positions, points);
-            let repeated = mesh_observation.repeated;
-            let mut initialize_mesh = |mesh: &mut Mesh| mesh_observation.prepare(0, || {
-                retain_model_shadow_position(mesh, &surface.positions);
-            });
+            let initialize_mesh = |mesh: &mut Mesh| retain_model_shadow_position(mesh, &surface.positions);
             let needs_vegetation = resolver.needs_vegetation_channels(&mat.handle);
             let cached_common = if !world_baked && matches!(&*model, bmodel::ModelSource::Common(_)) {
                 common_meshes.as_deref_mut().filter(|common| common.enabled()).map(|common|
@@ -1243,7 +1030,7 @@ pub(super) fn prepare(
                         needs_vegetation, surface, meshes, |mesh| initialize_mesh(mesh)))
             } else { None };
             let mut prepare_mesh = |mut mesh: Mesh| {
-                if !repeated { initialize_mesh(&mut mesh); }
+                initialize_mesh(&mut mesh);
                 meshes.add(mesh)
             };
             let (mesh, transform) = if let Some(common) = &cached_common {
@@ -1292,9 +1079,6 @@ pub(super) fn prepare(
                     instance,
                 )
             };
-            if repeated {
-                initialize_mesh(meshes.get_mut(&mesh).expect("prepared static mesh"));
-            }
             if let Some(common) = &cached_common {
                 if let Some(result) = &common.vegetation {
                     vegetation_meshes.0.insert(mesh.id(), result.clone());
@@ -1367,7 +1151,7 @@ pub(super) fn prepare(
                 });
             }
         }
-        if !retain_static_sources && *last_placement == number {
+        if *last_placement == number {
             *source = None;
             static_live_bytes -= *level_bytes;
         }
@@ -1377,21 +1161,13 @@ pub(super) fn prepare(
     if trace_model_staging {
         let cycles = placement_start.zip(crate::loading::thread_cycles())
             .map_or(0, |(start, end)| end.saturating_sub(start));
-        eprintln!("STATIC_MODEL_STAGING retained={retain_static_sources} sources={static_resource_count} decoded_bytes={static_decoded_bytes} peak_bytes={static_peak_bytes} live_bytes={static_live_bytes} cycles={cycles}");
+        eprintln!("STATIC_MODEL_STAGING retained=false sources={static_resource_count} decoded_bytes={static_decoded_bytes} peak_bytes={static_peak_bytes} live_bytes={static_live_bytes} cycles={cycles}");
     }
-    placed_points.report("placed-models");
     println!(
         "Initial BML/MD6 query groups: {}; constructor-default range models: {}; blueprint and surface bit40 producers remain unsupported",
         placed_model_queries.len(),
         placed_model_default_ranges
     );
-    if trace_startup {
-        eprintln!(
-            "Startup trace: placed-model setup finished ({} render instances, {} diffuse paths discovered); beginning scene finalization",
-            render_instances.len(),
-            resolver.diffuse_image_paths.len()
-        );
-    }
     let mut player_declarations = crate::entities::player::DeclarationSource::default();
     if let Some(catalog) = catalog {
         match super::player_arms::load_player_arms(catalog, &mut resolver, meshes, commands, &mut player_declarations) {
@@ -1427,7 +1203,6 @@ pub(super) fn prepare(
     // Host decoding scratch ends here, before later water/FX acquisition.
     // Runtime meshes/query/skinning owners already hold their required data;
     // as with input retirement at 14025aa00's exit, staging is not residency.
-    mesh_observation.report("MODEL_MESH_PREPARATION", meshes, &render_instances[placed_mesh_start..], common_meshes.as_deref());
     if trace_model_staging {
         eprintln!("MEMORY BML1 packed UV preparation: pairs={packed_uv_pairs} mismatches={packed_uv_mismatches}");
         let skeletal_bytes: usize = md6_cache.values().flatten()
@@ -1448,10 +1223,7 @@ pub(super) fn prepare(
         resolver.diffuse_image_paths.len(),
         resolver.misses,
         resolver.suppressed_transparent,
-        preferred_mip.map_or_else(
-            || "authored inline base".to_owned(),
-            |mip| format!("separate <= {mip} override")
-        )
+        "authored inline base"
     );
     println!(
         "Static probe SH storage: {probe_sh_record_count} per-instance records, {} interpolated, {} outside the PNW tetrahedra",
@@ -1506,7 +1278,7 @@ pub(super) fn prepare(
     // Replayed F8 poses are benchmark inputs, not spawn points. Gravity must
     // not move the saved camera while comparing rendering at that same pose.
     let player = match (navigation.as_ref(), scene.player_start, catalog) {
-        (Some(_), Some(start), Some(catalog)) if env::var_os("DH2_REPLAY_F8").is_none() => {
+        (Some(_), Some(start), Some(catalog)) if !crate::env_present!("DH2_REPLAY_F8") => {
             match super::player::load_player_setup_with_source_cancellable(catalog, super::pause_menu::debug_character(), &mut player_declarations, Some(&|| check_cancelled().is_err())) {
                 Ok(setup) => {
                     let yaw = start.forward_xy[1].atan2(start.forward_xy[0]);
@@ -1615,20 +1387,11 @@ pub(super) fn prepare(
     let _game_default_vertical_fov = tome::render_vertical_fov_radians(reference_horizontal_fov)
         .expect("the registered game FOV default is valid");
     // The original registers r_multiSamples=0 and clamps physical count to1.
-    // Override only in explicit profiling runs for same-source A/B testing.
-    let multi_samples = env::var("DH2_PERF_MULTI_SAMPLES")
-        .ok()
-        .filter(|_| env::var("DH2_PERF_PROFILE").as_deref() == Ok("1"))
-        .map(|value| {
-            value
-                .parse::<i32>()
-                .expect("invalid DH2_PERF_MULTI_SAMPLES")
-        })
-        .unwrap_or(render_model::DEFAULT_MULTI_SAMPLES);
+    let multi_samples = render_model::DEFAULT_MULTI_SAMPLES;
     let physical_samples = render_model::renderer_sample_count(multi_samples);
     assert!(
         [1, 2, 4, 8].contains(&physical_samples),
-        "DH2_PERF_MULTI_SAMPLES={multi_samples} requests {physical_samples} samples; this renderer supports 1, 2, 4, or 8"
+        "r_multiSamples={multi_samples} requests {physical_samples} samples; this renderer supports 1, 2, 4, or 8"
     );
     let renderer_msaa = Msaa::from_samples(physical_samples);
     let coarse_depth_source = coarse_depth::diagnostics_enabled()
@@ -1665,22 +1428,13 @@ pub(super) fn prepare(
     }
     // Direct submission avoids Bevy's per-bin indirect-buffer uploads/unpacking.
     // Mesh transforms, shaders and CPU/Tome visibility stay unchanged.
-    // Set only at camera creation; DH2_DIRECT_MESH_DRAWS=0 retains the A/B control.
-    if env::var("DH2_DIRECT_MESH_DRAWS").as_deref() != Ok("0") {
-        camera_entity.insert(bevy::render::view::NoIndirectDrawing);
-    }
-    // Standalone depth profiling remains explicit. The native screen-shadow
-    // owner separately enables its required same-view depth source.
-    if env::var("DH2_ZPREPASS").as_deref() == Ok("1") {
-        camera_entity.insert(DepthPrepass);
-    }
-    if lit {
-        if let Some(parameters) = &scene.environment_render_parameters {
-            let exposure = auto_exposure::ExposureParameters::from_parameters(parameters)
-                .expect("invalid exposure environment");
-            println!("Exposure parameters: {exposure:?}");
-            camera_entity.insert((exposure, auto_exposure::MaterialExposure(material_exposure)));
-        }
+    // Set only at camera creation.
+    camera_entity.insert(bevy::render::view::NoIndirectDrawing);
+    if let Some(parameters) = &scene.environment_render_parameters {
+        let exposure = auto_exposure::ExposureParameters::from_parameters(parameters)
+            .expect("invalid exposure environment");
+        println!("Exposure parameters: {exposure:?}");
+        camera_entity.insert((exposure, auto_exposure::MaterialExposure(material_exposure)));
     }
     commands.insert_resource(super::player::PlayerState { debug_free_fly: player.is_none(), player, difficulty: catalog.and_then(super::player::load_difficulty) });
     commands.insert_resource(super::player::PlayerInput::default());
@@ -1704,331 +1458,323 @@ pub(super) fn prepare(
             super::equipment_attachment_admission::initialize(world);
         }
     });
-    if lit {
-        // lightcontext HQ/AQ/LQ_ComputeAmbientLighting explicitly disable
-        // the old env/ambient high/low term. Probe irradiance owns ambient;
-        // adding Bevy's global ambient would illuminate every shadow again.
-        commands.insert_resource(GlobalAmbientLight::NONE);
-        let mut spawned = 0;
-        let mut unsupported = 0;
-        let mut energy_shortened_ranges = 0;
-        if scene_lights_enabled {
-            // FUN_140017d30 publishes the environment sun independently of
-            // placed light actors. A directional backend light transports its
-            // radiance to all ordinary materials, including maps with no sun actor.
-            let environment_sun = scene
-                .environment_lighting
-                .and_then(environment_sun_ray)
-                .filter(|ray| *ray != Vec3::ZERO)
-                .map(|ray| {
-                    let color = render_light::sun_ground_color(
-                        scene
-                            .environment_lighting
-                            .and_then(|environment| environment.sun_color)
-                            .unwrap_or([0.215861; 3]),
-                    );
-                    commands.spawn((
-                        DirectionalLight {
-                            color: Color::linear_rgb(color[0], color[1], color[2]),
-                            illuminance: render_light::ARKANE_TO_WORLD_LUMINANCE,
-                            shadow_maps_enabled: false,
-                            ..default()
-                        },
-                        Transform::from_rotation(Quat::from_rotation_arc(Vec3::NEG_Z, ray)),
-                    ));
-                    spawned += 1;
-                })
-                .is_some();
-            for (light_index, light) in scene.placed_lights.iter().enumerate() {
-                // The sun preset represents the same environment owner, rather
-                // than an additional source of solar illumination.
-                if environment_sun
-                    && light.kind == entities::LightType::Parallel
-                    && light.preset.as_deref() == Some("LIGHT_PRESET_SUN")
-                {
-                    continue;
-                }
+    // lightcontext HQ/AQ/LQ_ComputeAmbientLighting explicitly disable
+    // the old env/ambient high/low term. Probe irradiance owns ambient;
+    // adding Bevy's global ambient would illuminate every shadow again.
+    commands.insert_resource(GlobalAmbientLight::NONE);
+    let mut spawned = 0;
+    let mut unsupported = 0;
+    let mut energy_shortened_ranges = 0;
+    // FUN_140017d30 publishes the environment sun independently of
+    // placed light actors. A directional backend light transports its
+    // radiance to all ordinary materials, including maps with no sun actor.
+    let environment_sun = scene
+        .environment_lighting
+        .and_then(environment_sun_ray)
+        .filter(|ray| *ray != Vec3::ZERO)
+        .map(|ray| {
+            let color = render_light::sun_ground_color(
+                scene
+                    .environment_lighting
+                    .and_then(|environment| environment.sun_color)
+                    .unwrap_or([0.215861; 3]),
+            );
+            commands.spawn((
+                DirectionalLight {
+                    color: Color::linear_rgb(color[0], color[1], color[2]),
+                    illuminance: render_light::ARKANE_TO_WORLD_LUMINANCE,
+                    shadow_maps_enabled: false,
+                    ..default()
+                },
+                Transform::from_rotation(Quat::from_rotation_arc(Vec3::NEG_Z, ray)),
+            ));
+            spawned += 1;
+        })
+        .is_some();
+    for (light_index, light) in scene.placed_lights.iter().enumerate() {
+        // The sun preset represents the same environment owner, rather
+        // than an additional source of solar illumination.
+        if environment_sun
+            && light.kind == entities::LightType::Parallel
+            && light.preset.as_deref() == Some("LIGHT_PRESET_SUN")
+        {
+            continue;
+        }
 
-                if !light.visible {
-                    continue;
-                }
-                let position = game_to_view(light.position);
-                // FUN_140881640 applies FUN_1401644a0 to idLight.m_Color before
-                // preset conversion. Its installed constants (0.04045, 0.055,
-                // 1.055, 2.4, 12.92) exactly match Bevy's sRGB decode.
-                let color = Color::srgb(
-                    light.color[0].max(0.0),
-                    light.color[1].max(0.0),
-                    light.color[2].max(0.0),
-                );
-                let linear_color = color.to_linear();
-                let Some(preset) = light_preset(
-                    light,
-                    [linear_color.red, linear_color.green, linear_color.blue],
-                ) else {
+        if !light.visible {
+            continue;
+        }
+        let position = game_to_view(light.position);
+        // FUN_140881640 applies FUN_1401644a0 to idLight.m_Color before
+        // preset conversion. Its installed constants (0.04045, 0.055,
+        // 1.055, 2.4, 12.92) exactly match Bevy's sRGB decode.
+        let color = Color::srgb(
+            light.color[0].max(0.0),
+            light.color[1].max(0.0),
+            light.color[2].max(0.0),
+        );
+        let linear_color = color.to_linear();
+        let Some(preset) = light_preset(
+            light,
+            [linear_color.red, linear_color.green, linear_color.blue],
+        ) else {
+            unsupported += 1;
+            continue;
+        };
+        if !preset.normalized_intensity.is_finite()
+            || !preset.color.iter().all(|value| value.is_finite())
+            || !preset.range.is_finite()
+            || !preset.falloff.is_finite()
+        {
+            unsupported += 1;
+            continue;
+        }
+        let range = preset.range;
+        energy_shortened_ranges += usize::from(
+            light_distance(light.distance_cutoff, light.distance_falloff)
+                .is_some_and(|(cutoff, _)| range < cutoff),
+        );
+        let falloff_start = preset.falloff;
+        // Native normalized RGB is clamped before scaling. Point/spot
+        // and parallel paths convert native HDR with the original
+        // world-luminance factor; area profile photometry is separate.
+        let color = Color::linear_rgb(
+            linear_color.red.clamp(0.0, 1.0),
+            linear_color.green.clamp(0.0, 1.0),
+            linear_color.blue.clamp(0.0, 1.0),
+        );
+        // Native area SizeX/Y are half extents (arealight's clipping
+        // corners are +/-SizeX/Y); RectLight takes full dimensions.
+        let rect_size = light.area_size.map(|size| 2.0 * size.max(0.01));
+        let Some(intensity) =
+            light_backend_intensity(preset.normalized_intensity, light.kind, rect_size)
+        else {
+            unsupported += 1;
+            continue;
+        };
+        let spot_cosines = (light.kind == entities::LightType::Spot)
+            .then(|| authored_light_cosines(light.angular_cutoff, light.angular_falloff));
+        let cull = (light.kind != entities::LightType::Parallel).then(|| {
+            let clip_to_world = local_light_clip_to_world(
+                position,
+                light.rotation,
+                light.kind,
+                range,
+                spot_cosines.map(|(cutoff, _)| cutoff),
+            );
+            let projection_bounds = clip_to_world.and_then(light_projection_bounds);
+            LocalLightCull {
+                range,
+                kind: light.kind,
+                culling: light.culling,
+                definition_name_hash: light.definition_name_hash,
+                linear_color: preset.color,
+                // +0x28 actor origin plus +0x4c preset offset. Area
+                // proxies share this source, not their Bevy positions.
+                initial_sphere: Some([
+                    light.position[0] + preset.center_offset[0],
+                    light.position[1] + preset.center_offset[1],
+                    light.position[2] + preset.center_offset[2],
+                    range,
+                ]),
+                projection_bounds,
+                proximity_bounds: light_proximity_from_cached_bounds(
+                    light.max_visible_range,
+                    projection_bounds,
+                ),
+                clip_to_world,
+            }
+        });
+        // tlf/cull_lights excludes LIGHT_SCATTER_ONLY from surface
+        // lists. Keep the source for fog admission and volumetric
+        // shadows, without adding a host surface-light component.
+        if light.scatter_only && light.kind != entities::LightType::Parallel {
+            commands.spawn((
+                Transform::from_translation(position),
+                Visibility::Inherited,
+                cull.expect("local scattering light cull data"),
+                local_shadow_updates::LocalLightSource::Placed(light_index),
+            ));
+            spawned += 1;
+            continue;
+        }
+        match light.kind {
+            entities::LightType::Point => {
+                commands.spawn((
+                    PointLight {
+                        color,
+                        intensity,
+                        decay: light.decay,
+                        specular_attenuation: light.specular_attenuation,
+                        falloff_start,
+                        range,
+                        shadow_maps_enabled: false,
+                        shadow_map_near_z: light
+                            .shadow_near_plane
+                            .unwrap_or(PointLight::DEFAULT_SHADOW_MAP_NEAR_Z),
+                        ..default()
+                    },
+                    Transform::from_translation(position),
+                    cull.expect("local light cull data"),
+                    local_shadow_updates::LocalLightSource::Placed(light_index),
+                ));
+                spawned += 1;
+            }
+            entities::LightType::HalfPoint => {
+                // The original renderer keeps these omnidirectional for
+                // shadowing, then applies a one-sided angular ramp in the
+                // shared point-light shader. Its signed reciprocal is
+                // carried through the vendored Bevy point-light shader.
+                let direction = game_to_view(light.rotation[0]).normalize_or_zero();
+                if direction == Vec3::ZERO {
                     unsupported += 1;
                     continue;
-                };
-                if !preset.normalized_intensity.is_finite()
-                    || !preset.color.iter().all(|value| value.is_finite())
-                    || !preset.range.is_finite()
-                    || !preset.falloff.is_finite()
-                {
+                }
+                let angular_scale = preserved_half_point_angular_scale(
+                    light.angular_cutoff,
+                    light.angular_falloff,
+                );
+                commands.spawn((
+                    PointLight {
+                        color,
+                        intensity,
+                        decay: light.decay,
+                        specular_attenuation: light.specular_attenuation,
+                        falloff_start,
+                        range,
+                        half_point_data: direction.extend(angular_scale),
+                        shadow_maps_enabled: false,
+                        shadow_map_near_z: light
+                            .shadow_near_plane
+                            .unwrap_or(PointLight::DEFAULT_SHADOW_MAP_NEAR_Z),
+                        ..default()
+                    },
+                    Transform::from_translation(position),
+                    cull.expect("local light cull data"),
+                    local_shadow_updates::LocalLightSource::Placed(light_index),
+                ));
+                spawned += 1;
+            }
+            entities::LightType::Spot => {
+                let direction = game_to_view(light.rotation[0]).normalize_or_zero();
+                if direction == Vec3::ZERO {
                     unsupported += 1;
                     continue;
                 }
-                let range = preset.range;
-                energy_shortened_ranges += usize::from(
-                    light_distance(light.distance_cutoff, light.distance_falloff)
-                        .is_some_and(|(cutoff, _)| range < cutoff),
-                );
-                let falloff_start = preset.falloff;
-                // Native normalized RGB is clamped before scaling. Point/spot
-                // and parallel paths convert native HDR with the original
-                // world-luminance factor; area profile photometry is separate.
-                let color = Color::linear_rgb(
-                    linear_color.red.clamp(0.0, 1.0),
-                    linear_color.green.clamp(0.0, 1.0),
-                    linear_color.blue.clamp(0.0, 1.0),
-                );
-                // Native area SizeX/Y are half extents (arealight's clipping
-                // corners are +/-SizeX/Y); RectLight takes full dimensions.
-                let rect_size = light.area_size.map(|size| 2.0 * size.max(0.01));
-                let Some(intensity) =
-                    light_backend_intensity(preset.normalized_intensity, light.kind, rect_size)
+                let up = game_to_view(light.rotation[1]).normalize_or_zero();
+                if up == Vec3::ZERO || up.cross(direction).length_squared() < 0.0001 {
+                    unsupported += 1;
+                    continue;
+                }
+                let (cutoff_cosine, falloff_cosine) =
+                    spot_cosines.expect("spot light cosine thresholds");
+                // The game uses m_AngularCutoff for the projection/outer cone
+                // and m_AngularFalloff for its inner transition boundary.
+                let outer_angle = cutoff_cosine.acos();
+                let inner_angle = falloff_cosine.acos();
+                // Bevy's spot-light implementation requires a sub-90°
+                // outer cone; the authored mission cutoffs are within
+                // that range after the game's half-angle conversion.
+                let outer_angle =
+                    outer_angle.clamp(0.01, std::f32::consts::FRAC_PI_2 - 0.01);
+                let inner_angle = inner_angle.min(outer_angle);
+                commands.spawn((
+                    SpotLight {
+                        color,
+                        intensity,
+                        decay: light.decay,
+                        specular_attenuation: light.specular_attenuation,
+                        falloff_start,
+                        range,
+                        inner_angle,
+                        outer_angle,
+                        shadow_maps_enabled: false,
+                        shadow_map_near_z: light
+                            .shadow_near_plane
+                            .unwrap_or(SpotLight::DEFAULT_SHADOW_MAP_NEAR_Z),
+                        ..default()
+                    },
+                    Transform::from_translation(position).looking_to(direction, up),
+                    cull.expect("local light cull data"),
+                    local_shadow_updates::LocalLightSource::Placed(light_index),
+                ));
+                spawned += 1;
+            }
+            entities::LightType::Area => {
+                // The rect carries the stable scene-record index; the
+                // forward evaluator uses its authored area profile and pool.
+                let Some(transform) =
+                    authored_area_light_transform(position, light.rotation)
                 else {
                     unsupported += 1;
                     continue;
                 };
-                let spot_cosines = (light.kind == entities::LightType::Spot)
-                    .then(|| authored_light_cosines(light.angular_cutoff, light.angular_falloff));
-                let cull = (light.kind != entities::LightType::Parallel).then(|| {
-                    let clip_to_world = local_light_clip_to_world(
-                        position,
-                        light.rotation,
-                        light.kind,
+                commands.spawn((
+                    RectLight {
+                        source_index: Some(light_index as u32),
+                        color,
+                        intensity,
                         range,
-                        spot_cosines.map(|(cutoff, _)| cutoff),
-                    );
-                    let projection_bounds = clip_to_world.and_then(light_projection_bounds);
-                    LocalLightCull {
-                        range,
-                        kind: light.kind,
-                        culling: light.culling,
-                        definition_name_hash: light.definition_name_hash,
-                        linear_color: preset.color,
-                        // +0x28 actor origin plus +0x4c preset offset. Area
-                        // proxies share this source, not their Bevy positions.
-                        initial_sphere: Some([
-                            light.position[0] + preset.center_offset[0],
-                            light.position[1] + preset.center_offset[1],
-                            light.position[2] + preset.center_offset[2],
-                            range,
-                        ]),
-                        projection_bounds,
-                        proximity_bounds: light_proximity_from_cached_bounds(
-                            light.max_visible_range,
-                            projection_bounds,
-                        ),
-                        clip_to_world,
-                    }
-                });
-                // tlf/cull_lights excludes LIGHT_SCATTER_ONLY from surface
-                // lists. Keep the source for fog admission and volumetric
-                // shadows, without adding a host surface-light component.
-                if light.scatter_only && light.kind != entities::LightType::Parallel {
-                    commands.spawn((
-                        Transform::from_translation(position),
-                        Visibility::Inherited,
-                        cull.expect("local scattering light cull data"),
-                        local_shadow_updates::LocalLightSource::Placed(light_index),
-                    ));
-                    spawned += 1;
+                        width: rect_size[0],
+                        height: rect_size[1],
+                    },
+                    transform,
+                    cull.expect("local light cull data"),
+                    local_shadow_updates::LocalLightSource::Placed(light_index),
+                ));
+                spawned += 1;
+            }
+            entities::LightType::Parallel => {
+                let (parallel_color, direction) =
+                    parallel_light_inputs(light, scene.environment_lighting, preset.color);
+                let sun_color = Color::linear_rgb(
+                    parallel_color[0],
+                    parallel_color[1],
+                    parallel_color[2],
+                );
+                let up = game_to_view(light.rotation[1]).normalize_or_zero();
+                if direction == Vec3::ZERO
+                    || up == Vec3::ZERO
+                    || up.cross(direction).length_squared() < 0.0001
+                {
+                    unsupported += 1;
                     continue;
                 }
-                match light.kind {
-                    entities::LightType::Point => {
-                        commands.spawn((
-                            PointLight {
-                                color,
-                                intensity,
-                                decay: light.decay,
-                                specular_attenuation: light.specular_attenuation,
-                                falloff_start,
-                                range,
-                                shadow_maps_enabled: false,
-                                shadow_map_near_z: light
-                                    .shadow_near_plane
-                                    .unwrap_or(PointLight::DEFAULT_SHADOW_MAP_NEAR_Z),
-                                ..default()
-                            },
-                            Transform::from_translation(position),
-                            cull.expect("local light cull data"),
-                            local_shadow_updates::LocalLightSource::Placed(light_index),
-                        ));
-                        spawned += 1;
-                    }
-                    entities::LightType::HalfPoint => {
-                        // The original renderer keeps these omnidirectional for
-                        // shadowing, then applies a one-sided angular ramp in the
-                        // shared point-light shader. Its signed reciprocal is
-                        // carried through the vendored Bevy point-light shader.
-                        let direction = game_to_view(light.rotation[0]).normalize_or_zero();
-                        if direction == Vec3::ZERO {
-                            unsupported += 1;
-                            continue;
-                        }
-                        let angular_scale = preserved_half_point_angular_scale(
-                            light.angular_cutoff,
-                            light.angular_falloff,
-                        );
-                        commands.spawn((
-                            PointLight {
-                                color,
-                                intensity,
-                                decay: light.decay,
-                                specular_attenuation: light.specular_attenuation,
-                                falloff_start,
-                                range,
-                                half_point_data: direction.extend(angular_scale),
-                                shadow_maps_enabled: false,
-                                shadow_map_near_z: light
-                                    .shadow_near_plane
-                                    .unwrap_or(PointLight::DEFAULT_SHADOW_MAP_NEAR_Z),
-                                ..default()
-                            },
-                            Transform::from_translation(position),
-                            cull.expect("local light cull data"),
-                            local_shadow_updates::LocalLightSource::Placed(light_index),
-                        ));
-                        spawned += 1;
-                    }
-                    entities::LightType::Spot => {
-                        let direction = game_to_view(light.rotation[0]).normalize_or_zero();
-                        if direction == Vec3::ZERO {
-                            unsupported += 1;
-                            continue;
-                        }
-                        let up = game_to_view(light.rotation[1]).normalize_or_zero();
-                        if up == Vec3::ZERO || up.cross(direction).length_squared() < 0.0001 {
-                            unsupported += 1;
-                            continue;
-                        }
-                        let (cutoff_cosine, falloff_cosine) =
-                            spot_cosines.expect("spot light cosine thresholds");
-                        // The game uses m_AngularCutoff for the projection/outer cone
-                        // and m_AngularFalloff for its inner transition boundary.
-                        let outer_angle = cutoff_cosine.acos();
-                        let inner_angle = falloff_cosine.acos();
-                        // Bevy's spot-light implementation requires a sub-90°
-                        // outer cone; the authored mission cutoffs are within
-                        // that range after the game's half-angle conversion.
-                        let outer_angle =
-                            outer_angle.clamp(0.01, std::f32::consts::FRAC_PI_2 - 0.01);
-                        let inner_angle = inner_angle.min(outer_angle);
-                        commands.spawn((
-                            SpotLight {
-                                color,
-                                intensity,
-                                decay: light.decay,
-                                specular_attenuation: light.specular_attenuation,
-                                falloff_start,
-                                range,
-                                inner_angle,
-                                outer_angle,
-                                shadow_maps_enabled: false,
-                                shadow_map_near_z: light
-                                    .shadow_near_plane
-                                    .unwrap_or(SpotLight::DEFAULT_SHADOW_MAP_NEAR_Z),
-                                ..default()
-                            },
-                            Transform::from_translation(position).looking_to(direction, up),
-                            cull.expect("local light cull data"),
-                            local_shadow_updates::LocalLightSource::Placed(light_index),
-                        ));
-                        spawned += 1;
-                    }
-                    entities::LightType::Area => {
-                        // The rect carries the stable scene-record index; the
-                        // forward evaluator uses its authored area profile and pool.
-                        let Some(transform) =
-                            authored_area_light_transform(position, light.rotation)
-                        else {
-                            unsupported += 1;
-                            continue;
-                        };
-                        commands.spawn((
-                            RectLight {
-                                source_index: Some(light_index as u32),
-                                color,
-                                intensity,
-                                range,
-                                width: rect_size[0],
-                                height: rect_size[1],
-                            },
-                            transform,
-                            cull.expect("local light cull data"),
-                            local_shadow_updates::LocalLightSource::Placed(light_index),
-                        ));
-                        spawned += 1;
-                    }
-                    entities::LightType::Parallel => {
-                        let (parallel_color, direction) =
-                            parallel_light_inputs(light, scene.environment_lighting, preset.color);
-                        let sun_color = Color::linear_rgb(
-                            parallel_color[0],
-                            parallel_color[1],
-                            parallel_color[2],
-                        );
-                        let up = game_to_view(light.rotation[1]).normalize_or_zero();
-                        if direction == Vec3::ZERO
-                            || up == Vec3::ZERO
-                            || up.cross(direction).length_squared() < 0.0001
-                        {
-                            unsupported += 1;
-                            continue;
-                        }
-                        let mut cascade_shadow_config = CascadeShadowConfigBuilder::default();
-                        if let Some(maximum_distance) = scene
-                            .environment_lighting
-                            .and_then(|environment| environment.parallel_light_extend)
-                            .filter(|distance| {
-                                distance.is_finite()
-                                    && *distance > cascade_shadow_config.first_cascade_far_bound
-                            })
-                        {
-                            // Mapping env/shadow/parallellightextend to Bevy's
-                            // directional cascade extent is inferred from the
-                            // authored field name and Bevy's distance control.
-                            cascade_shadow_config.maximum_distance = maximum_distance;
-                        }
-                        commands.spawn((
-                            DirectionalLight {
-                                color: sun_color,
-                                specular_attenuation: light.specular_attenuation,
-                                // Native lighting uses normalized HDR radiance;
-                                // PostFX/Luminance/common supplies world units.
-                                illuminance: render_light::ARKANE_TO_WORLD_LUMINANCE,
-                                shadow_maps_enabled: false,
-                                ..default()
-                            },
-                            Transform::from_translation(position).looking_to(direction, up),
-                            cascade_shadow_config.build(),
-                        ));
-                        spawned += 1;
-                    }
+                let mut cascade_shadow_config = CascadeShadowConfigBuilder::default();
+                if let Some(maximum_distance) = scene
+                    .environment_lighting
+                    .and_then(|environment| environment.parallel_light_extend)
+                    .filter(|distance| {
+                        distance.is_finite()
+                            && *distance > cascade_shadow_config.first_cascade_far_bound
+                    })
+                {
+                    // Mapping env/shadow/parallellightextend to Bevy's
+                    // directional cascade extent is inferred from the
+                    // authored field name and Bevy's distance control.
+                    cascade_shadow_config.maximum_distance = maximum_distance;
                 }
+                commands.spawn((
+                    DirectionalLight {
+                        color: sun_color,
+                        specular_attenuation: light.specular_attenuation,
+                        // Native lighting uses normalized HDR radiance;
+                        // PostFX/Luminance/common supplies world units.
+                        illuminance: render_light::ARKANE_TO_WORLD_LUMINANCE,
+                        shadow_maps_enabled: false,
+                        ..default()
+                    },
+                    Transform::from_translation(position).looking_to(direction, up),
+                    cascade_shadow_config.build(),
+                ));
+                spawned += 1;
             }
         }
-        println!(
-            "Resolved authored lights spawned: {spawned}; unsupported shapes, presets, or invalid ranges: {unsupported}; native energy-shortened ranges: {energy_shortened_ranges}; scene lights {}; game-derived shadow atlas owners active",
-            if scene_lights_enabled {
-                "enabled"
-            } else {
-                "disabled"
-            }
-        );
     }
+    println!(
+        "Resolved authored lights spawned: {spawned}; unsupported shapes, presets, or invalid ranges: {unsupported}; native energy-shortened ranges: {energy_shortened_ranges}; scene lights {}; game-derived shadow atlas owners active",
+        "enabled"
+    );
     println!(
         "World bounds {:?} .. {:?}; {} camera regions; starting at {}",
         whole_world.low,
@@ -2093,9 +1839,7 @@ pub(super) fn prepare(
     let mut ocean_image_slots = Vec::new();
     let mut ocean_inline_slots = hashbrown::HashSet::new();
     let mut particle_resources = crate::rendering::particles::definition::ParticleResources::default();
-    if std::env::var("DH2_DEBUG_SEPARATE_PARTICLE_IMAGES").as_deref() != Ok("1") {
-        particle_resources.use_scene_images();
-    }
+    particle_resources.use_scene_images();
     if let (Some(catalog),Some(parameters))=(catalog,scene.environment_render_parameters.as_ref()) {
         let (water,sources)=super::water_scene::WaterScene::load_with_model_colours(catalog,parameters,&scene.area_environments,&resolver.water_materials,&resolver.water_model_colours, resident_images, images)
             .unwrap_or_else(|error|panic!("water scene preparation failed: {error}"));
@@ -2218,23 +1962,6 @@ pub(super) fn prepare(
     // The prepared meshes own their vertex and index data independently.
     scene.world.meshes = Vec::new();
     super::load_timing::mark("world geometry source released");
-    let world_lods_by_render_instance = if trace_bwm_lod {
-        render_instances
-            .iter()
-            .map(|instance| {
-                instance.source.and_then(|source| match source.surface {
-                    RenderModelSurface::World { object, .. } => scene
-                        .world
-                        .objects
-                        .get(object)
-                        .map(|world_object| world_object.lod),
-                    RenderModelSurface::Bmodel { .. } | RenderModelSurface::Bmd6 { .. } => None,
-                })
-            })
-            .collect()
-    } else {
-        Vec::new()
-    };
     let render_queue = SceneRenderQueue {
         instances: render_instances,
         active: 0,
@@ -2246,9 +1973,6 @@ pub(super) fn prepare(
         light_query_state: None,
         shadow_ordinary_query: None,
         visibility_suppression_groups,
-        trace_bwm_lod,
-        world_lods_by_render_instance,
-        last_bwm_lod_visibility_report: None,
         diffuse_image_demands: resolver.diffuse_image_paths.iter().enumerate()
             .map(|(slot, path)| super::texture_streaming::image_demand(path, resolver.cache.image_priority(slot)))
             .collect(),
@@ -2269,7 +1993,7 @@ pub(super) fn prepare(
         texture_stream_frame: 0,
         texture_viewport_pixels: 0,
         diffuse_mip_upgrades: 0,
-        preferred_mip,
+        preferred_mip: None,
     };
     let base_reader = if let (Some(catalog), Some((shared, budget))) = (&catalog_storage, shared_images) {
         let (prepared, reader) = super::texture_streaming::prepare_base_images(

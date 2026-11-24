@@ -223,12 +223,8 @@ pub struct Graph {
 }
 /// Host leases replace the declaration pointers copied by1405329c0 and used
 /// by140533460. A graph and its independent playbacks share immutable curves.
-/// The comparison control reproduces the previous deep copies at each lease.
 pub(crate) fn retain_clip(clip: &Arc<crate::assets::midnight_scene::MotionScene>) -> Arc<crate::assets::midnight_scene::MotionScene> {
-    if std::env::var("DH2_DEBUG_SEPARATE_MOTION_CLIPS").as_deref() == Ok("1") {
-        let _tag = crate::platform::allocation_tags::tag("Motion scene resources");
-        clip.duplicate()
-    } else { Arc::clone(clip) }
+    Arc::clone(clip)
 }
 
 /// The startup scene owner admits loops entered directly from LoadingEnd.

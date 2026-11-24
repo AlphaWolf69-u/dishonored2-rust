@@ -8,13 +8,9 @@ use std::collections::BTreeMap;
 
 pub(super) type Chain = Arc<[NodeProperties]>;
 
-pub(super) fn separate() -> bool {
-    static SEPARATE: OnceLock<bool> = OnceLock::new();
-    *SEPARATE.get_or_init(|| std::env::var("DH2_DEBUG_COPY_SOUND_PROPERTIES").as_deref() == Ok("1"))
-}
 fn tracing() -> bool {
     static TRACE: OnceLock<bool> = OnceLock::new();
-    *TRACE.get_or_init(|| std::env::var("DH2_DEBUG_LOAD_TIMING").as_deref() == Ok("1"))
+    *TRACE.get_or_init(|| crate::env_is!("DH2_DEBUG_LOAD_TIMING", "1"))
 }
 #[derive(Default)]
 struct Diagnostics {
@@ -50,7 +46,7 @@ pub(super) fn make(nodes: Vec<NodeProperties>) -> Chain {
     chain
 }
 pub(super) fn clone(chain: &Chain) -> Chain {
-    if separate() { make(chain.to_vec()) } else { chain.clone() }
+    chain.clone()
 }
 pub(super) fn requested(id: u32, chain: &Chain) {
     if !tracing() { return; }
@@ -87,10 +83,6 @@ pub(crate) fn capture() {
 /// Host diagnostic metadata must not outlive the session it measures.
 pub(crate) fn retire_diagnostics() {
     if !tracing() { return; }
-    // Same-binary control for observing the former shutdown retention.
-    if std::env::var("DH2_DEBUG_RETAIN_SOUND_PROPERTY_DIAGNOSTICS").as_deref() == Ok("1") {
-        return;
-    }
     let retired = DIAGNOSTICS.lock().unwrap().take();
     if let Some(retired) = retired {
         let dead = retired.allocations.iter().filter(|weak| weak.strong_count() == 0);

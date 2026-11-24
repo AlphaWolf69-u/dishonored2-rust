@@ -7,11 +7,10 @@ use crate::archive::Catalog;
 use super::PrincipalMassProperties;
 
 pub(super) fn acquire(catalog: &Catalog, path: &str) -> Result<Arc<Option<PrincipalMassProperties>>, String> {
-    let trace = std::env::var("DH2_DEBUG_LOAD_TIMING").as_deref() == Ok("1");
+    let trace = crate::env_is!("DH2_DEBUG_LOAD_TIMING", "1");
     let start = if trace { crate::loading::thread_cycles() } else { None };
     let key = path.replace('\\', "/").to_ascii_lowercase();
-    let shared = !catalog.has_overlays()
-        && std::env::var("DH2_DEBUG_SEPARATE_MASS_RESOURCES").as_deref() != Ok("1");
+    let shared = !catalog.has_overlays();
     let mut decoded = false;
     let mut load = |_| {
         crate::gameplay::physics_world::thread_policy::enter();

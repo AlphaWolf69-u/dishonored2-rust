@@ -6,66 +6,18 @@ use std::{borrow::Cow, sync::Arc};
 
 // Archive source buffers reserve an extra byte for oversized-stream detection.
 // The native lexer rules remain in entities::declaration_text (140135f70).
-static HANDOFF_MODE: std::sync::OnceLock<(bool, bool)> = std::sync::OnceLock::new();
-static HANDOFF_STATS: [std::sync::atomic::AtomicU64; 6] =
-    [const { std::sync::atomic::AtomicU64::new(0) }; 6];
 fn owned_text(bytes: Vec<u8>) -> String {
-    let (copy, trace) = *HANDOFF_MODE.get_or_init(|| (
-        std::env::var("DH2_DEBUG_COPY_CONTACT_TEXT").as_deref() == Ok("1"),
-        std::env::var("DH2_DEBUG_CONTACT_HANDOFF").as_deref() == Ok("1"),
-    ));
-    let started = trace.then(crate::loading::thread_cycles).flatten();
-    let input_len = bytes.len();
-    let input_pointer = bytes.as_ptr();
-    let text = if copy {
-        crate::entities::declaration_text(&bytes).into_owned()
-    } else {
-        // Keep the archive reader's existing one-byte spare reservation.
-        // Shrinking it moves the allocation on the measured Windows heap.
-        crate::entities::owned_declaration_text(bytes)
-    };
-    if trace {
-        let direct = !copy && text.as_ptr() == input_pointer;
-        let cycles = started.zip(crate::loading::thread_cycles())
-            .map_or(0, |(start, end)| end.saturating_sub(start));
-        for (counter, value) in HANDOFF_STATS.iter().zip([
-            1, input_len as u64, u64::from(direct),
-            u64::from(direct), text.capacity() as u64, cycles,
-        ]) { counter.fetch_add(value, std::sync::atomic::Ordering::Relaxed); }
-    }
-    text
+    // Keep the archive reader's existing one-byte spare reservation.
+    // Shrinking it moves the allocation on the measured Windows heap.
+    crate::entities::owned_declaration_text(bytes)
 }
-pub(crate) fn report_text_handoff(phase: &str) {
-    if HANDOFF_MODE.get().is_none_or(|&(_, trace)| !trace) { return; }
-    let [calls, bytes, direct, same_buffer, retained_capacity, cycles] =
-        std::array::from_fn(|index| HANDOFF_STATS[index].load(std::sync::atomic::Ordering::Relaxed));
-    eprintln!("DECLARATION_TEXT_HANDOFF phase={phase} calls={calls} source_bytes={bytes} direct={direct} same_buffer={same_buffer} retained_capacity={retained_capacity} cycles={cycles}");
-}
+/// No handoff statistics are collected any more; kept for its existing caller.
+pub(crate) fn report_text_handoff(_phase: &str) {}
 
 /// Preserve the text-only readers' UTF-8 behavior without running the
 /// signed-byte declaration lexer normalization on their archive buffers.
-pub(crate) fn adopt_utf8(bytes: Vec<u8>, owner: &str) -> String {
-    static MODE: std::sync::OnceLock<(bool, bool)> = std::sync::OnceLock::new();
-    let (copy, trace) = *MODE.get_or_init(|| (
-        std::env::var_os("DH2_DEBUG_COPY_RAW_DECLARATION_TEXT").is_some_and(|value| value == "1"),
-        std::env::var_os("DH2_DEBUG_RAW_DECLARATION_TEXT").is_some_and(|value| value == "1"),
-    ));
-    let start = trace.then(crate::loading::thread_cycles).flatten();
-    let length = bytes.len();
-    let original = bytes.as_ptr();
-    let text = if copy {
-        String::from_utf8_lossy(&bytes).into_owned()
-    } else {
-        crate::entities::decode_utf8_lossy(bytes)
-    };
-    if trace {
-        let cycles = start.zip(crate::loading::thread_cycles())
-            .map_or(0, |(a, b)| b.saturating_sub(a));
-        let adopted = length != 0 && text.as_ptr() == original;
-        eprintln!("RAW_DECLARATION_TEXT owner={owner} bytes={length} adopted={adopted} cycles={cycles} signature={}",
-            blake3::hash(text.as_bytes()));
-    }
-    text
+pub(crate) fn adopt_utf8(bytes: Vec<u8>, _owner: &str) -> String {
+    crate::entities::decode_utf8_lossy(bytes)
 }
 
 pub(crate) type TextMap = HashMap<String, String>;
@@ -94,8 +46,6 @@ struct PhysicsStats {
     bytes: usize,
     common_hits: usize,
     local_hits: usize,
-    cycle_reads: usize,
-    cycles: u64,
 }
 
 /// Temporary physics source ownership until the contact table takes the
@@ -113,9 +63,7 @@ pub(crate) struct PhysicsSeed {
 
 impl PhysicsSeed {
     pub(crate) fn new(catalog: &Catalog, language: &str) -> Self {
-        let enabled = !catalog.has_overlays()
-            && std::env::var("DH2_DEBUG_SEPARATE_PHYSICS_TEXTS").as_deref() != Ok("1")
-            && std::env::var("DH2_DEBUG_SEPARATE_CONTACT_TEXTS").as_deref() != Ok("1");
+        let enabled = !catalog.has_overlays();
         let common = if enabled {
             catalog.common_declaration_texts.lock().unwrap_or_else(|e| e.into_inner()).as_ref()
                 .filter(|entry| entry.language == language)
@@ -125,16 +73,7 @@ impl PhysicsSeed {
     }
 
     pub(crate) fn read(&mut self, catalog: &Catalog, path: &str, role: PhysicsUse) -> Result<Option<String>, String> {
-        static CPU_TRACE: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-        let trace = *CPU_TRACE.get_or_init(|| std::env::var("DH2_DEBUG_PHYSICS_CPU").as_deref() == Ok("1"));
-        let start = if trace { crate::loading::thread_cycles() } else { None };
-        let result = self.read_inner(catalog, path, role);
-        if let (Some(start), Some(end)) = (start, if trace { crate::loading::thread_cycles() } else { None }) {
-            let stats = &mut self.stats[role as usize];
-            stats.cycle_reads += 1;
-            stats.cycles = stats.cycles.saturating_add(end.saturating_sub(start));
-        }
-        result
+        self.read_inner(catalog, path, role)
     }
 
     fn read_inner(&mut self, catalog: &Catalog, path: &str, role: PhysicsUse) -> Result<Option<String>, String> {
@@ -179,14 +118,10 @@ impl PhysicsSeed {
     }
 
     fn report(&self, map: &str) {
-        if std::env::var("DH2_DEBUG_LOAD_TIMING").as_deref() != Ok("1")
-            && std::env::var("DH2_DEBUG_PHYSICS_CPU").as_deref() != Ok("1") { return; }
+        if !crate::env_is!("DH2_DEBUG_LOAD_TIMING", "1") { return; }
         for (role, stats) in ["world", "model", "machinery", "runtime"].into_iter().zip(&self.stats) {
             eprintln!("MEMORY physics text source: map={map} role={role} enabled={} requests={} reads={} decoded_bytes={} common_hits={} local_hits={}",
                 self.enabled, stats.requests, stats.reads, stats.bytes, stats.common_hits, stats.local_hits);
-            if stats.cycle_reads != 0 {
-                eprintln!("MEMORY physics text CPU: map={map} role={role} calls={} cycles={}", stats.cycle_reads, stats.cycles);
-            }
         }
         eprintln!("MEMORY physics text handoff: map={map} transfers={} remaining={} remaining_capacity_bytes={} peak_capacity_bytes={}",
             self.transfers, self.local.len(), self.cached_bytes, self.peak_cached_bytes);
@@ -195,9 +130,7 @@ impl PhysicsSeed {
 
 /// Later runtime consumers share session declarations when available.
 pub(crate) fn read_common_or_catalog(catalog: &Catalog, path: &str) -> Result<Option<String>, String> {
-    if !catalog.has_overlays()
-        && std::env::var("DH2_DEBUG_SEPARATE_PHYSICS_TEXTS").as_deref() != Ok("1")
-    {
+    if !catalog.has_overlays() {
         let owner = catalog.common_declaration_texts.lock().unwrap_or_else(|e| e.into_inner());
         if let Some(value) = owner.as_ref().and_then(|entry| entry.common.as_deref()).and_then(|texts| texts.get(path))
         {
@@ -237,7 +170,7 @@ pub(crate) fn read(
 impl Drop for DeclarationTexts {
     fn drop(&mut self) {
         if (!self.level.is_empty() || self.common.is_some())
-            && std::env::var("DH2_DEBUG_LOAD_TIMING").as_deref() == Ok("1")
+            && crate::env_is!("DH2_DEBUG_LOAD_TIMING", "1")
         {
             let bytes: usize = self
                 .level
@@ -255,7 +188,7 @@ impl DeclarationTexts {
     /// Called after world FX and audio owners stop. The separately retained
     /// common table remains available to subsequent levels.
     pub(crate) fn release_level_history(&self, catalog: &Catalog) {
-        let trace = std::env::var("DH2_DEBUG_LOAD_TIMING").as_deref() == Ok("1");
+        let trace = crate::env_is!("DH2_DEBUG_LOAD_TIMING", "1");
         let started = trace.then(crate::loading::thread_cycles).flatten();
         let mut removed = 0usize;
         let mut bytes = 0usize;
@@ -317,9 +250,6 @@ fn shared_texts(
     stats: &mut TextLoads,
     seed: &mut PhysicsSeed,
 ) -> Result<Option<Arc<TextMap>>, String> {
-    if std::env::var("DH2_DEBUG_SEPARATE_CONTACT_TEXTS").as_deref() == Ok("1") {
-        return Ok(None);
-    }
     let mut owner = catalog.common_declaration_texts.lock().unwrap_or_else(|e| e.into_inner());
     // Loose bootstrap manifests can change their membership during a session.
     if catalog.has_overlays()
@@ -346,7 +276,7 @@ fn shared_texts(
         crate::assets::map_resources::acquire_list(base, catalog, "init", language)?,
         crate::assets::map_resources::acquire_list(base, catalog, "common", language)?,
     ];
-    if std::env::var("DH2_DEBUG_LOAD_TIMING").as_deref() == Ok("1") && !catalog.has_overlays() {
+    if crate::env_is!("DH2_DEBUG_LOAD_TIMING", "1") && !catalog.has_overlays() {
         let paths = lists
             .iter()
             .flat_map(|list| list.iter())
@@ -423,30 +353,13 @@ pub(crate) fn acquire(
             level.insert(resource.path.clone(), value);
         }
     }
-    if std::env::var("DH2_DEBUG_LOAD_TIMING").as_deref() == Ok("1") {
-        let signature = if std::env::var("DH2_DEBUG_CONTACT_SIGNATURES").as_deref() == Ok("1") {
-            let mut entries: Vec<_> = level
-                .iter()
-                .chain(common.iter().flat_map(|shared| shared.iter()))
-                .collect();
-            entries.sort_unstable_by(|a, b| a.0.cmp(b.0));
-            let mut crc = flate2::Crc::new();
-            for (path, value) in entries {
-                crc.update(path.as_bytes());
-                crc.update(&[0]);
-                crc.update(value.as_bytes());
-                crc.update(&[0]);
-            }
-            Some(crc.sum())
-        } else {
-            None
-        };
+    if crate::env_is!("DH2_DEBUG_LOAD_TIMING", "1") {
         let bytes = |map: &TextMap| {
             map.iter()
                 .map(|(k, v)| k.capacity() + v.capacity())
                 .sum::<usize>()
         };
-        eprintln!("MEMORY contact text acquisition: map={map} shared={} common={} level={} common_string_capacity={} level_string_capacity={} reads={} decoded_bytes={} signature={signature:?}",
+        eprintln!("MEMORY contact text acquisition: map={map} shared={} common={} level={} common_string_capacity={} level_string_capacity={} reads={} decoded_bytes={} signature=None",
             common.is_some(), common.as_ref().map_or(0, |shared| shared.len()), level.len(),
             common.as_deref().map_or(0, bytes), bytes(&level), stats.reads, stats.bytes);
     }

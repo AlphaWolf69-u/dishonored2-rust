@@ -59,7 +59,6 @@ pub(super) struct MaterialBindings {
     pub shadow_map: Handle<Image>,
     pub vegetation_slots: Handle<ShaderBuffer>,
     pub vegetation_instances: Handle<ShaderBuffer>,
-    pub lit: bool,
 }
 
 impl MaterialBindings {
@@ -80,7 +79,6 @@ impl MaterialBindings {
             shadow_map: resolver.shadow_map.clone(),
             vegetation_slots: resolver.vegetation.slots.clone(),
             vegetation_instances: resolver.vegetation.instances.clone(),
-            lit: resolver.lit,
         }
     }
 }
@@ -389,7 +387,6 @@ impl MaterialWork {
             blended: 0,
             probe_samples: 0,
             probe_sample_misses: 0,
-            lit: bindings.lit,
         };
         let mut equipment = Vec::new();
         let mut equipment_commands = self.equipment_reservations.take()

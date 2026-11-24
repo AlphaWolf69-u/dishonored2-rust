@@ -12,8 +12,6 @@ struct Key { path: String, surface: usize, flipped: bool, vegetation: bool }
 pub(super) struct CachedMesh {
     pub handle: Handle<Mesh>,
     pub vegetation: Option<Result<usize, String>>,
-    // Only the opt-in mesh-content observer needs a CPU copy after upload.
-    debug_mesh: Option<Mesh>,
 }
 #[derive(Default)]
 struct State {
@@ -59,9 +57,7 @@ pub(super) struct Prepared {
     shared: Shared,
     catalog: Option<u64>,
     enabled: bool,
-    reuse: bool,
     trace: bool,
-    debug_meshes: bool,
     used: HashMap<Key, Arc<CachedMesh>>,
     fresh: usize,
     reused: usize,
@@ -70,15 +66,12 @@ pub(super) struct Prepared {
 impl Prepared {
     pub fn new(shared: Shared) -> Self {
         Self { shared, catalog: None, enabled: false,
-            reuse: std::env::var_os("DH2_DEBUG_SEPARATE_COMMON_MESHES").is_none_or(|v| v != "1"),
             trace: std::env::var_os("DH2_DEBUG_LOAD_TIMING").is_some_and(|v| v == "1"),
-            debug_meshes: std::env::var_os("DH2_DEBUG_MODEL_MESH_PREPARATION").is_some_and(|v| v == "1"),
             used: HashMap::new(), fresh: 0, reused: 0, cycles: 0 }
     }
     pub fn begin(&mut self, catalog: Option<&crate::archive::Catalog>) {
         self.catalog = catalog.map(|catalog| catalog.identity());
-        self.enabled = catalog.is_some_and(|catalog| !catalog.has_overlays())
-            && std::env::var_os("DH2_DEBUG_REPEAT_MODEL_MESH_PREPARATION").is_none_or(|v| v != "1");
+        self.enabled = catalog.is_some_and(|catalog| !catalog.has_overlays());
     }
     pub fn enabled(&self) -> bool { self.enabled }
     pub fn acquire(&mut self, path: &str, surface: usize, flipped: bool, vegetation: bool,
@@ -86,16 +79,14 @@ impl Prepared {
         initialize: impl FnOnce(&mut Mesh)) -> Arc<CachedMesh> {
         let key = Key { path: path.to_owned(), surface, flipped, vegetation };
         if let Some(mesh) = self.used.get(&key) { return mesh.clone(); }
-        if self.reuse {
-            let shared = self.shared.0.lock().unwrap_or_else(|error| error.into_inner());
-            let existing = (shared.catalog == self.catalog)
-                .then(|| shared.meshes.get(&key).cloned()).flatten();
-            drop(shared);
-            if let Some(mesh) = existing {
-                self.reused += 1;
-                self.used.insert(key, mesh.clone());
-                return mesh;
-            }
+        let shared = self.shared.0.lock().unwrap_or_else(|error| error.into_inner());
+        let existing = (shared.catalog == self.catalog)
+            .then(|| shared.meshes.get(&key).cloned()).flatten();
+        drop(shared);
+        if let Some(mesh) = existing {
+            self.reused += 1;
+            self.used.insert(key, mesh.clone());
+            return mesh;
         }
         let started = self.trace.then(crate::loading::thread_cycles).flatten();
         let mut mesh = super::view_geometry::source_mesh_from_uvs(&source.positions,
@@ -104,8 +95,7 @@ impl Prepared {
         initialize(&mut mesh);
         let vegetation = vegetation.then(|| super::view_geometry::retain_vegetation_channels(
             &mut mesh, &source.positions, &source.packed_channels).map(|()| source.positions.len()));
-        let debug_mesh = self.debug_meshes.then(|| mesh.clone());
-        let mesh = Arc::new(CachedMesh { handle: meshes.add(mesh), vegetation, debug_mesh });
+        let mesh = Arc::new(CachedMesh { handle: meshes.add(mesh), vegetation });
         self.cycles += started.zip(crate::loading::thread_cycles())
             .map_or(0, |(start, end)| end.saturating_sub(start));
         self.fresh += 1;
@@ -116,20 +106,15 @@ impl Prepared {
     pub fn ids(&self) -> impl Iterator<Item = AssetId<Mesh>> + '_ {
         self.used.values().map(|mesh| mesh.handle.id())
     }
-    pub fn debug_mesh(&self, id: AssetId<Mesh>) -> Option<&Mesh> {
-        self.used.values().find(|mesh| mesh.handle.id() == id)?.debug_mesh.as_ref()
-    }
     pub fn publish(self, world: &mut World) {
         let mut shared = self.shared.0.lock().unwrap_or_else(|error| error.into_inner());
         // A cancelled or superseded batch never promotes its reserved handles.
         // Its ordinary asset/command batch owns them until publication or drop.
-        if self.reuse {
-            if shared.catalog != self.catalog {
-                shared.meshes.clear();
-                shared.catalog = self.catalog;
-            }
-            shared.meshes.extend(self.used);
+        if shared.catalog != self.catalog {
+            shared.meshes.clear();
+            shared.catalog = self.catalog;
         }
+        shared.meshes.extend(self.used);
         let mut ids = shared.meshes.values().map(|mesh| mesh.handle.id()).collect::<Vec<_>>();
         ids.sort_unstable();
         ids.dedup();
@@ -137,8 +122,8 @@ impl Prepared {
             world.insert_resource(MeshIds(Arc::new(ids)));
         }
         if self.trace {
-            eprintln!("COMMON_MODEL_MESHES catalog={:?} reuse={} fresh={} reused={} resident={} cycles={}",
-                self.catalog, self.reuse, self.fresh, self.reused, shared.meshes.len(), self.cycles);
+            eprintln!("COMMON_MODEL_MESHES catalog={:?} reuse=true fresh={} reused={} resident={} cycles={}",
+                self.catalog, self.fresh, self.reused, shared.meshes.len(), self.cycles);
         }
     }
 }

@@ -8,11 +8,6 @@ use crate::assets::{
 };
 use hashbrown::HashMap;
 
-fn trace_collision_sources() -> bool {
-    static ENABLED: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    *ENABLED.get_or_init(|| std::env::var_os("DH2_DEBUG_COLLISION_SOURCES").is_some())
-}
-
 #[derive(Hash, PartialEq, Eq)]
 struct StandaloneKey { source: usize, aliases: Vec<u64>, extra: Option<(usize, Vec<u64>, [u16; 2])> }
 
@@ -245,9 +240,6 @@ impl TriggerAssets {
             }
             let count = self.shape_references.get_mut(index).ok_or("shared standalone reference count absent")?;
             *count = count.checked_add(1).ok_or("standalone shape reference count overflow")?;
-            if trace_collision_sources() {
-                eprintln!("COLLISION_SOURCE standalone_geometry slot={index} reused=true references={count}");
-            }
             return Ok(index);
         }
         self.standalone_keys.try_reserve(1).map_err(|error| format!("standalone geometry identities: {error:?}"))?;
@@ -279,9 +271,6 @@ impl TriggerAssets {
             self.shapes[index] = Some(asset);
             self.shape_references[index] = 1;
             self.standalone_keys.insert(key, index);
-            if trace_collision_sources() {
-                eprintln!("COLLISION_SOURCE standalone_geometry slot={index} reused=false references=1 identities={} capacity={}", self.standalone_keys.len(), self.standalone_keys.capacity());
-            }
             Ok(index)
         } else {
             self.shapes.try_reserve(1).map_err(|error| format!("standalone shape slot: {error}"))?;
@@ -290,9 +279,6 @@ impl TriggerAssets {
             self.shapes.push(Some(asset));
             self.shape_references.push(1);
             self.standalone_keys.insert(key, index);
-            if trace_collision_sources() {
-                eprintln!("COLLISION_SOURCE standalone_geometry slot={index} reused=false references=1 identities={} capacity={}", self.standalone_keys.len(), self.standalone_keys.capacity());
-            }
             Ok(index)
         }
     }
@@ -305,9 +291,6 @@ impl TriggerAssets {
         if count == 0 { return Err("standalone shape reference count is zero".into()); }
         if count > 1 {
             self.shape_references[index] -= 1;
-            if trace_collision_sources() {
-                eprintln!("COLLISION_SOURCE standalone_retire slot={index} references={}", count - 1);
-            }
             return Ok(());
         }
         let key = asset.standalone_key.as_ref().ok_or("standalone shape identity absent")?.clone();
@@ -317,60 +300,17 @@ impl TriggerAssets {
         self.shapes[index] = None;
         self.shape_references[index] = 0;
         self.free_shapes.push(index);
-        if trace_collision_sources() {
-            eprintln!("COLLISION_SOURCE standalone_retire slot={index} references=0 identities={}", self.standalone_keys.len());
-        }
         Ok(())
     }
 
     /// Release immutable serialized shapes after their typed query data and
     /// root mass result have been prepared. Mutable shapes keep their source.
     pub(crate) fn release_immutable_sources(&mut self) {
-        let retain = std::env::var("DH2_DEBUG_RETAIN_TRIGGER_SOURCES").as_deref() == Ok("1");
-        let trace = std::env::var("DH2_DEBUG_TRIGGER_SIGNATURES").as_deref() == Ok("1");
-        let timing = std::env::var("DH2_DEBUG_TRIGGER_SOURCE_CPU").as_deref() == Ok("1");
-        let start = if timing { crate::loading::thread_cycles() } else { None };
-        let mut released = 0usize;
-        let mut source_capacity = 0usize;
-        let mut schema_capacity = 0usize;
-        let mut mass_errors = 0usize;
-        let mut held_source_capacity = 0usize;
-        let mut held_schema_capacity = 0usize;
-        let mut crc = flate2::Crc::new();
         for shape in self.shapes.iter_mut().flatten() {
             if shape.is_mutable || shape.retain_for_admission || shape.cached_mass.is_some() { continue; }
-            if retain && !trace { continue; }
             let mass = shape.physics.shape_mass_properties(&shape.bytes, shape.root);
-            if trace {
-                mass_errors += usize::from(mass.is_err());
-                crc.update(shape.path.as_bytes());
-                crc.update(format!("{mass:?}{:?}", shape.query_shapes).as_bytes());
-                crc.update(&[0]);
-            }
-            if retain { continue; }
             shape.cached_mass = Some(mass);
-            if trace {
-                source_capacity += shape.bytes.capacity();
-                schema_capacity += physworld::source::schema_capacity(&shape.physics);
-                if std::sync::Arc::strong_count(&shape.source) > 1 {
-                    held_source_capacity += shape.bytes.capacity();
-                    held_schema_capacity += physworld::source::schema_capacity(&shape.physics);
-                }
-            }
             shape.source = physworld::source::empty_source();
-            released += 1;
-        }
-        if let (Some(start), Some(end)) = (start, if timing { crate::loading::thread_cycles() } else { None }) {
-            eprintln!("MEMORY trigger source CPU: retained={retain} shapes={released} cycles={}", end.saturating_sub(start));
-        }
-        if trace {
-            eprintln!("MEMORY trigger source retirement: retained={retain} shapes={released} source_capacity={source_capacity} schema_capacity={schema_capacity} signature={:08x} cache_field_capacity={} mass_errors={mass_errors} held_source_capacity={held_source_capacity} held_schema_capacity={held_schema_capacity} placement_slots={} shape_slots={} placement_slot_bytes={} shape_slot_bytes={} shape_reference_bytes={} free_index_bytes={}",
-                crc.sum(), self.shapes.capacity() * std::mem::size_of::<Option<Result<Option<physworld::mass::PrincipalMassProperties>, String>>>(),
-                self.placements.len(), self.shapes.len(),
-                self.placements.capacity() * std::mem::size_of::<Option<TriggerPlacement>>() + self.shape_resources.capacity() * std::mem::size_of::<Option<usize>>(),
-                self.shapes.capacity() * std::mem::size_of::<Option<TriggerShapeAsset>>(),
-                self.shape_references.capacity() * std::mem::size_of::<usize>(),
-                (self.free_shapes.capacity() + self.free_placements.capacity()) * std::mem::size_of::<usize>());
         }
     }
 
@@ -545,10 +485,6 @@ impl TriggerAssets {
         self.free_placements.push(index);
         self.shape_references[shape] -= 1;
         if retire_shape { self.shapes[shape] = None; self.free_shapes.push(shape); }
-        if std::env::var("DH2_DEBUG_TRIGGER_SIGNATURES").as_deref() == Ok("1") {
-            eprintln!("MEMORY trigger placement retired: placement={index} shape={shape} shape_retired={retire_shape} remaining={} free_placements={} free_shapes={}",
-                self.shape_references[shape], self.free_placements.len(), self.free_shapes.len());
-        }
         Ok(())
     }
 }

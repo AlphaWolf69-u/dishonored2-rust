@@ -62,15 +62,10 @@ pub(crate) fn acquire_with(catalog: &Catalog, name: &str, consumer: super::defin
     let resource = key(name);
     let mut owner = catalog.fx_resources.get_or_init(Default::default).lock()
         .map_err(|_| "FX declaration registry is poisoned")?;
-    let trace = std::env::var_os("DH2_DEBUG_FX_DECLARATIONS").is_some_and(|value| value == "1");
-    let started = trace.then(crate::loading::thread_cycles).flatten();
-    let mut decoded = false;
-    let mut extended = false;
     // The registry invokes these callbacks sequentially. Borrow one reader
     // across cold loading and warm preparation without a second source owner.
     let read = std::cell::RefCell::new(read);
     let load = |_| {
-        decoded = true;
         let mut sources = Vec::new();
         let fields = read_with(name, |path| {
             let value = (read.borrow_mut())(path)?;
@@ -84,11 +79,9 @@ pub(crate) fn acquire_with(catalog: &Catalog, name: &str, consumer: super::defin
         definition.source_paths = sources;
         Ok(std::sync::Arc::new(definition))
     };
-    let shared = !catalog.has_overlays()
-        && std::env::var_os("DH2_DEBUG_SEPARATE_FX_DECLARATIONS").is_none_or(|value| value != "1");
+    let shared = !catalog.has_overlays();
     let prepare = |definition: &std::sync::Arc<super::definition::Definition>| {
         if definition.needs(consumer) {
-            extended = true;
             let fields = read_with(name, |path| (read.borrow_mut())(path))?;
             definition.prepare(&fields, consumer, cancelled)?;
         }
@@ -101,11 +94,6 @@ pub(crate) fn acquire_with(catalog: &Catalog, name: &str, consumer: super::defin
         owner.acquire_with_sharing(&resource, 0, false, load)
     }?;
     if cancelled.is_some_and(|stop| stop()) { return Err("effect acquisition cancelled".into()); }
-    if trace {
-        let cycles = started.zip(crate::loading::thread_cycles()).map_or(0, |(a, b)| b.saturating_sub(a));
-        eprintln!("FX_DECLARATION_ACQUIRE path={resource} decoded={decoded} extended={extended} shared={shared} groups={} sources={} cycles={cycles}",
-            definition.groups.len(), definition.source_paths.len());
-    }
     Ok(definition)
 }
 /// Called with the class owner already locked, following acquisition's owner
@@ -141,9 +129,5 @@ pub(crate) fn release_marker(catalog: &Catalog, marker: u8) {
         let dependencies = source_history(&owner);
         crate::loading::retain_catalog_kind(catalog.identity(), "fx", |path|
             owner.owns_read_history(path) || dependencies.contains(path));
-        if std::env::var_os("DH2_DEBUG_FX_DECLARATIONS").is_some_and(|value| value == "1") {
-            eprintln!("FX_DECLARATION_PURGE catalog={} marker={marker} records={} live={} sources={}",
-                catalog.identity(), owner.len(), owner.live_values().count(), dependencies.len());
-        }
     }
 }

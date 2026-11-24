@@ -9,7 +9,7 @@ static MARKS: Mutex<Option<(Instant, Instant)>> = Mutex::new(None);
 pub(super) struct Span(&'static str, Option<Instant>);
 impl Span {
     pub(super) fn new(label: &'static str) -> Self {
-        Self(label, (std::env::var("DH2_DEBUG_LOAD_TIMING").as_deref() == Ok("1")).then(Instant::now))
+        Self(label, (crate::env_is!("DH2_DEBUG_LOAD_TIMING", "1")).then(Instant::now))
     }
 }
 impl Drop for Span {

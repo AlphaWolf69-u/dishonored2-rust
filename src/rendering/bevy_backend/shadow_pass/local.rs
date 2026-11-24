@@ -3,8 +3,6 @@ use super::*;
 use crate::render_shadow::AtlasAllocation;
 use crate::shadow_depth_copy::ShadowDepthCopy;
 use hashbrown::HashMap;
-#[path = "local/receiver_trace.rs"]
-mod receiver_trace;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct LocalShadowRegion {
@@ -72,7 +70,6 @@ struct LocalGpu {
     receiver_error: Option<String>,
     receiver_reported: bool,
     retained_atlas: Option<RetainedLocalAtlas>,
-    atlas_reused: u64,
 }
 
 pub(super) fn release_level(world: &mut World) {
@@ -138,7 +135,6 @@ pub(super) fn install(app: &mut App) {
     if let Some(render) = app.get_sub_app_mut(RenderApp) {
         render
             .init_resource::<LocalGpu>()
-            .init_resource::<HdrTrace>()
             .add_systems(bevy::render::ExtractSchedule,
                 crate::rendering::bevy_backend::extract_level_resource::<crate::shadow_sampling::LocalSamplingBuffer>)
             .add_systems(Render, prepare.in_set(RenderSystems::PrepareResources))
@@ -146,147 +142,8 @@ pub(super) fn install(app: &mut App) {
                 Core3d,
                 (draw, trace_material_readiness, update_capture_readiness)
                     .before(Core3dSystems::MainPass),
-            )
-            .add_systems(
-                Core3d,
-                trace_hdr
-                    .after(Core3dSystems::MainPass)
-                    .before(Core3dSystems::PostProcess),
-            )
-            .add_systems(Render, map_hdr_trace.in_set(RenderSystems::Cleanup));
-        receiver_trace::install(render);
+            );
     }
-}
-
-#[derive(Resource, Default)]
-struct HdrTrace {
-    tick: u32,
-    staging: Option<Buffer>,
-    mapped: bool,
-}
-
-fn trace_hdr(
-    mut trace: ResMut<HdrTrace>,
-    gpu: Res<LocalGpu>,
-    readiness: Res<ShadowCaptureReadiness>,
-    targets: Query<&bevy::render::view::ViewTarget>,
-    device: Res<RenderDevice>,
-    mut context: RenderContext,
-) {
-    if std::env::var_os("DH2_TRACE_HDR").is_none()
-        || trace.staging.is_some()
-        || !gpu.receiver_reported
-    {
-        return;
-    }
-    if readiness.0.load(std::sync::atomic::Ordering::Acquire) < 30 {
-        return;
-    }
-    trace.tick += 1;
-    if trace.tick < 120 {
-        return;
-    }
-    let Ok(target) = targets.single() else {
-        return;
-    };
-    if target.main_texture().sample_count() != 1 {
-        return;
-    }
-    use bevy::render::render_resource::*;
-    let shader=device.create_and_validate_shader_module(ShaderModuleDescriptor {label:Some("shadow HDR diagnostic"),source:ShaderSource::Wgsl(r#"
-        @group(0) @binding(0) var hdr:texture_2d<f32>;
-        @group(0) @binding(1) var<storage,read_write> values:array<vec4<f32>>;
-        @compute @workgroup_size(1) fn main(@builtin(global_invocation_id) i:vec3<u32>) {
-            let size=textureDimensions(hdr);let uv=(vec2<f32>(f32(i.x%3u),f32(i.x/3u))+vec2(1.0))*0.25;
-            values[i.x]=textureLoad(hdr,vec2<i32>(uv*vec2<f32>(size)),0);
-        }
-    "#.into())});
-    let pipeline = device
-        .wgpu_device()
-        .create_compute_pipeline(&RawComputePipelineDescriptor {
-            label: Some("shadow HDR diagnostic"),
-            layout: None,
-            module: &shader,
-            entry_point: Some("main"),
-            compilation_options: Default::default(),
-            cache: None,
-        });
-    let output = device.create_buffer(&BufferDescriptor {
-        label: None,
-        size: 144,
-        usage: BufferUsages::STORAGE | BufferUsages::COPY_SRC,
-        mapped_at_creation: false,
-    });
-    let staging = device.create_buffer(&BufferDescriptor {
-        label: None,
-        size: 144,
-        usage: BufferUsages::COPY_DST | BufferUsages::MAP_READ,
-        mapped_at_creation: false,
-    });
-    let group = device
-        .wgpu_device()
-        .create_bind_group(&BindGroupDescriptor {
-            label: None,
-            layout: &pipeline.get_bind_group_layout(0),
-            entries: &[
-                BindGroupEntry {
-                    binding: 0,
-                    resource: BindingResource::TextureView(target.main_texture_view()),
-                },
-                BindGroupEntry {
-                    binding: 1,
-                    resource: output.as_entire_binding(),
-                },
-            ],
-        });
-    let encoder = context.command_encoder();
-    {
-        let mut pass = encoder.begin_compute_pass(&ComputePassDescriptor::default());
-        pass.set_pipeline(&pipeline);
-        pass.set_bind_group(0, &group, &[]);
-        pass.dispatch_workgroups(9, 1, 1);
-    }
-    encoder.copy_buffer_to_buffer(&output, 0, &staging, 0, 144);
-    trace.staging = Some(staging);
-}
-
-fn map_hdr_trace(mut trace: ResMut<HdrTrace>) {
-    if trace.mapped {
-        return;
-    }
-    let Some(staging) = trace.staging.clone() else {
-        return;
-    };
-    trace.mapped = true;
-    let callback = staging.clone();
-    staging.slice(..).map_async(
-        bevy::render::render_resource::MapMode::Read,
-        move |result| {
-            if let Err(error) = result {
-                eprintln!("HDR diagnostic mapping failed: {error}");
-                return;
-            }
-            let mapped = callback.slice(..).get_mapped_range();
-            let mut text = String::new();
-            for (i, pixel) in mapped.chunks_exact(16).enumerate() {
-                let rgba: [f32; 4] = std::array::from_fn(|c| {
-                    f32::from_le_bytes(pixel[c * 4..c * 4 + 4].try_into().unwrap())
-                });
-                text.push_str(&format!(
-                    "{i}: {rgba:?} bits={:08x?}\n",
-                    rgba.map(f32::to_bits)
-                ));
-            }
-            eprintln!("HDR before tonemapping:\n{text}");
-            if let Some(path) = std::env::var_os("DH2_TRACE_HDR") {
-                if let Err(error) = std::fs::write(path, &text) {
-                    eprintln!("HDR diagnostic write failed: {error}");
-                }
-            }
-            drop(mapped);
-            callback.unmap();
-        },
-    );
 }
 
 fn trace_material_readiness(
@@ -295,7 +152,7 @@ fn trace_material_readiness(
     depth_keys: Option<Res<bevy::pbr::DepthPrepassMaterialKeys>>,
     mut tick: Local<u32>,
 ) {
-    if std::env::var_os("DH2_TRACE_MATERIAL_READINESS").is_none() {
+    if !crate::env_present!("DH2_TRACE_MATERIAL_READINESS") {
         return;
     }
     *tick += 1;
@@ -498,11 +355,8 @@ fn draw(
     ) else {
         return;
     };
-    let idle_atlas = (std::env::var("DH2_REUSE_LOCAL_SHADOW_ATLAS").as_deref() != Ok("0"))
-        .then(|| {
-            RetainedLocalAtlas::idle(frame, atlas.texture.id(), cache.texture.id(), &gpu.valid)
-        })
-        .flatten();
+    let idle_atlas =
+        RetainedLocalAtlas::idle(frame, atlas.texture.id(), cache.texture.id(), &gpu.valid);
     let reuse_atlas = idle_atlas.is_some() && gpu.retained_atlas.as_ref() == idle_atlas.as_ref();
     // Invalidate before recording: even a partially recorded failed submission
     // can touch the atlas. Only a fully successful frame may establish reuse.
@@ -513,16 +367,11 @@ fn draw(
         copy,
         valid,
         retained_atlas,
-        atlas_reused,
         ..
     } = &mut *gpu;
     let (atlas, cache) = arrays.as_ref().unwrap();
     let copy = &copy.as_ref().unwrap().1;
     let result = if reuse_atlas {
-        *atlas_reused += 1;
-        if *atlas_reused % 300 == 1 && std::env::var_os("DH2_TRACE_LOCAL_ATLAS_REUSE").is_some() {
-            eprintln!("LOCAL_ATLAS_REUSE idle_frames={}", *atlas_reused);
-        }
         Ok(())
     } else {
         let diagnostics = context.diagnostic_recorder();
@@ -636,7 +485,7 @@ fn draw(
         let capacity = sampling.light_capacity as usize;
         let mut words =
             vec![0; crate::shadow_sampling::local_sampling_word_count(sampling.light_capacity)];
-        words[0] = u32::from(std::env::var_os("DH2_DISABLE_LOCAL_RECEIVER").is_none());
+        words[0] = 1;
         words[1] = sampling.light_capacity;
         words[2] = receiver.shadows.len() as u32;
         words[4..6].copy_from_slice(
@@ -680,12 +529,6 @@ fn draw(
             .iter()
             .flat_map(|v| v.to_le_bytes())
             .collect::<Vec<_>>();
-        if !gpu.receiver_reported {
-            if let Some(path) = std::env::var_os("DH2_CAPTURE_LOCAL_RECEIVER") {
-                std::fs::write(path, &bytes)
-                    .map_err(|e| format!("local receiver capture: {e}"))?;
-            }
-        }
         if buffer.buffer.size() < bytes.len() as u64 {
             return Err(
                 "local receiver GPU buffer is smaller than the published schema".into(),

@@ -617,14 +617,14 @@ impl ShadowSceneGpu {
         let before = self.targets.len();
         self.targets.retain(|id, _| images.get(*id).is_some());
         if before != self.targets.len()
-            && std::env::var("DH2_DEBUG_LOAD_TIMING").as_deref() == Ok("1") {
+            && crate::env_is!("DH2_DEBUG_LOAD_TIMING", "1") {
             eprintln!("MEMORY shadow target retirement: released={} retained={}",
                 before - self.targets.len(), self.targets.len());
         }
     }
 
     fn release_level(&mut self) {
-        if std::env::var("DH2_DEBUG_LOAD_TIMING").as_deref() == Ok("1") {
+        if crate::env_is!("DH2_DEBUG_LOAD_TIMING", "1") {
             eprintln!("LOAD shadow world release: targets={} pipelines_retained={}", self.targets.len(), self.pipelines.len());
         }
         self.last_revision = None;
@@ -832,7 +832,6 @@ fn upload_shadow_uniform_ring(
     // World shader indexing is CB.offset + instance_index. Moving that exact
     // integer offset into first_instance leaves every shader read unchanged
     // and lets packets with the same view/UV data share a constant record.
-    let compact_world = { static FLAG: std::sync::OnceLock<bool> = std::sync::OnceLock::new(); *FLAG.get_or_init(|| std::env::var("DH2_COMPACT_SHADOW_UNIFORMS").as_deref() != Ok("0")) };
     gpu.uniform_bytes.clear();
     gpu.uniform_records.clear();
     gpu.uniform_records.reserve(draw_count);
@@ -841,7 +840,6 @@ fn upload_shadow_uniform_ring(
         let record = pack_shadow_uniform(
             instance,
             stride as usize,
-            compact_world,
             &mut gpu.uniform_bytes,
             &mut world_slots,
         );
@@ -884,7 +882,6 @@ struct ShadowUniformRecord {
 fn pack_shadow_uniform(
     instance: &ShadowInstance,
     stride: usize,
-    compact_world: bool,
     bytes: &mut Vec<u8>,
     world_slots: &mut HashMap<[u8; WORLD_SHADOW_INSTANCE_BYTES], usize>,
 ) -> ShadowUniformRecord {
@@ -894,13 +891,12 @@ fn pack_shadow_uniform(
         bytes[slot * stride..slot * stride + constants.len()].copy_from_slice(constants);
         slot
     };
-    let normalize = compact_world
-        && matches!(
-            instance.program,
-            ShadowProgram::WorldOpaque
-                | ShadowProgram::WorldAlphaTested
-                | ShadowProgram::WorldVistaAlpha
-        );
+    let normalize = matches!(
+        instance.program,
+        ShadowProgram::WorldOpaque
+            | ShadowProgram::WorldAlphaTested
+            | ShadowProgram::WorldVistaAlpha
+    );
     if let (
         true,
         ShadowInstanceConstants::World {
@@ -991,24 +987,6 @@ fn render_shadow_scene(
             return;
         }
     };
-    if std::env::var_os("DH2_TRACE_SHADOW_SUBMISSION").is_some()
-        && gpu.last_revision != Some(frame.revision)
-    {
-        eprintln!(
-            "Shadow GPU revision={} layers={} draws={} pipelines={} target_ready={}",
-            frame.revision,
-            layers.len(),
-            layers
-                .iter()
-                .map(|layer| layer.instances.len())
-                .sum::<usize>(),
-            gpu.pipelines.len(),
-            gpu.targets.contains_key(&target_image.id())
-        );
-        if let Some(target) = gpu.targets.get(&target_image.id()) {
-            eprintln!("Shadow valid layers: {:?}", target.layer_valid);
-        }
-    }
     if gpu.last_revision == Some(frame.revision) && gpu.targets.contains_key(&target_image.id()) {
         return;
     }
@@ -1138,60 +1116,28 @@ fn render_shadow_scene(
     let counted = (super::shadow_pipeline::DRAWS.load(std::sync::atomic::Ordering::Relaxed),
         super::shadow_pipeline::TRIANGLES.load(std::sync::atomic::Ordering::Relaxed));
     let mut complete = true;
-    if { static FLAG: std::sync::OnceLock<bool> = std::sync::OnceLock::new(); *FLAG.get_or_init(|| std::env::var("DH2_PARALLEL_SHADOW_ENCODING").as_deref() != Ok("0")) } {
-        let encoded = directional::record_layers(
-            &device,
-            target,
-            first_layer as usize,
-            layers,
-            &records,
-            pipelines,
-            receiver,
-        );
-        for (layer_index, result) in encoded {
-            match result {
-                Ok((publication, encoder)) => {
-                    if let Some(encoder) = encoder {
-                        context.add_command_encoder(encoder);
-                    }
-                    complete &= publication.complete;
-                    publication.publish(target, first_layer as usize + layer_index, layer_index);
+    let encoded = directional::record_layers(
+        &device,
+        target,
+        first_layer as usize,
+        layers,
+        &records,
+        pipelines,
+        receiver,
+    );
+    for (layer_index, result) in encoded {
+        match result {
+            Ok((publication, encoder)) => {
+                if let Some(encoder) = encoder {
+                    context.add_command_encoder(encoder);
                 }
-                Err(error) => {
-                    bevy::log::error!("parallel directional submission failed: {error}");
-                    span.end(context.command_encoder());
-                    return;
-                }
+                complete &= publication.complete;
+                publication.publish(target, first_layer as usize + layer_index, layer_index);
             }
-        }
-    } else {
-        for (layer_index, layer) in layers.iter().enumerate() {
-            let physical = first_layer as usize + layer_index;
-            const LAYER_SPANS: [&str; 5] = ["directional_layer_0", "directional_layer_1",
-                "directional_layer_2", "directional_layer_3", "directional_layer_4"];
-            let layer_span = diagnostics.time_span(context.command_encoder(), LAYER_SPANS[layer_index.min(4)]);
-            let encoded = directional::encode_layer(
-                context.command_encoder(),
-                target,
-                physical,
-                layer_index,
-                layer,
-                &records,
-                pipelines,
-                receiver,
-                diagnostics,
-            );
-            layer_span.end(context.command_encoder());
-            match encoded {
-                Ok(publication) => {
-                    complete &= publication.complete;
-                    publication.publish(target, physical, layer_index);
-                }
-                Err(error) => {
-                    bevy::log::error!("directional cache/draw submission failed: {error}");
-                    span.end(context.command_encoder());
-                    return;
-                }
+            Err(error) => {
+                bevy::log::error!("parallel directional submission failed: {error}");
+                span.end(context.command_encoder());
+                return;
             }
         }
     }
@@ -1307,19 +1253,12 @@ fn prepare_shadow_records(
     if let Some(shared) = shared_layers {
         assert!(std::ptr::eq(shared.as_slice(), layers));
     }
-    let enabled = shared_layers.is_some()
-        && { static FLAG: std::sync::OnceLock<bool> = std::sync::OnceLock::new(); *FLAG.get_or_init(|| std::env::var("DH2_CACHE_PREPARED_SHADOWS").as_deref() != Ok("0")) };
-    let verify = { static FLAG: std::sync::OnceLock<bool> = std::sync::OnceLock::new(); *FLAG.get_or_init(|| std::env::var("DH2_VERIFY_PREPARED_SHADOWS").as_deref() == Ok("1")) };
+    let enabled = shared_layers.is_some();
     let geometry_epoch = (allocator.last_changed().get(), meshes.last_changed().get());
     let resource_epoch = (images.last_changed().get(), buffers.last_changed().get());
     // A moving camera changes the uniforms every frame, so a record cache
     // built then misses on the next frame; build it once they repeat.
-    // DH2_SHADOW_CACHE_EVERY_FRAME=1 builds it every frame (measurement).
-    static EVERY_FRAME: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    let uniforms_repeat = gpu.previous_uniform_records == gpu.uniform_records
-        || *EVERY_FRAME.get_or_init(|| {
-            std::env::var("DH2_SHADOW_CACHE_EVERY_FRAME").as_deref() == Ok("1")
-        });
+    let uniforms_repeat = gpu.previous_uniform_records == gpu.uniform_records;
     gpu.previous_uniform_records.clone_from(&gpu.uniform_records);
     let uniforms = &gpu.uniform_records;
     let cached = if enabled {
@@ -1360,21 +1299,16 @@ fn prepare_shadow_records(
             );
         }
     }
-    if !verify {
-        if let Some(cached) = cached {
-            return Some(cached);
-        }
+    if let Some(cached) = cached {
+        return Some(cached);
     }
     // A missed snapshot is no longer used for drawing. Recover its allocation
     // only when this owner has the final Arc; retained readers keep their copy.
-    let recycled = if cached.is_none() {
-        gpu.prepared_records
-            .take()
-            .and_then(|cache| Arc::try_unwrap(cache.records).ok())
-            .unwrap_or_default()
-    } else {
-        Vec::new()
-    };
+    let recycled = gpu
+        .prepared_records
+        .take()
+        .and_then(|cache| Arc::try_unwrap(cache.records).ok())
+        .unwrap_or_default();
     let reused_allocation = recycled.capacity() != 0;
     let ring_id = uniform_buffer.id();
     let fresh = prepare_shadow_records_fresh(
@@ -1397,10 +1331,6 @@ fn prepare_shadow_records(
     };
     if reused_allocation {
         gpu.prepared_recycles += 1;
-    }
-    if let Some(cached) = cached {
-        prepared_cache::verify_records(&cached, &fresh);
-        return Some(cached);
     }
     let fresh = Arc::new(fresh);
     if enabled && !uniforms_repeat {
@@ -1445,10 +1375,7 @@ fn prepare_shadow_records_fresh(
         pipeline.begin_material_frame();
     }
     let mut allocations = std::mem::take(&mut gpu.mesh_allocations);
-    let cache_meshes = { static FLAG: std::sync::OnceLock<bool> = std::sync::OnceLock::new(); *FLAG.get_or_init(|| std::env::var("DH2_CACHE_SHADOW_MESH_ALLOCATIONS").as_deref() != Ok("0")) };
-    allocations.begin_frame(allocator, cache_meshes);
-    let mut timings = { static FLAG: std::sync::OnceLock<bool> = std::sync::OnceLock::new(); *FLAG.get_or_init(|| (std::env::var("DH2_PROFILE_SHADOW_RECORDS").as_deref() == Ok("1"))) }
-        .then(|| ([0u128; 3], HashMap::<ShadowProgram, usize>::new()));
+    allocations.begin_frame(allocator);
     let result = prepare_shadow_records_with_bindings(
         layers,
         depth_32_bits,
@@ -1464,7 +1391,6 @@ fn prepare_shadow_records_fresh(
         &mut previous,
         &mut current,
         &mut allocations,
-        timings.as_mut(),
         recycled,
     );
     gpu.resource_bindings = current;
@@ -1481,28 +1407,7 @@ fn prepare_shadow_records_fresh(
             gpu.uniform_capacity as u64 * gpu.uniform_stride);
     }
     allocations.finish_frame(result.is_some());
-    if { static FLAG: std::sync::OnceLock<bool> = std::sync::OnceLock::new(); *FLAG.get_or_init(|| std::env::var("DH2_TRACE_SHADOW_MESH_ALLOCATIONS").as_deref() == Ok("1")) }
-        && gpu
-            .last_revision
-            .is_some_and(|revision| revision % 300 == 0)
-    {
-        eprintln!(
-            "Shadow mesh allocation cache: hits={} misses={}",
-            allocations.hits, allocations.misses
-        );
-    }
     gpu.mesh_allocations = allocations;
-    if gpu
-        .last_revision
-        .is_some_and(|revision| revision % 300 == 0)
-    {
-        if let Some((times, counts)) = timings {
-            eprintln!(
-                "Shadow record preparation metadata/resources/packet ms={:?}; programs={counts:?}",
-                times.map(|ns| ns as f64 / 1e6)
-            );
-        }
-    }
     result
 }
 
@@ -1548,7 +1453,6 @@ fn prepare_shadow_records_with_bindings(
     previous: &mut HashMap<ShadowResourceKey, BindGroup>,
     resource_bindings: &mut HashMap<ShadowResourceKey, BindGroup>,
     mesh_allocations: &mut mesh_allocations::MeshAllocationCache,
-    mut timings: Option<&mut ([u128; 3], HashMap<ShadowProgram, usize>)>,
     mut records: Vec<PreparedShadowRecord>,
 ) -> Option<Vec<PreparedShadowRecord>> {
     let count: usize = layers.iter().map(|layer| layer.instances.len()).sum();
@@ -1590,10 +1494,6 @@ fn prepare_shadow_records_with_bindings(
             bevy::log::error!("shadow constant ring offset exceeds dynamic binding range");
             return None;
         }
-        let mut started = timings.as_ref().map(|_| std::time::Instant::now());
-        if let Some((_, counts)) = timings.as_deref_mut() {
-            *counts.entry(instance.program).or_default() += 1;
-        }
         let mesh_id = instance.mesh.id();
         let allocation = match mesh_allocations.get(mesh_id, allocator, meshes) {
             Ok(allocation) => allocation,
@@ -1628,10 +1528,6 @@ fn prepare_shadow_records_with_bindings(
                 }
             },
         };
-        if let Some((times, _)) = timings.as_deref_mut() {
-            times[0] += started.unwrap().elapsed().as_nanos();
-            started = Some(std::time::Instant::now());
-        }
         let alpha_sampler = instance.alpha_material.as_ref().map(|_| {
             if matches!(
                 instance.program,
@@ -1783,13 +1679,6 @@ fn prepare_shadow_records_with_bindings(
         } = &instance.per_instance_cb
         {
             let Some((ids, transforms)) = world_buffers(visible_indices.id(), matrices.id()) else {
-                if std::env::var_os("DH2_TRACE_SHADOW_SUBMISSION").is_some() {
-                    eprintln!(
-                        "Shadow pending IDs={:?} matrices={:?}",
-                        visible_indices.id(),
-                        matrices.id()
-                    );
-                }
                 return None;
             }; // Retry after PrepareAssets; never drop world casters.
             let offset = u32::from_le_bytes(constants[64..68].try_into().unwrap()) as u64;
@@ -1871,10 +1760,6 @@ fn prepare_shadow_records_with_bindings(
         } else {
             None
         };
-        if let Some((times, _)) = timings.as_deref_mut() {
-            times[1] += started.unwrap().elapsed().as_nanos();
-            started = Some(std::time::Instant::now());
-        }
         if let Err(error) = ensure_uniform_binding(cached, &uniform_buffer, &device) {
             bevy::log::error!("shadow uniform binding unavailable: {error}");
             return None;
@@ -1893,9 +1778,6 @@ fn prepare_shadow_records_with_bindings(
             records[slot] = record;
         } else {
             records.push(record);
-        }
-        if let Some((times, _)) = timings.as_deref_mut() {
-            times[2] += started.unwrap().elapsed().as_nanos();
         }
     }
 
@@ -2301,14 +2183,6 @@ fn ensure_pipeline(
     if let Some(id) = gpu.pipelines.id(&key) {
         return Ok(id);
     }
-    if std::env::var_os("DH2_TRACE_SHADOW_SUBMISSION").is_some() {
-        eprintln!(
-            "Shadow GPU creating pipeline {} {:?} {:?}",
-            gpu.pipelines.len(),
-            key.program,
-            key.draw_state
-        );
-    }
     let position = caster_position(key.program);
     let mut attributes = vec![position.at_shader_location(0)];
     if let Some(uv_set) = key.alpha_uv {
@@ -2400,12 +2274,6 @@ fn ensure_pipeline(
             alpha_materials: HashMap::new(),
         },
     );
-    if std::env::var_os("DH2_TRACE_SHADOW_SUBMISSION").is_some() {
-        eprintln!(
-            "Shadow GPU prepared {} pipelines",
-            gpu.pipelines.len()
-        );
-    }
     Ok(id)
 }
 

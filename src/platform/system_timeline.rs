@@ -21,7 +21,7 @@ use std::{
 
 pub fn enabled() -> bool {
     static ENABLED: OnceLock<bool> = OnceLock::new();
-    *ENABLED.get_or_init(|| std::env::var("DH2_DEBUG_SYSTEM_TIMELINE").as_deref() == Ok("1"))
+    *ENABLED.get_or_init(|| crate::env_is!("DH2_DEBUG_SYSTEM_TIMELINE", "1"))
 }
 
 /// The main-world frame schedules that are timed, in frame order.

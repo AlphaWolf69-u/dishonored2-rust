@@ -109,7 +109,6 @@ struct FlashCommonGpu {
     textures: textures::UiTextures,
     stage_submissions: u64,
     stage_uploads: u64,
-    stage_temporary_allocations: u64,
 }
 
 /// Mutable buffers and mask/canvas attachments belong to one movie. Sharing
@@ -128,9 +127,8 @@ struct MovieGpu {
 impl Drop for FlashCommonGpu {
     fn drop(&mut self) {
         if self.textures.tracing() {
-            eprintln!("MEMORY UI stage uploads: submissions={} uploads={} upload_bytes={} temporary_allocations={}",
-                self.stage_submissions, self.stage_uploads, self.stage_uploads * 16,
-                self.stage_temporary_allocations);
+            eprintln!("MEMORY UI stage uploads: submissions={} uploads={} upload_bytes={}",
+                self.stage_submissions, self.stage_uploads, self.stage_uploads * 16);
         }
     }
 }
@@ -446,7 +444,7 @@ fn render_flash_ui(
             common.textures.begin_frame();
             common.textures.trim();
             common.textures.report("closed");
-            if std::env::var("DH2_DEBUG_LOAD_TIMING").as_deref() == Ok("1") {
+            if crate::env_is!("DH2_DEBUG_LOAD_TIMING", "1") {
                 println!("MEMORY UI closed: released_textures={} retained_shared={}", before-common.textures.len(),common.textures.len());
             }
         }
@@ -483,7 +481,6 @@ fn render_frame(
         }
         return false;
     }
-    let _timing = debug_timing::Scope::new(frame.list.batches.len(), frame.list.layers.len());
     let format = UI_FORMAT;
     if gpu.programs.is_none() {
         gpu.programs = Some(Programs::new(&device, format));
@@ -557,14 +554,8 @@ fn render_frame(
             TextureKey::Glyphs(id, version) => match frame.list.glyph_pages.iter().find(|p| p.id == *id && p.version == *version) {
                 Some(page) => {
                     let started = std::time::Instant::now();
-                    // Diagnostic A/B of the former RGBA expansion. Glyph
-                    // sampling and every draw remain identical in both modes.
-                    let uploaded = if std::env::var("DH2_DEBUG_GLYPH_RGBA").as_deref() == Ok("1") {
-                        let rgba = page.coverage.iter().flat_map(|&coverage| [coverage; 4]).collect::<Vec<_>>();
-                        upload(&device, &queue, page.width, page.height, &rgba)
-                    } else {
-                        let previous = (std::env::var("DH2_DEBUG_RECREATE_GLYPH_PAGES").as_deref() != Ok("1"))
-                            .then(|| gpu.textures.keys().find(|key| matches!(key, TextureKey::Glyphs(previous_id, _) if previous_id == id)).cloned()).flatten();
+                    let uploaded = {
+                        let previous = gpu.textures.keys().find(|key| matches!(key, TextureKey::Glyphs(previous_id, _) if previous_id == id)).cloned();
                         if let Some(TextureKey::Glyphs(_, old_version)) = previous {
                             let old_key = TextureKey::Glyphs(*id, old_version);
                             let texture = gpu.textures.remove(&old_key).unwrap();
@@ -580,18 +571,18 @@ fn render_frame(
                                 TexelCopyBufferLayout { offset: u64::from(y * page.width + x), bytes_per_row: Some(page.width), rows_per_image: Some(bottom - y) },
                                 Extent3d { width: right - x, height: bottom - y, depth_or_array_layers: 1 },
                             );
-                            if std::env::var("DH2_DEBUG_LOAD_TIMING").as_deref() == Ok("1") {
+                            if crate::env_is!("DH2_DEBUG_LOAD_TIMING", "1") {
                                 println!("MEMORY glyph page update: bytes={} full_bytes={}", (right - x) * (bottom - y), page.coverage.len());
                             }
                             texture
                         } else {
-                            if std::env::var("DH2_DEBUG_LOAD_TIMING").as_deref() == Ok("1") {
+                            if crate::env_is!("DH2_DEBUG_LOAD_TIMING", "1") {
                                 println!("MEMORY glyph page create: bytes={}", page.coverage.len());
                             }
                             upload_format(&device, &queue, page.width, page.height, TextureFormat::R8Unorm, &page.coverage)
                         }
                     };
-                    if std::env::var("DH2_DEBUG_LOAD_TIMING").as_deref() == Ok("1") {
+                    if crate::env_is!("DH2_DEBUG_LOAD_TIMING", "1") {
                         println!("PERF glyph page acquisition: cpu_ms={:.3}", started.elapsed().as_secs_f64() * 1000.0);
                     }
                     uploaded
@@ -615,21 +606,16 @@ fn render_frame(
         state.stage_value = None;
     }
     let value = [frame.list.stage.0.to_bits(), frame.list.stage.1.to_bits()];
-    static COPY_STAGE: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    let copied = *COPY_STAGE.get_or_init(|| std::env::var("DH2_DEBUG_COPY_UI_STAGE").as_deref() == Ok("1"));
     if gpu.textures.tracing() { gpu.stage_submissions += 1; }
-    if copied || state.stage_value != Some(value) {
+    if state.stage_value != Some(value) {
         let words = [2.0 / frame.list.stage.0, -2.0 / frame.list.stage.1, -1.0, 1.0];
         let mut bytes = [0; 16];
         for (slot, word) in bytes.chunks_exact_mut(4).zip(words) {
             slot.copy_from_slice(&word.to_le_bytes());
         }
-        let upload: std::borrow::Cow<'_, [u8]> = if copied { std::borrow::Cow::Owned(bytes.to_vec()) }
-            else { std::borrow::Cow::Borrowed(&bytes) };
-        queue.write_buffer(state.stage.as_ref().unwrap(), 0, &upload);
+        queue.write_buffer(state.stage.as_ref().unwrap(), 0, &bytes);
         if gpu.textures.tracing() {
             gpu.stage_uploads += 1;
-            gpu.stage_temporary_allocations += u64::from(copied);
             if state.stage_value != Some(value) {
                 eprintln!("MEMORY UI stage value: size_bits={value:?} words={:?}", words.map(f32::to_bits));
             }
@@ -1061,41 +1047,5 @@ impl Draw<'_> {
         render.set_pipeline(pipeline);
         render.set_bind_group(0, &group, &[]);
         render.draw(0..6, 0..1);
-    }
-}
-
-/// Diagnostic: `DH2_DEBUG_PAUSE_TIMING=1` logs the UI pass's CPU time once a
-/// second.
-mod debug_timing {
-    use std::sync::Mutex;
-    use std::time::{Duration, Instant};
-
-    static TOTALS: Mutex<(u32, Duration, Option<Instant>, usize, usize)> = Mutex::new((0, Duration::ZERO, None, 0, 0));
-
-    pub struct Scope(Option<(Instant, usize, usize)>);
-
-    impl Scope {
-        pub fn new(batches: usize, layers: usize) -> Self {
-            static ENABLED: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-            let enabled = *ENABLED.get_or_init(||
-                std::env::var_os("DH2_DEBUG_PAUSE_TIMING").is_some_and(|v| v == "1"));
-            Scope(enabled.then(|| (Instant::now(), batches, layers)))
-        }
-    }
-
-    impl Drop for Scope {
-        fn drop(&mut self) {
-            let Some((started, batches, layers)) = self.0 else { return };
-            let mut t = TOTALS.lock().unwrap();
-            t.0 += 1;
-            t.1 += started.elapsed();
-            t.3 = batches;
-            t.4 = layers;
-            let since = *t.2.get_or_insert_with(Instant::now);
-            if since.elapsed() >= Duration::from_secs(1) {
-                bevy::log::info!("Flash UI pass: {} frames, CPU avg {:.2} ms, {} batches, {} layers", t.0, t.1.as_secs_f64() * 1000.0 / t.0 as f64, t.3, t.4);
-                *t = (0, Duration::ZERO, None, 0, 0);
-            }
-        }
     }
 }

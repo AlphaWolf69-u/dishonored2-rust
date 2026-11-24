@@ -785,19 +785,6 @@ impl PhysicsScene {
     pub(in crate::app) fn acknowledge_flash_visibility(&mut self, key: Key) -> Result<(), String> {
         let surface = self.checked_surface_mut(key)?;
         surface.shown = true;
-        static TRACE: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-        if *TRACE.get_or_init(|| std::env::var_os("DH2_DEBUG_WORLD_FLASH").is_some()) {
-            eprintln!(
-                "WORLD_FLASH_SURFACE_READY entity={:?} handle={} generation={} iggy_info={} configured={} rendered={} static={}",
-                key.entity,
-                key.handle.packed(),
-                key.generation,
-                surface.definition.iggy_info,
-                surface.configured,
-                surface.rendered,
-                surface.definition.is_static_texture
-            );
-        }
         Ok(())
     }
     ///HUD45af50/39ed10 initializes the actual subclass before Start. The

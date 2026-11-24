@@ -5,14 +5,6 @@ use crate::assets::wwise::MusicGraph;
 use crate::assets::wwise::{MusicKind, MusicFade};
 use crate::gameplay::sound::music::{branch::{self, Branch}, timing::Segment as SegmentTiming};
 
-pub(super) fn rebuild_controls() -> bool {
-    static REBUILD: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    *REBUILD.get_or_init(|| std::env::var("DH2_DEBUG_REBUILD_MUSIC_CONTROLS").as_deref() == Ok("1"))
-}
-fn trace() -> bool {
-    static TRACE: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    *TRACE.get_or_init(|| std::env::var("DH2_DEBUG_MUSIC").as_deref() == Ok("1"))
-}
 /// Music contexts enter the same transition owner as ordinary PBIs
 /// (14114d880/14114daf0 -> 1410efda0 -> 141130c50). Scheduling offsets
 /// remain sample positions; gain durations round up to 21-ms ticks.
@@ -28,30 +20,6 @@ fn context_gain(now: i64, start: i64, fade: MusicFade, outgoing: bool) -> Option
         else { super::super::fade::Envelope::fade_in(start, duration, fade.curve as u8) };
     envelope.block_value((now + shift) as u64)
 }
-pub(super) struct UpdateCosts { pub(super) root: u32, sources: usize, calls: std::sync::atomic::AtomicU64, rebuilds: std::sync::atomic::AtomicU64, cycles: std::sync::atomic::AtomicU64 }
-pub(super) struct CostSample<'a> { cost: &'a UpdateCosts, start: Option<u64>, pub(super) rebuild: bool }
-impl UpdateCosts {
-    pub(super) fn new(root: u32, sources: usize) -> Option<Self> {
-        trace().then(|| Self { root, sources, calls: 0.into(), rebuilds: 0.into(), cycles: 0.into() })
-    }
-    pub(super) fn sample(&self) -> CostSample<'_> { CostSample { cost: self, start: crate::loading::thread_cycles(), rebuild: false } }
-}
-impl Drop for CostSample<'_> {
-    fn drop(&mut self) {
-        if let Some((start, end)) = self.start.zip(crate::loading::thread_cycles()) {
-            self.cost.cycles.fetch_add(end.saturating_sub(start), Ordering::Relaxed);
-        }
-        self.cost.calls.fetch_add(1, Ordering::Relaxed);
-        self.cost.rebuilds.fetch_add(u64::from(self.rebuild), Ordering::Relaxed);
-    }
-}
-impl Drop for UpdateCosts {
-    fn drop(&mut self) {
-        eprintln!("MUSIC_CONTROL_COST root={:08x} sources={} force_rebuild={} calls={} rebuilds={} thread_cycles={}", self.root, self.sources,
-            rebuild_controls(), self.calls.load(Ordering::Relaxed), self.rebuilds.load(Ordering::Relaxed), self.cycles.load(Ordering::Relaxed));
-    }
-}
-
 pub(super) struct Prepared {
     graph: Arc<MusicGraph>,
     sources: HashMap<(u32, u32), usize>,
@@ -158,12 +126,6 @@ impl SegmentVoice {
                     // exact frame count, already prepared by the sound owner.
                 }
                 voice.runtime = Some(runtime);
-                if trace() {
-                    eprintln!("MUSIC_CLIP segment={:08x} track={:08x} source={:08x} admitted={now} start={} end={} source_offset={} source_duration={} source_rate={}",
-                        self.actor, voice.track, match &prepared.graph.actors[&voice.track].kind {
-                            MusicKind::Track { clips, .. } => clips[voice.clip].source, _ => 0 },
-                        voice.start, voice.end, voice.source_offset, voice.source_duration, sound.sample_rate.get());
-                }
             }
             if time < voice.start { continue; }
             let runtime = voice.runtime.as_mut().unwrap();
@@ -327,9 +289,6 @@ impl Playback {
             }
         }
         self.pending.push_back((destination_entry, next));
-        if trace() {
-            eprintln!("MUSIC_TRANSITION owner={owner:08x} source={source_actor:08x} destination={:08x} requested={now} sync={cut} current_seek={source_position} changed={changed}", destination.unwrap_or(0));
-        }
     }
     pub(super) fn begin(&mut self, now: u64, deadline: u64, audio: &ScheduledAudio) {
         if self.stopped { return; }
@@ -473,7 +432,6 @@ impl Prepared {
             return Err(invalid("music source requires host multichannel output conversion"));
         }
         let controls_static = sounds.iter().all(|sound| sound.spatial.is_none());
-        if trace() { eprintln!("MUSIC_DEFINITION root={:08x} actors={} sources={} static_controls={controls_static}", graph.root, graph.actors.len(), sounds.len()); }
         Ok(Definition { nodes, sounds, root, properties, channels: ChannelCount::new(2).unwrap(),
             rate: SampleRate::new(48000).unwrap(), music: Some(Self { graph, sources, controls_static }) })
     }

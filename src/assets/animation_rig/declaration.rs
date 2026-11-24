@@ -27,16 +27,6 @@ enum LodZeroMesh {
     Unresolved,
 }
 
-fn tracing() -> bool {
-    static ENABLED: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    *ENABLED.get_or_init(|| std::env::var_os("DH2_DEBUG_RIG_ACQUISITION").is_some_and(|value| value == "1"))
-}
-
-impl Drop for Declaration {
-    fn drop(&mut self) {
-        if tracing() { eprintln!("MD6_DECL_RELEASE identity={:p}", self); }
-    }
-}
 
 struct Record {
     scope: AtomicU8,
@@ -183,28 +173,20 @@ impl Lease {
             let mut value = self.record.value.lock().map_err(|_| "MD6 declaration record is poisoned")?;
             if let Some(cached) = value.value.upgrade() {
                 if value.resident.is_none() { value.resident = Some(cached.clone()); }
-                if tracing() { eprintln!("MD6_DECL_ACQUIRE path={} identity={:p} reused=1 source_bytes={} tokens={}",
-                    self.path, Arc::as_ptr(&cached), cached.source_bytes, cached.tokens.len()); }
                 return Ok(Some(cached));
             }
             if let Some(error) = &value.failure { return Err(error.to_string()); }
             if value.absent { return Ok(None); }
         }
-        let wait_started = tracing().then(std::time::Instant::now);
         let _loading = if nested { None } else {
             Some(catalog.md6_loading.lock().map_err(|_| "MD6 declaration loader is poisoned")?)
         };
-        if let Some(started) = wait_started {
-            eprintln!("MD6_DECL_LOAD_WAIT path={} nested={} wait_us={}", self.path, nested, started.elapsed().as_micros());
-        }
         ACTIVE_LOADS.with(|active| active.borrow_mut().push((catalog_id, identity)));
         let _active = ActiveLoad { catalog: catalog_id, record: identity };
         let mut value = self.record.value.lock().map_err(|_| "MD6 declaration record is poisoned")?;
         if !fresh {
             if let Some(cached) = value.value.upgrade() {
                 if value.resident.is_none() { value.resident = Some(cached.clone()); }
-                if tracing() { eprintln!("MD6_DECL_ACQUIRE path={} identity={:p} reused=1 source_bytes={} tokens={}",
-                    self.path, Arc::as_ptr(&cached), cached.source_bytes, cached.tokens.len()); }
                 return Ok(Some(cached));
             }
             if let Some(error) = &value.failure { return Err(error.to_string()); }
@@ -244,8 +226,6 @@ impl Lease {
                 value.resident = Some(parsed.clone());
                 value.absent = false;
                 value.failure = None;
-                if tracing() { eprintln!("MD6_DECL_ACQUIRE path={} identity={:p} reused=0 source_bytes={} tokens={}",
-                    self.path, Arc::as_ptr(&parsed), parsed.source_bytes, parsed.tokens.len()); }
                 Ok(Some(parsed))
             }
             Err(error) => {
@@ -324,7 +304,7 @@ fn parse(catalog: &Catalog, path: Arc<str>, source: &str, scope: LoadContext) ->
     } else {
         LodZeroMesh::Unresolved
     };
-    let source_crc = (tracing() || std::env::var("DH2_DEBUG_LOAD_TIMING").as_deref() == Ok("1")).then(|| {
+    let source_crc = crate::env_is!("DH2_DEBUG_LOAD_TIMING", "1").then(|| {
         let mut crc = flate2::Crc::new();
         crc.update(source.as_bytes());
         crc
@@ -443,7 +423,6 @@ pub(crate) fn release_marker(catalog: &Catalog, marker: PurgeMarker) {
     // an otherwise unused payload after this scope has already been swept.
     let _loading = catalog.md6_loading.lock().unwrap_or_else(|error| error.into_inner());
     let mut registry = catalog.md6_declarations.lock().unwrap_or_else(|error| error.into_inner());
-    let before = registry.records.len();
     let purge_level = matches!(marker, PurgeMarker::Level);
     // Release matching payloads together: a child declaration can retain an
     // ancestor's metadata/record. Checking parents before dropping children
@@ -476,8 +455,4 @@ pub(crate) fn release_marker(catalog: &Catalog, marker: PurgeMarker) {
     }
     let Registry { records, order } = &mut *registry;
     order.retain(|path| records.contains_key(path));
-    if tracing() {
-        eprintln!("MD6_DECL_RELEASE_MARKER catalog={} marker={} before={} retained={} capacity={} ordered_capacity={}",
-            catalog.identity(), marker as u8, before, records.len(), records.capacity(), order.capacity());
-    }
 }

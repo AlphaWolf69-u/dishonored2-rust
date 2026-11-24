@@ -34,7 +34,7 @@ impl FrameReferences<'_>{
 
 pub(crate) fn trace_lifecycle() -> bool {
     static ENABLED: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    *ENABLED.get_or_init(|| std::env::var("DH2_DEBUG_FX_LIFECYCLE").as_deref() == Ok("1"))
+    *ENABLED.get_or_init(|| crate::env_is!("DH2_DEBUG_FX_LIFECYCLE", "1"))
 }
 
 #[derive(Resource, Clone, Default, ExtractResource)]

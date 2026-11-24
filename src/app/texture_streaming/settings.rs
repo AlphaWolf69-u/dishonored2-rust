@@ -47,7 +47,7 @@ impl SettingsCache {
             priority_multiplier: console.cvars.int("r_skipAnisoTextureStreaming").unwrap_or(0) == 0,
             memory_budget_mb: if configured < 0 { self.automatic_budget.unwrap_or(256) } else { configured as u64 },
         };
-        if std::env::var("DH2_DEBUG_LOAD_TIMING").as_deref() == Ok("1") {
+        if crate::env_is!("DH2_DEBUG_LOAD_TIMING", "1") {
             eprintln!("MEMORY texture streaming settings: upload_kb={} max_texture_kb={} unload_frames={} add_all_mips={} frozen={} memory_budget_mb={} adapter_memory_bytes={:?}",
                 settings.upload_kb, settings.max_texture_kb, settings.unload_frames, settings.add_all_mips, settings.frozen,
                 settings.memory_budget_mb, self.adapter_memory.flatten());

@@ -47,7 +47,7 @@ fn acquire(
             match header_prefix(&bytes)? {
                 HeaderPrefix::Complete(header) => {
                     super::check_model_acquisition(cancelled)?;
-                    if std::env::var("DH2_DEBUG_LOAD_TIMING").as_deref() == Ok("1") {
+                    if crate::env_is!("DH2_DEBUG_LOAD_TIMING", "1") {
                         eprintln!(
                             "CLOTH_HEADER_SOURCE path={path} prefix_bytes={prefix_bytes} payload_retained=false"
                         );

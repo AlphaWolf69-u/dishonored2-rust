@@ -1,17 +1,12 @@
 //! Visibility queries.
 use super::{
-    bwm_lod_visibility_counts, game_pose_from_view_transform,
+    game_pose_from_view_transform,
     game_settings, view_distance_scale, reference_fov_from_projection, tome, view_to_game,
     Instant, MaterialHandle, MeshTag, ViewSettings,
     PlacedModelQueries, Projection, RenderSuppressionGroup, SceneRenderQueue, StreamingDiagnostics,
     TomeWorld, VisibilityElapsedTiming, DEFAULT_FAR, DEFAULT_NEAR,
 };
 use bevy::prelude::*;
-
-fn use_legacy_texture_demand_scratch() -> bool {
-    static LEGACY: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    *LEGACY.get_or_init(|| std::env::var("DH2_LEGACY_TEXTURE_DEMAND_SCRATCH").as_deref() == Ok("1"))
-}
 
 // FUN_14037d8d0 dispatches the query jobs and waits before consuming their
 // outputs. Reuse Bevy's persistent worker pool, not per-frame OS threads.
@@ -55,68 +50,7 @@ fn run_tome_jobs(
             }
         })
     };
-    let actual = dispatch(query_job_count);
-    if query_job_count != tome::DEFAULT_QUERY_JOB_COUNT
-        && std::env::var("DH2_VERIFY_TOME_QUERY_JOBS").as_deref() == Ok("1")
-    {
-        let expected = dispatch(tome::DEFAULT_QUERY_JOB_COUNT);
-        verify_tome_job_outputs(&actual, &expected);
-    }
-    actual
-}
-
-// Worker lists intentionally retain duplicates and their dispatch order.
-// Compare downstream object metrics/cell membership and the merged descriptor,
-// rather than requiring different native tile partitions to emit equal lists.
-fn verify_tome_job_outputs(actual: &[tome::RenderQueryJob], expected: &[tome::RenderQueryJob]) {
-    assert!(
-        actual.iter().chain(expected).all(|job| job.result.is_ok()),
-        "query-job comparison requires successful workers"
-    );
-    let actual = tome::merge_render_query_outputs(actual).unwrap();
-    let expected = tome::merge_render_query_outputs(expected).unwrap();
-    assert_eq!(
-        actual.is_some(),
-        expected.is_some(),
-        "query-job root membership changed"
-    );
-    let (Some(actual), Some(expected)) = (actual, expected) else {
-        return;
-    };
-    let metrics = |output: &tome::RenderQueryObjectOutput| {
-        let mut objects = std::collections::BTreeMap::<u32, Option<f32>>::new();
-        for (&index, &area) in output.indices().iter().zip(output.area_metrics()) {
-            let entry = objects.entry(index).or_insert(area);
-            if let Some(area) = area {
-                if entry.is_none_or(|previous| area > previous) {
-                    *entry = Some(area);
-                }
-            }
-        }
-        objects
-    };
-    let actual_objects = metrics(&actual);
-    let expected_objects = metrics(&expected);
-    assert!(actual_objects == expected_objects,
-        "query-job object/area mismatch: actual={} expected={} first_actual_difference={:?} first_expected_difference={:?}",
-        actual_objects.len(), expected_objects.len(),
-        actual_objects.iter().find(|(id, area)| expected_objects.get(*id) != Some(*area)),
-        expected_objects.iter().find(|(id, area)| actual_objects.get(*id) != Some(*area)));
-    let cells = |output: &tome::RenderQueryObjectOutput| {
-        output
-            .cell_indices()
-            .iter()
-            .copied()
-            .collect::<std::collections::BTreeSet<_>>()
-    };
-    assert!(
-        cells(&actual) == cells(&expected),
-        "query-job visible cell membership changed"
-    );
-    assert!(
-        actual.state == expected.state,
-        "query-job merged depth/descriptor changed"
-    );
+    dispatch(query_job_count)
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -266,13 +200,8 @@ pub(super) fn begin_tome_query(
     tome_world: Option<Res<TomeWorld>>,
     view_settings: Option<Res<ViewSettings>>,
     mut early: ResMut<EarlyTomeQuery>,
-    mut enabled: Local<Option<bool>>,
 ) {
     early.pending = None;
-    // DH2_EARLY_TOME_QUERY=0 measures the query started by stream_visible_models.
-    if !*enabled.get_or_insert_with(|| std::env::var("DH2_EARLY_TOME_QUERY").as_deref() != Ok("0")) {
-        return;
-    }
     let (Some(world), Ok((camera, transform, projection))) = (tome_world, cameras.single()) else {
         return;
     };
@@ -286,11 +215,6 @@ pub(super) fn begin_tome_query(
     };
     let key = TomeRenderQueryKey::new(&parts.input(&world.gate_states), world.query_job_count);
     if !world.is_changed() && early.cached_key.as_ref() == Some(&key) {
-        return;
-    }
-    // Job-count verification compares against a second dispatch; it runs in
-    // stream_visible_models' own query.
-    if std::env::var("DH2_VERIFY_TOME_QUERY_JOBS").as_deref() == Ok("1") {
         return;
     }
     let gate_states: std::sync::Arc<[u32]> = world.gate_states.as_slice().into();
@@ -617,55 +541,23 @@ pub(super) fn stream_visible_models(
                                 }
                                 fold_result = Some((|| -> Result<(), String> {
                             if let Some(prepared) = mapping.image_demands.as_ref() {
-                                if std::env::var("DH2_VERIFY_VISIBILITY_UPDATES").as_deref()
-                                    == Ok("1")
-                                {
-                                    prepared.verify(
-                                        mapping,
-                                        output.indices(),
-                                        output.area_metrics(),
-                                        &scene.instances,
-                                        &scene.material_images,
-                                        scene.diffuse_image_demands.len(),
-                                    );
-                                }
-                                let result = if use_legacy_texture_demand_scratch() {
-                                    prepared.submit(
-                                        output.indices(),
-                                        output.area_metrics(),
-                                        &scene.diffuse_image_demands,
-                                    )
-                                } else {
-                                    prepared.submit_with_scratch(
-                                        output.indices(),
-                                        output.area_metrics(),
-                                        &scene.diffuse_image_demands,
-                                        &mut mapping.texture_demand_scratch,
-                                    )
-                                };
+                                let result = prepared.submit_with_scratch(
+                                    output.indices(),
+                                    output.area_metrics(),
+                                    &scene.diffuse_image_demands,
+                                    &mut mapping.texture_demand_scratch,
+                                );
                                 return result.map(|_| ());
                             }
-                            if use_legacy_texture_demand_scratch() {
-                                mapping
-                                    .submit_material_texture_demands(
-                                        output.indices(),
-                                        output.area_metrics(),
-                                        &scene.instances,
-                                        &scene.diffuse_image_demands,
-                                        &scene.material_images,
-                                    )
-                                    .map(|_| ())
-                            } else {
-                                mapping
-                                    .submit_material_texture_demands_reusing_scratch(
-                                        output.indices(),
-                                        output.area_metrics(),
-                                        &scene.instances,
-                                        &scene.diffuse_image_demands,
-                                        &scene.material_images,
-                                    )
-                                    .map(|_| ())
-                            }
+                            mapping
+                                .submit_material_texture_demands_reusing_scratch(
+                                    output.indices(),
+                                    output.area_metrics(),
+                                    &scene.instances,
+                                    &scene.diffuse_image_demands,
+                                    &scene.material_images,
+                                )
+                                .map(|_| ())
                                 })());
                             });
                             placed_result = placed.into_iter().next();
@@ -700,25 +592,12 @@ pub(super) fn stream_visible_models(
                     match mapped {
                         Ok(()) => {
                             mapped_count = count_true(visible);
-                            let bwm_lod_before_suppression = scene.trace_bwm_lod.then(|| {
-                                bwm_lod_visibility_counts(
-                                    &scene.world_lods_by_render_instance,
-                                    visible,
-                                )
-                            });
                             RenderSuppressionGroup::apply_all(
                                 &scene.visibility_suppression_groups,
                                 visible,
                             );
                             suppressed =
                                 mapped_count - count_true(visible);
-                            let bwm_lod_report = bwm_lod_before_suppression.map(|before| {
-                                let after = bwm_lod_visibility_counts(
-                                    &scene.world_lods_by_render_instance,
-                                    visible,
-                                );
-                                (before, after)
-                            });
                             query_mapped = true;
                             if job_errors.is_empty() {
                                 status = "ok".to_owned();
@@ -736,19 +615,6 @@ pub(super) fn stream_visible_models(
                                 if last_tome_error.as_deref() != Some(&error) {
                                     eprintln!("Tome visibility jobs: {error}");
                                     *last_tome_error = Some(error);
-                                }
-                            }
-                            if let Some(report) = bwm_lod_report {
-                                if scene.last_bwm_lod_visibility_report.as_ref() != Some(&report) {
-                                    eprintln!(
-                                        "BWM LOD visibility changed: before_parent_suppression={:?} after_parent_suppression={:?} requested_tome={} query_cached={} camera={:?}",
-                                        report.0,
-                                        report.1,
-                                        requested,
-                                        query_cached,
-                                        game_pose_from_view_transform(transform),
-                                    );
-                                    scene.last_bwm_lod_visibility_report = Some(report);
                                 }
                             }
                         }
@@ -814,17 +680,6 @@ pub(super) fn stream_visible_models(
             .iter()
             .map(|instance| instance.visible)
             .collect();
-    }
-    let verify_updates = std::env::var("DH2_VERIFY_VISIBILITY_UPDATES").as_deref() == Ok("1");
-    if verify_updates {
-        assert!(
-            scene
-                .instances
-                .iter()
-                .zip(&updates.visible)
-                .all(|(instance, &recorded)| !instance.visible || recorded),
-            "visibility membership missed a previously visible instance"
-        );
     }
     // Most instances are neither visible now nor last frame: skip
     // 64-instance blocks where both lists are all false.
@@ -931,21 +786,6 @@ pub(super) fn stream_visible_models(
                         MeshTag(instance.probe_index),
                         GlobalTransform::from(instance.transform),
                     ));
-                    // Same immutable source and actual asset/entity IDs as
-                    // this newly published draw. Only opt-in source tracing;
-                    // settled visibility frames allocate/format nothing.
-                    static TRACE: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-                    if *TRACE.get_or_init(|| std::env::var_os("DH2_TRACE_WORLD_FX").is_some()) {
-                        let material = match &instance.material {
-                            MaterialHandle::Probe(value) => Some(("Probe", value.id().untyped())),
-                            MaterialHandle::Decal(value) => Some(("Decal", value.id().untyped())),
-                            _ => None,
-                        };
-                        if let Some((family, material)) = material {
-                            eprintln!("FX_MATERIAL_SOURCE owner=placed family={family} instance={index} entity={:?} mesh={:?} material={material:?} source={:?} probe_index={}",
-                                entity.id(), instance.mesh.id(), instance.source, instance.probe_index);
-                        }
-                    }
                     instance.entity = Some(entity.id());
                     instance.visible = true;
                     active += 1;
@@ -967,51 +807,10 @@ pub(super) fn stream_visible_models(
             }
         }
     }
-    if verify_updates {
-        assert!(
-            scene
-                .instances
-                .iter()
-                .zip(&updates.visible)
-                .all(|(instance, &recorded)| instance.visible == recorded),
-            "visibility update mirror differs from actual instance state"
-        );
-    }
-    if verify_updates {
-        if let Some(selection) = visible_instances.as_deref() {
-            let actual: Vec<_> = scene
-                .instances
-                .iter()
-                .enumerate()
-                .filter_map(|(index, instance)| instance.visible.then_some(index))
-                .collect();
-            assert_eq!(
-                selection.indices, actual,
-                "forward visible indices differ from actual instance visibility"
-            );
-        }
-    }
     updates.query_visible = query_visible;
     scene.active = active;
     if let Some(diagnostics) = diagnostics.as_deref_mut() {
         diagnostics.frame += 1;
-        if diagnostics.frame % 120 == 0
-            && !query_cached
-            && std::env::var_os("DH2_PROFILE_TOME_QUERY").is_some()
-        {
-            let mut costs = [0u128; 5];
-            for job in &query_diagnostics {
-                for (total, cost) in costs.iter_mut().zip(job.progress.cost_ns) {
-                    *total += cost;
-                }
-            }
-            if let Some(maximum) = query_diagnostics.iter().max_by_key(|job| job.elapsed_ns) {
-                eprintln!("Tome query CPU cost sum_ms={:?} max_job={} max_wall_ms={:.3} max_cost_ms={:?} cells={} object_passes={} objects={}",
-                    costs.map(|cost| cost as f64 / 1e6), maximum.job_index,
-                    maximum.elapsed_ns as f64 / 1e6, maximum.progress.cost_ns.map(|cost| cost as f64 / 1e6),
-                    maximum.progress.cells_processed, maximum.progress.object_passes, maximum.progress.accepted_objects);
-            }
-        }
         diagnostics.status = status;
         let pose = transform.map(game_pose_from_view_transform);
         let authored_id_sample =

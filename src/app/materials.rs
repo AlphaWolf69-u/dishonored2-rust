@@ -336,16 +336,6 @@ pub(super) fn specialize_surface(
         }
     }
     if let Some(fragment) = descriptor.fragment.as_mut() {
-        // Optional numerical light attribution; normal rendering has no branch.
-        if let Ok(component) = std::env::var("DH2_TRACE_LIGHT_COMPONENT")
-            .unwrap_or_default()
-            .parse::<u32>()
-        {
-            fragment.shader_defs.push(bevy::shader::ShaderDefVal::UInt(
-                "DH2_TRACE_LIGHT_COMPONENT".into(),
-                component,
-            ));
-        }
         for (name, value) in surface_gpu::SurfaceKey::NAMES.into_iter().zip(key.0) {
             fragment
                 .shader_defs
@@ -454,19 +444,15 @@ pub(super) fn specialize_vertex_lighting(
     }
 }
 
-pub(super) fn depth_prepass_material_keys(
-    material_free: bool,
-) -> bevy::pbr::DepthPrepassMaterialKeys {
+pub(super) fn depth_prepass_material_keys() -> bevy::pbr::DepthPrepassMaterialKeys {
     let mut keys = bevy::pbr::DepthPrepassMaterialKeys::default();
     keys.register::<super::ProbeMaterial>(|mut key| {
         key.extension.surface = key.extension.surface.depth_prepass();
         key
     });
-    if material_free {
-        keys.register_material_free::<super::ProbeMaterial>(|key| {
-            !key.extension.surface.depth_needs_material()
-        });
-    }
+    keys.register_material_free::<super::ProbeMaterial>(|key| {
+        !key.extension.surface.depth_needs_material()
+    });
     // arkHair keeps its zPrePass slot (finalize_material_programs clears
     // nothing for hairType) and draws in the opaque depth prepass at
     // r_hairAlphaTestOpaque (original menu capture events 691-763).

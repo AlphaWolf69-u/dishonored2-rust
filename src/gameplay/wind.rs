@@ -225,15 +225,6 @@ pub(crate) fn trigger_wind_sources_with_sources(
             })
         })
         .collect::<Result<_, String>>()?;
-    if std::env::var("DH2_DEBUG_TRIGGER_SOURCES").as_deref() == Ok("1") {
-        let mut crc = flate2::Crc::new();
-        for source in &result {
-            crc.update(source.entity.as_bytes());
-            crc.update(format!("{:?}{:?}{:?}", source.priority, source.started, source.volume).as_bytes());
-            crc.update(&[0]);
-        }
-        eprintln!("MEMORY wind trigger geometry: count={} signature={:08x}", result.len(), crc.sum());
-    }
     Ok(result)
 }
 

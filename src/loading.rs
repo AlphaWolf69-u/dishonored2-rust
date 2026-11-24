@@ -35,7 +35,6 @@ struct State {
     required_next: Vec<usize>,
     acquired: usize,
     requested: usize,
-    history_metrics: HistoryMetrics,
 }
 
 // Host: independently opened catalogs are distinct resource namespaces. Only
@@ -73,7 +72,7 @@ impl ReadHistory {
         self.common_exceptions = HashMap::new();
         self.common_texts = None;
         if let Some(common) = common {
-            let trace = std::env::var("DH2_DEBUG_LOAD_TIMING").as_deref() == Ok("1");
+            let trace = crate::env_is!("DH2_DEBUG_LOAD_TIMING", "1");
             let start = trace.then(thread_cycles).flatten();
             let mut removed = 0usize;
             let mut bytes = 0usize;
@@ -170,25 +169,6 @@ impl State {
     }
 }
 
-#[derive(Default)]
-struct HistoryMetrics {
-    reads: usize,
-    borrowed_paths: usize,
-    inserted: usize,
-    new_kinds: usize,
-    normalizations: usize,
-    kind_allocations: usize,
-    cycle_reads: usize,
-    cycles: u64,
-}
-fn history_modes() -> (bool, bool) {
-    static MODES: std::sync::OnceLock<(bool, bool)> = std::sync::OnceLock::new();
-    *MODES.get_or_init(|| (
-        std::env::var("DH2_DEBUG_SEPARATE_READ_HISTORY").as_deref() == Ok("1"),
-        std::env::var("DH2_DEBUG_READ_HISTORY_METRICS").as_deref() == Ok("1"),
-    ))
-}
-
 /// Diagnostic only: CPU cycles consumed by this thread in the affected code.
 #[cfg(windows)]
 pub(crate) fn thread_cycles() -> Option<u64> {
@@ -230,7 +210,7 @@ pub(crate) fn retire_catalog(
     // Do not hold STATE while dropping owners: release diagnostics can use it.
     let parameters = parameters + crate::assets::shader_cache::retire_indices();
     let bitmaps = crate::flash::bitmap_resources::retire_catalog(catalog);
-    if std::env::var("DH2_DEBUG_LOAD_TIMING").as_deref() == Ok("1") {
+    if crate::env_is!("DH2_DEBUG_LOAD_TIMING", "1") {
         eprintln!("MEMORY catalog cache retirement: catalog={catalog} animations={animations} blur={blur} contacts={contacts} declarations={declarations} parameters={parameters} bitmap_libraries={bitmaps} manifests={manifests} map_info={map_info}");
     }
     let (retired, remaining) = {
@@ -252,7 +232,7 @@ pub(crate) fn retire_catalog(
         (retired, state.other_histories.len() + usize::from(state.catalog.is_some()))
     };
     if let Some(retired) = &retired {
-        if std::env::var("DH2_DEBUG_LOAD_TIMING").as_deref() == Ok("1") {
+        if crate::env_is!("DH2_DEBUG_LOAD_TIMING", "1") {
             let paths = retired.loaded.values().map(HashSet::len).sum::<usize>();
             let bytes = retired.loaded.values().flatten().map(|path| path.len()).sum::<usize>();
             eprintln!("MEMORY catalog read history release: catalog={catalog} paths={paths} string_bytes={bytes} remaining_catalogs={remaining}");
@@ -272,9 +252,7 @@ pub fn read(kind: &str, path: &str) {
 
 pub(crate) fn read_catalog(catalog: u64, kind: &str, path: &str) {
     use std::borrow::Cow;
-    let (separate, trace) = history_modes();
-    let cycle_start = if trace { thread_cycles() } else { None };
-    let borrowed_path = !separate && path.bytes().all(|byte| byte != b'\\' && !byte.is_ascii_uppercase());
+    let borrowed_path = path.bytes().all(|byte| byte != b'\\' && !byte.is_ascii_uppercase());
     let path: Cow<'_, str> = if !borrowed_path {
         Cow::Owned(path.to_ascii_lowercase().replace('\\', "/"))
     } else {
@@ -287,37 +265,15 @@ pub(crate) fn read_catalog(catalog: u64, kind: &str, path: &str) {
         let history = s.history_mut(catalog);
         let shared = history.common_texts.as_ref().is_some_and(|(_, texts)|
             matches!(kind, "fx" | "soundevent" | "physicsMaterial") && history.common_kind(normalized) == Some(kind) && texts.contains_key(normalized));
-        let (inserted, new_kind) = if shared { (false, false) } else if separate {
-            // Diagnostic control: reproduce the former per-read key allocations.
-            use hashbrown::hash_map::Entry;
-            match history.loaded.entry(kind.to_owned()) {
-                Entry::Occupied(mut entry) => (entry.get_mut().insert(Box::<str>::from(path.as_ref())), false),
-                Entry::Vacant(entry) => {
-                    let mut paths = HashSet::new();
-                    let inserted = paths.insert(Box::<str>::from(path.as_ref()));
-                    entry.insert(paths);
-                    (inserted, true)
-                }
-            }
-        } else if let Some(paths) = history.loaded.get_mut(kind) {
-            if paths.contains(normalized) { (false, false) }
-            else { (paths.insert(Box::<str>::from(normalized)), false) }
+        let inserted = if shared { false } else if let Some(paths) = history.loaded.get_mut(kind) {
+            !paths.contains(normalized) && paths.insert(Box::<str>::from(normalized))
         } else {
             let mut paths = HashSet::new();
             let inserted = paths.insert(Box::<str>::from(normalized));
             history.loaded.insert(kind.to_owned(), paths);
-            (inserted, true)
+            inserted
         };
         let late = active && s.playing && inserted;
-        if trace {
-            let m = &mut s.history_metrics;
-            m.reads += 1;
-            m.borrowed_paths += usize::from(borrowed_path);
-            m.inserted += usize::from(inserted);
-            m.new_kinds += usize::from(new_kind);
-            m.normalizations += usize::from(!borrowed_path);
-            m.kind_allocations += usize::from(separate || new_kind);
-        }
         if active && inserted {
             let mut index = s.required_heads.get(&resource_key(kind, normalized)).copied().unwrap_or(usize::MAX);
             while index != usize::MAX {
@@ -325,10 +281,6 @@ pub(crate) fn read_catalog(catalog: u64, kind: &str, path: &str) {
                 if required.kind == kind && required.path == normalized { s.acquired += 1; }
                 index = s.required_next[index];
             }
-        }
-        if let (Some(start), Some(end)) = (cycle_start, if trace { thread_cycles() } else { None }) {
-            s.history_metrics.cycle_reads += 1;
-            s.history_metrics.cycles = s.history_metrics.cycles.saturating_add(end.saturating_sub(start));
         }
         late
     });
@@ -414,29 +366,19 @@ pub(crate) fn catalog_read_recorded(catalog: u64, kind: &str, path: &str) -> boo
 pub fn play_started() {
     let coverage = with(|s| {
         s.playing = true;
-        let (separate, trace) = history_modes();
-        if trace {
-            let m = &s.history_metrics;
-            eprintln!("MEMORY read history allocation operations: separate={separate} reads={} borrowed_paths={} inserted={} new_kinds={} normalizations={} kind_allocations={} cycle_reads={} cycles={}",
-                m.reads, m.borrowed_paths, m.inserted, m.new_kinds, m.normalizations, m.kind_allocations, m.cycle_reads, m.cycles);
-        }
         // 1400661e0 frees the temporary acquisition table after loading.
         // Progress is now 1; late-load reporting only needs the read registry.
         let timing = std::env::var_os("DH2_DEBUG_LOAD_TIMING").is_some_and(|value| value == "1");
         let report_coverage = timing && !s.required.is_empty();
-        if std::env::var("DH2_DEBUG_RETAIN_LEVEL_MANIFESTS").as_deref() != Ok("1") {
-            if timing {
-                eprintln!("MEMORY loading descriptor release: entries={} logical_section_bytes={} owners={} index_capacity={}",
-                    s.required.len(), s.required.logical_descriptor_bytes(),
-                    std::sync::Arc::strong_count(&s.required), s.required_heads.capacity() + s.required_next.capacity());
-            }
-            let list = std::mem::take(&mut s.required);
-            s.required_heads = Default::default();
-            s.required_next = Default::default();
-            report_coverage.then_some(list)
-        } else {
-            report_coverage.then(|| s.required.clone())
+        if timing {
+            eprintln!("MEMORY loading descriptor release: entries={} logical_section_bytes={} owners={} index_capacity={}",
+                s.required.len(), s.required.logical_descriptor_bytes(),
+                std::sync::Arc::strong_count(&s.required), s.required_heads.capacity() + s.required_next.capacity());
         }
+        let list = std::mem::take(&mut s.required);
+        s.required_heads = Default::default();
+        s.required_next = Default::default();
+        report_coverage.then_some(list)
     });
     // Report from the retired acquisition list while it is still in scope.
     // A diagnostic has no independent map-list owner during loading or play.
@@ -508,7 +450,7 @@ pub fn begin_level(list: std::sync::Arc<crate::assets::map_resources::LevelList>
             s.required_next.push(previous);
             if s.contains(&resource.kind, &resource.path) { s.acquired += 1; }
         }
-        if std::env::var("DH2_DEBUG_LOAD_TIMING").as_deref() == Ok("1") {
+        if crate::env_is!("DH2_DEBUG_LOAD_TIMING", "1") {
             let history = s.active_history().unwrap();
             let mut by_kind: Vec<_> = history.loaded.iter().map(|(kind, paths)| {
                 let bytes = paths.iter().map(|path| path.len()).sum::<usize>();

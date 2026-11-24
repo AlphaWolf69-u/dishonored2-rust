@@ -67,7 +67,7 @@ pub fn visibility_image(width: u32, height: u32) -> Image {
 pub struct ScreenShadowScenePlugin;
 impl Plugin for ScreenShadowScenePlugin {
     fn build(&self, app: &mut App) {
-        app.add_systems(Update, (ensure_screen_depth_source, capture_screen_visibility));
+        app.add_systems(Update, ensure_screen_depth_source);
         let Some(render) = app.get_sub_app_mut(RenderApp) else {
             return;
         };
@@ -559,58 +559,4 @@ fn render_screen_shadow(
         queue.write_buffer(&buffer.buffer, 424, &u32::from(ambient_result.is_ok()).to_le_bytes());
     }
 
-}
-
-fn capture_screen_visibility(
-    mut commands: Commands,
-    frame: Option<Res<ScreenShadowFrame>>,
-    images: Res<Assets<Image>>,
-    mut requested: Local<bool>,
-) {
-    if *requested {
-        return;
-    }
-    let Ok(path) = std::env::var("DH2_SHADOW_SCREEN_SNAPSHOT") else {
-        return;
-    };
-    let Some(frame) = frame else {
-        return;
-    };
-    if frame.produced.load(std::sync::atomic::Ordering::Acquire) < 30
-        || frame.directional_produced.load(std::sync::atomic::Ordering::Acquire) < 30
-    {
-        return;
-    }
-    let Some(image) = images.get(&frame.output) else {
-        return;
-    };
-    let extent = image.texture_descriptor.size;
-    if let Some(view) = &frame.current {
-        if let Err(error) = std::fs::write(
-            format!("{path}.view.txt"),
-            format!("{:#?}", view.parameters),
-        ) {
-            error!("screen diagnostic parameters: {error}");
-        }
-    }
-    *requested = true;
-    commands.spawn(bevy::render::gpu_readback::Readback::texture(frame.output.clone())).observe(
-        move |event:On<bevy::render::gpu_readback::ReadbackComplete>,mut commands:Commands| {
-            let pitch=(extent.width*4).div_ceil(256)*256;
-            let mut values=Vec::with_capacity((extent.width*extent.height) as usize);
-            for row in event.data.chunks(pitch as usize).take(extent.height as usize) {
-                values.extend(row[..extent.width as usize*4].chunks_exact(4).map(|pixel|pixel[1]));
-            }
-            let min=values.iter().min();let max=values.iter().max();
-            let shadowed=values.iter().filter(|&&v|v<255).count();
-            println!("Screen visibility readback: {}x{}, range={min:?}..{max:?}, shadowed={shadowed}/{}",extent.width,extent.height,values.len());
-            let result=(||->Result<(),Box<dyn std::error::Error>> {
-                std::fs::write(format!("{path}.rgba.bin"),&event.data)?;
-                let mut encoder=png::Encoder::new(std::io::BufWriter::new(std::fs::File::create(&path)?),extent.width,extent.height);
-                encoder.set_color(png::ColorType::Grayscale);encoder.set_depth(png::BitDepth::Eight);
-                encoder.write_header()?.write_image_data(&values)?;Ok(())
-            })();
-            if let Err(error)=result {error!("screen diagnostic capture failed: {error}");}
-            commands.entity(event.entity).despawn();
-        });
 }

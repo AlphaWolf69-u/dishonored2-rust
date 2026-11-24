@@ -96,13 +96,9 @@ pub(crate) fn retire_catalog(owner: Option<Registry>) -> usize {
     owner.as_ref().map_or(0, |owner| owner.records.len())
 }
 
-fn separate() -> bool {
-    static SEPARATE: OnceLock<bool> = OnceLock::new();
-    *SEPARATE.get_or_init(|| std::env::var("DH2_DEBUG_SEPARATE_ANIMATION_RESOURCES").as_deref() == Ok("1"))
-}
 fn tracing() -> bool {
     static TRACE: OnceLock<bool> = OnceLock::new();
-    *TRACE.get_or_init(|| std::env::var("DH2_DEBUG_LOAD_TIMING").as_deref() == Ok("1"))
+    *TRACE.get_or_init(|| crate::env_is!("DH2_DEBUG_LOAD_TIMING", "1"))
 }
 fn normalize(name: &str) -> Cow<'_, str> {
     if name.bytes().all(|byte| byte != b'\\' && !byte.is_ascii_uppercase()) {
@@ -146,8 +142,8 @@ impl std::fmt::Debug for ResourceLease {
     }
 }
 
-fn lease(catalog: &Catalog, path: &str, record: Arc<Record>, duplicate: bool) -> Result<ResourceLease, String> {
-    let value = match load(catalog, path, &record, duplicate, false, None) {
+fn lease(catalog: &Catalog, path: &str, record: Arc<Record>) -> Result<ResourceLease, String> {
+    let value = match load(catalog, path, &record, false, None) {
         Ok(animation) => Ok(animation),
         Err(LoadFailure::Record(error)) => Err(error),
         Err(LoadFailure::Owner(error)) => return Err(error),
@@ -160,7 +156,7 @@ fn lease(catalog: &Catalog, path: &str, record: Arc<Record>, duplicate: bool) ->
 pub(crate) fn acquire_record(catalog: &Catalog, name: &str) -> Result<ResourceLease, String> {
     let path = normalize(name);
     let record = create(catalog, &path, None, None)?;
-    lease(catalog, &path, record, separate())
+    lease(catalog, &path, record)
 }
 
 /// Creating acquisition with the caller's actual allocator context. Reuse
@@ -169,7 +165,7 @@ pub(crate) fn acquire_record_in_context(catalog: &Catalog, name: &str, context: 
     -> Result<ResourceLease, String> {
     let path = normalize(name);
     let record = create(catalog, &path, Some(ResourceScope::Level), Some(context))?;
-    lease(catalog, &path, record, false)
+    lease(catalog, &path, record)
 }
 
 /// 0661e0's header pass creates a lazy record without reading the payload.
@@ -250,7 +246,7 @@ pub(crate) fn promote_bootstrap_records(catalog: &Catalog) -> Result<(), String>
 pub(crate) fn find_record(catalog: &Catalog, name: &str) -> Result<Option<ResourceLease>, String> {
     let path = normalize(name);
     let Some(record) = existing(catalog, &path)? else { return Ok(None) };
-    lease(catalog, &path, record, false).map(Some)
+    lease(catalog, &path, record).map(Some)
 }
 
 fn create(catalog: &Catalog, path: &str, scope: Option<ResourceScope>, marker: Option<CreationContext>) -> Result<Arc<Record>, String> {
@@ -286,7 +282,7 @@ pub(crate) fn find_existing(catalog: &Catalog, name: &str) -> Result<Option<Edge
         if tracing() { eprintln!("MEMORY animation record lookup: path={path} registered=false"); }
         return Ok(None);
     };
-    load(catalog, &path, &record, false, false, None).map(Some).map_err(LoadFailure::into_string)
+    load(catalog, &path, &record, false, None).map(Some).map_err(LoadFailure::into_string)
 }
 
 /// 0607f0's creating acquisition. Validation against a rig remains caller-owned;
@@ -306,7 +302,7 @@ fn acquire_scoped(catalog: &Catalog, name: &str, scope: Option<ResourceScope>,
     check_active(cancelled).map_err(LoadFailure::into_string)?;
     let path = normalize(name);
     let record = create(catalog, &path, scope, None)?;
-    load(catalog, &path, &record, separate() && scope.is_none(), scope.is_some(), cancelled)
+    load(catalog, &path, &record, scope.is_some(), cancelled)
         .map_err(LoadFailure::into_string)
 }
 
@@ -327,7 +323,7 @@ fn check_active(cancelled: Option<&dyn Fn() -> bool>) -> Result<(), LoadFailure>
     Ok(())
 }
 
-fn load(catalog: &Catalog, path: &str, record: &Arc<Record>, duplicate: bool, retain: bool,
+fn load(catalog: &Catalog, path: &str, record: &Arc<Record>, retain: bool,
     cancelled: Option<&dyn Fn() -> bool>,
 ) -> Result<EdgeAnimation, LoadFailure> {
     // Edge decoding has no foreign-resource callbacks. A per-record lock
@@ -337,7 +333,7 @@ fn load(catalog: &Catalog, path: &str, record: &Arc<Record>, duplicate: bool, re
     check_active(cancelled)?;
     snapshot.retain_until_purge |= retain;
     let mutable = catalog.has_overlay_file(path);
-    if !mutable && !duplicate {
+    if !mutable {
         if let Some(data) = snapshot.weak.upgrade() {
             let animation = EdgeAnimation(data);
             if snapshot.retain_until_purge && snapshot.pinned.is_none() { snapshot.pinned = Some(animation.clone()); }
@@ -352,7 +348,7 @@ fn load(catalog: &Catalog, path: &str, record: &Arc<Record>, duplicate: bool, re
         if cancelled.is_some_and(|stop| stop()) { return Err("animation acquisition cancelled".into()); }
         let source_bytes = bytes.len();
         let signature = if tracing() { let mut crc = flate2::Crc::new(); crc.update(&bytes); crc.sum() } else { 0 };
-        let animation = if duplicate { EdgeAnimation::parse(&bytes) } else { EdgeAnimation::parse_owned(bytes) }
+        let animation = EdgeAnimation::parse_owned(bytes)
             .map_err(|error| format!("{path}: {error}"))?;
         if tracing() {
             let weights = animation.joint_weights().unwrap_or_default();
@@ -365,7 +361,7 @@ fn load(catalog: &Catalog, path: &str, record: &Arc<Record>, duplicate: bool, re
     // Check before replacing an editable snapshot or storing a failure.
     // Cancellation is a caller withdrawal, so the record can retry.
     check_active(cancelled)?;
-    if mutable || duplicate {
+    if mutable {
         let old = std::mem::take(&mut snapshot.weak);
         snapshot.pinned = None;
         if old.strong_count() != 0 { snapshot.previous.push(old); }
@@ -412,7 +408,7 @@ pub(crate) fn force_load(catalog: &Catalog, name: &str, scope: ResourceScope) ->
 pub(crate) fn force_load_in_context(catalog: &Catalog, name: &str, context: CreationContext) -> Result<(), String> {
     let path = normalize(name);
     let record = create(catalog, &path, Some(ResourceScope::Level), Some(context))?;
-    load(catalog, &path, &record, false, true, None).map(drop).map_err(LoadFailure::into_string)
+    load(catalog, &path, &record, true, None).map(drop).map_err(LoadFailure::into_string)
 }
 
 /// 060180 removes only the requested native marker. Live Rust leases keep
