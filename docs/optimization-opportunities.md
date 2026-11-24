@@ -4199,3 +4199,29 @@ lower in five of six pairs. Matched-view screenshots: 0 pixels above 8 levels
 Per-job scratch for local light model collection — reverted: local_cpu was
 higher in four of six pairs (0.606/0.629/0.635 and 0.629/0.549/0.708 ms vs
 0.554/0.510/0.581 and 0.810/0.506/0.539 ms) with no evidence of a gain.
+
+# The benchmark walk now walks, and uses every owned weapon and power — 2026-11-24
+
+Finding. `analysis/optimization_run_dust.ps1` set `DH2_REPLAY_F8` (the captured
+original F8 camera) for every run, and setup creates no player under that
+replay, so `debug_free_fly` stayed set and `update_player` returned before the
+benchmark walk. With `-BenchmarkWalk` the camera path is also disabled, so
+every "EotW walk" measurement recorded above was a fixed view at the captured
+original camera (hence the constant visible=6374/100172). Those pairs remain
+valid comparisons of that view; they did not measure player movement or
+gameplay.
+
+Change. The (local) wrapper now sets the F8 replay only for runs without
+`-BenchmarkWalk`. `DebugBenchmarkWalk` gained `DebugEquipmentCycle`: while
+walking, the player selects each owned inventory-wheel shortcut through its
+shortcut action (25-34, 37-40), uses it (action 20, held 0.4 s), strikes once
+(action 19) and moves to the next owned shortcut every few seconds, through the
+same input queue as bound keys. On eotw_p_lowchaos this cycles the crossbow
+(four bolt types), the pistol (two ammunition types), the grenade until spent,
+the heart and blink.
+
+First walk with equipment (40 s run, machine possibly shared with another
+session's runs): 24.9 FPS, visible 4326/100172 and changing with the view,
+main 37.444 ms, PostUpdate 33.809 ms, physics_frame 8.570 ms, render_total
+10.962 ms, extract 0.668 ms. A clean baseline replaces this before further
+comparisons; physics is now the largest single phase.

@@ -744,7 +744,9 @@ pub(super) fn sample_player_input(
 /// player and walks it along the waypoints' ground positions, holding the
 /// forward action, so player movement is measured. debug_ steering: at the
 /// start and at each turn the player is teleported in place to face the
-/// next waypoint, there and back along the list.
+/// next waypoint, there and back along the list. While walking, the player
+/// also uses every owned weapon and power on the inventory wheel in turn
+/// (`DebugEquipmentCycle`), so their gameplay, FX and rendering are measured.
 #[derive(Default)]
 pub(super) struct DebugBenchmarkWalk {
     targets: Vec<Vec3>,
@@ -753,6 +755,71 @@ pub(super) struct DebugBenchmarkWalk {
     started: bool,
     stalled: f32,
     last: Vec3,
+    equipment: DebugEquipmentCycle,
+}
+
+/// debug_ benchmark input: select each owned wheel shortcut through its
+/// shortcut action, use it (action 20, held), strike once (action 19), then
+/// move to the next owned shortcut, cycling for the whole run. The actions
+/// enter the same player input queue as bound keys.
+#[derive(Default)]
+struct DebugEquipmentCycle {
+    slot: usize,
+    phase: u8,
+    timer: f32,
+}
+
+impl DebugEquipmentCycle {
+    /// Wheel shortcuts 0-9 and 10-13 (`shortcut_index`'s 25..=34, 37..=40).
+    const SLOTS: usize = 14;
+    const USE: i32 = 20;
+    const STRIKE: i32 = 19;
+
+    fn select_action(slot: usize) -> i32 {
+        if slot < 10 { 25 + slot as i32 } else { 27 + slot as i32 }
+    }
+
+    fn events(&mut self, inventory: &super::interaction_focus::DiscoveredDocuments, dt: f32) -> Vec<ActionEvent> {
+        let event = |action: i32, down: bool| ActionEvent { action, key: 0, value: [0.0; 2], flags: down as u32 };
+        self.timer -= dt;
+        if self.timer > 0.0 {
+            return Vec::new();
+        }
+        match self.phase {
+            0 => {
+                let owned = |slot: usize| inventory.wheel_shortcut_pair(slot).0
+                    .is_some_and(|item| inventory.quantity(item) > 0);
+                let Some(slot) = (0..Self::SLOTS).map(|step| (self.slot + step) % Self::SLOTS).find(|&slot| owned(slot)) else {
+                    return Vec::new();
+                };
+                self.slot = slot;
+                println!("BENCHMARK equipment slot={slot} item={}",
+                    inventory.wheel_shortcut_pair(slot).0.unwrap_or_default());
+                self.phase = 1;
+                vec![event(Self::select_action(slot), true)]
+            }
+            1 => {
+                self.phase = 2;
+                self.timer = 0.8;
+                vec![event(Self::select_action(self.slot), false)]
+            }
+            2 => {
+                self.phase = 3;
+                self.timer = 0.4;
+                vec![event(Self::USE, true)]
+            }
+            3 => {
+                self.phase = 4;
+                vec![event(Self::USE, false), event(Self::STRIKE, true)]
+            }
+            _ => {
+                self.phase = 0;
+                self.timer = 1.5;
+                self.slot = (self.slot + 1) % Self::SLOTS;
+                vec![event(Self::STRIKE, false)]
+            }
+        }
+    }
 }
 
 pub(super) fn debug_benchmark_walk_enabled() -> bool {
@@ -850,6 +917,7 @@ pub(super) fn update_player(
 ) -> Result<(), bevy::ecs::error::BevyError> {
     let (mut walk, query_scratch, scene, mut simulation, mut contact_sources, profile) = query;
     let _span = profile.as_ref().map(|p| p.measure(crate::frame_profile::PLAYER_UPDATE));
+
     let walking = benchmark.is_some() && debug_benchmark_walk_enabled();
     if (benchmark.is_some() && !walking) || state.debug_free_fly {
         input.events.clear();
@@ -907,6 +975,10 @@ pub(super) fn update_player(
             let mut events = std::mem::take(&mut input.events);
             if walking {
                 events.extend(walk.steer(player, dt));
+                if let Some(inventory) = inventory.as_deref() {
+                    let walk = &mut *walk;
+                    events.extend(walk.equipment.events(inventory, dt));
+                }
             }
             let (body_settings, current) = body_settings(difficulty.as_ref());
             player.body_settings = body_settings;
