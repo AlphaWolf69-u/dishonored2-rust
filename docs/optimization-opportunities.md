@@ -4466,3 +4466,19 @@ point after `play_events`. Expected: up to about 1 ms of main (clocks ready near
 post_update_schedule 17.388/17.383/17.283 -> 17.169/17.092/16.973 ms, p50
 20.82/20.66/20.70 -> 20.60/20.54/20.18 ms, fps 43.8/43.8/44.1 ->
 44.1/44.3/44.8. Kept.
+
+# Batched audio retirement check in the reap — rejected 2026-11-25
+
+The trace (w3t, head 880ed375) shows `cull_small_local_lights` and
+`prepare_parallel_world_draws` starting about 2 ms after their last listed
+dependency: both follow the explicit `ApplyDeferred` after
+`fx_lights::publish`, an exclusive node that waits until no system runs, and
+`reap_retiring_objects` (0.4-0.7 ms, locking the output mutex once per
+submitted retirement) is what runs then. Running the non-audio checks first
+and answering the remaining candidates under one output lock per frame
+measured within noise in three deterministic-walk pairs (control b57):
+main 19.298/18.977/19.057 -> 18.993/18.859/19.062 ms, post_update_schedule
+16.646/16.409/16.485 -> 16.400/16.266/16.462 ms. Reverted. Both arms ran about
+0.7 ms faster than the b57 round: compare only within a round. The fx-lights
+sync position is the remaining lead: it needs either fewer long systems
+overlapping it or the cull and world draws not waiting for it.
