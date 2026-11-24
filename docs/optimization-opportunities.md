@@ -4452,3 +4452,17 @@ routing were the larger share of the sampled RTPC work). Three
 deterministic-walk pairs (control b55): audio_volume_update 2.480/2.494/2.466 ->
 2.011/1.933/2.016 ms; main 20.307/19.575/20.181 -> 20.251/19.781/19.963 ms
 (within noise; control pair 2 ran at 41.9 fps).
+
+# Shader-clock edges without command flushes — retained on retest 2026-11-25
+
+Retested after the two audio fixes shortened `update_playing_volume` from
+4.0 to 2.0 ms (the earlier rejection above was measured while the audio chain
+alone set the end of PostUpdate). Same change: `publish_shader_clocks` edges use
+`after/before_ignore_deferred`, so the clocks no longer wait for the shared sync
+point after `play_events`. Expected: up to about 1 ms of main (clocks ready near
+12 ms instead of 14 ms; the shadow draws still also wait for
+`prepare_parallel_shadow_cpu`). Three deterministic-walk pairs (control b56 =
+7a0dafb8): main 20.152/20.131/20.018 -> 19.883/19.857/19.696 ms,
+post_update_schedule 17.388/17.383/17.283 -> 17.169/17.092/16.973 ms, p50
+20.82/20.66/20.70 -> 20.60/20.54/20.18 ms, fps 43.8/43.8/44.1 ->
+44.1/44.3/44.8. Kept.

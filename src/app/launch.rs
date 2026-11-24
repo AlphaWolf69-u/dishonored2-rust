@@ -649,13 +649,18 @@ pub(super) fn build(base: PathBuf, requested: String, mode: HostMode)
             .before(VisibilitySystems::CheckVisibility)
             .before(shadow_updates::collect_particle_casters)
             .before(bevy::asset::AssetEventSystems))
+        // The clocks read only resources, and their neighbours' commands (and
+        // their own) only write the error `AppExit`, so these edges need no
+        // command flush. Bevy shares auto sync points by graph depth: with
+        // flushes here the clocks waited for the audio chain's flush after
+        // `play_events`, which held vegetation wind and the shadow tail.
         .add_systems(PostUpdate, super::model_motion::publish_shader_clocks
-            .after(super::world_models::publish_render_poses)
-            .after(game_clock_runtime::ClockSystems::PublishView)
-            .before(shadow_updates::collect_particle_casters)
-            .before(shadow_updates::prepare_parallel_model_draws)
-            .before(local_shadow_updates::publish_local_shadow_draws)
-            .before(super::vegetation_wind::update_vegetation_wind)
+            .after_ignore_deferred(super::world_models::publish_render_poses)
+            .after_ignore_deferred(game_clock_runtime::ClockSystems::PublishView)
+            .before_ignore_deferred(shadow_updates::collect_particle_casters)
+            .before_ignore_deferred(shadow_updates::prepare_parallel_model_draws)
+            .before_ignore_deferred(local_shadow_updates::publish_local_shadow_draws)
+            .before_ignore_deferred(super::vegetation_wind::update_vegetation_wind)
             .before(bevy::asset::AssetEventSystems))
         .add_systems(PostUpdate, super::projected_decals::sync_model_projections
             .after(super::world_models::publish_render_poses)
