@@ -4344,3 +4344,15 @@ frames. In the walk profile, physics time is contact generation:
 pre_collide -> contact_manifolds -> contact_geometry::visit/generate and the
 pair-distance solver. Next: count broadphase pairs and manifolds per frame
 through a Blink burst to find which bodies the travel adds.
+
+Blink spike, continued. A per-frame census showed each Blink raising active
+bodies from about 190 to about 660 and broadphase pairs from about 400 to
+4,000-6,800 for about 16 frames. Probes ruled out `wake_overlaps` (no call woke
+more than 50 bodies), `BodyActivationController::set` (one activation in the
+whole run) and bulk body additions after loading (none). Post-load activations
+come from the physics step itself and from `PickableComponent`'s
+`PhysicsScene::motor_lod` (constraint.rs), which switches joint-motor driven
+bodies between near and far modes. Blink's travel sweeps the player across the
+level, so many pickables cross the LOD threshold at once. Next: check the
+original's pickable motor LOD rule (distance, player vs camera, hysteresis or
+per-frame budget) in the decompilation before changing anything.
