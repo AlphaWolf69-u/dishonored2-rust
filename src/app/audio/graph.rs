@@ -126,9 +126,7 @@ impl StreamedSource {
 fn read_streamed(locator: &StreamLocator, prefix: Option<crate::assets::wwise::MediaBytes>) -> io::Result<Samples> {
     use std::io::{Read, Seek, SeekFrom};
     let started = (crate::env_is!("DH2_DEBUG_LOAD_TIMING", "1")).then(std::time::Instant::now);
-    let bounded = if crate::assets::wwise::stream_io::enabled() {
-        crate::assets::wwise::file_source::FileMedia::open(locator.pool.clone(), Arc::new(locator.path.clone()), locator.offset, locator.size, prefix)?
-    } else { None };
+    let bounded = crate::assets::wwise::file_source::FileMedia::open(locator.pool.clone(), Arc::new(locator.path.clone()), locator.offset, locator.size, prefix)?;
     if let Some(media) = bounded {
         if media.format.channels == 0 { return Err(invalid("invalid streamed source format")); }
         return Ok(Samples::File(Arc::new(media)));
@@ -277,8 +275,8 @@ pub(super) fn retain_media(sounds: &hashbrown::HashSet<u32>) -> u64 {
 /// Final session retirement releases the cache's ownership, even if an
 /// outgoing decoder still holds its own immutable media/header lease.
 pub(super) fn retire_session_media() -> (usize, usize) {
-    let media_count = crate::assets::wwise::retire_cache(&MEDIA, "media", |cache| (cache.len(), cache.capacity()), |cache| cache.clear());
-    let stream_count = crate::assets::wwise::retire_cache(&STREAMED, "streamed", |cache| (cache.len(), cache.capacity()), |cache| cache.clear());
+    let media_count = crate::assets::wwise::retire_cache(&MEDIA, "media", |cache| (cache.len(), cache.capacity()));
+    let stream_count = crate::assets::wwise::retire_cache(&STREAMED, "streamed", |cache| (cache.len(), cache.capacity()));
     crate::assets::wwise::retire_headers();
     (media_count, stream_count)
 }

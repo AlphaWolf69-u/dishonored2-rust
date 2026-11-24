@@ -1141,12 +1141,6 @@ fn register_placed_pipelines(world:&mut World)->Result<(),String>{
             alpha: Some(alpha.0.clone()),
         });
     }
-    if crate::rendering::bevy_backend::world_effects::trace_lifecycle() {
-        let alpha_surfaces=surfaces.iter().filter(|surface|surface.alpha.is_some()).count();
-        let alpha_descriptors=alpha_inputs.values().filter(|input|input.is_some()).count();
-        eprintln!("FX_PLACED_PROGRAM_ROSTER source_instances={} unique_pairs={} alpha_surfaces={alpha_surfaces} alpha_descriptors={alpha_descriptors} excluded_reasons={} cpu_skin_surfaces={}",
-            source_instances,surfaces.len(),exclusions.len(),surfaces.iter().filter(|surface|surface.cpu_skin).count());
-    }
     drop(alpha_inputs); //Only enrolled Arc leases survive, no second cache.
     for error in exclusions {bevy::log::warn!("Placed program admission: Alpha/source coverage excluded: {error}");}
     let admission=pipelines::Admission::default();

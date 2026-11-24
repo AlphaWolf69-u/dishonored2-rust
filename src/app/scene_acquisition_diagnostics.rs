@@ -574,8 +574,6 @@ fn inspect_runtime_fx(app: &mut App, catalog: &archive::Catalog, effects: &[Stri
             programs.as_mut().map_err(|error| error.clone())?, &mut particles)))
     };
     let sources = load_sources(effects.to_vec())?;
-    let replacement = std::env::var("DH2_DEBUG_RUNTIME_FX_REPLACEMENT").ok()
-        .map(|effect| load_sources(vec![effect])).transpose()?;
     let meshes = sources.world_meshes().len();
     let decals = sources.decal_materials().len();
     if meshes == 0 && decals == 0 { return Err("installed FX has no admitted world meshes or decals".into()); }
@@ -609,21 +607,9 @@ fn inspect_runtime_fx(app: &mut App, catalog: &archive::Catalog, effects: &[Stri
             .map_err(|error| format!("FX decal proxies: {error:?}"))?;
         render_epoch(app)
     };
-    if let Ok(path) = std::env::var("DH2_DEBUG_RUNTIME_FX_ALIAS_IMAGE") {
-        observe_runtime_fx_image_aliases(app, catalog, &path, &|app| {
-            update_images(app.world_mut())?;
-            render_epoch(app)
-        })?;
-    }
     let world = app.world_mut();
     let leases = Arc::new(vec![Arc::downgrade(&sources)]);
-    let generation = if std::env::var_os("DH2_DEBUG_MATERIAL_SUPERSESSION").is_some_and(|value| value == "1") {
-        // Submit the real installed material batch, then replace its revision
-        // before any worker output can enter the image or render owners.
-        request(world, 1, sources.clone(), leases.clone());
-        runtime_materials::coordinate(world);
-        2
-    } else { 1 };
+    let generation = 1;
     request(world, generation, sources, leases);
     let started = std::time::Instant::now();
     loop {
@@ -656,32 +642,11 @@ fn inspect_runtime_fx(app: &mut App, catalog: &archive::Catalog, effects: &[Stri
         .map(|decal| decal.handle.id()).filter(|id| !baseline_decals.contains(id)).collect();
     eprintln!("RESOURCE_RUNTIME_FX_PUBLISH proxies={} images={} meshes={} decal_materials={}",
         proxies.len(), images.len(), meshes.len(), decal_materials.len());
-    if std::env::var_os("DH2_DEBUG_PARTICLE_SCENE_RETIREMENT").is_some_and(|value| value == "1") {
-        crate::rendering::bevy_backend::particle_images::observe_scene_retirement(
-            world.resource(), app.sub_app(RenderApp).world().resource(), &images,
-        )?;
-    }
     if images.is_empty() && meshes.is_empty() && decal_materials.is_empty() {
         return Err("runtime FX reused startup assets; select a level without those resources".into());
     }
 
-    let next_generation = generation + 1;
-    let retirement_generation = if let Some(replacement) = replacement {
-        let world = app.world_mut();
-        let previous = world.resource::<DynamicProxyReadiness>().decals.proxies.clone();
-        let leases = Arc::new(vec![Arc::downgrade(&replacement)]);
-        request(world, next_generation, replacement, leases);
-        runtime_materials::coordinate(world);
-        world.run_system_once(super::projected_decals::publish_runtime)
-            .map_err(|error| format!("FX decal replacement: {error:?}"))?;
-        let published = world.resource::<DynamicDecalMaterials>();
-        let pending = published.prepared_generation != Some(next_generation);
-        let retained = previous.iter().filter(|&&entity| world.get_entity(entity).is_ok()).count();
-        eprintln!("RESOURCE_RUNTIME_FX_DECAL_REPLACEMENT pending={pending} previous_proxies={} retained_proxies={retained} retained_materials={}",
-            previous.len(), published.prepared.len());
-        next_generation + 1
-    } else { next_generation };
-    request(app.world_mut(), retirement_generation, Arc::default(), Arc::default());
+    request(app.world_mut(), generation + 1, Arc::default(), Arc::default());
     let started = std::time::Instant::now();
     loop {
         epoch(app)?;
@@ -707,135 +672,7 @@ fn inspect_runtime_fx(app: &mut App, catalog: &archive::Catalog, effects: &[Stri
     Ok(())
 }
 
-fn observe_runtime_fx_image_aliases(
-    app: &mut App,
-    catalog: &archive::Catalog,
-    path: &str,
-    epoch: &impl Fn(&mut App) -> Result<(), Box<dyn std::error::Error>>,
-) -> Result<(), Box<dyn std::error::Error>> {
-    use super::{runtime_fx_images::RuntimeFxImages, usable_effects::DynamicWorldMaterials};
-    use crate::rendering::particles::{definition::ParticleResources, image_resources::ParticleImage};
-    use std::sync::Arc;
-
-    if app.world().resource::<SceneRenderQueue>().diffuse_image_paths.iter().any(|existing| existing == path) {
-        return Err("FX alias observation needs an image absent from the prepared map".into());
-    }
-    let acquire = || -> Result<Arc<ParticleImage>, String> {
-        let mut resources = ParticleResources::default();
-        resources.use_scene_images();
-        resources.scene_image(catalog, path)?.ok_or_else(|| format!("missing scene image {path}"))
-    };
-    let publish = |app: &mut App, images: Vec<Arc<ParticleImage>>| {
-        let mut world = app.world_mut().resource_mut::<DynamicWorldMaterials>();
-        world.extra_images = images;
-        world.image_revision = world.image_revision.wrapping_add(1);
-    };
-    let stage = |app: &mut App| -> Result<usize, Box<dyn std::error::Error>> {
-        publish(app, vec![acquire()?]);
-        app.world_mut().run_system_once(super::runtime_fx_images::synchronize)
-            .map_err(|error| format!("FX image bindings: {error:?}"))?;
-        app.world().resource::<SceneRenderQueue>().diffuse_image_paths.iter().position(|name| name == path)
-            .ok_or_else(|| "FX image did not reserve a streaming slot".into())
-    };
-    let stream = |app: &mut App| -> Result<(), Box<dyn std::error::Error>> {
-        app.world_mut().run_system_once(super::texture_streaming::stream_visible_textures)
-            .map_err(|error| format!("FX texture worker: {error:?}"))?;
-        Ok(())
-    };
-
-    use super::texture_streaming::TextureReadWorker;
-    let slot = stage(app)?;
-    // Leave the slot's previous demand in place as runtime material
-    // coordination can do after PostUpdate synchronization.
-    publish(app, Vec::new());
-    stream(app)?;
-    if app.world().resource::<TextureReadWorker>().inflight[slot] {
-        return Err("FX texture read admitted after its final owner released".into());
-    }
-    epoch(app)?;
-
-    let slot = stage(app)?;
-    stream(app)?;
-    let bytes = {
-        let mut worker = app.world_mut().resource_mut::<TextureReadWorker>();
-        if !worker.inflight[slot] { return Err("FX texture worker did not admit the live request".into()); }
-        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(30);
-        loop {
-            let completion = worker.completed.get_mut().unwrap().recv_timeout(deadline.saturating_duration_since(std::time::Instant::now()))?;
-            let bytes = if completion.0 == slot {
-                let image = completion.2.as_ref().map_err(Clone::clone)?.as_ref().ok_or("FX image read returned no payload")?;
-                Some(image.uploads.iter().map(|mip| mip.payload.len()).sum::<usize>()
-                    + image.image.data.as_ref().map_or(0, Vec::len))
-            } else { None };
-            worker.ready.push_back(completion);
-            if let Some(bytes) = bytes { break bytes; }
-        }
-    };
-    publish(app, Vec::new());
-    stream(app)?;
-    let world = app.world();
-    let worker = world.resource::<TextureReadWorker>();
-    let queue = world.resource::<SceneRenderQueue>();
-    let discarded = bytes != 0 && !worker.inflight[slot]
-        && queue.diffuse_mip_states[slot].reserved_bytes == 0
-        && queue.diffuse_image_pending[slot].is_none() && queue.diffuse_image_handles[slot].is_none();
-    eprintln!("RESOURCE_RUNTIME_FX_IMAGE_CANCELLATION slot={slot} read_admission_suppressed=true payload_bytes={bytes} discarded_before_upload={discarded}");
-    if !discarded { return Err("FX texture completion reached the upload owner after release".into()); }
-    epoch(app)?;
-
-    let first = acquire()?;
-    let second = acquire()?;
-    if Arc::ptr_eq(&first, &second) || first.path != second.path {
-        return Err("FX alias observation did not acquire distinct descriptors of one path".into());
-    }
-    let binding = |app: &App| {
-        let world = app.world();
-        let slot = world.resource::<RuntimeFxImages>().slot(path)?;
-        world.resource::<SceneRenderQueue>().diffuse_image_handles[slot].as_ref().map(|image| (slot, image.id()))
-    };
-    publish(app, vec![first, second.clone()]);
-    let start = std::time::Instant::now();
-    let initial = loop {
-        epoch(app)?;
-        if let Some(binding) = binding(app) { break binding; }
-        if start.elapsed() > std::time::Duration::from_secs(60) {
-            return Err("FX alias image did not reach the streaming registry".into());
-        }
-    };
-    publish(app, vec![second.clone()]);
-    epoch(app)?;
-    let replacement = binding(app) == Some(initial);
-    publish(app, Vec::new());
-    epoch(app)?;
-    let tail = binding(app) == Some(initial);
-    drop(second);
-    epoch(app)?;
-    let released = binding(app).is_none();
-    eprintln!("RESOURCE_RUNTIME_FX_IMAGE_ALIAS slot={} replacement={replacement} tail={tail} released={released}", initial.0);
-    if !(replacement && tail && released) {
-        return Err("FX image slot ownership did not follow both source identities".into());
-    }
-    Ok(())
-}
-
 fn resource_snapshot(world: &World, step: usize, phase: &str) {
-    if phase == "published" && std::env::var_os("DH2_DEBUG_SHADER_BUFFER_UPDATES").is_some_and(|value| value == "1") {
-        observe_shader_buffer_updates(world, step);
-    }
-    if phase == "after-gpu-removal" && std::env::var_os("DH2_DEBUG_SHADER_BUFFER_COUNTERS").is_some_and(|value| value == "1") {
-        let uploads = bevy::render::storage::SHADER_BUFFER_UPLOADS.lock().unwrap_or_else(|error| error.into_inner());
-        eprintln!("SHADER_BUFFER_COUNTERS step={step} entries={} uploads={} bytes={}",
-            uploads.as_ref().map_or(0, |rows| rows.len()),
-            uploads.as_ref().map_or(0, |rows| rows.values().map(|row| row.0).sum::<u64>()),
-            uploads.as_ref().map_or(0, |rows| rows.values().map(|row| row.1).sum::<u64>()));
-    }
-    if phase == "published" && std::env::var_os("DH2_DEBUG_SHADER_BUFFER_PREPARATION").is_some_and(|value| value == "1") {
-        for (_, buffer) in world.resource::<Assets<ShaderBuffer>>().iter() {
-            if let Some(bytes) = &buffer.data {
-                eprintln!("SHADER_BUFFER_CONTENT step={step} bytes={} capacity={} signature={}", bytes.len(), bytes.capacity(), blake3::hash(bytes));
-            }
-        }
-    }
     eprintln!("RESOURCE_SCENE_FX step={step} phase={phase} simulation={}",
         world.contains_resource::<crate::rendering::bevy_backend::camera_scene::FxSimulation>());
     eprintln!(
@@ -856,12 +693,6 @@ fn resource_snapshot(world: &World, step: usize, phase: &str) {
 }
 
 fn scene_host(first_host: bool) -> App {
-    use bevy::render::settings::MemoryHints;
-    let memory_hints = if std::env::var_os("DH2_DEBUG_GPU_SMALL_HEAPS").is_some_and(|v| v == "1") {
-        MemoryHints::MemoryUsage
-    } else {
-        MemoryHints::default()
-    };
     let mut app = App::new();
     crate::rendering::bevy_backend::entity_preparation::install(&mut app);
     let mut plugins = DefaultPlugins
@@ -879,7 +710,6 @@ fn scene_host(first_host: bool) -> App {
                             | bevy::render::settings::WgpuFeatures::DEPTH32FLOAT_STENCIL8
                             | bevy::render::settings::WgpuFeatures::TEXTURE_COMPRESSION_BC
                             | bevy::render::settings::WgpuFeatures::TEXTURE_COMPRESSION_BC_SLICED_3D,
-                        memory_hints,
                         ..default()
                     },
                 )),
@@ -898,10 +728,6 @@ fn scene_host(first_host: bool) -> App {
         .init_resource::<super::texture_streaming::SharedImages>()
         .init_resource::<super::resident_images::ResidentImages>();
     super::scene_preparation::SceneGpuInputs::install(&mut app);
-    if std::env::var_os("DH2_DEBUG_OBSERVE_INITIAL_IMAGE_LOAD").is_some_and(|v| v == "1") {
-        super::loading_screen::install_scene_image_requests(&mut app);
-        super::loading_screen::limit_loading_uploads(app.world_mut());
-    }
     {
         use crate::rendering::bevy_backend::{extract_level_resource, fog_material::FogMaterialResources};
         app.sub_app_mut(RenderApp).add_systems(bevy::render::ExtractSchedule, (
@@ -941,26 +767,11 @@ fn inspect_scene_resources(
     if levels.is_empty() {
         return Err("inspect-scene-preparation requires level names".into());
     }
-    let trace_callers = std::env::var_os("DH2_DEBUG_RETAINED_ALLOCATION_CALLERS").is_some_and(|value| value == "1");
-    if trace_callers {
-        crate::platform::allocation_tags::trace_retained_callers(&[
-            "after prepared scene published", "after physics and collision",
-            "after world mesh", "after machinery and wind", "after setup: world geometry and materials",
-            "after setup: placed models",
-        ], 64);
-    }
     let catalog = archive::Catalog::shared(base)?;
     let catalog_session = super::launch::CatalogSession(catalog.identity());
     let session = super::audio::AudioSession::begin()?;
-    let observe_initial_images = std::env::var_os("DH2_DEBUG_OBSERVE_INITIAL_IMAGE_LOAD").is_some_and(|v| v == "1");
-    let stop_initial_images = observe_initial_images
-        && std::env::var_os("DH2_DEBUG_STOP_INITIAL_IMAGE_LOAD").is_some_and(|v| v == "1");
-    if observe_initial_images && mode != Mode::Upload {
-        return Err("initial texture phase observation requires GPU asset epochs".into());
-    }
     let mut host = None;
     let mut common_sessions = Vec::new();
-    let mut shader_sessions = Vec::new();
     for (step, name) in levels.iter().enumerate() {
         let level = crate::assets::level::LevelResources::resolve(&catalog, name)?;
         if let Some(map) = level.entities.strip_suffix(".entities") {
@@ -973,16 +784,6 @@ fn inspect_scene_resources(
         let mut app = host.take().unwrap_or_else(|| scene_host(step == 0));
         if new_host {
             common_sessions.push(app.world().resource::<super::common_model_meshes::Shared>().retirement());
-            if std::env::var_os("DH2_DEBUG_SHADER_LIBRARY_LIFETIME").is_some_and(|value| value == "1") {
-                let libraries = app.world().get_non_send_resource::<bevy::shader::ShaderLibraries>()
-                    .ok_or("shader library owner is absent")?.retirement();
-                let (count, live) = libraries.counts();
-                eprintln!("SHADER_LIBRARY_LIFETIME step={step} phase=host-live libraries={count} live={live}");
-                shader_sessions.push(libraries);
-            }
-        }
-        if new_host && observe_initial_images {
-            app.insert_resource(super::texture_streaming::SharedImages::new(&catalog)?);
         }
         if matches!(mode, Mode::Upload | Mode::RuntimeFx(_)) {
             if new_host {
@@ -1006,9 +807,8 @@ fn inspect_scene_resources(
             step == 0,
             |_| false,
         )?;
-        let image_budget = observe_initial_images.then(|| super::loading_screen::initial_image_batch_bytes(app.world())).flatten();
-        let base_reader = super::scene_preparation::ScenePreparation::new(app.world_mut())
-            .prepare(&mut prepared, image_budget, || false)?;
+        let _base_reader = super::scene_preparation::ScenePreparation::new(app.world_mut())
+            .prepare(&mut prepared, None, || false)?;
         let inputs = prepared
             .get_resource::<super::scene_preparation::SceneGpuInputs>()
             .ok_or("scene worker did not produce its real asset inputs")?;
@@ -1025,72 +825,12 @@ fn inspect_scene_resources(
             prepared.publish(app.world_mut());
             lifetime.published(app.world(), &before);
             resource_snapshot(app.world(), step, "published");
-            if crate::env_is!("DH2_DEBUG_MUTABLE_SHAPE_OWNERS", "1") {
-                let physics = app.world().get_resource::<super::physics_scene::PhysicsScene>()
-                    .ok_or("published mutable-shape observation has no canonical physics owner")?;
-                let owner = physics.point_queries()?;
-                let owner = owner.read().map_err(|_| "mutable-shape query owner is poisoned")?;
-                let mut counts = (0usize, 0usize, 0usize, 0usize);
-                for shape in owner.geometry.shapes.iter().flatten() {
-                    counts.0 += 1;
-                    counts.1 += usize::from(shape.is_mutable);
-                    counts.2 += usize::from(!shape.signals.mutated.is_empty());
-                    counts.3 += usize::from(!shape.signals.destroyed.is_empty());
-                }
-                eprintln!("MUTABLE_SHAPE_LIFETIME step={step} phase=published shapes={} mutable={} mutation_signal_owners={} destruction_signal_owners={}",
-                    counts.0, counts.1, counts.2, counts.3);
-            }
-            if std::env::var_os("DH2_DEBUG_VISIBILITY_SCRATCH").is_some_and(|value| value == "1") {
-                super::visibility_queries::observe_query_scratch(app.world_mut())?;
-            }
-            if std::env::var_os("DH2_DEBUG_MANIFEST_RETIREMENT").is_some_and(|value| value == "1") {
-                crate::loading::observe_descriptor_release();
-            }
-            if std::env::var_os("DH2_DEBUG_LEVEL_POINT_QUERIES").is_some_and(|value| value == "1") {
-                let physics = app.world().get_resource::<super::physics_scene::PhysicsScene>()
-                    .ok_or("published physics query owner is absent")?;
-                let first = physics.point_queries()?;
-                let second = physics.point_queries()?;
-                eprintln!("LEVEL_POINT_QUERY_LEASE shared={}", std::sync::Arc::ptr_eq(&first, &second));
-                let query_owner = first.read().map_err(|_| "level physics query owner is poisoned")?;
-                query_owner.observe_queries()?;
-            }
             if matches!(mode, Mode::Upload | Mode::RuntimeFx(_)) {
                 // Only asset upload/removal is observed. No camera produces a
                 // view, and no gameplay or audio systems were registered.
                 let mut cameras = app.world_mut().query::<&mut Camera>();
                 for mut camera in cameras.iter_mut(app.world_mut()) {
                     camera.is_active = false;
-                }
-                if observe_initial_images {
-                    if stop_initial_images && base_reader.is_none() {
-                        return Err("initial texture close observation requires bounded reads".into());
-                    }
-                    let closed = std::sync::atomic::AtomicBool::new(false);
-                    let ready_common = |world: &World| {
-                        let scene = world.resource::<SceneRenderQueue>();
-                        let shared = world.resource::<super::texture_streaming::SharedImages>();
-                        scene.diffuse_image_paths.iter().enumerate()
-                            .filter(|(slot, path)| shared.contains(path) && scene.diffuse_mip_states[*slot].resident.is_some())
-                            .count()
-                    };
-                    let ready_before = ready_common(app.world());
-                    std::thread::scope(|scope| {
-                        if let Some(reader) = base_reader {
-                            let closed = &closed;
-                            scope.spawn(move || reader.read(|| closed.load(std::sync::atomic::Ordering::Acquire)));
-                        }
-                        let result = super::loading_screen::observe_initial_image_phases(
-                            &mut app, &catalog, stop_initial_images, render_epoch);
-                        closed.store(true, std::sync::atomic::Ordering::Release);
-                        // A failed render epoch must wake a waiting sender
-                        // before the scope joins the installed reader.
-                        app.world_mut().remove_resource::<super::texture_streaming::PreparedBaseImages>();
-                        result
-                    })?;
-                    if stop_initial_images { eprintln!("INITIAL_TEXTURE_READER_DRAINED step={step}"); }
-                    let resident = ready_common(app.world());
-                    eprintln!("INITIAL_TEXTURE_COMMON step={step} before={ready_before} resident={resident}");
                 }
                 let inputs = gpu_inputs(app.world());
                 acquire_water_images(app.world(), step)?;
@@ -1104,30 +844,7 @@ fn inspect_scene_resources(
                         .map_or(0, |buffer| buffer.buffer.size());
                     eprintln!("INSTANCE_PROBE_UPLOAD step={step} cpu_upload_bytes={cpu} gpu_bytes={gpu}");
                 }
-                if std::env::var_os("DH2_DEBUG_SCREEN_SHADOW_PROGRAMS").is_some_and(|value| value == "1") {
-                    let state = app.world().resource::<super::shadow_updates::ScreenShadowSource>().producer_state()?;
-                    crate::screen_shadow_pass::observe_program_reuse(app.sub_app_mut(RenderApp).world_mut(), state)?;
-                }
             }
-            let observed_poses = if std::env::var_os("DH2_DEBUG_SKIN_PUBLICATION").is_some_and(|value| value == "1") {
-                let poses = |world: &World| -> Vec<_> {
-                    world.resource::<super::shadow_updates::ModelShadowSources>().0.iter()
-                        .filter_map(|source| source.skinning.as_ref()?.as_ref().ok().map(Arc::downgrade))
-                        .collect()
-                };
-                let publish = |app: &mut App| {
-                    app.world_mut().run_system_once(super::machinery::pose_physics_systems)
-                        .map_err(|error| std::io::Error::other(format!("skin publication: {error}")))
-                };
-                publish(&mut app)?;
-                let first = poses(app.world());
-                publish(&mut app)?;
-                let repeated = poses(app.world());
-                let reused = first.len() == repeated.len()
-                    && first.iter().zip(&repeated).all(|(a, b)| std::sync::Weak::ptr_eq(a, b));
-                eprintln!("SKIN_PUBLICATION_SCOPE step={step} poses={} unchanged_reused={reused}", first.len());
-                first
-            } else { Vec::new() };
             if let Mode::RuntimeFx(effects) = mode {
                 inspect_runtime_fx(&mut app, &catalog, effects)?;
             }
@@ -1142,28 +859,10 @@ fn inspect_scene_resources(
                 eprintln!("SCREEN_SHADOW_OWNER step={step} phase=extracted gpu_image={uploaded}");
                 Some(output)
             }).flatten();
-            let sampling_assets = if matches!(mode, Mode::Upload)
-                && std::env::var_os("DH2_DEBUG_SAMPLING_RETIREMENT").is_some_and(|value| value == "1") {
-                let render = app.sub_app(RenderApp).world();
-                let fog = render.get_resource::<crate::rendering::bevy_backend::fog_material::FogMaterialResources>()
-                    .ok_or("fog material resources were not extracted")?;
-                let parallel = render.get_resource::<crate::shadow_sampling::ParallelSamplingBuffer>()
-                    .ok_or("parallel sampling buffer was not extracted")?;
-                let local = render.get_resource::<crate::shadow_sampling::LocalSamplingBuffer>()
-                    .ok_or("local sampling buffer was not extracted")?;
-                let images = [fog.world.id(), fog.canvas.id(), fog.opaque_depth.id(), fog.curve.id(), parallel.unavailable_depth.id()];
-                let buffers = [fog.parameters.id(), fog.objects.id(), parallel.buffer.id(), local.buffer.id()];
-                report_sampling_assets(&app, step, "published", &images, &buffers);
-                Some((images, buffers))
-            } else { None };
             // No camera/view frame was produced. Upload mode completed its
             // asset queue work above; view-pass owners were not installed.
             // Use the actual main-world teardown and asset-removal owners.
             lifetime.clear_without_output(app.world_mut())?;
-            if !observed_poses.is_empty() {
-                let retained = observed_poses.iter().filter(|pose| pose.strong_count() != 0).count();
-                eprintln!("SKIN_PUBLICATION_SCOPE step={step} retained={retained}");
-            }
             resource_snapshot(app.world(), step, "level-cleared");
             // These are the registered asset owner's real handle-drop
             // consumers, in dependency order; no application schedule runs.
@@ -1180,9 +879,6 @@ fn inspect_scene_resources(
                 // events. Record actual final ownership rather than asserting
                 // that every remaining asset is a map leak.
                 for _ in 0..3 { render_epoch(&mut app)?; }
-                if let Some((images, buffers)) = sampling_assets {
-                    report_sampling_assets(&app, step, "released", &images, &buffers);
-                }
                 if let Some(output) = screen_output {
                     let render = app.sub_app(RenderApp).world();
                     let frame = render.contains_resource::<crate::screen_shadow_pass::ScreenShadowFrame>();
@@ -1201,10 +897,6 @@ fn inspect_scene_resources(
             host = Some(app);
         } else {
             drop(app);
-            if let Some(libraries) = shader_sessions.last() {
-                let (count, live) = libraries.counts();
-                eprintln!("SHADER_LIBRARY_LIFETIME step={step} phase=host-released libraries={count} live={live}");
-            }
             for (tag, bytes) in crate::platform::allocation_tags::report() {
                 eprintln!(
                     "RESOURCE_SCENE_HEAP step={step} phase=host-released tag={tag:?} bytes={bytes}"
@@ -1215,13 +907,6 @@ fn inspect_scene_resources(
         eprintln!("RESOURCE_SCENE_PREPARATION step={step} level={name} phase=released");
     }
     drop(host);
-    if reuse_host {
-        if let Some(libraries) = shader_sessions.last() {
-            let (count, live) = libraries.counts();
-            eprintln!("SHADER_LIBRARY_LIFETIME phase=host-released libraries={count} live={live}");
-        }
-    }
-    drop(shader_sessions);
     if common_sessions.iter().any(|session| !session.released()) {
         return Err("common mesh owner outlived its render host".into());
     }
@@ -1229,29 +914,11 @@ fn inspect_scene_resources(
     drop(session);
     drop(catalog);
     drop(catalog_session);
-    if trace_callers {
-        for (tag, frames, bytes, blocks) in crate::platform::allocation_tags::retained_callers() {
-            eprintln!("RESOURCE_SCENE_LIVE_CALLER tag={tag:?} bytes={bytes} blocks={blocks} frames={frames:?}");
-        }
-    }
     for (tag, bytes) in crate::platform::allocation_tags::report() {
         eprintln!("RESOURCE_SCENE_HEAP phase=session-released tag={tag:?} bytes={bytes}");
     }
     Ok(())
 }
-
-fn report_sampling_assets(app: &App, step: usize, phase: &str, images: &[AssetId<Image>], buffers: &[AssetId<ShaderBuffer>]) {
-    let render = app.sub_app(RenderApp).world();
-    let fog = render.contains_resource::<crate::rendering::bevy_backend::fog_material::FogMaterialResources>();
-    let parallel = render.contains_resource::<crate::shadow_sampling::ParallelSamplingBuffer>();
-    let local = render.contains_resource::<crate::shadow_sampling::LocalSamplingBuffer>();
-    let cpu_images = images.iter().filter(|id| app.world().resource::<Assets<Image>>().contains(**id)).count();
-    let cpu_buffers = buffers.iter().filter(|id| app.world().resource::<Assets<ShaderBuffer>>().contains(**id)).count();
-    let gpu_images = images.iter().filter(|id| render.resource::<RenderAssets<GpuImage>>().get(**id).is_some()).count();
-    let gpu_buffers = buffers.iter().filter(|id| render.resource::<RenderAssets<GpuShaderBuffer>>().get(**id).is_some()).count();
-    eprintln!("SAMPLING_ASSET_LIFETIME step={step} phase={phase} fog={fog} parallel={parallel} local={local} cpu_images={cpu_images} cpu_buffers={cpu_buffers} gpu_images={gpu_images} gpu_buffers={gpu_buffers}");
-}
-
 
 fn inspect_decal_preload_inventory(base: &std::path::Path) -> Result<(), Box<dyn std::error::Error>> {
     let catalog = archive::Catalog::open(base)?;
@@ -1277,30 +944,6 @@ fn inspect_decal_preload_inventory(base: &std::path::Path) -> Result<(), Box<dyn
     }
     eprintln!("DECAL_PRELOAD_COMPLETE maps={maps}");
     Ok(())
-}
-
-/// Observe the serializer with the actual level's published wind words.
-/// No simulation, GPU upload or visible frame is produced by these calls.
-fn observe_shader_buffer_updates(world: &World, step: usize) {
-    let materials = world.resource::<super::vegetation_wind::VegetationMaterials>();
-    let buffer = world.resource::<Assets<ShaderBuffer>>().get(&materials.instances).expect("published wind buffer");
-    let bytes = buffer.data.as_ref().expect("published wind words before upload");
-    let words = bytes.chunks_exact(4).map(|word| u32::from_le_bytes(word.try_into().unwrap())).collect::<Vec<_>>();
-    let expected = blake3::hash(bytes);
-    let mut scratch = ShaderBuffer::default();
-    scratch.set_data(words.as_slice());
-    let mut reused = 0;
-    let mut matched = words.len() * 4 == bytes.len();
-    let mut capacity_equal = true;
-    for _ in 0..256 {
-        let previous = scratch.data.as_ref().unwrap().as_ptr();
-        scratch.set_data(words.as_slice());
-        let current = scratch.data.as_ref().unwrap();
-        reused += usize::from(previous == current.as_ptr());
-        matched &= blake3::hash(current) == expected;
-        capacity_equal &= current.capacity() == bytes.len();
-    }
-    eprintln!("SHADER_BUFFER_UPDATES step={step} bytes={} samples=256 reused={reused} matched={matched} capacity_equal={capacity_equal} signature={expected}", bytes.len());
 }
 
 fn inspect_common_mesh_cancellation(base: &std::path::Path, name: &str) -> Result<(), Box<dyn std::error::Error>> {

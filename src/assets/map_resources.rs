@@ -617,10 +617,6 @@ impl LevelList {
     pub(crate) fn logical_descriptor_bytes(&self) -> usize {
         self.sections.iter().map(|section| section_descriptor_bytes(section)).sum()
     }
-    #[cfg(feature = "game")]
-    pub(crate) fn map_descriptor_bytes(&self) -> usize {
-        section_descriptor_bytes(&self.sections[2])
-    }
 }
 
 fn section_descriptor_bytes(section: &SourceList) -> usize {

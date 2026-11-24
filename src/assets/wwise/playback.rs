@@ -210,9 +210,6 @@ impl<'a> PlaybackBanks<'a> {
     pub fn event_count(&self) -> usize { self.events.len() }
     pub fn actor_count(&self) -> usize { self.actors.len() }
     pub fn actor_ids(&self) -> impl Iterator<Item = u32> + '_ { self.actors.keys().copied() }
-    #[cfg(feature = "game")]
-    /// Section lookup timing is no longer collected; kept for its existing caller.
-    pub(crate) fn report_media_sections(&self) {}
     pub fn music_actor_ids(&self) -> impl Iterator<Item = (u32, u8)> + '_ {
         self.actors.iter().filter_map(|(&id, object)|
             matches!(object.kind, 10..=13).then_some((id, object.kind)))

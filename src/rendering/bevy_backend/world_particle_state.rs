@@ -1704,7 +1704,6 @@ impl WorldParticleState {
         {
             return Ok(());
         }
-        let started = super::world_effects::trace_lifecycle().then(std::time::Instant::now);
         let removed: Vec<_> = self
             .dynamic
             .iter()
@@ -1717,9 +1716,6 @@ impl WorldParticleState {
             })
             .collect();
         for (owner, id) in removed {
-            if started.is_some() {
-                eprintln!("FX_LIFECYCLE stop owner={owner}");
-            }
             self.dynamic.remove(&owner);
             self.pending_actor_starts.retain(|pending| *pending != id);
             let active = self
@@ -1842,20 +1838,8 @@ impl WorldParticleState {
             self.dynamic
                 .insert(entry.owner.clone(), (id, entry.revision));
             self.dynamic_reference_event(id,entry,systems,frames)?;
-            if started.is_some() {
-                eprintln!(
-                    "FX_LIFECYCLE start owner={} effect={}",
-                    entry.owner, entry.effect
-                );
-            }
         }
         self.dynamic_snapshot = Some(snapshot.0.clone());
-        if let Some(started) = started {
-            eprintln!(
-                "FX_LIFECYCLE owner_update_ms={:.3}",
-                started.elapsed().as_secs_f64() * 1000.0
-            );
-        }
         Ok(())
     }
     ///4b22d0/4b1cc0, delivered through the same immutable FX publication.

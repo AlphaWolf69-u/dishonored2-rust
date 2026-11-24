@@ -76,14 +76,7 @@ impl MaterialResolver<'_> {
             images.push((slot, crate::surface_gpu::ImageRole(39)));
         }
         material.extension.projected = true;
-        let diagnostic = crate::rendering::bevy_backend::projected_decals::trace_pipelines().then(|| (
-            bevy::pbr::StandardMaterialKey::from(&material.base).bits(),
-            super::super::materials::DecalKey::from(&material.extension),
-        ));
         let handle = self.decal_materials.add(material);
-        if let Some((base, decal)) = diagnostic {
-            eprintln!("DECAL_PIPELINES_ACTUAL_MATERIAL material={name} world={world} asset={:?} key=base={base:#x},decal={decal:?}", handle.id());
-        }
         Ok((
             super::super::MaterialHandle::Decal(handle),
             images,

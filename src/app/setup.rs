@@ -1993,7 +1993,6 @@ pub(super) fn prepare(
         texture_stream_frame: 0,
         texture_viewport_pixels: 0,
         diffuse_mip_upgrades: 0,
-        preferred_mip: None,
     };
     let base_reader = if let (Some(catalog), Some((shared, budget))) = (&catalog_storage, shared_images) {
         let (prepared, reader) = super::texture_streaming::prepare_base_images(

@@ -832,8 +832,6 @@ impl ParticlePass {
     }
 
     pub(super) fn retire_unused_materials(&mut self) {
-        let trace = super::world_effects::trace_lifecycle();
-        let before = self.materials.len();
         let mut cached = HashMap::<usize, usize>::new();
         for material in self.materials.values() {
             *cached.entry(Arc::as_ptr(&material.source) as usize).or_default() += 1;
@@ -841,7 +839,6 @@ impl ParticlePass {
         self.materials.retain(|_, material| {
             Arc::strong_count(&material.source) > cached[&(Arc::as_ptr(&material.source) as usize)]
         });
-        if trace { eprintln!("FX_LIFECYCLE gpu_materials_retired={} retained={}", before - self.materials.len(), self.materials.len()); }
     }
 
     /// Raise the instance/draw capacity in place. Only the capacity-sized

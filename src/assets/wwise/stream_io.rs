@@ -10,9 +10,6 @@ use std::{collections::{VecDeque}, fs::File, io::{self, Read, Seek, SeekFrom},
 pub(crate) const BLOCK_BYTES: usize = 0x4000;
 const DEVICE_BYTES: usize = 0x200000;
 
-/// Bounded file-source streaming is always on; kept for its existing callers.
-pub(crate) fn enabled() -> bool { true }
-
 #[derive(Clone, PartialEq, Eq, Hash)]
 struct Key { path: Arc<PathBuf>, offset: u64, length: usize }
 

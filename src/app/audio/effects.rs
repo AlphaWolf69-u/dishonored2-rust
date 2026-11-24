@@ -90,7 +90,6 @@ pub(super) fn update(mut state: ResMut<EffectAudio>, sources: Option<Res<WorldEf
         if bridge.playing_ids.is_none() { bridge.playing_ids = Some(engine.playing_ids()); }
         bridge.ready = engine.activity().is_some() && mix.physics_scale.is_some() && scene.listener().is_some();
         if state.source.as_ref().is_none_or(|old| !Arc::ptr_eq(old, &sources.0)) {
-            let source_started = crate::rendering::bevy_backend::world_effects::trace_lifecycle().then(std::time::Instant::now);
             // Virtualized handles retain declaration references without an
             // allocated object or playing voice. Never renumber those refs.
             let mut references = bridge.events.clone();
@@ -170,9 +169,6 @@ pub(super) fn update(mut state: ResMut<EffectAudio>, sources: Option<Res<WorldEf
                 info!(declarations = bridge.declarations.len(), unavailable = bridge.events.values().filter(|event| event.is_err()).count(),
                     "World FX sound dependencies prepared");
             }
-            if let Some(started) = source_started {
-                eprintln!("FX_LIFECYCLE audio_sources waiting={waiting} cpu_ms={:.3}", started.elapsed().as_secs_f64() * 1000.0);
-            }
         }
         if !state.retiring_events.is_empty() {
             let mut released = Vec::new();
@@ -189,9 +185,6 @@ pub(super) fn update(mut state: ResMut<EffectAudio>, sources: Option<Res<WorldEf
                 }
                 let name = event.declaration.name.clone();
                 let id = event.declaration.declaration.id;
-                if crate::rendering::bevy_backend::world_effects::trace_lifecycle() {
-                    eprintln!("FX_LIFECYCLE audio_retire={name} id={id:#010x}");
-                }
                 bridge.events.remove(&name);
                 bridge.declarations[index as usize] = None;
                 state.events[index as usize] = None;

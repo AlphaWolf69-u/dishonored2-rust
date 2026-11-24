@@ -149,15 +149,11 @@ pub struct LayeredImageSource {
     retired_bytes: std::sync::atomic::AtomicU64,
     signature: u32,
 }
-fn source_mode() -> (bool, bool) {
-    static MODE: std::sync::OnceLock<(bool, bool)> = std::sync::OnceLock::new();
-    *MODE.get_or_init(|| (
-        crate::env_is!("DH2_DEBUG_SEPARATE_LAYERED_IMAGES", "1"),
-        crate::env_is!("DH2_DEBUG_LOAD_TIMING", "1"),
-    ))
+fn trace() -> bool {
+    static TRACE: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *TRACE.get_or_init(|| crate::env_is!("DH2_DEBUG_LOAD_TIMING", "1"))
 }
 impl LayeredImageSource {
-    pub(crate) fn separate() -> bool { source_mode().0 }
     pub(crate) fn is_cube(&self) -> bool { self.dimension == TextureViewDimension::Cube }
     pub fn cube(name: String, chain: InlineCubeChain) -> Self {
         Self::new(name, chain.info, 6, chain.payload, TextureViewDimension::Cube)
@@ -166,7 +162,7 @@ impl LayeredImageSource {
         Self::new(name, chain.info, chain.layers, chain.payload, TextureViewDimension::D2Array)
     }
     fn new(name: String, info: BimageInfo, layers: u32, payload: Vec<u8>, dimension: TextureViewDimension) -> Self {
-        let signature = if source_mode().1 {
+        let signature = if trace() {
             let mut crc = flate2::Crc::new(); crc.update(&payload); crc.sum()
         } else { 0 };
         Self { name, info, layers, dimension, payload: std::sync::Mutex::new(Some(payload)),
@@ -175,7 +171,7 @@ impl LayeredImageSource {
     }
     pub fn acquire(&self, device: &RenderDevice, queue: &RenderQueue) -> Result<std::sync::Arc<LayeredImage>, String> {
         use std::sync::atomic::Ordering::Relaxed;
-        let (separate, trace) = source_mode();
+        let trace = trace();
         if trace { self.requests.fetch_add(1, Relaxed); }
         let upload = || {
             if self.dimension == TextureViewDimension::Cube && self.info.width != self.info.height {
@@ -192,20 +188,18 @@ impl LayeredImageSource {
                     self.name, self.dimension, self.info.width, self.info.height, self.layers,
                     self.info.mip_count, self.info.format, payload.len(), self.signature);
             }
-            if !separate {
-                let retired = staging.take().unwrap();
-                if trace { self.retired_bytes.fetch_add(retired.capacity() as u64, Relaxed); }
-                // The queue has copied the upload source; only GPU/frame leases remain.
-                drop(retired);
-            }
+            let retired = staging.take().unwrap();
+            if trace { self.retired_bytes.fetch_add(retired.capacity() as u64, Relaxed); }
+            // The queue has copied the upload source; only GPU/frame leases remain.
+            drop(retired);
             Ok(image)
         };
-        if separate { upload() } else { self.image.get_or_init(upload).clone() }
+        self.image.get_or_init(upload).clone()
     }
 }
 impl Drop for LayeredImageSource {
     fn drop(&mut self) {
-        if !source_mode().1 { return; }
+        if !trace() { return; }
         use std::sync::atomic::Ordering::Relaxed;
         eprintln!("MEMORY layered image release: path={} requests={} uploads={} uploaded_bytes={} retired_staging_bytes={} remaining_staging_bytes={}",
             self.name, self.requests.load(Relaxed), self.uploads.load(Relaxed), self.uploaded_bytes.load(Relaxed),

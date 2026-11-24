@@ -205,7 +205,7 @@ unsafe impl std::alloc::GlobalAlloc for TaggedAllocator {
         LIVE[tag as usize].fetch_add(layout.size() as isize, Ordering::Relaxed);
         RESERVED[tag as usize].fetch_add(full.size() as isize, Ordering::Relaxed);
         let ptr = unsafe { base.add(prefix) };
-        if sampled(layout.size(), tag) {
+        if layout.size() >= BIG_BYTES {
             record_big(ptr as usize, layout.size(), tag, true);
         }
         ptr
@@ -215,7 +215,7 @@ unsafe impl std::alloc::GlobalAlloc for TaggedAllocator {
         let prefix = layout.align().max(16);
         let base = unsafe { ptr.sub(prefix) };
         let tag = unsafe { base.read() };
-        if sampled(layout.size(), tag) {
+        if layout.size() >= BIG_BYTES {
             record_big(ptr as usize, layout.size(), tag, false);
         }
         LIVE[tag as usize].fetch_sub(layout.size() as isize, Ordering::Relaxed);
@@ -223,66 +223,4 @@ unsafe impl std::alloc::GlobalAlloc for TaggedAllocator {
         RESERVED[tag as usize].fetch_sub(full.size() as isize, Ordering::Relaxed);
         unsafe { std::alloc::System.dealloc(base, full) };
     }
-}
-
-// Opt-in caller attribution for the small live balances found by the actual
-// all-level retirement route. No sampling code exists in normal game builds.
-#[cfg(feature = "debug_allocations")]
-static SMALL_TAGS: [std::sync::atomic::AtomicBool; TAGS] =
-    [const { std::sync::atomic::AtomicBool::new(false) }; TAGS];
-#[cfg(feature = "debug_allocations")]
-static SMALL_MIN: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(BIG_BYTES);
-#[cfg(feature = "debug_allocations")]
-fn sampled(size: usize, allocation_tag: u8) -> bool {
-    size >= BIG_BYTES || (size >= SMALL_MIN.load(Ordering::Relaxed)
-        && SMALL_TAGS[allocation_tag as usize].load(Ordering::Relaxed))
-}
-
-/// Configure before the observed acquisition begins, outside the allocator.
-/// Only explicitly named tags lower the normal one-MiB backtrace threshold.
-pub fn trace_retained_callers(names: &[&'static str], minimum: usize) {
-    #[cfg(feature = "debug_allocations")]
-    {
-        let _diagnostic_tag = tag("untagged");
-        for name in names {
-            let _guard = tag(name);
-            let index = CURRENT.with(|current| current.get());
-            SMALL_TAGS[index as usize].store(true, Ordering::Relaxed);
-        }
-        SMALL_MIN.store(minimum.max(1), Ordering::Relaxed);
-    }
-    #[cfg(not(feature = "debug_allocations"))]
-    let _ = (names, minimum);
-}
-
-/// Remaining sampled small allocations, grouped by actual tag and caller.
-pub fn retained_callers() -> Vec<(&'static str, String, usize, usize)> {
-    #[cfg(feature = "debug_allocations")]
-    {
-        let _diagnostic_tag = tag("untagged");
-        let _ = RECORDING.try_with(|recording| recording.set(true));
-        let names = NAMES.lock().unwrap_or_else(|error| error.into_inner()).clone();
-        let mut groups = hashbrown::HashMap::<(u8, String), (usize, usize)>::new();
-        if let Some(blocks) = BIG.lock().unwrap_or_else(|error| error.into_inner()).as_ref() {
-            for (size, allocation_tag, trace) in blocks.values() {
-                if *size >= BIG_BYTES { continue; }
-                let text = trace.to_string();
-                let frames = text.lines().map(str::trim)
-                    .filter_map(|line| line.split_once(": ").map(|(_, name)| name))
-                    .filter(|name| (name.contains("dishonored2_rust") || name.contains("bevy") || name.contains("wgpu"))
-                        && !name.contains("allocation_tags") && !name.contains("alloc::"))
-                    .take(8).collect::<Vec<_>>().join(" <- ");
-                let group = groups.entry((*allocation_tag, frames)).or_default();
-                group.0 += size;
-                group.1 += 1;
-            }
-        }
-        let mut result = groups.into_iter().map(|((index, frames), (bytes, blocks))|
-            (names[index as usize], frames, bytes, blocks)).collect::<Vec<_>>();
-        result.sort_by(|a, b| b.2.cmp(&a.2));
-        let _ = RECORDING.try_with(|recording| recording.set(false));
-        return result;
-    }
-    #[allow(unreachable_code)]
-    Vec::new()
 }

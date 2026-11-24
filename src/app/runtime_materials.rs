@@ -548,13 +548,6 @@ impl MaterialWork {
         // the live world again, so their snapshot handles can retire here.
         let probe_snapshots = std::mem::take(&mut self.assets.probes.existing);
         let decal_snapshots = std::mem::take(&mut self.assets.decals.existing);
-        if crate::rendering::bevy_backend::world_effects::trace_lifecycle() {
-            eprintln!(
-                "FX_LIFECYCLE material_snapshots_retired probe_values={} decal_values={}",
-                probe_snapshots.len(),
-                decal_snapshots.len()
-            );
-        }
         drop((probe_snapshots, decal_snapshots));
         let mut all_images = Vec::with_capacity(image_paths.len());
         for (slot, path) in image_paths.iter().enumerate() {
@@ -1228,12 +1221,6 @@ fn coordinate_inner(
         for key in obsolete {
             if let Some(surface) = state.surfaces.remove(&key) {
                 state.binding_revision = state.binding_revision.wrapping_add(1);
-                if crate::rendering::bevy_backend::world_effects::trace_lifecycle() {
-                    eprintln!(
-                        "FX_LIFECYCLE material_proxy_retire={} material={}",
-                        key.0, key.1
-                    );
-                }
                 world.despawn(surface.entity);
             }
         }
@@ -1314,10 +1301,6 @@ fn coordinate_inner(
                     batch: result?,
                 });
                 refresh_images(world, state);
-            } else if crate::rendering::bevy_backend::world_effects::trace_lifecycle() {
-                eprintln!(
-                    "FX_LIFECYCLE material_discard generation={task_generation} current={generation} superseded={superseded}"
-                );
             }
         }
     }
@@ -1470,19 +1453,8 @@ fn coordinate_inner(
             attachments,
             world_models,
         };
-        let started = crate::rendering::bevy_backend::world_effects::trace_lifecycle()
-            .then(std::time::Instant::now);
         state.task = Some(PendingMaterialWork { generation, superseded, task: Mutex::new(
-            bevy::tasks::IoTaskPool::get().spawn(async move {
-                let result = work.prepare();
-                if let Some(started) = started {
-                    let (surfaces, decals, image_bytes) = result.as_ref().map_or((0, 0, 0), |batch|
-                        (batch.surfaces.len(), batch.decals.len(), batch.all_images.iter().map(|image| image.payload_bytes).sum::<usize>()));
-                    eprintln!("FX_LIFECYCLE material_prepare generation={generation} ok={} surfaces={surfaces} decals={decals} image_source_bytes={image_bytes} elapsed_ms={:.3}",
-                        result.is_ok(), started.elapsed().as_secs_f64() * 1000.0);
-                }
-                result
-            })) });
+            bevy::tasks::IoTaskPool::get().spawn(async move { work.prepare() })) });
         return Ok(());
     }
     if state.published_generation != Some(generation) || changed {

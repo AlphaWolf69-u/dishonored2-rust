@@ -76,11 +76,9 @@ pub fn load_environment_volumes(
 ) -> Result<Vec<EnvironmentVolume>, String> {
     let shared = !catalog.has_overlays();
     let mut cache = entities::EnvironmentParentCache::default();
-    let result = entities::placed_environment_volumes(document)
+    entities::placed_environment_volumes(document)
         .into_iter()
         .map(|volume| resolve_with_cache(volume, catalog, shared.then_some(&mut cache)))
-        .collect();
-    if shared { cache.report(); }
-    result
+        .collect()
 }
 

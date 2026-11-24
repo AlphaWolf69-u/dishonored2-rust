@@ -541,18 +541,8 @@ pub(super) fn collision_report(
         super::shadow_diagnostics::append_adaptive_input(&mut report, cpu);
     }
     if let Some(diagnostics) = diagnostics.as_ref() {
-        let texture_event_history = if diagnostics.trace_texture_streaming {
-            diagnostics
-                .texture_event_history
-                .iter()
-                .cloned()
-                .collect::<Vec<_>>()
-                .join("\n")
-        } else {
-            "disabled (set DH2_TRACE_TEXTURE_STREAMING=1 before launch)".to_owned()
-        };
         let history = format!(
-            "Level: {}\nSession log: {}\n{}\nRecent texture-stream events (up to 256 retained):\n{}",
+            "Level: {}\nSession log: {}\n{}\n",
             scene.source_path.display(),
             diagnostics.log_path.display(),
             diagnostics
@@ -561,7 +551,6 @@ pub(super) fn collision_report(
                 .cloned()
                 .collect::<Vec<_>>()
                 .join("\n"),
-            texture_event_history,
         );
         if let Err(error) = fs::write(&history_path, history) {
             eprintln!(

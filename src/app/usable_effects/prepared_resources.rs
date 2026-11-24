@@ -59,14 +59,12 @@ pub(super) struct PreparedResources {
     ///Counters are scalars; formatting occurs only in the existing F8 path.
     pub changed: u64,
     pub reused: u64,
-    force_reack: bool,
     bindings: Option<crate::app::runtime_materials::PreparedBindings>,
     decal_bindings: Option<crate::app::projected_decals::PreparedProxyBindings>,
     acknowledged_generation: u64,
     acknowledged_bindings: (Option<u64>, Option<u64>),
 }
 impl PreparedResources {
-    pub fn set_control(&mut self, force_reack: bool) { self.force_reack = force_reack; }
     ///Only called after the desired/ready source revision actually changes.
     pub fn sources_changed<'a>(&mut self, sources: impl Iterator<Item = &'a Arc<Sources>>) -> bool {
         let mut count = 0;
@@ -79,8 +77,7 @@ impl PreparedResources {
         }
         count != self.sources.len()
     }
-    pub fn update<'a>(&mut self, sources: impl Iterator<Item = &'a Arc<Sources>>, dynamic: &Sources, force_reack: bool) -> bool {
-        self.force_reack = force_reack;
+    pub fn update<'a>(&mut self, sources: impl Iterator<Item = &'a Arc<Sources>>, dynamic: &Sources) -> bool {
         self.sources.clear(); self.by_source.clear();
         for source in sources {
             let identity = Arc::as_ptr(source) as usize;
@@ -89,7 +86,7 @@ impl PreparedResources {
             self.by_source.insert(identity, Inputs::capture(source));
         }
         let inputs = Inputs::capture(dynamic);
-        let changed = force_reack || self.current.as_ref().is_none_or(|previous| !previous.same(&inputs));
+        let changed = self.current.as_ref().is_none_or(|previous| !previous.same(&inputs));
         if changed {
             self.current = Some(inputs);
             self.generation = self.generation.wrapping_add(1).max(1);
@@ -109,7 +106,7 @@ impl PreparedResources {
         self.decal_bindings = self.current.as_ref().and_then(|inputs| decals.map(|owner| owner.capture_bindings(inputs.decals.iter())));
     }
     pub fn covers(&self, source: &Arc<Sources>) -> bool {
-        !self.force_reack && self.by_source.get(&(Arc::as_ptr(source) as usize))
+        self.by_source.get(&(Arc::as_ptr(source) as usize))
             .zip(self.acknowledged.as_ref()).is_some_and(|(needed, ready)| needed.covered_by(ready))
     }
     pub fn needs_world(&self) -> bool { self.current.as_ref().is_some_and(|inputs| !inputs.meshes.is_empty()) }

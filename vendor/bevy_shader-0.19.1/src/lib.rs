@@ -55,11 +55,7 @@ pub struct ShaderLibraries {
 impl ShaderLibraries {
     #[doc(hidden)]
     pub fn retain(&mut self, handle: bevy_asset::Handle<Shader>) {
-        static OPTIONS: std::sync::OnceLock<(bool, bool)> = std::sync::OnceLock::new();
-        let (observe, forget) = *OPTIONS.get_or_init(|| (
-            std::env::var_os("DH2_DEBUG_SHADER_LIBRARY_LIFETIME").is_some_and(|value| value == "1"),
-            std::env::var_os("DH2_DEBUG_FORGET_SHADER_LIBRARIES").is_some_and(|value| value == "1"),
-        ));
+        let (observe, forget) = (false, false);
         if observe && let bevy_asset::Handle::Strong(strong) = &handle {
             self.observed.push(bevy_platform::sync::Arc::downgrade(strong));
         }

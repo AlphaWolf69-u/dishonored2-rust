@@ -612,10 +612,6 @@ impl Package {
         }
     }
 
-    #[cfg(feature = "game")]
-    /// Lookup timing is no longer collected; kept for its existing caller.
-    pub(crate) fn report_media_lookup() {}
-
     fn seek_entry<R: Seek>(&self, reader: &mut R, entry: Entry) -> io::Result<usize> {
         let end = entry.offset.checked_add(entry.size).ok_or_else(|| invalid("Wwise entry range overflow"))?;
         if entry.offset < self.data_offset || end > self.file_size {
@@ -999,11 +995,8 @@ pub static STREAMED_MEDIA: std::sync::LazyLock<std::sync::Mutex<hashbrown::HashM
 fn stream_diagnostic_tracking() -> bool {
     crate::env_is!("DH2_DEBUG_LOAD_TIMING", "1")
 }
-/// Diagnostic counters are no longer collected; kept for its existing caller.
-pub(crate) fn report_stream_diagnostics() {}
-
 pub(crate) fn retire_stream_diagnostics() {
-    if stream_diagnostic_tracking() { retire_cache(&STREAMED_MEDIA, "stream-diagnostics", |cache| (cache.len(), cache.capacity()), |cache| cache.clear()); }
+    if stream_diagnostic_tracking() { retire_cache(&STREAMED_MEDIA, "stream-diagnostics", |cache| (cache.len(), cache.capacity())); }
 }
 
 const BANK_MEDIA_RECORD_BYTES: usize = 12;
@@ -1034,10 +1027,6 @@ impl<'a> BankMediaIndex<'a> {
         }
     }
 }
-
-#[cfg(feature = "game")]
-/// Lookup timing is no longer collected; kept for its existing caller.
-pub(crate) fn report_bank_index_lookup() {}
 
 fn media_from_sound(
     sound: &[u8],

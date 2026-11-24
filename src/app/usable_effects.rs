@@ -494,12 +494,10 @@ impl UsableEffects {
             self.cleanup_dirty = true;
         }
         if let Some(source) = cached {
-            if crate::rendering::bevy_backend::world_effects::trace_lifecycle() { eprintln!("FX_LIFECYCLE source=weak effect={path}"); }
             self.ready.insert(actor, source);
             return;
         }
         if world.effects.get(&path).is_some_and(Result::is_ok) {
-            if crate::rendering::bevy_backend::world_effects::trace_lifecycle() { eprintln!("FX_LIFECYCLE source=world effect={path}"); }
             match world.subset(&path) {
                 Ok(source) => {
                     let source = Arc::new(source);
@@ -518,7 +516,6 @@ impl UsableEffects {
         let programs = programs.0.clone();
         let resources = resources.0.clone();
         let task = IoTaskPool::get().spawn(async move {
-            let started = crate::rendering::bevy_backend::world_effects::trace_lifecycle().then(std::time::Instant::now);
             let cancelled = || level_closed.load(Ordering::Acquire) || stop.load(Ordering::Acquire);
             if cancelled() { return Err("effect acquisition cancelled".into()); }
             let mut programs = programs.lock().unwrap_or_else(|error| error.into_inner());
@@ -528,10 +525,6 @@ impl UsableEffects {
             let sources = Sources::load_named_cancellable(vec![name.clone()], &catalog, programs, &mut resources, cancelled)?;
             sources.effects.get(&name).ok_or_else(|| format!("effect {name} was not acquired"))?
                 .as_ref().map_err(Clone::clone)?;
-            if let Some(started) = started {
-                eprintln!("FX_LIFECYCLE source=io effect={name} definitions={} acquire_ms={:.3}",
-                    sources.effects.len(), started.elapsed().as_secs_f64() * 1000.0);
-            }
             Ok(Arc::new(sources))
         });
         self.loading.insert(path, PendingSource { task: Mutex::new(task), cancelled });
@@ -539,13 +532,9 @@ impl UsableEffects {
 
     fn cancel_unwanted_acquisitions(&mut self) {
         let wanted = &self.wanted;
-        let before = self.retiring.len();
         for (_, pending) in self.loading.extract_if(|path, _| !wanted.values().any(|request| &request.path == path)) {
             pending.cancelled.store(true, Ordering::Release);
             self.retiring.push(pending.task);
-        }
-        if self.retiring.len() != before && crate::rendering::bevy_backend::world_effects::trace_lifecycle() {
-            eprintln!("FX_LIFECYCLE source_acquisitions_cancelled={}", self.retiring.len() - before);
         }
     }
 
@@ -639,10 +628,8 @@ pub(super) fn prepare_requests(
         let cancelled = owner.cancelled.clone();
         owner.cleanup = Some(Mutex::new(IoTaskPool::get().spawn(async move {
             if cancelled.load(Ordering::Acquire) { return; }
-            let started = crate::rendering::bevy_backend::world_effects::trace_lifecycle().then(std::time::Instant::now);
             let mut resources = resources.lock().unwrap_or_else(|error| error.into_inner());
             if !cancelled.load(Ordering::Acquire) { resources.retire_unused(); }
-            if let Some(started) = started { eprintln!("FX_LIFECYCLE acquisition_cache_retire_ms={:.3}", started.elapsed().as_secs_f64() * 1000.0); }
         })));
     }
     let previous_revision = owner.revision;
@@ -917,18 +904,14 @@ pub(super) fn publish(
         owner.published_active_revision = Some(0);
     }
     let base = owner.base.as_ref().unwrap().clone();
-    let mut resource_publication = None;
     if owner.published_revision != Some(owner.revision) {
         //bevy_backend: playing-instance revisions do not invalidate already
         //prepared immutable inputs. The source roster still owns all leases.
-        let force_reack = std::env::var_os("DH2_DEBUG_REACK_FX_ON_PLAY").is_some_and(|value| value == "1");
         let roster_changed = {
             let UsableEffects { resources, ready, .. } = &mut *owner;
-            resources.set_control(force_reack);
             resources.sources_changed(ready.values())
         };
-        let mut inputs_changed = false;
-        if force_reack || roster_changed {
+        if roster_changed {
         let combined = Sources::with_additions(&base, owner.ready.values().map(Arc::as_ref));
         let dynamic = Sources::with_additions(&Sources::default(), owner.ready.values()
             .filter(|source| !Arc::ptr_eq(source, &base)).map(Arc::as_ref));
@@ -937,7 +920,7 @@ pub(super) fn publish(
         let needs_decals = !dynamic.decal_materials().is_empty();
         world.0 = Arc::new(combined);
         let UsableEffects { resources, ready, .. } = &mut *owner;
-        inputs_changed = resources.update(ready.values(), &dynamic, force_reack);
+        let inputs_changed = resources.update(ready.values(), &dynamic);
         let generation = resources.generation;
         let dynamic = Arc::new(dynamic);
         let leases = Arc::new(owner.ready.values().map(Arc::downgrade).collect::<Vec<_>>());
@@ -963,7 +946,6 @@ pub(super) fn publish(
         if !needs_decals { decal_materials.completed.store(decal_materials.generation, Ordering::Release); }
         }
         } else { owner.resources.reused += 1; }
-        resource_publication = Some((inputs_changed, force_reack));
         owner.published_revision = Some(owner.revision);
     }
     if owner.published_active_revision == Some(owner.revision)
@@ -980,20 +962,6 @@ pub(super) fn publish(
             && decal_materials.prepared_generation == Some(decal_materials.generation)));
     if prewarmed {
         owner.resources.acknowledge(coordinator.as_deref(), decal_proxies.as_deref());
-    }
-    if let Some((inputs_changed, control)) = resource_publication
-        .filter(|_| crate::rendering::bevy_backend::world_effects::trace_lifecycle()) {
-        eprintln!("FX_LIFECYCLE resource_publish actor_revision={} generation={} inputs_changed={inputs_changed} reack_control={control} publications={} reused={} prewarmed={prewarmed} wanted={} active={}",
-            owner.revision, owner.resources.generation, owner.resources.changed, owner.resources.reused,
-            owner.wanted.len(), active.0.len());
-        for (id, wanted) in owner.wanted.iter().filter(|(id, wanted)|
-            !active.0.iter().any(|entry| entry.owner == key(id) && entry.revision == wanted.revision)).take(8) {
-            let source = owner.ready.get(id);
-            eprintln!("FX_LIFECYCLE resource_pending owner={} effect={} request_revision={} source_ready={} covered={} binding_valid={}",
-                key(id), wanted.path, wanted.revision, source.is_some(),
-                source.is_some_and(|source| owner.resources.covers(source)),
-                source.is_some_and(|source| owner.resources.bindings_match(source, coordinator.as_deref(), decal_proxies.as_deref())));
-        }
     }
     {
         let audio = sounds.lock();
@@ -1158,101 +1126,4 @@ pub(super) fn observe_admission(world: &bevy::prelude::World, name: &str, path: 
         coordinator: super::runtime_materials::observe_coordinator(world)?, source_world_meshes, source_decal_materials,
         image_memberships, missing_images, sounds_ready: bridge.ready, sound_memberships, missing_sounds, prepared_errors,
     })
-}
-
-
-/// Opt-in lifecycle observer only. Inspect the existing requested proxies and
-/// borrow the real asset owners; do not acquire assets or alter visibility.
-pub(super) fn publish_proxy_observation(world: &mut bevy::prelude::World) {
-    use bevy::{asset::VisitAssetDependencies, prelude::*, render::sync_world::RenderEntity};
-    use crate::rendering::bevy_backend::projected_decals::{DynamicProxyReadiness, ProxyMainObservation};
-    let Some(request) = world.get_resource::<DynamicProxyReadiness>() else { return };
-    let mut ids = request.decals.proxies.iter().chain(request.world_meshes.proxies.iter()).copied().collect::<Vec<_>>();
-    ids.sort_unstable(); ids.dedup();
-    let observations = ids.into_iter().map(|entity| {
-        let mesh = world.get::<Mesh3d>(entity).map(|mesh| mesh.0.id());
-        let material = world.get::<MeshMaterial3d<super::ProbeMaterial>>(entity).map(|material| material.0.id());
-        let mesh_asset = mesh.and_then(|mesh| world.get_resource::<Assets<Mesh>>().and_then(|assets| assets.get(mesh)));
-        let material_asset = material.and_then(|material| world.get_resource::<Assets<super::ProbeMaterial>>().and_then(|assets| assets.get(material)));
-        let mut images = Vec::new();
-        let mut buffers = Vec::new();
-        let mut base_other_dependencies = Vec::new();
-        if let Some(material) = material_asset {
-            material.base.visit_dependencies(&mut |id| {
-                match id.try_typed::<Image>() {
-                    Ok(id) => images.push((format!("base:{}", images.len()), id,
-                        world.get_resource::<Assets<Image>>().is_some_and(|assets| assets.get(id).is_some()))),
-                    Err(_) => base_other_dependencies.push(id),
-                }
-            });
-            let extension = &material.extension;
-            if let Some(handle) = &extension.fog_world { images.push(("fog_world".to_owned(), handle.id(), world.get_resource::<Assets<Image>>().is_some_and(|assets| assets.get(handle.id()).is_some()))); }
-            if let Some(handle) = &extension.fog_canvas { images.push(("fog_canvas".to_owned(), handle.id(), world.get_resource::<Assets<Image>>().is_some_and(|assets| assets.get(handle.id()).is_some()))); }
-            if let Some(handle) = &extension.fog_curve { images.push(("fog_curve".to_owned(), handle.id(), world.get_resource::<Assets<Image>>().is_some_and(|assets| assets.get(handle.id()).is_some()))); }
-            if let Some(handle) = &extension.fog_depth { images.push(("fog_depth".to_owned(), handle.id(), world.get_resource::<Assets<Image>>().is_some_and(|assets| assets.get(handle.id()).is_some()))); }
-            if let Some(handle) = &extension.reflection_brdf_lookup { images.push(("reflection_brdf_lookup".to_owned(), handle.id(), world.get_resource::<Assets<Image>>().is_some_and(|assets| assets.get(handle.id()).is_some()))); }
-            if let Some(handle) = &extension.reflections { images.push(("reflections".to_owned(), handle.id(), world.get_resource::<Assets<Image>>().is_some_and(|assets| assets.get(handle.id()).is_some()))); }
-            if let Some(handle) = &extension.local_shadow_map { images.push(("local_shadow_map".to_owned(), handle.id(), world.get_resource::<Assets<Image>>().is_some_and(|assets| assets.get(handle.id()).is_some()))); }
-            if let Some(handle) = &extension.shadow_map { images.push(("shadow_map".to_owned(), handle.id(), world.get_resource::<Assets<Image>>().is_some_and(|assets| assets.get(handle.id()).is_some()))); }
-            if let Some(handle) = &extension.screen_map { images.push(("screen_map".to_owned(), handle.id(), world.get_resource::<Assets<Image>>().is_some_and(|assets| assets.get(handle.id()).is_some()))); }
-            if let Some(handle) = &extension.cloud_map { images.push(("cloud_map".to_owned(), handle.id(), world.get_resource::<Assets<Image>>().is_some_and(|assets| assets.get(handle.id()).is_some()))); }
-            if let Some(handle) = &extension.diffuse0 { images.push(("diffuse0".to_owned(), handle.id(), world.get_resource::<Assets<Image>>().is_some_and(|assets| assets.get(handle.id()).is_some()))); }
-            if let Some(handle) = &extension.diffuse1 { images.push(("diffuse1".to_owned(), handle.id(), world.get_resource::<Assets<Image>>().is_some_and(|assets| assets.get(handle.id()).is_some()))); }
-            if let Some(handle) = &extension.diffuse2 { images.push(("diffuse2".to_owned(), handle.id(), world.get_resource::<Assets<Image>>().is_some_and(|assets| assets.get(handle.id()).is_some()))); }
-            if let Some(handle) = &extension.bump0 { images.push(("bump0".to_owned(), handle.id(), world.get_resource::<Assets<Image>>().is_some_and(|assets| assets.get(handle.id()).is_some()))); }
-            if let Some(handle) = &extension.bump1 { images.push(("bump1".to_owned(), handle.id(), world.get_resource::<Assets<Image>>().is_some_and(|assets| assets.get(handle.id()).is_some()))); }
-            if let Some(handle) = &extension.bump2 { images.push(("bump2".to_owned(), handle.id(), world.get_resource::<Assets<Image>>().is_some_and(|assets| assets.get(handle.id()).is_some()))); }
-            if let Some(handle) = &extension.gloss0 { images.push(("gloss0".to_owned(), handle.id(), world.get_resource::<Assets<Image>>().is_some_and(|assets| assets.get(handle.id()).is_some()))); }
-            if let Some(handle) = &extension.gloss1 { images.push(("gloss1".to_owned(), handle.id(), world.get_resource::<Assets<Image>>().is_some_and(|assets| assets.get(handle.id()).is_some()))); }
-            if let Some(handle) = &extension.gloss2 { images.push(("gloss2".to_owned(), handle.id(), world.get_resource::<Assets<Image>>().is_some_and(|assets| assets.get(handle.id()).is_some()))); }
-            if let Some(handle) = &extension.metallic0 { images.push(("metallic0".to_owned(), handle.id(), world.get_resource::<Assets<Image>>().is_some_and(|assets| assets.get(handle.id()).is_some()))); }
-            if let Some(handle) = &extension.metallic1 { images.push(("metallic1".to_owned(), handle.id(), world.get_resource::<Assets<Image>>().is_some_and(|assets| assets.get(handle.id()).is_some()))); }
-            if let Some(handle) = &extension.metallic2 { images.push(("metallic2".to_owned(), handle.id(), world.get_resource::<Assets<Image>>().is_some_and(|assets| assets.get(handle.id()).is_some()))); }
-            if let Some(handle) = &extension.mask0 { images.push(("mask0".to_owned(), handle.id(), world.get_resource::<Assets<Image>>().is_some_and(|assets| assets.get(handle.id()).is_some()))); }
-            if let Some(handle) = &extension.mask1 { images.push(("mask1".to_owned(), handle.id(), world.get_resource::<Assets<Image>>().is_some_and(|assets| assets.get(handle.id()).is_some()))); }
-            if let Some(handle) = &extension.mask2 { images.push(("mask2".to_owned(), handle.id(), world.get_resource::<Assets<Image>>().is_some_and(|assets| assets.get(handle.id()).is_some()))); }
-            if let Some(handle) = &extension.specular0 { images.push(("specular0".to_owned(), handle.id(), world.get_resource::<Assets<Image>>().is_some_and(|assets| assets.get(handle.id()).is_some()))); }
-            if let Some(handle) = &extension.specular1 { images.push(("specular1".to_owned(), handle.id(), world.get_resource::<Assets<Image>>().is_some_and(|assets| assets.get(handle.id()).is_some()))); }
-            if let Some(handle) = &extension.specular2 { images.push(("specular2".to_owned(), handle.id(), world.get_resource::<Assets<Image>>().is_some_and(|assets| assets.get(handle.id()).is_some()))); }
-            if let Some(handle) = &extension.detail_bump { images.push(("detail_bump".to_owned(), handle.id(), world.get_resource::<Assets<Image>>().is_some_and(|assets| assets.get(handle.id()).is_some()))); }
-            if let Some(handle) = &extension.emissive_map { images.push(("emissive_map".to_owned(), handle.id(), world.get_resource::<Assets<Image>>().is_some_and(|assets| assets.get(handle.id()).is_some()))); }
-            if let Some(handle) = &extension.emissive_mask { images.push(("emissive_mask".to_owned(), handle.id(), world.get_resource::<Assets<Image>>().is_some_and(|assets| assets.get(handle.id()).is_some()))); }
-            if let Some(handle) = &extension.anisotropic_sampler_image { images.push(("anisotropic_sampler_image".to_owned(), handle.id(), world.get_resource::<Assets<Image>>().is_some_and(|assets| assets.get(handle.id()).is_some()))); }
-            if let Some(handle) = &extension.lightmap { images.push(("lightmap".to_owned(), handle.id(), world.get_resource::<Assets<Image>>().is_some_and(|assets| assets.get(handle.id()).is_some()))); }
-            if let Some(handle) = &extension.filling_diffuse { images.push(("filling_diffuse".to_owned(), handle.id(), world.get_resource::<Assets<Image>>().is_some_and(|assets| assets.get(handle.id()).is_some()))); }
-            if let Some(handle) = &extension.filling_distortion1 { images.push(("filling_distortion1".to_owned(), handle.id(), world.get_resource::<Assets<Image>>().is_some_and(|assets| assets.get(handle.id()).is_some()))); }
-            if let Some(handle) = &extension.filling_distortion2 { images.push(("filling_distortion2".to_owned(), handle.id(), world.get_resource::<Assets<Image>>().is_some_and(|assets| assets.get(handle.id()).is_some()))); }
-            if let Some(handle) = &extension.filling_lookup { images.push(("filling_lookup".to_owned(), handle.id(), world.get_resource::<Assets<Image>>().is_some_and(|assets| assets.get(handle.id()).is_some()))); }
-            if let Some(handle) = &extension.filling_normal { images.push(("filling_normal".to_owned(), handle.id(), world.get_resource::<Assets<Image>>().is_some_and(|assets| assets.get(handle.id()).is_some()))); }
-            if let Some(handle) = &extension.filling_fresnel { images.push(("filling_fresnel".to_owned(), handle.id(), world.get_resource::<Assets<Image>>().is_some_and(|assets| assets.get(handle.id()).is_some()))); }
-            if let Some(handle) = &extension.linear_clamp_image { images.push(("linear_clamp_image".to_owned(), handle.id(), world.get_resource::<Assets<Image>>().is_some_and(|assets| assets.get(handle.id()).is_some()))); }
-            if let Some(handle) = &extension.cloud_opacity { images.push(("cloud_opacity".to_owned(), handle.id(), world.get_resource::<Assets<Image>>().is_some_and(|assets| assets.get(handle.id()).is_some()))); }
-            if let Some(handle) = &extension.cloud_density { images.push(("cloud_density".to_owned(), handle.id(), world.get_resource::<Assets<Image>>().is_some_and(|assets| assets.get(handle.id()).is_some()))); }
-            if let Some(handle) = &extension.cloud_back_density { images.push(("cloud_back_density".to_owned(), handle.id(), world.get_resource::<Assets<Image>>().is_some_and(|assets| assets.get(handle.id()).is_some()))); }
-            if let Some(handle) = &extension.skin_fresnel_lookup { images.push(("skin_fresnel_lookup".to_owned(), handle.id(), world.get_resource::<Assets<Image>>().is_some_and(|assets| assets.get(handle.id()).is_some()))); }
-            if let Some(handle) = &extension.diffuse_lookup { images.push(("diffuse_lookup".to_owned(), handle.id(), world.get_resource::<Assets<Image>>().is_some_and(|assets| assets.get(handle.id()).is_some()))); }
-            if let Some(handle) = &extension.sss_mask { images.push(("sss_mask".to_owned(), handle.id(), world.get_resource::<Assets<Image>>().is_some_and(|assets| assets.get(handle.id()).is_some()))); }
-            if let Some(handle) = &extension.fuzz_mask { images.push(("fuzz_mask".to_owned(), handle.id(), world.get_resource::<Assets<Image>>().is_some_and(|assets| assets.get(handle.id()).is_some()))); }
-            if let Some(handle) = &extension.translucency_mask { images.push(("translucency_mask".to_owned(), handle.id(), world.get_resource::<Assets<Image>>().is_some_and(|assets| assets.get(handle.id()).is_some()))); }
-            buffers.push(("fog_objects", extension.fog_objects.id(), world.get_resource::<Assets<bevy::render::storage::ShaderBuffer>>().is_some_and(|assets| assets.get(extension.fog_objects.id()).is_some())));
-            buffers.push(("fog_parameters", extension.fog_parameters.id(), world.get_resource::<Assets<bevy::render::storage::ShaderBuffer>>().is_some_and(|assets| assets.get(extension.fog_parameters.id()).is_some())));
-            buffers.push(("reflection_planes", extension.reflection_planes.id(), world.get_resource::<Assets<bevy::render::storage::ShaderBuffer>>().is_some_and(|assets| assets.get(extension.reflection_planes.id()).is_some())));
-            buffers.push(("material_exposure", extension.material_exposure.id(), world.get_resource::<Assets<bevy::render::storage::ShaderBuffer>>().is_some_and(|assets| assets.get(extension.material_exposure.id()).is_some())));
-            buffers.push(("sh", extension.sh.id(), world.get_resource::<Assets<bevy::render::storage::ShaderBuffer>>().is_some_and(|assets| assets.get(extension.sh.id()).is_some())));
-            buffers.push(("vertex_probes", extension.vertex_probes.id(), world.get_resource::<Assets<bevy::render::storage::ShaderBuffer>>().is_some_and(|assets| assets.get(extension.vertex_probes.id()).is_some())));
-            buffers.push(("shadow", extension.shadow.id(), world.get_resource::<Assets<bevy::render::storage::ShaderBuffer>>().is_some_and(|assets| assets.get(extension.shadow.id()).is_some())));
-            buffers.push(("local_shadow", extension.local_shadow.id(), world.get_resource::<Assets<bevy::render::storage::ShaderBuffer>>().is_some_and(|assets| assets.get(extension.local_shadow.id()).is_some())));
-            buffers.push(("vegetation_slots", extension.vegetation_slots.id(), world.get_resource::<Assets<bevy::render::storage::ShaderBuffer>>().is_some_and(|assets| assets.get(extension.vegetation_slots.id()).is_some())));
-            buffers.push(("vegetation_instances", extension.vegetation_instances.id(), world.get_resource::<Assets<bevy::render::storage::ShaderBuffer>>().is_some_and(|assets| assets.get(extension.vegetation_instances.id()).is_some())));
-        }
-        let main = format!("entity_exists={} mesh={mesh:?} mesh_cpu={} mesh_usage={:?} material={material:?} material_cpu={} visibility={:?} inherited={:?} view_visible={:?} class={:?} layers={:?} no_frustum={} no_cpu_culling={} parent={:?} other_base_dependencies={base_other_dependencies:?}",
-            world.get_entity(entity).is_ok(), mesh_asset.is_some(), mesh_asset.map(|mesh| mesh.asset_usage), material_asset.is_some(),
-            world.get::<Visibility>(entity), world.get::<InheritedVisibility>(entity), world.get::<ViewVisibility>(entity),
-            world.get::<bevy::camera::visibility::VisibilityClass>(entity).map(|class| &class.0),
-            world.get::<bevy::camera::visibility::RenderLayers>(entity), world.get::<bevy::camera::visibility::NoFrustumCulling>(entity).is_some(),
-            world.get::<bevy::camera::visibility::NoCpuCulling>(entity).is_some(), world.get::<ChildOf>(entity).map(|parent| parent.parent()));
-        ProxyMainObservation { entity, render_entity: world.get::<RenderEntity>(entity).map(RenderEntity::id), main, images, buffers }
-    }).collect::<Vec<_>>();
-    let mut request = world.resource_mut::<DynamicProxyReadiness>();
-    if request.diagnostics.as_ref() != &observations { request.diagnostics = Arc::new(observations); }
 }

@@ -342,7 +342,6 @@ impl ResidentImages {
     pub(super) fn layered(&self, catalog: &archive::Catalog, path: &str, cube: bool,
         load: impl FnOnce() -> Result<LayeredImageSource, String>,
     ) -> Result<Arc<LayeredImageSource>, String> {
-        if LayeredImageSource::separate() { return load().map(Arc::new); }
         if catalog.image_has_overlay(path) {
             let source = Arc::new(load()?);
             if source.is_cube() != cube { return Err(format!("image {path} acquired with an incompatible cube/array type")); }

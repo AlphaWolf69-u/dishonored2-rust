@@ -63,12 +63,7 @@ impl SoundDecodeQueue {
                 .map(|pool| pool.submit("event", event, move || {
                     let _work = work;
                     if _work.is_closing() { return Err("audio session is closing".into()); }
-                    let started = crate::rendering::bevy_backend::world_effects::trace_lifecycle().then(std::time::Instant::now);
-                    let result = snapshot.decode_event(event).map_err(|error| error.to_string());
-                    if let Some(started) = started {
-                        eprintln!("FX_LIFECYCLE audio={event:#010x} success={} decode_ms={:.3}", result.is_ok(), started.elapsed().as_secs_f64() * 1000.0);
-                    }
-                    result
+                    snapshot.decode_event(event).map_err(|error| error.to_string())
                 }));
             match task {
                 Ok(task) => DecodeJob { clients: 0, result: None, task: Some(std::sync::Mutex::new(task)) },
@@ -282,7 +277,7 @@ impl WwiseRegistry {
                     source_jobs: self.source_jobs.clone(),
                 });
             }
-            if stream_type == 1 && crate::assets::wwise::stream_io::enabled() {
+            if stream_type == 1 {
                 // The bank owns the prefetch bytes. Publish the package extent
                 // without reading the full file or duplicating that prefix.
                 return Ok(Some(crate::assets::wwise::MediaBytes::stream_header(Vec::new(), size)));
@@ -1081,9 +1076,6 @@ fn prepare_all(registry: &mut WwiseRegistry, events: &[u32], acquisition_pool: O
             banks.values().sum::<usize>(), sources.iter().copied().collect::<HashMap<_, _>>().values().sum::<usize>(),
             owners.values().sum::<usize>(), sources.iter().copied().collect::<HashMap<_, _>>().len(),
             sources.iter().filter(|(id, _)| banks.contains_key(id)).count());
-        registry.library.report_media_sections();
-        crate::assets::wwise::Package::report_media_lookup();
-        crate::assets::wwise::report_bank_index_lookup();
         crate::assets::wwise::capture_property_chains();
         for (representation, (n, installed, views)) in graph::resident_media_stats() {
             eprintln!("LOAD sound media representation {representation}: {n} current sources, {} MB installed, {} MB logical views", installed >> 20, views >> 20);
@@ -1099,7 +1091,6 @@ fn prepare_all(registry: &mut WwiseRegistry, events: &[u32], acquisition_pool: O
             eprintln!("LOAD sound streamed type {kind}: {count} media, {} MB; {prefixed} with a DIDX entry, {} KB in them", bytes >> 20, prefix_bytes >> 10);
         }
     }
-    crate::assets::wwise::report_stream_diagnostics();
     registry.sources.extend(prepared.into_iter().map(|(event, actions)| (event, Arc::new(actions))));
     count
 }

@@ -220,8 +220,8 @@ static SETUPS: PacketCache<SetupFormat, Arc<SetupHeader>> = LazyLock::new(Defaul
 /// Final session retirement drops cache ownership even when a decoder still
 /// holds a header. Those decoder Arcs remain valid until their own retirement.
 pub(crate) fn retire_headers() {
-    super::retire_cache(&WWISE_HEADERS, "headers", |cache| (cache.len(), cache.capacity()), |cache| cache.clear());
-    super::retire_cache(&SETUPS, "setups", |cache| (cache.len(), cache.capacity()), |cache| cache.clear());
+    super::retire_cache(&WWISE_HEADERS, "headers", |cache| (cache.len(), cache.capacity()));
+    super::retire_cache(&SETUPS, "setups", |cache| (cache.len(), cache.capacity()));
 }
 
 /// Bank/source release (141122400/1410f1910) also ends ownership of decoder

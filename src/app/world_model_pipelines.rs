@@ -216,19 +216,12 @@ fn prepare(world: &mut World, item: &mut Work, view: MeshPipelineKey, prepass: P
         let future=if item.surface.cpu_skin {
             let output=super::super::shadow_preparation::SkinnedStreams::output_layout(&current.0,
                 &mut world.resource_mut::<bevy::mesh::MeshVertexBufferLayouts>());
-            if crate::rendering::bevy_backend::world_effects::trace_lifecycle(){
-                use std::hash::{Hash,Hasher};
-                let mut before=std::collections::hash_map::DefaultHasher::new();current.hash(&mut before);
-                let mut after=std::collections::hash_map::DefaultHasher::new();output.hash(&mut after);
-                eprintln!("FX_CPU_SKIN_LAYOUT phase=preload mesh={:?} material={:?} current_hash={:016x} future_hash={:016x} current={:?} future={:?}",
-                    item.surface.mesh,item.surface.material,before.finish(),after.finish(),current.0,output.0);
-            }
             (output!=current).then_some(output)
         }else{None};
         let layouts=[Some(current),future];
         let mut ids=Vec::new();
         for layout in layouts.iter().flatten(){
-            ids.extend(queue_layout_properties(world,&item.surface,view,&properties,true,layout,mesh_bits)?);
+            ids.extend(queue_layout_properties(world,&item.surface,view,&properties,layout,mesh_bits)?);
         }
         item.main_count=ids.len();
         //Only these real current/forthcoming interfaces enter the same MAIN,
@@ -287,17 +280,17 @@ fn queue_model_prepass(world:&mut World,surface:&Surface,view:MeshPipelineKey,de
 /// Immutable metadata survives its temporary material binding: layouts,
 /// callback and key are retained, never that material's GPU binding/uniform.
 pub(in crate::app) fn queue_properties(world: &mut World, surface: &Surface, view: MeshPipelineKey,
-    properties: &Arc<bevy::material::MaterialProperties>, model_diagnostics: bool) -> Result<Option<Vec<CachedRenderPipelineId>>, String> {
+    properties: &Arc<bevy::material::MaterialProperties>) -> Result<Option<Vec<CachedRenderPipelineId>>, String> {
         let Some(mesh) = world.resource::<RenderAssets<RenderMesh>>().get(surface.mesh) else { return Ok(None) };
         let layout = mesh.layout.clone();
         let mesh_bits = MeshPipelineKey::from_bits_retain(mesh.key_bits.bits());
-        queue_layout_properties(world,surface,view,properties,model_diagnostics,&layout,mesh_bits).map(Some)
+        queue_layout_properties(world,surface,view,properties,&layout,mesh_bits).map(Some)
 }
 
 ///One MAIN key/specialization policy for the actual mesh interfaces. Decal
 ///program-only callers still request only their current real layout.
 fn queue_layout_properties(world:&mut World,surface:&Surface,view:MeshPipelineKey,
-    properties:&Arc<bevy::material::MaterialProperties>,model_diagnostics:bool,
+    properties:&Arc<bevy::material::MaterialProperties>,
     layout:&bevy::mesh::MeshVertexBufferLayoutRef,mesh_bits:MeshPipelineKey)
     ->Result<Vec<CachedRenderPipelineId>,String>{
         let specialize = properties
@@ -332,27 +325,6 @@ fn queue_layout_properties(world:&mut World,surface:&Surface,view:MeshPipelineKe
                 properties,
             )
             .map_err(|error| format!("world model specialization: {error}"))?;
-            if model_diagnostics && crate::rendering::bevy_backend::world_effects::trace_lifecycle() {
-                let state = match world
-                    .resource::<PipelineCache>()
-                    .get_render_pipeline_state(id)
-                {
-                    CachedPipelineState::Ok(_) => "ready",
-                    CachedPipelineState::Err(_) => "error",
-                    _ => "pending",
-                };
-                use std::hash::{Hash, Hasher};
-                let mut layout_hash = std::collections::hash_map::DefaultHasher::new();
-                layout.hash(&mut layout_hash);
-                let mut material_hash = std::collections::hash_map::DefaultHasher::new();
-                properties.material_key.hash(&mut material_hash);
-                let layout_hash = layout_hash.finish();
-                let material_hash = material_hash.finish();
-                eprintln!(
-                    "FX_MODEL_PIPELINE mesh={:?} material={:?} mesh_key={mesh_key:?} pipeline={id:?} state={state} layout_hash={layout_hash:016x} material_key_hash={material_hash:016x}",
-                    surface.mesh, surface.material,
-                );
-            }
             ids.push(id);
         }
         Ok(ids)

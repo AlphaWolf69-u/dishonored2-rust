@@ -125,39 +125,8 @@ fn classify(cell: &crate::pnetwork::Cell, g: &CellGeometry, p: [f32; 3]) -> (usi
     }
     (0, -sum / if count > 1 { count as f32 } else { 1. })
 }
-fn tetra_distance(p: [f32; 3], v: [[f32; 3]; 4]) -> f32 {
-    // FUN_140382130's four oriented unit face normals.
-    let faces = [(0, 1, 3), (1, 0, 2), (2, 3, 1), (3, 2, 0)];
-    let mut d = -f32::MAX;
-    for (a, b, c) in faces {
-        let n = cross(sub(v[b], v[a]), sub(v[c], v[a]));
-        let reciprocal = 1. / dot(n, n).max(f32::MIN_POSITIVE).sqrt();
-        let n = n.map(|x| x * reciprocal);
-        d = d.max(dot(sub(p, v[a]), n));
-    }
-    d
-}
-fn linear_nearest(set: &ProbeLightingSet, p: [f32; 3]) -> ([(f32, usize); 4], usize) {
-    let mut nearest = [(f32::MAX, usize::MAX); 4];
-    for (i, g) in set.cell_geometry.iter().enumerate() {
-        let delta = sub(p, g.center);
-        let d = dot(delta, delta);
-        if d < nearest[3].0 {
-            nearest[3] = (d, i);
-            for k in (1..4).rev() {
-                if nearest[k].0 < nearest[k - 1].0 {
-                    nearest.swap(k, k - 1);
-                }
-            }
-        }
-    }
-    (nearest, set.cell_geometry.len())
-}
-fn select_cell(set: &ProbeLightingSet, p: [f32; 3], spatial: bool) -> Option<usize> {
-    let started = set.query_diagnostics.as_ref().map(|_| std::time::Instant::now());
-    let cycles = set.query_diagnostics.as_ref().and_then(|_| crate::loading::thread_cycles());
-    let (nearest, visits) = if spatial { set.cell_tree.nearest(&set.cell_geometry, p) }
-        else { linear_nearest(set, p) };
+fn select_cell(set: &ProbeLightingSet, p: [f32; 3]) -> Option<usize> {
+    let (nearest, _) = set.cell_tree.nearest(&set.cell_geometry, p);
     let mut best = [(f32::MAX, usize::MAX); 3];
     for (_, i) in nearest {
         if i == usize::MAX {
@@ -168,18 +137,12 @@ fn select_cell(set: &ProbeLightingSet, p: [f32; 3], spatial: bool) -> Option<usi
             best[kind] = (score, i);
         }
     }
-    let selected = best.into_iter().find(|v| v.1 != usize::MAX).map(|v| v.1);
-    if let (Some(diagnostics), Some(started)) = (&set.query_diagnostics, started) {
-        let cycles = cycles.zip(crate::loading::thread_cycles()).map_or(0, |(start, end)| end.saturating_sub(start));
-        diagnostics.selection(spatial, visits, started.elapsed().as_nanos().min(u64::MAX as u128) as u64, cycles);
-    }
-    selected
+    best.into_iter().find(|v| v.1 != usize::MAX).map(|v| v.1)
 }
-fn distance(set: &ProbeLightingSet, index: usize, p: [f32; 3], spatial: bool) -> f32 {
-    let tetrahedron = &set.spatial.runtime_tetrahedra[index];
-    if spatial { tetrahedron.plane_distance(p) } else { tetra_distance(p, tetrahedron.positions) }
+fn distance(set: &ProbeLightingSet, index: usize, p: [f32; 3]) -> f32 {
+    set.spatial.runtime_tetrahedra[index].plane_distance(p)
 }
-fn select_tetrahedron(set: &ProbeLightingSet, cell: usize, p: [f32; 3], spatial: bool) -> Option<usize> {
+fn select_tetrahedron(set: &ProbeLightingSet, cell: usize, p: [f32; 3]) -> Option<usize> {
     let cell = &set.spatial.cells[cell];
     if cell.tetrahedron_count == 0 {
         return None;
@@ -189,7 +152,7 @@ fn select_tetrahedron(set: &ProbeLightingSet, cell: usize, p: [f32; 3], spatial:
     // The first tetrahedron is the cell's fallback; regular tetrahedra start+1.
     for i in 1..cell.tetrahedron_count {
         let index = cell.first_tetrahedron + i;
-        let d = distance(set, index, p, spatial);
+        let d = distance(set, index, p);
         if d < score {
             score = d;
             chosen = index;
@@ -254,26 +217,21 @@ fn neighbor(set: &ProbeLightingSet, cell: usize, p: [f32; 3]) -> Option<usize> {
 }
 impl ProbeQuery {
     pub fn select(&mut self, set: &ProbeLightingSet, p: [f32; 3]) -> Option<usize> {
-        let spatial = set.query_diagnostics.as_ref().is_none_or(|diagnostics|
-            diagnostics.strategy() != super::query_diagnostics::Strategy::Linear);
-        self.select_strategy(set, p, spatial)
-    }
-    pub(super) fn select_strategy(&mut self, set: &ProbeLightingSet, p: [f32; 3], spatial: bool) -> Option<usize> {
         if self.cell.is_none() {
-            self.cell = select_cell(set, p, spatial);
+            self.cell = select_cell(set, p);
             self.tetrahedron = None;
         }
         let cell = self.cell?;
         if !contains(set, cell, p) || !visible(set, cell, p) {
-            self.cell = neighbor(set, cell, p).or_else(|| select_cell(set, p, spatial));
+            self.cell = neighbor(set, cell, p).or_else(|| select_cell(set, p));
             self.tetrahedron = None;
         }
         let cell = self.cell?;
         if self.tetrahedron.is_none_or(|index| {
-            distance(set, index, p, spatial)
+            distance(set, index, p)
                 > f32::from_bits(0x3a83126f)
         }) {
-            self.tetrahedron = select_tetrahedron(set, cell, p, spatial);
+            self.tetrahedron = select_tetrahedron(set, cell, p);
         }
         self.tetrahedron
     }

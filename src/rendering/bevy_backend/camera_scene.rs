@@ -211,19 +211,11 @@ impl FxSimulation {
         (instances, pending, self.particle_systems.allocated_count(), sounds, decals)
     }
 
-    pub(crate) fn observe_screen_fx(&self) -> super::screen_effects::ScreenLifecycleSnapshot {
-        self.screen_state.lifecycle_snapshot()
-    }
-
     /// End the player chains, then retire the world FX manager (199df0).
     pub(crate) fn shutdown(&mut self) -> Result<(), String> {
-        let trace = super::world_effects::trace_lifecycle();
-        if trace { eprintln!("SCREEN_FX_LIFETIME phase=shutdown-begin snapshot={:?} shared_particle_slots={}", self.observe_screen_fx(), self.particle_systems.allocated_count()); }
         let screen = self.screen_state.shutdown(&mut self.particle_systems);
         let world = self.world_particles.shutdown(&mut self.particle_systems);
-        let result = screen.and(world);
-        if trace { eprintln!("SCREEN_FX_LIFETIME phase=shutdown-end ok={} snapshot={:?} shared_particle_slots={}", result.is_ok(), self.observe_screen_fx(), self.particle_systems.allocated_count()); }
-        result
+        screen.and(world)
     }
 }
 
@@ -297,40 +289,6 @@ pub(super) struct FxFrame {
     pub particles: Option<ParticlePublicationFrame>,
     pub decals: Vec<(u32, u64, crate::rendering::decals::CommittedDecal<super::decal_effects::DecalReferences>)>,
 }
-impl FxFrame {
-    /// Covers published particle geometry/parameters, screen quads and decal
-    /// identities; it does not claim to hash every material or decal property.
-    fn debug_draw_signature(&self) -> u64 {
-        use std::hash::{Hash, Hasher};
-        let mut hash = std::collections::hash_map::DefaultHasher::new();
-        fn particle(value: &crate::rendering::particles::ParticleInstance, hash: &mut impl Hasher) {
-            for number in value.position.iter().chain(value.axes.iter().flatten()) {
-                number.to_bits().hash(hash);
-            }
-            value.parameters.colour.hash(hash);
-            value.parameters.flipbook_seed_uv.hash(hash);
-            value.parameters.size.hash(hash);
-        }
-        self.capacity.hash(&mut hash);
-        for draw in self.screen_draws.iter().flatten() { draw.debug_values().hash(&mut hash); }
-        if let Some(published) = &self.particles {
-            for draw in published.draws.iter().chain(&published.opaque_draws).chain(&published.underwater_draws) {
-                draw.material.name.hash(&mut hash);
-                draw.instances.len().hash(&mut hash);
-                for value in &draw.instances { particle(value, &mut hash); }
-            }
-            for draw in &published.world_meshes {
-                draw.source.hash(&mut hash);
-                draw.material.hash(&mut hash);
-                draw.instances.len().hash(&mut hash);
-                for value in &draw.instances { particle(value, &mut hash); }
-            }
-        }
-        for (root, identity, _) in &self.decals { root.hash(&mut hash); identity.hash(&mut hash); }
-        hash.finish()
-    }
-}
-
 /// 1ffff0 publishes every visible system's renderers after its simulation;
 /// all of this frame's consumers read the same publication.
 fn publish_particles(
@@ -818,14 +776,9 @@ fn render_particles(
                     .filter(|image| image.scene_owned)
                     .all(|image| lighting_scene.scene_images.handles.contains_key(&image.path)) {
                 let console = crate::platform::console::shared().read();
-                let started = super::world_effects::trace_lifecycle().then(std::time::Instant::now);
                 match particles.pass.prepare_materials_bounded(particle_images, &device, &queue,
                     prewarm.sources.particle_materials(), &prewarm.sources.strip_materials(), &console.cvars, sampler, Some(1)) {
-                    Ok((created, complete)) => {
-                        if let Some(started) = started {
-                            eprintln!("FX_LIFECYCLE gpu_prepare generation={} created={created} complete={complete} cpu_ms={:.3}",
-                                prewarm.generation, started.elapsed().as_secs_f64() * 1000.0);
-                        }
+                    Ok((_, complete)) => {
                         if complete {
                             quad_preparation_result(prewarm,screen_quads.prepare(particle_images,&device,&queue,prewarm.sources.quad_material_stages(),particles.colour_format))?;
                             prewarm.completed.store(prewarm.generation, Ordering::Release);
@@ -1293,18 +1246,12 @@ pub(crate) fn simulate_effects(
     mut particle_error: Local<Option<String>>,
     mut decal_error: Local<Option<String>>,
 ) {
-    let trace = super::world_effects::trace_lifecycle();
-    if trace && (water.0.is_none() || sources.0.is_none()) {
-        eprintln!("SCREEN_FX_LIFETIME phase=input-gap water_present={} sources_present={} snapshot={:?}", water.0.is_some(), sources.0.is_some(), simulation.as_ref().map(|owner| owner.observe_screen_fx()));
-    }
     let (Some(water), Some(sources), Some(mut simulation)) = (water.0.as_ref(), sources.0.as_ref(), simulation) else {
         // A missing view withdraws the draw data. LevelLifetime owns the
         // simulation and retires it after the outgoing GPU publication.
         published.0 = None;
         return;
     };
-    let started = trace.then(std::time::Instant::now);
-    let cycles = if trace { crate::loading::thread_cycles() } else { None };
     let (surface, prepared_ocean) = fx.swimming_surface.fx_inputs();
     let surface = surface.filter(|surface| surface.plane == water.head_water_surface);
     let head = surface.and_then(|surface| surface.head).or(water.head_water_surface);
@@ -1321,22 +1268,11 @@ pub(crate) fn simulate_effects(
         ],
     };
     let FxSimulation { screen_state, particle_systems, world_screen_fx, .. } = &mut *simulation;
-    // Reuse the existing opt-in lifecycle trace gate. With tracing disabled
-    // there are no new snapshots, allocations, counters or frame systems.
-    let screen_before = trace.then(|| screen_state.lifecycle_snapshot());
     let screen = if *world_screen_fx { Ok(Vec::new()) } else {
         let physics_delta = fx.world_frames.clock.map_or(0., |clock| clock.entity_delta);
         screen_state.advance(sources, particle_systems, water.matrices.frame,
             water.delta_seconds, physics_delta, underwater, camera_frame)
     };
-    if let Some(before) = screen_before {
-        let after = screen_state.lifecycle_snapshot();
-        if before.ownership_changed(after) || screen.is_err() {
-            let phase = if before.underwater != after.underwater { "transition" } else { "tail-change" };
-            eprintln!("SCREEN_FX_LIFETIME phase={phase} ok={} input_frame={} camera_z={} contact_plane={:?} completed_head={:?} selected_head={head:?} input_underwater={underwater} delta={} before={before:?} after={after:?}",
-                screen.is_ok(), water.matrices.frame, water.matrices.current.position[2], water.head_water_surface, surface.and_then(|surface| surface.head), water.delta_seconds);
-        }
-    }
     if let Some(inputs) = queries.0.as_ref().filter(|q| q.camera == water.camera && q.frame == water.matrices.frame) {
         let particle_systems = &mut simulation.particle_systems;
         particle_systems.collision = inputs.collision.clone();
@@ -1403,14 +1339,6 @@ pub(crate) fn simulate_effects(
         screen_draws, particles, decals, screen_distortion, screen_quads: simulation.observe_screen_quads(),
         dark_vision: dark_vision.and_then(|frame| frame.0),
     }));
-    if let Some(started) = started {
-        let cpu_cycles = cycles.zip(crate::loading::thread_cycles())
-            .map(|(start, end)| end.saturating_sub(start));
-        let elapsed_ms = started.elapsed().as_secs_f64() * 1000.0;
-        let draw_signature = published.0.as_ref().map(|frame| frame.debug_draw_signature()).unwrap_or_default();
-        eprintln!("FX_LIFECYCLE gameplay_simulation frame={} elapsed_ms={elapsed_ms:.3} cpu_cycles={cpu_cycles:?} pose_signature={:016x} draw_signature={draw_signature:016x}",
-            water.matrices.frame, fx.world_frames.debug_pose_signature());
-    }
 }
 
 fn prepare_ocean_queries(

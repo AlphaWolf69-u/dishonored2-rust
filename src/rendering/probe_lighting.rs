@@ -6,8 +6,6 @@ use crate::{archive, bprobe, pnetwork};
 mod query;
 #[path = "probe_lighting/tree.rs"]
 mod tree;
-#[path = "probe_lighting/query_diagnostics.rs"]
-mod query_diagnostics;
 #[path = "probe_lighting/update.rs"]
 mod update;
 pub use query::ProbeQuery;
@@ -231,7 +229,6 @@ pub struct ProbeLightingSet {
     pub vertex_references: pnetwork::VertexReferences,
     pub cell_geometry: Vec<query::CellGeometry>,
     cell_tree: tree::CellTree,
-    query_diagnostics: Option<std::sync::Arc<query_diagnostics::Diagnostics>>,
     // Last field: release the history after the owned probe data drops.
     _lease: std::sync::Arc<ProbeLease>,
 }
@@ -426,7 +423,6 @@ fn load_world_probes(
             probes.len(), reflection_probes.len(), spatial.cells.len(), spatial.tetrahedra.len(), vertex_references.tetrahedron_indices.len(), vertex_references.instance_offsets.len(), crc.sum());
     }
     let cell_tree = tree::CellTree::build(&cell_geometry)?;
-    let query_diagnostics = query_diagnostics::Diagnostics::from_environment()?;
     drop(cells_by_probe);
     Ok(Some(ProbeLightingSet {
         network_resource,
@@ -438,7 +434,6 @@ fn load_world_probes(
         vertex_references,
         cell_geometry,
         cell_tree,
-        query_diagnostics,
         _lease: lease,
     }))
 }
@@ -457,11 +452,6 @@ fn shader_word_bytes(words: &[u32]) -> std::borrow::Cow<'_, [u8]> {
 }
 
 impl ProbeLightingSet {
-    /// Optional phase snapshots permit walking-only counter deltas; loading
-    /// and retirement must not be included in a walking CPU claim.
-    pub fn write_query_diagnostics(&self, phase: &str) -> bool {
-        if let Some(diagnostics) = &self.query_diagnostics { diagnostics.report(phase); true } else { false }
-    }
     /// Reflection preparation has consumed the secondary records. Runtime
     /// queries still use primary probes and the spatial reflection indices.
     #[cfg(feature = "game")]
@@ -658,17 +648,8 @@ impl ProbeLightingSet {
         position: [f32; 3],
         query: &mut ProbeQuery,
     ) -> Option<InterpolatedProbeLighting> {
-        let before = *query;
         let selected = query.select(self, position);
-        let result = selected.and_then(|selected| self.interpolate_selected_sh(position, selected));
-        if let Some(diagnostics) = self.query_diagnostics.as_ref().filter(|diagnostics|
-            diagnostics.strategy() == query_diagnostics::Strategy::Verify) {
-            let mut control = before;
-            let selected = control.select_strategy(self, position, false);
-            let control = selected.and_then(|selected| self.interpolate_selected_sh(position, selected));
-            diagnostics.compare(position, result.as_ref(), control.as_ref());
-        }
-        result
+        selected.and_then(|selected| self.interpolate_selected_sh(position, selected))
     }
     fn interpolate_selected_sh(&self, position: [f32; 3], selected: usize) -> Option<InterpolatedProbeLighting> {
         let barycentric = |points: [[f32; 3]; 4]| {

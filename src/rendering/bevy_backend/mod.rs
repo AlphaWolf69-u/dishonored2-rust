@@ -122,8 +122,6 @@ pub mod fog_capture;
 #[cfg(feature = "game")]
 pub mod display_capture;
 #[cfg(feature = "game")]
-pub mod debug_graphics_capture;
-#[cfg(feature = "game")]
 pub mod fog_shadow;
 #[cfg(feature = "game")]
 pub mod ocean_waves;

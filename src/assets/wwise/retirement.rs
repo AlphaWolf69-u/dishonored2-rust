@@ -5,7 +5,7 @@ use std::sync::Mutex;
 /// payloads independently (141122400 / 1410f1910).
 pub(crate) fn retire_cache<T: Default>(
     cache: &Mutex<T>, name: &str,
-    usage: impl Fn(&T) -> (usize, usize), _clear: impl FnOnce(&mut T),
+    usage: impl Fn(&T) -> (usize, usize),
 ) -> usize {
     let mut cache = cache.lock().unwrap_or_else(|error| error.into_inner());
     let (count, before) = usage(&cache);

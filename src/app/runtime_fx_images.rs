@@ -115,9 +115,6 @@ pub(super) fn synchronize(
                 return true;
             }
             Arc::make_mut(&mut consumers.world_materials).remove(name);
-            if crate::rendering::bevy_backend::world_effects::trace_lifecycle() {
-                eprintln!("FX_LIFECYCLE world_image_binding_retire={name}");
-            }
             false
         });
     }
@@ -164,9 +161,6 @@ pub(super) fn synchronize(
             }
             queue.diffuse_mip_states[index].sampling_priority = priority;
             state.slots.insert(path, Slot { index, image: Arc::downgrade(source), alternate_images: Vec::new(), owned: existing.is_none(), registered: false, added_consumer: false, wanted: true, discard_read: false, lease: None });
-            if crate::rendering::bevy_backend::world_effects::trace_lifecycle() {
-                eprintln!("FX_LIFECYCLE scene_image_request={} slot={index} reused_scene={}", source.path, existing.is_some());
-            }
         }
         state.seen_revision = Some(owner.revision);
         state.seen_world_revision = Some(world.image_revision);
@@ -191,9 +185,6 @@ pub(super) fn synchronize(
                     slot.discard_read = true;
                 } else {
                     queue.diffuse_mip_states[slot.index].reserved_bytes = 0;
-                    if crate::rendering::bevy_backend::world_effects::trace_lifecycle() {
-                        eprintln!("FX_LIFECYCLE scene_image_read_cancelled slot={}", slot.index);
-                    }
                 }
             }
             if !worker.inflight[slot.index] && queue.diffuse_image_pending[slot.index].is_none() {
@@ -257,9 +248,6 @@ pub(super) fn synchronize(
             Arc::make_mut(&mut consumers.handles).remove(&path);
         }
         if slot.owned {
-            if crate::rendering::bevy_backend::world_effects::trace_lifecycle() {
-                eprintln!("FX_LIFECYCLE scene_image_retire={path} slot={}", slot.index);
-            }
             queue.diffuse_image_paths[slot.index].clear();
             queue.diffuse_image_handles[slot.index] = None;
             queue.diffuse_mip_states[slot.index] = Default::default();

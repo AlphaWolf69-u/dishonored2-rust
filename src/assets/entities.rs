@@ -1191,11 +1191,6 @@ pub(crate) struct EnvironmentParentCache {
     parents: HashMap<String, CachedEnvironmentParent>,
 }
 
-impl EnvironmentParentCache {
-    /// Cache statistics are no longer collected; kept for its existing caller.
-    pub(crate) fn report(&self) {}
-}
-
 pub(crate) fn environment_parameters_with_parent_cache<F>(
     resource: &str, source: &str, mut resolve: F, mut cache: Option<&mut EnvironmentParentCache>,
 ) -> Result<EnvironmentRenderParameters, String>

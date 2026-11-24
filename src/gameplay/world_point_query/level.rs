@@ -210,31 +210,6 @@ impl LevelPointQueries {
             .ok_or("water hit body is absent")?;
         Ok(self.storage.quantization.packed.unpack_bounds(body.bounds)[1][2])
     }
-
-    /// Observe the actual query path at published body bounds centres.
-    pub(crate) fn observe_queries(&self) -> Result<(), String> {
-        let mut point = WorldPointQuery::new(u32::MAX)?;
-        let mut ray = WorldRayQuery::default();
-        let bodies: BTreeSet<_> = self.storage.broadphase.query_trees().iter()
-            .flat_map(|tree| tree.blocks.iter().flatten())
-            .map(|body| body.index & 0x00ff_ffff).collect();
-        let mut digest = blake3::Hasher::new();
-        let mut water_hits = 0;
-        let mut wind_hits = 0;
-        for &index in &bodies {
-            let Some(body) = self.storage.bodies.get_by_index(index) else { continue };
-            let bounds = self.storage.quantization.packed.unpack_bounds(body.bounds);
-            let center = std::array::from_fn(|i| (bounds[0][i] + bounds[1][i]) * 0.5);
-            let winds = self.wind_entities(&mut point, center)?;
-            let height = self.particle_water_height(&mut point, &mut ray, center, bounds[1][2] - bounds[0][2])?;
-            wind_hits += winds.len();
-            water_hits += usize::from(height.is_some());
-            digest.update(format!("{index} {winds:?} {:?}", height.map(f32::to_bits)).as_bytes());
-        }
-        eprintln!("LEVEL_POINT_QUERY_OBSERVATION samples={} wind_hits={wind_hits} water_hits={water_hits} signature={}",
-            bodies.len(), digest.finalize());
-        Ok(())
-    }
 }
 
 impl crate::gameplay::shape_tags::ShapeTagSource for LevelPointQueries {

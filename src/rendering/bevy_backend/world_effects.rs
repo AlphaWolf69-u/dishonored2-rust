@@ -32,11 +32,6 @@ impl FrameReferences<'_>{
     }
 }
 
-pub(crate) fn trace_lifecycle() -> bool {
-    static ENABLED: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    *ENABLED.get_or_init(|| crate::env_is!("DH2_DEBUG_FX_LIFECYCLE", "1"))
-}
-
 #[derive(Resource, Clone, Default, ExtractResource)]
 pub struct WorldEffectDefinitions {
     // An admitted timer owner keeps its host program's execution scope. A clock
@@ -167,25 +162,14 @@ pub struct WorldEffectFrames {
 
 impl Clone for WorldEffectFrames {
     fn clone(&self) -> Self {
-        let trace = trace_lifecycle();
-        let cycles = if trace { crate::loading::thread_cycles() } else { None };
-        let copy = Self {
+        Self {
             entities: self.entities.clone(),
             published: self.published.clone(),
             ephemeral: self.ephemeral.clone(),
             ephemeral_revision: self.ephemeral_revision,
             clock: self.clock,
             player: self.player.clone(),
-        };
-        if trace {
-            let elapsed = cycles.zip(crate::loading::thread_cycles())
-                .map(|(start, end)| end.saturating_sub(start));
-            let names_bytes: usize = self.published.keys().map(String::len).sum();
-            let entries_bytes = self.published.len() * std::mem::size_of::<(String, ReferenceFrame)>();
-            eprintln!("FX_LIFECYCLE frame_clone poses={} entry_payload_bytes={entries_bytes} name_bytes={names_bytes} cpu_cycles={elapsed:?} pose_signature={:016x}",
-                self.published.len(), self.debug_pose_signature());
         }
-        copy
     }
 }
 
@@ -199,18 +183,6 @@ pub struct WorldFxClock {
 }
 
 impl WorldEffectFrames {
-    /// Order-independent diagnostic of the published moving-entity poses.
-    pub(crate) fn debug_pose_signature(&self) -> u64 {
-        use std::hash::{Hash, Hasher};
-        self.published.iter().fold(0, |signature, (name, pose)| {
-            let mut hasher = std::collections::hash_map::DefaultHasher::new();
-            name.hash(&mut hasher);
-            for value in pose.position.iter().chain(pose.basis.iter().flatten()) {
-                value.to_bits().hash(&mut hasher);
-            }
-            signature ^ hasher.finish()
-        })
-    }
     pub fn load(document: Option<&crate::assets::entities::Document>) -> Result<Self, String> {
         let Some(document) = document else {
             return Ok(Self::default());

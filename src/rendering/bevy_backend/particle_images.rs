@@ -55,9 +55,6 @@ impl ParticleImagesGpu {
     /// held here only prevents address reuse; it must not own an otherwise
     /// unused texture for the remainder of the level.
     pub fn retire_unused(&mut self) {
-        let trace = super::world_effects::trace_lifecycle();
-        let before = self.resident.len();
-        let bytes_before = trace.then(|| self.resident.values().map(|image| image._source.payload_bytes).sum::<usize>());
         let mut cached = HashMap::<usize, usize>::new();
         for image in self.resident.values() {
             *cached.entry(Arc::as_ptr(&image._source) as usize).or_default() += 1;
@@ -65,11 +62,6 @@ impl ParticleImagesGpu {
         self.resident.retain(|_, image| {
             Arc::strong_count(&image._source) > cached[&(Arc::as_ptr(&image._source) as usize)]
         });
-        if let Some(bytes_before) = bytes_before {
-            let retained_bytes = self.resident.values().map(|image| image._source.payload_bytes).sum::<usize>();
-            eprintln!("FX_LIFECYCLE gpu_images_retired={} released_bytes={} retained_bytes={}",
-                before - self.resident.len(), bytes_before.saturating_sub(retained_bytes), retained_bytes);
-        }
     }
 
     /// Drop outgoing view leases even when the next publication has no draws
@@ -150,26 +142,4 @@ impl Drop for ParticleImagesGpu {
                 self.requests, self.uploads, self.bytes, self.resident.len(), self.cpu_released_bytes, self.scene_views.len(), self.elapsed.as_secs_f64() * 1000.0);
         }
     }
-}
-
-/// Observe the idle cache with GPU assets from an installed FX publication.
-pub(crate) fn observe_scene_retirement(
-    sources: &SceneParticleImages,
-    images: &RenderAssets<GpuImage>,
-    retired: &hashbrown::HashSet<bevy::asset::AssetId<Image>>,
-) -> Result<(), String> {
-    let handles: SceneHandles = sources.handles.iter().filter(|(_, handle)| images.get(handle.id()).is_some())
-        .map(|(path, handle)| (path.clone(), handle.clone())).collect();
-    let slots = sources.slots.iter().filter(|(_, source)| handles.contains_key(&source.path)).cloned().collect();
-    let mut current = SceneParticleImages { handles: Arc::new(handles), slots: Arc::new(slots), ..Default::default() };
-    let old_handles = Arc::downgrade(&current.handles);
-    let mut gpu = ParticleImagesGpu::default();
-    gpu.sync_scene(&current, images, false)?;
-    let before = gpu.scene_views.len();
-    let removed = current.handles.values().filter(|handle| retired.contains(&handle.id())).count();
-    Arc::make_mut(&mut current.handles).retain(|_, handle| !retired.contains(&handle.id()));
-    gpu.retire_scene_views(&current);
-    eprintln!("PARTICLE_SCENE_IMAGE_RETIREMENT before={before} retired={removed} after={} old_snapshot_owners={}",
-        gpu.scene_views.len(), old_handles.strong_count());
-    Ok(())
 }

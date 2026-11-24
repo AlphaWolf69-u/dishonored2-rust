@@ -91,10 +91,7 @@ impl ShaderBuffer {
         let size = value.size().get() as usize;
         // bevy_backend: same-sized updates can reuse their serialization
         // backing. Different capacities retain the previous exact-size policy.
-        static SEPARATE: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-        let separate = *SEPARATE.get_or_init(|| std::env::var_os("DH2_DEBUG_SEPARATE_SHADER_BUFFER_UPDATES")
-            .is_some_and(|value| value == "1"));
-        let mut bytes = if separate { None } else { self.data.take() }
+        let mut bytes = self.data.take()
             .filter(|bytes| bytes.capacity() == size).unwrap_or_else(|| Vec::with_capacity(size));
         // Reinitialize padding just as a fresh serialization allocation does.
         bytes.clear();
@@ -138,11 +135,7 @@ where
         wrapper.write(&value).unwrap();
         // bevy_backend: transfer the serialized upload allocation instead of
         // cloning it through Self::new. Shader layout and bytes are unchanged.
-        static OPTIONS: std::sync::OnceLock<(bool, bool)> = std::sync::OnceLock::new();
-        let (observe, copy) = *OPTIONS.get_or_init(|| (
-            std::env::var_os("DH2_DEBUG_SHADER_BUFFER_PREPARATION").is_some_and(|value| value == "1"),
-            std::env::var_os("DH2_DEBUG_COPY_SHADER_BUFFER_STAGING").is_some_and(|value| value == "1"),
-        ));
+        let (observe, copy) = (false, false);
         let serialized = wrapper.into_inner();
         let serialized_capacity = serialized.capacity();
         let data = if copy { serialized.clone() } else { serialized };

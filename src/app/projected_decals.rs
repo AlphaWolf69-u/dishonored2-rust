@@ -305,9 +305,6 @@ pub(super) fn publish_runtime(
             .is_some_and(|item| item.handle.id() != current._prepared.handle.id()
                 || !Arc::ptr_eq(&item.program, &current._prepared.program))
     }).map(|(key, _)| key.clone()).collect();
-    if !obsolete.is_empty() && crate::rendering::bevy_backend::world_effects::trace_lifecycle() {
-        eprintln!("FX_LIFECYCLE decal_proxy_retire count={} replacement_ready={ready}", obsolete.len());
-    }
     for key in obsolete {
         if let Some(old) = state.owned.remove(&key) {
             state.binding_revision = state.binding_revision.wrapping_add(1);

@@ -15,21 +15,6 @@ use bevy::{
 };
 use std::{hash::{Hash, Hasher}, sync::Arc};
 
-/// Discrete material/pipeline receipts, independent of the verbose FX trace.
-pub(crate) fn trace_pipelines() -> bool {
-    static VALUE: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    *VALUE.get_or_init(|| std::env::var_os("DH2_DEBUG_DECAL_PIPELINES").is_some_and(|value| value == "1"))
-}
-
-/// Structural vertex-layout identity for same-binary A/B receipts. Hash the
-/// actual attributes/stride, never the interned Arc address or mesh asset ID.
-pub(crate) fn pipeline_layout_signature(layout: &bevy::mesh::MeshVertexBufferLayoutRef) -> u64 {
-    use std::hash::{Hash, Hasher};
-    let mut signature = std::collections::hash_map::DefaultHasher::new();
-    layout.0.as_ref().hash(&mut signature);
-    signature.finish()
-}
-
 /// One material/layout proxy can submit many shared receiver meshes.
 #[derive(Component, Clone)]
 pub struct ProjectedDecalProxy {
@@ -149,42 +134,8 @@ pub(crate) struct ProxyReadinessBatch {
 }
 #[derive(Resource, Clone, Default, bevy::render::extract_resource::ExtractResource)]
 pub(crate) struct DynamicProxyReadiness {
-    /// Opt-in observer metadata: IDs only, never asset handles or readiness writes.
-    pub diagnostics: Arc<Vec<ProxyMainObservation>>,
     pub decals: ProxyReadinessBatch,
     pub world_meshes: ProxyReadinessBatch,
-}
-
-
-/// A snapshot of the real main-world proxy, transported by its existing
-/// readiness resource. No strong resource lease is retained by diagnostics.
-#[derive(Clone, Debug, PartialEq)]
-pub(crate) struct ProxyMainObservation {
-    pub entity: Entity,
-    pub render_entity: Option<Entity>,
-    pub main: String,
-    pub images: Vec<(String, AssetId<Image>, bool)>,
-    pub buffers: Vec<(&'static str, AssetId<bevy::render::storage::ShaderBuffer>, bool)>,
-}
-
-#[derive(bevy::ecs::system::SystemParam)]
-struct ProxyAdmissionInputs<'w, 's> {
-    meshes: Res<'w, bevy::pbr::RenderMeshInstances>,
-    gpu_meshes: Res<'w, bevy::render::render_asset::RenderAssets<bevy::render::mesh::RenderMesh>>,
-    materials: Res<'w, bevy::pbr::RenderMaterialInstances>,
-    prepared: Res<'w, bevy::render::erased_render_asset::ErasedRenderAssets<bevy::pbr::PreparedMaterial>>,
-    images: Res<'w, bevy::render::render_asset::RenderAssets<bevy::render::texture::GpuImage>>,
-    buffers: Res<'w, bevy::render::render_asset::RenderAssets<bevy::render::storage::GpuShaderBuffer>>,
-    keys: Res<'w, bevy::pbr::ViewKeyCache>,
-    dirty: Res<'w, bevy::render::camera::DirtySpecializations>,
-    pending: Res<'w, bevy::pbr::PendingMeshMaterialQueues>,
-    opaque: Res<'w, bevy::render::render_phase::ViewBinnedRenderPhases<bevy::core_pipeline::core_3d::Opaque3d>>,
-    masked: Res<'w, bevy::render::render_phase::ViewBinnedRenderPhases<bevy::core_pipeline::core_3d::AlphaMask3d>>,
-    transmissive: Res<'w, bevy::render::render_phase::ViewSortedRenderPhases<bevy::pbr::Transmissive3d>>,
-    transparent: Res<'w, bevy::render::render_phase::ViewSortedRenderPhases<bevy::core_pipeline::core_3d::Transparent3d>>,
-    draws: Res<'w, bevy::pbr::DirectInstanceDraws>,
-    mapping: Query<'w, 's, (Entity, &'static bevy::render::sync_world::MainEntity,
-        Has<super::particle_meshes::ParticleMeshProxy>, Has<ProjectedDecalProxy>)>,
 }
 
 fn acknowledge_dynamic_proxies(
@@ -193,84 +144,10 @@ fn acknowledge_dynamic_proxies(
     pipelines: Res<PipelineCache>,
     mut alpha: ResMut<super::alpha_depth_scene::AlphaGpu>,
     water: Res<super::water_scene::WaterSceneFrame>,
-    view: bevy::render::renderer::ViewQuery<(&bevy::render::sync_world::MainEntity, &bevy::render::view::ExtractedView, Option<&bevy::render::view::RenderVisibleEntities>, Option<&bevy::camera::visibility::RenderLayers>, &bevy::render::view::ViewTarget, &bevy::render::view::ViewDepthTexture)>,
-    observation: ProxyAdmissionInputs,
-    mut last_observation: Local<Option<String>>,
+    view: bevy::render::renderer::ViewQuery<(&bevy::render::sync_world::MainEntity, &bevy::render::view::ExtractedView, &bevy::render::view::ViewTarget, &bevy::render::view::ViewDepthTexture)>,
 ) {
     use std::sync::atomic::Ordering;
-    let (camera, view, visible, camera_layers, target, depth) = view.into_inner();
-    if super::world_effects::trace_lifecycle() {
-        // Observe the actual render-world cache, without changing its gates,
-        // specializing another pipeline, or manufacturing a proxy/binding.
-        let cached = specialized.get(&view.retained_view_entity);
-        let mut snapshot = format!("water_camera={:?} view_camera={:?} camera_match={} view_cache={}",
-            water.0.as_ref().map(|water| water.camera), camera.id(),
-            water.0.as_ref().is_some_and(|water| water.camera == camera.id()), cached.is_some());
-        let retained = view.retained_view_entity;
-        let visible_meshes = visible.and_then(|visible| visible.get::<Mesh3d>());
-        let pending = observation.pending.get(&retained);
-        snapshot.push_str(&format!(" retained={retained:?} camera_layers={camera_layers:?} view_key={:?} phases=({},{},{},{}) visibility_component={} mesh_class={} dirty_view={}",
-            observation.keys.get(&retained), observation.opaque.contains_key(&retained),
-            observation.masked.contains_key(&retained), observation.transmissive.contains_key(&retained),
-            observation.transparent.contains_key(&retained), visible.is_some(), visible_meshes.is_some(),
-            observation.dirty.views.contains(&retained)));
-        for (kind, batch) in [("decal", &request.decals), ("world", &request.world_meshes)] {
-            snapshot.push_str(&format!(" {kind}=(generation={},proxies={},completed={},failed={})",
-                batch.generation, batch.proxies.len(), batch.completed.load(Ordering::Acquire), batch.failed.load(Ordering::Acquire)));
-            for entity in batch.proxies.iter() {
-                let pipeline = cached.and_then(|cache| cache.get(&bevy::render::sync_world::MainEntity::from(*entity)));
-                let state = pipeline.map(|id| match pipelines.get_render_pipeline_state(*id) {
-                    CachedPipelineState::Ok(_) => "ready".to_owned(),
-                    CachedPipelineState::Err(error) => format!("error:{error:?}"),
-                    state => format!("pending:{:?}", std::mem::discriminant(state)),
-                });
-                snapshot.push_str(&format!(" proxy={entity:?}:pipeline={pipeline:?}:state={state:?}"));
-                let main = bevy::render::sync_world::MainEntity::from(*entity);
-                let cpu = request.diagnostics.iter().find(|cpu| cpu.entity == *entity);
-                let mapped = observation.mapping.iter().filter(|(_, mapped, _, _)| **mapped == main)
-                    .map(|(entity, _, particle, decal)| (entity, particle, decal)).collect::<Vec<_>>();
-                let mesh = observation.meshes.render_mesh_queue_data(main);
-                let material = observation.materials.instances.get(&main);
-                let prepared = material.and_then(|material| observation.prepared.get(material.asset_id));
-                let cpu_visible = visible_meshes.map(|visible| visible.entities_cpu_culling.iter()
-                    .filter(|(_, candidate)| *candidate == main).copied().collect::<Vec<_>>());
-                let gpu_visible = visible_meshes.and_then(|visible| visible.entities_gpu_culling.get(&main));
-                let added = visible_meshes.is_some_and(|visible| visible.added_entities.iter().any(|(_, candidate)| *candidate == main));
-                let removed = visible_meshes.is_some_and(|visible| visible.removed_entities.iter().any(|(_, candidate)| *candidate == main));
-                let prev = pending.map(|pending| pending.prev_frame.iter().filter(|(_, candidate)| *candidate == main).copied().collect::<Vec<_>>());
-                let current = pending.map(|pending| pending.current_frame.iter().filter(|(_, candidate)| *candidate == main).copied().collect::<Vec<_>>());
-                let draw = observation.draws.entities.get(&main).map(|draw| match draw {
-                    bevy::pbr::DirectInstanceDraw::Instances { first, count } => format!("instances:first={first},count={count}"),
-                    bevy::pbr::DirectInstanceDraw::Meshes { draws, .. } => format!("meshes:{}", draws.len()),
-                });
-                snapshot.push_str(&format!(" main_observation={:?} render_mapping={mapped:?} mesh_instance={} mesh_id={:?} gpu_mesh={} mesh_layers={:?} material_instance={:?} prepared_material={} base_specialize={} cpu_visible={cpu_visible:?} gpu_visible={gpu_visible:?} added={added} removed={removed} dirty_changed={} dirty_removed={} pending_prev={prev:?} pending_current={current:?} direct_draw={draw:?}",
-                    cpu.map(|cpu| &cpu.main), mesh.is_some(), mesh.as_ref().map(|mesh| mesh.mesh_asset_id()),
-                    mesh.as_ref().is_some_and(|mesh| observation.gpu_meshes.get(mesh.mesh_asset_id()).is_some()),
-                    mesh.as_ref().map(|mesh| &mesh.render_layers), material.map(|material| material.asset_id),
-                    prepared.is_some(), prepared.is_some_and(|material| material.properties.base_specialize.is_some()),
-                    observation.dirty.changed_renderables.contains(&main), observation.dirty.removed_renderables.contains(&main)));
-                if let Some(prepared) = prepared {
-                    snapshot.push_str(&format!(" prepared=(alpha={:?},phase={:?},render_method={:?},transmission={},bindless={},prepass={},shadows={})",
-                        prepared.properties.alpha_mode, std::mem::discriminant(&prepared.properties.render_phase_type),
-                        prepared.properties.render_method, prepared.properties.reads_view_transmission_texture,
-                        prepared.properties.bindless, prepared.properties.prepass_specialize.is_some(), prepared.properties.shadows_enabled));
-                }
-                if let Some(cpu) = cpu {
-                    snapshot.push_str(&format!(" main_render_entity={:?}", cpu.render_entity));
-                    for (name, id, present) in &cpu.images {
-                        snapshot.push_str(&format!(" image=({name},{id:?},cpu={present},gpu={})", observation.images.get(*id).is_some()));
-                    }
-                    for (name, id, present) in &cpu.buffers {
-                        snapshot.push_str(&format!(" buffer=({name},{id:?},cpu={present},gpu={})", observation.buffers.get(*id).is_some()));
-                    }
-                }
-            }
-        }
-        if last_observation.as_ref() != Some(&snapshot) {
-            eprintln!("FX_RENDER_ADMISSION {snapshot}");
-            *last_observation = Some(snapshot);
-        }
-    }
+    let (camera, view, target, depth) = view.into_inner();
     let Some(water) = water.0.as_ref() else { return };
     if camera.id() != water.camera { return; }
     let Some(view_pipelines) = specialized.get(&view.retained_view_entity) else { return };
@@ -315,18 +192,6 @@ fn acknowledge_dynamic_proxies(
         let failed = failed || alpha_error;
         if failed { batch.failed.store(batch.generation, Ordering::Release); }
         if ready {
-            if trace_pipelines() && std::ptr::eq(batch, &request.decals) {
-                for entity in batch.proxies.iter() {
-                    let main = bevy::render::sync_world::MainEntity::from(*entity);
-                    let mesh = observation.meshes.render_mesh_queue_data(main);
-                    let material = observation.materials.instances.get(&main);
-                    let layout = mesh.as_ref().and_then(|mesh| observation.gpu_meshes.get(mesh.mesh_asset_id()))
-                        .map(|mesh| pipeline_layout_signature(&mesh.layout));
-                    eprintln!("DECAL_PIPELINES_ACTUAL_READY generation={} proxy={entity:?} pipeline={:?} mesh={:?} material={:?} layout_key={layout:?} view={:?} view_key={:?}",
-                        batch.generation, view_pipelines.get(&main), mesh.as_ref().map(|mesh| mesh.mesh_asset_id()),
-                        material.map(|material| material.asset_id), view.retained_view_entity, observation.keys.get(&view.retained_view_entity));
-                }
-            }
             batch.completed.store(batch.generation, Ordering::Release);
         }
     }

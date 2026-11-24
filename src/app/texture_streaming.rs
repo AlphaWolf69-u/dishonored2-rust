@@ -8,7 +8,7 @@ use super::ImageAccess;
 use super::{
     Arc, AssetId, DecalMaterial, Extent3d, GpuImage, ImageAddressMode, ImageSampler,
     ImageSamplerDescriptor, MaterialHandle, Mutex, ProbeMaterial, Receiver, RenderAssetUsages,
-    RenderAssets, RenderDevice, RenderQueue, SceneRenderQueue, StreamingDiagnostics,
+    RenderAssets, RenderDevice, RenderQueue, SceneRenderQueue,
     TexelCopyBufferLayout, TextureDimension, TextureFormat, VecDeque, archive, entities, material,
     mpsc, render_state, surface_gpu, texture,
 };
@@ -75,7 +75,6 @@ pub(super) struct SharedImages {
 }
 
 impl SharedImages {
-    pub(super) fn contains(&self, path: &str) -> bool { self.paths.contains(path) }
     pub(super) fn can_persist(&self, path: &str) -> bool {
         self.paths.contains(path) && (self.editable.is_empty() || !self.editable.contains(path))
     }
@@ -152,7 +151,7 @@ impl SharedImages {
             state.path_priority = queue.diffuse_image_demands[slot].path_priority();
             state.idle_frames = queue.texture_stream_frame.saturating_sub(queue.diffuse_image_last_visible[slot]).min(0xffff) as u32;
             self.resident
-                .insert(path.clone(), (queue.preferred_mip, handle.clone(), state));
+                .insert(path.clone(), (None, handle.clone(), state));
             count += 1;
         }
         if crate::env_is!("DH2_DEBUG_LOAD_TIMING", "1") {
@@ -176,7 +175,7 @@ pub(super) fn reuse_shared_image(
     let Some((_, handle, mut state)) = shared
         .resident
         .remove(&queue.diffuse_image_paths[slot])
-        .filter(|(preferred, _, _)| *preferred == queue.preferred_mip)
+        .filter(|(preferred, _, _)| preferred.is_none())
     else {
         return false;
     };
@@ -407,7 +406,7 @@ pub(super) fn prepare_base_images(catalog: &Arc<archive::Catalog>, queue: &Scene
     let trace = std::env::var_os("DH2_DEBUG_LOAD_TIMING").is_some_and(|v| v == "1");
     let started = trace.then(std::time::Instant::now);
     let mut result = PreparedBaseImages { payloads: Default::default(),
-        views: resident.scene_views(catalog, &queue.diffuse_image_paths, queue.preferred_mip, inline_slots),
+        views: resident.scene_views(catalog, &queue.diffuse_image_paths, None, inline_slots),
         incoming: None };
     let mut reader = batch_budget.map(|budget| {
         let (outgoing, incoming) = mpsc::sync_channel(0);
@@ -418,7 +417,7 @@ pub(super) fn prepare_base_images(catalog: &Arc<archive::Catalog>, queue: &Scene
     let mut reused = 0;
     for (slot, path) in queue.diffuse_image_paths.iter().enumerate() {
         check_cancelled()?;
-        if shared.can_reuse(path, queue.preferred_mip) { continue; }
+        if shared.can_reuse(path, None) { continue; }
         if let Some(view) = result.views.get(&slot) {
             reused += 1;
             if trace {
@@ -428,7 +427,7 @@ pub(super) fn prepare_base_images(catalog: &Arc<archive::Catalog>, queue: &Scene
                 (view.level.width >> mip).max(1), (view.level.height >> mip).max(1))).sum::<usize>();
             continue;
         }
-        let preferred = if inline_slots.contains(&slot) { None } else { queue.preferred_mip };
+        let preferred = None;
         if let Some(reader) = &mut reader {
             let requests = if shared.paths.contains(path) { &mut reader.common } else { &mut reader.map };
             requests.push(BaseImageRequest { slot, path: path.clone(), preferred });
@@ -1025,7 +1024,7 @@ pub(super) fn observe_level_acquisition(world: &World) -> bool {
         world.get_resource::<SceneRenderQueue>()) else { return false };
     let Some((slot, path)) = scene.diffuse_image_paths.iter().enumerate()
         .find(|(_, path)| path.ends_with(".bimage7")) else { return false };
-    worker.requests.request((slot, path.clone(), TextureReadTarget::Initial(scene.preferred_mip))).is_ok()
+    worker.requests.request((slot, path.clone(), TextureReadTarget::Initial(None))).is_ok()
 }
 
 pub(super) fn read_streamed_diffuse_image(
@@ -1119,13 +1118,6 @@ fn read_diffuse_image(catalog: &archive::Catalog, stem: &str, target: TextureRea
             },
         }));
     }
-    static STAGING: std::sync::OnceLock<(bool, bool, bool, bool)> = std::sync::OnceLock::new();
-    let (copy_inline, report_staging, buffer_resident, copy_worker_inline) = *STAGING.get_or_init(|| (
-        crate::env_is!("DH2_DEBUG_COPY_INLINE_MIPS", "1"),
-        crate::env_is!("DH2_DEBUG_IMAGE_STAGING", "1"),
-        crate::env_is!("DH2_DEBUG_BUFFER_RESIDENT_IMAGES", "1"),
-        std::env::var_os("DH2_DEBUG_COPY_WORKER_INLINE_MIPS").is_some_and(|value| value == "1"),
-    ));
     let highest_separate = (0..=15)
         .rev()
         .find(|mip| catalog.contains(&format!("{stem}_mip{mip}")));
@@ -1133,30 +1125,17 @@ fn read_diffuse_image(catalog: &archive::Catalog, stem: &str, target: TextureRea
         TextureReadTarget::Initial(preferred) => initial_separate_mip(catalog, stem, preferred),
         TextureReadTarget::Exact(_, _) => unreachable!(),
     };
-    let compact_inline = packed && !copy_inline && selected_separate.is_none();
-    let acquisition_start = if report_staging && compact_inline {
-        crate::loading::thread_cycles()
-    } else {
-        None
-    };
+    let compact_inline = packed && selected_separate.is_none();
     let Some(bytes) = catalog.read_cancellable(stem, cancelled).map_err(|error| error.to_string())? else {
         return Err(format!("missing base BIM format descriptor {stem}"));
     };
     // Match the large-image acquisition scope of the buffered comparison.
-    let member_bytes = bytes.len();
-    let compact_inline = compact_inline && member_bytes > 65_536;
-    let report_acquisition = |compacted: bool| {
-        if let Some(start) = acquisition_start.filter(|_| compact_inline) {
-            let cycles = crate::loading::thread_cycles().unwrap_or(start).saturating_sub(start);
-            eprintln!("MEMORY resident image acquisition: path={stem} compacted={compacted} member_bytes={member_bytes} cycles={cycles}");
-        }
-    };
-    if compact_inline && !buffer_resident {
+    let compact_inline = compact_inline && bytes.len() > 65_536;
+    if compact_inline {
         let chain = texture::compressed_inline_chain_owned(bytes)?;
         let info = chain.info;
         let mut image = empty_streamed_image(info.width, info.height, info.mip_count, gpu_image_format(info.format));
         image.data = Some(chain.payload);
-        report_acquisition(true);
         return Ok(Some(StreamedDiffuse {
             image,
             uploads: Vec::new(),
@@ -1169,7 +1148,7 @@ fn read_diffuse_image(catalog: &archive::Catalog, stem: &str, target: TextureRea
             },
         }));
     }
-    if !packed && !copy_inline && !copy_worker_inline && selected_separate.is_none() {
+    if !packed && selected_separate.is_none() {
         let mut records = [const { None }; 16];
         let info = texture::visit_inline_ranges(&bytes, |mip, width, height, range| {
             records[mip as usize] = Some((mip, width, height, range));
@@ -1179,10 +1158,6 @@ fn read_diffuse_image(catalog: &archive::Catalog, stem: &str, target: TextureRea
         uploads.extend(records.into_iter().flatten().map(|(mip_level, width, height, range)| {
             CompressedMipUpload { mip_level, width, height, payload: MipPayload::Member(bytes.clone(), range) }
         }));
-        if report_staging {
-            let inline_bytes = uploads.iter().map(|mip| mip.payload.len()).sum();
-            report_image_staging(stem, target, info.packed_format, &uploads, inline_bytes, 0, member_bytes);
-        }
         return Ok(Some(StreamedDiffuse {
             image: empty_streamed_image(info.width, info.height, info.mip_count, gpu_image_format(info.format)),
             uploads,
@@ -1196,23 +1171,8 @@ fn read_diffuse_image(catalog: &archive::Catalog, stem: &str, target: TextureRea
         }));
     }
     // The worker and separate-mip consumers still need individual authored records.
-    let copied = if copy_inline { Some(texture::compressed_inline_chain(&bytes)?) } else { None };
     let mut inline_mips = [None; 16];
-    let inline = if let Some(chain) = &copied {
-        let mut offset = 0;
-        for index in 0..chain.info.mip_count {
-            let width = (chain.info.width >> index).max(1);
-            let height = (chain.info.height >> index).max(1);
-            let size = chain.info.format.mip_bytes(width, height);
-            inline_mips[index as usize] = Some(texture::CompressedMip {
-                width, height, payload: &chain.payload[offset..offset + size],
-            });
-            offset += size;
-        }
-        chain.info
-    } else {
-        texture::visit_inline_mips(&bytes, |index, mip| inline_mips[index as usize] = Some(mip))?
-    };
+    let inline = texture::visit_inline_mips(&bytes, |index, mip| inline_mips[index as usize] = Some(mip))?;
     let format = inline.format;
     let mut uploads = Vec::new();
     let mut top = None;
@@ -1279,15 +1239,9 @@ fn read_diffuse_image(catalog: &archive::Catalog, stem: &str, target: TextureRea
         }
     }
     mip_count += inline.mip_count;
-    if report_staging && !packed {
-        let inline_bytes = inline_mips.iter().flatten().map(|mip| mip.payload.len()).sum::<usize>();
-        report_image_staging(stem, target, inline.packed_format, &uploads, inline_bytes,
-            if copy_inline { inline_bytes } else { 0 }, 0);
-    }
     let (width, height) = top.ok_or("authored image has no mip payload")?;
     let mut image = empty_streamed_image(width, height, mip_count, gpu_image_format(format));
     if packed { image.data = Some(packed_payload); }
-    report_acquisition(false);
     Ok(Some(StreamedDiffuse {
         image,
         uploads,
@@ -1307,23 +1261,6 @@ fn read_diffuse_image(catalog: &archive::Catalog, stem: &str, target: TextureRea
             format,
         },
     }))
-}
-
-fn report_image_staging(stem: &str, target: TextureReadTarget, format: u32,
-    uploads: &[CompressedMipUpload], inline_bytes: usize, redundant_bytes: usize, archive_bytes: usize,
-) {
-    use std::hash::{Hash, Hasher};
-    let mut checksum = std::hash::DefaultHasher::new();
-    format.hash(&mut checksum);
-    for mip in uploads {
-        (mip.mip_level, mip.width, mip.height).hash(&mut checksum);
-        (*mip.payload).hash(&mut checksum);
-    }
-    eprintln!("MEMORY image staging: path={stem} target={target:?} inline_bytes={inline_bytes} redundant_copy_bytes={redundant_bytes} upload_bytes={} mips={} checksum={:016x}",
-        uploads.iter().map(|mip| mip.payload.len()).sum::<usize>(), uploads.len(), checksum.finish());
-    if archive_bytes != 0 {
-        eprintln!("MEMORY image worker member: path={stem} archive_bytes={archive_bytes} borrowed_inline_bytes={inline_bytes}");
-    }
 }
 
 pub(super) use crate::rendering::bevy_backend::image_formats::gpu_image_format;
@@ -1523,7 +1460,7 @@ pub(super) fn initialize_resident_image(
         .diffuse_image_paths
         .get(slot)
         .ok_or("resident image slot is absent")?;
-    let streamed = read_resident_diffuse_image(catalog, path, queue.preferred_mip)?
+    let streamed = read_resident_diffuse_image(catalog, path, None)?
     .ok_or_else(|| format!("resident image is absent: {path}"))?;
     commit_resident_image(streamed, slot, queue, images, probe_materials, decal_materials, sky_materials)
 }
@@ -1592,32 +1529,23 @@ struct FrameRequests {
         timing: bool,
     flag_growth_frames: usize,
     order_growth_frames: usize,
-    collect_completions: bool,
     completion_batches: usize,
     completion_items: usize,
-    completion_temp_bytes: usize,
-    clone_completion_paths: bool,
-    completion_path_clones: usize,
-    completion_path_bytes: usize,
     pressure: residency::Pressure,
 }
 impl Default for FrameRequests {
     fn default() -> Self {
         Self { flags: Vec::new(), order: Vec::new(), flag_growth_frames: 0, order_growth_frames: 0, pressure: Default::default(),
             instance_slots: Default::default(), initial_view_ready: false,
-            collect_completions: crate::env_is!("DH2_DEBUG_COLLECT_TEXTURE_COMPLETIONS", "1"),
-            completion_batches: 0, completion_items: 0, completion_temp_bytes: 0,
-            clone_completion_paths: crate::env_is!("DH2_DEBUG_CLONE_TEXTURE_COMPLETION_PATHS", "1"),
-            completion_path_clones: 0, completion_path_bytes: 0,
+            completion_batches: 0, completion_items: 0,
             timing: crate::env_is!("DH2_DEBUG_LOAD_TIMING", "1") }
     }
 }
 impl Drop for FrameRequests {
     fn drop(&mut self) {
         if self.timing {
-            eprintln!("MEMORY texture completion map release: collect={} batches={} items={} temporary_capacity_bytes={} path_clones={} path_clone_bytes={}",
-                self.collect_completions, self.completion_batches, self.completion_items, self.completion_temp_bytes,
-                self.completion_path_clones, self.completion_path_bytes);
+            eprintln!("MEMORY texture completion map release: collect=false batches={} items={} temporary_capacity_bytes=0 path_clones=0 path_clone_bytes=0",
+                self.completion_batches, self.completion_items);
             eprintln!("MEMORY texture request map release: flags={} order={} instance_ranges={} instance_slots={}",
                 self.flags.capacity(), self.order.capacity(), self.instance_slots.ranges.capacity(),
                 self.instance_slots.slots.capacity());
@@ -1633,7 +1561,7 @@ fn reuse_runtime_fx_view(slot: usize, queue: &mut SceneRenderQueue,
     decals: &mut Assets<DecalMaterial>, skies: &mut Assets<crate::rendering::bevy_backend::sky_mask::SkyMaterial>) -> bool {
     if queue.diffuse_image_handles[slot].is_some() || queue.diffuse_mip_states[slot].resident.is_some() { return false; }
     let paths = [queue.diffuse_image_paths[slot].clone()];
-    let mut views = registry.scene_views(catalog, &paths, queue.preferred_mip, &Default::default());
+    let mut views = registry.scene_views(catalog, &paths, None, &Default::default());
     let Some(view) = views.remove(&0) else { return false };
     attach_prepared_diffuse_image(slot, view.handle.clone(), queue, probes, decals, skies);
     commit_prepared_diffuse_level(queue, slot, view.level, view.mip_count);
@@ -1652,7 +1580,6 @@ pub(super) fn stream_visible_textures(
     mut probe_materials: ResMut<Assets<ProbeMaterial>>,
     mut decal_materials: ResMut<Assets<DecalMaterial>>,
     mut sky_materials: ResMut<Assets<crate::rendering::bevy_backend::sky_mask::SkyMaterial>>,
-    mut diagnostics: Option<ResMut<StreamingDiagnostics>>,
     owners: (Option<Res<super::player_arms::PlayerArms>>, Option<Res<super::resident_images::ResidentImages>>,
         Option<Res<super::runtime_fx_images::RuntimeFxImages>>),
     mut settings: Local<settings::SettingsCache>,
@@ -1669,9 +1596,8 @@ pub(super) fn stream_visible_textures(
     queue.texture_stream_frame += 1;
     let frame = queue.texture_stream_frame;
     let FrameRequests { instance_slots, initial_view_ready, flags: requested, order: request_order, timing,
-        flag_growth_frames, order_growth_frames, collect_completions, completion_batches,
-        completion_items, completion_temp_bytes, clone_completion_paths, completion_path_clones,
-        completion_path_bytes, pressure } = &mut worker.frame;
+        flag_growth_frames, order_growth_frames, completion_batches,
+        completion_items, pressure } = &mut worker.frame;
     let requests = &worker.requests;
     let flag_capacity = requested.capacity();
     let order_capacity = request_order.capacity();
@@ -1731,14 +1657,6 @@ pub(super) fn stream_visible_textures(
                 "Streamed diffuse GPU upload {}: {error}",
                 queue.diffuse_image_paths[slot]
             );
-            if let Some(diagnostics) = diagnostics.as_deref_mut() {
-                diagnostics.texture_event(format_args!(
-                    "gpu_upload_failed stream_frame={frame} slot={slot} path={:?} image_id={id:?} resident={:?} pending={:?} error={error:?}",
-                    queue.diffuse_image_paths[slot],
-                    queue.diffuse_mip_states[slot].resident,
-                    queue.diffuse_mip_states[slot].pending,
-                ));
-            }
             queue.diffuse_image_pending[slot] = None;
             let target = queue.diffuse_mip_states[slot].pending.take();
             let was_reduction = queue.diffuse_mip_states[slot].pending_reduction;
@@ -1769,13 +1687,10 @@ pub(super) fn stream_visible_textures(
             };
             let handle = queue.diffuse_image_pending[slot].take().unwrap();
             let prepared_level = queue.diffuse_mip_states[slot].pending.take();
-            let reduction = queue.diffuse_mip_states[slot].pending_reduction;
             let mip_count = images
                 .get(&handle)
                 .map(|image| image.texture_descriptor.mip_level_count)
                 .unwrap_or(0);
-            let image_id = handle.id();
-            let resident_before = queue.diffuse_mip_states[slot].resident;
             let replaced_view = queue.diffuse_image_handles[slot].as_ref().map(Handle::id);
             // 14030d1e0 finishes admitted work; pressure owns later eviction.
             {
@@ -1793,74 +1708,29 @@ pub(super) fn stream_visible_textures(
                         registry.publish_view(&queue.diffuse_image_paths[slot], replaced_view, queue.diffuse_image_handles[slot].as_ref().unwrap(), level, mip_count);
                     }
                 }
-                if let Some(diagnostics) = diagnostics.as_deref_mut() {
-                    diagnostics.texture_event(format_args!(
-                        "gpu_upload_committed stream_frame={frame} slot={slot} path={:?} image_id={image_id:?} requested={} reduction={} mip_count={mip_count} resident_before={resident_before:?} resident_after={:?}",
-                        queue.diffuse_image_paths[slot],
-                        requested[slot],
-                        reduction,
-                        queue.diffuse_mip_states[slot].resident,
-                    ));
-                }
             }
         }
     }
     for (slot, &needed) in requested.iter().enumerate() {
-        let last_visible = queue.diffuse_image_last_visible[slot];
         if needed {
-            if last_visible == 0 || last_visible != frame.saturating_sub(1) {
-                if let Some(diagnostics) = diagnostics.as_deref_mut() {
-                    diagnostics.texture_event(format_args!(
-                        "demand_enter stream_frame={frame} slot={slot} path={:?} projected_area={:.3} viewport_pixels={} resident={:?} pending={:?} attempted={} unavailable_finer={:?}",
-                        queue.diffuse_image_paths[slot],
-                        queue.diffuse_image_demands[slot].area(),
-                        queue.texture_viewport_pixels,
-                        queue.diffuse_mip_states[slot].resident,
-                        queue.diffuse_mip_states[slot].pending,
-                        queue.diffuse_image_attempted[slot],
-                        queue.diffuse_mip_states[slot].unavailable_finer,
-                    ));
-                }
-            }
             queue.diffuse_image_last_visible[slot] = frame;
-        } else if last_visible == frame.saturating_sub(1) {
-            if let Some(diagnostics) = diagnostics.as_deref_mut() {
-                diagnostics.texture_event(format_args!(
-                    "demand_exit stream_frame={frame} slot={slot} path={:?} idle_frames={} resident={:?} pending={:?} attempted={} unavailable_finer={:?}",
-                    queue.diffuse_image_paths[slot],
-                    frame.saturating_sub(last_visible),
-                    queue.diffuse_mip_states[slot].resident,
-                    queue.diffuse_mip_states[slot].pending,
-                    queue.diffuse_image_attempted[slot],
-                    queue.diffuse_mip_states[slot].unavailable_finer,
-                ));
-            }
         }
     }
     let completion_count = {
         let receiver = worker.completed.lock().unwrap();
         let incoming = std::iter::from_fn(|| receiver.try_recv().ok());
-        if *collect_completions {
-            // Same-build control for the former temporary batch allocation.
-            let completions = incoming.collect::<Vec<_>>();
-            let count = completions.len();
-            if *timing { *completion_temp_bytes += completions.capacity() * std::mem::size_of::<TextureReadResult>(); }
-            worker.ready.extend(completions);
-            count
-        } else {
-            // Sender owns the channel, not this receiver mutex. Transfer each
-            // completion directly to the map's queue, preserving FIFO order.
-            let before = worker.ready.len();
-            worker.ready.extend(incoming);
-            worker.ready.len() - before
-        }
+        // Sender owns the channel, not this receiver mutex. Transfer each
+        // completion directly to the map's queue, preserving FIFO order.
+        let before = worker.ready.len();
+        worker.ready.extend(incoming);
+        worker.ready.len() - before
     };
     if *timing {
         *completion_batches += usize::from(completion_count != 0);
         *completion_items += completion_count;
         if frame % 600 == 0 {
-            eprintln!("MEMORY texture completion batches: frames={frame} collect={} batches={} items={} temporary_capacity_bytes={}",
-                collect_completions, completion_batches, completion_items, completion_temp_bytes);
+            eprintln!("MEMORY texture completion batches: frames={frame} collect=false batches={} items={} temporary_capacity_bytes=0",
+                completion_batches, completion_items);
         }
     }
     let dynamic_images = runtime_fx_images.as_deref().filter(|owner| owner.has_owned_slots());
@@ -1878,9 +1748,6 @@ pub(super) fn stream_visible_textures(
             if matches!(target, TextureReadTarget::Initial(_)) {
                 queue.diffuse_image_attempted[*slot] = false;
             }
-            if crate::rendering::bevy_backend::world_effects::trace_lifecycle() {
-                eprintln!("FX_LIFECYCLE scene_image_read_discarded slot={slot}");
-            }
             false
         });
     }
@@ -1895,24 +1762,11 @@ pub(super) fn stream_visible_textures(
         // Its original reservation remains charged through GPU completion.
         // The async request already owned its path. A completed read needs the
         // indexed name only for immediate diagnostics and errors.
-        let path_copy = (*clone_completion_paths).then(|| queue.diffuse_image_paths[slot].clone());
-        if *timing {
-            if let Some(path) = &path_copy {
-                *completion_path_clones += 1;
-                *completion_path_bytes += path.len();
-            }
-        }
         let mut streamed = match result {
             Ok(Some(image)) => image,
             Ok(None) => {
                 queue.diffuse_mip_states[slot].reserved_bytes = 0;
-                let path = path_copy.as_deref().unwrap_or(&queue.diffuse_image_paths[slot]);
-                if let Some(diagnostics) = diagnostics.as_deref_mut() {
-                    diagnostics.texture_event(format_args!(
-                        "read_missing stream_frame={frame} slot={slot} path={path:?} target={target:?} resident={:?}",
-                        queue.diffuse_mip_states[slot].resident,
-                    ));
-                }
+                let path = queue.diffuse_image_paths[slot].as_str();
                 eprintln!("Streamed diffuse missing: {path}");
                 if let TextureReadTarget::Exact(mip, _) = target {
                     queue.diffuse_mip_states[slot].unavailable_finer = Some(mip);
@@ -1923,13 +1777,7 @@ pub(super) fn stream_visible_textures(
             }
             Err(error) => {
                 queue.diffuse_mip_states[slot].reserved_bytes = 0;
-                let path = path_copy.as_deref().unwrap_or(&queue.diffuse_image_paths[slot]);
-                if let Some(diagnostics) = diagnostics.as_deref_mut() {
-                    diagnostics.texture_event(format_args!(
-                        "read_failed stream_frame={frame} slot={slot} path={path:?} target={target:?} resident={:?} error={error:?}",
-                        queue.diffuse_mip_states[slot].resident,
-                    ));
-                }
+                let path = queue.diffuse_image_paths[slot].as_str();
                 eprintln!("Streamed diffuse {path}: {error}");
                 if let TextureReadTarget::Exact(mip, _) = target {
                     queue.diffuse_mip_states[slot].unavailable_finer = Some(mip);
@@ -1943,9 +1791,6 @@ pub(super) fn stream_visible_textures(
             && runtime_fx_images.as_deref().is_some_and(|owner| owner.requested.contains(&slot))
             && registry.as_deref().is_some_and(|registry| reuse_runtime_fx_view(slot, &mut queue,
                 &requests.catalog, registry, &mut probe_materials, &mut decal_materials, &mut sky_materials)) {
-            if crate::rendering::bevy_backend::world_effects::trace_lifecycle() {
-                eprintln!("FX_LIFECYCLE scene_image_reuse_after_read slot={slot}");
-            }
             continue;
         }
         let previous = queue.diffuse_image_handles[slot]
@@ -1954,13 +1799,7 @@ pub(super) fn stream_visible_textures(
         if matches!(target, TextureReadTarget::Exact(_, _)) {
             let Some(old) = previous.and_then(|id| Assets::get(&*images, id)) else {
                 queue.diffuse_mip_states[slot].reserved_bytes = 0;
-                let path = path_copy.as_deref().unwrap_or(&queue.diffuse_image_paths[slot]);
-                if let Some(diagnostics) = diagnostics.as_deref_mut() {
-                    diagnostics.texture_event(format_args!(
-                        "exact_mip_lost_resident stream_frame={frame} slot={slot} path={path:?} target={target:?} recorded_resident={:?} handle_id={previous:?}",
-                        queue.diffuse_mip_states[slot].resident,
-                    ));
-                }
+                let path = queue.diffuse_image_paths[slot].as_str();
                 eprintln!("Streamed diffuse {} lost its resident image", path);
                 continue;
             };
@@ -1976,14 +1815,6 @@ pub(super) fn stream_visible_textures(
         if matches!(target, TextureReadTarget::Exact(_, _)) {
             queue.diffuse_mip_states[slot].reserved_bytes = upload_bytes as u64;
         }
-        let upload_mips = streamed.uploads.len();
-        if let Some(diagnostics) = diagnostics.as_deref_mut() {
-            let path = path_copy.as_deref().unwrap_or(&queue.diffuse_image_paths[slot]);
-            diagnostics.texture_event(format_args!(
-                "read_succeeded stream_frame={frame} slot={slot} path={path:?} target={target:?} resident_before={:?} loaded_level={level:?} upload_mips={upload_mips} upload_bytes={upload_bytes}",
-                queue.diffuse_mip_states[slot].resident,
-            ));
-        }
         budget.record_upload(upload_bytes as i32);
         let mip_count = streamed.image.texture_descriptor.mip_level_count;
         let handle = images.add(streamed.image);
@@ -1996,12 +1827,6 @@ pub(super) fn stream_visible_textures(
         if let Some(prepared_images) = prepared_images.as_ref() {
             queue.diffuse_image_pending[slot] = Some(handle.clone());
             queue.diffuse_mip_states[slot].pending = Some(level);
-            if let Some(diagnostics) = diagnostics.as_deref_mut() {
-                let path = path_copy.as_deref().unwrap_or(&queue.diffuse_image_paths[slot]);
-                diagnostics.texture_event(format_args!(
-                    "gpu_upload_submitted stream_frame={frame} slot={slot} path={path:?} image_id={image_id:?} previous={previous:?} copy={copy:?} target={target:?} level={level:?} mip_count={mip_count} upload_mips={upload_mips} upload_bytes={upload_bytes}",
-                ));
-            }
             prepared_images
                 .0
                 .lock()
@@ -2026,13 +1851,6 @@ pub(super) fn stream_visible_textures(
             if let Some(registry) = registry.as_deref() {
                 registry.publish_view(&queue.diffuse_image_paths[slot], previous, queue.diffuse_image_handles[slot].as_ref().unwrap(), level, mip_count);
             }
-            if let Some(diagnostics) = diagnostics.as_deref_mut() {
-                let path = path_copy.as_deref().unwrap_or(&queue.diffuse_image_paths[slot]);
-                diagnostics.texture_event(format_args!(
-                    "resident_committed_without_gpu_mailbox stream_frame={frame} slot={slot} path={path:?} image_id={image_id:?} target={target:?} level={level:?} mip_count={mip_count} upload_mips={upload_mips} upload_bytes={upload_bytes} resident_after={:?}",
-                    queue.diffuse_mip_states[slot].resident,
-                ));
-            }
         }
     }
     if let Some(shared) = shared_images.as_deref_mut() { shared.age(); }
@@ -2051,10 +1869,6 @@ pub(super) fn stream_visible_textures(
         let residency::Reduction { slot, level, mip_count, dropped, released_bytes, .. } = reduction;
         let previous = queue.diffuse_image_handles[slot].as_ref().unwrap().id();
         let handle = images.add(empty_streamed_image(level.width, level.height, mip_count, gpu_image_format(level.format)));
-        if let Some(diagnostics) = diagnostics.as_deref_mut() {
-            diagnostics.texture_event(format_args!("mip_reduction_requested stream_frame={frame} slot={slot} path={:?} dropped={dropped} released_bytes={released_bytes} charged_bytes={charged} budget_bytes={}",
-                queue.diffuse_image_paths[slot], residency::budget_bytes(settings)));
-        }
         if let Some(prepared_images) = prepared_images.as_ref() {
             queue.diffuse_image_pending[slot] = Some(handle.clone());
             queue.diffuse_mip_states[slot].pending = Some(level);
@@ -2086,7 +1900,6 @@ pub(super) fn stream_visible_textures(
         eprintln!("MEMORY texture request scratch: frames={frame} allocate_each_frame=false flag_growth_frames={flag_growth_frames} order_growth_frames={order_growth_frames} flags_capacity={} order_capacity={}",
             requested.capacity(), request_order.capacity());
     }
-    let request_count = request_order.len();
     for &slot in request_order.iter() {
         if charged > residency::budget_bytes(settings) { break; }
         if dynamic_images.is_some_and(|owner| owner.read_abandoned(slot, &queue.diffuse_image_paths[slot])) {
@@ -2096,37 +1909,13 @@ pub(super) fn stream_visible_textures(
             && runtime_fx_images.as_deref().is_some_and(|owner| owner.requested.contains(&slot))
             && registry.as_deref().is_some_and(|registry| reuse_runtime_fx_view(slot, &mut queue,
                 &requests.catalog, registry, &mut probe_materials, &mut decal_materials, &mut sky_materials)) {
-            if crate::rendering::bevy_backend::world_effects::trace_lifecycle() {
-                eprintln!("FX_LIFECYCLE scene_image_reuse_before_read slot={slot}");
-            }
             continue;
         }
         if worker.inflight[slot] || queue.diffuse_image_pending[slot].is_some() {
             queue.diffuse_image_demands[slot].take();
-            if frame % 60 == 0 {
-                if let Some(diagnostics) = diagnostics.as_deref_mut() {
-                    diagnostics.texture_event(format_args!(
-                        "request_waiting stream_frame={frame} slot={slot} path={:?} read_inflight={} gpu_pending={} resident={:?} pending={:?} demand_area={:.3}",
-                        queue.diffuse_image_paths[slot],
-                        worker.inflight[slot],
-                        queue.diffuse_image_pending[slot].is_some(),
-                        queue.diffuse_mip_states[slot].resident,
-                        queue.diffuse_mip_states[slot].pending,
-                        queue.diffuse_image_demands[slot].area(),
-                    ));
-                }
-            }
             continue;
         }
         if worker.inflight_count == TEXTURE_READ_QUEUE_CAPACITY {
-            if let Some(diagnostics) = diagnostics.as_deref_mut() {
-                diagnostics.texture_event(format_args!(
-                    "read_queue_saturated stream_frame={frame} inflight={}/{} remaining_requests={}",
-                    worker.inflight_count,
-                    TEXTURE_READ_QUEUE_CAPACITY,
-                    request_count,
-                ));
-            }
             break;
         }
         let demand_area = queue.diffuse_image_demands[slot].take();
@@ -2161,21 +1950,10 @@ pub(super) fn stream_visible_textures(
             if queue.diffuse_image_attempted[slot] {
                 continue;
             }
-            TextureReadTarget::Initial(queue.preferred_mip)
+            TextureReadTarget::Initial(None)
         };
         match requests.request((slot, queue.diffuse_image_paths[slot].clone(), target)) {
             Ok(()) => {
-                if let Some(diagnostics) = diagnostics.as_deref_mut() {
-                    diagnostics.texture_event(format_args!(
-                        "read_requested stream_frame={frame} slot={slot} path={:?} target={target:?} resident={:?} projected_area={demand_area:.3} viewport_pixels={} inflight_before={}/{} unavailable_finer={:?}",
-                        queue.diffuse_image_paths[slot],
-                        queue.diffuse_mip_states[slot].resident,
-                        queue.texture_viewport_pixels,
-                        worker.inflight_count,
-                        TEXTURE_READ_QUEUE_CAPACITY,
-                        queue.diffuse_mip_states[slot].unavailable_finer,
-                    ));
-                }
                 // Accepted finer-mip work is charged before the next image is
                 // considered, as at 14030ff34. Base chains remain excluded.
                 if let TextureReadTarget::Exact(_, _) = target {
@@ -2194,14 +1972,6 @@ pub(super) fn stream_visible_textures(
                 worker.inflight_count += 1;
             }
             Err(_) => {
-                if let Some(diagnostics) = diagnostics.as_deref_mut() {
-                    diagnostics.texture_event(format_args!(
-                        "read_queue_full stream_frame={frame} slot={slot} path={:?} target={target:?} inflight={}/{}",
-                        queue.diffuse_image_paths[slot],
-                        worker.inflight_count,
-                        TEXTURE_READ_QUEUE_CAPACITY,
-                    ));
-                }
                 break;
             }
         }

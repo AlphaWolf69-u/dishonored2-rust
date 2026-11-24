@@ -161,7 +161,6 @@ pub(super) struct SceneRenderQueue {
     pub(super) texture_stream_frame: u64,
     pub(super) texture_viewport_pixels: u32,
     pub(super) diffuse_mip_upgrades: u64,
-    pub(super) preferred_mip: Option<u8>,
 }
 
 impl SceneRenderQueue {

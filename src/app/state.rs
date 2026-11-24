@@ -180,10 +180,6 @@ pub(super) struct StreamingDiagnostics {
     pub(super) previous_status: String,
     pub(super) previous_active: usize,
     pub(super) last_logged: Instant,
-    pub(super) trace_texture_streaming: bool,
-    pub(super) texture_events_pending: VecDeque<String>,
-    pub(super) texture_event_history: VecDeque<String>,
-    pub(super) texture_events_dropped: usize,
 }
 
 /// Resource names inside archives are not filesystem output directories.
@@ -223,12 +219,6 @@ impl StreamingDiagnostics {
                 None
             }
         };
-        let trace_texture_streaming = crate::env_is!("DH2_TRACE_TEXTURE_STREAMING", "1");
-        if trace_texture_streaming {
-            println!(
-                "Detailed texture-stream events enabled: request/read/upload transitions go to the streaming log and F8 history"
-            );
-        }
         Self {
             frame: 0,
             pending: String::new(),
@@ -239,28 +229,6 @@ impl StreamingDiagnostics {
             previous_status: String::new(),
             previous_active: 0,
             last_logged: Instant::now(),
-            trace_texture_streaming,
-            texture_events_pending: VecDeque::new(),
-            texture_event_history: VecDeque::with_capacity(256),
-            texture_events_dropped: 0,
-        }
-    }
-
-    pub(super) fn texture_event(&mut self, message: impl std::fmt::Display) {
-        if !self.trace_texture_streaming {
-            return;
-        }
-        let event = format!("frame={} {}", self.frame, message);
-        if self.texture_event_history.len() == 256 {
-            self.texture_event_history.pop_front();
-        }
-        self.texture_event_history.push_back(event.clone());
-        if self.log.is_some() {
-            if self.texture_events_pending.len() == 2048 {
-                self.texture_events_pending.pop_front();
-                self.texture_events_dropped += 1;
-            }
-            self.texture_events_pending.push_back(event);
         }
     }
 
@@ -274,41 +242,16 @@ impl StreamingDiagnostics {
                     self.frame, self.status, active, self.previous_active
                 );
             }
-            let texture_events = self
-                .texture_events_pending
-                .iter()
-                .cloned()
-                .collect::<Vec<_>>();
-            let texture_events_dropped = self.texture_events_dropped;
             let write_result = self.log.as_ref().map(|log| {
                 let mut log = log.writer();
-                writeln!(log, "{sample}")?;
-                if texture_events_dropped > 0 {
-                    writeln!(
-                        log,
-                        "TEXTURE_STREAM_EVENTS_DROPPED {texture_events_dropped}"
-                    )?;
-                }
-                for event in &texture_events {
-                    writeln!(log, "TEXTURE_STREAM {event}")?;
-                }
-                std::io::Result::Ok(())
+                writeln!(log, "{sample}")
             });
-            match write_result {
-                Some(Err(error)) => {
-                    eprintln!(
-                        "Streaming log {}: {error}; continuing in-memory capture",
-                        self.log_path.display()
-                    );
-                    self.log = None;
-                    self.texture_events_pending.clear();
-                    self.texture_events_dropped = 0;
-                }
-                Some(Ok(())) => {
-                    self.texture_events_pending.clear();
-                    self.texture_events_dropped = 0;
-                }
-                None => {}
+            if let Some(Err(error)) = write_result {
+                eprintln!(
+                    "Streaming log {}: {error}; continuing in-memory capture",
+                    self.log_path.display()
+                );
+                self.log = None;
             }
             self.last_logged = Instant::now();
         }

@@ -1110,42 +1110,6 @@ fn acknowledge_initial_image_batch(
     }
 }
 
-/// Windowless asset epochs run the same phase admission and GPU checks
-/// without installing the loading movie or the gameplay schedule.
-pub(super) fn observe_initial_image_phases(
-    app: &mut App,
-    catalog: &Catalog,
-    stop_after_first_upload: bool,
-    mut render_epoch: impl FnMut(&mut App) -> Result<(), Box<dyn std::error::Error>>,
-) -> Result<(), Box<dyn std::error::Error>> {
-    use bevy::render::RenderApp;
-    let gpu = GpuReadiness::default();
-    let started = std::time::Instant::now();
-    loop {
-        if advance_initial_images(app.world_mut(), catalog, &gpu)? {
-            eprintln!("INITIAL_TEXTURE_PHASES batches={} elapsed_ms={:.3}",
-                gpu.1.load(std::sync::atomic::Ordering::Relaxed), started.elapsed().as_secs_f64() * 1000.);
-            return Ok(());
-        }
-        render_epoch(app)?;
-        let render = app.sub_app(RenderApp).world();
-        let requested = render.resource::<SceneImageRequests>();
-        acknowledge_initial_image_batch(&gpu, requested, render.resource(),
-            (render.resource(), render.resource(), render.resource()));
-        if stop_after_first_upload && !requested.images.is_empty()
-            && matches!(gpu.0.load(std::sync::atomic::Ordering::Acquire), GPU_COMMON_IMAGES_READY | GPU_MAP_IMAGES_READY)
-        {
-            eprintln!("INITIAL_TEXTURE_STOP phase={} generation={} uploaded_ids={}",
-                requested.phase, requested.generation, requested.images.len());
-            super::level_lifetime::close_level_acquisitions(app.world_mut());
-            return Ok(());
-        }
-        if started.elapsed() > std::time::Duration::from_secs(120) {
-            return Err("initial texture phase observation timed out".into());
-        }
-    }
-}
-
 fn gpu_ready(
     published: Res<ScenePublished>,
     state: Res<GpuReadiness>,

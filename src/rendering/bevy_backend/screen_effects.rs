@@ -19,7 +19,6 @@ use bevy::{
 };
 pub use sources::ScreenEffectSources;
 pub(super) use state::ScreenEffectState;
-pub(crate) use state::ScreenLifecycleSnapshot;
 use std::sync::Arc;
 
 #[derive(Resource, Clone, Default, ExtractResource)]
@@ -42,11 +41,6 @@ pub(super) struct FullscreenInputs<'a> {
 impl FullscreenInputs<'_> {
     pub fn active(self) -> bool {
         self.frame.enabled()
-    }
-}
-impl QuadDraw {
-    pub(super) fn debug_values(&self) -> (usize, u32) {
-        (self.material, self.blend.to_bits())
     }
 }
 struct PlayingQuad {

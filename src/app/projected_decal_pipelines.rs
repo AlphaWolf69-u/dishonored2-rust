@@ -22,9 +22,6 @@ use std::sync::{
     Mutex,
 };
 
-fn trace() -> bool {
-    crate::rendering::bevy_backend::projected_decals::trace_pipelines()
-}
 #[derive(Default)]
 struct Failure {
     failed: AtomicBool,
@@ -37,12 +34,9 @@ impl Failure {
     }
 }
 struct Program {
-    name: String,
     world: bool,
     material: AssetId<super::super::DecalMaterial>,
     kind: ProjectionKind,
-    // Only opt-in diagnostics format these actual canonical typed keys.
-    key: String,
 }
 #[derive(Resource, Default)]
 pub(super) struct Inputs {
@@ -83,30 +77,15 @@ pub(super) fn prepare(
                 .projection
                 .as_ref()
                 .ok_or("selected decal projection program absent")?;
-            let key = if trace() {
-                let base = bevy::pbr::StandardMaterialKey::from(&material.base);
-                format!(
-                    "base={:#x},decal={:?}",
-                    base.bits(),
-                    super::super::materials::DecalKey::from(&material.extension)
-                )
-            } else {
-                String::new()
-            };
             if program.kind == ProjectionKind::DepthBox && layouts.depth_box.is_none() {
                 layouts.depth_box = Some(super::depth_box_mesh(meshes));
             }
             programs.push(Program {
-                name,
                 world,
                 material: handle.id(),
                 kind: program.kind,
-                key,
             });
             result.bindings.push(handle);
-        }
-        if trace() {
-            eprintln!("DECAL_PIPELINES_ADMISSION materials={} image_payload_bytes=0 proxy_actors=0 extra_draws=0 extra_passes=0 temporary_material_bindings={}", programs.len(), result.bindings.len());
         }
         result
             .complete
@@ -146,12 +125,6 @@ pub(in crate::app) fn retire_pipeline_inputs(world: &mut World) {
 }
 fn release_bindings(mut inputs: ResMut<Inputs>) {
     if !inputs.bindings.is_empty() && inputs.captured.load(Ordering::Acquire) {
-        if trace() {
-            eprintln!(
-                "DECAL_PIPELINES_BINDINGS_RELEASE count={} immutable_properties_captured=true",
-                inputs.bindings.len()
-            );
-        }
         inputs.bindings.clear();
     }
 }
@@ -159,13 +132,11 @@ fn release_bindings(mut inputs: ResMut<Inputs>) {
 #[derive(Clone, Copy)]
 struct Sample {
     mesh: AssetId<Mesh>,
-    layout: u32,
     world: bool,
 }
 struct Work {
     program: usize,
     mesh: AssetId<Mesh>,
-    layout: u32,
     ids: Vec<CachedRenderPipelineId>,
     ready: bool,
 }
@@ -214,9 +185,8 @@ fn extract(
         pending.samples = layouts
             .samples
             .iter()
-            .map(|(layout, world, mesh, _)| Sample {
+            .map(|(_, world, mesh, _)| Sample {
                 mesh: mesh.id(),
-                layout: *layout,
                 world: *world,
             })
             .collect();
@@ -293,10 +263,10 @@ fn acknowledge(world: &mut World) {
                 let Pending { programs, samples, depth_box, work, .. } = &mut *pending;
                 for (index, program) in programs.iter().enumerate() {
                     if program.kind == ProjectionKind::DepthBox {
-                        if let Some(mesh) = *depth_box { work.push(Work { program: index, mesh, layout: u32::MAX, ids: Vec::new(), ready: false }); }
+                        if let Some(mesh) = *depth_box { work.push(Work { program: index, mesh, ids: Vec::new(), ready: false }); }
                     } else {
                         for sample in samples.iter().filter(|sample| sample.world == program.world) {
-                            work.push(Work { program: index, mesh: sample.mesh, layout: sample.layout, ids: Vec::new(), ready: false });
+                            work.push(Work { program: index, mesh: sample.mesh, ids: Vec::new(), ready: false });
                         }
                     }
                 }
@@ -321,13 +291,7 @@ fn acknowledge(world: &mut World) {
                     // these proxies have no PreviousSkin component/history.
                     let surface = super::super::world_models::pipelines::Surface { mesh: work.mesh,
                         material: pending.programs[program_index].material.untyped(), skinned: false, cpu_skin:false, alpha:None };
-                    let Some(ids) = super::super::world_models::pipelines::queue_properties(world, &surface, view_key, &properties, false)? else { continue; };
-                    if trace() {
-                        let program = &pending.programs[program_index];
-                        let layout_key = world.resource::<bevy::render::render_asset::RenderAssets<bevy::render::mesh::RenderMesh>>()
-                            .get(work.mesh).map(|mesh| crate::rendering::bevy_backend::projected_decals::pipeline_layout_signature(&mesh.layout));
-                        eprintln!("DECAL_PIPELINES_QUEUE material={} world={} key={} mesh={:?} layout={} layout_key={layout_key:?} view={view:?} pipelines={ids:?}", program.name, program.world, program.key, work.mesh, work.layout);
-                    }
+                    let Some(ids) = super::super::world_models::pipelines::queue_properties(world, &surface, view_key, &properties)? else { continue; };
                     pending.work[index].ids = ids;
                 }
                 let mut ready = true;
@@ -342,8 +306,6 @@ fn acknowledge(world: &mut World) {
                 }
                 if ready {
                     pending.work[index].ready = true;
-                    if trace() { let work = &pending.work[index]; let program = &pending.programs[work.program];
-                        eprintln!("DECAL_PIPELINES_READY material={} world={} key={} mesh={:?} layout={} view={view:?} pipelines={:?}", program.name, program.world, program.key, work.mesh, work.layout, work.ids); }
                 }
             }
             if pending.captured.load(Ordering::Acquire) && pending.work.iter().all(|work| work.ready) { pending.complete.store(true, Ordering::Release); }
