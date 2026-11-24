@@ -4367,3 +4367,13 @@ near at once in the original too; the burst is real game work, not an
 activation defect. The remaining lever is the cost of that simulation: contact
 generation (pre_collide -> contact_manifolds -> contact_geometry visit/generate
 and the pair-distance solver), which also dominates steady-frame physics.
+
+# Material-source memo in contact generation — rejected 2026-11-24
+
+Every compound child of a contact pair resolved its shape tag through a
+per-body `HashMap` lookup in `MaterialSources::mapped`; a one-entry
+(body, source) memo in `MaterialSourceView` gave the same results. Three
+deterministic-walk pairs (control b49 = 9bbf58ba): physics_frame
+3.791/3.794/3.757 -> 3.743/3.758/3.742 ms, main 20.660/20.627/20.446 ->
+20.486/20.640/20.568 ms, p99 62.2/61.2/58.6 -> 61.7/60.8/61.7 ms: within noise.
+Reverted; the contact cost is the geometry work, not the material lookup.
