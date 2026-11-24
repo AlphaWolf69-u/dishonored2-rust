@@ -3988,3 +3988,21 @@ Skipping eight zero mask bytes per word test in
 preparation job (0.746 ms) by 0.1-0.2 ms. Job times were 0.325/0.170/0.323/0.745
 ms against 0.348/0.184/0.343/0.746 ms: no change in the targeted layer, so it
 was reverted.
+
+# Per-cascade parallel shadow-mask publish — rejected 2026-11-24
+
+Prediction before implementation. `prepare_parallel_shadow_cpu` publishes every
+gather job's hits into the cascade masks and then applies parent suppression
+serially (`gather_merge` 0.317 ms plus suppression). Each cascade mask gets an
+independent sequence of writes, so one compute-pool task per cascade was
+expected to save 0.25-0.35 ms of `parallel_cpu`.
+
+Validation. Serial-versus-parallel comparison over about 1,200 frames: 0 mask
+mismatches (4 cascades, 13,095 selected records). Three interleaved pairs:
+parallel_cpu 2.027/1.977/1.918 -> 2.018/1.916/1.832 ms, main
+14.521/14.779/14.743 -> 14.861/14.552/14.871 ms; merge plus suppression
+0.269 ms. About 0.05 ms, a fifth of the prediction: every task still walks all
+hits and their instance lists, and only the byte writes divide across
+cascades. Reverted. (Implementation note: a scope task whose output type held
+`&'static str` forced every captured borrow to `'static`; a reference-free
+error enum compiled.)
