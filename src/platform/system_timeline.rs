@@ -161,7 +161,7 @@ fn report(state: &mut State) {
     rows.sort_by_key(|((schedule, _), stat)| (*schedule, std::cmp::Reverse(stat.end / stat.count.max(1))));
     for ((schedule, name), stat) in rows {
         let count = stat.count.max(1) as f64;
-        if stat.duration as f64 / frames / 1e6 < 0.03 {
+        if stat.duration as f64 / frames / 1e6 < 0.005 {
             continue;
         }
         eprintln!(

@@ -845,12 +845,15 @@ pub(super) fn build(base: PathBuf, requested: String, mode: HostMode)
         )
         .add_systems(
             PostUpdate,
+            // Reads resources only: its predecessors' deferred commands need
+            // no sync point here (a shared exclusive barrier held it until the
+            // shadow CPU frame finished).
             crate::rendering::bevy_backend::camera_scene::simulate_effects
-                .after(super::particle_view::publish)
-                .after(super::model_motion::publish_model_poses)
-                .after(super::fog_scene::publish_fog_frame)
-                .after(super::water_scene::publish_water_frame)
-                .after(super::usable_effects::publish),
+                .after_ignore_deferred(super::particle_view::publish)
+                .after_ignore_deferred(super::model_motion::publish_model_poses)
+                .after_ignore_deferred(super::fog_scene::publish_fog_frame)
+                .after_ignore_deferred(super::water_scene::publish_water_frame)
+                .after_ignore_deferred(super::usable_effects::publish),
         )
         .add_systems(
             PostUpdate,

@@ -340,6 +340,25 @@ offscreen walk after the removal kept visible 6374/100172, lights
 [80, 44, 395, 91] / [8, 10, 94, 17], diffuse residency 4295/4295, 568 mip
 upgrades and the same shadow atlases, at 57.2 FPS.
 
+Effect simulation no longer waits for the shadow CPU frame. A low-threshold
+system timeline (rows down to 0.005 ms) resolved the earlier open question:
+(1) `audio::stimulus::scheduled` was an exclusive system although it reads
+only `WorldSounds`, `LiveEntities`, `PhysicsScene` and appends to
+`EntityEvents`; a ready exclusive system in Bevy 0.19 waits for running
+systems and holds back later-registered ready ones. It is now an ordinary
+system with the same loop (the `&mut World` entry stays for exclusive callers).
+(2) `simulate_effects` started together with `publish_shader_clocks`, i.e. at
+the shared sync point after render-pose publication, which waited for the
+1.7 ms shadow CPU frame; simulation reads resources only, so its five edges
+now ignore deferred commands. Trace timeline: the audio chain ends at 6.0
+instead of 9.05 ms, simulation starts at 7.53 (right after
+`particle_view::publish`) beside the shadow CPU frame, world shadow draws
+start right after it, and PostUpdate 14.02 -> 12.61 ms. Normal debug build,
+three interleaved arms each: FPS 57.0/55.7/55.0 -> 57.2/57.5/58.6, p50
+17.48/17.87/18.09 -> 17.42/17.35/17.01 ms, PostUpdate 14.03/14.44/14.64 ->
+13.98/13.88/13.58 ms; visible and light counts unchanged. The trace build
+overstates scheduling gains (its per-system span cost lengthens the chain).
+
 ## Heart idle sensor guard — 2026-11-23
 
 Prediction before measurement. `heart::update_frame` was projecting every
