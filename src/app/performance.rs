@@ -164,7 +164,13 @@ pub(super) struct CpuBenchmarkMetrics {
     samples: u64,
     totals: [u128; frame_profile::COUNT],
     maxima: [u64; frame_profile::COUNT],
+    /// Measured frames over `SLOW_FRAME_MS`: (frame, ms, largest CPU
+    /// phases). Kept in memory and printed after the window, so reporting
+    /// adds no I/O to the measured frames.
+    slow: Vec<(u64, f64, Vec<(usize, u64)>)>,
 }
+
+const SLOW_FRAME_MS: f64 = 40.0;
 
 impl Default for CpuBenchmarkMetrics {
     fn default() -> Self {
@@ -172,6 +178,7 @@ impl Default for CpuBenchmarkMetrics {
             samples: 0,
             totals: [0; frame_profile::COUNT],
             maxima: [0; frame_profile::COUNT],
+            slow: Vec::new(),
         }
     }
 }
@@ -320,6 +327,14 @@ pub(super) fn benchmark_frames(
                 cpu_metrics.totals[i] += ns as u128;
                 cpu_metrics.maxima[i] = cpu_metrics.maxima[i].max(ns);
             }
+            let ms = time.delta_secs_f64() * 1000.0;
+            if ms > SLOW_FRAME_MS {
+                let mut top: Vec<(usize, u64)> = latest.into_iter().enumerate().collect();
+                top.sort_unstable_by(|a, b| b.1.cmp(&a.1));
+                top.truncate(6);
+                let frame = measured.0;
+                cpu_metrics.slow.push((frame, ms, top));
+            }
         }
         if let Some(store) = render_diagnostics.as_deref() {
             for diagnostic in store.iter() {
@@ -347,6 +362,11 @@ pub(super) fn benchmark_frames(
                 view_to_game(transform.forward().as_vec3()),
                 view_to_game(transform.up().as_vec3())
             );
+        }
+        for (frame, ms, top) in &cpu_metrics.slow {
+            println!("BENCHMARK_SLOW_FRAME frame={frame} ms={ms:.1} top={}", top.iter()
+                .map(|(i, ns)| format!("{}:{:.2}", frame_profile::LABELS[*i], *ns as f64 / 1e6))
+                .collect::<Vec<_>>().join(","));
         }
         for (i, label) in frame_profile::LABELS
             .iter()

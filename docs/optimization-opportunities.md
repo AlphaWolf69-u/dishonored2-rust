@@ -4330,3 +4330,17 @@ pairs (control b47 = 67a2433d): main 20.849/20.574/20.542 ->
 61.5/62.7/60.0 -> 61.2/60.0/59.7 ms. Reverted; the scan is not the cost of the
 active frames. The walk's frame-time tail (p99 about 60 ms, max 73-89 ms against
 a 21 ms median) is the larger open target.
+
+# Slow-frame report and the Blink spike — 2026-11-24
+
+The benchmark now keeps every measured frame over 40 ms with its six largest
+CPU phases in memory and prints them after the window
+(`BENCHMARK_SLOW_FRAME`). On the deterministic walk (b49) the 39 slow frames
+fall in two bursts of about 16 frames (measured frames 235-250 and 575-590)
+plus a few isolated render-bound frames. Both bursts land on the equipment
+cycle's Blink shortcuts (slots 5 and 13): physics_frame rises from about 3.7 ms
+to 22-27 ms for the whole burst and main_tome_jobs reaches 16-20 ms on its first
+frames. In the walk profile, physics time is contact generation:
+pre_collide -> contact_manifolds -> contact_geometry::visit/generate and the
+pair-distance solver. Next: count broadphase pairs and manifolds per frame
+through a Blink burst to find which bodies the travel adds.
