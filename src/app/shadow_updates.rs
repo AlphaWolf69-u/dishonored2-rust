@@ -2019,15 +2019,51 @@ pub(super) fn prepare_parallel_shadow_cpu(
                 // merged in range order and only set mask bytes, so the
                 // published masks do not depend on the split.
                 const GATHER_CHUNKS: usize = 32;
+                // Logical-to-physical cascade bits for every logical mask the
+                // active cascades can produce (same fold, evaluated once).
+                let remap = |logical: u32| active.iter().enumerate().fold(0, |mask, (index, &physical)| {
+                    mask | if logical & (1u32 << index) != 0 { 1u32 << physical } else { 0 }
+                });
+                let table: Vec<u32> = if active.len() <= 8 {
+                    (0..1u32 << active.len()).map(remap).collect()
+                } else {
+                    Vec::new()
+                };
+                let (remap, table) = (&remap, &table);
+                let to_physical = move |hits: &mut [crate::tome::shadow_caster::GlobalShadowCasterHit]| {
+                    for hit in hits {
+                        hit.cascade_mask = table
+                            .get(hit.cascade_mask as usize)
+                            .copied()
+                            .unwrap_or_else(|| remap(hit.cascade_mask));
+                    }
+                };
+                // bevy_backend: workers remap their own hits and hand each
+                // range to the waiting caller, which publishes it into the
+                // masks while the others still gather. Publication only sets
+                // mask bytes, so arrival order does not change the masks;
+                // results and errors are still taken in range order below.
                 let next_chunk = std::sync::atomic::AtomicUsize::new(0);
+                let (sender, receiver) = std::sync::mpsc::channel::<(usize, Result<Vec<crate::tome::shadow_caster::GlobalShadowCasterHit>, String>)>();
+                let tome_object_instances = &scene.world.tome_object_instances;
+                let ParallelShadowCpu { gather, masks, .. } = &mut *cpu;
+                let masks = masks.as_mut().unwrap();
+                let mut receiver = Some(receiver);
+                let mut sender = Some(sender);
                 let workers = bevy::tasks::ComputeTaskPool::get().scope_with_executor(crate::platform::worker_topology::scope_ticks_pool(), None, |scope| {
-                    for (worker, scratch) in cpu.gather.iter_mut().enumerate() {
+                    let mut masks = Some(masks);
+                    for (worker, scratch) in gather.iter_mut().enumerate() {
                         let caster_tome = &caster_world.0;
                         let next_chunk = &next_chunk;
+                        let to_physical = &to_physical;
+                        // The caller publishes and holds no sender, so its
+                        // receive loop ends when every other worker is done.
+                        let publisher = (worker == 0).then(|| (masks.take().unwrap(), receiver.take().unwrap()));
+                        let sender = (worker != 0).then(|| sender.as_ref().unwrap().clone());
                         let task = async move {
                             let worker_started = std::time::Instant::now();
                             if job_times_enabled() { record_job_time("gather_start_delay", worker, gather_scope_started); }
-                            let mut parts = Vec::new();
+                            let mut own = Vec::new();
                             loop {
                                 let chunk = next_chunk.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
                                 if chunk >= GATHER_CHUNKS {
@@ -2042,11 +2078,37 @@ pub(super) fn prepare_parallel_shadow_cpu(
                                             ..common_input
                                         },
                                     )
-                                    .map(|hits| hits.to_vec());
-                                parts.push((chunk, result));
+                                    .map(|hits| {
+                                        let mut hits = hits.to_vec();
+                                        to_physical(&mut hits);
+                                        hits
+                                    });
+                                match &sender {
+                                    Some(sender) => { let _ = sender.send((chunk, result)); }
+                                    None => own.push((chunk, result)),
+                                }
                             }
+                            drop(sender);
                             if job_times_enabled() { record_job_time("caster_gather", worker, worker_started); }
-                            (parts, worker_started.elapsed().as_nanos() as u64)
+                            let gathered_nanos = worker_started.elapsed().as_nanos() as u64;
+                            // (range, gather result, publication result)
+                            let mut published = Vec::new();
+                            if let Some((masks, receiver)) = publisher {
+                                let mut publish = |chunk: usize, result: Result<Vec<crate::tome::shadow_caster::GlobalShadowCasterHit>, String>| {
+                                    let outcome = match &result {
+                                        Ok(hits) => masks.publish(hits, tome_object_instances),
+                                        Err(_) => Ok(()),
+                                    };
+                                    published.push((chunk, result, outcome));
+                                };
+                                for (chunk, result) in own {
+                                    publish(chunk, result);
+                                }
+                                for (chunk, result) in receiver.iter() {
+                                    publish(chunk, result);
+                                }
+                            }
+                            (published, gathered_nanos)
                         };
                         if worker == 0 {
                             scope.spawn_on_scope(task);
@@ -2054,35 +2116,20 @@ pub(super) fn prepare_parallel_shadow_cpu(
                             scope.spawn(task);
                         }
                     }
+                    drop(sender.take());
                 });
                 if job_times_enabled() { record_job_time("gather_scope", 0, gather_scope_started); }
                 cpu.gather_job_nanos = workers.iter().map(|(_, nanos)| *nanos).collect();
                 let mut gathered: Vec<_> = workers.into_iter().flat_map(|(parts, _)| parts).collect();
-                gathered.sort_by_key(|(job, _)| *job);
+                gathered.sort_by_key(|(job, _, _)| *job);
+                if gathered.len() != GATHER_CHUNKS {
+                    return Err("caster gather lost a range result".into());
+                }
                 let merge_started = job_times_enabled().then(std::time::Instant::now);
                 let mut physical_results = Vec::with_capacity(gathered.len());
-                // Logical-to-physical cascade bits for every logical mask the
-                // active cascades can produce (same fold, evaluated once).
-                let remap = |logical: u32| active.iter().enumerate().fold(0, |mask, (index, &physical)| {
-                    mask | if logical & (1u32 << index) != 0 { 1u32 << physical } else { 0 }
-                });
-                let table: Vec<u32> = if active.len() <= 8 {
-                    (0..1u32 << active.len()).map(remap).collect()
-                } else {
-                    Vec::new()
-                };
-                for (_, result) in gathered {
-                    let mut hits = result?;
-                    for hit in &mut hits {
-                        hit.cascade_mask = table
-                            .get(hit.cascade_mask as usize)
-                            .copied()
-                            .unwrap_or_else(|| remap(hit.cascade_mask));
-                    }
-                    cpu.masks
-                        .as_mut()
-                        .unwrap()
-                        .publish(&hits, &scene.world.tome_object_instances)?;
+                for (_, result, published) in gathered {
+                    let hits = result?;
+                    published?;
                     physical_results.push(hits);
                 }
                 if let Some(started) = merge_started { record_job_time("gather_merge", 0, started); }

@@ -4178,3 +4178,24 @@ changes were CPU-only and verified identical; an earlier unrelated candidate
 (deferred shadow buffers) hit the same removal once and a validation run showed
 no cause there. Recorded as an intermittent startup device loss to investigate
 separately (GetDeviceRemovedReason / DRED capture during pipeline preparation).
+
+# Batch b41 — 2026-11-24 (measured on a loaded machine)
+
+Both pair sets for this batch ran while other work loaded the machine (control
+arms at 12-17 FPS and 47-54 FPS instead of the usual 61-65), so main-thread and
+frame numbers are not usable; only the spans of the changed code are compared.
+
+Caster gather merge overlapped with the workers — retained. Each worker remaps
+its own ranges' hits to physical cascade bits and sends them to the waiting
+caller, which publishes them into the masks while the other workers still
+gather (publication only sets mask bytes, so arrival order does not change the
+masks); gather and publication results are then taken in range order for the
+cache and for the first error. The serial merge after the scope fell from
+0.305 ms to 0.001 ms; shadow_tome_gather 1.450/1.205/1.479 and
+2.063/1.303/1.509 ms (controls) vs 1.088/1.099/1.130 and 1.148/1.305/1.271 ms,
+lower in five of six pairs. Matched-view screenshots: 0 pixels above 8 levels
+(13 pixels differing at all between control and candidate in one pair).
+
+Per-job scratch for local light model collection — reverted: local_cpu was
+higher in four of six pairs (0.606/0.629/0.635 and 0.629/0.549/0.708 ms vs
+0.554/0.510/0.581 and 0.810/0.506/0.539 ms) with no evidence of a gain.
