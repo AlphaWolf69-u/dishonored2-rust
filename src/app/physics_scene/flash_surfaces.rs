@@ -327,7 +327,7 @@ impl PhysicsScene {
                                 ..crate::gameplay::reference_frame::ReferenceFrameCache::default()
                                     .published()
                             },
-                            timespace: 0,
+                            timespace: 0, verified: std::sync::atomic::AtomicU64::new(u64::MAX),
                         });
                         self.entity_flags_d4.push(0);
                         index

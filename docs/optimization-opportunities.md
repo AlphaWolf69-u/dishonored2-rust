@@ -4109,3 +4109,24 @@ of shape A. Counters over 695,000 walk pairs: 1.73 A leaves and 1.39 visited B
 leaves per pair (190,092 pairs with more than one A leaf). Caching B's walk per
 pair would remove very little; the physics frame's cost is the per-pair
 narrow-phase work, not traversal repetition.
+
+# Batch b38 — 2026-11-24
+
+Physics entity owner check cached — retained. `PhysicsScene::entity_frame`
+compared the physics entity's name (exact, then case-insensitive) and class
+with its live identity on every call. Live names and classes are fixed for an
+identity's generation, physics names are only cleared at retirement (which
+resets the cache) and reused slots get a fresh entity, so each entity now
+records the identity it verified (`verified`, an atomic so the shared scene
+stays `Sync`) and compares only once. Predicted 0.1-0.3 ms off main through
+`publish_poses`.
+
+Presized decal receiver chunks — retained. Each `extract_receivers` chunk
+collected its large `Receiver` values without capacity (22 sampled regrowth
+hits). Predicted a few hundredths of a millisecond.
+
+Validation, three interleaved pairs (control b37 = ec0282d0): extract
+0.985/0.998/1.008 -> 0.804/0.840/0.827 ms (about 0.17 ms, well above the
+prediction: every doubling copied the large receivers), main
+15.456/15.225/15.734 -> 14.956/15.304/15.075 ms, PostUpdate
+13.518/13.348/13.747 -> 13.074/13.382/13.165 ms; visible counts unchanged.

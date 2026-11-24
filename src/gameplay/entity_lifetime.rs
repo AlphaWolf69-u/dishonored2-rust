@@ -48,6 +48,13 @@ impl Equivalent<Name> for NameQuery<'_> {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct EntityId(u64);
 
+impl EntityId {
+    /// The packed slot and generation, for identity caches.
+    pub fn raw(self) -> u64 {
+        self.0
+    }
+}
+
 /// The map's actual constructed worldspawn identity for global game services.
 #[cfg_attr(feature = "game", derive(bevy::prelude::Resource))]
 #[derive(Clone, Copy, Debug)]

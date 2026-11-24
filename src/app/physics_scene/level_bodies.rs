@@ -126,7 +126,7 @@ impl PhysicsScene {
                 entity_flags_d7: 0,
                 priority: 0,
                 frame: crate::gameplay::reference_frame::ReferenceFrameCache::default().published(),
-                timespace: 0,
+                timespace: 0, verified: std::sync::atomic::AtomicU64::new(u64::MAX),
             });
             self.entity_flags_d4.push(4); // 882300 marks the actual worldspawn.
             index

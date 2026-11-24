@@ -58,7 +58,7 @@ impl PhysicsScene {
                 frame: crate::gameplay::reference_frame::PublishedFrame {
                     pose,
                     ..crate::gameplay::reference_frame::ReferenceFrameCache::default().published()
-                },
+                }, verified: std::sync::atomic::AtomicU64::new(u64::MAX),
             });
             self.entity_flags_d4.push(0);
             self.shared_indices.insert(id, index);

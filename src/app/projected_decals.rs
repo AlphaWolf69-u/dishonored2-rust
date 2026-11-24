@@ -498,7 +498,11 @@ fn extract_receivers(
     let mut parts = bevy::tasks::ComputeTaskPool::get().scope_with_executor(false, None, |scope| {
         for (index, part) in visible.chunks(chunk).enumerate() {
             let build = &build;
-            scope.spawn(async move { (index, part.iter().filter_map(|instance| build(instance)).collect::<Vec<_>>()) });
+            scope.spawn(async move {
+                let mut built = Vec::with_capacity(part.len());
+                built.extend(part.iter().filter_map(|instance| build(instance)));
+                (index, built)
+            });
         }
     });
     parts.sort_unstable_by_key(|(index, _)| *index);

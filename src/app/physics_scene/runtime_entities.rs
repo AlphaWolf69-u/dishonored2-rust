@@ -503,7 +503,7 @@ impl PhysicsScene {
             },
             timespace: 0,
             retired: false,
-            external: false,
+            external: false, verified: std::sync::atomic::AtomicU64::new(u64::MAX),
         };
         if index == self.entities.len() {
             self.entities.push(entity);
@@ -1065,6 +1065,7 @@ impl PhysicsScene {
         self.rigid_placements.remove(&index);
         self.entities[index].retired = true;
         self.entities[index].name = String::new();
+        *self.entities[index].verified.get_mut() = u64::MAX;
         self.free_entities.push(index);
         Ok(())
     }

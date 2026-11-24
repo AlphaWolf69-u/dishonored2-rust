@@ -126,6 +126,10 @@ struct PhysicsEntity {
     priority: i32,
     frame: crate::gameplay::reference_frame::PublishedFrame,
     timespace: u32,
+    /// bevy_backend: the live identity whose name/class already matched this
+    /// entity (`u64::MAX` none). Both are fixed for an identity's generation,
+    /// so `entity_frame` compares them once instead of every frame.
+    verified: std::sync::atomic::AtomicU64,
 }
 
 #[derive(Resource)]
@@ -325,11 +329,15 @@ impl PhysicsScene {
             .entities
             .get(index)
             .ok_or("entity frame index is stale")?;
-        // Exact equality implies the case-insensitive match and is a plain
-        // memory compare; the byte-wise lowercase compare runs only otherwise.
-        let same_name = entity.name == name || entity.name.eq_ignore_ascii_case(name);
-        if entity.class != class || !same_name {
-            return Err("entity frame owner differs".into());
+        use std::sync::atomic::Ordering::Relaxed;
+        if entity.verified.load(Relaxed) != id.raw() {
+            // Exact equality implies the case-insensitive match and is a plain
+            // memory compare; the byte-wise lowercase compare runs only otherwise.
+            let same_name = entity.name == name || entity.name.eq_ignore_ascii_case(name);
+            if entity.class != class || !same_name {
+                return Err("entity frame owner differs".into());
+            }
+            entity.verified.store(id.raw(), Relaxed);
         }
         if live.stage(id) != Some(crate::gameplay::entity_lifetime::Stage::Spawned) {
             return Ok(None);
@@ -912,7 +920,7 @@ impl PhysicsScene {
                             ..crate::gameplay::reference_frame::ReferenceFrameCache::default()
                                 .published()
                         },
-                        timespace: 0,
+                        timespace: 0, verified: std::sync::atomic::AtomicU64::new(u64::MAX),
                     };
                     // Publish the allocation to its sole scene owner before any
                     // fallible factory callback, so cancellation can find it.
@@ -1044,7 +1052,7 @@ impl PhysicsScene {
                                 ..crate::gameplay::reference_frame::ReferenceFrameCache::default()
                                     .published()
                             },
-                            timespace: 0,
+                            timespace: 0, verified: std::sync::atomic::AtomicU64::new(u64::MAX),
                         });
                         scene.entity_flags_d4.push(0);
                         entity_indices.insert(binding.entity_id.clone(), index);
@@ -1244,7 +1252,7 @@ impl PhysicsScene {
                     pose,
                     ..crate::gameplay::reference_frame::ReferenceFrameCache::default().published()
                 },
-                timespace: 0,
+                timespace: 0, verified: std::sync::atomic::AtomicU64::new(u64::MAX),
             });
             self.entity_flags_d4.push(0);
             live.initialized(shared)?;

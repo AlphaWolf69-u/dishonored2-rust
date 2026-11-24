@@ -101,7 +101,7 @@ impl PhysicsScene {
                     scale: [1.; 3],
                     velocities: [[0.; 3]; 2],
                 },
-                timespace,
+                timespace, verified: std::sync::atomic::AtomicU64::new(u64::MAX),
             };
             if index == self.entities.len() {
                 self.entities.push(owner);
@@ -293,6 +293,7 @@ impl PhysicsScene {
         self.shared_indices.remove(&id);
         self.entities[index].retired = true;
         self.entities[index].name = String::new();
+        *self.entities[index].verified.get_mut() = u64::MAX;
         if let Some(presence)=self.removal_tampering.get_mut(index){*presence=None;}
         self.free_entities.push(index);
         Ok(())

@@ -307,7 +307,7 @@ impl PhysicsScene {
                 self.entities.push(PhysicsEntity { retired: false, external: false, name: name.clone(), shared, components: EntityComponents::new(index),
                     class, environment: None, flags: 0, entity_flags: 0x001e_8008, entity_flags_d7: 0, priority: 0,
                     frame: crate::gameplay::reference_frame::PublishedFrame { pose,
-                        ..crate::gameplay::reference_frame::ReferenceFrameCache::default().published() }, timespace: 0 });
+                        ..crate::gameplay::reference_frame::ReferenceFrameCache::default().published() }, timespace: 0, verified: std::sync::atomic::AtomicU64::new(u64::MAX), });
                 self.entity_flags_d4.push(0);
                 self.document_hierarchy.ancestors.insert(index, (pose, placements.get(name.as_str()).copied()));
                 indices.insert(name.clone(), index);
