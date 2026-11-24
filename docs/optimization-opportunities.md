@@ -4389,3 +4389,16 @@ deterministic-walk pairs (control b49): main 20.463/20.726/20.254 ->
 17.881/18.113/18.103 ms, p99 58.6/63.2/59.9 -> 61.1/62.7/59.6 ms: no gain.
 Reverted. Vegetation wind's late start (about 14.9 ms against its last
 dependency `publish_shader_clocks` near 10.7 ms) is not caused by this flush.
+
+# Shader-clock edges without command flushes — rejected 2026-11-24
+
+In the trace timeline `publish_shader_clocks` becomes ready near 10.7 ms but
+starts at 14.35 ms, right after `play_events`: Bevy shares auto sync points by
+graph depth, so its predecessor flush is the audio chain's flush after
+`play_events`. Its own and its predecessors' commands only write the error
+`AppExit`, so the edges were switched to `after/before_ignore_deferred`. Three
+deterministic-walk pairs (control b49): main 20.704/20.526/20.380 ->
+20.706/20.493/20.298 ms, post_update_schedule 18.032/17.881/17.726 ->
+18.025/17.823/17.670 ms: no gain. Reverted. PostUpdate ends with the audio
+chain (`update_playing_volume` 0.8-3.9 ms, `play_events`, reap), which is the
+critical path; the wind and shadow tail finish in its shadow.
