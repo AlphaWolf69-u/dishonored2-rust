@@ -4318,3 +4318,15 @@ pairs (control b46 = 1c28ae84): update_schedule 2.636/2.571/2.571 ->
 (17.754/17.471/17.609 -> 18.166/17.840/18.251 ms): PostUpdate's critical path
 waits on something Update does not gate. Kept as a measured CPU reduction;
 finding that wait is the next step.
+
+# Lease mesh-ownership set in runtime material coordination — rejected 2026-11-24
+
+On the real walk `runtime_materials::coordinate` runs on 13-57% of frames at up
+to 2.6 ms (timeline), rebuilding lease ownership when the effect roster
+changes. Checking each consumer against a per-lease (source, path) set instead
+of scanning the lease's mesh list measured no change in three deterministic-walk
+pairs (control b47 = 67a2433d): main 20.849/20.574/20.542 ->
+20.931/20.748/20.401 ms, p95 35.2/35.5/36.3 -> 35.9/35.8/35.4 ms, p99
+61.5/62.7/60.0 -> 61.2/60.0/59.7 ms. Reverted; the scan is not the cost of the
+active frames. The walk's frame-time tail (p99 about 60 ms, max 73-89 ms against
+a 21 ms median) is the larger open target.
