@@ -4248,3 +4248,19 @@ views (visible 358/360 and 354/360) and gained 2.9-3.7 ms; pair 1's candidate
 ended on another view (visible 4849 vs 357): weapon and power use makes the
 walk's end state diverge between runs, so real-walk pairs must report the
 visible count and be read per matching pair.
+
+# Batch b44 — rejected 2026-11-24
+
+`usable_effects::publish` still matched each entry's placement by formatting
+every entity placement's key per entry (`entity_placements.iter().find`); a
+key map built once per frame gives the same single match. `bus_chain` started
+its vector empty; capacity 8 avoids regrowth. Three real-walk pairs (control
+b43 = a9fc4de4), pairs 1 and 3 on matching views (visible 4792/4746 and
+4907/4895): main 21.818 -> 20.691 and 21.439 -> 20.378 ms, but physics_frame
+fell by the same amount (4.262 -> 3.077, 4.076 -> 3.058 ms) although neither
+change touches physics. Main minus physics: 17.556 -> 17.614 and
+17.363 -> 17.320 ms, i.e. no measurable gain. Reverted.
+
+Measurement note: on the real walk, physics varies by about 1 ms between runs
+with the same view (weapon and power outcomes differ), so comparisons of
+non-physics changes use main minus physics_frame on matching-view pairs.
