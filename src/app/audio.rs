@@ -1384,13 +1384,17 @@ fn update_playing_volume(
     mut previous_pause: Local<bool>,
     engine: Res<bevy_backend::Engine>,
     mut playing: Query<(&mut AudioTarget, Option<&AudioSink>, &graph::Playing, Option<&bevy_backend::VoiceHandle>, Option<&bevy_backend::FallbackHandle>)>,
+    profile: Option<Res<crate::frame_profile::CpuFrameProfile>>,
 ) {
+    let _span = profile.as_deref().map(|profile| profile.measure(crate::frame_profile::AUDIO_VOLUME_UPDATE));
     let shared = crate::platform::console::shared();
     let generation = shared.generation();
     let mix_changed = mix.generation != generation;
     if mix_changed { mix.apply_settings(); }
     let Some(mixer) = &mix.mixer else { return };
+    let mix_span = profile.as_deref().map(|profile| profile.measure(crate::frame_profile::AUDIO_MIX_UPDATE));
     if let Err(error) = engine.update(mixer) { error!("Shared Wwise audio mix update failed: {error}"); }
+    drop(mix_span);
     let world_paused = paused.is_some_and(|paused| paused.0);
     let pause_changed = world_paused != *previous_pause;
     engine.update_action_pause(pause_changed.then_some(world_paused), |emitter| scene.frozen(emitter));

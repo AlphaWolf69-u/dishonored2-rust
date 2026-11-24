@@ -68,12 +68,20 @@ impl Buses {
 
     /// Settings are evaluated by the host; the processing callback never
     /// needs an asset reader or a console lock.
-    pub fn update(&mut self, mixer: &Mixer) -> Result<(), String> {
-        for bus in &mut self.nodes {
-            bus.base_db = mixer.bus_output_base_db(bus.id)?;
-            bus.effects.set_bypass(mixer.bus_bypass(mixer.buses.get(&bus.id).ok_or("mixing bus disappeared")?, &[])?);
+    /// The ids of the mixing buses, in node order; fixed once built.
+    pub fn ids(&self) -> Vec<u32> { self.nodes.iter().map(|bus| bus.id).collect() }
+
+    /// Each bus's output base dB and effect bypass mask, in `ids` order.
+    pub fn settings(ids: &[u32], mixer: &Mixer) -> Result<Vec<(f32, u8)>, String> {
+        ids.iter().map(|&id| Ok((mixer.bus_output_base_db(id)?,
+            mixer.bus_bypass(mixer.buses.get(&id).ok_or("mixing bus disappeared")?, &[])?))).collect()
+    }
+
+    pub fn apply(&mut self, settings: &[(f32, u8)]) {
+        for (bus, &(base_db, bypass)) in self.nodes.iter_mut().zip(settings) {
+            bus.base_db = base_db;
+            bus.effects.set_bypass(bypass);
         }
-        Ok(())
     }
 
     /// The output gain a mixing bus applies to its next block, the linear

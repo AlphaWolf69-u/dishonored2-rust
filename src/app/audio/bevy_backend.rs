@@ -4,7 +4,7 @@ pub(super) mod buses;
 use super::graph;
 use buses::{Buses, FRAMES};
 use bevy::{audio::{ChannelCount, Decodable, SampleRate, Source}, prelude::*};
-use std::{sync::{Arc, Mutex, atomic::{AtomicBool, Ordering}}, time::Duration};
+use std::{sync::{Arc, Mutex, atomic::{AtomicBool, AtomicUsize, Ordering}}, time::Duration};
 use crate::gameplay::sound::{activity::Activity, ducking::Ducking};
 
 pub(super) type ActionTarget = Option<Arc<[u32]>>;
@@ -14,6 +14,13 @@ pub(super) type StateGroups = Arc<Mutex<crate::gameplay::sound::states::States>>
 #[derive(Resource, Default)]
 pub(super) struct Engine {
     shared: Option<Arc<Mutex<Shared>>>,
+    /// Main-thread copy of the mixing buses' ids and the settings last
+    /// published to them. The output callback holds `shared` while it mixes
+    /// a block, so `update` evaluates settings without it and locks only to
+    /// publish a change.
+    bus_settings: Mutex<(Vec<u32>, Vec<(f32, u8)>)>,
+    /// `Shared::pending_count`, readable without the output lock.
+    pending_count: Arc<AtomicUsize>,
     activity: Option<Arc<Activity>>,
     playing_ids: crate::gameplay::sound::playing::PlayingIds,
 }
@@ -86,6 +93,10 @@ struct Shared {
     states: StateGroups,
     switches: graph::SwitchRegistry,
     pending_actions: Vec<PendingAction>,
+    /// An upper bound of `pending_actions.len()`, exact after every push:
+    /// removals may leave it high until the next store, which only costs
+    /// `update_action_pause` a lock it did not need.
+    pending_count: Arc<AtomicUsize>,
     due: Vec<Due>,
     fallbacks: Vec<FallbackVoice>,
     pending_plays: Vec<PendingPlay>,
@@ -221,12 +232,15 @@ impl Engine {
         let ducking = Ducking::new(mixer)?;
         ducking.publish(&activity);
         let buses = Buses::new(mixer, &base, activity.clone())?;
+        let bus_ids = buses.ids();
+        let pending_count = Arc::new(AtomicUsize::new(0));
         let shared = Arc::new(Mutex::new(Shared { buses, activity: activity.clone(), ducking, tick: 0,
             voices: Vec::new(), states, switches: Arc::new(Mutex::new(graph::SwitchControls::default())),
-            pending_actions: Vec::new(), due: Vec::new(), fallbacks: Vec::new(), pending_plays: Vec::new(), action_serial: 0, failed: false, error: None, retiring_objects: Default::default(), object_voices: Default::default(), idle_retirements: Vec::new() }));
+            pending_actions: Vec::new(), pending_count: pending_count.clone(), due: Vec::new(), fallbacks: Vec::new(), pending_plays: Vec::new(), action_serial: 0, failed: false, error: None, retiring_objects: Default::default(), object_voices: Default::default(), idle_retirements: Vec::new() }));
         let output = OutputAudio { shared: shared.clone(), channels: ChannelCount::new(2).ok_or("invalid host stereo format")?,
             rate: SampleRate::new(48000).ok_or("invalid host processing rate")? };
-        Ok((Self { shared: Some(shared), activity: Some(activity), playing_ids: Default::default() }, output))
+        Ok((Self { shared: Some(shared), activity: Some(activity), playing_ids: Default::default(),
+            bus_settings: Mutex::new((bus_ids, Vec::new())), pending_count }, output))
     }
 
     pub fn activity(&self) -> Option<Arc<Activity>> { self.activity.clone() }
@@ -270,7 +284,10 @@ impl Engine {
         let pending = PendingAction { tick, serial, action, target_path, event, emitter, world_paused: false,
             clock_frozen, clock_paused: false, paused_at: None, _ticket: ticket };
         if delay < FRAMES as u32 { shared.execute(pending)?; }
-        else { shared.pending_actions.push(pending); }
+        else {
+            shared.pending_actions.push(pending);
+            shared.pending_count.store(shared.pending_actions.len(), Ordering::Release);
+        }
         Ok(())
     }
 
@@ -306,7 +323,12 @@ impl Engine {
 
     pub fn update_action_pause(&self, world_change: Option<bool>, frozen: impl Fn(crate::gameplay::sound::Emitter) -> bool) {
         if let Some(shared) = &self.shared {
+            // Without pending actions there is nothing to pause or resume;
+            // the output callback holds this lock while it mixes a block.
+            if self.pending_count.load(Ordering::Acquire) == 0 { return; }
             let mut shared = shared.lock().unwrap_or_else(|error| error.into_inner());
+            let count = shared.pending_actions.len();
+            shared.pending_count.store(count, Ordering::Release);
             let tick = shared.tick;
             for pending in &mut shared.pending_actions {
                 //709050 snapshots existing IDs only on entry to stopped time.
@@ -348,9 +370,22 @@ impl Engine {
 
     pub fn update(&self, mixer: &crate::gameplay::sound::mix::Mixer) -> Result<(), String> {
         let Some(shared) = &self.shared else { return Ok(()) };
+        let mut settings = self.bus_settings.lock().unwrap_or_else(|error| error.into_inner());
+        let (ids, published) = &mut *settings;
+        let values = Buses::settings(ids, mixer)?;
+        if values == *published {
+            // Unchanged settings need no publication; a callback error is
+            // still reported, at the latest once the callback is not mixing.
+            if let Ok(mut shared) = shared.try_lock() {
+                if let Some(error) = shared.error.take() { return Err(error); }
+            }
+            return Ok(());
+        }
         let mut shared = shared.lock().unwrap_or_else(|error| error.into_inner());
         if let Some(error) = shared.error.take() { return Err(error); }
-        shared.buses.update(mixer)
+        shared.buses.apply(&values);
+        *published = values;
+        Ok(())
     }
 }
 
@@ -531,6 +566,7 @@ impl Shared {
             if pending.paused_at.is_some() || pending.tick > tick { self.pending_actions.push(pending); }
             else { self.due.push(Due::Action(pending)); }
         }
+        self.pending_count.store(self.pending_actions.len(), Ordering::Release);
         for mut pending in std::mem::take(&mut self.pending_plays) {
             if pending.control.stopped.load(Ordering::Relaxed) || pending.control.finished.load(Ordering::Relaxed) { continue; }
             if pending.control.paused.load(Ordering::Relaxed) {

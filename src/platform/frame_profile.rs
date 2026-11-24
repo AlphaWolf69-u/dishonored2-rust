@@ -13,7 +13,7 @@ use std::{
     time::{Duration, Instant},
 };
 
-pub const LABELS: [&str; 60] = [
+pub const LABELS: [&str; 62] = [
     "main",
     "extract",
     "sync_extract_wait",
@@ -74,11 +74,15 @@ pub const LABELS: [&str; 60] = [
     "update_schedule",
     "post_update_schedule",
     "last_schedule",
+    "audio_volume_update",
+    "audio_mix_update",
 ];
 pub const PHYSICS_FRAME: usize = 50;
 pub const PLAYER_UPDATE: usize = 51;
 pub const HUD_MOVIE_WAIT: usize = 52;
 pub const MAIN_TOME_JOBS: usize = 53;
+pub const AUDIO_VOLUME_UPDATE: usize = 60;
+pub const AUDIO_MIX_UPDATE: usize = 61;
 pub const COUNT: usize = LABELS.len();
 
 struct Counters {

@@ -4402,3 +4402,22 @@ deterministic-walk pairs (control b49): main 20.704/20.526/20.380 ->
 18.025/17.823/17.670 ms: no gain. Reverted. PostUpdate ends with the audio
 chain (`update_playing_volume` 0.8-3.9 ms, `play_events`, reap), which is the
 critical path; the wind and shadow tail finish in its shadow.
+
+# Audio output lock off the per-frame main path — retained 2026-11-24
+
+New CPU phases `audio_volume_update` and `audio_mix_update` showed
+`update_playing_volume` at 4.0 ms per walk frame (max 16-19 ms, 8-12 ms in most
+slow frames), 1.7 ms of it in `Engine::update` waiting for the shared output
+mutex, which the output callback holds while it mixes a 1024-frame block.
+`Engine` now evaluates the bus settings (output base dB, effect bypass) without
+the lock and locks only to publish a change, and `update_action_pause` skips
+the lock while no delayed action is pending (an atomic upper bound of
+`pending_actions.len()`, exact after every push). Writes of identical values
+are the only work skipped, so the output is unchanged.
+Expected: about 1.6 ms off `audio_volume_update` on the main thread. With only
+the bus half (b54) the wait moved to `update_action_pause` (3.99/3.83/4.20 ms).
+Both halves, three deterministic-walk pairs (control b53, same phases):
+audio_volume_update 3.900/3.998/3.998 -> 2.509/2.478/2.432 ms (max 16.3/15.8/17.6
+-> 9.0/8.6/9.2), audio_mix_update 1.62 -> 0.02 ms, main 20.708/21.093/21.057 ->
+20.505/20.023/19.903 ms, fps 43.6/43.1/43.0 -> 43.3/44.3/44.3. The remaining
+2.5 ms is the per-voice `Playing::update` pass.
