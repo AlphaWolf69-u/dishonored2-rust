@@ -870,6 +870,20 @@ impl ShadowInstanceMasks {
         &self.masks
     }
 
+    /// This frame's masks for publication. Buffers of the same shape (the
+    /// previous publication) are swapped in as storage and are cleared before
+    /// their next use; otherwise the masks are copied.
+    pub fn publish_masks(&mut self, mut recycled: Vec<Vec<u8>>) -> Vec<Vec<u8>> {
+        let same_shape = recycled.len() == self.masks.len()
+            && recycled.iter().zip(&self.masks).all(|(old, new)| old.len() == new.len());
+        if same_shape {
+            std::mem::swap(&mut self.masks, &mut recycled);
+            recycled
+        } else {
+            self.masks.clone()
+        }
+    }
+
     ///32c2a0 intersects the WORLD tree result with the published Tome bytes.
     pub fn intersect_world_query(&mut self, cascade: usize, world: &[u8]) -> Result<(), String> {
         let mask = self

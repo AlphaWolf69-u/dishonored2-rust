@@ -4130,3 +4130,27 @@ Validation, three interleaved pairs (control b37 = ec0282d0): extract
 prediction: every doubling copied the large receivers), main
 15.456/15.225/15.734 -> 14.956/15.304/15.075 ms, PostUpdate
 13.518/13.348/13.747 -> 13.074/13.382/13.165 ms; visible counts unchanged.
+
+# Batch b39 — 2026-11-24
+
+Balanced cascade caster gather — retained. 330c10's eight gatherCaster jobs
+each take one contiguous aligned range; spatially clustered casters left them
+at 0.31-0.90 ms. Eight workers (the waiting caller first) now pull 32 smaller
+contiguous aligned ranges from a shared counter: each range keeps its memory
+locality (interleaving pairs lost it, see b36) and the work balances. Hits
+merge in range order and only set mask bytes. Predicted gather scope
+0.94 -> about 0.7 ms. Measured workers 0.59-0.69 ms, gather scope 0.80 ms,
+shadow_tome_gather 1.325/1.318/1.385 -> 1.174/1.156/1.184 ms: about 60% of the
+predicted scope gain, since dispatch and the 0.31 ms serial merge remain.
+
+Recycled published cascade masks — retained. Each frame copied every cascade
+mask (about 4 x 100 KB) into the published frame and freed the previous
+frame's copies. The previous frame's buffers are now swapped back into the
+owner, which clears them before use. parallel_cpu 1.983/1.969/2.094 ->
+1.738/1.730/1.766 ms in total for both changes (about 0.1 ms beyond the
+gather's own gain, more than the few hundredths predicted).
+
+Main 15.009/14.650/15.515 -> 14.362/14.555/14.787 ms, PostUpdate
+13.133/12.788/13.593 -> 12.491/12.693/12.915 ms, visible counts unchanged.
+Matched-view screenshots: 0 pixels above 8 levels between control and
+candidate, as between two controls.

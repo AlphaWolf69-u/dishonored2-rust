@@ -522,6 +522,9 @@ pub(super) struct ParallelShadowCpu {
     gather_count: usize,
     /// Last frame's duration of each caster gather job (nanoseconds).
     gather_job_nanos: Vec<u64>,
+    /// bevy_backend: the previous frame's published mask buffers, swapped
+    /// back into the owner instead of copying its masks for every frame.
+    recycled_masks: Vec<Vec<u8>>,
     world_query: Option<Arc<crate::local_caster_query::LocalWorldQuery>>,
     shadow_extent: crate::rendering::environment::EnvironmentScalar,
     last_shadow_extent: Option<f32>,
@@ -570,6 +573,7 @@ impl Default for ParallelShadowCpu {
             initialized: [false; 4],
             gather: Vec::new(),
             gather_job_nanos: Vec::new(),
+            recycled_masks: Vec::new(),
             gather_cache: Default::default(),
             projection_cache: Vec::new(),
             masks: None,
@@ -1710,7 +1714,9 @@ pub(super) fn prepare_parallel_shadow_cpu(
     profile: Option<Res<frame_profile::CpuFrameProfile>>,
 ) {
     let _span = profile.as_deref().map(|p| p.measure(21));
-    cpu.current = None;
+    if let Some(previous) = cpu.current.take() {
+        cpu.recycled_masks = previous.masks;
+    }
     cpu.adaptive_input = None;
     let Some(owner) = owner else {
         return;
@@ -2004,33 +2010,45 @@ pub(super) fn prepare_parallel_shadow_cpu(
                 }
             } else {
                 let gather_scope_started = std::time::Instant::now();
-                // The waiting thread runs last frame's slowest job itself
-                // (no dispatch delay); the rest go to the workers. Hits are
-                // merged in job order, so the result does not depend on this.
-                let caller_job = cpu.gather_job_nanos.iter().enumerate().max_by_key(|(_, nanos)| **nanos).map(|(job, _)| job);
-                let mut gathered = bevy::tasks::ComputeTaskPool::get().scope_with_executor(crate::platform::worker_topology::scope_ticks_pool(), None, |scope| {
-                    for (job, scratch) in cpu.gather.iter_mut().enumerate() {
+                // bevy_backend: 330c10 gives each of its eight gatherCaster
+                // jobs one contiguous aligned range; spatially clustered
+                // casters left them at 0.3-0.9 ms. Here the eight workers
+                // (the waiting caller first) pull 32 smaller contiguous
+                // aligned ranges from a shared counter, which keeps each
+                // range's memory locality and balances the work. Hits are
+                // merged in range order and only set mask bytes, so the
+                // published masks do not depend on the split.
+                const GATHER_CHUNKS: usize = 32;
+                let next_chunk = std::sync::atomic::AtomicUsize::new(0);
+                let workers = bevy::tasks::ComputeTaskPool::get().scope_with_executor(crate::platform::worker_topology::scope_ticks_pool(), None, |scope| {
+                    for (worker, scratch) in cpu.gather.iter_mut().enumerate() {
                         let caster_tome = &caster_world.0;
+                        let next_chunk = &next_chunk;
                         let task = async move {
-                            let job_started = std::time::Instant::now();
-                            let started = job_times_enabled().then(std::time::Instant::now);
-                            if job_times_enabled() { record_job_time("gather_start_delay", job, gather_scope_started); }
-                            let result = (
-                                job,
-                                scratch
+                            let worker_started = std::time::Instant::now();
+                            if job_times_enabled() { record_job_time("gather_start_delay", worker, gather_scope_started); }
+                            let mut parts = Vec::new();
+                            loop {
+                                let chunk = next_chunk.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                                if chunk >= GATHER_CHUNKS {
+                                    break;
+                                }
+                                let result = scratch
                                     .gather(
                                         caster_tome,
                                         &GlobalShadowCasterInput {
-                                            job: job as u32,
+                                            job: chunk as u32,
+                                            jobs: GATHER_CHUNKS as u32,
                                             ..common_input
                                         },
                                     )
-                                    .map(|hits| hits.to_vec()),
-                            );
-                            if let Some(started) = started { record_job_time("caster_gather", job, started); }
-                            (result, job_started.elapsed().as_nanos() as u64)
+                                    .map(|hits| hits.to_vec());
+                                parts.push((chunk, result));
+                            }
+                            if job_times_enabled() { record_job_time("caster_gather", worker, worker_started); }
+                            (parts, worker_started.elapsed().as_nanos() as u64)
                         };
-                        if Some(job) == caller_job {
+                        if worker == 0 {
                             scope.spawn_on_scope(task);
                         } else {
                             scope.spawn(task);
@@ -2038,9 +2056,8 @@ pub(super) fn prepare_parallel_shadow_cpu(
                     }
                 });
                 if job_times_enabled() { record_job_time("gather_scope", 0, gather_scope_started); }
-                gathered.sort_by_key(|((job, _), _)| *job);
-                cpu.gather_job_nanos = gathered.iter().map(|(_, nanos)| *nanos).collect();
-                let mut gathered: Vec<_> = gathered.into_iter().map(|(result, _)| result).collect();
+                cpu.gather_job_nanos = workers.iter().map(|(_, nanos)| *nanos).collect();
+                let mut gathered: Vec<_> = workers.into_iter().flat_map(|(parts, _)| parts).collect();
                 gathered.sort_by_key(|(job, _)| *job);
                 let merge_started = job_times_enabled().then(std::time::Instant::now);
                 let mut physical_results = Vec::with_capacity(gathered.len());
@@ -2148,9 +2165,11 @@ pub(super) fn prepare_parallel_shadow_cpu(
                 }));
             }
         }
+        let recycled = std::mem::take(&mut cpu.recycled_masks);
+        let masks = cpu.masks.as_mut().unwrap().publish_masks(recycled);
         Ok(ParallelCasterFrame {
             frame: frame_count.0,
-            masks: cpu.masks.as_ref().unwrap().masks().to_vec(),
+            masks,
             receiver,
             slice_plans,
             camera_view,
