@@ -4492,3 +4492,19 @@ longer share the post-`play_events` sync point. Three deterministic-walk pairs
 post_update_schedule 16.481/16.441/16.291 -> 16.133/16.273/16.370 ms: within
 noise. Reverted. The reap is not what holds the fx-lights `ApplyDeferred`;
 other systems overlap it as well.
+
+# Walk CPU profile after the audio and clock fixes — 2026-11-25
+
+15 s stack sample of the measured walk (head fc63f0ac, 5 ms interval, 541
+rounds). Busy samples by owner: the audio output thread (`Decoder::next` ->
+`Playback::frame`/`Runtime::frame`, resampler per sample) about 250, Tome render
+jobs about 155 (worker threads, partly stolen inside the physics wait), physics
+`advance_physics_frame` about 105 of which `pre_collide` -> `contact_manifolds`
+about 80 (spread over pair distance, compressed-mesh swept visits and
+penetration solving; most frames are inlined and unsymbolized), wgpu command
+encoding about 95 (render thread). Leads: (1) the output thread mixes its whole
+1024-frame block under the shared mutex that the main thread's `play_events`
+and pause pass also need; mixing outside the lock, or a cheaper per-sample
+path, would cut both its core time and the remaining lock waits; (2) contact
+generation needs per-pair counts before any change, since the work is spread
+thinly across a faithful geometry port.
