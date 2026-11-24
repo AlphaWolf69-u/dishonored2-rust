@@ -719,7 +719,6 @@ pub const QUERY_CELL_STATE_COUNT: usize = 0x1000;
 /// point-cell lookup, which is 0x7ff local u16 cell-state entries.
 pub const RECORD_CELL_STATE_COUNT: usize = 0x7ff;
 
-#[inline(always)]
 fn word(bytes: &[u8], at: usize) -> Result<u32, String> {
     let data = bytes
         .get(at..at.checked_add(4).ok_or("Tome offset overflow")?)
@@ -904,7 +903,6 @@ pub fn object_distance_bounds(bytes: &[u8], index: u32) -> Result<Option<[[f32; 
 /// then reject lanes where scaled distance < near or scaled distance >= far.
 /// MINPS/MAXPS select their second operand on NaNs/equality; f32::min/max do
 /// not reproduce that behavior. Far is exclusive and near is inclusive.
-#[inline(always)]
 pub fn object_distance_rejection_mask(
     record: [[f32; 4]; 2],
     point: [f32; 3],
@@ -1291,7 +1289,6 @@ impl VisibleObjectIndexOutput {
     }
 }
 
-#[inline(always)]
 fn float(bytes: &[u8], at: usize) -> Result<f32, String> {
     Ok(f32::from_bits(word(bytes, at)?))
 }

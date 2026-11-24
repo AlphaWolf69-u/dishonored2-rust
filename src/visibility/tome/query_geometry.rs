@@ -383,7 +383,6 @@ pub fn quad_intersects_aabb(bounds: [[f32; 3]; 2], quad: [[f32; 3]; 4]) -> bool 
 /// FUN_140a7fd30: sphere passage through one global-cell portal, with the
 /// optional positive/negative slack outputs used by the traversal. Geometry
 /// belongs to the Tome root, not a render query's local spatial record.
-#[inline(always)]
 pub fn sphere_intersects_portal(
     bytes: &[u8],
     link: [u32; 4],

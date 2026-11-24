@@ -4022,3 +4022,29 @@ Validation. Serial recomputation of every parallel side for about 6,400 sides:
 (14.563/14.883/14.771 -> 14.348/14.974/15.057 ms): the cascade world draws
 (`prepare_parallel_world_draws`) now end at about the same time, and
 `publish_parallel_shadow_frame` waits for both. That path is the next target.
+
+# Batch b33 — 2026-11-24
+
+Built as one batch, each change judged by its own span over three interleaved
+pairs (control b32 = 4c21dacb).
+
+Cascade world builds inside the layer jobs — retained. Predicted 0.35 ms off
+`world_draws`: the four layers were prepared in parallel and then built
+serially (world_build 0.019/0.038/0.180/0.626 ms). Each job now builds its own
+layer with privately staged buffer writes and a copy of its upload cache;
+slots and errors are committed in layer order and every build is discarded if
+a layer fails, so failed preparation still owns no transient buffers.
+world_draws 2.089/2.121/2.060 -> 1.843/1.987/1.795 ms (about 0.22 ms, a third
+short of the prediction; the serial remainder of the system is not yet
+accounted for). Main unchanged (about 14.7 ms): the shadow publication is no
+longer the main thread's binding path. Matched-view screenshots: 0 pixels
+above 8 levels between control and candidate, as between two controls.
+
+Debug-only `#[inline(always)]` on eight Tome helpers (e049ffb3, 03256323) —
+reverted. They only made debug inline what release already inlines, so they
+were not optimizations of the game. sphere_query_ms
+0.795/0.653/0.771 -> 0.785/0.894/0.864. Build time unchanged (276 s, as the
+4.5-4.8 min builds before), so they were not a compile-time cost either.
+
+Local side layer/region lists are allocated at their final length (no
+measurable change; removes per-frame regrowth).

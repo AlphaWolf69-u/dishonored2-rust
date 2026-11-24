@@ -1532,7 +1532,7 @@ pub(super) fn build_whole_view_layer(
 
 /// Upload slots for a cascade. Live slots are mutable; retained generations
 /// use separate slots and share storage only when every encoded byte matches.
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub(super) struct WorldShadowUpload {
     ids: Option<(Handle<ShaderBuffer>, usize)>,
     winds: Option<(Handle<ShaderBuffer>, usize)>,

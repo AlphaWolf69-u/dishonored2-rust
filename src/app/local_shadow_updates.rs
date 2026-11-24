@@ -401,8 +401,9 @@ pub(super) fn publish_local_shadow_draws(
             draws.matrices = matrix_bank.handle();
         }
         let matrices = draws.matrices.clone();
-        let mut layers = Vec::new();
-        let mut regions = Vec::new();
+        let side_count = lights.iter().map(|light| light.sides.iter().flatten().count()).sum();
+        let mut layers = Vec::with_capacity(side_count);
+        let mut regions = Vec::with_capacity(side_count);
         let winds = vegetation_wind.as_deref().map(|wind| super::vegetation_wind::ShadowWinds {
             wind,
             world: world_wind.as_deref().and_then(|world| world.0.as_ref()),

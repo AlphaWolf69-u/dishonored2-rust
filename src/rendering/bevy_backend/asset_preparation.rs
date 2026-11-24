@@ -104,6 +104,12 @@ impl<'a, A: Asset> DeferredAssets<'a, A> {
     pub fn into_writes(self) -> AssetWrites<A> {
         self.writes
     }
+    /// Adds writes staged by another writer over the same `Assets<A>`; the
+    /// two must not have touched the same asset.
+    pub fn merge(&mut self, other: AssetWrites<A>) {
+        self.writes.added.values.extend(other.added.values);
+        self.writes.replaced.extend(other.replaced);
+    }
 }
 impl<A: Asset + Clone> AssetWrite<A> for DeferredAssets<'_, A> {
     fn add(&mut self, value: A) -> Handle<A> {

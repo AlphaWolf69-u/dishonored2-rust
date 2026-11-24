@@ -1534,10 +1534,21 @@ pub(super) fn prepare_parallel_world_draws(
         }
         draws.uploads.resize_with(count, Vec::new);
         draws.static_uploads.resize_with(count, Vec::new);
-        let static_layers = &draws.static_layers;
-        let results = prepare_shadow_layers(count, |layer| {
+        // The immutable BWM matrix bank is shared; it is recorded below only
+        // when every layer resolved.
+        let matrices = draws.matrices.clone().or_else(|| matrix_bank.handle());
+        let (static_layers, uploads, static_uploads) =
+            (&draws.static_layers, &draws.uploads, &draws.static_uploads);
+        // bevy_backend: each layer is prepared and then built in its own
+        // compute-pool job, with its own staged buffer writes and a copy of its
+        // upload cache. Texture requests and errors are committed in layer
+        // order below; a failed layer discards every build, so failed
+        // preparation still owns no transient GPU buffers.
+        type Built = (u32, shadow_pass::ShadowLayer, Option<Vec<super::shadow_preparation::WorldShadowUpload>>);
+        let prepare_layer = |layer: usize| {
             let mut requests = super::scene_queue::ShadowTextureRequests::new(&queue);
-            let result = (|| {
+            let mut writes = crate::rendering::bevy_backend::asset_preparation::DeferredAssets::new(&live_buffers);
+            let result = (|| -> Result<Option<Built>, String> {
                 let plan = frame.slice_plans[layer];
                 if plan.skip {
                     return Ok(None);
@@ -1562,11 +1573,13 @@ pub(super) fn prepare_parallel_world_draws(
                     )
                 };
                 if let Some(generation) = generation {
-                    if static_layers[layer]
+                    if let Some((_, stored)) = static_layers[layer]
                         .as_ref()
-                        .is_some_and(|(old, _)| *old == generation)
+                        .filter(|(old, _)| *old == generation)
                     {
-                        return Ok(Some((generation, None)));
+                        // A reused layer is the stored entry of this same
+                        // generation, whose cache op was set when it was stored.
+                        return Ok(Some((generation, stored.clone(), None)));
                     }
                 }
                 let prepared =
@@ -1581,20 +1594,48 @@ pub(super) fn prepare_parallel_world_draws(
                         Some(time),
                         None,
                     )?;
-                Ok(Some((generation.unwrap_or(frame.frame), Some(prepared))))
+                let build_started = job_times_enabled().then(std::time::Instant::now);
+                let mut layer_uploads =
+                    if cached { static_uploads[layer].clone() } else { uploads[layer].clone() };
+                let built = super::shadow_preparation::build_world_shadow_layer(
+                    prepared,
+                    matrices.as_ref(),
+                    owner.dimensions,
+                    &mut writes,
+                    Some(&mut layer_uploads),
+                );
+                if let Some(started) = build_started { record_job_time("world_build", layer, started); }
+                Ok(Some((generation.unwrap_or(frame.frame), built, Some(layer_uploads))))
             })();
-            (result, requests.into_slots())
-        });
-        let plans = commit_shadow_layers(results, &mut shadow_textures)?;
-        // Resolve every selected program/image first; failed preparation owns
-        // no transient GPU buffers. The immutable BWM matrix bank is shared.
-        if draws.matrices.is_none() {
-            draws.matrices = matrix_bank.handle();
+            (result, requests.into_slots(), writes.into_writes())
+        };
+        let scope_started = std::time::Instant::now();
+        let mut jobs = if count > 1 {
+            let prepare_layer = &prepare_layer;
+            bevy::tasks::ComputeTaskPool::get().scope_with_executor(crate::platform::worker_topology::scope_ticks_pool(), None, |scope| {
+                for layer in 0..count {
+                    scope.spawn(async move {
+                        let started = job_times_enabled().then(std::time::Instant::now);
+                        if job_times_enabled() { record_job_time("shadow_layer_start_delay", layer, scope_started); }
+                        let result = prepare_layer(layer);
+                        if let Some(started) = started { record_job_time("shadow_layer", layer, started); }
+                        (layer, result)
+                    });
+                }
+            })
+        } else {
+            (0..count).map(|layer| (layer, prepare_layer(layer))).collect()
+        };
+        jobs.sort_unstable_by_key(|job| job.0);
+        let mut resolved = Vec::with_capacity(count);
+        for (_, (result, slots, writes)) in jobs {
+            shadow_textures.append_slots(slots);
+            resolved.push((result?, writes));
         }
+        draws.matrices = matrices;
         let mut layers = Vec::with_capacity(count);
-        for (layer, prepared) in plans.into_iter().enumerate() {
-            let build_started = job_times_enabled().then(std::time::Instant::now);
-            let Some((generation, prepared)) = prepared else {
+        for (layer, (built, writes)) in resolved.into_iter().enumerate() {
+            let Some((generation, mut built, layer_uploads)) = built else {
                 layers.push(shadow_pass::ShadowLayer {
                     ops: shadow_pass::ShadowLayerOps {
                         depth: shadow_pass::ShadowLoad::Load,
@@ -1605,37 +1646,24 @@ pub(super) fn prepare_parallel_world_draws(
                 });
                 continue;
             };
+            buffers.merge(writes);
             let cached = frame.slice_plans[layer].write_static_cache
                 || frame.slice_plans[layer].reuse_static_cache;
-            let reused = prepared.is_none();
-            let mut built = match prepared {
-                Some(prepared) => {
-                    let matrices = draws.matrices.clone();
-                    super::shadow_preparation::build_world_shadow_layer(
-                        prepared,
-                        matrices.as_ref(),
-                        owner.dimensions,
-                        &mut buffers,
-                        Some(if cached {
-                            &mut draws.static_uploads[layer]
-                        } else {
-                            &mut draws.uploads[layer]
-                        }),
-                    )
+            if let Some(layer_uploads) = layer_uploads {
+                if cached {
+                    draws.static_uploads[layer] = layer_uploads;
+                } else {
+                    draws.uploads[layer] = layer_uploads;
                 }
-                None => draws.static_layers[layer].as_ref().unwrap().1.clone(),
-            };
-            // A reused layer is the stored entry of this same generation, whose
-            // cache op was set when it was stored; storing it again is a no-op.
-            if cached && !reused {
-                built.cache = shadow_pass::ShadowCacheOp::Retained {
-                    generation: u64::from(generation),
-                    static_instances: built.instances.len(),
-                };
-                draws.static_layers[layer] = Some((generation, built.clone()));
+                if cached {
+                    built.cache = shadow_pass::ShadowCacheOp::Retained {
+                        generation: u64::from(generation),
+                        static_instances: built.instances.len(),
+                    };
+                    draws.static_layers[layer] = Some((generation, built.clone()));
+                }
             }
             layers.push(built);
-            if let Some(started) = build_started { record_job_time("world_build", layer, started); }
         }
         Ok(layers)
     })();

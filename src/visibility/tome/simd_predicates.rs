@@ -24,7 +24,6 @@ pub(super) fn truncate_i32x4(values: [f32; 4]) -> [i32; 4] {
     result
 }
 
-#[inline(always)]
 unsafe fn sum_yxzw(value: __m128) -> __m128 {
     let first = _mm_add_ss(_mm_shuffle_ps::<0x55>(value, value), value);
     let second = _mm_add_ss(first, _mm_shuffle_ps::<0xaa>(value, value));
@@ -33,7 +32,6 @@ unsafe fn sum_yxzw(value: __m128) -> __m128 {
 }
 
 // Per-object predicates: forced inline (opt-level 1 otherwise keeps calls).
-#[inline(always)]
 pub(super) fn object_distance_rejection_mask(
     record: [[f32; 4]; 2],
     point: [f32; 3],
@@ -62,7 +60,6 @@ pub(super) fn object_distance_rejection_mask(
 }
 
 /// Caller validates all active indices before entering this loop.
-#[inline(always)]
 pub(super) unsafe fn plane_minimum(
     planes: &[[f32; 4]],
     input: [[f32; 4]; 2],
