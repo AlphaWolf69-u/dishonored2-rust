@@ -4377,3 +4377,15 @@ deterministic-walk pairs (control b49 = 9bbf58ba): physics_frame
 3.791/3.794/3.757 -> 3.743/3.758/3.742 ms, main 20.660/20.627/20.446 ->
 20.486/20.640/20.568 ms, p99 62.2/61.2/58.6 -> 61.7/60.8/61.7 ms: within noise.
 Reverted; the contact cost is the geometry work, not the material lookup.
+
+# Audio reap off the chain flush — rejected 2026-11-24
+
+`reap_retiring_objects` reads only resources and `play_events` queues only
+voice spawns and the exit message, so the chain's command flush between them
+is not needed for correctness. Running the reap with
+`after_ignore_deferred(play_events)` removes that flush. Three
+deterministic-walk pairs (control b49): main 20.463/20.726/20.254 ->
+20.577/20.813/20.818 ms, post_update_schedule 17.797/18.092/17.612 ->
+17.881/18.113/18.103 ms, p99 58.6/63.2/59.9 -> 61.1/62.7/59.6 ms: no gain.
+Reverted. Vegetation wind's late start (about 14.9 ms against its last
+dependency `publish_shader_clocks` near 10.7 ms) is not caused by this flush.
