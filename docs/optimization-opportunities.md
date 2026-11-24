@@ -3905,3 +3905,23 @@ main time was 19.059 ms versus 19.926 ms, PostUpdate was 17.109 ms versus
 1.789 ms versus 2.287 ms. Both runs reported 6374/100172 visible instances and
 4295/4295 diffuse textures resident. The pair is retained, with the target
 still below 60 FPS.
+
+# Parallel decal receiver extraction — retained 2026-11-24
+
+Prediction before implementation. `extract_receivers` built one receiver per
+visible instance serially on the main thread inside ExtractSchedule (1.19 ms of
+a 1.42 ms extract phase). Each receiver depends only on its own instance, so
+building ordered chunks on the compute pool (non-ticking scope, parts sorted
+by chunk index so receiver order is unchanged) was expected to cut the extract
+phase toward 0.4 ms.
+
+Validation. Three interleaved pairs on the EotW moving walk: extract fell from
+1.429/1.449/1.450 ms to 0.880/0.965/0.976 ms, FPS from 57.3/54.3/53.8 to
+59.1/57.4/57.7; visible counts 6374/100172 in every arm. The gain was half the
+prediction: the ExtractSchedule timeline (now covered by
+`DH2_DEBUG_SYSTEM_TIMELINE`) shows other extract systems running beside it
+form the new long pole — `extract_resource<FlashWorldFrames>`,
+`alpha_depth_pass::extract`, `extract_resource<ShadowSceneFrame>` and
+`extract_render_asset<RenderMesh>`. Running the first chunk on the waiting
+caller (`spawn_on_scope`) measured no further change (0.879/0.948/0.903 ms vs
+0.923/0.870/0.871 ms) and was not kept.

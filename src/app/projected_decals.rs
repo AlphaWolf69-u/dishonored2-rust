@@ -422,19 +422,25 @@ fn extract_receivers(
             );
         }
     }
-    super::scene_queue::for_each_visible_instance(queue, selection.as_deref(), |instance| {
+    // The visible instances in for_each_visible_instance's order.
+    let mut visible: Vec<&super::RenderInstance> = Vec::new();
+    super::scene_queue::for_each_visible_instance(queue, selection.as_deref(), |instance| visible.push(instance));
+    let bounds_owners = &*bounds_owners;
+    // Each receiver depends only on its own instance: build them in ordered
+    // chunks on the compute pool (the main thread waits on extraction).
+    let build = |instance: &super::RenderInstance| -> Option<Receiver> {
         let (Some(entity), Some(source), Some(&layout)) = (
             instance.entity,
             instance.source,
             layouts.ids.get(&instance.mesh.id()),
         ) else {
-            return;
+            return None;
         };
         let Some(Ok(material)) = materials.0.get(&instance.material) else {
-            return;
+            return None;
         };
         let Ok(transform) = transforms.get(entity) else {
-            return;
+            return None;
         };
         let model = transform.to_matrix();
         let world_instance = match source.surface {
@@ -465,7 +471,7 @@ fn extract_receivers(
                     std::array::from_fn(|axis| low[axis].max(high[axis])),
                 ]
             });
-        receivers.0.push(Receiver {
+        Some(Receiver {
             entity: MainEntity::from(entity),
             mesh: instance.mesh.id(),
             model,
@@ -486,8 +492,19 @@ fn extract_receivers(
             layout,
             surface: match source.surface { RenderModelSurface::Bmodel{surface,..}|RenderModelSurface::Bmd6{surface,..}=>surface,_=>0 },
             model_projections: placement.and_then(|placement|model_contexts.rows(ModelKey::Placed(placement)).cloned()),
-        });
+        })
+    };
+    let chunk = visible.len().div_ceil(8).max(256);
+    let mut parts = bevy::tasks::ComputeTaskPool::get().scope_with_executor(false, None, |scope| {
+        for (index, part) in visible.chunks(chunk).enumerate() {
+            let build = &build;
+            scope.spawn(async move { (index, part.iter().filter_map(|instance| build(instance)).collect::<Vec<_>>()) });
+        }
     });
+    parts.sort_unstable_by_key(|(index, _)| *index);
+    for (_, part) in parts {
+        receivers.0.extend(part);
+    }
     if let Some(models)=runtime_models.as_deref(){
         models.projection_receivers(&layouts.ids,&materials,&visibility,&model_contexts,&mut receivers.0);
     }

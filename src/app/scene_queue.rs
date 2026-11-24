@@ -47,10 +47,10 @@ pub(super) fn for_each_visible_instance_index(
     }
 }
 
-pub(super) fn for_each_visible_instance(
-    scene: &SceneRenderQueue,
+pub(super) fn for_each_visible_instance<'a>(
+    scene: &'a SceneRenderQueue,
     selection: Option<&VisibleSceneInstances>,
-    mut visit: impl FnMut(&RenderInstance),
+    mut visit: impl FnMut(&'a RenderInstance),
 ) {
     if let Some(selection) = selection.filter(|selection| {
         selection.instance_buffer == scene.instances.as_ptr() as usize

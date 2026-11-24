@@ -25,7 +25,7 @@ pub fn enabled() -> bool {
 }
 
 /// The main-world frame schedules that are timed, in frame order.
-const SCHEDULES: [&str; 5] = ["First", "PreUpdate", "Update", "PostUpdate", "Last"];
+const SCHEDULES: [&str; 6] = ["First", "PreUpdate", "Update", "PostUpdate", "Last", "ExtractSchedule"];
 const NONE: usize = usize::MAX;
 
 struct Name(String);
@@ -42,7 +42,7 @@ struct Stat {
 struct State {
     systems: hashbrown::HashMap<(usize, String), Stat>,
     frames: u64,
-    schedule_ns: [u64; 5],
+    schedule_ns: [u64; 6],
 }
 
 static EPOCH: OnceLock<Instant> = OnceLock::new();
