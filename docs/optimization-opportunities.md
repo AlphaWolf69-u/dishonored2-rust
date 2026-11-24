@@ -3925,3 +3925,20 @@ form the new long pole — `extract_resource<FlashWorldFrames>`,
 `extract_render_asset<RenderMesh>`. Running the first chunk on the waiting
 caller (`spawn_on_scope`) measured no further change (0.879/0.948/0.903 ms vs
 0.923/0.870/0.871 ms) and was not kept.
+
+# Render-thread drop of replaced extracted resources — rejected 2026-11-24
+
+Prediction before implementation. A walk stack sample attributed about 1.4% of
+main-thread samples to `extract_resource<FlashWorldFrames>` freeing the
+previous movie draw list (Arc drop -> RtlFreeHeap -> ZwFreeVirtualMemory) and
+0.4% to `ShadowSceneFrame` freeing its old layer list, both inside extraction.
+Retiring the replaced value in the vendored `extract_resource` and dropping it
+in `RenderSystems::Cleanup` was expected to cut the extract phase by
+0.2-0.3 ms.
+
+Validation. Three interleaved pairs: extract 0.841/0.974/0.955 ms vs control
+0.893/0.927/0.910 ms; render_total rose 13.54-13.87 vs 12.68-13.72 ms. No gain,
+so the patch was reverted. The sampled frees are rare long syscalls, not a
+steady per-frame cost. The trace timeline's `extract_render_asset<RenderMesh>`
+and `alpha_depth_pass::extract` durations had no samples in the non-trace
+build and are trace overhead, not targets.
