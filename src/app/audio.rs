@@ -399,6 +399,7 @@ impl AudioMix {
         for &(id, name) in &self.bindings {
             if let Some(value) = console.cvars.float(name) { mixer.parameters.insert(id, value); }
         }
+        mixer.parameter_generation = crate::gameplay::sound::mix::next_parameter_generation();
         self.generation = generation;
     }
 }

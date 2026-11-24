@@ -4436,3 +4436,19 @@ pitch (including the full authored pitch-range validation) only when the
 voice's global and object RTPC inputs changed, as the static-music cache
 already does; reuse the routes vector. Expected gain at most about 1 ms of the
 phase, since the wall time is set by task scheduling as much as by the work.
+
+# Parameter-only voice properties evaluated on change — retained 2026-11-24
+
+Container transition times, source LPF/HPF and pitch (with the full authored
+pitch-range validation) depend only on the mixer's global game parameters and
+the voice's object parameters. Global parameters change only when console
+settings are applied, so `Mixer::parameter_generation` (fresh per mixer and per
+settings application) plus the object parameter bits key a per-voice cache, and
+`Playing::update` skips those evaluations while the key is unchanged. Volume
+and routing still run every frame: they read the live ducking state, and
+folding the ducked routing into the base one would reorder float sums.
+Expected: up to about 1.2 ms of the 2.5 ms phase (upper bound; volume and
+routing were the larger share of the sampled RTPC work). Three
+deterministic-walk pairs (control b55): audio_volume_update 2.480/2.494/2.466 ->
+2.011/1.933/2.016 ms; main 20.307/19.575/20.181 -> 20.251/19.781/19.963 ms
+(within noise; control pair 2 ran at 41.9 fps).

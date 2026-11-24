@@ -618,7 +618,7 @@ impl Definition {
             pitches: (0..self.sounds.len()).map(|_| AtomicU32::new(0)).collect(),
             filters: (0..self.sounds.len()).map(|_| [AtomicU32::new(0), AtomicU32::new(0)]).collect(),
             source_ready: AtomicU32::new(0), threshold_db: AtomicU32::new(mixer.volume_threshold_db.to_bits()), stops: Mutex::new(Vec::new()),
-            music_update: Mutex::new(None), observe_sources: observation::enabled(scene), source_observer:scene.source_observer(), blink_epoch:scene.blink_epoch(),
+            music_update: Mutex::new(None), parameter_key: Mutex::new(None), observe_sources: observation::enabled(scene), source_observer:scene.source_observer(), blink_epoch:scene.blink_epoch(),
             routes: Mutex::new(Arc::new(Vec::new())), switch_count: AtomicU32::new(0), activity: mixer.activity.clone(),
             registrations: self.sounds.iter().map(|sound| mixer.activity.as_ref()
                 .map(|activity| activity.registration(sound.properties.bus)).transpose()).collect::<Result<Vec<_>, String>>()? });
@@ -640,6 +640,10 @@ struct Control { source_ready: AtomicU32, spatial: Vec<[AtomicU32; 16]>, rays: V
     source_observer:Option<super::observation::SourceSamples>,
     blink_epoch:Option<Arc<std::sync::atomic::AtomicU64>>,
     music_update: Mutex<Option<MusicUpdate>>,
+    /// The mixer parameter generation and object parameter bits the
+    /// transitions, filters and pitches were last evaluated with; those
+    /// depend on nothing else, so unchanged inputs skip their evaluation.
+    parameter_key: Mutex<Option<(u64, Vec<(u32, u32)>)>>,
     transitions: Vec<AtomicU32>,
     threshold_db: AtomicU32, stops: Mutex<Vec<(Option<u32>, i32, u8)>>, routes: Mutex<Arc<Vec<VoiceRoute>>>,
     switch_count: AtomicU32, activity: Option<Arc<crate::gameplay::sound::activity::Activity>>,
@@ -710,9 +714,15 @@ impl Playing {
                 && cache.object_parameters.iter().zip(&parameters).all(|(&(id, value), &(current_id, current))| id == current_id && current.to_bits() == value);
             if unchanged { return Ok(()); }
         }
-        for (node, target) in self.definition.nodes.iter().zip(&self.control.transitions) {
-            if let Kind::Container(container) = &node.kind {
-                target.store(mixer.transition_seconds(&container.properties, &parameters)?.to_bits(), Ordering::Relaxed);
+        let mut parameter_key = self.control.parameter_key.lock().unwrap_or_else(|error| error.into_inner());
+        let parameters_unchanged = parameter_key.as_ref().is_some_and(|(generation, values)|
+            *generation == mixer.parameter_generation && values.len() == parameters.len()
+                && values.iter().zip(&parameters).all(|(&(id, value), &(current_id, current))| id == current_id && current.to_bits() == value));
+        if !parameters_unchanged {
+            for (node, target) in self.definition.nodes.iter().zip(&self.control.transitions) {
+                if let Kind::Container(container) = &node.kind {
+                    target.store(mixer.transition_seconds(&container.properties, &parameters)?.to_bits(), Ordering::Relaxed);
+                }
             }
         }
         let routes = if self.definition.can_route() {
@@ -752,12 +762,12 @@ impl Playing {
         for (sound, volume) in self.definition.sounds.iter().zip(&self.control.volumes_db) {
             volume.store(mixer.volume_db_with_parameters(&sound.properties, &parameters)?.to_bits(), Ordering::Relaxed);
         }
-        for (sound, filters) in self.definition.sounds.iter().zip(&self.control.filters) {
+        for (sound, filters) in self.definition.sounds.iter().zip(&self.control.filters).filter(|_| !parameters_unchanged) {
             for (target, property) in filters.iter().zip([3, 4]) {
                 target.store(mixer.source_property_with_parameters(&sound.properties, property, &parameters)?.to_bits(), Ordering::Relaxed);
             }
         }
-        for (sound, pitch) in self.definition.sounds.iter().zip(&self.control.pitches) {
+        for (sound, pitch) in self.definition.sounds.iter().zip(&self.control.pitches).filter(|_| !parameters_unchanged) {
             let cents = mixer.source_property_with_parameters(&sound.properties, 2, &parameters)?;
             // Validate the complete authored random range before the worker
             // starts a voice; malformed pitch must remain a host-side error.
@@ -771,6 +781,11 @@ impl Playing {
             for bound in bounds { pitch_step(bound, sound.sample_rate.get(), self.definition.rate.get())?; }
             pitch.store(cents.to_bits(), Ordering::Relaxed);
         }
+        if !parameters_unchanged {
+            *parameter_key = Some((mixer.parameter_generation,
+                parameters.iter().map(|&(id, value)| (id, value.to_bits())).collect()));
+        }
+        drop(parameter_key);
         self.control.threshold_db.store(mixer.volume_threshold_db.to_bits(), Ordering::Relaxed);
         if let Some(routes) = routes { *self.control.routes.lock().unwrap_or_else(|error| error.into_inner()) = routes; }
         if let Some(cache) = music_update.as_deref_mut() {

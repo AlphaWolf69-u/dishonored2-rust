@@ -91,10 +91,18 @@ pub fn conversion_value(points: &[crate::assets::wwise::CurvePoint], scaling: u8
     Some(scale(value, scaling))
 }
 
+/// A fresh `Mixer::parameter_generation`.
+pub fn next_parameter_generation() -> u64 {
+    static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
+    NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
+}
+
 pub struct Mixer {
     pub buses: HashMap<u32, NodeProperties>,
     pub effects: HashMap<(bool, u32), crate::assets::wwise::EffectDefinition>,
     pub parameters: HashMap<u32, f32>,
+    /// Changes whenever `parameters` may have changed; unique across mixers.
+    pub parameter_generation: u64,
     pub volume_threshold_db: f32,
     pub environment: crate::assets::wwise::EnvironmentSettings,
     pub primary_bus: Option<u32>,
@@ -150,6 +158,7 @@ impl From<BankMix> for Mixer {
         let states=Arc::new(std::sync::Mutex::new(super::states::States::new(bank.state_groups)));
         Self { buses: bank.buses.into_iter().map(|bus| (bus.id, bus)).collect(), parameters: bank.parameters.into_iter().collect(),
             effects: bank.effects.into_iter().map(|effect| ((effect.shared, effect.id), effect)).collect(),
+            parameter_generation: next_parameter_generation(),
             volume_threshold_db: bank.volume_threshold_db, environment: bank.environment, primary_bus: bank.primary_bus, bus_order, activity: None, states }
     }
 }
