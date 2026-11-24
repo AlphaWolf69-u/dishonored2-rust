@@ -591,17 +591,23 @@ pub(super) fn entity_bounds_from_parts(live:&LiveEntities,id:EntityId,runtime:Op
     ->Result<Option<[[f32;3];2]>,String> {
     if let Some(bounds)=runtime.and_then(|owner|owner.interaction_bounds(id)){return Ok(Some(bounds));}
     let (name, _) = live.get(id).ok_or("entity bounds generation is stale")?;
-    if !placements.0.iter().any(|placement| placement.id.eq_ignore_ascii_case(name)) {
+    let Some(models) = sources else {
+        if !placements.0.iter().any(|placement| placement.id.eq_ignore_ascii_case(name)) {
+            return Ok(None); // Actual source entity has no authored render model.
+        }
+        return Err("entity bounds require prepared model resource bounds".into());
+    };
+    // bevy_backend: the entity's placements and model sources, found through a
+    // name index instead of case-insensitive scans of every placement and
+    // every source on each call (the Heart queries many entities per frame).
+    let Some(matching) = with_bounds_index(placements, models, |index| {
+        index.get(name.to_ascii_lowercase().as_str()).cloned()
+    }) else {
         return Ok(None); // Actual source entity has no authored render model.
-    }
-    let models=sources.ok_or("entity bounds require prepared model resource bounds")?;
+    };
     let mut merged = None::<[[f32; 3]; 2]>;
-    for source in &models.0 {
-        let Some(placement) = placements
-            .0
-            .get(source.placement)
-            .filter(|placement| placement.id.eq_ignore_ascii_case(name))
-        else {
+    for source in matching.iter().map(|&index| &models.0[index]) {
+        let Some(placement) = placements.0.get(source.placement) else {
             continue;
         };
         let bounds = crate::render_model::transformed_bounds(
@@ -622,6 +628,36 @@ pub(super) fn entity_bounds_from_parts(live:&LiveEntities,id:EntityId,runtime:Op
     // A placement declaration can exist without a published render model.
     // 8780d0 tests the model pointer and uses the actual actor origin when null.
     Ok(merged)
+}
+
+/// Lower-cased placement name -> indices (ascending) of the model sources whose
+/// placement has that name. A name with placements but no source maps to an
+/// empty list. Rebuilt when either table's storage or length changes.
+type BoundsIndex = hashbrown::HashMap<Box<str>, std::sync::Arc<[usize]>>;
+fn with_bounds_index<R>(
+    placements: &super::RenderSourcePlacements,
+    sources: &super::shadow_updates::ModelShadowSources,
+    read: impl FnOnce(&BoundsIndex) -> R,
+) -> R {
+    static INDEX: std::sync::Mutex<Option<((usize, usize, usize, usize), BoundsIndex)>> =
+        std::sync::Mutex::new(None);
+    let key = (placements.0.as_ptr() as usize, placements.0.len(),
+        sources.0.as_ptr() as usize, sources.0.len());
+    let mut cached = INDEX.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+    if cached.as_ref().is_none_or(|(old, _)| *old != key) {
+        let mut lists: hashbrown::HashMap<Box<str>, Vec<usize>> = hashbrown::HashMap::new();
+        for placement in &placements.0 {
+            lists.entry(placement.id.to_ascii_lowercase().into_boxed_str()).or_default();
+        }
+        for (index, source) in sources.0.iter().enumerate() {
+            if let Some(placement) = placements.0.get(source.placement) {
+                lists.entry(placement.id.to_ascii_lowercase().into_boxed_str()).or_default().push(index);
+            }
+        }
+        let index = lists.into_iter().map(|(name, list)| (name, list.into())).collect();
+        *cached = Some((key, index));
+    }
+    read(&cached.as_ref().unwrap().1)
 }
 
 pub(super) fn requested(world: &World) -> Vec<Request> {

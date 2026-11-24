@@ -4302,3 +4302,19 @@ frames), three interleaved pairs, control b46c = 9f980123: main
 44.2/43.6/43.6, physics_frame unchanged (3.757/3.749/3.765 vs
 3.690/3.771/3.726), 23 equipment uses in every run; pair 2 ended on the same
 view (visible 4166 both).
+
+# Entity bounds name index — retained 2026-11-24 (span gain, frame bound elsewhere)
+
+The Heart's per-frame update asks `world_models::entity_bounds` for many
+entities; each call scanned every render placement and every model source with
+case-insensitive name compares (15 self samples in the walk profile). A
+lower-case name index of placements -> model source indices, rebuilt only when
+either table's storage or length changes, finds the same sources (results are
+min/max merges, order independent; a name with placements but no source still
+yields None; the no-sources error path is unchanged). Deterministic walk, three
+pairs (control b46 = 1c28ae84): update_schedule 2.636/2.571/2.571 ->
+2.123/2.123/2.153 ms in every pair, but main 20.948/20.585/20.736 ->
+20.853/20.527/20.970 ms because post_update_schedule rose by the same amount
+(17.754/17.471/17.609 -> 18.166/17.840/18.251 ms): PostUpdate's critical path
+waits on something Update does not gate. Kept as a measured CPU reduction;
+finding that wait is the next step.
