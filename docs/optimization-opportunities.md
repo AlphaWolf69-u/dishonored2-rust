@@ -4048,3 +4048,24 @@ were not optimizations of the game. sphere_query_ms
 
 Local side layer/region lists are allocated at their final length (no
 measurable change; removes per-frame regrowth).
+
+# Barrier removal around the shadow chain (b35) — rejected 2026-11-24
+
+Prediction before implementation. Light culling and the cascade world draws
+started about 0.3 ms after `prepare_parallel_shadow_cpu` although neither
+depends on it. Three changes were expected to let culling start right after
+streaming (about 6.2 ms instead of 9.5 ms) and save 0.5-0.9 ms of main:
+`sync_model_projections` as an ordinary system instead of an exclusive one,
+`publish_shader_clocks` writing `AppExit` through a `MessageWriter` instead of
+`Commands` and ignoring `publish_render_poses`' deferred commands, and
+`cull_small_local_lights` ignoring streaming's deferred commands (it reads
+light entities and SceneRenderQueue only).
+
+Validation. Three interleaved pairs: main 14.745/14.431/15.136 ->
+16.544/16.074/16.082 ms, FPS 63.2/64.6/61.7 -> 56.7/58.2/58.1. The timeline
+shows culling and world draws starting even later (10.42 ms) after vegetation
+wind and model draws: removing these sync points changed where Bevy's shared
+automatic sync point sits, and a ready exclusive node still holds back every
+later-registered ready system. Reverted. Future barrier work needs the
+ApplyDeferred nodes in the timeline (they are not named there) and must test
+each edge separately.
