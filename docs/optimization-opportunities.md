@@ -4006,3 +4006,19 @@ hits and their instance lists, and only the byte writes divide across
 cascades. Reverted. (Implementation note: a scope task whose output type held
 `&'static str` forced every captured borrow to `'static`; a reference-free
 error enum compiled.)
+
+# Parallel uncached local-side preparation — retained 2026-11-24
+
+Prediction before implementation. `publish_local_shadow_draws` prepared each
+unprepared side (about three per frame; WORLD plans, model and runtime-surface
+casters) serially, and cloned every fresh side's instance list before dropping
+it. Preparing the sides on the compute pool (texture-request slots, errors and
+buffer staging applied in side order, as the serial walk interleaved them) and
+moving the fresh lists was expected to cut `local_draws` by about 0.27 ms.
+
+Validation. Serial recomputation of every parallel side for about 6,400 sides:
+0 mismatches. Three interleaved pairs: local_draws 1.104/1.455/1.196 ->
+0.857/1.022/0.817 ms (about 0.35 ms). Main was unchanged
+(14.563/14.883/14.771 -> 14.348/14.974/15.057 ms): the cascade world draws
+(`prepare_parallel_world_draws`) now end at about the same time, and
+`publish_parallel_shadow_frame` waits for both. That path is the next target.

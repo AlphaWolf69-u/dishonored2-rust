@@ -415,16 +415,146 @@ pub(super) fn publish_local_shadow_draws(
         if let Some(winds) = &winds {
             admission = admission.with_winds(winds);
         }
+        let bias_of = |light: &LocalProjectedLight| if light.request.candidate.kind == 2 {
+            owner.hardware_bias_spot
+        } else {
+            owner.hardware_bias_point
+        };
+        // Uncached sides build fresh inputs; cached sides read their stored ones.
+        // Index: the side's ordinal over every present side, in light order.
+        let mut fresh: Vec<Option<LocalStaticInputs>> = Vec::new();
         for light in lights {
-            let bias = if light.request.candidate.kind == 2 {
-                owner.hardware_bias_spot
-            } else {
-                owner.hardware_bias_point
-            };
+            for (side_index, side) in light.sides.iter().enumerate() {
+                let Some(side) = side else { continue };
+                let clip = light.clips[side_index];
+                let allocation = side.allocation;
+                fresh.push(side.cache.is_none().then(|| LocalStaticInputs {
+                    clip,
+                    world: light.world_casters[side_index].clone(),
+                    models: local_side_models(&light.model_casters[0], clip, &model_sources),
+                    model_poses: Vec::new(),
+                    runtime_surfaces: local_side_runtime_surfaces(&light.model_casters[0], clip, cpu.runtime_surfaces.as_ref()),
+                    clocks,
+                    dimensions: [
+                        (allocation.rect[2] - allocation.rect[0] + 1) as u32,
+                        (allocation.rect[3] - allocation.rect[1] + 1) as u32,
+                    ],
+                    prepared: None,
+                }));
+            }
+        }
+        // bevy_backend: each unprepared side's plans and caster instances
+        // depend only on that side, so they are prepared on the compute pool.
+        // Texture requests, errors and buffer staging are then applied in
+        // side order, exactly as the serial walk interleaved them.
+        type SidePreparation = (
+            Vec<super::shadow_preparation::WorldShadowMaskPlan>,
+            Vec<shadow_pass::ShadowInstance>,
+            Vec<shadow_pass::ShadowInstance>,
+            shadow_pass::ParallelShadowTargetDimensions,
+        );
+        let mut jobs: Vec<(usize, &LocalStaticInputs, [f32; 3])> = Vec::new();
+        {
+            let mut ordinal = 0;
+            for light in lights {
+                for side in light.sides.iter().flatten() {
+                    let input = match side.cache.as_ref() {
+                        Some(cache) => draws.static_inputs.get(&cache.allocation.id).unwrap(),
+                        None => fresh[ordinal].as_ref().unwrap(),
+                    };
+                    if input.prepared.is_none() {
+                        jobs.push((ordinal, input, bias_of(light)));
+                    }
+                    ordinal += 1;
+                }
+            }
+        }
+        let prepare_side = |input: &LocalStaticInputs, bias: [f32; 3]| -> (Result<SidePreparation, String>, Vec<usize>) {
+            let mut requests = super::scene_queue::ShadowTextureRequests::new(&queue);
+            let result = (|| {
+                let target = shadow_pass::ParallelShadowTargetDimensions {
+                    width: input.dimensions[0],
+                    height: input.dimensions[1],
+                    layers: 1,
+                    depth_32_bits: quality.depth_32_bits,
+                };
+                let settings = WorldShadowDrawSettings {
+                    dimensions: target,
+                    hardware_bias: bias,
+                    sort_shadows_ccw,
+                    source_flag_04: game_clock::RESET_VIEW_LOCAL_TIME_FLAG,
+                    exclude_lod: true,
+                    depth_clip: 1,
+                };
+                let plans = super::shadow_preparation::prepare_world_shadow_masks_with_admission(
+                    &settings,
+                    &admission,
+                    &meshes,
+                    &images,
+                    &mut requests,
+                    &[super::shadow_preparation::WorldShadowSelection::Ids(&input.world)],
+                    &input.clip,
+                    Some(input.clocks.view_shader_times(settings.source_flag_04).local_time),
+                    None,
+                )?;
+                let models = shadow_updates::prepare_model_shadow_instances(
+                    &input.models,
+                    input.clip,
+                    bias,
+                    0.0,
+                    input.dimensions,
+                    &input.clocks,
+                    &model_sources,
+                    &placements,
+                    &materials,
+                    &images,
+                    &vegetation,
+                    &mut requests,
+                    model_data.as_deref(),
+                )?;
+                let runtime_surfaces = shadow_updates::prepare_runtime_surface_shadows(
+                    &input.runtime_surfaces,
+                    input.clip,
+                    bias,
+                    0.0,
+                    input.dimensions,
+                    &input.clocks,
+                    &materials,
+                    &images,
+                    &vegetation,
+                    &mut requests,
+                )?;
+                Ok((plans, models, runtime_surfaces, target))
+            })();
+            (result, requests.into_slots())
+        };
+        let mut prepared_sides: Vec<Option<(Result<SidePreparation, String>, Vec<usize>)>> =
+            (0..fresh.len()).map(|_| None).collect();
+        if jobs.len() > 1 {
+            let prepare_side = &prepare_side;
+            let done = bevy::tasks::ComputeTaskPool::get().scope_with_executor(false, None, |scope| {
+                for &(ordinal, input, bias) in &jobs {
+                    scope.spawn(async move { (ordinal, prepare_side(input, bias)) });
+                }
+            });
+            for (ordinal, result) in done {
+                prepared_sides[ordinal] = Some(result);
+            }
+        } else {
+            for &(ordinal, input, bias) in &jobs {
+                prepared_sides[ordinal] = Some(prepare_side(input, bias));
+            }
+        }
+        drop(jobs);
+        let mut ordinal = 0;
+        for light in lights {
+            let bias = bias_of(light);
             for (side_index, side) in light.sides.iter().enumerate() {
                 let Some(side) = side else {
                     continue;
                 };
+                let side_ordinal = ordinal;
+                ordinal += 1;
                 let clip = light.clips[side_index];
                 let allocation = side.allocation;
                 let dimensions = [
@@ -432,82 +562,17 @@ pub(super) fn publish_local_shadow_draws(
                     (allocation.rect[3] - allocation.rect[1] + 1) as u32,
                 ];
                 let cache = side.cache.as_ref().map(|c| c.allocation);
-                // Cached sides read their stored inputs; build fresh inputs only
-                // for uncached sides.
-                let mut uncached = None;
                 let input = if let Some(cache) = cache {
                     draws.static_inputs.get_mut(&cache.id).unwrap()
                 } else {
-                    uncached.insert(LocalStaticInputs {
-                        clip,
-                        world: light.world_casters[side_index].clone(),
-                        models: local_side_models(&light.model_casters[0], clip, &model_sources),
-                        model_poses: Vec::new(),
-                        runtime_surfaces: local_side_runtime_surfaces(&light.model_casters[0], clip, cpu.runtime_surfaces.as_ref()),
-                        clocks,
-                        dimensions,
-                        prepared: None,
-                    })
+                    fresh[side_ordinal].as_mut().unwrap()
                 };
                 if input.prepared.is_none() {
-                    let target = shadow_pass::ParallelShadowTargetDimensions {
-                        width: input.dimensions[0],
-                        height: input.dimensions[1],
-                        layers: 1,
-                        depth_32_bits: quality.depth_32_bits,
-                    };
-                    let settings = WorldShadowDrawSettings {
-                        dimensions: target,
-                        hardware_bias: bias,
-                        sort_shadows_ccw,
-                        source_flag_04: game_clock::RESET_VIEW_LOCAL_TIME_FLAG,
-                        exclude_lod: true,
-                        depth_clip: 1,
-                    };
-                    let plans =
-                        super::shadow_preparation::prepare_world_shadow_masks_with_admission(
-                            &settings,
-                            &admission,
-                            &meshes,
-                            &images,
-                            &mut shadow_textures,
-                            &[super::shadow_preparation::WorldShadowSelection::Ids(&input.world)],
-                            &input.clip,
-                            Some(
-                                input
-                                    .clocks
-                                    .view_shader_times(settings.source_flag_04)
-                                    .local_time,
-                            ),
-                            None,
-                        )?;
-                    let models = shadow_updates::prepare_model_shadow_instances(
-                        &input.models,
-                        input.clip,
-                        bias,
-                        0.0,
-                        input.dimensions,
-                        &input.clocks,
-                        &model_sources,
-                        &placements,
-                        &materials,
-                        &images,
-                        &vegetation,
-                        &mut shadow_textures,
-                        model_data.as_deref(),
-                    )?;
-                    let runtime_surfaces = shadow_updates::prepare_runtime_surface_shadows(
-                        &input.runtime_surfaces,
-                        input.clip,
-                        bias,
-                        0.0,
-                        input.dimensions,
-                        &input.clocks,
-                        &materials,
-                        &images,
-                        &vegetation,
-                        &mut shadow_textures,
-                    )?;
+                    let (result, slots) = prepared_sides[side_ordinal]
+                        .take()
+                        .ok_or("local side preparation is missing")?;
+                    shadow_textures.append_slots(slots);
+                    let (plans, models, runtime_surfaces, target) = result?;
                     let contains_models = !models.is_empty() || !runtime_surfaces.is_empty();
                     let mut built =
                         build_world_layer(plans, matrices.as_ref(), target, &mut buffers)
@@ -517,7 +582,10 @@ pub(super) fn publish_local_shadow_draws(
                     input.prepared = Some((built, contains_models));
                 }
                 let static_prepared = !cache.is_some_and(|c| completed.contains_key(&c.id));
-                let (mut instances, contains_models) = if static_prepared {
+                let (mut instances, contains_models) = if cache.is_none() {
+                    // A fresh input is dropped after this frame: move, not clone.
+                    input.prepared.take().unwrap()
+                } else if static_prepared {
                     input.prepared.as_ref().unwrap().clone()
                 } else {
                     (Vec::new(), input.prepared.as_ref().unwrap().1)
