@@ -25,6 +25,8 @@ pub(crate) struct TextureDemandScratch {
     touched: Vec<usize>,
     epoch: u32,
     active_count: usize,
+    /// bevy_backend: per-chunk scratches of the parallel fold.
+    parts: Vec<TextureDemandScratch>,
 }
 
 impl TextureDemandScratch {
@@ -134,6 +136,51 @@ impl PreparedTextureDemands {
             return Err("Tome visibility indices and area outputs have different lengths".into());
         }
         scratch.begin(demands.len());
+        // bevy_backend: the fold keeps each slot's maximum area, which does
+        // not depend on visit order, so large valid folds run as chunks on the
+        // compute pool and merge by the same maximum rule. Flush order is
+        // still sorted by slot. An out-of-range index keeps the serial fold,
+        // whose partial-contribution error behaviour is order dependent.
+        const PARALLEL_FOLD: usize = 2048;
+        if self.clean
+            && self.slot_bound <= scratch.active_count
+            && indices.len() >= PARALLEL_FOLD
+            && indices.iter().all(|&index| (index as usize) < self.groups.len())
+        {
+            let chunks = 4;
+            let chunk = indices.len().div_ceil(chunks);
+            let demand_count = scratch.active_count;
+            scratch.parts.resize_with(chunks, Default::default);
+            let mut parts = std::mem::take(&mut scratch.parts);
+            let counts = bevy::tasks::ComputeTaskPool::get().scope_with_executor(false, None, |scope| {
+                for ((indices, metrics), part) in
+                    indices.chunks(chunk).zip(metrics.chunks(chunk)).zip(parts.iter_mut())
+                {
+                    scope.spawn(async move {
+                        part.begin(demand_count);
+                        let mut submitted = 0usize;
+                        for (&index, metric) in indices.iter().zip(metrics) {
+                            let Some(metric) = *metric else { continue };
+                            let images = &self.images[self.groups[index as usize].images.clone()];
+                            for &(slot, zero) in images {
+                                part.update_known(slot, if zero { 0.0 } else { metric });
+                            }
+                            submitted += images.len();
+                        }
+                        submitted
+                    });
+                }
+            });
+            for part in &parts {
+                for &slot in &part.touched {
+                    scratch.update_known(slot, part.maximum[slot]);
+                }
+            }
+            scratch.parts = parts;
+            let total: usize = counts.into_iter().sum();
+            scratch.flush(demands);
+            return Ok(total);
+        }
         if self.clean && self.slot_bound <= scratch.active_count {
             // Same fold as below without per-image Result checks: every slot
             // is inside this fold's active image domain (begin sized the

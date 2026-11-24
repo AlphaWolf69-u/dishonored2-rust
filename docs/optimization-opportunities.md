@@ -4069,3 +4069,28 @@ automatic sync point sits, and a ready exclusive node still holds back every
 later-registered ready system. Reverted. Future barrier work needs the
 ApplyDeferred nodes in the timeline (they are not named there) and must test
 each edge separately.
+
+# Batch b36 — 2026-11-24
+
+Two changes in one build, each judged by its own span over three interleaved
+pairs (control b33 = 66d2e639).
+
+Parallel texture-demand fold — retained. The fold keeps each image slot's
+maximum projected area, which does not depend on visit order, so large valid
+folds (all indices in range) run as four compute-pool chunks merged by the
+same maximum rule; flush order stays sorted by slot, and an out-of-range index
+keeps the serial fold and its partial-contribution error. Predicted
+0.59 -> about 0.25 ms. Serial replay of about 3,600 folds: 0 mismatches.
+visibility_texture_demands 0.597/0.583/0.582 -> 0.508/0.506/0.502 ms, main
+14.833/14.350/14.760 -> 14.515/14.564/14.495 ms. A quarter of the prediction: a
+frame folds only about 5,000 indices into about 1,300 slots, so chunk dispatch
+and the merge cost most of what the split saves.
+
+Interleaved cascade caster gather jobs — rejected. Giving each of the 8 jobs
+every 8th aligned object pair instead of one contiguous range balanced the jobs
+exactly, but each now took about 1.06 ms (contiguous: 0.31-0.90 ms) and
+shadow_tome_gather rose 1.42/1.34/1.47 -> 1.79/1.81/1.86 ms: contiguous Tome
+object ranges keep the traversal's memory locality. Reverted.
+
+Matched-view screenshots: 0 pixels above 8 levels between control and
+candidate, as between two controls.
