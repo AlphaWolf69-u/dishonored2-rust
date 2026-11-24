@@ -359,6 +359,14 @@ three interleaved arms each: FPS 57.0/55.7/55.0 -> 57.2/57.5/58.6, p50
 13.98/13.88/13.58 ms; visible and light counts unchanged. The trace build
 overstates scheduling gains (its per-system span cost lengthens the chain).
 
+Local light culling's Tome sphere query (`cull_small_local_lights`, 0.9 ms,
+now on the critical local-shadow branch) spent its samples in
+`sphere_intersects_portal`, `SphereCellGraph::query` and the bounds-checked
+`tome::float` read; those per-portal helpers and `sphere_portal_gates_allow`
+are now `#[inline(always)]`. Three interleaved arms each: `sphere_query_ms`
+0.918/0.827/0.746 -> 0.584/0.547/0.565, PostUpdate 13.79/14.22/13.60 ->
+13.68/14.03/13.60 ms; visible and light counts unchanged. Retained.
+
 ## Heart idle sensor guard — 2026-11-23
 
 Prediction before measurement. `heart::update_frame` was projecting every

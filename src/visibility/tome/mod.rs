@@ -1291,6 +1291,7 @@ impl VisibleObjectIndexOutput {
     }
 }
 
+#[inline(always)]
 fn float(bytes: &[u8], at: usize) -> Result<f32, String> {
     Ok(f32::from_bits(word(bytes, at)?))
 }

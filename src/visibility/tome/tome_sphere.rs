@@ -270,6 +270,7 @@ impl SphereCellGraph {
 /// FUN_140a7bab0: only nonnegative gate indices consult the state mask;
 /// a missing mask accepts every gate. Collection index remapping is not
 /// claimed by this single-Tome path.
+#[inline(always)]
 pub fn sphere_portal_gates_allow(
     bytes: &[u8],
     portal: [u32; 4],
