@@ -4094,3 +4094,18 @@ object ranges keep the traversal's memory locality. Reverted.
 
 Matched-view screenshots: 0 pixels above 8 levels between control and
 candidate, as between two controls.
+
+# Batch b37 — 2026-11-24
+
+Two-chunk texture-demand fold — retained. With four chunks the fold measured
+0.502-0.508 ms; two chunks measured 0.471/0.478/0.489 ms against a control of
+0.583/0.591/0.598 ms (no parallel fold), with main 14.578/14.992/14.871 ->
+14.220/14.681/14.408 ms. At about 5,000 indices per frame, chunk dispatch and
+the merge cost more than the third and fourth chunks save.
+
+Repeated compound walks in contact manifolds — measured, not worth changing.
+`TriggerAssets::contact_manifolds` walks shape B's compound tree once per leaf
+of shape A. Counters over 695,000 walk pairs: 1.73 A leaves and 1.39 visited B
+leaves per pair (190,092 pairs with more than one A leaf). Caching B's walk per
+pair would remove very little; the physics frame's cost is the per-pair
+narrow-phase work, not traversal repetition.

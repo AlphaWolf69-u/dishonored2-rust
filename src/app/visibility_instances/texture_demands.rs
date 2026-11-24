@@ -147,7 +147,7 @@ impl PreparedTextureDemands {
             && indices.len() >= PARALLEL_FOLD
             && indices.iter().all(|&index| (index as usize) < self.groups.len())
         {
-            let chunks = 4;
+            let chunks = 2;
             let chunk = indices.len().div_ceil(chunks);
             let demand_count = scratch.active_count;
             scratch.parts.resize_with(chunks, Default::default);
