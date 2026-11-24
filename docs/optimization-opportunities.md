@@ -4482,3 +4482,13 @@ main 19.298/18.977/19.057 -> 18.993/18.859/19.062 ms, post_update_schedule
 0.7 ms faster than the b57 round: compare only within a round. The fx-lights
 sync position is the remaining lead: it needs either fewer long systems
 overlapping it or the cull and world draws not waiting for it.
+
+# Reap off the audio chain flush plus batched retirement check — rejected 2026-11-25
+
+Both reap changes together (reap `after_ignore_deferred(play_events)` and one
+output lock per frame for the retirement check), now that the shader clocks no
+longer share the post-`play_events` sync point. Three deterministic-walk pairs
+(control b57): main 19.075/19.027/18.868 -> 18.771/18.933/18.977 ms,
+post_update_schedule 16.481/16.441/16.291 -> 16.133/16.273/16.370 ms: within
+noise. Reverted. The reap is not what holds the fx-lights `ApplyDeferred`;
+other systems overlap it as well.
