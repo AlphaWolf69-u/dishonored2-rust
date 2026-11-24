@@ -993,9 +993,19 @@ pub(super) fn publish(
         // but never enter DynamicEffects or create a playing instance.
         {
             let UsableEffects { reservations, reservations_ready, ready, resources, .. } = &mut *owner;
+            // One pass over the ready sources groups each reservation's
+            // dependencies; rescanning every source for every group made this
+            // per-frame loop groups x sources. `source_prepared` only reads.
+            let mut dependencies: hashbrown::HashMap<&str, Vec<&Arc<Sources>>> = hashbrown::HashMap::new();
+            for (key, source) in ready.iter() {
+                if let EffectOwner::Reservation(owner, _) = key {
+                    dependencies.entry(owner.as_ref()).or_default().push(source);
+                }
+            }
             for (group, paths) in reservations {
-                let dependencies = || ready.iter().filter(|(key, _)| matches!(key, EffectOwner::Reservation(owner, _) if owner == group));
-                if dependencies().count() == paths.len() && dependencies().all(|(_, source)| source_prepared(source, resources)) {
+                let group_dependencies = dependencies.get(group.as_ref()).map_or(&[][..], Vec::as_slice);
+                if group_dependencies.len() == paths.len()
+                    && group_dependencies.iter().all(|source| source_prepared(source, resources)) {
                     reservations_ready.insert(group.clone());
                 } else { reservations_ready.remove(group); }
             }

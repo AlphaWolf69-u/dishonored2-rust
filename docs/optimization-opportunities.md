@@ -4286,3 +4286,19 @@ the first 400 walk frames with no difference; both made 23 equipment uses and
 ended 0.36 m apart (visible 4084 vs 4166, physics 3.990 vs 3.867 ms). A smaller
 divergence later in the run remains (projectile/physics order is the next
 suspect).
+
+# Reservation dependencies bucketed once per frame — retained 2026-11-24
+
+`usable_effects::publish` reruns its reservation readiness every frame (the
+transform revision changes while attached effects move). For each reservation
+group it rescanned every ready source twice (`dependencies().count()` and
+`.all(...)`), so the loop was groups x ready sources per frame. One pass now
+buckets the ready sources by reservation group; each group checks the same
+dependencies (count and readiness; `source_prepared` only reads, so order is
+irrelevant). First measurement on the deterministic walk (fixed step, 240+900
+frames), three interleaved pairs, control b46c = 9f980123: main
+23.472/23.719/23.630 -> 20.488/20.948/20.925 ms, PostUpdate
+20.346/20.566/20.508 -> 17.375/17.842/17.765 ms, FPS 39.1/38.7/39.0 ->
+44.2/43.6/43.6, physics_frame unchanged (3.757/3.749/3.765 vs
+3.690/3.771/3.726), 23 equipment uses in every run; pair 2 ended on the same
+view (visible 4166 both).
