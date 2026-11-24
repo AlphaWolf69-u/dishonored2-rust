@@ -4356,3 +4356,14 @@ bodies between near and far modes. Blink's travel sweeps the player across the
 level, so many pickables cross the LOD threshold at once. Next: check the
 original's pickable motor LOD rule (distance, player vs camera, hysteresis or
 per-frame budget) in the decompilation before changing anything.
+
+Blink spike, conclusion. The motor near/far switch (`machinery/rigid_motors.rs`)
+is far only when both endpoints' entity LOD level exceeds 5, from
+`gameplay::entity_lod`, the port of the original arkEntityLodManager
+(14064cd50 tick, 14064c1a0 render-entity level from view distance and the main
+view pass's visibility bits, 14064c820/14064cd70 warm-up queue; level 6+ is "not
+simulated nearby"). Blink's camera jump therefore makes many motor endpoints
+near at once in the original too; the burst is real game work, not an
+activation defect. The remaining lever is the cost of that simulation: contact
+generation (pre_collide -> contact_manifolds -> contact_geometry visit/generate
+and the pair-distance solver), which also dominates steady-frame physics.
