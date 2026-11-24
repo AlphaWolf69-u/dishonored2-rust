@@ -1,6 +1,6 @@
 //! Wwise version-113 property curves and the authored output-bus hierarchy.
 use crate::assets::wwise::{BankMix, MediaProperties, NodeProperties, RtpcCurve};
-use hashbrown::{HashMap, HashSet};
+use hashbrown::HashMap;
 use std::sync::Arc;
 
 /// The logarithm approximation in conversion-table scaling (1410cb000).
@@ -217,9 +217,11 @@ impl Mixer {
 
     fn bus_chain(&self, mut id: u32) -> Result<Vec<&NodeProperties>, String> {
         let mut chain = Vec::new();
-        let mut visited = HashSet::new();
         while id != 0 {
-            if !visited.insert(id) { return Err("cyclic Wwise bus hierarchy".into()); }
+            // A chain longer than the bus table repeats a bus: the same
+            // cycle a visited set reports, without hashing every bus of
+            // every voice's chain on every call.
+            if chain.len() == self.buses.len() { return Err("cyclic Wwise bus hierarchy".into()); }
             let bus = self.buses.get(&id).ok_or_else(|| format!("missing Wwise output bus {id:#010x}"))?;
             chain.push(bus);
             id = bus.parent;

@@ -950,10 +950,22 @@ pub(super) fn publish(
     }
     if owner.published_active_revision == Some(owner.revision)
         && owner.published_transform_revision == owner.transform_revision { return; }
-    let mut entries: Vec<DynamicEffect> = active.0.iter().filter(|entry| {
-        owner.wanted.iter().any(|(id, wanted)| !matches!(id, EffectOwner::Reservation(_, _))
-            && wanted.revision == entry.revision && key(id) == entry.owner)
-    }).cloned().collect();
+    // Each wanted owner's key is formatted once per frame and matched by
+    // (key, revision); formatting it again for every active entry made this
+    // filter allocate wanted x active strings while effects moved.
+    let wanted_keys: Vec<(String, u64)> = owner.wanted.iter()
+        .filter(|(id, _)| !matches!(id, EffectOwner::Reservation(_, _)))
+        .map(|(id, wanted)| (key(id), wanted.revision)).collect();
+    let wanted_set: hashbrown::HashSet<(&str, u64)> = wanted_keys.iter()
+        .map(|(name, revision)| (name.as_str(), *revision)).collect();
+    let mut entries: Vec<DynamicEffect> = active.0.iter()
+        .filter(|entry| wanted_set.contains(&(entry.owner.as_str(), entry.revision)))
+        .cloned().collect();
+    drop(wanted_set);
+    // Distinct wanted owners have distinct keys, so entries added below for
+    // one owner can never satisfy another owner's presence check.
+    let present: hashbrown::HashSet<(String, u64)> = entries.iter()
+        .map(|entry| (entry.owner.clone(), entry.revision)).collect();
     let prewarmed = (prewarm.generation == 0 || prewarm.completed.load(Ordering::Acquire) == prewarm.generation)
         && (world_materials.generation == 0 || world_materials.completed.load(Ordering::Acquire) == world_materials.generation)
         && (decal_materials.generation == 0 || decal_materials.completed.load(Ordering::Acquire) == decal_materials.generation)
@@ -991,7 +1003,7 @@ pub(super) fn publish(
         for (id, wanted) in &owner.wanted {
             if matches!(id, EffectOwner::Reservation(_, _)) { continue; }
             let name = key(id);
-            if entries.iter().any(|entry| entry.owner == name && entry.revision == wanted.revision) { continue; }
+            if present.contains(&(name.clone(), wanted.revision)) { continue; }
             let Some(sources) = owner.ready.get(id) else { continue };
             if !source_prepared(sources, &owner.resources) { continue; }
             let (target, tag, local, attached) = match id {

@@ -4225,3 +4225,26 @@ session's runs): 24.9 FPS, visible 4326/100172 and changing with the view,
 main 37.444 ms, PostUpdate 33.809 ms, physics_frame 8.570 ms, render_total
 10.962 ms, extract 0.668 ms. A clean baseline replaces this before further
 comparisons; physics is now the largest single phase.
+
+# Batch b43 — first real-walk batch, retained 2026-11-24
+
+Profile of the real walk (player walking, every owned weapon and power in use):
+`usable_effects::publish` 139 sampled hits, 75 in its own loop and 45 in
+`memchr`. Its active-entry filter formatted every wanted owner's key
+(`format!`) once per (active entry, wanted owner) pair and reran whenever the
+transform revision changed, which is every frame while attached effects move.
+Keys are now formatted once per frame and matched by (key, revision) in a set;
+the per-owner presence check uses a set of the filtered entries (distinct owners
+have distinct keys, so entries added in the loop cannot match another owner).
+The audio mix's `bus_chain`, walked several times per playing voice per frame,
+allocated and filled a visited set only to detect cycles; a chain longer than
+the bus table detects the same cycle with the same error.
+
+Validation, three interleaved 40 s real-walk pairs on a quiet machine (control
+b42 = b0e234ee): FPS 40.0/36.8/38.1 -> 39.7/43.2/43.4, main
+23.003/25.056/23.986 -> 23.363/21.316/21.074 ms, PostUpdate
+20.006/21.887/20.926 -> 20.194/18.238/18.093 ms. Pairs 2 and 3 ended on matching
+views (visible 358/360 and 354/360) and gained 2.9-3.7 ms; pair 1's candidate
+ended on another view (visible 4849 vs 357): weapon and power use makes the
+walk's end state diverge between runs, so real-walk pairs must report the
+visible count and be read per matching pair.
