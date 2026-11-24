@@ -4421,3 +4421,18 @@ audio_volume_update 3.900/3.998/3.998 -> 2.509/2.478/2.432 ms (max 16.3/15.8/17.
 -> 9.0/8.6/9.2), audio_mix_update 1.62 -> 0.02 ms, main 20.708/21.093/21.057 ->
 20.505/20.023/19.903 ms, fps 43.6/43.1/43.0 -> 43.3/44.3/44.3. The remaining
 2.5 ms is the per-voice `Playing::update` pass.
+
+# Open: per-voice `Playing::update` (2.5 ms main-thread phase) — 2026-11-24
+
+After the output-lock fix `audio_volume_update` is 2.5 ms per walk frame.
+A 15 s stack sample of the measured walk (10 ms interval) puts only about 65
+samples inside `Playing::update` across all workers, mostly RTPC evaluation
+(`Mixer::rtpc_contribution` under `voice_routing_inner`,
+`volume_db_with_parameters` and `source_property_with_parameters`), plus a
+per-frame `Scene::parameters` Vec and route `Arc<Vec>` allocation; the main
+thread spends about a third of its samples there waiting on the condvar for
+the per-voice tasks. Candidates, not yet measured: evaluate volume, filters and
+pitch (including the full authored pitch-range validation) only when the
+voice's global and object RTPC inputs changed, as the static-music cache
+already does; reuse the routes vector. Expected gain at most about 1 ms of the
+phase, since the wall time is set by task scheduling as much as by the work.
