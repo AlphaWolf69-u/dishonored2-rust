@@ -745,6 +745,7 @@ pub(super) fn prepare_local_shadow_owner(
     let topology = worker_topology::cpu_topology()?;
     let query_job_count = worker_topology::local_shadow_query_job_count(&topology);
     let mut precomputed_world_casters = HashMap::new();
+    let precompute_started = std::time::Instant::now();
     if let Some(tome) = tome_world.as_ref() {
         let view = view_settings.0.as_ref().map_err(Clone::clone)?;
         let queries = local_caster_query::StaticLightCasterQueries {
@@ -757,16 +758,16 @@ pub(super) fn prepare_local_shadow_owner(
             object_imprecision: view.umbra_distance_imprecision,
             accurate_threshold: view.umbra_accurate_threshold,
         };
-        for (source, light) in scene.placed_lights.iter().enumerate() {
+        let precompute = |light: &entities::PlacedLight| -> Result<Option<Vec<Vec<u32>>>, String> {
             //881640 copies actor m_lightCulling(+448) to render-light+68.
             //232e50 only precomputes static-position shadow-enabled lights.
             if light.no_shadows || light.culling != entities::LightCulling::StaticPosition {
-                continue;
+                return Ok(None);
             }
             let kind = match light.kind {
                 entities::LightType::Point | entities::LightType::HalfPoint => 0,
                 entities::LightType::Spot => 2,
-                _ => continue,
+                _ => return Ok(None),
             };
             let color = Color::srgb(
                 light.color[0].max(0.),
@@ -797,13 +798,34 @@ pub(super) fn prepare_local_shadow_owner(
                 )?
                 .to_vec()
             };
-            precomputed_world_casters
-                .insert(source, queries.query_light(light.position, &clips)?);
+            queries.query_light(light.position, &clips).map(Some)
+        };
+        // bevy_backend: 232e50 queries each static light independently; the
+        // lights are spread over the compute pool in ordered chunks, and the
+        // results are applied in light order so the first error is the one
+        // the serial loop reports.
+        let lights = &scene.placed_lights;
+        let chunk = lights.len().div_ceil(64).max(1);
+        let precompute = &precompute;
+        let mut parts = bevy::tasks::ComputeTaskPool::get().scope_with_executor(false, None, |scope| {
+            for (index, part) in lights.chunks(chunk).enumerate() {
+                scope.spawn(async move {
+                    (index, part.iter().map(precompute).collect::<Vec<_>>())
+                });
+            }
+        });
+        parts.sort_unstable_by_key(|(index, _)| *index);
+        for (source, faces) in parts.into_iter().flat_map(|(_, part)| part).enumerate() {
+            if let Some(faces) = faces? {
+                precomputed_world_casters.insert(source, faces);
+            }
         }
     }
     println!(
-        "Local caster precomputation: {} lights, task-pool jobs={query_job_count}, physical cores={}",
+        "Local caster precomputation: {} lights, {} caster IDs in {:.1} ms, task-pool jobs={query_job_count}, physical cores={}",
         precomputed_world_casters.len(),
+        precomputed_world_casters.values().flatten().map(Vec::len).sum::<usize>(),
+        precompute_started.elapsed().as_secs_f64() * 1e3,
         topology.words[1]
     );
     let mut image = |extent: [u32; 3], label: &'static str| -> Result<Handle<Image>, String> {

@@ -22,7 +22,11 @@ impl StaticLightCasterQueries<'_> {
         position: [f32; 3],
         clips: &[render_shadow::ShadowMatrix],
     ) -> Result<Vec<Vec<u32>>, String> {
-        let mut mask = vec![false; self.world.visibility.len()];
+        // bevy_backend: 232e50 keeps a per-instance mask across the faces;
+        // the selected set holds the same members without allocating and
+        // scanning one byte per WORLD record for every face of every light.
+        let mut selected = hashbrown::HashSet::<u32>::new();
+        let instance_count = self.world.visibility.len();
         let mut faces = Vec::with_capacity(clips.len());
         for &clip in clips {
             let input = tome::OrdinaryDirectQueryInput {
@@ -63,25 +67,28 @@ impl StaticLightCasterQueries<'_> {
                     .get(id as usize)
                     .ok_or("local shadow Tome object has no WORLD mapping row")?
                 {
-                    *mask
-                        .get_mut(instance)
-                        .ok_or("local shadow Tome mapping exceeds WORLD instances")? = true;
+                    if instance >= instance_count {
+                        return Err("local shadow Tome mapping exceeds WORLD instances".into());
+                    }
+                    selected.insert(instance as u32);
                 }
             }
             //37ef90 overwrites spatial-query instances, while37e1d0 only
             //sets ordinary instances.232e50 preserves this mask across faces.
             for &instance in &self.world.spatial_query_instances {
-                mask[instance] = tome::render_query_aabb_visible_without_depth(
+                if tome::render_query_aabb_visible_without_depth(
                     output.state.as_ref(),
                     self.world.visibility[instance].bounds,
-                )?;
+                )? {
+                    selected.insert(instance as u32);
+                } else {
+                    selected.remove(&(instance as u32));
+                }
             }
-            faces.push(
-                mask.iter()
-                    .enumerate()
-                    .filter_map(|(i, &enabled)| enabled.then_some(i as u32))
-                    .collect(),
-            );
+            // The mask was read in record order.
+            let mut face: Vec<u32> = selected.iter().copied().collect();
+            face.sort_unstable();
+            faces.push(face);
         }
         Ok(faces)
     }

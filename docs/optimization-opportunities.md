@@ -3964,3 +3964,27 @@ pairs: main 15.902/16.192/16.104 -> 14.589/14.951/14.981 ms, PostUpdate
 frame each allocated, zeroed, scanned and freed the 100 KB mask, and the
 20 ms stack sampler undercounted those short calls. Cascade layers keep the
 dense mask path, since their masks come dense from the Tome gather.
+
+# Static local-light caster precomputation — retained 2026-11-24 (load time)
+
+Prediction before implementation. `StaticLightCasterQueries::query_light`
+(232e50) allocated a byte per WORLD record (100,172) per light and scanned it
+once per face. A selected set with the same membership rule (ordinary
+instances accumulate across faces, spatial-query instances take each face's
+AABB result, record order by sorting) was expected to save 0.5-1 ms per light.
+
+Validation. Against the dense copy on all 404 precomputed lights: 0 mismatches;
+sparse 531.0 ms vs dense 558.9 ms in total. Only 28 ms (0.07 ms per light):
+the mask was cheap, the Tome queries dominate. The lights were then queried
+in parallel ordered chunks on the compute pool (applied in light order, so the
+first reported error is unchanged); the load log now prints the total. Three
+loads: 83.9/79.5/78.5 ms for 404 lights and 73,592 caster IDs, the same total
+as the verified serial run (prediction 90-120 ms). Walk FPS unchanged.
+
+# Zero-word skip in the dense cascade gather — rejected 2026-11-24
+
+Skipping eight zero mask bytes per word test in
+`gather_shadow_packets_with_auxiliary` was expected to shorten cascade layer 3's
+preparation job (0.746 ms) by 0.1-0.2 ms. Job times were 0.325/0.170/0.323/0.745
+ms against 0.348/0.184/0.343/0.746 ms: no change in the targeted layer, so it
+was reverted.
