@@ -201,6 +201,12 @@ impl DiscoveredDocuments {
     pub fn audiographs(&self) -> &[JournalItem] { &self.audiographs }
     pub fn is_initialized(&self) -> bool { self.initialized }
     pub fn quantity_snapshot(&self) -> hashbrown::HashMap<String, u32> { self.quantities.clone() }
+    pub(crate) fn benchmark_equipment_items(&self) -> Vec<String> {
+        self.record_order.iter().filter_map(|path| {
+            let record = self.records.get(path)?;
+            (record.declaration.equipment.is_some() && self.quantity(path) > 0).then(|| path.clone())
+        }).collect()
+    }
     /// The same session inventory owns power items and readable items.
     pub fn quantity(&self, path: &str) -> u32 {
         if path.bytes().all(|byte| !byte.is_ascii_uppercase() && byte != b'\\') {

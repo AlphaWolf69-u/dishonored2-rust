@@ -767,6 +767,8 @@ struct DebugEquipmentCycle {
     slot: usize,
     phase: u8,
     timer: f32,
+    items: Vec<String>,
+    item_index: usize,
 }
 
 impl DebugEquipmentCycle {
@@ -779,7 +781,7 @@ impl DebugEquipmentCycle {
         if slot < 10 { 25 + slot as i32 } else { 27 + slot as i32 }
     }
 
-    fn events(&mut self, inventory: &super::interaction_focus::DiscoveredDocuments, dt: f32) -> Vec<ActionEvent> {
+    fn events(&mut self, inventory: &mut super::interaction_focus::DiscoveredDocuments, dt: f32) -> Vec<ActionEvent> {
         let event = |action: i32, down: bool| ActionEvent { action, key: 0, value: [0.0; 2], flags: down as u32 };
         self.timer -= dt;
         if self.timer > 0.0 {
@@ -787,16 +789,15 @@ impl DebugEquipmentCycle {
         }
         match self.phase {
             0 => {
-                let owned = |slot: usize| inventory.wheel_shortcut_pair(slot).0
-                    .is_some_and(|item| inventory.quantity(item) > 0);
-                let Some(slot) = (0..Self::SLOTS).map(|step| (self.slot + step) % Self::SLOTS).find(|&slot| owned(slot)) else {
+                if self.items.is_empty() { self.items = inventory.benchmark_equipment_items(); }
+                let Some(item) = self.items.get(self.item_index) else {
                     return Vec::new();
                 };
-                self.slot = slot;
-                println!("BENCHMARK equipment slot={slot} item={}",
-                    inventory.wheel_shortcut_pair(slot).0.unwrap_or_default());
+                self.slot = 0;
+                let _ = inventory.set_shortcut(self.slot, Some(item), None);
+                eprintln!("BENCHMARK equipment item_index={} slot={} item={item}", self.item_index, self.slot);
                 self.phase = 1;
-                vec![event(Self::select_action(slot), true)]
+                vec![event(Self::select_action(self.slot), true)]
             }
             1 => {
                 self.phase = 2;
@@ -815,7 +816,7 @@ impl DebugEquipmentCycle {
             _ => {
                 self.phase = 0;
                 self.timer = 1.5;
-                self.slot = (self.slot + 1) % Self::SLOTS;
+                self.item_index = (self.item_index + 1) % self.items.len().max(1);
                 vec![event(Self::STRIKE, false)]
             }
         }
@@ -912,7 +913,7 @@ pub(super) fn update_player(
     water: Res<crate::rendering::bevy_backend::water_scene::WaterSceneFrame>,
     swimming_surface: Res<crate::rendering::bevy_backend::water_scene::SwimmingSurfaceMailbox>,
     water_scene: Option<Res<super::water_scene::WaterScene>>,
-    inventory: Option<ResMut<super::interaction_focus::DiscoveredDocuments>>,
+    mut inventory: Option<ResMut<super::interaction_focus::DiscoveredDocuments>>,
     mut actions: Option<ResMut<super::player_actions::PlayerActions>>,
     logic: Option<Res<crate::gameplay::game_logic::GameLogic>>,
 ) -> Result<(), bevy::ecs::error::BevyError> {
@@ -978,9 +979,9 @@ pub(super) fn update_player(
             let mut events = std::mem::take(&mut input.events);
             if walking && walk_started {
                 events.extend(walk.steer(player, dt));
-                if let Some(inventory) = inventory.as_deref() {
+                if let Some(mut inventory) = inventory.as_deref_mut() {
                     let walk = &mut *walk;
-                    events.extend(walk.equipment.events(inventory, dt));
+                    events.extend(walk.equipment.events(&mut *inventory, dt));
                 }
             }
             let (body_settings, current) = body_settings(difficulty.as_ref());
