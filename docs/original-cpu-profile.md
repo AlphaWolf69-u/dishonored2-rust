@@ -49,8 +49,9 @@ markers alongside the function probe.
 - `artifacts/original-timing-markers-final.json` is the raw engine-marker trace.
 - `artifacts/original-timing-markers-final-summary.json` maps marker callers to
   Ghidra functions.
-- `artifacts/original-entry-exit-profile-walk.json` and its summary contain the
-  same 60-function probe during a no-focus W/D/S/A waterfront walking replay.
+- `artifacts/original-entry-exit-profile-walk-valid.json` and its Markdown
+  report contain the same 60-function probe during a no-focus W/D/S/A waterfront
+  walking replay.
 
 The function trace covered 3,601 Present frames over 30 seconds with 60
 instrumented frame-stage and engine-timing-caller functions, 32 of which
