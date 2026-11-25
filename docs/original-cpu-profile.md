@@ -49,9 +49,9 @@ markers alongside the function probe.
 - `artifacts/original-timing-markers-final.json` is the raw engine-marker trace.
 - `artifacts/original-timing-markers-final-summary.json` maps marker callers to
   Ghidra functions.
-- `artifacts/original-entry-exit-profile-walk-valid.json` and its Markdown
-  report contain the same 60-function probe during a no-focus W/D/S/A waterfront
-  walking replay.
+- `artifacts/original-present-control-current.json` and its Markdown report
+  contain the current low-overhead Present-only control for the loaded Edge of
+  the World save. It sends no input and does not claim to measure walking.
 
 The function trace covered 3,601 Present frames over 30 seconds with 60
 instrumented frame-stage and engine-timing-caller functions, 32 of which
@@ -65,4 +65,6 @@ These captures measure the systems reached by the loaded level's frame schedule
 and its balanced engine timing scopes. They do not claim that every one of the
 115k decompiled leaf functions is a separate engine system. Leaf work is
 included in its parent system's inclusive duration, while the selected entry
-points also report self duration.
+points also report self duration. The discarded walk probe installed 60 Frida
+entry/exit hooks and changed the frame cadence, so its frame rate and function
+table are not retained as performance evidence.
