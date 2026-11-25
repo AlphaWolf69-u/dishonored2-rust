@@ -4520,3 +4520,13 @@ Validation. Fresh diagnostics-on 1920x1080 moving-player replays measured
 50.9 FPS for both candidate and control. Candidate physics time was 3.183 ms
 versus 2.807 ms, and PostUpdate was 14.752 ms versus 14.588 ms. Visibility and
 diffuse residency remained equal. The candidate was reverted.
+
+# Audio mixer generation gate — rejected 2026-11-25
+
+Prediction before implementation. Skipping the shared engine mixer submission
+when the existing settings generation was unchanged was expected to reduce the
+1.937 ms audio-volume phase while preserving per-voice spatial updates.
+
+Validation. The all-owned diagnostics-on walking candidate measured 46.7 FPS
+and 2.039 ms audio-volume time, compared with the prior 50.7 FPS baseline and
+1.942 ms audio-volume time. The candidate was reverted.
