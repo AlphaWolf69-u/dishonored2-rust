@@ -38,7 +38,9 @@ paired type-0/type-1 marker entry and exit events per worker thread and marker
 slot, attributes each completed scope to its first game-image caller, and uses
 the same QPC clock and Present frame boundary. This preserves the engine's own
 scope tags, caller RVAs, per-frame totals, thread ownership, and unmatched
-markers alongside the function probe.
+markers alongside the function probe. The production marker capture does not
+hook wait APIs and uses the direct interceptor return address for caller mapping
+so the measurement does not add synchronization-probe overhead.
 
 ## Artifacts
 
@@ -49,6 +51,9 @@ markers alongside the function probe.
 - `artifacts/original-timing-markers-final.json` is the raw engine-marker trace.
 - `artifacts/original-timing-markers-final-summary.json` maps marker callers to
   Ghidra functions.
+- `artifacts/original-timing-markers-eotw-current.json` and its Markdown report
+  contain the current Edge of the World system-boundary capture with readable
+  roles derived from the decompiled caller bodies.
 - `artifacts/original-present-control-current.json` and its Markdown report
   contain the current low-overhead Present-only control for the loaded Edge of
   the World save. It sends no input and does not claim to measure walking.
