@@ -4508,3 +4508,15 @@ and pause pass also need; mixing outside the lock, or a cheaper per-sample
 path, would cut both its core time and the remaining lock waits; (2) contact
 generation needs per-pair counts before any change, since the work is spread
 thinly across a faithful geometry port.
+
+# Physics capture read-lock batching — rejected 2026-11-25
+
+Prediction before implementation. Capturing all body velocities under one
+retained physics-world read lock was expected to reduce repeated lock and
+storage lookups during the real all-owned-equipment walking workload while
+preserving body order, factors, callbacks, and retry behavior.
+
+Validation. Fresh diagnostics-on 1920x1080 moving-player replays measured
+50.9 FPS for both candidate and control. Candidate physics time was 3.183 ms
+versus 2.807 ms, and PostUpdate was 14.752 ms versus 14.588 ms. Visibility and
+diffuse residency remained equal. The candidate was reverted.
