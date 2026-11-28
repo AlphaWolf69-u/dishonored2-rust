@@ -88,17 +88,6 @@ pub(super) enum EffectOwner {
     Reservation(Arc<str>, String),
 }
 
-fn format_effect_owner_key(owner: &EffectOwner) -> String {
-    match owner {
-        EffectOwner::Usable(index) => format!("usable:{index}"),
-        EffectOwner::Player(name) => format!("player:{name}"),
-        EffectOwner::Entity(name) => format!("entity:{name}"),
-        EffectOwner::Reservation(name, path) => format!("reservation:{name}:{path}"),
-    }
-}
-
-fn effect_owner_key(owner: &EffectOwner) -> String { format_effect_owner_key(owner) }
-
 #[derive(Clone)]
 pub(super) struct EntityPlacement {
     pub target: crate::gameplay::event_graph::EntityReference,
@@ -387,10 +376,7 @@ pub(super) fn begin_retirement(world: &mut bevy::prelude::World) -> Result<(), S
         owner.retire_acquisitions();
     }
     if let Some(mut active) = world.get_resource_mut::<crate::rendering::bevy_backend::world_effects::DynamicEffects>() {
-        if !active.0.is_empty() {
-            active.0 = Arc::default();
-            active.1 = active.1.wrapping_add(1);
-        }
+        if !active.0.is_empty() { active.0 = Arc::default(); }
     }
     Ok(())
 }
@@ -546,10 +532,7 @@ impl UsableEffects {
 
     fn cancel_unwanted_acquisitions(&mut self) {
         let wanted = &self.wanted;
-        for (path, pending) in self.loading.extract_if(|path, _| {
-            let keep = wanted.values().any(|request| &request.path == path);
-            !keep
-        }) {
+        for (_, pending) in self.loading.extract_if(|path, _| !wanted.values().any(|request| &request.path == path)) {
             pending.cancelled.store(true, Ordering::Release);
             self.retiring.push(pending.task);
         }
@@ -879,12 +862,18 @@ pub(super) fn publish(
     use crate::rendering::bevy_backend::world_effects::DynamicEffect;
     let Some(mut owner) = owner else { return };
     if owner.cancelled.load(Ordering::Acquire) { return; }
+    let key = |owner: &EffectOwner| match owner {
+        EffectOwner::Usable(index) => format!("usable:{index}"),
+        EffectOwner::Player(name) => format!("player:{name}"),
+        EffectOwner::Entity(name) => format!("entity:{name}"),
+        EffectOwner::Reservation(name, path) => format!("reservation:{name}:{path}"),
+    };
     if prewarm.generation != 0 && (prewarm.failed.load(Ordering::Acquire) == prewarm.generation
         || world_materials.failed.load(Ordering::Acquire) == prewarm.generation
         || decal_materials.failed.load(Ordering::Acquire) == prewarm.generation)
         && owner.published_revision == Some(owner.revision) {
         let failed: Vec<_> = owner.wanted.iter().filter_map(|(id, wanted)| {
-            (!active.0.iter().any(|entry| entry.owner == effect_owner_key(id) && entry.revision == wanted.revision)
+            (!active.0.iter().any(|entry| entry.owner == key(id) && entry.revision == wanted.revision)
                 && !owner.ready.get(id).is_some_and(|source| owner.resources.covers(source)
                     && owner.resources.bindings_match(source, coordinator.as_deref(), decal_proxies.as_deref())))
                 .then_some(id.clone())
@@ -964,9 +953,9 @@ pub(super) fn publish(
     // Each wanted owner's key is formatted once per frame and matched by
     // (key, revision); formatting it again for every active entry made this
     // filter allocate wanted x active strings while effects moved.
-    let mut wanted_keys: Vec<(String, u64)> = owner.wanted.iter()
+    let wanted_keys: Vec<(String, u64)> = owner.wanted.iter()
         .filter(|(id, _)| !matches!(id, EffectOwner::Reservation(_, _)))
-        .map(|(id, wanted)| (effect_owner_key(id), wanted.revision)).collect();
+        .map(|(id, wanted)| (key(id), wanted.revision)).collect();
     let wanted_set: hashbrown::HashSet<(&str, u64)> = wanted_keys.iter()
         .map(|(name, revision)| (name.as_str(), *revision)).collect();
     let mut entries: Vec<DynamicEffect> = active.0.iter()
@@ -975,12 +964,8 @@ pub(super) fn publish(
     drop(wanted_set);
     // Distinct wanted owners have distinct keys, so entries added below for
     // one owner can never satisfy another owner's presence check.
-    let present_borrow = crate::env_is!("DH2_OPT_FX_PRESENT_BORROW", "1");
-    let present_owned = (!present_borrow).then(|| entries.iter()
-        .map(|entry| (entry.owner.clone(), entry.revision)).collect::<hashbrown::HashSet<_>>());
-    let present_borrowed = present_borrow.then(|| entries.iter()
-        .map(|entry| (entry.owner.as_str(), entry.revision)).collect::<hashbrown::HashSet<_>>());
-    let mut additions = Vec::new();
+    let present: hashbrown::HashSet<(String, u64)> = entries.iter()
+        .map(|entry| (entry.owner.clone(), entry.revision)).collect();
     let prewarmed = (prewarm.generation == 0 || prewarm.completed.load(Ordering::Acquire) == prewarm.generation)
         && (world_materials.generation == 0 || world_materials.completed.load(Ordering::Acquire) == world_materials.generation)
         && (decal_materials.generation == 0 || decal_materials.completed.load(Ordering::Acquire) == decal_materials.generation)
@@ -992,50 +977,43 @@ pub(super) fn publish(
     }
     {
         let audio = sounds.lock();
-        let mut source_prepared = |sources: &Arc<Sources>, resources: &prepared_resources::PreparedResources| {
-            let ready = {
+        let source_prepared = |sources: &Arc<Sources>, resources: &prepared_resources::PreparedResources| {
             if !prewarmed && (!resources.covers(sources)
-                || !resources.bindings_match(sources, coordinator.as_deref(), decal_proxies.as_deref())) {
-                false
-            } else if !sources.gameplay_ready() {
-                false
-            } else if !Arc::ptr_eq(sources, &base) && !sources.material_images()
-                .filter(|image| image.scene_owned).all(|image| images.handles.contains_key(&image.path)) {
-                false
-            } else {
-                let mut events = sources.effects.values().filter_map(|effect| effect.as_ref().ok())
-                    .flat_map(|effect| &effect.groups).flat_map(|group| &group.sounds)
-                    .flat_map(|sound| [&sound.start, &sound.stop]).flatten().peekable();
-                let has_sound = events.peek().is_some();
-                (!has_sound || audio.ready) && events.all(|event| audio.events.contains_key(&event.name))
-            }
-            };
-            ready
+                || !resources.bindings_match(sources, coordinator.as_deref(), decal_proxies.as_deref())) { return false; }
+            if !sources.gameplay_ready() { return false; }
+            if !Arc::ptr_eq(sources, &base) && !sources.material_images()
+                .filter(|image| image.scene_owned).all(|image| images.handles.contains_key(&image.path)) { return false; }
+            let mut events = sources.effects.values().filter_map(|effect| effect.as_ref().ok())
+                .flat_map(|effect| &effect.groups).flat_map(|group| &group.sounds)
+                .flat_map(|sound| [&sound.start, &sound.stop]).flatten().peekable();
+            let has_sound = events.peek().is_some();
+            (!has_sound || audio.ready) && events.all(|event| audio.events.contains_key(&event.name))
         };
         // Reservations participate in the same source/material/audio pipeline
         // but never enter DynamicEffects or create a playing instance.
         {
             let UsableEffects { reservations, reservations_ready, ready, resources, .. } = &mut *owner;
-            for (group, paths) in reservations {
-                let dependencies = || ready.iter().filter(|(key, _)|
-                    matches!(key, EffectOwner::Reservation(owner, _) if owner == group));
-                if dependencies().count() == paths.len()
-                    && dependencies().all(|(_, source)| source_prepared(source, resources)) {
-                    reservations_ready.insert(group.clone());
-                } else {
-                    reservations_ready.remove(group);
+            // One pass over the ready sources groups each reservation's
+            // dependencies; rescanning every source for every group made this
+            // per-frame loop groups x sources. `source_prepared` only reads.
+            let mut dependencies: hashbrown::HashMap<&str, Vec<&Arc<Sources>>> = hashbrown::HashMap::new();
+            for (key, source) in ready.iter() {
+                if let EffectOwner::Reservation(owner, _) = key {
+                    dependencies.entry(owner.as_ref()).or_default().push(source);
                 }
+            }
+            for (group, paths) in reservations {
+                let group_dependencies = dependencies.get(group.as_ref()).map_or(&[][..], Vec::as_slice);
+                if group_dependencies.len() == paths.len()
+                    && group_dependencies.iter().all(|source| source_prepared(source, resources)) {
+                    reservations_ready.insert(group.clone());
+                } else { reservations_ready.remove(group); }
             }
         }
         for (id, wanted) in &owner.wanted {
             if matches!(id, EffectOwner::Reservation(_, _)) { continue; }
-        let name = effect_owner_key(id);
-            let already_present = if let Some(present) = present_borrowed.as_ref() {
-                present.contains(&(name.as_str(), wanted.revision))
-            } else {
-                present_owned.as_ref().is_some_and(|present| present.contains(&(name.clone(), wanted.revision)))
-            };
-            if already_present { continue; }
+            let name = key(id);
+            if present.contains(&(name.clone(), wanted.revision)) { continue; }
             let Some(sources) = owner.ready.get(id) else { continue };
             if !source_prepared(sources, &owner.resources) { continue; }
             let (target, tag, local, attached) = match id {
@@ -1051,17 +1029,12 @@ pub(super) fn publish(
                 }
                 EffectOwner::Reservation(_, _) => continue,
             };
-            additions.push(DynamicEffect { entity_context: wanted.context, owner: name, revision: wanted.revision, effect: wanted.path.clone(),
+            entries.push(DynamicEffect { entity_context: wanted.context, owner: name, revision: wanted.revision, effect: wanted.path.clone(),
                 target, tag, local, attached, initial_world: owner.world_placements.get(id).copied(), explicit_target: owner.beam_targets.get(id).copied(), component_parameters: owner.target_references.get(id).cloned(), reference_event: owner.reference_events.get(id).copied(), sources: sources.clone(), retirement: wanted.retirement.clone() });
         }
-        drop(source_prepared);
     }
-    drop(present_borrowed);
-    entries.extend(additions);
     for entry in &mut entries {
-        let placement = owner.entity_placements.iter()
-            .find(|(id,_)| effect_owner_key(id) == entry.owner);
-        if let Some((id, placement)) = placement {
+        if let Some((id, placement)) = owner.entity_placements.iter().find(|(id,_)| key(id) == entry.owner) {
             entry.target = placement.target.clone(); entry.tag.clone_from(&placement.tag); entry.local = placement.local; entry.attached = placement.attached;
             entry.initial_world = owner.world_placements.get(id).copied();
             entry.explicit_target = owner.beam_targets.get(id).copied();
@@ -1075,7 +1048,6 @@ pub(super) fn publish(
         || left.explicit_target.map(|target| (target.position, target.basis)) != right.explicit_target.map(|target| (target.position, target.basis))
         || left.component_parameters != right.component_parameters || left.reference_event != right.reference_event) {
         active.0 = Arc::new(entries);
-        active.1 = active.1.wrapping_add(1);
     }
     owner.published_transform_revision = owner.transform_revision;
     let playing_wanted = owner.wanted.keys().filter(|key| !matches!(key, EffectOwner::Reservation(_, _))).count();
@@ -1177,4 +1149,3 @@ pub(super) fn observe_admission(world: &bevy::prelude::World, name: &str, path: 
         image_memberships, missing_images, sounds_ready: bridge.ready, sound_memberships, missing_sounds, prepared_errors,
     })
 }
-

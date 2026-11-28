@@ -517,8 +517,6 @@ pub(super) struct ParallelShadowCpu {
     initialized: [bool; 4],
     gather: Vec<GlobalShadowCasterScratch>,
     gather_cache: query_cache::CasterQueryCache,
-    last_gather_camera_view: Option<render_shadow::ShadowMatrix>,
-    last_gather_source_versions: Option<(u32, u32)>,
     projection_cache: Vec<query_cache::ProjectionMaskCache>,
     masks: Option<ShadowInstanceMasks>,
     gather_count: usize,
@@ -577,8 +575,6 @@ impl Default for ParallelShadowCpu {
             gather_job_nanos: Vec::new(),
             recycled_masks: Vec::new(),
             gather_cache: Default::default(),
-            last_gather_camera_view: None,
-            last_gather_source_versions: None,
             projection_cache: Vec::new(),
             masks: None,
             gather_count: 0,
@@ -1999,22 +1995,13 @@ pub(super) fn prepare_parallel_shadow_cpu(
                 job: 0,
                 jobs: 8,
             };
-            // A moving camera cannot hit the previous exact caster-query
-            // entry. Avoid rebuilding its receiver, cascade and depth-key
-            // vectors on those frames. The full key comparison remains in
-            // place whenever the camera and source versions are unchanged.
-            let cache_eligible = crate::env_is!("DH2_OPT_SHADOW_GATHER_CACHE", "1")
-                && cpu.last_gather_camera_view == Some(camera_view)
-                && cpu.last_gather_source_versions == Some(source_versions);
-            let cached = cache_eligible.then(|| {
-                cpu.gather_cache.get(&query_cache::CasterQueryKey::new(
-                    common_input,
-                    source_versions,
-                    &caster_world.0 as *const _ as usize,
-                    &active,
-                ))
-            }).flatten();
-            if let Some(cached) = cached {
+            let key = query_cache::CasterQueryKey::new(
+                common_input,
+                source_versions,
+                &caster_world.0 as *const _ as usize,
+                &active,
+            );
+            if let Some(cached) = cpu.gather_cache.get(&key) {
                 for hits in cached.iter() {
                     cpu.masks
                         .as_mut()
@@ -2146,15 +2133,7 @@ pub(super) fn prepare_parallel_shadow_cpu(
                     physical_results.push(hits);
                 }
                 if let Some(started) = merge_started { record_job_time("gather_merge", 0, started); }
-                let key = query_cache::CasterQueryKey::new(
-                    common_input,
-                    source_versions,
-                    &caster_world.0 as *const _ as usize,
-                    &active,
-                );
                 cpu.gather_cache.store(key, Arc::new(physical_results));
-                cpu.last_gather_camera_view = Some(camera_view);
-                cpu.last_gather_source_versions = Some(source_versions);
             }
             drop(gather_span);
             cpu.masks.as_mut().unwrap().suppress_parents(

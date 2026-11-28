@@ -69,7 +69,6 @@ pub(super) struct Runtime {
     mantle: Option<MantleSensor>,
     hits: Vec<WorldHit>,
     shapes: [ShapeInfo; 20],
-    options: BlinkOptions,
     profile: BlinkProfile,
     ///61e3d0: these are dedicated0efc60 query shapes, not proxy bodies.
     query_shapes: Box<[[Vec3;16];20]>,
@@ -84,34 +83,6 @@ pub(super) struct Runtime {
     was_active: bool,
     time: Option<TimeLease>,
     damage: Option<Arc<crate::assets::damage::Declaration>>,
-}
-#[derive(Clone, Copy)]
-struct BlinkOptions {
-    shape_cache: bool,
-    hit_metadata: bool,
-    reserve_hits: bool,
-    reserve_breakables: bool,
-    reserve_query_output: bool,
-}
-impl BlinkOptions {
-    fn enabled(name: &str, default: bool) -> bool {
-        match std::env::var(name).ok().as_deref() {
-            Some("0") | Some("false") | Some("off") => false,
-            Some("1") | Some("true") | Some("on") => true,
-            _ => default,
-        }
-    }
-    fn from_environment() -> Self {
-        Self {
-            // Confirmed Blink aim-path optimization. The authored query-shape
-            // table is immutable for the lifetime of this power instance.
-            shape_cache: true,
-            hit_metadata: Self::enabled("DH2_OPT_BLINK_HIT_METADATA", false),
-            reserve_hits: Self::enabled("DH2_OPT_BLINK_RESERVE_HITS", false),
-            reserve_breakables: Self::enabled("DH2_OPT_BLINK_RESERVE_BREAKABLES", false),
-            reserve_query_output: Self::enabled("DH2_OPT_BLINK_RESERVE_QUERY_OUTPUT", false),
-        }
-    }
 }
 #[derive(Default)]
 struct BlinkProfile {
@@ -148,13 +119,10 @@ impl Runtime {
             let shape = physics.posture_settings(slot);
             ShapeInfo { radius: shape.radius, height: shape.height, margin: shape.z_offset }
         });
-        let options = BlinkOptions::from_environment();
-        let mut hits = Vec::new();
-        if options.reserve_hits { hits.reserve(32); }
+        let hits = Vec::new();
         let mut blink = Blink::new(prepared.settings);
-        if options.reserve_breakables { blink.breakables.reserve(8); }
         Self { blink, motion: prepared.motion,
-            mantle: Some(MantleSensor::new(prepared.mantle, physics)), hits, shapes, options, profile: BlinkProfile::new(), contacts: Vec::new(),
+            mantle: Some(MantleSensor::new(prepared.mantle, physics)), hits, shapes, profile: BlinkProfile::new(), contacts: Vec::new(),
             query_shapes: Box::new(std::array::from_fn(|slot| {
                 let shape = physics.posture_settings(slot);
                 crate::gameplay::player::shape::query_prism(shape.radius, 0.0, shape.height)
@@ -180,12 +148,10 @@ impl Runtime {
         let started = self.profile.enabled.then(Instant::now);
         if self.mantle.is_none() { self.mantle = player.take_blink_mantle(); }
         let Some(mantle) = self.mantle.as_mut() else { return Ok(false) };
-        let computed_shapes;
-        let shapes = if self.options.shape_cache { &self.shapes } else { computed_shapes = shape_info(&player.physics); &computed_shapes };
-        let input = input(player, (view.origin, view.axis), &shapes);
+        let input = input(player, (view.origin, view.axis), &self.shapes);
         let mut stats = QueryStats::default();
         let mut world = World { queries, physics: &player.physics, mantle, hits: &mut self.hits, query_shapes: &self.query_shapes,
-            live, scene, error: std::cell::RefCell::new(None), options: self.options, profile_enabled: self.profile.enabled, stats: &mut stats };
+            live, scene, error: std::cell::RefCell::new(None), profile_enabled: self.profile.enabled, stats: &mut stats };
         self.blink.aim(&mut world, &input);
         let error = world.error.borrow_mut().take();
         drop(world);
@@ -218,9 +184,7 @@ impl Runtime {
     }
     ///Borrow the SAME61ec20 target-to-state payload before its real release.
     pub fn cast_request(&self, player: &Player, camera: (Vec3, Mat3)) -> Option<crate::gameplay::powers::traversal::BlinkRequest> {
-        let computed_shapes;
-        let shapes = if self.options.shape_cache { &self.shapes } else { computed_shapes = shape_info(&player.physics); &computed_shapes };
-        let input = input(player, camera, &shapes);
+        let input = input(player, camera, &self.shapes);
         self.blink.cast_request(&input)
     }
     pub fn cancel(&mut self, player: &mut Player) {
@@ -359,7 +323,6 @@ struct World<'a> {
     live: &'a LiveEntities,
     scene: Option<&'a PhysicsScene>,
     error: std::cell::RefCell<Option<String>>,
-    options: BlinkOptions,
     profile_enabled: bool,
     stats: &'a mut QueryStats,
 }
@@ -387,7 +350,6 @@ impl BlinkWorld for World<'_> {
         self.hits.clear();
         self.queries.cast_shape(QueryFilter::layers(mask, 0x40), &self.query_shapes[slot],
             Mat3::IDENTITY, from, direction * length, 0.0, self.hits, None);
-        if self.options.reserve_query_output { out.reserve(self.hits.len()); }
         out.extend(self.hits.iter().map(hit));
         if let Some(started) = started { self.stats.sweep_calls += 1; self.stats.sweep_ns += started.elapsed().as_nanos() as u128; }
     }
@@ -396,12 +358,7 @@ impl BlinkWorld for World<'_> {
         // userData resolves a started Breakable (877720 mode2). Neither a
         // navigation owner number nor a Health receiver admits a Breakable.
         let started = self.profile_enabled.then(Instant::now);
-        let owned_witness;
-        let witness = if self.options.hit_metadata {
-            owned_witness = WorldHit { body_flags: 0, user_data: hit.user_data, material_id: hit.material_id,
-                position: hit.position, normal: hit.normal, value: hit.fraction, body: hit.body, key: hit.key };
-            &owned_witness
-        } else { self.hits.iter().find(|value| value.body == hit.body && value.key == hit.key)? };
+        let witness = self.hits.iter().find(|value| value.body == hit.body && value.key == hit.key)?;
         if !self.queries.physics_material(witness)?.can_blink_through() { return None; }
         let scene = self.scene?;
         let result = (|| {

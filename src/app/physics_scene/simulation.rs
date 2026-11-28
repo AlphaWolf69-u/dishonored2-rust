@@ -43,16 +43,6 @@ struct Frame {
     side_cursor: usize,
     impact_stage: u8,
     velocity: Option<VelocityChange>,
-    scale_preparations: Vec<Option<ScalePreparation>>,
-}
-#[derive(Clone, Copy)]
-struct ScalePreparation {
-    body: u32,
-    handle: ComponentHandle,
-    body_flags: u32,
-    old: [f32; 2],
-    space: usize,
-    factor: f32,
 }
 struct VelocityChange {
     body: u32,
@@ -384,7 +374,6 @@ impl PhysicsScene {
                 side_cursor: 0,
                 impact_stage: 0,
                 velocity: None,
-                scale_preparations: Vec::new(),
             });
         }
         loop {
@@ -410,7 +399,9 @@ impl PhysicsScene {
                                 .get(entity)
                                 .ok_or("physics clock rigid entity is absent")?
                                 .timespace;
-                            component.instigator_clock_delta = frame.clock.entity_delta(timespace)
+                            component.instigator_clock_delta = frame
+                                .clock
+                                .entity_delta(timespace)
                                 .ok_or("physics clock rigid timespace is absent")?;
                         }
                     }
@@ -472,7 +463,7 @@ impl PhysicsScene {
                         .update_step_profiles(&mut storage.motion_properties, |_, _, _, _| {
                             unreachable!("checked empty changed signal")
                         })?;
-                    let (all, old, factors) = storage
+                    let (all, _, _) = storage
                         .motion_timespaces
                         .as_ref()
                         .ok_or("physics timespace owner is absent")?
@@ -493,14 +484,18 @@ impl PhysicsScene {
                             .bodies
                             .extend_from_slice(storage.bodies.active_body_ids());
                     }
-                    if crate::env_is!("DH2_OPT_PHYSICS_SCALE_BATCH", "1") {
-                        let spaces = storage
-                            .motion_timespaces
-                            .as_ref()
-                            .ok_or("physics timespace owner is absent")?;
-                        frame.scale_preparations.clear();
-                        frame.scale_preparations.reserve(driver.bodies.len());
-                        for &body in &driver.bodies {
+                    frame.cursor = 0;
+                    frame.phase = Phase::Scale;
+                }
+                Phase::Scale => {
+                    while frame.cursor < driver.bodies.len() {
+                        if frame.velocity.is_none() {
+                            let body = driver.bodies[frame.cursor];
+                            let shared = self.world.clone();
+                            let guard = shared
+                                .read()
+                                .map_err(|_| "physics velocity world is poisoned")?;
+                            let storage = &guard.storage;
                             let record = storage
                                 .bodies
                                 .get(body)
@@ -509,86 +504,30 @@ impl PhysicsScene {
                                 .motions
                                 .get(record.motion_id)
                                 .ok_or("physics scaled motion is absent")?;
-                            let mut space = None;
-                            for candidate in 0..2 {
+                            let spaces = storage
+                                .motion_timespaces
+                                .as_ref()
+                                .ok_or("physics timespace owner is absent")?;
+                            let (_, old, factors) = spaces.step_body_policy()?;
+                            let mut selected = None;
+                            for space in 0..2 {
                                 if spaces
-                                    .original_for_derived(candidate, motion.properties_id)?
+                                    .original_for_derived(space, motion.properties_id)?
                                     .is_some()
                                 {
-                                    space = Some(candidate);
+                                    selected = Some(space);
                                     break;
                                 }
                             }
-                            let prepared = if let Some(space) = space {
-                                Some(ScalePreparation {
-                                    body,
-                                    handle: CollisionUserData::decode(record.user_data)?.component,
-                                    body_flags: record.flags,
-                                    old,
-                                    space,
-                                    factor: factors[space],
-                                })
-                            } else {
-                                None
-                            };
-                            frame.scale_preparations.push(prepared);
-                        }
-                    } else {
-                        frame.scale_preparations.clear();
-                    }
-                    frame.cursor = 0;
-                    frame.phase = Phase::Scale;
-                }
-                Phase::Scale => {
-                    while frame.cursor < driver.bodies.len() {
-                        if frame.velocity.is_none() {
-                            let prepared = frame
-                                .scale_preparations
-                                .get(frame.cursor)
-                                .and_then(|prepared| *prepared);
-                            let (body, handle, body_flags, old, space, factor) = if let Some(prepared) = prepared {
-                                (prepared.body, prepared.handle, prepared.body_flags, prepared.old, prepared.space, prepared.factor)
-                            } else if crate::env_is!("DH2_OPT_PHYSICS_SCALE_BATCH", "1") {
+                            let Some(space) = selected else {
                                 frame.cursor += 1;
                                 continue;
-                            } else {
-                                let body = driver.bodies[frame.cursor];
-                                let shared = self.world.clone();
-                                let guard = shared
-                                    .read()
-                                    .map_err(|_| "physics velocity world is poisoned")?;
-                                let storage = &guard.storage;
-                                let record = storage
-                                    .bodies
-                                    .get(body)
-                                    .ok_or("physics scaled body is stale")?;
-                                let motion = storage
-                                    .motions
-                                    .get(record.motion_id)
-                                    .ok_or("physics scaled motion is absent")?;
-                                let spaces = storage
-                                    .motion_timespaces
-                                    .as_ref()
-                                    .ok_or("physics timespace owner is absent")?;
-                                let (_, old, factors) = spaces.step_body_policy()?;
-                                let selected = {
-                                    let mut selected = None;
-                                    for space in 0..2 {
-                                        if spaces.original_for_derived(space, motion.properties_id)?.is_some() {
-                                            selected = Some(space);
-                                            break;
-                                        }
-                                    }
-                                    selected
-                                };
-                                let Some(space) = selected else {
-                                    frame.cursor += 1;
-                                    continue;
-                                };
-                                (body, CollisionUserData::decode(record.user_data)?.component,
-                                    record.flags, old, space, factors[space])
                             };
+                            let body_flags = record.flags;
+                            let handle = CollisionUserData::decode(record.user_data)?.component;
+                            drop(guard);
                             let cache = self.collision_velocities_mut(handle, body)?;
+                            let factor = factors[space];
                             let mut flags = cache.requested_linear[3].to_bits();
                             let wake = factor != 0. && old[space] == 0. && flags & 1 != 0;
                             let (linear, angular) = if factor == 0. {

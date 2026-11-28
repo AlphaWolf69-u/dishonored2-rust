@@ -5537,8 +5537,8 @@ and a separate control/candidate replay.
 
 ## 2026-11-28 batch-next9 predictions
 
-The next debug binary keeps the unconditional baseline above and exposes exactly
-ten unaccepted candidates. Each candidate is run against a fresh control from
+The next debug binary keeps the unconditional baseline above and exposes twelve
+unaccepted candidates. Each candidate is run against a fresh control from
 the same executable. The prediction is recorded before replay.
 
 | candidate | affected function/system | prediction |
@@ -5558,4 +5558,7 @@ Candidates are retained only when the exact affected row, p50/p95/p99/max,
 full frame, visible/diffuse/light counts, equipment markers, and resource
 lifetime evidence all preserve the control. A prediction error beyond 30% is
 treated as a model mistake and investigated before any retention.
+
+The three Blink reservation candidates use the existing predictions recorded
+in the Blink audit above and are measured with the same control protocol.
 

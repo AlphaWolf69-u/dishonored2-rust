@@ -500,22 +500,11 @@ impl Models {
         clock: Option<&crate::gameplay::game_clock_runtime::ClockRuntime>,
         world_poses: Option<&super::super::physics_scene::PhysicsScene>,
     ) -> Result<(), String> {
-        let render_index = if crate::env_is!("DH2_OPT_ATTACHMENT_RENDER_INDEX", "1") {
-            let mut index = HashMap::with_capacity(renders.len());
-            for (render_index, render) in renders.iter().enumerate() {
-                index.entry((render.managed_entity, render.model.as_str())).or_insert(render_index);
-            }
-            Some(index)
-        } else {
-            None
-        };
         for (&id, model) in &mut self.live {
             let render = model.weapon.as_ref().and_then(|weapon| weapon.visual.as_ref()).and_then(|visual| {
-                render_index.as_ref()
-                    .and_then(|index| index.get(&(model.parent, visual.model.as_str())).and_then(|&index| renders.get(index)))
-                    .or_else(|| renders.iter().find(|render| {
-                        render.managed_entity == model.parent && render.model == visual.model
-                    }))
+                renders.iter().find(|render| {
+                    render.managed_entity == model.parent && render.model == visual.model
+                })
             });
             let parent = identities
                 .and_then(|identities| model.parent.and_then(|parent|identities.published_frame(parent)))
