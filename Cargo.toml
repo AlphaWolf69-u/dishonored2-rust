@@ -53,6 +53,7 @@ ww2ogg = { path = "vendor/ww2ogg-0.1.0" }
 
 [features]
 game = ["dep:bevy", "dep:log"]
+system_timeline = ["game", "bevy/trace"]
 launcher = ["dep:slint", "dep:git2", "dep:serde_json"]
 # Diagnostic: live heap bytes per allocation tag (platform::allocation_tags).
 debug_allocations = []

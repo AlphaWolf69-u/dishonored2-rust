@@ -1070,10 +1070,10 @@ impl PhysicsScene {
                         &format!("phase5 scheduled rigid class={} slot={slot}", host.rigid[family].0), error))?;
             }
         }
-        let notifications=std::mem::take(&mut host.motion_notifications);
+        let mut notifications=std::mem::take(&mut host.motion_notifications);
         drop(host);
         drop(world);
-        for (handle,generation) in notifications{
+        for (handle,generation) in notifications.drain(..){
             let component=self.rigid_component(handle)?;
             if component.owner.generation!=generation{return Err("motion notification component generation changed".into());}
             if !component.motion_notification_pending(){continue;}
@@ -1181,6 +1181,7 @@ impl PhysicsScene {
             self.rigid_post_publication_cursor[1] = 0;
         }
         self.rigid_post_publication_cursor = [0; 2];
+        drop(host);
         Ok(())
     }
 
@@ -1242,6 +1243,7 @@ impl PhysicsScene {
             &mut host,
             &mut self.rigid_post_path,
         )?;
+        drop(host);
         self.rigid_post_started = false;
         Ok(())
     }

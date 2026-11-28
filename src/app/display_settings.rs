@@ -294,8 +294,9 @@ pub fn apply_display_settings(
 /// `(1/30 s * 1000 / com_timeScaler) * 1000` µs have passed since the end of
 /// the last wait: 30 x com_timeScaler frames per second.
 pub fn limit_frame_rate(mut state: ResMut<DisplaySettings>) {
+    let shared = console::shared();
     let (spin, scaler) = {
-        let c = console::shared().read();
+        let c = shared.read();
         (
             int(&c, "com_disableFrameSpinning") == 0 && int(&c, "r_swapInterval") == 0,
             c.cvars.float("com_timeScaler").unwrap_or(2.0),

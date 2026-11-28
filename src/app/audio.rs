@@ -1401,7 +1401,7 @@ fn update_playing_volume(
     engine.update_action_pause(pause_changed.then_some(world_paused), |emitter| scene.frozen(emitter));
     // Each voice publishes only its own targets; the update is on the main
     // world's critical path while walking, so voices update in parallel.
-    playing.par_iter_mut().batching_strategy(bevy::ecs::batching::BatchingStrategy::fixed(1))
+    playing.par_iter_mut().batching_strategy(bevy::ecs::batching::BatchingStrategy::fixed(8))
         .for_each(|(mut target, sink, scheduled, voice, fallback)| {
         // The shared output may finish between this frame's canonical retire
         // pass and target refresh. Its terminal voice needs no new spatial
@@ -1412,7 +1412,7 @@ fn update_playing_volume(
         // world's global object, and c4550 posts new IDs while paused.
         // Resume (788d70 -> c8070/c8080 -> c59c0) releases that pause.
         if pause_changed { target.world_paused = world_paused; }
-        let clock_frozen = scene.frozen(target.emitter);
+        let clock_frozen = scene.has_frozen() && scene.frozen(target.emitter);
         if clock_frozen != target.clock_frozen {
             target.clock_frozen = clock_frozen;
             target.clock_paused = clock_frozen;

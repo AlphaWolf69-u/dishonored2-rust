@@ -201,11 +201,52 @@ impl DiscoveredDocuments {
     pub fn audiographs(&self) -> &[JournalItem] { &self.audiographs }
     pub fn is_initialized(&self) -> bool { self.initialized }
     pub fn quantity_snapshot(&self) -> hashbrown::HashMap<String, u32> { self.quantities.clone() }
-    pub(crate) fn benchmark_equipment_items(&self) -> Vec<String> {
-        self.record_order.iter().filter_map(|path| {
+    pub(crate) fn benchmark_equipment_items(&mut self) -> Vec<(String, Option<String>)> {
+        let equipment: Vec<_> = self.record_order.iter().filter_map(|path| {
             let record = self.records.get(path)?;
             (record.declaration.equipment.is_some() && self.quantity(path) > 0).then(|| path.clone())
-        }).collect()
+        }).collect();
+        let dependencies = self.ammunition_dependencies.clone();
+        let mut items = Vec::new();
+        for equipment_path in equipment {
+            let equipment_key = inventory::key(&equipment_path);
+            let mut had_ammunition = false;
+            for (_, ammunition) in dependencies.iter().filter(|(owner, _)| *owner == equipment_key) {
+                let Some(record) = self.records.get(ammunition) else { continue };
+                let maximum = record.maximum;
+                if maximum == 0 { continue; }
+                if self.quantity(ammunition) == 0 {
+                    let _ = self.set_quantity(ammunition, 1);
+                }
+                if self.quantity(ammunition) > 0 {
+                    items.push((equipment_path.clone(), Some(ammunition.clone())));
+                    had_ammunition = true;
+                }
+            }
+            if !had_ammunition {
+                items.push((equipment_path, None));
+            }
+        }
+        // The normal level loadout leaves these authored, implemented entries at
+        // zero quantity.  The moving benchmark must exercise the same complete
+        // loadout used by the validated all-ammo captures, while leaving normal
+        // gameplay inventory untouched.  Admit them only when their declarations
+        // are actually present, so this never fabricates an unsupported item.
+        for path in [
+            "models/items/spyglass/spyglass.inventoryitem",
+            "models/powers/blink/blink.inventoryitem",
+        ] {
+            if self.record(path).is_none() { continue; }
+            if self.quantity(path) == 0 {
+                let _ = self.set_quantity(path, 1);
+            }
+            if self.quantity(path) > 0
+                && !items.iter().any(|(item, _)| inventory::key(item) == inventory::key(path))
+            {
+                items.push((path.to_owned(), None));
+            }
+        }
+        items
     }
     /// The same session inventory owns power items and readable items.
     pub fn quantity(&self, path: &str) -> u32 {

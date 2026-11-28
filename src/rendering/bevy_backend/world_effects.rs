@@ -50,7 +50,12 @@ pub struct WorldEffectSources(pub Arc<WorldFxSources>);
 /// start event; removing an entry requests a stop but does not destroy its
 /// still-live particle or sound tails.
 #[derive(Resource, Clone, Default, ExtractResource)]
-pub struct DynamicEffects(pub Arc<Vec<DynamicEffect>>);
+pub struct DynamicEffects(
+    pub Arc<Vec<DynamicEffect>>,
+    /// Monotonic publication token. Render-side consumers can retain the
+    /// token instead of holding an Arc snapshot alive between frames.
+    pub u64,
+);
 
 ///7ee610's instance metadata, owned through the actual FX tail lifetime.
 #[derive(Clone, Copy)]

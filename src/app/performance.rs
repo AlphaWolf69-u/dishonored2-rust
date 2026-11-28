@@ -237,7 +237,11 @@ pub(super) fn benchmark_frames(
                 super::shadow_pass::ShadowSceneState::Ready { .. }
             ))
         && (local.is_none() || local_done.0.lock().is_ok_and(|done| done.is_some()));
-    if !ready {
+    // The initial gate prevents measuring an incompletely prepared renderer.
+    // Once gameplay measurement has started, later readiness transitions are
+    // real costs from the active loadout (for example weapon shader admission)
+    // and must remain in the moving workload instead of resetting the window.
+    if !ready && !readiness.3 {
         readiness.0 += time.delta_secs();
         *elapsed = 0.0;
         *measured = (0, 0.0);

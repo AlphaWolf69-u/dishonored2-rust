@@ -23,7 +23,8 @@ pub(super) fn advance_view_effects(
     // stages collide with it from their first step).
     let (Some(simulation), Some(physics), Some(navigation)) = (simulation.as_mut(), physics.as_ref(), navigation.as_ref())
         else { return };
-    simulation.set_particle_collision(Some(navigation.0.map()));
+    let (collision_map, collision_owners) = navigation.0.map_refs();
+    simulation.set_particle_collision_refs(collision_map, collision_owners);
     let mut cameras = cameras;
     let Ok((mut pose, mut projection)) = cameras.single_mut() else { return };
     let camera = crate::gameplay::reference_frame::ReferenceFrame {

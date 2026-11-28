@@ -88,9 +88,13 @@ pub(super) fn prepare_level(
     catalog: std::sync::Arc<archive::Catalog>,
     level: crate::assets::level::LevelResources,
     needs_initial_inventory: bool,
+    benchmark_loadout: bool,
     initial_load: bool,
     cancelled: impl Fn(CancellationPoint) -> bool,
 ) -> Result<super::loading_screen::PreparedLevel, Box<dyn std::error::Error>> {
+    if benchmark_loadout {
+        eprintln!("BENCHMARK prepare_level entry needs_initial_inventory={needs_initial_inventory} benchmark_loadout={benchmark_loadout} initial_load={initial_load}");
+    }
     // Host worker shutdown: stop between acquisition phases instead of
     // loading the remaining map after its presentation owner has closed.
     // The caller owns cancellation; resource readers and gameplay are unchanged.
@@ -199,6 +203,9 @@ pub(super) fn prepare_level(
     if needs_initial_inventory && limits.is_none() {
         return Err("initial inventory requires the character's actual item collection".into());
     }
+    if benchmark_loadout {
+        eprintln!("BENCHMARK prepare_level inventory_limits={} loadout_present={}", limits.is_some(), loadout.is_some());
+    }
     let initial_inventory = if let Some(limits) = limits.as_ref().filter(|_| needs_initial_inventory) {
         let catalog = catalog.as_ref().unwrap();
         let mut declarations = limits.acquire_items(catalog)?;
@@ -207,6 +214,25 @@ pub(super) fn prepare_level(
             if !declarations.iter().any(|(item, _)| item.path.eq_ignore_ascii_case(path)) {
                 let item = sources.0.lock().map_err(|_| "inventory source owner is poisoned")?.acquire(catalog, path)?;
                 declarations.push((item, limits.maximum(path)));
+            }
+        }
+        // The moving benchmark must exercise the same authored implemented
+        // entries present in the validated all-ammo captures. Acquire them
+        // through the normal source owner so their declaration leases and
+        // unload boundary remain identical to ordinary inventory resources.
+        if benchmark_loadout {
+            for path in [
+                "models/items/spyglass/spyglass.inventoryitem",
+                "models/powers/blink/blink.inventoryitem",
+            ] {
+                if declarations.iter().any(|(item, _)| item.path.eq_ignore_ascii_case(path)) { continue; }
+                match sources.0.lock().map_err(|_| "inventory source owner is poisoned")?.acquire(catalog, path) {
+                    Ok(item) => {
+                        eprintln!("BENCHMARK inventory declaration admitted path={path}");
+                        declarations.push((item, limits.maximum(path).max(1)));
+                    }
+                    Err(error) => eprintln!("BENCHMARK inventory declaration failed path={path} error={error}"),
+                }
             }
         }
         super::interaction_focus::InitialInventory { items: Some(Vec::new()), declarations: Some(declarations), loadout }

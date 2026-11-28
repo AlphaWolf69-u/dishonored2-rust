@@ -432,6 +432,12 @@ impl CollisionWorld {
         (self.map.clone(), active.clone())
     }
 
+    pub fn map_refs(&self) -> (&Arc<CollisionMap>, &Arc<[bool]>) {
+        let active = self.placed_owner_snapshot
+            .get_or_init(|| Arc::from(&self.owner_active[..self.placed_owner_count]));
+        (&self.map, active)
+    }
+
     pub fn set_owner_active(&mut self, id: &str, active: bool) -> bool {
         let Some(indices) = self.owner_ids.get(id) else {
             return false;

@@ -245,6 +245,8 @@ impl Models {
         // Runtime AnimBase belongs to its real component pool, not rendering.
         let node = None;
         let cast_shadows=prepared.descriptor.cast_shadows;
+        if matches!(&prepared.geometry, PreparedGeometry::Animated(_)) {
+        }
         self.live.insert(id, Model { prepared, cast_shadows, weapon:None,parent:None,binding:None,world:Some(frame),world_scale:None,node,command:None,
             visible,shown:false,frame:Some(frame),bounds:None,lighting:Default::default(),render_rows:Vec::new(),shadow_skin:None, published_rigid: None });
         Ok(())
@@ -498,10 +500,23 @@ impl Models {
         clock: Option<&crate::gameplay::game_clock_runtime::ClockRuntime>,
         world_poses: Option<&super::super::physics_scene::PhysicsScene>,
     ) -> Result<(), String> {
+        let render_index = if crate::env_is!("DH2_OPT_ATTACHMENT_RENDER_INDEX", "1") {
+            let mut index = HashMap::with_capacity(renders.len());
+            for (render_index, render) in renders.iter().enumerate() {
+                index.entry((render.managed_entity, render.model.as_str())).or_insert(render_index);
+            }
+            Some(index)
+        } else {
+            None
+        };
         for (&id, model) in &mut self.live {
-            let render = model.weapon.as_ref().and_then(|weapon| weapon.visual.as_ref()).and_then(|visual| renders.iter().find(|render| {
-                render.managed_entity == model.parent && render.model == visual.model
-            }));
+            let render = model.weapon.as_ref().and_then(|weapon| weapon.visual.as_ref()).and_then(|visual| {
+                render_index.as_ref()
+                    .and_then(|index| index.get(&(model.parent, visual.model.as_str())).and_then(|&index| renders.get(index)))
+                    .or_else(|| renders.iter().find(|render| {
+                        render.managed_entity == model.parent && render.model == visual.model
+                    }))
+            });
             let parent = identities
                 .and_then(|identities| model.parent.and_then(|parent|identities.published_frame(parent)))
                 .map(|(frame, _)| frame);
@@ -557,9 +572,6 @@ impl Models {
                     match &mut model.prepared.geometry {
                     PreparedGeometry::Rigid(surfaces) => {
                         let key = (frame.position, frame.basis, scale);
-                        if model.published_rigid == Some(key) {
-                            // Same frame as the transforms already written.
-                        } else {
                         model.published_rigid = Some(key);
                         let rows =
                             render_model::affine_rows(frame.position, frame.basis, scale);
@@ -572,7 +584,6 @@ impl Models {
                                 .map_err(|_| "attachment surface transform is absent")?;
                             *local = transform;
                             *published = global;
-                        }
                         }
                     }
                     PreparedGeometry::Animated(arm) => {
@@ -596,9 +607,7 @@ impl Models {
                         let axis = Mat3::from_cols_array_2d(&frame.basis)
                             * Mat3::from_diagonal(Vec3::from_array(scale));
                         let position = Vec3::from_array(frame.position);
-                        model.render_rows.clear();
-                        model.render_rows.reserve(matrices.len());
-                        for rows in matrices {
+                        let transform_row = |rows: &[[f32; 4]; 3]| {
                             let local_position = Vec3::new(rows[0][3], rows[1][3], rows[2][3]);
                             let local_axis =
                                 Mat3::from_cols_array_2d(&std::array::from_fn(|column| {
@@ -606,16 +615,16 @@ impl Models {
                                 }));
                             let point = position + axis * local_position;
                             let rotation = axis * local_axis;
-                            model.render_rows.push(std::array::from_fn(|row| {
+                            std::array::from_fn(|row| {
                                 [
                                     rotation.x_axis[row],
                                     rotation.y_axis[row],
                                     rotation.z_axis[row],
                                     point[row],
                                 ]
-                            }));
-                        }
-                        let joints = std::mem::take(&mut model.render_rows);
+                            })
+                        };
+                        let joints = matrices.iter().map(transform_row).collect();
                         let render = ArmRender {
                             model: arm.model.clone(),
                             managed_entity: None,

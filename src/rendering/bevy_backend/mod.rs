@@ -269,6 +269,7 @@ pub mod lens_scene;
 pub mod alpha_depth_scene;
 #[cfg(feature = "game")]
 pub mod screen_effects;
+#[cfg(feature = "game")]
 pub mod dark_vision_layers;
 #[cfg(feature = "game")]
 pub mod particle_pass;

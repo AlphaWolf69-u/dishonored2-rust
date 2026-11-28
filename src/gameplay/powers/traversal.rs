@@ -17,7 +17,17 @@ pub struct ShapeInfo {
     pub margin: f32,
 }
 #[derive(Clone, Copy, Debug)]
-pub struct Hit { pub fraction: f32, pub position: Vec3, pub normal: Vec3, pub body: u32, pub key: u32 }
+pub struct Hit {
+    pub fraction: f32,
+    pub position: Vec3,
+    pub normal: Vec3,
+    pub body: u32,
+    pub key: u32,
+    /// Native hit metadata retained by 14061e1a0's breakable admission path.
+    /// Keeping it beside the typed hit avoids rescanning the query collector.
+    pub material_id: Option<u16>,
+    pub user_data: u64,
+}
 #[derive(Clone, Copy, Debug)]
 pub struct Breakable { pub entity: crate::gameplay::entity_lifetime::EntityId, pub hit_position: Vec3 }
 #[derive(Clone, Copy, Debug)]
@@ -30,7 +40,7 @@ pub trait BlinkWorld {
     fn sweep_all(&mut self, slot: usize, mask: u32, from: Vec3, direction: Vec3, length: f32, hits: &mut Vec<Hit>);
     /// 14061e1a0 permits a body only when material flag 0x04 is set AND
     /// that body's entity has the breakable component. Return that identity.
-    fn blink_breakable(&self, hit: &Hit) -> Option<crate::gameplay::entity_lifetime::EntityId>;
+    fn blink_breakable(&mut self, hit: &Hit) -> Option<crate::gameplay::entity_lifetime::EntityId>;
     /// 1406205e0 writes cpntPlayerSensorMantle's origin/axis overrides then
     /// invokes 1403bd2e0. Return its actual destination and axis.
     fn mantle(&mut self, origin: Vec3, axis: Mat3) -> Option<MantleTarget>;

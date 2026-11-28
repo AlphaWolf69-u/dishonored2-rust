@@ -76,7 +76,14 @@ impl FxSimulation {
     /// collide with. The original's physics world exists before any FX ticks.
     pub(crate) fn set_particle_collision(&mut self,
         collision: Option<(std::sync::Arc<crate::gameplay::navigation::CollisionMap>, std::sync::Arc<[bool]>)>) {
-        self.particle_systems.collision = collision;
+        self.particle_systems.set_collision_if_changed(collision);
+    }
+    pub(crate) fn set_particle_collision_refs(
+        &mut self,
+        map: &std::sync::Arc<crate::gameplay::navigation::CollisionMap>,
+        owners: &std::sync::Arc<[bool]>,
+    ) {
+        self.particle_systems.set_collision_refs_if_changed(map, owners);
     }
     pub(crate) fn advance_world(&mut self, fx: &FxUpdateInputs<'_>, frame: u32,
         camera: crate::gameplay::reference_frame::ReferenceFrame, underwater: bool,
@@ -1275,7 +1282,7 @@ pub(crate) fn simulate_effects(
     };
     if let Some(inputs) = queries.0.as_ref().filter(|q| q.camera == water.camera && q.frame == water.matrices.frame) {
         let particle_systems = &mut simulation.particle_systems;
-        particle_systems.collision = inputs.collision.clone();
+        particle_systems.set_collision_if_changed(inputs.collision.clone());
         particle_systems.moving = inputs.moving.clone();
     }
     let (screen_draws, particles) = match screen {

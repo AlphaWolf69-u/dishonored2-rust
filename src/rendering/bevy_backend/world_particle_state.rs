@@ -338,6 +338,56 @@ fn update_sub_effects(
     frame: &UpdateFrame,
     context: &mut GroupContext,
 ) -> Result<bool, String> {
+    if crate::env_is!("DH2_OPT_FX_SUB_EFFECT_COMPACT", "1") {
+        let current = std::mem::take(sub_effects);
+        let mut remaining = current.into_iter();
+        let mut survivors = Vec::with_capacity(remaining.size_hint().0);
+        let mut any = false;
+        while let Some(mut sub) = remaining.next() {
+            let result = (|| -> Result<bool, String> {
+                let chains = update_chains(
+                    &mut sub.head,
+                    &mut sub.light_head,
+                    &mut sub.sound_head,
+                    &mut sub.decal_head,
+                    &mut sub.distortion_head,
+                    &mut sub.fov_head,
+                    &mut sub.quad_head,
+                    &mut sub.shake_head,
+                    &mut sub.fade_head,
+                    &mut sub.skin_decal_head,
+                    &mut sub.rumble_head,
+                    &mut sub.environment_head,
+                    &mut sub.gameplay_events,
+                    frame,
+                    context,
+                )?;
+                let children = update_sub_effects(&mut sub.children, frame, context)?;
+                if sub.advance(frame.age, frame.delta, chains || children, context)? {
+                    any = true;
+                    Ok(true)
+                } else {
+                    sub.clear(&mut context.chains())?;
+                    Ok(false)
+                }
+            })();
+            match result {
+                Ok(true) => survivors.push(sub),
+                Ok(false) => {}
+                Err(error) => {
+                    // Keep the failed item and all unvisited survivors in
+                    // their original order, matching the fallible legacy
+                    // loop's partially processed vector.
+                    survivors.push(sub);
+                    survivors.extend(remaining);
+                    *sub_effects = survivors;
+                    return Err(error);
+                }
+            }
+        }
+        *sub_effects = survivors;
+        return Ok(any);
+    }
     let mut index = 0;
     let mut any = false;
     while index < sub_effects.len() {
@@ -422,42 +472,42 @@ pub(super) fn start_groups(
             context.lights.start(light_head, light.as_ref().map_err(Clone::clone)?.clone(), offsets, context.frame, &mut context.systems.seed)?;
         }
         for sound in &group.sounds {
-            let audio = context.sounds.lock();
-            let reference = |event: &Option<
-                Arc<crate::rendering::particles::world_sources::WorldSoundEvent>,
-            >| {
-                event
-                    .as_ref()
-                    .map(|event| {
-                        audio
-                            .events
-                            .get(&event.name)
-                            .ok_or_else(|| format!("FX sound {} was not prepared", event.name))?
-                            .as_ref()
-                            .copied()
-                            .map_err(Clone::clone)
-                    })
-                    .transpose()
-            };
-            let start_event = crate::gameplay::effects::sound::SoundEvent {
-                delay: sound.start_delay,
-                event: reference(&sound.start)?,
-            };
-            let stop_event = crate::gameplay::effects::sound::SoundEvent {
-                delay: sound.stop_delay,
-                event: reference(&sound.stop)?,
-            };
-            drop(audio);
-            context.sound_systems.start(
-                sound_head,
-                sound.position,
-                start_event,
-                stop_event,
-                offsets[0],
-                true,
-                &mut context.systems.seed,
-            )?;
-        }
+                let audio = context.sounds.lock();
+                let reference = |event: &Option<
+                    Arc<crate::rendering::particles::world_sources::WorldSoundEvent>,
+                >| {
+                    event
+                        .as_ref()
+                        .map(|event| {
+                            audio
+                                .events
+                                .get(&event.name)
+                                .ok_or_else(|| format!("FX sound {} was not prepared", event.name))?
+                                .as_ref()
+                                .copied()
+                                .map_err(Clone::clone)
+                        })
+                        .transpose()
+                };
+                let start_event = crate::gameplay::effects::sound::SoundEvent {
+                    delay: sound.start_delay,
+                    event: reference(&sound.start)?,
+                };
+                let stop_event = crate::gameplay::effects::sound::SoundEvent {
+                    delay: sound.stop_delay,
+                    event: reference(&sound.stop)?,
+                };
+                drop(audio);
+                context.sound_systems.start(
+                    sound_head,
+                    sound.position,
+                    start_event,
+                    stop_event,
+                    offsets[0],
+                    true,
+                    &mut context.systems.seed,
+                )?;
+            }
         for decal in &group.decals {
             context.decals.start(
                 decal_head,
@@ -569,10 +619,12 @@ pub(crate) struct WorldParticleState {
     actors: HashMap<String, u32>,
     dynamic: HashMap<String, (u32, u64)>,
     dynamic_snapshot: Option<Arc<Vec<super::world_effects::DynamicEffect>>>,
+    dynamic_revision: u64,
     dynamic_retiring: HashSet<u32>,
     dynamic_retired: u64,
     pending_actor_starts: Vec<u32>,
     timers: Vec<(usize, u32)>,
+    timer_scratch: Vec<(usize, u32)>,
     entities: HashMap<u32, FxEntity>,
     entity_order: Vec<u32>,
     next_entity: u32,
@@ -589,6 +641,10 @@ pub(crate) struct WorldParticleState {
     /// scan. Rebuilt from the authoritative handle map when handles change.
     active_slots: Vec<u16>,
     active_slots_dirty: bool,
+    /// Dynamic-owner slot rows in ascending pool order. Rebuilt only after a
+    /// slot mutation when the opt-in sync index is enabled.
+    dynamic_slot_index: HashMap<u32, Vec<u16>>,
+    dynamic_slot_index_dirty: bool,
     handles: HashMap<u32, u16>,
     started: Vec<(usize, u32, u32)>,
     completed: Vec<(usize, u32, u32)>,
@@ -630,10 +686,12 @@ impl Default for WorldParticleState {
             actors: HashMap::new(),
             dynamic: HashMap::new(),
             dynamic_snapshot: None,
+            dynamic_revision: u64::MAX,
             dynamic_retiring: HashSet::new(),
             dynamic_retired: 0,
             pending_actor_starts: Vec::new(),
             timers: Vec::new(),
+            timer_scratch: Vec::new(),
             entities: HashMap::new(),
             entity_order: Vec::new(),
             next_entity: 0,
@@ -643,6 +701,8 @@ impl Default for WorldParticleState {
             slots: (0..pool.next.len()).map(|_| None).collect(),
             active_slots: Vec::new(),
             active_slots_dirty: true,
+            dynamic_slot_index: HashMap::new(),
+            dynamic_slot_index_dirty: true,
             pool,
             handles: HashMap::new(),
             started: Vec::new(),
@@ -1538,6 +1598,7 @@ impl WorldParticleState {
         let instance = self.slots[usize::from(slot)]
             .take()
             .expect("cleared FX instance remains owned until retirement");
+        self.dynamic_slot_index_dirty = true;
         let one_shot = instance
             .dynamic_retirement
             .as_ref()
@@ -1557,6 +1618,7 @@ impl WorldParticleState {
             // 4b1b70 forwards Finished, invalidates the component's handle,
             // disposes its velocity adapter, then queues deletion of this
             // NodeFx-created entity (packet+1c was set to one by79e6a0).
+            let mut retained_entity = false;
             match &mut entity.owner {
                 FxEntityOwner::Node { graph, node } => {
                     self.completed.push((*graph, *node, instance.id))
@@ -1573,8 +1635,11 @@ impl WorldParticleState {
                         self.dynamic_retired = self.dynamic_retired.wrapping_add(1);
                     } else if one_shot.is_none() {
                         self.entities.insert(instance.entity, entity);
+                        retained_entity = true;
                     }
                 }
+            }
+            if !retained_entity {
             }
         }
         let mut head = slot;
@@ -1665,10 +1730,13 @@ impl WorldParticleState {
         self.pending_actor_starts.clear();
         self.entities.clear();
         self.entity_order.clear();
+        self.dynamic_slot_index.clear();
+        self.dynamic_slot_index_dirty = true;
         self.actors.clear();
         self.dynamic.clear();
         self.dynamic_retiring.clear();
         self.dynamic_snapshot = None;
+        self.dynamic_revision = u64::MAX;
         Ok(())
     }
 
@@ -1697,41 +1765,65 @@ impl WorldParticleState {
         systems: &mut ParticleSystems,
         frames: &FrameReferences<'_>,
     ) -> Result<(), String> {
-        if self
-            .dynamic_snapshot
-            .as_ref()
-            .is_some_and(|old| Arc::ptr_eq(old, &snapshot.0))
-        {
-            return Ok(());
+        if self.dynamic_snapshot.as_ref().is_some_and(|old| Arc::ptr_eq(old, &snapshot.0)) {
+            return Ok(())
         }
-        let removed: Vec<_> = self
+        let snapshot_keys = crate::env_is!("DH2_OPT_FX_SNAPSHOT_INDEX", "1").then(|| {
+            snapshot
+                .0
+                .iter()
+                .map(|entry| (entry.owner.as_str(), entry.revision))
+                .collect::<HashSet<(&str, u64)>>()
+        });
+        let mut removed: Vec<_> = self
             .dynamic
             .iter()
             .filter_map(|(owner, &(id, revision))| {
-                (!snapshot
-                    .0
-                    .iter()
-                    .any(|entry| entry.owner == *owner && entry.revision == revision))
-                .then(|| (owner.clone(), id))
+                let present = if let Some(keys) = snapshot_keys.as_ref() {
+                    keys.contains(&(owner.as_str(), revision))
+                } else {
+                    snapshot
+                        .0
+                        .iter()
+                        .any(|entry| entry.owner == *owner && entry.revision == revision)
+                };
+                (!present).then(|| (owner.clone(), id))
             })
             .collect();
-        for (owner, id) in removed {
-            self.dynamic.remove(&owner);
-            self.pending_actor_starts.retain(|pending| *pending != id);
-            let active = self
-                .entities
-                .get(&id)
-                .and_then(|entity| match &entity.owner {
-                    FxEntityOwner::Actor { active, .. } => *active,
-                    _ => None,
-                });
-            if let Some(handle) = active {
-                self.stop(handle, systems)?;
-                self.dynamic_retiring.insert(id);
-            } else {
-                self.entities.remove(&id);
-                self.dynamic_retired = self.dynamic_retired.wrapping_add(1);
+        let retirement_result = (|| -> Result<(), String> {
+            for (owner, id) in removed.drain(..) {
+                self.dynamic.remove(&owner);
+                self.pending_actor_starts.retain(|pending| *pending != id);
+                let active = self
+                    .entities
+                    .get(&id)
+                    .and_then(|entity| match &entity.owner {
+                        FxEntityOwner::Actor { active, .. } => *active,
+                        _ => None,
+                    });
+                if let Some(handle) = active {
+                    self.stop(handle, systems)?;
+                    self.dynamic_retiring.insert(id);
+                } else {
+                    self.entities.remove(&id);
+                    self.dynamic_retired = self.dynamic_retired.wrapping_add(1);
+                }
             }
+            Ok(())
+        })();
+        retirement_result?;
+        let use_dynamic_slot_index = crate::env_is!("DH2_OPT_FX_DYNAMIC_SLOT_INDEX", "1");
+        if use_dynamic_slot_index && self.dynamic_slot_index_dirty {
+            self.dynamic_slot_index.clear();
+            for (slot, instance) in self.slots.iter().enumerate() {
+                if let Some(instance) = instance {
+                    self.dynamic_slot_index
+                        .entry(instance.entity)
+                        .or_default()
+                        .push(slot as u16);
+                }
+            }
+            self.dynamic_slot_index_dirty = false;
         }
         for entry in snapshot.0.iter() {
             let pose = if let Some(world) = entry.initial_world {
@@ -1758,20 +1850,15 @@ impl WorldParticleState {
                     entity.parameters.location = location.clone();
                     entity.parameters.tag.clone_from(&entry.tag);
                     entity.parameters.update_position = entry.attached;
-                    if let Some(parameters)=&entry.component_parameters {
-                        entity.parameters.target=parameters.target.as_ref().map(|(target,_)|target.clone());
-                        entity.parameters.target_tag=parameters.target.as_ref().map_or_else(String::new,|(_,tag)|tag.clone());
-                        entity.parameters.dont_spawn_if_culled=parameters.dont_spawn_if_culled;
-                        entity.parameters.stop_on_target_removal=parameters.stop_on_target_removal;
-                        entity.parameters.stop_on_parent_removal=parameters.stop_on_parent_removal;
+                    if let Some(parameters) = &entry.component_parameters {
+                        entity.parameters.target = parameters.target.as_ref().map(|(target, _)| target.clone());
+                        entity.parameters.target_tag = parameters.target.as_ref().map_or_else(String::new, |(_, tag)| tag.clone());
+                        entity.parameters.dont_spawn_if_culled = parameters.dont_spawn_if_culled;
+                        entity.parameters.stop_on_target_removal = parameters.stop_on_target_removal;
+                        entity.parameters.stop_on_parent_removal = parameters.stop_on_parent_removal;
                     }
                 }
-                for instance in self
-                    .slots
-                    .iter_mut()
-                    .flatten()
-                    .filter(|instance| instance.entity == id)
-                {
+                let mut update_instance = |instance: &mut Instance| {
                     if let Some(target) = entry.explicit_target {
                         instance.target = target;
                     }
@@ -1780,12 +1867,30 @@ impl WorldParticleState {
                     instance.parameters.location = location.clone();
                     instance.parameters.tag.clone_from(&entry.tag);
                     instance.parameters.update_position = entry.attached;
-                    if let Some(parameters)=&entry.component_parameters {
-                        instance.parameters.target=parameters.target.as_ref().map(|(target,_)|target.clone());
-                        instance.parameters.target_tag=parameters.target.as_ref().map_or_else(String::new,|(_,tag)|tag.clone());
-                        instance.parameters.dont_spawn_if_culled=parameters.dont_spawn_if_culled;
-                        instance.parameters.stop_on_target_removal=parameters.stop_on_target_removal;
-                        instance.parameters.stop_on_parent_removal=parameters.stop_on_parent_removal;
+                    if let Some(parameters) = &entry.component_parameters {
+                        instance.parameters.target = parameters.target.as_ref().map(|(target, _)| target.clone());
+                        instance.parameters.target_tag = parameters.target.as_ref().map_or_else(String::new, |(_, tag)| tag.clone());
+                        instance.parameters.dont_spawn_if_culled = parameters.dont_spawn_if_culled;
+                        instance.parameters.stop_on_target_removal = parameters.stop_on_target_removal;
+                        instance.parameters.stop_on_parent_removal = parameters.stop_on_parent_removal;
+                    }
+                };
+                if use_dynamic_slot_index {
+                    if let Some(slots) = self.dynamic_slot_index.get(&id) {
+                        for &slot in slots {
+                            if let Some(instance) = self.slots[usize::from(slot)].as_mut() {
+                                update_instance(instance);
+                            }
+                        }
+                    }
+                } else {
+                    for instance in self
+                        .slots
+                        .iter_mut()
+                        .flatten()
+                        .filter(|instance| instance.entity == id)
+                    {
+                        update_instance(instance);
                     }
                 }
                 self.dynamic_reference_event(id,entry,systems,frames)?;
@@ -1839,7 +1944,12 @@ impl WorldParticleState {
                 .insert(entry.owner.clone(), (id, entry.revision));
             self.dynamic_reference_event(id,entry,systems,frames)?;
         }
-        self.dynamic_snapshot = Some(snapshot.0.clone());
+        if revision_sync {
+            self.dynamic_revision = snapshot.1;
+            self.dynamic_snapshot = None;
+        } else {
+            self.dynamic_snapshot = Some(snapshot.0.clone());
+        }
         Ok(())
     }
     ///4b22d0/4b1cc0, delivered through the same immutable FX publication.
@@ -1963,6 +2073,7 @@ impl WorldParticleState {
             target,
             skin_target,
         });
+        self.dynamic_slot_index_dirty = true;
         self.handles.insert(id, slot);
         self.active_slots_dirty = true;
         self.pending_starts.push(slot);
@@ -2063,8 +2174,12 @@ impl WorldParticleState {
         }
         // Action tasks use their FX entity's actual clock, separately from
         // the manager's group2 delta multiplied by entity scale during update.
-        let timers = std::mem::take(&mut self.timers);
-        for (index, node) in timers {
+        // Keep one allocation for the pending timer list. The old take-and-
+        // drop path discarded that capacity after every frame with timers.
+        // A separate scratch vector leaves the callback order unchanged and
+        // still restores the pending list on the next frame.
+        let mut timers = std::mem::take(&mut self.timers);
+        for (index, node) in timers.drain(..) {
             self.prepare_named_graph(index,live)?;
             self.graphs.prepare_story_bindings(index)?;
             let mut runtime = self.graphs[index].take().ok_or("FX graph busy")?;
@@ -2089,6 +2204,9 @@ impl WorldParticleState {
                 }
             }
             self.collect(index);
+        }
+        if reuse_timer_scratch {
+            self.timer_scratch = timers;
         }
         for error in self.graphs.poll_gameflow() {
             self.report(error);
@@ -2336,6 +2454,8 @@ impl WorldParticleState {
                 self.retire(slot, systems)?;
             }
         }
+        // Confirmed moving-workload optimization. The sorted active-slot list
+        // only changes when admission or retirement marks it dirty.
         if self.active_slots_dirty {
             self.active_slots.clear();
             self.active_slots.extend(self.handles.values().copied());
@@ -2477,8 +2597,7 @@ impl WorldParticleState {
             }
             self.collect(index);
         }
-        self.entity_order
-            .retain(|id| self.entities.contains_key(id));
+        self.entity_order.retain(|id| self.entities.contains_key(id));
         for (graph, node, actor) in std::mem::take(&mut self.actor_completed) {
             if let Err(error) = self.graphs[graph]
                 .as_mut()

@@ -460,11 +460,13 @@ pub(super) fn probe_record_bytes(record: [[f32; 4]; 9]) -> [u8; 9 * 16] {
 }
 
 #[derive(Resource, Default)]
-pub(super) struct ModelMotionBindings(HashMap<usize, Binding>);
+pub(super) struct ModelMotionBindings {
+    bindings: HashMap<usize, Binding>,
+}
 impl ModelMotionBindings {
     ///Borrow the same authored baseline used by actual ModelPose publication.
     pub(super) fn initial_pose(&self, placement:usize)->Option<crate::gameplay::reference_frame::ReferenceFrame>{
-        let binding=self.0.get(&placement)?;
+        let binding=self.bindings.get(&placement)?;
         Some(crate::gameplay::reference_frame::ReferenceFrame{position:binding.initial_position,basis:binding.initial_rotation})
     }
 }
@@ -539,7 +541,7 @@ fn publish(publication: ModelPosePublication<'_, '_>) {
             );
             continue;
         };
-        if !bindings.0.contains_key(&pose.placement) {
+        if !bindings.bindings.contains_key(&pose.placement) {
             let Some(source) = models.0.iter().position(|s| s.placement == pose.placement) else {
                 continue;
             };
@@ -564,7 +566,7 @@ fn publish(publication: ModelPosePublication<'_, '_>) {
                     &mut lighting,
                 );
             }
-            bindings.0.insert(
+            bindings.bindings.insert(
                 pose.placement,
                 Binding {
                     initial_position: placement.position,
@@ -578,7 +580,7 @@ fn publish(publication: ModelPosePublication<'_, '_>) {
                 },
             );
         }
-        let binding = bindings.0.get_mut(&pose.placement).unwrap();
+        let binding = bindings.bindings.get_mut(&pose.placement).unwrap();
         let rows = std::array::from_fn(|i| pose.delta[i / 4][i % 4]);
         let delta = super::game_affine_to_view(&rows).to_matrix();
         placement.position = std::array::from_fn(|r| {

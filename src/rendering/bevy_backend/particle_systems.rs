@@ -64,6 +64,40 @@ impl Default for ParticleSystems {
     }
 }
 impl ParticleSystems {
+    pub(crate) fn set_collision_refs_if_changed(
+        &mut self,
+        map: &std::sync::Arc<crate::gameplay::navigation::CollisionMap>,
+        owners: &std::sync::Arc<[bool]>,
+    ) {
+        let unchanged = self.collision.as_ref().is_some_and(|(current_map, current_owners)| {
+            std::sync::Arc::ptr_eq(current_map, map)
+                && std::sync::Arc::ptr_eq(current_owners, owners)
+        });
+        if !unchanged {
+            self.collision = Some((map.clone(), owners.clone()));
+        }
+    }
+
+    pub(crate) fn set_collision_if_changed(
+        &mut self,
+        collision: Option<(
+            std::sync::Arc<crate::gameplay::navigation::CollisionMap>,
+            std::sync::Arc<[bool]>,
+        )>,
+    ) {
+        let unchanged = match (&self.collision, &collision) {
+            (None, None) => true,
+            (Some((map, owners)), Some((next_map, next_owners))) => {
+                std::sync::Arc::ptr_eq(map, next_map)
+                    && std::sync::Arc::ptr_eq(owners, next_owners)
+            }
+            _ => false,
+        };
+        if !unchanged {
+            self.collision = collision;
+        }
+    }
+
     /// F8 borrows the actual slots; no simulation or diagnostic cache.
     pub(super) fn diagnostic_systems(&self) -> impl Iterator<Item=(usize, &ParticleSystem)> {
         self.slots.iter().enumerate().filter_map(|(slot, system)| system.as_ref().map(|system| (slot, system)))

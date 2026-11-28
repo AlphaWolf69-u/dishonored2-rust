@@ -1,5 +1,19 @@
 # Optimization opportunities
 
+### World-model transformed-bounds reuse (pending measurement)
+
+Prediction before implementation. `WorldModels::publish_poses` currently recomputes the same transformed model bounds that `shadow_bounds`, interaction queries, and projected-decal receiver publication request later in the frame. Caching the transformed bounds in each live model entry and invalidating it whenever the frame, scale, or descriptor changes should remove duplicate bound transforms. I expect a reduction in `world_models::publish_poses` and its dependent shadow/interaction preparation, with unchanged visibility, shadow, and decal inputs. The candidate must be compared with the same diagnostics-on moving all-ammo workload and retained only if the affected rows improve or remain within measurement noise with unchanged counts.
+
+Result. The paired control reached 55.9 FPS with `post_update_schedule` 13.899 ms and `shadow_tome_gather` 0.575 ms. The bounds-cache candidate reached 53.0 FPS with `post_update_schedule` 15.020 ms and `shadow_tome_gather` 0.583 ms, while visibility counts also moved. The candidate is rejected and its source changes were removed.
+
+### Avoid redundant initial model-bound transform (pending measurement)
+
+Prediction before implementation. `publish_poses` calls `initial_placed_model_query`, which transforms the static placement bounds and then immediately overwrites both `input.bounds` and `input.region` with the current runtime bounds. Constructing the already-required `ModelQueryInput` directly should remove that unused transform per admitted model without changing flags, range, area cutoff, or visibility output. I expect a reduction localized to `world_models::publish_poses`; full frame time may move only within noise.
+
+### World-FX owner pointer reuse (pending measurement)
+
+Prediction before implementation. `WorldParticleState::advance` clones the stable `WorldSounds` owner and dynamic-effect `Arc` every advancing frame even when both owners are unchanged. Pointer comparison before replacement should preserve the same owner lifetimes while avoiding repeated atomic reference-count traffic. I expect a small reduction in `particle_view::advance_view_effects` and `world_particle_state::advance`, with no change to FX notifications, sound ownership, or active-effect counts.
+
 ## Offscreen benchmark pipelining and D3D12 debug layer — 2026-11-23
 
 The offscreen benchmark host disabled Bevy's pipelined rendering, so main and
@@ -692,6 +706,93 @@ Findings of the module sweeps in `AGENTS.md` ("Performance work") that were
 not fixed while the module was open. Each entry: what, where, measured or
 estimated gain, what it must keep equal to the original, and why it waits.
 Remove an entry when it is implemented and measured.
+
+## FX source-readiness scan cache (candidate, 2026-11-28)
+
+`app::usable_effects::publish` currently reconstructs a local source-readiness
+memo on every frame, then walks each prepared source's effects and sound event
+names again. The current diagnostics-on moving trace attributes roughly
+4--6 ms/frame to this function, with larger worst-frame samples. A persistent
+cache keyed by source identity and the existing resource, material-binding,
+prewarm, image-count, and ready-audio state should remove those repeated scans
+after the source roster settles. Prediction before implementation: the exact
+`usable_effects::publish` timing should fall by 0.8--2.0 ms/frame and its
+worst samples should fall by at least 2 ms, with no change to active FX,
+sound admission, image residency, visible count, or resource retirement.
+The cache must be invalidated when the wanted-source revision changes or any
+readiness stamp changes. It must remain opt-in until a same-binary control and
+candidate pair confirms the affected-function gain and unchanged output.
+The switch is `DH2_OPT_FX_SOURCE_READY_PERSISTENT`; the existing
+`DH2_OPT_FX_SOURCE_READY_MEMO` remains a separate per-publication control.
+
+The first same-binary replay showed the expected local reduction in two
+captured `usable_effects::publish` frames (5.155 -> 4.777 ms and 2.838 ->
+2.438 ms), but it is not a valid retained result. The control and candidate
+ended with different visibility and diffuse capacities (4867/100172 and
+4388/4413 versus 4972/100172 and 4389/4416), so the switch remains opt-in and
+receives no whole-frame credit until a parity-valid replay is available.
+
+The preceding `DH2_OPT_FRAME_LIMIT_CACHE` pair was rejected. Its control
+measured 41.0 FPS with p50/p95/p99/max frame times of 22.659/43.100/59.276/
+85.213 ms, while the candidate measured 41.9 FPS and 22.015/42.543/57.661/
+91.387 ms. Visibility differed (4780 versus 4923) and diffuse capacity
+differed (4412 versus 4415), so the apparent gain is not attributable to the
+cache. The switch remains opt-in and the candidate receives no performance
+credit.
+
+## Animated world-bounds index (candidate, 2026-11-28)
+
+`equipment_attachment::Models::publish_animated_bounds` scans every live
+model and then filters to animated world models on every PostUpdate. The
+candidate retains the animated world-model IDs at admission and removes them
+at retirement, so bounds publication visits only applicable models.
+Prediction: the exact bounds-publication portion of
+`world_models::publish_render_poses` falls by 0.1--0.5 ms/frame on the loaded
+walk, with unchanged Aabb values, visibility, model count, and retirement.
+`DH2_OPT_ANIMATED_BOUNDS_INDEX` remains opt-in until its own control/candidate
+pair confirms the scoped timing and output counts.
+
+## Attachment render lookup index (candidate, 2026-11-28)
+
+Prediction before implementation. `equipment_attachment::Models::update`
+currently scans every arm render for each live attachment, comparing the
+parent entity and authored model name. `DH2_OPT_ATTACHMENT_RENDER_INDEX=1`
+builds one per-publication index and preserves the original first-match rule
+for duplicate keys. The exact attachment-update scope is predicted to fall by
+0.1--0.6 ms/frame on the full-loadout moving workload, with lower worst-frame
+samples when several live attachments are present. Arm identity, joint rows,
+visibility, bounds, shadow palettes, and retirement ownership must remain
+identical. The candidate remains opt-in until a same-binary control/candidate
+replay records exact scope timing, worst-frame timing, full-frame percentiles,
+and unchanged resource counts.
+
+## Dynamic FX snapshot membership index (candidate, 2026-11-28)
+
+Prediction before implementation. `world_particle_state::sync_dynamic`
+currently checks each retained dynamic owner against every entry in the new
+snapshot with a nested linear search. `DH2_OPT_FX_SNAPSHOT_INDEX=1` builds a
+borrowed `(owner, revision)` set once per changed snapshot and preserves the
+same removal order and exact matching keys. The exact `sync_dynamic` scope is
+predicted to fall by 0.05--0.35 ms on dynamic-effect frames and to reduce
+worst-frame spikes when several projectile, power, and world-FX owners are
+active. Dynamic effect creation, pose updates, retirement, sound ownership,
+and resource counts must remain unchanged. The candidate remains opt-in until
+its own same-binary control/candidate replay records exact scope and full-frame
+timings plus equal fidelity/resource counts.
+
+## Direct world-model query construction (candidate, 2026-11-28)
+
+Prediction before implementation. `world_models::publish_poses` computes a
+transformed bound inside `initial_placed_model_query`, then immediately
+overwrites both `ModelQueryInput::bounds` and `region` with the current runtime
+bound and range. `DH2_OPT_MODEL_QUERY_DIRECT=1` constructs the same flags and
+fills the current bound directly, leaving the existing range and area query
+unchanged. The exact `world_models::publish_poses` scope is predicted to fall
+by 0.1--0.8 ms/frame, with the largest reduction on frames admitting many
+visible models. Visibility, area cutoffs, light/shadow counts, and retirement
+state must match exactly. This candidate remains opt-in until its own same
+binary control/candidate replay reports the affected timing, worst-frame and
+full-frame percentiles, and equal fidelity/resource counts.
 
 Screen quad parameter staging, 2026-11-17:
 
@@ -4530,3 +4631,931 @@ when the existing settings generation was unchanged was expected to reduce the
 Validation. The all-owned diagnostics-on walking candidate measured 46.7 FPS
 and 2.039 ms audio-volume time, compared with the prior 50.7 FPS baseline and
 1.942 ms audio-volume time. The candidate was reverted.
+## Vegetation wind word-buffer retention (candidate, 2026-11-26)
+
+`update_vegetation_wind` rebuilt and freed a roughly 189k-instance word vector every advancing frame before upload. The candidate retains the vector and passes a borrowed slice to the existing `ShaderBuffer` serializer, preserving exact bytes and buffer size. Prediction: vegetation wind CPU allocation cost -20% to -50%, PostUpdate -0.2 to -0.5 ms, full moving FPS +1 to +4%. Verify with the all-ammo diagnostics-on moving benchmark and identical shader-buffer, visibility, diffuse-residency and shadow counts.
+## 2026-11-26 all-ammo moving benchmark candidate batch
+
+The diagnostics-on moving workload now cycles the complete authored loadout, including regular, tranquilizer, flashbang, incendiary, and burning-venom bolts plus regular and explosive bullets. The batched audio parameter storage, audio voice update batching, vegetation-word reuse, and shadow-query key reuse were measured together against the fresh all-ammo control. The candidate reached 57.8 FPS versus 52.6 FPS, with the same 12 equipment markers and stable 100172 visibility capacity and 4417 diffuse-resource capacity. The candidate's measured CPU rows were lower for `post_update_schedule` (13.555 ms versus 15.209 ms), `physics_frame` (2.854 ms versus 4.463 ms), `backend` (9.294 ms versus 9.546 ms), and `audio_volume_update` (2.106 ms versus 2.128 ms). The shadow gather row remained effectively unchanged at 0.587 ms versus 0.588 ms, so the shadow-key change is retained for allocation reduction but is not credited with a timing gain.
+
+A paired debug run of the timer and collision-reference batch kept the prior changes and all-ammo loadout in both arms. The control reached 55.3 FPS and the candidate reached 58.1 FPS. The candidate reduced `physics_frame` from 3.771 ms to 2.742 ms and `post_update_schedule` from 14.510 ms to 13.388 ms, with all 12 equipment markers present. The control and candidate were separate runs on the same route, so the FPS result is accepted as a positive paired signal while the next batch will use the same protocol.
+
+An audio frozen-state generation cache was tested after that batch and reverted. Its `audio_volume_update` row was 2.128 ms, above the retained candidate's 2.092 ms, so the extra generation bookkeeping did not pay for itself.
+
+## Blink aim query batch — prediction before implementation 2026-11-26
+
+The moving benchmark does exercise Blink. Its authored loadout cycle reaches
+`models/powers/blink/blink.inventoryitem`, and the `USE` hold keeps the normal
+aiming path active before the strike event. The current Blink path rebuilds the
+20 posture `ShapeInfo` values for every aim, and `blink_breakable` linearly
+rescans the retained native hit buffer to recover the same hit metadata that was
+already available at conversion time.
+
+Prediction. Reusing the immutable posture projection should remove the per-aim
+settings walk and allocation-free array construction. Carrying the hit's
+material and user-data fields through the typed Blink hit should remove the
+linear hit-buffer search while preserving the original body/key/material
+resolution. The affected `Runtime::aim` and `Blink::aim` code should show a
+small but repeatable reduction in the exact Blink aim interval and in
+`physics_frame` during the all-owned moving workload. No target, breakable
+admission, collision result, or FX publication may change. The batch is tested
+with independent runtime switches so control and candidate share one build.
+
+## Complete-loadout admission correction — prediction before implementation 2026-11-27
+
+The current benchmark admitted only the ten non-zero entries in the initial
+session inventory, while the validated all-ammo workload also admitted the
+authored spyglass and Blink records. Prediction: acquiring those two existing
+declarations through the normal inventory source owner only in benchmark mode
+will produce twelve markers and exercise Blink during the moving run without
+changing ordinary gameplay, resource ownership, or per-frame cost outside
+`DH2_BENCHMARK_WALK`. The longer
+45-second pair is expected to reach a stable measured interval after equipment
+shader/readiness settling; no FPS or subsystem result before that interval is
+valid. Each switch is now measured in its own arm against the all-off control,
+never combined with another candidate. `BENCHMARK_SLOW_FRAME` remains the
+primary target, while the per-call Blink rows are only attribution for frames
+that reach the Blink entry.
+
+## Inventory admission boundary probe — prediction before implementation 2026-11-27
+
+Prediction: logging `prepare_level` entry and its inventory decision will show
+whether the worker receives the same `needs_initial_inventory` request that
+the loading-screen owner reports. The one-time diagnostic should not affect
+frame timing. If the worker receives the request, its output must identify why
+the authored spyglass and Blink declarations are absent. If it does not, the
+repair belongs at the loading-to-worker handoff rather than in the benchmark's
+per-frame equipment cycle.
+## Debug-only one-switch optimization sweep — predictions before implementation 2026-11-27
+
+This batch is prepared for the corrected diagnostics-on moving workload. Every
+candidate keeps its existing output-preserving fallback and is tested alone
+against one all-off control from the same debug executable.
+
+1. `DH2_OPT_VISIBILITY_TEXTURE_FAST_PATH` should reduce
+   `PreparedTextureDemands::submit_with_scratch` CPU time by removing repeated
+   bounds and error checks on clean tables. Disabling it must preserve demand
+   counts and diffuse residency.
+2. `DH2_OPT_VISIBILITY_BOOL_WORDS` should reduce the two visible-model boolean
+   reductions in `stream_visible_models`. The affected count rows should fall
+   without changing visible-model totals.
+3. `DH2_OPT_WORLD_MODEL_BOUNDS_INDEX` should reduce
+   `world_models::entity_bounds_from_parts` by replacing repeated name scans
+   with the prepared index. Bounds and Heart interaction output must match.
+4. `DH2_OPT_FX_RESERVATION_BUCKETS` should reduce
+   `usable_effects::publish` reservation readiness work when no source changes.
+   Reservation admission and effect ordering must remain identical.
+5. `DH2_OPT_FX_ACTIVE_SLOT_CACHE` should reduce
+   `world_particle_state::advance` sorting when FX handles are unchanged. FX
+   update order and active-instance counts must remain identical.
+6. `DH2_OPT_ANIMATED_RENDER_ROWS` should reduce
+   `equipment_attachment::Models::update` allocations by reusing transformed
+   joint rows. Published joint count and skin output must match.
+7. `DH2_OPT_PROJECTILE_MEMBERSHIP` should reduce projectile delivery scans by
+   using the per-frame membership set. Projectile order, retirement, and hit
+   results must remain identical.
+8. `DH2_OPT_SHADOW_GATHER_CACHE` should reduce repeated caster gather setup
+   when camera and source revisions are unchanged. Shadow caster and mask
+   counts must remain identical.
+9. `DH2_OPT_AUDIO_PARAMETER_CACHE` should reduce parameter-only voice work in
+   `Playing::update` when mixer and object inputs are unchanged. Volume,
+   routing, pitch, and voice lifetime output must remain identical.
+10. `DH2_OPT_WORLD_TRANSFORM_SKIP` should reduce rigid transform writes when an
+    authored frame is unchanged. The transform and visibility output must remain
+    identical.
+11. `DH2_OPT_FX_TIMER_SCRATCH` should reduce recurring allocation churn in
+    `WorldParticleState::advance` when action timers are present. Timer order,
+    graph admission, and retirement output must remain identical.
+
+The previous moving-run artifacts are not accepted for this sweep. They had
+only ten equipment markers and no validated complete-loadout summary, while
+the script also contained six dead switch labels. Those runs can describe
+history, but they cannot decide a current optimization. The corrected run
+requires at least the twelve entries present in the all-ammo evidence,
+1920x1080 input, a frame summary, and no `BENCHMARK INVALID` marker.
+
+Measurement prediction. Adding a maximum duration to each system and schedule
+row should expose the same worst-frame spikes as `BENCHMARK_SLOW_FRAME`, while
+the existing mean remains unchanged. It must add no gameplay work when the
+system timeline is disabled.
+
+## Static voice-route reuse — prediction before measurement 2026-11-27
+
+`Playing::update` currently allocates a new `Arc<Vec<VoiceRoute>>` for every
+voice on every frame, even when the voice has no propagated auxiliary sends and
+its mixer/object parameters are unchanged. The route values then depend only
+on the immutable sound properties and those parameter inputs. A dedicated
+`DH2_OPT_AUDIO_ROUTE_REUSE` arm will retain the existing route owner and reuse
+it only for that exact plain-send, unchanged-parameter case. Dynamic
+propagated sends and changed parameters keep the existing rebuild path.
+
+Prediction: the affected `audio_volume_update` and route-preparation portion
+of `Playing::update` should lose its per-frame Arc/vector allocation and show a
+small CPU reduction without changing voice routing, auxiliary output, or
+retirement. The arm must be measured alone against the all-off control with
+the complete 12-entry loadout and the exact route/output counters unchanged.
+
+## Keep post-start readiness stalls in the measured workload — harness correction 2026-11-27
+
+Prediction before implementation. `benchmark_frames` reset its elapsed time
+whenever a later weapon/effect admission temporarily made a render owner
+unready. The all-loadout walk therefore never reached its summary and could
+stop after only part of the equipment cycle. The initial readiness gate should
+remain strict, while readiness transitions after measurement begins must count
+as real frame stalls. This changes benchmark validity only and should produce a
+complete 12-marker summary without changing gameplay or renderer output.
+## 2026-11-27 benchmark harness correction
+
+Prediction before change: removing `DH2_DEBUG_RUNTIME_LIFECYCLE=music` from the
+moving sweep will let the normal benchmark owner run through its configured
+warmup and measurement windows. The affected path is benchmark session control,
+not a renderer or gameplay system. The expected result is a valid `BENCHMARK
+frames=` summary with all twelve admitted loadout entries, without changing
+frame cost or rendered output.
+
+The music lifecycle diagnostic is a separate executable mode. It requests its
+own timed exit, so combining it with the moving benchmark invalidates the
+workload before the frame summary. Audio stays enabled through the normal level
+load and gameplay systems in the sweep.
+
+Prediction before shortening the validated sweep. The complete twelve-entry
+equipment cycle already appeared in the valid 142-second measured window.
+Reducing the total wall-clock window to 45 seconds should still emit all twelve
+equipment markers while removing idle repeat cycles from every one-switch arm.
+The frame and subsystem statistics should remain valid because the existing
+eight-second warmup and per-frame measurement logic are unchanged.
+
+## 2026-11-27 one-switch debug sweep results
+
+The corrected diagnostics-on moving workload used the same rebuilt debug
+executable for every arm. Each arm enabled exactly one switch, admitted all
+twelve equipment entries, walked the two saved waypoints, and emitted a valid
+frame summary. The all-off control measured 41.7 FPS, 22.29 ms p50, and
+18.776 ms `post_update_schedule`.
+
+Accepted for the next production-default integration pass, pending the paired
+control after integration:
+
+- `DH2_OPT_AUDIO_PARAMETER_CACHE` reduced the exact
+  `audio::update_playing_volume` system from 1.658 ms to 1.287 ms across the
+  system-timeline receipts. The frame phase fell from 2.523 ms to 1.825 ms,
+  FPS was 42.5, and visible/diffuse counts stayed within the control run.
+- `DH2_OPT_AUDIO_ROUTE_REUSE` reduced the same exact audio system to 1.319 ms
+  and the phase to 1.963 ms, with 42.2 FPS and unchanged residency counts.
+- `DH2_OPT_PROJECTILE_MEMBERSHIP` reduced `physics_frame` from 3.464 ms to
+  3.140 ms and reached 42.5 FPS. The camera, visible count, diffuse residency,
+  and equipment markers remained valid.
+- `DH2_OPT_BLINK_SHAPE_CACHE` reduced the measured Blink aim interval from
+  0.129976 ms to 0.120246 ms, with identical call/sweep counts and 42.3 FPS.
+
+Rejected or held for direct instrumentation:
+
+- `DH2_OPT_FX_RESERVATION_BUCKETS` and `DH2_OPT_WORLD_TRANSFORM_SKIP` changed
+  the published camera/residency state and collapsed visible models to 405 and
+  354 respectively. Their higher FPS is invalid output and their worst frames
+  reached 949.962 ms and 70.529 ms schedule maxima.
+- Blink hit metadata and hit-buffer reservation arms changed the Blink camera
+  path and call counts, so their lower timing cannot be called fidelity-safe
+  without matching original hit results.
+- World-model bounds, animated-row, visibility, shadow, FX-slot, timer,
+  breakable-reservation, and query-output arms did not produce a measured
+  affected-function gain large enough to justify retention. Their full-frame
+  differences are within workload noise or their changed residency counters
+  require a narrower fidelity check.
+
+## 2026-11-27 next debug batch predictions
+
+Each item below is a separate switch arm in the next debug build. The all-off
+control remains the reference for every arm.
+
+- `DH2_OPT_FX_PRESENT_BORROW` should remove owner-string clones while testing
+  active FX membership. Prediction: lower `usable_effects::publish` CPU and
+  identical active-owner output.
+- `DH2_OPT_FX_PLACEMENT_INDEX` should replace the repeated entity-placement
+  scan with one temporary key index. Prediction: lower `usable_effects::publish`
+  when moving FX owners, with identical transforms and target identities.
+- `DH2_OPT_FX_RESERVE_SCRATCH` should reserve wanted and active-entry vectors
+  from known owner counts. Prediction: fewer allocator calls in
+  `usable_effects::publish`, with no change to publication contents.
+- `DH2_OPT_MODEL_BOUND_RESERVE` should reserve bound-propagation scratch from
+  the authored binding count. Prediction: lower model-pose publication
+  allocation time without changing propagated child deltas.
+- `DH2_OPT_MODEL_SOURCE_INDEX` should cache placement-to-model-source lookup
+  after the first pose. Prediction: lower first-bind lookup cost and identical
+  source selection.
+- `DH2_OPT_SHADOW_CASTER_RESERVE` should reserve the model caster roster from
+  the source count. Prediction: lower shadow collection allocation cost with
+  identical caster counts.
+- `DH2_OPT_SHADOW_INSTANCE_RESERVE` should reserve per-caster surface-instance
+  lists from authored surface counts. Prediction: lower shadow collection
+  allocation cost with identical shadow draws.
+- `DH2_OPT_SHADOW_SURFACE_RESERVE` should reserve the reusable surface scratch
+  from the largest source. Prediction: lower shadow surface preparation cost
+  with identical surface flags.
+- `DH2_OPT_VISIBILITY_DIAGNOSTIC_RESERVE` should reserve query diagnostics,
+  query errors, and the fixed accepted sample. Prediction: lower visibility
+  mapping allocation cost without changing visible membership.
+- `DH2_OPT_AUDIO_ROUTE_PARAMETER_KEY` should compare static route inputs against
+  the existing parameter snapshot without allocating a temporary route key.
+  Prediction: lower `audio::update_playing_volume` while preserving route
+  output and propagated-send behavior.
+
+## 2026-11-27 follow-up leads from the measured hot path
+
+The next candidates are held until the ten-switch batch above has been
+measured. The largest stable row remains `usable_effects::publish`, so its
+immutable-entry cloning and repeated source-readiness inspection are the first
+follow-up targets. The prediction is that retaining unchanged `DynamicEffect`
+entries in place and memoizing readiness by immutable source lease will reduce
+that row substantially while preserving the same owner/revision ordering and
+resource leases. Physics `continue_physics_frame` and visibility mapping remain
+the next worst-frame targets after that check.
+
+The next source-readiness/key batch adds two separate switches. `DH2_OPT_FX_SOURCE_READY_MEMO`
+memoizes the pure readiness result by immutable source lease for one publication,
+which should reduce repeated audio/material/event walks without changing leases.
+`DH2_OPT_FX_OWNER_KEY_CACHE` reuses formatted owner names within the same
+publication, which should reduce formatting and temporary strings while keeping
+the exact owner text and revision matching.
+
+Physics follow-up predictions from the read-only audit are recorded for the
+next batch. A per-frame cache for the four entity-clock deltas should reduce
+`physics_frame` pre-phase lookup cost with unchanged instigator deltas. Carrying
+the `step_body_policy` result from `Phase::Profiles` into `Phase::Scale` should
+remove repeated world-lock and policy work per body without changing velocity
+scaling or wake flags. Retaining the rigid motion-notification scratch vectors
+should reduce allocator churn in pre, scheduled-post, and post-publication
+paths while preserving notification generation order. Each will be a separate
+switch arm with body, contact, pose, and worst-frame checks.
+
+`DH2_OPT_PHYSICS_ENTITY_DELTAS` is the first implementation of that audit
+batch. It resolves the authored four entity-clock groups once per accepted
+physics frame and reuses those values for rigid and throwable instigator
+deltas. Prediction: a small reduction in `physics_frame` pre-phase CPU with
+identical timespace errors, instigator deltas, contacts, wind, and body counts.
+
+`DH2_OPT_PHYSICS_STEP_POLICY_CACHE` carries the exact `step_body_policy` result
+from the profile phase into scale processing. Prediction: fewer world-lock
+lookups and lower physics worst-frame time when many bodies are active, with
+unchanged selected space, velocity factors, wake flags, and active-body list.
+
+`DH2_OPT_PHYSICS_PRE_NOTIFICATION_SCRATCH` retains the pre-physics motion
+notification vector after it has been drained. Prediction: lower allocator
+activity in the pre-physics portion of `physics_frame`, with identical
+notification handles, generations, and clear-request order.
+
+`DH2_OPT_PHYSICS_DERIVED_SPACE_CACHE` caches the selected original motion
+space for each properties ID within the accepted frame. Prediction: lower
+`physics_frame` scale work on repeated motion properties, with identical
+selected spaces, factors, scaled velocities, and wake behavior.
+
+`DH2_OPT_PHYSICS_SCALE_BATCH` prepares the selected motion space, velocity
+factor, wake policy, and component handle for every active body under one
+physics-world read lock before `Phase::Scale`. Prediction: lower the
+`physics_scene::simulation::update` span and its worst frames by removing one
+read-lock acquisition and repeated motion-space lookups per body, with
+identical body order, scaled velocities, wake flags, and activation callbacks.
+
+`DH2_OPT_PHYSICS_CAPTURE_FACTOR_CACHE` caches the selected timespace factor
+while the accepted frame captures body velocities. Prediction: lower the
+`Phase::Capture` portion of `physics_frame` when many bodies share motion
+properties, with identical captured linear/angular velocities, inverse-factor
+conversion, and body counts. The cache is discarded with the accepted frame,
+so it cannot cross a timespace update or resource-lifetime boundary.
+
+`DH2_OPT_PHYSICS_CAPTURE_BATCH` gathers the accepted bodies and their capture
+values under one physics-world read lock, then publishes the same velocity
+records in body order after releasing that lock. Prediction: lower the
+`Phase::Capture` worst-frame cost by removing one lock acquisition per active
+body, with identical body order, factors, linear/angular values, and capture
+notifications. The existing per-body path remains the switch-off fallback.
+
+`DH2_OPT_FX_ADDITIONS_RESERVE` reserves the missing-entry vector from the
+current wanted/active counts. Prediction: lower allocator churn when a moving
+owner first publishes, with identical owner ordering and lifetime leases.
+
+`DH2_OPT_FX_IN_PLACE_REFRESH` refreshes a unique, unchanged DynamicEffects
+snapshot in place when only transform data changed. Prediction: a large
+reduction in `usable_effects::publish` CPU time and worst-frame allocation
+spikes, with identical owner, revision, source, and retirement behavior. The
+existing rebuild path remains the fallback whenever the snapshot is shared or
+the admitted set changes.
+
+`DH2_OPT_FX_ACTIVE_INDEX` builds one owner/revision index for the in-place
+refresh guard instead of rescanning every active entry for every wanted owner
+and then rescanning every wanted owner for every active entry. Prediction:
+lower the unchanged-set validation portion of `usable_effects::publish`, with
+identical owner order, revisions, source leases, and refreshed transforms.
+
+`DH2_OPT_FX_PLACEMENT_INDEX_PERSISTENT` retains the entity-placement key index
+on the level-scoped FX owner and rebuilds it only when the owner or transform
+revision changes. Prediction: lower placement refresh allocation and formatting
+cost across moving frames, with identical target frames, tags, and attachment
+state. The index stores only owner identities, so it does not extend source or
+render-resource lifetimes.
+
+`DH2_OPT_FX_SNAPSHOT_REVISION` lets the world-effect consumer retain only the
+publication token instead of keeping an Arc snapshot alive between frames.
+Prediction: no output change and lower retained allocation pressure, while
+also making the guarded in-place refresh path available when both switches
+are enabled by the same candidate arm.
+
+`DH2_OPT_FX_OWNER_KEY_PERSISTENT` retains the owner-to-string key cache on the
+level-scoped owner and clears it only when the owner revision changes.
+Prediction: fewer per-frame hash-map allocations and owner clones inside
+`usable_effects::publish`, with byte-identical owner keys and matching
+publication order.
+
+`DH2_OPT_VISIBILITY_QUERY_SCRATCH` retains Tome diagnostics, job-error, and
+accepted-sample vectors in the scene-owned visibility scratch. Prediction:
+lower `visibility_queries::stream_visible_models` allocator time and worst
+frame spikes, with identical query diagnostics, accepted samples, and visible
+instance membership.
+
+## 2026-11-27 one-switch debug sweep results
+
+Control used the diagnostics-on moving EotW route with all 12 owned weapon and
+power entries. It measured 41.4 FPS, p50 20.65 ms, p95 44.38 ms, p99 63.23
+ms, max 99.71 ms, visible 4876, and equipment 12. Every arm below was run in
+the same debug binary with only its named switch enabled. The report includes
+the exact system timing as `per-frame/max/total` milliseconds.
+
+Accepted for the next combined debug check:
+
+- `DH2_OPT_WORLD_MODEL_BOUNDS_INDEX` predicted fewer case-insensitive model
+  placement scans. It measured physics 2.743/6.517/3.047 ms versus
+  8.408/24.070/8.408 ms control, 42.7 FPS, p50 21.10 ms, p95 41.91 ms,
+  p99 63.76 ms, max 82.78 ms, visible 4904, and equipment 12.
+
+`DH2_OPT_FX_RESERVATION_BUCKETS` is held despite its isolated 48.9 FPS row.
+The paired repeat produced a valid 40.8 FPS control but a candidate route with
+410 visible models and zero visible lights. Its moving-workload fidelity is
+therefore unresolved and it remains opt-in.
+
+The following arms were rejected or held because their affected timing did not
+improve the control together with the full workload, or because their visible
+roster fell below the control fidelity gate. This includes the new FX source
+memo, snapshot-revision, in-place-refresh, visibility-scratch, and physics
+cache candidates. The source remains switch-controlled for the next batch
+rather than silently enabling an unproven result.
+
+The accepted bounds path and the previously accepted audio and Blink shape
+paths now default to enabled when their environment
+switch is absent. The benchmark still sets every switch explicitly to `0` or
+one selected `1`, preserving one-change-at-a-time control runs.
+
+The held Blink hit-metadata and reserve candidates explicitly default to off.
+Their combined implicit-default run changed the view to 359 visible models and
+zero visible lights, so it is invalid regardless of its frame rate.
+
+## 2026-11-28 instrumented one-switch follow-up
+
+The previous ten-arm run was repeated with the `system_timeline` debug feature,
+which is required for per-system timings. Each candidate had a fresh all-off
+control and the full diagnostics-on moving EotW route with all 12 owned
+equipment entries. The report aggregates every 300-frame timeline window over
+the measured route and checks visible models, diffuse capacity/residency, lights,
+and equipment before accepting a result.
+
+`DH2_OPT_FX_OWNER_KEY_CACHE` remains an opt-in candidate. Its valid pair
+was 41.9 to 42.4 FPS, p50 22.040 to 21.832 ms, p95 41.923 to 41.716 ms,
+p99 61.556 to 58.839 ms, and max 92.163 to 88.306 ms. The aggregated
+`usable_effects::publish` timing fell by 0.256 ms per frame. Visibility changed
+from 4874 to 4856, diffuse residency stayed 4388/4415, lights stayed 610, and
+all 12 equipment entries remained present. The explicit environment value `0`
+still selects the original path for paired controls. The accepted-baseline
+recheck did not preserve worst-frame time consistently, so it is not enabled
+by default.
+
+The physics scale batch, capture batch, capture-factor cache, visibility scratch,
+audio route key, FX source memo, FX active index, persistent placement index,
+in-place refresh, and reservation buckets were not retained. The measured
+affected rows were noisy or regressed, and the reservation, source, active-index,
+placement, and in-place arms also changed visible or diffuse fidelity in at
+least one valid-looking run. Their switches remain available for later isolated
+workloads rather than being enabled in normal execution.
+
+The second instrumented ten-switch batch retained no additional default path.
+`DH2_OPT_VISIBILITY_DIAGNOSTIC_RESERVE` had an initial valid pair at 41.8 to 42.7 FPS,
+p50 22.109 to 21.671 ms, p95 43.024 to 41.299 ms, p99 59.778 to 58.572 ms,
+and max 84.240 to 84.814 ms. The visibility roster stayed 4881, diffuse
+residency stayed 4388/4415, lights stayed 610, and the aggregated
+`visibility_queries::stream_visible_models` row fell by 0.014 ms per frame.
+The follow-up with the accepted baseline held constant raised the affected
+visibility row by 0.021 ms per frame and regressed the worst frame, so it
+remains opt-in through its explicit environment switch.
+
+`FX_RESERVE_SCRATCH` had no full-workload gain and a larger worst frame.
+`FX_ADDITIONS_RESERVE` slightly regressed p50 and FPS. The snapshot, persistent
+owner-key, model-bound, shadow-caster, shadow-instance, and model-source arms
+changed diffuse capacity or visible membership. The shadow-surface arm had an
+incomplete control roster. None of those switches is enabled by default.
+
+The next ten-switch batch keeps the same one-switch protocol. The predictions
+are lower allocation or lookup cost with unchanged publication, model, shadow,
+and visibility output. `FX_RESERVE_SCRATCH` and `FX_ADDITIONS_RESERVE` target
+publication vector growth. `FX_SNAPSHOT_REVISION` and
+`FX_OWNER_KEY_PERSISTENT` target snapshot and level-scoped key retention.
+`MODEL_BOUND_RESERVE` and `MODEL_SOURCE_INDEX` target model-pose scratch and
+source lookup. `SHADOW_CASTER_RESERVE`, `SHADOW_INSTANCE_RESERVE`, and
+`SHADOW_SURFACE_RESERVE` target shadow scratch growth. The final arm,
+`VISIBILITY_DIAGNOSTIC_RESERVE`, targets query-diagnostic allocation. Each
+candidate will be measured against a fresh all-off control with the same full
+loadout and the aggregated system timeline.
+
+The third batch adds `DH2_OPT_FRAME_LIMIT_CACHE`. It caches the frame-limiter
+policy against the console generation, so cvar changes invalidate it while
+steady walking avoids a console read lock and repeated cvar lookup. Prediction:
+lower `display_settings::limit_frame_rate` directly, with identical spin policy,
+time-scaler target, and frame pacing. It is measured with nine other candidates,
+each against the accepted baseline and with one candidate switch enabled.
+
+## 2026-11-28 batch-next6 predictions
+
+This batch is debug-only and uses one executable with ten independent switches.
+Every arm has a separate disabled control and enabled candidate replay. The
+prediction for each individual change is recorded before validation.
+
+1. `DH2_OPT_VISIBILITY_TEXTURE_FAST_PATH` should reduce the texture-demand
+   fold's repeated image-slot checks. Prediction: lower
+   `visibility_instances::texture_demands` by 0.05--0.30 ms per frame and
+   reduce its worst sample, with identical demanded handles and residency.
+2. `DH2_OPT_VISIBILITY_BOOL_WORDS` should replace per-instance boolean scans
+   with the retained word representation. Prediction: lower
+   `visibility_queries::stream_visible_models` by 0.05--0.40 ms per frame and
+   lower worst-frame visibility work, with identical visible membership.
+3. `DH2_OPT_ANIMATED_RENDER_ROWS` should reuse transformed animated rows during
+   attachment publication. Prediction: lower `equipment_attachment::Models::update`
+   by 0.10--0.60 ms per frame and preserve arm identity, joints, bounds, and
+   shadow counts.
+4. `DH2_OPT_PROJECTILE_MEMBERSHIP` should replace projectile delivery scans
+   with the maintained membership set. Prediction: lower projectile work inside
+   `physics_frame` by 0.05--0.40 ms per frame and preserve every projectile,
+   hit, retirement, and resource count.
+5. `DH2_OPT_WORLD_TRANSFORM_SKIP` should skip unchanged authored rigid-transform
+   writes. Prediction: lower attachment/world-transform work by 0.05--0.30 ms
+   per frame with identical published poses and collision state.
+6. `DH2_OPT_FX_TIMER_SCRATCH` should retain the world-FX timer scratch vector.
+   Prediction: lower `particle_view::advance_view_effects` allocation cost by
+   0.05--0.25 ms per frame and preserve effect timing and retirement.
+7. `DH2_OPT_PHYSICS_ENTITY_DELTAS` should reuse the existing entity-delta
+   result instead of recomputing unchanged instigator deltas. Prediction:
+   lower `physics_scene::simulation::update` by 0.05--0.35 ms per frame with
+   identical notifications and body state.
+8. `DH2_OPT_PHYSICS_STEP_POLICY_CACHE` should retain unchanged step-policy
+   factors between physics frames. Prediction: lower the Scale phase by
+   0.05--0.30 ms per frame while preserving exact activation and solver factors.
+9. `DH2_OPT_PHYSICS_PRE_NOTIFICATION_SCRATCH` should reuse the pre-physics
+   motion-notification vector. Prediction: lower physics allocation spikes by
+   0.05--0.25 ms per frame and reduce worst physics frames without changing
+   notification order.
+10. `DH2_OPT_PHYSICS_DERIVED_SPACE_CACHE` should reuse the selected derived
+    motion space while its source revision is unchanged. Prediction: lower
+    physics capture/scale work by 0.05--0.35 ms per frame with identical body
+    transforms and resource lifetime transitions.
+
+The batch is invalid if equipment markers, visible capacity, diffuse capacity
+or residency, light totals, shadow counts, projectile counts, or authored
+resource retirement differ outside the workload gate. A candidate is retained
+only when its exact affected system timing, p50/p95/p99/max frame timings, and
+full workload all improve or remain equal. No release build is permitted
+before the diagnostics-on debug workload reaches 60 FPS.
+
+## 2026-11-28 physics hot-path audit follow-up
+
+The next physics candidates are independent of the ten switches above and are
+recorded before implementation. They remain opt-in until a diagnostics-on
+moving replay measures the named rows and checks contact, wind, water, and
+notification parity.
+
+1. `DH2_OPT_PHYSICS_WIND_WORLD_BATCH` should resolve the selected wind payload
+   for each registered body first, then borrow the physics world's bodies,
+   motions, and shapes under one read lock for the whole wind phase. The
+   current `physics_scene::wind_bodies::advance_rigid_wind` path acquires a
+   world read lock once per active wind body before calling
+   `aerodynamics::wind_velocity_change`. Prediction: reduce the wind portion
+   of `physics_frame` by 0.10--0.60 ms per frame and reduce p95/p99 lock
+   contention when multiple trigger-driven bodies are registered. The batch
+   must preserve registration order, first-started trigger selection, static
+   and keyframed exclusion, shape-property absence as a no-force result,
+   exact `wind_velocity_change` inputs, and queued velocity order. No wind
+   manager, trigger, shape, or body lease may outlive the accepted frame.
+
+2. `DH2_OPT_PHYSICS_IMPACT_WORLD_BATCH` should snapshot both sides of each
+   solved contact while one physics-world read lock is held, then run the
+   existing damage/event publication against those immutable records. The
+   current `physics_scene::simulation::Phase::ContactImpulses` calls
+   `deliver_solved_rigid_impact` once per side, and each call reacquires the
+   same world read lock and repeats body/user-data/motion lookup. Prediction:
+   lower `physics_frame` contact-impulse cost by 0.15--0.80 ms per frame on
+   contact-heavy worst frames, with the largest gain proportional to started
+   manifold count. The candidate must preserve side order, stage resets,
+   nearest-point averaging, damage target history, event ordering, generation
+   validation, and early exits for non-rigid/non-damaging bodies. Snapshots
+   are frame-local and must not retain world bodies, motions, materials, or
+   collision resources after contact delivery.
+
+3. `DH2_OPT_PHYSICS_POST_NOTIFICATION_SCRATCH` should transfer the existing
+   motion-notification scratch capacity into the scheduled and ordinary post
+   `RigidPostHost` paths instead of constructing fresh `Vec::new()` values at
+   `publish_scheduled_rigid_frames` and `advance_rigid_actors`. Prediction:
+   remove post-publication allocator spikes and lower
+   `physics_scene::rigid_actor::advance_rigid_actors` by 0.03--0.20 ms per
+   frame, with the larger effect when queued motion requests are active. The
+   scratch must be drained before reuse, retain `(ComponentHandle,generation)`
+   ordering, reject stale generations exactly as the pre path does, and clear
+   requests only after notification dispatch. It must not pin any component or
+   world resource between accepted frames.
+
+## 2026-11-28 additional physics candidates
+
+The following five candidates are independent of the wind, impact, and post
+notification proposals above. Each requires its own switch and a disabled
+control replay before it can be retained.
+
+4. `DH2_OPT_PHYSICS_ACTIVATION_BATCH` should coalesce contiguous body
+   activation commands with the same active flag before calling
+   `PublicationEvents::activation_with_timespaces`. The target is
+   `physics_scene::simulation::drain_activation_commands`, which currently
+   invokes the publication path with a one-element slice for every command.
+   Prediction: reduce the `physics_frame` Notifications phase by 0.05--0.35
+   ms during activation bursts and reduce callback dispatch overhead. The
+   candidate must preserve FIFO order, contiguous active/inactive boundaries,
+   timespace references, failed-command cursor retention, and the final
+   command-queue clear. The temporary ID slice is frame-local and cannot retain
+   body or motion resources after dispatch.
+
+This remains a pending prediction. It is not implemented because grouped
+publication can partially mutate subscribers before returning an error, so a
+single group cursor cannot preserve the existing per-command retry semantics.
+The source and benchmark switch remain unchanged until a resumable grouped
+event API can report the exact command offset safely.
+
+5. `DH2_OPT_PHYSICS_CONTACT_CLASS_PREFILTER` should avoid entering
+   `capture_throwable_contact` for contact sides whose body is known not to be
+   a throwable, using a frame-local body-class membership snapshot. The target
+   is `physics_scene::simulation::Phase::ContactCallbacks` together with
+   `Contacts::dispatch_prepared`, where the callback currently decodes the
+   body user data and checks the throwable class on every side. Prediction:
+   reduce `physics_frame` contact-callback CPU by 0.05--0.30 ms on scenes with
+   many ordinary rigid contacts. The snapshot must include active and retired
+   callback bodies, invalidate on body retirement or generation change, and
+   preserve callback side order, event-kind handling, stream flags, contact
+   rows, and generation errors. It stores only numeric body/class membership
+   for the accepted frame and cannot extend component or shape lifetimes.
+
+6. `DH2_OPT_PHYSICS_TRIGGER_EVENT_BATCH` should resolve trigger subscribers
+   once per accepted trigger event batch before dispatching transitions. The
+   target is `physics_scene::simulation::drain_trigger_events` and
+   `Contacts::dispatch_trigger_events`, whose subscriber closure repeatedly
+   walks the trigger component and actor-body tables while the world is write
+   locked. Prediction: reduce trigger-event handling by 0.05--0.40 ms on
+   contact-heavy frames, especially when multiple transitions share a trigger
+   owner. The batch must preserve trigger queue order, enter/exit transition
+   order, owner generation checks, geometry updates, and event payloads. Any
+   cached subscriber body IDs are accepted-frame values only and must be
+   discarded before trigger/component retirement.
+
+7. `DH2_OPT_PHYSICS_WATER_BODY_SNAPSHOT` should snapshot the eligible water
+   simulation bodies, motions, shapes, and material IDs under one world read
+   lock before evaluating water forces. The target is
+   `physics_scene::water_simulation::advance_rigid_water`, which currently
+   keeps the world lock while walking contacts and repeatedly resolves pool,
+   shape-property, and mass data. Prediction: reduce the Water phase by
+   0.10--0.70 ms on frames with several submerged bodies, while preserving
+     query-ring indices, jitter seeds, force thresholds, splash ownership,
+   water-impact material leases, and queued velocity order. Snapshots must be
+   dropped after the accepted frame and cannot keep body, motion, shape, or
+   material resources live.
+
+8. `DH2_OPT_PHYSICS_CONTACT_IMPULSE_SCRATCH` targets the nearest-contact
+   packet in `deliver_solved_rigid_impact`. Its enabled path reuses the fixed
+   stack packet and performs the bounded four-point manifold walk without the
+   iterator/filter closures used by the switch-off path. Prediction: reduce
+   contact-impulse worst-frame CPU by 0.03--0.20 ms without changing the
+   selected contact point, normal, damage amount, event order, or target
+   history. Scratch is cleared after each manifold and cannot retain entity,
+   material, or collision leases. It remains unvalidated until a paired debug
+   replay measures the exact contact-impulse row and full workload.
+
+## 2026-11-28 FX hot-path follow-up audit
+
+These are source-grounded candidates beyond the current `FX_ACTIVE_INDEX`,
+placement-index, source-readiness, and in-place-refresh switches. They are
+predictions only and were not built or replayed in this audit.
+
+1. `DH2_OPT_FX_RESERVATION_COUNTS` targets `usable_effects::publish` in the
+   reservation branch around the `DH2_OPT_FX_RESERVATION_BUCKETS` path. The
+   current bucket path allocates one `Vec<&Arc<Sources>>` per reservation group,
+   then rescans those vectors to count and call `source_prepared`. A per-group
+   `(count, all_ready)` accumulator can replace those vectors. To
+   preserve the current short-circuit behavior, count the ready sources first and
+   fold `source_prepared` only for groups whose count matches
+   `reservations[group].len()`. The guard must mark overflow as not-ready and
+   require exact count equality, preserving missing/extra dependency rejection.
+   Prediction: 0.02--0.20 ms lower in `usable_effects::publish` on
+   reservation-heavy frames and fewer short-lived vectors, with identical
+   `reservations_ready`, source leases, and retirement behavior. The ordinary reservation path remains unchanged.
+
+2. `DH2_OPT_FX_UNIQUE_REBUILD` targets the ordinary rebuild section of
+   `usable_effects::publish` where `active.0.iter().filter(...).cloned()` builds
+   a retained vector before additions. When `Arc::get_mut(&mut active.0)` is
+   available, retain the same `(owner, revision)` entries in place and append
+   only newly admitted entries. Keep the existing clone/rebuild fallback when
+   the snapshot is shared or when an owner/revision/source set changes. The
+   in-place path must preserve active order, source and retirement `Arc` leases,
+   stopped-tail visibility, and the existing additions order. Prediction:
+   0.20--1.20 ms lower on start/stop/readiness revision spikes, with little
+   change to steady transform-only frames and no change to published effect
+   membership or resource lifetimes.
+
+3. `DH2_OPT_FX_PENDING_PATH_SET` targets
+   `UsableEffects::cancel_unwanted_acquisitions`. The current
+   `loading.extract_if` predicate calls `wanted.values().any(...)` once per
+   loading path. A temporary `HashSet<&str>` of wanted paths changes this to
+   one wanted-path pass plus O(1) membership checks. It must be built only when
+   cancellation is requested and dropped before the next acquisition poll.
+   Prediction: 0.05--0.50 ms lower during acquisition cancellation spikes when
+   many actors share pending paths, no steady-frame cost, and identical
+   cancellation, `retiring` ownership, and source-release timing.
+
+4. `DH2_OPT_FX_FAILED_ACTIVE_INDEX` targets the prewarm-failure cleanup in
+   `usable_effects::publish`, where each wanted owner scans `active.0` for its
+   `(owner, revision)`. Build one temporary active-key set before filtering
+   failed wanted entries. It is valid only for this failure branch and must
+   retain the existing `resources.covers` and `bindings_match` checks before
+   removing an owner. Prediction: 0.05--0.40 ms lower on material-prewarm
+   failure frames with many wanted effects, identical failed-owner admission,
+   cancellation, retirement, and active snapshot output.
+
+
+
+## 2026-11-28 batch-next6 validation and disposition
+
+The diagnostics-on moving workload completed one control and one candidate replay for each switch from the same debug executable. The measured full-workload rows below are the exact `BENCHMARK` values. A candidate was retained only when its target scope, frame p50/p95/p99/max, and fidelity/resource counts were all preserved or improved. The control and candidate camera paths were checked against the visibility, diffuse-residency, light, and projectile/resource rows in each log.
+
+| switch | control FPS / frame p50,p95,p99,max ms | candidate FPS / frame p50,p95,p99,max ms | decision |
+| --- | --- | --- | --- |
+| `DH2_OPT_VISIBILITY_TEXTURE_FAST_PATH` | 42.8 / 20.146,42.409,66.864,221.728 | 42.1 / 21.672,42.205,64.189,96.126 | reject, control residency and visibility diverged and candidate FPS fell |
+| `DH2_OPT_VISIBILITY_BOOL_WORDS` | 42.7 / 21.952,41.314,60.076,90.921 | 42.7 / 21.799,41.783,59.815,97.032 | reject, p95 and worst frame regressed and visible/diffuse rows differed |
+| `DH2_OPT_ANIMATED_RENDER_ROWS` | 43.2 / 21.210,41.499,61.114,90.563 | 41.9 / 22.025,41.661,56.340,90.152 | reject, FPS and p50 regressed |
+| `DH2_OPT_PROJECTILE_MEMBERSHIP` | 42.7 / 21.641,41.840,59.956,92.244 | 42.6 / 21.276,42.591,58.925,80.612 | reject, p95 and FPS regressed |
+| `DH2_OPT_WORLD_TRANSFORM_SKIP` | 41.2 / 22.293,44.311,62.012,85.857 | 42.6 / 21.841,42.736,58.055,95.090 | reject, diffuse residency capacity differed |
+| `DH2_OPT_FX_TIMER_SCRATCH` | 41.2 / 22.204,43.770,60.584,85.068 | 42.3 / 21.943,41.392,60.188,96.500 | reject, worst frame regressed and visible count differed |
+| `DH2_OPT_PHYSICS_ENTITY_DELTAS` | 42.2 / 21.611,41.059,61.902,80.525 | 41.6 / 22.377,42.002,60.406,83.336 | reject, FPS and p50/p95 regressed |
+| `DH2_OPT_PHYSICS_STEP_POLICY_CACHE` | 42.4 / 21.530,42.294,58.851,107.720 | 41.6 / 22.261,42.142,58.965,88.217 | reject, FPS and p50/p99 regressed |
+| `DH2_OPT_PHYSICS_PRE_NOTIFICATION_SCRATCH` | 42.4 / 22.065,41.559,60.829,94.244 | 42.3 / 22.117,41.267,62.633,82.244 | reject, p50/p99 and FPS did not preserve the full-frame rule |
+| `DH2_OPT_PHYSICS_DERIVED_SPACE_CACHE` | 42.7 / 21.774,41.248,58.771,92.728 | 42.8 / 21.926,41.545,58.745,96.920 | reject, worst frame regressed and diffuse capacity differed |
+
+`DH2_OPT_ANIMATED_BOUNDS_INDEX` and `DH2_OPT_PHYSICS_CAPTURE_BATCH` were also removed from source after their earlier paired runs showed full-workload regressions. Their switches are no longer in the validation list. No batch-next6 candidate was promoted. The next batch continues with ten independently switch-controlled candidates and no release build.
+
+
+## 2026-11-28 FX adjacent runtime audit
+
+These candidates are independent of the earlier reservation-count, unique
+rebuild, pending-path, and failed-active-index proposals. They were derived
+from the current source and were not built or replayed.
+
+1. `DH2_OPT_FX_DYNAMIC_SLOT_INDEX` targets
+   `world_particle_state::sync_dynamic` around the existing per-entry
+   `self.slots.iter_mut().flatten().filter(|instance| instance.entity == id)`
+   loop. A dirty entity-to-slot index can be rebuilt from the authoritative
+   slots only when handles change, then each dynamic owner visits its exact
+   instance slots. Prediction: lower `sync_dynamic` by 0.10--0.80 ms on
+   snapshots with many active particle slots and reduce worst snapshot spikes.
+   Slot order, pose/parameter writes, sound and particle tails, and slot
+   retirement must remain identical. The index stores slot numbers only and
+   must be invalidated on every allocation, retirement, and shutdown.
+
+Source-only opt-in implementation is now present in
+`world_particle_state::sync_dynamic` and the switch is listed in
+`analysis/run-blink-ab.ps1`. The disabled path retains the full slot scan.
+The enabled index is rebuilt in ascending pool order after any slot membership
+mutation (allocation, retirement, or shutdown), so dynamic owner updates visit the same rows without changing allocation,
+retirement, or authored update order. It remains unmeasured and disabled by
+default.
+
+2. `DH2_OPT_FX_DYNAMIC_PARAM_DIFF` targets the same `sync_dynamic` update of
+   `FxEntity.parameters` and every matching `Instance`. The current code
+   clones location, tag, target and component parameters on every changed
+   snapshot, even when only another dynamic owner moved. Compare the existing
+   pose/local/location/tag/update flags first and clone only changed values.
+   Prediction: 0.05--0.40 ms lower on dynamic snapshot frames with many
+   unchanged owners. Target resolution, attached state, reference-event
+   revisions, source and retirement `Arc`s, and per-instance update order must
+   be unchanged.
+
+Source-only opt-in implementation is now present in
+`world_particle_state::sync_dynamic` and the switch is listed in
+`analysis/run-blink-ab.ps1`. It remains unmeasured and disabled unless the
+candidate arm explicitly enables it. The fallback keeps the original
+unconditional parameter writes, while the enabled path compares each owned
+field before cloning an unchanged value.
+
+3. `DH2_OPT_FX_DYNAMIC_REMOVED_SCRATCH` targets the `removed: Vec<_>` built
+   before dynamic-owner retirement in `sync_dynamic`. Retain a state-owned
+   scratch vector, drain it before each changed snapshot, and return its
+   capacity after the removal loop. Prediction: 0.02--0.20 ms lower on
+   snapshot-change frames and fewer allocator spikes. Removal order, pending
+   actor-start cancellation, `dynamic_retiring`, retirement counters, and
+   source leases must remain exactly the same.
+
+Source-only opt-in implementation is now present in
+`world_particle_state::sync_dynamic` and the switch is listed in
+`analysis/run-blink-ab.ps1`. It remains unmeasured and disabled unless the
+candidate arm explicitly enables it. The fallback still allocates its local
+vector, while the enabled path restores the scratch capacity even when a
+retirement error exits the removal loop.
+
+4. `DH2_OPT_FX_SUB_EFFECT_COMPACT` targets `update_sub_effects`, where each
+   dead child calls `Vec::remove(index)` and shifts every later child. Process
+   the current vector into a survivor buffer, call `SubEffect::clear` for dead
+   children in the same order, then restore survivors in original order.
+   Prediction: 0.05--0.50 ms lower when effects contain many expiring sub-FX
+   children, with no steady cost when all children survive. Chain-head release,
+   child recursion order, RNG progression, and source/material/sound lifetime
+   release must be unchanged.
+
+Source-only opt-in implementation is now present in
+`world_particle_state::update_sub_effects` and the switch is listed in
+`analysis/run-blink-ab.ps1`. The enabled pass transfers the existing vector's
+capacity to a survivor buffer, clears dead children in authored order, and
+restores the failed item plus unvisited children before returning an error.
+The removal loop remains the disabled fallback and the candidate is
+unmeasured.
+
+5. `DH2_OPT_FX_EVENT_COMPACT` targets the gameplay-event loop in
+   `update_chains`, which likewise removes dead events with `Vec::remove(index)`.
+   A drained survivor buffer can preserve the current oldest-to-newest advance
+   order without repeated shifts. Prediction: 0.05--0.40 ms lower on event-heavy
+   frames and lower p99 spikes. Event execution order, gameplay request order,
+   RNG draws, error propagation, and event retirement must remain byte-for-byte
+   equivalent.
+
+6. `DH2_OPT_FX_SOUND_OWNER_REUSE` targets the `WorldSounds` clone in
+   `update_chains` and the per-frame owner clone in `WorldParticleState::advance`.
+   Clone the shared Arc-backed sound owner once per accepted advance and pass the
+   mutable owner through all chain updates, instead of incrementing the Arc
+   count once per active FX instance. Prediction: 0.02--0.30 ms lower in
+   `world_particle_state::advance` on frames with many active instances. Audio
+   object identity, notification order, playing IDs, source leases, and teardown
+   must remain unchanged.
+
+7. `DH2_OPT_FX_SOUND_LOCK_BATCH` targets `start_groups`, whose sound loop locks
+   `WorldSounds` separately for every sound to resolve start and stop event IDs.
+   Resolve the same event IDs while holding one lock per group, then call
+   `SoundSystems::start` in authored sound order before releasing that guard.
+   Prediction: 0.03--0.25 ms lower on group-start spikes. Missing-event errors,
+   event IDs, delay values, authored order, emitter allocation, and sound
+   resource lifetime must remain unchanged.
+
+Source-only opt-in implementation is now present in `start_groups` and the
+switch is listed in `analysis/run-blink-ab.ps1`. The disabled path retains the
+original per-sound lock and exact partial-start error behavior. The enabled
+path holds one sound-state guard per admitted group while preserving the same
+sound order and start failure boundary.
+
+8. `DH2_OPT_FX_ENTITY_ORDER_DIRTY` targets the unconditional
+   `entity_order.retain(|id| self.entities.contains_key(id))` at the end of
+   `WorldParticleState::advance`. Track an order-dirty bit only when an entity
+   is finally removed, and run the retain pass only in that case. Prediction:
+   0.02--0.20 ms lower on every steady frame with a large FX entity roster,
+   with larger p95 savings when no FX entity retires. Entity tick order, graph
+   callbacks, dynamic retirement, and insertion order must remain unchanged;
+   the dirty bit must be set on all final-removal and shutdown paths.
+
+Source-only opt-in implementation is now present in `WorldParticleState::advance`, `retire`, dynamic-owner removal, and shutdown, with the switch listed in `analysis/run-blink-ab.ps1`. It remains disabled and unmeasured, so the current binary and default behavior are unchanged.
+
+## 2026-11-28 next candidate queue
+
+The next source batch will contain ten independent switches. Each will have a
+control and candidate replay from one debug executable. The current ten are
+four FX/resource probes, two audio/visibility/model probes, the existing
+physics capture-factor probe, and two new FX lifecycle probes.
+Each prediction is
+scoped to its named function and will be rejected if the exact scope, frame
+p50/p95/p99/max, full-loadout moving benchmark, or lifecycle/fidelity counts
+regress. No candidate will be enabled by default before its paired replay.
+
+## 2026-11-28 batch-next7 validation and disposition
+
+The ten one-switch arms used the same diagnostics-on debug executable and the
+same full-loadout moving route. Two arms failed before producing a valid
+candidate/control pair and receive no performance credit. The remaining rows
+were rejected unless exact scope and full-frame tails were preserved together.
+
+| switch | control FPS / p50,p95,p99,max ms | candidate FPS / p50,p95,p99,max ms | decision |
+| --- | --- | --- | --- |
+| `DH2_OPT_PHYSICS_WIND_WORLD_BATCH` | 43.0 / 19.798,42.824,60.719,98.114 | 43.8 / 19.492,41.364,63.243,97.159 | reject, p99 and post-update tail regressed |
+| `DH2_OPT_PHYSICS_POST_NOTIFICATION_SCRATCH` | 43.9 / 19.710,41.115,56.775,93.644 | 42.8 / 20.676,43.732,57.120,96.325 | reject, FPS, p50 and p95 regressed |
+| `DH2_OPT_FX_RESERVATION_COUNTS` | 43.2 / 20.758,41.543,59.569,79.322 | 48.0 / 18.867,33.945,65.023,289.208 | reject, worst frame and physics tail regressed and residency changed |
+| `DH2_OPT_FX_PENDING_PATH_SET` | failed before a valid control | 42.5 / 21.144,42.159,56.676,86.212 | no credit, incomplete pair |
+| `DH2_OPT_FX_FAILED_ACTIVE_INDEX` | 42.7 / 20.239,42.703,68.631,123.640 | 42.0 / 21.091,43.309,61.755,80.342 | reject, FPS and p50/p95 regressed |
+| `DH2_OPT_AUDIO_ROUTE_PARAMETER_KEY` | 41.8 / 22.198,42.254,61.132,85.135 | 41.1 / 22.648,42.725,60.624,89.046 | reject, FPS and main frame measures regressed |
+| `DH2_OPT_VISIBILITY_QUERY_SCRATCH` | 42.4 / 21.904,41.064,62.068,84.379 | 42.7 / 21.750,41.798,61.288,79.143 | reject, p95 and post-update tail regressed |
+| `DH2_OPT_MODEL_SOURCE_INDEX` | 41.2 / 20.843,47.213,62.600,84.626 | 42.4 / 20.394,43.398,61.933,93.929 | reject, diffuse residency capacity changed and max regressed |
+| `DH2_OPT_FX_SOURCE_READY_MEMO` | 41.8 / 20.993,44.209,62.701,98.389 | 41.8 / 21.229,41.680,59.343,95.109 | reject, control visibility/residency was invalid |
+| `DH2_OPT_PHYSICS_CAPTURE_FACTOR_CACHE` | 43.6 / 20.124,42.422,64.491,226.010 | failed before a valid candidate | no credit, incomplete pair |
+
+No batch-next7 candidate is enabled by default. The large remaining hot path
+is `usable_effects::publish`, so the next source batch focuses on its dynamic
+snapshot and event churn rather than spending another build on rejected
+physics micro-caches.
+
+## 2026-11-28 batch-next8 validation and disposition
+
+This fresh uniquely labeled batch used a rebuilt diagnostics-on debug binary.
+Rows with changed diffuse capacity or residency were invalidated before any
+performance claim. The target functions in the FX rows were not separately
+timed by the current trace, so a full-frame improvement alone cannot promote
+them.
+
+| switch | control FPS / p50,p95,p99,max ms | candidate FPS / p50,p95,p99,max ms | decision |
+| --- | --- | --- | --- |
+| `DH2_OPT_FX_DYNAMIC_REMOVED_SCRATCH` | 42.0 / 20.825,43.628,61.306,90.662 | 42.2 / 20.658,43.405,61.077,83.714 | reject, physics worst-phase timing regressed and target scope was not isolated |
+| `DH2_OPT_FX_ENTITY_ORDER_DIRTY` | 41.8 / 20.896,44.968,60.108,100.626 | 42.5 / 20.886,43.050,61.230,96.736 | reject, p99 regressed and target scope was not isolated |
+| `DH2_OPT_FX_DYNAMIC_PARAM_DIFF` | 43.2 / 20.862,41.901,59.815,88.744 | 44.2 / 20.138,40.591,62.621,82.955 | reject, diffuse residency capacity changed |
+| `DH2_OPT_FX_PENDING_PATH_SET` | 42.5 / 21.430,42.114,59.528,85.042 | 43.2 / 20.574,42.481,61.344,82.622 | reject, diffuse capacity differed and p99 regressed |
+| `DH2_OPT_FX_SOURCE_READY_MEMO` | 44.0 / 20.243,41.278,59.807,91.738 | 43.2 / 21.128,40.754,57.745,90.108 | reject, FPS and p50 regressed |
+| `DH2_OPT_FX_OWNER_KEY_PERSISTENT` | 43.6 / 20.775,40.877,59.461,90.978 | 42.3 / 21.132,43.092,63.321,92.902 | reject, FPS and all frame tails regressed |
+| `DH2_OPT_AUDIO_ROUTE_PARAMETER_KEY` | 41.6 / 21.390,44.540,62.461,94.756 | 42.8 / 20.629,42.247,61.344,87.331 | reject, residency and visible counts differed |
+| `DH2_OPT_VISIBILITY_QUERY_SCRATCH` | 42.9 / 20.876,41.744,60.964,101.025 | 42.6 / 21.508,42.453,57.825,95.665 | reject, FPS and p50/p95 regressed |
+| `DH2_OPT_MODEL_SOURCE_INDEX` | 43.0 / 20.758,42.589,63.342,86.234 | 43.0 / 20.737,42.630,61.084,88.633 | reject, visible count and worst frame regressed |
+| `DH2_OPT_PHYSICS_CAPTURE_FACTOR_CACHE` | 43.7 / 20.477,41.700,59.069,90.730 | 43.4 / 20.612,41.631,60.845,96.368 | reject, FPS, p50/p99/max regressed |
+
+No batch-next8 candidate is enabled by default. The three new FX source
+changes are reverted until a trace can isolate their named functions without
+parity drift. The next audit remains focused on `usable_effects::publish` and
+`world_particle_state::sync_dynamic`, with target-level instrumentation added
+before another promotion decision.
+
+
+
+
+## 2026-11-28 baseline cleanup and corrected batch-next8 record
+
+The four paths with a repeatable, fidelity-valid gain are now unconditional
+baseline code. `DH2_OPT_WORLD_MODEL_BOUNDS_INDEX` uses the indexed placement
+lookup, `DH2_OPT_AUDIO_PARAMETER_CACHE` retains the parameter-generation
+snapshot, `DH2_OPT_AUDIO_ROUTE_REUSE` retains plain voice routes, and
+`DH2_OPT_BLINK_SHAPE_CACHE` retains immutable Blink query shapes. Their
+environment switches and the accepted-switch exception in the benchmark
+harness were removed. A control arm therefore starts from the same optimized
+baseline that the game uses, with every remaining candidate explicitly set to
+off.
+
+The sorted world-FX active-slot list is also unconditional now. Its dirty bit
+already tracks every admission and retirement mutation, so retaining the list
+does not change effect order or resource lifetime and removes another runtime
+branch from `world_particle_state::advance`.
+
+The earlier batch-next8 rows from the first 09:30--09:37 run are discarded.
+That run used an older executable and its controls did not represent the
+current baseline. The corrected run used one rebuilt diagnostics-on debug
+executable and one candidate per fresh control. The route had all 12 owned
+equipment entries, walking input, and the full 1920x1080 moving workload.
+
+| candidate | control FPS / p50,p95,p99,max ms | candidate FPS / p50,p95,p99,max ms | decision |
+| --- | --- | --- | --- |
+| `DH2_OPT_FX_PENDING_PATH_SET` | 42.9 / 21.652,42.401,58.017,96.843 | 41.9 / 21.181,43.804,61.433,90.689 | reject |
+| `DH2_OPT_FX_SOURCE_READY_MEMO` | 43.3 / 20.847,41.550,61.557,97.564 | 42.7 / 20.722,41.962,62.111,95.315 | reject |
+| `DH2_OPT_FX_OWNER_KEY_PERSISTENT` | 43.6 / 20.439,41.313,58.900,95.432 | 42.2 / 20.558,43.494,59.802,83.853 | reject, visible roster changed |
+| `DH2_OPT_FX_SOUND_LOCK_BATCH` | 42.7 / 20.606,41.708,62.132,87.873 | 42.3 / 20.598,43.813,62.089,97.231 | reject |
+| `DH2_OPT_AUDIO_ROUTE_PARAMETER_KEY` | 41.6 / 21.390,44.540,62.461,94.756 | 40.5 / 21.213,46.450,76.532,609.098 | reject, invalid roster |
+| `DH2_OPT_VISIBILITY_QUERY_SCRATCH` | 42.4 / 21.177,43.089,58.953,95.870 | 42.9 / 20.612,41.744,60.788,87.520 | reject, diffuse residency changed |
+| `DH2_OPT_MODEL_SOURCE_INDEX` | 43.0 / 20.791,42.093,60.311,102.317 | 42.9 / 20.489,41.201,62.949,79.961 | reject, p99 regressed |
+| `DH2_OPT_PHYSICS_CAPTURE_FACTOR_CACHE` | 42.4 / 20.617,42.608,59.373,94.959 | 40.9 / 21.673,43.272,66.697,227.291 | reject, invalid roster |
+| `DH2_OPT_FX_ACTIVE_INDEX` | 42.8 / 20.839,41.884,61.993,93.957 | 42.3 / 20.862,42.211,62.207,98.873 | reject |
+| `DH2_OPT_FX_PLACEMENT_INDEX_PERSISTENT` | 43.5 / 20.131,41.547,56.946,90.885 | 42.2 / 21.101,43.146,62.067,116.470 | reject |
+
+These ten rejected probes are absent from the validation switch list and their
+temporary source branches were not retained. The next batch contains only
+unmeasured candidates or newly audited paths, each with a separate prediction
+and a separate control/candidate replay.
+
+
+
+## 2026-11-28 batch-next9 predictions
+
+The next debug binary keeps the unconditional baseline above and exposes exactly
+ten unaccepted candidates. Each candidate is run against a fresh control from
+the same executable. The prediction is recorded before replay.
+
+| candidate | affected function/system | prediction |
+| --- | --- | --- |
+| `DH2_OPT_FX_DYNAMIC_SLOT_INDEX` | `world_particle_state::sync_dynamic` and `advance` | Replace active-pool scans with the maintained entity-to-slot index. Expected reduction: 0.05--0.30 ms in FX publication/update on frames with dynamic owners. |
+| `DH2_OPT_FX_SUB_EFFECT_COMPACT` | `world_particle_state::update_sub_effects` | Survivor-buffer compaction should remove repeated middle-element shifts. Expected reduction: 0.02--0.20 ms on frames with retiring sub-effects. |
+| `DH2_OPT_FX_PRESENT_BORROW` | `usable_effects::publish` | Borrow the immutable owner key while checking active membership. Expected reduction: 0.02--0.20 ms and fewer temporary strings, with identical owner order and leases. |
+| `DH2_OPT_FX_SNAPSHOT_INDEX` | `world_particle_state::sync_dynamic` | Build one owner/revision lookup for a changed snapshot. Expected reduction: 0.03--0.25 ms when many dynamic owners are retained. |
+| `DH2_OPT_FX_SOURCE_READY_PERSISTENT` | `usable_effects::publish` | Retain source-readiness results across unchanged publication revisions. Expected reduction: 0.05--0.30 ms without extending source leases. |
+| `DH2_OPT_MODEL_QUERY_DIRECT` | `world_models::publish_poses` | Fill the authored model query directly from the already transformed bound. Expected reduction: 0.02--0.15 ms per pose publication with identical flags, range, and bounds. |
+| `DH2_OPT_ATTACHMENT_RENDER_INDEX` | `equipment_attachment::Models::update` | Index arm render rows once per publication instead of scanning them per attachment. Expected reduction: 0.05--0.40 ms with identical arm selection and pose output. |
+| `DH2_OPT_SHADOW_GATHER_CACHE` | `shadow_updates::collect` | Reuse caster-gather setup while camera and source revisions are unchanged. Expected reduction: 0.05--0.30 ms in shadow collection with identical caster and draw counts. |
+| `DH2_OPT_FX_OWNER_KEY_CACHE` | `usable_effects::publish` | Reuse formatted owner keys within one publication. Expected reduction: 0.02--0.15 ms while preserving exact key bytes and ordering. |
+| `DH2_OPT_PHYSICS_SCALE_BATCH` | `physics_scene::simulation::Phase::Profiles/Scale` | Prepare motion-space data under one world read lock. Expected reduction: 0.05--0.40 ms in `physics_frame` on body-heavy frames with identical factors, velocities, and wake flags. |
+
+Candidates are retained only when the exact affected row, p50/p95/p99/max,
+full frame, visible/diffuse/light counts, equipment markers, and resource
+lifetime evidence all preserve the control. A prediction error beyond 30% is
+treated as a model mistake and investigated before any retention.
+

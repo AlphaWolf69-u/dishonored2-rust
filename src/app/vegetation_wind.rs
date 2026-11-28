@@ -292,12 +292,14 @@ pub(super) fn update_vegetation_wind(
     if output.uploaded && !advanced && !model_state.is_changed() {
         return;
     }
-    let result = (|| -> Result<Vec<u32>, String> {
+    let result = (|| -> Result<(), String> {
         let view_time = view
             .view_shader_times(game_clock::RESET_VIEW_LOCAL_TIME_FLAG)?
             .local_time[0];
         let model_time = view.model_local_time(0.0, 4)?[0];
-        let mut words = Vec::with_capacity(wind.sources.len().max(1) * INSTANCE_WORDS);
+        let words = output.words.get_or_insert_with(Vec::new);
+        words.clear();
+        words.reserve(wind.sources.len().max(1) * INSTANCE_WORDS);
         for source in &wind.sources {
             let record = source.center.and_then(|center| {
                 wind.manager
@@ -317,11 +319,10 @@ pub(super) fn update_vegetation_wind(
         if words.is_empty() {
             words.resize(INSTANCE_WORDS, 0);
         }
-        Ok(words)
+        Ok(())
     })();
     match result {
-        Ok(words) => {
-            output.words = Some(words);
+        Ok(()) => {
             output.uploaded = true;
             *last_error = None;
         }
@@ -346,10 +347,10 @@ pub(super) fn upload_vegetation_wind(
     mut output: ResMut<VegetationWindWords>,
     mut buffers: ResMut<Assets<ShaderBuffer>>,
 ) {
-    let (Some(wind), Some(words)) = (wind, output.words.take()) else {
+    let (Some(wind), Some(words)) = (wind, output.words.as_ref()) else {
         return;
     };
     if let Some(mut buffer) = buffers.get_mut(&wind.instances) {
-        buffer.set_data(words);
+        buffer.set_data(words.as_slice());
     }
 }

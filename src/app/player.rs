@@ -767,7 +767,7 @@ struct DebugEquipmentCycle {
     slot: usize,
     phase: u8,
     timer: f32,
-    items: Vec<String>,
+    items: Vec<(String, Option<String>)>,
     item_index: usize,
 }
 
@@ -789,13 +789,20 @@ impl DebugEquipmentCycle {
         }
         match self.phase {
             0 => {
-                if self.items.is_empty() { self.items = inventory.benchmark_equipment_items(); }
-                let Some(item) = self.items.get(self.item_index) else {
+                if self.items.is_empty() {
+                    self.items = inventory.benchmark_equipment_items();
+                    eprintln!("BENCHMARK equipment_count={} required=12", self.items.len());
+                    if self.items.len() < 12 {
+                        eprintln!("BENCHMARK INVALID reason=incomplete_equipment_loadout");
+                    }
+                }
+                let Some((item, ammunition)) = self.items.get(self.item_index) else {
                     return Vec::new();
                 };
                 self.slot = 0;
-                let _ = inventory.set_shortcut(self.slot, Some(item), None);
-                eprintln!("BENCHMARK equipment item_index={} slot={} item={item}", self.item_index, self.slot);
+                let _ = inventory.set_shortcut(self.slot, Some(item), ammunition.as_deref());
+                eprintln!("BENCHMARK equipment item_index={} slot={} item={} ammo={}", self.item_index, self.slot, item,
+                    ammunition.as_deref().unwrap_or("<none>"));
                 self.phase = 1;
                 vec![event(Self::select_action(self.slot), true)]
             }

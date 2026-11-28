@@ -759,7 +759,12 @@ fn acquire(world: &mut World) {
             };
             let preparation = super::scene_preparation::ScenePreparation::new(world);
             let base_image_batch_bytes = initial_image_batch_bytes(world);
-            let needs_initial_inventory = !world.resource::<super::interaction_focus::DiscoveredDocuments>().is_initialized();
+            let benchmark_loadout = crate::env_present!("DH2_BENCHMARK_WALK");
+            let needs_initial_inventory = !world.resource::<super::interaction_focus::DiscoveredDocuments>().is_initialized()
+                || benchmark_loadout;
+            if benchmark_loadout {
+                eprintln!("BENCHMARK initial inventory gate needs={needs_initial_inventory} initialized={}", world.resource::<super::interaction_focus::DiscoveredDocuments>().is_initialized());
+            }
             let initial_load = state.initial_load;
             let (send, receive) = mpsc::channel();
             state.result = Some(Mutex::new(receive));
@@ -772,7 +777,7 @@ fn acquire(world: &mut World) {
                     let _audio_work = audio_work;
                     let cancelled = || cancel.load(std::sync::atomic::Ordering::Acquire) || _audio_work.is_closing();
                     if cancelled() { return; }
-                    let result = super::level_prepare::prepare_level(base, catalog, level, needs_initial_inventory, initial_load, |_| cancelled())
+                    let result = super::level_prepare::prepare_level(base, catalog, level, needs_initial_inventory, benchmark_loadout, initial_load, |_| cancelled())
                         .map_err(|e| e.to_string())
                         .and_then(|mut prepared| {
                             if cancelled() { return Err("map acquisition is closing".into()); }

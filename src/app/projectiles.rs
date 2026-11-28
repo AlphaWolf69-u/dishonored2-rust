@@ -43,10 +43,6 @@ pub(super) struct Projectiles {
         crate::gameplay::component_state::entity::ComponentHandle,
         EntityId,
     )>,
-    /// Per-frame membership for the ordered flight batch. The batch vector
-    /// remains the source of iteration order, while this set avoids rescanning
-    /// it once for every already-delivering projectile.
-    batch_ids: hashbrown::HashSet<EntityId>,
     deliveries: hashbrown::HashMap<EntityId, Delivery>,
     hull: Vec<[f32; 4]>,
     trails: hashbrown::HashMap<EntityId, Trail>,
@@ -337,11 +333,9 @@ fn advance(world: &mut World, simulate: bool) -> Result<(), String> {
         }
         owner.batch.clear();
         owner.effect_stops.clear();
-        owner.batch_ids.clear();
         if simulate {
             world.resource::<PhysicsScene>()
                 .projectile_batch(&mut owner.batch, &mut owner.effect_stops)?;
-            owner.batch_ids.extend(owner.batch.iter().map(|(_, entity)| *entity));
         }
         for &(handle, id) in &owner.effect_stops {
             if let Some(trail) = owner.trails.get_mut(&id) {
@@ -376,7 +370,8 @@ fn advance(world: &mut World, simulate: bool) -> Result<(), String> {
             );
         }
         for (&id, delivery) in &owner.deliveries {
-            if owner.batch_ids.insert(id) {
+            let new_delivery = !owner.batch.iter().any(|(_, entity)| *entity == id);
+            if new_delivery {
                 owner.batch.push((delivery.handle, id));
             }
         }

@@ -11,6 +11,45 @@ pub(super) struct Position {
     pub front: Option<Vec3>,
 }
 
+/// The runtime supplies at most the event, breath, and time-dilation
+/// parameters to a playing voice. Keep this short-lived collection on the
+/// stack so every voice update does not allocate a temporary Vec.
+pub(super) struct Parameters {
+    values: [(u32, f32); 3],
+    len: usize,
+}
+impl Parameters {
+    fn new(parameter: Option<(u32, f32)>) -> Self {
+        let values = [(0, 0.0); 3];
+        let mut result = Self { values, len: 0 };
+        if let Some(parameter) = parameter {
+            result.push(parameter);
+        }
+        result
+    }
+    fn remove(&mut self, id: u32) {
+        let mut write = 0;
+        for read in 0..self.len {
+            let value = self.values[read];
+            if value.0 != id {
+                self.values[write] = value;
+                write += 1;
+            }
+        }
+        self.len = write;
+    }
+    fn push(&mut self, value: (u32, f32)) {
+        debug_assert!(self.len < self.values.len());
+        if self.len < self.values.len() {
+            self.values[self.len] = value;
+            self.len += 1;
+        }
+    }
+    pub(super) fn as_slice(&self) -> &[(u32, f32)] {
+        &self.values[..self.len]
+    }
+}
+
 pub(super) struct Propagated {
     pub positions: Vec<Position>,
     pub levels: ControlLevels,
@@ -45,6 +84,7 @@ pub(super) struct Scene {
     emitters: HashMap<Emitter, Position>,
     propagated: HashMap<Emitter, Propagated>,
     rates: HashMap<Emitter, (f32, bool)>,
+    frozen_count: usize,
     time_dilation: Option<u32>,
     /// 4c1160 AA(-2) belongs to all objects of the real player's Audio
     ///component, including its camera-joint sound object, not equipment.
@@ -56,7 +96,7 @@ pub(super) struct Scene {
 impl Default for Scene {
     fn default() -> Self { Self { listener: None, motion: Default::default(), minimum: environment::Levels::default(), reflection: false, collects_environment: false,
         rule: Rule::Speakers, panner: Stereo::default(),
-        emitters: HashMap::new(), propagated: HashMap::new(), rates: HashMap::new(), time_dilation: None, breath_parameter: None, observe_sources: None, blink_epoch:None, closed: false } }
+        emitters: HashMap::new(), propagated: HashMap::new(), rates: HashMap::new(), frozen_count: 0, time_dilation: None, breath_parameter: None, observe_sources: None, blink_epoch:None, closed: false } }
 }
 impl Scene {
     pub(super) fn observe_sources(&mut self,sink:super::observation::SourceSamples,blink:Arc<std::sync::atomic::AtomicU64>) { self.observe_sources=Some(sink);self.blink_epoch=Some(blink); }
@@ -83,7 +123,7 @@ impl Scene {
     pub(super) fn release_object(&mut self, emitter: Emitter) {
         self.emitters.remove(&emitter);
         self.propagated.remove(&emitter);
-        self.rates.remove(&emitter);
+        if self.rates.remove(&emitter).is_some_and(|(_, frozen)| frozen) { self.frozen_count = self.frozen_count.saturating_sub(1); }
     }
     /// The existing object state, including objects which never admitted a
     /// voice. Iteration borrows identity keys; it owns no second object table.
@@ -123,34 +163,41 @@ impl Scene {
     pub fn minimum(&self) -> environment::Levels { self.minimum }
     pub fn collects_environment(&self) -> bool { self.collects_environment }
     pub fn set_rate(&mut self, emitter: Emitter, rate: f32, frozen: bool) {
-        if !self.closed || emitter==Emitter::Menu { self.rates.insert(emitter, (rate, frozen)); }
+        if !self.closed || emitter==Emitter::Menu {
+            if let Some((_, old_frozen)) = self.rates.get(&emitter) {
+                if *old_frozen != frozen {
+                    if frozen { self.frozen_count += 1; } else { self.frozen_count = self.frozen_count.saturating_sub(1); }
+                }
+            } else if frozen { self.frozen_count += 1; }
+            self.rates.insert(emitter, (rate, frozen));
+        }
     }
     pub fn reflection_normal(&self) -> Option<Vec3> { self.listener.filter(|_| self.reflection).map(|listener| listener.axis.z_axis) }
     pub fn publish(&mut self, emitter: Emitter, position: Position, propagated: Propagated, rate: f32, frozen: bool) {
         if self.closed && emitter!=Emitter::Menu { return; }
         self.emitters.insert(emitter, position);
         self.propagated.insert(emitter, propagated);
+        if let Some((_, old_frozen)) = self.rates.get(&emitter) {
+            if *old_frozen != frozen {
+                if frozen { self.frozen_count += 1; } else { self.frozen_count = self.frozen_count.saturating_sub(1); }
+            }
+        } else if frozen { self.frozen_count += 1; }
         self.rates.insert(emitter, (rate, frozen));
     }
     pub fn frozen(&self, emitter: Emitter) -> bool { self.rates.get(&emitter).is_some_and(|(_, frozen)| *frozen) }
-    pub fn parameters(&self, emitter: Emitter, parameter: Option<(u32, f32)>) -> Vec<(u32, f32)> {
-        // The additional component RTPC must not introduce a second Vec
-        // growth in this existing per-Playing control path (maximum 3 rows).
-        let mut parameters = if emitter.player_owner() == Emitter::PlayerBody && self.breath_parameter.is_some() {
-            let mut values = Vec::with_capacity(3);
-            values.extend(parameter);
-            values
-        } else { parameter.into_iter().collect::<Vec<_>>() };
+    pub fn has_frozen(&self) -> bool { self.frozen_count != 0 }
+    pub(super) fn parameters(&self, emitter: Emitter, parameter: Option<(u32, f32)>) -> Parameters {
+        let mut parameters = Parameters::new(parameter);
         if emitter.player_owner() == Emitter::PlayerBody {
             if let Some((id, value)) = self.breath_parameter {
-                parameters.retain(|(parameter, _)| *parameter != id);
+                parameters.remove(id);
                 parameters.push((id, value));
             }
         }
         if let (Some(id), Some(&(rate, _))) = (self.time_dilation, self.rates.get(&emitter)) {
             // The component's time parameter is written after posting the
             // event (140708b00), and replaces any prior value of the same ID.
-            parameters.retain(|(parameter, _)| *parameter != id);
+            parameters.remove(id);
             parameters.push((id, rate));
         }
         parameters

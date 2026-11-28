@@ -804,6 +804,7 @@ fn inspect_scene_resources(
             catalog.clone(),
             level,
             true,
+            false,
             step == 0,
             |_| false,
         )?;
@@ -955,7 +956,7 @@ fn inspect_common_mesh_cancellation(base: &std::path::Path, name: &str) -> Resul
     if resident != 0 { return Err("new device already has common meshes".into()); }
     let level = crate::assets::level::LevelResources::resolve(&catalog, name)?;
     crate::gameplay::map_info::set_current_map(&format!("{}.map", level.entities.trim_end_matches(".entities")));
-    let mut prepared = super::level_prepare::prepare_level(base.to_owned(), catalog.clone(), level, true, true, |_| false)?;
+    let mut prepared = super::level_prepare::prepare_level(base.to_owned(), catalog.clone(), level, true, false, true, |_| false)?;
     let result = super::scene_preparation::ScenePreparation::new(app.world_mut())
         .prepare(&mut prepared, None, || shared.counts().1 > builds);
     if !matches!(result, Err(ref error) if error == "scene preparation cancelled") {
@@ -969,7 +970,7 @@ fn inspect_common_mesh_cancellation(base: &std::path::Path, name: &str) -> Resul
     // The ordinary successful path must retry in this same device/catalog.
     let level = crate::assets::level::LevelResources::resolve(&catalog, name)?;
     crate::gameplay::map_info::set_current_map(&format!("{}.map", level.entities.trim_end_matches(".entities")));
-    let mut prepared = super::level_prepare::prepare_level(base.to_owned(), catalog.clone(), level, true, true, |_| false)?;
+    let mut prepared = super::level_prepare::prepare_level(base.to_owned(), catalog.clone(), level, true, false, true, |_| false)?;
     super::scene_preparation::ScenePreparation::new(app.world_mut()).prepare(&mut prepared, None, || false)?;
     let (mut lifetime, before) = super::level_lifetime::LevelLifetime::begin(app.world_mut(), catalog.clone());
     prepared.publish(app.world_mut());

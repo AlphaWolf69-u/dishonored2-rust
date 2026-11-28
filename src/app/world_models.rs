@@ -597,7 +597,8 @@ pub(super) fn entity_bounds_from_parts(live:&LiveEntities,id:EntityId,runtime:Op
         }
         return Err("entity bounds require prepared model resource bounds".into());
     };
-    // bevy_backend: the entity's placements and model sources, found through a
+    // Confirmed moving-workload optimization: the entity's placements and
+    // model sources are found through a
     // name index instead of case-insensitive scans of every placement and
     // every source on each call (the Heart queries many entities per frame).
     let Some(matching) = with_bounds_index(placements, models, |index| {
@@ -1009,11 +1010,20 @@ pub(super) fn publish_poses(
                     entry.frame.basis,
                     entry.scale,
                 );
-                let mut input = super::initial_placed_model_query(
-                    &descriptor.placement,
-                    descriptor.geometry.bounds(),
-                )
-                .ok_or("world model has no prepared bounds query")?;
+                let mut input = if crate::env_is!("DH2_OPT_MODEL_QUERY_DIRECT", "1") {
+                    crate::render_model::ModelQueryInput {
+                        frame_flags: 1 | 4,
+                        shape_flags: 0,
+                        region: [0.; 4],
+                        bounds,
+                    }
+                } else {
+                    super::initial_placed_model_query(
+                        &descriptor.placement,
+                        descriptor.geometry.bounds(),
+                    )
+                    .ok_or("world model has no prepared bounds query")?
+                };
                 input.bounds = bounds;
                 input.region = crate::render_model::range_region(
                     bounds,

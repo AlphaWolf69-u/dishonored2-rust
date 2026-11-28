@@ -6,11 +6,10 @@ Keep this file short and operational. It is not a roadmap or a research log.
 
 - The objective is a faithful, playable Rust rewrite using assets from the user's installed Dishonored 2 copy.
 - Use the Dishonored 2 Ghidra decompilation dump or MCP whenever a claim about an original mechanic depends on executable code. If Ghidra MCP is unavailable, find other way to use ghidra.
-- `140166830` returns in the installed executable. The static dump falsely marks it as nonreturning; inspect caller assembly after that call before translating a diagnostic into a fatal error.
 - Implement behavior in the rewrite only when it is supported by original game files, decompiled game code, or measured game behavior. Never invent or substitute any unsupported behavior, regardless of subsystem or implementation detail. If the original behavior is not yet understood, investigate it until it can be implemented from evidence.
-- When correcting writing code, first trace how the original game handles the relevant path, then rewrite that behavior in Rust. A special case is not a replacement for the game's algorithm.
+- When correcting writing code, first trace how the original game handles the relevant path, then rewrite that behavior in Rust.
 - Before starting any research or implementation step, quickly search the Rust rewrite source in `src/`, and the existing executable probes in `analysis/` for that original game function or behavior. Use `rg --no-ignore` for `analysis/` (normal ripgrep skips these local-only probes). Reuse work already verified against the game
-- Never commit or publish copyrighted game data.
+- Never commit or publish game assets.
 
 ## Ownership and failure response
 
@@ -22,10 +21,8 @@ Keep this file short and operational. It is not a roadmap or a research log.
 
 ## Running-game research
 
-- Prefer windowless acquisition checks for agent diagnostics. Never automatically restore or focus a diagnostic window, change the display mode, or fight Alt+Tab/minimization. Automatic visible diagnostic launches are disabled following the user's desktop disruption report.
+- Prefer windowless acquisition checks for agent diagnostics. Never automatically restore or focus a diagnostic window, change the display mode, or fight Alt+Tab/minimization. 
 - Verify loading changes through the existing windowless CPU and production-loader diagnostics before declaring a build ready. Compilation alone does not verify loading.
-
-- Routine read-only diagnostics and closing agent-owned game processes are authorized. Do not automatically launch a visible original game or rewrite, focus/restore a window, or change display mode. A visible launch requires a current explicit user request; diagnostics otherwise remain windowless. Never use a focus helper or diagnostic override to bypass this restriction.
 - Launch the original through Steam AppID `403640`, never directly through `Dishonored2.exe`: a direct launch enters the free trial.
 - Don't try to control the game yourself, ask human to do it for you. Agents may ask the user to load a specific level or save, select a character or difficulty, move to a location, perform an action, or reproduce a sequence when user input or gameplay is needed. Do routine setup and captures yourself where available tools allow it.
 - Use live debugging, breakpoints, memory inspection, and targeted instrumentation to capture function arguments, return values, object layouts, execution paths, and state changes. use the running game when it can resolve an uncertainty more efficiently than further static inspection.
@@ -33,14 +30,14 @@ Keep this file short and operational. It is not a roadmap or a research log.
 
 ## Working in this repository
 
-- Write project text as UTF-8. Prefer `apply_patch`; never overwrite source or documentation with the Windows default code page.
+- Write project text as UTF-8. Prefer `apply_patch`
 - Build with the debug (dev) profile, or `cargo check` when only compilation matters. Use `--release` only for the main branch build the user tests from and for performance measurements (timings, frame rate, latency); the release profile uses LTO and takes several times longer.
-- ChatGPT/Codex agents only (not Claude): do not check build progress, poll build sessions, inspect build logs/processes for progress, or spend time waiting for builds. For any heavy command that may outlive the current turn, launch `build-and-resume.ps1` windowless with the current `CODEX_THREAD_ID` and the full command in `-CargoArguments`. It records the output and uses `tools/codex-app-notify.mjs` to send the completion result through the desktop app's native `send_message_to_thread` channel. Continue useful project work while the command runs; read its final result only after its chat notification arrives or when the command is otherwise known to have ended.
-- The main release invocation is `build --release --locked --features game --bin dishonored2-rust`; pass those arguments through the wrapper rather than launching a foreground release build.
+- ChatGPT/Codex agents only (not Claude): do not check build progress, poll build sessions, inspect build logs/processes for progress, or spend time waiting for builds. For any heavy command that may outlive the current turn, launch `build-and-resume.ps1` windowless with the current `CODEX_THREAD_ID` and the full command in `-CargoArguments`. It records the output and uses `tools/codex-app-notify.mjs` to send the completion result through the desktop app's native `send_message_to_thread` channel. Continue useful project work while the command runs; read its final result only after its chat notification arrives or when the command is otherwise known to have ended. The main release invocation is `build --release --locked --features game --bin dishonored2-rust`; pass those arguments through the wrapper rather than launching a foreground release build. 
+- Read this file "Agents.md", after every context compression, and report that you read it.
 - Game behavior is the naming default: name files, modules, types, functions, fields, constants and shaders by responsibility without redundant `Native`, `Original`, `native_` or `original_` qualifiers. This also applies to project-authored dependency patches and diagnostic controls. Mark host integration or deliberate deviations explicitly (for example `bevy_backend`, `debug_` or `approximate_`); keep meaningful comparison provenance in comments. Preserve installed resource names and historical evidence paths.
 - Prefer a general asset-format or engine-rule fix over addingdate object-name exceptions. If an exception is needed, record why it is specific.
-- When a reported example exposes a class of failures (fish, shutters, pickups, rigid bodies, constraints, or anything else), investigate and implement the class-wide rule. State which asset and entity types are covered and which remain unsupported; do not present an example-specific parser as a complete systemic fix.
-- Verify with in-game behaviour, measurements and matched-view screenshots; do not add automated tests unless the user asks. The only kept test is the resource-parity ledger check below.
+- When a reported example exposes a class of failures, investigate and implement the class-wide rule. State which asset and entity types are covered and which remain unsupported; do not present an example-specific parser as a complete systemic fix.
+- do not add automated tests. The only kept test is the resource-parity ledger check below.
 - Keep performance measurable: distinguish startup cost, CPU time, GPU load, frame time, draw calls, and memory rather than guessing from FPS alone.
 - Ghidra Large responses are preserved by the project extension under `artifacts/ghidra-tool-output/`; read the named capture or use a smaller Ghidra window to retrieve omitted text.
 - DH2 Ghidra MCP uses the shared backend in `.pi/mcp.json`; `.pi/tools/ensure-ghidra.py` starts its single project owner automatically. Use `program: "Dishonored2.exe"`; do not switch projects during concurrent research. After an ACP update, run `node analysis/probe_pi_delegate_tools.mjs` to check that read-only delegates retain `codemode`, `tool_search`, and the `dh2_*` register tools.
@@ -74,9 +71,13 @@ Take the first option that fully works:
   7. whether the original's algorithm is itself a good one, or a better one gives the same output.
   Fix each finding, or record it in `docs/optimization-opportunities.md` with its estimated gain and the reason it waits.
 - Before each change, write down the expected gain and where it should appear (function, thread, GPU pass).
-- Measure only the code that changed, not whole-frame time: per-function CPU time from traces (`analysis/ab_function_costs.py`), per-pass GPU time, counts of uploads, lists or draws, averaged over hundreds of frames, with the change switched on and off in the same build. Whole-frame timings drift by about 0.5 ms between runs and hide most single changes
+- Measure the code that changed, not only whole-frame time: per-function CPU time from traces (`analysis/ab_function_costs.py`), per-pass GPU time, counts of uploads, lists or draws, averaged over hundreds of frames, with the change switched on and off in the same build. Whole-frame timings drift by about 0.5 ms between runs and hide most single changes
 - A result >30% different from the prediction (smaller, larger, or in another place) means a mistake in the change or in the model of the code: find out which before keeping, reverting or moving on. Revert changes that measure no gain.
 - Verify unchanged output after every change (matched-view screenshot, barrier and draw counts in a capture) and state the measured before and after values in the commit.
+ Use the full gameplay loadout with all implemented weapons and powers active during the moving benchmark.
+ Batch at least 10 optimization test changes per build, to optimize build time. Obviously you still need to test them one at a time, by switching settings.
+ Always compare with control run with all changes turned off, to account for differences in load on this PC.
+ Work on worst frames first. Be fast and token efficient.
 
 
 ## Repository map

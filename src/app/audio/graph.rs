@@ -6,7 +6,7 @@ use crate::{assets::wwise::{ContainerPlayback, MediaProperties, PlaybackNode, Se
         mix::{Mixer, power10}, properties::RandomProperties, resampler::{pitch_step, Resampler}, gain::GainRamp, Emitter}};
 use bevy::{audio::{ChannelCount, Decodable, SampleRate, Source}, prelude::*};
 use hashbrown::HashMap;
-use std::{io, sync::{Arc, Mutex, atomic::{AtomicU32, Ordering}}, time::Duration};
+use std::{io, sync::{Arc, Mutex, atomic::{AtomicBool, AtomicU32, Ordering}}, time::Duration};
 
 mod sequence;
 mod flow;
@@ -619,7 +619,8 @@ impl Definition {
             filters: (0..self.sounds.len()).map(|_| [AtomicU32::new(0), AtomicU32::new(0)]).collect(),
             source_ready: AtomicU32::new(0), threshold_db: AtomicU32::new(mixer.volume_threshold_db.to_bits()), stops: Mutex::new(Vec::new()),
             music_update: Mutex::new(None), parameter_key: Mutex::new(None), observe_sources: observation::enabled(scene), source_observer:scene.source_observer(), blink_epoch:scene.blink_epoch(),
-            routes: Mutex::new(Arc::new(Vec::new())), switch_count: AtomicU32::new(0), activity: mixer.activity.clone(),
+            routes: Mutex::new(Arc::new(Vec::new())), route_key: Mutex::new(None), routes_plain: AtomicBool::new(false),
+            switch_count: AtomicU32::new(0), activity: mixer.activity.clone(),
             registrations: self.sounds.iter().map(|sound| mixer.activity.as_ref()
                 .map(|activity| activity.registration(sound.properties.bus)).transpose()).collect::<Result<Vec<_>, String>>()? });
         let playing = Playing { definition: self.clone(), control: control.clone(), parameter, position, emitter };
@@ -644,6 +645,11 @@ struct Control { source_ready: AtomicU32, spatial: Vec<[AtomicU32; 16]>, rays: V
     /// transitions, filters and pitches were last evaluated with; those
     /// depend on nothing else, so unchanged inputs skip their evaluation.
     parameter_key: Mutex<Option<(u64, Vec<(u32, u32)>)>>,
+    /// Key for the static route path. A route with no propagated sends only
+    /// depends on mixer/object parameters, so its immutable Arc can be reused
+    /// between updates while dynamic sends continue through the normal path.
+    route_key: Mutex<Option<(u64, Vec<(u32, u32)>)>>,
+    routes_plain: AtomicBool,
     transitions: Vec<AtomicU32>,
     threshold_db: AtomicU32, stops: Mutex<Vec<(Option<u32>, i32, u8)>>, routes: Mutex<Arc<Vec<VoiceRoute>>>,
     switch_count: AtomicU32, activity: Option<Arc<crate::gameplay::sound::activity::Activity>>,
@@ -697,6 +703,7 @@ impl Playing {
     }
     pub fn update(&self, mixer: &Mixer, scene: &super::spatial::Scene) -> Result<(), String> {
         let parameters = scene.parameters(self.emitter, self.parameter);
+        let parameters = parameters.as_slice();
         // Host: immutable 2D music controls stand in for Wwise's RTPC
         // subscriptions. Dormant tracks need no per-frame routing rebuild.
         // Spatial graphs and propagated sends retain their existing path.
@@ -711,37 +718,51 @@ impl Playing {
                 && cache.parameters.len() == mixer.parameters.len()
                 && cache.parameters.iter().all(|&(id, value)| mixer.parameters.get(&id).is_some_and(|current| current.to_bits() == value))
                 && cache.object_parameters.len() == parameters.len()
-                && cache.object_parameters.iter().zip(&parameters).all(|(&(id, value), &(current_id, current))| id == current_id && current.to_bits() == value);
+                && cache.object_parameters.iter().zip(parameters.iter()).all(|(&(id, value), &(current_id, current))| id == current_id && current.to_bits() == value);
             if unchanged { return Ok(()); }
         }
         let mut parameter_key = self.control.parameter_key.lock().unwrap_or_else(|error| error.into_inner());
+        // Confirmed moving-workload optimization. Parameter generations make
+        // this cache safe across every route update.
         let parameters_unchanged = parameter_key.as_ref().is_some_and(|(generation, values)|
             *generation == mixer.parameter_generation && values.len() == parameters.len()
-                && values.iter().zip(&parameters).all(|(&(id, value), &(current_id, current))| id == current_id && current.to_bits() == value));
+                && values.iter().zip(parameters.iter()).all(|(&(id, value), &(current_id, current))| id == current_id && current.to_bits() == value));
         if !parameters_unchanged {
             for (node, target) in self.definition.nodes.iter().zip(&self.control.transitions) {
                 if let Kind::Container(container) = &node.kind {
-                    target.store(mixer.transition_seconds(&container.properties, &parameters)?.to_bits(), Ordering::Relaxed);
+                    target.store(mixer.transition_seconds(&container.properties, parameters)?.to_bits(), Ordering::Relaxed);
                 }
             }
         }
-        let routes = if self.definition.can_route() {
-            let game_sends = scene.propagated(self.emitter).map_or(&[][..], |propagated| propagated.auxiliary.as_slice());
+        let propagated = scene.propagated(self.emitter);
+        let emitter_position = self.position.or_else(|| scene.emitter(self.emitter));
+        let plain_routes = propagated.is_none_or(|propagated| propagated.auxiliary.is_empty());
+        // Confirmed moving-workload optimization. A plain route has no
+        // propagated sends whose topology could invalidate the retained route.
+        let route_reuse = plain_routes;
+        let route_values = || parameters.iter().map(|&(id, value)| (id, value.to_bits())).collect::<Vec<_>>();
+        let route_key_matches = route_reuse && self.control.routes_plain.load(Ordering::Relaxed)
+            && self.control.route_key.lock().unwrap_or_else(|error| error.into_inner()).as_ref().is_some_and(|(generation, values)|
+                *generation == mixer.parameter_generation && values.as_slice() == route_values().as_slice());
+        let routes = if self.definition.can_route() && !route_key_matches {
+            let game_sends = propagated.map_or(&[][..], |propagated| propagated.auxiliary.as_slice());
             Some(Arc::new(self.definition.sounds.iter().map(|sound| Ok(VoiceRoute {
-                routing: mixer.voice_routing_base(&sound.properties, &parameters)?,
-                sends: mixer.auxiliary_controls(&sound.properties, game_sends, &parameters)?,
+                routing: mixer.voice_routing_base(&sound.properties, parameters)?,
+                sends: mixer.auxiliary_controls(&sound.properties, game_sends, parameters)?,
                 auxiliary_enabled: crate::gameplay::sound::auxiliary::enabled(&sound.properties),
             })).collect::<Result<Vec<_>, String>>()?))
+        } else if self.definition.can_route() {
+            Some(self.control.routes.lock().unwrap_or_else(|error| error.into_inner()).clone())
         } else { None };
         for (index, ((sound, targets), rays)) in self.definition.sounds.iter().zip(&self.control.spatial).zip(&self.control.rays).enumerate() {
             let values = if let Some(spatial) = &sound.spatial {
-                if let Some(propagated) = scene.propagated(self.emitter) {
+                if let Some(propagated) = propagated {
                     spatial.propagated_targets(scene, propagated, sound.channels.get(), &mixer.environment)?
                 } else {
-                    spatial.targets(scene, self.position.or_else(|| scene.emitter(self.emitter)), sound.channels.get())?
+                    spatial.targets(scene, emitter_position, sound.channels.get())?
                 }
             } else if routes.is_some() {
-                let gains = mixer.panner_2d(&sound.properties, &parameters)?.stereo_matrix(sound.channels.get())?;
+                let gains = mixer.panner_2d(&sound.properties, parameters)?.stereo_matrix(sound.channels.get())?;
                 super::spatial::Targets { gains, auxiliary: [gains; 2], voice_filters: [0.0; 2], output_filters: [None; 2], rays: [1.0; 3] }
             } else { continue };
             for (target, value) in rays.iter().zip(values.rays) { target.store(value.to_bits(), Ordering::Relaxed); }
@@ -760,15 +781,15 @@ impl Playing {
             }
         }
         for (sound, volume) in self.definition.sounds.iter().zip(&self.control.volumes_db) {
-            volume.store(mixer.volume_db_with_parameters(&sound.properties, &parameters)?.to_bits(), Ordering::Relaxed);
+            volume.store(mixer.volume_db_with_parameters(&sound.properties, parameters)?.to_bits(), Ordering::Relaxed);
         }
         for (sound, filters) in self.definition.sounds.iter().zip(&self.control.filters).filter(|_| !parameters_unchanged) {
             for (target, property) in filters.iter().zip([3, 4]) {
-                target.store(mixer.source_property_with_parameters(&sound.properties, property, &parameters)?.to_bits(), Ordering::Relaxed);
+                target.store(mixer.source_property_with_parameters(&sound.properties, property, parameters)?.to_bits(), Ordering::Relaxed);
             }
         }
         for (sound, pitch) in self.definition.sounds.iter().zip(&self.control.pitches).filter(|_| !parameters_unchanged) {
-            let cents = mixer.source_property_with_parameters(&sound.properties, 2, &parameters)?;
+            let cents = mixer.source_property_with_parameters(&sound.properties, 2, parameters)?;
             // Validate the complete authored random range before the worker
             // starts a voice; malformed pitch must remain a host-side error.
             let mut bounds = [cents; 2];
@@ -787,7 +808,19 @@ impl Playing {
         }
         drop(parameter_key);
         self.control.threshold_db.store(mixer.volume_threshold_db.to_bits(), Ordering::Relaxed);
-        if let Some(routes) = routes { *self.control.routes.lock().unwrap_or_else(|error| error.into_inner()) = routes; }
+        if let Some(routes) = routes {
+            if !route_key_matches {
+                *self.control.routes.lock().unwrap_or_else(|error| error.into_inner()) = routes;
+                let mut key = self.control.route_key.lock().unwrap_or_else(|error| error.into_inner());
+                if route_reuse {
+                    *key = Some((mixer.parameter_generation, route_values()));
+                    self.control.routes_plain.store(true, Ordering::Relaxed);
+                } else {
+                    *key = None;
+                    self.control.routes_plain.store(false, Ordering::Relaxed);
+                }
+            }
+        }
         if let Some(cache) = music_update.as_deref_mut() {
             let snapshot = cache.get_or_insert_with(|| MusicUpdate { parameters: Vec::new(), object_parameters: Vec::new(), threshold: 0 });
             snapshot.parameters.clear();

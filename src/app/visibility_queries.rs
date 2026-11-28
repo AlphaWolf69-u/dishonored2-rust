@@ -270,6 +270,9 @@ pub(super) struct VisibilityUpdateScratch {
     instance_buffer: usize,
     visible: Vec<bool>,
     query_visible: Vec<bool>,
+    query_diagnostics: Vec<tome::RenderQueryJobDiagnostics>,
+    job_errors: Vec<String>,
+    accepted_sample: Vec<u32>,
 }
 
 // The ordinary direct-Tome query selects mapped static BWM instances and
@@ -341,8 +344,15 @@ pub(super) fn stream_visible_models(
     } else {
         "no_tome".to_owned()
     };
-    let mut query_diagnostics = Vec::new();
-    let mut job_errors = Vec::new();
+    let reuse_query_scratch = false;
+    let mut query_diagnostics = if reuse_query_scratch {
+        std::mem::take(&mut scene.tome_render_instances.updates.query_diagnostics)
+    } else { Vec::new() };
+    query_diagnostics.clear();
+    let mut job_errors = if reuse_query_scratch {
+        std::mem::take(&mut scene.tome_render_instances.updates.job_errors)
+    } else { Vec::new() };
+    job_errors.clear();
     let mut query_rows = None;
     let mut query_viewport = None;
     let mut merged_query_tile = None;
@@ -350,7 +360,10 @@ pub(super) fn stream_visible_models(
     let mut mapped_count = 0;
     let mut spatial_accepted = 0;
     let mut suppressed = 0;
-    let mut accepted_sample = Vec::new();
+    let mut accepted_sample = if reuse_query_scratch {
+        std::mem::take(&mut scene.tome_render_instances.updates.accepted_sample)
+    } else { Vec::new() };
+    accepted_sample.clear();
     let mut shown = 0;
     let mut spawned = 0;
     let mut hidden = 0;
@@ -785,29 +798,19 @@ pub(super) fn stream_visible_models(
         timing.mapping_ns += mapping_ns;
         timing.update_ns += update_started.elapsed().as_nanos();
     }
-}
-
-/// The bytes of a bool slice: each is 0 or 1.
-fn bool_bytes(values: &[bool]) -> &[u8] {
-    // SAFETY: bool has the size and alignment of u8, and only 0/1 patterns.
-    unsafe { std::slice::from_raw_parts(values.as_ptr().cast::<u8>(), values.len()) }
-}
-
-/// Number of true values, eight at a time.
-fn count_true(values: &[bool]) -> usize {
-    let bytes = bool_bytes(values);
-    let mut words = bytes.chunks_exact(8);
-    let mut count = 0;
-    for word in &mut words {
-        count += u64::from_ne_bytes(word.try_into().unwrap()).count_ones() as usize;
+    if reuse_query_scratch {
+        scene.tome_render_instances.updates.query_diagnostics = query_diagnostics;
+        scene.tome_render_instances.updates.job_errors = job_errors;
+        scene.tome_render_instances.updates.accepted_sample = accepted_sample;
     }
-    count + words.remainder().iter().map(|&byte| usize::from(byte)).sum::<usize>()
+}
+
+/// Number of visible entries.
+fn count_true(values: &[bool]) -> usize {
+    values.iter().filter(|&&value| value).count()
 }
 
 /// Whether any value is true, eight at a time.
 fn any_true(values: &[bool]) -> bool {
-    let bytes = bool_bytes(values);
-    let mut words = bytes.chunks_exact(8);
-    (&mut words).any(|word| u64::from_ne_bytes(word.try_into().unwrap()) != 0)
-        || words.remainder().iter().any(|&byte| byte != 0)
+    values.iter().any(|&value| value)
 }

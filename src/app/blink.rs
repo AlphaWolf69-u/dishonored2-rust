@@ -2,7 +2,7 @@
 //! with the selection acquisition; casts reuse the player collision shapes,
 //! shared PlayerWorld queries and native sensor2 mantle instance.
 use bevy_math::{Mat3, Vec3};
-use std::sync::Arc;
+use std::{sync::Arc, time::Instant};
 use crate::gameplay::{game_clock_runtime::ClockRuntime, powers::{world_effects::{TimeLease,TimeRequest}, traversal::BlinkContact},
     reference_frame::{self, ReferenceFrame}, player::states::StateId, event_graph::EntityReference};
 use super::usable_effects::{EffectRequests,EntityPlacement};
@@ -68,6 +68,9 @@ pub(super) struct Runtime {
     motion: BlinkMotionSettings,
     mantle: Option<MantleSensor>,
     hits: Vec<WorldHit>,
+    shapes: [ShapeInfo; 20],
+    options: BlinkOptions,
+    profile: BlinkProfile,
     ///61e3d0: these are dedicated0efc60 query shapes, not proxy bodies.
     query_shapes: Box<[[Vec3;16];20]>,
     contacts: Vec<BlinkContact>,
@@ -82,10 +85,76 @@ pub(super) struct Runtime {
     time: Option<TimeLease>,
     damage: Option<Arc<crate::assets::damage::Declaration>>,
 }
+#[derive(Clone, Copy)]
+struct BlinkOptions {
+    shape_cache: bool,
+    hit_metadata: bool,
+    reserve_hits: bool,
+    reserve_breakables: bool,
+    reserve_query_output: bool,
+}
+impl BlinkOptions {
+    fn enabled(name: &str, default: bool) -> bool {
+        match std::env::var(name).ok().as_deref() {
+            Some("0") | Some("false") | Some("off") => false,
+            Some("1") | Some("true") | Some("on") => true,
+            _ => default,
+        }
+    }
+    fn from_environment() -> Self {
+        Self {
+            // Confirmed Blink aim-path optimization. The authored query-shape
+            // table is immutable for the lifetime of this power instance.
+            shape_cache: true,
+            hit_metadata: Self::enabled("DH2_OPT_BLINK_HIT_METADATA", false),
+            reserve_hits: Self::enabled("DH2_OPT_BLINK_RESERVE_HITS", false),
+            reserve_breakables: Self::enabled("DH2_OPT_BLINK_RESERVE_BREAKABLES", false),
+            reserve_query_output: Self::enabled("DH2_OPT_BLINK_RESERVE_QUERY_OUTPUT", false),
+        }
+    }
+}
+#[derive(Default)]
+struct BlinkProfile {
+    enabled: bool,
+    calls: u64,
+    total_ns: u128,
+    max_ns: u64,
+    sweep_calls: u64,
+    sweep_ns: u128,
+    breakable_calls: u64,
+    breakable_ns: u128,
+    mantle_calls: u64,
+    mantle_ns: u128,
+}
+impl BlinkProfile {
+    fn new() -> Self { Self { enabled: crate::env_is!("DH2_BLINK_PROFILE", "1"), ..Default::default() } }
+    fn report(&mut self) {
+        if !self.enabled || self.calls == 0 { return; }
+        eprintln!("BLINK_PROFILE calls={} aim_avg_ms={:.6} aim_max_ms={:.6} sweeps={} sweep_avg_ms={:.6} breakable_calls={} breakable_avg_ms={:.6} mantle_calls={} mantle_avg_ms={:.6}",
+            self.calls,
+            self.total_ns as f64 / self.calls as f64 / 1_000_000.0,
+            self.max_ns as f64 / 1_000_000.0,
+            self.sweep_calls,
+            self.sweep_ns as f64 / self.sweep_calls.max(1) as f64 / 1_000_000.0,
+            self.breakable_calls,
+            self.breakable_ns as f64 / self.breakable_calls.max(1) as f64 / 1_000_000.0,
+            self.mantle_calls,
+            self.mantle_ns as f64 / self.mantle_calls.max(1) as f64 / 1_000_000.0);
+    }
+}
 impl Runtime {
     pub fn new(prepared: Prepared, physics: &PlayerPhysics) -> Self {
-        Self { blink: Blink::new(prepared.settings), motion: prepared.motion,
-            mantle: Some(MantleSensor::new(prepared.mantle, physics)), hits: Vec::new(), contacts: Vec::new(),
+        let shapes = std::array::from_fn(|slot| {
+            let shape = physics.posture_settings(slot);
+            ShapeInfo { radius: shape.radius, height: shape.height, margin: shape.z_offset }
+        });
+        let options = BlinkOptions::from_environment();
+        let mut hits = Vec::new();
+        if options.reserve_hits { hits.reserve(32); }
+        let mut blink = Blink::new(prepared.settings);
+        if options.reserve_breakables { blink.breakables.reserve(8); }
+        Self { blink, motion: prepared.motion,
+            mantle: Some(MantleSensor::new(prepared.mantle, physics)), hits, shapes, options, profile: BlinkProfile::new(), contacts: Vec::new(),
             query_shapes: Box::new(std::array::from_fn(|slot| {
                 let shape = physics.posture_settings(slot);
                 crate::gameplay::player::shape::query_prism(shape.radius, 0.0, shape.height)
@@ -108,14 +177,32 @@ impl Runtime {
     /// not allocate a target actor or mutate player position.
     pub fn aim(&mut self, player: &mut Player, view: &View, queries: &dyn PlayerWorld,
         _collision: &CollisionWorld, live: &LiveEntities, _interactions: Option<&Interactions>, scene: Option<&PhysicsScene>) -> Result<bool, String> {
+        let started = self.profile.enabled.then(Instant::now);
         if self.mantle.is_none() { self.mantle = player.take_blink_mantle(); }
         let Some(mantle) = self.mantle.as_mut() else { return Ok(false) };
-        let shapes = shape_info(&player.physics);
+        let computed_shapes;
+        let shapes = if self.options.shape_cache { &self.shapes } else { computed_shapes = shape_info(&player.physics); &computed_shapes };
         let input = input(player, (view.origin, view.axis), &shapes);
+        let mut stats = QueryStats::default();
         let mut world = World { queries, physics: &player.physics, mantle, hits: &mut self.hits, query_shapes: &self.query_shapes,
-            live, scene, error: std::cell::RefCell::new(None) };
+            live, scene, error: std::cell::RefCell::new(None), options: self.options, profile_enabled: self.profile.enabled, stats: &mut stats };
         self.blink.aim(&mut world, &input);
-        if let Some(error) = world.error.into_inner() { return Err(error); }
+        let error = world.error.borrow_mut().take();
+        drop(world);
+        if let Some(started) = started {
+            let elapsed = started.elapsed().as_nanos() as u64;
+            self.profile.calls += 1;
+            self.profile.total_ns += elapsed as u128;
+            self.profile.max_ns = self.profile.max_ns.max(elapsed);
+            self.profile.sweep_calls += stats.sweep_calls;
+            self.profile.sweep_ns += stats.sweep_ns;
+            self.profile.breakable_calls += stats.breakable_calls;
+            self.profile.breakable_ns += stats.breakable_ns;
+            self.profile.mantle_calls += stats.mantle_calls;
+            self.profile.mantle_ns += stats.mantle_ns;
+            self.profile.report();
+        }
+        if let Some(error) = error { return Err(error); }
         Ok(true)
     }
     /// Execute the actual release callback. State12 owns motion and all
@@ -131,7 +218,8 @@ impl Runtime {
     }
     ///Borrow the SAME61ec20 target-to-state payload before its real release.
     pub fn cast_request(&self, player: &Player, camera: (Vec3, Mat3)) -> Option<crate::gameplay::powers::traversal::BlinkRequest> {
-        let shapes = shape_info(&player.physics);
+        let computed_shapes;
+        let shapes = if self.options.shape_cache { &self.shapes } else { computed_shapes = shape_info(&player.physics); &computed_shapes };
         let input = input(player, camera, &shapes);
         self.blink.cast_request(&input)
     }
@@ -271,25 +359,49 @@ struct World<'a> {
     live: &'a LiveEntities,
     scene: Option<&'a PhysicsScene>,
     error: std::cell::RefCell<Option<String>>,
+    options: BlinkOptions,
+    profile_enabled: bool,
+    stats: &'a mut QueryStats,
+}
+#[derive(Default)]
+struct QueryStats {
+    sweep_calls: u64,
+    sweep_ns: u128,
+    breakable_calls: u64,
+    breakable_ns: u128,
+    mantle_calls: u64,
+    mantle_ns: u128,
 }
 impl BlinkWorld for World<'_> {
     fn sweep(&mut self, slot: usize, mask: u32, from: Vec3, direction: Vec3, length: f32) -> Option<Hit> {
+        let started = self.profile_enabled.then(Instant::now);
         self.hits.clear();
         self.queries.cast_shape(QueryFilter::layers(mask, 0x40), &self.query_shapes[slot],
             Mat3::IDENTITY, from, direction * length, 0.0, self.hits, None);
-        self.hits.iter().min_by(|a,b| a.value.total_cmp(&b.value)).map(hit)
+        let result = self.hits.iter().min_by(|a,b| a.value.total_cmp(&b.value)).map(hit);
+        if let Some(started) = started { self.stats.sweep_calls += 1; self.stats.sweep_ns += started.elapsed().as_nanos() as u128; }
+        result
     }
     fn sweep_all(&mut self, slot: usize, mask: u32, from: Vec3, direction: Vec3, length: f32, out: &mut Vec<Hit>) {
+        let started = self.profile_enabled.then(Instant::now);
         self.hits.clear();
         self.queries.cast_shape(QueryFilter::layers(mask, 0x40), &self.query_shapes[slot],
             Mat3::IDENTITY, from, direction * length, 0.0, self.hits, None);
+        if self.options.reserve_query_output { out.reserve(self.hits.len()); }
         out.extend(self.hits.iter().map(hit));
+        if let Some(started) = started { self.stats.sweep_calls += 1; self.stats.sweep_ns += started.elapsed().as_nanos() as u128; }
     }
-    fn blink_breakable(&self, hit: &Hit) -> Option<EntityId> {
+    fn blink_breakable(&mut self, hit: &Hit) -> Option<EntityId> {
         // 61e1a0: the actual hit material permits Blink, then the collider's
         // userData resolves a started Breakable (877720 mode2). Neither a
         // navigation owner number nor a Health receiver admits a Breakable.
-        let witness = self.hits.iter().find(|value| value.body == hit.body && value.key == hit.key)?;
+        let started = self.profile_enabled.then(Instant::now);
+        let owned_witness;
+        let witness = if self.options.hit_metadata {
+            owned_witness = WorldHit { body_flags: 0, user_data: hit.user_data, material_id: hit.material_id,
+                position: hit.position, normal: hit.normal, value: hit.fraction, body: hit.body, key: hit.key };
+            &owned_witness
+        } else { self.hits.iter().find(|value| value.body == hit.body && value.key == hit.key)? };
         if !self.queries.physics_material(witness)?.can_blink_through() { return None; }
         let scene = self.scene?;
         let result = (|| {
@@ -300,14 +412,19 @@ impl BlinkWorld for World<'_> {
             let Some(entity) = scene.collision_entity(self.live, &target)? else { return Ok(None); };
             Ok(scene.breakable_component(self.live, entity)?.map(|_| entity))
         })();
-        match result {
+        let result = match result {
             Ok(entity) => entity,
             Err(error) => { self.error.borrow_mut().get_or_insert(error); None }
-        }
+        };
+        if let Some(started) = started { self.stats.breakable_calls += 1; self.stats.breakable_ns += started.elapsed().as_nanos() as u128; }
+        result
     }
     fn mantle(&mut self, origin: Vec3, axis: Mat3) -> Option<MantleTarget> {
+        let started = self.profile_enabled.then(Instant::now);
         self.mantle.update_at(self.queries, self.physics, origin, axis);
-        self.mantle.can_mantle().then_some(MantleTarget { position: self.mantle.destination, axis: self.mantle.destination_axis })
+        let result = self.mantle.can_mantle().then_some(MantleTarget { position: self.mantle.destination, axis: self.mantle.destination_axis });
+        if let Some(started) = started { self.stats.mantle_calls += 1; self.stats.mantle_ns += started.elapsed().as_nanos() as u128; }
+        result
     }
 }
-fn hit(value: &WorldHit) -> Hit { Hit { fraction: value.value, position: value.position, normal: value.normal, body: value.body, key: value.key } }
+fn hit(value: &WorldHit) -> Hit { Hit { fraction: value.value, position: value.position, normal: value.normal, body: value.body, key: value.key, material_id: value.material_id, user_data: value.user_data } }

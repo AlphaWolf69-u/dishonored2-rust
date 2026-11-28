@@ -2,9 +2,10 @@
 //! world's frame schedules (First, PreUpdate, Update, PostUpdate, Last), from
 //! the `system` spans Bevy emits when built with `--features bevy/trace`.
 //! `DH2_DEBUG_SYSTEM_TIMELINE=1` (with `bevy_ecs=info` in RUST_LOG) prints each
-//! system's mean start, duration and end relative to its schedule's start, so
-//! the frame's serial chains can be read off directly. Never used for game
-//! rules; without the trace feature it records nothing.
+//! system's mean and maximum duration plus its mean start and end relative to
+//! its schedule's start, so the frame's serial chains and worst spikes can be
+//! read off directly. Never used for game rules; without the trace feature it
+//! records nothing.
 use bevy::log::tracing::{
     field::{Field, Visit},
     span::{Attributes, Id},
@@ -34,6 +35,7 @@ struct Entered(u64);
 struct Stat {
     count: u64,
     duration: u64,
+    maximum: u64,
     start: u64,
     end: u64,
 }
@@ -43,6 +45,7 @@ struct State {
     systems: hashbrown::HashMap<(usize, String), Stat>,
     frames: u64,
     schedule_ns: [u64; 6],
+    schedule_max_ns: [u64; 6],
 }
 
 static EPOCH: OnceLock<Instant> = OnceLock::new();
@@ -122,6 +125,7 @@ impl<S: Subscriber + for<'a> LookupSpan<'a>> Layer<S> for SystemTimeline {
             if let Some(index) = SCHEDULES.iter().position(|label| *label == name.0) {
                 CURRENT.store(NONE, Ordering::Release);
                 state.schedule_ns[index] += at - entered.0;
+                state.schedule_max_ns[index] = state.schedule_max_ns[index].max(at - entered.0);
                 if index == 3 {
                     state.frames += 1;
                     if state.frames >= REPORT_FRAMES {
@@ -138,7 +142,9 @@ impl<S: Subscriber + for<'a> LookupSpan<'a>> Layer<S> for SystemTimeline {
         }
         let stat = state.systems.entry((current, name.0.clone())).or_default();
         stat.count += 1;
-        stat.duration += at - entered.0;
+        let duration = at - entered.0;
+        stat.duration += duration;
+        stat.maximum = stat.maximum.max(duration);
         stat.start += entered.0 - base;
         stat.end += at - base;
     }
@@ -153,7 +159,8 @@ fn report(state: &mut State) {
         SCHEDULES
             .iter()
             .zip(state.schedule_ns)
-            .map(|(label, ns)| format!("{label}:{:.3}", ns as f64 / frames / 1e6))
+            .zip(state.schedule_max_ns)
+            .map(|((label, ns), maximum)| format!("{label}:{:.3}/max{:.3}", ns as f64 / frames / 1e6, maximum as f64 / 1e6))
             .collect::<Vec<_>>()
             .join(",")
     );
@@ -165,10 +172,11 @@ fn report(state: &mut State) {
             continue;
         }
         eprintln!(
-            "SYSTEM_TIMELINE schedule={} start={:.3} dur={:.3} end={:.3} per_frame={:.3} runs={:.2} {}",
+            "SYSTEM_TIMELINE schedule={} start={:.3} dur={:.3} max={:.3} end={:.3} per_frame={:.3} runs={:.2} {}",
             SCHEDULES[schedule],
             stat.start as f64 / count / 1e6,
             stat.duration as f64 / count / 1e6,
+            stat.maximum as f64 / 1e6,
             stat.end as f64 / count / 1e6,
             stat.duration as f64 / frames / 1e6,
             stat.count as f64 / frames,
