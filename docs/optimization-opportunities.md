@@ -5533,6 +5533,15 @@ temporary source branches were not retained. The next batch contains only
 unmeasured candidates or newly audited paths, each with a separate prediction
 and a separate control/candidate replay.
 
+## 2026-11-28 candidate isolation correction
+
+The unvalidated next-batch implementations were accidentally committed into
+the main branch during the earlier cleanup. Commit `66722942` removes those
+candidate paths from `main` while preserving the confirmed unconditional
+baseline. The implementation switches and validation harness now live only in
+the separate `codex/optimization-candidates` worktree. This keeps the control
+binary free of candidate branches and makes the next A/B pairs reproducible.
+
 
 
 ## 2026-11-28 batch-next9 predictions
