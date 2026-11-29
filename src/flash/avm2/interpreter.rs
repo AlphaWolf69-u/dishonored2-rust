@@ -24,7 +24,9 @@ struct Frame<'a> {
 
 impl Frame<'_> {
     fn pop(&mut self) -> Result<Value> {
-        self.stack.pop().ok_or_else(|| Error::Internal("operand stack underflow".into()))
+        self.stack
+            .pop()
+            .ok_or_else(|| Error::Internal("operand stack underflow".into()))
     }
 
     fn pop_n(&mut self, n: u32) -> Result<Vec<Value>> {
@@ -40,7 +42,9 @@ impl Frame<'_> {
     }
 
     fn peek(&self) -> Result<&Value> {
-        self.stack.last().ok_or_else(|| Error::Internal("operand stack underflow".into()))
+        self.stack
+            .last()
+            .ok_or_else(|| Error::Internal("operand stack underflow".into()))
     }
 }
 
@@ -48,19 +52,48 @@ fn resolve(vm: &mut Vm, frame: &mut Frame, index: u32) -> Result<Operand> {
     let pool = frame.unit.pools.name(index);
     Ok(match pool {
         PoolName::QName { name, attribute } => Operand {
-            name: Name { name: Some(name.name.clone()), set: Rc::new([name.ns]), attribute },
+            name: Name {
+                name: Some(name.name.clone()),
+                set: Rc::new([name.ns]),
+                attribute,
+            },
             key: None,
         },
-        PoolName::Multiname { name, set, attribute } => Operand { name: Name { name: Some(name), set, attribute }, key: None },
+        PoolName::Multiname {
+            name,
+            set,
+            attribute,
+        } => Operand {
+            name: Name {
+                name: Some(name),
+                set,
+                attribute,
+            },
+            key: None,
+        },
         PoolName::RtQName { name, attribute } => {
             let ns = runtime_namespace(frame.pop()?)?;
-            Operand { name: Name { name: Some(name), set: Rc::new([ns]), attribute }, key: None }
+            Operand {
+                name: Name {
+                    name: Some(name),
+                    set: Rc::new([ns]),
+                    attribute,
+                },
+                key: None,
+            }
         }
         PoolName::RtQNameL { attribute } => {
             let key = frame.pop()?;
             let ns = runtime_namespace(frame.pop()?)?;
             let local = vm.to_string(&key)?;
-            Operand { name: Name { name: Some(local), set: Rc::new([ns]), attribute }, key: Some(key) }
+            Operand {
+                name: Name {
+                    name: Some(local),
+                    set: Rc::new([ns]),
+                    attribute,
+                },
+                key: Some(key),
+            }
         }
         PoolName::MultinameL { set, attribute } => {
             let key = frame.pop()?;
@@ -69,11 +102,23 @@ fn resolve(vm: &mut Vm, frame: &mut Frame, index: u32) -> Result<Operand> {
                 Value::Object(_) => "".into(),
                 other => vm.to_string(other)?,
             };
-            Operand { name: Name { name: Some(local), set, attribute }, key: Some(key) }
+            Operand {
+                name: Name {
+                    name: Some(local),
+                    set,
+                    attribute,
+                },
+                key: Some(key),
+            }
         }
-        PoolName::TypeName { .. } | PoolName::Any => {
-            Operand { name: Name { name: None, set: Rc::new([Namespace::public()]), attribute: false }, key: None }
-        }
+        PoolName::TypeName { .. } | PoolName::Any => Operand {
+            name: Name {
+                name: None,
+                set: Rc::new([Namespace::public()]),
+                attribute: false,
+            },
+            key: None,
+        },
     })
 }
 
@@ -81,9 +126,13 @@ fn runtime_namespace(v: Value) -> Result<Namespace> {
     match &v {
         Value::Object(o) => match &o.borrow().kind {
             Kind::Namespace(ns) => Ok(ns.clone()),
-            _ => Err(Error::Internal("runtime namespace is not a Namespace".into())),
+            _ => Err(Error::Internal(
+                "runtime namespace is not a Namespace".into(),
+            )),
         },
-        _ => Err(Error::Internal("runtime namespace is not a Namespace".into())),
+        _ => Err(Error::Internal(
+            "runtime namespace is not a Namespace".into(),
+        )),
     }
 }
 
@@ -116,7 +165,10 @@ fn set(vm: &mut Vm, target: &Value, op: &Operand, value: Value, init: bool) -> R
 /// The class whose method is executing: the innermost class object on the
 /// captured scope chain (`newclass` appends it).
 fn home_class(frame: &Frame) -> Option<Rc<super::object::Class>> {
-    frame.scopes[..frame.base].iter().rev().find_map(|s| s.value.as_object().and_then(Obj::as_class))
+    frame.scopes[..frame.base]
+        .iter()
+        .rev()
+        .find_map(|s| s.value.as_object().and_then(Obj::as_class))
 }
 
 /// ECMA-262 11.8.5; `None` is the undefined result (NaN operands).
@@ -204,7 +256,9 @@ fn add(vm: &mut Vm, a: &Value, b: &Value) -> Result<Value> {
         s.push_str(&pb.primitive_to_string());
         return Ok(Value::from(s));
     }
-    Ok(Value::Number(pa.primitive_to_number() + pb.primitive_to_number()))
+    Ok(Value::Number(
+        pa.primitive_to_number() + pb.primitive_to_number(),
+    ))
 }
 
 /// Property enumeration order: indexed elements, dictionary keys, then
@@ -251,13 +305,18 @@ fn enum_entry(o: &Obj, i: usize) -> Option<(Value, Value)> {
         _ => 0,
     };
     let (key, enumerable) = d.dynamic.key_at(i - indexed)?;
-    enumerable.then(|| (Value::String(key.clone()), d.dynamic.get(key).cloned().unwrap_or_default()))
+    enumerable.then(|| {
+        (
+            Value::String(key.clone()),
+            d.dynamic.get(key).cloned().unwrap_or_default(),
+        )
+    })
 }
 
 /// `hasnext2`: advance `(object, index)` to the next enumerable property.
-fn has_next(vm: &Vm, object: &mut Value, index: &mut u32) {
+fn has_next(object: &mut Value, index: &mut u32) {
     loop {
-        let Value::Object(o) = object.clone() else {
+        let Value::Object(o) = &*object else {
             *index = 0;
             return;
         };
@@ -272,7 +331,6 @@ fn has_next(vm: &Vm, object: &mut Value, index: &mut u32) {
         }
         // Continue with the prototype chain's dynamic properties.
         let proto = o.borrow().proto.clone();
-        let _ = vm;
         match proto {
             Some(p) if enum_count(&p) > 0 => {
                 *object = Value::Object(p);
@@ -291,11 +349,21 @@ fn catch_scope(vm: &Vm, handler: &super::unit::Handler, unit: &Rc<Unit>) -> Obj 
     let mut traits = Traits::default();
     traits.slots.push(None);
     if let Some(q) = unit.pools.qname(handler.variable) {
-        traits.slots.push(Some(Slot { name: q.clone(), type_name: 0, unit: None, default: Value::Undefined, constant: false }));
+        traits.slots.push(Some(Slot {
+            name: q.clone(),
+            type_name: 0,
+            unit: None,
+            default: Value::Undefined,
+            constant: false,
+        }));
         traits.bindings.insert(q, super::object::Binding::Slot(1));
     }
     let traits = Rc::new(traits);
-    vm.new_object(ObjectData { slots: traits.initial_slots(), traits: Some(traits), ..ObjectData::plain(None) })
+    vm.new_object(ObjectData {
+        slots: traits.initial_slots(),
+        traits: Some(traits),
+        ..ObjectData::plain(None)
+    })
 }
 
 pub fn run(
@@ -326,7 +394,11 @@ pub fn run(
     for (i, param) in info.params.iter().enumerate() {
         let v = match args.get(i) {
             Some(v) => v.clone(),
-            None => param.default_value.as_ref().map(|d| unit.constant(d)).unwrap_or_default(),
+            None => param
+                .default_value
+                .as_ref()
+                .map(|d| unit.constant(d))
+                .unwrap_or_default(),
         };
         locals[i + 1] = if param.kind.0 == 0 {
             v
@@ -338,17 +410,30 @@ pub fn run(
         };
     }
     if flags.contains(MethodFlags::NEED_REST) {
-        locals[declared + 1] = Value::Object(vm.array(args.get(declared..).unwrap_or_default().to_vec()));
+        locals[declared + 1] =
+            Value::Object(vm.array(args.get(declared..).unwrap_or_default().to_vec()));
     } else if flags.contains(MethodFlags::NEED_ARGUMENTS) {
         let arguments = vm.array(args.to_vec());
         if let Some(c) = callee {
-            arguments.borrow_mut().dynamic.set("callee".into(), Value::Object(c));
-            arguments.borrow_mut().dynamic.set_enumerable("callee", false);
+            arguments
+                .borrow_mut()
+                .dynamic
+                .set("callee".into(), Value::Object(c));
+            arguments
+                .borrow_mut()
+                .dynamic
+                .set_enumerable("callee", false);
         }
         locals[declared + 1] = Value::Object(arguments);
     }
     let base = outer.len();
-    let mut frame = Frame { unit, stack: Vec::new(), locals, scopes: outer.to_vec(), base };
+    let mut frame = Frame {
+        unit,
+        stack: Vec::new(),
+        locals,
+        scopes: outer.to_vec(),
+        base,
+    };
     let mut pc = 0usize;
     let result = loop {
         if pc >= body.ops.len() {
@@ -413,14 +498,31 @@ fn checked_target(target: usize) -> Result<usize> {
 }
 
 fn int_pool(unit: &Unit, i: u32) -> f64 {
-    unit.abc.constant_pool.ints.get(i as usize - 1).copied().unwrap_or(0) as f64
+    unit.abc
+        .constant_pool
+        .ints
+        .get(i as usize - 1)
+        .copied()
+        .unwrap_or(0) as f64
 }
 
-fn step(vm: &mut Vm, f: &mut Frame, body: &super::unit::Body, pc: &mut usize) -> Result<Option<Value>> {
+fn step(
+    vm: &mut Vm,
+    f: &mut Frame,
+    body: &super::unit::Body,
+    pc: &mut usize,
+) -> Result<Option<Value>> {
     let op = &body.ops[*pc];
     let unit = f.unit;
     match op {
-        Op::Nop | Op::Label | Op::Bkpt | Op::BkptLine { .. } | Op::Debug { .. } | Op::DebugFile { .. } | Op::DebugLine { .. } | Op::Timestamp => {}
+        Op::Nop
+        | Op::Label
+        | Op::Bkpt
+        | Op::BkptLine { .. }
+        | Op::Debug { .. }
+        | Op::DebugFile { .. }
+        | Op::DebugLine { .. }
+        | Op::Timestamp => {}
         Op::Throw => {
             let v = f.pop()?;
             return Err(Error::Throw(v));
@@ -428,7 +530,9 @@ fn step(vm: &mut Vm, f: &mut Frame, body: &super::unit::Body, pc: &mut usize) ->
         Op::GetSuper { index } => {
             let op = resolve(vm, f, index.0)?;
             let target = f.pop()?;
-            let class = home_class(f).and_then(|c| c.super_class.clone()).ok_or_else(|| Error::Internal("getsuper without base".into()))?;
+            let class = home_class(f)
+                .and_then(|c| c.super_class.clone())
+                .ok_or_else(|| Error::Internal("getsuper without base".into()))?;
             let v = super_get(vm, &class, &target, &op.name)?;
             f.push(v);
         }
@@ -436,7 +540,9 @@ fn step(vm: &mut Vm, f: &mut Frame, body: &super::unit::Body, pc: &mut usize) ->
             let value = f.pop()?;
             let op = resolve(vm, f, index.0)?;
             let target = f.pop()?;
-            let class = home_class(f).and_then(|c| c.super_class.clone()).ok_or_else(|| Error::Internal("setsuper without base".into()))?;
+            let class = home_class(f)
+                .and_then(|c| c.super_class.clone())
+                .ok_or_else(|| Error::Internal("setsuper without base".into()))?;
             super_set(vm, &class, &target, &op.name, value)?;
         }
         Op::Dxns { .. } | Op::DxnsLate => {
@@ -445,7 +551,14 @@ fn step(vm: &mut Vm, f: &mut Frame, body: &super::unit::Body, pc: &mut usize) ->
             }
         }
         Op::Kill { index } => f.locals[*index as usize] = Value::Undefined,
-        Op::IfNlt { .. } | Op::IfNle { .. } | Op::IfNgt { .. } | Op::IfNge { .. } | Op::IfLt { .. } | Op::IfLe { .. } | Op::IfGt { .. } | Op::IfGe { .. } => {
+        Op::IfNlt { .. }
+        | Op::IfNle { .. }
+        | Op::IfNgt { .. }
+        | Op::IfNge { .. }
+        | Op::IfLt { .. }
+        | Op::IfLe { .. }
+        | Op::IfGt { .. }
+        | Op::IfGe { .. } => {
             let b = f.pop()?;
             let a = f.pop()?;
             let r = match op {
@@ -493,16 +606,26 @@ fn step(vm: &mut Vm, f: &mut Frame, body: &super::unit::Body, pc: &mut usize) ->
         Op::LookupSwitch(_) => {
             let i = f.pop()?.primitive_to_number();
             let targets = &body.targets[*pc];
-            let case = if i.fract() == 0.0 && i >= 0.0 && (i as usize) < targets.len() - 1 { i as usize + 1 } else { 0 };
+            let case = if i.fract() == 0.0 && i >= 0.0 && (i as usize) < targets.len() - 1 {
+                i as usize + 1
+            } else {
+                0
+            };
             *pc = checked_target(targets[case])?;
             return Ok(None);
         }
         Op::PushWith => {
             let v = f.pop()?;
             if v.is_nullish() {
-                return Err(vm.type_error(1009, "Cannot access a property or method of a null object reference."));
+                return Err(vm.type_error(
+                    1009,
+                    "Cannot access a property or method of a null object reference.",
+                ));
             }
-            f.scopes.push(Scope { value: v, with: true });
+            f.scopes.push(Scope {
+                value: v,
+                with: true,
+            });
         }
         Op::PopScope => {
             if f.scopes.len() > f.base {
@@ -518,7 +641,11 @@ fn step(vm: &mut Vm, f: &mut Frame, body: &super::unit::Body, pc: &mut usize) ->
                         if matches!(op, Op::NextName) {
                             // Array indices enumerate as strings.
                             match k {
-                                Value::Number(n) if !matches!(o.borrow().kind, Kind::Dictionary(_)) => Value::from(value::number_to_string(n)),
+                                Value::Number(n)
+                                    if !matches!(o.borrow().kind, Kind::Dictionary(_)) =>
+                                {
+                                    Value::from(value::number_to_string(n))
+                                }
                                 k => k,
                             }
                         } else {
@@ -534,7 +661,7 @@ fn step(vm: &mut Vm, f: &mut Frame, body: &super::unit::Body, pc: &mut usize) ->
         Op::HasNext => {
             let mut i = vm.to_uint(&f.pop()?)?;
             let mut o = f.pop()?;
-            has_next(vm, &mut o, &mut i);
+            has_next(&mut o, &mut i);
             // `hasnext` cannot advance the object; it reports exhaustion of `o`.
             f.push(Value::from(i));
         }
@@ -561,35 +688,67 @@ fn step(vm: &mut Vm, f: &mut Frame, body: &super::unit::Body, pc: &mut usize) ->
         Op::PushString { value } => f.push(Value::String(unit.pools.string(value.0))),
         Op::PushInt { value } => f.push(int_pool(unit, value.0)),
         Op::PushUint { value } => {
-            let v = unit.abc.constant_pool.uints.get(value.0 as usize - 1).copied().unwrap_or(0);
+            let v = unit
+                .abc
+                .constant_pool
+                .uints
+                .get(value.0 as usize - 1)
+                .copied()
+                .unwrap_or(0);
             f.push(Value::from(v));
         }
         Op::PushDouble { value } => {
-            let v = unit.abc.constant_pool.doubles.get(value.0 as usize - 1).copied().unwrap_or(f64::NAN);
+            let v = unit
+                .abc
+                .constant_pool
+                .doubles
+                .get(value.0 as usize - 1)
+                .copied()
+                .unwrap_or(f64::NAN);
             f.push(v);
         }
         Op::PushScope => {
             let v = f.pop()?;
             if v.is_nullish() {
-                return Err(vm.type_error(1009, "Cannot access a property or method of a null object reference."));
+                return Err(vm.type_error(
+                    1009,
+                    "Cannot access a property or method of a null object reference.",
+                ));
             }
-            f.scopes.push(Scope { value: v, with: false });
+            f.scopes.push(Scope {
+                value: v,
+                with: false,
+            });
         }
         Op::PushNamespace { value } => {
             let ns = unit.pools.namespace(value.0);
             let o = builtins_namespace(vm, ns);
             f.push(o);
         }
-        Op::HasNext2 { object_register, index_register } => {
+        Op::HasNext2 {
+            object_register,
+            index_register,
+        } => {
             let mut o = f.locals[*object_register as usize].clone();
             let mut i = vm.to_uint(&f.locals[*index_register as usize])?;
-            has_next(vm, &mut o, &mut i);
+            has_next(&mut o, &mut i);
             f.locals[*object_register as usize] = o;
             f.locals[*index_register as usize] = Value::from(i);
             f.push(i != 0);
         }
-        Op::Li8 | Op::Li16 | Op::Li32 | Op::Lf32 | Op::Lf64 | Op::Si8 | Op::Si16 | Op::Si32 | Op::Sf32 | Op::Sf64 => {
-            return Err(Error::Internal("domain memory opcodes are not used by Iggy UI movies".into()));
+        Op::Li8
+        | Op::Li16
+        | Op::Li32
+        | Op::Lf32
+        | Op::Lf64
+        | Op::Si8
+        | Op::Si16
+        | Op::Si32
+        | Op::Sf32
+        | Op::Sf64 => {
+            return Err(Error::Internal(
+                "domain memory opcodes are not used by Iggy UI movies".into(),
+            ));
         }
         Op::NewFunction { index } => {
             let scope: Rc<[Scope]> = f.scopes.clone().into();
@@ -609,7 +768,11 @@ fn step(vm: &mut Vm, f: &mut Frame, body: &super::unit::Body, pc: &mut usize) ->
             let r = vm.construct(&ctor, &args)?;
             f.push(r);
         }
-        Op::CallMethod { .. } => return Err(Error::Internal("callmethod (dispatch id calls) is not emitted for these movies".into())),
+        Op::CallMethod { .. } => {
+            return Err(Error::Internal(
+                "callmethod (dispatch id calls) is not emitted for these movies".into(),
+            ))
+        }
         Op::CallStatic { index, num_args } => {
             let args = f.pop_n(*num_args)?;
             let this = f.pop()?;
@@ -621,9 +784,14 @@ fn step(vm: &mut Vm, f: &mut Frame, body: &super::unit::Body, pc: &mut usize) ->
             let args = f.pop_n(*num_args)?;
             let operand = resolve(vm, f, index.0)?;
             let target = f.pop()?;
-            let class = home_class(f).and_then(|c| c.super_class.clone()).ok_or_else(|| Error::Internal("callsuper without base".into()))?;
-            let local = operand.name.local().to_string();
-            let method = class.instance.find(&local, &operand.name.set).map(|(_, b)| b.clone());
+            let class = home_class(f)
+                .and_then(|c| c.super_class.clone())
+                .ok_or_else(|| Error::Internal("callsuper without base".into()))?;
+            let local = operand.name.local();
+            let method = class
+                .instance
+                .find(local, &operand.name.set)
+                .map(|(_, b)| b.clone());
             let r = match method {
                 Some(super::object::Binding::Method(m)) => {
                     let scope = class.scope.borrow().clone();
@@ -638,7 +806,9 @@ fn step(vm: &mut Vm, f: &mut Frame, body: &super::unit::Body, pc: &mut usize) ->
                 f.push(r);
             }
         }
-        Op::CallProperty { index, num_args } | Op::CallPropVoid { index, num_args } | Op::CallPropLex { index, num_args } => {
+        Op::CallProperty { index, num_args }
+        | Op::CallPropVoid { index, num_args }
+        | Op::CallPropLex { index, num_args } => {
             let args = f.pop_n(*num_args)?;
             let operand = resolve(vm, f, index.0)?;
             let target = f.pop()?;
@@ -674,7 +844,11 @@ fn step(vm: &mut Vm, f: &mut Frame, body: &super::unit::Body, pc: &mut usize) ->
         }
         Op::NewActivation => {
             let traits = body.activation.clone();
-            let o = vm.new_object(ObjectData { slots: traits.initial_slots(), traits: Some(traits), ..ObjectData::plain(None) });
+            let o = vm.new_object(ObjectData {
+                slots: traits.initial_slots(),
+                traits: Some(traits),
+                ..ObjectData::plain(None)
+            });
             f.push(o);
         }
         Op::NewObject { num_args } => {
@@ -710,7 +884,11 @@ fn step(vm: &mut Vm, f: &mut Frame, body: &super::unit::Body, pc: &mut usize) ->
             let operand = resolve(vm, f, index.0)?;
             let r = match op {
                 Op::FindDef { .. } => vm.find_property(&[], &operand.name, true)?,
-                _ => vm.find_property(&f.scopes, &operand.name, matches!(op, Op::FindPropStrict { .. }))?,
+                _ => vm.find_property(
+                    &f.scopes,
+                    &operand.name,
+                    matches!(op, Op::FindPropStrict { .. }),
+                )?,
             };
             f.push(r);
         }
@@ -724,7 +902,13 @@ fn step(vm: &mut Vm, f: &mut Frame, body: &super::unit::Body, pc: &mut usize) ->
             let value = f.pop()?;
             let operand = resolve(vm, f, index.0)?;
             let target = f.pop()?;
-            set(vm, &target, &operand, value, matches!(op, Op::InitProperty { .. }))?;
+            set(
+                vm,
+                &target,
+                &operand,
+                value,
+                matches!(op, Op::InitProperty { .. }),
+            )?;
         }
         Op::GetLocal { index } => {
             let v = f.locals[*index as usize].clone();
@@ -739,15 +923,27 @@ fn step(vm: &mut Vm, f: &mut Frame, body: &super::unit::Body, pc: &mut usize) ->
             f.locals[i] = v;
         }
         Op::GetGlobalScope => {
-            let v = f.scopes.first().map(|s| s.value.clone()).unwrap_or_default();
+            let v = f
+                .scopes
+                .first()
+                .map(|s| s.value.clone())
+                .unwrap_or_default();
             f.push(v);
         }
         Op::GetScopeObject { index } => {
-            let v = f.scopes.get(f.base + *index as usize).map(|s| s.value.clone()).ok_or_else(|| Error::Internal("scope index".into()))?;
+            let v = f
+                .scopes
+                .get(f.base + *index as usize)
+                .map(|s| s.value.clone())
+                .ok_or_else(|| Error::Internal("scope index".into()))?;
             f.push(v);
         }
         Op::GetOuterScope { index } => {
-            let v = f.scopes.get(*index as usize).map(|s| s.value.clone()).ok_or_else(|| Error::Internal("outer scope index".into()))?;
+            let v = f
+                .scopes
+                .get(*index as usize)
+                .map(|s| s.value.clone())
+                .ok_or_else(|| Error::Internal("outer scope index".into()))?;
             f.push(v);
         }
         Op::GetProperty { index } => {
@@ -768,22 +964,40 @@ fn step(vm: &mut Vm, f: &mut Frame, body: &super::unit::Body, pc: &mut usize) ->
         Op::GetSlot { index } => {
             let o = f.pop()?;
             let Value::Object(o) = o else {
-                return Err(vm.type_error(1009, "Cannot access a property or method of a null object reference."));
+                return Err(vm.type_error(
+                    1009,
+                    "Cannot access a property or method of a null object reference.",
+                ));
             };
-            let v = o.borrow().slots.get(*index as usize).cloned().unwrap_or_default();
+            let v = o
+                .borrow()
+                .slots
+                .get(*index as usize)
+                .cloned()
+                .unwrap_or_default();
             f.push(v);
         }
         Op::SetSlot { index } => {
             let value = f.pop()?;
             let o = f.pop()?;
             let Value::Object(o) = o else {
-                return Err(vm.type_error(1009, "Cannot access a property or method of a null object reference."));
+                return Err(vm.type_error(
+                    1009,
+                    "Cannot access a property or method of a null object reference.",
+                ));
             };
             set_slot(vm, &o, *index as usize, value)?;
         }
         Op::GetGlobalSlot { index } => {
-            let g = f.scopes.first().map(|s| s.value.clone()).unwrap_or_default();
-            let v = g.as_object().and_then(|o| o.borrow().slots.get(*index as usize).cloned()).unwrap_or_default();
+            let g = f
+                .scopes
+                .first()
+                .map(|s| s.value.clone())
+                .unwrap_or_default();
+            let v = g
+                .as_object()
+                .and_then(|o| o.borrow().slots.get(*index as usize).cloned())
+                .unwrap_or_default();
             f.push(v);
         }
         Op::SetGlobalSlot { index } => {
@@ -800,7 +1014,10 @@ fn step(vm: &mut Vm, f: &mut Frame, body: &super::unit::Body, pc: &mut usize) ->
         Op::EscXElem | Op::EscXAttr => {
             let v = f.pop()?;
             let s = vm.to_string(&v)?;
-            f.push(Value::from(super::xml::escape(&s, matches!(op, Op::EscXAttr))));
+            f.push(Value::from(super::xml::escape(
+                &s,
+                matches!(op, Op::EscXAttr),
+            )));
         }
         Op::ConvertI | Op::CoerceI => {
             let v = f.pop()?;
@@ -824,13 +1041,17 @@ fn step(vm: &mut Vm, f: &mut Frame, body: &super::unit::Body, pc: &mut usize) ->
         Op::ConvertO => {
             let v = f.pop()?;
             if v.is_nullish() {
-                return Err(vm.type_error(1009, "Cannot access a property or method of a null object reference."));
+                return Err(vm.type_error(
+                    1009,
+                    "Cannot access a property or method of a null object reference.",
+                ));
             }
             f.push(v);
         }
         Op::CheckFilter => {
             let v = f.peek()?;
-            if !matches!(v, Value::Object(o) if o.is_xml() || matches!(o.borrow().kind, Kind::XmlList(_))) {
+            if !matches!(v, Value::Object(o) if o.is_xml() || matches!(o.borrow().kind, Kind::XmlList(_)))
+            {
                 return Err(vm.type_error(1123, "Filter operator not supported on this type."));
             }
         }
@@ -850,7 +1071,11 @@ fn step(vm: &mut Vm, f: &mut Frame, body: &super::unit::Body, pc: &mut usize) ->
         }
         Op::CoerceO => {
             let v = f.pop()?;
-            f.push(if matches!(v, Value::Undefined) { Value::Null } else { v });
+            f.push(if matches!(v, Value::Undefined) {
+                Value::Null
+            } else {
+                v
+            });
         }
         Op::AsType { type_name } => {
             let v = f.pop()?;
@@ -868,7 +1093,11 @@ fn step(vm: &mut Vm, f: &mut Frame, body: &super::unit::Body, pc: &mut usize) ->
             let r = match class {
                 Some(class) if vm.is_type(&v, &class) => v,
                 Some(_) => Value::Null,
-                None => return Err(vm.type_error(1041, "The right-hand side of operator must be a class.")),
+                None => {
+                    return Err(
+                        vm.type_error(1041, "The right-hand side of operator must be a class.")
+                    )
+                }
             };
             f.push(r);
         }
@@ -895,9 +1124,17 @@ fn step(vm: &mut Vm, f: &mut Frame, body: &super::unit::Body, pc: &mut usize) ->
             let proto = match &ctor {
                 Value::Object(c) => match c.as_class() {
                     Some(class) => Some(class.prototype()),
-                    None => vm.get_property(&ctor, &Name::public("prototype"))?.as_object().cloned(),
+                    None => vm
+                        .get_property(&ctor, &Name::public("prototype"))?
+                        .as_object()
+                        .cloned(),
                 },
-                _ => return Err(vm.type_error(1040, "The right-hand side of instanceof must be a class or function.")),
+                _ => {
+                    return Err(vm.type_error(
+                        1040,
+                        "The right-hand side of instanceof must be a class or function.",
+                    ))
+                }
             };
             let mut p = v.as_object().and_then(|o| o.borrow().proto.clone());
             let mut r = false;
@@ -928,7 +1165,10 @@ fn step(vm: &mut Vm, f: &mut Frame, body: &super::unit::Body, pc: &mut usize) ->
             };
             f.push(r);
         }
-        Op::IncLocal { index } | Op::IncLocalI { index } | Op::DecLocal { index } | Op::DecLocalI { index } => {
+        Op::IncLocal { index }
+        | Op::IncLocalI { index }
+        | Op::DecLocal { index }
+        | Op::DecLocalI { index } => {
             let i = *index as usize;
             let n = vm.to_number(&f.locals[i].clone())?;
             f.locals[i] = match op {
@@ -938,7 +1178,13 @@ fn step(vm: &mut Vm, f: &mut Frame, body: &super::unit::Body, pc: &mut usize) ->
                 _ => Value::from(value::to_int32(n).wrapping_sub(1)),
             };
         }
-        Op::Increment | Op::Decrement | Op::IncrementI | Op::DecrementI | Op::Negate | Op::NegateI | Op::BitNot => {
+        Op::Increment
+        | Op::Decrement
+        | Op::IncrementI
+        | Op::DecrementI
+        | Op::Negate
+        | Op::NegateI
+        | Op::BitNot => {
             let v = f.pop()?;
             let n = vm.to_number(&v)?;
             f.push(match op {
@@ -961,7 +1207,13 @@ fn step(vm: &mut Vm, f: &mut Frame, body: &super::unit::Body, pc: &mut usize) ->
             let r = add(vm, &a, &b)?;
             f.push(r);
         }
-        Op::Subtract | Op::Multiply | Op::Divide | Op::Modulo | Op::AddI | Op::SubtractI | Op::MultiplyI => {
+        Op::Subtract
+        | Op::Multiply
+        | Op::Divide
+        | Op::Modulo
+        | Op::AddI
+        | Op::SubtractI
+        | Op::MultiplyI => {
             let b = f.pop()?;
             let a = f.pop()?;
             let x = vm.to_number(&a)?;
@@ -1016,9 +1268,15 @@ fn step(vm: &mut Vm, f: &mut Frame, body: &super::unit::Body, pc: &mut usize) ->
         Op::ApplyType { num_types } => {
             let params = f.pop_n(*num_types)?;
             let base = f.pop()?;
-            let is_vector = base.as_object().and_then(Obj::as_class).is_some_and(|c| Rc::ptr_eq(&c, &vm.b().vector));
+            let is_vector = base
+                .as_object()
+                .and_then(Obj::as_class)
+                .is_some_and(|c| Rc::ptr_eq(&c, &vm.b().vector));
             if !is_vector || params.len() != 1 {
-                return Err(vm.type_error(1127, "Type application attempted on a non-parameterized type."));
+                return Err(vm.type_error(
+                    1127,
+                    "Type application attempted on a non-parameterized type.",
+                ));
             }
             let element = params[0].as_object().and_then(Obj::as_class);
             let class = vm.vector_class(element)?;
@@ -1039,7 +1297,11 @@ fn step(vm: &mut Vm, f: &mut Frame, body: &super::unit::Body, pc: &mut usize) ->
 }
 
 fn set_slot(vm: &mut Vm, o: &Obj, index: usize, value: Value) -> Result<()> {
-    let slot = o.borrow().traits.as_ref().and_then(|t| t.slots.get(index).cloned().flatten());
+    let slot = o
+        .borrow()
+        .traits
+        .as_ref()
+        .and_then(|t| t.slots.get(index).cloned().flatten());
     let value = match &slot {
         Some(s) => vm.coerce_slot(s, value)?,
         None => value,
@@ -1053,14 +1315,23 @@ fn set_slot(vm: &mut Vm, o: &Obj, index: usize, value: Value) -> Result<()> {
 }
 
 /// `super.x` reads the base class's binding with the original receiver.
-fn super_get(vm: &mut Vm, class: &Rc<super::object::Class>, target: &Value, name: &Name) -> Result<Value> {
-    let local = name.local().to_string();
-    match class.instance.find(&local, &name.set).map(|(q, b)| (q.clone(), b.clone())) {
-        Some((_, super::object::Binding::Accessor { get: Some(g), .. })) => {
+fn super_get(
+    vm: &mut Vm,
+    class: &Rc<super::object::Class>,
+    target: &Value,
+    name: &Name,
+) -> Result<Value> {
+    let local = name.local();
+    match class
+        .instance
+        .find(local, &name.set)
+        .map(|(_, b)| b.clone())
+    {
+        Some(super::object::Binding::Accessor { get: Some(g), .. }) => {
             let scope = class.scope.borrow().clone();
             vm.call_method(&g, target.clone(), &[], scope, None)
         }
-        Some((_, super::object::Binding::Method(m))) => {
+        Some(super::object::Binding::Method(m)) => {
             let scope = class.scope.borrow().clone();
             Ok(Value::Object(vm.function(m, scope, Some(target.clone()))))
         }
@@ -1068,12 +1339,23 @@ fn super_get(vm: &mut Vm, class: &Rc<super::object::Class>, target: &Value, name
     }
 }
 
-fn super_set(vm: &mut Vm, class: &Rc<super::object::Class>, target: &Value, name: &Name, value: Value) -> Result<()> {
-    let local = name.local().to_string();
-    match class.instance.find(&local, &name.set).map(|(_, b)| b.clone()) {
+fn super_set(
+    vm: &mut Vm,
+    class: &Rc<super::object::Class>,
+    target: &Value,
+    name: &Name,
+    value: Value,
+) -> Result<()> {
+    let local = name.local();
+    match class
+        .instance
+        .find(local, &name.set)
+        .map(|(_, b)| b.clone())
+    {
         Some(super::object::Binding::Accessor { set: Some(s), .. }) => {
             let scope = class.scope.borrow().clone();
-            vm.call_method(&s, target.clone(), &[value], scope, None).map(|_| ())
+            vm.call_method(&s, target.clone(), &[value], scope, None)
+                .map(|_| ())
         }
         _ => vm.set_property(target, name, value),
     }

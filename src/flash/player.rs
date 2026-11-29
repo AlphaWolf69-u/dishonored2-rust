@@ -5,8 +5,8 @@ use super::avm2::value::Value;
 use super::avm2::{Result, Vm};
 use crate::assets::iggy::timeline::Timeline;
 use crate::assets::iggy::IggyFile;
-use std::cell::RefCell;
 use hashbrown::HashMap;
+use std::cell::RefCell;
 use std::rc::Rc;
 
 /// A character in one loaded library.
@@ -30,7 +30,11 @@ impl Library {
         if let Some(t) = self.timelines.borrow().get(&id) {
             return Some(t.clone());
         }
-        let t = if id == 0 { self.file.main_timeline().ok() } else { self.file.sprite(id as usize).ok().flatten() };
+        let t = if id == 0 {
+            self.file.main_timeline().ok()
+        } else {
+            self.file.sprite(id as usize).ok().flatten()
+        };
         let t = Rc::new(t?);
         self.timelines.borrow_mut().insert(id, t.clone());
         Some(t)
@@ -89,11 +93,19 @@ pub type Shared = Rc<RefCell<PlayerState>>;
 
 /// The player state stored in the VM host slot.
 pub fn state(vm: &Vm) -> Shared {
-    vm.host.downcast_ref::<Shared>().cloned().expect("Flash player state is installed")
+    vm.host
+        .downcast_ref::<Shared>()
+        .cloned()
+        .expect("Flash player state is installed")
 }
 
 impl PlayerState {
-    pub fn add_library(&mut self, file: Rc<IggyFile>, unit: Option<Rc<Unit>>, name: String) -> Result<usize> {
+    pub fn add_library(
+        &mut self,
+        file: Rc<IggyFile>,
+        unit: Option<Rc<Unit>>,
+        name: String,
+    ) -> Result<usize> {
         let symbols = file
             .symbol_classes()
             .map_err(|e| super::avm2::Error::Internal(e.to_string()))?
@@ -105,7 +117,13 @@ impl PlayerState {
                 self.fonts.push(font);
             }
         }
-        self.libraries.push(Library { name, file, unit, symbols, timelines: RefCell::default() });
+        self.libraries.push(Library {
+            name,
+            file,
+            unit,
+            symbols,
+            timelines: RefCell::default(),
+        });
         Ok(self.libraries.len() - 1)
     }
 
@@ -113,7 +131,10 @@ impl PlayerState {
     /// loaded libraries, in load order.
     pub fn character_for_class(&self, class: &str) -> Option<CharRef> {
         self.libraries.iter().enumerate().find_map(|(library, l)| {
-            l.symbols.get(class).map(|&id| CharRef { library, id: id as u16 })
+            l.symbols.get(class).map(|&id| CharRef {
+                library,
+                id: id as u16,
+            })
         })
     }
 

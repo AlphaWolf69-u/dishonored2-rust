@@ -53,14 +53,14 @@ impl Mesh {
     pub fn indices(&self) -> &[u16] {
         &self.geometry.indices[self.indices.clone()]
     }
-
 }
 
 #[derive(Debug)]
 pub struct WorldMesh {
     /// 295fa0's immutable receiver tree belongs to this loaded WORLD, shared
     /// by shadow and projected-decal consumers. Geometry release preserves it.
-    pub(crate) spatial_query_cache: std::sync::OnceLock<std::sync::Arc<crate::local_caster_query::LocalWorldQuery>>,
+    pub(crate) spatial_query_cache:
+        std::sync::OnceLock<std::sync::Arc<crate::local_caster_query::LocalWorldQuery>>,
     /// Whether every object's visibility range lies inside `visibility`;
     /// both are immutable after load, so the shadow gather checks it once.
     object_ranges_valid: std::sync::OnceLock<bool>,
@@ -225,7 +225,9 @@ impl WorldMesh {
             std::sync::Arc::new(crate::local_caster_query::LocalWorldQuery::new(self))
         };
         // Diagnostic acquisition A/B of the former per-consumer trees.
-        if std::env::var("DH2_DEBUG_UNSHARED_WORLD_QUERIES").as_deref() == Ok("1") { return create(); }
+        if std::env::var("DH2_DEBUG_UNSHARED_WORLD_QUERIES").as_deref() == Ok("1") {
+            return create();
+        }
         self.spatial_query_cache.get_or_init(create).clone()
     }
     /// FUN_140295e40: append the midpoint of every record belonging to a
@@ -252,9 +254,7 @@ impl WorldMesh {
         for (object, flags) in self.objects.iter().zip(material_flags48) {
             if object.matrix_start > object.matrix_end || object.matrix_end > self.visibility.len()
             {
-                return Err(
-                    "world wind-center object range is outside visibility records".into(),
-                );
+                return Err("world wind-center object range is outside visibility records".into());
             }
             if flags & 0x40 != 0 {
                 count = count
@@ -268,9 +268,7 @@ impl WorldMesh {
                 .checked_add(count)
                 .is_none_or(|end| end > i16::MAX as usize + 1)
         {
-            return Err(
-                "world wind-center index exceeds signed-short address domain".into(),
-            );
+            return Err("world wind-center index exceeds signed-short address domain".into());
         }
         centers
             .try_reserve(count)
@@ -299,7 +297,11 @@ impl WorldMesh {
         mask: &[u8],
         material_flags48: &[u8],
     ) -> Result<WorldShadowGather, String> {
-        self.gather_shadow_packets_with_auxiliary(mask, material_flags48, WORLD_SHADOW_AUXILIARY_DEFAULT)
+        self.gather_shadow_packets_with_auxiliary(
+            mask,
+            material_flags48,
+            WORLD_SHADOW_AUXILIARY_DEFAULT,
+        )
     }
 
     /// FUN_1402996f0, 140299795..140299a09: gather in object/file order.
@@ -330,9 +332,11 @@ impl WorldMesh {
         }
         // Validate before starting: native objects always reference their first
         // visibility record, even when that object's selection turns out empty.
-        let valid = *self.object_ranges_valid.get_or_init(|| !self.objects.iter().any(|o| {
-            o.matrix_start >= count || o.matrix_start > o.matrix_end || o.matrix_end > count
-        }));
+        let valid = *self.object_ranges_valid.get_or_init(|| {
+            !self.objects.iter().any(|o| {
+                o.matrix_start >= count || o.matrix_start > o.matrix_end || o.matrix_end > count
+            })
+        });
         if !valid {
             return Err("world shadow object range is outside visibility records".into());
         }
@@ -391,7 +395,9 @@ impl WorldMesh {
             let mut owners = vec![u32::MAX; count];
             for (index, object) in self.objects.iter().enumerate() {
                 for owner in owners.get_mut(object.matrix_start..object.matrix_end)? {
-                    if *owner != u32::MAX { return None; }
+                    if *owner != u32::MAX {
+                        return None;
+                    }
                     *owner = index as u32;
                 }
             }
@@ -400,22 +406,28 @@ impl WorldMesh {
         let Some(owners) = owners else {
             let mut mask = vec![0; count];
             for &id in ids {
-                *mask.get_mut(id as usize).ok_or("local WORLD ID exceeds world records")? = 1;
+                *mask
+                    .get_mut(id as usize)
+                    .ok_or("local WORLD ID exceeds world records")? = 1;
             }
             return self.gather_shadow_packets(&mask, material_flags48);
         };
         if count > 0x00ff_ffff || material_flags48.len() != self.objects.len() {
             return Err("world shadow gather domain mismatch".into());
         }
-        let valid = *self.object_ranges_valid.get_or_init(|| !self.objects.iter().any(|o| {
-            o.matrix_start >= count || o.matrix_start > o.matrix_end || o.matrix_end > count
-        }));
+        let valid = *self.object_ranges_valid.get_or_init(|| {
+            !self.objects.iter().any(|o| {
+                o.matrix_start >= count || o.matrix_start > o.matrix_end || o.matrix_end > count
+            })
+        });
         if !valid {
             return Err("world shadow object range is outside visibility records".into());
         }
         let mut selected = Vec::with_capacity(ids.len());
         for &id in ids {
-            let owner = *owners.get(id as usize).ok_or("local WORLD ID exceeds world records")?;
+            let owner = *owners
+                .get(id as usize)
+                .ok_or("local WORLD ID exceeds world records")?;
             if owner != u32::MAX && material_flags48[owner as usize] & 1 != 0 {
                 selected.push((owner, id));
             }
@@ -431,7 +443,9 @@ impl WorldMesh {
             result.instance_ids.extend(group.iter().map(|&(_, id)| id));
             if flags & 0x40 != 0 {
                 let value = std::array::from_fn(|i| WORLD_SHADOW_AUXILIARY_DEFAULT[i & 3]);
-                result.auxiliary.extend(std::iter::repeat_n(value, group.len()));
+                result
+                    .auxiliary
+                    .extend(std::iter::repeat_n(value, group.len()));
             }
             let end = result.instance_ids.len();
             if end > 0x00ff_ffff || result.auxiliary.len() > 0x00ff_ffff {
@@ -607,9 +621,13 @@ fn counted_indices(bytes: &[u8], at: &mut usize, limit: usize) -> Result<Vec<usi
 
 fn section_size(input: &mut dyn std::io::Read, remaining: &mut usize) -> Result<usize, String> {
     let mut size = [0; 4];
-    input.read_exact(&mut size).map_err(|error| error.to_string())?;
+    input
+        .read_exact(&mut size)
+        .map_err(|error| error.to_string())?;
     let size = u32::from_le_bytes(size) as usize;
-    *remaining = remaining.checked_sub(4).and_then(|left| left.checked_sub(size))
+    *remaining = remaining
+        .checked_sub(4)
+        .and_then(|left| left.checked_sub(size))
         .ok_or("BWM section exceeds its member")?;
     Ok(size)
 }
@@ -641,12 +659,19 @@ fn read_records<const STRIDE: usize>(
     Ok(())
 }
 
-fn mesh_range(offset: usize, count: usize, stride: usize, len: usize) -> Result<std::ops::Range<usize>, String> {
+fn mesh_range(
+    offset: usize,
+    count: usize,
+    stride: usize,
+    len: usize,
+) -> Result<std::ops::Range<usize>, String> {
     if offset % stride != 0 {
         return Err("misaligned BWM mesh offset".into());
     }
     let start = offset / stride;
-    let end = start.checked_add(count).filter(|&end| end <= len)
+    let end = start
+        .checked_add(count)
+        .filter(|&end| end <= len)
         .ok_or("BWM mesh range exceeds its section")?;
     Ok(start..end)
 }
@@ -671,14 +696,18 @@ fn parse_stream(
     cancelled: &impl Fn() -> bool,
 ) -> Result<WorldMesh, String> {
     let mut header = [0; 12];
-    input.read_exact(&mut header).map_err(|error| error.to_string())?;
+    input
+        .read_exact(&mut header)
+        .map_err(|error| error.to_string())?;
     if &header[..4] != b"BWM1" {
         return Err("not a BWM1 file".into());
     }
     if u16_at(&header, 4)? != 21 || u16_at(&header, 6)? != 1 || u32_at(&header, 8)? != 2 {
         return Err("unsupported BWM version".into());
     }
-    let mut remaining = size.checked_sub(header.len()).ok_or("BWM header exceeds its member")?;
+    let mut remaining = size
+        .checked_sub(header.len())
+        .ok_or("BWM header exceeds its member")?;
 
     let position_bytes = section_size(input, &mut remaining)?;
     let mut positions = Vec::with_capacity(position_bytes / 12);
@@ -719,13 +748,20 @@ fn parse_stream(
             f32::from_le_bytes(record[axis * 4..axis * 4 + 4].try_into().unwrap())
         }));
     })?;
-    if decoded_matrices.iter().flatten().any(|value| !value.is_finite()) {
+    if decoded_matrices
+        .iter()
+        .flatten()
+        .any(|value| !value.is_finite())
+    {
         return Err("non-finite world transform".into());
     }
 
     let other = section_size(input, &mut remaining)? as u64;
-    let skipped = std::io::copy(&mut std::io::Read::take(&mut *input, other), &mut std::io::sink())
-        .map_err(|error| error.to_string())?;
+    let skipped = std::io::copy(
+        &mut std::io::Read::take(&mut *input, other),
+        &mut std::io::sink(),
+    )
+    .map_err(|error| error.to_string())?;
     if skipped != other {
         return Err("truncated BWM auxiliary section".into());
     }
@@ -733,10 +769,17 @@ fn parse_stream(
         return Err("world geometry acquisition cancelled".into());
     }
     let mut tail = vec![0; remaining];
-    input.read_exact(&mut tail).map_err(|error| error.to_string())?;
+    input
+        .read_exact(&mut tail)
+        .map_err(|error| error.to_string())?;
     let bytes = &tail;
 
-    let geometry = std::sync::Arc::new(Geometry { positions, uvs, channels, indices });
+    let geometry = std::sync::Arc::new(Geometry {
+        positions,
+        uvs,
+        channels,
+        indices,
+    });
     let count = usize_at(bytes, 0)?;
     if count > 100_000 {
         return Err("unreasonable mesh count".into());
@@ -767,14 +810,27 @@ fn parse_stream(
             indices: mesh_range(u32_field(24)?, index_count, 2, geometry.indices.len())?,
             geometry: geometry.clone(),
         };
-        if mesh.positions().iter().flatten().any(|value| !value.is_finite()) {
-            return Err(format!("mesh {mesh_number} contains non-finite coordinates"));
+        if mesh
+            .positions()
+            .iter()
+            .flatten()
+            .any(|value| !value.is_finite())
+        {
+            return Err(format!(
+                "mesh {mesh_number} contains non-finite coordinates"
+            ));
         }
         if mesh.uvs().iter().flatten().any(|value| !value.is_finite()) {
             return Err(format!("mesh {mesh_number} has non-finite UVs"));
         }
-        if let Some(&index) = mesh.indices().iter().find(|&&index| index as usize >= vertex_count) {
-            return Err(format!("mesh {mesh_number} references vertex {index} of {vertex_count}"));
+        if let Some(&index) = mesh
+            .indices()
+            .iter()
+            .find(|&&index| index as usize >= vertex_count)
+        {
+            return Err(format!(
+                "mesh {mesh_number} references vertex {index} of {vertex_count}"
+            ));
         }
         meshes.push(mesh);
     }
@@ -938,4 +994,3 @@ fn parse_stream(
         objects,
     })
 }
-

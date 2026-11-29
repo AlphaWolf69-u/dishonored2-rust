@@ -26,7 +26,11 @@ pub fn identity_pixels() -> Vec<u8> {
 
 pub(crate) fn identity_image() -> Image {
     let mut image = Image::new(
-        Extent3d { width: 32, height: 32, depth_or_array_layers: 32 },
+        Extent3d {
+            width: 32,
+            height: 32,
+            depth_or_array_layers: 32,
+        },
         TextureDimension::D3,
         identity_pixels(),
         TextureFormat::Rgba8Unorm,
@@ -177,9 +181,12 @@ impl ColourCubePass {
         {
             return;
         }
+        let Some(weight_binding) = self.weights[index].binding() else {
+            return;
+        };
         let mut entries = vec![BindGroupEntry {
             binding: 0,
-            resource: self.weights[index].binding().unwrap(),
+            resource: weight_binding,
         }];
         let textures = views.len() - 1;
         entries.extend(
@@ -225,13 +232,16 @@ impl ColourCubePass {
         let source = self.cubes[self.source].view.clone();
         let output = self.cubes[self.output].view.clone();
         self.bind(device, 0, &[&source, target, &output]);
+        let Some((_, first_binding)) = self.bindings[0].as_ref() else {
+            return;
+        };
         {
             let mut pass = encoder.begin_compute_pass(&ComputePassDescriptor {
                 label: Some("blend environment colour cube"),
                 ..Default::default()
             });
             pass.set_pipeline(&self.pipelines[0]);
-            pass.set_bind_group(0, &self.bindings[0].as_ref().unwrap().1, &[]);
+            pass.set_bind_group(0, first_binding, &[]);
             pass.dispatch_workgroups(4, 4, 32);
         }
         self.final_index = self.output;
@@ -246,15 +256,17 @@ impl ColourCubePass {
             views.extend(overrides.views);
             views.push(&overridden);
             self.bind(device, 1, &views);
+            let Some((_, override_binding)) = self.bindings[1].as_ref() else {
+                return;
+            };
             let mut pass = encoder.begin_compute_pass(&ComputePassDescriptor {
                 label: Some("apply colour-cube overrides"),
                 ..Default::default()
             });
             pass.set_pipeline(&self.pipelines[1]);
-            pass.set_bind_group(0, &self.bindings[1].as_ref().unwrap().1, &[]);
+            pass.set_bind_group(0, override_binding, &[]);
             pass.dispatch_workgroups(4, 4, 32);
             self.final_index = 2;
         }
     }
 }
-

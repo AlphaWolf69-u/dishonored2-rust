@@ -1,10 +1,10 @@
 //! Shared gameplay-camera inputs for transparent material fog. Image handles
 //! persist across frames; the render owner fills them before transparent draws.
-use crate::rendering::bevy_backend::asset_preparation::AssetWrite;
 use super::{
     fog::{FogFrame, FogParameters, FogView},
     fog_targets::FogExtents,
 };
+use crate::rendering::bevy_backend::asset_preparation::AssetWrite;
 use bevy::{
     prelude::*,
     render::{render_resource::ShaderType, storage::ShaderBuffer},
@@ -47,7 +47,10 @@ pub struct FogMaterialBindings {
 }
 impl FogMaterialBindings {
     /// Valid disabled transport for renderers/tests without an atmosphere.
-    pub fn disabled(images: &mut (impl AssetWrite<Image> + ?Sized), buffers: &mut (impl AssetWrite<ShaderBuffer> + ?Sized)) -> Self {
+    pub fn disabled(
+        images: &mut (impl AssetWrite<Image> + ?Sized),
+        buffers: &mut (impl AssetWrite<ShaderBuffer> + ?Sized),
+    ) -> Self {
         // AsBindGroup's absent-image fallback is a colour texture even for a
         // depth binding. Keep a real depth view while readiness stays zero.
         FogMaterialResources::new(images, buffers).bindings()
@@ -117,7 +120,10 @@ impl FogMaterialResources {
     pub fn publish_bindings(&mut self) -> Option<FogMaterialBindings> {
         std::mem::take(&mut self.bindings_dirty).then(|| self.bindings())
     }
-    pub fn new(images: &mut (impl AssetWrite<Image> + ?Sized), buffers: &mut (impl AssetWrite<ShaderBuffer> + ?Sized)) -> Self {
+    pub fn new(
+        images: &mut (impl AssetWrite<Image> + ?Sized),
+        buffers: &mut (impl AssetWrite<ShaderBuffer> + ?Sized),
+    ) -> Self {
         use bevy::{
             image::{ImageAddressMode, ImageFilterMode, ImageSampler, ImageSamplerDescriptor},
             render::render_resource::TextureFormat,
@@ -232,7 +238,9 @@ impl FogMaterialResources {
             .get(&self.objects)
             .ok_or("alpha fog object asset unavailable")?;
         if buffer.buffer_description.size < size {
-            let buffer = buffers.get_mut(&self.objects).unwrap();
+            let buffer = buffers
+                .get_mut(&self.objects)
+                .ok_or("alpha fog object asset disappeared during resize")?;
             buffer.resize(size);
             buffer.copy_on_resize = false;
             self.bindings_dirty = true;
@@ -241,4 +249,3 @@ impl FogMaterialResources {
         Ok(())
     }
 }
-

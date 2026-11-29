@@ -102,7 +102,8 @@ pub fn world_visibility_query_matrix(
 /// FUN_140a77560 stores (determinant(query matrix) < 0) at context +0x4b4.
 pub fn query_matrix_winding_flip(rows: [[f32; 4]; 4]) -> bool {
     let minor = |omit: usize| {
-        let columns = (0..4).filter(|&column| column != omit).collect::<Vec<_>>();
+        const MINOR_COLUMNS: [[usize; 3]; 4] = [[1, 2, 3], [0, 2, 3], [0, 1, 3], [0, 1, 2]];
+        let columns = MINOR_COLUMNS[omit];
         let a = rows[1][columns[0]];
         let b = rows[1][columns[1]];
         let c = rows[1][columns[2]];
@@ -202,9 +203,7 @@ pub fn render_fov_radians(
 }
 
 /// FUN_140890b50's vertical-FOV conversion from the horizontal reference CVar.
-pub fn render_vertical_fov_radians(
-    horizontal_reference_degrees: f32,
-) -> Result<f32, String> {
+pub fn render_vertical_fov_radians(horizontal_reference_degrees: f32) -> Result<f32, String> {
     if !horizontal_reference_degrees.is_finite()
         || !(0.0..180.0).contains(&horizontal_reference_degrees)
     {
@@ -613,7 +612,11 @@ pub fn point_triangle_distance_squared(point: [f32; 3], triangle: [[f32; 3]; 3])
             if e >= 0.0 {
                 return f.abs();
             }
-            if c <= -e { e * 2.0 + c } else { (-e / c) * e }
+            if c <= -e {
+                e * 2.0 + c
+            } else {
+                (-e / c) * e
+            }
         } else if a <= -d {
             d * 2.0 + a
         } else {

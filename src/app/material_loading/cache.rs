@@ -41,7 +41,9 @@ pub(in crate::app) struct MaterialCache {
 }
 
 impl MaterialCache {
-    pub(super) fn pipeline_only(&self) -> bool { self.pipeline_only }
+    pub(super) fn pipeline_only(&self) -> bool {
+        self.pipeline_only
+    }
     pub(super) fn set_pipeline_only(&mut self, value: bool) -> bool {
         std::mem::replace(&mut self.pipeline_only, value)
     }
@@ -50,11 +52,16 @@ impl MaterialCache {
     /// only an admitted material with no authored reference yields `None`.
     pub(in crate::app) fn physics_material(&self, path: &str) -> Result<Option<&str>, String> {
         self.trace_dependency(path, MaterialGeometry::Model);
-        let entries = self.entries.get(path)
+        let entries = self
+            .entries
+            .get(path)
             .ok_or_else(|| format!("render material was not resolved: {path}"))?;
         // Route compatibility affects the GPU material, not the declaration
         // identity. A world-first material supplies the same authored value.
-        let cached = entries.iter().rev().filter_map(Option::as_ref)
+        let cached = entries
+            .iter()
+            .rev()
+            .filter_map(Option::as_ref)
             .find_map(Option::as_ref)
             .ok_or_else(|| format!("render material was not admitted: {path}"))?;
         if !cached.physics_material_source_present {
@@ -71,8 +78,11 @@ impl MaterialCache {
     /// material when present; otherwise resolve its declaration through the
     /// same catalog and material owner. The literal NULL fallback is not yet
     /// established and must remain explicit.
-    pub(in crate::app) fn body_physics_material(&mut self, catalog: &crate::archive::Catalog,
-        path: &str) -> Result<Option<std::sync::Arc<str>>, String> {
+    pub(in crate::app) fn body_physics_material(
+        &mut self,
+        catalog: &crate::archive::Catalog,
+        path: &str,
+    ) -> Result<Option<std::sync::Arc<str>>, String> {
         if let Ok(value) = self.physics_material(path) {
             return Ok(value.map(std::sync::Arc::from));
         }
@@ -80,17 +90,26 @@ impl MaterialCache {
             return Err("native default material for NULL model surface is not resolved".into());
         }
         if !catalog.has_overlays() {
-            if let Some(value) = self.body_physics.get(path) { return Ok(value.clone()); }
+            if let Some(value) = self.body_physics.get(path) {
+                return Ok(value.clone());
+            }
         }
         let resource = format!("generated/decls/material/{path}.decl");
-        let bytes = catalog.read(&resource).map_err(|error| error.to_string())?
+        let bytes = catalog
+            .read(&resource)
+            .map_err(|error| error.to_string())?
             .ok_or_else(|| format!("render material declaration is missing: {path}"))?;
         let surface = crate::rendering::material_surface::Surface::parse(&bytes);
         if surface.physics_material_preprocessing_required {
             return Err(format!("render material physics reference requires unsupported lexer processing or scope: {path}"));
         }
-        let value = surface.physics_material.as_deref().map(std::sync::Arc::from);
-        if !catalog.has_overlays() { self.body_physics.insert(path.to_owned(), value.clone()); }
+        let value = surface
+            .physics_material
+            .as_deref()
+            .map(std::sync::Arc::from);
+        if !catalog.has_overlays() {
+            self.body_physics.insert(path.to_owned(), value.clone());
+        }
         Ok(value)
     }
 
@@ -110,33 +129,55 @@ impl MaterialCache {
 
     pub(in crate::app) fn take_source(&mut self, path: &str) -> Option<Vec<u8>> {
         let (name, bytes) = self.pending_source.take()?;
-        if name != path { return None; }
+        if name != path {
+            return None;
+        }
         if trace_source() {
             self.source_matches += 1;
             self.source_bytes += bytes.len();
-            self.source_crc.get_or_insert_with(flate2::Crc::new).update(&bytes);
+            self.source_crc
+                .get_or_insert_with(flate2::Crc::new)
+                .update(&bytes);
         }
         Some(bytes)
     }
 
-    pub(in crate::app) fn record_source(&mut self, path: &str, bytes: &[u8], admission: Option<u8>) {
+    pub(in crate::app) fn record_source(
+        &mut self,
+        path: &str,
+        bytes: &[u8],
+        admission: Option<u8>,
+    ) {
         if trace_source() {
-            let crc = match admission { Some(_) => &mut self.admission_crc, None => &mut self.resolved_crc };
+            let crc = match admission {
+                Some(_) => &mut self.admission_crc,
+                None => &mut self.resolved_crc,
+            };
             let crc = crc.get_or_insert_with(flate2::Crc::new);
             crc.update(path.as_bytes());
             crc.update(bytes);
-            if let Some(value) = admission { crc.update(&[value]); }
+            if let Some(value) = admission {
+                crc.update(&[value]);
+            }
         }
     }
 
     /// End the caster-to-material source handoff before retaining this cache.
     /// All future requests use the typed entries or acquire their own source.
     pub(in crate::app) fn retire_staged_source(&mut self) {
-        let before = self.pending_source.as_ref().map_or(0, |(name, bytes)| name.capacity() + bytes.capacity());
+        let before = self
+            .pending_source
+            .as_ref()
+            .map_or(0, |(name, bytes)| name.capacity() + bytes.capacity());
         self.pending_source = None;
         if crate::env_is!("DH2_DEBUG_LOAD_TIMING", "1") {
-            let after = self.pending_source.as_ref().map_or(0, |(name, bytes)| name.capacity() + bytes.capacity());
-            eprintln!("MATERIAL_SOURCE_RETIRE retain=false before_bytes={before} after_bytes={after}");
+            let after = self
+                .pending_source
+                .as_ref()
+                .map_or(0, |(name, bytes)| name.capacity() + bytes.capacity());
+            eprintln!(
+                "MATERIAL_SOURCE_RETIRE retain=false before_bytes={before} after_bytes={after}"
+            );
         }
     }
 
@@ -150,7 +191,9 @@ impl MaterialCache {
         }
     }
     pub(in crate::app) fn raise_image_priority(&mut self, slot: usize, priority: u8) {
-        if self.image_priorities.len() <= slot { self.image_priorities.resize(slot + 1, 1); }
+        if self.image_priorities.len() <= slot {
+            self.image_priorities.resize(slot + 1, 1);
+        }
         crate::texture::raise_image_priority(&mut self.image_priorities[slot], priority);
     }
 
@@ -168,15 +211,23 @@ impl MaterialCache {
         let index = geometry.index();
         entry[index].as_ref().or_else(|| {
             let result = entry[1 - index].as_ref().filter(|cached| {
-                cached.as_ref().is_none_or(|cached| cached.compatible_geometry_routes)
+                cached
+                    .as_ref()
+                    .is_none_or(|cached| cached.compatible_geometry_routes)
             });
             if result.is_some() {
-                self.trace_dependency(path, if index == 0 { MaterialGeometry::Model } else { MaterialGeometry::World });
+                self.trace_dependency(
+                    path,
+                    if index == 0 {
+                        MaterialGeometry::Model
+                    } else {
+                        MaterialGeometry::World
+                    },
+                );
             }
             result
         })
     }
-
 
     pub(in crate::app) fn insert(
         &mut self,
@@ -195,27 +246,58 @@ impl MaterialCache {
     }
     fn trace_dependency(&self, path: &str, geometry: MaterialGeometry) {
         if let Some(trace) = &self.dependency_trace {
-            trace.lock().unwrap_or_else(|error| error.into_inner()).insert((path.to_owned(), geometry));
+            trace
+                .lock()
+                .unwrap_or_else(|error| error.into_inner())
+                .insert((path.to_owned(), geometry));
         }
     }
     pub(in crate::app) fn take_dependencies(&self) -> super::HashSet<(String, MaterialGeometry)> {
-        self.dependency_trace.as_ref().map(|trace| std::mem::take(&mut *trace.lock()
-            .unwrap_or_else(|error| error.into_inner()))).unwrap_or_default()
+        self.dependency_trace
+            .as_ref()
+            .map(|trace| {
+                std::mem::take(&mut *trace.lock().unwrap_or_else(|error| error.into_inner()))
+            })
+            .unwrap_or_default()
     }
-    pub(in crate::app) fn disable_dependency_trace(&mut self) { self.dependency_trace = None; }
+    pub(in crate::app) fn disable_dependency_trace(&mut self) {
+        self.dependency_trace = None;
+    }
 
     /// Remap worker-local identities without publishing them to the live cache.
-    pub(in crate::app) fn map_dynamic(&self, other: MaterialCache, slots: &[usize])
-        -> Result<Vec<(String, MaterialGeometry, CachedMaterial)>, String> {
+    pub(in crate::app) fn map_dynamic(
+        &self,
+        other: MaterialCache,
+        slots: &[usize],
+    ) -> Result<Vec<(String, MaterialGeometry, CachedMaterial)>, String> {
         let mut mapped = Vec::new();
         for (name, entries) in other.entries {
             for (index, entry) in entries.into_iter().enumerate() {
-                let Some(Some(mut material)) = entry else { continue };
-                let geometry = if index == 0 { MaterialGeometry::World } else { MaterialGeometry::Model };
-                if self.get_for(&name, geometry).is_some() { continue; }
-                for (slot, _) in &mut material.images { *slot = *slots.get(*slot).ok_or("material image mapping is incomplete")?; }
-                material.diffuse_image_slot = material.diffuse_image_slot.map(|slot| slots.get(slot).copied()
-                    .ok_or("material diffuse image mapping is incomplete")).transpose()?;
+                let Some(Some(mut material)) = entry else {
+                    continue;
+                };
+                let geometry = if index == 0 {
+                    MaterialGeometry::World
+                } else {
+                    MaterialGeometry::Model
+                };
+                if self.get_for(&name, geometry).is_some() {
+                    continue;
+                }
+                for (slot, _) in &mut material.images {
+                    *slot = *slots
+                        .get(*slot)
+                        .ok_or("material image mapping is incomplete")?;
+                }
+                material.diffuse_image_slot = material
+                    .diffuse_image_slot
+                    .map(|slot| {
+                        slots
+                            .get(slot)
+                            .copied()
+                            .ok_or("material diffuse image mapping is incomplete")
+                    })
+                    .transpose()?;
                 mapped.push((name.clone(), geometry, material));
             }
         }
@@ -224,7 +306,9 @@ impl MaterialCache {
     pub(in crate::app) fn remove_dynamic(&mut self, name: &str, geometry: MaterialGeometry) {
         if let Some(entries) = self.entries.get_mut(name) {
             entries[geometry.index()] = None;
-            if entries.iter().all(Option::is_none) { self.entries.remove(name); }
+            if entries.iter().all(Option::is_none) {
+                self.entries.remove(name);
+            }
         }
     }
 
@@ -237,9 +321,14 @@ impl MaterialCache {
     pub(in crate::app) fn report_runtime_retention(&self) {
         if trace_source() {
             let paths: usize = self.entries.keys().map(String::capacity).sum();
-            let image_slots: usize = self.entries.values().flat_map(|entry| entry.iter())
-                .filter_map(Option::as_ref).filter_map(Option::as_ref)
-                .map(|material| material.images.capacity()).sum();
+            let image_slots: usize = self
+                .entries
+                .values()
+                .flat_map(|entry| entry.iter())
+                .filter_map(Option::as_ref)
+                .filter_map(Option::as_ref)
+                .map(|material| material.images.capacity())
+                .sum();
             eprintln!("MEMORY runtime material cache: entries={} usable_slots={} path_capacity_bytes={} image_reference_slots={image_slots}",
                 self.entries.len(), self.entries.capacity(), paths);
         }
@@ -251,9 +340,12 @@ impl MaterialCache {
             .flat_map(|entry| entry.iter().filter_map(Option::as_ref))
     }
     pub(in crate::app) fn named_values(&self) -> impl Iterator<Item = (&str, &CachedMaterial)> {
-        self.entries.iter().flat_map(|(name, entries)| entries.iter()
-            .filter_map(Option::as_ref).filter_map(Option::as_ref)
-            .map(move |material| (name.as_str(), material)))
+        self.entries.iter().flat_map(|(name, entries)| {
+            entries
+                .iter()
+                .filter_map(Option::as_ref)
+                .filter_map(Option::as_ref)
+                .map(move |material| (name.as_str(), material))
+        })
     }
 }
-

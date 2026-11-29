@@ -176,8 +176,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 // generation from the next two little-endian u32 fields.
                 let (version, generation) = if marker >= 11 && bytes.len() >= 12 {
                     (
-                        Some(u32::from_le_bytes(bytes[4..8].try_into().unwrap())),
-                        Some(u32::from_le_bytes(bytes[8..12].try_into().unwrap())),
+                        Some(u32::from_le_bytes([bytes[4], bytes[5], bytes[6], bytes[7]])),
+                        Some(u32::from_le_bytes([
+                            bytes[8], bytes[9], bytes[10], bytes[11],
+                        ])),
                     )
                 } else {
                     (None, None)

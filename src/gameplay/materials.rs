@@ -2,11 +2,11 @@
 //! Names and declaration handles have Rust ownership; numeric record words
 //! retain the source's bitwise comparison, including the unused free records.
 use super::signal::Signal;
+use crate::assets::entities::physics_material::resources::Definition;
 use crate::assets::{
     entities::physics_material::PhysicsMaterial, physics_material::MaterialConstants,
 };
 use std::sync::Arc;
-use crate::assets::entities::physics_material::resources::Definition;
 
 /// The level's declaration cache and shared runtime library. Archive names
 /// resolve once to stable declaration handles; body IDs always refer to this
@@ -29,9 +29,13 @@ impl<S: Copy + Eq, C: Copy + Eq> MaterialOwner<S, C> {
         catalog: &crate::assets::archive::Catalog,
         name: &str,
     ) -> Result<usize, String> {
-        self.declaration_using(name, || crate::assets::entities::physics_material::resources::acquire_with(
-            catalog, name, |path| crate::assets::declaration_texts::read_common_or_catalog(catalog, path),
-        ))
+        self.declaration_using(name, || {
+            crate::assets::entities::physics_material::resources::acquire_with(
+                catalog,
+                name,
+                |path| crate::assets::declaration_texts::read_common_or_catalog(catalog, path),
+            )
+        })
     }
     pub(crate) fn declaration_with_texts(
         &mut self,
@@ -39,14 +43,28 @@ impl<S: Copy + Eq, C: Copy + Eq> MaterialOwner<S, C> {
         name: &str,
         texts: &mut crate::assets::declaration_texts::PhysicsSeed,
     ) -> Result<usize, String> {
-        self.declaration_using(name, || crate::assets::entities::physics_material::resources::acquire_with(
-            catalog, name, |path| texts.read(catalog, path, crate::assets::declaration_texts::PhysicsUse::Runtime),
-        ))
+        self.declaration_using(name, || {
+            crate::assets::entities::physics_material::resources::acquire_with(
+                catalog,
+                name,
+                |path| {
+                    texts.read(
+                        catalog,
+                        path,
+                        crate::assets::declaration_texts::PhysicsUse::Runtime,
+                    )
+                },
+            )
+        })
     }
     /// Publish an already acquired canonical declaration without archive IO.
     /// This enters the same name/identity table as synchronous acquisition.
-    pub(crate) fn admit_definition(&mut self,name:&str,definition:Arc<Definition>)->Result<usize,String> {
-        self.declaration_using(name,||Ok(definition))
+    pub(crate) fn admit_definition(
+        &mut self,
+        name: &str,
+        definition: Arc<Definition>,
+    ) -> Result<usize, String> {
+        self.declaration_using(name, || Ok(definition))
     }
     fn declaration_using(
         &mut self,
@@ -63,22 +81,33 @@ impl<S: Copy + Eq, C: Copy + Eq> MaterialOwner<S, C> {
         Ok(handle)
     }
     pub fn get(&self, handle: usize) -> Option<&PhysicsMaterial> {
-        self.declarations.get(handle).map(|definition| definition.material())
+        self.declarations
+            .get(handle)
+            .map(|definition| definition.material())
     }
     ///0932d0 binds08b6d0's registered physicsMaterial code resource to the
     ///existing preset0 record after world construction. Only record+60 is
     ///written: this is not conversion, addition or replacement of its solver
     ///coefficients. The same declaration owner retains the resource lease.
     pub(crate) fn bind_default_preset(&mut self, handle: usize) -> Result<(), String> {
-        self.get(handle).ok_or("default physics material declaration is absent")?;
-        let identity = u64::try_from(handle).map_err(|_| "default physics material handle overflow")?
-            .checked_add(1).ok_or("default physics material handle overflow")?;
-        let preset = self.library.records.first_mut().ok_or("default physics material preset is absent")?;
+        self.get(handle)
+            .ok_or("default physics material declaration is absent")?;
+        let identity = u64::try_from(handle)
+            .map_err(|_| "default physics material handle overflow")?
+            .checked_add(1)
+            .ok_or("default physics material handle overflow")?;
+        let preset = self
+            .library
+            .records
+            .first_mut()
+            .ok_or("default physics material preset is absent")?;
         preset.words[14] = identity as u32;
         preset.words[15] = (identity >> 32) as u32;
         Ok(())
     }
-    pub(crate) fn contact_definitions(&self) -> &[Arc<Definition>] { &self.declarations }
+    pub(crate) fn contact_definitions(&self) -> &[Arc<Definition>] {
+        &self.declarations
+    }
     ///A real static ground witness already supplies its resolved declaration
     ///name. Borrow the same admitted resource; never reacquire it on a frame.
     pub(crate) fn contact_definition_named(&self, name: &str) -> Result<&Arc<Definition>, String> {
@@ -98,11 +127,21 @@ impl<S: Copy + Eq, C: Copy + Eq> MaterialOwner<S, C> {
     /// block flags to81a5f0. These are neither traversal flags at+80 nor the
     /// solver policy flags packed into the runtime library record.
     pub(crate) fn shape_filter_flags(&self, material: u16) -> Result<u16, String> {
-        let record = self.library.get(material).ok_or("shape tag material record is missing")?;
+        let record = self
+            .library
+            .get(material)
+            .ok_or("shape tag material record is missing")?;
         let identity = u64::from(record.words[14]) | (u64::from(record.words[15]) << 32);
-        let handle = identity.checked_sub(1).ok_or("mapped shape tag material has no declaration")?;
-        let handle = usize::try_from(handle).map_err(|_| "shape tag declaration handle exceeds host address space")?;
-        Ok(self.get(handle).ok_or("shape tag material declaration is missing")?.collision.flags)
+        let handle = identity
+            .checked_sub(1)
+            .ok_or("mapped shape tag material has no declaration")?;
+        let handle = usize::try_from(handle)
+            .map_err(|_| "shape tag declaration handle exceeds host address space")?;
+        Ok(self
+            .get(handle)
+            .ok_or("shape tag material declaration is missing")?
+            .collision
+            .flags)
     }
     /// c9c940 retains the declaration identity in the library record's +0x60.
     pub(crate) fn material_for_id(&self, id: u16) -> Result<&PhysicsMaterial, String> {
@@ -114,7 +153,8 @@ impl<S: Copy + Eq, C: Copy + Eq> MaterialOwner<S, C> {
         let record = self.library.get(id).ok_or("material library ID absent")?;
         let handle = u64::from(record.words[14]) | (u64::from(record.words[15]) << 32);
         let handle = handle.checked_sub(1).ok_or("material declaration absent")?;
-        self.declarations.get(usize::try_from(handle).map_err(|_| "material declaration handle overflow")?)
+        self.declarations
+            .get(usize::try_from(handle).map_err(|_| "material declaration handle overflow")?)
             .ok_or_else(|| "material declaration absent".into())
     }
     pub fn resolve(
@@ -177,7 +217,9 @@ impl MaterialRecord {
         handle: usize,
     ) -> Result<Self, String> {
         let mut value = Self::new(constants);
-        value.name = Some(Arc::from(material.name.split('\0').next().unwrap_or_default()));
+        value.name = Some(Arc::from(
+            material.name.split('\0').next().unwrap_or_default(),
+        ));
         if material.flags & 0x20 != 0 {
             value.set_byte(8, (material.flags | 0xbf) >> 6);
             value.set_byte(9, constants.pack_distance(constants.trigger_distance));
@@ -266,7 +308,7 @@ impl<S: Copy + Eq, C: Copy + Eq> MaterialLibrary<S, C> {
     pub fn records(&self) -> &[MaterialRecord] {
         &self.records
     }
-    pub(crate) fn contact_face_cosines(&self) -> &[f32;256] {
+    pub(crate) fn contact_face_cosines(&self) -> &[f32; 256] {
         &self.constants.face_half_angle_cosines
     }
     pub fn free_head(&self) -> i32 {

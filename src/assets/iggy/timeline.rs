@@ -35,14 +35,52 @@ pub struct ColourTransform {
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum Filter {
-    DropShadow { colour: [u8; 4], blur: [f32; 2], angle: f32, distance: f32, strength: f32, passes: u8, inner: bool, knockout: bool },
-    Blur { blur: [f32; 2], passes: u8 },
-    Glow { blur: [f32; 2], strength: f32, passes: u8, inner: bool, knockout: bool },
-    Bevel { blur: [f32; 2], angle: f32, distance: f32, strength: f32, passes: u8 },
-    GradientGlow { blur: [f32; 2], angle: f32, distance: f32, strength: f32, passes: u8, colours: Vec<[u8; 4]>, ratios: Vec<u8> },
+    DropShadow {
+        colour: [u8; 4],
+        blur: [f32; 2],
+        angle: f32,
+        distance: f32,
+        strength: f32,
+        passes: u8,
+        inner: bool,
+        knockout: bool,
+    },
+    Blur {
+        blur: [f32; 2],
+        passes: u8,
+    },
+    Glow {
+        blur: [f32; 2],
+        strength: f32,
+        passes: u8,
+        inner: bool,
+        knockout: bool,
+    },
+    Bevel {
+        blur: [f32; 2],
+        angle: f32,
+        distance: f32,
+        strength: f32,
+        passes: u8,
+    },
+    GradientGlow {
+        blur: [f32; 2],
+        angle: f32,
+        distance: f32,
+        strength: f32,
+        passes: u8,
+        colours: Vec<[u8; 4]>,
+        ratios: Vec<u8>,
+    },
     ColorMatrix,
     Convolution,
-    GradientBevel { blur: [f32; 2], angle: f32, distance: f32, strength: f32, passes: u8 },
+    GradientBevel {
+        blur: [f32; 2],
+        angle: f32,
+        distance: f32,
+        strength: f32,
+        passes: u8,
+    },
 }
 
 /// PLACE node flags (+0x09).
@@ -92,10 +130,23 @@ impl Place {
 pub enum Command {
     ShowFrame,
     Place(Box<Place>),
-    Remove { depth: u16 },
-    TabIndex { depth: u16, index: u16, end_frame: i32 },
-    Label { name: String, anchor: bool },
-    StartSound { character: u16, stop: bool, no_multiple: bool },
+    Remove {
+        depth: u16,
+    },
+    TabIndex {
+        depth: u16,
+        index: u16,
+        end_frame: i32,
+    },
+    Label {
+        name: String,
+        anchor: bool,
+    },
+    StartSound {
+        character: u16,
+        stop: bool,
+        no_multiple: bool,
+    },
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -156,7 +207,12 @@ fn opt_wide(node: &Node, at: usize) -> Result<Option<String>> {
 fn colour(node: Node) -> Result<ColourTransform> {
     Ok(ColourTransform {
         mul: [node.f32(4)?, node.f32(8)?, node.f32(0xc)?, node.f32(0x10)?],
-        add: [node.i16(0x14)?, node.i16(0x16)?, node.i16(0x18)?, node.i16(0x1a)?],
+        add: [
+            node.i16(0x14)?,
+            node.i16(0x16)?,
+            node.i16(0x18)?,
+            node.i16(0x1a)?,
+        ],
     })
 }
 
@@ -174,7 +230,10 @@ fn filter(node: Node) -> Result<Filter> {
             inner: node.u8(2)? & 1 != 0,
             knockout: node.u8(2)? & 2 != 0,
         },
-        1 => Filter::Blur { blur: [node.f32(4)?, node.f32(8)?], passes: node.u8(1)? },
+        1 => Filter::Blur {
+            blur: [node.f32(4)?, node.f32(8)?],
+            passes: node.u8(1)?,
+        },
         2 => Filter::Glow {
             blur: [node.f32(8)?, node.f32(0xc)?],
             strength: node.f32(0x10)?,
@@ -248,9 +307,21 @@ fn place_node(node: Node) -> Result<Place> {
         character,
         ratio: node.u16(0x38)?,
         clip_depth: node.u16(0x3a)?,
-        name: if flags & place::NAME != 0 { opt_wide(&node, 0x40)? } else { None },
-        colour: if flags & place::COLOUR != 0 { node.ptr(0x48)?.map(colour).transpose()? } else { None },
-        class_name: if flags & place::CLASS_NAME != 0 { opt_wide(&node, 0x50)? } else { None },
+        name: if flags & place::NAME != 0 {
+            opt_wide(&node, 0x40)?
+        } else {
+            None
+        },
+        colour: if flags & place::COLOUR != 0 {
+            node.ptr(0x48)?.map(colour).transpose()?
+        } else {
+            None
+        },
+        class_name: if flags & place::CLASS_NAME != 0 {
+            opt_wide(&node, 0x50)?
+        } else {
+            None
+        },
         filters,
     })
 }
@@ -263,10 +334,27 @@ fn commands(head: Option<Node>) -> Result<Vec<Command>> {
         out.push(match node.u8(8)? {
             1 => Command::ShowFrame,
             2 => Command::Place(Box::new(place_node(node)?)),
-            3 => Command::Remove { depth: node.u16(0xa)? },
-            4 => Command::TabIndex { depth: node.u16(0xc)?, index: node.u16(0xe)?, end_frame: node.i32(0x10)? },
-            5 => Command::Label { name: node.ptr(0x10)?.map(|n| n.wide_str()).transpose()?.unwrap_or_default(), anchor: node.u8(9)? != 0 },
-            6 => Command::StartSound { character: node.u16(0xc)?, stop: node.u8(0xe)? != 0, no_multiple: node.u8(0xf)? != 0 },
+            3 => Command::Remove {
+                depth: node.u16(0xa)?,
+            },
+            4 => Command::TabIndex {
+                depth: node.u16(0xc)?,
+                index: node.u16(0xe)?,
+                end_frame: node.i32(0x10)?,
+            },
+            5 => Command::Label {
+                name: node
+                    .ptr(0x10)?
+                    .map(|n| n.wide_str())
+                    .transpose()?
+                    .unwrap_or_default(),
+                anchor: node.u8(9)? != 0,
+            },
+            6 => Command::StartSound {
+                character: node.u16(0xc)?,
+                stop: node.u8(0xe)? != 0,
+                no_multiple: node.u8(0xf)? != 0,
+            },
             _ => return Err(Error::Corrupt("timeline command")),
         });
         cur = node.ptr(0)?;
@@ -288,7 +376,9 @@ impl IggyFile {
 
     /// The timeline of sprite character `id`.
     pub fn sprite(&self, id: usize) -> Result<Option<Timeline>> {
-        let Some(rec) = self.character(id)? else { return Ok(None) };
+        let Some(rec) = self.character(id)? else {
+            return Ok(None);
+        };
         if rec.u8(0)? != kind::SPRITE {
             return Ok(None);
         }
@@ -310,7 +400,9 @@ impl IggyFile {
     pub fn symbol_classes(&self) -> Result<Vec<(String, u32)>> {
         let r = self.root();
         let count = r.u32(0xb0)? as usize;
-        let Some(table) = r.ptr(0xa0)? else { return Ok(Vec::new()) };
+        let Some(table) = r.ptr(0xa0)? else {
+            return Ok(Vec::new());
+        };
         (0..count)
             .map(|i| {
                 let e = table.at(0x18 * i);
@@ -321,7 +413,11 @@ impl IggyFile {
 
     /// The document class bound to the main timeline, if any.
     pub fn document_class(&self) -> Result<Option<String>> {
-        Ok(self.symbol_classes()?.into_iter().find(|(_, index)| *index == 0).map(|(name, _)| name))
+        Ok(self
+            .symbol_classes()?
+            .into_iter()
+            .find(|(_, index)| *index == 0)
+            .map(|(name, _)| name))
     }
 
     /// The library name this file registers when created as a library (root +0x90).
@@ -333,7 +429,9 @@ impl IggyFile {
     pub fn frame_labels(&self) -> Result<Vec<(String, u32)>> {
         let r = self.root();
         let count = r.u32(0x4c)? as usize;
-        let Some(table) = r.ptr(0x20)? else { return Ok(Vec::new()) };
+        let Some(table) = r.ptr(0x20)? else {
+            return Ok(Vec::new());
+        };
         (0..count)
             .map(|i| {
                 let e = table.at(0x10 * i);

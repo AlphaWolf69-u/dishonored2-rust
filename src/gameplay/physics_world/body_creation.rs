@@ -7,7 +7,10 @@ use crate::{
     assets::physworld::{body::BodyInfo, mass::PrincipalMassProperties, shape::ShapeHeader},
     gameplay::{
         body_activation::ActivationOwners,
-        body_attachment::{attach_body_motion, attach_unpublished_body_resumable, AttachmentSettings, AttachmentWorld},
+        body_attachment::{
+            attach_body_motion, attach_unpublished_body_resumable, AttachmentSettings,
+            AttachmentWorld,
+        },
         body_lod::BodyLodConfig,
         body_storage::{BodyActivation, BodyCreationAssets, BodyPropertyBits},
         deactivation::DeactivationWorld,
@@ -70,7 +73,10 @@ pub(crate) struct BodyCreation<'a, 'world, 'resources, G, E> {
 /// One disabled c8e5b0 request owns these IDs until completion. The caller
 /// retains the corresponding shape and declaration leases throughout.
 pub(crate) struct DisabledCreationProgress {
-    pub key: (crate::gameplay::component_state::entity::ComponentHandle, u32),
+    pub key: (
+        crate::gameplay::component_state::entity::ComponentHandle,
+        u32,
+    ),
     pub info: BodyInfo,
     pub(super) body: u32,
     pub(super) motion: u32,
@@ -83,8 +89,26 @@ pub(crate) struct DisabledCreationProgress {
     pub(super) aborting: bool,
 }
 impl DisabledCreationProgress {
-    pub fn new(key: (crate::gameplay::component_state::entity::ComponentHandle, u32), info: BodyInfo) -> Self {
-        Self { key, info, body: u32::MAX, motion: u32::MAX, motion_info: None, step: 0, attachment_step: 0, callback_pending: false, abort_step: 0, unlink_step: 0, aborting: false }
+    pub fn new(
+        key: (
+            crate::gameplay::component_state::entity::ComponentHandle,
+            u32,
+        ),
+        info: BodyInfo,
+    ) -> Self {
+        Self {
+            key,
+            info,
+            body: u32::MAX,
+            motion: u32::MAX,
+            motion_info: None,
+            step: 0,
+            attachment_step: 0,
+            callback_pending: false,
+            abort_step: 0,
+            unlink_step: 0,
+            aborting: false,
+        }
     }
 }
 
@@ -114,33 +138,64 @@ impl<G: BodyCreationGeometry> AttachmentWorld for Attachment<'_, G> {
 impl<G: BodyCreationGeometry, E: PublicationEvents + BodyCreationCallbacks>
     BodyCreation<'_, '_, '_, G, E>
 {
-    pub fn finish_creation_callback(&mut self, progress: &mut DisabledCreationProgress) -> Result<(), String> {
-        if !progress.callback_pending { return Ok(()); }
-        let owners = ActivationOwners { bodies: self.world.bodies, motions: self.world.motions,
-            deactivation: self.world.deactivation, broadphase: self.world.broadphase };
+    pub fn finish_creation_callback(
+        &mut self,
+        progress: &mut DisabledCreationProgress,
+    ) -> Result<(), String> {
+        if !progress.callback_pending {
+            return Ok(());
+        }
+        let owners = ActivationOwners {
+            bodies: self.world.bodies,
+            motions: self.world.motions,
+            deactivation: self.world.deactivation,
+            broadphase: self.world.broadphase,
+        };
         match progress.step {
             0 => self.callbacks.events.body_capacity_requested(owners)?,
             3 => self.callbacks.events.motion_capacity_requested(owners)?,
-            7 => self.callbacks.events.motion_created(owners, progress.motion_info.as_ref().ok_or("motion creation info is absent")?, progress.motion)?,
-            10 => self.callbacks.events.body_created(owners, &progress.info, progress.body)?,
+            7 => self.callbacks.events.motion_created(
+                owners,
+                progress
+                    .motion_info
+                    .as_ref()
+                    .ok_or("motion creation info is absent")?,
+                progress.motion,
+            )?,
+            10 => self
+                .callbacks
+                .events
+                .body_created(owners, &progress.info, progress.body)?,
             _ => return Err("invalid pending creation callback".into()),
         }
         progress.callback_pending = false;
         // Created observers have now seen this object and its teardown must
         // use the corresponding actual destruction observer.
-        if progress.step == 7 || progress.step == 10 { progress.step += 1; }
+        if progress.step == 7 || progress.step == 10 {
+            progress.step += 1;
+        }
         Ok(())
     }
 
-    pub fn create_disabled_resumable(&mut self, progress: &mut DisabledCreationProgress) -> Result<u32, String> {
+    pub fn create_disabled_resumable(
+        &mut self,
+        progress: &mut DisabledCreationProgress,
+    ) -> Result<u32, String> {
         let info = &progress.info;
         if progress.step == 0 {
-            if progress.callback_pending || (info.reserved_body_id & 0xffffff == 0xffffff && !self.world.bodies.has_free_slot()) {
+            if progress.callback_pending
+                || (info.reserved_body_id & 0xffffff == 0xffffff
+                    && !self.world.bodies.has_free_slot())
+            {
                 progress.callback_pending = true;
-                self.callbacks.events.body_capacity_requested(ActivationOwners {
-                    bodies: self.world.bodies, motions: self.world.motions,
-                    deactivation: self.world.deactivation, broadphase: self.world.broadphase,
-                })?;
+                self.callbacks
+                    .events
+                    .body_capacity_requested(ActivationOwners {
+                        bodies: self.world.bodies,
+                        motions: self.world.motions,
+                        deactivation: self.world.deactivation,
+                        broadphase: self.world.broadphase,
+                    })?;
                 progress.callback_pending = false;
             }
             progress.step = 1;
@@ -148,7 +203,9 @@ impl<G: BodyCreationGeometry, E: PublicationEvents + BodyCreationCallbacks>
         if progress.step == 1 {
             progress.body = if info.reserved_body_id & 0xffffff == 0xffffff {
                 self.world.bodies.reserve(self.properties)?
-            } else { info.reserved_body_id };
+            } else {
+                info.reserved_body_id
+            };
             progress.step = 2;
         }
         if progress.step == 2 {
@@ -166,10 +223,14 @@ impl<G: BodyCreationGeometry, E: PublicationEvents + BodyCreationCallbacks>
         if progress.step == 3 {
             if progress.callback_pending || !self.world.motions.has_free_slot() {
                 progress.callback_pending = true;
-                self.callbacks.events.motion_capacity_requested(ActivationOwners {
-                    bodies: self.world.bodies, motions: self.world.motions,
-                    deactivation: self.world.deactivation, broadphase: self.world.broadphase,
-                })?;
+                self.callbacks
+                    .events
+                    .motion_capacity_requested(ActivationOwners {
+                        bodies: self.world.bodies,
+                        motions: self.world.motions,
+                        deactivation: self.world.deactivation,
+                        broadphase: self.world.broadphase,
+                    })?;
                 progress.callback_pending = false;
             }
             progress.step = 4;
@@ -180,39 +241,84 @@ impl<G: BodyCreationGeometry, E: PublicationEvents + BodyCreationCallbacks>
         }
         let motion_info = progress.motion_info.as_ref();
         if progress.step == 5 {
-            self.world.motions.initialize(progress.motion, motion_info.ok_or("motion creation info is absent")?, self.cells)?;
+            self.world.motions.initialize(
+                progress.motion,
+                motion_info.ok_or("motion creation info is absent")?,
+                self.cells,
+            )?;
             progress.step = 6;
         }
         if progress.step == 6 {
-            self.world.deactivation.initialize_motion_state(progress.motion, motion_info.ok_or("motion creation info is absent")?.enable_deactivation)?;
+            self.world.deactivation.initialize_motion_state(
+                progress.motion,
+                motion_info
+                    .ok_or("motion creation info is absent")?
+                    .enable_deactivation,
+            )?;
             progress.step = 7;
         }
         if progress.step == 7 {
             progress.callback_pending = true;
-            self.callbacks.events.motion_created(ActivationOwners {
-                bodies: self.world.bodies, motions: self.world.motions,
-                deactivation: self.world.deactivation, broadphase: self.world.broadphase,
-            }, motion_info.ok_or("motion creation info is absent")?, progress.motion)?;
+            self.callbacks.events.motion_created(
+                ActivationOwners {
+                    bodies: self.world.bodies,
+                    motions: self.world.motions,
+                    deactivation: self.world.deactivation,
+                    broadphase: self.world.broadphase,
+                },
+                motion_info.ok_or("motion creation info is absent")?,
+                progress.motion,
+            )?;
             progress.callback_pending = false;
             progress.step = 8;
         }
         if progress.step == 8 {
-            let dynamic = self.world.motions.get(progress.motion).ok_or("body creation motion is missing")?.requires_dynamic_body();
+            let dynamic = self
+                .world
+                .motions
+                .get(progress.motion)
+                .ok_or("body creation motion is missing")?
+                .requires_dynamic_body();
             let assets = self.callbacks.geometry.creation_assets(info)?;
-            self.world.bodies.initialize(progress.body, info, dynamic, assets)?;
+            self.world
+                .bodies
+                .initialize(progress.body, info, dynamic, assets)?;
             progress.step = 9;
         }
         if progress.step == 9 {
-            let dynamic = self.world.motions.get(progress.motion).ok_or("body creation motion is missing")?.requires_dynamic_body();
+            let dynamic = self
+                .world
+                .motions
+                .get(progress.motion)
+                .ok_or("body creation motion is missing")?
+                .requires_dynamic_body();
             if dynamic {
-                let settings = AttachmentSettings { qualities: self.world.qualities, lod: self.lod,
-                    tolerance: self.world.tolerance, step: self.world.step, packing: self.world.packing };
-                attach_unpublished_body_resumable(self.world.bodies, self.world.motions, progress.body,
-                    progress.motion, Some(info.orientation), &settings,
-                    &mut Attachment { geometry: self.callbacks.geometry, deactivation: self.world.deactivation },
-                    &mut progress.attachment_step)?;
+                let settings = AttachmentSettings {
+                    qualities: self.world.qualities,
+                    lod: self.lod,
+                    tolerance: self.world.tolerance,
+                    step: self.world.step,
+                    packing: self.world.packing,
+                };
+                attach_unpublished_body_resumable(
+                    self.world.bodies,
+                    self.world.motions,
+                    progress.body,
+                    progress.motion,
+                    Some(info.orientation),
+                    &settings,
+                    &mut Attachment {
+                        geometry: self.callbacks.geometry,
+                        deactivation: self.world.deactivation,
+                    },
+                    &mut progress.attachment_step,
+                )?;
             } else {
-                let body = self.world.bodies.get_mut(progress.body).ok_or("created static body is missing")?;
+                let body = self
+                    .world
+                    .bodies
+                    .get_mut(progress.body)
+                    .ok_or("created static body is missing")?;
                 body.next_attached_body_id = body.id;
                 body.refresh_inverse_frame();
                 body.update_size_and_static_lod(self.lod.body_is_big_threshold, false);
@@ -221,17 +327,29 @@ impl<G: BodyCreationGeometry, E: PublicationEvents + BodyCreationCallbacks>
         }
         if progress.step == 10 {
             progress.callback_pending = true;
-            self.callbacks.events.body_created(ActivationOwners {
-                bodies: self.world.bodies, motions: self.world.motions,
-                deactivation: self.world.deactivation, broadphase: self.world.broadphase,
-            }, info, progress.body)?;
+            self.callbacks.events.body_created(
+                ActivationOwners {
+                    bodies: self.world.bodies,
+                    motions: self.world.motions,
+                    deactivation: self.world.deactivation,
+                    broadphase: self.world.broadphase,
+                },
+                info,
+                progress.body,
+            )?;
             progress.callback_pending = false;
             progress.step = 11;
         }
         if progress.step == 11 {
             if self.callbacks.geometry.is_mutable(info.shape)? {
-                let shape = self.world.bodies.get(progress.body).ok_or("created mutable body is missing")?.shape;
-                self.registry.register_body(shape, progress.body, self.callbacks.geometry)?;
+                let shape = self
+                    .world
+                    .bodies
+                    .get(progress.body)
+                    .ok_or("created mutable body is missing")?
+                    .shape;
+                self.registry
+                    .register_body(shape, progress.body, self.callbacks.geometry)?;
             }
             progress.step = 12;
         }

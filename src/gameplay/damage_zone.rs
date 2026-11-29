@@ -4,7 +4,7 @@ use crate::{
     archive::Catalog,
     assets::{
         damage::Declaration,
-        entities::{Value, scene_motion::atom},
+        entities::{scene_motion::atom, Value},
     },
     gameplay::{
         component_state::{ComponentInstance, ComponentOwner},

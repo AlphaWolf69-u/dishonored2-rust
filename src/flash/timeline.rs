@@ -7,15 +7,27 @@ use super::avm2::name::Name;
 use super::avm2::object::{Class, NativeClass, NativeFn, Obj};
 use super::avm2::value::Value;
 use super::avm2::{Error, Result, Vm};
-use super::display::{alloc, child_at_depth, depth_index, detach, dispatch_added, display, display_ref, link, DisplayKind, TimelineState};
+use super::display::{
+    alloc, child_at_depth, depth_index, detach, dispatch_added, display, display_ref, link,
+    DisplayKind, TimelineState,
+};
 use super::geom::{Affine, Colour};
 use super::player::{self, CharRef};
-use crate::assets::iggy::timeline::{kind, place, ColourTransform, Command, Place, BLEND_UNCHANGED, FILTERS_UNCHANGED};
+use crate::assets::iggy::timeline::{
+    kind, place, ColourTransform, Command, Place, BLEND_UNCHANGED, FILTERS_UNCHANGED,
+};
 use std::rc::Rc;
 
 fn affine(m: &[f32; 6]) -> Affine {
     // Stored order: x' = m0·x + m1·y + m4, y' = m2·x + m3·y + m5.
-    Affine { a: m[0] as f64, c: m[1] as f64, b: m[2] as f64, d: m[3] as f64, tx: m[4] as f64, ty: m[5] as f64 }
+    Affine {
+        a: m[0] as f64,
+        c: m[1] as f64,
+        b: m[2] as f64,
+        d: m[3] as f64,
+        tx: m[4] as f64,
+        ty: m[5] as f64,
+    }
 }
 
 fn colour(c: &ColourTransform) -> Colour {
@@ -64,10 +76,16 @@ fn bound_class(vm: &mut Vm, c: CharRef) -> Result<Option<Rc<Class>>> {
     let name = {
         let shared = player::state(vm);
         let p = shared.borrow();
-        p.libraries[c.library].symbols.iter().find(|(_, &id)| id == c.id as u32).map(|(n, _)| n.clone())
+        p.libraries[c.library]
+            .symbols
+            .iter()
+            .find(|(_, &id)| id == c.id as u32)
+            .map(|(n, _)| n.clone())
     };
     match name {
-        Some(n) => Ok(vm.class_by_name(&n)?.and_then(|v| v.as_object().and_then(Obj::as_class))),
+        Some(n) => Ok(vm
+            .class_by_name(&n)?
+            .and_then(|v| v.as_object().and_then(Obj::as_class))),
         None => Ok(None),
     }
 }
@@ -82,8 +100,13 @@ fn instantiate(vm: &mut Vm, library: usize, p: &Place) -> Result<Option<Obj>> {
         None => None,
     };
     let (class, character) = if let (Some(class_name), None) = (&p.class_name, by_class) {
-        let Some(class) = vm.class_by_name(class_name)?.and_then(|v| v.as_object().and_then(Obj::as_class)) else {
-            return Err(Error::Internal(format!("Timeline tried to create object of unknown class {class_name}")));
+        let Some(class) = vm
+            .class_by_name(class_name)?
+            .and_then(|v| v.as_object().and_then(Obj::as_class))
+        else {
+            return Err(Error::Internal(format!(
+                "Timeline tried to create object of unknown class {class_name}"
+            )));
         };
         (class, None)
     } else {
@@ -118,7 +141,10 @@ fn instantiate(vm: &mut Vm, library: usize, p: &Place) -> Result<Option<Obj>> {
     let object = vm.allocate(&class)?;
     {
         let Some(mut d) = display(&object) else {
-            return Err(Error::Internal(format!("{} is not a display object", class.name.qualified())));
+            return Err(Error::Internal(format!(
+                "{} is not a display object",
+                class.name.qualified()
+            )));
         };
         d.constructed = false;
         if let Some(c) = character {
@@ -133,10 +159,19 @@ fn instantiate(vm: &mut Vm, library: usize, p: &Place) -> Result<Option<Obj>> {
                 if let Some(t) = t {
                     let mut d = display(&object).unwrap();
                     d.scale9 = t.scale9;
-                    d.timeline = Some(TimelineState { timeline: t, source: c, current: 0, playing: true, scripts: Vec::new(), script_pending: false });
+                    d.timeline = Some(TimelineState {
+                        timeline: t,
+                        source: c,
+                        current: 0,
+                        playing: true,
+                        scripts: Vec::new(),
+                        script_pending: false,
+                    });
                 }
             }
-            Some(kind::EDIT_TEXT) => super::text_record::init_text(vm, &object, &file, c.id as usize)?,
+            Some(kind::EDIT_TEXT) => {
+                super::text_record::init_text(vm, &object, &file, c.id as usize)?
+            }
             Some(kind::BITMAP) => super::text_record::init_bitmap(vm, &object, c)?,
             _ => {}
         }
@@ -148,7 +183,11 @@ fn instantiate(vm: &mut Vm, library: usize, p: &Place) -> Result<Option<Obj>> {
 fn bind_name(vm: &mut Vm, parent: &Obj, child: &Obj, name: &str) -> Result<()> {
     let target = Value::Object(parent.clone());
     let n = Name::public(name);
-    let declared = parent.borrow().traits.as_ref().is_some_and(|t| t.find(name, &n.set).is_some());
+    let declared = parent
+        .borrow()
+        .traits
+        .as_ref()
+        .is_some_and(|t| t.find(name, &n.set).is_some());
     let dynamic = parent.class().is_none_or(|c| !c.sealed);
     if declared || dynamic {
         vm.set_property(&target, &n, Value::Object(child.clone()))?;
@@ -161,14 +200,23 @@ fn bind_name(vm: &mut Vm, parent: &Obj, child: &Obj, name: &str) -> Result<()> {
 /// constructors run later in `construct_pending`. A reset placement (a
 /// backward goto across the object's span) only modifies the object at its
 /// depth: one that script removed is not created again.
-fn place_command(vm: &mut Vm, parent: &Obj, library: usize, p: &Place, frame: u32, reset: bool) -> Result<()> {
+fn place_command(
+    vm: &mut Vm,
+    parent: &Obj,
+    library: usize,
+    p: &Place,
+    frame: u32,
+    reset: bool,
+) -> Result<()> {
     let depth = p.depth as i32;
     let existing = child_at_depth(parent, depth);
     if p.creates() && !reset {
         if let Some(old) = &existing {
             detach(vm, old)?;
         }
-        let Some(child) = instantiate(vm, library, p)? else { return Ok(()) };
+        let Some(child) = instantiate(vm, library, p)? else {
+            return Ok(());
+        };
         {
             let mut d = display(&child).unwrap();
             d.depth = Some(depth);
@@ -219,7 +267,9 @@ fn timeline(o: &Obj) -> Option<TimelineState> {
 fn run_frame(vm: &mut Vm, o: &Obj, frame: u32) -> Result<()> {
     let Some(t) = timeline(o) else { return Ok(()) };
     let frames = t.timeline.frames();
-    let Some(commands) = frames.get(frame as usize) else { return Ok(()) };
+    let Some(commands) = frames.get(frame as usize) else {
+        return Ok(());
+    };
     let commands: Vec<Command> = commands.to_vec();
     for c in &commands {
         match c {
@@ -251,7 +301,9 @@ fn run_frame(vm: &mut Vm, o: &Obj, frame: u32) -> Result<()> {
 /// (`FUN_1410240c0`); timeline children were placed before their
 /// constructors ran. Script-created clips place their first frame here.
 pub fn construct_frame(vm: &mut Vm, this: &Value, _: &[Value]) -> Result<Value> {
-    let Some(o) = this.as_object() else { return Ok(Value::Undefined) };
+    let Some(o) = this.as_object() else {
+        return Ok(Value::Undefined);
+    };
     let unplaced = timeline(o).is_some_and(|t| t.current == 0);
     if unplaced {
         run_frame(vm, o, 0)?;
@@ -295,7 +347,9 @@ pub fn goto(vm: &mut Vm, o: &Obj, target: u32) -> Result<()> {
         for f in current + 1..=target {
             for c in frames.get(f as usize).copied().unwrap_or_default() {
                 match c {
-                    Command::Place(p) if p.end_frame as u32 > target => place_command(vm, o, t.source.library, p, f, false)?,
+                    Command::Place(p) if p.end_frame as u32 > target => {
+                        place_command(vm, o, t.source.library, p, f, false)?
+                    }
                     Command::Remove { depth } => {
                         if let Some(child) = child_at_depth(o, *depth as i32) {
                             detach(vm, &child)?;
@@ -351,16 +405,24 @@ pub fn advance_tree(vm: &mut Vm, o: &Obj) -> Result<()> {
 /// Run the due frame script of `o` (`FUN_1410247a0`).
 pub fn run_frame_script(vm: &mut Vm, o: &Obj) -> Result<()> {
     let script = {
-        let Some(mut d) = display(o) else { return Ok(()) };
+        let Some(mut d) = display(o) else {
+            return Ok(());
+        };
         // `FUN_141024890`: due when counted or new; the pass clears both.
         let fresh = std::mem::take(&mut d.fresh);
-        let Some(t) = d.timeline.as_mut() else { return Ok(()) };
+        let Some(t) = d.timeline.as_mut() else {
+            return Ok(());
+        };
         if !t.script_pending && !fresh {
             return Ok(());
         }
         t.script_pending = false;
         let frame = t.current.saturating_sub(1);
-        t.scripts.iter().rev().find(|(f, _)| *f == frame).map(|(_, s)| s.clone())
+        t.scripts
+            .iter()
+            .rev()
+            .find(|(f, _)| *f == frame)
+            .map(|(_, s)| s.clone())
     };
     if let Some(f) = script {
         let result = vm.call(&f, Value::Object(o.clone()), &[]).map(|_| ());
@@ -391,7 +453,9 @@ pub fn run_deferred_gotos(vm: &mut Vm) -> Result<bool> {
                 Some(p.gotos.remove(0))
             }
         };
-        let Some((o, frame, play)) = next else { return Ok(ran) };
+        let Some((o, frame, play)) = next else {
+            return Ok(ran);
+        };
         set_playing(&o, play);
         goto(vm, &o, frame)?;
         ran = true;
@@ -427,7 +491,10 @@ fn frame_arg(vm: &mut Vm, o: &Obj, v: &Value) -> Result<Option<u32>> {
 /// is deferred and consumed by `run_deferred_gotos`.
 fn queue_goto(vm: &mut Vm, o: &Obj, frame: u32, play: bool) {
     apply_modifies(o, frame);
-    player::state(vm).borrow_mut().gotos.push((o.clone(), frame, play));
+    player::state(vm)
+        .borrow_mut()
+        .gotos
+        .push((o.clone(), frame, play));
 }
 
 /// `FUN_14107e120`: walk the commands from the current frame (from the
@@ -526,17 +593,39 @@ fn methods() -> Vec<(&'static str, NativeFn)> {
 
 fn getters() -> Vec<(&'static str, NativeFn)> {
     vec![
-        ("currentFrame", |vm, this, _| Ok(timeline(&this_clip(vm, this)?).map_or(1, |t| t.current.max(1)).into())),
-        ("totalFrames", |vm, this, _| Ok(timeline(&this_clip(vm, this)?).map_or(1, |t| t.timeline.frame_count as u32).into())),
-        ("framesLoaded", |vm, this, _| Ok(timeline(&this_clip(vm, this)?).map_or(1, |t| t.timeline.frame_count as u32).into())),
+        ("currentFrame", |vm, this, _| {
+            Ok(timeline(&this_clip(vm, this)?)
+                .map_or(1, |t| t.current.max(1))
+                .into())
+        }),
+        ("totalFrames", |vm, this, _| {
+            Ok(timeline(&this_clip(vm, this)?)
+                .map_or(1, |t| t.timeline.frame_count as u32)
+                .into())
+        }),
+        ("framesLoaded", |vm, this, _| {
+            Ok(timeline(&this_clip(vm, this)?)
+                .map_or(1, |t| t.timeline.frame_count as u32)
+                .into())
+        }),
         ("enabled", |_, _, _| Ok(true.into())),
         ("currentLabel", |vm, this, _| {
-            let Some(t) = timeline(&this_clip(vm, this)?) else { return Ok(Value::Null) };
+            let Some(t) = timeline(&this_clip(vm, this)?) else {
+                return Ok(Value::Null);
+            };
             let frame = t.current.saturating_sub(1);
-            Ok(t.timeline.labels().into_iter().filter(|(_, f)| *f <= frame).last().map(|(n, _)| Value::from(n)).unwrap_or(Value::Null))
+            Ok(t.timeline
+                .labels()
+                .into_iter()
+                .filter(|(_, f)| *f <= frame)
+                .last()
+                .map(|(n, _)| Value::from(n))
+                .unwrap_or(Value::Null))
         }),
         ("currentLabels", |vm, this, _| {
-            let labels = timeline(&this_clip(vm, this)?).map(|t| t.timeline.labels()).unwrap_or_default();
+            let labels = timeline(&this_clip(vm, this)?)
+                .map(|t| t.timeline.labels())
+                .unwrap_or_default();
             let mut items = Vec::new();
             for (n, f) in labels {
                 items.push(frame_label(vm, n, f + 1)?);
@@ -554,7 +643,9 @@ fn getters() -> Vec<(&'static str, NativeFn)> {
 /// Every installed movie has a single scene ("Scene 1").
 fn scene(vm: &mut Vm, this: &Value) -> Result<Value> {
     let o = this_clip(vm, this)?;
-    let (frames, labels) = timeline(&o).map_or((1, Vec::new()), |t| (t.timeline.frame_count as u32, t.timeline.labels()));
+    let (frames, labels) = timeline(&o).map_or((1, Vec::new()), |t| {
+        (t.timeline.frame_count as u32, t.timeline.labels())
+    });
     let mut items = Vec::new();
     for (n, f) in labels {
         items.push(frame_label(vm, n, f + 1)?);
@@ -583,12 +674,20 @@ pub fn install(vm: &mut Vm, sprite: &Rc<Class>) {
     s.vars = vec![("name", Value::Null), ("frame", 0.into())];
     define(vm, s);
     let mut s = Spec::new("flash.display", "Scene", Some(object));
-    s.vars = vec![("name", Value::Null), ("labels", Value::Null), ("numFrames", 0.into())];
+    s.vars = vec![
+        ("name", Value::Null),
+        ("labels", Value::Null),
+        ("numFrames", 0.into()),
+    ];
     define(vm, s);
 
     let mut s = Spec::new("flash.display", "MovieClip", Some(sprite.clone()));
     s.sealed = false;
-    s.native = NativeClass { allocate: Some(alloc(DisplayKind::MovieClip)), call: None, init: Some(construct_frame) };
+    s.native = NativeClass {
+        allocate: Some(alloc(DisplayKind::MovieClip)),
+        call: None,
+        init: Some(construct_frame),
+    };
     s.methods = methods();
     s.getters = getters();
     s.setters = vec![("enabled", |_, _, _| Ok(Value::Undefined))];

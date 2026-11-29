@@ -1,7 +1,7 @@
 //! Indexed linked work queues from FUN_140a85790. Node zero is the sentinel.
 use super::{
-    CellTraversalState, CellWorkItem, LinkQueryDirection, direct_spatial_link_target,
-    ready_same_spatial_cell_target,
+    direct_spatial_link_target, ready_same_spatial_cell_target, CellTraversalState, CellWorkItem,
+    LinkQueryDirection,
 };
 
 #[derive(Clone, Copy, Debug)]
@@ -38,7 +38,7 @@ impl CellTraversalWorklist {
             if result.contains_entry(item.entry_id) {
                 return Err("duplicate Tome work-list entry ID".into());
             }
-            result.push_back(item);
+            result.push_back(item)?;
         }
         Ok(result)
     }
@@ -48,9 +48,7 @@ impl CellTraversalWorklist {
             if cursor == 0 {
                 return None;
             }
-            let node = self.nodes[cursor as usize]
-                .as_ref()
-                .expect("linked work-list node is present");
+            let node = self.nodes.get(cursor as usize).and_then(Option::as_ref)?;
             cursor = node.next;
             Some(node.item)
         })
@@ -64,28 +62,43 @@ impl CellTraversalWorklist {
     pub(super) fn contains_entry(&self, id: u16) -> bool {
         self.nodes.get(id as usize).is_some_and(Option::is_some)
     }
+
+    fn node_mut(&mut self, id: u16) -> Result<&mut Link, String> {
+        self.nodes
+            .get_mut(id as usize)
+            .and_then(Option::as_mut)
+            .ok_or("linked work-list node is absent".into())
+    }
     pub(super) fn contains_cell(&self, cell: u16) -> bool {
         self.cell_counts
             .get(cell as usize)
             .is_some_and(|&count| count != 0)
     }
-    fn reserve(&mut self, item: CellWorkItem) {
-        assert!(
-            !self.contains_entry(item.entry_id),
-            "duplicate linked work-list node"
-        );
+    fn reserve(&mut self, item: CellWorkItem) -> Result<(), String> {
+        if self.contains_entry(item.entry_id) {
+            return Err("duplicate linked work-list node".into());
+        }
         if self.nodes.len() <= item.entry_id as usize {
             self.nodes.resize(item.entry_id as usize + 1, None);
         }
         if self.cell_counts.len() <= item.cell_index as usize {
             self.cell_counts.resize(item.cell_index as usize + 1, 0);
         }
-        self.cell_counts[item.cell_index as usize] += 1;
-        self.count += 1;
+        self.cell_counts[item.cell_index as usize] = self.cell_counts[item.cell_index as usize]
+            .checked_add(1)
+            .ok_or("Tome work-list cell count overflow")?;
+        self.count = self
+            .count
+            .checked_add(1)
+            .ok_or("Tome work-list length overflow")?;
+        Ok(())
     }
-    pub(super) fn push_front(&mut self, item: CellWorkItem) {
-        self.reserve(item);
+    pub(super) fn push_front(&mut self, item: CellWorkItem) -> Result<(), String> {
         let previous_head = self.head;
+        if previous_head != 0 && !self.contains_entry(previous_head) {
+            return Err("linked work-list head is absent".into());
+        }
+        self.reserve(item)?;
         self.nodes[item.entry_id as usize] = Some(Link {
             item,
             previous: 0,
@@ -94,16 +107,17 @@ impl CellTraversalWorklist {
         if previous_head == 0 {
             self.tail = item.entry_id;
         } else {
-            self.nodes[previous_head as usize]
-                .as_mut()
-                .unwrap()
-                .previous = item.entry_id;
+            self.node_mut(previous_head)?.previous = item.entry_id;
         }
         self.head = item.entry_id;
+        Ok(())
     }
-    pub(super) fn push_back(&mut self, item: CellWorkItem) {
-        self.reserve(item);
+    pub(super) fn push_back(&mut self, item: CellWorkItem) -> Result<(), String> {
         let previous_tail = self.tail;
+        if previous_tail != 0 && !self.contains_entry(previous_tail) {
+            return Err("linked work-list tail is absent".into());
+        }
+        self.reserve(item)?;
         self.nodes[item.entry_id as usize] = Some(Link {
             item,
             previous: previous_tail,
@@ -112,28 +126,52 @@ impl CellTraversalWorklist {
         if previous_tail == 0 {
             self.head = item.entry_id;
         } else {
-            self.nodes[previous_tail as usize].as_mut().unwrap().next = item.entry_id;
+            self.node_mut(previous_tail)?.next = item.entry_id;
         }
         self.tail = item.entry_id;
+        Ok(())
     }
-    pub(super) fn pop_front(&mut self) -> Option<CellWorkItem> {
+    pub(super) fn pop_front(&mut self) -> Result<Option<CellWorkItem>, String> {
         self.remove_entry(self.head)
     }
-    fn remove_entry(&mut self, id: u16) -> Option<CellWorkItem> {
-        let node = self.nodes.get_mut(id as usize)?.take()?;
+    fn remove_entry(&mut self, id: u16) -> Result<Option<CellWorkItem>, String> {
+        let Some(node) = self
+            .nodes
+            .get(id as usize)
+            .and_then(Option::as_ref)
+            .copied()
+        else {
+            return Ok(None);
+        };
+        if (node.previous != 0 && !self.contains_entry(node.previous))
+            || (node.next != 0 && !self.contains_entry(node.next))
+        {
+            return Err("linked work-list node points outside the list".into());
+        }
+        let node = self
+            .nodes
+            .get_mut(id as usize)
+            .and_then(Option::take)
+            .ok_or("linked work-list node disappeared during removal")?;
         if node.previous == 0 {
             self.head = node.next;
         } else {
-            self.nodes[node.previous as usize].as_mut().unwrap().next = node.next;
+            self.node_mut(node.previous)?.next = node.next;
         }
         if node.next == 0 {
             self.tail = node.previous;
         } else {
-            self.nodes[node.next as usize].as_mut().unwrap().previous = node.previous;
+            self.node_mut(node.next)?.previous = node.previous;
         }
         self.count -= 1;
-        self.cell_counts[node.item.cell_index as usize] -= 1;
-        Some(node.item)
+        let count = self
+            .cell_counts
+            .get_mut(node.item.cell_index as usize)
+            .ok_or("work-list cell count is absent")?;
+        *count = count
+            .checked_sub(1)
+            .ok_or("work-list cell count underflow")?;
+        Ok(Some(node.item))
     }
     /// Port FUN_140a85790's same-spatial fast path and its ordered-list/state
     /// transitions. The scan limit is derived from the active list after its
@@ -150,7 +188,7 @@ impl CellTraversalWorklist {
     where
         F: FnMut(usize, &mut dyn FnMut([u32; 4]) -> Result<bool, String>) -> Result<(), String>,
     {
-        let Some(mut current) = self.pop_front() else {
+        let Some(mut current) = self.pop_front()? else {
             return Ok(None);
         };
 
@@ -185,14 +223,14 @@ impl CellTraversalWorklist {
 
             // FUN_140a85790 puts the current entry at the list head and marks
             // its cell processed before removing the queued target entry.
-            self.push_front(current);
+            self.push_front(current)?;
             let source_state = cell_states
                 .get_mut(current.cell_index as usize)
                 .ok_or("Tome traversal cell-state table is too short")?;
             *source_state = current.entry_id | 0xc000;
 
             current = self
-                .remove_entry(target.worklist_entry)
+                .remove_entry(target.worklist_entry)?
                 .ok_or("queued Tome work-list entry is absent from the active list")?;
             remaining -= 1;
         }
@@ -212,4 +250,3 @@ impl CellTraversalWorklist {
         Ok(Some(current))
     }
 }
-

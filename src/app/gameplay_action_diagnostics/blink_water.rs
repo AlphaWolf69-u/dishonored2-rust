@@ -97,11 +97,16 @@ impl Observation {
     pub(super) fn begin(world: &mut World) -> Result<Self, String> {
         //Diagnostic bearing only: retain the captured starting pose, then
         //use ordinary mouse input. The actual Blink query must find a target.
-        let (bearing, select_on_land) = match std::env::var("DH2_DEBUG_ACTION_WATER_BEARING").as_deref() {
-            Err(_) | Ok("captured") => (FORWARD, false),
-            Ok("open-water") => (Vec3::new(-FORWARD.x, -FORWARD.y, 0.0), true),
-            Ok(other) => return Err(format!("unknown water Blink bearing {other}; expected captured or open-water")),
-        };
+        let (bearing, select_on_land) =
+            match std::env::var("DH2_DEBUG_ACTION_WATER_BEARING").as_deref() {
+                Err(_) | Ok("captured") => (FORWARD, false),
+                Ok("open-water") => (Vec3::new(-FORWARD.x, -FORWARD.y, 0.0), true),
+                Ok(other) => {
+                    return Err(format!(
+                        "unknown water Blink bearing {other}; expected captured or open-water"
+                    ))
+                }
+            };
         let inventory = world
             .get_resource::<DiscoveredDocuments>()
             .ok_or("water Blink inventory absent")?;
@@ -137,13 +142,19 @@ impl Observation {
         };
         let breath_object = format!("{breath_emitter:?}");
         if select_on_land {
-            if player(world)?.is_swimming() { return Err("open-water Blink must select at the ordinary dry spawn".into()); }
+            if player(world)?.is_swimming() {
+                return Err("open-water Blink must select at the ordinary dry spawn".into());
+            }
             send(world, selection, true)?;
         } else {
             Self::restore_setup(world, bearing, breath_start)?;
         }
         Ok(Self {
-            stage: if select_on_land { Stage::Select } else { Stage::Water },
+            stage: if select_on_land {
+                Stage::Select
+            } else {
+                Stage::Water
+            },
             start: Instant::now(),
             since: Instant::now(),
             release: select_on_land.then_some(selection),
@@ -195,9 +206,17 @@ impl Observation {
         })
     }
 
-    fn restore_setup(world: &mut World, bearing: Vec3, breath_start: Option<u32>) -> Result<(), String> {
-        world.resource_mut::<PlayerState>().player.as_mut()
-            .ok_or("water Blink Player absent")?.teleport(FEET, FORWARD.y.atan2(FORWARD.x));
+    fn restore_setup(
+        world: &mut World,
+        bearing: Vec3,
+        breath_start: Option<u32>,
+    ) -> Result<(), String> {
+        world
+            .resource_mut::<PlayerState>()
+            .player
+            .as_mut()
+            .ok_or("water Blink Player absent")?
+            .teleport(FEET, FORWARD.y.atan2(FORWARD.x));
         eprintln!("ACTION_SMOKE_BLINK_WATER_SETUP source=collision-1794201780722 feet={FEET:?} captured_forward={FORWARD:?} aim_forward={bearing:?} aim=physical_mouse_replay setup_restore_once=true subsequent_motion=physical_inputs no_target_or_state_or_clock_override=true breath_start={breath_start:?}");
         Ok(())
     }
@@ -562,7 +581,9 @@ impl Observation {
                 //before the ordinary selection request is issued.
                 if self.select_on_land {
                     if p.selected_power_hud_status() != Some((2, true)) {
-                        return Err("dry-selected Blink was not preserved on actual SWIM entry".into());
+                        return Err(
+                            "dry-selected Blink was not preserved on actual SWIM entry".into()
+                        );
                     }
                     eprintln!("ACTION_SMOKE_PASS check=blink_water_dry_selection_persists actual_swim=true selected_admitted=true no_reselection=true");
                 } else {
@@ -571,12 +592,25 @@ impl Observation {
                 }
                 send(world, self.up, true)?;
                 self.rising = true;
-                self.stage(if self.select_on_land { Stage::Surface } else { Stage::Select }, world)?;
+                self.stage(
+                    if self.select_on_land {
+                        Stage::Surface
+                    } else {
+                        Stage::Select
+                    },
+                    world,
+                )?;
             }
-            Stage::Select if p.selected_power_hud_status() == Some((2, true))
-                && (!self.select_on_land || p.equipment_action_status(0).is_some_and(|(_, equipped, changing)| equipped && !changing)) => {
+            Stage::Select
+                if p.selected_power_hud_status() == Some((2, true))
+                    && (!self.select_on_land
+                        || p.equipment_action_status(0)
+                            .is_some_and(|(_, equipped, changing)| equipped && !changing)) =>
+            {
                 if self.select_on_land {
-                    if swimming { return Err("Blink dry equipment admission occurred in SWIM".into()); }
+                    if swimming {
+                        return Err("Blink dry equipment admission occurred in SWIM".into());
+                    }
                     eprintln!("ACTION_SMOKE_BLINK_WATER_DRY_EQUIPPED feet={:?} actual_equipment={:?} selected_admitted=true", p.feet(), p.equipment_action_status(0));
                     Self::restore_setup(world, self.bearing, self.breath_start)?;
                     self.stage(Stage::Water, world)?;
@@ -685,7 +719,11 @@ impl Observation {
             }
             Stage::Flight if self.blink_seen && !blinking && self.mana_spent => {
                 let commits = world.resource::<Receipts>().blink_commits - self.commits_before;
-                if commits != 1 || !self.blink_in_water || p.blink_aborted() || p.feet() == self.cast_start {
+                if commits != 1
+                    || !self.blink_in_water
+                    || p.blink_aborted()
+                    || p.feet() == self.cast_start
+                {
                     return Err(format!(
                         "water Blink cast incomplete: commits={commits} entered12_in_swim={} aborted={} moved={} expected_positions={:?}",
                         self.blink_in_water,

@@ -114,8 +114,8 @@ impl FogFilter {
                     view: target,
                     depth_slice: None,
                     resolve_target: None,
-                        // The original never clears this target; the full-screen draw (no
-                        // blending, discard, depth test or viewport) writes every texel.
+                    // The original never clears this target; the full-screen draw (no
+                    // blending, discard, depth test or viewport) writes every texel.
                     ops: Operations {
                         load: LoadOp::Load,
                         store: StoreOp::Store,

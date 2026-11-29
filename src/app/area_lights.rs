@@ -13,11 +13,17 @@ pub(super) fn load(
     prepared: Option<Res<AreaLightSources>>,
     resident: Res<super::resident_images::ResidentImages>,
 ) {
-    if prepared.is_some() { return; }
+    if prepared.is_some() {
+        return;
+    }
     commands.insert_resource(prepare(&scene, &mut images, &resident));
 }
 
-pub(super) fn prepare(scene: &SceneData, images: &mut dyn crate::rendering::bevy_backend::asset_preparation::AssetWrite<Image>, registry: &super::resident_images::ResidentImages) -> AreaLightSources {
+pub(super) fn prepare(
+    scene: &SceneData,
+    images: &mut dyn crate::rendering::bevy_backend::asset_preparation::AssetWrite<Image>,
+    registry: &super::resident_images::ResidentImages,
+) -> AreaLightSources {
     let result = (|| {
         let resident = registry.consumer();
         let mut aliases = HashMap::new();

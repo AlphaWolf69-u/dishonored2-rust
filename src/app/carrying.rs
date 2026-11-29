@@ -50,8 +50,8 @@ impl Carrying {
     pub(super) fn has_work(&self, player: &Player) -> bool {
         self.pulling.is_some() || !self.changes.is_empty() || player.carrying.has_work()
     }
-    pub(super) fn has_transactions(&self,player:&Player)->bool{
-        self.pulling.is_some()||!self.changes.is_empty()||player.carrying.has_transactions()
+    pub(super) fn has_transactions(&self, player: &Player) -> bool {
+        self.pulling.is_some() || !self.changes.is_empty() || player.carrying.has_transactions()
     }
     /// Call after the player state pass, before stepping the same physics
     /// scene. Paused/loading frames do not call this gameplay update.
@@ -60,7 +60,12 @@ impl Carrying {
         player: &mut Player,
         host: &mut impl Host,
     ) -> Result<(), String> {
-        if let Some(target)=player.carrying.held.as_ref().filter(|target|!host.live(target.entity)){
+        if let Some(target) = player
+            .carrying
+            .held
+            .as_ref()
+            .filter(|target| !host.live(target.entity))
+        {
             host.retired(target)?;
             player.carrying.leave_hold();
         }
@@ -93,7 +98,12 @@ impl Carrying {
                         continue;
                     }
                     host.begin_pull(&target)?;
-                    player.carrying.trace("begin-owner-ack",Some(target.entity),target.grab.id.0,true);
+                    player.carrying.trace(
+                        "begin-owner-ack",
+                        Some(target.entity),
+                        target.grab.id.0,
+                        true,
+                    );
                     self.pulling = Some(target);
                 }
                 Change::Attach(target) => {
@@ -122,12 +132,16 @@ impl Carrying {
                     match kind {
                         Release::Drop => {
                             host.drop(&target, &declaration, player)?;
-                            player.carrying.trace("drop-owner-ack",Some(target.entity),14,true);
+                            player
+                                .carrying
+                                .trace("drop-owner-ack", Some(target.entity), 14, true);
                         }
                         Release::Throw => {
                             host.throw(&target, &declaration, player)?;
                             // Only after the actual83de90 host transaction succeeds.
-                            player.carrying.trace("throw-owner-ack",Some(target.entity),14,true);
+                            player
+                                .carrying
+                                .trace("throw-owner-ack", Some(target.entity), 14, true);
                         }
                         Release::Consumed => host.consumed(&target)?,
                     }

@@ -49,7 +49,8 @@ impl AttractorState {
     /// 1cdff0.
     pub fn new(definition: &ParticleAttractor, seed: u32) -> Self {
         let [first, second] = definition.random_period;
-        let tolerance_squared = multiply(definition.tolerance_distance, definition.tolerance_distance);
+        let tolerance_squared =
+            multiply(definition.tolerance_distance, definition.tolerance_distance);
         Self {
             position: [0.; 3],
             cut_off_squared: 0.,
@@ -65,7 +66,11 @@ impl AttractorState {
             offset: [0.; 3],
             offset_velocity: [0.; 3],
             offset_elapsed: 0.,
-            offset_period: if first <= 0. || second <= 0. { f32::MAX } else { 0. },
+            offset_period: if first <= 0. || second <= 0. {
+                f32::MAX
+            } else {
+                0.
+            },
         }
     }
 
@@ -87,18 +92,24 @@ impl AttractorState {
         // 1ce2e0
         let cut_off = definition.cut_off_distance.sample(self.time, &mut seed)?;
         let cut_off = multiply(
-            definition.cut_off_distance_over_cycle.sample_particle_rate(fraction, cycle_seed)?,
+            definition
+                .cut_off_distance_over_cycle
+                .sample_particle_rate(fraction, cycle_seed)?,
             cut_off,
         );
         self.cut_off_squared = multiply(cut_off, cut_off);
         let target = definition.target_radius.sample(self.time, &mut seed)?;
         self.target_radius = multiply(
-            definition.target_radius_over_cycle.sample_particle_rate(fraction, cycle_seed)?,
+            definition
+                .target_radius_over_cycle
+                .sample_particle_rate(fraction, cycle_seed)?,
             target,
         );
         let strength = definition.strength.sample(self.time, &mut seed)?;
         self.strength = multiply(
-            definition.strength_over_cycle.sample_particle_rate(fraction, cycle_seed)?,
+            definition
+                .strength_over_cycle
+                .sample_particle_rate(fraction, cycle_seed)?,
             strength,
         );
         self.maximum_strength = multiply(self.strength, definition.max_strength_factor);
@@ -106,9 +117,13 @@ impl AttractorState {
         let velocity = sample_vector(&definition.velocity, space, &mut seed, self.time)?;
         let cycle_velocity = sample_vector(&definition.velocity, space, cycle_seed, fraction)?;
         let position = sample_vector(&definition.position, space, &mut seed, self.time)?;
-        let cycle_position = sample_vector(&definition.position_over_cycle, space, cycle_seed, fraction)?;
+        let cycle_position =
+            sample_vector(&definition.position_over_cycle, space, cycle_seed, fraction)?;
         for i in 0..3 {
-            self.travelled[i] = add(multiply(add(velocity[i], cycle_velocity[i]), delta), self.travelled[i]);
+            self.travelled[i] = add(
+                multiply(add(velocity[i], cycle_velocity[i]), delta),
+                self.travelled[i],
+            );
             let local = add(add(position[i], cycle_position[i]), self.travelled[i]);
             self.position[i] = add(origin[i], local);
         }
@@ -141,7 +156,8 @@ impl AttractorState {
         };
         self.move_offset(subtract(delta, self.offset_elapsed));
         // 1ce080
-        self.offset_period = crate::gameplay::effects::timing::sample_range(definition.random_period, seed);
+        self.offset_period =
+            crate::gameplay::effects::timing::sample_range(definition.random_period, seed);
         let target = self.random_target(definition, space, fraction, seed)?;
         let inverse = divide(1., self.offset_period);
         for i in 0..3 {
@@ -167,12 +183,18 @@ impl AttractorState {
         seed: &mut u32,
     ) -> Result<[f32; 3], String> {
         let radius = definition.random_radius.sample(self.time, seed)?;
-        let radius = multiply(radius, definition.random_radius_over_cycle.sample_particle_rate(fraction, seed)?);
+        let radius = multiply(
+            radius,
+            definition
+                .random_radius_over_cycle
+                .sample_particle_rate(fraction, seed)?,
+        );
         let axis = |seed: &mut u32| subtract(multiply(crate::random::lcg_unit(seed), 2.), 1.);
         let x = axis(seed);
         let y = axis(seed);
         let z = axis(seed);
-        let squared = add(add(multiply(y, y), multiply(x, x)), multiply(z, z)).max(f32::MIN_POSITIVE);
+        let squared =
+            add(add(multiply(y, y), multiply(x, x)), multiply(z, z)).max(f32::MIN_POSITIVE);
         let inverse = divide(1., squared.sqrt());
         let mut target = [x, y, z].map(|value| multiply(multiply(value, inverse), radius));
         let offset = sample_vector(&definition.random_offset, space, seed, self.time)?;
@@ -185,7 +207,10 @@ impl AttractorState {
     /// or None beyond the cut-off distance.
     pub fn pull(&self, position: [f32; 3], velocity: [f32; 3]) -> Option<[f32; 3]> {
         let mut d: [f32; 3] = std::array::from_fn(|i| subtract(self.position[i], position[i]));
-        let mut squared = add(add(multiply(d[1], d[1]), multiply(d[0], d[0])), multiply(d[2], d[2]));
+        let mut squared = add(
+            add(multiply(d[1], d[1]), multiply(d[0], d[0])),
+            multiply(d[2], d[2]),
+        );
         if !(squared <= self.cut_off_squared) {
             return None;
         }
@@ -201,7 +226,11 @@ impl AttractorState {
             let inverse = divide(1., length.copysign(error));
             d = d.map(|value| multiply(value, inverse));
         }
-        let denominator = if self.tolerance_squared <= squared { squared } else { self.tolerance_squared };
+        let denominator = if self.tolerance_squared <= squared {
+            squared
+        } else {
+            self.tolerance_squared
+        };
         let mut force = divide(self.strength, denominator);
         if self.maximum_strength <= force {
             force = self.maximum_strength;

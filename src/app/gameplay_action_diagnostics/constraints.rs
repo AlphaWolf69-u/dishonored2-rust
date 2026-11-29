@@ -136,7 +136,9 @@ impl Observation {
             }
             Ok(())
         })?;
-        if !rotor_found { return Err("captured rotor constraint never reached the gameplay world".into()); }
+        if !rotor_found {
+            return Err("captured rotor constraint never reached the gameplay world".into());
+        }
         if !found.iter().all(|&value| value) {
             return Err(format!(
                 "actual EotW lamp constraint fixtures unavailable: {found:?}"
@@ -144,7 +146,9 @@ impl Observation {
         }
         if complete {
             if self.rotor_active_samples > 0 && self.rotor_spinning_samples == 0 {
-                return Err("running rotor produced no angular velocity in active solver samples".into());
+                return Err(
+                    "running rotor produced no angular velocity in active solver samples".into(),
+                );
             }
             if self.rotor_spinning_samples > 1 && self.rotor_render_changes == 0 {
                 return Err("spinning rotor never published a changed render orientation".into());

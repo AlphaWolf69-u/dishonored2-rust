@@ -42,32 +42,62 @@ struct State {
 #[derive(Default)]
 struct ReadHistory {
     loaded: HashMap<String, HashSet<Box<str>>>,
-    common_texts: Option<(u64, std::sync::Arc<crate::assets::declaration_texts::TextMap>)>,
+    common_texts: Option<(
+        u64,
+        std::sync::Arc<crate::assets::declaration_texts::TextMap>,
+    )>,
     common_exceptions: HashMap<String, Option<&'static str>>,
 }
 
 // Generated declaration prefixes are a fast path. The recorded catalog kind
 // remains authoritative for paths that do not follow that convention.
 fn inferred_common_kind(path: &str) -> Option<&'static str> {
-    if path.starts_with("generated/decls/fx/") { Some("fx") }
-    else if path.starts_with("generated/decls/soundevent/") { Some("soundevent") }
-    else if path.starts_with("generated/decls/physicsmaterial/") { Some("physicsMaterial") }
-    else { None }
+    if path.starts_with("generated/decls/fx/") {
+        Some("fx")
+    } else if path.starts_with("generated/decls/soundevent/") {
+        Some("soundevent")
+    } else if path.starts_with("generated/decls/physicsmaterial/") {
+        Some("physicsMaterial")
+    } else {
+        None
+    }
 }
-fn common_kind(exceptions: &HashMap<String, Option<&'static str>>, path: &str) -> Option<&'static str> {
-    if exceptions.is_empty() { inferred_common_kind(path) }
-    else { exceptions.get(path).copied().unwrap_or_else(|| inferred_common_kind(path)) }
+fn common_kind(
+    exceptions: &HashMap<String, Option<&'static str>>,
+    path: &str,
+) -> Option<&'static str> {
+    if exceptions.is_empty() {
+        inferred_common_kind(path)
+    } else {
+        exceptions
+            .get(path)
+            .copied()
+            .unwrap_or_else(|| inferred_common_kind(path))
+    }
 }
 impl ReadHistory {
-    fn common_kind(&self, path: &str) -> Option<&'static str> { common_kind(&self.common_exceptions, path) }
-    fn contains(&self, kind: &str, path: &str) -> bool {
-        self.common_texts.as_ref().is_some_and(|(_, texts)|
-            matches!(kind, "fx" | "soundevent" | "physicsMaterial") && self.common_kind(path) == Some(kind) && texts.contains_key(path))
-            || self.loaded.get(kind).is_some_and(|paths| paths.contains(path))
+    fn common_kind(&self, path: &str) -> Option<&'static str> {
+        common_kind(&self.common_exceptions, path)
     }
-    fn replace_common(&mut self, catalog: u64, common: Option<std::sync::Arc<crate::assets::declaration_texts::TextMap>>) {
+    fn contains(&self, kind: &str, path: &str) -> bool {
+        self.common_texts.as_ref().is_some_and(|(_, texts)| {
+            matches!(kind, "fx" | "soundevent" | "physicsMaterial")
+                && self.common_kind(path) == Some(kind)
+                && texts.contains_key(path)
+        }) || self
+            .loaded
+            .get(kind)
+            .is_some_and(|paths| paths.contains(path))
+    }
+    fn replace_common(
+        &mut self,
+        catalog: u64,
+        common: Option<std::sync::Arc<crate::assets::declaration_texts::TextMap>>,
+    ) {
         if let (Some((id, old)), Some(new)) = (&self.common_texts, &common) {
-            if *id == catalog && std::sync::Arc::ptr_eq(old, new) { return; }
+            if *id == catalog && std::sync::Arc::ptr_eq(old, new) {
+                return;
+            }
         }
         self.common_exceptions = HashMap::new();
         self.common_texts = None;
@@ -76,34 +106,73 @@ impl ReadHistory {
             let start = trace.then(thread_cycles).flatten();
             let mut removed = 0usize;
             let mut bytes = 0usize;
-            let slots_before: usize = if trace { ["fx", "soundevent", "physicsMaterial"].iter().filter_map(|kind| self.loaded.get(*kind)).map(HashSet::capacity).sum() } else { 0 };
+            let slots_before: usize = if trace {
+                ["fx", "soundevent", "physicsMaterial"]
+                    .iter()
+                    .filter_map(|kind| self.loaded.get(*kind))
+                    .map(HashSet::capacity)
+                    .sum()
+            } else {
+                0
+            };
             for path in common.keys() {
                 let inferred = inferred_common_kind(path);
                 let mut kind = inferred;
-                let mut duplicate = inferred.and_then(|kind| self.loaded.get_mut(kind).and_then(|paths| paths.take(path.as_str())));
+                let mut duplicate = inferred.and_then(|kind| {
+                    self.loaded
+                        .get_mut(kind)
+                        .and_then(|paths| paths.take(path.as_str()))
+                });
                 if duplicate.is_none() {
-                    let actual = self.loaded.iter().find_map(|(kind, paths)| paths.contains(path.as_str()).then_some(kind.as_str()));
+                    let actual = self.loaded.iter().find_map(|(kind, paths)| {
+                        paths.contains(path.as_str()).then_some(kind.as_str())
+                    });
                     match actual {
                         Some("fx") => kind = Some("fx"),
                         Some("soundevent") => kind = Some("soundevent"),
                         Some("physicsMaterial") => kind = Some("physicsMaterial"),
                         Some(_) => kind = None,
-                        None => {},
+                        None => {}
                     }
-                    if kind != inferred { self.common_exceptions.insert(path.clone(), kind); }
-                    if let Some(kind) = kind { duplicate = self.loaded.get_mut(kind).and_then(|paths| paths.take(path.as_str())); }
+                    if kind != inferred {
+                        self.common_exceptions.insert(path.clone(), kind);
+                    }
+                    if let Some(kind) = kind {
+                        duplicate = self
+                            .loaded
+                            .get_mut(kind)
+                            .and_then(|paths| paths.take(path.as_str()));
+                    }
                 }
-                if kind.is_none() { continue; }
-                if let Some(path) = duplicate { removed += 1; bytes += path.len(); }
+                if kind.is_none() {
+                    continue;
+                }
+                if let Some(path) = duplicate {
+                    removed += 1;
+                    bytes += path.len();
+                }
             }
             for kind in ["fx", "soundevent", "physicsMaterial"] {
-                if self.loaded.get(kind).is_some_and(HashSet::is_empty) { self.loaded.remove(kind); }
-                else if let Some(paths) = self.loaded.get_mut(kind) { paths.shrink_to_fit(); }
+                if self.loaded.get(kind).is_some_and(HashSet::is_empty) {
+                    self.loaded.remove(kind);
+                } else if let Some(paths) = self.loaded.get_mut(kind) {
+                    paths.shrink_to_fit();
+                }
             }
-            let slots_after: usize = if trace { ["fx", "soundevent", "physicsMaterial"].iter().filter_map(|kind| self.loaded.get(*kind)).map(HashSet::capacity).sum() } else { 0 };
+            let slots_after: usize = if trace {
+                ["fx", "soundevent", "physicsMaterial"]
+                    .iter()
+                    .filter_map(|kind| self.loaded.get(*kind))
+                    .map(HashSet::capacity)
+                    .sum()
+            } else {
+                0
+            };
             self.common_texts = Some((catalog, common));
             if trace {
-                let cycles = start.zip(thread_cycles()).map_or(0, |(a,b)| b.saturating_sub(a));
+                let cycles = start
+                    .zip(thread_cycles())
+                    .map_or(0, |(a, b)| b.saturating_sub(a));
                 eprintln!("MEMORY common declaration history handoff: duplicate_paths={removed} path_capacity_bytes={bytes} slots_before={slots_before} slots_after={slots_after} cycles={cycles}");
             }
         }
@@ -115,7 +184,9 @@ impl State {
         self.catalog.map(|_| &self.history)
     }
     fn select_catalog(&mut self, catalog: u64) {
-        if self.catalog == Some(catalog) { return; }
+        if self.catalog == Some(catalog) {
+            return;
+        }
         let next = self.other_histories.remove(&catalog).unwrap_or_default();
         let old = std::mem::replace(&mut self.history, next);
         if let Some(previous) = self.catalog.replace(catalog) {
@@ -123,19 +194,30 @@ impl State {
         }
     }
     fn history_mut(&mut self, catalog: u64) -> &mut ReadHistory {
-        if self.catalog.is_none() { self.select_catalog(catalog); }
-        if self.catalog == Some(catalog) { &mut self.history }
-        else { self.other_histories.entry(catalog).or_default() }
+        if self.catalog.is_none() {
+            self.select_catalog(catalog);
+        }
+        if self.catalog == Some(catalog) {
+            &mut self.history
+        } else {
+            self.other_histories.entry(catalog).or_default()
+        }
     }
     fn history_for(&self, catalog: u64) -> Option<&ReadHistory> {
-        if self.catalog == Some(catalog) { Some(&self.history) }
-        else { self.other_histories.get(&catalog) }
+        if self.catalog == Some(catalog) {
+            Some(&self.history)
+        } else {
+            self.other_histories.get(&catalog)
+        }
     }
     fn contains(&self, kind: &str, path: &str) -> bool {
-        self.active_history().is_some_and(|history| history.contains(kind, path))
+        self.active_history()
+            .is_some_and(|history| history.contains(kind, path))
     }
     fn acquired_by(&self, catalog: u64) -> usize {
-        let Some(history) = self.history_for(catalog) else { return 0 };
+        let Some(history) = self.history_for(catalog) else {
+            return 0;
+        };
         let mut acquired = 0;
         for &head in self.required_heads.values() {
             let mut index = head;
@@ -147,22 +229,42 @@ impl State {
         }
         acquired
     }
-    fn replace_common(&mut self, catalog: u64, common: Option<std::sync::Arc<crate::assets::declaration_texts::TextMap>>) {
-        let unchanged = match (self.history_for(catalog).and_then(|history| history.common_texts.as_ref()), &common) {
+    fn replace_common(
+        &mut self,
+        catalog: u64,
+        common: Option<std::sync::Arc<crate::assets::declaration_texts::TextMap>>,
+    ) {
+        let unchanged = match (
+            self.history_for(catalog)
+                .and_then(|history| history.common_texts.as_ref()),
+            &common,
+        ) {
             (None, None) => true,
             (Some((id, old)), Some(new)) => *id == catalog && std::sync::Arc::ptr_eq(old, new),
             _ => false,
         };
-        if unchanged { return; }
+        if unchanged {
+            return;
+        }
         self.history_mut(catalog).replace_common(catalog, common);
-        if self.catalog == Some(catalog) { self.acquired = self.acquired_by(catalog); }
+        if self.catalog == Some(catalog) {
+            self.acquired = self.acquired_by(catalog);
+        }
     }
     fn adjust_required(&mut self, kind: &str, path: &str, add: bool) {
-        let mut index = self.required_heads.get(&resource_key(kind, path)).copied().unwrap_or(usize::MAX);
+        let mut index = self
+            .required_heads
+            .get(&resource_key(kind, path))
+            .copied()
+            .unwrap_or(usize::MAX);
         while index != usize::MAX {
             let required = &self.required[index];
             if required.kind == kind && required.path == path {
-                if add { self.acquired += 1; } else { self.acquired = self.acquired.saturating_sub(1); }
+                if add {
+                    self.acquired += 1;
+                } else {
+                    self.acquired = self.acquired.saturating_sub(1);
+                }
             }
             index = self.required_next[index];
         }
@@ -182,7 +284,9 @@ pub(crate) fn thread_cycles() -> Option<u64> {
     (unsafe { QueryThreadCycleTime(GetCurrentThread(), &mut cycles) } != 0).then_some(cycles)
 }
 #[cfg(not(windows))]
-pub(crate) fn thread_cycles() -> Option<u64> { None }
+pub(crate) fn thread_cycles() -> Option<u64> {
+    None
+}
 
 fn resource_key(kind: &str, path: &str) -> u64 {
     use std::hash::{Hash, Hasher};
@@ -195,15 +299,24 @@ fn resource_key(kind: &str, path: &str) -> u64 {
 static STATE: Mutex<Option<State>> = Mutex::new(None);
 
 /// Attach the actual session text owner, never just manifest membership.
-pub(crate) fn set_common_texts(catalog: u64, common: Option<std::sync::Arc<crate::assets::declaration_texts::TextMap>>) {
+pub(crate) fn set_common_texts(
+    catalog: u64,
+    common: Option<std::sync::Arc<crate::assets::declaration_texts::TextMap>>,
+) {
     with(|state| state.replace_common(catalog, common));
 }
 /// Retire host session caches when their archive namespace ends, then remove
 /// its diagnostic read identities. This does not run on ordinary map unload:
 /// 1400661e0's init/common resources remain available across those transitions.
 pub(crate) fn retire_catalog(
-    catalog: u64, animations: usize, declarations: usize, blur: usize, contacts: usize,
-    parameters: usize, manifests: usize, map_info: usize,
+    catalog: u64,
+    animations: usize,
+    declarations: usize,
+    blur: usize,
+    contacts: usize,
+    parameters: usize,
+    manifests: usize,
+    map_info: usize,
 ) {
     // Each owner removes only cache references for this exact identity. Live
     // actor/movie/render leases keep their immutable payload until final use.
@@ -215,7 +328,9 @@ pub(crate) fn retire_catalog(
     }
     let (retired, remaining) = {
         let mut current = STATE.lock().unwrap_or_else(|error| error.into_inner());
-        let Some(state) = current.as_mut() else { return; };
+        let Some(state) = current.as_mut() else {
+            return;
+        };
         let mut retired = state.other_histories.remove(&catalog);
         if state.catalog == Some(catalog) {
             retired = Some(std::mem::take(&mut state.history));
@@ -229,19 +344,30 @@ pub(crate) fn retire_catalog(
             state.required_heads = Default::default();
             state.required_next = Default::default();
         }
-        (retired, state.other_histories.len() + usize::from(state.catalog.is_some()))
+        (
+            retired,
+            state.other_histories.len() + usize::from(state.catalog.is_some()),
+        )
     };
     if let Some(retired) = &retired {
         if crate::env_is!("DH2_DEBUG_LOAD_TIMING", "1") {
             let paths = retired.loaded.values().map(HashSet::len).sum::<usize>();
-            let bytes = retired.loaded.values().flatten().map(|path| path.len()).sum::<usize>();
+            let bytes = retired
+                .loaded
+                .values()
+                .flatten()
+                .map(|path| path.len())
+                .sum::<usize>();
             eprintln!("MEMORY catalog read history release: catalog={catalog} paths={paths} string_bytes={bytes} remaining_catalogs={remaining}");
         }
     }
 }
 
 fn with<R>(f: impl FnOnce(&mut State) -> R) -> R {
-    f(STATE.lock().unwrap_or_else(|error| error.into_inner()).get_or_insert_with(State::default))
+    f(STATE
+        .lock()
+        .unwrap_or_else(|error| error.into_inner())
+        .get_or_insert_with(State::default))
 }
 
 /// `Catalog::read` read `path`, a resource of index kind `kind`.
@@ -252,7 +378,9 @@ pub fn read(kind: &str, path: &str) {
 
 pub(crate) fn read_catalog(catalog: u64, kind: &str, path: &str) {
     use std::borrow::Cow;
-    let borrowed_path = path.bytes().all(|byte| byte != b'\\' && !byte.is_ascii_uppercase());
+    let borrowed_path = path
+        .bytes()
+        .all(|byte| byte != b'\\' && !byte.is_ascii_uppercase());
     let path: Cow<'_, str> = if !borrowed_path {
         Cow::Owned(path.to_ascii_lowercase().replace('\\', "/"))
     } else {
@@ -260,12 +388,19 @@ pub(crate) fn read_catalog(catalog: u64, kind: &str, path: &str) {
     };
     let normalized: &str = path.as_ref();
     let late = with(|s| {
-        if s.catalog.is_none() { s.select_catalog(catalog); }
+        if s.catalog.is_none() {
+            s.select_catalog(catalog);
+        }
         let active = s.catalog == Some(catalog);
         let history = s.history_mut(catalog);
-        let shared = history.common_texts.as_ref().is_some_and(|(_, texts)|
-            matches!(kind, "fx" | "soundevent" | "physicsMaterial") && history.common_kind(normalized) == Some(kind) && texts.contains_key(normalized));
-        let inserted = if shared { false } else if let Some(paths) = history.loaded.get_mut(kind) {
+        let shared = history.common_texts.as_ref().is_some_and(|(_, texts)| {
+            matches!(kind, "fx" | "soundevent" | "physicsMaterial")
+                && history.common_kind(normalized) == Some(kind)
+                && texts.contains_key(normalized)
+        });
+        let inserted = if shared {
+            false
+        } else if let Some(paths) = history.loaded.get_mut(kind) {
             !paths.contains(normalized) && paths.insert(Box::<str>::from(normalized))
         } else {
             let mut paths = HashSet::new();
@@ -275,16 +410,25 @@ pub(crate) fn read_catalog(catalog: u64, kind: &str, path: &str) {
         };
         let late = active && s.playing && inserted;
         if active && inserted {
-            let mut index = s.required_heads.get(&resource_key(kind, normalized)).copied().unwrap_or(usize::MAX);
+            let mut index = s
+                .required_heads
+                .get(&resource_key(kind, normalized))
+                .copied()
+                .unwrap_or(usize::MAX);
             while index != usize::MAX {
                 let required = &s.required[index];
-                if required.kind == kind && required.path == normalized { s.acquired += 1; }
+                if required.kind == kind && required.path == normalized {
+                    s.acquired += 1;
+                }
                 index = s.required_next[index];
             }
         }
         late
     });
-    if late && !path.contains(".bimage7_mip") && std::env::var_os("DH2_DEBUG_LOAD_TIMING").is_some_and(|v| v == "1") {
+    if late
+        && !path.contains(".bimage7_mip")
+        && std::env::var_os("DH2_DEBUG_LOAD_TIMING").is_some_and(|v| v == "1")
+    {
         eprintln!("LOAD late {kind}: {path}");
     }
 }
@@ -293,10 +437,15 @@ pub(crate) fn read_catalog(catalog: u64, kind: &str, path: &str) {
 /// 140060180 purges registered map resources separately from map requests.
 pub(crate) fn forget(catalog: u64, kind: &str, path: &str) -> Option<usize> {
     with(|s| {
-        let history = if s.catalog == Some(catalog) { &mut s.history }
-            else { s.other_histories.get_mut(&catalog)? };
+        let history = if s.catalog == Some(catalog) {
+            &mut s.history
+        } else {
+            s.other_histories.get_mut(&catalog)?
+        };
         let removed = history.loaded.get_mut(kind)?.take(path)?;
-        if s.catalog == Some(catalog) { s.adjust_required(kind, path, false); }
+        if s.catalog == Some(catalog) {
+            s.adjust_required(kind, path, false);
+        }
         Some(removed.len())
     })
 }
@@ -305,10 +454,20 @@ pub(crate) fn forget(catalog: u64, kind: &str, path: &str) -> Option<usize> {
 pub(crate) fn forget_catalog_kind(catalog: u64, kind: &str) -> Option<(usize, usize, usize)> {
     with(|s| {
         let active = s.catalog == Some(catalog);
-        let history = if active { &mut s.history } else { s.other_histories.get_mut(&catalog)? };
+        let history = if active {
+            &mut s.history
+        } else {
+            s.other_histories.get_mut(&catalog)?
+        };
         let paths = history.loaded.remove(kind)?;
-        if active { s.acquired = s.acquired_by(catalog); }
-        Some((paths.len(), paths.iter().map(|path| path.len()).sum(), paths.capacity()))
+        if active {
+            s.acquired = s.acquired_by(catalog);
+        }
+        Some((
+            paths.len(),
+            paths.iter().map(|path| path.len()).sum(),
+            paths.capacity(),
+        ))
     })
 }
 
@@ -317,11 +476,16 @@ pub(crate) fn forget_catalog_kind(catalog: u64, kind: &str) -> Option<(usize, us
 pub(crate) struct CatalogHistoryScopes(Mutex<Option<HashMap<u64, usize>>>);
 
 impl CatalogHistoryScopes {
-    pub(crate) const fn new() -> Self { Self(Mutex::new(None)) }
+    pub(crate) const fn new() -> Self {
+        Self(Mutex::new(None))
+    }
 
     pub(crate) fn acquire(&self, catalog: u64) {
         let mut scopes = self.0.lock().unwrap_or_else(|error| error.into_inner());
-        *scopes.get_or_insert_with(HashMap::new).entry(catalog).or_default() += 1;
+        *scopes
+            .get_or_insert_with(HashMap::new)
+            .entry(catalog)
+            .or_default() += 1;
     }
 
     pub(crate) fn release(&self, catalog: u64, retire: impl FnOnce()) {
@@ -334,38 +498,63 @@ impl CatalogHistoryScopes {
             debug_assert!(false, "history lease catalog missing");
             return;
         };
-        *count -= 1;
-        if *count != 0 { return; }
+        if *count == 0 {
+            debug_assert!(false, "history lease count is zero");
+            return;
+        }
+        if *count > 1 {
+            *count -= 1;
+            return;
+        }
         owners.remove(&catalog);
-        if owners.is_empty() { *scopes = None; }
+        if owners.is_empty() {
+            *scopes = None;
+        }
         retire();
     }
 }
 
-pub(crate) fn retain_catalog_kind(catalog: u64, kind: &str, mut keep: impl FnMut(&str) -> bool)
-    -> (usize, usize, usize, usize) {
+pub(crate) fn retain_catalog_kind(
+    catalog: u64,
+    kind: &str,
+    mut keep: impl FnMut(&str) -> bool,
+) -> (usize, usize, usize, usize) {
     with(|state| {
         let active = state.catalog == Some(catalog);
-        let history = if active { Some(&mut state.history) } else { state.other_histories.get_mut(&catalog) };
-        let Some(paths) = history.and_then(|history| history.loaded.get_mut(kind)) else { return (0, 0, 0, 0); };
+        let history = if active {
+            Some(&mut state.history)
+        } else {
+            state.other_histories.get_mut(&catalog)
+        };
+        let Some(paths) = history.and_then(|history| history.loaded.get_mut(kind)) else {
+            return (0, 0, 0, 0);
+        };
         let before = paths.capacity();
         let mut removed = 0;
         let mut bytes = 0;
         paths.retain(|path| {
-            if keep(path) { return true; }
+            if keep(path) {
+                return true;
+            }
             removed += 1;
             bytes += path.len();
             false
         });
         let after = paths.capacity();
-        if active { state.acquired = state.acquired_by(catalog); }
+        if active {
+            state.acquired = state.acquired_by(catalog);
+        }
         (removed, bytes, before, after)
     })
 }
 
 #[cfg(feature = "game")]
 pub(crate) fn catalog_read_recorded(catalog: u64, kind: &str, path: &str) -> bool {
-    with(|state| state.history_for(catalog).is_some_and(|history| history.contains(kind, path)))
+    with(|state| {
+        state
+            .history_for(catalog)
+            .is_some_and(|history| history.contains(kind, path))
+    })
 }
 
 /// The level is shown: later first reads are late loads.
@@ -390,10 +579,15 @@ pub fn play_started() {
     // A diagnostic has no independent map-list owner during loading or play.
     if let Some(list) = coverage {
         let report = report_iter(list.iter());
-        let (listed, loaded) = report.iter().fold((0, 0), |a, c| (a.0 + c.listed, a.1 + c.loaded));
+        let (listed, loaded) = report
+            .iter()
+            .fold((0, 0), |a, c| (a.0 + c.listed, a.1 + c.loaded));
         eprintln!("LOAD coverage: {loaded} of {listed} listed resources loaded");
         for c in report.iter().filter(|c| c.listed > 0 || c.unlisted > 0) {
-            eprintln!("LOAD coverage {}: {} of {} listed, {} unlisted", c.kind, c.loaded, c.listed, c.unlisted);
+            eprintln!(
+                "LOAD coverage {}: {} of {} listed, {} unlisted",
+                c.kind, c.loaded, c.listed, c.unlisted
+            );
         }
     }
 }
@@ -410,13 +604,17 @@ fn reset_level(s: &mut State) {
     s.required_next.clear();
     s.acquired = 0;
     s.requested = 0;
-    for (_, ready) in &mut s.gates { *ready = false; }
+    for (_, ready) in &mut s.gates {
+        *ready = false;
+    }
 }
 
 #[cfg(feature = "game")]
 pub(crate) fn discard_level(catalog: u64) -> usize {
     with(|s| {
-        if s.catalog != Some(catalog) { return 0; }
+        if s.catalog != Some(catalog) {
+            return 0;
+        }
         let count = s.required.len();
         reset_level(s);
         s.required_heads = Default::default();
@@ -428,7 +626,10 @@ pub(crate) fn discard_level(catalog: u64) -> usize {
 /// Start the map resource phase while keeping registry/resident identities.
 /// 1400661e0 reports resources acquired / resources requested; streaming mips
 /// remain outside this progress count.
-pub fn begin_level(list: std::sync::Arc<crate::assets::map_resources::LevelList>, catalog: &crate::assets::archive::Catalog) {
+pub fn begin_level(
+    list: std::sync::Arc<crate::assets::map_resources::LevelList>,
+    catalog: &crate::assets::archive::Catalog,
+) {
     with(|s| {
         s.playing = false;
         s.select_catalog(catalog.identity());
@@ -443,16 +644,27 @@ pub fn begin_level(list: std::sync::Arc<crate::assets::map_resources::LevelList>
                 continue;
             }
             s.requested += 1;
-            let previous = s.required_heads.insert(resource_key(&resource.kind, &resource.path), index).unwrap_or(usize::MAX);
+            let previous = s
+                .required_heads
+                .insert(resource_key(&resource.kind, &resource.path), index)
+                .unwrap_or(usize::MAX);
             s.required_next.push(previous);
-            if s.contains(&resource.kind, &resource.path) { s.acquired += 1; }
+            if s.contains(&resource.kind, &resource.path) {
+                s.acquired += 1;
+            }
         }
         if crate::env_is!("DH2_DEBUG_LOAD_TIMING", "1") {
-            let Some(history) = s.active_history() else { return; };
-            let mut by_kind: Vec<_> = history.loaded.iter().map(|(kind, paths)| {
-                let bytes = paths.iter().map(|path| path.len()).sum::<usize>();
-                (kind.as_str(), paths.len(), bytes)
-            }).collect();
+            let Some(history) = s.active_history() else {
+                return;
+            };
+            let mut by_kind: Vec<_> = history
+                .loaded
+                .iter()
+                .map(|(kind, paths)| {
+                    let bytes = paths.iter().map(|path| path.len()).sum::<usize>();
+                    (kind.as_str(), paths.len(), bytes)
+                })
+                .collect();
             by_kind.sort_unstable_by(|a, b| b.2.cmp(&a.2).then_with(|| a.0.cmp(b.0)));
             let usable_slots: usize = history.loaded.values().map(HashSet::capacity).sum();
             eprintln!("MEMORY loading read history: kinds={} entries={} path_capacity_bytes={} precredited={} requested={} largest={:?}",
@@ -467,8 +679,12 @@ pub fn begin_level(list: std::sync::Arc<crate::assets::map_resources::LevelList>
 
 pub fn progress() -> f64 {
     with(|s| {
-        if s.playing { return 1.0; }
-        if s.requested == 0 { return 0.0; }
+        if s.playing {
+            return 1.0;
+        }
+        if s.requested == 0 {
+            return 0.0;
+        }
         s.acquired as f64 / s.requested as f64
     })
 }
@@ -513,10 +729,15 @@ pub fn report(list: &[crate::assets::map_resources::Resource]) -> Vec<Coverage> 
     report_iter(list.iter())
 }
 
-pub(crate) fn report_iter<'a>(list: impl IntoIterator<Item = &'a crate::assets::map_resources::Resource>) -> Vec<Coverage> {
+pub(crate) fn report_iter<'a>(
+    list: impl IntoIterator<Item = &'a crate::assets::map_resources::Resource>,
+) -> Vec<Coverage> {
     let mut listed: HashMap<&str, HashSet<&str>> = HashMap::new();
     for r in list {
-        listed.entry(r.kind.as_str()).or_default().insert(r.path.as_str());
+        listed
+            .entry(r.kind.as_str())
+            .or_default()
+            .insert(r.path.as_str());
     }
     with(|s| {
         let empty = ReadHistory::default();
@@ -531,19 +752,39 @@ pub(crate) fn report_iter<'a>(list: impl IntoIterator<Item = &'a crate::assets::
             .map(|kind| {
                 let paths = listed.get(kind);
                 let done = history.loaded.get(kind);
-                let loaded = paths.map_or(0, |p| p.iter().filter(|path| history.contains(kind, path)).count());
-                let mut unlisted = done.map_or(0, |d| d.iter().filter(|x| {
-                    let path: &str = x;
-                    paths.is_none_or(|p| !p.contains(path))
-                }).count());
+                let loaded = paths.map_or(0, |p| {
+                    p.iter().filter(|path| history.contains(kind, path)).count()
+                });
+                let mut unlisted = done.map_or(0, |d| {
+                    d.iter()
+                        .filter(|x| {
+                            let path: &str = x;
+                            paths.is_none_or(|p| !p.contains(path))
+                        })
+                        .count()
+                });
                 if let Some((_, common)) = &history.common_texts {
-                    unlisted += common.keys().filter(|path| history.common_kind(path) == Some(kind)
-                        && paths.is_none_or(|p| !p.contains(path.as_str()))).count();
+                    unlisted += common
+                        .keys()
+                        .filter(|path| {
+                            history.common_kind(path) == Some(kind)
+                                && paths.is_none_or(|p| !p.contains(path.as_str()))
+                        })
+                        .count();
                 }
-                Coverage { kind: kind.to_owned(), listed: paths.map_or(0, HashSet::len), loaded, unlisted }
+                Coverage {
+                    kind: kind.to_owned(),
+                    listed: paths.map_or(0, HashSet::len),
+                    loaded,
+                    unlisted,
+                }
             })
             .collect();
-        out.sort_by(|a, b| (b.listed - b.loaded).cmp(&(a.listed - a.loaded)).then(a.kind.cmp(&b.kind)));
+        out.sort_by(|a, b| {
+            (b.listed - b.loaded)
+                .cmp(&(a.listed - a.loaded))
+                .then(a.kind.cmp(&b.kind))
+        });
         out
     })
 }
@@ -570,14 +811,27 @@ mod tests {
         let language = crate::assets::lang::read_text_language(&base).unwrap();
         let mut kinds: std::collections::BTreeMap<String, usize> = Default::default();
         for path in catalog.paths_with_suffix(".mapresources") {
-            let name = path.trim_start_matches("generated/buildgame/").trim_end_matches(".mapresources");
-            for resource in crate::assets::map_resources::load_list(&base, &catalog, name, language).unwrap() {
+            let name = path
+                .trim_start_matches("generated/buildgame/")
+                .trim_end_matches(".mapresources");
+            for resource in
+                crate::assets::map_resources::load_list(&base, &catalog, name, language).unwrap()
+            {
                 *kinds.entry(resource.kind).or_default() += 1;
             }
         }
         let ledger = ledger_kinds();
-        let covered = |kind: &str| ledger.contains(kind) || ledger.iter().any(|l| l.strip_suffix('*').is_some_and(|prefix| kind.starts_with(prefix)));
+        let covered = |kind: &str| {
+            ledger.contains(kind)
+                || ledger.iter().any(|l| {
+                    l.strip_suffix('*')
+                        .is_some_and(|prefix| kind.starts_with(prefix))
+                })
+        };
         let missing: Vec<_> = kinds.iter().filter(|(k, _)| !covered(k)).collect();
-        assert!(missing.is_empty(), "load-list kinds without a ledger entry (kind, entries in all lists): {missing:?}");
+        assert!(
+            missing.is_empty(),
+            "load-list kinds without a ledger entry (kind, entries in all lists): {missing:?}"
+        );
     }
 }

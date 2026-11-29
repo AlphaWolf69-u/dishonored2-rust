@@ -12,7 +12,6 @@ pub fn shader_source() -> String {
     )
 }
 
-
 #[derive(Clone, Copy, Debug)]
 pub struct WaterColourParameters {
     pub normals: WaterNormalParameters,

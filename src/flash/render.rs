@@ -6,13 +6,13 @@
 //!
 //! Not yet drawn: filters, cacheAsBitmap, non-normal blend modes beyond the
 //! batch flag.
-use super::three_d;
 use super::avm2::object::Obj;
 use super::avm2::Vm;
 use super::display::{children, concatenated, display_ref, DisplayKind};
 use super::geom::{Affine, Colour};
 use super::player::{self, CharRef};
 use super::tessellate::{fill_edges, triangulate};
+use super::three_d;
 use crate::assets::iggy::shape::{Fill, Gradient, Shape};
 use hashbrown::HashMap;
 
@@ -126,7 +126,11 @@ pub fn gradient_ramp(g: &Gradient) -> [u8; 256] {
             Some(k) => {
                 let (c0, r0) = g.stops[k - 1];
                 let (c1, r1) = g.stops[k];
-                let t = if r1 > r0 { (ratio - r0 as f32) / (r1 as f32 - r0 as f32) } else { 0.0 };
+                let t = if r1 > r0 {
+                    (ratio - r0 as f32) / (r1 as f32 - r0 as f32)
+                } else {
+                    0.0
+                };
                 std::array::from_fn(|j| c0[j] as f32 + (c1[j] as f32 - c0[j] as f32) * t)
             }
             None => g.stops.last().map_or([0.0; 4], |s| s.0.map(|v| v as f32)),
@@ -142,7 +146,14 @@ pub fn gradient_ramp(g: &Gradient) -> [u8; 256] {
 }
 
 fn matrix(m: &[f32; 6]) -> Affine {
-    Affine { a: m[0] as f64, c: m[1] as f64, b: m[2] as f64, d: m[3] as f64, tx: m[4] as f64, ty: m[5] as f64 }
+    Affine {
+        a: m[0] as f64,
+        c: m[1] as f64,
+        b: m[2] as f64,
+        d: m[3] as f64,
+        tx: m[4] as f64,
+        ty: m[5] as f64,
+    }
 }
 
 type Triangles = std::rc::Rc<Vec<[f32; 2]>>;
@@ -159,7 +170,10 @@ pub struct Cache {
     fills: HashMap<(usize, u16, usize, usize, u32), Triangles>,
     /// (font, glyph, layer, scale bits); the font is held so its address
     /// stays its identity.
-    glyphs: HashMap<(usize, usize, usize, u32), (std::rc::Rc<crate::assets::iggy::font::Font>, Triangles)>,
+    glyphs: HashMap<
+        (usize, usize, usize, u32),
+        (std::rc::Rc<crate::assets::iggy::font::Font>, Triangles),
+    >,
     /// The player's glyph bitmap cache, when the movie sets one
     /// (`IggyPlayerSetBitmapFontCaching`).
     glyph_cache: Option<super::glyph_cache::GlyphCache>,
@@ -216,7 +230,14 @@ struct Builder<'a> {
 }
 
 impl Builder<'_> {
-    fn push(&mut self, texture: Texture, repeat: bool, smooth: bool, blend: u8, vertices: impl IntoIterator<Item = Vertex>) {
+    fn push(
+        &mut self,
+        texture: Texture,
+        repeat: bool,
+        smooth: bool,
+        blend: u8,
+        vertices: impl IntoIterator<Item = Vertex>,
+    ) {
         let first = self.out.vertices.len() as u32;
         match self.world {
             // 3D content reaches the projection in local units (`FUN_14103b040`).
@@ -251,7 +272,17 @@ impl Builder<'_> {
                 return;
             }
         }
-        self.out.batches.push(Batch { texture, repeat, smooth, blend, first, count, stencil_test, stencil_set, stencil_clear: 0 });
+        self.out.batches.push(Batch {
+            texture,
+            repeat,
+            smooth,
+            blend,
+            first,
+            count,
+            stencil_test,
+            stencil_set,
+            stencil_clear: 0,
+        });
     }
 
     /// `FUN_14109a670`: clear every dirty bit (GDraw `+0x28`); dirty slots
@@ -279,7 +310,9 @@ impl Builder<'_> {
                 match i {
                     Some(i) => i,
                     None => {
-                        player::state(self.vm).borrow_mut().uncaught.push("Iggy error 0x6a: Too many masks are nested inside each other".into());
+                        player::state(self.vm).borrow_mut().uncaught.push(
+                            "Iggy error 0x6a: Too many masks are nested inside each other".into(),
+                        );
                         return None;
                     }
                 }
@@ -310,7 +343,10 @@ impl Builder<'_> {
     fn release_owned(&mut self, owner: &Obj, depth: Option<i32>) {
         for i in 0..MASK_SLOTS {
             let (limit, ref slot_owner) = self.slots[i];
-            if limit >= 0 && slot_owner.as_ref() == Some(owner) && depth.is_none_or(|d| (limit as i32) < d) {
+            if limit >= 0
+                && slot_owner.as_ref() == Some(owner)
+                && depth.is_none_or(|d| (limit as i32) < d)
+            {
                 self.release(i);
             }
         }
@@ -331,18 +367,42 @@ impl Builder<'_> {
     /// (`Graphics.beginBitmapFill`): (layer, fill number, character).
     /// `character` is the shape's character when it is one (its fills'
     /// triangles are cached).
-    fn shape(&mut self, shape: &Shape, library: usize, character: Option<u16>, m: &Affine, c: &Colour, blend: u8, script: &[(usize, u16, CharRef)]) {
-        let scale = ((m.a * m.a + m.b * m.b).sqrt().max((m.c * m.c + m.d * m.d).sqrt())) as f32;
+    fn shape(
+        &mut self,
+        shape: &Shape,
+        library: usize,
+        character: Option<u16>,
+        m: &Affine,
+        c: &Colour,
+        blend: u8,
+        script: &[(usize, u16, CharRef)],
+    ) {
+        let scale = ((m.a * m.a + m.b * m.b)
+            .sqrt()
+            .max((m.c * m.c + m.d * m.d).sqrt())) as f32;
         let file = player::state(self.vm).borrow().file(library);
         for (layer_index, layer) in shape.layers.iter().enumerate() {
             for (i, fill) in layer.fills.iter().enumerate() {
                 // A script bitmap fill draws its BitmapData's character.
                 let resolved;
                 let (fill, file) = match fill {
-                    Fill::Bitmap { matrix, bitmap: None, repeat, smooth } => {
-                        match script.iter().find(|s| s.0 == layer_index && s.1 == i as u16 + 1) {
+                    Fill::Bitmap {
+                        matrix,
+                        bitmap: None,
+                        repeat,
+                        smooth,
+                    } => {
+                        match script
+                            .iter()
+                            .find(|s| s.0 == layer_index && s.1 == i as u16 + 1)
+                        {
                             Some(&(_, _, ch)) => {
-                                resolved = Fill::Bitmap { matrix: *matrix, bitmap: Some(ch.id), repeat: *repeat, smooth: *smooth };
+                                resolved = Fill::Bitmap {
+                                    matrix: *matrix,
+                                    bitmap: Some(ch.id),
+                                    repeat: *repeat,
+                                    smooth: *smooth,
+                                };
                                 (&resolved, player::state(self.vm).borrow().file(ch.library))
                             }
                             None => continue,
@@ -351,7 +411,10 @@ impl Builder<'_> {
                     other => (other, file.clone()),
                 };
                 let library = match fill {
-                    Fill::Bitmap { .. } => script.iter().find(|s| s.0 == layer_index && s.1 == i as u16 + 1).map_or(library, |s| s.2.library),
+                    Fill::Bitmap { .. } => script
+                        .iter()
+                        .find(|s| s.0 == layer_index && s.1 == i as u16 + 1)
+                        .map_or(library, |s| s.2.library),
                     _ => library,
                 };
                 let tris: Triangles = match character {
@@ -359,17 +422,38 @@ impl Builder<'_> {
                         .cache
                         .fills
                         .entry((library, id, layer_index, i, scale.to_bits()))
-                        .or_insert_with(|| std::rc::Rc::new(triangulate(&fill_edges(layer, i as u16 + 1, scale))))
+                        .or_insert_with(|| {
+                            std::rc::Rc::new(triangulate(&fill_edges(layer, i as u16 + 1, scale)))
+                        })
                         .clone(),
                     None => std::rc::Rc::new(triangulate(&fill_edges(layer, i as u16 + 1, scale))),
                 };
                 if tris.is_empty() {
                     continue;
                 }
-                let (texture, repeat, smooth, colour, texgen): (Texture, bool, bool, [f32; 4], Box<dyn Fn([f32; 2]) -> ([f32; 2], [f32; 2])>) = match fill {
-                    Fill::Solid(rgba) => (Texture::White, false, true, rgba.map(|v| v as f32 / 255.0), Box::new(|_| ([0.0, 0.0], [mode::TEXTURE as f32, 0.0]))),
-                    Fill::Bitmap { matrix: fm, bitmap: Some(id), repeat, smooth } => {
-                        let Ok(Some(b)) = file.bitmap(*id as usize) else { continue };
+                let (texture, repeat, smooth, colour, texgen): (
+                    Texture,
+                    bool,
+                    bool,
+                    [f32; 4],
+                    Box<dyn Fn([f32; 2]) -> ([f32; 2], [f32; 2])>,
+                ) = match fill {
+                    Fill::Solid(rgba) => (
+                        Texture::White,
+                        false,
+                        true,
+                        rgba.map(|v| v as f32 / 255.0),
+                        Box::new(|_| ([0.0, 0.0], [mode::TEXTURE as f32, 0.0])),
+                    ),
+                    Fill::Bitmap {
+                        matrix: fm,
+                        bitmap: Some(id),
+                        repeat,
+                        smooth,
+                    } => {
+                        let Ok(Some(b)) = file.bitmap(*id as usize) else {
+                            continue;
+                        };
                         let inv = matrix(fm).invert();
                         let (w, h, uv) = (b.width as f64, b.height as f64, b.uv);
                         (
@@ -379,30 +463,64 @@ impl Builder<'_> {
                             [1.0; 4],
                             Box::new(move |p| {
                                 let (x, y) = inv.apply(p[0] as f64, p[1] as f64);
-                                ([(x / w) as f32 * uv[0] + uv[2], (y / h) as f32 * uv[1] + uv[3]], [mode::TEXTURE as f32, 0.0])
+                                (
+                                    [
+                                        (x / w) as f32 * uv[0] + uv[2],
+                                        (y / h) as f32 * uv[1] + uv[3],
+                                    ],
+                                    [mode::TEXTURE as f32, 0.0],
+                                )
                             }),
                         )
                     }
                     Fill::Bitmap { bitmap: None, .. } => continue,
-                    Fill::Linear { matrix: fm, gradient } => {
+                    Fill::Linear {
+                        matrix: fm,
+                        gradient,
+                    } => {
                         let ramp = self.ramp(gradient);
                         let inv = matrix(fm).invert();
-                        (Texture::Ramp(ramp), false, true, [1.0; 4], Box::new(move |p| {
-                            let (x, _) = inv.apply(p[0] as f64, p[1] as f64);
-                            ([(x / 32768.0 + 0.5) as f32, 0.5], [mode::LINEAR_RAMP as f32, 0.0])
-                        }))
+                        (
+                            Texture::Ramp(ramp),
+                            false,
+                            true,
+                            [1.0; 4],
+                            Box::new(move |p| {
+                                let (x, _) = inv.apply(p[0] as f64, p[1] as f64);
+                                (
+                                    [(x / 32768.0 + 0.5) as f32, 0.5],
+                                    [mode::LINEAR_RAMP as f32, 0.0],
+                                )
+                            }),
+                        )
                     }
-                    Fill::Radial { matrix: fm, gradient } | Fill::Focal { matrix: fm, gradient } => {
+                    Fill::Radial {
+                        matrix: fm,
+                        gradient,
+                    }
+                    | Fill::Focal {
+                        matrix: fm,
+                        gradient,
+                    } => {
                         let ramp = self.ramp(gradient);
                         let inv = matrix(fm).invert();
                         let (sampling, focal) = match fill {
                             Fill::Focal { gradient, .. } => (mode::FOCAL, gradient.focal * -0.999),
                             _ => (mode::RADIAL, 0.0),
                         };
-                        (Texture::Ramp(ramp), false, true, [1.0; 4], Box::new(move |p| {
-                            let (x, y) = inv.apply(p[0] as f64, p[1] as f64);
-                            ([(x / 16384.0) as f32, (y / 16384.0) as f32], [sampling as f32, focal])
-                        }))
+                        (
+                            Texture::Ramp(ramp),
+                            false,
+                            true,
+                            [1.0; 4],
+                            Box::new(move |p| {
+                                let (x, y) = inv.apply(p[0] as f64, p[1] as f64);
+                                (
+                                    [(x / 16384.0) as f32, (y / 16384.0) as f32],
+                                    [sampling as f32, focal],
+                                )
+                            }),
+                        )
                     }
                 };
                 let mul = std::array::from_fn(|k| colour[k] * c.mul[k] as f32);
@@ -410,36 +528,89 @@ impl Builder<'_> {
                 let vertices = tris.iter().map(|&p| {
                     let (uv, params) = texgen(p);
                     let (x, y) = m.apply(p[0] as f64, p[1] as f64);
-                    Vertex { position: [x as f32, y as f32], uv, mul, add, params, w: 1.0 }
+                    Vertex {
+                        position: [x as f32, y as f32],
+                        uv,
+                        mul,
+                        add,
+                        params,
+                        w: 1.0,
+                    }
                 });
                 self.push(texture, repeat, smooth, blend, vertices);
             }
         }
     }
 
-    fn bitmap(&mut self, texture: Texture, w: f32, h: f32, uv: [f32; 4], m: &Affine, col: &Colour, smooth: bool, blend: u8) {
+    fn bitmap(
+        &mut self,
+        texture: Texture,
+        w: f32,
+        h: f32,
+        uv: [f32; 4],
+        m: &Affine,
+        col: &Colour,
+        smooth: bool,
+        blend: u8,
+    ) {
         let mul = col.mul.map(|v| v as f32);
         let add = col.add.map(|v| v as f32 / 255.0);
         let corner = |x: f32, y: f32| {
             let (px, py) = m.apply(x as f64, y as f64);
-            Vertex { position: [px as f32, py as f32], uv: [x / w * uv[0] + uv[2], y / h * uv[1] + uv[3]], mul, add, params: [0.0; 2], w: 1.0 }
+            Vertex {
+                position: [px as f32, py as f32],
+                uv: [x / w * uv[0] + uv[2], y / h * uv[1] + uv[3]],
+                mul,
+                add,
+                params: [0.0; 2],
+                w: 1.0,
+            }
         };
-        let (a, b, cc, d) = (corner(0.0, 0.0), corner(w, 0.0), corner(w, h), corner(0.0, h));
+        let (a, b, cc, d) = (
+            corner(0.0, 0.0),
+            corner(w, 0.0),
+            corner(w, h),
+            corner(0.0, h),
+        );
         self.push(texture, false, smooth, blend, [a, b, cc, a, cc, d]);
     }
 
     /// `FUN_14102dcd0`: the engine's visible glyphs, tessellated as vectors
     /// (the glyph bitmap cache is not ported).
     fn text(&mut self, o: &Obj, m: &Affine, c: &Colour, blend: u8) {
-        let glyphs = super::text::text_object(o).map(|t| t.glyphs()).unwrap_or_default();
+        let glyphs = super::text::text_object(o)
+            .map(|t| t.glyphs())
+            .unwrap_or_default();
         // `FUN_14102e950`: text filters are emulated by drawing the glyphs
         // again, before the text, around the drop shadow's offset
         // ((cos, sin)(angle) × distance in stage pixels).
-        for Shadow { colour, blur, angle, distance, strength } in text_shadows(o).unwrap_or_default() {
-            let base = ((angle.cos() * distance) as f64, (angle.sin() * distance) as f64);
+        for Shadow {
+            colour,
+            blur,
+            angle,
+            distance,
+            strength,
+        } in text_shadows(o).unwrap_or_default()
+        {
+            let base = (
+                (angle.cos() * distance) as f64,
+                (angle.sin() * distance) as f64,
+            );
             for (offset, alpha) in shadow_copies(blur, strength, colour[3]) {
-                let rgba = [colour[0] as f32 / 255.0, colour[1] as f32 / 255.0, colour[2] as f32 / 255.0, alpha as f32 / 255.0];
-                self.glyphs(&glyphs, m, c, blend, (base.0 + offset.0 as f64, base.1 + offset.1 as f64), Some(rgba));
+                let rgba = [
+                    colour[0] as f32 / 255.0,
+                    colour[1] as f32 / 255.0,
+                    colour[2] as f32 / 255.0,
+                    alpha as f32 / 255.0,
+                ];
+                self.glyphs(
+                    &glyphs,
+                    m,
+                    c,
+                    blend,
+                    (base.0 + offset.0 as f64, base.1 + offset.1 as f64),
+                    Some(rgba),
+                );
             }
         }
         self.glyphs(&glyphs, m, c, blend, (0.0, 0.0), None);
@@ -447,10 +618,31 @@ impl Builder<'_> {
 
     /// `FUN_14102dcd0`: the glyphs in their colours, or all in `colour`
     /// (a filter pass), moved by `offset` stage pixels.
-    fn glyphs(&mut self, glyphs: &[super::text_engine::PlacedGlyph], m: &Affine, c: &Colour, blend: u8, offset: (f64, f64), colour: Option<[f32; 4]>) {
+    fn glyphs(
+        &mut self,
+        glyphs: &[super::text_engine::PlacedGlyph],
+        m: &Affine,
+        c: &Colour,
+        blend: u8,
+        offset: (f64, f64),
+        colour: Option<[f32; 4]>,
+    ) {
         for glyph in glyphs {
-            let colour = colour.unwrap_or([((glyph.colour >> 16) & 0xff) as f32 / 255.0, ((glyph.colour >> 8) & 0xff) as f32 / 255.0, (glyph.colour & 0xff) as f32 / 255.0, 1.0]);
-            let mut gm = Affine { a: glyph.size as f64, b: 0.0, c: 0.0, d: glyph.size as f64, tx: glyph.x as f64, ty: glyph.y as f64 }.then(m);
+            let colour = colour.unwrap_or([
+                ((glyph.colour >> 16) & 0xff) as f32 / 255.0,
+                ((glyph.colour >> 8) & 0xff) as f32 / 255.0,
+                (glyph.colour & 0xff) as f32 / 255.0,
+                1.0,
+            ]);
+            let mut gm = Affine {
+                a: glyph.size as f64,
+                b: 0.0,
+                c: 0.0,
+                d: glyph.size as f64,
+                tx: glyph.x as f64,
+                ty: glyph.y as f64,
+            }
+            .then(m);
             gm.tx += offset.0;
             gm.ty += offset.1;
             let scale = ((gm.a * gm.a + gm.b * gm.b).sqrt()) as f32;
@@ -459,13 +651,36 @@ impl Builder<'_> {
             }
             for (li, layer) in glyph.font.glyphs[glyph.glyph].layers.iter().enumerate() {
                 // Glyph paths reference fill 1 and carry no fill list.
-                let key = (std::rc::Rc::as_ptr(&glyph.font) as usize, glyph.glyph, li, scale.to_bits());
-                let tris = self.cache.glyphs.entry(key).or_insert_with(|| (glyph.font.clone(), std::rc::Rc::new(triangulate(&fill_edges(layer, 1, scale))))).1.clone();
+                let key = (
+                    std::rc::Rc::as_ptr(&glyph.font) as usize,
+                    glyph.glyph,
+                    li,
+                    scale.to_bits(),
+                );
+                let tris = self
+                    .cache
+                    .glyphs
+                    .entry(key)
+                    .or_insert_with(|| {
+                        (
+                            glyph.font.clone(),
+                            std::rc::Rc::new(triangulate(&fill_edges(layer, 1, scale))),
+                        )
+                    })
+                    .1
+                    .clone();
                 let mul = std::array::from_fn(|k| colour[k] * c.mul[k] as f32);
                 let add = c.add.map(|v| v as f32 / 255.0);
                 let vertices = tris.iter().map(|&p| {
                     let (x, y) = gm.apply(p[0] as f64, p[1] as f64);
-                    Vertex { position: [x as f32, y as f32], uv: [0.0; 2], mul, add, params: [0.0; 2], w: 1.0 }
+                    Vertex {
+                        position: [x as f32, y as f32],
+                        uv: [0.0; 2],
+                        mul,
+                        add,
+                        params: [0.0; 2],
+                        w: 1.0,
+                    }
                 });
                 self.push(Texture::White, false, true, blend, vertices);
             }
@@ -477,9 +692,20 @@ impl Builder<'_> {
     /// cache, too large, empty or a full page). Inside 3D the current 2D
     /// matrix is the local chain (`FUN_14103b040` projects local units), so
     /// the pixel scale is local and the quad is projected like any vertex.
-    fn cached_glyph(&mut self, glyph: &super::text_engine::PlacedGlyph, gm: &Affine, colour: [f32; 4], c: &Colour, blend: u8) -> bool {
-        let Some(cache) = self.cache.glyph_cache.as_mut() else { return false };
-        let Some(layer) = glyph.font.glyphs[glyph.glyph].layers.first() else { return false };
+    fn cached_glyph(
+        &mut self,
+        glyph: &super::text_engine::PlacedGlyph,
+        gm: &Affine,
+        colour: [f32; 4],
+        c: &Colour,
+        blend: u8,
+    ) -> bool {
+        let Some(cache) = self.cache.glyph_cache.as_mut() else {
+            return false;
+        };
+        let Some(layer) = glyph.font.glyphs[glyph.glyph].layers.first() else {
+            return false;
+        };
         let points = &layer.points;
         let (mut minx, mut miny, mut maxx, mut maxy) = (f32::MAX, f32::MAX, f32::MIN, f32::MIN);
         for p in points {
@@ -490,13 +716,23 @@ impl Builder<'_> {
         }
         // Pixel scales: the em size through the text's world matrix
         // (`player+0x1f4c` / `+0x1f50` times the size).
-        let scale = ((gm.a * gm.a + gm.b * gm.b).sqrt() as f32, (gm.c * gm.c + gm.d * gm.d).sqrt() as f32);
+        let scale = (
+            (gm.a * gm.a + gm.b * gm.b).sqrt() as f32,
+            (gm.c * gm.c + gm.d * gm.d).sqrt() as f32,
+        );
         if points.is_empty() || !cache.allowed((maxx - minx, maxy - miny), scale) {
             return false;
         }
         let key = (std::rc::Rc::as_ptr(&glyph.font) as usize, glyph.glyph);
-        let Some(entry) = cache.glyph(key, points, scale) else { return false };
-        if !self.cache.cached_fonts.iter().any(|f| std::rc::Rc::ptr_eq(f, &glyph.font)) {
+        let Some(entry) = cache.glyph(key, points, scale) else {
+            return false;
+        };
+        if !self
+            .cache
+            .cached_fonts
+            .iter()
+            .any(|f| std::rc::Rc::ptr_eq(f, &glyph.font))
+        {
             self.cache.cached_fonts.push(glyph.font.clone());
         }
         // The glyph matrix maps em units: the quad's corners are in em.
@@ -506,9 +742,21 @@ impl Builder<'_> {
         let add = c.add.map(|v| v as f32 / 255.0);
         let corner = |x: f32, y: f32, u: f32, v: f32| {
             let (px, py) = gm.apply(x as f64, y as f64);
-            Vertex { position: [px as f32, py as f32], uv: [u, v], mul, add, params: [mode::GLYPH as f32, 0.0], w: 1.0 }
+            Vertex {
+                position: [px as f32, py as f32],
+                uv: [u, v],
+                mul,
+                add,
+                params: [mode::GLYPH as f32, 0.0],
+                w: 1.0,
+            }
         };
-        let (a, b, cc, d) = (corner(q0, q1, u0, v0), corner(q2, q1, u1, v0), corner(q2, q3, u1, v1), corner(q0, q3, u0, v1));
+        let (a, b, cc, d) = (
+            corner(q0, q1, u0, v0),
+            corner(q2, q1, u1, v0),
+            corner(q2, q3, u1, v1),
+            corner(q0, q3, u0, v1),
+        );
         self.push(Texture::Glyphs(0), false, true, blend, [a, b, cc, a, cc, d]);
         true
     }
@@ -525,9 +773,15 @@ impl Builder<'_> {
         // matrices are identity.
         let outer = self.world;
         let (m, world) = match (three_d::matrix(o), outer) {
-            (Some(m3), None) => (Affine::default(), Some(three_d::multiply(&three_d::from_affine(parent_m), &m3))),
+            (Some(m3), None) => (
+                Affine::default(),
+                Some(three_d::multiply(&three_d::from_affine(parent_m), &m3)),
+            ),
             (Some(m3), Some(w)) => (Affine::default(), Some(three_d::multiply(&w, &m3))),
-            (None, Some(w)) => (Affine::default(), Some(three_d::multiply(&w, &three_d::from_affine(&own)))),
+            (None, Some(w)) => (
+                Affine::default(),
+                Some(three_d::multiply(&w, &three_d::from_affine(&own))),
+            ),
             (None, None) => (own.then(parent_m), None),
         };
         self.world = world;
@@ -558,7 +812,12 @@ impl Builder<'_> {
             }
             let mut bounds = [f32::MAX, f32::MAX, f32::MIN, f32::MIN];
             for v in vertices {
-                bounds = [bounds[0].min(v.position[0]), bounds[1].min(v.position[1]), bounds[2].max(v.position[0]), bounds[3].max(v.position[1])];
+                bounds = [
+                    bounds[0].min(v.position[0]),
+                    bounds[1].min(v.position[1]),
+                    bounds[2].max(v.position[0]),
+                    bounds[3].max(v.position[1]),
+                ];
             }
             self.out.layers.push(Layer {
                 first: first as u32,
@@ -571,8 +830,17 @@ impl Builder<'_> {
                 stencil_test,
             });
             // Layers record in the order they begin.
-            let layer = self.out.layers.pop().unwrap();
-            let at = self.out.layers.iter().position(|l| l.first > layer.first || (l.first == layer.first && l.end < layer.end)).unwrap_or(self.out.layers.len());
+            let Some(layer) = self.out.layers.pop() else {
+                return;
+            };
+            let at = self
+                .out
+                .layers
+                .iter()
+                .position(|l| {
+                    l.first > layer.first || (l.first == layer.first && l.end < layer.end)
+                })
+                .unwrap_or(self.out.layers.len());
             self.out.layers.insert(at, layer);
             return;
         }
@@ -588,14 +856,24 @@ impl Builder<'_> {
         if text_shadows(o).is_some() {
             return Vec::new();
         }
-        let Some(d) = display_ref(o) else { return Vec::new() };
+        let Some(d) = display_ref(o) else {
+            return Vec::new();
+        };
         if !d.filters.is_empty() {
-            return d.filter_records.iter().filter(|r| matches!(r, FilterRecord::Blur { .. } | FilterRecord::ColourMatrix(_))).cloned().collect();
+            return d
+                .filter_records
+                .iter()
+                .filter(|r| matches!(r, FilterRecord::Blur { .. } | FilterRecord::ColourMatrix(_)))
+                .cloned()
+                .collect();
         }
         d.timeline_filters
             .iter()
             .filter_map(|f| match f {
-                Filter::Blur { blur, passes } => Some(FilterRecord::Blur { blur: *blur, passes: *passes }),
+                Filter::Blur { blur, passes } => Some(FilterRecord::Blur {
+                    blur: *blur,
+                    passes: *passes,
+                }),
                 _ => None,
             })
             .collect()
@@ -604,7 +882,15 @@ impl Builder<'_> {
     /// The object's own drawing and its children.
     fn draw_content(&mut self, o: &Obj, m: &Affine, c: &Colour) {
         let Some(d) = display_ref(o) else { return };
-        let (kind, character, graphics, blend, game_texture, game_size, binding) = (d.kind, d.character, d.graphics.clone(), d.blend, d.game_texture.clone(), d.game_texture_size, d.game_texture_binding.clone());
+        let (kind, character, graphics, blend, game_texture, game_size, binding) = (
+            d.kind,
+            d.character,
+            d.graphics.clone(),
+            d.blend,
+            d.game_texture.clone(),
+            d.game_texture_size,
+            d.game_texture_binding.clone(),
+        );
         drop(d);
         let (m, c) = (*m, *c);
         if let Some(g) = graphics {
@@ -622,7 +908,15 @@ impl Builder<'_> {
                     .cache
                     .shapes
                     .entry((ch.library, ch.id))
-                    .or_insert_with(|| player::state(vm).borrow().file(ch.library).shape(ch.id as usize).ok().flatten().map(std::rc::Rc::new))
+                    .or_insert_with(|| {
+                        player::state(vm)
+                            .borrow()
+                            .file(ch.library)
+                            .shape(ch.id as usize)
+                            .ok()
+                            .flatten()
+                            .map(std::rc::Rc::new)
+                    })
                     .clone();
                 if let Some(shape) = shape {
                     self.shape(&shape, ch.library, Some(ch.id), &m, &c, blend, &[]);
@@ -631,18 +925,43 @@ impl Builder<'_> {
             (DisplayKind::Bitmap, _) => {
                 // A placed bitmap draws its character record (DO +0xa8);
                 // script bitmaps draw their BitmapData's character.
-                let data = o.host::<super::Native>().and_then(|n| n.target_value.clone());
+                let data = o
+                    .host::<super::Native>()
+                    .and_then(|n| n.target_value.clone());
                 let smooth = o.host::<super::Native>().is_some_and(|n| n.flag);
-                let from_data = data.as_ref().and_then(|v| v.as_object()?.host::<super::Native>()?.bitmap_data.clone()).and_then(|s| s.character);
+                let from_data = data
+                    .as_ref()
+                    .and_then(|v| v.as_object()?.host::<super::Native>()?.bitmap_data.clone())
+                    .and_then(|s| s.character);
                 if let (Some(name), Some([width, height])) = (game_texture, game_size) {
-                    if let Some(binding) = binding { self.out.named_images.entry(name.clone()).or_insert(binding); }
+                    if let Some(binding) = binding {
+                        self.out.named_images.entry(name.clone()).or_insert(binding);
+                    }
                     // The external texture has its own extent and full UVs;
                     // the embedded placeholder's rectangle/UVs do not apply.
-                    self.bitmap(Texture::Game(name), width as f32, height as f32, [1.0, 1.0, 0.0, 0.0], &m, &c, smooth, blend);
+                    self.bitmap(
+                        Texture::Game(name),
+                        width as f32,
+                        height as f32,
+                        [1.0, 1.0, 0.0, 0.0],
+                        &m,
+                        &c,
+                        smooth,
+                        blend,
+                    );
                 } else if let Some(ch) = character.or(from_data) {
                     let file = player::state(self.vm).borrow().file(ch.library);
                     if let Ok(Some(b)) = file.bitmap(ch.id as usize) {
-                        self.bitmap(Texture::Bitmap(ch), b.width as f32, b.height as f32, b.uv, &m, &c, smooth, blend);
+                        self.bitmap(
+                            Texture::Bitmap(ch),
+                            b.width as f32,
+                            b.height as f32,
+                            b.uv,
+                            &m,
+                            &c,
+                            smooth,
+                            blend,
+                        );
                     }
                 }
             }
@@ -657,9 +976,14 @@ impl Builder<'_> {
     fn children(&mut self, o: &Obj, m: &Affine, c: &Colour) {
         let mut depth = -1;
         for child in children(o) {
-            let Some(d) = display_ref(&child) else { continue };
-            let (visible, clip_depth, child_depth, mask) = (d.visible, d.clip_depth, d.depth, d.mask.clone());
-            let has_content = !d.children.is_empty() || d.graphics.is_some() || matches!(d.kind, DisplayKind::Shape | DisplayKind::Bitmap);
+            let Some(d) = display_ref(&child) else {
+                continue;
+            };
+            let (visible, clip_depth, child_depth, mask) =
+                (d.visible, d.clip_depth, d.depth, d.mask.clone());
+            let has_content = !d.children.is_empty()
+                || d.graphics.is_some()
+                || matches!(d.kind, DisplayKind::Shape | DisplayKind::Bitmap);
             drop(d);
             // The depth index (DO+0xc4): the last placed depth.
             if let Some(cd) = child_depth.filter(|&cd| cd >= 0) {
@@ -670,12 +994,18 @@ impl Builder<'_> {
             let clip_layer = clip_depth > 0;
             // Drawn when visible or a clip layer, unless it is another
             // object's script mask.
-            if !(visible || self.debug_ignore_visibility || clip_layer) || self.script_masks.contains(&child) {
+            if !(visible || self.debug_ignore_visibility || clip_layer)
+                || self.script_masks.contains(&child)
+            {
                 continue;
             }
             // A clip layer is drawn into a new slot, which then masks the
             // siblings up to its clip depth.
-            let clip_slot = if clip_layer && depth < clip_depth as i32 && has_content { self.allocate(Some(o.clone()), clip_depth as i16) } else { None };
+            let clip_slot = if clip_layer && depth < clip_depth as i32 && has_content {
+                self.allocate(Some(o.clone()), clip_depth as i16)
+            } else {
+                None
+            };
             // A script mask is drawn at its own world (its matrices up to the
             // Stage) into a slot that lasts for this child only. Inside a 3D
             // subtree (`P+0x22a5`) `FUN_141037930` ignores that chain: the
@@ -741,7 +1071,23 @@ fn text_shadows(o: &Obj) -> Option<Vec<Shadow>> {
             .filter_records
             .iter()
             .map(|r| match *r {
-                FilterRecord::DropShadow { colour, blur, angle, distance, strength, inner: false, knockout: false, hide_object: false, .. } => Some(Shadow { colour, blur, angle, distance, strength }),
+                FilterRecord::DropShadow {
+                    colour,
+                    blur,
+                    angle,
+                    distance,
+                    strength,
+                    inner: false,
+                    knockout: false,
+                    hide_object: false,
+                    ..
+                } => Some(Shadow {
+                    colour,
+                    blur,
+                    angle,
+                    distance,
+                    strength,
+                }),
                 _ => None,
             })
             .collect();
@@ -749,7 +1095,22 @@ fn text_shadows(o: &Obj) -> Option<Vec<Shadow>> {
     d.timeline_filters
         .iter()
         .map(|f| match *f {
-            Filter::DropShadow { colour, blur, angle, distance, strength, inner: false, knockout: false, .. } => Some(Shadow { colour, blur, angle, distance, strength }),
+            Filter::DropShadow {
+                colour,
+                blur,
+                angle,
+                distance,
+                strength,
+                inner: false,
+                knockout: false,
+                ..
+            } => Some(Shadow {
+                colour,
+                blur,
+                angle,
+                distance,
+                strength,
+            }),
             _ => None,
         })
         .collect()
@@ -760,7 +1121,11 @@ pub fn shadow_copies(blur: [f32; 2], strength: f32, alpha: u8) -> Vec<((f32, f32
         return vec![((0.0, 0.0), alpha)];
     }
     let b = blur[0].max(blur[1]);
-    let counts = [((b * 1.5) as i64 as u8).min(30), (b as i64 as u8).min(20), ((b * 0.5) as i64 as u8).min(10)];
+    let counts = [
+        ((b * 1.5) as i64 as u8).min(30),
+        (b as i64 as u8).min(20),
+        ((b * 0.5) as i64 as u8).min(10),
+    ];
     let k = (1.0 / strength).clamp(0.0, 1.0);
     let r = b * 0.5 + strength;
     let radii = [r, r - r * (1.0 / 3.0), r - r * 2.0 * (1.0 / 3.0)];
@@ -788,11 +1153,35 @@ fn push_clear(out: &mut DrawList, bits: u8) {
     }
     let (w, h) = out.stage;
     let first = out.vertices.len() as u32;
-    let corner = |x: f32, y: f32| Vertex { position: [x, y], uv: [0.0; 2], mul: [1.0; 4], add: [0.0; 4], params: [0.0; 2], w: 1.0 };
+    let corner = |x: f32, y: f32| Vertex {
+        position: [x, y],
+        uv: [0.0; 2],
+        mul: [1.0; 4],
+        add: [0.0; 4],
+        params: [0.0; 2],
+        w: 1.0,
+    };
     // Generous: the stage may be letterboxed inside the target.
     let (x0, y0, x1, y1) = (-w, -h, 2.0 * w, 2.0 * h);
-    out.vertices.extend([corner(x0, y0), corner(x1, y0), corner(x1, y1), corner(x0, y0), corner(x1, y1), corner(x0, y1)]);
-    out.batches.push(Batch { texture: Texture::White, repeat: false, smooth: true, blend: 1, first, count: 6, stencil_test: 0, stencil_set: 0, stencil_clear: bits });
+    out.vertices.extend([
+        corner(x0, y0),
+        corner(x1, y0),
+        corner(x1, y1),
+        corner(x0, y0),
+        corner(x1, y1),
+        corner(x0, y1),
+    ]);
+    out.batches.push(Batch {
+        texture: Texture::White,
+        repeat: false,
+        smooth: true,
+        blend: 1,
+        first,
+        count: 6,
+        stencil_test: 0,
+        stencil_set: 0,
+        stencil_clear: bits,
+    });
 }
 
 /// Every object some display object uses as its script mask (`DO+0x70`).
@@ -826,7 +1215,9 @@ pub fn debug_draw_all_cached(vm: &Vm, cache: &mut Cache) -> DrawList {
 
 fn build(vm: &Vm, cache: &mut Cache, debug_ignore_visibility: bool) -> DrawList {
     cache.trim();
-    if let Some(glyphs) = cache.glyph_cache.as_mut() { glyphs.begin_frame(); }
+    if let Some(glyphs) = cache.glyph_cache.as_mut() {
+        glyphs.begin_frame();
+    }
     let (stage, size, projection) = {
         let shared = player::state(vm);
         let p = shared.borrow();
@@ -849,7 +1240,10 @@ fn build(vm: &Vm, cache: &mut Cache, debug_ignore_visibility: bool) -> DrawList 
         dirty: 0,
         script_masks: masks,
         debug_ignore_visibility,
-        out: DrawList { stage: (size.0 as f32, size.1 as f32), ..DrawList::default() },
+        out: DrawList {
+            stage: (size.0 as f32, size.1 as f32),
+            ..DrawList::default()
+        },
         ramps: HashMap::new(),
         world: None,
         projection,
@@ -857,7 +1251,11 @@ fn build(vm: &Vm, cache: &mut Cache, debug_ignore_visibility: bool) -> DrawList 
     if let Some(stage) = stage {
         b.node(&stage, &Affine::default(), &Colour::default());
     }
-    if b.out.batches.iter().any(|batch| batch.texture == Texture::Glyphs(0)) {
+    if b.out
+        .batches
+        .iter()
+        .any(|batch| batch.texture == Texture::Glyphs(0))
+    {
         if let Some(cache) = b.cache.glyph_cache.as_ref() {
             b.out.glyph_pages.push(cache.page().clone());
         }
@@ -901,4 +1299,3 @@ pub fn stack(base: &mut DrawList, mut top: DrawList) {
     base.glyph_pages.append(&mut top.glyph_pages);
     base.named_images.extend(top.named_images);
 }
-

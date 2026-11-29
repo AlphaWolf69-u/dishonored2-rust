@@ -1,8 +1,8 @@
 //! Reflected rigid-body fields from the resolved component declaration.
 //! Missing values follow the original 140806eb0 constructor; malformed
 //! authored values are errors rather than silently selecting a default.
-use hashbrown::{HashMap};
 use super::{RigidBodySettings, Value};
+use hashbrown::HashMap;
 
 /// One immutable decoded declaration shared by admitted components and their
 /// readable bindings. Per-instance body and lifecycle state stay in the app.
@@ -49,7 +49,7 @@ pub(crate) fn bindings(
     document: &super::Document,
 ) -> Result<Vec<Binding>, String> {
     use super::{components, field, scope};
-    use std::{sync::Arc};
+    use std::sync::Arc;
     let declarations = document
         .definitions
         .iter()
@@ -84,7 +84,9 @@ pub(crate) fn bindings(
             //1413bbf30/4c6600 component, also admitted by runtime factories.
             //Do not skip its actual body/header before dependent Health,
             //Breakable and Pickable components are constructed.
-            let Some(kind @ ("cpntrigidbody" | "cpntthrowable" | "cpntrigidbodythrowable")) = kind.as_deref() else {
+            let Some(kind @ ("cpntrigidbody" | "cpntthrowable" | "cpntrigidbodythrowable")) =
+                kind.as_deref()
+            else {
                 continue;
             };
             if admitted {

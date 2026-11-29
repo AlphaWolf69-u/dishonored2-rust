@@ -1,6 +1,5 @@
 //! Shared raw game-space mesh submission for water and boat depth/stencil.
 //! Callers retain material admission, phase order and target initialization.
-use hashbrown::{HashMap};
 use super::{
     water_depth_program::{
         WaterDepthDraw, WaterDepthParameters, WaterDepthProgram, WorldWaterDepthParameters,
@@ -18,7 +17,8 @@ use bevy::{
         storage::GpuShaderBuffer,
     },
 };
-use std::{ops::Range};
+use hashbrown::HashMap;
+use std::ops::Range;
 #[derive(Clone)]
 pub struct DepthSurface {
     pub mesh: AssetId<Mesh>,

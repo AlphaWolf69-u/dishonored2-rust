@@ -1,5 +1,5 @@
 //! Portal projection.
-use super::{PortalTileMask, projected_corner_bounds};
+use super::{projected_corner_bounds, PortalTileMask};
 
 /// Query-context matrix and six face-vector sets prepared by FUN_140a81500.
 /// Keep setup errors deferred until a clipped portal actually consumes them.

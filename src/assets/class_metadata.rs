@@ -1,13 +1,10 @@
 //! Installed executable's constant class declarations and startup order.
 //! Reads metadata only; no game code is loaded or executed and no extraction is
 //! required. The audited compiler layout and executable version are explicit.
-use hashbrown::{HashMap, HashSet};
 use super::executable::{word, Image};
 use crate::gameplay::class_registry::{ClassDefinition, ClassRegistry};
-use std::{
-    fs,
-    path::Path,
-};
+use hashbrown::{HashMap, HashSet};
+use std::{fs, path::Path};
 mod component_definitions;
 mod component_types;
 mod components;
@@ -209,8 +206,12 @@ impl ClassDeclarations {
         let mut slots: Vec<_> = classes.into_iter().map(Some).collect();
         let classes: Vec<_> = indices
             .into_iter()
-            .map(|index| slots[index].take().unwrap())
-            .collect();
+            .map(|index| {
+                slots.get_mut(index).and_then(Option::take).ok_or_else(|| {
+                    format!("class startup table references invalid class index {index}")
+                })
+            })
+            .collect::<Result<_, _>>()?;
         let component_pools = components::read(&image, &classes)?;
         let component_types = component_types::read(&image, &component_pools, &classes)?;
         let component_definitions =
@@ -235,4 +236,3 @@ impl ClassDeclarations {
         Ok(registry)
     }
 }
-

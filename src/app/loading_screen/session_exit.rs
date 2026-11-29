@@ -2,7 +2,10 @@
 //! The native GameLocal destructor1408a4830/1408a5f60 precedes session teardown.
 //! Winit otherwise clears the world immediately after observing AppExit.
 use super::*;
-use bevy::{app::MainScheduleOrder, window::{CursorGrabMode, CursorOptions, WindowCloseRequested}};
+use bevy::{
+    app::MainScheduleOrder,
+    window::{CursorGrabMode, CursorOptions, WindowCloseRequested},
+};
 
 #[derive(ScheduleLabel, Clone, Debug, PartialEq, Eq, Hash)]
 struct ExitDrain;
@@ -19,24 +22,35 @@ pub(in crate::app) struct ExitState {
     window_close: bevy::ecs::message::MessageCursor<WindowCloseRequested>,
 }
 impl ExitState {
-    pub(in crate::app) fn requested(&self) -> bool { self.request.is_some() }
+    pub(in crate::app) fn requested(&self) -> bool {
+        self.request.is_some()
+    }
 }
 
 pub(super) fn install(app: &mut App) {
     let render_owner = app.get_sub_app(bevy::render::RenderApp).is_some();
-    app.insert_resource(ExitState { render_owner, ..Default::default() })
-        .init_schedule(ExitDrain)
-        .add_systems(ExitDrain, drain);
+    app.insert_resource(ExitState {
+        render_owner,
+        ..Default::default()
+    })
+    .init_schedule(ExitDrain)
+    .add_systems(ExitDrain, drain);
     // Capture every main-world exit producer, including diagnostics in Last,
     // before the runner calls should_exit() after the complete app update.
-    app.world_mut().resource_mut::<MainScheduleOrder>().insert_after(Last, ExitDrain);
+    app.world_mut()
+        .resource_mut::<MainScheduleOrder>()
+        .insert_after(Last, ExitDrain);
 }
 
 pub(super) fn pending(world: &World) -> bool {
-    world.get_resource::<ExitState>().is_some_and(|exit| exit.request.is_some())
+    world
+        .get_resource::<ExitState>()
+        .is_some_and(|exit| exit.request.is_some())
 }
 
-pub(super) fn running(exit: Res<ExitState>) -> bool { exit.request.is_none() }
+pub(super) fn running(exit: Res<ExitState>) -> bool {
+    exit.request.is_none()
+}
 
 /// Actual owner state for windowless phase observers; no worker, GPU or
 /// retirement acknowledgement is supplied by this snapshot.
@@ -55,11 +69,19 @@ pub(in crate::app) struct ExitProgress {
 pub(super) fn progress(world: &World) -> Option<ExitProgress> {
     let exit = world.get_resource::<ExitState>()?;
     let acquisition = world.get_resource::<Acquisition>()?;
-    Some(ExitProgress { requested: exit.request.is_some(), started: exit.started,
-        emitted: exit.emitted, phase: exit.phase,
-        worker_finished: acquisition.map_worker.as_ref().map(|worker| worker.is_finished()),
-        result_receiver: acquisition.result.is_some(), published: acquisition.published,
-        gpu_phase: acquisition.gpu.0.load(std::sync::atomic::Ordering::Acquire) })
+    Some(ExitProgress {
+        requested: exit.request.is_some(),
+        started: exit.started,
+        emitted: exit.emitted,
+        phase: exit.phase,
+        worker_finished: acquisition
+            .map_worker
+            .as_ref()
+            .map(|worker| worker.is_finished()),
+        result_receiver: acquisition.result.is_some(),
+        published: acquisition.published,
+        gpu_phase: acquisition.gpu.0.load(std::sync::atomic::Ordering::Acquire),
+    })
 }
 
 pub(super) fn observe_drain(world: &mut World) -> Result<(), String> {
@@ -72,7 +94,9 @@ pub(super) fn observe_drain(world: &mut World) -> Result<(), String> {
 
 fn request(exit: &mut ExitState, next: AppExit) {
     // Match App::should_exit: the first error takes precedence over success.
-    if exit.request.is_none() || (next.is_error() && exit.request.as_ref().is_some_and(AppExit::is_success)) {
+    if exit.request.is_none()
+        || (next.is_error() && exit.request.as_ref().is_some_and(AppExit::is_success))
+    {
         exit.request = Some(next);
     }
 }
@@ -91,13 +115,22 @@ fn begin(world: &mut World, exit: &mut ExitState) {
         state.finished = false;
         state.debug_sequence_active = false;
     }
-    if let Some(mut paused) = world.get_resource_mut::<crate::gameplay::game_clock_runtime::GamePaused>() { paused.0 = true; }
-    if let Some(mut menu) = world.get_non_send_mut::<super::super::pause_menu::PauseMenu>() { menu.begin_level(); }
+    if let Some(mut paused) =
+        world.get_resource_mut::<crate::gameplay::game_clock_runtime::GamePaused>()
+    {
+        paused.0 = true;
+    }
+    if let Some(mut menu) = world.get_non_send_mut::<super::super::pause_menu::PauseMenu>() {
+        menu.begin_level();
+    }
     //The actual view still acknowledges pending component material uploads.
     //Hide the user's window now; withdraw cameras only after that fence.
     // A real quit closes the user's view immediately without destroying the
     // window/device whose outstanding render publication still has to retire.
-    for (mut window, mut cursor) in world.query::<(&mut Window, &mut CursorOptions)>().iter_mut(world) {
+    for (mut window, mut cursor) in world
+        .query::<(&mut Window, &mut CursorOptions)>()
+        .iter_mut(world)
+    {
         cursor.grab_mode = CursorGrabMode::None;
         cursor.visible = true;
         window.visible = false;
@@ -114,27 +147,50 @@ fn begin(world: &mut World, exit: &mut ExitState) {
 
 fn advance(world: &mut World, exit: &mut ExitState) -> Result<bool, String> {
     exit.phase = "map acquisition worker";
-    let mut state = world.remove_resource::<Acquisition>().ok_or("exit has no acquisition lifetime owner")?;
+    let mut state = world
+        .remove_resource::<Acquisition>()
+        .ok_or("exit has no acquisition lifetime owner")?;
     let worker = retire_map_worker(&mut state);
     world.insert_resource(state);
-    if !worker? { return Ok(false); }
+    if !worker? {
+        return Ok(false);
+    }
     if !exit.render_retirement_started {
-        let mut state = world.remove_resource::<Acquisition>().ok_or("exit lost its component producer fence")?;
+        let mut state = world
+            .remove_resource::<Acquisition>()
+            .ok_or("exit lost its component producer fence")?;
         let finished = state.lifetime.finish_producers(world);
         exit.phase = state.lifetime.retirement_phase();
         world.insert_resource(state);
-        if !finished? { return Ok(false); }
+        if !finished? {
+            return Ok(false);
+        }
         //ScenePublished also gates the real render preparation schedules.
         //Input/gameplay was stopped at begin; withdraw publication only now.
         world.resource_mut::<ScenePublished>().0 = false;
-        for mut camera in world.query::<&mut Camera>().iter_mut(world) { camera.is_active = false; }
-        world.resource::<Acquisition>().gpu.0.store(if exit.render_owner { 3 } else { 4 }, std::sync::atomic::Ordering::Release);
+        for mut camera in world.query::<&mut Camera>().iter_mut(world) {
+            camera.is_active = false;
+        }
+        world.resource::<Acquisition>().gpu.0.store(
+            if exit.render_owner { 3 } else { 4 },
+            std::sync::atomic::Ordering::Release,
+        );
         exit.render_retirement_started = true;
     }
     exit.phase = "outgoing render publication";
-    if world.resource::<Acquisition>().gpu.0.load(std::sync::atomic::Ordering::Acquire) != 4 { return Ok(false); }
+    if world
+        .resource::<Acquisition>()
+        .gpu
+        .0
+        .load(std::sync::atomic::Ordering::Acquire)
+        != 4
+    {
+        return Ok(false);
+    }
     exit.phase = "component, FX and sound retirement";
-    let mut state = world.remove_resource::<Acquisition>().ok_or("exit lost its acquisition lifetime owner")?;
+    let mut state = world
+        .remove_resource::<Acquisition>()
+        .ok_or("exit lost its acquisition lifetime owner")?;
     let cleared = state.lifetime.clear(world);
     exit.phase = state.lifetime.retirement_phase();
     world.insert_resource(state);

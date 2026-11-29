@@ -1,7 +1,6 @@
 //! Host submission inputs for ordinary animated decal projections.
 //! Mesh/image assets remain with the existing geometry/material owners; the
 //! FX manager supplies only the bounded projection records.
-use hashbrown::{HashMap};
 use crate::rendering::decals::material::DecalProgram;
 use bevy::{
     prelude::*,
@@ -13,7 +12,11 @@ use bevy::{
         },
     },
 };
-use std::{hash::{Hash, Hasher}, sync::Arc};
+use hashbrown::HashMap;
+use std::{
+    hash::{Hash, Hasher},
+    sync::Arc,
+};
 
 /// One material/layout proxy can submit many shared receiver meshes.
 #[derive(Component, Clone)]
@@ -144,22 +147,38 @@ fn acknowledge_dynamic_proxies(
     pipelines: Res<PipelineCache>,
     mut alpha: ResMut<super::alpha_depth_scene::AlphaGpu>,
     water: Res<super::water_scene::WaterSceneFrame>,
-    view: bevy::render::renderer::ViewQuery<(&bevy::render::sync_world::MainEntity, &bevy::render::view::ExtractedView, &bevy::render::view::ViewTarget, &bevy::render::view::ViewDepthTexture)>,
+    view: bevy::render::renderer::ViewQuery<(
+        &bevy::render::sync_world::MainEntity,
+        &bevy::render::view::ExtractedView,
+        &bevy::render::view::ViewTarget,
+        &bevy::render::view::ViewDepthTexture,
+    )>,
 ) {
     use std::sync::atomic::Ordering;
     let (camera, view, target, depth) = view.into_inner();
-    let Some(water) = water.0.as_ref() else { return };
-    if camera.id() != water.camera { return; }
-    let Some(view_pipelines) = specialized.get(&view.retained_view_entity) else { return };
+    let Some(water) = water.0.as_ref() else {
+        return;
+    };
+    if camera.id() != water.camera {
+        return;
+    }
+    let Some(view_pipelines) = specialized.get(&view.retained_view_entity) else {
+        return;
+    };
     for batch in [&request.decals, &request.world_meshes] {
-        if batch.generation == 0 || batch.completed.load(Ordering::Acquire) == batch.generation
-            || batch.failed.load(Ordering::Acquire) == batch.generation { continue; }
+        if batch.generation == 0
+            || batch.completed.load(Ordering::Acquire) == batch.generation
+            || batch.failed.load(Ordering::Acquire) == batch.generation
+        {
+            continue;
+        }
         let mut failed = false;
         let mut pipeline_ready = |id| {
             match pipelines.get_render_pipeline_state(id) {
                 CachedPipelineState::Ok(_) => return true,
                 CachedPipelineState::Err(bevy::shader::ShaderCacheError::ProcessShaderError(_))
-                | CachedPipelineState::Err(bevy::shader::ShaderCacheError::CreateShaderModule(_)) => {
+                | CachedPipelineState::Err(bevy::shader::ShaderCacheError::CreateShaderModule(_)) =>
+                {
                     bevy::log::warn!("Runtime FX proxy pipeline {id:?} failed to compile");
                     failed = true;
                 }
@@ -168,19 +187,42 @@ fn acknowledge_dynamic_proxies(
             false
         };
         let oit = !batch.alpha.is_empty()
-            && crate::platform::console::shared().read().cvars.int("r_OIT").unwrap_or(1) != 0;
+            && crate::platform::console::shared()
+                .read()
+                .cvars
+                .int("r_OIT")
+                .unwrap_or(1)
+                != 0;
         let mut ready = true;
         let mut alpha_error = false;
         for &entity in batch.proxies.iter() {
             let main = bevy::render::sync_world::MainEntity::from(entity);
-            let Some(&base) = view_pipelines.get(&main) else { ready = false; continue; };
-            if !pipeline_ready(base) { ready = false; continue; }
-            let Some(surface) = batch.alpha.get(&entity) else { continue; };
+            let Some(&base) = view_pipelines.get(&main) else {
+                ready = false;
+                continue;
+            };
+            if !pipeline_ready(base) {
+                ready = false;
+                continue;
+            }
+            let Some(surface) = batch.alpha.get(&entity) else {
+                continue;
+            };
             // Use the proxy's actual MAIN key and attachments. These
             // derivatives must be ready before its source becomes usable.
-            match alpha.prepare_surface_pipelines(&pipelines, base, surface,
-                target.main_texture_format(), depth.texture.format(), oit) {
-                Ok(Some(ids)) => { for id in ids { ready &= pipeline_ready(id); } }
+            match alpha.prepare_surface_pipelines(
+                &pipelines,
+                base,
+                surface,
+                target.main_texture_format(),
+                depth.texture.format(),
+                oit,
+            ) {
+                Ok(Some(ids)) => {
+                    for id in ids {
+                        ready &= pipeline_ready(id);
+                    }
+                }
                 Ok(None) => ready = false,
                 Err(error) => {
                     bevy::log::warn!("Runtime FX proxy Alpha pipelines for {base:?}: {error}");
@@ -190,7 +232,9 @@ fn acknowledge_dynamic_proxies(
             }
         }
         let failed = failed || alpha_error;
-        if failed { batch.failed.store(batch.generation, Ordering::Release); }
+        if failed {
+            batch.failed.store(batch.generation, Ordering::Release);
+        }
         if ready {
             batch.completed.store(batch.generation, Ordering::Release);
         }
@@ -225,7 +269,9 @@ pub fn register(app: &mut App) {
         Shader::from_wgsl
     );
     app.init_resource::<DynamicProxyReadiness>()
-        .add_plugins(bevy::render::extract_resource::ExtractResourcePlugin::<DynamicProxyReadiness>::default())
+        .add_plugins(bevy::render::extract_resource::ExtractResourcePlugin::<
+            DynamicProxyReadiness,
+        >::default())
         .init_resource::<DecalScene>()
         .add_plugins(bevy::render::extract_resource::ExtractResourcePlugin::<
             DecalScene,
@@ -315,15 +361,23 @@ fn prepare(
     let skin_buffers = (skins.current_buffer.id(), skins.prev_buffer.id());
     // The renderer normally swaps current/previous every frame; that is the
     // same pair and must not trigger a scan.
-    if !gpu.skin_buffers.is_some_and(|old| old == skin_buffers || old == (skin_buffers.1, skin_buffers.0)) {
-        gpu.bindings.retain(|id, _| *id == skin_buffers.0 || *id == skin_buffers.1);
+    if !gpu
+        .skin_buffers
+        .is_some_and(|old| old == skin_buffers || old == (skin_buffers.1, skin_buffers.0))
+    {
+        gpu.bindings
+            .retain(|id, _| *id == skin_buffers.0 || *id == skin_buffers.1);
         gpu.skin_buffers = Some(skin_buffers);
     }
     for (entity, proxy) in &proxies {
         gpu.previous.push(*entity);
-        draws
-            .entities
-            .insert(*entity, bevy::pbr::DirectInstanceDraw::Meshes { draws: Vec::new(), skinned: proxy.skinned });
+        draws.entities.insert(
+            *entity,
+            bevy::pbr::DirectInstanceDraw::Meshes {
+                draws: Vec::new(),
+                skinned: proxy.skinned,
+            },
+        );
     }
     gpu.projections.get_mut().clear();
     gpu.receivers.get_mut().clear();
@@ -333,9 +387,12 @@ fn prepare(
             gpu.lighting.clear();
             return Ok(());
         }
-        let decals = &publication.0.as_ref()
+        let decals = &publication
+            .0
+            .as_ref()
             .filter(|frame| frame.camera == water.camera && frame.frame == water.matrices.frame)
-            .ok_or("decal publication awaits the FX update")?.decals;
+            .ok_or("decal publication awaits the FX update")?
+            .decals;
         let mut signature = std::collections::hash_map::DefaultHasher::new();
         decals.len().hash(&mut signature);
         for (index, (slot, owner, decal)) in decals.iter().enumerate() {
@@ -403,16 +460,28 @@ fn prepare(
             Vec4::new(0., 1., 0., 0.),
             Vec4::W,
         );
-        let mut model_projection_indices=hashbrown::HashMap::<(u32,u64,[[u32;4];4]),u32>::new();
+        let mut model_projection_indices =
+            hashbrown::HashMap::<(u32, u64, [[u32; 4]; 4]), u32>::new();
         for (entity, proxy) in &proxies {
             let mut packets = Vec::new();
             let depth_key = (proxy.material.clone(), true, true);
-            let depth_candidates = gpu.candidate_lists.entry(depth_key).or_insert_with(|| Arc::new(
-                decals.iter().enumerate().filter_map(|(projection, (_, _, decal))|
-                    (decal.description.material.select(true, true) == Some(&proxy.material))
-                        .then_some(projection)
-                ).collect()
-            )).clone();
+            let depth_candidates = gpu
+                .candidate_lists
+                .entry(depth_key)
+                .or_insert_with(|| {
+                    Arc::new(
+                        decals
+                            .iter()
+                            .enumerate()
+                            .filter_map(|(projection, (_, _, decal))| {
+                                (decal.description.material.select(true, true)
+                                    == Some(&proxy.material))
+                                .then_some(projection)
+                            })
+                            .collect(),
+                    )
+                })
+                .clone();
             if proxy.program.kind == crate::rendering::decals::material::ProjectionKind::DepthBox {
                 for &projection in depth_candidates.iter() {
                     let (_, _, decal) = &decals[projection];
@@ -462,17 +531,35 @@ fn prepare(
                         continue;
                     }
                     let skin_index = if proxy.skinned {
-                        let Some(index) = skins.skin_index(receiver.entity) else { continue; };
+                        let Some(index) = skins.skin_index(receiver.entity) else {
+                            continue;
+                        };
                         index
-                    } else { 0 };
+                    } else {
+                        0
+                    };
                     let first = gpu.remap.get().len() as u32;
                     let key = (proxy.material.clone(), proxy.world, receiver.opaque);
-                    let candidates = gpu.candidate_lists.entry(key).or_insert_with(|| Arc::new(
-                        decals.iter().enumerate().filter_map(|(projection, (_, _, decal))|
-                            (decal.description.material.select(receiver.opaque, proxy.world) == Some(&proxy.material))
-                                .then_some(projection)
-                        ).collect()
-                    )).clone();
+                    let candidates = gpu
+                        .candidate_lists
+                        .entry(key)
+                        .or_insert_with(|| {
+                            Arc::new(
+                                decals
+                                    .iter()
+                                    .enumerate()
+                                    .filter_map(|(projection, (_, _, decal))| {
+                                        (decal
+                                            .description
+                                            .material
+                                            .select(receiver.opaque, proxy.world)
+                                            == Some(&proxy.material))
+                                        .then_some(projection)
+                                    })
+                                    .collect(),
+                            )
+                        })
+                        .clone();
                     for &projection in candidates.iter() {
                         let (_, _, decal) = &decals[projection];
                         let admitted = if let Some(world) = receiver.world_instance {
@@ -487,9 +574,14 @@ fn prepare(
                                 )
                                 && decal.projection.targets.binary_search(&world).is_ok()
                         } else {
-                            receiver.model_projections.as_deref().is_some_and(|rows|rows.iter().any(|row|
-                                row.slot==decals[projection].0 && row.owner==decals[projection].1
-                                    && row.surfaces & 1u32.rotate_left(receiver.surface as u32)!=0))
+                            receiver.model_projections.as_deref().is_some_and(|rows| {
+                                rows.iter().any(|row| {
+                                    row.slot == decals[projection].0
+                                        && row.owner == decals[projection].1
+                                        && row.surfaces & 1u32.rotate_left(receiver.surface as u32)
+                                            != 0
+                                })
+                            })
                         };
                         if admitted {
                             let index = if let Some(index) = gpu.receiver_indices[number] {
@@ -502,28 +594,47 @@ fn prepare(
                                 let index = gpu.receivers.get().len() as u32;
                                 gpu.receivers.get_mut().push(GpuReceiver::new(
                                     receiver.model,
-                                    UVec4::new(
-                                        receiver.probe,
-                                        vertices.range.start,
-                                        skin_index,
-                                        0,
-                                    ),
+                                    UVec4::new(receiver.probe, vertices.range.start, skin_index, 0),
                                 ));
                                 gpu.receiver_indices[number] = Some(index);
                                 index
                             };
-                            let projection_index = if let Some(rows)=receiver.model_projections.as_deref() {
-                                let row=rows.iter().find(|row|row.slot==decals[projection].0 && row.owner==decals[projection].1
-                                    && row.surfaces & 1u32.rotate_left(receiver.surface as u32)!=0).ok_or("admitted model projection context absent")?;
-                                let key=(row.slot,row.owner,row.world_to_decal.map(|r|r.map(f32::to_bits)));
-                                *model_projection_indices.entry(key).or_insert_with(||{
-                                    let index=gpu.projections.get().len() as u32;
-                                    let lighting=gpu.lighting.get(&row.slot).map_or([[0.;4];9],|entry|entry.3);
-                                    gpu.projections.get_mut().push(GpuProjection::new(&row.world_to_decal,decal.description.colour,lighting));
-                                    index
-                                })
-                            }else{projection as u32};
-                            gpu.remap.get_mut().push(UVec2::new(projection_index,index));
+                            let projection_index =
+                                if let Some(rows) = receiver.model_projections.as_deref() {
+                                    let row = rows
+                                        .iter()
+                                        .find(|row| {
+                                            row.slot == decals[projection].0
+                                                && row.owner == decals[projection].1
+                                                && row.surfaces
+                                                    & 1u32.rotate_left(receiver.surface as u32)
+                                                    != 0
+                                        })
+                                        .ok_or("admitted model projection context absent")?;
+                                    let key = (
+                                        row.slot,
+                                        row.owner,
+                                        row.world_to_decal.map(|r| r.map(f32::to_bits)),
+                                    );
+                                    *model_projection_indices.entry(key).or_insert_with(|| {
+                                        let index = gpu.projections.get().len() as u32;
+                                        let lighting = gpu
+                                            .lighting
+                                            .get(&row.slot)
+                                            .map_or([[0.; 4]; 9], |entry| entry.3);
+                                        gpu.projections.get_mut().push(GpuProjection::new(
+                                            &row.world_to_decal,
+                                            decal.description.colour,
+                                            lighting,
+                                        ));
+                                        index
+                                    })
+                                } else {
+                                    projection as u32
+                                };
+                            gpu.remap
+                                .get_mut()
+                                .push(UVec2::new(projection_index, index));
                         }
                     }
                     let count = gpu.remap.get().len() as u32 - first;
@@ -536,13 +647,19 @@ fn prepare(
                     }
                 }
             }
-            draws
-                .entities
-                .insert(*entity, bevy::pbr::DirectInstanceDraw::Meshes { draws: packets, skinned: proxy.skinned });
+            draws.entities.insert(
+                *entity,
+                bevy::pbr::DirectInstanceDraw::Meshes {
+                    draws: packets,
+                    skinned: proxy.skinned,
+                },
+            );
         }
         // bevy_backend: model-local contexts exceed the WORLD-only 8-bit
         // projection payload. Explicit u32 pairs preserve every row identity.
-        if gpu.receivers.get().len()>u32::MAX as usize || gpu.projections.get().len()>u32::MAX as usize {
+        if gpu.receivers.get().len() > u32::MAX as usize
+            || gpu.projections.get().len() > u32::MAX as usize
+        {
             return Err("decal record indices exceed u32".into());
         }
         if gpu.remap.get().is_empty() {
@@ -589,7 +706,9 @@ fn prepare(
     if let Err(error) = result {
         // Never leave partially prepared draws pointing at stale frame buffers.
         for entity in &gpu.previous {
-            if let Some(bevy::pbr::DirectInstanceDraw::Meshes { draws, .. }) = draws.entities.get_mut(entity) {
+            if let Some(bevy::pbr::DirectInstanceDraw::Meshes { draws, .. }) =
+                draws.entities.get_mut(entity)
+            {
                 draws.clear();
             }
         }

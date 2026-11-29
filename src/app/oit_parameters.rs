@@ -16,7 +16,10 @@ fn resolve() -> Result<Resolved, String> {
     Ok([one(false)?, one(true)?])
 }
 
-pub(super) fn refresh(mut materials: ResMut<Assets<ProbeMaterial>>, mut current: Local<Option<Resolved>>) {
+pub(super) fn refresh(
+    mut materials: ResMut<Assets<ProbeMaterial>>,
+    mut current: Local<Option<Resolved>>,
+) {
     let resolved = match resolve() {
         Ok(resolved) => resolved,
         Err(_) => return,

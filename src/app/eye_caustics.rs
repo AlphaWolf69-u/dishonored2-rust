@@ -23,11 +23,18 @@ fn volume(
         crate::texture::ImageFormat::Bgra8 => TextureFormat::Bgra8Unorm,
         crate::texture::ImageFormat::Rgba8 => TextureFormat::Rgba8Unorm,
         crate::texture::ImageFormat::Rgba8Srgb => TextureFormat::Rgba8UnormSrgb,
-        other => return Err(format!("eye caustic volume format {other:?} is not connected: {source}")),
+        other => {
+            return Err(format!(
+                "eye caustic volume format {other:?} is not connected: {source}"
+            ))
+        }
     };
     // One level: the installed caustic volume carries no further mips.
     if volume.info.mip_count != 1 {
-        return Err(format!("eye caustic volume has {} levels: {source}", volume.info.mip_count));
+        return Err(format!(
+            "eye caustic volume has {} levels: {source}",
+            volume.info.mip_count
+        ));
     }
     Ok(images.add(Image::new(
         Extent3d {

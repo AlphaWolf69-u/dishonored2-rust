@@ -19,8 +19,13 @@ pub(super) fn scheduled(
     events: Option<ResMut<EntityEvents>>,
 ) -> Result<(), bevy::ecs::error::BevyError> {
     let Some(sounds) = sounds else { return Ok(()) };
-    pump(&sounds, live.as_deref(), physics.as_deref(), events.map(|events| events.into_inner()))
-        .map_err(Into::into)
+    pump(
+        &sounds,
+        live.as_deref(),
+        physics.as_deref(),
+        events.map(|events| events.into_inner()),
+    )
+    .map_err(Into::into)
 }
 
 pub(super) fn update(world: &mut World) -> Result<(), String> {
@@ -28,12 +33,20 @@ pub(super) fn update(world: &mut World) -> Result<(), String> {
         return Ok(());
     };
     if !world.contains_resource::<EntityEvents>() {
-        return pump(&sounds, world.get_resource::<LiveEntities>(),
-            world.get_resource::<super::super::physics_scene::PhysicsScene>(), None);
+        return pump(
+            &sounds,
+            world.get_resource::<LiveEntities>(),
+            world.get_resource::<super::super::physics_scene::PhysicsScene>(),
+            None,
+        );
     }
     world.resource_scope(|world, mut events: Mut<EntityEvents>| {
-        pump(&sounds, world.get_resource::<LiveEntities>(),
-            world.get_resource::<super::super::physics_scene::PhysicsScene>(), Some(&mut events))
+        pump(
+            &sounds,
+            world.get_resource::<LiveEntities>(),
+            world.get_resource::<super::super::physics_scene::PhysicsScene>(),
+            Some(&mut events),
+        )
     })
 }
 
@@ -80,7 +93,9 @@ fn pump(
                 vertical_attenuation: descriptor.vertical_attenuation,
                 call_for_help: descriptor.call_for_help,
             };
-            let events = events.as_deref_mut().ok_or("sound stimulus event owner absent")?;
+            let events = events
+                .as_deref_mut()
+                .ok_or("sound stimulus event owner absent")?;
             if descriptor.call_for_help {
                 events.post(Event {
                     id: 0xc6,

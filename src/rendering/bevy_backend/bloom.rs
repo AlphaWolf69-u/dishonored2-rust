@@ -120,6 +120,9 @@ impl BloomUpsamplePass {
     ) {
         self.parameters.set(parameters);
         self.parameters.write_buffer(device, queue);
+        let Some(parameters_binding) = self.parameters.binding() else {
+            return;
+        };
         if self.binding.as_ref().is_none_or(|v| v.0 != source.id()) {
             self.binding = Some((
                 source.id(),
@@ -127,13 +130,16 @@ impl BloomUpsamplePass {
                     Some("bloom upsample source"),
                     &self.shared.layout,
                     &BindGroupEntries::sequential((
-                        self.parameters.binding().unwrap(),
+                        parameters_binding,
                         source,
                         &self.shared.mirror,
                     )),
                 ),
             ));
         }
+        let Some((_, binding)) = self.binding.as_ref() else {
+            return;
+        };
         let mut pass = encoder.begin_render_pass(&RenderPassDescriptor {
             label: Some("bloom upsample"),
             color_attachments: &[Some(RenderPassColorAttachment {
@@ -150,8 +156,7 @@ impl BloomUpsamplePass {
             ..Default::default()
         });
         pass.set_pipeline(&self.shared.pipeline);
-        pass.set_bind_group(0, &self.binding.as_ref().unwrap().1, &[]);
+        pass.set_bind_group(0, binding, &[]);
         pass.draw(0..3, 0..1);
     }
 }
-

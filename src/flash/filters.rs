@@ -7,7 +7,10 @@ use super::avm2::{Result, Vm};
 
 /// Public fields and their constructor defaults, in constructor order.
 const FILTERS: &[(&str, &[(&str, f64)])] = &[
-    ("BlurFilter", &[("blurX", 4.0), ("blurY", 4.0), ("quality", 1.0)]),
+    (
+        "BlurFilter",
+        &[("blurX", 4.0), ("blurY", 4.0), ("quality", 1.0)],
+    ),
     (
         "DropShadowFilter",
         &[
@@ -26,7 +29,16 @@ const FILTERS: &[(&str, &[(&str, f64)])] = &[
     ),
     (
         "GlowFilter",
-        &[("color", 16711680.0), ("alpha", 1.0), ("blurX", 6.0), ("blurY", 6.0), ("strength", 2.0), ("quality", 1.0), ("inner", 0.0), ("knockout", 0.0)],
+        &[
+            ("color", 16711680.0),
+            ("alpha", 1.0),
+            ("blurX", 6.0),
+            ("blurY", 6.0),
+            ("strength", 2.0),
+            ("quality", 1.0),
+            ("inner", 0.0),
+            ("knockout", 0.0),
+        ],
     ),
     (
         "BevelFilter",
@@ -49,15 +61,53 @@ const FILTERS: &[(&str, &[(&str, f64)])] = &[
 /// Fields holding arrays (gradient filters, colour matrix).
 const ARRAY_FILTERS: &[(&str, &[&str], &[(&str, f64)])] = &[
     ("ColorMatrixFilter", &["matrix"], &[]),
-    ("GradientGlowFilter", &["colors", "alphas", "ratios"], &[("distance", 4.0), ("angle", 45.0), ("blurX", 4.0), ("blurY", 4.0), ("strength", 1.0), ("quality", 1.0), ("knockout", 0.0)]),
-    ("GradientBevelFilter", &["colors", "alphas", "ratios"], &[("distance", 4.0), ("angle", 45.0), ("blurX", 4.0), ("blurY", 4.0), ("strength", 1.0), ("quality", 1.0), ("knockout", 0.0)]),
-    ("ConvolutionFilter", &["matrix"], &[("matrixX", 0.0), ("matrixY", 0.0), ("divisor", 1.0), ("bias", 0.0)]),
+    (
+        "GradientGlowFilter",
+        &["colors", "alphas", "ratios"],
+        &[
+            ("distance", 4.0),
+            ("angle", 45.0),
+            ("blurX", 4.0),
+            ("blurY", 4.0),
+            ("strength", 1.0),
+            ("quality", 1.0),
+            ("knockout", 0.0),
+        ],
+    ),
+    (
+        "GradientBevelFilter",
+        &["colors", "alphas", "ratios"],
+        &[
+            ("distance", 4.0),
+            ("angle", 45.0),
+            ("blurX", 4.0),
+            ("blurY", 4.0),
+            ("strength", 1.0),
+            ("quality", 1.0),
+            ("knockout", 0.0),
+        ],
+    ),
+    (
+        "ConvolutionFilter",
+        &["matrix"],
+        &[
+            ("matrixX", 0.0),
+            ("matrixY", 0.0),
+            ("divisor", 1.0),
+            ("bias", 0.0),
+        ],
+    ),
 ];
 
 fn clone(vm: &mut Vm, this: &Value, _: &[Value]) -> Result<Value> {
     let class = this.as_object().and_then(|o| o.class()).unwrap();
     let copy = vm.construct_class(&class, &[])?;
-    for (name, _) in class.instance.bindings.iter().filter(|(q, b)| q.ns.is_public() && matches!(b, super::avm2::object::Binding::Slot(_))) {
+    for (name, _) in class
+        .instance
+        .bindings
+        .iter()
+        .filter(|(q, b)| q.ns.is_public() && matches!(b, super::avm2::object::Binding::Slot(_)))
+    {
         let n = Name::public(&name.name);
         let v = vm.get_property(this, &n)?;
         let v = match &v {
@@ -80,27 +130,66 @@ pub fn install(vm: &mut Vm) {
         let mut s = Spec::new("flash.filters", name, Some(base.clone()));
         s.vars = fields
             .iter()
-            .map(|(f, d)| (*f, if matches!(*f, "inner" | "knockout" | "hideObject") { Value::from(*d != 0.0) } else { Value::from(*d) }))
+            .map(|(f, d)| {
+                (
+                    *f,
+                    if matches!(*f, "inner" | "knockout" | "hideObject") {
+                        Value::from(*d != 0.0)
+                    } else {
+                        Value::from(*d)
+                    },
+                )
+            })
             .collect();
-        s.native = NativeClass { allocate: None, call: None, init: Some(init_fields) };
+        s.native = NativeClass {
+            allocate: None,
+            call: None,
+            init: Some(init_fields),
+        };
         define(vm, s);
     }
     for (name, arrays, fields) in ARRAY_FILTERS {
         let mut s = Spec::new("flash.filters", name, Some(base.clone()));
-        let mut vars: Vec<(&'static str, Value)> = arrays.iter().map(|a| (*a, Value::Null)).collect();
-        vars.extend(fields.iter().map(|(f, d)| (*f, if *f == "knockout" { Value::from(*d != 0.0) } else { Value::from(*d) })));
+        let mut vars: Vec<(&'static str, Value)> =
+            arrays.iter().map(|a| (*a, Value::Null)).collect();
+        vars.extend(fields.iter().map(|(f, d)| {
+            (
+                *f,
+                if *f == "knockout" {
+                    Value::from(*d != 0.0)
+                } else {
+                    Value::from(*d)
+                },
+            )
+        }));
         s.vars = vars;
         // Iggy's ConvolutionFilter constructor is the IllegalOperationError stub.
         if *name != "ConvolutionFilter" {
-            s.native = NativeClass { allocate: None, call: None, init: Some(init_fields) };
+            s.native = NativeClass {
+                allocate: None,
+                call: None,
+                init: Some(init_fields),
+            };
         }
         define(vm, s);
     }
-    let mut s = Spec::new("flash.filters", "BitmapFilterQuality", Some(vm.b().object.clone()));
+    let mut s = Spec::new(
+        "flash.filters",
+        "BitmapFilterQuality",
+        Some(vm.b().object.clone()),
+    );
     s.constants = vec![("LOW", 1.into()), ("MEDIUM", 2.into()), ("HIGH", 3.into())];
     define(vm, s);
-    let mut s = Spec::new("flash.filters", "BitmapFilterType", Some(vm.b().object.clone()));
-    s.constants = vec![("FULL", "full".into()), ("INNER", "inner".into()), ("OUTER", "outer".into())];
+    let mut s = Spec::new(
+        "flash.filters",
+        "BitmapFilterType",
+        Some(vm.b().object.clone()),
+    );
+    s.constants = vec![
+        ("FULL", "full".into()),
+        ("INNER", "inner".into()),
+        ("OUTER", "outer".into()),
+    ];
     define(vm, s);
 }
 
@@ -120,17 +209,20 @@ fn init_fields(vm: &mut Vm, this: &Value, a: &[Value]) -> Result<Value> {
         .find(|(n, _)| *n == name)
         .map(|(_, f)| f.iter().map(|(n, _)| *n).collect())
         .or_else(|| {
-            ARRAY_FILTERS.iter().find(|(n, _, _)| *n == name).map(|(n, arrays, fields)| match *n {
-                // Constructor orders of the array-valued filters.
-                "ColorMatrixFilter" => vec!["matrix"],
-                "ConvolutionFilter" => vec!["matrixX", "matrixY", "matrix", "divisor", "bias"],
-                _ => {
-                    let mut o = vec!["distance", "angle"];
-                    o.extend(arrays.iter().copied());
-                    o.extend(fields.iter().skip(2).map(|(f, _)| *f));
-                    o
-                }
-            })
+            ARRAY_FILTERS
+                .iter()
+                .find(|(n, _, _)| *n == name)
+                .map(|(n, arrays, fields)| match *n {
+                    // Constructor orders of the array-valued filters.
+                    "ColorMatrixFilter" => vec!["matrix"],
+                    "ConvolutionFilter" => vec!["matrixX", "matrixY", "matrix", "divisor", "bias"],
+                    _ => {
+                        let mut o = vec!["distance", "angle"];
+                        o.extend(arrays.iter().copied());
+                        o.extend(fields.iter().skip(2).map(|(f, _)| *f));
+                        o
+                    }
+                })
         })
         .unwrap_or_default();
     for (i, field) in order.iter().enumerate() {

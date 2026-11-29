@@ -5,8 +5,8 @@ use super::{
     field, scope, Document, Value,
 };
 use hashbrown::HashMap;
-pub mod declarations;
 pub mod actors;
+pub mod declarations;
 
 /// 79e100/17debb0: arkKisculeNodeFxParameters, before graph-input overrides.
 #[derive(Clone, Debug)]
@@ -41,9 +41,13 @@ impl<E> Default for FxNodeParameters<E> {
 impl<E> FxNodeParameters<E> {
     pub fn map_entities<U>(self, mut map: impl FnMut(E) -> U) -> FxNodeParameters<U> {
         FxNodeParameters {
-            effect: self.effect, location: self.location.map(&mut map), tag: self.tag,
-            target: self.target.map(map), target_tag: self.target_tag,
-            duration_ms: self.duration_ms, update_position: self.update_position,
+            effect: self.effect,
+            location: self.location.map(&mut map),
+            tag: self.tag,
+            target: self.target.map(map),
+            target_tag: self.target_tag,
+            duration_ms: self.duration_ms,
+            update_position: self.update_position,
             dont_spawn_if_culled: self.dont_spawn_if_culled,
             stop_on_target_removal: self.stop_on_target_removal,
             stop_on_parent_removal: self.stop_on_parent_removal,
@@ -97,7 +101,9 @@ pub struct FxGraph {
 }
 impl FxGraph {
     pub fn node(&self, id: u32) -> Result<&Node, String> {
-        self.nodes.iter().find(|node| node.id == id)
+        self.nodes
+            .iter()
+            .find(|node| node.id == id)
             .ok_or_else(|| format!("missing node {id}"))
     }
 }
@@ -105,19 +111,31 @@ fn child<'a>(fields: &'a [(String, Value)], name: &str) -> &'a [(String, Value)]
     scope(field(fields, name)).unwrap_or(&[])
 }
 pub(super) fn parse_graph(owner: String, fields: &[(String, Value)]) -> Result<FxGraph, String> {
-    let nodes = child(fields, "m_nodes").iter()
+    let nodes = child(fields, "m_nodes")
+        .iter()
         .filter(|(name, _)| name.starts_with("item["))
         .filter_map(|(_, value)| scope(Some(value)))
-        .map(parse_node).collect::<Result<Vec<_>, _>>()?;
-    let effects = nodes.iter().filter(|node| node.class == "arkKisculeNodeFx")
+        .map(parse_node)
+        .collect::<Result<Vec<_>, _>>()?;
+    let effects = nodes
+        .iter()
+        .filter(|node| node.class == "arkKisculeNodeFx")
         .map(|node| FxNodeParameters::parse(&node.params).map(|parameters| (node.id, parameters)))
         .collect::<Result<HashMap<_, _>, _>>()?;
     let variables = super::event_graph::items(child(fields, "m_variables"))
         .map(|variable| declarations::GraphVariable {
-            class: super::event_graph::atom(variable, "m_class").unwrap_or("").to_owned(),
+            class: super::event_graph::atom(variable, "m_class")
+                .unwrap_or("")
+                .to_owned(),
             parameters: child(variable, "m_object").to_vec(),
-        }).collect();
-    Ok(FxGraph { owner, nodes, effects, variables })
+        })
+        .collect();
+    Ok(FxGraph {
+        owner,
+        nodes,
+        effects,
+        variables,
+    })
 }
 
 pub fn load(document: &Document) -> Result<Vec<std::sync::Arc<FxGraph>>, String> {
@@ -126,8 +144,10 @@ pub fn load(document: &Document) -> Result<Vec<std::sync::Arc<FxGraph>>, String>
 
 /// Entity-owned graphs are admitted from the real spawned roster. Other map
 /// roots retain the pre-existing FX projection until their entity is hosted.
-pub(crate) fn load_with_entities(document: &Document,
-    live: Option<&crate::gameplay::entity_lifetime::LiveEntities>) -> Result<Vec<std::sync::Arc<FxGraph>>, String> {
+pub(crate) fn load_with_entities(
+    document: &Document,
+    live: Option<&crate::gameplay::entity_lifetime::LiveEntities>,
+) -> Result<Vec<std::sync::Arc<FxGraph>>, String> {
     let _tag = crate::platform::allocation_tags::tag("FX graph definitions");
     let mut result = Vec::new();
     for entity in document.definitions.iter().filter(|d| d.kind == "entity") {
@@ -142,10 +162,20 @@ pub(crate) fn load_with_entities(document: &Document,
                     "arkKisculeNodeStoryFlagBool" | "arkKisculeNodeStoryFlagInt" |
                     "arkKisculeNodeActionGameflowMission" | "arkKisculeNodeActionGameflowObjective" |
                     "arkKisculeNodeActionGameflowTask" | "arkKisculeNodeActionGameflowMarkerControl")));
-        let managed = live.is_some_and(|live| live.find(&entity.id).is_some_and(|id|
-            live.stage(id) == Some(crate::gameplay::entity_lifetime::Stage::Spawned)));
-        if relevant || (managed && (super::event_graph::items(child(fields, "m_nodes")).next().is_some()
-            || super::event_graph::items(child(fields,"m_variables")).next().is_some())) {
+        let managed = live.is_some_and(|live| {
+            live.find(&entity.id).is_some_and(|id| {
+                live.stage(id) == Some(crate::gameplay::entity_lifetime::Stage::Spawned)
+            })
+        });
+        if relevant
+            || (managed
+                && (super::event_graph::items(child(fields, "m_nodes"))
+                    .next()
+                    .is_some()
+                    || super::event_graph::items(child(fields, "m_variables"))
+                        .next()
+                        .is_some()))
+        {
             result.push(std::sync::Arc::new(parse_graph(entity.id.clone(), fields)?));
         }
     }
@@ -155,21 +185,51 @@ pub(crate) fn load_with_entities(document: &Document,
 ///6cb0d0 resolves the actual entity header before its program variable. Only
 ///literal source-qualified names are demands; unknown runtime values cannot
 ///create a stand-in actor or a name-only program alias.
-pub(crate) fn named_actor_targets<'a>(graphs:impl IntoIterator<Item=&'a FxGraph>)->hashbrown::HashSet<String>{
-    let mut targets=hashbrown::HashSet::new();
-    for node in graphs.into_iter().flat_map(|graph|&graph.nodes){
-        if !matches!(node.class.as_str(),"arkKisculeNodeNamedVariableBool"|"arkKisculeNodeNamedVariableInt"|
-            "arkKisculeNodeNamedVariableFloat"|"arkKisculeNodeNamedVariableVec3"|"arkKisculeNodeNamedVariableEntityReference"){continue;}
-        if let Some((entity,name))=super::event_graph::atom(&node.params,"m_variableName").and_then(|name|name.split_once('/')){
-            if !entity.is_empty()&&!name.is_empty(){targets.insert(entity.to_ascii_lowercase());}
+pub(crate) fn named_actor_targets<'a>(
+    graphs: impl IntoIterator<Item = &'a FxGraph>,
+) -> hashbrown::HashSet<String> {
+    let mut targets = hashbrown::HashSet::new();
+    for node in graphs.into_iter().flat_map(|graph| &graph.nodes) {
+        if !matches!(
+            node.class.as_str(),
+            "arkKisculeNodeNamedVariableBool"
+                | "arkKisculeNodeNamedVariableInt"
+                | "arkKisculeNodeNamedVariableFloat"
+                | "arkKisculeNodeNamedVariableVec3"
+                | "arkKisculeNodeNamedVariableEntityReference"
+        ) {
+            continue;
+        }
+        if let Some((entity, name)) = super::event_graph::atom(&node.params, "m_variableName")
+            .and_then(|name| name.split_once('/'))
+        {
+            if !entity.is_empty() && !name.is_empty() {
+                targets.insert(entity.to_ascii_lowercase());
+            }
         }
     }
     targets
 }
-pub(crate) fn actor_program(document:&Document,name:&str)->Result<Option<std::sync::Arc<FxGraph>>,String>{
-    let Some(entity)=document.definitions.iter().find(|definition|definition.kind=="entity"&&definition.id.eq_ignore_ascii_case(name))else{return Ok(None)};
-    let fields=child(child(&entity.fields,"edit"),"m_kiscule");
-    if super::event_graph::items(child(fields,"m_nodes")).next().is_none()
-        &&super::event_graph::items(child(fields,"m_variables")).next().is_none(){return Ok(None)}
-    parse_graph(entity.id.clone(),fields).map(|graph|Some(std::sync::Arc::new(graph)))
+pub(crate) fn actor_program(
+    document: &Document,
+    name: &str,
+) -> Result<Option<std::sync::Arc<FxGraph>>, String> {
+    let Some(entity) = document
+        .definitions
+        .iter()
+        .find(|definition| definition.kind == "entity" && definition.id.eq_ignore_ascii_case(name))
+    else {
+        return Ok(None);
+    };
+    let fields = child(child(&entity.fields, "edit"), "m_kiscule");
+    if super::event_graph::items(child(fields, "m_nodes"))
+        .next()
+        .is_none()
+        && super::event_graph::items(child(fields, "m_variables"))
+            .next()
+            .is_none()
+    {
+        return Ok(None);
+    }
+    parse_graph(entity.id.clone(), fields).map(|graph| Some(std::sync::Arc::new(graph)))
 }

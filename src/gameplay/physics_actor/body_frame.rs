@@ -1,5 +1,5 @@
 //! Movement-body frame publication shared with ordinary post-physics traversal.
-use super::{ActorUpdatePhase, PhysicsActorLinks, post_update::PostPhysicsWorld};
+use super::{post_update::PostPhysicsWorld, ActorUpdatePhase, PhysicsActorLinks};
 use crate::{
     float::{add, multiply, subtract},
     gameplay::reference_frame::ReferenceFrame,
@@ -13,10 +13,14 @@ pub fn center_rotation_velocity(
     delta: f32,
 ) -> [f32; 3] {
     let squared = add(
-        add(multiply(angular[1], angular[1]), multiply(angular[0], angular[0])),
+        add(
+            multiply(angular[1], angular[1]),
+            multiply(angular[0], angular[0]),
+        ),
         multiply(angular[2], angular[2]),
     );
-    if squared <= f32::from_bits(0x2880_0000) { // 1423cce40 = 2^-46
+    if squared <= f32::from_bits(0x2880_0000) {
+        // 1423cce40 = 2^-46
         return [0.; 3];
     }
     let inverse = super::super::constraint_solver::inverse_length(squared);
@@ -27,7 +31,10 @@ pub fn center_rotation_velocity(
     let offset: [f32; 3] = std::array::from_fn(|i| subtract(center[i], position[i]));
     let rotated: [f32; 3] = std::array::from_fn(|i| {
         add(
-            add(multiply(rotation[0][i], offset[0]), multiply(rotation[1][i], offset[1])),
+            add(
+                multiply(rotation[0][i], offset[0]),
+                multiply(rotation[1][i], offset[1]),
+            ),
             multiply(rotation[2][i], offset[2]),
         )
     });

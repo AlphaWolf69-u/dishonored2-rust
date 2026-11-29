@@ -2,7 +2,7 @@
 //! The actual canonical acoustic zone is borrowed; no audio object or graph copy.
 use super::acoustic_world::AcousticWorld;
 use crate::{
-    assets::entities::{Value, scene_motion::atom},
+    assets::entities::{scene_motion::atom, Value},
     gameplay::component_state::{ComponentInstance, ComponentOwner},
 };
 use std::sync::Arc;

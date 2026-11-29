@@ -50,10 +50,24 @@ pub enum Fill {
     Solid([u8; 4]),
     /// Fill-space to shape-space matrix `m0..m5`
     /// (x' = m0·x + m1·y + m4, y' = m2·x + m3·y + m5).
-    Linear { matrix: [f32; 6], gradient: Gradient },
-    Radial { matrix: [f32; 6], gradient: Gradient },
-    Focal { matrix: [f32; 6], gradient: Gradient },
-    Bitmap { matrix: [f32; 6], bitmap: Option<u16>, repeat: bool, smooth: bool },
+    Linear {
+        matrix: [f32; 6],
+        gradient: Gradient,
+    },
+    Radial {
+        matrix: [f32; 6],
+        gradient: Gradient,
+    },
+    Focal {
+        matrix: [f32; 6],
+        gradient: Gradient,
+    },
+    Bitmap {
+        matrix: [f32; 6],
+        bitmap: Option<u16>,
+        repeat: bool,
+        smooth: bool,
+    },
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -171,12 +185,24 @@ fn fill(n: Node) -> Result<Fill> {
     Ok(match t {
         0x00 => Fill::Solid(n.bytes(0x10, 4)?.try_into().unwrap()),
         0x10 | 0x12 | 0x13 => {
-            let g = gradient(n.ptr(0x40)?.ok_or(Error::Corrupt("gradient fill without record"))?)?;
+            let g = gradient(
+                n.ptr(0x40)?
+                    .ok_or(Error::Corrupt("gradient fill without record"))?,
+            )?;
             let m = matrix(&n, 0x10)?;
             match t {
-                0x10 => Fill::Linear { matrix: m, gradient: g },
-                0x12 => Fill::Radial { matrix: m, gradient: g },
-                _ => Fill::Focal { matrix: m, gradient: g },
+                0x10 => Fill::Linear {
+                    matrix: m,
+                    gradient: g,
+                },
+                0x12 => Fill::Radial {
+                    matrix: m,
+                    gradient: g,
+                },
+                _ => Fill::Focal {
+                    matrix: m,
+                    gradient: g,
+                },
             }
         }
         0x40..=0x43 => Fill::Bitmap {
@@ -221,13 +247,27 @@ fn layer(n: Node) -> Result<Layer> {
     }
     let fills = list(n.ptr(0x20)?, 0x48, fill)?;
     let lines = list(n.ptr(0x28)?, 0x58, |l| {
-        Ok(Line { fill: fill(l)?, multiplier: l.f32(0x48)?, width: l.f32(0x4c)?, scale_mode: l.u8(0x57)? & 3 })
+        Ok(Line {
+            fill: fill(l)?,
+            multiplier: l.f32(0x48)?,
+            width: l.f32(0x4c)?,
+            scale_mode: l.u8(0x57)? & 3,
+        })
     })?;
     let fill_bounds = match n.ptr(0x30)? {
-        Some(b) => (0..fills.len()).map(|i| f32x4(&b, 0x10 * i)).collect::<Result<_>>()?,
+        Some(b) => (0..fills.len())
+            .map(|i| f32x4(&b, 0x10 * i))
+            .collect::<Result<_>>()?,
         None => Vec::new(),
     };
-    Ok(Layer { bounds: f32x4(&n, 0)?, points, fills, lines, fill_bounds, no_strokes: n.u8(0x38)? != 0 })
+    Ok(Layer {
+        bounds: f32x4(&n, 0)?,
+        points,
+        fills,
+        lines,
+        fill_bounds,
+        no_strokes: n.u8(0x38)? != 0,
+    })
 }
 
 /// A shape body: +0 bounds via the caller, +0x08 i16 entry count, +0x18 entries.
@@ -244,7 +284,9 @@ pub fn shape_body(bounds: [f32; 4], body: Node) -> Result<Shape> {
 
 impl IggyFile {
     pub fn shape(&self, id: usize) -> Result<Option<Shape>> {
-        let Some(rec) = self.character(id)? else { return Ok(None) };
+        let Some(rec) = self.character(id)? else {
+            return Ok(None);
+        };
         if rec.u8(0)? != kind::SHAPE {
             return Ok(None);
         }
@@ -252,7 +294,9 @@ impl IggyFile {
     }
 
     pub fn bitmap(&self, id: usize) -> Result<Option<Bitmap>> {
-        let Some(rec) = self.character(id)? else { return Ok(None) };
+        let Some(rec) = self.character(id)? else {
+            return Ok(None);
+        };
         if rec.u8(0)? != kind::BITMAP {
             return Ok(None);
         }
@@ -266,7 +310,9 @@ impl IggyFile {
 
     /// Bounds stored in a displayable record (shapes and edit text +0x20).
     pub fn character_bounds(&self, id: usize) -> Result<Option<[f32; 4]>> {
-        let Some(rec) = self.character(id)? else { return Ok(None) };
+        let Some(rec) = self.character(id)? else {
+            return Ok(None);
+        };
         Ok(match rec.u8(0)? {
             kind::SHAPE | kind::EDIT_TEXT => Some(f32x4(&rec, 0x20)?),
             kind::BITMAP => Some([0.0, 0.0, rec.u16(0x20)? as f32, rec.u16(0x22)? as f32]),
@@ -276,7 +322,9 @@ impl IggyFile {
 
     /// The `.raw.iggytex` index (the loaded type-8 section).
     pub fn textures(&self) -> Result<Vec<TextureEntry>> {
-        let Some(section) = self.section_of_kind(8) else { return Ok(Vec::new()) };
+        let Some(section) = self.section_of_kind(8) else {
+            return Ok(Vec::new());
+        };
         let count = section.u16(0)? as usize;
         (0..count)
             .map(|i| {

@@ -135,8 +135,12 @@ pub(super) fn install(app: &mut App) {
     if let Some(render) = app.get_sub_app_mut(RenderApp) {
         render
             .init_resource::<LocalGpu>()
-            .add_systems(bevy::render::ExtractSchedule,
-                crate::rendering::bevy_backend::extract_level_resource::<crate::shadow_sampling::LocalSamplingBuffer>)
+            .add_systems(
+                bevy::render::ExtractSchedule,
+                crate::rendering::bevy_backend::extract_level_resource::<
+                    crate::shadow_sampling::LocalSamplingBuffer,
+                >,
+            )
             .add_systems(Render, prepare.in_set(RenderSystems::PrepareResources))
             .add_systems(
                 Core3d,
@@ -208,12 +212,18 @@ fn prepare(
     mut gpu: ResMut<LocalGpu>,
     images: Res<RenderAssets<GpuImage>>,
 ) {
-    if gpu.source_images.is_some_and(|(atlas, cache)| images.get(atlas).is_none() || images.get(cache).is_none()) { gpu.release_sources(); }
+    if gpu
+        .source_images
+        .is_some_and(|(atlas, cache)| images.get(atlas).is_none() || images.get(cache).is_none())
+    {
+        gpu.release_sources();
+    }
     let Some(frame) = &frame.0 else {
         return;
     };
     if gpu.programs.last_revision == Some(frame.revision)
-        && gpu.source_images == Some((frame.atlas.id(), frame.cache.id())) {
+        && gpu.source_images == Some((frame.atlas.id(), frame.cache.id()))
+    {
         return;
     }
     upload_shadow_uniform_ring(&frame.layers, &device, &queue, &mut gpu.programs);
@@ -242,7 +252,10 @@ fn draw(
     let _span = profile.as_deref().map(|p| p.measure(28));
     // Removed host assets cannot remain resident through the last successful
     // submission while the replacement waits for its real casters/programs.
-    if gpu.source_images.is_some_and(|(atlas, cache)| images.get(atlas).is_none() || images.get(cache).is_none()) {
+    if gpu
+        .source_images
+        .is_some_and(|(atlas, cache)| images.get(atlas).is_none() || images.get(cache).is_none())
+    {
         gpu.release_sources();
     }
     let sampling = sampling
@@ -255,7 +268,8 @@ fn draw(
         return;
     };
     if gpu.programs.last_revision == Some(frame.revision)
-        && gpu.source_images == Some((frame.atlas.id(), frame.cache.id())) {
+        && gpu.source_images == Some((frame.atlas.id(), frame.cache.id()))
+    {
         return;
     }
     // Every exit before this frame's receiver write publishes no lights.
@@ -286,17 +300,16 @@ fn draw(
         a.texture.id() != atlas.texture.id() || c.texture.id() != cache.texture.id()
     });
     if replace {
-        let result =
-            ShadowDepthArray::from_owned_texture(atlas.texture.clone(), "local atlas")
-                .and_then(|a| {
-                    Ok((
-                        a,
-                        ShadowDepthArray::from_owned_texture(
-                            cache.texture.clone(),
-                            "local static cache",
-                        )?,
-                    ))
-                });
+        let result = ShadowDepthArray::from_owned_texture(atlas.texture.clone(), "local atlas")
+            .and_then(|a| {
+                Ok((
+                    a,
+                    ShadowDepthArray::from_owned_texture(
+                        cache.texture.clone(),
+                        "local static cache",
+                    )?,
+                ))
+            });
         match result {
             Ok(arrays) => {
                 gpu.arrays = Some(arrays);
@@ -530,9 +543,7 @@ fn draw(
             .flat_map(|v| v.to_le_bytes())
             .collect::<Vec<_>>();
         if buffer.buffer.size() < bytes.len() as u64 {
-            return Err(
-                "local receiver GPU buffer is smaller than the published schema".into(),
-            );
+            return Err("local receiver GPU buffer is smaller than the published schema".into());
         }
         queue.write_buffer(&buffer.buffer, 0, &bytes);
         neutral.1 = None;
@@ -557,7 +568,10 @@ fn draw(
 }
 
 /// Writes the receiver's empty state (word 0 = 0) when dropped while armed.
-struct NeutralReceiver<'a>(&'a RenderQueue, Option<&'a bevy::render::render_resource::Buffer>);
+struct NeutralReceiver<'a>(
+    &'a RenderQueue,
+    Option<&'a bevy::render::render_resource::Buffer>,
+);
 
 impl Drop for NeutralReceiver<'_> {
     fn drop(&mut self) {
@@ -596,4 +610,3 @@ fn draw_region(
         &sequence,
     )
 }
-

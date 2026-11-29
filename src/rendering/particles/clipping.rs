@@ -42,7 +42,11 @@ impl ParticleClipPlanes {
                 ParticleWaterSurface::Ocean(height) => (height, settings.ocean_plane_offset),
             };
             let normal = [0_f32, 0., 1.].map(|value| {
-                if settings.invert_ocean_plane { negative(value) } else { value }
+                if settings.invert_ocean_plane {
+                    negative(value)
+                } else {
+                    value
+                }
             });
             let xy = add(multiply(normal[1], 0.), multiply(normal[0], 0.));
             planes.world.push([
@@ -75,7 +79,9 @@ impl ParticleClipPlanes {
                 ),
                 multiply(point[2], local_normal[2]),
             ));
-            planes.local.push([local_normal[0], local_normal[1], local_normal[2], distance]);
+            planes
+                .local
+                .push([local_normal[0], local_normal[1], local_normal[2], distance]);
             planes.rendering = Some([
                 normal[0],
                 normal[1],
@@ -91,41 +97,78 @@ impl ParticleClipPlanes {
         for plane in &settings.planes {
             let [x, y, z] = plane.normal;
             // The squared length is clamped to FLT_MIN (DAT_141ae3c60).
-            let squared = add(add(multiply(y, y), multiply(x, x)), multiply(z, z))
-                .max(f32::MIN_POSITIVE);
+            let squared =
+                add(add(multiply(y, y), multiply(x, x)), multiply(z, z)).max(f32::MIN_POSITIVE);
             let inverse = divide(1., squared.sqrt());
-            let (x, y, z) = (multiply(x, inverse), multiply(y, inverse), multiply(z, inverse));
+            let (x, y, z) = (
+                multiply(x, inverse),
+                multiply(y, inverse),
+                multiply(z, inverse),
+            );
             let d = plane.distance;
             // -(((n.y*d + p.y)*n.y + (n.x*d + p.x)*n.x) + (n.z*d + p.z)*n.z)
-            let through = |n: [f32; 3]| negative(add(
-                add(
-                    multiply(add(multiply(n[1], d), p[1]), n[1]),
-                    multiply(add(multiply(n[0], d), p[0]), n[0]),
-                ),
-                multiply(add(multiply(n[2], d), p[2]), n[2]),
-            ));
+            let through = |n: [f32; 3]| {
+                negative(add(
+                    add(
+                        multiply(add(multiply(n[1], d), p[1]), n[1]),
+                        multiply(add(multiply(n[0], d), p[0]), n[0]),
+                    ),
+                    multiply(add(multiply(n[2], d), p[2]), n[2]),
+                ))
+            };
             if plane.worldspace {
                 planes.world.push([x, y, z, through([x, y, z])]);
                 let n = [
-                    add(add(multiply(y, m[0][1]), multiply(x, m[0][0])), multiply(z, m[0][2])),
-                    add(add(multiply(x, m[1][0]), multiply(y, m[1][1])), multiply(z, m[1][2])),
-                    add(add(multiply(x, m[2][0]), multiply(y, m[2][1])), multiply(z, m[2][2])),
+                    add(
+                        add(multiply(y, m[0][1]), multiply(x, m[0][0])),
+                        multiply(z, m[0][2]),
+                    ),
+                    add(
+                        add(multiply(x, m[1][0]), multiply(y, m[1][1])),
+                        multiply(z, m[1][2]),
+                    ),
+                    add(
+                        add(multiply(x, m[2][0]), multiply(y, m[2][1])),
+                        multiply(z, m[2][2]),
+                    ),
                 ];
-                planes.local.push([n[0], n[1], n[2], negative(add(
-                    add(multiply(multiply(n[1], n[1]), d), multiply(multiply(n[0], n[0]), d)),
-                    multiply(multiply(n[2], n[2]), d),
-                ))]);
+                planes.local.push([
+                    n[0],
+                    n[1],
+                    n[2],
+                    negative(add(
+                        add(
+                            multiply(multiply(n[1], n[1]), d),
+                            multiply(multiply(n[0], n[0]), d),
+                        ),
+                        multiply(multiply(n[2], n[2]), d),
+                    )),
+                ]);
             } else {
                 let n = [
-                    add(add(multiply(y, m[1][0]), multiply(x, m[0][0])), multiply(z, m[2][0])),
-                    add(add(multiply(y, m[1][1]), multiply(x, m[0][1])), multiply(z, m[2][1])),
-                    add(add(multiply(y, m[1][2]), multiply(x, m[0][2])), multiply(z, m[2][2])),
+                    add(
+                        add(multiply(y, m[1][0]), multiply(x, m[0][0])),
+                        multiply(z, m[2][0]),
+                    ),
+                    add(
+                        add(multiply(y, m[1][1]), multiply(x, m[0][1])),
+                        multiply(z, m[2][1]),
+                    ),
+                    add(
+                        add(multiply(y, m[1][2]), multiply(x, m[0][2])),
+                        multiply(z, m[2][2]),
+                    ),
                 ];
                 planes.world.push([n[0], n[1], n[2], through(n)]);
-                planes.local.push([x, y, z, negative(add(
-                    add(multiply(multiply(y, d), y), multiply(multiply(x, d), x)),
-                    multiply(multiply(z, d), z),
-                ))]);
+                planes.local.push([
+                    x,
+                    y,
+                    z,
+                    negative(add(
+                        add(multiply(multiply(y, d), y), multiply(multiply(x, d), x)),
+                        multiply(multiply(z, d), z),
+                    )),
+                ]);
             }
         }
         // Without a water plane, fx/ClipPlane takes the first world plane's
@@ -133,10 +176,15 @@ impl ParticleClipPlanes {
         // plane's own distance is not used.
         if planes.rendering.is_none() && !settings.planes.is_empty() {
             let [x, y, z, _] = planes.world[0];
-            planes.rendering = Some([x, y, z, negative(add(
-                add(add(multiply(x, p[0]), multiply(p[1], y)), multiply(p[2], z)),
-                settings.rendering_offset,
-            ))]);
+            planes.rendering = Some([
+                x,
+                y,
+                z,
+                negative(add(
+                    add(add(multiply(x, p[0]), multiply(p[1], y)), multiply(p[2], z)),
+                    settings.rendering_offset,
+                )),
+            ]);
         }
         (!planes.world.is_empty()).then_some(planes)
     }

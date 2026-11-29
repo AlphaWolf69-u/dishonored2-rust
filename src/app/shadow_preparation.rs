@@ -1,17 +1,16 @@
 //! Shadow preparation.
+use super::view_geometry::{source_mesh_from_uvs, MeshUvs, PACKED_UV_0};
 use super::{
     archive, bmd6, edge_skeleton, entities, game_clock, game_clock_runtime, game_settings,
-    game_to_view, local_shadow_updates, material, placed_direction, placed_vertex,
-    render_program, render_shadow, render_state, retain_vegetation_channels,
-    screen_shadow_pass, shader_cache, shadow_pass,
-    shadow_pipeline, shadow_sampling, shadow_updates, surface_gpu, world_mesh, Arc,
-    ExtendedMaterial, HashMap, MaterialExtension, MaterialHandle, ShadowImageAccess,
-    RenderAssetUsages, SceneData, SceneRenderQueue, ShaderBuffer, DH2_BITANGENT,
+    game_to_view, local_shadow_updates, material, placed_direction, placed_vertex, render_program,
+    render_shadow, render_state, retain_vegetation_channels, screen_shadow_pass, shader_cache,
+    shadow_pass, shadow_pipeline, shadow_sampling, shadow_updates, surface_gpu, world_mesh, Arc,
+    ExtendedMaterial, HashMap, MaterialExtension, MaterialHandle, RenderAssetUsages, SceneData,
+    SceneRenderQueue, ShaderBuffer, ShadowImageAccess, DH2_BITANGENT,
 };
-use bevy::prelude::*;
 use crate::rendering::bevy_backend::asset_preparation::AssetWrite;
 use bevy::asset::AssetId;
-use super::view_geometry::{source_mesh_from_uvs, MeshUvs, PACKED_UV_0};
+use bevy::prelude::*;
 
 /// Resolved once beside the real material/mesh association; the native CPU
 /// shadow owner consumes this rather than reparsing declarations every frame.
@@ -84,7 +83,6 @@ impl ShadowMaterialParameters {
         }
     }
 
-
     pub(super) fn vector(
         &self,
         name: &[u8],
@@ -129,20 +127,17 @@ impl ShadowMaterialParameters {
             branch_amplitude: self.vector(b"vegetanim/branchamplitude", fallback)?,
         })
     }
-
 }
 
 #[derive(Resource, Default)]
-pub(super) struct ShadowMaterials(
-    pub(super)  bevy::platform::collections::HashMap<
-        MaterialHandle,
-        Result<ShadowMaterialInputs, String>,
-    >,
-);
+pub(super) struct ShadowMaterials {
+    pub(super) map:
+        bevy::platform::collections::HashMap<MaterialHandle, Result<ShadowMaterialInputs, String>>,
+}
 
 impl ShadowMaterials {
     pub(super) fn skin_influences(&self, material: &MaterialHandle) -> u8 {
-        self.0
+        self.map
             .get(material)
             .and_then(|inputs| inputs.as_ref().ok())
             .and_then(|inputs| inputs.rigid_base_source.as_ref().ok())
@@ -150,7 +145,7 @@ impl ShadowMaterials {
             .map_or(0, |program| program.skin_influences)
     }
     pub(super) fn uses_vegetation(&self, material: &MaterialHandle) -> bool {
-        let Some(Ok(inputs)) = self.0.get(material) else {
+        let Some(Ok(inputs)) = self.map.get(material) else {
             return false;
         };
         let Ok(Some(source)) = &inputs.rigid_base_source else {
@@ -228,7 +223,10 @@ impl WorldShadowSourceLayout {
 }
 
 impl WorldShadowMeshSources {
-    pub(super) fn prepare(world: &world_mesh::WorldMesh, meshes: &mut (impl AssetWrite<Mesh> + ?Sized)) -> Self {
+    pub(super) fn prepare(
+        world: &world_mesh::WorldMesh,
+        meshes: &mut (impl AssetWrite<Mesh> + ?Sized),
+    ) -> Self {
         let mut shared = HashMap::<(usize, bool), (Handle<Mesh>, Result<usize, String>)>::new();
         let mut objects = Vec::with_capacity(world.objects.len());
         let trace_uv = std::env::var_os("DH2_DEBUG_LOAD_TIMING").is_some_and(|v| v == "1");
@@ -255,18 +253,28 @@ impl WorldShadowMeshSources {
                     {
                         position_count += positions.len();
                         position_mismatches += source.positions().len().abs_diff(positions.len())
-                            + source.positions().iter().zip(positions).filter(|(source, actual)| {
-                                let [x, y, z] = source.map(f32::to_bits);
-                                actual.map(f32::to_bits) != [x, z, y ^ (1 << 31)]
-                            }).count();
+                            + source
+                                .positions()
+                                .iter()
+                                .zip(positions)
+                                .filter(|(source, actual)| {
+                                    let [x, y, z] = source.map(f32::to_bits);
+                                    actual.map(f32::to_bits) != [x, z, y ^ (1 << 31)]
+                                })
+                                .count();
                     }
                     if let Some(bevy::mesh::VertexAttributeValues::Float16x2(uvs)) =
                         forward.attribute(PACKED_UV_0)
                     {
                         uv_pairs += uvs.len();
                         uv_mismatches += source.uvs().len().abs_diff(uvs.len())
-                            + source.uvs().iter().zip(uvs)
-                                .filter(|(a, b)| a.map(half::f16::to_bits) != b.map(half::f16::to_bits))
+                            + source
+                                .uvs()
+                                .iter()
+                                .zip(uvs)
+                                .filter(|(a, b)| {
+                                    a.map(half::f16::to_bits) != b.map(half::f16::to_bits)
+                                })
                                 .count();
                     }
                 }
@@ -392,19 +400,13 @@ impl VegetationMeshInputs {
             .and_then(|mut mesh| retain_vegetation_channels(&mut mesh, positions, packed))
             .map(|()| positions.len());
         if let Err(error) = &result {
-            eprintln!(
-                "Vegetation Mesh {:?} unavailable: {error}",
-                handle.id()
-            );
+            eprintln!("Vegetation Mesh {:?} unavailable: {error}", handle.id());
         }
         self.0.insert(handle.id(), result);
     }
 }
 
-pub(super) fn retain_model_shadow_position(
-    mesh: &mut Mesh,
-    positions: &[[f32; 3]],
-) {
+pub(super) fn retain_model_shadow_position(mesh: &mut Mesh, positions: &[[f32; 3]]) {
     if !mesh.contains_attribute(shadow_pass::VEGETATION_POSITION) {
         mesh.insert_attribute(shadow_pass::VEGETATION_POSITION, positions.to_vec());
     }
@@ -448,8 +450,7 @@ pub(super) fn rest_skinning(
         scale: [1.0; 3],
     };
     let current = edge_skeleton::pose_matrices(&skeleton.rest, &skeleton.hierarchy, &root)?;
-    let matrices =
-        edge_skeleton::skin_palette(&current, &skeleton.inverse_bind[..current.len()])?;
+    let matrices = edge_skeleton::skin_palette(&current, &skeleton.inverse_bind[..current.len()])?;
     if matrices.is_empty()
         || matrices
             .iter()
@@ -569,24 +570,46 @@ pub(super) fn skin_surface(
 pub(super) struct SkinnedStreams(Vec<[f32; 3]>, Vec<[f32; 3]>, Vec<[f32; 4]>, Vec<[f32; 3]>);
 
 impl SkinnedStreams {
-    fn attributes()->[bevy::mesh::MeshVertexAttribute;4]{
-        [Mesh::ATTRIBUTE_POSITION,Mesh::ATTRIBUTE_NORMAL,Mesh::ATTRIBUTE_TANGENT,DH2_BITANGENT]
+    fn attributes() -> [bevy::mesh::MeshVertexAttribute; 4] {
+        [
+            Mesh::ATTRIBUTE_POSITION,
+            Mesh::ATTRIBUTE_NORMAL,
+            Mesh::ATTRIBUTE_TANGENT,
+            DH2_BITANGENT,
+        ]
     }
     ///bevy_backend: the forthcoming interface of this real CPU-skin owner.
     ///Preserve every other actual vertex attribute; densely pack the same
     ///sorted attribute IDs through Bevy's canonical layout builder/interner.
     ///No Mesh asset, vertex payload, upload or pose is created or changed.
-    pub(super) fn output_layout(current:&bevy::mesh::MeshVertexBufferLayout,
-        layouts:&mut bevy::mesh::MeshVertexBufferLayouts)->bevy::mesh::MeshVertexBufferLayoutRef{
-        let mut attributes:std::collections::BTreeMap<_,_>=current.attribute_ids().iter().copied()
-            .zip(current.layout().attributes.iter().map(|attribute|attribute.format)).collect();
-        for attribute in Self::attributes(){attributes.insert(attribute.id,attribute.format);}
-        let ids=attributes.keys().copied().collect();
-        let layout=bevy::mesh::VertexBufferLayout::from_vertex_formats(current.layout().step_mode,attributes.into_values());
-        layouts.insert(bevy::mesh::MeshVertexBufferLayout::new(ids,layout))
+    pub(super) fn output_layout(
+        current: &bevy::mesh::MeshVertexBufferLayout,
+        layouts: &mut bevy::mesh::MeshVertexBufferLayouts,
+    ) -> bevy::mesh::MeshVertexBufferLayoutRef {
+        let mut attributes: std::collections::BTreeMap<_, _> = current
+            .attribute_ids()
+            .iter()
+            .copied()
+            .zip(
+                current
+                    .layout()
+                    .attributes
+                    .iter()
+                    .map(|attribute| attribute.format),
+            )
+            .collect();
+        for attribute in Self::attributes() {
+            attributes.insert(attribute.id, attribute.format);
+        }
+        let ids = attributes.keys().copied().collect();
+        let layout = bevy::mesh::VertexBufferLayout::from_vertex_formats(
+            current.layout().step_mode,
+            attributes.into_values(),
+        );
+        layouts.insert(bevy::mesh::MeshVertexBufferLayout::new(ids, layout))
     }
     pub(super) fn insert(self, mesh: &mut Mesh) {
-        let [position,normal,tangent,bitangent]=Self::attributes();
+        let [position, normal, tangent, bitangent] = Self::attributes();
         mesh.insert_attribute(position, self.0);
         mesh.insert_attribute(normal, self.1);
         mesh.insert_attribute(tangent, self.2);
@@ -610,8 +633,12 @@ pub(super) fn skin_streams(
     }
     type Streams = (Vec<[f32; 3]>, Vec<[f32; 3]>, Vec<[f32; 4]>, Vec<[f32; 3]>);
     let skin = |range: std::ops::Range<usize>| -> Result<Streams, String> {
-        let mut streams: Streams = (Vec::with_capacity(range.len()), Vec::with_capacity(range.len()),
-            Vec::with_capacity(range.len()), Vec::with_capacity(range.len()));
+        let mut streams: Streams = (
+            Vec::with_capacity(range.len()),
+            Vec::with_capacity(range.len()),
+            Vec::with_capacity(range.len()),
+            Vec::with_capacity(range.len()),
+        );
         for i in range {
             let matrix = edge_skeleton::vertex_skin_matrix(
                 palette,
@@ -648,13 +675,21 @@ pub(super) fn skin_streams(
         skin(0..count)?
     } else {
         let skin = &skin;
-        let parts = bevy::tasks::ComputeTaskPool::get().scope_with_executor(crate::platform::worker_topology::scope_ticks_pool(), None, |scope| {
-            for start in (0..count).step_by(CHUNK) {
-                scope.spawn(async move { skin(start..(start + CHUNK).min(count)) });
-            }
-        });
-        let mut streams: Streams = (Vec::with_capacity(count), Vec::with_capacity(count),
-            Vec::with_capacity(count), Vec::with_capacity(count));
+        let parts = bevy::tasks::ComputeTaskPool::get().scope_with_executor(
+            crate::platform::worker_topology::scope_ticks_pool(),
+            None,
+            |scope| {
+                for start in (0..count).step_by(CHUNK) {
+                    scope.spawn(async move { skin(start..(start + CHUNK).min(count)) });
+                }
+            },
+        );
+        let mut streams: Streams = (
+            Vec::with_capacity(count),
+            Vec::with_capacity(count),
+            Vec::with_capacity(count),
+            Vec::with_capacity(count),
+        );
         for part in parts {
             let part = part?;
             streams.0.extend(part.0);
@@ -736,7 +771,8 @@ impl ParallelShadowOwner {
     }
 
     fn with_target(
-        scene: &SceneData, images: &mut (impl AssetWrite<Image> + ?Sized),
+        scene: &SceneData,
+        images: &mut (impl AssetWrite<Image> + ?Sized),
         retained_target: Option<Handle<Image>>,
     ) -> Result<Self, String> {
         let dimensions = scene
@@ -764,9 +800,7 @@ impl ParallelShadowOwner {
             environment
                 .sun_theta_degrees
                 .ok_or("sun theta is unresolved")?,
-            environment
-                .sun_phi_degrees
-                .ok_or("sun phi is unresolved")?,
+            environment.sun_phi_degrees.ok_or("sun phi is unresolved")?,
         );
         let ray = toward_sun.map(|value| f32::from_bits(value.to_bits() ^ 0x8000_0000));
         let near = render_shadow::directional_shadow_near(environment.parallel_light_extend)?;
@@ -978,9 +1012,7 @@ impl<'a> WorldShadowAdmission<'a> {
                         || source.lod != object.lod
                         || source.flipped != object.flipped
                     {
-                        return Err(format!(
-                            "BWM object {object_id} source association changed"
-                        ));
+                        return Err(format!("BWM object {object_id} source association changed"));
                     }
                     if let Some(flags) = &source.gather_flags48 {
                         flags48.push(flags.clone().map_err(|error| {
@@ -995,26 +1027,24 @@ impl<'a> WorldShadowAdmission<'a> {
                             continue;
                         }
                         return Err(source.material_error.clone().unwrap_or_else(|| {
-                            format!(
-                                "BWM object {object_id} has no resolved material +0x18 owner"
-                            )
+                            format!("BWM object {object_id} has no resolved material +0x18 owner")
                         }));
                     };
                     let inputs = materials
-                        .0
+                        .map
                         .get(material)
                         .ok_or_else(|| {
-                            format!(
-                                "BWM object {object_id} material has no native input record"
-                            )
+                            format!("BWM object {object_id} material has no native input record")
                         })?
                         .as_ref()
                         .map_err(|error| {
                             format!("BWM object {object_id} material input: {error}")
                         })?;
-                    flags48.push(inputs.world_gather_flags48().map_err(|error| {
-                        format!("BWM object {object_id} +0x48 flags: {error}")
-                    })?);
+                    flags48.push(
+                        inputs.world_gather_flags48().map_err(|error| {
+                            format!("BWM object {object_id} +0x48 flags: {error}")
+                        })?,
+                    );
                 }
 
                 if exclude_lod {
@@ -1048,7 +1078,10 @@ pub(super) fn prepare_world_shadow_masks_with_settings(
     clock_error: Option<&str>,
 ) -> Result<Vec<WorldShadowMaskPlan>, String> {
     let admission = WorldShadowAdmission::new(world, sources, materials);
-    let selections: Vec<_> = masks.iter().map(|mask| WorldShadowSelection::Mask(mask)).collect();
+    let selections: Vec<_> = masks
+        .iter()
+        .map(|mask| WorldShadowSelection::Mask(mask))
+        .collect();
     prepare_world_shadow_masks_with_admission(
         owner,
         &admission,
@@ -1105,7 +1138,7 @@ pub(super) fn prepare_world_shadow_masks_with_admission(
             WorldShadowSelection::Mask(mask) => world.gather_shadow_packets(mask, flags48),
             WorldShadowSelection::Ids(ids) => world.gather_shadow_packets_for_ids(ids, flags48),
         }
-            .map_err(|error| format!("whole-view mask {mask_index}: {error}"))?;
+        .map_err(|error| format!("whole-view mask {mask_index}: {error}"))?;
         gathered.sort_for_shadow_draw(owner.sort_shadows_ccw);
         for &id in &gathered.instance_ids {
             if id > 0x00ff_ffff || id as usize >= world.matrices.len() {
@@ -1184,7 +1217,7 @@ pub(super) fn prepare_world_shadow_masks_with_admission(
                 })
             })?;
             let inputs = materials
-                .0
+                .map
                 .get(material)
                 .ok_or_else(|| {
                     format!(
@@ -1203,10 +1236,7 @@ pub(super) fn prepare_world_shadow_masks_with_admission(
                 .world_source
                 .as_ref()
                 .map_err(|error| {
-                    format!(
-                        "world bank-2 source for object {}: {error}",
-                        packet.object
-                    )
+                    format!("world bank-2 source for object {}: {error}", packet.object)
                 })?
                 .as_ref()
                 .ok_or_else(|| {
@@ -1216,9 +1246,10 @@ pub(super) fn prepare_world_shadow_masks_with_admission(
                     )
                 })?;
             let class = world_source.class;
-            let raw_vertex_count = *source.raw_vertex_count.as_ref().map_err(|error| {
-                format!("world source Mesh object {}: {error}", packet.object)
-            })?;
+            let raw_vertex_count = *source
+                .raw_vertex_count
+                .as_ref()
+                .map_err(|error| format!("world source Mesh object {}: {error}", packet.object))?;
             if raw_vertex_count == 0 {
                 return Err(format!(
                     "world caster object {} has no source vertices",
@@ -1228,10 +1259,7 @@ pub(super) fn prepare_world_shadow_masks_with_admission(
             let layout = match source.layout {
                 Some(layout) => layout,
                 None => WorldShadowSourceLayout::of(meshes.get(&source.mesh).ok_or_else(|| {
-                    format!(
-                        "world source Mesh object {} is unavailable",
-                        packet.object
-                    )
+                    format!("world source Mesh object {} is unavailable", packet.object)
                 })?),
             };
             if layout.vertices != raw_vertex_count || !layout.indexed || !layout.source_position {
@@ -1268,10 +1296,7 @@ pub(super) fn prepare_world_shadow_masks_with_admission(
                         .world_parameters
                         .as_ref()
                         .map_err(|error| {
-                            format!(
-                                "world parameters for object {}: {error}",
-                                packet.object
-                            )
+                            format!("world parameters for object {}: {error}", packet.object)
                         })?
                         .as_ref()
                         .ok_or_else(|| {
@@ -1282,10 +1307,7 @@ pub(super) fn prepare_world_shadow_masks_with_admission(
                         })?;
                     let uv_scale_bias =
                         params.vector(b"layer0_scalebias", None).map_err(|error| {
-                            format!(
-                                "Layer0 UV parameters for object {}: {error}",
-                                packet.object
-                            )
+                            format!("Layer0 UV parameters for object {}: {error}", packet.object)
                         })?;
                     if uv_scale_bias.iter().any(|value| !value.is_finite()) {
                         return Err(format!(
@@ -1297,9 +1319,12 @@ pub(super) fn prepare_world_shadow_masks_with_admission(
                         // The installed VistaAlpha fingerprint uses raw TEXCOORD0.
                         0
                     } else {
-                        inputs.world_uv_set.ok_or_else(|| format!(
-                            "world alpha material object {} has no resolved Layer0 UV selector", packet.object
-                        ))?
+                        inputs.world_uv_set.ok_or_else(|| {
+                            format!(
+                                "world alpha material object {} has no resolved Layer0 UV selector",
+                                packet.object
+                            )
+                        })?
                     };
                     if uv_set > 1 {
                         return Err(format!(
@@ -1373,9 +1398,7 @@ pub(super) fn prepare_world_shadow_masks_with_admission(
                                 clock_error.unwrap_or("gameplay-view clock is absent")
                             ))?;
                             if time.iter().any(|value| !value.is_finite()) {
-                                return Err(
-                                    "world vegetation `$localTime` is non-finite".into()
-                                );
+                                return Err("world vegetation `$localTime` is non-finite".into());
                             }
                             let wind = params.vegetation(None).map_err(|error| {
                                 format!(
@@ -1499,7 +1522,6 @@ pub(super) struct WorldShadowUpload {
     ids: Option<(Handle<ShaderBuffer>, usize)>,
     winds: Option<(Handle<ShaderBuffer>, usize)>,
 }
-
 
 fn upload_shadow_values<T: Default + Clone>(
     mut values: Vec<T>,
@@ -1703,15 +1725,9 @@ pub(super) fn publish_initial_whole_view_depth(
         let materials = materials
             .as_deref()
             .ok_or("shadow material inputs are unavailable")?;
-        let meshes = meshes
-            .as_deref()
-            .ok_or("Mesh assets are unavailable")?;
-        let images = images
-            .as_deref()
-            .ok_or("Image assets are unavailable")?;
-        let queue = queue
-            .as_deref()
-            .ok_or("render queue is unavailable")?;
+        let meshes = meshes.as_deref().ok_or("Mesh assets are unavailable")?;
+        let images = images.as_deref().ok_or("Image assets are unavailable")?;
+        let queue = queue.as_deref().ok_or("render queue is unavailable")?;
         let shader_buffers = shader_buffers
             .as_deref_mut()
             .ok_or("ShaderBuffer asset table is unavailable")?;
@@ -1917,7 +1933,9 @@ pub(super) fn initialize_parallel_shadow_owner(
     mut frame: ResMut<shadow_pass::ShadowSceneFrame>,
     existing: Option<Res<ParallelShadowOwner>>,
 ) {
-    if existing.is_some() { return; }
+    if existing.is_some() {
+        return;
+    }
     match ParallelShadowOwner::from_scene(&scene, &mut images) {
         Ok(owner) => {
             println!(
@@ -1979,9 +1997,7 @@ pub(super) fn sync_shadow_target<E: MaterialExtension + ShadowImageAccess>(
         return;
     };
     let target = match &frame.state {
-        shadow_pass::ShadowSceneState::Ready { target_image, .. } => {
-            Some(target_image.clone())
-        }
+        shadow_pass::ShadowSceneState::Ready { target_image, .. } => Some(target_image.clone()),
         _ => Some(sampling.unavailable_depth.clone()),
     };
     let cloud = screen.as_ref().map(|s| s.cloud.clone());

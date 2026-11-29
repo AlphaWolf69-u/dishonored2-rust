@@ -3,12 +3,14 @@
 //! engine's bound action events (the IN_GAME binding set), answers its world
 //! queries from the level collision, updates it on simulated game-clock
 //! frames and places the Bevy camera at its view.
-use hashbrown::{HashMap, HashSet};
-use super::{game_to_view, view_to_game, BenchmarkSeconds, CursorGrabMode, CursorOptions, NavigationWorld, Projection};
+use super::{
+    game_to_view, view_to_game, BenchmarkSeconds, CursorGrabMode, CursorOptions, NavigationWorld,
+    Projection,
+};
 use crate::archive::Catalog;
 use crate::assets::animation_rig::{anim_basic, Clips, Rig};
-use crate::gameplay::game_clock_runtime::{ClockRuntime, GamePaused};
 use crate::gameplay::collision_filter::QueryFilter;
+use crate::gameplay::game_clock_runtime::{ClockRuntime, GamePaused};
 use crate::gameplay::navigation::CollisionWorld;
 use crate::gameplay::options::DifficultyManager;
 use crate::gameplay::pause_state::Character;
@@ -26,6 +28,7 @@ use bevy::input::keyboard::KeyboardInput;
 use bevy::input::mouse::{AccumulatedMouseMotion, MouseButtonInput};
 use bevy::input::ButtonState;
 use bevy::prelude::*;
+use hashbrown::{HashMap, HashSet};
 
 fn to_view(v: Vec3) -> Vec3 {
     game_to_view(v.to_array())
@@ -42,12 +45,16 @@ pub(in crate::app) mod collision;
 pub(super) struct GameCollision<'a>(pub &'a CollisionWorld);
 
 impl PlayerWorld for GameCollision<'_> {
-    fn physics_material(&self, hit: &WorldHit)
-        -> Option<&crate::assets::entities::physics_material::PhysicsMaterial> {
+    fn physics_material(
+        &self,
+        hit: &WorldHit,
+    ) -> Option<&crate::assets::entities::physics_material::PhysicsMaterial> {
         self.0.physics_material(hit.key)
     }
     fn material(&self, hit: &WorldHit) -> Option<&str> {
-        self.0.physics_material(hit.key).map(|material| material.name.as_str())
+        self.0
+            .physics_material(hit.key)
+            .map(|material| material.name.as_str())
     }
 
     // The triangle's arkPhysicsMaterial; colliders without a resolved
@@ -61,7 +68,9 @@ impl PlayerWorld for GameCollision<'_> {
         }
     }
 
-    fn cast_shape(&self, filter: QueryFilter,
+    fn cast_shape(
+        &self,
+        filter: QueryFilter,
         shape: &[Vec3],
         rotation: Mat3,
         from: Vec3,
@@ -70,20 +79,56 @@ impl PlayerWorld for GameCollision<'_> {
         cast: &mut Vec<WorldHit>,
         start: Option<&mut Vec<WorldHit>>,
     ) {
-        self.cast_shape_where(filter, shape, rotation, from, displacement, tolerance, cast, start, |_| true);
+        self.cast_shape_where(
+            filter,
+            shape,
+            rotation,
+            from,
+            displacement,
+            tolerance,
+            cast,
+            start,
+            |_| true,
+        );
     }
-    fn cast_shape_filtered(&self, filter: QueryFilter, shape: &[Vec3], rotation: Mat3,
-        from: Vec3, displacement: Vec3, tolerance: f32, cast: &mut Vec<WorldHit>,
-        start: Option<&mut Vec<WorldHit>>, _accepts_body: &mut dyn FnMut(u32,bool)->bool) {
+    fn cast_shape_filtered(
+        &self,
+        filter: QueryFilter,
+        shape: &[Vec3],
+        rotation: Mat3,
+        from: Vec3,
+        displacement: Vec3,
+        tolerance: f32,
+        cast: &mut Vec<WorldHit>,
+        start: Option<&mut Vec<WorldHit>>,
+        _accepts_body: &mut dyn FnMut(u32, bool) -> bool,
+    ) {
         // Navigation owner indices are not WorldStorage body identities.
-        self.cast_shape(filter,shape,rotation,from,displacement,tolerance,cast,start);
+        self.cast_shape(
+            filter,
+            shape,
+            rotation,
+            from,
+            displacement,
+            tolerance,
+            cast,
+            start,
+        );
     }
-    fn cast_ray(&self, filter: QueryFilter, from: Vec3, direction: Vec3, length: f32) -> Option<RayHit> {
+    fn cast_ray(
+        &self,
+        filter: QueryFilter,
+        from: Vec3,
+        direction: Vec3,
+        length: f32,
+    ) -> Option<RayHit> {
         self.cast_ray_where(filter, from, direction, length, |_| true)
     }
 }
 impl GameCollision<'_> {
-    fn cast_shape_where(&self, filter: QueryFilter,
+    fn cast_shape_where(
+        &self,
+        filter: QueryFilter,
         shape: &[Vec3],
         rotation: Mat3,
         from: Vec3,
@@ -93,7 +138,10 @@ impl GameCollision<'_> {
         start: Option<&mut Vec<WorldHit>>,
         mut accepts_owner: impl FnMut(u32) -> bool,
     ) {
-        let points: Vec<Vec3> = shape.iter().map(|p| to_view(from + rotation * *p)).collect();
+        let points: Vec<Vec3> = shape
+            .iter()
+            .map(|p| to_view(from + rotation * *p))
+            .collect();
         let motion = to_view(displacement);
         let (mut min, mut max) = (points[0], points[0]);
         for &p in &points {
@@ -104,31 +152,71 @@ impl GameCollision<'_> {
         let mut start = start;
         let mut moved = Vec::new();
         for (key, triangle, owner) in self.0.triangles_in(min - margin, max + margin, filter) {
-            if !accepts_owner(owner) { continue; }
+            if !accepts_owner(owner) {
+                continue;
+            }
             let body = if owner == u32::MAX { 0 } else { owner + 1 };
             let initial = shape_cast::closest(&points, &triangle);
-            if let Some((fraction, contact)) = shape_cast::cast_from_contact(&points, motion, &triangle, 0.001, initial, &mut moved) {
-                cast.push(WorldHit { user_data: 0, body_flags: 1, material_id: self.0.interaction_box_material_id(key), position: to_game(contact.position), normal: to_game(contact.normal), value: fraction, body, key });
+            if let Some((fraction, contact)) = shape_cast::cast_from_contact(
+                &points, motion, &triangle, 0.001, initial, &mut moved,
+            ) {
+                cast.push(WorldHit {
+                    user_data: 0,
+                    body_flags: 1,
+                    material_id: self.0.interaction_box_material_id(key),
+                    position: to_game(contact.position),
+                    normal: to_game(contact.normal),
+                    value: fraction,
+                    body,
+                    key,
+                });
             }
             if let Some(start) = start.as_deref_mut().filter(|_| tolerance > 0.0) {
                 let contact = initial;
                 if contact.distance <= tolerance {
-                    start.push(WorldHit { user_data: 0, body_flags: 1, material_id: self.0.interaction_box_material_id(key), position: to_game(contact.position), normal: to_game(contact.normal), value: contact.distance, body, key });
+                    start.push(WorldHit {
+                        user_data: 0,
+                        body_flags: 1,
+                        material_id: self.0.interaction_box_material_id(key),
+                        position: to_game(contact.position),
+                        normal: to_game(contact.normal),
+                        value: contact.distance,
+                        body,
+                        key,
+                    });
                 }
             }
         }
     }
 
-    fn cast_ray_where(&self, filter: QueryFilter, from: Vec3, direction: Vec3, length: f32, accepts_owner: impl FnMut(u32) -> bool) -> Option<RayHit> {
+    fn cast_ray_where(
+        &self,
+        filter: QueryFilter,
+        from: Vec3,
+        direction: Vec3,
+        length: f32,
+        accepts_owner: impl FnMut(u32) -> bool,
+    ) -> Option<RayHit> {
         let start = to_view(from);
         let end = to_view(from + direction * length);
-        let (distance, key, owner, [a, b, c]) = self.0.first_hit_details_where(start, end, filter, accepts_owner)?;
+        let (distance, key, owner, [a, b, c]) =
+            self.0
+                .first_hit_details_where(start, end, filter, accepts_owner)?;
         let mut normal = to_game((b - a).cross(c - a).normalize_or_zero());
         if normal.dot(direction) > 0.0 {
             normal = -normal;
         }
         let body = if owner == u32::MAX { 0 } else { owner + 1 };
-        Some(RayHit { user_data: 0, body_flags: 1, material_id: self.0.interaction_box_material_id(key), distance, position: from + direction * distance, normal, body, key })
+        Some(RayHit {
+            user_data: 0,
+            body_flags: 1,
+            material_id: self.0.interaction_box_material_id(key),
+            distance,
+            position: from + direction * distance,
+            normal,
+            body,
+            key,
+        })
     }
 }
 
@@ -143,7 +231,10 @@ pub(super) fn character_name(character: Character) -> &'static str {
 type ArmSceneRig = std::sync::Arc<Rig>;
 
 fn text_of(catalog: &Catalog, path: &str) -> Result<Option<String>, String> {
-    Ok(catalog.read(path).map_err(|e| e.to_string())?.map(crate::entities::owned_declaration_text))
+    Ok(catalog
+        .read(path)
+        .map_err(|e| e.to_string())?
+        .map(crate::entities::owned_declaration_text))
 }
 
 /// One arm part (FUN_140770560 spawn + bind, FUN_140771a00 start): its
@@ -161,15 +252,26 @@ fn load_arm(
     use crate::gameplay::player::animation::{LocoData, LocoNode, SpeedSet, Transition};
     use crate::gameplay::player::arms::{Arm, ArmSkeleton};
     const EQUIP: &str = "Empty";
-    let (Some(def), tag, visible) = part else { return Err(format!("arm part {side} has no entity")) };
+    let (Some(def), tag, visible) = part else {
+        return Err(format!("arm part {side} has no entity"));
+    };
     let read = |path: &str| text_of(catalog, path);
     let entity = crate::entities::player::resolved_decl("entitydef", def, read)?;
-    let model = crate::entities::scene_motion::atom(crate::entities::scene_motion::child(&entity, "renderModelInfo"), "model")
-        .ok_or_else(|| format!("{def} has no render model"))?
-        .to_owned();
+    let model = crate::entities::scene_motion::atom(
+        crate::entities::scene_motion::child(&entity, "renderModelInfo"),
+        "model",
+    )
+    .ok_or_else(|| format!("{def} has no render model"))?
+    .to_owned();
     let rig = Rig::acquire(catalog, &model)?;
     let (bind_joint, bind_t, bind_r) = body.tag(tag)?;
-    let mut clips = Clips { catalog, rig: &rig, rest: &rig.skeleton.rest, animations: Vec::new(), loaded: HashMap::new() };
+    let mut clips = Clips {
+        catalog,
+        rig: &rig,
+        rest: &rig.skeleton.rest,
+        animations: Vec::new(),
+        loaded: HashMap::new(),
+    };
     let mut data = LocoData::default();
     data.idle_blend = decls::loco_idle_blend(locomotion)?;
     if let Some(alias) = decls::loco_arm_idle(locomotion, "Swimming", side, EQUIP) {
@@ -188,19 +290,42 @@ fn load_arm(
                 // 703460 -> 243cd0 -> 243980 requires the selected set's
                 // generated movement; the source then overrides average
                 // speeds with this stance's three authored values.
-                for name in names { rig.movement(name)?; }
-                sets[entry.speed] = Some(SpeedSet { clips: [clips.clip(&names[0])?, clips.clip(&names[1])?, clips.clip(&names[2])?, clips.clip(&names[3])?], speeds: entry.speeds });
+                for name in names {
+                    rig.movement(name)?;
+                }
+                sets[entry.speed] = Some(SpeedSet {
+                    clips: [
+                        clips.clip(&names[0])?,
+                        clips.clip(&names[1])?,
+                        clips.clip(&names[2])?,
+                        clips.clip(&names[3])?,
+                    ],
+                    speeds: entry.speeds,
+                });
             }
         }
         data.stances.insert(stance, sets);
     }
-    for (from, to, alias, blend_in, blend_out) in decls::loco_arm_transitions(locomotion, side, EQUIP)? {
-        data.transitions.insert((from, to), Transition { clip: clips.clip(&alias)?, blend_in, blend_out });
+    for (from, to, alias, blend_in, blend_out) in
+        decls::loco_arm_transitions(locomotion, side, EQUIP)?
+    {
+        data.transitions.insert(
+            (from, to),
+            Transition {
+                clip: clips.clip(&alias)?,
+                blend_in,
+                blend_out,
+            },
+        );
     }
-    let additives_name = rig.decl("animBasicDecl").ok_or_else(|| format!("{model} has no animBasicDecl"))?;
-    let additives_fields = crate::entities::player::resolved_decl("animbasic", &additives_name, read)?;
+    let additives_name = rig
+        .decl("animBasicDecl")
+        .ok_or_else(|| format!("{model} has no animBasicDecl"))?;
+    let additives_fields =
+        crate::entities::player::resolved_decl("animbasic", &additives_name, read)?;
     let additives = anim_basic(&mut clips, &additives_fields)?;
-    let jump_items = decls::arm_jump_aliases(body_decl, side, EQUIP).map(|alias| alias.and_then(|a| additives.index_of(&a)));
+    let jump_items = decls::arm_jump_aliases(body_decl, side, EQUIP)
+        .map(|alias| alias.and_then(|a| additives.index_of(&a)));
     let skeleton = ArmSkeleton {
         data: rig.skeleton.clone(),
         root: rig.root.clone(),
@@ -208,21 +333,40 @@ fn load_arm(
     };
     let animation_aliases = clips.loaded;
     let animations = clips.animations;
-    let mut arm = Arm::new(model, *visible, bind_joint, (bind_t, bind_r), skeleton, animations, LocoNode::new(data), additives, jump_items);
+    let mut arm = Arm::new(
+        model,
+        *visible,
+        bind_joint,
+        (bind_t, bind_r),
+        skeleton,
+        animations,
+        LocoNode::new(data),
+        additives,
+        jump_items,
+    );
     arm.entity_declaration = def.clone();
-    arm.entity_class = crate::entities::player::entity_chain(def,&mut |path:&str|text_of(catalog,path))?
-        .iter().rev().find_map(|layer|crate::entities::scene_motion::atom(layer,"class").map(str::to_owned))
-        .ok_or_else(|| format!("arm {def} has no actual entity class"))?;
-    if let Some(child)=crate::entities::scene_motion::atom(&entity,"m_carryAbleAudiocardPlayerDef")
-        .filter(|value|!value.is_empty()&&!value.eq_ignore_ascii_case("NULL")) {
+    arm.entity_class =
+        crate::entities::player::entity_chain(def, &mut |path: &str| text_of(catalog, path))?
+            .iter()
+            .rev()
+            .find_map(|layer| {
+                crate::entities::scene_motion::atom(layer, "class").map(str::to_owned)
+            })
+            .ok_or_else(|| format!("arm {def} has no actual entity class"))?;
+    if let Some(child) =
+        crate::entities::scene_motion::atom(&entity, "m_carryAbleAudiocardPlayerDef")
+            .filter(|value| !value.is_empty() && !value.eq_ignore_ascii_case("NULL"))
+    {
         return Err(format!("arm {def}: arkPlayer Spawn audiocard child {child} requires its actual constructor owner"));
     }
     arm.bind_tag = tag.clone();
     arm.rig = Some(rig.clone());
-    arm.ai_tampering_declared = crate::entities::player::entity_component(def,"cpntaitampering",read)?.is_some();
+    arm.ai_tampering_declared =
+        crate::entities::player::entity_component(def, "cpntaitampering", read)?.is_some();
     arm.animation_aliases = animation_aliases;
     arm.sound_settings = crate::entities::player::entity_component(def, "cpntaudio", read)?
-        .map(|fields| crate::gameplay::sound::component::Settings::read(&fields)).transpose()?;
+        .map(|fields| crate::gameplay::sound::component::Settings::read(&fields))
+        .transpose()?;
     Ok((arm, rig))
 }
 
@@ -244,25 +388,52 @@ fn load_body(
         data: rig.skeleton.clone(),
         root: rig.root.clone(),
         camera: rig.joint(&camera.camera_joint)?,
-        controls: [rig.joint(&camera.head_joint)?, rig.joint(&camera.neck_joint)?, rig.joint(&camera.arms_joint)?],
-        anchor: rig.skeleton.joint_names.iter().position(|n| n == "anchor_jnt"),
+        controls: [
+            rig.joint(&camera.head_joint)?,
+            rig.joint(&camera.neck_joint)?,
+            rig.joint(&camera.arms_joint)?,
+        ],
+        anchor: rig
+            .skeleton
+            .joint_names
+            .iter()
+            .position(|n| n == "anchor_jnt"),
     };
-    let mut clips = Clips { catalog, rig: &rig, rest: &body_skeleton.rest, animations: Vec::new(), loaded: HashMap::new() };
+    let mut clips = Clips {
+        catalog,
+        rig: &rig,
+        rest: &body_skeleton.rest,
+        animations: Vec::new(),
+        loaded: HashMap::new(),
+    };
     let mut clip = |alias: &str| clips.clip(alias);
     use crate::gameplay::player::animation::{LocoData, SpeedSet, Transition};
     let mut body_data = LocoData::default();
     let mut bob_data = LocoData::default();
     for (stance, speeds) in decls::loco_stances(locomotion, ["Empty"; 2])? {
-        let (mut body_sets, mut bob_sets): ([Option<SpeedSet>; 4], [Option<SpeedSet>; 4]) = Default::default();
+        let (mut body_sets, mut bob_sets): ([Option<SpeedSet>; 4], [Option<SpeedSet>; 4]) =
+            Default::default();
         for entry in speeds {
             if entry.speed >= 4 {
                 continue;
             }
-            let set = |names: &[String; 4], clip: &mut dyn FnMut(&str) -> Result<usize, String>| -> Result<SpeedSet, String> {
+            let set = |names: &[String; 4],
+                       clip: &mut dyn FnMut(&str) -> Result<usize, String>|
+             -> Result<SpeedSet, String> {
                 // 243980 validates the generated record before 243cd0
                 // applies the selected stance's authored speed override.
-                for name in names { rig.movement(name)?; }
-                Ok(SpeedSet { clips: [clip(&names[0])?, clip(&names[1])?, clip(&names[2])?, clip(&names[3])?], speeds: entry.speeds })
+                for name in names {
+                    rig.movement(name)?;
+                }
+                Ok(SpeedSet {
+                    clips: [
+                        clip(&names[0])?,
+                        clip(&names[1])?,
+                        clip(&names[2])?,
+                        clip(&names[3])?,
+                    ],
+                    speeds: entry.speeds,
+                })
             };
             if let Some(names) = &entry.body {
                 body_sets[entry.speed] = Some(set(names, &mut clip)?);
@@ -276,7 +447,14 @@ fn load_body(
     }
     for (from, to, alias, blend_in, blend_out) in decls::loco_transitions(locomotion)? {
         if !alias.is_empty() {
-            body_data.transitions.insert((from, to), Transition { clip: clip(&alias)?, blend_in, blend_out });
+            body_data.transitions.insert(
+                (from, to),
+                Transition {
+                    clip: clip(&alias)?,
+                    blend_in,
+                    blend_out,
+                },
+            );
         }
     }
     let mut lean_clips = [None; 2];
@@ -287,7 +465,8 @@ fn load_body(
     }
     let node = anim_basic(&mut clips, additives)?;
     let mut clip = |alias: &str| clips.clip(alias);
-    let jump_items = decls::camera_jump_aliases(body_decl).map(|alias| alias.and_then(|a| node.index_of(&a)));
+    let jump_items =
+        decls::camera_jump_aliases(body_decl).map(|alias| alias.and_then(|a| node.index_of(&a)));
     let parts = decls::arm_parts(body_decl)?;
     let mut arms = Vec::new();
     let mut arm_rigs = Vec::new();
@@ -301,15 +480,25 @@ fn load_body(
     // Mutable overlays and the diagnostic retain the former read order.
     if separate_rigs {
         arm_rigs.clear();
-        for arm in &arms { arm_rigs.push(std::sync::Arc::new(Rig::load(catalog, &arm.model)?)); }
+        for arm in &arms {
+            arm_rigs.push(std::sync::Arc::new(Rig::load(catalog, &arm.model)?));
+        }
     }
     use crate::gameplay::sound::Emitter;
     let arm_models: Vec<String> = arms.iter().map(|arm| arm.model.clone()).collect();
     let casting = [
         ("PlayerBody", body_model, Emitter::PlayerBody),
         ("PlayerCamera", body_model, Emitter::PlayerBody),
-        ("PlayerLeftArm", arm_models[0].as_str(), Emitter::PlayerLeftArm),
-        ("PlayerRightArm", arm_models[1].as_str(), Emitter::PlayerRightArm),
+        (
+            "PlayerLeftArm",
+            arm_models[0].as_str(),
+            Emitter::PlayerLeftArm,
+        ),
+        (
+            "PlayerRightArm",
+            arm_models[1].as_str(),
+            Emitter::PlayerRightArm,
+        ),
     ];
     // The states' midnight scenes: the player group's clips of every scene
     // the graph reaches for this body md6.
@@ -318,7 +507,13 @@ fn load_body(
     let mut arm_clips: Vec<Clips> = arms
         .iter_mut()
         .zip(&arm_rigs)
-        .map(|(arm, rig)| Clips { catalog, rig, rest: &rig.skeleton.rest, animations: std::mem::take(&mut arm.animations), loaded: std::mem::take(&mut arm.animation_aliases) })
+        .map(|(arm, rig)| Clips {
+            catalog,
+            rig,
+            rest: &rig.skeleton.rest,
+            animations: std::mem::take(&mut arm.animations),
+            loaded: std::mem::take(&mut arm.animation_aliases),
+        })
         .collect();
     for path in scene_paths {
         let resource = format!("generated/decls/midnightscene/{path}.decl");
@@ -326,24 +521,49 @@ fn load_body(
             .map_err(|error| format!("{resource}: {error}"))?;
         let sounds = prepare_sounds_owned(catalog, &decl, &casting)?;
         let count = decl.scenes.len();
-        let mut prepared = PreparedScene { clips: vec![Vec::new(); count], arm_clips: [vec![Vec::new(); count], vec![Vec::new(); count]],
-            equipment_clips: [vec![Vec::new(); count], vec![Vec::new(); count]], decl, sounds,
-            animation_sounds: Default::default() };
-        for index in super::player_actions::scene_indices(&prepared, [body_model, &arm_models[0], &arm_models[1], "", ""])
-            .map_err(|e| format!("{resource}: {e}"))? {
-            if let Some(g) = prepared.group_for_model(index, 0, body_model).map_err(|e| format!("{resource}: {e}"))? {
+        let mut prepared = PreparedScene {
+            clips: vec![Vec::new(); count],
+            arm_clips: [vec![Vec::new(); count], vec![Vec::new(); count]],
+            equipment_clips: [vec![Vec::new(); count], vec![Vec::new(); count]],
+            decl,
+            sounds,
+            animation_sounds: Default::default(),
+        };
+        for index in super::player_actions::scene_indices(
+            &prepared,
+            [body_model, &arm_models[0], &arm_models[1], "", ""],
+        )
+        .map_err(|e| format!("{resource}: {e}"))?
+        {
+            if let Some(g) = prepared
+                .group_for_model(index, 0, body_model)
+                .map_err(|e| format!("{resource}: {e}"))?
+            {
                 let keys = &prepared.decl.scenes[index].groups[g].anim_keys;
-                prepared.clips[index] = keys.iter().map(|k| clip(&k.anim)).collect::<Result<_, _>>()?;
+                prepared.clips[index] = keys
+                    .iter()
+                    .map(|k| clip(&k.anim))
+                    .collect::<Result<_, _>>()?;
                 for (key, &index) in keys.iter().zip(&prepared.clips[index]) {
-                    prepared.animation_sounds.prepare(0, index, &rig, &key.anim)?;
+                    prepared
+                        .animation_sounds
+                        .prepare(0, index, &rig, &key.anim)?;
                 }
             }
             for (side, clips) in arm_clips.iter_mut().enumerate() {
-                if let Some(g) = prepared.group_for_model(index, side + 1, &arm_models[side]).map_err(|e| format!("{resource}: {e}"))? {
+                if let Some(g) = prepared
+                    .group_for_model(index, side + 1, &arm_models[side])
+                    .map_err(|e| format!("{resource}: {e}"))?
+                {
                     let keys = &prepared.decl.scenes[index].groups[g].anim_keys;
-                    prepared.arm_clips[side][index] = keys.iter().map(|k| clips.clip(&k.anim)).collect::<Result<_, _>>()?;
+                    prepared.arm_clips[side][index] = keys
+                        .iter()
+                        .map(|k| clips.clip(&k.anim))
+                        .collect::<Result<_, _>>()?;
                     for (key, &index) in keys.iter().zip(&prepared.arm_clips[side][index]) {
-                        prepared.animation_sounds.prepare(side + 1, index, clips.rig, &key.anim)?;
+                        prepared
+                            .animation_sounds
+                            .prepare(side + 1, index, clips.rig, &key.anim)?;
                     }
                 }
             }
@@ -354,73 +574,128 @@ fn load_body(
         arm.animations = clips.animations;
         arm.animation_aliases = clips.loaded;
     }
-    for (arm,rig) in arms.iter_mut().zip(&arm_rigs) {
-        for (alias,&clip) in &arm.animation_aliases {arm.animation_sounds.prepare(0,clip,rig,alias)?;}
+    for (arm, rig) in arms.iter_mut().zip(&arm_rigs) {
+        for (alias, &clip) in &arm.animation_aliases {
+            arm.animation_sounds.prepare(0, clip, rig, alias)?;
+        }
     }
     let animation_aliases = clips.loaded;
     let animations = clips.animations;
     let body_node = crate::gameplay::player::animation::LocoNode::new(body_data);
     let bob_node = crate::gameplay::player::animation::LocoNode::new(bob_data);
-    let mut body = Body::new(body_skeleton, animations, Default::default(), body_node, bob_node);
+    let mut body = Body::new(
+        body_skeleton,
+        animations,
+        Default::default(),
+        body_node,
+        bob_node,
+    );
     body.animation_aliases = animation_aliases;
-    for (alias,&clip) in &body.animation_aliases {body.animation_sounds.prepare(0,clip,&rig,alias)?;}
+    for (alias, &clip) in &body.animation_aliases {
+        body.animation_sounds.prepare(0, clip, &rig, alias)?;
+    }
     for name in rig.tag_names() {
         if !body.tags.contains_key(name) {
             body.tags.insert(name.to_owned(), rig.tag(name)?);
         }
     }
-    body.sound_listener = listener.map(|settings| crate::gameplay::sound::listener::Binding::resolve(settings, &rig.skeleton.joint_names));
+    body.sound_listener = listener.map(|settings| {
+        crate::gameplay::sound::listener::Binding::resolve(settings, &rig.skeleton.joint_names)
+    });
     body.footstep_settings = decls::footstep_settings(body_decl)?;
     body.arms = arms;
 
     body.lean_clips = lean_clips;
-    body.hit_items = decls::hit_reaction_aliases(body_decl).map(|alias| alias.and_then(|name| node.index_of(name)));
+    body.hit_items = decls::hit_reaction_aliases(body_decl)
+        .map(|alias| alias.and_then(|name| node.index_of(name)));
     body.additives = node;
     body.jump_items = jump_items;
     Ok((body, scenes))
 }
 
-pub(super) fn load_player_setup(catalog: &Catalog, character: Character) -> Result<PlayerSetup, String> {
+pub(super) fn load_player_setup(
+    catalog: &Catalog,
+    character: Character,
+) -> Result<PlayerSetup, String> {
     load_player_setup_with_source(catalog, character, &mut Default::default())
 }
 
-pub(super) fn load_player_setup_with_source(catalog: &Catalog, character: Character,
-    source: &mut crate::entities::player::DeclarationSource) -> Result<PlayerSetup, String> {
+pub(super) fn load_player_setup_with_source(
+    catalog: &Catalog,
+    character: Character,
+    source: &mut crate::entities::player::DeclarationSource,
+) -> Result<PlayerSetup, String> {
     load_player_setup_with_source_cancellable(catalog, character, source, None)
 }
 
-pub(super) fn load_player_setup_with_source_cancellable(catalog: &Catalog, character: Character,
+pub(super) fn load_player_setup_with_source_cancellable(
+    catalog: &Catalog,
+    character: Character,
     source: &mut crate::entities::player::DeclarationSource,
-    cancelled: Option<&dyn Fn() -> bool>) -> Result<PlayerSetup, String> {
+    cancelled: Option<&dyn Fn() -> bool>,
+) -> Result<PlayerSetup, String> {
     let declarations = source.full(catalog, character_name(character))?;
     let camera = decls::camera(&declarations.camera)?;
     let states = decls::states(&declarations)?;
     let swimming_equipment = decls::swimming_equipment_states(&declarations)?;
-    let slash_rules = states.iter().find_map(|state| match &state.kind {
-        crate::gameplay::player::states::Kind::Slash(declaration) => Some(declaration.rule_handler.as_str()),
-        _ => None,
-    }).map(|name| crate::assets::slash_rules::Definition::acquire(catalog, name)).transpose()?;
+    let slash_rules = states
+        .iter()
+        .find_map(|state| match &state.kind {
+            crate::gameplay::player::states::Kind::Slash(declaration) => {
+                Some(declaration.rule_handler.as_str())
+            }
+            _ => None,
+        })
+        .map(|name| crate::assets::slash_rules::Definition::acquire(catalog, name))
+        .transpose()?;
     let mut scene_paths = scene_paths(&states);
     let hit_reactions = crate::gameplay::player::hit_reaction::read(&declarations.controller)?;
     for (name, reaction) in &hit_reactions {
-        if matches!(name.as_str(), "PLAYER_HITREACT_STUMBLE" | "PLAYER_HITREACT_KNOCKDOWN") { continue; }
+        if matches!(
+            name.as_str(),
+            "PLAYER_HITREACT_STUMBLE" | "PLAYER_HITREACT_KNOCKDOWN"
+        ) {
+            continue;
+        }
         for path in reaction.scenes.iter().flatten() {
-            if !scene_paths.iter().any(|existing| existing.as_str() == path.as_ref()) {
+            if !scene_paths
+                .iter()
+                .any(|existing| existing.as_str() == path.as_ref())
+            {
                 scene_paths.push(path.to_string());
             }
         }
     }
     for path in crate::gameplay::player::states::scene_paths(&swimming_equipment) {
-        if !scene_paths.contains(&path) { scene_paths.push(path); }
+        if !scene_paths.contains(&path) {
+            scene_paths.push(path);
+        }
     }
     let listener = if catalog.has_overlays() {
         crate::entities::player::entity_component(
-            &format!("models/characters/player/{}/body.def", character_name(character)), "cpntaudiolistener",
+            &format!(
+                "models/characters/player/{}/body.def",
+                character_name(character)
+            ),
+            "cpntaudiolistener",
             |path| text_of(catalog, path),
-        )?.map(|fields| crate::gameplay::sound::listener::Settings::read(&fields)).transpose()?
-    } else { declarations.audio_listener.clone().transpose()? };
-    let (mut body, scenes) =
-        load_body(catalog, &declarations.body_model, &camera, &declarations.locomotion, &declarations.body, &declarations.additives, &scene_paths, listener, cancelled)?;
+        )?
+        .map(|fields| crate::gameplay::sound::listener::Settings::read(&fields))
+        .transpose()?
+    } else {
+        declarations.audio_listener.clone().transpose()?
+    };
+    let (mut body, scenes) = load_body(
+        catalog,
+        &declarations.body_model,
+        &camera,
+        &declarations.locomotion,
+        &declarations.body,
+        &declarations.additives,
+        &scene_paths,
+        listener,
+        cancelled,
+    )?;
     body.sound_settings = crate::gameplay::sound::component::Settings::read(&declarations.audio)?;
     //State-declaration references are acquired on this EXISTING player worker,
     //before publication. No contact-frame archive read or all-DB pair preload.
@@ -471,7 +746,9 @@ pub(super) fn load_player_setup_with_source_cancellable(catalog: &Catalog, chara
     let drowning_damage = decls::drowning_damage_decl(&declarations.breath);
     let accepts_water_damage = match drowning_damage {
         Some(name) => {
-            let damage = crate::entities::player::resolved_decl("damage", name, |path| text_of(catalog, path))?;
+            let damage = crate::entities::player::resolved_decl("damage", name, |path| {
+                text_of(catalog, path)
+            })?;
             decls::accepts_water_damage(&declarations.health, &damage)?
         }
         None => false,
@@ -479,8 +756,11 @@ pub(super) fn load_player_setup_with_source_cancellable(catalog: &Catalog, chara
     Ok(PlayerSetup {
         pickup_components: declarations.pickup_components,
         ai_tampering_declared: declarations.ai_tampering_declared,
-        chaos: crate::gameplay::player::chaos::Definition::acquire(catalog,&declarations.chaos)?,
-        combat_fx: crate::gameplay::player::combat_fx::Definition::acquire(catalog, &declarations.fx)?,
+        chaos: crate::gameplay::player::chaos::Definition::acquire(catalog, &declarations.chaos)?,
+        combat_fx: crate::gameplay::player::combat_fx::Definition::acquire(
+            catalog,
+            &declarations.fx,
+        )?,
         physics: decls::physics(&declarations.physics)?,
         camera,
         mapping: decls::states_mapping(&declarations.controller)?,
@@ -488,8 +768,14 @@ pub(super) fn load_player_setup_with_source_cancellable(catalog: &Catalog, chara
         rules: decls::rules(&declarations.mode)?,
         default_state: decls::default_state(&declarations.mode),
         attributes,
-        ranged_target: crate::gameplay::player::weapons::shooting::RangedTargetDecl::read(&declarations.ranged_target_sensor)?,
-        rune_charms: std::sync::Arc::new(crate::gameplay::player::weapons::heart::sensor::Definition::read(&declarations.rune_charms_sensor)?),
+        ranged_target: crate::gameplay::player::weapons::shooting::RangedTargetDecl::read(
+            &declarations.ranged_target_sensor,
+        )?,
+        rune_charms: std::sync::Arc::new(
+            crate::gameplay::player::weapons::heart::sensor::Definition::read(
+                &declarations.rune_charms_sensor,
+            )?,
+        ),
         body,
         autocrouch: decls::autocrouch_sensor(&declarations.autocrouch_sensor)?,
         lean: decls::lean_sensor(&declarations.lean_sensor)?,
@@ -501,27 +787,47 @@ pub(super) fn load_player_setup_with_source_cancellable(catalog: &Catalog, chara
         damage_receiver: crate::gameplay::damage::Receiver::read(&declarations.health)?,
         hit_reactions,
         fall_damage: decls::fall_damage_decl(&declarations)
-            .map(|path| crate::assets::damage::Declaration::acquire(catalog, path)).transpose()?,
-        drowning_damage: drowning_damage.map(|path| crate::assets::damage::Declaration::acquire(catalog, path)).transpose()?,
-        inventory_health_damage: crate::assets::damage::Declaration::acquire_inventory_health(catalog)?,
+            .map(|path| crate::assets::damage::Declaration::acquire(catalog, path))
+            .transpose()?,
+        drowning_damage: drowning_damage
+            .map(|path| crate::assets::damage::Declaration::acquire(catalog, path))
+            .transpose()?,
+        inventory_health_damage: crate::assets::damage::Declaration::acquire_inventory_health(
+            catalog,
+        )?,
         slash_rules,
         mana: decls::mana(&declarations.mana)?,
-        mana_regen_sound: crate::assets::entities::scene_motion::atom(&declarations.mana,"m_beginRegenSoundEvent")
-            .filter(|name|!name.is_empty()&&!name.eq_ignore_ascii_case("NULL"))
-            .map(|name|crate::assets::wwise::event_resources::acquire_with(catalog,name,|path|
-                crate::assets::declaration_texts::read_common_or_catalog(catalog,path))).transpose()?,
+        mana_regen_sound: crate::assets::entities::scene_motion::atom(
+            &declarations.mana,
+            "m_beginRegenSoundEvent",
+        )
+        .filter(|name| !name.is_empty() && !name.eq_ignore_ascii_case("NULL"))
+        .map(|name| {
+            crate::assets::wwise::event_resources::acquire_with(catalog, name, |path| {
+                crate::assets::declaration_texts::read_common_or_catalog(catalog, path)
+            })
+        })
+        .transpose()?,
         adrenaline: decls::adrenaline(&declarations.adrenaline)?,
-        swimming_settings: crate::gameplay::player::swimming::SwimmingSettings::read(&declarations.controller)?,
+        swimming_settings: crate::gameplay::player::swimming::SwimmingSettings::read(
+            &declarations.controller,
+        )?,
         swimming_states: decls::swimming_states(&declarations)?,
         swimming_equipment,
         swimming_rules: decls::rules(&declarations.swimming_mode)?,
         swimming_default_state: decls::default_state(&declarations.swimming_mode),
-        swimming_has_mantle: declarations.swimming_states.iter().any(|(kind, _)| kind == "playerstateswimmantle"),
+        swimming_has_mantle: declarations
+            .swimming_states
+            .iter()
+            .any(|(kind, _)| kind == "playerstateswimmantle"),
         swimming_read_note: decls::swimming_read_note(&declarations)?,
         swimming_death: decls::swimming_death(&declarations)?,
         breath: {
             let mut breath = decls::breath(&declarations.breath)?;
-            breath.audio = crate::gameplay::player::breath_audio::Runtime::acquire(catalog, &declarations.breath)?;
+            breath.audio = crate::gameplay::player::breath_audio::Runtime::acquire(
+                catalog,
+                &declarations.breath,
+            )?;
             breath
         },
         accepts_water_damage,
@@ -544,10 +850,15 @@ pub(super) struct PlayerState {
 /// the current preset from `ark_difficulty_current` and the profile's
 /// custom values.
 pub(super) fn load_difficulty(catalog: &Catalog) -> Option<DifficultyManager> {
-    let mut manager = DifficultyManager::acquire(catalog, &mut |path| catalog.read(path).ok().flatten())
-        .map_err(|error| eprintln!("Difficulty manager unavailable, lean unlimited: {error}"))
-        .ok()?;
-    manager.current = console::shared().read().cvars.int("ark_difficulty_current").unwrap_or(0);
+    let mut manager =
+        DifficultyManager::acquire(catalog, &mut |path| catalog.read(path).ok().flatten())
+            .map_err(|error| eprintln!("Difficulty manager unavailable, lean unlimited: {error}"))
+            .ok()?;
+    manager.current = console::shared()
+        .read()
+        .cvars
+        .int("ark_difficulty_current")
+        .unwrap_or(0);
     let profile = crate::gameplay::save_list::Saves::locate()
         .and_then(|s| crate::gameplay::save_list::read_profile(&s.folder))
         .unwrap_or_default();
@@ -587,7 +898,9 @@ pub(super) fn look_settings() -> LookSettings {
     let d = LookSettings::default();
     LookSettings {
         mouse_clamp: cvars.float("g_mouseClamp").unwrap_or(d.mouse_clamp),
-        mouse_sensitivity: cvars.float("g_mouseSensitivity").unwrap_or(d.mouse_sensitivity),
+        mouse_sensitivity: cvars
+            .float("g_mouseSensitivity")
+            .unwrap_or(d.mouse_sensitivity),
         invert_mouse_y: cvars.int("g_invertMouseYAxis").is_some_and(|v| v != 0),
         invert_look_y: cvars.int("g_invertLookYAxis").is_some_and(|v| v != 0),
         fix_mouse_sensibility: cvars.int("g_fixMouseSensibility").is_none_or(|v| v != 0),
@@ -601,19 +914,34 @@ pub(super) fn look_settings() -> LookSettings {
 }
 
 /// `ark_playerSmoothedLoco` and the head-bob option `ark_playerBobAmount`.
-pub(super) fn body_settings(difficulty: Option<&DifficultyManager>) -> (crate::gameplay::player::body::BodySettings, i32) {
+pub(super) fn body_settings(
+    difficulty: Option<&DifficultyManager>,
+) -> (crate::gameplay::player::body::BodySettings, i32) {
     let console = console::shared().read();
     let current = console.cvars.int("ark_difficulty_current").unwrap_or(0);
-    (crate::gameplay::player::body::BodySettings {
-        smoothed_loco: console.cvars.int("ark_playerSmoothedLoco").is_none_or(|v| v != 0),
-        bob_amount: console.cvars.float("ark_playerBobAmount").unwrap_or(1.0),
-        small_fall_cooldown: console.cvars.float("ark_playerSmallFallCooldown").unwrap_or(0.5),
-        lean_limits: difficulty.map_or([1.0; 2], |manager| manager.lean_limits(current)),
-    }, current)
+    (
+        crate::gameplay::player::body::BodySettings {
+            smoothed_loco: console
+                .cvars
+                .int("ark_playerSmoothedLoco")
+                .is_none_or(|v| v != 0),
+            bob_amount: console.cvars.float("ark_playerBobAmount").unwrap_or(1.0),
+            small_fall_cooldown: console
+                .cvars
+                .float("ark_playerSmallFallCooldown")
+                .unwrap_or(0.5),
+            lean_limits: difficulty.map_or([1.0; 2], |manager| manager.lean_limits(current)),
+        },
+        current,
+    )
 }
 
 fn base_fov() -> f32 {
-    console::shared().read().cvars.float("ark_fieldOfView").unwrap_or(80.0)
+    console::shared()
+        .read()
+        .cvars
+        .float("ark_fieldOfView")
+        .unwrap_or(80.0)
 }
 
 /// DirectInput buttons 0..6 are engine codes 0xe0..0xe6.
@@ -645,13 +973,22 @@ pub(super) fn sample_player_input(
     cursor: Single<&CursorOptions>,
     paused: Res<GamePaused>,
     wheel: Option<Res<super::power_wheel::State>>,
-    physical: (Option<Res<ButtonInput<KeyCode>>>, Option<Res<ButtonInput<MouseButton>>>, Query<&bevy::input::gamepad::Gamepad>),
+    physical: (
+        Option<Res<ButtonInput<KeyCode>>>,
+        Option<Res<ButtonInput<MouseButton>>>,
+        Query<&bevy::input::gamepad::Gamepad>,
+    ),
     mut input: ResMut<PlayerInput>,
 ) {
-    if wheel.as_ref().is_some_and(|wheel|wheel.blocks_input()) {
-        keys.clear();buttons.clear();gamepad.clear();
-        input.events.clear();input.held.clear();input.ring.fill([0.;2]);
-        input.mouse_moving=false;input.cleared=true;
+    if wheel.as_ref().is_some_and(|wheel| wheel.blocks_input()) {
+        keys.clear();
+        buttons.clear();
+        gamepad.clear();
+        input.events.clear();
+        input.held.clear();
+        input.ring.fill([0.; 2]);
+        input.mouse_moving = false;
+        input.cleared = true;
         input.wheel_blocked = true;
         return;
     }
@@ -665,24 +1002,45 @@ pub(super) fn sample_player_input(
         if event.repeat {
             continue;
         }
-        let Some(key) = super::engine_keys::engine_key(event.key_code) else { continue };
+        let Some(key) = super::engine_keys::engine_key(event.key_code) else {
+            continue;
+        };
         let action = bound(key);
         if action != 0 {
-            input.push(ActionEvent { action, key, value: [0.0; 2], flags: (event.state == ButtonState::Pressed) as u32 });
+            input.push(ActionEvent {
+                action,
+                key,
+                value: [0.0; 2],
+                flags: (event.state == ButtonState::Pressed) as u32,
+            });
         }
     }
     for event in buttons.read() {
-        let Some(key) = mouse_button_key(event.button) else { continue };
+        let Some(key) = mouse_button_key(event.button) else {
+            continue;
+        };
         let action = bound(key);
         if action != 0 {
-            input.push(ActionEvent { action, key, value: [0.0; 2], flags: (event.state == ButtonState::Pressed) as u32 });
+            input.push(ActionEvent {
+                action,
+                key,
+                value: [0.0; 2],
+                flags: (event.state == ButtonState::Pressed) as u32,
+            });
         }
     }
     for event in gamepad.read() {
-        let Some(key) = super::engine_keys::gamepad_key(event.button) else { continue };
+        let Some(key) = super::engine_keys::gamepad_key(event.button) else {
+            continue;
+        };
         let action = bound(key);
         if action != 0 {
-            input.push(ActionEvent { action, key, value: [0.0; 2], flags: (event.state == ButtonState::Pressed) as u32 });
+            input.push(ActionEvent {
+                action,
+                key,
+                value: [0.0; 2],
+                flags: (event.state == ButtonState::Pressed) as u32,
+            });
         }
     }
     // The wheel owns button edges while open. On relinquishing input, sample
@@ -693,9 +1051,19 @@ pub(super) fn sample_player_input(
             ACTION_SPRINT,
         };
         let (keyboard, mouse, gamepads) = physical;
-        let held_keys = keyboard.iter().flat_map(|keys| keys.get_pressed().copied().filter_map(super::engine_keys::engine_key));
-        let held_mouse = mouse.iter().flat_map(|keys| keys.get_pressed().copied().filter_map(mouse_button_key));
-        let held_gamepad = gamepads.iter().flat_map(|pad| pad.get_pressed().copied().filter_map(super::engine_keys::gamepad_key));
+        let held_keys = keyboard.iter().flat_map(|keys| {
+            keys.get_pressed()
+                .copied()
+                .filter_map(super::engine_keys::engine_key)
+        });
+        let held_mouse = mouse
+            .iter()
+            .flat_map(|keys| keys.get_pressed().copied().filter_map(mouse_button_key));
+        let held_gamepad = gamepads.iter().flat_map(|pad| {
+            pad.get_pressed()
+                .copied()
+                .filter_map(super::engine_keys::gamepad_key)
+        });
         for key in held_keys.chain(held_mouse).chain(held_gamepad) {
             let action = bound(key);
             if matches!(
@@ -705,19 +1073,31 @@ pub(super) fn sample_player_input(
                     | ACTION_MOVE_LEFT
                     | ACTION_MOVE_RIGHT
                     | ACTION_SPRINT
-            )
-                && !input.held.contains(&action)
+            ) && !input.held.contains(&action)
             {
-                input.push(ActionEvent { action, key, value: [0.; 2], flags: 1 });
+                input.push(ActionEvent {
+                    action,
+                    key,
+                    value: [0.; 2],
+                    flags: 1,
+                });
             }
         }
     }
     // The mouse only drives look while the window owns it.
-    let delta = if cursor.grab_mode == CursorGrabMode::Locked { motion.delta } else { Vec2::ZERO };
+    let delta = if cursor.grab_mode == CursorGrabMode::Locked {
+        motion.delta
+    } else {
+        Vec2::ZERO
+    };
     let index = input.index;
     input.ring[index] = [delta.x, delta.y];
     input.index = (index + 1) & 15;
-    let samples = console::shared().read().cvars.float("g_mouseSmooth").unwrap_or(1.0) as usize;
+    let samples = console::shared()
+        .read()
+        .cvars
+        .float("g_mouseSmooth")
+        .unwrap_or(1.0) as usize;
     let samples = samples.clamp(1, 15);
     let mut average = [0.0f32; 2];
     for k in 0..samples {
@@ -730,12 +1110,22 @@ pub(super) fn sample_player_input(
     if average[0] * average[0] + average[1] * average[1] > f32::EPSILON {
         input.mouse_moving = true;
         if action != 0 {
-            input.push(ActionEvent { action, key: MOUSE_MOVE_KEY, value: average, flags: 3 });
+            input.push(ActionEvent {
+                action,
+                key: MOUSE_MOVE_KEY,
+                value: average,
+                flags: 3,
+            });
         }
     } else if input.mouse_moving {
         input.mouse_moving = false;
         if action != 0 {
-            input.push(ActionEvent { action, key: MOUSE_MOVE_KEY, value: [0.0; 2], flags: 2 });
+            input.push(ActionEvent {
+                action,
+                key: MOUSE_MOVE_KEY,
+                value: [0.0; 2],
+                flags: 2,
+            });
         }
     }
 }
@@ -778,11 +1168,24 @@ impl DebugEquipmentCycle {
     const STRIKE: i32 = 19;
 
     fn select_action(slot: usize) -> i32 {
-        if slot < 10 { 25 + slot as i32 } else { 27 + slot as i32 }
+        if slot < 10 {
+            25 + slot as i32
+        } else {
+            27 + slot as i32
+        }
     }
 
-    fn events(&mut self, inventory: &mut super::interaction_focus::DiscoveredDocuments, dt: f32) -> Vec<ActionEvent> {
-        let event = |action: i32, down: bool| ActionEvent { action, key: 0, value: [0.0; 2], flags: down as u32 };
+    fn events(
+        &mut self,
+        inventory: &mut super::interaction_focus::DiscoveredDocuments,
+        dt: f32,
+    ) -> Vec<ActionEvent> {
+        let event = |action: i32, down: bool| ActionEvent {
+            action,
+            key: 0,
+            value: [0.0; 2],
+            flags: down as u32,
+        };
         self.timer -= dt;
         if self.timer > 0.0 {
             return Vec::new();
@@ -801,8 +1204,13 @@ impl DebugEquipmentCycle {
                 };
                 self.slot = 0;
                 let _ = inventory.set_shortcut(self.slot, Some(item), ammunition.as_deref());
-                eprintln!("BENCHMARK equipment item_index={} slot={} item={} ammo={}", self.item_index, self.slot, item,
-                    ammunition.as_deref().unwrap_or("<none>"));
+                eprintln!(
+                    "BENCHMARK equipment item_index={} slot={} item={} ammo={}",
+                    self.item_index,
+                    self.slot,
+                    item,
+                    ammunition.as_deref().unwrap_or("<none>")
+                );
                 self.phase = 1;
                 vec![event(Self::select_action(self.slot), true)]
             }
@@ -836,19 +1244,37 @@ pub(super) fn debug_benchmark_walk_enabled() -> bool {
 
 impl DebugBenchmarkWalk {
     fn targets() -> Vec<Vec3> {
-        std::env::var("DH2_BENCHMARK_PATH").ok().map_or_else(Vec::new, |value| value.split(';').filter_map(|point| {
-            let v: Vec<f32> = point.split(',').filter_map(|x| x.trim().parse().ok()).collect();
-            (v.len() >= 3).then(|| Vec3::new(v[0], v[1], v[2] - super::controls::DEBUG_CAMERA_EYE_HEIGHT))
-        }).collect())
+        std::env::var("DH2_BENCHMARK_PATH")
+            .ok()
+            .map_or_else(Vec::new, |value| {
+                value
+                    .split(';')
+                    .filter_map(|point| {
+                        let v: Vec<f32> = point
+                            .split(',')
+                            .filter_map(|x| x.trim().parse().ok())
+                            .collect();
+                        (v.len() >= 3).then(|| {
+                            Vec3::new(v[0], v[1], v[2] - super::controls::DEBUG_CAMERA_EYE_HEIGHT)
+                        })
+                    })
+                    .collect()
+            })
     }
 
     /// The forward press to add this frame, after steering the player.
     fn steer(&mut self, player: &mut Player, dt: f32) -> Option<ActionEvent> {
-        let forward = |down: bool| ActionEvent { action: crate::gameplay::player::controller::ACTION_MOVE_FORWARD,
-            key: 0, value: [0.0; 2], flags: down as u32 };
+        let forward = |down: bool| ActionEvent {
+            action: crate::gameplay::player::controller::ACTION_MOVE_FORWARD,
+            key: 0,
+            value: [0.0; 2],
+            flags: down as u32,
+        };
         if !self.started {
             self.targets = Self::targets();
-            if self.targets.len() < 2 { return None; }
+            if self.targets.len() < 2 {
+                return None;
+            }
             self.started = true;
             self.next = 1;
             self.step = 1;
@@ -859,20 +1285,34 @@ impl DebugBenchmarkWalk {
             println!("BENCHMARK walking {} waypoints", self.targets.len());
             return Some(forward(true));
         }
-        if self.targets.len() < 2 { return None; }
+        if self.targets.len() < 2 {
+            return None;
+        }
         let feet = player.feet();
         let moved = (feet - self.last).truncate().length();
         self.last = feet;
-        self.stalled = if moved < 0.5 * dt { self.stalled + dt } else { 0.0 };
+        self.stalled = if moved < 0.5 * dt {
+            self.stalled + dt
+        } else {
+            0.0
+        };
         let reached = (self.targets[self.next] - feet).truncate().length() < 1.5;
-        if !reached && self.stalled < 1.0 { return None; }
+        if !reached && self.stalled < 1.0 {
+            return None;
+        }
         let last = self.targets.len() as isize - 1;
         let mut next = self.next as isize + self.step;
-        if next < 0 || next > last { self.step = -self.step; next = self.next as isize + self.step; }
+        if next < 0 || next > last {
+            self.step = -self.step;
+            next = self.next as isize + self.step;
+        }
         self.next = next as usize;
         self.stalled = 0.0;
         let to = self.targets[self.next] - feet;
-        println!("BENCHMARK walk turn feet={feet:?} reached={reached} next={} target={:?}", self.next, self.targets[self.next]);
+        println!(
+            "BENCHMARK walk turn feet={feet:?} reached={reached} next={} target={:?}",
+            self.next, self.targets[self.next]
+        );
         player.teleport(feet, to.y.atan2(to.x));
         Some(forward(true))
     }
@@ -880,20 +1320,40 @@ impl DebugBenchmarkWalk {
 
 /// Source8ad260's Midnight/message phase precedes player component updates.
 pub(super) fn prepare_animation_frame(world: &mut World) -> Result<(), String> {
-    if world.get_resource::<GamePaused>().is_none_or(|paused| paused.0) { return Ok(()); }
-    let Some(clock) = world.get_resource::<ClockRuntime>().filter(|clock| clock.advanced()) else { return Ok(()); };
+    if world
+        .get_resource::<GamePaused>()
+        .is_none_or(|paused| paused.0)
+    {
+        return Ok(());
+    }
+    let Some(clock) = world
+        .get_resource::<ClockRuntime>()
+        .filter(|clock| clock.advanced())
+    else {
+        return Ok(());
+    };
     let marker = clock.clock().map_err(str::to_owned)?.frame_marker();
     let dt = clock.player_delta().map_err(str::to_owned)?;
     let now = clock.player_time().map_err(str::to_owned)?;
-    let Some(state) = world.get_resource::<PlayerState>() else { return Ok(()); };
-    if state.player.is_none() || state.debug_free_fly
+    let Some(state) = world.get_resource::<PlayerState>() else {
+        return Ok(());
+    };
+    if state.player.is_none()
+        || state.debug_free_fly
         || world.contains_resource::<BenchmarkSeconds>() && !debug_benchmark_walk_enabled()
         || !world.contains_resource::<NavigationWorld>()
         || !world.contains_resource::<super::physics_scene::PhysicsScene>()
-        || !world.contains_resource::<super::interaction_focus::DiscoveredDocuments>() { return Ok(()); }
+        || !world.contains_resource::<super::interaction_focus::DiscoveredDocuments>()
+    {
+        return Ok(());
+    }
     world.resource_scope(|world, mut state: Mut<PlayerState>| {
-        let player = state.player.as_mut().ok_or("player animation owner disappeared")?;
-        let mut inventory = world.get_resource_mut::<super::interaction_focus::DiscoveredDocuments>()
+        let player = state
+            .player
+            .as_mut()
+            .ok_or("player animation owner disappeared")?;
+        let mut inventory = world
+            .get_resource_mut::<super::interaction_focus::DiscoveredDocuments>()
             .ok_or("player animation inventory owner disappeared")?;
         super::player_actions::prepare_animation_frame(player, &mut inventory, marker, dt, now);
         Ok(())
@@ -912,11 +1372,15 @@ pub(super) fn update_player(
     mut cameras: Query<(&mut Transform, &mut Projection), With<Camera3d>>,
     mut sound_events: MessageWriter<super::audio::SoundEvent>,
     mut contact_sounds: MessageWriter<super::audio::ContactSound>,
-    query: (Local<DebugBenchmarkWalk>, Local<std::cell::RefCell<collision::Scratch>>,
+    query: (
+        Local<DebugBenchmarkWalk>,
+        Local<std::cell::RefCell<collision::Scratch>>,
         Option<Res<super::physics_scene::PhysicsScene>>,
         Option<ResMut<crate::rendering::bevy_backend::camera_scene::FxSimulation>>,
-        ResMut<super::audio::ContactSources>, Option<Res<crate::frame_profile::CpuFrameProfile>>,
-        Option<Res<super::state::BenchmarkRunning>>),
+        ResMut<super::audio::ContactSources>,
+        Option<Res<crate::frame_profile::CpuFrameProfile>>,
+        Option<Res<super::state::BenchmarkRunning>>,
+    ),
     water: Res<crate::rendering::bevy_backend::water_scene::WaterSceneFrame>,
     swimming_surface: Res<crate::rendering::bevy_backend::water_scene::SwimmingSurfaceMailbox>,
     water_scene: Option<Res<super::water_scene::WaterScene>>,
@@ -924,8 +1388,11 @@ pub(super) fn update_player(
     mut actions: Option<ResMut<super::player_actions::PlayerActions>>,
     logic: Option<Res<crate::gameplay::game_logic::GameLogic>>,
 ) -> Result<(), bevy::ecs::error::BevyError> {
-    let (mut walk, query_scratch, scene, mut simulation, mut contact_sources, profile, running) = query;
-    let _span = profile.as_ref().map(|p| p.measure(crate::frame_profile::PLAYER_UPDATE));
+    let (mut walk, query_scratch, scene, mut simulation, mut contact_sources, profile, running) =
+        query;
+    let _span = profile
+        .as_ref()
+        .map(|p| p.measure(crate::frame_profile::PLAYER_UPDATE));
 
     let walking = benchmark.is_some() && debug_benchmark_walk_enabled();
     // The walk waits for complete rendering, like the measured window.
@@ -952,7 +1419,9 @@ pub(super) fn update_player(
         return Ok(());
     }
     input.cleared = false;
-    let Some(scene)=scene.as_deref() else{return Ok(());};
+    let Some(scene) = scene.as_deref() else {
+        return Ok(());
+    };
     let query_owner = match scene.point_queries() {
         Ok(owner) => owner,
         Err(error) => return Err(error.into()),
@@ -961,7 +1430,7 @@ pub(super) fn update_player(
         Ok(world) => world,
         Err(_) => return Err("Player canonical query owner is poisoned".into()),
     };
-    let world = collision::Collision::new(&collision.0,scene,&query_world,&query_scratch);
+    let world = collision::Collision::new(&collision.0, scene, &query_world, &query_scratch);
     player.swimming_contact = water.0.as_ref().and_then(|water| {
         let plane = water.head_water_surface?;
         let current = water_scene.as_ref()?.swimming_current()?;
@@ -1045,8 +1514,15 @@ pub(super) fn update_player(
                     game_clock.frame_marker(),
                 );
                 if let Some(actions) = actions.as_deref_mut() {
-                    super::player_actions::dispatch_automatic_potion(player, &mut inventory, actions,
-                        difficulty.as_ref(), current, logic.as_deref(), &mut sound_events);
+                    super::player_actions::dispatch_automatic_potion(
+                        player,
+                        &mut inventory,
+                        actions,
+                        difficulty.as_ref(),
+                        current,
+                        logic.as_deref(),
+                        &mut sound_events,
+                    );
                 }
             } else {
                 player.frame(
@@ -1063,8 +1539,11 @@ pub(super) fn update_player(
             //Same accepted player tick, before camera/equipment publication.
             //Borrow the actual FX owner, never a copied/default random state.
             if player.combat_fx.is_some() {
-                let simulation=simulation.as_mut().ok_or("Player screen environment has no shared FX random owner")?;
-                simulation.with_effect_random(|seed|player.advance_screen_environment(dt,seed))?;
+                let simulation = simulation
+                    .as_mut()
+                    .ok_or("Player screen environment has no shared FX random owner")?;
+                simulation
+                    .with_effect_random(|seed| player.advance_screen_environment(dt, seed))?;
             }
         }
     }
@@ -1082,7 +1561,11 @@ pub(super) fn update_player(
     for request in player.body.midnight.take_sound_requests() {
         sound_events.write(super::audio::SoundEvent(request));
     }
-    let lower_ready=actions.as_deref().map_or([false;3],|actions|actions.animation_audio.ready(player.lower_animation_sound_revision()));
+    let lower_ready = actions.as_deref().map_or([false; 3], |actions| {
+        actions
+            .animation_audio
+            .ready(player.lower_animation_sound_revision())
+    });
     player.publish_lower_animation_sounds(lower_ready);
     for request in player.body.take_sound_requests() {
         sound_events.write(super::audio::SoundEvent(request));
@@ -1164,9 +1647,18 @@ pub(super) fn publish_drowning_fx(
     effects: Option<ResMut<super::usable_effects::EffectRequests>>,
 ) {
     let Some(mut effects) = effects else { return };
-    if !state.player.as_ref().is_some_and(|player| player.drowning_fx_requested()) { return; }
-    if let Some(path) = state.player.as_mut().and_then(|player| player.take_drowning_fx_request()) {
+    if !state
+        .player
+        .as_ref()
+        .is_some_and(|player| player.drowning_fx_requested())
+    {
+        return;
+    }
+    if let Some(path) = state
+        .player
+        .as_mut()
+        .and_then(|player| player.take_drowning_fx_request())
+    {
         effects.start_player("drowning", &path);
     }
 }
-

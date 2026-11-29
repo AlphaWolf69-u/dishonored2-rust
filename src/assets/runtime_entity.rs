@@ -1,15 +1,13 @@
 //! Typed runtime entitydef prototype. Entity inheritance and component slot
 //! order follow87a4b0; no generic declaration tree survives acquisition.
-use hashbrown::{HashMap, HashSet};
 use super::entities;
 use crate::{
     archive::Catalog,
     gameplay::component_state::{declaration::DeclarationScheduling, types::ComponentTypes},
 };
 use entities::scene_motion::{atom, child};
-use std::{
-    sync::Arc,
-};
+use hashbrown::{HashMap, HashSet};
+use std::sync::Arc;
 pub(crate) mod component;
 mod stick;
 mod weapon_variant;
@@ -81,8 +79,6 @@ pub(crate) struct Definition {
     pub class_index: usize,
     /// idDynamicEntity's reflected bool at +360 (881d90/8820f0).
     pub hide_on_spawn: bool,
-    /// arkBreakable's reflected bool at +360 (4e6540/1417fcc40).
-    pub navmesh_static_cutting: bool,
     pub types: Arc<ComponentTypes>,
     pub model: Option<Arc<super::equipment::attachment::Descriptor>>,
     pub components: Vec<Component>,
@@ -173,24 +169,67 @@ impl Definition {
     ///arkDeclCpntFX singleton. This is constructor metadata, not an entityDef
     ///resource or a synthesized declaration file. The caller retains this
     ///recipe in its actual animation-event preparation scope.
-    pub(crate) fn animation_effect(catalog: &Catalog, parameters: Arc<super::fx_component::Definition>) -> Result<Arc<Self>, String> {
+    pub(crate) fn animation_effect(
+        catalog: &Catalog,
+        parameters: Arc<super::fx_component::Definition>,
+    ) -> Result<Arc<Self>, String> {
         let types = ComponentTypes::acquire(catalog)?;
-        let class_index = types.classes().hierarchy().registration_order().iter().copied().find(|&index|
-            types.classes().metadata(index).and_then(|metadata|types.classes().name_text(metadata.name)) == Some(b"idEntity".as_slice()))
+        let class_index = types
+            .classes()
+            .hierarchy()
+            .registration_order()
+            .iter()
+            .copied()
+            .find(|&index| {
+                types
+                    .classes()
+                    .metadata(index)
+                    .and_then(|metadata| types.classes().name_text(metadata.name))
+                    == Some(b"idEntity".as_slice())
+            })
             .ok_or("animation FX idEntity class metadata absent")?;
-        let factory = types.factories().iter().find(|factory|
-            types.classes().metadata(factory.class).and_then(|metadata|types.classes().name_text(metadata.name)) == Some(b"arkCpntFX".as_slice()))
+        let factory = types
+            .factories()
+            .iter()
+            .find(|factory| {
+                types
+                    .classes()
+                    .metadata(factory.class)
+                    .and_then(|metadata| types.classes().name_text(metadata.name))
+                    == Some(b"arkCpntFX".as_slice())
+            })
             .ok_or("animation FX actual component factory absent")?;
         let mut scheduling = DeclarationScheduling::from_base_flags(0);
         scheduling.add_updates(0x10); //4b1650.
-        let component = Component { slot: "code:CpntFX".into(), declaration: "".into(), inline: true,
-            class_index: factory.class, factory: factory.pool_index, scheduling: Arc::new(scheduling), kind: Kind::Fx(parameters) };
+        let component = Component {
+            slot: "code:CpntFX".into(),
+            declaration: "".into(),
+            inline: true,
+            class_index: factory.class,
+            factory: factory.pool_index,
+            scheduling: Arc::new(scheduling),
+            kind: Kind::Fx(parameters),
+        };
         validate_capabilities(&types, std::iter::once(&component))?;
-        Ok(Arc::new(Self { entity: "code:animation-effect".into(), class: "idEntity".into(), class_index,
-            hide_on_spawn: false, navmesh_static_cutting: false, types, model: None,
-            components: vec![component], projectile: None, throwable: None, breakable: None,
-            chunks: Vec::new(), startup_children: Vec::new(), stick_components: Vec::new(),
-            stick_model: None, stick_chunks: Vec::new(), source_paths: Vec::new() }))
+        Ok(Arc::new(Self {
+            entity: "code:animation-effect".into(),
+            class: "idEntity".into(),
+            class_index,
+            hide_on_spawn: false,
+
+            types,
+            model: None,
+            components: vec![component],
+            projectile: None,
+            throwable: None,
+            breakable: None,
+            chunks: Vec::new(),
+            startup_children: Vec::new(),
+            stick_components: Vec::new(),
+            stick_model: None,
+            stick_chunks: Vec::new(),
+            source_paths: Vec::new(),
+        }))
     }
     pub(crate) fn acquire(
         catalog: &Catalog,
@@ -270,7 +309,9 @@ impl Definition {
                     entities::components::entry_class(&entry, &declarations)?.ok_or_else(|| {
                         format!("{entity}: component slot{slot} has no declaration class")
                     })?;
-                let declaration_kind = catalog.component_declaration_kind(&kind)?.to_ascii_lowercase();
+                let declaration_kind = catalog
+                    .component_declaration_kind(&kind)?
+                    .to_ascii_lowercase();
                 let fields = entities::components::entry_fields(
                     &entry,
                     &declaration_kind,
@@ -317,17 +358,9 @@ impl Definition {
                     None => false,
                     Some(entities::Value::Atom(value)) if value == "true" => true,
                     Some(entities::Value::Atom(value)) if value == "false" => false,
-                    Some(value) => return Err(format!("{entity}: invalid idDynamicEntity.hide {value:?}")),
-                }
-            } else {
-                false
-            };
-            let navmesh_static_cutting = if class == "arkBreakable" {
-                match entities::field(child(&projected.fields, "edit"), "m_navmesh_staticCutting") {
-                    None => false,
-                    Some(entities::Value::Atom(value)) if value == "true" => true,
-                    Some(entities::Value::Atom(value)) if value == "false" => false,
-                    Some(value) => return Err(format!("{entity}: invalid arkBreakable.m_navmesh_staticCutting {value:?}")),
+                    Some(value) => {
+                        return Err(format!("{entity}: invalid idDynamicEntity.hide {value:?}"))
+                    }
                 }
             } else {
                 false
@@ -351,25 +384,28 @@ impl Definition {
             let mut chunks = Vec::new();
             let mut startup_children: Vec<Arc<Definition>> = Vec::new();
             for (component, descriptor) in components.iter().enumerate() {
-                if let Kind::WhaleOilTank(tank)=&descriptor.kind {
-                    if let Some(pusher)=tank.pusher.as_deref(){
-                        let source=name(pusher);
-                        if !startup_children.iter().any(|child|child.entity==source){
-                            startup_children.push(Self::acquire_inner(catalog,&source,cancelled,stack)?);
+                if let Kind::WhaleOilTank(tank) = &descriptor.kind {
+                    if let Some(pusher) = tank.pusher.as_deref() {
+                        let source = name(pusher);
+                        if !startup_children.iter().any(|child| child.entity == source) {
+                            startup_children
+                                .push(Self::acquire_inner(catalog, &source, cancelled, stack)?);
                         }
                     }
                 }
-                if let Kind::Openable(openable)=&descriptor.kind {
-                    let source=name(&openable.animated_part);
-                    if !startup_children.iter().any(|child|child.entity==source){
-                        startup_children.push(Self::acquire_inner(catalog,&source,cancelled,stack)?);
+                if let Kind::Openable(openable) = &descriptor.kind {
+                    let source = name(&openable.animated_part);
+                    if !startup_children.iter().any(|child| child.entity == source) {
+                        startup_children
+                            .push(Self::acquire_inner(catalog, &source, cancelled, stack)?);
                     }
                 }
                 if let Kind::AIStartup(manager) = &descriptor.kind {
                     for source in manager.child_sources() {
                         let source = name(source);
                         if !startup_children.iter().any(|child| child.entity == source) {
-                            startup_children.push(Self::acquire_inner(catalog, &source, cancelled, stack)?);
+                            startup_children
+                                .push(Self::acquire_inner(catalog, &source, cancelled, stack)?);
                         }
                     }
                 }
@@ -407,7 +443,6 @@ impl Definition {
                 class,
                 class_index,
                 hide_on_spawn,
-                navmesh_static_cutting,
                 types,
                 model,
                 components,
@@ -484,8 +519,10 @@ pub(crate) fn source_history(
 ) -> HashSet<String> {
     registry
         .live_values()
-        .flat_map(|value| value.source_paths.clone())
-        .collect()
+        .fold(HashSet::new(), |mut paths, value| {
+            paths.extend(value.source_paths.iter().cloned());
+            paths
+        })
 }
 impl std::fmt::Debug for Definition {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {

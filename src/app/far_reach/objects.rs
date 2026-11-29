@@ -10,7 +10,7 @@ use crate::gameplay::{
         far_reach::{ObjectKind, ObjectTarget},
         traversal::PullClass,
     },
-    reference_frame::{ReferenceFrame, direction_basis},
+    reference_frame::{direction_basis, ReferenceFrame},
 };
 use bevy::prelude::{Mut, World};
 pub(super) struct Request {
@@ -62,8 +62,8 @@ impl Runtime {
         };
         let live = world.resource::<LiveEntities>();
         let targets = if live.get(released.target).is_some() {
-            let scene=world.resource::<crate::app::physics_scene::PhysicsScene>();
-            crate::app::time_sync::register_entity_time(scene,live,clock,released.target)?;
+            let scene = world.resource::<crate::app::physics_scene::PhysicsScene>();
+            crate::app::time_sync::register_entity_time(scene, live, clock, released.target)?;
             let now = f64::from(clock.entity_time(released.target).map_err(str::to_owned)? as f32);
             scene.far_reach_released_targets(
                 live,
@@ -136,21 +136,23 @@ impl Runtime {
             if request.phase == 1 && request.target.kind == ObjectKind::Pickup {
                 request.success = world.resource_scope(
                     |world, scene: Mut<crate::app::physics_scene::PhysicsScene>| {
-                        world.resource_scope(|world, live: Mut<LiveEntities>| -> Result<bool, String> {
-                            let eligible = scene
-                                .grapple_pickable(&live, target)?
-                                .is_some_and(|(_, pickable)| pickable.interaction_flags & 2 == 0)
-                                && scene.grapple_has_interactable(&live, target)?;
-                            if !eligible {
-                                return Ok(false);
-                            }
-                            //8024d0 returns void;43f9b0 marks this handoff
-                            //successful even if47's admission rejects the request.
-                            let _ = crate::app::pickups::request(
-                                world, &scene, &live, player, target,
-                            )?;
-                            Ok(true)
-                        })
+                        world.resource_scope(
+                            |world, live: Mut<LiveEntities>| -> Result<bool, String> {
+                                let eligible = scene.grapple_pickable(&live, target)?.is_some_and(
+                                    |(_, pickable)| pickable.interaction_flags & 2 == 0,
+                                ) && scene
+                                    .grapple_has_interactable(&live, target)?;
+                                if !eligible {
+                                    return Ok(false);
+                                }
+                                //8024d0 returns void;43f9b0 marks this handoff
+                                //successful even if47's admission rejects the request.
+                                let _ = crate::app::pickups::request(
+                                    world, &scene, &live, player, target,
+                                )?;
+                                Ok(true)
+                            },
+                        )
                     },
                 )?;
                 //Actual non-Movable Pickup is a47 handoff or rejection;
@@ -211,7 +213,9 @@ impl Runtime {
                 if request.success {
                     crate::app::time_sync::register_entity_time(
                         world.resource::<crate::app::physics_scene::PhysicsScene>(),
-                        world.resource::<LiveEntities>(),clock,target,
+                        world.resource::<LiveEntities>(),
+                        clock,
+                        target,
                     )?;
                     let time = f64::from(clock.entity_time(target).map_err(str::to_owned)? as f32);
                     self.released = Some(Released { target, time });

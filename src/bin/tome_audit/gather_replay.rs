@@ -4,11 +4,10 @@ use dishonored2_rust::tome::shadow_caster::*;
 use std::{error::Error, path::Path, time::Instant};
 type Result<T> = std::result::Result<T, Box<dyn Error>>;
 fn u32_at(b: &[u8], at: usize) -> Result<u32> {
-    Ok(u32::from_le_bytes(
-        b.get(at..at.checked_add(4).ok_or("offset overflow")?)
-            .ok_or("truncated DHC1 word")?
-            .try_into()?,
-    ))
+    let bytes = b
+        .get(at..at.checked_add(4).ok_or("offset overflow")?)
+        .ok_or("truncated DHC1 word")?;
+    Ok(u32::from_le_bytes([bytes[0], bytes[1], bytes[2], bytes[3]]))
 }
 fn float(b: &[u8], at: usize) -> Result<f32> {
     Ok(f32::from_bits(u32_at(b, at)?))
@@ -43,7 +42,7 @@ pub fn run(args: &[String]) -> Result<()> {
     if args.len() < 2 {
         return Err("usage: tome-audit --gather-replay <capture-resource-root> <DHC1 capture>... [--repeats N]".into());
     }
-    let direction_header=args.iter().any(|value|value=="--direction-header");
+    let direction_header = args.iter().any(|value| value == "--direction-header");
     let root = Path::new(&args[0]);
     let mut paths = Vec::new();
     let mut repeats = 32usize;
@@ -187,11 +186,21 @@ pub fn run(args: &[String]) -> Result<()> {
                 job,
                 jobs,
             };
-            let unchanged = plane_control.gather_reference(&tome,&input)?;
-            let kept = reference.gather_direction_reference(&tome,&input)?;
-            if unchanged != kept || kept != candidate.gather(&tome,&input)? {return Err("three-variant ordered output mismatch".into())}
-            let a = if direction_header { reference.gather_direction_reference(&tome,&input)? } else { reference.gather_reference(&tome,&input)? };
-            let b = if direction_header {candidate.gather(&tome,&input)?} else {candidate.gather_direction_reference(&tome,&input)?};
+            let unchanged = plane_control.gather_reference(&tome, &input)?;
+            let kept = reference.gather_direction_reference(&tome, &input)?;
+            if unchanged != kept || kept != candidate.gather(&tome, &input)? {
+                return Err("three-variant ordered output mismatch".into());
+            }
+            let a = if direction_header {
+                reference.gather_direction_reference(&tome, &input)?
+            } else {
+                reference.gather_reference(&tome, &input)?
+            };
+            let b = if direction_header {
+                candidate.gather(&tome, &input)?
+            } else {
+                candidate.gather_direction_reference(&tome, &input)?
+            };
             if a != b {
                 return Err(format!("ordered output mismatch {path} job{job}").into());
             }
@@ -210,7 +219,11 @@ pub fn run(args: &[String]) -> Result<()> {
                         &mut candidate
                     };
                     let started = Instant::now();
-                    let cycles = if direction_header { scratch.replay_direction_cycles(&tome,&input,baseline,repeats)? } else { scratch.replay_cycles(&tome, &input, baseline, repeats)? };
+                    let cycles = if direction_header {
+                        scratch.replay_direction_cycles(&tome, &input, baseline, repeats)?
+                    } else {
+                        scratch.replay_cycles(&tome, &input, baseline, repeats)?
+                    };
                     let elapsed = started.elapsed();
                     if let Some(cycles) = cycles {
                         if baseline {
@@ -227,7 +240,15 @@ pub fn run(args: &[String]) -> Result<()> {
                     );
                 }
             }
-            if (if direction_header { reference.gather_direction_reference(&tome,&input)? } else { reference.gather_reference(&tome,&input)? }) != (if direction_header {candidate.gather(&tome,&input)?} else {candidate.gather_direction_reference(&tome,&input)?}) {
+            if (if direction_header {
+                reference.gather_direction_reference(&tome, &input)?
+            } else {
+                reference.gather_reference(&tome, &input)?
+            }) != (if direction_header {
+                candidate.gather(&tome, &input)?
+            } else {
+                candidate.gather_direction_reference(&tome, &input)?
+            }) {
                 return Err("ordered output changed after replay".into());
             }
         }
@@ -237,7 +258,7 @@ pub fn run(args: &[String]) -> Result<()> {
     }
     if all_cycles && baseline_cycles > 0 {
         let saving = (1. - candidate_cycles as f64 / baseline_cycles as f64) * 100.;
-        let prediction=if direction_header {4.0f64} else {7.5};
+        let prediction = if direction_header { 4.0f64 } else { 7.5 };
         println!(
             "GATHER_AB_TOTAL baseline_cycles={baseline_cycles} candidate_cycles={candidate_cycles} saving_percent={saving:.3} predicted_percent={prediction} investigate_prediction_mismatch={}",
             (saving - prediction).abs() > prediction * 0.30

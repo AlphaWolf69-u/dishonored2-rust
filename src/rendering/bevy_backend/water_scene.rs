@@ -1,9 +1,8 @@
 //! Retained water material sources and visible scene allocations. History and
 //! effective view/material parameters must be prepared before raster submission.
-use hashbrown::{HashMap};
 use bevy::prelude::*;
-use std::{sync::Arc};
-
+use hashbrown::HashMap;
+use std::sync::Arc;
 
 #[derive(Clone, Debug)]
 pub struct WaterMaterialSource {
@@ -39,9 +38,14 @@ impl WaterMaterialSource {
 pub struct WaterMaterials(pub Arc<HashMap<Arc<str>, Result<Arc<WaterMaterialSource>, String>>>);
 
 #[derive(Resource, Clone, Default, bevy::render::extract_resource::ExtractResource)]
-pub struct WaterStencilMaterials(pub Arc<HashMap<Arc<str>, [
-    Result<Option<Arc<crate::shader_cache::CachedWaterDepthSource>>,String>; 2
-]>>);
+pub struct WaterStencilMaterials(
+    pub  Arc<
+        HashMap<
+            Arc<str>,
+            [Result<Option<Arc<crate::shader_cache::CachedWaterDepthSource>>, String>; 2],
+        >,
+    >,
+);
 
 /// Bank0 colour selections, independently admitted from world bank2.
 #[derive(Resource, Clone, Default, bevy::render::extract_resource::ExtractResource)]
@@ -168,7 +172,7 @@ pub struct WaterFrame {
     /// the head against this surface, optionally replaced by completed waves.
     pub head_water_surface: Option<f32>,
     /// 88b360 submits waves only for contact with an authored ocean component.
-    pub head_wave_points: Option<[[f32;2];5]>,
+    pub head_wave_points: Option<[[f32; 2]; 5]>,
     pub delta_seconds: f32,
     pub near_far: [f32; 2],
     /// Same prepared environment sun used by the view and atmosphere owners.
@@ -222,7 +226,9 @@ struct WaterSamples {
 #[derive(Resource, Clone, Default, bevy::render::extract_resource::ExtractResource)]
 pub struct SwimmingSurfaceMailbox(Arc<std::sync::Mutex<WaterSamples>>);
 impl SwimmingSurfaceMailbox {
-    pub(super) fn identity(&self) -> usize { Arc::as_ptr(&self.0) as usize }
+    pub(super) fn identity(&self) -> usize {
+        Arc::as_ptr(&self.0) as usize
+    }
     pub fn latest(&self) -> Option<SwimmingSurface> {
         self.0.lock().ok().and_then(|value| value.swimming)
     }
@@ -230,24 +236,41 @@ impl SwimmingSurfaceMailbox {
         self.0.lock().ok().and_then(|value| value.prepared_ocean)
     }
     pub(super) fn fx_inputs(&self) -> (Option<SwimmingSurface>, Option<PreparedOceanView>) {
-        self.0.lock().map(|value| (value.swimming, value.prepared_ocean)).unwrap_or((None, None))
+        self.0
+            .lock()
+            .map(|value| (value.swimming, value.prepared_ocean))
+            .unwrap_or((None, None))
     }
     pub(super) fn publish(&self, value: Option<SwimmingSurface>) {
-        if let Ok(mut current) = self.0.lock() { current.swimming = value; }
-    }
-    pub(super) fn publish_frame(&self, swimming: Option<Option<SwimmingSurface>>, ocean: Option<Option<PreparedOceanView>>) {
-        if swimming.is_none() && ocean.is_none() { return; }
         if let Ok(mut current) = self.0.lock() {
-            if let Some(value) = swimming { current.swimming = value; }
-            if let Some(value) = ocean { current.prepared_ocean = value; }
+            current.swimming = value;
+        }
+    }
+    pub(super) fn publish_frame(
+        &self,
+        swimming: Option<Option<SwimmingSurface>>,
+        ocean: Option<Option<PreparedOceanView>>,
+    ) {
+        if swimming.is_none() && ocean.is_none() {
+            return;
+        }
+        if let Ok(mut current) = self.0.lock() {
+            if let Some(value) = swimming {
+                current.swimming = value;
+            }
+            if let Some(value) = ocean {
+                current.prepared_ocean = value;
+            }
         }
     }
 }
 
 /// Selected by the view's completed environment contact query. Absence is a
 /// pending/invalid query, rather than a fabricated completed empty hit list.
-#[derive(Resource,Clone,Default,bevy::render::extract_resource::ExtractResource)]
-pub struct WaterViewSelection(pub Option<crate::rendering::environment_contacts::WaterViewPublication>);
+#[derive(Resource, Clone, Default, bevy::render::extract_resource::ExtractResource)]
+pub struct WaterViewSelection(
+    pub Option<crate::rendering::environment_contacts::WaterViewPublication>,
+);
 
 pub struct WaterPlugin;
 impl Plugin for WaterPlugin {

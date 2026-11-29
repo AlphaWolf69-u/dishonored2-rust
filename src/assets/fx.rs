@@ -2,32 +2,32 @@
 //! fields are partial edits of their class constructor defaults.
 use super::entities::Value;
 use crate::gameplay::effects::{curve::*, environment::EnvironmentEffectDefinition};
+pub mod decal;
 pub(crate) mod declaration;
 pub(crate) mod definition;
-pub mod particle_system;
-pub mod particle_declaration;
-pub(crate) mod particle_resources;
-mod particle_emission_mesh;
-pub mod particle_mesh;
-pub mod particle_sprite;
-pub mod particle_stage;
-pub mod particle_attractor;
-pub mod particle_trail;
-pub mod particle_beam;
-pub mod particle_ribbon;
-pub mod particle_havok_stage;
-pub mod particle_field;
-pub mod particles;
-pub mod screen_quad;
-pub mod decal;
-pub mod fade;
 pub mod entity_def;
 pub mod explosion;
-pub mod light;
-pub mod screen_distortion;
+pub mod fade;
 pub mod fov;
+pub mod light;
+pub mod particle_attractor;
+pub mod particle_beam;
+pub mod particle_declaration;
+mod particle_emission_mesh;
+pub mod particle_field;
+pub mod particle_havok_stage;
+pub mod particle_mesh;
+pub(crate) mod particle_resources;
+pub mod particle_ribbon;
+pub mod particle_sprite;
+pub mod particle_stage;
+pub mod particle_system;
+pub mod particle_trail;
+pub mod particles;
 pub mod rumble;
+pub mod screen_distortion;
 pub mod screen_fade;
+pub mod screen_quad;
 
 /// arkFXDescStructures::arkStandardParameter<float>: a sampled range
 /// (max, min) and the duration, fade-in and fade-out curve pairs.
@@ -43,10 +43,18 @@ impl StandardParameter {
     /// maximum a single key of `curve`.
     fn constant(value: f32, curve: f32) -> Self {
         let flat = || crate::gameplay::effects::curve::EffectFloatCurvePair {
-            maximum: crate::gameplay::effects::curve::EffectFloatCurve { times: vec![0.], values: vec![0., curve, 0.] },
+            maximum: crate::gameplay::effects::curve::EffectFloatCurve {
+                times: vec![0.],
+                values: vec![0., curve, 0.],
+            },
             minimum: Default::default(),
         };
-        Self { scale: [value; 2], duration: flat(), fade_in: flat(), fade_out: flat() }
+        Self {
+            scale: [value; 2],
+            duration: flat(),
+            fade_in: flat(),
+            fade_out: flat(),
+        }
     }
     fn read(&mut self, fields: &Fields) -> Result<(), String> {
         for (name, value) in fields {
@@ -106,11 +114,17 @@ pub struct CameraShakeAsset {
 }
 pub fn camera_shake(fields: &Fields) -> Result<CameraShakeAsset, String> {
     let fade = || crate::gameplay::effects::curve::EffectFloatCurvePair {
-        maximum: crate::gameplay::effects::curve::EffectFloatCurve { times: vec![0., 1.], values: vec![0., 1., 0., 0., 0., 0.] },
+        maximum: crate::gameplay::effects::curve::EffectFloatCurve {
+            times: vec![0., 1.],
+            values: vec![0., 1., 0., 0., 0., 0.],
+        },
         minimum: Default::default(),
     };
     let mut shake = CameraShakeAsset {
-        name: String::new(), enabled: true, looping: false, keep_duration_on_stop: false,
+        name: String::new(),
+        enabled: true,
+        looping: false,
+        keep_duration_on_stop: false,
         timing: Default::default(),
         magnitude: StandardParameter::constant(1., 1.),
         channels: Default::default(),
@@ -146,15 +160,25 @@ pub fn camera_shake(fields: &Fields) -> Result<CameraShakeAsset, String> {
                         shake.rotation_order = rotation_order(atom(value)?)?;
                         continue;
                     }
-                    let index = channel_names.iter().position(|channel| channel == field)
+                    let index = channel_names
+                        .iter()
+                        .position(|channel| channel == field)
                         .ok_or_else(|| format!("unknown FX shake channel {field}"))?;
-                    descriptor_list(&mut shake.channels[base + index], scope(value)?, shake_oscillator)?;
+                    descriptor_list(
+                        &mut shake.channels[base + index],
+                        scope(value)?,
+                        shake_oscillator,
+                    )?;
                 }
             }
             "m_distanceRadius" => bounds(&mut shake.distance_radius, scope(value)?)?,
             "m_impulse" => bounds(&mut shake.impulse, scope(value)?)?,
             "m_distanceFade" | "m_impulseFade" => {
-                let target = if name == "m_distanceFade" { &mut shake.distance_fade } else { &mut shake.impulse_fade };
+                let target = if name == "m_distanceFade" {
+                    &mut shake.distance_fade
+                } else {
+                    &mut shake.impulse_fade
+                };
                 for (field, value) in scope(value)? {
                     if field != "m_curve" {
                         return Err(format!("unknown FX curve field {field}"));
@@ -170,9 +194,15 @@ pub fn camera_shake(fields: &Fields) -> Result<CameraShakeAsset, String> {
 /// idAngles::RotateOrder by name or number.
 fn rotation_order(value: &str) -> Result<u32, String> {
     Ok(match value {
-        "XYZ" | "ROTATE_XYZ" => 0, "YZX" | "ROTATE_YZX" => 1, "ZXY" | "ROTATE_ZXY" => 2,
-        "XZY" | "ROTATE_XZY" => 3, "YXZ" | "ROTATE_YXZ" => 4, "ZYX" | "ROTATE_ZYX" => 5,
-        other => other.parse().map_err(|_| format!("unknown rotation order {other}"))?,
+        "XYZ" | "ROTATE_XYZ" => 0,
+        "YZX" | "ROTATE_YZX" => 1,
+        "ZXY" | "ROTATE_ZXY" => 2,
+        "XZY" | "ROTATE_XZY" => 3,
+        "YXZ" | "ROTATE_YXZ" => 4,
+        "ZYX" | "ROTATE_ZYX" => 5,
+        other => other
+            .parse()
+            .map_err(|_| format!("unknown rotation order {other}"))?,
     })
 }
 
@@ -279,16 +309,23 @@ fn sub_effect(fields: &Fields) -> Result<SubEffectAsset, String> {
                         if position != 0 {
                             return Err("sub-FX declaration count must precede its elements".into());
                         }
-                        let count = atom(value)?.parse::<usize>().map_err(|e| format!("sub-FX count: {e}"))?;
+                        let count = atom(value)?
+                            .parse::<usize>()
+                            .map_err(|e| format!("sub-FX count: {e}"))?;
                         effect.effects.resize(count, None);
                     } else {
-                        let index = name.strip_prefix("item[").and_then(|n| n.strip_suffix(']'))
+                        let index = name
+                            .strip_prefix("item[")
+                            .and_then(|n| n.strip_suffix(']'))
                             .ok_or_else(|| format!("unknown sub-FX declaration field {name}"))?
-                            .parse::<usize>().map_err(|e| format!("sub-FX index: {e}"))?;
-                        let entry = effect.effects.get_mut(index)
-                            .ok_or_else(|| format!("sub-FX declaration {index} exceeds declared count"))?;
+                            .parse::<usize>()
+                            .map_err(|e| format!("sub-FX index: {e}"))?;
+                        let entry = effect.effects.get_mut(index).ok_or_else(|| {
+                            format!("sub-FX declaration {index} exceeds declared count")
+                        })?;
                         let path = atom(value)?;
-                        *entry = (!path.is_empty() && !path.eq_ignore_ascii_case("NULL")).then(|| path.to_owned());
+                        *entry = (!path.is_empty() && !path.eq_ignore_ascii_case("NULL"))
+                            .then(|| path.to_owned());
                     }
                 }
             }
@@ -306,17 +343,27 @@ pub struct SoundEventAsset {
 impl SoundEventAsset {
     /// Resolve the installed declaration, including inherited edits, once for
     /// both contact FX and ordinary world FX sound-object preparation.
-    pub fn resolve(&self, catalog: &crate::archive::Catalog) -> Result<Option<std::sync::Arc<crate::assets::wwise::SoundEventDeclaration>>, String> {
+    pub fn resolve(
+        &self,
+        catalog: &crate::archive::Catalog,
+    ) -> Result<Option<std::sync::Arc<crate::assets::wwise::SoundEventDeclaration>>, String> {
         self.resolve_with(catalog, |path| {
-            catalog.read(path)
+            catalog
+                .read(path)
                 .map(|bytes| bytes.map(crate::entities::owned_declaration_text))
                 .map_err(|error| format!("{path}: {error}"))
         })
     }
 
     /// [`Self::resolve`] with declaration text from `read`.
-    pub fn resolve_with(&self, catalog: &crate::archive::Catalog, read: impl FnMut(&str) -> Result<Option<String>, String>) -> Result<Option<std::sync::Arc<crate::assets::wwise::SoundEventDeclaration>>, String> {
-        let Some(name) = self.event.as_deref() else { return Ok(None) };
+    pub fn resolve_with(
+        &self,
+        catalog: &crate::archive::Catalog,
+        read: impl FnMut(&str) -> Result<Option<String>, String>,
+    ) -> Result<Option<std::sync::Arc<crate::assets::wwise::SoundEventDeclaration>>, String> {
+        let Some(name) = self.event.as_deref() else {
+            return Ok(None);
+        };
         crate::assets::wwise::event_resources::acquire_with(catalog, name, read).map(Some)
     }
 }
@@ -368,16 +415,27 @@ pub struct SkinDecalAsset {
 }
 
 pub fn skin_decal(fields: &Fields) -> Result<SkinDecalAsset, String> {
-    let mut decal = SkinDecalAsset { name: String::new(), enabled: true, textures: Vec::new(), delay: [0.; 2] };
+    let mut decal = SkinDecalAsset {
+        name: String::new(),
+        enabled: true,
+        textures: Vec::new(),
+        delay: [0.; 2],
+    };
     for (name, value) in fields {
         match name.as_str() {
             "m_name" => decal.name = atom(value)?.to_owned(),
             "m_enabled" => decal.enabled = boolean(value)?,
             "m_textures" => {
                 for (field, value) in scope(value)? {
-                    if field == "num" { continue; }
-                    if !field.starts_with("item[") { return Err(format!("unknown FX skin decal texture field {field}")); }
-                    decal.textures.push(atom(value)?.trim_matches('"').to_owned());
+                    if field == "num" {
+                        continue;
+                    }
+                    if !field.starts_with("item[") {
+                        return Err(format!("unknown FX skin decal texture field {field}"));
+                    }
+                    decal
+                        .textures
+                        .push(atom(value)?.trim_matches('"').to_owned());
                 }
             }
             "m_delay" => bounds(&mut decal.delay, scope(value)?)?,
@@ -385,7 +443,9 @@ pub fn skin_decal(fields: &Fields) -> Result<SkinDecalAsset, String> {
                 "X" | "Y" | "Z" => {}
                 other => return Err(format!("unknown FX skin decal axis {other}")),
             },
-            "m_projectionDepth" | "m_projectionDepthOffset" | "m_initialRotation" => bounds(&mut [0.; 2], scope(value)?)?,
+            "m_projectionDepth" | "m_projectionDepthOffset" | "m_initialRotation" => {
+                bounds(&mut [0.; 2], scope(value)?)?
+            }
             "m_initialPosition" | "m_size" => {}
             _ => return Err(format!("unknown FX skin decal field {name}")),
         }
@@ -426,18 +486,33 @@ fn bounds(pair: &mut [f32; 2], fields: &Fields) -> Result<(), String> {
     Ok(())
 }
 
-pub(crate) fn descriptor_list<'a, T>(list: &mut Vec<T>, fields: &'a Fields, read: fn(&'a Fields) -> Result<T, String>) -> Result<(), String> {
+pub(crate) fn descriptor_list<'a, T>(
+    list: &mut Vec<T>,
+    fields: &'a Fields,
+    read: fn(&'a Fields) -> Result<T, String>,
+) -> Result<(), String> {
     for (position, (name, value)) in fields.iter().enumerate() {
         if name == "num" {
-            if position != 0 { return Err("FX descriptor count must precede its elements".into()); }
-            let count = atom(value)?.parse::<usize>().map_err(|e| format!("FX descriptor count: {e}"))?;
+            if position != 0 {
+                return Err("FX descriptor count must precede its elements".into());
+            }
+            let count = atom(value)?
+                .parse::<usize>()
+                .map_err(|e| format!("FX descriptor count: {e}"))?;
             list.truncate(count);
-            while list.len() < count { list.push(read(&[])?); }
+            while list.len() < count {
+                list.push(read(&[])?);
+            }
         } else {
-            let index = name.strip_prefix("item[").and_then(|n| n.strip_suffix(']'))
+            let index = name
+                .strip_prefix("item[")
+                .and_then(|n| n.strip_suffix(']'))
                 .ok_or_else(|| format!("unknown FX descriptor list field {name}"))?
-                .parse::<usize>().map_err(|e| format!("FX descriptor index: {e}"))?;
-            let entry = list.get_mut(index).ok_or_else(|| format!("FX descriptor {index} exceeds declared count"))?;
+                .parse::<usize>()
+                .map_err(|e| format!("FX descriptor index: {e}"))?;
+            let entry = list
+                .get_mut(index)
+                .ok_or_else(|| format!("FX descriptor {index} exceeds declared count"))?;
             *entry = read(scope(value)?)?;
         }
     }
@@ -445,14 +520,18 @@ pub(crate) fn descriptor_list<'a, T>(list: &mut Vec<T>, fields: &'a Fields, read
 }
 
 fn sound_event(fields: &Fields) -> Result<SoundEventAsset, String> {
-    let mut event = SoundEventAsset { delay: [0.0; 2], event: None };
+    let mut event = SoundEventAsset {
+        delay: [0.0; 2],
+        event: None,
+    };
     // soundEvent_t reflection 141506c90; 22f560 clears both event records.
     for (name, value) in fields {
         match name.as_str() {
             "m_delay" => bounds(&mut event.delay, scope(value)?)?,
             "m_soundEvent" => {
                 let name = atom(value)?;
-                event.event = (!name.is_empty() && !name.eq_ignore_ascii_case("NULL")).then(|| name.to_owned());
+                event.event = (!name.is_empty() && !name.eq_ignore_ascii_case("NULL"))
+                    .then(|| name.to_owned());
             }
             _ => return Err(format!("unknown FX sound event field {name}")),
         }
@@ -463,8 +542,11 @@ fn sound_event(fields: &Fields) -> Result<SoundEventAsset, String> {
 /// arkFXSoundDesc defaults (22f540 / 22f560) and reflected fields (1506de0).
 pub fn sound_effect(fields: &Fields) -> Result<SoundEffectAsset, String> {
     let mut sound = SoundEffectAsset {
-        name: String::new(), enabled: true, position: [bevy_math::Vec3::ZERO; 2],
-        start: sound_event(&[])?, stop: sound_event(&[])?,
+        name: String::new(),
+        enabled: true,
+        position: [bevy_math::Vec3::ZERO; 2],
+        start: sound_event(&[])?,
+        stop: sound_event(&[])?,
     };
     for (name, value) in fields {
         match name.as_str() {
@@ -481,7 +563,12 @@ pub fn sound_effect(fields: &Fields) -> Result<SoundEffectAsset, String> {
                     };
                     let position = scope(value)?;
                     for (name, value) in position {
-                        let axis = match name.as_str() { "x" => 0, "y" => 1, "z" => 2, _ => return Err(format!("unknown FX position component {name}")) };
+                        let axis = match name.as_str() {
+                            "x" => 0,
+                            "y" => 1,
+                            "z" => 2,
+                            _ => return Err(format!("unknown FX position component {name}")),
+                        };
                         slot[axis] = number(value)?;
                     }
                 }
@@ -527,7 +614,9 @@ fn edit_list<T: Clone>(
             .map_err(|e| format!("FX array index: {e}"))?;
         // 14014d300 warns "array element %d out of range" and skips an
         // element past the current count; it does not grow the list.
-        let Some(slot) = edited.get_mut(index) else { continue };
+        let Some(slot) = edited.get_mut(index) else {
+            continue;
+        };
         edit(slot, value)?;
     }
     *values = edited;
@@ -562,7 +651,9 @@ fn curves(pair: &mut EffectFloatCurvePair, fields: &Fields) -> Result<(), String
 pub fn environment_effect(fields: &Fields) -> Result<EnvironmentEffectAsset, String> {
     environment_effect_fields(fields)
 }
-fn environment_effect_fields<'a>(fields: impl IntoIterator<Item = &'a (String, Value)>) -> Result<EnvironmentEffectAsset, String> {
+fn environment_effect_fields<'a>(
+    fields: impl IntoIterator<Item = &'a (String, Value)>,
+) -> Result<EnvironmentEffectAsset, String> {
     let mut effect = EnvironmentEffectAsset {
         name: String::new(),
         enabled: true,
@@ -584,9 +675,7 @@ fn environment_effect_fields<'a>(fields: impl IntoIterator<Item = &'a (String, V
                     let timing = &mut blend.timing;
                     match name.as_str() {
                         "m_looping" => blend.looping = boolean(value)?,
-                        "m_finishLoopOnStop" => {
-                            blend.keep_duration_on_stop = boolean(value)?
-                        }
+                        "m_finishLoopOnStop" => blend.keep_duration_on_stop = boolean(value)?,
                         "m_delay" => bounds(&mut timing.delay, scope(value)?)?,
                         "m_fadein" => bounds(&mut timing.fade_in, scope(value)?)?,
                         "m_duration" => bounds(&mut timing.duration, scope(value)?)?,
@@ -652,22 +741,36 @@ pub fn effect_group(fields: &Fields) -> Result<EffectGroupAsset, String> {
             }
             "m_sounds" => descriptor_list(&mut group.sounds, scope(value)?, sound_effect)?,
             "m_subFXs" => descriptor_list(&mut group.sub_effects, scope(value)?, sub_effect)?,
-            "m_entityDefs" => descriptor_list(&mut group.entity_defs, scope(value)?, entity_def::entity_def)?,
-            "m_explosions" => descriptor_list(&mut group.explosions, scope(value)?, explosion::explosion)?,
-            "m_cameraShakes" => descriptor_list(&mut group.camera_shakes, scope(value)?, |fields| camera_shake(fields).map(std::sync::Arc::new))?,
+            "m_entityDefs" => descriptor_list(
+                &mut group.entity_defs,
+                scope(value)?,
+                entity_def::entity_def,
+            )?,
+            "m_explosions" => {
+                descriptor_list(&mut group.explosions, scope(value)?, explosion::explosion)?
+            }
+            "m_cameraShakes" => {
+                descriptor_list(&mut group.camera_shakes, scope(value)?, |fields| {
+                    camera_shake(fields).map(std::sync::Arc::new)
+                })?
+            }
             "m_screenFades" => screen_fade::list(&mut group.screen_fades, scope(value)?)?,
-            "m_skinDecals" => descriptor_list(&mut group.skin_decals, scope(value)?, |fields| skin_decal(fields).map(std::sync::Arc::new))?,
-            "m_frameCaptures" => descriptor_list(&mut group.frame_captures, scope(value)?, |fields| {
-                let mut timings = Default::default();
-                for (name, value) in fields {
-                    match name.as_str() {
-                        "m_name" | "m_enabled" => {}
-                        "m_timings" => timings = explosion::standard_timings(scope(value)?)?,
-                        _ => return Err(format!("unknown FX frame capture field {name}")),
-                    }
-                }
-                Ok(timings)
+            "m_skinDecals" => descriptor_list(&mut group.skin_decals, scope(value)?, |fields| {
+                skin_decal(fields).map(std::sync::Arc::new)
             })?,
+            "m_frameCaptures" => {
+                descriptor_list(&mut group.frame_captures, scope(value)?, |fields| {
+                    let mut timings = Default::default();
+                    for (name, value) in fields {
+                        match name.as_str() {
+                            "m_name" | "m_enabled" => {}
+                            "m_timings" => timings = explosion::standard_timings(scope(value)?)?,
+                            _ => return Err(format!("unknown FX frame capture field {name}")),
+                        }
+                    }
+                    Ok(timings)
+                })?
+            }
             _ => {} // Other effect families are not environment descriptors.
         }
     }
@@ -675,4 +778,3 @@ pub fn effect_group(fields: &Fields) -> Result<EffectGroupAsset, String> {
 }
 
 pub use effect_group as environment_group;
-

@@ -267,4 +267,3 @@ impl CommandBuffer {
         self.reset(false)
     }
 }
-

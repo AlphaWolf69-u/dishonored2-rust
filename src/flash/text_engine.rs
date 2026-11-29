@@ -56,14 +56,20 @@ pub struct Fonts {
 impl Fonts {
     /// `FUN_14102cf90(player, name, italic, bold)`.
     pub fn resolve(&self, name: &str, italic: bool, bold: bool) -> Option<Rc<Font>> {
-        let name = self.aliases.iter().find(|(s, _)| s == name).map_or(name, |(_, t)| t.as_str());
+        let name = self
+            .aliases
+            .iter()
+            .find(|(s, _)| s == name)
+            .map_or(name, |(_, t)| t.as_str());
         let name = if name == "_sans" { "Arial" } else { name };
         // Embedded fonts (provider+0x18 == 1) get no installed-font bonus.
         let score = |f: &Font| {
             if f.codes.is_empty() {
                 0u32
             } else {
-                f.codes.len() as u32 + 0x300_0000 * (bold == f.bold) as u32 + 0x200_0000 * (italic == f.italic) as u32
+                f.codes.len() as u32
+                    + 0x300_0000 * (bold == f.bold) as u32
+                    + 0x200_0000 * (italic == f.italic) as u32
             }
         };
         let mut best: Option<&Rc<Font>> = None;
@@ -89,11 +95,17 @@ impl Fonts {
             10 => &[
                 ("skyrimhd_gyokai_w5 Regular", "dis2_gyokai_w5 Regular"),
                 ("skyrimhd_heigos_w5 Regular", "skyrimhd_heigos_w5_1 Regular"),
-                ("skyrimhd_heigos_w5_0 Regular", "skyrimhd_heigos_w5_1 Regular"),
+                (
+                    "skyrimhd_heigos_w5_0 Regular",
+                    "skyrimhd_heigos_w5_1 Regular",
+                ),
             ],
             _ => &[],
         };
-        pairs.iter().map(|(a, b)| (a.to_string(), b.to_string())).collect()
+        pairs
+            .iter()
+            .map(|(a, b)| (a.to_string(), b.to_string()))
+            .collect()
     }
 }
 
@@ -109,7 +121,11 @@ fn metrics(font: &Font) -> [f32; 5] {
         .iter()
         .map(|&c| glyph_index(font, c))
         .find(|&g| g >= 1)
-        .and_then(|g| font.glyphs.first_bounds(g as usize).map(|bounds| bounds[2] - bounds[0]))
+        .and_then(|g| {
+            font.glyphs
+                .first_bounds(g as usize)
+                .map(|bounds| bounds[2] - bounds[0])
+        })
         .unwrap_or(1.0);
     [ascent, descent, leading, unit, font.union_ymax]
 }
@@ -133,11 +149,21 @@ struct GlyphMetrics {
 }
 
 fn glyph_metrics(font: &Font, g: i32) -> GlyphMetrics {
-    if g < 0 || g as usize >= font.glyphs.len() { return GlyphMetrics { empty: true, ..Default::default() }; }
+    if g < 0 || g as usize >= font.glyphs.len() {
+        return GlyphMetrics {
+            empty: true,
+            ..Default::default()
+        };
+    }
     let first = font.glyphs.first_bounds(g as usize);
     let bounds = first.unwrap_or([0.; 4]);
     let advance = font.advances.get(g as usize).copied().unwrap_or(bounds[2]);
-    GlyphMetrics { xmin: bounds[0], xmax: bounds[2], advance, empty: first.is_none() }
+    GlyphMetrics {
+        xmin: bounds[0],
+        xmax: bounds[2],
+        advance,
+        empty: first.is_none(),
+    }
 }
 
 /// `FUN_141031af0`.
@@ -151,19 +177,72 @@ fn is_cjk(c: u16) -> bool {
 
 /// Kinsoku mode 2 (`DAT_143ec08d4`), `FUN_14102d510`.
 fn cannot_begin(c: u16) -> bool {
-    matches!(c, 0x21 | 0x2c | 0x2e | 0x29 | 0x3a | 0x3b | 0x3f | 0x5d | 0x203c | 0xff5d)
-        || matches!(
-            c,
-            0x3001 | 0x3002 | 0x3005 | 0x3009 | 0x300b | 0x300d | 0x300f | 0x301c | 0x30fb | 0x30fd | 0x3015 | 0x3011 | 0x3019
-                | 0x3017 | 0x301f | 0x303b | 0x3041 | 0x3043 | 0x3045 | 0x3047 | 0x3049 | 0x3063 | 0x3083 | 0x3085 | 0x3087
-                | 0x308e | 0x3095 | 0x3096 | 0x30a1 | 0x30a3 | 0x30a5 | 0x30a7 | 0x30a9 | 0x30c3 | 0x30e3 | 0x30e5 | 0x30e7
-                | 0x30ee | 0x30f5 | 0x30f6 | 0x31f0..=0x31ff
-        )
+    matches!(
+        c,
+        0x21 | 0x2c | 0x2e | 0x29 | 0x3a | 0x3b | 0x3f | 0x5d | 0x203c | 0xff5d
+    ) || matches!(
+        c,
+        0x3001
+            | 0x3002
+            | 0x3005
+            | 0x3009
+            | 0x300b
+            | 0x300d
+            | 0x300f
+            | 0x301c
+            | 0x30fb
+            | 0x30fd
+            | 0x3015
+            | 0x3011
+            | 0x3019
+            | 0x3017
+            | 0x301f
+            | 0x303b
+            | 0x3041
+            | 0x3043
+            | 0x3045
+            | 0x3047
+            | 0x3049
+            | 0x3063
+            | 0x3083
+            | 0x3085
+            | 0x3087
+            | 0x308e
+            | 0x3095
+            | 0x3096
+            | 0x30a1
+            | 0x30a3
+            | 0x30a5
+            | 0x30a7
+            | 0x30a9
+            | 0x30c3
+            | 0x30e3
+            | 0x30e5
+            | 0x30e7
+            | 0x30ee
+            | 0x30f5
+            | 0x30f6
+            | 0x31f0..=0x31ff
+    )
 }
 
 /// `FUN_14102d440`.
 fn cannot_end(c: u16) -> bool {
-    matches!(c, 0x28 | 0x5b | 0x203c | 0xff5b | 0x3008 | 0x300a | 0x300c | 0x300e | 0x3010 | 0x3014 | 0x3016 | 0x3018 | 0x301d)
+    matches!(
+        c,
+        0x28 | 0x5b
+            | 0x203c
+            | 0xff5b
+            | 0x3008
+            | 0x300a
+            | 0x300c
+            | 0x300e
+            | 0x3010
+            | 0x3014
+            | 0x3016
+            | 0x3018
+            | 0x301d
+    )
 }
 
 /// Text-object bytes 0xdc..=0xe6, read and written by the TextField field
@@ -227,7 +306,10 @@ impl Default for TextObject {
     /// size 12, selectable.
     fn default() -> Self {
         TextObject {
-            default: Format { size: 12.0, ..Format::default() },
+            default: Format {
+                size: 12.0,
+                ..Format::default()
+            },
             runs: Vec::new(),
             lines: Vec::new(),
             background_colour: 0xffffff,
@@ -325,7 +407,11 @@ impl<'a> Chars<'a> {
             run_starts.push(chars.len());
             chars.extend(run.chars.iter().map(|&c| (c, r)));
         }
-        Chars { chars, runs, run_starts }
+        Chars {
+            chars,
+            runs,
+            run_starts,
+        }
     }
     fn format(&self, i: usize) -> &Format {
         &self.runs[self.chars[i].1].format
@@ -339,7 +425,10 @@ impl TextObject {
     }
 
     pub fn set_flag(&mut self, offset: u32, v: bool) {
-        if let Some(slot) = offset.checked_sub(0xdc).and_then(|i| self.flags.get_mut(i as usize)) {
+        if let Some(slot) = offset
+            .checked_sub(0xdc)
+            .and_then(|i| self.flags.get_mut(i as usize))
+        {
             *slot = v;
         }
         if offset == MULTILINE {
@@ -361,13 +450,22 @@ impl TextObject {
     }
 
     fn chars_at(&self, chars: &Chars, i: usize) -> u16 {
-        if self.password() { b'*' as u16 } else { chars.chars[i].0 }
+        if self.password() {
+            b'*' as u16
+        } else {
+            chars.chars[i].0
+        }
     }
 
     /// `FUN_14102d830`: the next tab stop after `x`.
     fn tab(&self, format: &Format, x: f32) -> f32 {
         if !format.tab_stops.is_empty() {
-            return format.tab_stops.iter().map(|&t| t as f32).find(|&t| t > x).unwrap_or(x);
+            return format
+                .tab_stops
+                .iter()
+                .map(|&t| t as f32)
+                .find(|&t| t > x)
+                .unwrap_or(x);
         }
         let unit = format.font.as_ref().map_or(8.0, |f| metrics(f)[3]);
         let step = unit * format.size * 4.0;
@@ -417,7 +515,15 @@ impl TextObject {
     }
 
     /// `FUN_141031f30`. Returns the measure and the updated char-break carry.
-    fn measure_line(&self, chars: &Chars, start: usize, e: &Edges, carry: bool, max_right: &mut f32, min_left: &mut f32) -> (LineMeasure, bool) {
+    fn measure_line(
+        &self,
+        chars: &Chars,
+        start: usize,
+        e: &Edges,
+        carry: bool,
+        max_right: &mut f32,
+        min_left: &mut f32,
+    ) -> (LineMeasure, bool) {
         let mut x = e.left - e.scroll_h as f32;
         let mut right_max = x;
         // The ink bottom is only read by clip mode 1, which no caller uses.
@@ -471,7 +577,12 @@ impl TextObject {
                     continue;
                 }
                 let m = glyph_metrics(font, g);
-                (true, x + size * m.xmax, x + size * m.advance + format.letter_spacing, m)
+                (
+                    true,
+                    x + size * m.xmax,
+                    x + size * m.advance + format.letter_spacing,
+                    m,
+                )
             };
             let (glyph_top, glyph_desc) = (-size * fm[0], size * fm[1]);
             if !self.word_wrap() {
@@ -504,7 +615,11 @@ impl TextObject {
             top = top.min(glyph_top);
             desc = desc.max(glyph_desc);
             if !overflow && first {
-                left_off = if glyph { (size * gm.xmin).min(0.0) } else { 0.0 };
+                left_off = if glyph {
+                    (size * gm.xmin).min(0.0)
+                } else {
+                    0.0
+                };
             }
             right_max = right_max.max(right_ink);
             leading = format.leading;
@@ -523,7 +638,11 @@ impl TextObject {
             width: right_max - e.left,
             top,
             descent: desc,
-            breaks: if ended { 0 } else { breaks - last_was_break as i32 },
+            breaks: if ended {
+                0
+            } else {
+                breaks - last_was_break as i32
+            },
             count,
             glyphs,
             leading,
@@ -581,7 +700,11 @@ impl TextObject {
                     break;
                 }
             }
-            let align = if e.force_left { 0 } else { chars.format(start).align };
+            let align = if e.force_left {
+                0
+            } else {
+                chars.format(start).align
+            };
             line.x = match align {
                 1 => e.right - m.width - m.left_offset,
                 2 => (e.right + e.left) * 0.5 - m.width * 0.5 - m.left_offset,
@@ -601,11 +724,23 @@ impl TextObject {
 
     fn measure_edges(&self) -> Edges {
         let right = if self.word_wrap() {
-            if self.declared_width > 6.0 { self.declared_width - 6.0 } else { 94.0 }
+            if self.declared_width > 6.0 {
+                self.declared_width - 6.0
+            } else {
+                94.0
+            }
         } else {
             4000.0
         };
-        Edges { left: 0.0, top: 0.0, right, bottom: 1e20, force_left: true, skip: 0, scroll_h: 0 }
+        Edges {
+            left: 0.0,
+            top: 0.0,
+            right,
+            bottom: 1e20,
+            force_left: true,
+            skip: 0,
+            scroll_h: 0,
+        }
     }
 
     /// Draw/query edges: a 3 px horizontal and 2 px vertical gutter.
@@ -629,11 +764,12 @@ impl TextObject {
         let chars = Chars::new(&self.runs);
         let e = self.measure_edges();
         let (lines, max_right, min_left) = self.layout(&chars, &e);
-        let (mut text_w, mut text_h, mut min_ink) = (0.0f32, 0.0f32, 1e20f32);
+        let (mut text_w, mut text_h) = (0.0f32, 0.0f32);
         self.lines.clear();
         self.num_lines = 0;
         for line in &lines {
-            self.lines.push((line.baseline + line.top, line.baseline + line.descent));
+            self.lines
+                .push((line.baseline + line.top, line.baseline + line.descent));
             let mut x = line.x;
             for i in line.start..line.start + line.count {
                 let c = self.chars_at(&chars, i);
@@ -647,7 +783,6 @@ impl TextObject {
                             let m = glyph_metrics(font, g);
                             text_h = text_h.max(line.baseline + format.size * metrics(font)[4]);
                             text_w = text_w.max(x + format.size * m.xmax);
-                            min_ink = min_ink.min(x + format.size * m.xmin);
                             x += format.size * m.advance + format.letter_spacing;
                         }
                     }
@@ -658,7 +793,9 @@ impl TextObject {
             }
             self.num_lines += 1;
         }
-        let all_newline = !chars.chars.is_empty() && chars.chars.iter().all(|&(c, _)| c == b'\n' as u16) && chars.chars.len() == 1;
+        let all_newline = !chars.chars.is_empty()
+            && chars.chars.iter().all(|&(c, _)| c == b'\n' as u16)
+            && chars.chars.len() == 1;
         if self.editable || all_newline {
             if let Some(font) = &self.default.font {
                 let m = metrics(font);
@@ -668,9 +805,12 @@ impl TextObject {
                 }
             }
         }
-        let _ = text_w - min_ink;
         // `DAT_142422efc == 1`: the line extents override the ink width.
-        text_w = if lines.is_empty() { 0.0 } else { max_right - min_left };
+        text_w = if lines.is_empty() {
+            0.0
+        } else {
+            max_right - min_left
+        };
         self.text_width = text_w;
         self.text_height = text_h;
         let mut tx = None;
@@ -692,7 +832,11 @@ impl TextObject {
             self.width = self.declared_width;
             self.height = text_h + 4.0;
         }
-        self.max_scroll_v = if self.auto_size == 0 { self.max_scroll() } else { 0 };
+        self.max_scroll_v = if self.auto_size == 0 {
+            self.max_scroll()
+        } else {
+            0
+        };
         let over = (text_w - (self.width - 6.0)) as i32;
         if over > 0 && self.scroll_h > over {
             self.scroll_h = over;
@@ -711,7 +855,11 @@ impl TextObject {
         let last = self.lines[n - 1].1;
         for i in (0..n).rev() {
             if last - self.lines[i].0 > self.height {
-                return if i == n - 1 { (n - 1) as i32 } else { (i + 1) as i32 };
+                return if i == n - 1 {
+                    (n - 1) as i32
+                } else {
+                    (i + 1) as i32
+                };
             }
         }
         0
@@ -741,7 +889,14 @@ impl TextObject {
                     visible -= 1;
                     let shown = visible >= 0 && !(format.size * m.xmax + x + 10.0 < e.left);
                     if shown && !m.empty {
-                        out.push(PlacedGlyph { font: font.clone(), glyph: g as usize, x, y: line.baseline, size: format.size, colour: format.colour });
+                        out.push(PlacedGlyph {
+                            font: font.clone(),
+                            glyph: g as usize,
+                            x,
+                            y: line.baseline,
+                            size: format.size,
+                            colour: format.colour,
+                        });
                     }
                     x += format.size * m.advance + format.letter_spacing;
                 }
@@ -757,16 +912,30 @@ impl TextObject {
     /// descent, height, leading, width (box - 6), x (left edge).
     pub fn line_metrics(&self, index: usize) -> Option<[f32; 6]> {
         let chars = Chars::new(&self.runs);
-        let e = Edges { skip: 0, ..self.draw_edges() };
+        let e = Edges {
+            skip: 0,
+            ..self.draw_edges()
+        };
         let (lines, _, _) = self.layout(&chars, &e);
         let line = lines.get(index)?;
         let (ascent, descent) = (-line.top, line.descent);
-        Some([ascent, descent, descent + ascent + line.leading, line.leading, e.right - e.left, e.left])
+        Some([
+            ascent,
+            descent,
+            descent + ascent + line.leading,
+            line.leading,
+            e.right - e.left,
+            e.left,
+        ])
     }
 
     /// Text and HTML getters: the concatenated run characters.
     pub fn text(&self) -> String {
-        let chars: Vec<u16> = self.runs.iter().flat_map(|r| r.chars.iter().copied()).collect();
+        let chars: Vec<u16> = self
+            .runs
+            .iter()
+            .flat_map(|r| r.chars.iter().copied())
+            .collect();
         String::from_utf16_lossy(&chars)
     }
 
@@ -775,7 +944,10 @@ impl TextObject {
     }
 
     fn resolved(&self, fonts: &Fonts, mut format: Format) -> Format {
-        format.font = format.name.as_deref().and_then(|n| fonts.resolve(n, format.italic, format.bold));
+        format.font = format
+            .name
+            .as_deref()
+            .and_then(|n| fonts.resolve(n, format.italic, format.bold));
         format
     }
 
@@ -843,7 +1015,13 @@ impl TextObject {
     }
 
     /// `setTextFormat` (`FUN_1410b2080`) over [begin, end).
-    pub fn set_format(&mut self, fonts: &Fonts, apply: &dyn Fn(&mut Format), begin: i32, end: i32) -> Option<f32> {
+    pub fn set_format(
+        &mut self,
+        fonts: &Fonts,
+        apply: &dyn Fn(&mut Format),
+        begin: i32,
+        end: i32,
+    ) -> Option<f32> {
         let len = self.length() as i32;
         let (begin, end) = match (begin, end) {
             (b, _) if b < 0 => (0, len),
@@ -867,7 +1045,10 @@ impl TextObject {
             cuts.sort();
             for w in cuts.windows(2) {
                 let (a, b) = (w[0] as usize, w[1] as usize);
-                let mut piece = Run { format: run.format.clone(), chars: run.chars[a..b].to_vec() };
+                let mut piece = Run {
+                    format: run.format.clone(),
+                    chars: run.chars[a..b].to_vec(),
+                };
                 let (s, e) = (pos + a as i32, pos + b as i32);
                 if s >= begin && e <= end && s < e {
                     apply(&mut piece.format);
@@ -878,7 +1059,11 @@ impl TextObject {
         }
         // `FUN_1410318d0`: re-resolve every run's font.
         for run in &mut runs {
-            run.format.font = run.format.name.as_deref().and_then(|n| fonts.resolve(n, run.format.italic, run.format.bold));
+            run.format.font = run
+                .format
+                .name
+                .as_deref()
+                .and_then(|n| fonts.resolve(n, run.format.italic, run.format.bold));
         }
         self.runs = runs;
         self.relayout()
@@ -921,13 +1106,20 @@ impl Html<'_> {
     }
 
     fn resolve(&mut self) {
-        self.format.font = self.format.name.as_deref().and_then(|n| self.fonts.resolve(n, self.format.italic, self.format.bold));
+        self.format.font = self
+            .format
+            .name
+            .as_deref()
+            .and_then(|n| self.fonts.resolve(n, self.format.italic, self.format.bold));
     }
 
     /// `FUN_14102d2d0`: pending newlines as a newline-only run.
     fn flush_newlines(&mut self) {
         if self.pending > 0 && self.format.name.is_some() {
-            self.runs.push(Run { format: self.format.clone(), chars: vec![b'\n' as u16; self.pending] });
+            self.runs.push(Run {
+                format: self.format.clone(),
+                chars: vec![b'\n' as u16; self.pending],
+            });
         }
         self.pending = 0;
     }
@@ -951,7 +1143,10 @@ impl Html<'_> {
         if (!text.is_empty() || self.pending > 0) && self.format.name.is_some() {
             let mut chars = vec![b'\n' as u16; self.pending];
             chars.extend(text);
-            self.runs.push(Run { format: self.format.clone(), chars });
+            self.runs.push(Run {
+                format: self.format.clone(),
+                chars,
+            });
         }
         self.pending = 0;
     }
@@ -1026,7 +1221,10 @@ impl Html<'_> {
                 }
                 _ => {}
             }
-            let attr = self.word(&|c| is_whitespace(c) || c == b'/' as u16 || c == b'=' as u16 || c == b'>' as u16, 31);
+            let attr = self.word(
+                &|c| is_whitespace(c) || c == b'/' as u16 || c == b'=' as u16 || c == b'>' as u16,
+                31,
+            );
             let mut value = String::new();
             if self.peek() == Some(b'=' as u16) {
                 self.cur += 1;
@@ -1038,7 +1236,12 @@ impl Html<'_> {
                             self.cur += 1;
                         }
                     }
-                    _ => value = self.word(&|c| is_whitespace(c) || c == b'>' as u16 || c == b'/' as u16, 127),
+                    _ => {
+                        value = self.word(
+                            &|c| is_whitespace(c) || c == b'>' as u16 || c == b'/' as u16,
+                            127,
+                        )
+                    }
                 }
             } else if attr.is_empty() {
                 self.cur += 1;
@@ -1079,7 +1282,10 @@ impl Html<'_> {
                     }
                 }
             } else if self.format.name.is_some() {
-                self.runs.push(Run { format: self.format.clone(), chars: "BAD HTML".encode_utf16().collect() });
+                self.runs.push(Run {
+                    format: self.format.clone(),
+                    chars: "BAD HTML".encode_utf16().collect(),
+                });
             }
             while let Some(c) = self.peek() {
                 self.cur += 1;
@@ -1099,7 +1305,9 @@ impl Html<'_> {
                 self.format.name = Some(value.to_string());
                 self.resolve();
             }
-            ("font", "color") => self.format.colour = strtol(value.trim_start_matches('#'), 16) as u32,
+            ("font", "color") => {
+                self.format.colour = strtol(value.trim_start_matches('#'), 16) as u32
+            }
             ("font", "size") => {
                 let n = strtol(value.trim_start_matches(['+', '-']), 10) as f32;
                 self.format.size = match value.as_bytes().first() {
@@ -1128,7 +1336,9 @@ impl Html<'_> {
                         let t = t.trim_start_matches(|c: char| !c.is_ascii_digit());
                         let digits: String = t.chars().take_while(char::is_ascii_digit).collect();
                         let rest = &t[digits.len()..];
-                        (!digits.is_empty() && !rest.chars().any(|c| c.is_ascii_digit())).then(|| digits.parse().ok()).flatten()
+                        (!digits.is_empty() && !rest.chars().any(|c| c.is_ascii_digit()))
+                            .then(|| digits.parse().ok())
+                            .flatten()
                     })
                     .take(16)
                     .collect();
@@ -1147,6 +1357,8 @@ fn strtol(s: &str, radix: u32) -> i64 {
 /// `strtod` prefix.
 fn float_prefix(s: &str) -> Option<f32> {
     let s = s.trim_start();
-    (1..=s.len()).rev().filter_map(|end| s.get(..end)).find_map(|p| p.parse::<f32>().ok())
+    (1..=s.len())
+        .rev()
+        .filter_map(|end| s.get(..end))
+        .find_map(|p| p.parse::<f32>().ok())
 }
-

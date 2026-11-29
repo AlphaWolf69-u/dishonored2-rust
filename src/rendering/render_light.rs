@@ -52,21 +52,28 @@ pub fn set_scatter_only(record: &mut [u8; 0xe8], enabled: bool) {
 /// 881640's authored strength conversion, after preset energy/colour conversion.
 /// The TLF writer consumes this value, rather than the actor's UI value.
 pub fn scattering_value(value: f32, kind: u32, color: [f32; 3], inner: f32, outer: f32) -> f32 {
-    if !(value > 0.) { return 0.; }
+    if !(value > 0.) {
+        return 0.;
+    }
     let low = f32::from_bits(0x3d0f_5c29);
     let low = if kind == 2 {
         let limit = inner - f32::from_bits(0x3a83_126f);
         let cosine = if outer < limit { outer } else { limit };
         let slope = unit_clamp((1. - cosine * cosine).sqrt() / cosine);
         interpolate(low, f32::from_bits(0x3e60_4189), 1. - slope)
-    } else { low };
+    } else {
+        low
+    };
     let first = interpolate(0., low, unit_clamp(value / 0.5));
     let strength = interpolate(first, 0.5, unit_clamp((value - 0.5) * 2.));
-    let gb = if color[1] <= color[2] { color[2] } else { color[1] };
+    let gb = if color[1] <= color[2] {
+        color[2]
+    } else {
+        color[1]
+    };
     let peak = if color[0] <= gb { gb } else { color[0] };
     interpolate(1., strength, unit_clamp((peak - 30.) / 15.)) * strength
 }
-
 
 #[derive(Clone, Copy)]
 pub struct PresetInput {
@@ -154,7 +161,13 @@ fn write_word(record: &mut [u8], offset: usize, value: u32) {
 }
 
 fn read_float(record: &[u8; 0xe8], offset: usize) -> f32 {
-    f32::from_le_bytes(record[offset..offset + 4].try_into().unwrap())
+    f32::from_bits(read_word(record, offset))
+}
+
+fn read_word(bytes: &[u8], offset: usize) -> u32 {
+    let mut word = [0; 4];
+    word.copy_from_slice(&bytes[offset..offset + 4]);
+    u32::from_le_bytes(word)
 }
 
 /// FUN_140359b90's four stores reduce to two duplicated fields. SSE
@@ -239,7 +252,7 @@ pub fn fill_tlf_lighting_packet(
     shadow_count: i32,
     packet: &mut [u32; 28],
 ) -> (u32, Option<u64>) {
-    let word = |offset| u32::from_le_bytes(light[offset..offset + 4].try_into().unwrap());
+    let word = |offset| read_word(light, offset);
     let value = |offset| f32::from_bits(word(offset));
     let kind = word(0x5c) as i32;
     for (dst, src) in [
@@ -341,7 +354,9 @@ pub fn fill_tlf_lighting_packet(
             packet[11] = word(0xc0);
             packet[23] = word(0xc4);
             packet[25] |= 0xff00;
-            let image = u64::from_le_bytes(light[0xb8..0xc0].try_into().unwrap());
+            let mut image_bytes = [0; 8];
+            image_bytes.copy_from_slice(&light[0xb8..0xc0]);
+            let image = u64::from_le_bytes(image_bytes);
             (1, (image != 0).then_some(image))
         }
         _ => (0, None),
@@ -368,9 +383,9 @@ pub fn fill_tlf_shadow_packet(side: &[u8; 0x100], packet: &mut [u32; 36]) {
         .iter_mut()
         .zip(side[0x20..0xa0].chunks_exact(4))
     {
-        *word = u32::from_le_bytes(source.try_into().unwrap());
+        *word = read_word(source, 0);
     }
-    let flags = u32::from_le_bytes(side[4..8].try_into().unwrap());
+    let flags = read_word(side, 4);
     packet[32] = (packet[32] & !0x1f) | (flags & 0x1f);
 }
 
@@ -424,7 +439,7 @@ pub fn prepare_tlf_lighting_packet(
     let result = fill_tlf_lighting_packet(light, available as i32, packet);
     for (axis, word) in packet[..3].iter_mut().enumerate() {
         let offset = 0x28 + axis * 4;
-        *word = u32::from_le_bytes(light[offset..offset + 4].try_into().unwrap());
+        *word = read_word(light, offset);
     }
     let end = used_shadows.wrapping_add(available);
     if light[0] & 2 != 0 && available >= result.0 && end <= 0x100 && !shadows_disabled {
@@ -491,9 +506,7 @@ pub fn convert(input: PresetInput) -> Option<PresetOutput> {
         }
     }
     let intensity = energy / n;
-    let color = input
-        .color
-        .map(|value| unit_clamp(value) * intensity);
+    let color = input.color.map(|value| unit_clamp(value) * intensity);
     let radius = (energy * 2.0).sqrt();
     if input.kind != 3 && ![10, 12, 13].contains(&input.preset) && radius < input.cutoff {
         write_word(&mut record, 0x80, radius.to_bits());
@@ -511,4 +524,3 @@ pub fn convert(input: PresetInput) -> Option<PresetOutput> {
         center_offset: std::array::from_fn(|axis| read_float(&record, 0x4c + axis * 4)),
     })
 }
-

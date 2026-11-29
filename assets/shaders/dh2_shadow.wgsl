@@ -117,13 +117,6 @@ fn shadow_position(matrix: mat4x4<f32>, position: vec3<f32>, directional: bool) 
     return vec4(dot(matrix[0], p), dot(matrix[1], p), dot(matrix[2], p), dot(matrix[3], p));
 }
 
-fn uv_normal_offset(matrix: mat4x4<f32>, position: vec3<f32>, offset: vec4<f32>, directional: bool) -> vec4<f32> {
-    var p = shadow_position(matrix, position, directional);
-    p.x = offset.x;
-    p.y = offset.y;
-    return p;
-}
-
 fn shadow_normal_scale(normal: vec3<f32>, light_dir: vec3<f32>, slope_scale: bool) -> vec2<f32> {
     if slope_scale {
         let cosine = dot(normalize(light_dir), normal);
@@ -227,35 +220,4 @@ fn sample_local_shadow(map: texture_depth_2d_array, comparison: sampler_comparis
     if light_quality < 0 || light_quality > 2 { return 1.0; }
     return shadow_pcf(map, comparison, coordinates.xyz, slice, size,
         shadow_selected_filter(light_quality, filtering_quality));
-}
-
-fn paraboloid_direction(matrix: mat4x4<f32>, world_position: vec3<f32>) -> vec4<f32> {
-    let delta = world_position - matrix[3].xyz;
-    let light_space = vec3(dot(delta, matrix[0].xyz), dot(delta, matrix[1].xyz), dot(delta, matrix[2].xyz));
-    let distance = length(light_space);
-    var direction = vec3(0.0, 0.0, 0.01);
-    if distance > 1e-8 { direction = light_space / distance; }
-    return vec4(direction, distance);
-}
-
-fn paraboloid_projection(matrix: mat4x4<f32>, inverse_matrix: mat4x4<f32>, position: vec3<f32>) -> vec4<f32> {
-    let d = paraboloid_direction(matrix, position);
-    return vec4(d.xy / max(1e-4, 1.0 + d.z), d.w / inverse_matrix[0].z, sign(d.z));
-}
-
-fn paraboloid_shadow(map: texture_2d_array<f32>, bilinear: sampler, shadow: ShadowInfo, position: vec3<f32>, normal: vec3<f32>, use_normal_offset: bool, use_slope_scale: bool, normal_offset: f32) -> f32 {
-    var p = position;
-    if use_normal_offset {
-        let light_dir = normalize(shadow.world_to_shadow[3].xyz - p);
-        let scale = shadow_normal_scale(normal, light_dir, use_slope_scale);
-        p += (normal_offset * scale.y) * normal;
-    }
-    let d = paraboloid_direction(shadow.world_to_shadow, p);
-    let distance = d.w + shadow.shadow_to_world[2].z;
-    let pb = d.xy / max(1e-4, 1.0 + d.z);
-    let rect = shadow.shadow_to_world[1];
-    let uv = rect.xy + clamp(0.5 * (1.0 + pb), vec2(0.0), vec2(1.0)) * rect.zw;
-    let blocker = textureSampleLevel(map, bilinear, uv, shadow_slice(shadow.info), 0.0).x;
-    let receiver = exp(shadow.shadow_to_world[0].x * (distance / shadow.shadow_to_world[0].z));
-    return 1.0 - clamp(receiver * blocker, 0.0, 1.0);
 }

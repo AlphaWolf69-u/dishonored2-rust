@@ -44,7 +44,12 @@ pub struct FontCaching {
 
 impl FontCaching {
     /// Unbounded sizing for callers without a movie (diagnostics only).
-    pub fn from_buffer(count: u32, width: u32, height: u32, display: (u32, u32)) -> Option<FontCaching> {
+    pub fn from_buffer(
+        count: u32,
+        width: u32,
+        height: u32,
+        display: (u32, u32),
+    ) -> Option<FontCaching> {
         Self::for_movie(count, width, height, (u32::MAX, u32::MAX), "", display)
     }
 
@@ -52,16 +57,29 @@ impl FontCaching {
     /// up to a power of two. Above 1920x1080 double both sides, except movies
     /// whose declaration name contains the case-sensitive `bnet` substring
     /// (`140142690`, argument 3 = 1).
-    pub fn for_movie(count: u32, width: u32, height: u32, stage: (u32, u32), movie: &str, display: (u32, u32)) -> Option<FontCaching> {
+    pub fn for_movie(
+        count: u32,
+        width: u32,
+        height: u32,
+        stage: (u32, u32),
+        movie: &str,
+        display: (u32, u32),
+    ) -> Option<FontCaching> {
         if count == 0 || width == 0 || height == 0 || stage.0 == 0 || stage.1 == 0 {
             return None;
         }
         let root = (count as f32).sqrt() as u32;
-        let mut page = ((width * root).min(stage.0).next_power_of_two(), (height * root).min(stage.1).next_power_of_two());
+        let mut page = (
+            (width * root).min(stage.0).next_power_of_two(),
+            (height * root).min(stage.1).next_power_of_two(),
+        );
         if (display.0 > 1920 || display.1 > 1080) && !movie.contains("bnet") {
             page = (page.0 * 2, page.1 * 2);
         }
-        Some(FontCaching { page, max_glyph: (width as f32, height as f32) })
+        Some(FontCaching {
+            page,
+            max_glyph: (width as f32, height as f32),
+        })
     }
 }
 
@@ -132,7 +150,15 @@ impl GlyphCache {
         let (w, h) = caching.page;
         GlyphCache {
             caching,
-            page: Arc::new(Page { id: NEXT_ID.fetch_add(1, std::sync::atomic::Ordering::Relaxed), width: w, height: h, coverage: vec![0; (w * h) as usize], version: 0, dirty_base: 0, dirty: [0; 4] }),
+            page: Arc::new(Page {
+                id: NEXT_ID.fetch_add(1, std::sync::atomic::Ordering::Relaxed),
+                width: w,
+                height: h,
+                coverage: vec![0; (w * h) as usize],
+                version: 0,
+                dirty_base: 0,
+                dirty: [0; 4],
+            }),
             shelves: Vec::new(),
             entries: HashMap::new(),
             frame: 0,
@@ -157,24 +183,41 @@ impl GlyphCache {
     /// `FUN_141098c20`: whether a glyph of these em extents is drawn from the
     /// cache at pixel scales `scale` (`size · sx`, `size · sy`).
     pub fn allowed(&self, extent: (f32, f32), scale: (f32, f32)) -> bool {
-        extent.0 > 0.0 && extent.1 > 0.0 && extent.0 * scale.0 < self.caching.max_glyph.0 && extent.1 * scale.1 < self.caching.max_glyph.1
+        extent.0 > 0.0
+            && extent.1 > 0.0
+            && extent.0 * scale.0 < self.caching.max_glyph.0
+            && extent.1 * scale.1 < self.caching.max_glyph.1
     }
 
     /// `FUN_14107b980`: the entry for glyph `key` at pixel scales `scale`,
     /// rasterising it when none matches. `None` when the glyph has no
     /// coverage or the page is full.
-    pub fn glyph(&mut self, key: (usize, usize), points: &[PathPoint], scale: (f32, f32)) -> Option<CachedGlyph> {
+    pub fn glyph(
+        &mut self,
+        key: (usize, usize),
+        points: &[PathPoint],
+        scale: (f32, f32),
+    ) -> Option<CachedGlyph> {
         if let Some(e) = self.entries.get_mut(&key).and_then(|list| {
             list.iter_mut().find(|e| {
-                MATCH.0 * scale.0 <= e.scale.0 && e.scale.0 <= MATCH.1 * scale.0 && MATCH.0 * scale.1 <= e.scale.1 && e.scale.1 <= MATCH.1 * scale.1
+                MATCH.0 * scale.0 <= e.scale.0
+                    && e.scale.0 <= MATCH.1 * scale.0
+                    && MATCH.0 * scale.1 <= e.scale.1
+                    && e.scale.1 <= MATCH.1 * scale.1
             })
         }) {
             e.used = self.frame;
-            return Some(CachedGlyph { quad: e.quad, uv: e.uv });
+            return Some(CachedGlyph {
+                quad: e.quad,
+                uv: e.uv,
+            });
         }
         let entry = self.make(points, scale)?;
         self.entries.entry(key).or_default().push(entry);
-        Some(CachedGlyph { quad: entry.quad, uv: entry.uv })
+        Some(CachedGlyph {
+            quad: entry.quad,
+            uv: entry.uv,
+        })
     }
 
     /// `FUN_14107ad10` and `FUN_14107b2d0`.
@@ -194,7 +237,18 @@ impl GlyphCache {
         let mut pixels = vec![0u8; (stride * rows) as usize];
         {
             let offset = (border * stride + border) as usize;
-            rasterize(&mut pixels[offset..], w, h, stride, TOLERANCE, points, sx, sy, origin_x, y0);
+            rasterize(
+                &mut pixels[offset..],
+                w,
+                h,
+                stride,
+                TOLERANCE,
+                points,
+                sx,
+                sy,
+                origin_x,
+                y0,
+            );
         }
         if K != 0 {
             // In place over rows 0..=h, columns 0..=w of the interior's
@@ -204,7 +258,12 @@ impl GlyphCache {
             for row in 0..=h as usize {
                 for col in 0..=w as usize {
                     let at = base + row * stride as usize + col;
-                    let (a, b, c, d) = (pixels[at], pixels[at + 1], pixels[at + stride as usize], pixels[at + stride as usize + 1]);
+                    let (a, b, c, d) = (
+                        pixels[at],
+                        pixels[at + 1],
+                        pixels[at + stride as usize],
+                        pixels[at + stride as usize + 1],
+                    );
                     pixels[at] = ((a as u32 + b as u32 + c as u32 + d as u32 + 2) >> 2) as u8;
                 }
             }
@@ -213,15 +272,22 @@ impl GlyphCache {
         let (px, py) = slot.position;
         // Copy the bordered raster to (px - border, py - border).
         let page = Arc::make_mut(&mut self.page);
-        let dirty = [(px - border).max(0) as u32, (py - border).max(0) as u32,
+        let dirty = [
+            (px - border).max(0) as u32,
+            (py - border).max(0) as u32,
             (px - border + stride).clamp(0, page.width as i32) as u32,
-            (py - border + rows).clamp(0, page.height as i32) as u32];
+            (py - border + rows).clamp(0, page.height as i32) as u32,
+        ];
         if page.dirty_base != self.frame_base || page.version == self.frame_base {
             page.dirty_base = self.frame_base;
             page.dirty = dirty;
         } else {
-            page.dirty = [page.dirty[0].min(dirty[0]), page.dirty[1].min(dirty[1]),
-                page.dirty[2].max(dirty[2]), page.dirty[3].max(dirty[3])];
+            page.dirty = [
+                page.dirty[0].min(dirty[0]),
+                page.dirty[1].min(dirty[1]),
+                page.dirty[2].max(dirty[2]),
+                page.dirty[3].max(dirty[3]),
+            ];
         }
         for row in 0..rows {
             for col in 0..stride {
@@ -237,7 +303,12 @@ impl GlyphCache {
         page.version += 1;
         let (pw, ph) = (page.width as f32, page.height as f32);
         let half = factor * 0.5;
-        let uv = [(px as f32 - half) / pw, (py as f32 - half) / ph, ((w + px) as f32 + half) / pw, ((h + py) as f32 + half) / ph];
+        let uv = [
+            (px as f32 - half) / pw,
+            (py as f32 - half) / ph,
+            ((w + px) as f32 + half) / pw,
+            ((h + py) as f32 + half) / ph,
+        ];
         let k_half = K as f32 * 0.5;
         let quad = [
             ((origin_x as f32 + k_half) / factor - 0.5) / scale.0,
@@ -245,7 +316,13 @@ impl GlyphCache {
             ((origin_x as f32 + k_half + w as f32) / factor + 0.5) / scale.0,
             ((y0 as f32 + k_half + h as f32) / factor + 0.5) / scale.1,
         ];
-        Some(Entry { scale, uv, quad, slot, used: self.frame })
+        Some(Entry {
+            scale,
+            uv,
+            quad,
+            slot,
+            used: self.frame,
+        })
     }
 
     /// `FUN_14107a980`'s shelves: the lowest shelf tall enough with room,
@@ -260,12 +337,21 @@ impl GlyphCache {
             return None;
         }
         let fits = |s: &Shelf| need_h <= s.height && s.x + need_w <= pw;
-        let best = self.shelves.iter().enumerate().filter(|(_, s)| fits(s)).min_by_key(|(_, s)| s.height).map(|(i, _)| i);
+        let best = self
+            .shelves
+            .iter()
+            .enumerate()
+            .filter(|(_, s)| fits(s))
+            .min_by_key(|(_, s)| s.height)
+            .map(|(i, _)| i);
         let best = best.filter(|&i| self.shelves[i].height <= (need_h * 2).max(5));
         let index = match best {
             Some(i) => i,
             None => {
-                let top = self.shelves.last().map_or(reach, |s| s.y + s.height + reach);
+                let top = self
+                    .shelves
+                    .last()
+                    .map_or(reach, |s| s.y + s.height + reach);
                 let mut height = K + 2 + (h + 2) / 5 + h;
                 if !self.shelves.is_empty() && ph < top + height {
                     height = ph - top;
@@ -274,20 +360,37 @@ impl GlyphCache {
                     // 14107a980 scans shelves in allocation order, then the
                     // oldest physical slot in each shelf. Reuse preserves
                     // its reserved width, even for a slightly narrower glyph.
-                    let candidate = self.entries.iter().flat_map(|(&key, entries)| entries.iter().enumerate().map(move |(index, entry)| (key, index, *entry)))
+                    let candidate = self
+                        .entries
+                        .iter()
+                        .flat_map(|(&key, entries)| {
+                            entries
+                                .iter()
+                                .enumerate()
+                                .map(move |(index, entry)| (key, index, *entry))
+                        })
                         .filter(|(_, _, entry)| {
                             let shelf = &self.shelves[entry.slot.shelf];
-                            need_h <= shelf.height && shelf.height < reach + h * 2
-                                && entry.used < self.frame && w <= entry.slot.width && entry.slot.width < w + 6
+                            need_h <= shelf.height
+                                && shelf.height < reach + h * 2
+                                && entry.used < self.frame
+                                && w <= entry.slot.width
+                                && entry.slot.width < w + 6
                         })
                         .min_by_key(|(_, _, entry)| (entry.slot.shelf, entry.slot.order));
                     let (key, index, entry) = candidate?;
-                    let entries = self.entries.get_mut(&key).unwrap();
+                    let entries = self.entries.get_mut(&key)?;
                     entries.remove(index);
-                    if entries.is_empty() { self.entries.remove(&key); }
+                    if entries.is_empty() {
+                        self.entries.remove(&key);
+                    }
                     return Some(entry.slot);
                 }
-                self.shelves.push(Shelf { y: top, height, x: reach });
+                self.shelves.push(Shelf {
+                    y: top,
+                    height,
+                    x: reach,
+                });
                 self.shelves.len() - 1
             }
         };
@@ -296,7 +399,12 @@ impl GlyphCache {
         shelf.x += w + reach;
         let order = self.next_slot;
         self.next_slot += 1;
-        Some(Slot { position: at, width: w, shelf: index, order })
+        Some(Slot {
+            position: at,
+            width: w,
+            shelf: index,
+            order,
+        })
     }
 }
 
@@ -317,12 +425,27 @@ fn bounds(points: &[PathPoint], sx: f32, sy: f32) -> Option<(i32, i32, i32, i32)
             maxy = maxy.max(p.cy);
         }
     }
-    Some(((minx * sx).floor() as i32, (miny * sy).floor() as i32, (maxx * sx).ceil() as i32, (maxy * sy).ceil() as i32))
+    Some((
+        (minx * sx).floor() as i32,
+        (miny * sy).floor() as i32,
+        (maxx * sx).ceil() as i32,
+        (maxy * sy).ceil() as i32,
+    ))
 }
 
 /// `FUN_14109a480` (stbtt__tesselate_curve).
 #[allow(clippy::too_many_arguments)]
-fn tesselate(out: &mut Vec<[f32; 2]>, x0: f32, y0: f32, x1: f32, y1: f32, x2: f32, y2: f32, flatness_squared: f32, n: i32) {
+fn tesselate(
+    out: &mut Vec<[f32; 2]>,
+    x0: f32,
+    y0: f32,
+    x1: f32,
+    y1: f32,
+    x2: f32,
+    y2: f32,
+    flatness_squared: f32,
+    n: i32,
+) {
     let mx = (x0 + 2.0 * x1 + x2) * 0.25;
     let my = (y0 + 2.0 * y1 + y2) * 0.25;
     let dx = (x0 + x2) * 0.5 - mx;
@@ -331,8 +454,28 @@ fn tesselate(out: &mut Vec<[f32; 2]>, x0: f32, y0: f32, x1: f32, y1: f32, x2: f3
         return;
     }
     if dx * dx + dy * dy > flatness_squared {
-        tesselate(out, x0, y0, (x0 + x1) * 0.5, (y0 + y1) * 0.5, mx, my, flatness_squared, n + 1);
-        tesselate(out, mx, my, (x1 + x2) * 0.5, (y1 + y2) * 0.5, x2, y2, flatness_squared, n + 1);
+        tesselate(
+            out,
+            x0,
+            y0,
+            (x0 + x1) * 0.5,
+            (y0 + y1) * 0.5,
+            mx,
+            my,
+            flatness_squared,
+            n + 1,
+        );
+        tesselate(
+            out,
+            mx,
+            my,
+            (x1 + x2) * 0.5,
+            (y1 + y2) * 0.5,
+            x2,
+            y2,
+            flatness_squared,
+            n + 1,
+        );
     } else {
         out.push([x2, y2]);
     }
@@ -354,7 +497,17 @@ fn flatten(points: &[PathPoint], flatness: f32) -> Vec<Vec<[f32; 2]>> {
             }
             Segment::CurveTo => {
                 if let Some(c) = contours.last_mut() {
-                    tesselate(c, pen[0], pen[1], p.cx, p.cy, p.x, p.y, flatness * flatness, 0);
+                    tesselate(
+                        c,
+                        pen[0],
+                        pen[1],
+                        p.cx,
+                        p.cy,
+                        p.x,
+                        p.y,
+                        flatness * flatness,
+                        0,
+                    );
                 }
             }
         }
@@ -385,7 +538,18 @@ struct Active {
 /// `stride`), points scaled by (sx, sy), the raster's top-left at
 /// (off_x, off_y) pixels.
 #[allow(clippy::too_many_arguments)]
-fn rasterize(pixels: &mut [u8], w: i32, h: i32, stride: i32, tolerance: f32, points: &[PathPoint], sx: f32, sy: f32, off_x: i32, off_y: i32) {
+fn rasterize(
+    pixels: &mut [u8],
+    w: i32,
+    h: i32,
+    stride: i32,
+    tolerance: f32,
+    points: &[PathPoint],
+    sx: f32,
+    sy: f32,
+    off_x: i32,
+    off_y: i32,
+) {
     let contours = flatten(points, tolerance / sx.min(sy));
     let mut edges = Vec::new();
     for c in &contours {
@@ -398,8 +562,18 @@ fn rasterize(pixels: &mut [u8], w: i32, h: i32, stride: i32, tolerance: f32, poi
                 continue;
             }
             // From the lower y to the higher; invert when the contour goes up.
-            let (from, to, invert) = if a[1] < b[1] { (a, b, true) } else { (b, a, false) };
-            edges.push(Edge { x0: from[0] * sx, y0: from[1] * sy, x1: to[0] * sx, y1: to[1] * sy, invert });
+            let (from, to, invert) = if a[1] < b[1] {
+                (a, b, true)
+            } else {
+                (b, a, false)
+            };
+            edges.push(Edge {
+                x0: from[0] * sx,
+                y0: from[1] * sy,
+                x1: to[0] * sx,
+                y1: to[1] * sy,
+                invert,
+            });
         }
     }
     // stbtt__sort_edges: by y0 (the quick and insertion sorts give an order
@@ -409,7 +583,15 @@ fn rasterize(pixels: &mut [u8], w: i32, h: i32, stride: i32, tolerance: f32, poi
 }
 
 /// `FUN_141099cc0` (stbtt__rasterize_sorted_edges, version 2).
-fn rasterize_sorted(pixels: &mut [u8], w: i32, h: i32, stride: i32, edges: &[Edge], off_x: i32, off_y: i32) {
+fn rasterize_sorted(
+    pixels: &mut [u8],
+    w: i32,
+    h: i32,
+    stride: i32,
+    edges: &[Edge],
+    off_x: i32,
+    off_y: i32,
+) {
     let len = w as usize;
     let mut scanline = vec![0f32; len];
     let mut fill = vec![0f32; len + 1];
@@ -426,7 +608,14 @@ fn rasterize_sorted(pixels: &mut [u8], w: i32, h: i32, stride: i32, edges: &[Edg
             next += 1;
             // `FUN_1410998b0` (stbtt__new_active).
             let dxdy = (e.x1 - e.x0) / (e.y1 - e.y0);
-            active.push(Active { fdx: dxdy, fdy: 1.0 / dxdy, fx: e.x0 + dxdy * (top - e.y0) - off_x as f32, direction: if e.invert { 1.0 } else { -1.0 }, sy: e.y0, ey: e.y1 });
+            active.push(Active {
+                fdx: dxdy,
+                fdy: 1.0 / dxdy,
+                fx: e.x0 + dxdy * (top - e.y0) - off_x as f32,
+                direction: if e.invert { 1.0 } else { -1.0 },
+                sy: e.y0,
+                ey: e.y1,
+            });
         }
         // New edges go to the front of the original's list.
         for z in active.iter().rev() {
@@ -446,7 +635,15 @@ fn rasterize_sorted(pixels: &mut [u8], w: i32, h: i32, stride: i32, edges: &[Edg
 
 /// `FUN_141099770` (stbtt__handle_clipped_edge) on `line[x]`.
 #[allow(clippy::too_many_arguments)]
-fn clipped(line: &mut [f32], x: i32, e: &Active, mut x0: f32, mut y0: f32, mut x1: f32, mut y1: f32) {
+fn clipped(
+    line: &mut [f32],
+    x: i32,
+    e: &Active,
+    mut x0: f32,
+    mut y0: f32,
+    mut x1: f32,
+    mut y1: f32,
+) {
     if y0 == y1 || y0 > e.ey || y1 < e.sy {
         return;
     }
@@ -459,7 +656,9 @@ fn clipped(line: &mut [f32], x: i32, e: &Active, mut x0: f32, mut y0: f32, mut x
         y1 = e.ey;
     }
     let xf = x as f32;
-    let Some(slot) = line.get_mut(x as usize) else { return };
+    let Some(slot) = line.get_mut(x as usize) else {
+        return;
+    };
     if x0 <= xf && x1 <= xf {
         *slot += e.direction * (y1 - y0);
     } else if x0 < xf + 1.0 || x1 < xf + 1.0 {
@@ -488,13 +687,22 @@ fn fill_active(scanline: &mut [f32], fill: &mut [f32], len: usize, e: &Active, y
     let dx = e.fdx;
     let mut xb = x0 + dx;
     let mut dy = e.fdy;
-    let (mut x_top, mut sy0) = if e.sy > y_top { (x0 + dx * (e.sy - y_top), e.sy) } else { (x0, y_top) };
-    let (mut x_bottom, mut sy1) = if e.ey < y_bottom { (x0 + dx * (e.ey - y_top), e.ey) } else { (xb, y_bottom) };
+    let (mut x_top, mut sy0) = if e.sy > y_top {
+        (x0 + dx * (e.sy - y_top), e.sy)
+    } else {
+        (x0, y_top)
+    };
+    let (mut x_bottom, mut sy1) = if e.ey < y_bottom {
+        (x0 + dx * (e.ey - y_top), e.ey)
+    } else {
+        (xb, y_bottom)
+    };
     if x_top >= 0.0 && x_bottom >= 0.0 && x_top < lenf && x_bottom < lenf {
         if x_top as i32 == x_bottom as i32 {
             let x = x_top as i32;
             let height = sy1 - sy0;
-            scanline[x as usize] += e.direction * (1.0 - ((x_top - x as f32) + (x_bottom - x as f32)) * 0.5) * height;
+            scanline[x as usize] +=
+                e.direction * (1.0 - ((x_top - x as f32) + (x_bottom - x as f32)) * 0.5) * height;
             fill[x as usize + 1] += e.direction * height;
         } else {
             if x_top > x_bottom {
@@ -518,7 +726,8 @@ fn fill_active(scanline: &mut [f32], fill: &mut [f32], len: usize, e: &Active, y
                 area += step;
             }
             y_crossing += dy * (x2 - (x1 + 1)) as f32;
-            scanline[x2 as usize] += area + sign * (1.0 - (x_bottom - x2 as f32) * 0.5) * (sy1 - y_crossing);
+            scanline[x2 as usize] +=
+                area + sign * (1.0 - (x_bottom - x2 as f32) * 0.5) * (sy1 - y_crossing);
             fill[x2 as usize + 1] += sign * (sy1 - sy0);
         }
         return;
@@ -557,4 +766,3 @@ fn fill_active(scanline: &mut [f32], fill: &mut [f32], len: usize, e: &Active, y
         }
     }
 }
-

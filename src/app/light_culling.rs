@@ -1,8 +1,8 @@
 //! Light culling.
 use super::{
     entities, light_volume_intersects_camera, render_light, tome, view_to_game, Instant,
-    LocalLightSphereBatch, LocalLightCull, LocalLightCullEnabled,
-    LocalLightCullStats, SceneRenderQueue, TomeWorld, LOCAL_LIGHT_MIN_AREA_PIXELS,
+    LocalLightCull, LocalLightCullEnabled, LocalLightCullStats, LocalLightSphereBatch,
+    SceneRenderQueue, TomeWorld, LOCAL_LIGHT_MIN_AREA_PIXELS,
 };
 use bevy::prelude::*;
 
@@ -92,7 +92,6 @@ pub(super) fn light_proximity_from_cached_bounds(
     (center.is_finite() && radius.is_finite() && radius >= 0.0).then_some((center, radius))
 }
 
-
 pub(super) fn light_proximity_pass(view_origin: Vec3, center: Vec3, radius: f32) -> bool {
     // FUN_14031bcc0 compares the maximum absolute component, not Euclidean distance.
     if !view_origin.is_finite() || !center.is_finite() || !radius.is_finite() || radius < 0.0 {
@@ -139,12 +138,7 @@ pub(super) fn render_light_update_flags(
 pub(super) fn cull_small_local_lights(
     enabled: Res<LocalLightCullEnabled>,
     cameras: Query<(&Camera, &GlobalTransform), With<Camera3d>>,
-    mut lights: Query<(
-        Entity,
-        &LocalLightCull,
-        &GlobalTransform,
-        &mut Visibility,
-    )>,
+    mut lights: Query<(Entity, &LocalLightCull, &GlobalTransform, &mut Visibility)>,
     scene: Option<Res<SceneRenderQueue>>,
     tome_world: Option<Res<TomeWorld>>,
     mut batch: Local<LocalLightSphereBatch>,
@@ -268,9 +262,7 @@ pub(super) fn cull_small_local_lights(
             }
         } else if let Some((clip, viewport, view_origin)) = camera {
             let proximity_pass = match light.proximity_bounds {
-                Some((center, radius)) => {
-                    light_proximity_pass(view_origin, center, radius)
-                }
+                Some((center, radius)) => light_proximity_pass(view_origin, center, radius),
                 None => {
                     stats.proximity_unverified += 1;
                     true
@@ -281,9 +273,7 @@ pub(super) fn cull_small_local_lights(
                 culled = true;
             } else if light
                 .clip_to_world
-                .and_then(|clip_to_world| {
-                    light_volume_intersects_camera(clip, clip_to_world)
-                })
+                .and_then(|clip_to_world| light_volume_intersects_camera(clip, clip_to_world))
                 .is_some_and(|intersects| !intersects)
             {
                 stats.clip_culled += 1;
@@ -404,9 +394,7 @@ pub(super) fn cull_small_local_lights(
                     continue;
                 }
                 let proximity_pass = match light.proximity_bounds {
-                    Some((center, radius)) => {
-                        light_proximity_pass(view_origin, center, radius)
-                    }
+                    Some((center, radius)) => light_proximity_pass(view_origin, center, radius),
                     None => {
                         stats.proximity_unverified += 1;
                         true

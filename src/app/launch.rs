@@ -1,23 +1,24 @@
 //! Launch.
 use super::{
-    DECAL_SHADER_HANDLE, DecalExtension, DecalMaterial, FILLING_SHADER_HANDLE,
-    INDIRECT_SHADER_HANDLE, LOCAL_LIGHT_MIN_AREA_PIXELS, LocalLightCullEnabled,
-    LocalLightCullStats, MaterialPlugin, PROBE_PREPASS_SHADER_HANDLE, PROBE_SHADER_HANDLE, PathBuf,
-    PreparedImageMailbox, ProbeExtension, ProbeMaterial, Render, RenderApp, RenderSystems,
-    SKY_SHADER_HANDLE, SURFACE_SHADER_HANDLE, Shader, VISTA_SHADER_HANDLE, VisibilityElapsedTiming,
-    VisibilitySystems, archive, auto_exposure, benchmark_frames, camera_controls, coarse_depth,
-    collision_report, cull_small_local_lights, entities, env, finish_streaming_diagnostics,
-    frame_profile, game_clock_runtime, game_settings, initialize_parallel_shadow_owner,
-    local_shadow_updates, publish_initial_whole_view_depth,
-    report_prepared_diffuse_images, screen_shadow_pass, setup, shadow_pass, shadow_sampling,
-    shadow_updates, show_frame_rate, snapshot_once, stream_visible_models, stream_visible_textures,
-    sync_shadow_target, update_coordinate_overlay,
+    archive, auto_exposure, benchmark_frames, camera_controls, coarse_depth, collision_report,
+    cull_small_local_lights, entities, env, finish_streaming_diagnostics, frame_profile,
+    game_clock_runtime, game_settings, initialize_parallel_shadow_owner, local_shadow_updates,
+    publish_initial_whole_view_depth, report_prepared_diffuse_images, screen_shadow_pass, setup,
+    shadow_pass, shadow_sampling, shadow_updates, show_frame_rate, snapshot_once,
+    stream_visible_models, stream_visible_textures, sync_shadow_target, update_coordinate_overlay,
+    DecalExtension, DecalMaterial, LocalLightCullEnabled, LocalLightCullStats, MaterialPlugin,
+    PathBuf, PreparedImageMailbox, ProbeExtension, ProbeMaterial, Render, RenderApp, RenderSystems,
+    Shader, VisibilityElapsedTiming, VisibilitySystems, DECAL_SHADER_HANDLE, FILLING_SHADER_HANDLE,
+    INDIRECT_SHADER_HANDLE, LOCAL_LIGHT_MIN_AREA_PIXELS, PROBE_PREPASS_SHADER_HANDLE,
+    PROBE_SHADER_HANDLE, SKY_SHADER_HANDLE, SURFACE_SHADER_HANDLE, VISTA_SHADER_HANDLE,
 };
 use bevy::prelude::*;
 
 /// Adapt owner errors at the host schedule boundary. Keeping the callback
 /// generic preserves a distinct system identity for each registered function.
-fn gameplay_system<F>(mut callback: F) -> impl FnMut(&mut World) -> Result<(), bevy::ecs::error::BevyError>
+fn gameplay_system<F>(
+    mut callback: F,
+) -> impl FnMut(&mut World) -> Result<(), bevy::ecs::error::BevyError>
 where
     F: FnMut(&mut World) -> Result<(), String> + Send + Sync + 'static,
 {
@@ -38,10 +39,15 @@ pub(super) enum HostMode {
     Window,
     /// `pipelined` keeps the visible client's overlapped main/render frame;
     /// lifecycle observations step both worlds serially to inspect each frame.
-    Offscreen { extent: UVec2, pipelined: bool },
+    Offscreen {
+        extent: UVec2,
+        pipelined: bool,
+    },
 }
 impl HostMode {
-    fn offscreen(self) -> bool { matches!(self, Self::Offscreen { .. }) }
+    fn offscreen(self) -> bool {
+        matches!(self, Self::Offscreen { .. })
+    }
 }
 
 pub(super) fn run() -> Result<(), Box<dyn std::error::Error>> {
@@ -49,13 +55,15 @@ pub(super) fn run() -> Result<(), Box<dyn std::error::Error>> {
         crate::platform::client_diagnostics::record("No game folder chosen");
         return Ok(());
     };
-    let requested = env::args().nth(1)
+    let requested = env::args()
+        .nth(1)
         .unwrap_or_else(|| crate::assets::level::DEFAULT_LEVEL.to_owned());
     // Host diagnostic: observe this executable's actual loading/render/exit
     // schedules without a Winit window, focus changes or a second build.
     if let Ok(mode) = env::var("DH2_DEBUG_RUNTIME_LIFECYCLE") {
         return super::runtime_lifecycle_diagnostics::inspect_runtime_lifecycles(
-            &base, &[requested, mode],
+            &base,
+            &[requested, mode],
         );
     }
     let mode = if crate::env_is!("DH2_BENCHMARK_OFFSCREEN", "1") {
@@ -70,7 +78,10 @@ pub(super) fn run() -> Result<(), Box<dyn std::error::Error>> {
         // DH2_DEBUG_SERIAL_OFFSCREEN=1 restores the serial main/render step
         // for paired comparisons with earlier offscreen measurements.
         let pipelined = !crate::env_is!("DH2_DEBUG_SERIAL_OFFSCREEN", "1");
-        println!("Offscreen host: pipelined rendering {}", if pipelined { "on" } else { "off" });
+        println!(
+            "Offscreen host: pipelined rendering {}",
+            if pipelined { "on" } else { "off" }
+        );
         HostMode::Offscreen { extent, pipelined }
     } else {
         HostMode::Window
@@ -102,9 +113,11 @@ pub(super) fn run() -> Result<(), Box<dyn std::error::Error>> {
 
 /// One production builder for the visible client and windowless observations.
 /// Host selection changes only presentation/input plumbing, never game systems.
-pub(super) fn build(base: PathBuf, requested: String, mode: HostMode)
-    -> Result<super::offscreen_runtime::Runtime, Box<dyn std::error::Error>> {
-
+pub(super) fn build(
+    base: PathBuf,
+    requested: String,
+    mode: HostMode,
+) -> Result<super::offscreen_runtime::Runtime, Box<dyn std::error::Error>> {
     println!(
         "Local-light culling: {} (initial map Umbra candidates + non-Umbra fallback; fallback minimum {:.0} px)",
         "enabled",
@@ -118,8 +131,7 @@ pub(super) fn build(base: PathBuf, requested: String, mode: HostMode)
     // Drop App and its worker owners before audio caches, then the catalog.
     let _audio_session = super::audio::AudioSession::begin()?;
     super::load_timing::mark("catalog");
-    let level =
-        crate::assets::level::LevelResources::resolve(&catalog, &requested)?;
+    let level = crate::assets::level::LevelResources::resolve(&catalog, &requested)?;
     // The map beside the level's entities (`gameLocal.m_mapInfo` is the decl
     // naming it).
     if let Some(map) = level.entities.strip_suffix(".entities") {
@@ -210,91 +222,98 @@ pub(super) fn build(base: PathBuf, requested: String, mode: HostMode)
     #[cfg(target_os = "windows")]
     crate::platform::host_graphics::prefer_installed_dxc(&mut graphics);
     let mut plugins = DefaultPlugins
-            .set(bevy::log::LogPlugin {
-                custom_layer: crate::platform::client_diagnostics::log_layer,
-                ..default()
-            })
-            .set(bevy::app::TaskPoolPlugin {
-                task_pool_options: task_pools,
-            })
-            // Host diagnostic: benchmarks and DH2_DEBUG_MUTE=1 play silently;
-            // DH2_DEBUG_BENCHMARK_AUDIO=1 keeps benchmark audio for level captures.
-            .set(bevy::audio::AudioPlugin {
-                global_volume: bevy::audio::GlobalVolume::new(
-                    if mode.offscreen() || (benchmark_resolution.is_some() || env::var("DH2_BENCHMARK_SECONDS").is_ok())
+        .set(bevy::log::LogPlugin {
+            custom_layer: crate::platform::client_diagnostics::log_layer,
+            ..default()
+        })
+        .set(bevy::app::TaskPoolPlugin {
+            task_pool_options: task_pools,
+        })
+        // Host diagnostic: benchmarks and DH2_DEBUG_MUTE=1 play silently;
+        // DH2_DEBUG_BENCHMARK_AUDIO=1 keeps benchmark audio for level captures.
+        .set(bevy::audio::AudioPlugin {
+            global_volume: bevy::audio::GlobalVolume::new(
+                if mode.offscreen()
+                    || (benchmark_resolution.is_some() || env::var("DH2_BENCHMARK_SECONDS").is_ok())
                         && !crate::env_is!("DH2_DEBUG_BENCHMARK_AUDIO", "1")
-                        || crate::env_is!("DH2_DEBUG_MUTE", "1")
-                    {
-                        bevy::audio::Volume::SILENT
-                    } else {
-                        bevy::audio::Volume::Linear(1.0)
-                    },
-                ),
-                ..default()
-            })
-            .set(bevy::window::WindowPlugin {
-                // The loading owner drains the canonical level before the
-                // runner drops the world. Window close uses that same path.
-                close_when_requested: false,
-                primary_window: Some(if let HostMode::Offscreen { extent, .. } = mode {
-                    bevy::window::Window {
-                        resolution: bevy::window::WindowResolution::new(extent.x, extent.y).with_scale_factor_override(1.0),
-                        mode: bevy::window::WindowMode::Windowed,
-                        visible: false,
-                        focused: false,
-                        ..default()
-                    }
+                    || crate::env_is!("DH2_DEBUG_MUTE", "1")
+                {
+                    bevy::audio::Volume::SILENT
                 } else {
-                    // The cvars choose the window (display_settings).
-                    let (window, state) =
-                        super::display_settings::initial_window(bevy::window::Window {
-                            // Match the installed game's measured r_fullscreen=2 borderless mode.
-                            // DH2_BORDERLESS=0 remains available for windowed debugging.
-                            resolution: benchmark_resolution.clone().unwrap_or_default(),
-                            decorations: benchmark_resolution.is_none(),
-                            resizable: benchmark_resolution.is_none(),
-                            mode: if benchmark_resolution.is_some() {
-                                bevy::window::WindowMode::Windowed
-                            } else if !crate::env_is!("DH2_BORDERLESS", "0") {
-                                bevy::window::WindowMode::BorderlessFullscreen(
-                                    bevy::window::MonitorSelection::Primary,
-                                )
+                    bevy::audio::Volume::Linear(1.0)
+                },
+            ),
+            ..default()
+        })
+        .set(bevy::window::WindowPlugin {
+            // The loading owner drains the canonical level before the
+            // runner drops the world. Window close uses that same path.
+            close_when_requested: false,
+            primary_window: Some(if let HostMode::Offscreen { extent, .. } = mode {
+                bevy::window::Window {
+                    resolution: bevy::window::WindowResolution::new(extent.x, extent.y)
+                        .with_scale_factor_override(1.0),
+                    mode: bevy::window::WindowMode::Windowed,
+                    visible: false,
+                    focused: false,
+                    ..default()
+                }
+            } else {
+                // The cvars choose the window (display_settings).
+                let (window, state) =
+                    super::display_settings::initial_window(bevy::window::Window {
+                        // Match the installed game's measured r_fullscreen=2 borderless mode.
+                        // DH2_BORDERLESS=0 remains available for windowed debugging.
+                        resolution: benchmark_resolution.clone().unwrap_or_default(),
+                        decorations: benchmark_resolution.is_none(),
+                        resizable: benchmark_resolution.is_none(),
+                        mode: if benchmark_resolution.is_some() {
+                            bevy::window::WindowMode::Windowed
+                        } else if !crate::env_is!("DH2_BORDERLESS", "0") {
+                            bevy::window::WindowMode::BorderlessFullscreen(
+                                bevy::window::MonitorSelection::Primary,
+                            )
+                        } else {
+                            bevy::window::WindowMode::Windowed
+                        },
+                        desired_maximum_frame_latency: env::var("DH2_FRAME_LATENCY")
+                            .ok()
+                            .and_then(|s| s.parse().ok())
+                            .or(Some(presentation.frame_latency())),
+                        // The uncapped game uses composited DISCARD presentation.
+                        // The DX12 host bridge implements that path for Mailbox.
+                        present_mode: if !crate::env_is!("DH2_NO_VSYNC", "0") {
+                            if cfg!(target_os = "windows") {
+                                bevy::window::PresentMode::Mailbox
                             } else {
-                                bevy::window::WindowMode::Windowed
-                            },
-                            desired_maximum_frame_latency: env::var("DH2_FRAME_LATENCY")
-                                .ok()
-                                .and_then(|s| s.parse().ok())
-                                .or(Some(presentation.frame_latency())),
-                            // The uncapped game uses composited DISCARD presentation.
-                            // The DX12 host bridge implements that path for Mailbox.
-                            present_mode: if !crate::env_is!("DH2_NO_VSYNC", "0") {
-                                if cfg!(target_os = "windows") {
-                                    bevy::window::PresentMode::Mailbox
-                                } else {
-                                    bevy::window::PresentMode::AutoNoVsync
-                                }
-                            } else {
-                                bevy::window::Window::default().present_mode
-                            },
-                            ..default()
-                        });
-                    display_state = Some(state);
-                    window
-                }),
-                ..default()
-            })
-            .set(bevy::render::RenderPlugin {
-                render_creation: bevy::render::settings::RenderCreation::Automatic(Box::new(
-                    graphics,
-                )),
-                ..default()
-            });
+                                bevy::window::PresentMode::AutoNoVsync
+                            }
+                        } else {
+                            bevy::window::Window::default().present_mode
+                        },
+                        ..default()
+                    });
+                display_state = Some(state);
+                window
+            }),
+            ..default()
+        })
+        .set(bevy::render::RenderPlugin {
+            render_creation: bevy::render::settings::RenderCreation::Automatic(Box::new(graphics)),
+            ..default()
+        });
     if mode.offscreen() {
-        plugins = plugins.disable::<bevy::winit::WinitPlugin>()
+        plugins = plugins
+            .disable::<bevy::winit::WinitPlugin>()
             .disable::<bevy::audio::AudioPlugin>();
     }
-    if matches!(mode, HostMode::Offscreen { pipelined: false, .. }) {
+    if matches!(
+        mode,
+        HostMode::Offscreen {
+            pipelined: false,
+            ..
+        }
+    ) {
         plugins = plugins.disable::<bevy::render::pipelined_rendering::PipelinedRenderingPlugin>();
     }
     app.add_plugins(plugins);
@@ -326,9 +345,7 @@ pub(super) fn build(base: PathBuf, requested: String, mode: HostMode)
             bevy::render::diagnostic::RenderDiagnosticsPlugin,
         ));
     }
-    if crate::env_is!("DH2_RENDER_PROFILE", "1")
-        || crate::env_is!("DH2_CPU_PROFILE", "1")
-    {
+    if crate::env_is!("DH2_RENDER_PROFILE", "1") || crate::env_is!("DH2_CPU_PROFILE", "1") {
         frame_profile::install(&mut app);
     }
     let parallel_finalization = cfg!(target_os = "windows");
@@ -336,7 +353,9 @@ pub(super) fn build(base: PathBuf, requested: String, mode: HostMode)
     // view (release, PresentMon, 3-5 runs each) 4096 left the main
     // opaque encoder's 1.32 ms finish as the frame's last task:
     // p50 11.29 ms; 1024 10.89, 512 10.86, 256 10.94, 128 11.14.
-    if let Some(chunk_size) = (cfg!(target_os = "windows") && parallel_finalization).then_some(512usize) {
+    if let Some(chunk_size) =
+        (cfg!(target_os = "windows") && parallel_finalization).then_some(512usize)
+    {
         if let Some(render) = app.get_sub_app_mut(bevy::render::RenderApp) {
             render.insert_resource(bevy::render::render_phase::CameraDrawChunking::new(
                 chunk_size,
@@ -360,8 +379,11 @@ pub(super) fn build(base: PathBuf, requested: String, mode: HostMode)
     super::explosions::install(&mut app);
     super::breakables::install(&mut app);
     super::entity_functions::install(&mut app);
-    app.add_systems(First, gameplay_system(super::time_sync::publish_transitions)
-        .after(game_clock_runtime::ClockSystems::Advance));
+    app.add_systems(
+        First,
+        gameplay_system(super::time_sync::publish_transitions)
+            .after(game_clock_runtime::ClockSystems::Advance),
+    );
     super::player_arms::install_equipment_retirement(&mut app);
     super::world_models::install(&mut app);
     crate::rendering::bevy_backend::entity_preparation::install(&mut app);
@@ -392,30 +414,46 @@ pub(super) fn build(base: PathBuf, requested: String, mode: HostMode)
         super::offscreen_runtime::install(&mut app, extent)?;
     }
     let loading_schedules = super::loading_screen::Schedules::capture(&mut app);
-    app.add_systems(Update, super::environment_effects::bind_legacy_pools
-        .run_if(super::environment_effects::needs_bind_legacy_pools)
-        .before(gameplay_system(super::player::prepare_animation_frame))
-        .before(super::player::update_player)
-        .before(super::pause_fx::update_pause_screen_fx));
-    app.add_systems(PostUpdate,
+    app.add_systems(
+        Update,
+        super::environment_effects::bind_legacy_pools
+            .run_if(super::environment_effects::needs_bind_legacy_pools)
+            .before(gameplay_system(super::player::prepare_animation_frame))
+            .before(super::player::update_player)
+            .before(super::pause_fx::update_pause_screen_fx),
+    );
+    app.add_systems(
+        PostUpdate,
         gameplay_system(super::environment_effects::prepare)
             .run_if(super::environment_effects::needs_prepare)
             .after(super::usable_effects::publish)
-            .before(super::particle_view::advance_view_effects));
-    app.add_systems(PostUpdate, super::environment_effects::publish
-        .after(super::particle_view::advance_view_effects)
-        .before(super::display_scene::publish_display_frame)
-        .before(super::fog_scene::publish_fog_frame)
-        .before(super::water_scene::publish_water_frame));
+            .before(super::particle_view::advance_view_effects),
+    );
+    app.add_systems(
+        PostUpdate,
+        super::environment_effects::publish
+            .after(super::particle_view::advance_view_effects)
+            .before(super::display_scene::publish_display_frame)
+            .before(super::fog_scene::publish_fog_frame)
+            .before(super::water_scene::publish_water_frame),
+    );
     app.init_resource::<crate::gameplay::effects::screen_fade::FxScreenFadeFrame>();
     app.add_plugins(auto_exposure::ExposurePlugin)
         .add_systems(PreUpdate, super::objectives::connect)
         // Graph spawn requests from the previous effect update are
         // constructed before this frame's effect update reads their results.
         .add_systems(PreUpdate, gameplay_system(super::script_spawner::update))
-        .add_systems(PostUpdate, super::objectives::update
-            .after(crate::rendering::bevy_backend::camera_scene::simulate_effects))
-        .add_systems(PostUpdate,super::objective_markers::update.after(super::objectives::update).run_if(super::loading_screen::is_playing))
+        .add_systems(
+            PostUpdate,
+            super::objectives::update
+                .after(crate::rendering::bevy_backend::camera_scene::simulate_effects),
+        )
+        .add_systems(
+            PostUpdate,
+            super::objective_markers::update
+                .after(super::objectives::update)
+                .run_if(super::loading_screen::is_playing),
+        )
         .add_plugins(super::audio::SoundPlugin)
         .add_plugins(crate::rendering::bevy_backend::display_scene::DisplayPlugin)
         .add_plugins(super::alpha_depth_pass::AlphaDepthPassPlugin)
@@ -461,79 +499,96 @@ pub(super) fn build(base: PathBuf, requested: String, mode: HostMode)
         .add_systems(
             Update,
             (
-              (
-                gameplay_system(super::power_wheel::before_ui).before(super::pause_menu::update_pause_menu),
-                super::player::sample_player_input,
-                camera_controls.run_if(super::pause_menu::game_not_paused),
-                super::interaction_focus::apply_inventory_modifiers,
-                super::player_actions::advance_selection,
-                super::runtime_materials::equipment_admission::advance,
-                super::runtime_entities::advance_frame,
-                super::ai_world::creation::update,
-                super::weapon_firing::prepare,
-                gameplay_system(super::fx_gameplay::prepare),
-                gameplay_system(super::water_impacts::prepare),
                 (
-                    gameplay_system(super::physics_scene::grenades::prepare),
-                    gameplay_system(super::physics_scene::whale_oil_tank::update),
-                ).chain(),
-                super::weapon_throwing::prepare,
-                gameplay_system(super::grenade_cooking::prepare),
-                super::carrying_resources::prepare,
-                super::player_actions::prepare_fx,
-                super::controller_feedback::prepare,
-                super::power_world::update,
-                gameplay_system(super::physics_scene::occluded_sensor::resolve_pending)
-                    .run_if(super::pause_menu::game_not_paused)
-                    .run_if(super::loading_screen::is_playing),
-                super::power_execution::before_frame,
-              ).chain(),
-              (
+                    gameplay_system(super::power_wheel::before_ui)
+                        .before(super::pause_menu::update_pause_menu),
+                    super::player::sample_player_input,
+                    camera_controls.run_if(super::pause_menu::game_not_paused),
+                    super::interaction_focus::apply_inventory_modifiers,
+                    super::player_actions::advance_selection,
+                    super::runtime_materials::equipment_admission::advance,
+                    super::runtime_entities::advance_frame,
+                    super::ai_world::creation::update,
+                    super::weapon_firing::prepare,
+                    gameplay_system(super::fx_gameplay::prepare),
+                    gameplay_system(super::water_impacts::prepare),
+                    (
+                        gameplay_system(super::physics_scene::grenades::prepare),
+                        gameplay_system(super::physics_scene::whale_oil_tank::update),
+                    )
+                        .chain(),
+                    super::weapon_throwing::prepare,
+                    gameplay_system(super::grenade_cooking::prepare),
+                    super::carrying_resources::prepare,
+                    super::player_actions::prepare_fx,
+                    super::controller_feedback::prepare,
+                    super::power_world::update,
+                    gameplay_system(super::physics_scene::occluded_sensor::resolve_pending)
+                        .run_if(super::pause_menu::game_not_paused)
+                        .run_if(super::loading_screen::is_playing),
+                    super::power_execution::before_frame,
+                )
+                    .chain(),
                 (
-                    gameplay_system(super::animation_effects::prepare)
-                        .run_if(super::animation_effects::needs_work),
-                    gameplay_system(super::player::prepare_animation_frame),
-                    gameplay_system(super::player_animation_events::update),
-                    gameplay_system(super::power_execution::execute_animation_actions),
-                ).chain(),
-                gameplay_system(super::physics_scene::ai_managers::before_actors).run_if(super::loading_screen::is_playing),
-                (
-                super::player::update_player,
-                gameplay_system(super::power_wheel::after_player),
-                gameplay_system(super::physics_scene::damage::publish_player_context),
-                super::runtime_materials::equipment_admission::publish_callbacks,
-                gameplay_system(super::physics_scene::player_reference::update),
-                gameplay_system(super::heart::update_frame).run_if(super::loading_screen::is_playing),
-                gameplay_system(super::physics_scene::carrying_host::update_loot_pull).run_if(super::loading_screen::is_playing),
-                gameplay_system(super::pickups::update).run_if(super::loading_screen::is_playing),
-                super::physics_scene::carrying_host::update.run_if(super::loading_screen::is_playing),
-                super::weapon_firing::publish.run_if(super::loading_screen::is_playing),
-                super::weapon_throwing::publish.run_if(super::loading_screen::is_playing),
-                gameplay_system(super::projectiles::update).run_if(super::loading_screen::is_playing),
-                gameplay_system(super::physics_scene::ai_managers::update).run_if(super::loading_screen::is_playing),
-                super::power_execution::after_frame,
-                gameplay_system(super::grenade_cooking::update).run_if(super::loading_screen::is_playing),
-                  gameplay_system(super::flash_surfaces::update),
-                super::entity_messages::update,
-                  gameplay_system(super::flash_surfaces::finish),
-                gameplay_system(super::breakables::update).run_if(super::loading_screen::is_playing),
-                gameplay_system(super::physics_scene::lifetime::advance).run_if(super::loading_screen::is_playing),
-                ).chain(),
-                (
-                super::power_world::publish_sounds,
-                super::player::publish_drowning_fx,
-                super::player_actions::update_player_fx,
-                super::player_arms::update_player_arms,
-                //State/partial-cast changes can enqueue accepted timed exits
-                //after the pre-component drain. Deliver those without another
-                //animation advance, before querying the newly published blade.
-                gameplay_system(super::player_animation_events::finish_accepted),
-                //Preparation and actual FX/audio retirement must also progress
-                //behind loading and while paused; the canonical entity delta
-                //inside this owner gates the gameplay contact/submit phase.
-                gameplay_system(super::melee::update),
-                ).chain(),
-              ).chain(),
+                    (
+                        gameplay_system(super::animation_effects::prepare)
+                            .run_if(super::animation_effects::needs_work),
+                        gameplay_system(super::player::prepare_animation_frame),
+                        gameplay_system(super::player_animation_events::update),
+                        gameplay_system(super::power_execution::execute_animation_actions),
+                    )
+                        .chain(),
+                    gameplay_system(super::physics_scene::ai_managers::before_actors)
+                        .run_if(super::loading_screen::is_playing),
+                    (
+                        super::player::update_player,
+                        gameplay_system(super::power_wheel::after_player),
+                        gameplay_system(super::physics_scene::damage::publish_player_context),
+                        super::runtime_materials::equipment_admission::publish_callbacks,
+                        gameplay_system(super::physics_scene::player_reference::update),
+                        gameplay_system(super::heart::update_frame)
+                            .run_if(super::loading_screen::is_playing),
+                        gameplay_system(super::physics_scene::carrying_host::update_loot_pull)
+                            .run_if(super::loading_screen::is_playing),
+                        gameplay_system(super::pickups::update)
+                            .run_if(super::loading_screen::is_playing),
+                        super::physics_scene::carrying_host::update
+                            .run_if(super::loading_screen::is_playing),
+                        super::weapon_firing::publish.run_if(super::loading_screen::is_playing),
+                        super::weapon_throwing::publish.run_if(super::loading_screen::is_playing),
+                        gameplay_system(super::projectiles::update)
+                            .run_if(super::loading_screen::is_playing),
+                        gameplay_system(super::physics_scene::ai_managers::update)
+                            .run_if(super::loading_screen::is_playing),
+                        super::power_execution::after_frame,
+                        gameplay_system(super::grenade_cooking::update)
+                            .run_if(super::loading_screen::is_playing),
+                        gameplay_system(super::flash_surfaces::update),
+                        super::entity_messages::update,
+                        gameplay_system(super::flash_surfaces::finish),
+                        gameplay_system(super::breakables::update)
+                            .run_if(super::loading_screen::is_playing),
+                        gameplay_system(super::physics_scene::lifetime::advance)
+                            .run_if(super::loading_screen::is_playing),
+                    )
+                        .chain(),
+                    (
+                        super::power_world::publish_sounds,
+                        super::player::publish_drowning_fx,
+                        super::player_actions::update_player_fx,
+                        super::player_arms::update_player_arms,
+                        //State/partial-cast changes can enqueue accepted timed exits
+                        //after the pre-component drain. Deliver those without another
+                        //animation advance, before querying the newly published blade.
+                        gameplay_system(super::player_animation_events::finish_accepted),
+                        //Preparation and actual FX/audio retirement must also progress
+                        //behind loading and while paused; the canonical entity delta
+                        //inside this owner gates the gameplay contact/submit phase.
+                        gameplay_system(super::melee::update),
+                    )
+                        .chain(),
+                )
+                    .chain(),
                 super::fog_scene::update_world_wind,
                 super::vegetation_wind::advance_trigger_winds,
                 super::machinery::update_machinery,
@@ -547,24 +602,27 @@ pub(super) fn build(base: PathBuf, requested: String, mode: HostMode)
         )
         .add_systems(
             PostUpdate,
-            (gameplay_system(super::damage_zones::gather),
-             gameplay_system(super::damage_zones::update),
-             // GameLocal (8ad260) samples phase-4 joints before 8af460
-             // drives the bound rigid bodies and steps the physics world.
-             super::physics_scene::runtime_animation::update,
-             super::physics_scene::simulation::update,
-             super::physics_scene::trigger_events::player_overlaps,
-             gameplay_system(super::physics_scene::water_publication::update),
-             gameplay_system(super::water_impacts::update),
-             gameplay_system(super::explosions::update),
-             super::entity_messages::update,
-             gameplay_system(super::physics_scene::flammable::update),
-             gameplay_system(super::breakables::update),
-             gameplay_system(super::physics_scene::lifetime::advance),
-             super::entity_messages::update,
-             gameplay_system(super::entity_functions::update),
-             gameplay_system(super::entity_removal::update),
-             super::physics_scene::openable::update).chain()
+            (
+                gameplay_system(super::damage_zones::gather),
+                gameplay_system(super::damage_zones::update),
+                // GameLocal (8ad260) samples phase-4 joints before 8af460
+                // drives the bound rigid bodies and steps the physics world.
+                super::physics_scene::runtime_animation::update,
+                super::physics_scene::simulation::update,
+                super::physics_scene::trigger_events::player_overlaps,
+                gameplay_system(super::physics_scene::water_publication::update),
+                gameplay_system(super::water_impacts::update),
+                gameplay_system(super::explosions::update),
+                super::entity_messages::update,
+                gameplay_system(super::physics_scene::flammable::update),
+                gameplay_system(super::breakables::update),
+                gameplay_system(super::physics_scene::lifetime::advance),
+                super::entity_messages::update,
+                gameplay_system(super::entity_functions::update),
+                gameplay_system(super::entity_removal::update),
+                super::physics_scene::openable::update,
+            )
+                .chain()
                 .before(super::model_motion::publish_model_poses)
                 .run_if(super::pause_menu::game_not_paused)
                 .run_if(super::loading_screen::is_playing),
@@ -576,96 +634,144 @@ pub(super) fn build(base: PathBuf, requested: String, mode: HostMode)
                 .before(stream_visible_models)
                 .before(shadow_updates::collect_model_casters),
         )
-        .add_systems(PreUpdate, (super::player_statistics::bind_prepared_chapter,
-            super::interaction_focus::initialize_inventory).chain())
-        .add_systems(PostUpdate, super::interactions::sync_boxes
-            .after(super::model_motion::publish_model_poses))
-        .add_systems(PostUpdate, super::interactions::focus_and_interact
-            .after(super::interactions::sync_boxes)
-            .run_if(super::pause_menu::game_not_paused)
-            .run_if(super::loading_screen::is_playing))
-        .add_systems(PostUpdate, super::interactions::retire_admitted_pickups
-            .after(super::interactions::focus_and_interact)
-            .before(stream_visible_models)
-            .before(shadow_updates::collect_model_casters))
-        .add_systems(PostUpdate, super::usable_animation::advance
-            // 8ad260 runs stage 4 before 8af460 consumes joint poses.
-            // A moving handle's collider and this frame's focus query must
-            // see the same window pose as its mesh.
-            .before(super::physics_scene::runtime_animation::update)
-            .before(stream_visible_models)
-            .before(shadow_updates::collect_model_casters)
-            .run_if(super::loading_screen::scene_published))
-        .add_systems(PostUpdate, super::machinery::pose_scene_systems
-            .after(super::usable_animation::advance)
-            .before(stream_visible_models)
-            .before(shadow_updates::collect_model_casters)
-            .run_if(super::loading_screen::is_playing))
-        .add_systems(PostUpdate, super::physics_scene::document_hierarchy::update_bound_renders
-            .after(super::machinery::pose_physics_systems)
-            .after(super::usable_animation::advance)
-            .after(super::machinery::pose_scene_systems)
-            .after(super::model_motion::publish_model_poses)
-            .before(super::model_motion::publish_bound_model_poses)
-            .run_if(super::pause_menu::game_not_paused)
-            .run_if(super::loading_screen::is_playing))
-        .add_systems(PostUpdate, super::model_motion::publish_bound_model_poses
-            .before(bevy::transform::TransformSystems::Propagate)
-            .before(stream_visible_models)
-            .before(shadow_updates::collect_model_casters))
-        .add_systems(PostUpdate, (
-                    gameplay_system(super::animation_effects::update)
-                        .run_if(super::animation_effects::needs_work),
-            gameplay_system(super::physics_scene::fx_component::update),
-            super::usable_effects::prepare_requests,
-            super::runtime_fx_images::synchronize,
-            super::runtime_materials::coordinate.run_if(super::runtime_materials::needs_update),
-            super::projected_decals::publish_runtime,
-            super::usable_effects::publish).chain()
-            .after(super::usable_animation::advance)
-            .after(super::model_motion::publish_model_poses)
-            // The loading gate's "initial player resources" waits for owned
-            // equipment admission, which this coordinator publishes: it runs
-            // once the scene is published, not only after loading ends.
-            .run_if(super::loading_screen::scene_published))
-        .add_systems(PostUpdate, super::world_models::advance_after_materials
-            .after(super::runtime_materials::coordinate)
-            .before(super::world_models::publish_poses)
-            .before(bevy::asset::AssetEventSystems)
-            .run_if(super::loading_screen::scene_published))
-        .add_systems(PostUpdate, super::world_models::publish_poses
-            .after(stream_visible_models)
-            .after(super::world_models::advance_after_materials)
-            .before(VisibilitySystems::VisibilityPropagate)
-            .before(VisibilitySystems::CheckVisibility)
-            .before(shadow_updates::collect_particle_casters)
-            .before(shadow_updates::prepare_parallel_shadow_cpu)
-            .before(bevy::asset::AssetEventSystems))
+        .add_systems(
+            PreUpdate,
+            (
+                super::player_statistics::bind_prepared_chapter,
+                super::interaction_focus::initialize_inventory,
+            )
+                .chain(),
+        )
+        .add_systems(
+            PostUpdate,
+            super::interactions::sync_boxes.after(super::model_motion::publish_model_poses),
+        )
+        .add_systems(
+            PostUpdate,
+            super::interactions::focus_and_interact
+                .after(super::interactions::sync_boxes)
+                .run_if(super::pause_menu::game_not_paused)
+                .run_if(super::loading_screen::is_playing),
+        )
+        .add_systems(
+            PostUpdate,
+            super::interactions::retire_admitted_pickups
+                .after(super::interactions::focus_and_interact)
+                .before(stream_visible_models)
+                .before(shadow_updates::collect_model_casters),
+        )
+        .add_systems(
+            PostUpdate,
+            super::usable_animation::advance
+                // 8ad260 runs stage 4 before 8af460 consumes joint poses.
+                // A moving handle's collider and this frame's focus query must
+                // see the same window pose as its mesh.
+                .before(super::physics_scene::runtime_animation::update)
+                .before(stream_visible_models)
+                .before(shadow_updates::collect_model_casters)
+                .run_if(super::loading_screen::scene_published),
+        )
+        .add_systems(
+            PostUpdate,
+            super::machinery::pose_scene_systems
+                .after(super::usable_animation::advance)
+                .before(stream_visible_models)
+                .before(shadow_updates::collect_model_casters)
+                .run_if(super::loading_screen::is_playing),
+        )
+        .add_systems(
+            PostUpdate,
+            super::physics_scene::document_hierarchy::update_bound_renders
+                .after(super::machinery::pose_physics_systems)
+                .after(super::usable_animation::advance)
+                .after(super::machinery::pose_scene_systems)
+                .after(super::model_motion::publish_model_poses)
+                .before(super::model_motion::publish_bound_model_poses)
+                .run_if(super::pause_menu::game_not_paused)
+                .run_if(super::loading_screen::is_playing),
+        )
+        .add_systems(
+            PostUpdate,
+            super::model_motion::publish_bound_model_poses
+                .before(bevy::transform::TransformSystems::Propagate)
+                .before(stream_visible_models)
+                .before(shadow_updates::collect_model_casters),
+        )
+        .add_systems(
+            PostUpdate,
+            (
+                gameplay_system(super::animation_effects::update)
+                    .run_if(super::animation_effects::needs_work),
+                gameplay_system(super::physics_scene::fx_component::update),
+                super::usable_effects::prepare_requests,
+                super::runtime_fx_images::synchronize,
+                super::runtime_materials::coordinate.run_if(super::runtime_materials::needs_update),
+                super::projected_decals::publish_runtime,
+                super::usable_effects::publish,
+            )
+                .chain()
+                .after(super::usable_animation::advance)
+                .after(super::model_motion::publish_model_poses)
+                // The loading gate's "initial player resources" waits for owned
+                // equipment admission, which this coordinator publishes: it runs
+                // once the scene is published, not only after loading ends.
+                .run_if(super::loading_screen::scene_published),
+        )
+        .add_systems(
+            PostUpdate,
+            super::world_models::advance_after_materials
+                .after(super::runtime_materials::coordinate)
+                .before(super::world_models::publish_poses)
+                .before(bevy::asset::AssetEventSystems)
+                .run_if(super::loading_screen::scene_published),
+        )
+        .add_systems(
+            PostUpdate,
+            super::world_models::publish_poses
+                .after(stream_visible_models)
+                .after(super::world_models::advance_after_materials)
+                .before(VisibilitySystems::VisibilityPropagate)
+                .before(VisibilitySystems::CheckVisibility)
+                .before(shadow_updates::collect_particle_casters)
+                .before(shadow_updates::prepare_parallel_shadow_cpu)
+                .before(bevy::asset::AssetEventSystems),
+        )
         .init_resource::<super::world_models::WorldModelShadowBounds>()
-        .add_systems(PostUpdate, super::world_models::publish_render_poses
-            .after(super::world_models::publish_poses)
-            .before(VisibilitySystems::VisibilityPropagate)
-            .before(VisibilitySystems::CheckVisibility)
-            .before(shadow_updates::collect_particle_casters)
-            .before(bevy::asset::AssetEventSystems))
+        .add_systems(
+            PostUpdate,
+            super::world_models::publish_render_poses
+                .after(super::world_models::publish_poses)
+                .before(VisibilitySystems::VisibilityPropagate)
+                .before(VisibilitySystems::CheckVisibility)
+                .before(shadow_updates::collect_particle_casters)
+                .before(bevy::asset::AssetEventSystems),
+        )
         // The clocks read only resources, and their neighbours' commands (and
         // their own) only write the error `AppExit`, so these edges need no
         // command flush. Bevy shares auto sync points by graph depth: with
         // flushes here the clocks waited for the audio chain's flush after
         // `play_events`, which held vegetation wind and the shadow tail.
-        .add_systems(PostUpdate, super::model_motion::publish_shader_clocks
-            .after_ignore_deferred(super::world_models::publish_render_poses)
-            .after_ignore_deferred(game_clock_runtime::ClockSystems::PublishView)
-            .before_ignore_deferred(shadow_updates::collect_particle_casters)
-            .before_ignore_deferred(shadow_updates::prepare_parallel_model_draws)
-            .before_ignore_deferred(local_shadow_updates::publish_local_shadow_draws)
-            .before_ignore_deferred(super::vegetation_wind::update_vegetation_wind)
-            .before(bevy::asset::AssetEventSystems))
-        .add_systems(PostUpdate, super::projected_decals::sync_model_projections
-            .after(super::world_models::publish_render_poses)
-            .after(crate::rendering::bevy_backend::camera_scene::simulate_effects))
-        .add_systems(PostUpdate, super::world_models::observe_visibility
-            .after(VisibilitySystems::CheckVisibility))
+        .add_systems(
+            PostUpdate,
+            super::model_motion::publish_shader_clocks
+                .after_ignore_deferred(super::world_models::publish_render_poses)
+                .after_ignore_deferred(game_clock_runtime::ClockSystems::PublishView)
+                .before_ignore_deferred(shadow_updates::collect_particle_casters)
+                .before_ignore_deferred(shadow_updates::prepare_parallel_model_draws)
+                .before_ignore_deferred(local_shadow_updates::publish_local_shadow_draws)
+                .before_ignore_deferred(super::vegetation_wind::update_vegetation_wind)
+                .before(bevy::asset::AssetEventSystems),
+        )
+        .add_systems(
+            PostUpdate,
+            super::projected_decals::sync_model_projections
+                .after(super::world_models::publish_render_poses)
+                .after(crate::rendering::bevy_backend::camera_scene::simulate_effects),
+        )
+        .add_systems(
+            PostUpdate,
+            super::world_models::observe_visibility.after(VisibilitySystems::CheckVisibility),
+        )
         .add_systems(
             PostUpdate,
             publish_initial_whole_view_depth
@@ -824,8 +930,11 @@ pub(super) fn build(base: PathBuf, requested: String, mode: HostMode)
         .add_systems(Update, stream_visible_textures)
         .add_systems(
             PostUpdate,
-            (super::particle_view::publish_reference_frames,
-                super::particle_view::advance_view_effects).chain()
+            (
+                super::particle_view::publish_reference_frames,
+                super::particle_view::advance_view_effects,
+            )
+                .chain()
                 .after(super::model_motion::publish_model_poses)
                 .after(super::usable_effects::publish)
                 .after(game_clock_runtime::ClockSystems::PublishView)
@@ -865,8 +974,11 @@ pub(super) fn build(base: PathBuf, requested: String, mode: HostMode)
             // is not an explicit sync point, so Bevy would add a second one.
             // Bevy starts other ready systems ahead of a waiting exclusive one,
             // so the sync also precedes the long world shadow draw preparation.
-            (super::fx_lights::publish.run_if(super::loading_screen::scene_published),
-                bevy::ecs::schedule::ApplyDeferred).chain()
+            (
+                super::fx_lights::publish.run_if(super::loading_screen::scene_published),
+                bevy::ecs::schedule::ApplyDeferred,
+            )
+                .chain()
                 .after(crate::rendering::bevy_backend::camera_scene::simulate_effects)
                 .before(cull_small_local_lights)
                 .before(shadow_updates::prepare_parallel_world_draws),
@@ -974,14 +1086,19 @@ pub(super) fn build(base: PathBuf, requested: String, mode: HostMode)
         app.insert_resource(prepared_images);
     }
     if crate::env_is!("DH2_DEBUG_QUALITY_RESIDENCY", "1") {
-        app.add_systems(PostUpdate, super::resource_diagnostics::observe_quality
-            .after(super::fog_scene::publish_fog_frame)
-            .after(shadow_updates::publish_parallel_shadow_frame)
-            .after(local_shadow_updates::publish_local_shadow_draws)
-            .run_if(super::loading_screen::is_playing));
+        app.add_systems(
+            PostUpdate,
+            super::resource_diagnostics::observe_quality
+                .after(super::fog_scene::publish_fog_frame)
+                .after(shadow_updates::publish_parallel_shadow_frame)
+                .after(local_shadow_updates::publish_local_shadow_draws)
+                .run_if(super::loading_screen::is_playing),
+        );
     } else if crate::env_is!("DH2_DEBUG_RESIZE_RESIDENCY", "1") {
-        app.add_systems(PostUpdate, super::resource_diagnostics::observe_resize
-            .run_if(super::loading_screen::is_playing));
+        app.add_systems(
+            PostUpdate,
+            super::resource_diagnostics::observe_resize.run_if(super::loading_screen::is_playing),
+        );
     }
     app.add_systems(First, super::shadow_preparation::refresh_shadow_settings);
     super::loading_screen::install(
@@ -992,7 +1109,11 @@ pub(super) fn build(base: PathBuf, requested: String, mode: HostMode)
         base_for_loading,
     )?;
     super::load_timing::mark("app built");
-    Ok(super::offscreen_runtime::Runtime::new(app, _audio_session, _catalog_session))
+    Ok(super::offscreen_runtime::Runtime::new(
+        app,
+        _audio_session,
+        _catalog_session,
+    ))
 }
 
 /// Original numeric quality -> the installed declaration's selected row.

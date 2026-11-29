@@ -9,7 +9,7 @@ use crate::gameplay::{
     water_component::startup::physics::WaterLevelStartup,
 };
 pub(super) use activation_events::{
-    WorldActivationObserver, install as install_activation_observers,
+    install as install_activation_observers, WorldActivationObserver,
 };
 
 pub(super) struct TriggerLevel<'a> {

@@ -20,7 +20,14 @@ pub(super) struct Events {
 impl Events {
     pub(super) fn write_diagnostics(&self, report: &mut String) {
         use std::fmt::Write;
-        let _ = writeln!(report, "  animation callbacks={} cursor={} consumer={} staging={}", self.entries.len(), self.cursor, self.consumer, self.staging.len());
+        let _ = writeln!(
+            report,
+            "  animation callbacks={} cursor={} consumer={} staging={}",
+            self.entries.len(),
+            self.cursor,
+            self.consumer,
+            self.staging.len()
+        );
         if let Some(delivery) = self.entries.get(self.cursor) {
             let event = &delivery.event;
             let _ = writeln!(report, "    front_event name={:.160} class={:.160} handle={} target={} active={:?} equipment={:?} bound_count={}", event.name, event.class, event.handle, event.target, event.active, delivery.equipment, delivery.bound.len());
@@ -34,9 +41,9 @@ pub(super) fn update(world: &mut World) -> Result<(), String> {
         .get_resource::<super::player::PlayerState>()
         .and_then(|state| state.player.as_ref())
         .is_some_and(crate::gameplay::player::Player::animation_events_pending);
-    let owner_pending = world.get_resource::<Events>().is_some_and(|owner| {
-        !owner.staging.is_empty() || owner.cursor < owner.entries.len()
-    });
+    let owner_pending = world
+        .get_resource::<Events>()
+        .is_some_and(|owner| !owner.staging.is_empty() || owner.cursor < owner.entries.len());
     if !player_pending && !owner_pending {
         return Ok(());
     }

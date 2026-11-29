@@ -22,11 +22,13 @@ pub(super) fn flush(world: &mut World) -> Result<(), String> {
             return Ok(());
         };
         world.resource_scope(|world, mut live: Mut<LiveEntities>| {
-            world.resource_scope(|world,mut scene:Mut<super::physics_scene::PhysicsScene>| {
-                let mut events = world.resource_mut::<EntityEvents>();
-                flush_events(player, &mut live, &mut events, id,&mut scene)?;
-                Ok(())
-            })
+            world.resource_scope(
+                |world, mut scene: Mut<super::physics_scene::PhysicsScene>| {
+                    let mut events = world.resource_mut::<EntityEvents>();
+                    flush_events(player, &mut live, &mut events, id, &mut scene)?;
+                    Ok(())
+                },
+            )
         })
     })
 }
@@ -38,7 +40,7 @@ pub(in crate::app) fn flush_events(
     live: &mut LiveEntities,
     events: &mut EntityEvents,
     id: crate::gameplay::entity_lifetime::EntityId,
-    scene:&mut super::physics_scene::PhysicsScene,
+    scene: &mut super::physics_scene::PhysicsScene,
 ) -> Result<(), String> {
     let (eye, _) = player.published_camera_frame();
     for event in player.drain_entity_events() {
@@ -65,7 +67,10 @@ pub(in crate::app) fn flush_events(
                     events.post(Event {
                         id: 0xa5,
                         target: Some(id),
-                        payload: Payload::Incapacitation {params,non_counting:scene.incapacitation_non_counting(live,id)?},
+                        payload: Payload::Incapacitation {
+                            params,
+                            non_counting: scene.incapacitation_non_counting(live, id)?,
+                        },
                     });
                 }
                 // 876660 queues Damaged, then synchronously invokes

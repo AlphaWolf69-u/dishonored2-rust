@@ -3,7 +3,10 @@
 //! fade-out, channel sums 14022ca90/14022c900/14022cc20, composition
 //! 14022c6d0 with 14022c430/22afd0/22b8b0/22c190/22c500, accumulation
 //! 14022d9e0) and its application to the view (14088c5e0).
-use super::{parameters::{sample_range, EffectParameterSample}, timing::EffectTimings};
+use super::{
+    parameters::{sample_range, EffectParameterSample},
+    timing::EffectTimings,
+};
 use crate::assets::fx::{CameraShakeAsset, StandardParameter};
 use std::sync::Arc;
 
@@ -21,12 +24,20 @@ impl Sampled {
         let sample = EffectParameterSample::new(parameter.scale, seed);
         let main = parameter.duration.sample(0., sample.curve_mix)? * sample.scale;
         let current = parameter.fade_in.sample(0., sample.curve_mix)? * main;
-        Ok(Self { sample, main, current })
+        Ok(Self {
+            sample,
+            main,
+            current,
+        })
     }
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
-enum Phase { FadeIn, Duration, FadeOut }
+enum Phase {
+    FadeIn,
+    Duration,
+    FadeOut,
+}
 
 /// The view owner's accumulation (+8): position offset, angular and
 /// direction quaternions (x, y, z, w), reset each frame (14022db30).
@@ -39,7 +50,11 @@ pub struct ShakeAccumulator {
 
 impl Default for ShakeAccumulator {
     fn default() -> Self {
-        Self { offset: [0.; 3], angular: [0., 0., 0., 1.], direction: [0., 0., 0., 1.] }
+        Self {
+            offset: [0.; 3],
+            angular: [0., 0., 0., 1.],
+            direction: [0., 0., 0., 1.],
+        }
     }
 }
 
@@ -90,9 +105,14 @@ impl ShakeAccumulator {
             origin[i] += self.offset[i];
         }
         let product = |a: &[[f32; 3]; 3], b: &[[f32; 3]; 3]| -> [[f32; 3]; 3] {
-            std::array::from_fn(|r| std::array::from_fn(|c| (0..3).map(|k| a[r][k] * b[k][c]).sum()))
+            std::array::from_fn(|r| {
+                std::array::from_fn(|c| (0..3).map(|k| a[r][k] * b[k][c]).sum())
+            })
         };
-        *axes = product(&product(&quaternion_matrix(self.angular), axes), &quaternion_matrix(self.direction));
+        *axes = product(
+            &product(&quaternion_matrix(self.angular), axes),
+            &quaternion_matrix(self.direction),
+        );
     }
 }
 
@@ -110,7 +130,12 @@ pub struct CameraShake {
 }
 
 /// Curves sampled at fraction `t` for the phase.
-fn phase_curve(parameter: &StandardParameter, phase: Phase, t: f32, mix: f32) -> Result<f32, String> {
+fn phase_curve(
+    parameter: &StandardParameter,
+    phase: Phase,
+    t: f32,
+    mix: f32,
+) -> Result<f32, String> {
     match phase {
         Phase::FadeIn => parameter.fade_in.sample(t, mix),
         Phase::Duration => parameter.duration.sample(t, mix),
@@ -120,7 +145,11 @@ fn phase_curve(parameter: &StandardParameter, phase: Phase, t: f32, mix: f32) ->
 
 impl CameraShake {
     /// 14022d700.
-    pub fn new(asset: Arc<CameraShakeAsset>, offsets: [f32; 4], seed: &mut u32) -> Result<Self, String> {
+    pub fn new(
+        asset: Arc<CameraShakeAsset>,
+        offsets: [f32; 4],
+        seed: &mut u32,
+    ) -> Result<Self, String> {
         crate::random::lcg_step(seed);
         let own_seed = *seed;
         let timing = EffectTimings::new(&asset.timing, offsets, seed);
@@ -133,9 +162,19 @@ impl CameraShake {
                 oscillators[channel].push((amplitude, frequency));
             }
         }
-        let distance_radius = sample_range([asset.distance_radius[1], asset.distance_radius[0]], seed);
+        let distance_radius =
+            sample_range([asset.distance_radius[1], asset.distance_radius[0]], seed);
         let impulse_radius = sample_range([asset.impulse[1], asset.impulse[0]], seed);
-        Ok(Self { asset, timing, seed: own_seed, magnitude, oscillators, distance_radius, impulse_radius, active: true })
+        Ok(Self {
+            asset,
+            timing,
+            seed: own_seed,
+            magnitude,
+            oscillators,
+            distance_radius,
+            impulse_radius,
+            active: true,
+        })
     }
 
     pub fn can_loop(&self) -> bool {
@@ -143,7 +182,8 @@ impl CameraShake {
     }
 
     pub fn stop(&mut self, now: f32) {
-        self.timing.begin_fade_out(self.asset.keep_duration_on_stop, now);
+        self.timing
+            .begin_fade_out(self.asset.keep_duration_on_stop, now);
     }
 
     /// 14022c900/ca90/cc20: one channel's sum of amplitude x cos(2 pi f age).
@@ -153,16 +193,22 @@ impl CameraShake {
             let (amplitude, frequency) = &mut self.oscillators[channel][index];
             let (a, f) = match phase {
                 Phase::Duration => (
-                    phase_curve(&oscillator.amplitude, phase, t, amplitude.sample.curve_mix)? * amplitude.sample.scale,
-                    phase_curve(&oscillator.frequency, phase, t, frequency.sample.curve_mix)? * frequency.sample.scale,
+                    phase_curve(&oscillator.amplitude, phase, t, amplitude.sample.curve_mix)?
+                        * amplitude.sample.scale,
+                    phase_curve(&oscillator.frequency, phase, t, frequency.sample.curve_mix)?
+                        * frequency.sample.scale,
                 ),
                 Phase::FadeIn => (
-                    phase_curve(&oscillator.amplitude, phase, t, amplitude.sample.curve_mix)? * amplitude.main,
-                    phase_curve(&oscillator.frequency, phase, t, frequency.sample.curve_mix)? * frequency.main,
+                    phase_curve(&oscillator.amplitude, phase, t, amplitude.sample.curve_mix)?
+                        * amplitude.main,
+                    phase_curve(&oscillator.frequency, phase, t, frequency.sample.curve_mix)?
+                        * frequency.main,
                 ),
                 Phase::FadeOut => (
-                    phase_curve(&oscillator.amplitude, phase, t, amplitude.sample.curve_mix)? * amplitude.current,
-                    phase_curve(&oscillator.frequency, phase, t, frequency.sample.curve_mix)? * frequency.current,
+                    phase_curve(&oscillator.amplitude, phase, t, amplitude.sample.curve_mix)?
+                        * amplitude.current,
+                    phase_curve(&oscillator.frequency, phase, t, frequency.sample.curve_mix)?
+                        * frequency.current,
                 ),
             };
             if phase != Phase::FadeOut {
@@ -182,37 +228,70 @@ impl CameraShake {
     /// 14022aec0 and its phase functions for one frame at `age`, adding
     /// to `accumulator`. `camera` is the view position and its axes (rows),
     /// `origin` the FX position, `impulse` the FX instance's impulse (+0xb8).
-    pub fn update(&mut self, age: f32, seed: &mut u32, camera: ([f32; 3], [[f32; 3]; 3]), origin: [f32; 3],
-        impulse: f32, accumulator: &mut ShakeAccumulator) -> Result<(), String> {
+    pub fn update(
+        &mut self,
+        age: f32,
+        seed: &mut u32,
+        camera: ([f32; 3], [[f32; 3]; 3]),
+        origin: [f32; 3],
+        impulse: f32,
+        accumulator: &mut ShakeAccumulator,
+    ) -> Result<(), String> {
         if !self.active || age < self.timing.delay_end {
             return Ok(());
         }
         let (phase, t) = if self.timing.duration_end <= age {
             if !self.asset.looping || self.timing.fading_out {
                 self.timing.fading_out = true;
-                (Phase::FadeOut, (age - self.timing.duration_end) * self.timing.fade_out_rate)
+                (
+                    Phase::FadeOut,
+                    (age - self.timing.duration_end) * self.timing.fade_out_rate,
+                )
             } else {
-                self.timing.restart(&self.asset.timing, self.timing.duration_end, seed);
+                self.timing
+                    .restart(&self.asset.timing, self.timing.duration_end, seed);
                 if self.timing.fade_in_end <= age {
-                    (Phase::Duration, (age - self.timing.fade_in_end) * self.timing.duration_rate)
+                    (
+                        Phase::Duration,
+                        (age - self.timing.fade_in_end) * self.timing.duration_rate,
+                    )
                 } else {
-                    (Phase::FadeIn, (age - self.timing.delay_end) * self.timing.fade_in_rate)
+                    (
+                        Phase::FadeIn,
+                        (age - self.timing.delay_end) * self.timing.fade_in_rate,
+                    )
                 }
             }
         } else if self.timing.fade_in_end <= age {
-            (Phase::Duration, (age - self.timing.fade_in_end) * self.timing.duration_rate)
+            (
+                Phase::Duration,
+                (age - self.timing.fade_in_end) * self.timing.duration_rate,
+            )
         } else {
-            (Phase::FadeIn, (age - self.timing.delay_end) * self.timing.fade_in_rate)
+            (
+                Phase::FadeIn,
+                (age - self.timing.delay_end) * self.timing.fade_in_rate,
+            )
         };
         let mut t = t;
         let magnitude = match phase {
             Phase::Duration => {
-                let value = self.asset.magnitude.duration.sample(t, self.magnitude.sample.curve_mix)? * self.magnitude.sample.scale;
+                let value = self
+                    .asset
+                    .magnitude
+                    .duration
+                    .sample(t, self.magnitude.sample.curve_mix)?
+                    * self.magnitude.sample.scale;
                 self.magnitude.current = value;
                 value
             }
             Phase::FadeIn => {
-                let value = self.asset.magnitude.fade_in.sample(t, self.magnitude.sample.curve_mix)? * self.magnitude.main;
+                let value = self
+                    .asset
+                    .magnitude
+                    .fade_in
+                    .sample(t, self.magnitude.sample.curve_mix)?
+                    * self.magnitude.main;
                 self.magnitude.current = value;
                 value
             }
@@ -221,7 +300,11 @@ impl CameraShake {
                     self.active = false;
                     t = 1.;
                 }
-                self.asset.magnitude.fade_out.sample(t, self.magnitude.sample.curve_mix)? * self.magnitude.current
+                self.asset
+                    .magnitude
+                    .fade_out
+                    .sample(t, self.magnitude.sample.curve_mix)?
+                    * self.magnitude.current
             }
         };
         let mut channels = [0.; 8];
@@ -237,13 +320,25 @@ impl CameraShake {
         let distance = inverse * squared;
         let mut local_seed = self.seed;
         let _ = &mut local_seed;
-        let distance_fade = self.asset.distance_fade.sample(distance / self.distance_radius.max(1.), 0.)?;
-        let impulse_fade = self.asset.impulse_fade.sample(impulse / self.impulse_radius.max(1.), 0.)?;
+        let distance_fade = self
+            .asset
+            .distance_fade
+            .sample(distance / self.distance_radius.max(1.), 0.)?;
+        let impulse_fade = self
+            .asset
+            .impulse_fade
+            .sample(impulse / self.impulse_radius.max(1.), 0.)?;
         let scale = magnitude * distance_fade * impulse_fade;
         let [px, py, pz, po] = [channels[0], channels[1], channels[2], channels[3]];
-        let offset = std::array::from_fn(|i| (direction[i] * po + px * axes[0][i] + py * axes[1][i] + pz * axes[2][i]) * scale);
+        let offset = std::array::from_fn(|i| {
+            (direction[i] * po + px * axes[0][i] + py * axes[1][i] + pz * axes[2][i]) * scale
+        });
         let radians = f32::from_bits(0x3c8e_fa35) * scale;
-        let angles = [channels[4] * radians, channels[5] * radians, channels[6] * radians];
+        let angles = [
+            channels[4] * radians,
+            channels[5] * radians,
+            channels[6] * radians,
+        ];
         let angular = euler_quaternion(angles, self.asset.rotation_order);
         let direction_rotation = toward(direction, channels[7] * radians);
         accumulator.add(offset, angular, direction_rotation);
@@ -271,9 +366,22 @@ fn euler_quaternion(angles: [f32; 3], order: u32) -> [f32; 4] {
 /// FX direction and Z (or X when the direction is within 0.9 of Z).
 fn toward(direction: [f32; 3], angle: f32) -> [f32; 4] {
     let [x, y, z] = direction;
-    let axis = if f32::from_bits(0x3f66_6666) <= z.abs() { [0., -z, y] } else { [y, -x, 0.] };
-    let squared = axis.iter().map(|v| v * v).sum::<f32>().max(f32::from_bits(0x0080_0000));
+    let axis = if f32::from_bits(0x3f66_6666) <= z.abs() {
+        [0., -z, y]
+    } else {
+        [y, -x, 0.]
+    };
+    let squared = axis
+        .iter()
+        .map(|v| v * v)
+        .sum::<f32>()
+        .max(f32::from_bits(0x0080_0000));
     let inverse = 1. / squared.sqrt();
     let (s, c) = angle.sin_cos();
-    [axis[0] * inverse * s, axis[1] * inverse * s, axis[2] * inverse * s, c]
+    [
+        axis[0] * inverse * s,
+        axis[1] * inverse * s,
+        axis[2] * inverse * s,
+        c,
+    ]
 }

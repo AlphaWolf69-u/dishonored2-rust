@@ -1,11 +1,11 @@
 //! Shared original-data formats, verified engine rules and client integration.
 // GPU-backed asset transactions require deeper Send/Sync trait evaluation.
 #![cfg_attr(feature = "game", recursion_limit = "256")]
-mod sorting;
-pub mod float;
 pub mod colour;
-pub mod storage;
 pub mod flash;
+pub mod float;
+mod sorting;
+pub mod storage;
 pub use assets::archive;
 pub use assets::bmd6;
 pub use assets::bmodel;
@@ -70,7 +70,8 @@ pub mod loading;
 
 #[cfg(feature = "debug_allocations")]
 #[global_allocator]
-static ALLOCATOR: platform::allocation_tags::TaggedAllocator = platform::allocation_tags::TaggedAllocator;
+static ALLOCATOR: platform::allocation_tags::TaggedAllocator =
+    platform::allocation_tags::TaggedAllocator;
 mod noise;
 pub mod platform;
 pub mod random;

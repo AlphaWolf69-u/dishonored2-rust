@@ -85,12 +85,18 @@ impl<'a> Reader<'a> {
         self.take(count).map(|_| ())
     }
 
+    fn array<const N: usize>(&mut self) -> Result<[u8; N], String> {
+        self.take(N)?
+            .try_into()
+            .map_err(|_| format!("probe read was not {N} bytes"))
+    }
+
     fn u32(&mut self) -> Result<u32, String> {
-        Ok(u32::from_le_bytes(self.take(4)?.try_into().unwrap()))
+        Ok(u32::from_le_bytes(self.array()?))
     }
 
     fn f32(&mut self) -> Result<f32, String> {
-        Ok(f32::from_le_bytes(self.take(4)?.try_into().unwrap()))
+        Ok(f32::from_le_bytes(self.array()?))
     }
 
     fn string_bytes(&mut self) -> Result<&'a [u8], String> {
@@ -152,7 +158,11 @@ pub(crate) fn parse_for_lighting(bytes: &[u8], primary_samples: bool) -> Result<
     parse_record(bytes, primary_samples, false)
 }
 
-fn parse_record(bytes: &[u8], primary_samples: bool, alternate_samples: bool) -> Result<Probe, String> {
+fn parse_record(
+    bytes: &[u8],
+    primary_samples: bool,
+    alternate_samples: bool,
+) -> Result<Probe, String> {
     if bytes.len() < 12 || bytes.get(..3) != Some(b"PRB") {
         return Err("invalid or truncated PRB header".into());
     }
@@ -160,8 +170,16 @@ fn parse_record(bytes: &[u8], primary_samples: bool, alternate_samples: bool) ->
     if marker < 11 {
         return Err(format!("unsupported legacy PRB marker {marker}"));
     }
-    let version = u32::from_le_bytes(bytes[4..8].try_into().unwrap());
-    let generation = u32::from_le_bytes(bytes[8..12].try_into().unwrap());
+    let version = u32::from_le_bytes(
+        bytes[4..8]
+            .try_into()
+            .map_err(|_| "probe version header is truncated")?,
+    );
+    let generation = u32::from_le_bytes(
+        bytes[8..12]
+            .try_into()
+            .map_err(|_| "probe generation header is truncated")?,
+    );
     if version != 14 {
         return Err(format!("unsupported probe loader version {version}"));
     }
@@ -362,8 +380,8 @@ fn read_samples(reader: &mut Reader<'_>, sample_count: u32) -> Result<Vec<Sample
             *value = reader.f32()?;
         }
         let flags = [
-            u16::from_le_bytes(reader.take(2)?.try_into().unwrap()),
-            u16::from_le_bytes(reader.take(2)?.try_into().unwrap()),
+            u16::from_le_bytes(reader.array()?),
+            u16::from_le_bytes(reader.array()?),
         ];
         samples.push(Sample {
             position,

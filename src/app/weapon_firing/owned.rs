@@ -2,10 +2,10 @@
 //! Workers request the canonical runtime-entity prototype; no projectile
 //! declaration, model or collision shape has a second cache here.
 use super::*;
-use bevy::tasks::{IoTaskPool, Task, block_on, futures_lite::future::poll_once};
+use bevy::tasks::{block_on, futures_lite::future::poll_once, IoTaskPool, Task};
 use std::sync::{
-    Mutex,
     atomic::{AtomicBool, Ordering},
+    Mutex,
 };
 
 struct Pending {
@@ -47,7 +47,9 @@ pub(super) struct Effect {
     pub(super) attached: bool,
 }
 impl Owned {
-    pub(super) fn is_retiring(&self) -> bool { self.retired }
+    pub(super) fn is_retiring(&self) -> bool {
+        self.retired
+    }
 }
 
 pub(in crate::app) fn request_owned(
@@ -227,8 +229,13 @@ pub(super) fn advance(
         entry
             .effects
             .retain(|effect| !super::super::usable_effects::entity_retired(world, &effect.ticket));
-        if entry.retired && !entry.stopping
-            && !owner.deliveries.iter().any(|delivery| delivery.message.entity == Some(entry.entity)) {
+        if entry.retired
+            && !entry.stopping
+            && !owner
+                .deliveries
+                .iter()
+                .any(|delivery| delivery.message.entity == Some(entry.entity))
+        {
             //44f2a0 stops the gun's retained barrel-smoke actors. Independent
             //world muzzle one-shots retain their ordinary finite tail.
             for effect in entry.effects.iter().filter(|effect| effect.attached) {
@@ -339,8 +346,16 @@ pub(super) fn advance(
                     return Err(error);
                 }
             }
-            for(slot,spread)in entry.spreads[selected].iter().enumerate().filter_map(|(slot,spread)|spread.as_ref().map(|spread|(slot,spread))){
-                super::super::explosions::prepare_owned(world,Arc::from(format!("{}:spread:{selected}:{slot}",entry.reservation)),spread)?;
+            for (slot, spread) in entry.spreads[selected]
+                .iter()
+                .enumerate()
+                .filter_map(|(slot, spread)| spread.as_ref().map(|spread| (slot, spread)))
+            {
+                super::super::explosions::prepare_owned(
+                    world,
+                    Arc::from(format!("{}:spread:{selected}:{slot}", entry.reservation)),
+                    spread,
+                )?;
             }
             world
                 .resource_mut::<super::super::usable_effects::EffectRequests>()
@@ -351,8 +366,16 @@ pub(super) fn advance(
         for projectile in entry.projectiles[selected].iter() {
             entry.ready &= super::super::projectiles::prepared_ready(world, projectile)?;
         }
-        for(slot,spread)in entry.spreads[selected].iter().enumerate().filter_map(|(slot,spread)|spread.as_ref().map(|spread|(slot,spread))){
-            entry.ready &= super::super::explosions::ready_owned(world,&format!("{}:spread:{selected}:{slot}",entry.reservation),spread)?;
+        for (slot, spread) in entry.spreads[selected]
+            .iter()
+            .enumerate()
+            .filter_map(|(slot, spread)| spread.as_ref().map(|spread| (slot, spread)))
+        {
+            entry.ready &= super::super::explosions::ready_owned(
+                world,
+                &format!("{}:spread:{selected}:{slot}", entry.reservation),
+                spread,
+            )?;
         }
         if entry.ready && !entry.installed {
             player.install_ranged_projectiles(&entry.identity, entry.projectiles.clone())?;
@@ -368,7 +391,10 @@ pub(super) fn advance(
         //Only an actual removal scans accepted callbacks. Keep both the
         //prototype leases and source identity while a retained Fire can still
         //publish a projectile or an attached/world muzzle actor.
-        if deliveries.iter().any(|delivery| delivery.message.entity == Some(entry.entity)) {
+        if deliveries
+            .iter()
+            .any(|delivery| delivery.message.entity == Some(entry.entity))
+        {
             return true;
         }
         if entry.requested {
@@ -397,8 +423,11 @@ fn release_projectiles(world: &mut World, entry: &mut Owned) -> Result<(), Strin
                 projectile,
             )?;
         }
-        for slot in 0..entry.spreads[index].len(){
-            super::super::explosions::release_owned(world,&format!("{}:spread:{index}:{slot}",entry.reservation))?;
+        for slot in 0..entry.spreads[index].len() {
+            super::super::explosions::release_owned(
+                world,
+                &format!("{}:spread:{index}:{slot}", entry.reservation),
+            )?;
         }
         entry.requested_projectiles[index] = false;
     }
@@ -419,7 +448,9 @@ pub(in crate::app) fn shutdown(world: &mut World) -> Result<bool, String> {
     //A retained C8/weapon callback owns its actual component until its
     //projectile/spread/muzzle forwarding acknowledges. The early producer
     //fence completes this before the shared FX/source admission closes.
-    if !super::finish_accepted(world)? { return Ok(false); }
+    if !super::finish_accepted(world)? {
+        return Ok(false);
+    }
     let Some(mut owner) = world.remove_resource::<Firing>() else {
         return Ok(true);
     };

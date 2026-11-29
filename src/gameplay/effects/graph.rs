@@ -1,7 +1,6 @@
 //! World particle FX graph execution. Links append in authored order and
 //! ordinary actions pop newest-first (7beee0/7c10b0). The world owner supplies
 //! real effect allocation, entity clocks and inter-graph queue phases.
-use hashbrown::{HashMap, HashSet};
 use super::variables::{GraphValue, GraphVariables, SharedVariables};
 use super::world_node::{CreatedEffect, FxNode, FxNodeWorld};
 use crate::{
@@ -14,42 +13,68 @@ use crate::{
         event_graph::{EntityReference, GraphInputs},
     },
 };
-use std::{
-    sync::{Arc, Mutex, RwLock},
-};
+use hashbrown::{HashMap, HashSet};
+use std::sync::{Arc, Mutex, RwLock};
 
 pub type FxRuntimeParameters = FxNodeParameters<EntityReference>;
 
 pub(crate) fn damage_declaration(node: &Node) -> Option<&str> {
-    (node.class == "arkKisculeNodeActionDamage").then(|| atom(&node.params, "m_type")).flatten()
+    (node.class == "arkKisculeNodeActionDamage")
+        .then(|| atom(&node.params, "m_type"))
+        .flatten()
         .filter(|name| !name.is_empty() && !name.eq_ignore_ascii_case("NULL"))
 }
 
 pub(crate) fn sound_event(node: &Node) -> Option<&str> {
-    if node.class != "arkKisculeNodeSoundControl" || node.ports.iter().any(|port| {
-        ((port.kind == "InputVariable" && port.name == "m_soundEvent") || port.name == "Finished") && !port.links.is_empty()
-    }) { return None; }
+    if node.class != "arkKisculeNodeSoundControl"
+        || node.ports.iter().any(|port| {
+            ((port.kind == "InputVariable" && port.name == "m_soundEvent")
+                || port.name == "Finished")
+                && !port.links.is_empty()
+        })
+    {
+        return None;
+    }
     atom(&node.params, "m_soundEvent").filter(|name| !name.is_empty() && *name != "NULL")
 }
 
 /// 798e60 applies the same ordered override list to each named entity.
-pub(crate) fn material_change(nodes: &[Node], node: &Node) -> Result<Option<MaterialChange>, String> {
-    if node.class != "arkKisculeNodeChangeMaterial" || node.ports.iter().any(|port| {
-        port.kind == "InputVariable" && port.name != "m_entity" && !port.links.is_empty()
-    }) { return Ok(None); }
-    let parameter = |field| atom(&node.params, field).filter(|name| !name.is_empty() && *name != "NULL");
+pub(crate) fn material_change(
+    nodes: &[Node],
+    node: &Node,
+) -> Result<Option<MaterialChange>, String> {
+    if node.class != "arkKisculeNodeChangeMaterial"
+        || node.ports.iter().any(|port| {
+            port.kind == "InputVariable" && port.name != "m_entity" && !port.links.is_empty()
+        })
+    {
+        return Ok(None);
+    }
+    let parameter =
+        |field| atom(&node.params, field).filter(|name| !name.is_empty() && *name != "NULL");
     // 798e60 reads m_entity through the variable resolver. A fixed literal
     // can be resolved here as well as in the runtime, so preparation uses the
     // same authored placement and never has to scan or acquire it on delivery.
-    let target = match node.ports.iter().find(|port| port.kind == "InputVariable" && port.name == "m_entity")
-        .and_then(|port| port.links.first()).copied()
+    let target = match node
+        .ports
+        .iter()
+        .find(|port| port.kind == "InputVariable" && port.name == "m_entity")
+        .and_then(|port| port.links.first())
+        .copied()
     {
         None => parameter("m_entity"),
         Some((id, output)) => {
-            let Some(source) = nodes.iter().find(|source| source.id == id) else { return Ok(None); };
+            let Some(source) = nodes.iter().find(|source| source.id == id) else {
+                return Ok(None);
+            };
             if source.class != "arkKisculeNodeEntityReference"
-                || !source.ports.iter().any(|point| point.id == output && point.name == "m_value" && point.kind == "OutputVariable")
-                || source.ports.iter().any(|point| matches!(point.kind.as_str(), "InputVariable" | "InputRegular") && !point.links.is_empty())
+                || !source.ports.iter().any(|point| {
+                    point.id == output && point.name == "m_value" && point.kind == "OutputVariable"
+                })
+                || source.ports.iter().any(|point| {
+                    matches!(point.kind.as_str(), "InputVariable" | "InputRegular")
+                        && !point.links.is_empty()
+                })
             {
                 return Ok(None);
             }
@@ -57,9 +82,15 @@ pub(crate) fn material_change(nodes: &[Node], node: &Node) -> Result<Option<Mate
         }
     };
     let entity = target.zip(parameter("m_material"));
-    let references = crate::assets::entities::event_graph::entity_reference_names(&node.params, "m_entities")?;
-    let overrides = crate::assets::entities::event_graph::entity_reference_names(&node.params, "m_materials")?;
-    Ok(Some(MaterialChange { single: entity.map(|(entity, material)| (entity.to_owned(), material.to_owned())), references, overrides }))
+    let references =
+        crate::assets::entities::event_graph::entity_reference_names(&node.params, "m_entities")?;
+    let overrides =
+        crate::assets::entities::event_graph::entity_reference_names(&node.params, "m_materials")?;
+    Ok(Some(MaterialChange {
+        single: entity.map(|(entity, material)| (entity.to_owned(), material.to_owned())),
+        references,
+        overrides,
+    }))
 }
 
 pub(crate) struct MaterialChange {
@@ -69,15 +100,26 @@ pub(crate) struct MaterialChange {
 }
 
 fn definition_names_match(a: &str, b: &str) -> bool {
-    fn separator(byte: u8) -> u8 { if byte == b'\\' { b'/' } else { byte.to_ascii_lowercase() } }
+    fn separator(byte: u8) -> u8 {
+        if byte == b'\\' {
+            b'/'
+        } else {
+            byte.to_ascii_lowercase()
+        }
+    }
     a.bytes().map(separator).eq(b.bytes().map(separator))
 }
 
 #[derive(Clone, Debug)]
 pub enum EntityAction {
-    Stage { stage: Option<usize>, instant: bool },
+    Stage {
+        stage: Option<usize>,
+        instant: bool,
+    },
     SetAvailability(bool),
-    Remove { attached: bool },
+    Remove {
+        attached: bool,
+    },
     PhysicsBehavior(Option<u8>),
     PostSound(Arc<crate::assets::wwise::SoundEventDeclaration>),
     ChangeMaterials(Vec<Option<String>>),
@@ -89,22 +131,50 @@ pub enum EntityAction {
 }
 
 pub trait FxGraphWorld {
-    fn request_entity_action(&mut self, _entity: crate::gameplay::entity_lifetime::EntityId, _action: EntityAction) -> Result<(), String> {
+    fn request_entity_action(
+        &mut self,
+        _entity: crate::gameplay::entity_lifetime::EntityId,
+        _action: EntityAction,
+    ) -> Result<(), String> {
         Err("graph usable component owner is unavailable".into())
     }
-    fn post_sound(&mut self, _target: Option<&EntityReference>, _event: &str) -> Result<(), String> {
+    fn post_sound(
+        &mut self,
+        _target: Option<&EntityReference>,
+        _event: &str,
+    ) -> Result<(), String> {
         Err("graph audio component owner is unavailable".into())
     }
-    fn hurt(&mut self, _target: crate::gameplay::entity_lifetime::EntityId,
-        _attacker: Option<crate::gameplay::entity_lifetime::EntityId>, _declaration: &str, _amount: i32) -> Result<(), String> {
+    fn hurt(
+        &mut self,
+        _target: crate::gameplay::entity_lifetime::EntityId,
+        _attacker: Option<crate::gameplay::entity_lifetime::EntityId>,
+        _declaration: &str,
+        _amount: i32,
+    ) -> Result<(), String> {
         Err("graph damage owner is unavailable".into())
     }
     fn graph_clock(&self, _owner: &str) -> Result<f64, String> {
         Err("graph owner clock is unavailable".into())
     }
-    fn managed_entity(&self,_entity:&EntityReference)->Result<Option<crate::gameplay::entity_lifetime::EntityId>,String>{Err("managed entity resolver is not connected".into())}
-    fn managed_frame(&self,_entity:crate::gameplay::entity_lifetime::EntityId)->Result<Option<crate::gameplay::reference_frame::ReferenceFrame>,String>{Err("managed frame resolver is not connected".into())}
-    fn managed_spawn_tag(&self,_entity:crate::gameplay::entity_lifetime::EntityId)->Result<String,String>{Err("managed spawn tag resolver is not connected".into())}
+    fn managed_entity(
+        &self,
+        _entity: &EntityReference,
+    ) -> Result<Option<crate::gameplay::entity_lifetime::EntityId>, String> {
+        Err("managed entity resolver is not connected".into())
+    }
+    fn managed_frame(
+        &self,
+        _entity: crate::gameplay::entity_lifetime::EntityId,
+    ) -> Result<Option<crate::gameplay::reference_frame::ReferenceFrame>, String> {
+        Err("managed frame resolver is not connected".into())
+    }
+    fn managed_spawn_tag(
+        &self,
+        _entity: crate::gameplay::entity_lifetime::EntityId,
+    ) -> Result<String, String> {
+        Err("managed spawn tag resolver is not connected".into())
+    }
     fn entity_effect_ready(&self, _entity: &EntityReference) -> Result<bool, String> {
         Err("scene FX actor playback is not connected".into())
     }
@@ -169,9 +239,9 @@ pub struct FxGraphRuntime {
     spawner: Option<Arc<super::spawner::EntitySpawner>>,
     /// 14079dc40's per-node once flag (+0x30) and m_createdEntity.
     spawned: HashMap<u32, Option<EntityReference>>,
-    instance_id:Option<u64>,
-    spawn_attempt:u64,
-    pending_spawns:HashMap<u32,u64>,
+    instance_id: Option<u64>,
+    spawn_attempt: u64,
+    pending_spawns: HashMap<u32, u64>,
     pub(super) player_definition: Option<Arc<str>>,
 }
 #[derive(Default)]
@@ -191,7 +261,13 @@ struct Timer {
     stopped: bool,
 }
 #[derive(Default)]
-struct NotificationState { count: i32, instigator: Option<EntityReference>, step: i32, location: [f32; 3], usable_stage: Option<i32> }
+struct NotificationState {
+    count: i32,
+    instigator: Option<EntityReference>,
+    step: i32,
+    location: [f32; 3],
+    usable_stage: Option<i32>,
+}
 impl GraphInputs for FxGraphRuntime {
     fn boolean_override(&self, node: &Node, name: &str) -> Option<bool> {
         match (node.class.as_str(), name) {
@@ -211,7 +287,8 @@ impl GraphInputs for FxGraphRuntime {
         self.random.get(&node).copied()
     }
     fn named_value(&self, name: &str) -> Result<Option<f32>, String> {
-        let value = self.variables
+        let value = self
+            .variables
             .read()
             .map_err(|_| "graph variable owner poisoned")?
             .get(name)?
@@ -229,62 +306,116 @@ impl GraphInputs for FxGraphRuntime {
             .iter()
             .find(|point| point.id == port)
             .ok_or("graph variable port absent")?;
-        if let Some(kind)=super::story_flags::kind(&node.class) {
-            if point.name=="m_value" {
+        if let Some(kind) = super::story_flags::kind(&node.class) {
+            if point.name == "m_value" {
                 //9241f0/9043e0 read the actual bound current value; their
                 //missing-variable branch returns the executable's zero slot.
-                return match self.story.as_ref().and_then(|state|state.bindings.get(&node.id)) {
-                    Some(binding)=>binding.get().map(|value|Some(value.unwrap_or(kind))),
-                    None=>Ok(Some(kind)),
+                return match self
+                    .story
+                    .as_ref()
+                    .and_then(|state| state.bindings.get(&node.id))
+                {
+                    Some(binding) => binding.get().map(|value| Some(value.unwrap_or(kind))),
+                    None => Ok(Some(kind)),
                 };
             }
         }
         if super::story_flags::named_kind(&node.class).is_some()
-            && atom(&node.params,"m_variableName").is_some_and(|name|name.contains('/')) {
+            && atom(&node.params, "m_variableName").is_some_and(|name| name.contains('/'))
+        {
             //923f00 ->6cb0d0 resolves entity/variable into that entity's
             //existing current variable; it is not a key in this caller's map.
-            return match self.story.as_ref().and_then(|state|state.bindings.get(&node.id)) {
-                Some(binding)=>binding.get(),
-                None=>Err(format!("qualified variable {} awaits its actual live actor binding",
-                    atom(&node.params,"m_variableName").unwrap_or(""))),
+            return match self
+                .story
+                .as_ref()
+                .and_then(|state| state.bindings.get(&node.id))
+            {
+                Some(binding) => binding.get(),
+                None => Err(format!(
+                    "qualified variable {} awaits its actual live actor binding",
+                    atom(&node.params, "m_variableName").unwrap_or("")
+                )),
             };
         }
-        if matches!(node.class.as_str(),"arkKisculeNodePickupNotification"|"arkKisculeNodeUsableNotification"|"arkKisculeNodeBreakableNotification"|"arkKisculeNodeTriggerNotification"|"arkKisculeNodeGameflowMissionNotification"|"arkKisculeNodeGameflowObjectiveNotification"|"arkKisculeNodeGameflowTaskNotification") && point.name == "m_instigator" {
-            return Ok(Some(GraphValue::Entity(self.notifications.as_ref()
-                .and_then(|states| states.get(&node.id)).and_then(|state| state.instigator.clone()))));
+        if matches!(
+            node.class.as_str(),
+            "arkKisculeNodePickupNotification"
+                | "arkKisculeNodeUsableNotification"
+                | "arkKisculeNodeBreakableNotification"
+                | "arkKisculeNodeTriggerNotification"
+                | "arkKisculeNodeGameflowMissionNotification"
+                | "arkKisculeNodeGameflowObjectiveNotification"
+                | "arkKisculeNodeGameflowTaskNotification"
+        ) && point.name == "m_instigator"
+        {
+            return Ok(Some(GraphValue::Entity(
+                self.notifications
+                    .as_ref()
+                    .and_then(|states| states.get(&node.id))
+                    .and_then(|state| state.instigator.clone()),
+            )));
         }
         if node.class == "arkKisculeNodeEntitySpawnerControl" && point.name == "m_createdEntity" {
-            return Ok(Some(GraphValue::Entity(self.spawned.get(&node.id).cloned().flatten())));
+            return Ok(Some(GraphValue::Entity(
+                self.spawned.get(&node.id).cloned().flatten(),
+            )));
         }
         if node.class == "arkKisculeNodeDelay" && point.name == "m_currentDelay" {
-            let remaining = match self.timed_nodes.as_ref().and_then(|timed| timed.get(&node.id)) {
+            let remaining = match self
+                .timed_nodes
+                .as_ref()
+                .and_then(|timed| timed.get(&node.id))
+            {
                 Some(TimedNode::Delay(delay)) => delay.remaining_ms,
                 _ => 0,
             };
             return Ok(Some(GraphValue::Time(remaining)));
         }
         if node.class == "arkKisculeNodeUsableNotification" && point.name == "m_stageIndex" {
-            let current = self.notifications.as_ref().and_then(|states| states.get(&node.id)).and_then(|state| state.usable_stage);
+            let current = self
+                .notifications
+                .as_ref()
+                .and_then(|states| states.get(&node.id))
+                .and_then(|state| state.usable_stage);
             return Ok(Some(GraphValue::Int(current.unwrap_or(-1))));
         }
         if node.class == "arkKisculeNodeBreakableNotification" {
-            let state = self.notifications.as_ref().and_then(|states| states.get(&node.id));
+            let state = self
+                .notifications
+                .as_ref()
+                .and_then(|states| states.get(&node.id));
             match point.name.as_str() {
-                "m_stepIndex" => return Ok(Some(GraphValue::Int(state.map_or(0, |state| state.step)))),
-                "m_location" => return Ok(Some(GraphValue::Vector(state.map_or([0.; 3], |state| state.location)))),
+                "m_stepIndex" => {
+                    return Ok(Some(GraphValue::Int(state.map_or(0, |state| state.step))))
+                }
+                "m_location" => {
+                    return Ok(Some(GraphValue::Vector(
+                        state.map_or([0.; 3], |state| state.location),
+                    )))
+                }
                 _ => {}
             }
         }
         if node.class == "arkKisculeNodeGetGameflowTaskState" {
-            let name=self.string_id_input(node,"m_taskName")?;
-            let status=self.gameflow.as_ref().and_then(|mailbox|mailbox.status(crate::gameplay::gameflow::program::Domain::Task,name)).unwrap_or(6);
+            let name = self.string_id_input(node, "m_taskName")?;
+            let status = self
+                .gameflow
+                .as_ref()
+                .and_then(|mailbox| {
+                    mailbox.status(crate::gameplay::gameflow::program::Domain::Task, name)
+                })
+                .unwrap_or(6);
             return Ok(Some(GraphValue::Int(status)));
         }
-        if node.class == "arkKisculeNodeCompareEntityDef" && matches!(point.name.as_str(), "A == B" | "A != B") {
+        if node.class == "arkKisculeNodeCompareEntityDef"
+            && matches!(point.name.as_str(), "A == B" | "A != B")
+        {
             // 79bc20 returns false on either output when a declaration is null.
             let a = self.entity_definition_input(node, "m_a", depth + 1)?;
             let b = self.entity_definition_input(node, "m_b", depth + 1)?;
-            let value = a.zip(b).is_some_and(|(a, b)| definition_names_match(a, b) == (point.name == "A == B"));
+            let value = a
+                .zip(b)
+                .is_some_and(|(a, b)| definition_names_match(a, b) == (point.name == "A == B"));
             return Ok(Some(GraphValue::Bool(value)));
         }
         if let Some(value) = super::values::evaluate(self, node, &point.name, depth)? {
@@ -336,10 +467,28 @@ impl FxGraphRuntime {
         let graph = graph.into();
         let relevant = Self::relevant_nodes(&graph, graph.effects.keys().copied().collect());
         let variables = Arc::new(RwLock::new(GraphVariables::new(&graph.variables)));
-        let story=graph.nodes.iter().any(|node|super::story_flags::kind(&node.class).is_some()
-            || super::story_flags::named_kind(&node.class).is_some())
-            .then(||Box::new(super::story_flags::State::default()));
-        let gameflow_subscriptions=graph.nodes.iter().enumerate().filter(|(_,node)|matches!(node.class.as_str(),"arkKisculeNodeGameflowMissionNotification"|"arkKisculeNodeGameflowObjectiveNotification"|"arkKisculeNodeGameflowTaskNotification")).map(|(index,_)|index).collect();
+        let story = graph
+            .nodes
+            .iter()
+            .any(|node| {
+                super::story_flags::kind(&node.class).is_some()
+                    || super::story_flags::named_kind(&node.class).is_some()
+            })
+            .then(|| Box::new(super::story_flags::State::default()));
+        let gameflow_subscriptions = graph
+            .nodes
+            .iter()
+            .enumerate()
+            .filter(|(_, node)| {
+                matches!(
+                    node.class.as_str(),
+                    "arkKisculeNodeGameflowMissionNotification"
+                        | "arkKisculeNodeGameflowObjectiveNotification"
+                        | "arkKisculeNodeGameflowTaskNotification"
+                )
+            })
+            .map(|(index, _)| index)
+            .collect();
         Self {
             owner: graph.owner.clone(),
             graph,
@@ -360,21 +509,36 @@ impl FxGraphRuntime {
             gameflow: None,
             spawner: None,
             spawned: HashMap::new(),
-            instance_id:None,spawn_attempt:0,pending_spawns:HashMap::new(),
+            instance_id: None,
+            spawn_attempt: 0,
+            pending_spawns: HashMap::new(),
             player_definition: None,
         }
     }
-    pub(super) fn set_spawner(&mut self, spawner: Option<Arc<super::spawner::EntitySpawner>>) { self.spawner = spawner; }
+    pub(super) fn set_spawner(&mut self, spawner: Option<Arc<super::spawner::EntitySpawner>>) {
+        self.spawner = spawner;
+    }
     /// The host's construction result completes the node's continuation:
     /// Succeeded with m_createdEntity, or Failed.
-    pub(super) fn set_instance_id(&mut self,id:Option<u64>){self.instance_id=id;}
-    pub(super) fn spawn_result(&mut self, receipt:super::spawner::Receipt, result: Result<crate::gameplay::entity_lifetime::EntityId, String>) -> Result<(), String> {
-        let node=receipt.node;
-        if self.instance_id!=Some(receipt.instance)||self.pending_spawns.get(&node)!=Some(&receipt.attempt){return Err("entity spawner reply has a stale graph/node attempt".into());}
+    pub(super) fn set_instance_id(&mut self, id: Option<u64>) {
+        self.instance_id = id;
+    }
+    pub(super) fn spawn_result(
+        &mut self,
+        receipt: super::spawner::Receipt,
+        result: Result<crate::gameplay::entity_lifetime::EntityId, String>,
+    ) -> Result<(), String> {
+        let node = receipt.node;
+        if self.instance_id != Some(receipt.instance)
+            || self.pending_spawns.get(&node) != Some(&receipt.attempt)
+        {
+            return Err("entity spawner reply has a stale graph/node attempt".into());
+        }
         self.pending_spawns.remove(&node);
         match result {
             Ok(entity) => {
-                self.spawned.insert(node, Some(EntityReference::Managed(entity)));
+                self.spawned
+                    .insert(node, Some(EntityReference::Managed(entity)));
                 self.emit(node, "Succeeded")
             }
             Err(error) => {
@@ -384,8 +548,15 @@ impl FxGraphRuntime {
             }
         }
     }
-    pub(super) fn set_gameflow(&mut self, mailbox: Option<Arc<crate::gameplay::gameflow::program::Mailbox>>) { self.gameflow = mailbox; }
-    pub(super) fn set_owner(&mut self, owner: String) { self.owner = owner; }
+    pub(super) fn set_gameflow(
+        &mut self,
+        mailbox: Option<Arc<crate::gameplay::gameflow::program::Mailbox>>,
+    ) {
+        self.gameflow = mailbox;
+    }
+    pub(super) fn set_owner(&mut self, owner: String) {
+        self.owner = owner;
+    }
     fn relevant_nodes(graph: &FxGraph, mut relevant: HashSet<u32>) -> HashSet<u32> {
         loop {
             let previous = relevant.len();
@@ -425,7 +596,9 @@ impl FxGraphRuntime {
     pub(super) fn definition(&self) -> &FxGraph {
         &self.graph
     }
-    pub(super) fn shared_definition(&self) -> Arc<FxGraph> { self.graph.clone() }
+    pub(super) fn shared_definition(&self) -> Arc<FxGraph> {
+        self.graph.clone()
+    }
     pub(super) fn refresh_variable(
         &mut self,
         parent: &Self,
@@ -486,14 +659,18 @@ impl FxGraphRuntime {
         let mut connected = false;
         for &(target, port) in links {
             let relevant = self.relevant.contains(&target);
-            if !count_pruned && !relevant { continue; }
+            if !count_pruned && !relevant {
+                continue;
+            }
             if self.node(target).ok().is_some_and(|n| {
                 n.ports
                     .iter()
                     .any(|p| p.id == port && p.kind.starts_with("Input"))
             }) {
                 connected = true;
-                if relevant { self.pending.push((target, port)); }
+                if relevant {
+                    self.pending.push((target, port));
+                }
             }
         }
         Ok(connected)
@@ -501,25 +678,68 @@ impl FxGraphRuntime {
     /// 1407ac360 receives the pickedUp event on the subscribed entity. The
     /// local player is its notification instigator; a shadow-grapple pickup
     /// is ignored only when the connected/authored flag requests that filter.
-    pub fn picked_up(&mut self, id: u32, successful: bool, from_grapple: bool) -> Result<(), String> {
+    pub fn picked_up(
+        &mut self,
+        id: u32,
+        successful: bool,
+        from_grapple: bool,
+    ) -> Result<(), String> {
         let definition = self.shared_definition();
         let node = definition.node(id)?;
-        if node.class != "arkKisculeNodePickupNotification" { return Err("node is not a pickup notification".into()); }
+        if node.class != "arkKisculeNodePickupNotification" {
+            return Err("node is not a pickup notification".into());
+        }
         let ignore_grapple = self.boolean_input(node, "m_ignoreShadowGrapple", false)?;
-        if from_grapple && ignore_grapple { return Ok(()); }
+        if from_grapple && ignore_grapple {
+            return Ok(());
+        }
         let maximum = self.integer_input(node, "m_maxNotificationCount", -1)?;
-        self.notifications.get_or_insert_with(Default::default).entry(id).or_default().instigator = Some(EntityReference::Player);
-        self.notification_outputs(id, maximum, if successful { "Picked Up" } else { "Picked Up Failed" })
+        self.notifications
+            .get_or_insert_with(Default::default)
+            .entry(id)
+            .or_default()
+            .instigator = Some(EntityReference::Player);
+        self.notification_outputs(
+            id,
+            maximum,
+            if successful {
+                "Picked Up"
+            } else {
+                "Picked Up Failed"
+            },
+        )
     }
     /// 7986b0: the broken entity, rather than its damage attacker, owns the notification.
-    pub fn broken(&mut self, id: u32, entity: EntityReference, step: i32, removed: bool, location: [f32; 3]) -> Result<(), String> {
+    pub fn broken(
+        &mut self,
+        id: u32,
+        entity: EntityReference,
+        step: i32,
+        removed: bool,
+        location: [f32; 3],
+    ) -> Result<(), String> {
         let definition = self.shared_definition();
         let node = definition.node(id)?;
-        if node.class != "arkKisculeNodeBreakableNotification" { return Err("node is not a breakable notification".into()); }
+        if node.class != "arkKisculeNodeBreakableNotification" {
+            return Err("node is not a breakable notification".into());
+        }
         let maximum = self.integer_input(node, "m_maxNotificationCount", -1)?;
-        let state = self.notifications.get_or_insert_with(Default::default).entry(id).or_default();
-        state.instigator = Some(entity); state.step = step; state.location = location;
-        for output in [Some("Step changed"), removed.then_some("Removed"), Some("Out")].into_iter().flatten() {
+        let state = self
+            .notifications
+            .get_or_insert_with(Default::default)
+            .entry(id)
+            .or_default();
+        state.instigator = Some(entity);
+        state.step = step;
+        state.location = location;
+        for output in [
+            Some("Step changed"),
+            removed.then_some("Removed"),
+            Some("Out"),
+        ]
+        .into_iter()
+        .flatten()
+        {
             let count = self.notifications.as_ref().unwrap()[&id].count;
             if (maximum < 0 || count < maximum) && self.emit_queued(id, output, true)? {
                 let state = self.notifications.as_mut().unwrap().get_mut(&id).unwrap();
@@ -529,11 +749,19 @@ impl FxGraphRuntime {
         Ok(())
     }
     /// 7af990 uses the common notification count, instigator, Used and Out ports.
-    pub(super) fn used(&mut self, node: u32, instigator: Option<EntityReference>) -> Result<(), String> {
+    pub(super) fn used(
+        &mut self,
+        node: u32,
+        instigator: Option<EntityReference>,
+    ) -> Result<(), String> {
         let definition = self.shared_definition();
         let source = definition.node(node)?;
         let maximum = self.integer_input(source, "m_maxNotificationCount", -1)?;
-        self.notifications.get_or_insert_with(Default::default).entry(node).or_default().instigator = instigator;
+        self.notifications
+            .get_or_insert_with(Default::default)
+            .entry(node)
+            .or_default()
+            .instigator = instigator;
         self.notification_outputs(node, maximum, "Used")
     }
 
@@ -546,28 +774,55 @@ impl FxGraphRuntime {
     ) -> Result<(), String> {
         let definition = self.shared_definition();
         let node = definition.node(id)?;
-        if !self.boolean_input(node, "m_enabled", true)? { return Ok(()); }
+        if !self.boolean_input(node, "m_enabled", true)? {
+            return Ok(());
+        }
         let filter = self.declaration_input(node, "m_classFilter", "idEntity")?;
         let (matches, empty) = occupant(&filter)?;
-        if !matches { return Ok(()); }
+        if !matches {
+            return Ok(());
+        }
         let maximum = self.integer_input(node, "m_maxNotificationCount", -1)?;
-        self.notifications.get_or_insert_with(Default::default).entry(id).or_default().instigator =
-            Some(EntityReference::Managed(other));
+        self.notifications
+            .get_or_insert_with(Default::default)
+            .entry(id)
+            .or_default()
+            .instigator = Some(EntityReference::Managed(other));
         // 1407af3c0/1407af2b0 send Touch or Untouch, then Empty when the
         // trigger has no remaining occupants of the configured class.
         self.notification_outputs(id, maximum, if entered { "Touched" } else { "Untouched" })?;
-        if !entered && empty { self.notification_outputs(id, maximum, "Empty")?; }
+        if !entered && empty {
+            self.notification_outputs(id, maximum, "Empty")?;
+        }
         Ok(())
     }
 
     /// 7af810/7af8d0 write the actual stage before firing the phase-specific output.
-    pub(super) fn usable_stage(&mut self, id: u32, stage: i32, started: bool, instigator: Option<EntityReference>) -> Result<(), String> {
+    pub(super) fn usable_stage(
+        &mut self,
+        id: u32,
+        stage: i32,
+        started: bool,
+        instigator: Option<EntityReference>,
+    ) -> Result<(), String> {
         let definition = self.shared_definition();
         let maximum = self.integer_input(definition.node(id)?, "m_maxNotificationCount", -1)?;
-        let state = self.notifications.get_or_insert_with(Default::default).entry(id).or_default();
+        let state = self
+            .notifications
+            .get_or_insert_with(Default::default)
+            .entry(id)
+            .or_default();
         state.usable_stage = Some(stage);
         state.instigator = instigator;
-        self.notification_outputs(id, maximum, if started { "Stage changed (Start)" } else { "Stage changed (Finished)" })
+        self.notification_outputs(
+            id,
+            maximum,
+            if started {
+                "Stage changed (Start)"
+            } else {
+                "Stage changed (Finished)"
+            },
+        )
     }
 
     pub fn breakable_subscriptions(&self) -> (Vec<(u32, EntityReference)>, Vec<String>) {
@@ -590,32 +845,74 @@ impl FxGraphRuntime {
     /// its own unsubscribe/re-subscribe and preserves the last instigator.
     /// 63db90/63ddb0/63e000: native Gameflow status notifications use
     /// the same count/instigator/output owner as pickup notifications.
-    pub fn gameflow_notification(&mut self,update:crate::gameplay::gameflow::program::Update)->Result<(),String>{
+    pub fn gameflow_notification(
+        &mut self,
+        update: crate::gameplay::gameflow::program::Update,
+    ) -> Result<(), String> {
         use crate::gameplay::gameflow::program::Domain;
-        if self.gameflow_subscriptions.is_empty(){return Ok(());}
-        let definition=self.shared_definition();
+        if self.gameflow_subscriptions.is_empty() {
+            return Ok(());
+        }
+        let definition = self.shared_definition();
         for at in 0..self.gameflow_subscriptions.len() {
-            let node=&definition.nodes[self.gameflow_subscriptions[at]];
-            let (domain,field,prefix)=match node.class.as_str(){
-                "arkKisculeNodeGameflowMissionNotification"=>(Domain::Mission,"m_missionName","Mission"),
-                "arkKisculeNodeGameflowObjectiveNotification"=>(Domain::Objective,"m_objectiveName","Objective"),
-                "arkKisculeNodeGameflowTaskNotification"=>(Domain::Task,"m_taskName","Task"),
-                _=>continue,
+            let node = &definition.nodes[self.gameflow_subscriptions[at]];
+            let (domain, field, prefix) = match node.class.as_str() {
+                "arkKisculeNodeGameflowMissionNotification" => {
+                    (Domain::Mission, "m_missionName", "Mission")
+                }
+                "arkKisculeNodeGameflowObjectiveNotification" => {
+                    (Domain::Objective, "m_objectiveName", "Objective")
+                }
+                "arkKisculeNodeGameflowTaskNotification" => (Domain::Task, "m_taskName", "Task"),
+                _ => continue,
             };
-            if domain!=update.domain || !self.relevant.contains(&node.id)||self.string_id_input(node,field)?!=update.name||!self.boolean_input(node,"m_enabled",true)?{continue;}
-            let listened=self.entity_input(node,"m_listenedEntity",None)?;
-            if listened.as_ref().is_some_and(|entity|*entity!=EntityReference::Player){return Err("gameflow callback requires its resolved player entity binding".into());}
-            let filter=self.entity_input(node,"m_instigator",None)?;
-            if filter.as_ref().is_some_and(|entity|*entity!=EntityReference::Player){continue;}
-            let status=match (update.domain,update.status){(_,0)=>"Pending",(_,2)=>"Active",(_,3)=>"Completed",(crate::gameplay::gameflow::program::Domain::Mission,_)=>"Failed",(_,1)=>"Inactive",(_,4)=>"Failed",(_,5)=>"Canceled",_=>continue};
-            let maximum=self.integer_input(node,"m_maxNotificationCount",-1)?;
-            self.notifications.get_or_insert_with(Default::default).entry(node.id).or_default().instigator=Some(EntityReference::Player);
-            self.notification_outputs(node.id,maximum,&format!("{prefix} {status}"))?;
+            if domain != update.domain
+                || !self.relevant.contains(&node.id)
+                || self.string_id_input(node, field)? != update.name
+                || !self.boolean_input(node, "m_enabled", true)?
+            {
+                continue;
+            }
+            let listened = self.entity_input(node, "m_listenedEntity", None)?;
+            if listened
+                .as_ref()
+                .is_some_and(|entity| *entity != EntityReference::Player)
+            {
+                return Err("gameflow callback requires its resolved player entity binding".into());
+            }
+            let filter = self.entity_input(node, "m_instigator", None)?;
+            if filter
+                .as_ref()
+                .is_some_and(|entity| *entity != EntityReference::Player)
+            {
+                continue;
+            }
+            let status = match (update.domain, update.status) {
+                (_, 0) => "Pending",
+                (_, 2) => "Active",
+                (_, 3) => "Completed",
+                (crate::gameplay::gameflow::program::Domain::Mission, _) => "Failed",
+                (_, 1) => "Inactive",
+                (_, 4) => "Failed",
+                (_, 5) => "Canceled",
+                _ => continue,
+            };
+            let maximum = self.integer_input(node, "m_maxNotificationCount", -1)?;
+            self.notifications
+                .get_or_insert_with(Default::default)
+                .entry(node.id)
+                .or_default()
+                .instigator = Some(EntityReference::Player);
+            self.notification_outputs(node.id, maximum, &format!("{prefix} {status}"))?;
         }
         Ok(())
     }
     pub fn reset_notification_count(&mut self, id: u32) {
-        if let Some(state) = self.notifications.as_mut().and_then(|states| states.get_mut(&id)) {
+        if let Some(state) = self
+            .notifications
+            .as_mut()
+            .and_then(|states| states.get_mut(&id))
+        {
             state.count = 0;
         }
     }
@@ -625,25 +922,43 @@ impl FxGraphRuntime {
     pub fn pickup_subscription(&self, id: u32) -> Result<Option<EntityReference>, String> {
         self.notification_subscription(id, "arkKisculeNodePickupNotification")
     }
-    pub(crate) fn notification_subscription(&self, id: u32, class: &str) -> Result<Option<EntityReference>, String> {
+    pub(crate) fn notification_subscription(
+        &self,
+        id: u32,
+        class: &str,
+    ) -> Result<Option<EntityReference>, String> {
         let node = self.node(id)?;
-        if node.class != class { return Err(format!("node is not a {class}")); }
+        if node.class != class {
+            return Err(format!("node is not a {class}"));
+        }
         // Trigger notifications reevaluate a connected enable input on delivery.
-        if class != "arkKisculeNodeTriggerNotification" && !self.boolean_input(node, "m_enabled", true)? {
+        if class != "arkKisculeNodeTriggerNotification"
+            && !self.boolean_input(node, "m_enabled", true)?
+        {
             return Ok(None);
         }
         let default = atom(&node.params, "m_listenedEntity")
             .filter(|name| !name.is_empty() && !name.eq_ignore_ascii_case("NULL"))
             .map(|name| EntityReference::Named(name.to_owned()));
-        Ok(self.entity_input(node, "m_listenedEntity", default)?.filter(|target| *target != EntityReference::Invalid))
+        Ok(self
+            .entity_input(node, "m_listenedEntity", default)?
+            .filter(|target| *target != EntityReference::Invalid))
     }
-    pub(crate) fn notification_subscriptions(&self, class: &str) -> (Vec<(u32, EntityReference)>, Vec<String>) {
+    pub(crate) fn notification_subscriptions(
+        &self,
+        class: &str,
+    ) -> (Vec<(u32, EntityReference)>, Vec<String>) {
         let mut subscriptions = Vec::new();
         let mut errors = Vec::new();
-        for node in self.graph.nodes.iter().filter(|node| node.class == class && self.relevant.contains(&node.id)) {
+        for node in self
+            .graph
+            .nodes
+            .iter()
+            .filter(|node| node.class == class && self.relevant.contains(&node.id))
+        {
             match self.notification_subscription(node.id, class) {
                 Ok(Some(target)) => subscriptions.push((node.id, target)),
-                Ok(None) => {},
+                Ok(None) => {}
                 Err(error) => errors.push(format!("node {}: {error}", node.id)),
             }
         }
@@ -657,11 +972,15 @@ impl FxGraphRuntime {
             .filter(|n| n.class == "arkKisculeNodeLoadingEnd")
             .map(|n| n.id)
             .collect::<Vec<_>>();
-        for id in nodes { self.loading_end_node(id)?; }
+        for id in nodes {
+            self.loading_end_node(id)?;
+        }
         Ok(())
     }
     pub fn loading_end_node(&mut self, node: u32) -> Result<(), String> {
-        if self.node(node)?.class != "arkKisculeNodeLoadingEnd" { return Err("LoadingEnd node changed".into()); }
+        if self.node(node)?.class != "arkKisculeNodeLoadingEnd" {
+            return Err("LoadingEnd node changed".into());
+        }
         self.emit(node, "LevelLoadedFirstTime")
     }
     pub fn notify(&mut self, node: u32, port: u32) {
@@ -685,55 +1004,128 @@ impl FxGraphRuntime {
             .ok_or("missing event port")?;
         let mut schedule = None;
         let paired_outputs = match node.class.as_str() {
-            "arkKisculeNodeActionGameflowMarkerControl"=>{
-                let target=|field:&str|atom(&node.params,field).filter(|name|!name.is_empty()&&*name!="NULL").map(|name|EntityReference::Named(name.to_owned()));
-                let entity=self.entity_input(&node,"m_target",target("m_target"))?;
-                let replacement=self.entity_input(&node,"m_newTarget",target("m_newTarget"))?;
-                let accepted=if let Some(entity)=entity {
-                    if let Some(id)=world.managed_entity(&entity)? {
-                        let replacement=if let Some(replacement)=replacement{world.managed_entity(&replacement)?}else{None};
-                        if port.name=="Replace Target"&&replacement.is_none(){false}else{
-                            let target=crate::gameplay::gameflow::MarkerTarget{name:self.string_id_input(&node,"m_targetName")?,entity:EntityReference::Managed(id)};
-                            let replacement=crate::gameplay::gameflow::MarkerTarget{name:self.string_id_input(&node,"m_newTargetName")?,entity:replacement.map_or(EntityReference::Invalid,EntityReference::Managed)};
-                            self.gameflow.as_ref().map_or(Ok(false),|owner|owner.control_marker(self.string_id_input(&node,"m_taskId")?,&port.name,target,replacement,|reference|world.managed_entity(reference)))?
+            "arkKisculeNodeActionGameflowMarkerControl" => {
+                let target = |field: &str| {
+                    atom(&node.params, field)
+                        .filter(|name| !name.is_empty() && *name != "NULL")
+                        .map(|name| EntityReference::Named(name.to_owned()))
+                };
+                let entity = self.entity_input(&node, "m_target", target("m_target"))?;
+                let replacement = self.entity_input(&node, "m_newTarget", target("m_newTarget"))?;
+                let accepted = if let Some(entity) = entity {
+                    if let Some(id) = world.managed_entity(&entity)? {
+                        let replacement = if let Some(replacement) = replacement {
+                            world.managed_entity(&replacement)?
+                        } else {
+                            None
+                        };
+                        if port.name == "Replace Target" && replacement.is_none() {
+                            false
+                        } else {
+                            let target = crate::gameplay::gameflow::MarkerTarget {
+                                name: self.string_id_input(&node, "m_targetName")?,
+                                entity: EntityReference::Managed(id),
+                            };
+                            let replacement = crate::gameplay::gameflow::MarkerTarget {
+                                name: self.string_id_input(&node, "m_newTargetName")?,
+                                entity: replacement
+                                    .map_or(EntityReference::Invalid, EntityReference::Managed),
+                            };
+                            self.gameflow.as_ref().map_or(Ok(false), |owner| {
+                                owner.control_marker(
+                                    self.string_id_input(&node, "m_taskId")?,
+                                    &port.name,
+                                    target,
+                                    replacement,
+                                    |reference| world.managed_entity(reference),
+                                )
+                            })?
                         }
-                    }else{false}
-                }else{false};
-                self.emit(id,if accepted{"Update succeeded"}else{"Update failed"})?;
-                true
-            },
-            "arkKisculeNodeActionGameflowMission" | "arkKisculeNodeActionGameflowObjective" | "arkKisculeNodeActionGameflowTask" => {
-                use crate::gameplay::gameflow::program::{Domain,Update};
-                let (domain,field) = if node.class.ends_with("Mission") {(Domain::Mission,"m_missionName")}
-                    else if node.class.ends_with("Objective") {(Domain::Objective,"m_objectiveName")}
-                    else {(Domain::Task,"m_taskName")};
-                let accepted = if port.name=="Set Portrait Parameters" {
-                    let image=self.declaration_input(node,"m_portraitImage","")?;
-                    let portrait=crate::gameplay::gameflow::Portrait {
-                        show:self.boolean_input(node,"m_showPortrait",true)?,
-                        state:self.declaration_input(node,"m_portraitStatus","GAMEFLOW_UI_PORTRAIT_STATE_ASSASSINATED")?,
-                        kind:self.declaration_input(node,"m_portraitType","GAMEFLOW_UI_PORTRAIT_TYPE_TARGET")?,
-                        female:self.boolean_input(node,"m_portraitFemale",false)?,
-                        image:(!image.is_empty()&&image!="NULL").then_some(image),
-                        name:self.string_id_input(node,"m_portraitName")?,
-                    };
-                    self.gameflow.as_ref().map_or(Ok(false),|owner|owner.submit_portrait(self.string_id_input(node,field)?,portrait))?
+                    } else {
+                        false
+                    }
                 } else {
-                let status = match port.name.as_str() {
-                    "Activate" | "Reactivate" | "Uncomplete" => 2, "Complete" => 3, "Fail" => 4, "Cancel" => 5, "Reset" | "Unactivate" => 0,
-                    other => return Err(format!("unsupported gameflow action input {other}")),
+                    false
                 };
-                // 530280/530550/530bc0 validate the declared native node class,
-                // enqueue its request, and notify acceptance before forwarding.
-                let update=Update{domain,name:self.string_id_input(&node,field)?,status};
-                self.gameflow.as_ref().map_or(Ok(false),|mailbox|mailbox.submit(update))?
-                };
-                self.emit(id,if accepted {"Update succeeded"} else {"Update failed"})?;
+                self.emit(
+                    id,
+                    if accepted {
+                        "Update succeeded"
+                    } else {
+                        "Update failed"
+                    },
+                )?;
                 true
             }
-            "arkKisculeNodeGameflowMissionNotification" | "arkKisculeNodeGameflowObjectiveNotification" | "arkKisculeNodeGameflowTaskNotification" if port.name=="Reset"=>{
+            "arkKisculeNodeActionGameflowMission"
+            | "arkKisculeNodeActionGameflowObjective"
+            | "arkKisculeNodeActionGameflowTask" => {
+                use crate::gameplay::gameflow::program::{Domain, Update};
+                let (domain, field) = if node.class.ends_with("Mission") {
+                    (Domain::Mission, "m_missionName")
+                } else if node.class.ends_with("Objective") {
+                    (Domain::Objective, "m_objectiveName")
+                } else {
+                    (Domain::Task, "m_taskName")
+                };
+                let accepted = if port.name == "Set Portrait Parameters" {
+                    let image = self.declaration_input(node, "m_portraitImage", "")?;
+                    let portrait = crate::gameplay::gameflow::Portrait {
+                        show: self.boolean_input(node, "m_showPortrait", true)?,
+                        state: self.declaration_input(
+                            node,
+                            "m_portraitStatus",
+                            "GAMEFLOW_UI_PORTRAIT_STATE_ASSASSINATED",
+                        )?,
+                        kind: self.declaration_input(
+                            node,
+                            "m_portraitType",
+                            "GAMEFLOW_UI_PORTRAIT_TYPE_TARGET",
+                        )?,
+                        female: self.boolean_input(node, "m_portraitFemale", false)?,
+                        image: (!image.is_empty() && image != "NULL").then_some(image),
+                        name: self.string_id_input(node, "m_portraitName")?,
+                    };
+                    self.gameflow.as_ref().map_or(Ok(false), |owner| {
+                        owner.submit_portrait(self.string_id_input(node, field)?, portrait)
+                    })?
+                } else {
+                    let status = match port.name.as_str() {
+                        "Activate" | "Reactivate" | "Uncomplete" => 2,
+                        "Complete" => 3,
+                        "Fail" => 4,
+                        "Cancel" => 5,
+                        "Reset" | "Unactivate" => 0,
+                        other => return Err(format!("unsupported gameflow action input {other}")),
+                    };
+                    // 530280/530550/530bc0 validate the declared native node class,
+                    // enqueue its request, and notify acceptance before forwarding.
+                    let update = Update {
+                        domain,
+                        name: self.string_id_input(&node, field)?,
+                        status,
+                    };
+                    self.gameflow
+                        .as_ref()
+                        .map_or(Ok(false), |mailbox| mailbox.submit(update))?
+                };
+                self.emit(
+                    id,
+                    if accepted {
+                        "Update succeeded"
+                    } else {
+                        "Update failed"
+                    },
+                )?;
+                true
+            }
+            "arkKisculeNodeGameflowMissionNotification"
+            | "arkKisculeNodeGameflowObjectiveNotification"
+            | "arkKisculeNodeGameflowTaskNotification"
+                if port.name == "Reset" =>
+            {
                 self.reset_notification_count(id);
-                self.emit(id,"Reset")?;
+                self.emit(id, "Reset")?;
                 false
             }
             "arkKisculeNodeUsableNotification" if port.name == "Reset" => {
@@ -741,14 +1133,21 @@ impl FxGraphRuntime {
             }
             // 792f40 emits 1cf and invokes remove/removeEntityAndAttachedObjects.
             "arkKisculeNodeActionDestroy" if port.name == "In" => {
-                if self.declaration_input(node, "m_spawnTag", "SPAWN_TAG_NONE")? != "SPAWN_TAG_NONE" {
+                if self.declaration_input(node, "m_spawnTag", "SPAWN_TAG_NONE")? != "SPAWN_TAG_NONE"
+                {
                     return Err("tag-wide graph destruction requires its spawn-tag owner".into());
                 }
-                let default = atom(&node.params, "m_entity").filter(|name| !name.is_empty() && *name != "NULL")
+                let default = atom(&node.params, "m_entity")
+                    .filter(|name| !name.is_empty() && *name != "NULL")
                     .map(|name| EntityReference::Named(name.to_owned()));
                 if let Some(reference) = self.entity_input(node, "m_entity", default)? {
                     if let Some(entity) = world.managed_entity(&reference)? {
-                        world.request_entity_action(entity, EntityAction::Remove { attached: self.boolean_input(node, "m_attachedObjects", true)? })?;
+                        world.request_entity_action(
+                            entity,
+                            EntityAction::Remove {
+                                attached: self.boolean_input(node, "m_attachedObjects", true)?,
+                            },
+                        )?;
                     }
                 }
                 true
@@ -758,25 +1157,37 @@ impl FxGraphRuntime {
                 self.queue_availability(world, node, "m_entity", "m_usable", false)?;
                 true
             }
-            "arkKisculeNodeChangePhysicsBehavior" if matches!(port.name.as_str(), "Set" | "Reset") => {
+            "arkKisculeNodeChangePhysicsBehavior"
+                if matches!(port.name.as_str(), "Set" | "Reset") =>
+            {
                 // 7996b0 and 799550 resolve the same list. Reset restores the
                 // selected body's declaration through 727730.
                 let entities = if let Some((source, output)) = self.input(node, "m_entities") {
                     self.entity_references(source, output)?
                 } else {
-                    crate::assets::entities::event_graph::entity_reference_names(&node.params, "m_entities")?
-                        .into_iter().map(|name| name.map_or(EntityReference::Invalid, EntityReference::Named)).collect()
+                    crate::assets::entities::event_graph::entity_reference_names(
+                        &node.params,
+                        "m_entities",
+                    )?
+                    .into_iter()
+                    .map(|name| name.map_or(EntityReference::Invalid, EntityReference::Named))
+                    .collect()
                 };
                 let behavior = if port.name == "Set" {
                     let name = self.declaration_input(node, "m_behavior", "BEHAVIOR_DYNAMIC")?;
-                    Some(crate::assets::entities::rigid_body_behavior_kind(&name)
-                        .ok_or_else(|| format!("unknown physics behavior {name:?}"))?)
+                    Some(
+                        crate::assets::entities::rigid_body_behavior_kind(&name)
+                            .ok_or_else(|| format!("unknown physics behavior {name:?}"))?,
+                    )
                 } else {
                     None
                 };
                 for reference in &entities {
                     if let Some(entity) = world.managed_entity(reference)? {
-                        world.request_entity_action(entity, EntityAction::PhysicsBehavior(behavior))?;
+                        world.request_entity_action(
+                            entity,
+                            EntityAction::PhysicsBehavior(behavior),
+                        )?;
                     }
                 }
                 true
@@ -786,16 +1197,37 @@ impl FxGraphRuntime {
                 self.queue_availability(world, node, "m_usable", "m_usableByPlayer", true)?;
                 true
             }
-            "arkKisculeNodeActionUsable" if matches!(port.name.as_str(), "Next Stage" | "Set Stage") => {
-                let default = atom(&node.params, "m_usable").filter(|name| !name.is_empty() && *name != "NULL")
+            "arkKisculeNodeActionUsable"
+                if matches!(port.name.as_str(), "Next Stage" | "Set Stage") =>
+            {
+                let default = atom(&node.params, "m_usable")
+                    .filter(|name| !name.is_empty() && *name != "NULL")
                     .map(|name| EntityReference::Named(name.to_owned()));
                 if let Some(reference) = self.entity_input(node, "m_usable", default)? {
                     if let Some(entity) = world.managed_entity(&reference)? {
                         // 797750 advances with normal timing. 797c40 alone reads instantChangeState.
                         if port.name == "Next Stage" {
-                            world.request_entity_action(entity, EntityAction::Stage { stage: None, instant: false })?;
-                        } else if let Ok(stage) = usize::try_from(self.integer_input(node, "m_wantedStageIndex", -1)?) {
-                            world.request_entity_action(entity, EntityAction::Stage { stage: Some(stage), instant: self.boolean_input(node, "m_instantChangeState", false)? })?;
+                            world.request_entity_action(
+                                entity,
+                                EntityAction::Stage {
+                                    stage: None,
+                                    instant: false,
+                                },
+                            )?;
+                        } else if let Ok(stage) =
+                            usize::try_from(self.integer_input(node, "m_wantedStageIndex", -1)?)
+                        {
+                            world.request_entity_action(
+                                entity,
+                                EntityAction::Stage {
+                                    stage: Some(stage),
+                                    instant: self.boolean_input(
+                                        node,
+                                        "m_instantChangeState",
+                                        false,
+                                    )?,
+                                },
+                            )?;
                         }
                     }
                 }
@@ -811,33 +1243,59 @@ impl FxGraphRuntime {
                 // 14079dc40 spawns once per node; later Spawn inputs also
                 // repeat Succeeded without constructing another entity.
                 if !self.spawned.contains_key(&id) {
-                    let spawner = self.spawner.clone().ok_or("entity spawner host is not connected")?;
-                    if self.input(&node, "m_entityDef").is_some() || self.input(&node, "m_spawnTag").is_some()
-                        || self.input(&node, "m_location").is_some() || self.input(&node, "m_rotation").is_some() {
+                    let spawner = self
+                        .spawner
+                        .clone()
+                        .ok_or("entity spawner host is not connected")?;
+                    if self.input(&node, "m_entityDef").is_some()
+                        || self.input(&node, "m_spawnTag").is_some()
+                        || self.input(&node, "m_location").is_some()
+                        || self.input(&node, "m_rotation").is_some()
+                    {
                         return Err("connected entity spawner inputs are not prepared".into());
                     }
                     let target_default = atom(&node.params, "m_target")
                         .filter(|value| !value.is_empty() && !value.eq_ignore_ascii_case("NULL"))
                         .map(|name| EntityReference::Named(name.to_owned()));
                     let target = self.entity_input(&node, "m_target", target_default)?;
-                    let target=target.as_ref().map(|reference|world.managed_entity(reference)).transpose()?.flatten();
-                    let target_frame=target.map(|id|world.managed_frame(id)).transpose()?.flatten();
-                    let target_spawn_tag=target.map(|id|world.managed_spawn_tag(id)).transpose()?;
-                    self.spawn_attempt=self.spawn_attempt.checked_add(1).ok_or("entity spawner attempt identity exhausted")?;
-                    let receipt=super::spawner::Receipt{instance:self.instance_id.ok_or("entity spawner graph generation absent")?,node:id,attempt:self.spawn_attempt};
+                    let target = target
+                        .as_ref()
+                        .map(|reference| world.managed_entity(reference))
+                        .transpose()?
+                        .flatten();
+                    let target_frame = target
+                        .map(|id| world.managed_frame(id))
+                        .transpose()?
+                        .flatten();
+                    let target_spawn_tag =
+                        target.map(|id| world.managed_spawn_tag(id)).transpose()?;
+                    self.spawn_attempt = self
+                        .spawn_attempt
+                        .checked_add(1)
+                        .ok_or("entity spawner attempt identity exhausted")?;
+                    let receipt = super::spawner::Receipt {
+                        instance: self
+                            .instance_id
+                            .ok_or("entity spawner graph generation absent")?,
+                        node: id,
+                        attempt: self.spawn_attempt,
+                    };
                     let fields = node.params.as_slice();
                     spawner.submit(super::spawner::EntitySpawnRequest {
                         receipt,
                         owner: self.owner.clone(),
-                        graph_entity:world.managed_entity(&EntityReference::Named(self.owner.clone()))?,
+                        graph_entity: world
+                            .managed_entity(&EntityReference::Named(self.owner.clone()))?,
                         declaration: atom(&node.params, "m_entityDef").unwrap_or("").to_owned(),
-                        target:target.map(EntityReference::Managed),target_frame,target_spawn_tag,
+                        target: target.map(EntityReference::Managed),
+                        target_frame,
+                        target_spawn_tag,
                         location: super::variables::read_vector(fields, "m_location")?,
                         rotation: super::variables::read_vector(fields, "m_rotation")?,
                         spawn_tag: atom(&node.params, "m_spawnTag").unwrap_or("").to_owned(),
                     })?;
                     self.spawned.insert(id, None);
-                    self.pending_spawns.insert(id,receipt.attempt);
+                    self.pending_spawns.insert(id, receipt.attempt);
                 } else if self.spawned.get(&id).is_some_and(Option::is_some) {
                     self.emit(id, "Succeeded")?;
                 }
@@ -911,15 +1369,27 @@ impl FxGraphRuntime {
             "arkKisculeNodeActionTimer" if port.name == "Start" => {
                 // 537010 samples the entity clock and publishes Tick immediately.
                 let now = world.graph_clock(&self.owner)?;
-                self.timed_nodes.get_or_insert_with(Default::default).insert(id,
-                    TimedNode::Timer(Timer { started: now, last_tick: now, stopped: false }));
+                self.timed_nodes
+                    .get_or_insert_with(Default::default)
+                    .insert(
+                        id,
+                        TimedNode::Timer(Timer {
+                            started: now,
+                            last_tick: now,
+                            stopped: false,
+                        }),
+                    );
                 self.emit(id, "Tick")?;
                 schedule = Some(id);
                 true
             }
             "arkKisculeNodeActionTimer" if port.name == "Stop" => {
                 // 537060 marks the active task. Its scheduled update emits Finished.
-                if let Some(TimedNode::Timer(timer)) = self.timed_nodes.as_mut().and_then(|timed| timed.get_mut(&id)) {
+                if let Some(TimedNode::Timer(timer)) = self
+                    .timed_nodes
+                    .as_mut()
+                    .and_then(|timed| timed.get_mut(&id))
+                {
                     timer.stopped = true;
                 }
                 true
@@ -927,9 +1397,14 @@ impl FxGraphRuntime {
             "arkKisculeNodeDelay" => {
                 let duration = self.integer_input(node, "m_delay", 1000)?;
                 let reset_on_start = self.boolean_input(node, "m_resetOnStart", false)?;
-                let state = self.timed_nodes.get_or_insert_with(Default::default).entry(id)
+                let state = self
+                    .timed_nodes
+                    .get_or_insert_with(Default::default)
+                    .entry(id)
                     .or_insert_with(|| TimedNode::Delay(Delay::default()));
-                let TimedNode::Delay(delay) = state else { return Err("Delay has a different scheduled node state".into()); };
+                let TimedNode::Delay(delay) = state else {
+                    return Err("Delay has a different scheduled node state".into());
+                };
                 let was_running = delay.running;
                 match port.name.as_str() {
                     "Start" => {
@@ -940,16 +1415,23 @@ impl FxGraphRuntime {
                         delay.running = true;
                     }
                     "Pause" => delay.running = false,
-                    "Resume" if !was_running => { delay.last_time = None; delay.running = true; }
+                    "Resume" if !was_running => {
+                        delay.last_time = None;
+                        delay.running = true;
+                    }
                     "Resume" => {}
                     "Reset" | "Stop" => {
                         delay.remaining_ms = duration;
                         delay.last_time = None;
-                        if port.name == "Stop" { delay.running = false; }
+                        if port.name == "Stop" {
+                            delay.running = false;
+                        }
                     }
                     input => return Err(format!("unsupported Delay input {input}")),
                 }
-                if delay.running && !was_running { schedule = Some(id); }
+                if delay.running && !was_running {
+                    schedule = Some(id);
+                }
                 true
             }
             "arkKisculeNodeGate" => {
@@ -976,8 +1458,11 @@ impl FxGraphRuntime {
                 self.emit(id, if value { "True" } else { "False" })?;
                 false
             }
-            "arkKisculeNodeSoundControl" if port.name == "Post Event" && sound_event(node).is_some() => {
-                let default = atom(&node.params, "m_entity").filter(|name| !name.is_empty() && *name != "NULL")
+            "arkKisculeNodeSoundControl"
+                if port.name == "Post Event" && sound_event(node).is_some() =>
+            {
+                let default = atom(&node.params, "m_entity")
+                    .filter(|name| !name.is_empty() && *name != "NULL")
                     .map(|name| EntityReference::Named(name.to_owned()));
                 let target = self.entity_input(node, "m_entity", default)?;
                 let sound = sound_event(node).ok_or("sound-control node has no sound event")?;
@@ -987,57 +1472,102 @@ impl FxGraphRuntime {
             "arkKisculeNodeActionDamage" if port.name == "Hurt" => {
                 // 7929e0 uses the actual victim, optional attacker and the integer
                 // amount with 780a80's declaration clamp enabled.
-                let reference = |field| atom(&node.params, field)
-                    .filter(|name| !name.is_empty() && !name.eq_ignore_ascii_case("NULL"))
-                    .map(|name| EntityReference::Named(name.to_owned()));
+                let reference = |field| {
+                    atom(&node.params, field)
+                        .filter(|name| !name.is_empty() && !name.eq_ignore_ascii_case("NULL"))
+                        .map(|name| EntityReference::Named(name.to_owned()))
+                };
                 let target = self.entity_input(node, "m_entity", reference("m_entity"))?;
-                if let Some(target) = target.as_ref().map(|target| world.managed_entity(target)).transpose()?.flatten() {
+                if let Some(target) = target
+                    .as_ref()
+                    .map(|target| world.managed_entity(target))
+                    .transpose()?
+                    .flatten()
+                {
                     let declaration = self.declaration_input(node, "m_type", "")?;
                     if !declaration.is_empty() && !declaration.eq_ignore_ascii_case("NULL") {
-                        let attacker = self.entity_input(node, "m_attacker", reference("m_attacker"))?;
-                        let attacker = attacker.as_ref().map(|attacker| world.managed_entity(attacker)).transpose()?.flatten();
-                        world.hurt(target, attacker, &declaration, self.integer_input(node, "m_amount", 1)?)?;
+                        let attacker =
+                            self.entity_input(node, "m_attacker", reference("m_attacker"))?;
+                        let attacker = attacker
+                            .as_ref()
+                            .map(|attacker| world.managed_entity(attacker))
+                            .transpose()?
+                            .flatten();
+                        world.hurt(
+                            target,
+                            attacker,
+                            &declaration,
+                            self.integer_input(node, "m_amount", 1)?,
+                        )?;
                     }
                 }
                 true
             }
             "arkKisculeNodeChangeMaterial" if port.name == "ChangeMaterial" => {
-                let change = material_change(self.graph_nodes(), node)?.ok_or("material change requires its connected inputs")?;
+                let change = material_change(self.graph_nodes(), node)?
+                    .ok_or("material change requires its connected inputs")?;
                 if let Some((entity, material)) = change.single {
                     if let Some(entity) = world.managed_entity(&EntityReference::Named(entity))? {
-                        world.request_entity_action(entity, EntityAction::ChangeMaterials(vec![Some(material)]))?;
+                        world.request_entity_action(
+                            entity,
+                            EntityAction::ChangeMaterials(vec![Some(material)]),
+                        )?;
                     }
                 }
                 if !change.overrides.is_empty() {
                     for entity in change.references.into_iter().flatten() {
-                        if let Some(entity) = world.managed_entity(&EntityReference::Named(entity))? {
-                            world.request_entity_action(entity, EntityAction::ChangeMaterials(change.overrides.clone()))?;
+                        if let Some(entity) =
+                            world.managed_entity(&EntityReference::Named(entity))?
+                        {
+                            world.request_entity_action(
+                                entity,
+                                EntityAction::ChangeMaterials(change.overrides.clone()),
+                            )?;
                         }
                     }
                 }
                 true
             }
-            "arkKisculeNodeStoryFlagBool" | "arkKisculeNodeStoryFlagInt" if port.name=="Set" => {
-                let name=atom(&node.params,"m_variableName").unwrap_or("");
-                let kind=super::story_flags::kind(&node.class).ok_or("story variable type absent")?;
+            "arkKisculeNodeStoryFlagBool" | "arkKisculeNodeStoryFlagInt" if port.name == "Set" => {
+                let name = atom(&node.params, "m_variableName").unwrap_or("");
+                let kind =
+                    super::story_flags::kind(&node.class).ok_or("story variable type absent")?;
                 //926e60/907270 use an explicit Value link first, then the
                 //actual parent declaration input; no link preserves current.
-                let value=if let Some((source,point))=self.input(&node,"m_value") {
-                    Some(kind.read(self,source,point)?)
-                } else {world.parent_value(name,&kind)?};
-                let accepted=if let Some(value)=value {
-                    let binding=self.story.as_ref().and_then(|state|state.bindings.get(&id)).cloned();
-                    if let Some(binding)=binding {
+                let value = if let Some((source, point)) = self.input(&node, "m_value") {
+                    Some(kind.read(self, source, point)?)
+                } else {
+                    world.parent_value(name, &kind)?
+                };
+                let accepted = if let Some(value) = value {
+                    let binding = self
+                        .story
+                        .as_ref()
+                        .and_then(|state| state.bindings.get(&id))
+                        .cloned();
+                    if let Some(binding) = binding {
                         if binding.set(value)? {
-                            self.story.as_mut().ok_or("story state absent")?.updates.push(binding);
+                            self.story
+                                .as_mut()
+                                .ok_or("story state absent")?
+                                .updates
+                                .push(binding);
                             true
-                        } else {false}
-                    } else {false}
-                } else {false};
+                        } else {
+                            false
+                        }
+                    } else {
+                        false
+                    }
+                } else {
+                    false
+                };
                 if !accepted {
-                    self.emit(id,"Set")?;
-                    self.emit(id,"Out")?;
-                    return Err(format!("story variable {name}: Set lacks a live binding or Value link"));
+                    self.emit(id, "Set")?;
+                    self.emit(id, "Out")?;
+                    return Err(format!(
+                        "story variable {name}: Set lacks a live binding or Value link"
+                    ));
                 }
                 true
             }
@@ -1057,7 +1587,9 @@ impl FxGraphRuntime {
                     "arkKisculeNodeNamedVariableInt" => GraphValue::Int(0),
                     "arkKisculeNodeNamedVariableVec3" => GraphValue::Vector([0.; 3]),
                     "arkKisculeNodeNamedVariableEntityReference" => GraphValue::Entity(None),
-                    "arkKisculeNodeNamedVariableListEntityReference" => GraphValue::Entities(Vec::new()),
+                    "arkKisculeNodeNamedVariableListEntityReference" => {
+                        GraphValue::Entities(Vec::new())
+                    }
                     _ => GraphValue::Float(0.),
                 };
                 // 926e60/9318f0 read explicit Value links first, then the parent
@@ -1068,20 +1600,29 @@ impl FxGraphRuntime {
                     world.parent_value(&name, &kind)?
                 };
                 if let Some(value) = value {
-                    if let Some(binding)=self.story.as_ref().and_then(|state|state.bindings.get(&id)).cloned() {
+                    if let Some(binding) = self
+                        .story
+                        .as_ref()
+                        .and_then(|state| state.bindings.get(&id))
+                        .cloned()
+                    {
                         if binding.set(value)? {
-                            self.story.as_mut().ok_or("named variable binding state absent")?.updates.push(binding);
-                            self.emit(id,"Set")?;
-                            self.emit(id,"Out")?;
-                            return Ok(GraphStep::Action{schedule});
+                            self.story
+                                .as_mut()
+                                .ok_or("named variable binding state absent")?
+                                .updates
+                                .push(binding);
+                            self.emit(id, "Set")?;
+                            self.emit(id, "Out")?;
+                            return Ok(GraphStep::Action { schedule });
                         }
-                        self.emit(id,"Set")?;
-                        self.emit(id,"Out")?;
+                        self.emit(id, "Set")?;
+                        self.emit(id, "Out")?;
                         return Err(format!("named variable {name} target has retired"));
                     }
                     if name.contains('/') {
-                        self.emit(id,"Set")?;
-                        self.emit(id,"Out")?;
+                        self.emit(id, "Set")?;
+                        self.emit(id, "Out")?;
                         return Err(format!("qualified variable {name} has no live target"));
                     }
                     let bound = self
@@ -1123,12 +1664,23 @@ impl FxGraphRuntime {
         }
         Ok(GraphStep::Action { schedule })
     }
-    fn queue_availability(&self, world: &mut impl FxGraphWorld, node: &Node, target_field: &str, flag_field: &str, initial: bool) -> Result<(), String> {
-        let default = atom(&node.params, target_field).filter(|name| !name.is_empty() && *name != "NULL")
+    fn queue_availability(
+        &self,
+        world: &mut impl FxGraphWorld,
+        node: &Node,
+        target_field: &str,
+        flag_field: &str,
+        initial: bool,
+    ) -> Result<(), String> {
+        let default = atom(&node.params, target_field)
+            .filter(|name| !name.is_empty() && *name != "NULL")
             .map(|name| EntityReference::Named(name.to_owned()));
         if let Some(reference) = self.entity_input(node, target_field, default)? {
             if let Some(entity) = world.managed_entity(&reference)? {
-                world.request_entity_action(entity, EntityAction::SetAvailability(self.boolean_input(node, flag_field, initial)?))?;
+                world.request_entity_action(
+                    entity,
+                    EntityAction::SetAvailability(self.boolean_input(node, flag_field, initial)?),
+                )?;
             }
         }
         Ok(())
@@ -1165,7 +1717,9 @@ impl FxGraphRuntime {
         node: u32,
         world: &mut impl FxGraphWorld,
     ) -> Result<bool, String> {
-        if let Some(TimedNode::Timer(timer)) = self.timed_nodes.as_ref().and_then(|timed| timed.get(&node)) {
+        if let Some(TimedNode::Timer(timer)) =
+            self.timed_nodes.as_ref().and_then(|timed| timed.get(&node))
+        {
             // 536e40 reads the connected interval and duration every update.
             // One update emits at most one Tick, retaining any fractional overrun.
             let definition = self.shared_definition();
@@ -1175,10 +1729,15 @@ impl FxGraphRuntime {
             let now = world.graph_clock(&self.owner)?;
             let elapsed = (now - timer.last_tick) as f32;
             let interval_seconds = interval as f32 / 1000.;
-            let keep = !timer.stopped && (duration < 1 || (now - timer.started) as f32 <= duration as f32 / 1000.);
+            let keep = !timer.stopped
+                && (duration < 1 || (now - timer.started) as f32 <= duration as f32 / 1000.);
             if interval > 0 && elapsed > interval_seconds {
                 self.emit(node, "Tick")?;
-                if let Some(TimedNode::Timer(timer)) = self.timed_nodes.as_mut().and_then(|timed| timed.get_mut(&node)) {
+                if let Some(TimedNode::Timer(timer)) = self
+                    .timed_nodes
+                    .as_mut()
+                    .and_then(|timed| timed.get_mut(&node))
+                {
                     timer.last_tick = now - f64::from(elapsed - interval_seconds);
                 }
             }
@@ -1188,13 +1747,20 @@ impl FxGraphRuntime {
             }
             return Ok(keep);
         }
-        if let Some(TimedNode::Delay(delay)) = self.timed_nodes.as_mut().and_then(|timed| timed.get_mut(&node)) {
-            if !delay.running { return Ok(false); }
+        if let Some(TimedNode::Delay(delay)) = self
+            .timed_nodes
+            .as_mut()
+            .and_then(|timed| timed.get_mut(&node))
+        {
+            if !delay.running {
+                return Ok(false);
+            }
             // 7c42c0 samples the owning entity clock and truncates the remaining
             // signed milliseconds on every tick, including its first baseline.
             let now = world.graph_clock(&self.owner)?;
             if let Some(previous) = delay.last_time {
-                delay.remaining_ms = ((delay.remaining_ms as f32 / 1000. - (now - previous) as f32) * 1000.) as i32;
+                delay.remaining_ms =
+                    ((delay.remaining_ms as f32 / 1000. - (now - previous) as f32) * 1000.) as i32;
             }
             if delay.remaining_ms < 1 {
                 delay.remaining_ms = 0;
@@ -1228,23 +1794,42 @@ impl FxGraphRuntime {
         self.entity_effects.entry(node).or_default().finished(actor);
         self.emit(node, "Finished")
     }
-    fn entity_definition_input<'a>(&'a self, node: &'a Node, field: &str, depth: usize) -> Result<Option<&'a str>, String> {
-        if depth > 64 { return Err("cyclic entity definition variable".into()); }
+    fn entity_definition_input<'a>(
+        &'a self,
+        node: &'a Node,
+        field: &str,
+        depth: usize,
+    ) -> Result<Option<&'a str>, String> {
+        if depth > 64 {
+            return Err("cyclic entity definition variable".into());
+        }
         let Some((source, port)) = self.input(node, field) else {
             return Ok(atom(&node.params, field).filter(|name| !name.is_empty() && *name != "NULL"));
         };
         let source = self.node(source)?;
-        let point = source.ports.iter().find(|point| point.id == port).ok_or("entity definition output absent")?;
+        let point = source
+            .ports
+            .iter()
+            .find(|point| point.id == port)
+            .ok_or("entity definition output absent")?;
         match (source.class.as_str(), point.name.as_str()) {
-            ("arkKisculeNodeEntityDef", "m_value") => self.entity_definition_input(source, "m_value", depth + 1),
+            ("arkKisculeNodeEntityDef", "m_value") => {
+                self.entity_definition_input(source, "m_value", depth + 1)
+            }
             ("arkKisculeNodeEntityToEntityDef", "EntityDef") => {
                 match self.entity_input(source, "m_entity", None)? {
                     Some(EntityReference::Player) => Ok(self.player_definition.as_deref()),
                     None | Some(EntityReference::Invalid) => Ok(None),
-                    Some(_) => Err("graph entity definition lookup requires the actor's factory declaration".into()),
+                    Some(_) => Err(
+                        "graph entity definition lookup requires the actor's factory declaration"
+                            .into(),
+                    ),
                 }
             }
-            _ => Err(format!("unsupported entity definition output {}.{}", source.class, point.name)),
+            _ => Err(format!(
+                "unsupported entity definition output {}.{}",
+                source.class, point.name
+            )),
         }
     }
     fn entity_input(
@@ -1369,19 +1954,11 @@ impl<W: FxGraphWorld> FxNodeWorld for FxInvocation<'_, W> {
             "m_stopOnParentRemoval",
             parameters.stop_on_parent_removal,
         )?;
-        self.world.spawn_effect(
-            &self.graph.owner,
-            self.id,
-            &parameters,
-            state,
-            duration,
-        )
+        self.world
+            .spawn_effect(&self.graph.owner, self.id, &parameters, state, duration)
     }
     fn stop_effect(&mut self, state: &mut FxNode, handle: u32) -> Result<(), String> {
-        if self
-            .world
-            .stop_effect(&self.graph.owner, self.id, handle)?
-        {
+        if self.world.stop_effect(&self.graph.owner, self.id, handle)? {
             state.effect_completed(handle, self)?;
         }
         Ok(())

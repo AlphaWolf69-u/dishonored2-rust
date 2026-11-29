@@ -18,9 +18,7 @@ impl ComponentRoster {
         let cursor = self.cursor as usize;
         // The source shifts every remaining allocation, then the free slots
         // smaller than this one. Capacity and the high-water mark survive.
-        while at + 1 < self.indices.len()
-            && (at + 1 < cursor || self.indices[at + 1] < slot)
-        {
+        while at + 1 < self.indices.len() && (at + 1 < cursor || self.indices[at + 1] < slot) {
             self.indices[at] = self.indices[at + 1];
             at += 1;
         }
@@ -31,17 +29,21 @@ impl ComponentRoster {
     }
 
     pub(crate) fn validate_release(&self, slot: u16) -> Result<usize, String> {
-        let boundary = usize::try_from(self.sorted_start)
-            .map_err(|_| "negative component update boundary")?;
+        let boundary =
+            usize::try_from(self.sorted_start).map_err(|_| "negative component update boundary")?;
         let used = usize::try_from(self.used).map_err(|_| "negative component count")?;
         let cursor = usize::try_from(self.cursor).map_err(|_| "negative component cursor")?;
         if cursor != used || used > self.indices.len() {
             return Err("component release cursors disagree with storage".into());
         }
-        let inactive = self.indices.get(boundary..used)
+        let inactive = self
+            .indices
+            .get(boundary..used)
             .ok_or("component update boundary exceeds allocated roster")?;
-        let at = boundary + inactive.binary_search(&slot)
-            .map_err(|_| "component is absent or still scheduled")?;
+        let at = boundary
+            + inactive
+                .binary_search(&slot)
+                .map_err(|_| "component is absent or still scheduled")?;
         Ok(at)
     }
 

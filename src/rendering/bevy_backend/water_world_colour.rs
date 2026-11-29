@@ -73,7 +73,13 @@ impl WorldProbeVertexStage {
             parameters: layout("world water vertex parameters", &[80], true),
             inputs: layout(
                 "world water matrices and probes",
-                if model { &[4, 48, 32, 8, 4, 144] } else if probes { &[4, 48, 32, 8, 4] } else { &[4, 48] },
+                if model {
+                    &[4, 48, 32, 8, 4, 144]
+                } else if probes {
+                    &[4, 48, 32, 8, 4]
+                } else {
+                    &[4, 48]
+                },
                 false,
             ),
             module: device.create_and_validate_shader_module(ShaderModuleDescriptor {
@@ -126,8 +132,17 @@ impl WorldProbeVertexStage {
         input: WorldProbeVertexBuffers<'_>,
         records: &Buffer,
     ) -> BindGroup {
-        self.bind_buffers(device, &[input.instances, input.matrices, input.references,
-            input.probe_info, input.cube_indices, records])
+        self.bind_buffers(
+            device,
+            &[
+                input.instances,
+                input.matrices,
+                input.references,
+                input.probe_info,
+                input.cube_indices,
+                records,
+            ],
+        )
     }
     fn bind_buffers(&self, device: &RenderDevice, buffers: &[&Buffer]) -> BindGroup {
         device.create_bind_group(
@@ -218,6 +233,3 @@ pub const SHADER_SOURCE: &str = concat!(
     "\n",
     include_str!("../../../assets/shaders/dh2_water_world_colour.wgsl"),
 );
-
-
-

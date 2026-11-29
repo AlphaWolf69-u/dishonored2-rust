@@ -158,7 +158,7 @@ pub struct Decision {
     pub initialized: bool,
     pub started: bool,
     ///Host retry acknowledgement for accepted phase3 traversal.
-    pub updated_frame:Option<i32>,
+    pub updated_frame: Option<i32>,
 }
 impl Decision {
     ///90b5d0→5880a0 initializes allthree Decision pointers NULL.
@@ -173,7 +173,7 @@ impl Decision {
             pending_tree: None,
             initialized: false,
             started: false,
-            updated_frame:None,
+            updated_frame: None,
         })
     }
 }

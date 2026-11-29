@@ -7,10 +7,10 @@
 //! the native receiver initializer or decode unverified instance flag bits.
 
 use super::{
-    ReceiverBoundsClass, VisibleObjectIndexOutput, active_query_planes_into,
-    append_object_ids_for_index, classify_receiver_bounds, float, object_bounds,
-    object_count, object_distance_bounds, object_distance_rejection_mask,
-    query_bounds_accepts_aabb, recorded_bounds, word,
+    active_query_planes_into, append_object_ids_for_index, classify_receiver_bounds, float,
+    object_bounds, object_count, object_distance_bounds, object_distance_rejection_mask,
+    query_bounds_accepts_aabb, recorded_bounds, word, ReceiverBoundsClass,
+    VisibleObjectIndexOutput,
 };
 use std::ops::Range;
 
@@ -421,7 +421,11 @@ impl CasterDirection {
         let direction = direction.map(|value| f32::from_bits(value.to_bits() ^ 0x8000_0000));
         let absolute = direction.map(|value| value.to_bits() & 0x7fff_ffff);
         let axis = if absolute[0] < absolute[1] {
-            if absolute[1] < absolute[2] { 2 } else { 1 }
+            if absolute[1] < absolute[2] {
+                2
+            } else {
+                1
+            }
         } else if absolute[2] <= absolute[0] {
             0
         } else {
@@ -458,119 +462,172 @@ impl CasterDirection {
     /// node/global Tome bytes without duplicating the large baked tables.
     #[inline(always)]
     pub fn allows_object(self, bytes: &[u8], index: u32) -> Result<bool, String> {
-        direction_allows_object(self,index,&mut CheckedDirectionHeader{bytes})
+        direction_allows_object(self, index, &mut CheckedDirectionHeader { bytes })
     }
 }
 
 // Host optimization: per-gather immutable header words, borrowed and lazy.
 // Only their reached first-use sites read bytes; dependent records stay checked.
-#[derive(Clone,Copy)]
-enum DirectionWord {Flags,Records,Stride,Bits,Palette}
+#[derive(Clone, Copy)]
+enum DirectionWord {
+    Flags,
+    Records,
+    Stride,
+    Bits,
+    Palette,
+}
 impl DirectionWord {
     #[inline(always)]
-    fn offset(self)->usize{match self{
-        Self::Flags=>0x10,Self::Records=>0x13c,Self::Stride=>0x148,
-        Self::Bits=>0x140,Self::Palette=>0x144,
-    }}
+    fn offset(self) -> usize {
+        match self {
+            Self::Flags => 0x10,
+            Self::Records => 0x13c,
+            Self::Stride => 0x148,
+            Self::Bits => 0x140,
+            Self::Palette => 0x144,
+        }
+    }
 }
 trait DirectionHeaderSource<'a> {
-    fn bytes(&self)->&'a [u8];
-    fn count(&mut self)->Result<usize,String>;
-    fn fixed(&mut self,field:DirectionWord)->Result<u32,String>;
+    fn bytes(&self) -> &'a [u8];
+    fn count(&mut self) -> Result<usize, String>;
+    fn fixed(&mut self, field: DirectionWord) -> Result<u32, String>;
 }
-struct CheckedDirectionHeader<'a>{bytes:&'a [u8]}
+struct CheckedDirectionHeader<'a> {
+    bytes: &'a [u8],
+}
 impl<'a> DirectionHeaderSource<'a> for CheckedDirectionHeader<'a> {
-    #[inline(always)] fn bytes(&self)->&'a [u8]{self.bytes}
-    #[inline(always)] fn count(&mut self)->Result<usize,String>{object_count(self.bytes)}
-    #[inline(always)] fn fixed(&mut self,field:DirectionWord)->Result<u32,String>{word(self.bytes,field.offset())}
-}
-struct CasterDirectionHeader<'a> {
-    bytes:&'a [u8], count:usize,
-    flags:Option<u32>, records:Option<u32>, stride:Option<u32>,
-    bits:Option<u32>, palette:Option<u32>,
-}
-#[inline(always)]
-fn direction_header_word(slot:&mut Option<u32>,bytes:&[u8],at:usize)->Result<u32,String>{
-    if let Some(value)=*slot{return Ok(value)}
-    let value=word(bytes,at)?;*slot=Some(value);Ok(value)
-}
-impl<'a> CasterDirectionHeader<'a> {
-    fn new(bytes:&'a [u8],count:usize)->Self {
-        Self{bytes,count,flags:None,records:None,stride:None,bits:None,palette:None}
+    #[inline(always)]
+    fn bytes(&self) -> &'a [u8] {
+        self.bytes
     }
     #[inline(always)]
-    fn allows_object(&mut self,direction:CasterDirection,index:u32)->Result<bool,String>{
-        direction_allows_object(direction,index,self)
+    fn count(&mut self) -> Result<usize, String> {
+        object_count(self.bytes)
+    }
+    #[inline(always)]
+    fn fixed(&mut self, field: DirectionWord) -> Result<u32, String> {
+        word(self.bytes, field.offset())
+    }
+}
+struct CasterDirectionHeader<'a> {
+    bytes: &'a [u8],
+    count: usize,
+    flags: Option<u32>,
+    records: Option<u32>,
+    stride: Option<u32>,
+    bits: Option<u32>,
+    palette: Option<u32>,
+}
+#[inline(always)]
+fn direction_header_word(slot: &mut Option<u32>, bytes: &[u8], at: usize) -> Result<u32, String> {
+    if let Some(value) = *slot {
+        return Ok(value);
+    }
+    let value = word(bytes, at)?;
+    *slot = Some(value);
+    Ok(value)
+}
+impl<'a> CasterDirectionHeader<'a> {
+    fn new(bytes: &'a [u8], count: usize) -> Self {
+        Self {
+            bytes,
+            count,
+            flags: None,
+            records: None,
+            stride: None,
+            bits: None,
+            palette: None,
+        }
+    }
+    #[inline(always)]
+    fn allows_object(&mut self, direction: CasterDirection, index: u32) -> Result<bool, String> {
+        direction_allows_object(direction, index, self)
     }
 }
 impl<'a> DirectionHeaderSource<'a> for CasterDirectionHeader<'a> {
-    #[inline(always)] fn bytes(&self)->&'a [u8]{self.bytes}
-    #[inline(always)] fn count(&mut self)->Result<usize,String>{Ok(self.count)}
-    #[inline(always)] fn fixed(&mut self,field:DirectionWord)->Result<u32,String>{
-        let at=field.offset();
-        let slot=match field {
-            DirectionWord::Flags=>&mut self.flags,DirectionWord::Records=>&mut self.records,
-            DirectionWord::Stride=>&mut self.stride,DirectionWord::Bits=>&mut self.bits,
-            DirectionWord::Palette=>&mut self.palette,
+    #[inline(always)]
+    fn bytes(&self) -> &'a [u8] {
+        self.bytes
+    }
+    #[inline(always)]
+    fn count(&mut self) -> Result<usize, String> {
+        Ok(self.count)
+    }
+    #[inline(always)]
+    fn fixed(&mut self, field: DirectionWord) -> Result<u32, String> {
+        let at = field.offset();
+        let slot = match field {
+            DirectionWord::Flags => &mut self.flags,
+            DirectionWord::Records => &mut self.records,
+            DirectionWord::Stride => &mut self.stride,
+            DirectionWord::Bits => &mut self.bits,
+            DirectionWord::Palette => &mut self.palette,
         };
-        direction_header_word(slot,self.bytes,at)
+        direction_header_word(slot, self.bytes, at)
     }
 }
 // One canonical direction algorithm; static read policies have no vtable.
 #[inline(always)]
-fn direction_allows_object<'a>(direction:CasterDirection,index:u32,header:&mut impl DirectionHeaderSource<'a>)->Result<bool,String>{
-
-        let bytes = header.bytes();
-        let count = header.count()?;
-        if index as usize >= count
-            || direction.face >= 6
-            || !(0..=16).contains(&direction.x)
-            || !(0..=16).contains(&direction.y)
-        {
-            return Err("caster direction/object index out of range".into());
-        }
-        let flags = header.fixed(DirectionWord::Flags)? & 3;
-        if flags == 0 {
-            return Ok(true);
-        }
-        let bin = i64::from(direction.y) * 16 + i64::from(direction.x);
-        let bit_at = if flags & 2 != 0 {
-            bin * count as i64 + i64::from(direction.face) * count as i64 * 256 + i64::from(index)
-        } else {
-            let records = header.fixed(DirectionWord::Records)? as usize;
-            if records == 0 {
-                return Err("caster direction record table is absent".into());
-            }
-            let record = records + index as usize * 0x40 + direction.face as usize * 8;
-            bin * i64::from(header.fixed(DirectionWord::Stride)?) * 4 + i64::from(word(bytes, record)? as i32) * 4
-        };
-        let bit_at =
-            usize::try_from(bit_at).map_err(|_| "negative native caster direction bit offset")?;
-        let bits = header.fixed(DirectionWord::Bits)? as usize;
-        if bits == 0 {
-            return Err("caster direction bit table is absent".into());
-        }
-        let packed = word(bytes, bits + (bit_at >> 5) * 4)? >> (bit_at & 31);
-        if flags & 2 != 0 {
-            return Ok(packed & 1 != 0);
-        }
+fn direction_allows_object<'a>(
+    direction: CasterDirection,
+    index: u32,
+    header: &mut impl DirectionHeaderSource<'a>,
+) -> Result<bool, String> {
+    let bytes = header.bytes();
+    let count = header.count()?;
+    if index as usize >= count
+        || direction.face >= 6
+        || !(0..=16).contains(&direction.x)
+        || !(0..=16).contains(&direction.y)
+    {
+        return Err("caster direction/object index out of range".into());
+    }
+    let flags = header.fixed(DirectionWord::Flags)? & 3;
+    if flags == 0 {
+        return Ok(true);
+    }
+    let bin = i64::from(direction.y) * 16 + i64::from(direction.x);
+    let bit_at = if flags & 2 != 0 {
+        bin * count as i64 + i64::from(direction.face) * count as i64 * 256 + i64::from(index)
+    } else {
         let records = header.fixed(DirectionWord::Records)? as usize;
-        let record = records + index as usize * 0x40 + direction.face as usize * 8;
-        let palette_at = header.fixed(DirectionWord::Palette)? as usize;
-        if palette_at == 0 {
-            return Err("caster direction palette is absent".into());
+        if records == 0 {
+            return Err("caster direction record table is absent".into());
         }
-        let palette_index = u64::from(word(bytes, record + 4)?) + u64::from(packed & 15);
-        let at = palette_at
-            .checked_add(
-                usize::try_from(palette_index * 2)
-                    .map_err(|_| "caster direction palette offset overflow")?,
-            )
-            .ok_or("caster direction palette offset overflow")?;
-        let value = bytes
-            .get(at..at + 2)
-            .ok_or("truncated native caster direction palette")?;
-        Ok(u16::from_le_bytes(value.try_into().unwrap()) == 0x7f7f)
+        let record = records + index as usize * 0x40 + direction.face as usize * 8;
+        bin * i64::from(header.fixed(DirectionWord::Stride)?) * 4
+            + i64::from(word(bytes, record)? as i32) * 4
+    };
+    let bit_at =
+        usize::try_from(bit_at).map_err(|_| "negative native caster direction bit offset")?;
+    let bits = header.fixed(DirectionWord::Bits)? as usize;
+    if bits == 0 {
+        return Err("caster direction bit table is absent".into());
+    }
+    let packed = word(bytes, bits + (bit_at >> 5) * 4)? >> (bit_at & 31);
+    if flags & 2 != 0 {
+        return Ok(packed & 1 != 0);
+    }
+    let records = header.fixed(DirectionWord::Records)? as usize;
+    let record = records + index as usize * 0x40 + direction.face as usize * 8;
+    let palette_at = header.fixed(DirectionWord::Palette)? as usize;
+    if palette_at == 0 {
+        return Err("caster direction palette is absent".into());
+    }
+    let palette_index = u64::from(word(bytes, record + 4)?) + u64::from(packed & 15);
+    let at = palette_at
+        .checked_add(
+            usize::try_from(palette_index * 2)
+                .map_err(|_| "caster direction palette offset overflow")?,
+        )
+        .ok_or("caster direction palette offset overflow")?;
+    let value = bytes
+        .get(at..at + 2)
+        .ok_or("truncated native caster direction palette")?;
+    let mut palette_word = [0; 2];
+    palette_word.copy_from_slice(value);
+    Ok(u16::from_le_bytes(palette_word) == 0x7f7f)
 }
 
 ///a82710's perspective baked-occlusion test, using the same64-byte
@@ -605,9 +662,17 @@ pub fn point_occlusion_visible(
     let delta: [f32; 3] = std::array::from_fn(|axis| point[axis] - origin[axis]);
     let absolute = delta.map(|value| value.to_bits() & 0x7fffffff);
     let axis = if absolute[0] < absolute[1] {
-        if absolute[1] < absolute[2] { 2 } else { 1 }
+        if absolute[1] < absolute[2] {
+            2
+        } else {
+            1
+        }
     } else {
-        if absolute[2] <= absolute[0] { 0 } else { 2 }
+        if absolute[2] <= absolute[0] {
+            0
+        } else {
+            2
+        }
     };
     let direction = CasterDirection::from_receiver_direction(
         delta.map(|value| f32::from_bits(value.to_bits() ^ 0x80000000)),
@@ -626,14 +691,15 @@ pub fn point_occlusion_visible(
     let entry = u64::from(word(bytes, face_record + 4)?) + u64::from(nibble);
     let at = palette
         .checked_add(
-            usize::try_from(entry * 2)
-                .map_err(|_| "point occlusion palette offset overflow")?,
+            usize::try_from(entry * 2).map_err(|_| "point occlusion palette offset overflow")?,
         )
         .ok_or("point occlusion palette overflow")?;
     let value = bytes
         .get(at..at + 2)
         .ok_or("truncated native point occlusion palette")?;
-    let distance = f32::from_bits(u32::from(u16::from_le_bytes(value.try_into().unwrap())) << 16);
+    let mut palette_word = [0; 2];
+    palette_word.copy_from_slice(value);
+    let distance = f32::from_bits(u32::from(u16::from_le_bytes(palette_word)) << 16);
     //COMISS/JBE also rejects an unordered palette distance.
     Ok(distance + near_offset > f32::from_bits(absolute[axis]))
 }
@@ -778,7 +844,7 @@ impl ShadowCasterTome {
         Some(ShadowCasterObject {
             tome_index: index,
             bounds: object.bounds,
-            object_ids: &self.object_ids[object.object_ids.clone()],
+            object_ids: &self.object_ids[object.object_ids.start..object.object_ids.end],
             distance_record: object.distance_record,
         })
     }
@@ -875,7 +941,10 @@ impl ShadowInstanceMasks {
     /// their next use; otherwise the masks are copied.
     pub fn publish_masks(&mut self, mut recycled: Vec<Vec<u8>>) -> Vec<Vec<u8>> {
         let same_shape = recycled.len() == self.masks.len()
-            && recycled.iter().zip(&self.masks).all(|(old, new)| old.len() == new.len());
+            && recycled
+                .iter()
+                .zip(&self.masks)
+                .all(|(old, new)| old.len() == new.len());
         if same_shape {
             std::mem::swap(&mut self.masks, &mut recycled);
             recycled
@@ -897,8 +966,11 @@ impl ShadowInstanceMasks {
         let mut selected = mask.chunks_exact_mut(8);
         let mut broad = world.chunks_exact(8);
         for (a, b) in (&mut selected).zip(&mut broad) {
-            let word = u64::from_ne_bytes((&*a).try_into().unwrap())
-                & u64::from_ne_bytes(b.try_into().unwrap());
+            let mut selected_word = [0; 8];
+            selected_word.copy_from_slice(a);
+            let mut broad_word = [0; 8];
+            broad_word.copy_from_slice(b);
+            let word = u64::from_ne_bytes(selected_word) & u64::from_ne_bytes(broad_word);
             a.copy_from_slice(&word.to_ne_bytes());
         }
         for (a, &b) in selected.into_remainder().iter_mut().zip(broad.remainder()) {
@@ -1006,12 +1078,21 @@ pub struct GlobalShadowCasterScratch {
 }
 
 #[inline]
-fn gather_bounds_accepts<const VALIDATED:bool>(query:[[f32;4];2],bounds:[[f32;4];2],planes:&[[f32;4]],active:&[usize])->Result<bool,String>{
+fn gather_bounds_accepts<const VALIDATED: bool>(
+    query: [[f32; 4]; 2],
+    bounds: [[f32; 4]; 2],
+    planes: &[[f32; 4]],
+    active: &[usize],
+) -> Result<bool, String> {
     if VALIDATED {
         // gather_impl proves original lists are 0..len; reduced lists come
         // exclusively from active_query_planes_into's 0..len iterator.
-        Ok(super::query_bounds_accepts_aabb_prevalidated(query,bounds,planes,active))
-    } else {query_bounds_accepts_aabb(query,bounds,planes,active)}
+        Ok(super::query_bounds_accepts_aabb_prevalidated(
+            query, bounds, planes, active,
+        ))
+    } else {
+        query_bounds_accepts_aabb(query, bounds, planes, active)
+    }
 }
 
 impl GlobalShadowCasterScratch {
@@ -1033,44 +1114,80 @@ impl GlobalShadowCasterScratch {
         tome: &ShadowCasterTome,
         input: &GlobalShadowCasterInput<'_>,
     ) -> Result<&'a [GlobalShadowCasterHit], String> {
-        self.gather_impl::<true,true>(tome,input)
+        self.gather_impl::<true, true>(tome, input)
     }
 
     /// Same-build offline replay control; no device, image or camera access.
-    pub fn gather_reference<'a>(&'a mut self,tome:&ShadowCasterTome,input:&GlobalShadowCasterInput<'_>)
-        -> Result<&'a [GlobalShadowCasterHit],String> {
-        self.gather_impl::<false,false>(tome,input)
+    pub fn gather_reference<'a>(
+        &'a mut self,
+        tome: &ShadowCasterTome,
+        input: &GlobalShadowCasterInput<'_>,
+    ) -> Result<&'a [GlobalShadowCasterHit], String> {
+        self.gather_impl::<false, false>(tome, input)
     }
 
     /// New direction-only A/B control keeps the accepted plane optimization.
-    pub fn gather_direction_reference<'a>(&'a mut self,tome:&ShadowCasterTome,input:&GlobalShadowCasterInput<'_>)
-        -> Result<&'a [GlobalShadowCasterHit],String> {
-        self.gather_impl::<true,false>(tome,input)
+    pub fn gather_direction_reference<'a>(
+        &'a mut self,
+        tome: &ShadowCasterTome,
+        input: &GlobalShadowCasterInput<'_>,
+    ) -> Result<&'a [GlobalShadowCasterHit], String> {
+        self.gather_impl::<true, false>(tome, input)
     }
-    pub fn replay_direction_cycles(&mut self,tome:&ShadowCasterTome,input:&GlobalShadowCasterInput<'_>,reference:bool,repeats:usize)
-        -> Result<Option<u64>,String> {
-        let start=crate::loading::thread_cycles();
+    pub fn replay_direction_cycles(
+        &mut self,
+        tome: &ShadowCasterTome,
+        input: &GlobalShadowCasterInput<'_>,
+        reference: bool,
+        repeats: usize,
+    ) -> Result<Option<u64>, String> {
+        let start = crate::loading::thread_cycles();
         if reference {
-            for _ in 0..repeats {std::hint::black_box(self.gather_impl::<true,false>(tome,std::hint::black_box(input))?);}
+            for _ in 0..repeats {
+                std::hint::black_box(
+                    self.gather_impl::<true, false>(tome, std::hint::black_box(input))?,
+                );
+            }
         } else {
-            for _ in 0..repeats {std::hint::black_box(self.gather_impl::<true,true>(tome,std::hint::black_box(input))?);}
+            for _ in 0..repeats {
+                std::hint::black_box(
+                    self.gather_impl::<true, true>(tome, std::hint::black_box(input))?,
+                );
+            }
         }
-        Ok(start.zip(crate::loading::thread_cycles()).map(|(a,b)|b.saturating_sub(a)))
+        Ok(start
+            .zip(crate::loading::thread_cycles())
+            .map(|(a, b)| b.saturating_sub(a)))
     }
 
     /// Reuse the actual thread-cycle provider, outside the measured loop.
-    pub fn replay_cycles(&mut self,tome:&ShadowCasterTome,input:&GlobalShadowCasterInput<'_>,reference:bool,repeats:usize)
-        -> Result<Option<u64>,String> {
-        let start=crate::loading::thread_cycles();
+    pub fn replay_cycles(
+        &mut self,
+        tome: &ShadowCasterTome,
+        input: &GlobalShadowCasterInput<'_>,
+        reference: bool,
+        repeats: usize,
+    ) -> Result<Option<u64>, String> {
+        let start = crate::loading::thread_cycles();
         if reference {
-            for _ in 0..repeats {std::hint::black_box(self.gather_impl::<false,false>(tome,std::hint::black_box(input))?);}
+            for _ in 0..repeats {
+                std::hint::black_box(
+                    self.gather_impl::<false, false>(tome, std::hint::black_box(input))?,
+                );
+            }
         } else {
-            for _ in 0..repeats {std::hint::black_box(self.gather_impl::<true,false>(tome,std::hint::black_box(input))?);}
+            for _ in 0..repeats {
+                std::hint::black_box(
+                    self.gather_impl::<true, false>(tome, std::hint::black_box(input))?,
+                );
+            }
         }
-        Ok(start.zip(crate::loading::thread_cycles()).map(|(a,b)|b.saturating_sub(a)))
+        Ok(start
+            .zip(crate::loading::thread_cycles())
+            .map(|(a, b)| b.saturating_sub(a)))
     }
 
-    fn gather_impl<'a, const VALIDATED:bool, const DIRECTION_HEADER:bool>(
+    fn gather_impl<'a, const VALIDATED: bool, const DIRECTION_HEADER: bool>(
         &'a mut self,
         tome: &ShadowCasterTome,
         input: &GlobalShadowCasterInput<'_>,
@@ -1121,7 +1238,7 @@ impl GlobalShadowCasterScratch {
             active_query_planes_into(receiver.planes, root, &mut self.cascade_active[index]);
         }
         let range = aligned_job_range(input.job, input.jobs, self.object_count as u32, 2)?;
-        let mut direction_header = CasterDirectionHeader::new(input.source,self.object_count);
+        let mut direction_header = CasterDirectionHeader::new(input.source, self.object_count);
         for index in range {
             let object = &tome.objects[index];
             if !input.distance.accepts(object.distance_record) {
@@ -1134,9 +1251,10 @@ impl GlobalShadowCasterScratch {
                 input.primary.planes,
                 &self.primary_active,
             )? || !(if DIRECTION_HEADER {
-                direction_header.allows_object(input.direction,index as u32)?
-            } else {input.direction.allows_object(input.source,index as u32)?})
-            {
+                direction_header.allows_object(input.direction, index as u32)?
+            } else {
+                input.direction.allows_object(input.source, index as u32)?
+            }) {
                 continue;
             }
             if let Some(depth) = input.depth {
@@ -1364,4 +1482,3 @@ impl ShadowCasterSelectionScratch {
             .map(Vec::as_slice)
     }
 }
-

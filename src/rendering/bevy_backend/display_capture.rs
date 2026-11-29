@@ -17,10 +17,16 @@ use std::{
 pub struct DisplayCaptureRequest(Arc<Mutex<Option<PathBuf>>>);
 impl DisplayCaptureRequest {
     pub fn request(&self, path: PathBuf) {
-        *self.0.lock().unwrap() = Some(path);
+        *self
+            .0
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(path);
     }
     pub(super) fn is_pending(&self) -> bool {
-        self.0.lock().unwrap().is_some()
+        self.0
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .is_some()
     }
 }
 #[derive(Resource, Default)]
@@ -56,7 +62,12 @@ impl DisplayCaptureGpu {
         if self.pending.is_some() {
             return Ok(());
         }
-        let Some(path) = request.0.lock().unwrap().take() else {
+        let Some(path) = request
+            .0
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .take()
+        else {
             return Ok(());
         };
         let (buffer, metadata) = copy_sources(device, encoder, planes, exposure)?;
@@ -78,7 +89,7 @@ fn copy_sources(
 ) -> Result<(Buffer, String), String> {
     let mut total = 0u64;
     let mut copies = Vec::with_capacity(planes.len());
-    let mut metadata=String::from("Display GPU capture v1\nBinary: little-endian texture storage with padded rows; final 32 bytes are the exact GPU exposure record.\n");
+    let mut metadata = String::from("Display GPU capture v1\nBinary: little-endian texture storage with padded rows; final 32 bytes are the exact GPU exposure record.\n");
     for (name, texture) in planes {
         let bytes = match texture.format() {
             TextureFormat::Rgba16Float => 8,
@@ -166,14 +177,23 @@ fn finish_pending(slot: &mut Option<Pending>, device: &RenderDevice) {
             .buffer
             .slice(..)
             .map_async(MapMode::Read, move |value| {
-                *result.lock().unwrap() = Some(value.map_err(|e| e.to_string()));
+                *result
+                    .lock()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner) =
+                    Some(value.map_err(|e| e.to_string()));
             });
         pending.mapped = true;
     }
     let _ = device.poll(PollType::Poll);
-    let result = pending.result.lock().unwrap().take();
+    let result = pending
+        .result
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .take();
     if let Some(result) = result {
-        let pending = slot.take().unwrap();
+        let Some(pending) = slot.take() else {
+            return;
+        };
         if let Err(error) = result {
             warn!("Display numeric capture failed: {error}");
             return;

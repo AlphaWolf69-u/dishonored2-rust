@@ -1,6 +1,6 @@
 # Assets and shader audit
 
-Scope was every file physically present below `assets/` at audit start, including text-format validation and the tracked-but-unused shader removed during this pass. The initial inventory contained 149 WGSL files totaling 552,341 bytes. After the evidence-based deletion below, 148 WGSL files remain totaling 551800 bytes. All retained files decoded as UTF-8 text and were reviewed line by line. No binary or non-WGSL asset was present.
+Scope was every file physically present below `assets/`, including text-format validation and tracked shaders removed during the structural pass. The current inventory contains 147 WGSL files. All retained files decoded as UTF-8 text and were reviewed line by line. No binary or non-WGSL asset was present.
 
 Retention required a live source owner, not a filename-only match. Each retained row below has an owning source path found under `src/`, and the owner was checked for runtime registration, shader composition, or import use in a live render pass. Shared helper modules are retained only when an active composed shader imports them.
 
@@ -77,7 +77,6 @@ Retention required a live source owner, not a filename-only match. Each retained
 | `assets/shaders/dh2_light_scattering.wgsl` | 8917 | 189 | `src/rendering/bevy_backend/fog_light_scattering.rs` | UTF-8 WGSL, reviewed line by line, retained after active owner/runtime-composition check. |
 | `assets/shaders/dh2_local_receiver.wgsl` | 3994 | 66 | `src/rendering/bevy_backend/particle_pass.rs` | UTF-8 WGSL, reviewed line by line, retained after active owner/runtime-composition check. |
 | `assets/shaders/dh2_luminance.wgsl` | 1539 | 27 | `src/rendering/bevy_backend/luminance.rs` | UTF-8 WGSL, reviewed line by line, retained after active owner/runtime-composition check. |
-| `assets/shaders/dh2_mask_grading.wgsl` | 1339 | 21 | `none` | UTF-8 WGSL, reviewed line by line, retained after active owner/runtime-composition check. |
 | `assets/shaders/dh2_material_samplers.wgsl` | 193 | 3 | `src/rendering/bevy_backend/fog_material.rs` | UTF-8 WGSL, reviewed line by line, retained after active owner/runtime-composition check. |
 | `assets/shaders/dh2_motion_distortion.wgsl` | 1646 | 35 | `src/rendering/bevy_backend/screen_effects/passes.rs` | UTF-8 WGSL, reviewed line by line, retained after active owner/runtime-composition check. |
 | `assets/shaders/dh2_motion_vector.wgsl` | 296 | 5 | `src/rendering/bevy_backend/ocean_depth.rs` | UTF-8 WGSL, reviewed line by line, retained after active owner/runtime-composition check. |

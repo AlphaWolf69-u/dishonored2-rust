@@ -6,11 +6,11 @@ use crate::{
 };
 use bevy::{
     prelude::*,
-    tasks::{IoTaskPool, Task, block_on, futures_lite::future::poll_once},
+    tasks::{block_on, futures_lite::future::poll_once, IoTaskPool, Task},
 };
 use std::sync::{
-    Arc, Mutex,
     atomic::{AtomicBool, Ordering},
+    Arc, Mutex,
 };
 
 struct Pending<T> {
@@ -98,7 +98,12 @@ pub(super) fn debug_gauge(
 ///Small read-only preparation receipt for the opt-in action diagnostic.
 pub(super) fn debug_lead(world: &World) -> Option<(EntityId, usize, bool, bool)> {
     let lead = world.get_resource::<Hud>()?.lead.as_ref()?;
-    Some((lead.key.0, lead.key.1, lead.pending.is_some(), lead.value.is_some()))
+    Some((
+        lead.key.0,
+        lead.key.1,
+        lead.pending.is_some(),
+        lead.value.is_some(),
+    ))
 }
 
 pub(super) fn prepare(world: &mut World) -> Result<(), String> {
@@ -107,8 +112,12 @@ pub(super) fn prepare(world: &mut World) -> Result<(), String> {
     };
     let scene = scene.grenade_cooking_owner();
     if !world.get_resource::<Hud>().is_some_and(|hud| {
-        !hud.initialized || hud.pending.is_some() || hud.requested || hud.entity.is_some()
-            || hud.lead.is_some() || hud.closed
+        !hud.initialized
+            || hud.pending.is_some()
+            || hud.requested
+            || hud.entity.is_some()
+            || hud.lead.is_some()
+            || hud.closed
     }) {
         return Ok(());
     }
@@ -494,7 +503,11 @@ fn update_hud(world: &mut World, hud: &mut Hud) -> Result<(), String> {
                 .unwrap_or(0.);
             let value = (total - (radius / speed + lead.event_seconds + extra)) / total;
             if 0. <= value {
-                if value > 1. { 1. } else { value }
+                if value > 1. {
+                    1.
+                } else {
+                    value
+                }
             } else {
                 0.
             }

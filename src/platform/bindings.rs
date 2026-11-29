@@ -32,7 +32,10 @@ pub struct Bindings {
 
 impl Default for Bindings {
     fn default() -> Self {
-        Bindings { sets: vec![vec![Binding::default(); KEYS]; BINDING_SETS.len()], current: 0 }
+        Bindings {
+            sets: vec![vec![Binding::default(); KEYS]; BINDING_SETS.len()],
+            current: 0,
+        }
     }
 }
 
@@ -42,7 +45,10 @@ pub fn key_code(name: &str) -> u32 {
     if name.is_empty() {
         return 0;
     }
-    KEY_NAMES.iter().find(|(_, n, _)| n.eq_ignore_ascii_case(name)).map_or(0, |k| k.0)
+    KEY_NAMES
+        .iter()
+        .find(|(_, n, _)| n.eq_ignore_ascii_case(name))
+        .map_or(0, |k| k.0)
 }
 
 /// `FUN_140038b60`: the UI label of an action id.
@@ -61,6 +67,25 @@ pub fn key_icon(key: u32) -> Option<&'static str> {
 }
 
 impl Bindings {
+    /// A cheap state snapshot used by the shared console generation counter.
+    /// Hashing the existing entries avoids cloning every command string on
+    /// each write transaction while still detecting direct public-set edits.
+    pub(crate) fn fingerprint(&self) -> u64 {
+        use std::hash::{Hash, Hasher};
+        let mut hasher = std::collections::hash_map::DefaultHasher::new();
+        self.current.hash(&mut hasher);
+        self.sets.len().hash(&mut hasher);
+        for set in &self.sets {
+            set.len().hash(&mut hasher);
+            for binding in set {
+                binding.secondary.hash(&mut hasher);
+                binding.action.hash(&mut hasher);
+                binding.command.hash(&mut hasher);
+            }
+        }
+        hasher.finish()
+    }
+
     fn set(&mut self) -> &mut Vec<Binding> {
         &mut self.sets[self.current]
     }
@@ -76,19 +101,30 @@ impl Bindings {
 
     /// `FUN_140039ad0`: the keys bound to `action` in `set`, ascending.
     pub fn keys_for_action(&self, set: usize, action: i32) -> Vec<u32> {
-        (0..KEYS as u32).filter(|&k| self.sets[set][k as usize].action == action).collect()
+        (0..KEYS as u32)
+            .filter(|&k| self.sets[set][k as usize].action == action)
+            .collect()
     }
 
     /// `FUN_140039b90`: the keys whose command string equals `command`
     /// (case-sensitive, `FUN_140140130`).
     pub fn keys_for_command(&self, set: usize, command: &str) -> Vec<u32> {
-        (0..KEYS as u32).filter(|&k| self.sets[set][k as usize].command == command).collect()
+        (0..KEYS as u32)
+            .filter(|&k| self.sets[set][k as usize].command == command)
+            .collect()
     }
 
     /// One tokenized command: the binding commands registered in
     /// chunk_000958 and `exec`; any other command goes to `other`.
-    fn command(&mut self, args: &[String], exec: &mut dyn FnMut(&str) -> Option<String>, other: &mut dyn FnMut(&[String])) -> Result<(), String> {
-        let Some(name) = args.first() else { return Ok(()) };
+    fn command(
+        &mut self,
+        args: &[String],
+        exec: &mut dyn FnMut(&str) -> Option<String>,
+        other: &mut dyn FnMut(&[String]),
+    ) -> Result<(), String> {
+        let Some(name) = args.first() else {
+            return Ok(());
+        };
         let arg = |i: usize| args.get(i).map_or("", String::as_str);
         if name.eq_ignore_ascii_case("arkBind") || name.eq_ignore_ascii_case("arkBindSecondary") {
             // `FUN_14003b780(args, secondary)`.
@@ -110,9 +146,17 @@ impl Bindings {
             // otherwise the command string is stored with action 0.
             let entry = &mut self.set()[key as usize];
             *entry = if action != 0 {
-                Binding { secondary, action, command: String::new() }
+                Binding {
+                    secondary,
+                    action,
+                    command: String::new(),
+                }
             } else {
-                Binding { secondary, action: 0, command }
+                Binding {
+                    secondary,
+                    action: 0,
+                    command,
+                }
             };
         } else if name.eq_ignore_ascii_case("arkSwitchToBindingSet") {
             // `FUN_14003b9d0`/`FUN_14003b460`: an unknown name selects set 0.
@@ -136,12 +180,21 @@ impl Bindings {
     /// `FUN_1400ff8f0`: run a command buffer. A command ends at a newline,
     /// a carriage return, or a `;` outside quotes; `//` before any quote on
     /// the line ends it, and `/* */` comments may span lines.
-    pub fn execute(&mut self, text: &str, exec: &mut dyn FnMut(&str) -> Option<String>) -> Result<(), String> {
+    pub fn execute(
+        &mut self,
+        text: &str,
+        exec: &mut dyn FnMut(&str) -> Option<String>,
+    ) -> Result<(), String> {
         self.execute_with(text, exec, &mut |_| {})
     }
 
     /// [`Self::execute`] with the non-binding commands passed to `other`.
-    pub fn execute_with(&mut self, text: &str, exec: &mut dyn FnMut(&str) -> Option<String>, other: &mut dyn FnMut(&[String])) -> Result<(), String> {
+    pub fn execute_with(
+        &mut self,
+        text: &str,
+        exec: &mut dyn FnMut(&str) -> Option<String>,
+        other: &mut dyn FnMut(&[String]),
+    ) -> Result<(), String> {
         let bytes = text.as_bytes();
         let mut start = 0;
         while start < bytes.len() {
@@ -157,12 +210,16 @@ impl Bindings {
                 }
                 if c == b'/' && quotes == 0 && i + 1 < bytes.len() {
                     if bytes[i + 1] == b'/' {
-                        let stop = bytes[i..].iter().position(|&b| b == b'\n' || b == b'\r').map_or(bytes.len(), |p| i + p);
+                        let stop = bytes[i..]
+                            .iter()
+                            .position(|&b| b == b'\n' || b == b'\r')
+                            .map_or(bytes.len(), |p| i + p);
                         break (i, (stop + 1).min(bytes.len()));
                     }
                     if bytes[i + 1] == b'*' {
                         // The closing `/` becomes the newline that ends this command.
-                        let close = (i..bytes.len().saturating_sub(1)).find(|&j| bytes[j] == b'*' && bytes[j + 1] == b'/');
+                        let close = (i..bytes.len().saturating_sub(1))
+                            .find(|&j| bytes[j] == b'*' && bytes[j + 1] == b'/');
                         break (i, close.map_or(bytes.len(), |j| j + 2));
                     }
                 }
@@ -175,13 +232,21 @@ impl Bindings {
             start = next;
             let args = tokenize(line);
             if let Some(first) = args.first() {
-                let binding_command = ["arkBind", "arkBindSecondary", "arkSwitchToBindingSet", "arkUnbindAll", "exec"]
-                    .iter()
-                    .any(|c| c.eq_ignore_ascii_case(first.as_deref().unwrap_or("")));
+                let binding_command = [
+                    "arkBind",
+                    "arkBindSecondary",
+                    "arkSwitchToBindingSet",
+                    "arkUnbindAll",
+                    "exec",
+                ]
+                .iter()
+                .any(|c| c.eq_ignore_ascii_case(first.as_deref().unwrap_or("")));
                 match args.into_iter().collect::<Option<Vec<_>>>() {
                     Some(args) => self.command(&args, exec, other)?,
                     None if binding_command => {
-                        return Err(format!("unquoted punctuation in {line:?}: idCmdArgs tokenization not yet traced"))
+                        return Err(format!(
+                        "unquoted punctuation in {line:?}: idCmdArgs tokenization not yet traced"
+                    ))
                     }
                     None => {}
                 }
@@ -256,7 +321,11 @@ pub struct BindableAction {
 /// `FUN_140788e30`: actions 0..46 by id, then quick load and quick save by
 /// command. Keys are scanned in ascending code order and the last one wins
 /// each slot: pad keys slot 0, primary keys slot 1, secondary keys slot 2.
-pub fn bindable_actions(bindings: &Bindings, strings: &StringTable, keyboard: &mut Keyboard) -> Vec<BindableAction> {
+pub fn bindable_actions(
+    bindings: &Bindings,
+    strings: &StringTable,
+    keyboard: &mut Keyboard,
+) -> Vec<BindableAction> {
     let mut actions = Vec::with_capacity(49);
     let slots = |keys: Vec<u32>| {
         let mut slots = [0u32; 3];
@@ -288,10 +357,21 @@ pub fn bindable_actions(bindings: &Bindings, strings: &StringTable, keyboard: &m
         actions.push(action);
     };
     for id in 0..47 {
-        push(action_label(id).unwrap_or(""), slots(bindings.keys_for_action(IN_GAME, id)), keyboard);
+        push(
+            action_label(id).unwrap_or(""),
+            slots(bindings.keys_for_action(IN_GAME, id)),
+            keyboard,
+        );
     }
-    for (label, command) in [("<GBA_QUICK_LOAD>", "loadgame"), ("<GBA_QUICK_SAVE>", "savegame")] {
-        push(label, slots(bindings.keys_for_command(IN_GAME, command)), keyboard);
+    for (label, command) in [
+        ("<GBA_QUICK_LOAD>", "loadgame"),
+        ("<GBA_QUICK_SAVE>", "savegame"),
+    ] {
+        push(
+            label,
+            slots(bindings.keys_for_command(IN_GAME, command)),
+            keyboard,
+        );
     }
     actions
 }
@@ -313,7 +393,9 @@ impl Keyboard {
         if key == 0 {
             return String::new();
         }
-        let Some((us_key, character)) = self.translate(key) else { return "???".into() };
+        let Some((us_key, character)) = self.translate(key) else {
+            return "???".into();
+        };
         if us_key != 0 {
             for (_, name, string_key) in KEY_NAMES.iter().filter(|k| k.0 == us_key) {
                 if let Some(text) = strings.get(string_key) {
@@ -434,7 +516,8 @@ mod os {
 
     fn us_layout() -> Hkl {
         static US: std::sync::OnceLock<usize> = std::sync::OnceLock::new();
-        *US.get_or_init(|| unsafe { LoadKeyboardLayoutA(b"00000409\0".as_ptr(), 0) as usize }) as Hkl
+        *US.get_or_init(|| unsafe { LoadKeyboardLayoutA(b"00000409\0".as_ptr(), 0) as usize })
+            as Hkl
     }
 
     /// `MAPVK_VK_TO_CHAR` keeps the low 16 bits (`(short)` in the game).
@@ -443,7 +526,9 @@ mod os {
     }
 
     fn utf8(ch: u16) -> String {
-        char::decode_utf16([ch]).map(|c| c.unwrap_or('\u{fffd}')).collect()
+        char::decode_utf16([ch])
+            .map(|c| c.unwrap_or('\u{fffd}'))
+            .collect()
     }
 
     pub(super) fn translate(keyboard: &mut Keyboard, key: u32) -> (u32, String) {
@@ -520,4 +605,3 @@ mod os {
         0
     }
 }
-

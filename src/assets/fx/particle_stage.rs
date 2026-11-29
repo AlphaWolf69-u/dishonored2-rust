@@ -255,7 +255,10 @@ pub fn standard_cycles_capacity(
     use crate::float::{add, divide, multiply, truncate_i64};
     let ceil = |value: f32| truncate_i64(value.ceil()) as u64;
     if !infinite_life {
-        let life = multiply(life.curve.maximum_key_value(0.)?, life.range[0].max(life.range[1]));
+        let life = multiply(
+            life.curve.maximum_key_value(0.)?,
+            life.range[0].max(life.range[1]),
+        );
         if !burst {
             let count = multiply(emitter.rate.maximum_rate()?, life).ceil();
             return Ok(ceil(multiply(add(count, 1.), f32::from_bits(0x3f86_6666))));
@@ -275,10 +278,17 @@ pub fn standard_cycles_capacity(
     let per_cycle = if burst {
         ceil(emitter.rate.maximum_burst())
     } else {
-        ceil(multiply(emitter.duration[0].max(emitter.duration[1]), emitter.rate.maximum_rate()?))
+        ceil(multiply(
+            emitter.duration[0].max(emitter.duration[1]),
+            emitter.rate.maximum_rate()?,
+        ))
     };
     let count = (per_cycle as u32).wrapping_mul(emitter.cycles);
-    Ok(if burst_event.is_empty() { count } else { count.wrapping_mul(maximum_burst_events) } as u64)
+    Ok(if burst_event.is_empty() {
+        count
+    } else {
+        count.wrapping_mul(maximum_burst_events)
+    } as u64)
 }
 
 pub(super) fn unsigned(value: &Value) -> Result<u32, String> {
@@ -291,8 +301,14 @@ impl ParticleStageAsset {
     /// 1f82c0's allocation estimate. The ordinary stage owner (1efcc0) caps
     /// it at 8192 slots, shared by sprite and mesh renderers.
     pub fn estimated_capacity(&self) -> Result<u64, String> {
-        standard_cycles_capacity(&self.emitter, &self.life, self.infinite_life, self.burst,
-            &self.burst_event, self.maximum_burst_events)
+        standard_cycles_capacity(
+            &self.emitter,
+            &self.life,
+            self.infinite_life,
+            self.burst,
+            &self.burst_event,
+            self.maximum_burst_events,
+        )
     }
 
     pub(super) fn spawn(&mut self, fields: &Fields) -> Result<(), String> {
@@ -314,7 +330,9 @@ impl ParticleStageAsset {
                 // StandardCycles rate_lod_t inherits MinMaxFloat; 1f6800
                 // initializes both endpoints to20, independent of base edits.
                 "m_rate_lod" => edit_list(
-                    &mut self.emitter.rate.range.lods, scope(value)?, [20.; 2],
+                    &mut self.emitter.rate.range.lods,
+                    scope(value)?,
+                    [20.; 2],
                     |slot, value| bounds(slot, scope(value)?),
                 )?,
                 "m_life" => particles::scalar_parameter(&mut self.life, scope(value)?)?,
@@ -330,10 +348,14 @@ impl ParticleStageAsset {
                     super::particle_field::field,
                 )?,
                 "m_spawnMesh" => particle_emission_mesh::edit(&mut self.spawn_mesh, scope(value)?)?,
-                "m_velocityMesh" => particle_emission_mesh::velocity_edit(&mut self.velocity_mesh, scope(value)?)?,
+                "m_velocityMesh" => {
+                    particle_emission_mesh::velocity_edit(&mut self.velocity_mesh, scope(value)?)?
+                }
                 // arkInitialAngularOrientation (spawn_t +0xf38): m_value +0,
                 // m_worldspace +0x110, m_rotationOrder +0x114.
-                "m_velocityCycleOrientation" => spawn_orientation(&mut self.velocity_orientation, scope(value)?)?,
+                "m_velocityCycleOrientation" => {
+                    spawn_orientation(&mut self.velocity_orientation, scope(value)?)?
+                }
                 "m_velocityPeriodicOrientation" => {
                     for (name, value) in scope(value)? {
                         let parameter = match name.as_str() {
@@ -359,8 +381,14 @@ impl ParticleStageAsset {
                     for (name, value) in scope(value)? {
                         match name.as_str() {
                             "m_enabled" => spawn.enabled = boolean(value)?,
-                            "m_normalOffset" => particles::scalar_parameter(&mut spawn.normal_offset, scope(value)?)?,
-                            "m_normalToVelocity" => particles::scalar_parameter(&mut spawn.normal_to_velocity, scope(value)?)?,
+                            "m_normalOffset" => particles::scalar_parameter(
+                                &mut spawn.normal_offset,
+                                scope(value)?,
+                            )?,
+                            "m_normalToVelocity" => particles::scalar_parameter(
+                                &mut spawn.normal_to_velocity,
+                                scope(value)?,
+                            )?,
                             _ => return Err(format!("unknown physics shapes spawn field {name}")),
                         }
                     }
@@ -382,11 +410,7 @@ impl ParticleStageAsset {
                                 &mut self.spawn_stage.velocity_redirection_angle,
                                 scope(value)?,
                             )?,
-                            _ => {
-                                return Err(format!(
-                                    "unknown particle parent-stage field {name}"
-                                ))
-                            }
+                            _ => return Err(format!("unknown particle parent-stage field {name}")),
                         }
                     }
                 }
@@ -415,7 +439,9 @@ pub(super) fn spawn_orientation(
                     "XZY" => 3,
                     "YXZ" => 4,
                     "ZYX" => 5,
-                    mode => return Err(format!("unknown angular orientation rotation order {mode}")),
+                    mode => {
+                        return Err(format!("unknown angular orientation rotation order {mode}"))
+                    }
                 }
             }
             _ => return Err(format!("unknown angular orientation field {name}")),
@@ -441,7 +467,9 @@ pub fn stage(fields: &Fields) -> Result<ParticleStageAsset, String> {
                                 "NONE" => 0,
                                 "BACK_TO_FRONT" => 1,
                                 "FRONT_TO_BACK" => 2,
-                                mode => return Err(format!("unknown particle sorting mode {mode}")),
+                                mode => {
+                                    return Err(format!("unknown particle sorting mode {mode}"))
+                                }
                             }
                         }
                         _ => return Err(format!("unknown particle sorting field {name}")),
@@ -478,8 +506,16 @@ pub fn stage(fields: &Fields) -> Result<ParticleStageAsset, String> {
                 scope(value)?,
                 super::particle_field::field,
             )?,
-            "m_meshes" => descriptor_list(&mut result.meshes, scope(value)?, super::particle_mesh::mesh)?,
-            "m_trails" => descriptor_list(&mut result.trails, scope(value)?, super::particle_trail::trail)?,
+            "m_meshes" => descriptor_list(
+                &mut result.meshes,
+                scope(value)?,
+                super::particle_mesh::mesh,
+            )?,
+            "m_trails" => descriptor_list(
+                &mut result.trails,
+                scope(value)?,
+                super::particle_trail::trail,
+            )?,
             "m_attractors" => descriptor_list(
                 &mut result.attractors,
                 scope(value)?,

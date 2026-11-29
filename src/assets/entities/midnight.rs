@@ -187,7 +187,10 @@ pub struct MidnightScene {
 
 impl MidnightScene {
     pub fn group_name(&self, uid: u32) -> Option<&str> {
-        self.groups.iter().find(|(id, _)| *id == uid).map(|(_, name)| name.as_str())
+        self.groups
+            .iter()
+            .find(|(id, _)| *id == uid)
+            .map(|(_, name)| name.as_str())
     }
 }
 
@@ -200,7 +203,10 @@ fn object(f: &Fields) -> &Fields {
 fn int(f: &Fields, key: &str, default: i32) -> Result<i32, String> {
     match atom(f, key) {
         None => Ok(default),
-        Some(text) => text.parse::<f64>().map(|v| v as i32).map_err(|_| format!("invalid {key} {text}")),
+        Some(text) => text
+            .parse::<f64>()
+            .map(|v| v as i32)
+            .map_err(|_| format!("invalid {key} {text}")),
     }
 }
 
@@ -209,7 +215,9 @@ fn boolean(f: &Fields, key: &str) -> bool {
 }
 
 fn uid(f: &Fields, key: &str) -> Result<u32, String> {
-    atom(f, key).and_then(|v| v.parse().ok()).ok_or_else(|| format!("missing {key}"))
+    atom(f, key)
+        .and_then(|v| v.parse().ok())
+        .ok_or_else(|| format!("missing {key}"))
 }
 
 /// The atom list of an `item[n] = value` scope, in index order.
@@ -217,7 +225,10 @@ fn atoms<'a>(f: &'a Fields) -> Vec<&'a str> {
     let mut entries: Vec<(usize, &str)> = f
         .iter()
         .filter_map(|(k, v)| match v {
-            Value::Atom(text) => Some((k.strip_prefix("item[")?.strip_suffix(']')?.parse().ok()?, text.trim_matches('"'))),
+            Value::Atom(text) => Some((
+                k.strip_prefix("item[")?.strip_suffix(']')?.parse().ok()?,
+                text.trim_matches('"'),
+            )),
             Value::Scope(_) => None,
         })
         .collect();
@@ -246,49 +257,85 @@ fn interpolation_mode(fields: &Fields) -> Result<u8, String> {
 }
 
 fn float_curve(key: &Fields) -> Result<Option<FloatCurve>, String> {
-    let Some(Value::Scope(curves)) = field(key, "m_keyCurves") else { return Ok(None) };
+    let Some(Value::Scope(curves)) = field(key, "m_keyCurves") else {
+        return Ok(None);
+    };
     if atom(curves, "m_class") != Some("arkMidnightKeyCurve_Float") {
-        return Err(format!("unsupported midnight animation key curve {:?}", atom(curves, "m_class")));
+        return Err(format!(
+            "unsupported midnight animation key curve {:?}",
+            atom(curves, "m_class")
+        ));
     }
     let c = object(curves);
     let mode = interpolation_mode(c)?;
-    let times = atoms(child(c, "m_times")).into_iter().map(|t| t.parse::<f64>().map(|v| v as i32)).collect::<Result<Vec<_>, _>>();
-    let values = atoms(child(c, "m_floatValues")).into_iter().map(str::parse::<f32>).collect::<Result<Vec<_>, _>>();
+    let times = atoms(child(c, "m_times"))
+        .into_iter()
+        .map(|t| t.parse::<f64>().map(|v| v as i32))
+        .collect::<Result<Vec<_>, _>>();
+    let values = atoms(child(c, "m_floatValues"))
+        .into_iter()
+        .map(str::parse::<f32>)
+        .collect::<Result<Vec<_>, _>>();
     match (times, values) {
-        (Ok(times), Ok(values)) => Ok(Some(FloatCurve { mode, times, values })),
+        (Ok(times), Ok(values)) => Ok(Some(FloatCurve {
+            mode,
+            times,
+            values,
+        })),
         _ => Err("invalid midnight float curve".into()),
     }
 }
 
 fn material_curve(key: &Fields) -> Result<Option<MaterialCurve>, String> {
-    let Some(Value::Scope(curves)) = field(key, "m_keyCurves") else { return Ok(None) };
+    let Some(Value::Scope(curves)) = field(key, "m_keyCurves") else {
+        return Ok(None);
+    };
     let c = object(curves);
     let mode = interpolation_mode(c)?;
     match atom(curves, "m_class") {
         Some("arkMidnightKeyCurve_Float") => {
-            let times = atoms(child(c, "m_times")).into_iter()
+            let times = atoms(child(c, "m_times"))
+                .into_iter()
                 .map(|value| value.parse::<f64>().map(|value| value as i32))
                 .collect::<Result<Vec<_>, _>>();
-            let values = atoms(child(c, "m_floatValues")).into_iter()
+            let values = atoms(child(c, "m_floatValues"))
+                .into_iter()
                 .map(str::parse::<f32>)
                 .collect::<Result<Vec<_>, _>>();
             match (times, values) {
-                (Ok(times), Ok(values)) => Ok(Some(MaterialCurve::Float(FloatCurve { mode, times, values }))),
+                (Ok(times), Ok(values)) => Ok(Some(MaterialCurve::Float(FloatCurve {
+                    mode,
+                    times,
+                    values,
+                }))),
                 _ => Err("invalid midnight float material curve".into()),
             }
         }
         Some("arkMidnightKeyCurve_Vec2") => {
-            let times = atoms(child(c, "m_times")).into_iter()
+            let times = atoms(child(c, "m_times"))
+                .into_iter()
                 .map(|value| value.parse::<f64>().map(|value| value as i32))
                 .collect::<Result<Vec<_>, _>>();
             let values = items(child(c, "m_vec2Values"))
-                .map(|fields| Ok([
-                    atom(fields, "x").ok_or("missing Vec2 curve x")?.parse::<f32>().map_err(|_| "invalid Vec2 curve x")?,
-                    atom(fields, "y").ok_or("missing Vec2 curve y")?.parse::<f32>().map_err(|_| "invalid Vec2 curve y")?,
-                ]))
+                .map(|fields| {
+                    Ok([
+                        atom(fields, "x")
+                            .ok_or("missing Vec2 curve x")?
+                            .parse::<f32>()
+                            .map_err(|_| "invalid Vec2 curve x")?,
+                        atom(fields, "y")
+                            .ok_or("missing Vec2 curve y")?
+                            .parse::<f32>()
+                            .map_err(|_| "invalid Vec2 curve y")?,
+                    ])
+                })
                 .collect::<Result<Vec<_>, &str>>();
             match (times, values) {
-                (Ok(times), Ok(values)) => Ok(Some(MaterialCurve::Vec2(Vec2Curve { mode, times, values }))),
+                (Ok(times), Ok(values)) => Ok(Some(MaterialCurve::Vec2(Vec2Curve {
+                    mode,
+                    times,
+                    values,
+                }))),
                 (Err(_), _) | (_, Err(_)) => Err("invalid midnight Vec2 material curve".into()),
             }
         }
@@ -306,10 +353,14 @@ pub(super) fn anim_key(key: &Fields) -> Result<AnimKey, String> {
     };
     let marker_fields = child(prop, "m_lMarker");
     let markers = items(marker_fields)
-        .map(|marker| Ok(SceneMarker {
-            name: atom(marker, "m_name").ok_or("missing animation marker name")?.to_owned(),
-            time_ms: int(marker, "m_time", 0)?,
-        }))
+        .map(|marker| {
+            Ok(SceneMarker {
+                name: atom(marker, "m_name")
+                    .ok_or("missing animation marker name")?
+                    .to_owned(),
+                time_ms: int(marker, "m_time", 0)?,
+            })
+        })
         .collect::<Result<Vec<_>, String>>();
     Ok(AnimKey {
         start_ms: int(key, "m_startTime", 0)?,
@@ -333,7 +384,10 @@ pub fn parse(text: &str) -> Result<MidnightScene, String> {
     let settings = child(edit, "m_settings");
     let mut groups = Vec::new();
     for info in items(child(edit, "m_groupsInfo")) {
-        groups.push((uid(child(info, "m_UID"), "m_objUID")?, atom(info, "m_name").unwrap_or("").to_owned()));
+        groups.push((
+            uid(child(info, "m_UID"), "m_objUID")?,
+            atom(info, "m_name").unwrap_or("").to_owned(),
+        ));
     }
     let mut scenes = Vec::new();
     for wrapper in items(child(edit, "m_scenes")) {
@@ -343,19 +397,31 @@ pub fn parse(text: &str) -> Result<MidnightScene, String> {
             if boolean(g, "m_isDisabled") {
                 continue;
             }
-            let mut specific_models = atoms(child(g, "m_specificMD6s")).into_iter().map(str::to_owned).collect::<Vec<_>>();
-            if let Some(model) = atom(g, "m_specificMD6").filter(|model| !model.is_empty() && *model != "NULL") {
+            let mut specific_models = atoms(child(g, "m_specificMD6s"))
+                .into_iter()
+                .map(str::to_owned)
+                .collect::<Vec<_>>();
+            if let Some(model) =
+                atom(g, "m_specificMD6").filter(|model| !model.is_empty() && *model != "NULL")
+            {
                 specific_models.push(model.to_owned());
             }
             let mut group = SceneGroup {
-                group: uid(child(g, "m_handle"), "groupUID")?, specific_models,
-                anim_keys: Vec::new(), events: Vec::new(), sounds: Vec::new(), material_render: Vec::new(),
+                group: uid(child(g, "m_handle"), "groupUID")?,
+                specific_models,
+                anim_keys: Vec::new(),
+                events: Vec::new(),
+                sounds: Vec::new(),
+                material_render: Vec::new(),
             };
             for track in items(child(g, "m_lTracks")).map(object) {
-                let track_type = atom(track, "m_trackType").or_else(|| atom(child(track, "m_handle"), "trackType"));
+                let track_type = atom(track, "m_trackType")
+                    .or_else(|| atom(child(track, "m_handle"), "trackType"));
                 for key in items(child(track, "m_keys")) {
                     let prop = object(child(key, "m_keyProp"));
-                    if atom(key, "m_playingDirection").is_some_and(|d| d != "EMPD_BOTH" && d != "EMPD_FORWARD") {
+                    if atom(key, "m_playingDirection")
+                        .is_some_and(|d| d != "EMPD_BOTH" && d != "EMPD_FORWARD")
+                    {
                         continue;
                     }
                     match track_type {
@@ -366,9 +432,13 @@ pub fn parse(text: &str) -> Result<MidnightScene, String> {
                             time_ms: int(key, "m_startTime", 0)?,
                             duration_ms: if track_type == Some("EMTT_TIMEDEVENT") {
                                 Some(int(key, "m_duration", 0)?)
-                            } else { None },
+                            } else {
+                                None
+                            },
                             event: atom(prop, "m_event").unwrap_or("").to_owned(),
-                            class: atom(child(key, "m_keyProp"), "m_class").unwrap_or("").to_owned(),
+                            class: atom(child(key, "m_keyProp"), "m_class")
+                                .unwrap_or("")
+                                .to_owned(),
                             properties: prop.to_vec().into(),
                         }),
                         Some("EMTT_SFX") => group.sounds.push(SoundKey {
@@ -378,12 +448,14 @@ pub fn parse(text: &str) -> Result<MidnightScene, String> {
                             duration_ms: int(key, "m_duration", 0)?,
                             stop_on_interruption: boolean(prop, "m_stopEventOnInterruption"),
                         }),
-                        Some("EMTT_MATERIALRENDERPARM") => group.material_render.push(MaterialRenderKey {
-                            time_ms: int(key, "m_startTime", 0)?,
-                            duration_ms: int(key, "m_duration", 0)?,
-                            render_parm: atom(prop, "m_renderParm").unwrap_or("").to_owned(),
-                            curve: material_curve(key)?,
-                        }),
+                        Some("EMTT_MATERIALRENDERPARM") => {
+                            group.material_render.push(MaterialRenderKey {
+                                time_ms: int(key, "m_startTime", 0)?,
+                                duration_ms: int(key, "m_duration", 0)?,
+                                render_parm: atom(prop, "m_renderParm").unwrap_or("").to_owned(),
+                                curve: material_curve(key)?,
+                            })
+                        }
                         _ => {}
                     }
                 }
@@ -412,13 +484,19 @@ pub fn parse(text: &str) -> Result<MidnightScene, String> {
                 if atom(properties, "m_conditionType").is_some_and(|kind| kind != "EMNCT_STATIC") {
                     return Err("Midnight external bool condition provider is not admitted".into());
                 }
-                bool_nodes.push(CondBool { uid: id, name: atom(properties, "m_nodeName").unwrap_or("").to_owned(),
-                    default: atom(properties, "m_defaultPath").map_or(true, |value| value == "true"),
-                    when_true: next(child(node, "m_nextTrue"))?, when_false: next(child(node, "m_nextFalse"))? });
+                bool_nodes.push(CondBool {
+                    uid: id,
+                    name: atom(properties, "m_nodeName").unwrap_or("").to_owned(),
+                    default: atom(properties, "m_defaultPath")
+                        .map_or(true, |value| value == "true"),
+                    when_true: next(child(node, "m_nextTrue"))?,
+                    when_false: next(child(node, "m_nextFalse"))?,
+                });
                 continue;
             }
             Some("EMNT_CONDINT") => {
-                let condition = match atom(properties, "m_conditionType").unwrap_or("EMNCT_STATIC") {
+                let condition = match atom(properties, "m_conditionType").unwrap_or("EMNCT_STATIC")
+                {
                     "EMNCT_STATIC" => IntCondition::Static,
                     "EMNCT_KISCULE" => IntCondition::Kiscule,
                     "EMNCT_RANDOM" => IntCondition::Random {
@@ -426,38 +504,62 @@ pub fn parse(text: &str) -> Result<MidnightScene, String> {
                         looping: boolean(properties, "m_looping"),
                     },
                     // 1407cccd0 reads the owning script entity's parameter.
-                    "EMNCT_KISCULE_PARAMETER" => return Err("Midnight int script-parameter condition is not admitted".into()),
+                    "EMNCT_KISCULE_PARAMETER" => {
+                        return Err("Midnight int script-parameter condition is not admitted".into())
+                    }
                     other => return Err(format!("Midnight int condition {other} is not decoded")),
                 };
-                let outputs = items(child(node, "m_next")).map(next).collect::<Result<Vec<_>, _>>()?;
+                let outputs = items(child(node, "m_next"))
+                    .map(next)
+                    .collect::<Result<Vec<_>, _>>()?;
                 // 1401b9de0 sizes the output list by m_outputCount.
                 if outputs.len() != int(properties, "m_outputCount", 1)? as usize {
-                    return Err("Midnight int condition output count differs from its outputs".into());
+                    return Err(
+                        "Midnight int condition output count differs from its outputs".into(),
+                    );
                 }
-                int_nodes.push(CondInt { uid: id, name: atom(properties, "m_nodeName").unwrap_or("").to_owned(),
-                    condition, outputs, default: next(child(node, "m_nextDefault"))? });
+                int_nodes.push(CondInt {
+                    uid: id,
+                    name: atom(properties, "m_nodeName").unwrap_or("").to_owned(),
+                    condition,
+                    outputs,
+                    default: next(child(node, "m_nextDefault"))?,
+                });
                 continue;
             }
             Some("EMNT_LOOP") => {
                 // 1b9fc0: infinite count, deferred break, .3s break blend.
-                loops.push(Loop { uid: id, name: atom(properties, "m_nodeName").unwrap_or("").to_owned(),
-                    count: int(properties, "m_nbLoop", -1)?, break_instantly: boolean(properties, "m_breakInstantly"),
+                loops.push(Loop {
+                    uid: id,
+                    name: atom(properties, "m_nodeName").unwrap_or("").to_owned(),
+                    count: int(properties, "m_nbLoop", -1)?,
+                    break_instantly: boolean(properties, "m_breakInstantly"),
                     break_blend: float(properties, "m_breakInstantBlendTime", 0.3).unwrap_or(0.3),
-                    looping: next(child(node, "m_nextLooping"))?, end: next(child(node, "m_nextEndLoop"))? });
+                    looping: next(child(node, "m_nextLooping"))?,
+                    end: next(child(node, "m_nextEndLoop"))?,
+                });
                 continue;
             }
             _ => {}
         }
         if atom(node, "m_nodeType") != Some("EMNT_CONDMD6") {
-            return Err(format!("midnight node {:?} is not decoded", atom(node, "m_nodeType")));
+            return Err(format!(
+                "midnight node {:?} is not decoded",
+                atom(node, "m_nodeType")
+            ));
         }
         let mut choices = Vec::new();
         for choice in items(child(node, "m_next")) {
-            choices.push((atom(choice, "m_md6").unwrap_or("").to_owned(), next(child(choice, "m_nextInfo"))?));
+            choices.push((
+                atom(choice, "m_md6").unwrap_or("").to_owned(),
+                next(child(choice, "m_nextInfo"))?,
+            ));
         }
         nodes.push(CondMd6 {
             uid: id,
-            group: atom(object(child(node, "m_properties")), "m_groupName").unwrap_or("").to_owned(),
+            group: atom(object(child(node, "m_properties")), "m_groupName")
+                .unwrap_or("")
+                .to_owned(),
             next: choices,
         });
     }

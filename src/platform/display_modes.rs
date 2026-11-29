@@ -24,20 +24,21 @@ impl Monitors {
     /// `FUN_140345a70` (vfunc +0x278): the mode `index` of the joined
     /// per-monitor lists as (w, h, monitor).
     pub fn mode(&self, index: i32) -> Option<(i32, i32, i32)> {
-        if index < 0 || self.monitors.is_empty() {
+        if index < 0 {
             return None;
         }
-        let mut index = index as usize;
-        let mut mon = 0;
-        while index >= self.monitors[mon].modes.len() {
-            index -= self.monitors[mon].modes.len();
-            mon += 1;
-            if mon >= self.monitors.len() {
-                return None;
+        let mut remaining = index as usize;
+        for (monitor, modes) in self.monitors.iter().enumerate() {
+            if let Some(&packed) = modes.modes.get(remaining) {
+                return Some((
+                    (packed >> 16) as i32,
+                    (packed & 0xffff) as i32,
+                    monitor as i32,
+                ));
             }
+            remaining = remaining.saturating_sub(modes.modes.len());
         }
-        let p = self.monitors[mon].modes[index];
-        Some(((p >> 16) as i32, (p & 0xffff) as i32, mon as i32))
+        None
     }
 
     /// `FUN_140348a80` (vfunc +0x190): the `r_mode` of (w, h) on `mon`, or
@@ -80,7 +81,13 @@ impl Monitors {
     /// swapchain output's `GetDisplayModeList` (w, h) in its order; when
     /// empty the monitor's sorted list is used.
     pub fn menu_modes(&self, current: i32, dxgi: &[(u32, u32)]) -> Vec<(i32, i32)> {
-        let Some(m) = self.monitors.get(current.max(0) as usize).filter(|_| current >= 0) else { return Vec::new() };
+        let Some(m) = self
+            .monitors
+            .get(current.max(0) as usize)
+            .filter(|_| current >= 0)
+        else {
+            return Vec::new();
+        };
         let mut out = Vec::new();
         let mut push = |w: u32, h: u32| {
             let e = (w as i32, h as i32);
@@ -141,7 +148,10 @@ impl Monitors {
         }
         // Reading one past a monitor's list reaches the next allocation in
         // the engine; here it reads nothing.
-        self.monitors.get(mon).and_then(|m| m.max_refresh.get(i)).map_or(-1.0, |&r| r as f32)
+        self.monitors
+            .get(mon)
+            .and_then(|m| m.max_refresh.get(i))
+            .map_or(-1.0, |&r| r as f32)
     }
 }
 
@@ -189,11 +199,26 @@ mod os {
         fn GetDesktopWindow() -> isize;
         fn GetDC(window: isize) -> isize;
         fn ReleaseDC(window: isize, dc: isize) -> i32;
-        fn EnumDisplayMonitors(hdc: isize, clip: *const Rect, callback: unsafe extern "system" fn(isize, isize, *mut Rect, isize) -> i32, data: isize) -> i32;
+        fn EnumDisplayMonitors(
+            hdc: isize,
+            clip: *const Rect,
+            callback: unsafe extern "system" fn(isize, isize, *mut Rect, isize) -> i32,
+            data: isize,
+        ) -> i32;
         fn GetMonitorInfoA(monitor: isize, info: *mut MonitorInfoEx) -> i32;
-        fn EnumDisplaySettingsExA(device: *const u8, mode: u32, devmode: *mut u8, flags: u32) -> i32;
+        fn EnumDisplaySettingsExA(
+            device: *const u8,
+            mode: u32,
+            devmode: *mut u8,
+            flags: u32,
+        ) -> i32;
         fn EnumDisplaySettingsA(device: *const u8, mode: u32, devmode: *mut u8) -> i32;
-        fn EnumDisplayDevicesA(device: *const u8, index: u32, out: *mut DisplayDevice, flags: u32) -> i32;
+        fn EnumDisplayDevicesA(
+            device: *const u8,
+            index: u32,
+            out: *mut DisplayDevice,
+            flags: u32,
+        ) -> i32;
     }
 
     unsafe extern "system" fn collect(monitor: isize, _: isize, _: *mut Rect, data: isize) -> i32 {
@@ -211,7 +236,23 @@ mod os {
     }
 
     fn info(handle: isize) -> Option<MonitorInfoEx> {
-        let mut mi = MonitorInfoEx { size: 0x48, monitor: Rect { left: 0, top: 0, right: 0, bottom: 0 }, work: Rect { left: 0, top: 0, right: 0, bottom: 0 }, flags: 0, device: [0; 32] };
+        let mut mi = MonitorInfoEx {
+            size: 0x48,
+            monitor: Rect {
+                left: 0,
+                top: 0,
+                right: 0,
+                bottom: 0,
+            },
+            work: Rect {
+                left: 0,
+                top: 0,
+                right: 0,
+                bottom: 0,
+            },
+            flags: 0,
+            device: [0; 32],
+        };
         (unsafe { GetMonitorInfoA(handle, &mut mi) } != 0).then_some(mi)
     }
 
@@ -223,7 +264,10 @@ mod os {
         let mut n = 0;
         while unsafe { EnumDisplaySettingsExA(device.as_ptr(), n, dm.as_mut_ptr(), 0) } != 0 {
             if field(&dm, BITS_PER_PEL) == 32 && field(&dm, PELS_HEIGHT) >= 480 {
-                out.push((field(&dm, PELS_WIDTH) << 16 | field(&dm, PELS_HEIGHT), field(&dm, DISPLAY_FREQUENCY)));
+                out.push((
+                    field(&dm, PELS_WIDTH) << 16 | field(&dm, PELS_HEIGHT),
+                    field(&dm, DISPLAY_FREQUENCY),
+                ));
             }
             n += 1;
         }
@@ -233,14 +277,30 @@ mod os {
     /// `FUN_140345b40`.
     pub fn monitors() -> Monitors {
         let mut handles: Vec<isize> = Vec::new();
-        unsafe { EnumDisplayMonitors(0, std::ptr::null(), collect, &mut handles as *mut _ as isize) };
-        let mut monitors: Vec<Monitor> = handles.into_iter().map(|handle| Monitor { handle, ..Monitor::default() }).collect();
+        unsafe {
+            EnumDisplayMonitors(
+                0,
+                std::ptr::null(),
+                collect,
+                &mut handles as *mut _ as isize,
+            )
+        };
+        let mut monitors: Vec<Monitor> = handles
+            .into_iter()
+            .map(|handle| Monitor {
+                handle,
+                ..Monitor::default()
+            })
+            .collect();
         let mut i = 0;
         while i < monitors.len() {
             if let Some(mi) = info(monitors[i].handle) {
                 let m = &mut monitors[i];
                 m.device = c_str(&mi.device);
-                m.size = (mi.monitor.right - mi.monitor.left, mi.monitor.bottom - mi.monitor.top);
+                m.size = (
+                    mi.monitor.right - mi.monitor.left,
+                    mi.monitor.bottom - mi.monitor.top,
+                );
                 m.origin = (mi.monitor.left, mi.monitor.top);
                 m.primary = mi.monitor.left == 0 && mi.monitor.top == 0;
                 let all = device_modes(&mi.device);
@@ -250,7 +310,17 @@ mod os {
                     }
                 }
                 m.modes.sort_unstable();
-                m.max_refresh = m.modes.iter().map(|p| all.iter().filter(|e| e.0 == *p).map(|e| e.1).max().unwrap_or(0)).collect();
+                m.max_refresh = m
+                    .modes
+                    .iter()
+                    .map(|p| {
+                        all.iter()
+                            .filter(|e| e.0 == *p)
+                            .map(|e| e.1)
+                            .max()
+                            .unwrap_or(0)
+                    })
+                    .collect();
             }
             if monitors[i].modes.is_empty() {
                 // `FUN_1403479e0`, then i++: the monitor shifted into slot i
@@ -282,15 +352,31 @@ mod os {
     pub fn names(table: &Monitors) -> Vec<String> {
         let mut out = Vec::new();
         for m in &table.monitors {
-            let device = info(m.handle).map(|mi| c_str(&mi.device)).unwrap_or_default();
+            let device = info(m.handle)
+                .map(|mi| c_str(&mi.device))
+                .unwrap_or_default();
             let mut name = None;
             let mut a = 0;
             loop {
-                let mut adapter = DisplayDevice { cb: 0x1a8, name: [0; 32], string: [0; 128], state: 0, id: [0; 128], key: [0; 128] };
+                let mut adapter = DisplayDevice {
+                    cb: 0x1a8,
+                    name: [0; 32],
+                    string: [0; 128],
+                    state: 0,
+                    id: [0; 128],
+                    key: [0; 128],
+                };
                 if unsafe { EnumDisplayDevicesA(std::ptr::null(), a, &mut adapter, 0) } == 0 {
                     break;
                 }
-                let mut mon = DisplayDevice { cb: 0x1a8, name: [0; 32], string: [0; 128], state: 0, id: [0; 128], key: [0; 128] };
+                let mut mon = DisplayDevice {
+                    cb: 0x1a8,
+                    name: [0; 32],
+                    string: [0; 128],
+                    state: 0,
+                    id: [0; 128],
+                    key: [0; 128],
+                };
                 if unsafe { EnumDisplayDevicesA(adapter.name.as_ptr(), 0, &mut mon, 0) } != 0 {
                     let string = c_str(&mon.string);
                     if c_str(&mon.name).contains(&device) && !string.is_empty() {
@@ -307,10 +393,15 @@ mod os {
 
     /// The windowed branch of `FUN_140345f40`: the registry refresh rate.
     pub fn registry_refresh(m: &Monitor) -> f32 {
-        let Some(mi) = info(m.handle) else { return -1.0 };
+        let Some(mi) = info(m.handle) else {
+            return -1.0;
+        };
         let mut dm = [0u8; DEVMODE_SIZE + 0x400];
         dm[36..38].copy_from_slice(&(DEVMODE_SIZE as u16).to_le_bytes());
-        if unsafe { EnumDisplaySettingsA(mi.device.as_ptr(), ENUM_REGISTRY_SETTINGS, dm.as_mut_ptr()) } != 0 {
+        if unsafe {
+            EnumDisplaySettingsA(mi.device.as_ptr(), ENUM_REGISTRY_SETTINGS, dm.as_mut_ptr())
+        } != 0
+        {
             field(&dm, DISPLAY_FREQUENCY) as f32
         } else {
             -1.0
@@ -325,14 +416,18 @@ mod os {
     }
 
     /// IID_IDXGIFactory1 {770aae78-f26f-4dba-a829-253c83d1b387}.
-    const IID_FACTORY1: [u8; 16] = [0x78, 0xae, 0x0a, 0x77, 0x6f, 0xf2, 0xba, 0x4d, 0xa8, 0x29, 0x25, 0x3c, 0x83, 0xd1, 0xb3, 0x87];
+    const IID_FACTORY1: [u8; 16] = [
+        0x78, 0xae, 0x0a, 0x77, 0x6f, 0xf2, 0xba, 0x4d, 0xa8, 0x29, 0x25, 0x3c, 0x83, 0xd1, 0xb3,
+        0x87,
+    ];
 
     unsafe fn method(object: *mut c_void, slot: usize) -> *const c_void {
         unsafe { *(*(object as *const *const *const c_void)).add(slot) }
     }
 
     unsafe fn release(object: *mut c_void) {
-        let f: unsafe extern "system" fn(*mut c_void) -> u32 = unsafe { std::mem::transmute(method(object, 2)) };
+        let f: unsafe extern "system" fn(*mut c_void) -> u32 =
+            unsafe { std::mem::transmute(method(object, 2)) };
         unsafe { f(object) };
     }
 
@@ -345,7 +440,11 @@ mod os {
             if CreateDXGIFactory1(&IID_FACTORY1, &mut factory) < 0 {
                 return Vec::new();
             }
-            let enum_adapters1: unsafe extern "system" fn(*mut c_void, u32, *mut *mut c_void) -> Hresult = std::mem::transmute(method(factory, 12));
+            let enum_adapters1: unsafe extern "system" fn(
+                *mut c_void,
+                u32,
+                *mut *mut c_void,
+            ) -> Hresult = std::mem::transmute(method(factory, 12));
             let mut out = Vec::new();
             let mut a = 0;
             loop {
@@ -353,7 +452,11 @@ mod os {
                 if enum_adapters1(factory, a, &mut adapter) < 0 {
                     break;
                 }
-                let enum_outputs: unsafe extern "system" fn(*mut c_void, u32, *mut *mut c_void) -> Hresult = std::mem::transmute(method(adapter, 7));
+                let enum_outputs: unsafe extern "system" fn(
+                    *mut c_void,
+                    u32,
+                    *mut *mut c_void,
+                ) -> Hresult = std::mem::transmute(method(adapter, 7));
                 let mut o = 0;
                 loop {
                     let mut output = std::ptr::null_mut();
@@ -362,15 +465,28 @@ mod os {
                     }
                     // DXGI_OUTPUT_DESC: DeviceName[32] wchar, RECT, BOOL, rotation, HMONITOR.
                     let mut desc = [0u8; 64 + 16 + 4 + 4 + 8];
-                    let get_desc: unsafe extern "system" fn(*mut c_void, *mut u8) -> Hresult = std::mem::transmute(method(output, 7));
-                    if get_desc(output, desc.as_mut_ptr()) >= 0 && isize::from_le_bytes(desc[88..96].try_into().unwrap()) == monitor {
-                        let list: unsafe extern "system" fn(*mut c_void, u32, u32, *mut u32, *mut u8) -> Hresult = std::mem::transmute(method(output, 8));
+                    let get_desc: unsafe extern "system" fn(*mut c_void, *mut u8) -> Hresult =
+                        std::mem::transmute(method(output, 7));
+                    if get_desc(output, desc.as_mut_ptr()) >= 0
+                        && isize::from_le_bytes(desc[88..96].try_into().unwrap()) == monitor
+                    {
+                        let list: unsafe extern "system" fn(
+                            *mut c_void,
+                            u32,
+                            u32,
+                            *mut u32,
+                            *mut u8,
+                        ) -> Hresult = std::mem::transmute(method(output, 8));
                         let mut count = 0u32;
-                        if list(output, 0x1d, 0, &mut count, std::ptr::null_mut()) >= 0 && count > 0 {
+                        if list(output, 0x1d, 0, &mut count, std::ptr::null_mut()) >= 0 && count > 0
+                        {
                             let mut modes = vec![0u8; count as usize * 0x1c];
                             if list(output, 0x1d, 0, &mut count, modes.as_mut_ptr()) >= 0 {
                                 for m in modes.chunks_exact(0x1c).take(count as usize) {
-                                    out.push((u32::from_le_bytes(m[0..4].try_into().unwrap()), u32::from_le_bytes(m[4..8].try_into().unwrap())));
+                                    out.push((
+                                        u32::from_le_bytes(m[0..4].try_into().unwrap()),
+                                        u32::from_le_bytes(m[4..8].try_into().unwrap()),
+                                    ));
                                 }
                             }
                         }
@@ -410,4 +526,3 @@ pub fn dxgi_modes(_: isize) -> Vec<(u32, u32)> {
 pub fn desktop_size() -> (i32, i32) {
     (1920, 1080)
 }
-

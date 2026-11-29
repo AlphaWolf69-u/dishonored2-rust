@@ -1,13 +1,11 @@
 //! Opt-in real-input grenade hold→world gauge ACK→throw→Sphere→explosion.
 //! No inventory, source, target, time, body or renderer state is substituted.
-use hashbrown::{HashSet};
 use super::super as app;
-use super::{Input, input_for, player, send};
+use super::{input_for, player, send, Input};
 use crate::gameplay::entity_lifetime::{EntityId, LiveEntities};
 use bevy::prelude::*;
-use std::{
-    time::{Duration, Instant},
-};
+use hashbrown::HashSet;
+use std::time::{Duration, Instant};
 
 #[derive(Resource, Default)]
 struct Receipt {
@@ -45,7 +43,11 @@ struct Progress {
     call_finished: Option<Tick>,
     longest_gap: Option<(Tick, Tick)>,
     polls: u64,
-    signature: Option<(bool, Option<crate::gameplay::entity_lifetime::Stage>, Option<(Option<u8>, bool, Option<bool>)>)>,
+    signature: Option<(
+        bool,
+        Option<crate::gameplay::entity_lifetime::Stage>,
+        Option<(Option<u8>, bool, Option<bool>)>,
+    )>,
 }
 pub(super) struct Observation {
     stage: Stage,
@@ -119,9 +121,14 @@ impl Observation {
         self.since = Instant::now();
     }
     pub(super) fn poll(&mut self, world: &mut World) -> Result<bool, String> {
-        if self.stage == Stage::Explosion { self.observe_progress(world)?; }
+        if self.stage == Stage::Explosion {
+            self.observe_progress(world)?;
+        }
         if let Some(error) = app::runtime_materials::equipment_admission::startup_error(world) {
-            return Err(format!("actual equipment publication failed during {:?}: {error}", self.stage));
+            return Err(format!(
+                "actual equipment publication failed during {:?}: {error}",
+                self.stage
+            ));
         }
         //Inspect the causal constructor failure before any next global retry
         //can replace it with an entered-component readiness diagnostic.
@@ -161,12 +168,32 @@ impl Observation {
             //Capture transitions while their owners still exist, before exit
             //correctly retires them. This is bounded by predicate changes,
             //not a per-frame history or a new gameplay/state/time input.
-            let held = grenades.iter().find(|entry| Some(entry.entity) == self.held);
-            let runtime = player(world)?.throwable.as_ref().map(|weapon|
-                (weapon.entity, weapon.cooking_duration, weapon.cooking_stage, weapon.ready, weapon.total_ammo));
-            let parent = self.held.map(|id| world.resource::<LiveEntities>().parent(id)).transpose()?.flatten();
-            let arm = parent.is_some_and(|parent| player(world).is_ok_and(|player|
-                player.body.arms.iter().any(|arm| arm.managed_entity == Some(parent))));
+            let held = grenades
+                .iter()
+                .find(|entry| Some(entry.entity) == self.held);
+            let runtime = player(world)?.throwable.as_ref().map(|weapon| {
+                (
+                    weapon.entity,
+                    weapon.cooking_duration,
+                    weapon.cooking_stage,
+                    weapon.ready,
+                    weapon.total_ammo,
+                )
+            });
+            let parent = self
+                .held
+                .map(|id| world.resource::<LiveEntities>().parent(id))
+                .transpose()?
+                .flatten();
+            let arm = parent.is_some_and(|parent| {
+                player(world).is_ok_and(|player| {
+                    player
+                        .body
+                        .arms
+                        .iter()
+                        .any(|arm| arm.managed_entity == Some(parent))
+                })
+            });
             let gauge = app::grenade_cooking::debug_gauge(world)?;
             let lead = app::grenade_cooking::debug_lead(world);
             let flags = u16::from(runtime.is_some())
@@ -214,10 +241,16 @@ impl Observation {
             }
             Stage::Reselect => {
                 let p = player(world)?;
-                if self.request_uid != p.equipment_request_uid(0) || p.throwable.as_ref().map(|weapon| weapon.entity) != self.held {
-                    return Err("reselecting equipped grenade started a new equipment request".into());
+                if self.request_uid != p.equipment_request_uid(0)
+                    || p.throwable.as_ref().map(|weapon| weapon.entity) != self.held
+                {
+                    return Err(
+                        "reselecting equipped grenade started a new equipment request".into(),
+                    );
                 }
-                if p.equipment_action_status(0).is_some_and(|(_, equipped, changing)| equipped && !changing) {
+                if p.equipment_action_status(0)
+                    .is_some_and(|(_, equipped, changing)| equipped && !changing)
+                {
                     eprintln!("ACTION_SMOKE_PASS check=repeat_shortcut_preserved_equipment actual_request_uid={:?} owner={:?}", self.request_uid, self.held);
                     send(world, self.use_input, true)?;
                     self.stage(Stage::Hold);
@@ -281,7 +314,10 @@ impl Observation {
                     );
                     if self.repeats {
                         let p = player(world)?;
-                        let weapon = p.throwable.as_ref().ok_or("empty throwable retired before unequip")?;
+                        let weapon = p
+                            .throwable
+                            .as_ref()
+                            .ok_or("empty throwable retired before unequip")?;
                         if weapon.total_ammo > 0 {
                             self.before.extend(self.thrown.take());
                             self.initial_progress = None;
@@ -292,7 +328,9 @@ impl Observation {
                             return Ok(false);
                         }
                         let pose = p.body.arms.first().map(|arm| arm.equipment());
-                        if pose != Some("Empty") || p.body.equipment[0].as_ref().is_none_or(|tree| tree.visible) {
+                        if pose != Some("Empty")
+                            || p.body.equipment[0].as_ref().is_none_or(|tree| tree.visible)
+                        {
                             return Err(format!("empty grenade retained incorrect arm/model presentation: pose={pose:?}"));
                         }
                         eprintln!("ACTION_SMOKE_PASS check=last_grenade_empty_hand owner={:?} ammo={} magazine={} pose={pose:?} held_model_visible=false", weapon.entity, weapon.total_ammo, weapon.magazine);
@@ -308,17 +346,24 @@ impl Observation {
         Ok(false)
     }
     fn observe_progress(&mut self, world: &World) -> Result<(), String> {
-        let clock = world.get_resource::<crate::gameplay::game_clock_runtime::ClockRuntime>()
+        let clock = world
+            .get_resource::<crate::gameplay::game_clock_runtime::ClockRuntime>()
             .and_then(|owner| owner.clock().ok());
-        let current = Tick { wall: Instant::now(),
-            app: world.get_resource::<bevy::diagnostic::FrameCount>().map(|frame| frame.0),
+        let current = Tick {
+            wall: Instant::now(),
+            app: world
+                .get_resource::<bevy::diagnostic::FrameCount>()
+                .map(|frame| frame.0),
             game: clock.map(|clock| clock.frame_marker()),
             game_time: clock.and_then(|clock| clock.time(0)),
         };
         let progress = &mut self.progress;
         if let Some(previous) = progress.last {
             let gap = current.wall.duration_since(previous.wall);
-            if progress.longest_gap.is_none_or(|(before, after)| gap > after.wall.duration_since(before.wall)) {
+            if progress
+                .longest_gap
+                .is_none_or(|(before, after)| gap > after.wall.duration_since(before.wall))
+            {
                 progress.longest_gap = Some((previous, current));
             }
         }
@@ -327,10 +372,19 @@ impl Observation {
         progress.polls += 1;
         let live = world.resource::<LiveEntities>();
         let stage = self.thrown.and_then(|id| live.stage(id));
-        let tail = self.thrown.map(|id| world.resource::<app::physics_scene::PhysicsScene>()
-            .debug_grenade_tail(live, id)).transpose()?.flatten();
+        let tail = self
+            .thrown
+            .map(|id| {
+                world
+                    .resource::<app::physics_scene::PhysicsScene>()
+                    .debug_grenade_tail(live, id)
+            })
+            .transpose()?
+            .flatten();
         let signature = (world.resource::<Receipt>().exploded, stage, tail);
-        if signature.0 { progress.call_finished.get_or_insert(current); }
+        if signature.0 {
+            progress.call_finished.get_or_insert(current);
+        }
         if progress.signature != Some(signature) {
             eprintln!("ACTION_SMOKE_GRENADE_PROGRESS stage={:?} app_frame={:?} game_frame={:?} game_time={:?} actual_490840_finished={} entity_stage={stage:?} tail_call_phase_remove_on_FX_end_effect_completed={tail:?} polls={}",
                 self.stage, current.app, current.game, current.game_time, signature.0, progress.polls);
@@ -340,17 +394,29 @@ impl Observation {
     }
     fn write_progress(&self) {
         let progress = &self.progress;
-        let Some((first, last)) = progress.first.zip(progress.last) else { return };
+        let Some((first, last)) = progress.first.zip(progress.last) else {
+            return;
+        };
         let app_delta = first.app.zip(last.app).map(|(a, b)| b.wrapping_sub(a));
         let game_delta = first.game.zip(last.game).map(|(a, b)| b.wrapping_sub(a));
         let game_seconds = first.game_time.zip(last.game_time).map(|(a, b)| b - a);
-        let gap = progress.longest_gap.map(|(a, b)| (
-            b.wall.duration_since(a.wall).as_secs_f64() * 1000., a.app, b.app, a.game, b.game));
-        let tail = progress.call_finished.map(|first| (
-            last.wall.duration_since(first.wall).as_secs_f64(),
-            first.app.zip(last.app).map(|(a,b)| b.wrapping_sub(a)),
-            first.game.zip(last.game).map(|(a,b)| b.wrapping_sub(a)),
-            first.game_time.zip(last.game_time).map(|(a,b)| b-a)));
+        let gap = progress.longest_gap.map(|(a, b)| {
+            (
+                b.wall.duration_since(a.wall).as_secs_f64() * 1000.,
+                a.app,
+                b.app,
+                a.game,
+                b.game,
+            )
+        });
+        let tail = progress.call_finished.map(|first| {
+            (
+                last.wall.duration_since(first.wall).as_secs_f64(),
+                first.app.zip(last.app).map(|(a, b)| b.wrapping_sub(a)),
+                first.game.zip(last.game).map(|(a, b)| b.wrapping_sub(a)),
+                first.game_time.zip(last.game_time).map(|(a, b)| b - a),
+            )
+        });
         eprintln!("ACTION_SMOKE_GRENADE_FRAME_GAPS polls={} wall_seconds={} app_frames={app_delta:?} game_frames={game_delta:?} game_seconds={game_seconds:?} longest_poll_gap_ms_app_before_after_game_before_after={gap:?} retirement_is_not_frame_time=true",
             progress.polls, last.wall.duration_since(first.wall).as_secs_f64());
         eprintln!("ACTION_SMOKE_GRENADE_FX_END_WAIT observed_490840_completion_to_retirement_wall_seconds_app_frames_game_frames_game_seconds={tail:?}");

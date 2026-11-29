@@ -2,18 +2,21 @@
 //! (`cpntDarkVision` on the player body), started and stopped by the power
 //! (14043d3c0), updated each frame (14049ff50) and publishing the renderer
 //! record the dark-vision, distortion and post-process passes read.
-use std::sync::Arc;
-use bevy::prelude::*;
 use crate::{
     assets::{archive::Catalog, wwise::SoundEventDeclaration},
     gameplay::{
         powers::{
-            dark_vision::{DarkVisionAttributes, DarkVisionEffect, DarkVisionFrame, DarkVisionPlayer, DarkVisionSettings},
+            dark_vision::{
+                DarkVisionAttributes, DarkVisionEffect, DarkVisionFrame, DarkVisionPlayer,
+                DarkVisionSettings,
+            },
             world_effects::{DarkVision, DarkVisionState, DarkVisionWorld},
         },
         sound::{Emitter, Request},
     },
 };
+use bevy::prelude::*;
+use std::sync::Arc;
 
 #[derive(Resource)]
 pub(super) struct DarkVisionOwner {
@@ -27,32 +30,48 @@ pub(super) struct DarkVisionOwner {
     post_fx_serial: u32,
 }
 
-
 impl DarkVisionOwner {
     /// The player body's cpntDarkVision with its sounds' declarations. A
     /// character without the component has no Dark Vision owner.
     pub fn prepare(catalog: &Catalog, character: &str) -> Result<Self, String> {
         let read = |path: &str| -> Result<Option<String>, String> {
-            Ok(catalog.read(path).map_err(|e| e.to_string())?.map(crate::assets::entities::owned_declaration_text))
+            Ok(catalog
+                .read(path)
+                .map_err(|e| e.to_string())?
+                .map(crate::assets::entities::owned_declaration_text))
         };
         let body = format!("models/characters/player/{character}/body.def");
-        let settings = crate::assets::entities::player::entity_component(&body, "cpntdarkvision", read)?
-            .map(|fields| DarkVisionSettings::read(&fields))
-            .transpose()?;
+        let settings =
+            crate::assets::entities::player::entity_component(&body, "cpntdarkvision", read)?
+                .map(|fields| DarkVisionSettings::read(&fields))
+                .transpose()?;
         let mut sounds = Vec::new();
         if let Some(settings) = &settings {
-            for name in [&settings.pulse_sound, &settings.stop_sound].into_iter().flatten() {
+            for name in [&settings.pulse_sound, &settings.stop_sound]
+                .into_iter()
+                .flatten()
+            {
                 if sounds.iter().any(|(path, _): &(String, _)| path == name) {
                     continue;
                 }
-                let source = crate::assets::fx::SoundEventAsset { delay: [0.; 2], event: Some(name.clone()) }
-                    .resolve(catalog)?
-                    .ok_or_else(|| format!("Dark Vision sound {name} has no declaration"))?;
+                let source = crate::assets::fx::SoundEventAsset {
+                    delay: [0.; 2],
+                    event: Some(name.clone()),
+                }
+                .resolve(catalog)?
+                .ok_or_else(|| format!("Dark Vision sound {name} has no declaration"))?;
                 sounds.push((name.clone(), source));
             }
         }
-        Ok(Self { settings, sounds, state: DarkVisionState::Stopped, effect: None, pending_sounds: Vec::new(),
-            post_fx: None, post_fx_serial: 0 })
+        Ok(Self {
+            settings,
+            sounds,
+            state: DarkVisionState::Stopped,
+            effect: None,
+            pending_sounds: Vec::new(),
+            post_fx: None,
+            post_fx_serial: 0,
+        })
     }
 
     pub fn available(&self) -> bool {
@@ -62,7 +81,10 @@ impl DarkVisionOwner {
     fn post(&mut self, name: Option<&str>) {
         let Some(name) = name else { return };
         if let Some((_, sound)) = self.sounds.iter().find(|(path, _)| path == name) {
-            self.pending_sounds.push(Request::Post { event: sound.id, emitter: Emitter::PlayerBody });
+            self.pending_sounds.push(Request::Post {
+                event: sound.id,
+                emitter: Emitter::PlayerBody,
+            });
         }
     }
 
@@ -109,49 +131,79 @@ impl DarkVisionWorld for DarkVisionOwner {
 
 /// Power id 9's cast: payment, then the start/stop request (14043d3c0).
 pub(super) fn cast(world: &mut World, pay: impl FnMut()) -> bool {
-    world.get_resource_mut::<DarkVisionOwner>()
+    world
+        .get_resource_mut::<DarkVisionOwner>()
         .is_some_and(|mut owner| DarkVision::cast(&mut *owner, pay))
 }
 
 /// 14043d490: the mana cost the cast will take.
 pub(super) fn mana_factor(world: &World, normal: f32) -> f32 {
-    world.get_resource::<DarkVisionOwner>().map_or(0., |owner| DarkVision::mana_cost(owner, normal))
+    world
+        .get_resource::<DarkVisionOwner>()
+        .map_or(0., |owner| DarkVision::mana_cost(owner, normal))
 }
 
 /// One frame of the running component, after the player's power actions.
 pub(super) fn update(world: &mut World, player: Option<&crate::gameplay::player::Player>, dt: f32) {
-    if !world.get_resource::<DarkVisionOwner>().is_some_and(|owner|
-        !matches!(owner.state, DarkVisionState::Stopped)
-            || !owner.pending_sounds.is_empty())
+    if !world
+        .get_resource::<DarkVisionOwner>()
+        .is_some_and(|owner| {
+            !matches!(owner.state, DarkVisionState::Stopped) || !owner.pending_sounds.is_empty()
+        })
     {
         return;
     }
-    let Some(mut owner) = world.remove_resource::<DarkVisionOwner>() else { return };
+    let Some(mut owner) = world.remove_resource::<DarkVisionOwner>() else {
+        return;
+    };
     let stop_post_fx = owner.settle();
     if let Some(key) = stop_post_fx {
-        if let Some(mut effects) = world.get_resource_mut::<super::usable_effects::EffectRequests>() {
+        if let Some(mut effects) = world.get_resource_mut::<super::usable_effects::EffectRequests>()
+        {
             effects.stop_entity(key);
         }
     }
     // 14049ff50's first block: an absent post FX (+0x300) starts on the
     // player entity (14087cb90 with the declaration's m_visionPostFx).
     if owner.effect.is_some() && owner.post_fx.is_none() {
-        let path = owner.settings.as_ref().and_then(|s| s.vision_post_fx.clone());
-        let target = super::player_lifetime::id(world).and_then(|id| world.get_resource::<crate::gameplay::entity_lifetime::LiveEntities>()
-            .and_then(|live| live.get(id).map(|(name, _)| crate::gameplay::event_graph::EntityReference::Named(name.to_owned()))));
+        let path = owner
+            .settings
+            .as_ref()
+            .and_then(|s| s.vision_post_fx.clone());
+        let target = super::player_lifetime::id(world).and_then(|id| {
+            world
+                .get_resource::<crate::gameplay::entity_lifetime::LiveEntities>()
+                .and_then(|live| {
+                    live.get(id).map(|(name, _)| {
+                        crate::gameplay::event_graph::EntityReference::Named(name.to_owned())
+                    })
+                })
+        });
         if let (Some(path), Some(target)) = (path, target) {
-            if let Some(mut effects) = world.get_resource_mut::<super::usable_effects::EffectRequests>() {
+            if let Some(mut effects) =
+                world.get_resource_mut::<super::usable_effects::EffectRequests>()
+            {
                 owner.post_fx_serial = owner.post_fx_serial.wrapping_add(1);
                 let key: Arc<str> = format!("dark-vision-post-fx-{}", owner.post_fx_serial).into();
-                effects.start_entity(key.clone(), &path, super::usable_effects::EntityPlacement {
-                    target, tag: String::new(), local: Default::default(), attached: true });
+                effects.start_entity(
+                    key.clone(),
+                    &path,
+                    super::usable_effects::EntityPlacement {
+                        target,
+                        tag: String::new(),
+                        local: Default::default(),
+                        attached: true,
+                    },
+                );
                 owner.post_fx = Some(key);
             }
         }
     }
     let mut record = None;
     if let Some(effect) = owner.effect.as_mut() {
-        let attributes = player.map(|p| DarkVisionAttributes::read(&p.attributes)).unwrap_or_default();
+        let attributes = player
+            .map(|p| DarkVisionAttributes::read(&p.attributes))
+            .unwrap_or_default();
         let state = player.map(|p| DarkVisionPlayer {
             position: p.feet().to_array(),
             velocity: p.velocity().to_array(),
@@ -183,29 +235,58 @@ pub(super) fn update(world: &mut World, player: Option<&crate::gameplay::player:
 pub(super) fn publish_surfaces(
     frame: Option<Res<DarkVisionFrame>>,
     materials: Res<super::ShadowMaterials>,
-    surfaces: Query<(&Mesh3d, &MeshMaterial3d<super::ProbeMaterial>, &GlobalTransform, &ViewVisibility,
-        Has<bevy::mesh::skinning::SkinnedMesh>)>,
+    surfaces: Query<(
+        &Mesh3d,
+        &MeshMaterial3d<super::ProbeMaterial>,
+        &GlobalTransform,
+        &ViewVisibility,
+        Has<bevy::mesh::skinning::SkinnedMesh>,
+    )>,
     mut published: ResMut<crate::rendering::bevy_backend::dark_vision_layers::DarkVisionSurfaces>,
     mut reported: Local<bool>,
 ) {
     use crate::rendering::bevy_backend::dark_vision_layers::DarkVisionSurface;
     if frame.as_ref().and_then(|frame| frame.0).is_none() {
-        if !published.0.is_empty() { published.0 = Default::default(); }
+        if !published.0.is_empty() {
+            published.0 = Default::default();
+        }
         return;
     }
     let mut list = Vec::new();
     let mut skinned = 0usize;
     for (mesh, material, transform, visibility, is_skinned) in &surfaces {
-        if !visibility.get() { continue; }
-        let Some(Ok(inputs)) = materials.0.get(&super::MaterialHandle::Probe(material.0.clone())) else { continue };
-        let Ok((layer, program)) = inputs.darkvision.as_ref() else { continue };
-        if !matches!(*layer, 1 | 3) { continue; }
-        if is_skinned { skinned += 1; continue; }
-        if program.as_deref().is_none_or(|program| !program.eq_ignore_ascii_case("rendering/darkvision")) {
-            warn!(?program, "Dark Vision layer surface uses an unported darkVisionProgram");
+        if !visibility.get() {
             continue;
         }
-        let Some(depth_state) = inputs.source.main_render_state else { continue };
+        let Some(Ok(inputs)) = materials
+            .map
+            .get(&super::MaterialHandle::Probe(material.0.clone()))
+        else {
+            continue;
+        };
+        let Ok((layer, program)) = inputs.darkvision.as_ref() else {
+            continue;
+        };
+        if !matches!(*layer, 1 | 3) {
+            continue;
+        }
+        if is_skinned {
+            skinned += 1;
+            continue;
+        }
+        if program
+            .as_deref()
+            .is_none_or(|program| !program.eq_ignore_ascii_case("rendering/darkvision"))
+        {
+            warn!(
+                ?program,
+                "Dark Vision layer surface uses an unported darkVisionProgram"
+            );
+            continue;
+        }
+        let Some(depth_state) = inputs.source.main_render_state else {
+            continue;
+        };
         list.push(DarkVisionSurface {
             mesh: mesh.0.id(),
             model: transform.to_matrix(),
@@ -216,7 +297,10 @@ pub(super) fn publish_surfaces(
         });
     }
     if skinned != 0 && !*reported {
-        warn!(skinned, "Dark Vision skinned device/pickup surfaces await the skinned darkvision variant");
+        warn!(
+            skinned,
+            "Dark Vision skinned device/pickup surfaces await the skinned darkvision variant"
+        );
         *reported = true;
     }
     published.0 = std::sync::Arc::new(list);

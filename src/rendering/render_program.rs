@@ -38,7 +38,11 @@ pub struct D3dVariantHeader {
 
 pub fn parse_d3d_variant_header(bytes: &[u8]) -> Result<(D3dVariantHeader, &[u8]), String> {
     let prefix = bytes.get(..17).ok_or("truncated D3D program header")?;
-    let word = |at| u32::from_be_bytes(prefix[at..at + 4].try_into().unwrap());
+    let word = |at| {
+        let mut bytes = [0; 4];
+        bytes.copy_from_slice(&prefix[at..at + 4]);
+        u32::from_be_bytes(bytes)
+    };
     if word(0) != D3D_VARIANT_MAGIC {
         return Err(format!("unsupported D3D program magic {:08x}", word(0)));
     }
@@ -130,11 +134,17 @@ impl<'a> VariantReader<'a> {
     fn byte(&mut self) -> Result<u8, String> {
         Ok(self.take(1)?[0])
     }
+    fn array<const N: usize>(&mut self) -> Result<[u8; N], String> {
+        let bytes = self.take(N)?;
+        let mut array = [0; N];
+        array.copy_from_slice(bytes);
+        Ok(array)
+    }
     fn u16(&mut self) -> Result<u16, String> {
-        Ok(u16::from_be_bytes(self.take(2)?.try_into().unwrap()))
+        Ok(u16::from_be_bytes(self.array()?))
     }
     fn u32(&mut self) -> Result<u32, String> {
-        Ok(u32::from_be_bytes(self.take(4)?.try_into().unwrap()))
+        Ok(u32::from_be_bytes(self.array()?))
     }
     fn name(&mut self, shared: bool) -> Result<VariantName, String> {
         if shared {
@@ -144,7 +154,7 @@ impl<'a> VariantReader<'a> {
     }
     // 140003580 and the inline-name loops clear strings for signed lengths <= 0.
     fn string(&mut self) -> Result<Vec<u8>, String> {
-        let length = i32::from_le_bytes(self.take(4)?.try_into().unwrap());
+        let length = i32::from_le_bytes(self.array()?);
         Ok(if length <= 0 {
             Vec::new()
         } else {
@@ -259,7 +269,12 @@ pub enum RenderParameterKind {
 
 /// Numeric storage selected by the registered renderParm (1402d8820).
 #[derive(Clone, Copy, Debug)]
-pub(crate) enum NumericStorage { Float, Signed, Unsigned, Color }
+pub(crate) enum NumericStorage {
+    Float,
+    Signed,
+    Unsigned,
+    Color,
+}
 
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct ParameterMetadata {
@@ -306,7 +321,10 @@ pub fn render_parameter_schema(
     catalog: &crate::archive::Catalog,
 ) -> Result<hashbrown::HashMap<Vec<u8>, RenderParameterKind>, String> {
     let mut schema = hashbrown::HashMap::new();
-    visit_render_parameters(catalog, |name, kind, _| { schema.insert(name.to_vec(), kind); Ok(()) })?;
+    visit_render_parameters(catalog, |name, kind, _| {
+        schema.insert(name.to_vec(), kind);
+        Ok(())
+    })?;
     Ok(schema)
 }
 
@@ -380,8 +398,8 @@ impl SerializedParameterBlock {
                     .name
                     .split(|&b| b == 0)
                     .next()
-                    .unwrap()
-                    .eq_ignore_ascii_case(name.split(|&b| b == 0).next().unwrap())
+                    .unwrap_or_default()
+                    .eq_ignore_ascii_case(name.split(|&b| b == 0).next().unwrap_or_default())
                 {
                     let SerializedParameterValue::Words(words) = &parameter.value else {
                         return Err("numeric render parameter has a nonnumeric payload".into());
@@ -532,7 +550,9 @@ impl RenderProgramDefinition {
     /// state factories therefore consume nine little-endian memory words.
     pub fn render_state(&self) -> [u32; 9] {
         std::array::from_fn(|i| {
-            u32::from_le_bytes(self.render_state[i * 4..i * 4 + 4].try_into().unwrap())
+            let mut word = [0; 4];
+            word.copy_from_slice(&self.render_state[i * 4..i * 4 + 4]);
+            u32::from_le_bytes(word)
         })
     }
 }
@@ -556,7 +576,7 @@ pub fn parse_program_definition(
             checksum: reader.u32()?,
         });
     }
-    let render_state = reader.take(36)?.try_into().unwrap();
+    let render_state = reader.array()?;
     let defaults = reader.parameter_block(&mut kind)?;
     let specialization_defaults = reader.parameter_block(&mut kind)?;
     let mut feature_flags = 0;
@@ -566,7 +586,7 @@ pub fn parse_program_definition(
     let bindings = reader.bindings()?;
     let layout = reader.layout()?;
     let stage_bindings = reader.bindings()?;
-    let stage_layout = reader.take(45)?.try_into().unwrap();
+    let stage_layout = reader.array()?;
     let mut records = Vec::new();
     for _ in 0..reader.u32()? {
         let third = reader.u32()?;
@@ -623,7 +643,7 @@ pub fn shader_variant_key(parameters: &[(&[u8], i32)]) -> Result<Vec<u8>, String
     let mut key = Vec::new();
     for &(name, value) in parameters {
         key.push(b'+');
-        key.extend_from_slice(name.split(|&byte| byte == 0).next().unwrap());
+        key.extend_from_slice(name.split(|&byte| byte == 0).next().unwrap_or_default());
         key.push(b'[');
         value
             .checked_abs()
@@ -643,7 +663,7 @@ pub fn shader_variant_hash(parameters: &[(&[u8], i32)]) -> Result<u32, String> {
 /// FUN_1402bf9c0: machine code masks AL to four bits per hex digit; the
 /// decompiler's full-word 0xffffff0f is not the emitted character value.
 pub fn shader_binary_path(platform: RenderProgramPlatform, program: &str, variant: u32) -> String {
-    let program = program.split('\0').next().unwrap();
+    let program = program.split('\0').next().unwrap_or_default();
     format!(
         "generated/renderprogs2/{}/{program}.{variant:08x}.release.vbin",
         platform.name()
@@ -664,7 +684,6 @@ pub fn read_archived_shader_variant(
         .read(&path)
         .map_err(|error| format!("{path}: {error}"))
 }
-
 
 #[path = "render_program/parameters.rs"]
 pub mod parameters;

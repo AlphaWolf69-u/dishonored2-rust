@@ -1,7 +1,7 @@
 //! Resource acquisition diagnostics over installed game assets. These commands
 //! measure real owner costs and output equivalence; they do not run tests.
-use hashbrown::{HashSet};
 use dishonored2_rust::entities;
+use hashbrown::HashSet;
 use std::{env, io, path::Path};
 type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
 fn invalid(message: impl Into<String>) -> io::Error {
@@ -13,12 +13,18 @@ fn observe_decal_leases(
     programs: &mut dishonored2_rust::shader_cache::ProgramLibrary,
     effects: &[String],
 ) -> Result<()> {
-    use dishonored2_rust::{assets::decal::DecalMaterials, rendering::particles::{
-        definition::ParticleResources, world_sources::WorldFxSources,
-    }};
-    use std::{collections::{BTreeMap}, sync::{Arc, Weak}};
+    use dishonored2_rust::{
+        assets::decal::DecalMaterials,
+        rendering::particles::{definition::ParticleResources, world_sources::WorldFxSources},
+    };
+    use std::{
+        collections::BTreeMap,
+        sync::{Arc, Weak},
+    };
 
-    if effects.len() < 2 { return Err(invalid("decal lease observation requires two installed effects").into()); }
+    if effects.len() < 2 {
+        return Err(invalid("decal lease observation requires two installed effects").into());
+    }
     for share in [false, true] {
         let mut level = ParticleResources::default();
         let mut batches = Vec::new();
@@ -27,16 +33,33 @@ fn observe_decal_leases(
         for name in effects {
             let mut separate = ParticleResources::default();
             let resources = if share { &mut level } else { &mut separate };
-            let batch = WorldFxSources::load_named_shared(vec![name.clone()], catalog, programs, resources);
-            let effect = batch.effects.get(name).ok_or("installed effect was not acquired")?
-                .as_ref().map_err(Clone::clone)?;
+            let batch =
+                WorldFxSources::load_named_shared(vec![name.clone()], catalog, programs, resources);
+            let effect = batch
+                .effects
+                .get(name)
+                .ok_or("installed effect was not acquired")?
+                .as_ref()
+                .map_err(Clone::clone)?;
             for decal in effect.groups.iter().flat_map(|group| &group.decals) {
                 let decal = decal.as_ref().map_err(Clone::clone)?;
-                for (path, declaration) in decal.asset.declarations.iter().zip(&decal.declarations) {
-                    let (Some(path), Some(declaration)) = (path, declaration) else { continue; };
-                    declarations.entry(path.clone()).or_default().push(Arc::downgrade(declaration));
-                    for text in [Some(name), Some(path), declaration.opaque.as_ref(),
-                        declaration.opaque_instanced.as_ref(), declaration.alpha.as_ref(), declaration.alpha_instanced.as_ref()] {
+                for (path, declaration) in decal.asset.declarations.iter().zip(&decal.declarations)
+                {
+                    let (Some(path), Some(declaration)) = (path, declaration) else {
+                        continue;
+                    };
+                    declarations
+                        .entry(path.clone())
+                        .or_default()
+                        .push(Arc::downgrade(declaration));
+                    for text in [
+                        Some(name),
+                        Some(path),
+                        declaration.opaque.as_ref(),
+                        declaration.opaque_instanced.as_ref(),
+                        declaration.alpha.as_ref(),
+                        declaration.alpha_instanced.as_ref(),
+                    ] {
                         let text = text.map_or(&[][..], |value| value.as_bytes());
                         signature.update(&(text.len() as u64).to_le_bytes());
                         signature.update(text);
@@ -45,13 +68,26 @@ fn observe_decal_leases(
             }
             batches.push(batch);
         }
-        if declarations.is_empty() { return Err(invalid("no installed decal declarations were admitted").into()); }
-        let distinct: usize = declarations.values().map(|references| {
-            references.iter().map(Weak::as_ptr).collect::<HashSet<_>>().len()
-        }).sum();
+        if declarations.is_empty() {
+            return Err(invalid("no installed decal declarations were admitted").into());
+        }
+        let distinct: usize = declarations
+            .values()
+            .map(|references| {
+                references
+                    .iter()
+                    .map(Weak::as_ptr)
+                    .collect::<HashSet<_>>()
+                    .len()
+            })
+            .sum();
         drop(batches);
         level.retire_unused();
-        let retained = declarations.values().flatten().filter(|reference| reference.strong_count() != 0).count();
+        let retained = declarations
+            .values()
+            .flatten()
+            .filter(|reference| reference.strong_count() != 0)
+            .count();
         eprintln!("DECAL_LEASES shared={share} names={} references={} live_identities={distinct} retained_references={retained} signature={}",
             declarations.len(), declarations.values().map(Vec::len).sum::<usize>(), signature.finalize());
     }
@@ -61,36 +97,59 @@ fn observe_decal_leases(
 pub fn run(command: &str, base: &Path, args: &[String]) -> Result<()> {
     match command {
         "inspect-gameflow" => {
-            let catalog=dishonored2_rust::archive::Catalog::open(base)?;
-            let manager=args.first().map(String::as_str).unwrap_or("gameflow/manager.gameflowmanager");
-            let program=dishonored2_rust::gameplay::gameflow::program::Program::load(&catalog,manager)?;
-            println!("GAMEFLOW_PROGRAM manager={manager} inventory={:?}",program.inventory());
+            let catalog = dishonored2_rust::archive::Catalog::open(base)?;
+            let manager = args
+                .first()
+                .map(String::as_str)
+                .unwrap_or("gameflow/manager.gameflowmanager");
+            let program =
+                dishonored2_rust::gameplay::gameflow::program::Program::load(&catalog, manager)?;
+            println!(
+                "GAMEFLOW_PROGRAM manager={manager} inventory={:?}",
+                program.inventory()
+            );
             drop(program);
             drop(catalog);
         }
         "inspect-audiographs" => {
-            #[cfg(feature="game")]
-            dishonored2_rust::app::inspect_audiograph_resources(base,args)?;
-            #[cfg(not(feature="game"))]
+            #[cfg(feature = "game")]
+            dishonored2_rust::app::inspect_audiograph_resources(base, args)?;
+            #[cfg(not(feature = "game"))]
             return Err("inspect-audiographs requires game feature".into());
         }
 
         "inspect-character-selection" => {
-            if args.is_empty() { return Err("inspect-character-selection requires installed level names".into()); }
+            if args.is_empty() {
+                return Err("inspect-character-selection requires installed level names".into());
+            }
             for name in args {
                 let catalog = dishonored2_rust::archive::Catalog::open(base)?;
-                let level = dishonored2_rust::assets::level::LevelResources::resolve(&catalog, name)?;
-                let bytes = level.read_entities(&catalog)?.ok_or("level has no entity source")?;
+                let level =
+                    dishonored2_rust::assets::level::LevelResources::resolve(&catalog, name)?;
+                let bytes = level
+                    .read_entities(&catalog)?
+                    .ok_or("level has no entity source")?;
                 let text = entities::declaration_text(&bytes);
                 for character in ["corvo", "emily"] {
                     let mut document = entities::parse(&text)?;
-                    let before = document.definitions.iter().filter(|d| d.kind == "entity").count();
-                    let removed = entities::character_selection::prune(&catalog, &mut document, character)?;
+                    let before = document
+                        .definitions
+                        .iter()
+                        .filter(|d| d.kind == "entity")
+                        .count();
+                    let removed =
+                        entities::character_selection::prune(&catalog, &mut document, character)?;
                     let placements = entities::render_placements(&document);
                     let readables = entities::usable::readable_bindings(&catalog, &document)?;
                     println!("CHARACTER_SELECTION level={name} character={character} entities_before={before} removed={} placements={} readables={}", removed.len(), placements.len(), readables.len());
-                    for entity in removed { println!("CHARACTER_REMOVED level={name} character={character} entity={entity}"); }
-                    for readable in readables { println!("CHARACTER_READABLE level={name} character={character} entity={} item={}", readable.entity, readable.item); }
+                    for entity in removed {
+                        println!(
+                            "CHARACTER_REMOVED level={name} character={character} entity={entity}"
+                        );
+                    }
+                    for readable in readables {
+                        println!("CHARACTER_READABLE level={name} character={character} entity={} item={}", readable.entity, readable.item);
+                    }
                 }
             }
         }
@@ -126,10 +185,14 @@ pub fn run(command: &str, base: &Path, args: &[String]) -> Result<()> {
         }
         "inspect-separate-mips" => {
             use dishonored2_rust::{archive::Catalog, texture};
-            if args.is_empty() { return Err("inspect-separate-mips requires installed mip paths".into()); }
+            if args.is_empty() {
+                return Err("inspect-separate-mips requires installed mip paths".into());
+            }
             let catalog = Catalog::open(base)?;
             for path in args {
-                let (stem, suffix) = path.rsplit_once("_mip").ok_or("expected a separate mip path")?;
+                let (stem, suffix) = path
+                    .rsplit_once("_mip")
+                    .ok_or("expected a separate mip path")?;
                 let level = suffix.parse::<u32>()?;
                 let base = catalog.read_prefix(stem, 62)?.ok_or("missing base image")?;
                 let format = texture::BimageInfo::parse(&base)?.format;
@@ -148,13 +211,22 @@ pub fn run(command: &str, base: &Path, args: &[String]) -> Result<()> {
                 Some((flag, paths)) if flag == "--routes" => (true, paths.to_vec()),
                 _ => (false, catalog.paths_with_suffix(".soundpropa")),
             };
-            if paths.is_empty() { return Err(invalid("no acoustic resource paths selected").into()); }
+            if paths.is_empty() {
+                return Err(invalid("no acoustic resource paths selected").into());
+            }
             for path in paths {
-                let graph = Propagation::load(&catalog, &path)?
-                    .ok_or_else(|| invalid(format!("indexed acoustic resource is absent: {path}")))?;
-                println!("ACOUSTIC_RESOURCE path={path} zones={} portals={} route_dimension={}",
-                    graph.zones.len(), graph.portals.len(), graph.routes.zone_count);
-                if measure_routes { graph.observe_route_lookups(&path)?; }
+                let graph = Propagation::load(&catalog, &path)?.ok_or_else(|| {
+                    invalid(format!("indexed acoustic resource is absent: {path}"))
+                })?;
+                println!(
+                    "ACOUSTIC_RESOURCE path={path} zones={} portals={} route_dimension={}",
+                    graph.zones.len(),
+                    graph.portals.len(),
+                    graph.routes.zone_count
+                );
+                if measure_routes {
+                    graph.observe_route_lookups(&path)?;
+                }
             }
         }
         "inspect-inline-volumes" => {
@@ -166,7 +238,9 @@ pub fn run(command: &str, base: &Path, args: &[String]) -> Result<()> {
             let mut retained_headers = 0;
             let mut digest = blake3::Hasher::new();
             for path in catalog.paths_with_suffix(".bimage7") {
-                let header = catalog.read_prefix(&path, 12)?.ok_or("indexed image is absent")?;
+                let header = catalog
+                    .read_prefix(&path, 12)?
+                    .ok_or("indexed image is absent")?;
                 if header.get(8..12) != Some(1u32.to_le_bytes().as_slice()) {
                     continue;
                 }
@@ -176,8 +250,10 @@ pub fn run(command: &str, base: &Path, args: &[String]) -> Result<()> {
                     .map_err(|error| invalid(format!("{path}: {error}")))?;
                 let owned = texture::compressed_inline_volume_owned(bytes)
                     .map_err(|error| invalid(format!("{path}: {error}")))?;
-                if owned.info != reference.info || owned.depth != reference.depth
-                    || owned.payload != reference.payload || owned.payload.as_ptr() != allocation
+                if owned.info != reference.info
+                    || owned.depth != reference.depth
+                    || owned.payload != reference.payload
+                    || owned.payload.as_ptr() != allocation
                 {
                     return Err(invalid(format!("inline volume staging mismatch: {path}")).into());
                 }
@@ -215,7 +291,9 @@ pub fn run(command: &str, base: &Path, args: &[String]) -> Result<()> {
                         crc.update(&uv[1].to_le_bytes());
                         crc.update(channels);
                     }
-                    for index in mesh.indices() { crc.update(&index.to_le_bytes()); }
+                    for index in mesh.indices() {
+                        crc.update(&index.to_le_bytes());
+                    }
                 }
                 println!(
                     "BWM_GEOMETRY path={path} meshes={} objects={} vertices={vertices} indices={indices} crc={:08x} elapsed_ms={:.3}",
@@ -224,25 +302,41 @@ pub fn run(command: &str, base: &Path, args: &[String]) -> Result<()> {
             }
         }
         "inspect-world-queries" => {
-            let path = args.first().ok_or("inspect-world-queries requires a WORLD resource")?;
+            let path = args
+                .first()
+                .ok_or("inspect-world-queries requires a WORLD resource")?;
             let unshared = args.get(1).is_some_and(|value| value == "unshared");
-            env::set_var("DH2_DEBUG_UNSHARED_WORLD_QUERIES", if unshared { "1" } else { "0" });
+            env::set_var(
+                "DH2_DEBUG_UNSHARED_WORLD_QUERIES",
+                if unshared { "1" } else { "0" },
+            );
             let catalog = dishonored2_rust::archive::Catalog::open(base)?;
             let world = dishonored2_rust::world_mesh::load(&catalog, path, || false)?;
-            let before = dishonored2_rust::platform::allocation_tags::report().into_iter()
-                .find(|(name, _)| *name == "WORLD spatial queries").map_or(0, |(_, bytes)| bytes);
+            let before = dishonored2_rust::platform::allocation_tags::report()
+                .into_iter()
+                .find(|(name, _)| *name == "WORLD spatial queries")
+                .map_or(0, |(_, bytes)| bytes);
             let mut owners = Vec::new();
             let start = std::time::Instant::now();
             for round in 0..200 {
                 let query = world.spatial_query();
-                if round < 3 { owners.push(query); }
-                else { std::hint::black_box(query); }
+                if round < 3 {
+                    owners.push(query);
+                } else {
+                    std::hint::black_box(query);
+                }
             }
             let acquisition = start.elapsed();
-            let unique = owners.iter().map(|query| std::sync::Arc::as_ptr(query) as usize)
-                .collect::<hashbrown::HashSet<_>>().len();
-            let acquired_bytes = dishonored2_rust::platform::allocation_tags::report().into_iter()
-                .find(|(name, _)| *name == "WORLD spatial queries").map_or(0, |(_, bytes)| bytes) - before;
+            let unique = owners
+                .iter()
+                .map(|query| std::sync::Arc::as_ptr(query) as usize)
+                .collect::<hashbrown::HashSet<_>>()
+                .len();
+            let acquired_bytes = dishonored2_rust::platform::allocation_tags::report()
+                .into_iter()
+                .find(|(name, _)| *name == "WORLD spatial queries")
+                .map_or(0, |(_, bytes)| bytes)
+                - before;
             // Real WORLD bounds exercise the unchanged original query path.
             // This reports outputs/costs; it supplies no invented expected values.
             let mut hash = blake3::Hasher::new();
@@ -250,7 +344,8 @@ pub fn run(command: &str, base: &Path, args: &[String]) -> Result<()> {
             let mut hits = 0;
             let mut queries = 0;
             for record in world.visibility.iter().take(200) {
-                let volume = dishonored2_rust::rendering::bounds::OrientedBox::from_aabb(record.bounds);
+                let volume =
+                    dishonored2_rust::rendering::bounds::OrientedBox::from_aabb(record.bounds);
                 let mask = owners[0].query_box(record.bounds, &volume);
                 hits += mask.iter().filter(|&&value| value != 0).count();
                 queries += 1;
@@ -262,9 +357,13 @@ pub fn run(command: &str, base: &Path, args: &[String]) -> Result<()> {
         "inspect-decal-materials" => {
             use dishonored2_rust::{
                 assets::decal::DecalResources,
+                material,
+                render_program::{
+                    RenderParameterKind, SerializedParameter, SerializedParameterBlock,
+                    SerializedParameterValue,
+                },
                 rendering::decals::material::DecalProgram,
-                render_program::{RenderParameterKind, SerializedParameter, SerializedParameterBlock, SerializedParameterValue},
-                shader_cache::{ProgramLibrary, ShaderCacheBackend}, material,
+                shader_cache::{ProgramLibrary, ShaderCacheBackend},
             };
             let catalog = dishonored2_rust::archive::Catalog::open(base)?;
             let mut library = ProgramLibrary::open(base, ShaderCacheBackend::Pc, &catalog)?;
@@ -273,35 +372,71 @@ pub fn run(command: &str, base: &Path, args: &[String]) -> Result<()> {
             let mut failures = 0;
             let mut count = 0;
             for path in catalog.paths_containing("generated/decls/decal/") {
-                let Some(name) = path.strip_prefix("generated/decls/decal/").and_then(|p| p.strip_suffix(".decl")) else { continue; };
+                let Some(name) = path
+                    .strip_prefix("generated/decls/decal/")
+                    .and_then(|p| p.strip_suffix(".decl"))
+                else {
+                    continue;
+                };
                 count += 1;
                 match declarations.resolve(&catalog, name) {
-                    Ok(Some(references)) => names.extend([
-                        &references.opaque, &references.opaque_instanced,
-                        &references.alpha, &references.alpha_instanced,
-                    ].into_iter().flatten().cloned()),
-                    Ok(None) => { println!("decal_missing={name}"); failures += 1; }
-                    Err(error) => { println!("decal_error={name}: {error}"); failures += 1; }
+                    Ok(Some(references)) => names.extend(
+                        [
+                            &references.opaque,
+                            &references.opaque_instanced,
+                            &references.alpha,
+                            &references.alpha_instanced,
+                        ]
+                        .into_iter()
+                        .flatten()
+                        .cloned(),
+                    ),
+                    Ok(None) => {
+                        println!("decal_missing={name}");
+                        failures += 1;
+                    }
+                    Err(error) => {
+                        println!("decal_error={name}: {error}");
+                        failures += 1;
+                    }
                 }
             }
             let mut kinds = [0usize; 4];
             let mut fx = 0;
             for name in &names {
                 let result = (|| -> std::result::Result<DecalProgram, String> {
-                    let bytes = catalog.read(&format!("generated/decls/material/{name}.decl"))
-                        .map_err(|error| error.to_string())?.ok_or("decal material absent")?;
-                    let main = material::authored_program_override(&bytes, "mainProgram").ok_or("decal MAIN absent")?;
+                    let bytes = catalog
+                        .read(&format!("generated/decls/material/{name}.decl"))
+                        .map_err(|error| error.to_string())?
+                        .ok_or("decal material absent")?;
+                    let main = material::authored_program_override(&bytes, "mainProgram")
+                        .ok_or("decal MAIN absent")?;
                     let parameters = material::material_option_parameters(&bytes, |key| {
-                        library.parameter_kinds.get(key.as_bytes()) == Some(&RenderParameterKind::Option)
+                        library.parameter_kinds.get(key.as_bytes())
+                            == Some(&RenderParameterKind::Option)
                     })?;
-                    let options = SerializedParameterBlock { flags: 0, parameters: parameters.into_iter()
-                        .map(|(name, value)| SerializedParameter { name: name.into_bytes(), kind: RenderParameterKind::Option,
-                            value: SerializedParameterValue::Words([value as u32, 0, 0, 0]) }).collect() };
+                    let options = SerializedParameterBlock {
+                        flags: 0,
+                        parameters: parameters
+                            .into_iter()
+                            .map(|(name, value)| SerializedParameter {
+                                name: name.into_bytes(),
+                                kind: RenderParameterKind::Option,
+                                value: SerializedParameterValue::Words([value as u32, 0, 0, 0]),
+                            })
+                            .collect(),
+                    };
                     DecalProgram::load(&catalog, &mut library, &bytes, &main, &options)
                 })();
                 match result {
-                    Ok(program) => { kinds[program.kind as usize] += 1; fx += usize::from(program.use_fx); }
-                    Err(error) => { println!("decal_material_error={name}: {error}"); failures += 1; }
+                    Ok(program) => {
+                        kinds[program.kind as usize] += 1;
+                        fx += usize::from(program.use_fx);
+                    }
+                    Err(error) => {
+                        println!("decal_material_error={name}: {error}");
+                        failures += 1;
+                    }
                 }
             }
             println!("declarations={count} distinct_materials={} projection_kinds={kinds:?} fx_materials={fx} errors={failures}", names.len());
@@ -345,7 +480,11 @@ pub fn run(command: &str, base: &Path, args: &[String]) -> Result<()> {
                     .collect(),
             };
             let inputs = dishonored2_rust::rendering::decals::material::DecalProgram::load(
-                &catalog, &mut library, &bytes, &main, &options,
+                &catalog,
+                &mut library,
+                &bytes,
+                &main,
+                &options,
             )?;
             println!("projection_inputs={inputs:?}");
             let state = library
@@ -372,7 +511,10 @@ pub fn run(command: &str, base: &Path, args: &[String]) -> Result<()> {
                     .map(|n| value || n != 0)
             })?;
             for (name, value) in [
-                ("useMultiInstancing", args.get(2).is_none_or(|bank| bank != "model")),
+                (
+                    "useMultiInstancing",
+                    args.get(2).is_none_or(|bank| bank != "model"),
+                ),
                 ("isAlpha", alpha),
                 ("noScreenShadows", no_screen),
             ] {
@@ -489,20 +631,33 @@ pub fn run(command: &str, base: &Path, args: &[String]) -> Result<()> {
             };
             let catalog = dishonored2_rust::archive::Catalog::open(base)?;
             let named = command == "inspect-fx-definitions";
-            if named && args.first().is_some_and(|argument| argument == "--decal-leases") {
+            if named
+                && args
+                    .first()
+                    .is_some_and(|argument| argument == "--decal-leases")
+            {
                 let mut programs = dishonored2_rust::shader_cache::ProgramLibrary::open(
-                    base, dishonored2_rust::shader_cache::ShaderCacheBackend::Pc, &catalog,
+                    base,
+                    dishonored2_rust::shader_cache::ShaderCacheBackend::Pc,
+                    &catalog,
                 )?;
                 return observe_decal_leases(&catalog, &mut programs, &args[1..]);
             }
             let (graphs, actors) = if named {
-                if args.is_empty() { return Err("inspect-fx-definitions requires installed FX names".into()); }
+                if args.is_empty() {
+                    return Err("inspect-fx-definitions requires installed FX names".into());
+                }
                 (Vec::new(), Vec::new())
             } else {
-                let path = args.first().ok_or("inspect-fx-resources requires an entities resource path")?;
+                let path = args
+                    .first()
+                    .ok_or("inspect-fx-resources requires an entities resource path")?;
                 let bytes = catalog.read(path)?.ok_or("entities resource absent")?;
                 let document = entities::parse(&entities::declaration_text(&bytes))?;
-                (effects::load(&document)?, effects::actors::load(&document, &catalog))
+                (
+                    effects::load(&document)?,
+                    effects::actors::load(&document, &catalog),
+                )
             };
             let mut programs = dishonored2_rust::shader_cache::ProgramLibrary::open(
                 base,
@@ -513,9 +668,20 @@ pub fn run(command: &str, base: &Path, args: &[String]) -> Result<()> {
             resources.debug_set_sharing(args.get(1).is_none_or(|mode| mode != "unshared"));
             let started = std::time::Instant::now();
             let sources = if named {
-                WorldFxSources::load_named_shared(args.to_vec(), &catalog, &mut programs, &mut resources)
+                WorldFxSources::load_named_shared(
+                    args.to_vec(),
+                    &catalog,
+                    &mut programs,
+                    &mut resources,
+                )
             } else {
-                WorldFxSources::load_shared(&graphs, &actors, &catalog, &mut programs, &mut resources)
+                WorldFxSources::load_shared(
+                    &graphs,
+                    &actors,
+                    &catalog,
+                    &mut programs,
+                    &mut resources,
+                )
             };
             let acquisition_elapsed = started.elapsed();
             if named {
@@ -523,22 +689,48 @@ pub fn run(command: &str, base: &Path, args: &[String]) -> Result<()> {
                 definitions.sort_by_key(|(name, _)| *name);
                 for (name, definition) in definitions {
                     match definition {
-                        Ok(definition) => println!("fx_definition name={name} groups={} particles={} sounds={} decals={}",
-                            definition.groups.len(), definition.groups.iter().map(|group| group.particles.len()).sum::<usize>(),
-                            definition.groups.iter().map(|group| group.sounds.len()).sum::<usize>(),
-                            definition.groups.iter().map(|group| group.decals.len()).sum::<usize>()),
+                        Ok(definition) => println!(
+                            "fx_definition name={name} groups={} particles={} sounds={} decals={}",
+                            definition.groups.len(),
+                            definition
+                                .groups
+                                .iter()
+                                .map(|group| group.particles.len())
+                                .sum::<usize>(),
+                            definition
+                                .groups
+                                .iter()
+                                .map(|group| group.sounds.len())
+                                .sum::<usize>(),
+                            definition
+                                .groups
+                                .iter()
+                                .map(|group| group.decals.len())
+                                .sum::<usize>()
+                        ),
                         Err(error) => println!("fx_definition name={name} unavailable={error}"),
                     }
                 }
             }
-            let mut decal_effects = sources.effects.iter().filter_map(|(name, effect)|
-                effect.as_ref().ok().filter(|effect| effect.groups.iter().any(|group| !group.decals.is_empty()))
-                    .map(|effect| (name, effect))).collect::<Vec<_>>();
+            let mut decal_effects = sources
+                .effects
+                .iter()
+                .filter_map(|(name, effect)| {
+                    effect
+                        .as_ref()
+                        .ok()
+                        .filter(|effect| effect.groups.iter().any(|group| !group.decals.is_empty()))
+                        .map(|effect| (name, effect))
+                })
+                .collect::<Vec<_>>();
             decal_effects.sort_by_key(|(name, _)| *name);
             for (name, effect) in decal_effects {
                 for decal in effect.groups.iter().flat_map(|group| &group.decals) {
                     match decal {
-                        Ok(decal) => println!("decal effect={name} descriptor={:?} references={:?}", decal.asset.name, decal.asset.declarations),
+                        Ok(decal) => println!(
+                            "decal effect={name} descriptor={:?} references={:?}",
+                            decal.asset.name, decal.asset.declarations
+                        ),
                         Err(error) => println!("decal effect={name} unavailable={error}"),
                     }
                 }
@@ -560,7 +752,14 @@ pub fn run(command: &str, base: &Path, args: &[String]) -> Result<()> {
             let graph_errors = instances.loading_end();
             let mut digest = blake3::Hasher::new();
             for event in instances.events.pending() {
-                    let dishonored2_rust::gameplay::effects::instances::GraphEvent::Action { graph: instance, node, port } = event else { continue };
+                let dishonored2_rust::gameplay::effects::instances::GraphEvent::Action {
+                    graph: instance,
+                    node,
+                    port,
+                } = event
+                else {
+                    continue;
+                };
                 digest.update(instances.owner(*instance).as_bytes());
                 digest.update(&node.to_le_bytes());
                 digest.update(&port.to_le_bytes());

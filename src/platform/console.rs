@@ -23,22 +23,33 @@ static SHARED: OnceLock<Shared> = OnceLock::new();
 /// Without a game folder only the registered cvar defaults exist.
 pub fn shared() -> &'static Shared {
     SHARED.get_or_init(|| {
-        let user = super::game_settings::configuration_path().ok().and_then(|p| std::fs::read_to_string(p).ok());
+        let user = super::game_settings::configuration_path()
+            .ok()
+            .and_then(|p| std::fs::read_to_string(p).ok());
         let console = crate::assets::installation::game_base()
             .ok()
             .and_then(|base| Console::load(&base, user.as_deref()).ok())
-            .unwrap_or_else(|| Console { bindings: Bindings::default(), cvars: CVars::new(), default_versions: (None, None) });
+            .unwrap_or_else(|| Console {
+                bindings: Bindings::default(),
+                cvars: CVars::new(),
+                default_versions: (None, None),
+            });
         let mut console = console;
         // debug_: DH2_DEBUG_CVARS="name=value,..." for windowless diagnostics.
         if let Ok(list) = std::env::var("DH2_DEBUG_CVARS") {
             for (name, value) in list.split(',').filter_map(|pair| pair.split_once('=')) {
                 match console.cvars.find(name.trim()) {
-                    Some(index) => { console.cvars.set(index, Some(value.trim()), true); }
+                    Some(index) => {
+                        console.cvars.set(index, Some(value.trim()), true);
+                    }
                     None => eprintln!("DH2_DEBUG_CVARS: unknown cvar {name}"),
                 }
             }
         }
-        Shared { console: RwLock::new(console), generation: AtomicU64::new(0) }
+        Shared {
+            console: RwLock::new(console),
+            generation: AtomicU64::new(0),
+        }
     })
 }
 
@@ -51,9 +62,9 @@ impl Shared {
     /// or a binding changed.
     pub fn write<R>(&self, f: impl FnOnce(&mut Console) -> R) -> R {
         let mut guard = self.console.write().unwrap_or_else(|e| e.into_inner());
-        let (changes, bindings) = (guard.cvars.changes, guard.bindings.sets.clone());
+        let (changes, bindings) = (guard.cvars.changes, guard.bindings.fingerprint());
         let r = f(&mut guard);
-        if guard.cvars.changes != changes || guard.bindings.sets != bindings {
+        if guard.cvars.changes != changes || guard.bindings.fingerprint() != bindings {
             self.generation.fetch_add(1, Ordering::Release);
         }
         r
@@ -92,8 +103,13 @@ impl Console {
         let cvars = &mut self.cvars;
         self.bindings.execute_with(text, &mut exec, &mut |args| {
             #[cfg(feature = "game")]
-            if args.first().is_some_and(|name| name.eq_ignore_ascii_case("map")) {
-                if let Some(name) = args.get(1) { crate::app::request_level(name.clone()); }
+            if args
+                .first()
+                .is_some_and(|name| name.eq_ignore_ascii_case("map"))
+            {
+                if let Some(name) = args.get(1) {
+                    crate::app::request_level(name.clone());
+                }
                 return;
             }
             cvars.command(args);
@@ -105,8 +121,13 @@ impl Console {
     /// 10 and its `bindingVersion` is at least default.cfg's (chunk_000012
     /// ~2430); a config that fails the check is ignored entirely.
     pub fn load(base: &Path, user_config: Option<&str>) -> Result<Console, String> {
-        let default = std::fs::read_to_string(base.join("default.cfg")).map_err(|_| "default.cfg not found")?;
-        let mut console = Console { bindings: Bindings::default(), cvars: CVars::new(), default_versions: versions(&default) };
+        let default = std::fs::read_to_string(base.join("default.cfg"))
+            .map_err(|_| "default.cfg not found")?;
+        let mut console = Console {
+            bindings: Bindings::default(),
+            cvars: CVars::new(),
+            default_versions: versions(&default),
+        };
         console.execute(base, &default)?;
         if let Some(user) = user_config {
             // The default bindingVersion field keeps its initial value when
@@ -129,12 +150,18 @@ impl Console {
             out.push_str(&format!("\narkSwitchToBindingSet \"{set_name}\"\n"));
             for (key, entry) in set.iter().enumerate().take(0x100) {
                 // The first key-name row for the code; unnamed keys are skipped.
-                let Some((_, key_name, _)) = KEY_NAMES.iter().find(|k| k.0 as usize == key) else { continue };
+                let Some((_, key_name, _)) = KEY_NAMES.iter().find(|k| k.0 as usize == key) else {
+                    continue;
+                };
                 // Empty entries are not written after arkUnbindAll.
                 if entry.action == 0 && entry.command.is_empty() {
                     continue;
                 }
-                let command = if entry.secondary { "arkBindSecondary" } else { "arkBind" };
+                let command = if entry.secondary {
+                    "arkBindSecondary"
+                } else {
+                    "arkBind"
+                };
                 if *key_name == "\\" {
                     out.push_str(&format!("{command} \"\\\\\" "));
                 } else {
@@ -142,7 +169,10 @@ impl Console {
                 }
                 if entry.action != 0 {
                     // An id missing from the action table prints a null name.
-                    let name = ACTIONS.iter().find(|a| a.0 == entry.action).map_or("(null)", |a| a.1);
+                    let name = ACTIONS
+                        .iter()
+                        .find(|a| a.0 == entry.action)
+                        .map_or("(null)", |a| a.1);
                     out.push_str(&format!("\"{name}\"\n"));
                 } else {
                     out.push_str(&format!("\"{}\"\n", entry.command));
@@ -166,7 +196,9 @@ impl Console {
         let mut out = String::new();
         out.push_str(&format!("configVersion {CONFIG_VERSION}\n"));
         out.push_str(&format!("bindingVersion {binding_version}\n"));
-        out.push_str(&format!("// Restoring last configured key bindings stored in file \"{CONFIG_FILE}\"\n"));
+        out.push_str(&format!(
+            "// Restoring last configured key bindings stored in file \"{CONFIG_FILE}\"\n"
+        ));
         out.push_str(&format!(
             "// All previous bindings will be unbound! Please increment the version number in default.cfg to apply any new bindings (current version is {binding_version})\n"
         ));
@@ -184,4 +216,3 @@ impl Console {
         std::fs::write(path, text).map_err(|e| format!("Couldn't write {}: {e}", path.display()))
     }
 }
-

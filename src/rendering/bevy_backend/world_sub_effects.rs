@@ -24,7 +24,11 @@ pub(super) struct Chains<'a> {
     pub(super) fades: &'a mut super::world_screen_fades::Systems,
     pub(super) skin_decals: &'a mut super::world_skin_decals::Systems,
     pub(super) rumble: &'a mut super::world_rumble::Systems,
-    pub(super) environments: &'a mut crate::rendering::environment_effect_runtime::EnvironmentEffectRuntime<Arc<crate::rendering::environment_resources::PreparedEnvironment>, u64>,
+    pub(super) environments:
+        &'a mut crate::rendering::environment_effect_runtime::EnvironmentEffectRuntime<
+            Arc<crate::rendering::environment_resources::PreparedEnvironment>,
+            u64,
+        >,
     pub(super) sound_systems: &'a mut SoundSystems,
     pub(super) sounds: &'a WorldSounds,
 }
@@ -185,9 +189,11 @@ impl SubEffect {
         context.lights.stop(self.light_head, now, true)?;
         context.distortion.stop(self.distortion_head, now, true)?;
         context.rumble.stop(self.rumble_head, now, true)?;
-        context.environments.stop_chain(self.environment_head, now, true)?;
-        context.fovs.stop(self.fov_head,now,true)?;
-        context.quads.stop(self.quad_head,now,true)?;
+        context
+            .environments
+            .stop_chain(self.environment_head, now, true)?;
+        context.fovs.stop(self.fov_head, now, true)?;
+        context.quads.stop(self.quad_head, now, true)?;
         context.shakes.stop(self.shake_head, now, true)?;
         context.fades.stop(self.fade_head, now, true)?;
         context.decals.stop(self.decal_head, now);

@@ -9,12 +9,8 @@ use std::path::Path;
 type Result<T> = std::result::Result<T, Box<dyn Error>>;
 
 fn le_u32(bytes: &[u8], at: usize) -> Result<u32> {
-    Ok(u32::from_le_bytes(
-        bytes
-            .get(at..at + 4)
-            .ok_or("short mip header")?
-            .try_into()?,
-    ))
+    let bytes = bytes.get(at..at + 4).ok_or("short mip header")?;
+    Ok(u32::from_le_bytes([bytes[0], bytes[1], bytes[2], bytes[3]]))
 }
 
 fn decode(bytes: &[u8], width: usize, height: usize, bc7: bool) -> Result<Vec<u8>> {

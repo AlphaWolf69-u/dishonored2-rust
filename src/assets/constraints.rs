@@ -1,7 +1,10 @@
 //!712640 declaration defaults;714560/712da0 supply the actual owner frame.
-use crate::assets::entities::{machinery::{ConstraintSettings,read_constraint_fields},Value};
+use crate::assets::entities::{
+    machinery::{read_constraint_fields, ConstraintSettings},
+    Value,
+};
 
-#[derive(Clone,Debug)]
+#[derive(Clone, Debug)]
 pub(crate) struct Definition {
     settings: ConstraintSettings,
     pub disable_collision: bool,
@@ -9,35 +12,56 @@ pub(crate) struct Definition {
     breakable: bool,
 }
 impl Definition {
-    pub(crate) fn settings(&self) -> &ConstraintSettings { &self.settings }
-    pub(crate) fn read(fields:&[(String,Value)])->Result<Self,String>{
+    pub(crate) fn settings(&self) -> &ConstraintSettings {
+        &self.settings
+    }
+    pub(crate) fn read(fields: &[(String, Value)]) -> Result<Self, String> {
         use crate::assets::entities::components::atom;
         let flag = |key: &str, default| match atom(fields, key) {
-            None => Ok(default), Some("true"|"1") => Ok(true), Some("false"|"0") => Ok(false),
+            None => Ok(default),
+            Some("true" | "1") => Ok(true),
+            Some("false" | "0") => Ok(false),
             Some(value) => Err(format!("Constraint invalid {key}={value}")),
         };
         let disable_collision = flag("m_disableCollision", true)?;
         //These neutral values are declaration-local, not a body/actor pose.
         //at_frame MUST supply the actual published source owner before birth.
-        let settings=read_constraint_fields(fields,"constraint declaration",[0.;3],
-            [[1.,0.,0.],[0.,1.,0.],[0.,0.,1.]])?;
-        Ok(Self{settings,disable_collision,
+        let settings = read_constraint_fields(
+            fields,
+            "constraint declaration",
+            [0.; 3],
+            [[1., 0., 0.], [0., 1., 0.], [0., 0., 1.]],
+        )?;
+        Ok(Self {
+            settings,
+            disable_collision,
             linear_stabilized: flag("m_linearStabilized", true)?,
-            breakable: flag("m_breakable", false)?})
+            breakable: flag("m_breakable", false)?,
+        })
     }
-    pub(crate) fn at_frame(&self,name:&str,frame:crate::gameplay::reference_frame::ReferenceFrame)->ConstraintSettings{
-        let mut settings=self.settings.clone();
-        settings.constraint_id=name.to_owned();
-        settings.pivot=frame.position;
-        settings.basis=frame.basis;
-        settings.axis=frame.basis[settings.angular_axis];
+    pub(crate) fn at_frame(
+        &self,
+        name: &str,
+        frame: crate::gameplay::reference_frame::ReferenceFrame,
+    ) -> ConstraintSettings {
+        let mut settings = self.settings.clone();
+        settings.constraint_id = name.to_owned();
+        settings.pivot = frame.position;
+        settings.basis = frame.basis;
+        settings.axis = frame.basis[settings.angular_axis];
         settings
     }
-    pub(crate) fn endpoints(&self)->[Option<&str>;2]{
-        [self.settings.entity_a.as_deref(),self.settings.entity_b.as_deref()]
+    pub(crate) fn endpoints(&self) -> [Option<&str>; 2] {
+        [
+            self.settings.entity_a.as_deref(),
+            self.settings.entity_b.as_deref(),
+        ]
     }
-    pub(crate) fn joints(&self)->[Option<&str>;2]{
-        [self.settings.joint_a.as_deref(),self.settings.joint_b.as_deref()]
+    pub(crate) fn joints(&self) -> [Option<&str>; 2] {
+        [
+            self.settings.joint_a.as_deref(),
+            self.settings.joint_b.as_deref(),
+        ]
     }
     /// Admission boundary of the existing factored atom rows, not a fallback
     /// conversion of a different declaration type into a hinge.
@@ -45,7 +69,8 @@ impl Definition {
         self.settings.motor.is_none() && self.rigid_rows_supported()
     }
     pub(crate) fn rigid_rows_supported(&self) -> bool {
-        self.linear_stabilized && !self.breakable
+        self.linear_stabilized
+            && !self.breakable
             && self.settings.linear_constraint == "LINEAR_CONSTRAINT_FIXED"
             && match self.settings.angular_constraint.as_str() {
                 "ANGULAR_CONSTRAINT_CONE" => self.settings.motor.is_none(),
@@ -71,20 +96,38 @@ pub(crate) fn bindings(
     excluded: &hashbrown::HashSet<String>,
 ) -> Result<Vec<Binding>, String> {
     use crate::assets::entities::{components, event_graph::atom, player};
-    let declarations = document.definitions.iter().filter(|entry| entry.kind == "component")
-        .map(|entry| (entry.id.as_str(), entry)).collect();
+    let declarations = document
+        .definitions
+        .iter()
+        .filter(|entry| entry.kind == "component")
+        .map(|entry| (entry.id.as_str(), entry))
+        .collect();
     let mut cache = hashbrown::HashMap::new();
     let mut typed = hashbrown::HashMap::<String, std::sync::Arc<Definition>>::new();
-    let mut read = |path: &str| crate::assets::declaration_texts::read_common_or_catalog(catalog, path);
+    let mut read =
+        |path: &str| crate::assets::declaration_texts::read_common_or_catalog(catalog, path);
     let mut result = Vec::new();
-    for entity in document.definitions.iter().filter(|entry| entry.kind == "entity") {
-        if excluded.contains(&entity.id) { continue; }
+    for entity in document
+        .definitions
+        .iter()
+        .filter(|entry| entry.kind == "entity")
+    {
+        if excluded.contains(&entity.id) {
+            continue;
+        }
         let mut list = components::ComponentList::default();
         if components::ComponentList::expands(&entity.fields)? {
             let parent = match crate::assets::entities::field(&entity.fields, "inherit") {
                 None => None,
-                Some(Value::Atom(value)) => Some(value.trim_matches('"')).filter(|name| !name.is_empty()),
-                Some(value) => return Err(format!("constraint entity {} invalid parent {value:?}", entity.id)),
+                Some(Value::Atom(value)) => {
+                    Some(value.trim_matches('"')).filter(|name| !name.is_empty())
+                }
+                Some(value) => {
+                    return Err(format!(
+                        "constraint entity {} invalid parent {value:?}",
+                        entity.id
+                    ))
+                }
             };
             if let Some(parent) = parent {
                 for layer in player::entity_chain(parent, &mut read)? {
@@ -94,8 +137,16 @@ pub(crate) fn bindings(
         }
         list.apply(&entity.fields, false, &entity.id)?;
         for (slot, entry) in list.into_components(&entity.id)? {
-            let Some(fields) = components::entry_fields(&entry, "cpntconstraint",
-                &declarations, &mut cache, &mut read)? else { continue; };
+            let Some(fields) = components::entry_fields(
+                &entry,
+                "cpntconstraint",
+                &declarations,
+                &mut cache,
+                &mut read,
+            )?
+            else {
+                continue;
+            };
             let key = if let Some(name) = atom(&entry, "mapComponentDecl") {
                 format!("map:{name}")
             } else if crate::assets::entities::field(&entry, "inlineDecl").is_none() {
@@ -106,8 +157,10 @@ pub(crate) fn bindings(
             let definition = if let Some(definition) = typed.get(&key) {
                 definition.clone()
             } else {
-                let definition = std::sync::Arc::new(Definition::read(&fields)
-                    .map_err(|error| format!("{} component {slot}: {error}", entity.id))?);
+                let definition = std::sync::Arc::new(
+                    Definition::read(&fields)
+                        .map_err(|error| format!("{} component {slot}: {error}", entity.id))?,
+                );
                 typed.insert(key, definition.clone());
                 definition
             };

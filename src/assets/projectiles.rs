@@ -1,15 +1,13 @@
 //! Immutable arkProjectile projections. Constructors 784db0/623800 and
 //! inherited component admission 87a4b0. Geometry, materials and damage retain
 //! their canonical owners; this level table keeps only weak entity leases.
-use hashbrown::{HashMap};
 use crate::{
     archive::Catalog,
     entities::{self, Value},
     gameplay::damage::{atom, number},
 };
-use std::{
-    sync::{Arc, Weak},
-};
+use hashbrown::HashMap;
+use std::sync::{Arc, Weak};
 
 #[derive(Debug)]
 pub struct Declaration {

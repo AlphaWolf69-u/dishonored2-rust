@@ -77,7 +77,10 @@ impl WaterHdrFrame<'_> {
 
 impl WaterHdr {
     pub(super) fn capture_planes(&self) -> [(&'static str, &Texture); 2] {
-        [("ocean_refraction_source", &self.source), ("ocean_colour", &self.colour)]
+        [
+            ("ocean_refraction_source", &self.source),
+            ("ocean_colour", &self.colour),
+        ]
     }
     pub fn new(
         device: &RenderDevice,
@@ -275,9 +278,16 @@ impl WaterHdr {
             self.next_binding = (index + 1) % self.encode_bindings.len();
             index
         };
-        for (index, view) in [&self.colour_view, &self.source_view].into_iter().enumerate() {
-            if self.decode_bindings[index].as_ref().is_none_or(|v| v.0 != adaptation.id()) {
-                self.decode_bindings[index] = Some((adaptation.id(), self.binding(device, view, adaptation)));
+        for (index, view) in [&self.colour_view, &self.source_view]
+            .into_iter()
+            .enumerate()
+        {
+            if self.decode_bindings[index]
+                .as_ref()
+                .is_none_or(|v| v.0 != adaptation.id())
+            {
+                self.decode_bindings[index] =
+                    Some((adaptation.id(), self.binding(device, view, adaptation)));
             }
         }
         let attachment = |view| {
@@ -354,4 +364,3 @@ impl WaterHdr {
         pass.draw(0..3, 0..1);
     }
 }
-

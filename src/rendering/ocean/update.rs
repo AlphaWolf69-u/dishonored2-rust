@@ -110,4 +110,3 @@ impl OceanUpdateState {
         self.refresh_surfaces = false;
     }
 }
-

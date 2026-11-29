@@ -33,7 +33,10 @@ impl ParameterSource for ParameterReader<'_> {
     }
 }
 impl ParameterReader<'_> {
-    fn declaration(&self, name: &str) -> Result<std::sync::Arc<super::render_parameter::Parameter>, String> {
+    fn declaration(
+        &self,
+        name: &str,
+    ) -> Result<std::sync::Arc<super::render_parameter::Parameter>, String> {
         super::render_parameter::acquire(self.catalog, name)
     }
     pub fn vector(&self, name: &str) -> Result<[f32; 4], String> {
@@ -146,4 +149,3 @@ fn image_initializer(declaration: &str) -> Result<String, String> {
         _ => Err(format!("unresolved texture initializer {declaration}")),
     }
 }
-

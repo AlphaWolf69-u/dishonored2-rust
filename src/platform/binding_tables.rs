@@ -38,7 +38,11 @@ pub const ACTIONS: &[(i32, &str, &str)] = &[
     (31, "WEAP_7", "<GBA_WEAP_7>"),
     (32, "WEAP_8", "<GBA_WEAP_8>"),
     (33, "WEAP_9", "<GBA_WEAP_9>"),
-    (35, "QUICK_USE_HEALTH_POTION", "<GBA_QUICK_USE_HEALTH_POTION>"),
+    (
+        35,
+        "QUICK_USE_HEALTH_POTION",
+        "<GBA_QUICK_USE_HEALTH_POTION>",
+    ),
     (36, "QUICK_USE_MANA_POTION", "<GBA_QUICK_USE_MANA_POTION>"),
     (37, "QUICK_0", "<GBA_QUICK_0>"),
     (38, "QUICK_1", "<GBA_QUICK_1>"),
@@ -441,8 +445,4 @@ pub const KEY_NAMES: &[(u32, &str, &str)] = &[
 ];
 
 /// `{id, name}` at 0x141ac1200 (`FUN_14003b460`).
-pub const BINDING_SETS: &[(i32, &str)] = &[
-    (0, "EMPTY"),
-    (1, "INTERLUDES"),
-    (2, "IN_GAME"),
-];
+pub const BINDING_SETS: &[(i32, &str)] = &[(0, "EMPTY"), (1, "INTERLUDES"), (2, "IN_GAME")];

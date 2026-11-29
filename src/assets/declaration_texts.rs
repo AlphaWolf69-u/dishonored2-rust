@@ -1,7 +1,7 @@
 //! Shared declaration-text acquisition for physics, contact FX and sound.
 //! Session init/common and map-only snapshots retain distinct lifetimes.
-use hashbrown::{HashMap};
 use crate::assets::archive::Catalog;
+use hashbrown::HashMap;
 use std::{borrow::Cow, sync::Arc};
 
 // Archive source buffers reserve an extra byte for oversized-stream detection.
@@ -34,7 +34,12 @@ pub(crate) struct SharedTexts {
     common: Option<Arc<TextMap>>,
 }
 #[derive(Clone, Copy)]
-pub(crate) enum PhysicsUse { World, Model, Machinery, Runtime }
+pub(crate) enum PhysicsUse {
+    World,
+    Model,
+    Machinery,
+    Runtime,
+}
 
 #[derive(Default)]
 struct PhysicsStats {
@@ -62,27 +67,54 @@ impl PhysicsSeed {
     pub(crate) fn new(catalog: &Catalog, language: &str) -> Self {
         let enabled = !catalog.has_overlays();
         let common = if enabled {
-            catalog.common_declaration_texts.lock().unwrap_or_else(|e| e.into_inner()).as_ref()
+            catalog
+                .common_declaration_texts
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .as_ref()
                 .filter(|entry| entry.language == language)
                 .and_then(|entry| entry.common.clone())
-        } else { None };
-        Self { enabled, common, ..Default::default() }
+        } else {
+            None
+        };
+        Self {
+            enabled,
+            common,
+            ..Default::default()
+        }
     }
 
-    pub(crate) fn read(&mut self, catalog: &Catalog, path: &str, role: PhysicsUse) -> Result<Option<String>, String> {
+    pub(crate) fn read(
+        &mut self,
+        catalog: &Catalog,
+        path: &str,
+        role: PhysicsUse,
+    ) -> Result<Option<String>, String> {
         self.read_inner(catalog, path, role)
     }
 
-    fn read_inner(&mut self, catalog: &Catalog, path: &str, role: PhysicsUse) -> Result<Option<String>, String> {
+    fn read_inner(
+        &mut self,
+        catalog: &Catalog,
+        path: &str,
+        role: PhysicsUse,
+    ) -> Result<Option<String>, String> {
         let stats = &mut self.stats[role as usize];
         stats.requests += 1;
-        let key: Cow<'_, str> = if path.bytes().all(|byte| byte != b'\\' && !byte.is_ascii_uppercase()) {
+        let key: Cow<'_, str> = if path
+            .bytes()
+            .all(|byte| byte != b'\\' && !byte.is_ascii_uppercase())
+        {
             Cow::Borrowed(path)
         } else {
             Cow::Owned(path.replace('\\', "/").to_ascii_lowercase())
         };
         if self.enabled {
-            if let Some(value) = self.common.as_deref().and_then(|texts| texts.get(key.as_ref())) {
+            if let Some(value) = self
+                .common
+                .as_deref()
+                .and_then(|texts| texts.get(key.as_ref()))
+            {
                 stats.common_hits += 1;
                 return Ok(Some(value.clone()));
             }
@@ -109,14 +141,21 @@ impl PhysicsSeed {
 
     fn take(&mut self, path: &str) -> Option<String> {
         let (key, value) = self.local.remove_entry(path)?;
-        self.cached_bytes = self.cached_bytes.saturating_sub(key.capacity() + value.capacity());
+        self.cached_bytes = self
+            .cached_bytes
+            .saturating_sub(key.capacity() + value.capacity());
         self.transfers += 1;
         Some(value)
     }
 
     fn report(&self, map: &str) {
-        if !crate::env_is!("DH2_DEBUG_LOAD_TIMING", "1") { return; }
-        for (role, stats) in ["world", "model", "machinery", "runtime"].into_iter().zip(&self.stats) {
+        if !crate::env_is!("DH2_DEBUG_LOAD_TIMING", "1") {
+            return;
+        }
+        for (role, stats) in ["world", "model", "machinery", "runtime"]
+            .into_iter()
+            .zip(&self.stats)
+        {
             eprintln!("MEMORY physics text source: map={map} role={role} enabled={} requests={} reads={} decoded_bytes={} common_hits={} local_hits={}",
                 self.enabled, stats.requests, stats.reads, stats.bytes, stats.common_hits, stats.local_hits);
         }
@@ -126,15 +165,25 @@ impl PhysicsSeed {
 }
 
 /// Later runtime consumers share session declarations when available.
-pub(crate) fn read_common_or_catalog(catalog: &Catalog, path: &str) -> Result<Option<String>, String> {
+pub(crate) fn read_common_or_catalog(
+    catalog: &Catalog,
+    path: &str,
+) -> Result<Option<String>, String> {
     if !catalog.has_overlays() {
-        let owner = catalog.common_declaration_texts.lock().unwrap_or_else(|e| e.into_inner());
-        if let Some(value) = owner.as_ref().and_then(|entry| entry.common.as_deref()).and_then(|texts| texts.get(path))
+        let owner = catalog
+            .common_declaration_texts
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
+        if let Some(value) = owner
+            .as_ref()
+            .and_then(|entry| entry.common.as_deref())
+            .and_then(|texts| texts.get(path))
         {
             return Ok(Some(value.clone()));
         }
     }
-    catalog.read(path)
+    catalog
+        .read(path)
         .map(|bytes| bytes.map(|bytes| owned_text(bytes)))
         .map_err(|error| error.to_string())
 }
@@ -192,31 +241,62 @@ impl DeclarationTexts {
         for kind in ["fx", "env", "soundevent", "physicsMaterial"] {
             // Typed event acquisition takes its registry before recording
             // a read. Hold it in that same order through this history sweep.
-            let events = (kind == "soundevent").then(|| catalog.sound_events.get()).flatten()
+            let events = (kind == "soundevent")
+                .then(|| catalog.sound_events.get())
+                .flatten()
                 .map(|registry| registry.lock().unwrap_or_else(|error| error.into_inner()));
-            let materials = (kind == "physicsMaterial").then(|| catalog.physics_material_resources.get()).flatten()
+            let materials = (kind == "physicsMaterial")
+                .then(|| catalog.physics_material_resources.get())
+                .flatten()
                 .map(|registry| registry.lock().unwrap_or_else(|error| error.into_inner()));
-            let effects = (kind == "fx").then(|| catalog.fx_resources.get()).flatten()
+            let effects = (kind == "fx")
+                .then(|| catalog.fx_resources.get())
+                .flatten()
                 .map(|registry| registry.lock().unwrap_or_else(|error| error.into_inner()));
-            let fx_history = effects.as_ref().map(|registry| crate::assets::fx::declaration::source_history(registry));
-            let environments = (kind == "env").then(|| catalog.environment_resources.get()).flatten()
+            let fx_history = effects
+                .as_ref()
+                .map(|registry| crate::assets::fx::declaration::source_history(registry));
+            let environments = (kind == "env")
+                .then(|| catalog.environment_resources.get())
+                .flatten()
                 .map(|registry| registry.lock().unwrap_or_else(|error| error.into_inner()));
-            let env_history = environments.as_ref().map(|registry| crate::rendering::environment_resources::source_history(registry));
-            let (count, capacity, _, _) = crate::loading::retain_catalog_kind(catalog.identity(), kind, |path| {
-                self.common.as_deref().is_some_and(|values| values.contains_key(path))
-                    || effects.as_ref().is_some_and(|registry| registry.owns_read_history(path))
-                    || fx_history.as_ref().is_some_and(|paths| paths.contains(path))
-                    || environments.as_ref().is_some_and(|registry| registry.owns_read_history(path))
-                    || env_history.as_ref().is_some_and(|paths| paths.contains(path))
-                    || events.as_ref().is_some_and(|registry| registry.owns_read_history(path))
-                    || materials.as_ref().is_some_and(|registry| registry.owns_read_history(path))
-            });
+            let env_history = environments
+                .as_ref()
+                .map(|registry| crate::rendering::environment_resources::source_history(registry));
+            let (count, capacity, _, _) =
+                crate::loading::retain_catalog_kind(catalog.identity(), kind, |path| {
+                    self.common
+                        .as_deref()
+                        .is_some_and(|values| values.contains_key(path))
+                        || effects
+                            .as_ref()
+                            .is_some_and(|registry| registry.owns_read_history(path))
+                        || fx_history
+                            .as_ref()
+                            .is_some_and(|paths| paths.contains(path))
+                        || environments
+                            .as_ref()
+                            .is_some_and(|registry| registry.owns_read_history(path))
+                        || env_history
+                            .as_ref()
+                            .is_some_and(|paths| paths.contains(path))
+                        || events
+                            .as_ref()
+                            .is_some_and(|registry| registry.owns_read_history(path))
+                        || materials
+                            .as_ref()
+                            .is_some_and(|registry| registry.owns_read_history(path))
+                });
             removed += count;
             bytes += capacity;
-            if trace { eprintln!("MEMORY declaration history release: kind={kind} entries={count} path_capacity_bytes={capacity}"); }
+            if trace {
+                eprintln!("MEMORY declaration history release: kind={kind} entries={count} path_capacity_bytes={capacity}");
+            }
         }
         if trace {
-            let cycles = started.zip(crate::loading::thread_cycles()).map_or(0, |(start, end)| end.saturating_sub(start));
+            let cycles = started
+                .zip(crate::loading::thread_cycles())
+                .map_or(0, |(start, end)| end.saturating_sub(start));
             eprintln!("MEMORY contact history release: entries={removed} path_capacity_bytes={bytes} cycles={cycles}");
         }
     }
@@ -247,7 +327,10 @@ fn shared_texts(
     stats: &mut TextLoads,
     seed: &mut PhysicsSeed,
 ) -> Result<Option<Arc<TextMap>>, String> {
-    let mut owner = catalog.common_declaration_texts.lock().unwrap_or_else(|e| e.into_inner());
+    let mut owner = catalog
+        .common_declaration_texts
+        .lock()
+        .unwrap_or_else(|e| e.into_inner());
     // Loose bootstrap manifests can change their membership during a session.
     if catalog.has_overlays()
         && (catalog.has_overlay_file("generated/buildgame/init.mapresources")
@@ -260,10 +343,7 @@ fn shared_texts(
         });
         return Ok(None);
     }
-    if let Some(entry) = owner
-        .as_ref()
-        .filter(|entry| entry.language == language)
-    {
+    if let Some(entry) = owner.as_ref().filter(|entry| entry.language == language) {
         return Ok(entry.common.clone());
     }
     // A different language replaces this catalog's previous session table.
@@ -370,20 +450,45 @@ pub(crate) fn acquire(
 pub(crate) fn observe_catalog_scopes(base: &std::path::Path, map: &str) -> Result<(), String> {
     let a = Catalog::open(base).map_err(|error| error.to_string())?;
     let b = Catalog::open(base).map_err(|error| error.to_string())?;
-    let level = crate::assets::level::LevelResources::resolve(&a, map).map_err(|error| error.to_string())?;
-    let map = level.entities.trim_start_matches("maps/").trim_end_matches(".entities");
+    let level = crate::assets::level::LevelResources::resolve(&a, map)
+        .map_err(|error| error.to_string())?;
+    let map = level
+        .entities
+        .trim_start_matches("maps/")
+        .trim_end_matches(".entities");
     let language = crate::assets::lang::read_text_language(base)?;
-    let load = |catalog: &Catalog| acquire(base, catalog, map, language, PhysicsSeed::new(catalog, language));
+    let load = |catalog: &Catalog| {
+        acquire(
+            base,
+            catalog,
+            map,
+            language,
+            PhysicsSeed::new(catalog, language),
+        )
+    };
     let first = load(&a)?;
     let other = load(&b)?;
     let again = load(&a)?;
-    let a_common = first.common.as_ref().ok_or("first common declaration table absent")?;
-    let b_common = other.common.as_ref().ok_or("second common declaration table absent")?;
-    if !again.common.as_ref().is_some_and(|common| Arc::ptr_eq(common, a_common))
+    let a_common = first
+        .common
+        .as_ref()
+        .ok_or("first common declaration table absent")?;
+    let b_common = other
+        .common
+        .as_ref()
+        .ok_or("second common declaration table absent")?;
+    if !again
+        .common
+        .as_ref()
+        .is_some_and(|common| Arc::ptr_eq(common, a_common))
         || Arc::ptr_eq(a_common, b_common)
         || a_common != b_common
-        || first.level != other.level || first.level != again.level {
-        return Err("interleaved catalog declaration sources did not retain their exact scope".into());
+        || first.level != other.level
+        || first.level != again.level
+    {
+        return Err(
+            "interleaved catalog declaration sources did not retain their exact scope".into(),
+        );
     }
     use crate::assets::{camera_blur, entities::contacts::ContactDatabase, wwise::event_resources};
     let a_blur = camera_blur::BlurResources::acquire(&a)?;
@@ -392,37 +497,59 @@ pub(crate) fn observe_catalog_scopes(base: &std::path::Path, map: &str) -> Resul
     let b_database = ContactDatabase::acquire(&b)?;
     if !Arc::ptr_eq(&a_blur, &camera_blur::BlurResources::acquire(&a)?)
         || !Arc::ptr_eq(&a_database, &ContactDatabase::acquire(&a)?)
-        || Arc::ptr_eq(&a_blur, &b_blur) || Arc::ptr_eq(&a_database, &b_database)
-        || a_blur != b_blur || a_database != b_database {
+        || Arc::ptr_eq(&a_blur, &b_blur)
+        || Arc::ptr_eq(&a_database, &b_database)
+        || a_blur != b_blur
+        || a_database != b_database
+    {
         return Err("camera or contact database acquisition crossed catalogs".into());
     }
     let camera_materials = camera_blur::retained_material_paths(&a);
     if camera_materials.is_empty() || camera_materials != camera_blur::retained_material_paths(&b) {
         return Err("camera material retention differs between catalogs".into());
     }
-    let (path, kind) = first.level.keys().filter_map(|path| a.kind(path).map(|kind| (path, kind)))
-        .min_by_key(|(path, _)| *path).ok_or("installed map-only contact source absent")?;
-    let recorded = |catalog: &Catalog, kind, path| crate::loading::catalog_read_recorded(catalog.identity(), kind, path);
+    let (path, kind) = first
+        .level
+        .keys()
+        .filter_map(|path| a.kind(path).map(|kind| (path, kind)))
+        .min_by_key(|(path, _)| *path)
+        .ok_or("installed map-only contact source absent")?;
+    let recorded = |catalog: &Catalog, kind, path| {
+        crate::loading::catalog_read_recorded(catalog.identity(), kind, path)
+    };
     if !recorded(&a, kind, path) || !recorded(&b, kind, path) {
         return Err("map declaration read history absent".into());
     }
-    let mut sound_paths: Vec<_> = first.level.keys()
-        .filter(|candidate| *candidate != path && a.kind(candidate) == Some("soundevent")).collect();
+    let mut sound_paths: Vec<_> = first
+        .level
+        .keys()
+        .filter(|candidate| *candidate != path && a.kind(candidate) == Some("soundevent"))
+        .collect();
     sound_paths.sort_unstable();
-    let (sound_path, event) = sound_paths.into_iter().find_map(|path| {
-        let name = path.strip_prefix("generated/decls/soundevent/")?.strip_suffix(".decl")?;
-        event_resources::acquire_with(&a, name, |path| read(&a, &first, path))
-            .ok().map(|event| (path, event))
-    }).ok_or("installed map-only sound event absent")?;
+    let (sound_path, event) = sound_paths
+        .into_iter()
+        .find_map(|path| {
+            let name = path
+                .strip_prefix("generated/decls/soundevent/")?
+                .strip_suffix(".decl")?;
+            event_resources::acquire_with(&a, name, |path| read(&a, &first, path))
+                .ok()
+                .map(|event| (path, event))
+        })
+        .ok_or("installed map-only sound event absent")?;
     drop(again);
     first.release_level_history(&a);
-    if recorded(&a, kind, path) || !recorded(&b, kind, path)
-        || !recorded(&a, "soundevent", sound_path) {
+    if recorded(&a, kind, path)
+        || !recorded(&b, kind, path)
+        || !recorded(&a, "soundevent", sound_path)
+    {
         return Err("contact history crossed catalogs or removed a live sound event".into());
     }
     drop(event);
     a.release_level_resources();
-    if recorded(&a, "soundevent", sound_path) { return Err("sound event history survived its marker".into()); }
+    if recorded(&a, "soundevent", sound_path) {
+        return Err("sound event history survived its marker".into());
+    }
     let a_common = Arc::downgrade(a_common);
     let b_common = Arc::downgrade(b_common);
     let databases = a_database.len();
@@ -431,12 +558,20 @@ pub(crate) fn observe_catalog_scopes(base: &std::path::Path, map: &str) -> Resul
     let second_blur = Arc::downgrade(&b_blur);
     let second_database = Arc::downgrade(&b_database);
     drop((first, a_blur, a_database, a));
-    if a_common.strong_count() != 0 || first_blur.strong_count() != 0 || first_database.strong_count() != 0
-        || b_common.strong_count() == 0 || second_blur.strong_count() == 0 || second_database.strong_count() == 0 {
+    if a_common.strong_count() != 0
+        || first_blur.strong_count() != 0
+        || first_database.strong_count() != 0
+        || b_common.strong_count() == 0
+        || second_blur.strong_count() == 0
+        || second_database.strong_count() == 0
+    {
         return Err("common declaration session did not retire independently".into());
     }
     drop((other, b_blur, b_database, b));
-    if b_common.strong_count() != 0 || second_blur.strong_count() != 0 || second_database.strong_count() != 0 {
+    if b_common.strong_count() != 0
+        || second_blur.strong_count() != 0
+        || second_database.strong_count() != 0
+    {
         return Err("session resources outlived their catalog".into());
     }
     eprintln!("CONTACT_CATALOG_SCOPES reused=true independent=true payloads_match=true sound_credit=true camera_materials={} database_entries={databases}", camera_materials.len());

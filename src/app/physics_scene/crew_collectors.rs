@@ -14,15 +14,33 @@ use crate::{
 impl PhysicsScene {
     ///586a00→3eb5f0 resets the real Herd pointer/vector then requests Stop
     ///through the same outer registry. It is not an update-counter pause.
-    pub(super) fn reset_crew_herd_path(&mut self,id:EntityId,checked:CheckedComponent,
-        registry:&mut ComponentRegistry,live:&mut LiveEntities,events:&mut EntityEvents)->Result<(),String>{
-        let (actual_id,actual)=self.collector_identity(checked.handle)?;
-        if checked.handle.class_id!=self.classes[37]||actual_id!=id||actual!=checked{return Err("Crew Herd reset generation differs".into())}
-        let State::Herd(formation)=&mut self.collector_mut(checked.handle)?.state else{return Err("Crew Herd formation payload differs".into())};
-        formation.settings=None;
+    pub(super) fn reset_crew_herd_path(
+        &mut self,
+        id: EntityId,
+        checked: CheckedComponent,
+        registry: &mut ComponentRegistry,
+        live: &mut LiveEntities,
+        events: &mut EntityEvents,
+    ) -> Result<(), String> {
+        let (actual_id, actual) = self.collector_identity(checked.handle)?;
+        if checked.handle.class_id != self.classes[37] || actual_id != id || actual != checked {
+            return Err("Crew Herd reset generation differs".into());
+        }
+        let State::Herd(formation) = &mut self.collector_mut(checked.handle)?.state else {
+            return Err("Crew Herd formation payload differs".into());
+        };
+        formation.settings = None;
         //Installed DAT1431af620..628 is the actual zero-vector constant.
-        formation.origin=[0.;3];
-        registry.request_stop(checked.handle,&mut super::interaction_components::Startup{world:None,scene:self,live,events})
+        formation.origin = [0.; 3];
+        registry.request_stop(
+            checked.handle,
+            &mut super::interaction_components::Startup {
+                world: None,
+                scene: self,
+                live,
+                events,
+            },
+        )
     }
     pub(super) fn is_crew_collector_class(&self, class: i32) -> bool {
         self.classes[33..38].contains(&class)

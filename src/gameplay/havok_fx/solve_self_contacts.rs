@@ -21,11 +21,19 @@ const HUGE: f32 = f32::from_bits(0x5f7f_fff0);
 const TANGENT: f32 = f32::from_bits(0x3e92_4925);
 
 fn maxps(a: f32, b: f32) -> f32 {
-    if a > b { a } else { b }
+    if a > b {
+        a
+    } else {
+        b
+    }
 }
 
 fn minps(a: f32, b: f32) -> f32 {
-    if a < b { a } else { b }
+    if a < b {
+        a
+    } else {
+        b
+    }
 }
 
 fn rsqrt_estimate(x: f32) -> f32 {
@@ -110,7 +118,10 @@ pub fn solve_linear(
         let d: [f32; 3] = std::array::from_fn(|k| subtract(pb[k], pa[k]));
         let reach = add(multiply(vb[3], radius), multiply(va[3], radius));
         let reach2 = multiply(reach, reach);
-        let squared = add(add(multiply(d[1], d[1]), multiply(d[0], d[0])), multiply(d[2], d[2]));
+        let squared = add(
+            add(multiply(d[1], d[1]), multiply(d[0], d[0])),
+            multiply(d[2], d[2]),
+        );
         let m = minps(maxps(minps(squared, reach2), previous), reach2);
         c.distance = (m.to_bits() >> 16) as u16;
         let half = {
@@ -118,14 +129,23 @@ pub fn solve_linear(
                 0.
             } else {
                 let e = rsqrt_estimate(m);
-                multiply(multiply(subtract(3., multiply(multiply(e, m), e)), multiply(e, 0.5)), m)
+                multiply(
+                    multiply(subtract(3., multiply(multiply(e, m), e)), multiply(e, 0.5)),
+                    m,
+                )
             }
         };
         let half = multiply(half, 0.5);
         let inverse = inverse_length(squared);
         let n: [f32; 3] = std::array::from_fn(|k| multiply(d[k], inverse));
         let w = subtract(
-            subtract(0., add(add(multiply(pa[1], n[1]), multiply(pa[0], n[0])), multiply(pa[2], n[2]))),
+            subtract(
+                0.,
+                add(
+                    add(multiply(pa[1], n[1]), multiply(pa[0], n[0])),
+                    multiply(pa[2], n[2]),
+                ),
+            ),
             half,
         );
         let share_b = divide(1., f32::from(state_b >> 3));
@@ -135,27 +155,52 @@ pub fn solve_linear(
         let s = reciprocal(add(kb, ka));
         let pn: [f32; 3] = std::array::from_fn(|k| multiply(pb[k], n[k]));
         let dv: [f32; 3] = std::array::from_fn(|k| subtract(vb[k], va[k]));
-        let vn = add(add(multiply(dv[1], n[1]), multiply(dv[0], n[0])), multiply(dv[2], n[2]));
+        let vn = add(
+            add(multiply(dv[1], n[1]), multiply(dv[0], n[0])),
+            multiply(dv[2], n[2]),
+        );
         let separation = subtract(add(add(w, pn[1]), add(pn[2], pn[0])), half);
         let stick = maxps(0., if vn < stickiness { vn } else { stickiness });
         let ahead = add(multiply(vn, dt), separation);
         let push = minps(0., multiply(ahead, 0.5));
-        let bounce = maxps(0., subtract(multiply(subtract(0., vn), restitution), multiply(threshold, dt)));
+        let bounce = maxps(
+            0.,
+            subtract(
+                multiply(subtract(0., vn), restitution),
+                multiply(threshold, dt),
+            ),
+        );
         let raw = add(
-            subtract(multiply(subtract(0., push), inverse_dt), if ahead < 0. { 0. } else { stick }),
+            subtract(
+                multiply(subtract(0., push), inverse_dt),
+                if ahead < 0. { 0. } else { stick },
+            ),
             if separation < 0. { 0. } else { bounce },
         );
         let impulse = maxps(0., raw);
-        let mut tangent: [f32; 3] =
-            std::array::from_fn(|k| multiply(subtract(dv[k], multiply(vn, n[k])), subtract(0., TANGENT)));
+        let mut tangent: [f32; 3] = std::array::from_fn(|k| {
+            multiply(subtract(dv[k], multiply(vn, n[k])), subtract(0., TANGENT))
+        });
         let cone = multiply(impulse, friction);
-        let t2 = add(add(multiply(tangent[1], tangent[1]), multiply(tangent[0], tangent[0])), multiply(tangent[2], tangent[2]));
+        let t2 = add(
+            add(
+                multiply(tangent[1], tangent[1]),
+                multiply(tangent[0], tangent[0]),
+            ),
+            multiply(tangent[2], tangent[2]),
+        );
         if multiply(cone, cone) < t2 {
             let scale = inverse_length(t2);
             tangent = tangent.map(|t| multiply(multiply(t, scale), cone));
         }
         let awake = i32::from(c.age) > delay
-            && add(add(multiply(tangent[1], tangent[1]), multiply(tangent[0], tangent[0])), multiply(tangent[2], tangent[2])) > 0.;
+            && add(
+                add(
+                    multiply(tangent[1], tangent[1]),
+                    multiply(tangent[0], tangent[0]),
+                ),
+                multiply(tangent[2], tangent[2]),
+            ) > 0.;
         // The unclamped impulse along the normal (140fd63b5).
         let j: [f32; 3] = std::array::from_fn(|k| add(multiply(raw, n[k]), tangent[k]));
         for k in 0..3 {
@@ -183,10 +228,19 @@ pub fn solve_linear(
 pub fn compare_fixture(text: &str, angular: bool) -> (usize, Vec<String>) {
     let mut failures = Vec::new();
     let mut cases = 0;
-    for line in text.lines().filter(|line| !line.starts_with('#') && !line.is_empty()) {
+    for line in text
+        .lines()
+        .filter(|line| !line.starts_with('#') && !line.is_empty())
+    {
         let (input, output) = line.split_once(" ; ").unwrap();
-        let w: Vec<u32> = input.split_whitespace().map(|x| u32::from_str_radix(x, 16).unwrap()).collect();
-        let o: Vec<u32> = output.split_whitespace().map(|x| u32::from_str_radix(x, 16).unwrap()).collect();
+        let w: Vec<u32> = input
+            .split_whitespace()
+            .map(|x| u32::from_str_radix(x, 16).unwrap())
+            .collect();
+        let o: Vec<u32> = output
+            .split_whitespace()
+            .map(|x| u32::from_str_radix(x, 16).unwrap())
+            .collect();
         if (w[0] != 0) != angular {
             continue;
         }
@@ -205,40 +259,86 @@ pub fn compare_fixture(text: &str, angular: bool) -> (usize, Vec<String>) {
         let mut at = 11;
         let read_bodies = |at: &mut usize, w: &[u32]| -> Vec<[[f32; 4]; 2]> {
             let v = (0..bodies)
-                .map(|b| [std::array::from_fn(|k| f(w[*at + 8 * b + k])), std::array::from_fn(|k| f(w[*at + 8 * b + 4 + k]))])
+                .map(|b| {
+                    [
+                        std::array::from_fn(|k| f(w[*at + 8 * b + k])),
+                        std::array::from_fn(|k| f(w[*at + 8 * b + 4 + k])),
+                    ]
+                })
                 .collect();
             *at += 8 * bodies;
             v
         };
         let mut linear = read_bodies(&mut at, &w);
         let mut spin = read_bodies(&mut at, &w);
-        let mut states: Vec<[u16; 2]> = (0..bodies).map(|b| [w[at + b] as u16, (w[at + b] >> 16) as u16]).collect();
+        let mut states: Vec<[u16; 2]> = (0..bodies)
+            .map(|b| [w[at + b] as u16, (w[at + b] >> 16) as u16])
+            .collect();
         at += bodies;
         let mut constraints: Vec<Constraint> = (0..pairs)
             .map(|i| {
                 let c = &w[at + 4 * i..at + 4 * i + 4];
-                Constraint { a: c[0] as i32, b: c[1] as i32, key: c[2], age: c[3] as u16, distance: (c[3] >> 16) as u16 }
+                Constraint {
+                    a: c[0] as i32,
+                    b: c[1] as i32,
+                    key: c[2],
+                    age: c[3] as u16,
+                    distance: (c[3] >> 16) as u16,
+                }
             })
             .collect();
         at += 4 * pairs;
-        let order: Vec<i32> = w[at + start..at + pairs].iter().map(|&x| x as i32).collect();
+        let order: Vec<i32> = w[at + start..at + pairs]
+            .iter()
+            .map(|&x| x as i32)
+            .collect();
         if angular {
-            solve_angular(dt, radius, &material, &mut constraints, &order, &mut states, &mut linear, &mut spin);
+            solve_angular(
+                dt,
+                radius,
+                &material,
+                &mut constraints,
+                &order,
+                &mut states,
+                &mut linear,
+                &mut spin,
+            );
         } else {
-            solve_linear(dt, radius, &material, &mut constraints, &order, &mut states, &mut linear);
+            solve_linear(
+                dt,
+                radius,
+                &material,
+                &mut constraints,
+                &order,
+                &mut states,
+                &mut linear,
+            );
         }
         let mut got = Vec::new();
         for body in linear.iter().chain(&spin) {
             got.extend(body.iter().flatten().map(|x| x.to_bits()));
         }
-        got.extend(states.iter().map(|s| u32::from(s[0]) | u32::from(s[1]) << 16));
+        got.extend(
+            states
+                .iter()
+                .map(|s| u32::from(s[0]) | u32::from(s[1]) << 16),
+        );
         for c in &constraints {
-            got.extend([c.a as u32, c.b as u32, c.key, u32::from(c.age) | u32::from(c.distance) << 16]);
+            got.extend([
+                c.a as u32,
+                c.b as u32,
+                c.key,
+                u32::from(c.age) | u32::from(c.distance) << 16,
+            ]);
         }
         cases += 1;
         if got != o {
             let first = got.iter().zip(&o).position(|(g, e)| g != e).unwrap_or(0);
-            failures.push(format!("case {cases}: word {first} got {:08x} want {:08x}", got.get(first).unwrap_or(&0), o[first]));
+            failures.push(format!(
+                "case {cases}: word {first} got {:08x} want {:08x}",
+                got.get(first).unwrap_or(&0),
+                o[first]
+            ));
         }
     }
     (cases, failures)
@@ -293,20 +393,32 @@ pub fn solve_angular(
         let reach2 = multiply(reach, reach);
         let inertia = multiply(reciprocal(reach2), 10.);
         let d: [f32; 3] = std::array::from_fn(|k| subtract(pb[k], pa[k]));
-        let squared = add(add(multiply(d[1], d[1]), multiply(d[0], d[0])), multiply(d[2], d[2]));
+        let squared = add(
+            add(multiply(d[1], d[1]), multiply(d[0], d[0])),
+            multiply(d[2], d[2]),
+        );
         let m = minps(maxps(minps(squared, reach2), previous), reach2);
         c.distance = (m.to_bits() >> 16) as u16;
         let half = if m <= 0. {
             0.
         } else {
             let e = rsqrt_estimate(m);
-            multiply(multiply(subtract(3., multiply(multiply(e, m), e)), multiply(e, 0.5)), m)
+            multiply(
+                multiply(subtract(3., multiply(multiply(e, m), e)), multiply(e, 0.5)),
+                m,
+            )
         };
         let half = multiply(half, 0.5);
         let inverse = inverse_length(squared);
         let n: [f32; 3] = std::array::from_fn(|k| multiply(d[k], inverse));
         let w = subtract(
-            subtract(0., add(add(multiply(pa[1], n[1]), multiply(pa[0], n[0])), multiply(pa[2], n[2]))),
+            subtract(
+                0.,
+                add(
+                    add(multiply(pa[1], n[1]), multiply(pa[0], n[0])),
+                    multiply(pa[2], n[2]),
+                ),
+            ),
             half,
         );
         let plane = [n[0], n[1], n[2], w];
@@ -320,29 +432,58 @@ pub fn solve_angular(
         let negative_r = [-r[0], -r[1], -r[2], r[3]];
         let at_b = turn(negative_r, wb);
         let at_a = turn(r, wa);
-        let dv: [f32; 4] = std::array::from_fn(|k| subtract(add(at_b[k], vb[k]), add(at_a[k], va[k])));
-        let vn = add(add(multiply(dv[1], n[1]), multiply(dv[0], n[0])), multiply(dv[2], n[2]));
+        let dv: [f32; 4] =
+            std::array::from_fn(|k| subtract(add(at_b[k], vb[k]), add(at_a[k], va[k])));
+        let vn = add(
+            add(multiply(dv[1], n[1]), multiply(dv[0], n[0])),
+            multiply(dv[2], n[2]),
+        );
         let pn: [f32; 3] = std::array::from_fn(|k| multiply(pb[k], n[k]));
         let separation = subtract(add(add(pn[1], w), add(pn[0], pn[2])), half);
         let stick = maxps(0., if vn < stickiness { vn } else { stickiness });
         let ahead = add(multiply(vn, dt), separation);
         let push = minps(0., multiply(ahead, 0.5));
-        let bounce = maxps(0., subtract(multiply(subtract(0., vn), restitution), multiply(threshold, dt)));
+        let bounce = maxps(
+            0.,
+            subtract(
+                multiply(subtract(0., vn), restitution),
+                multiply(threshold, dt),
+            ),
+        );
         let raw = add(
-            subtract(multiply(subtract(0., push), inverse_dt), if ahead < 0. { 0. } else { stick }),
+            subtract(
+                multiply(subtract(0., push), inverse_dt),
+                if ahead < 0. { 0. } else { stick },
+            ),
             if separation < 0. { 0. } else { bounce },
         );
         let impulse = maxps(0., raw);
-        let mut tangent: [f32; 4] =
-            std::array::from_fn(|k| multiply(subtract(dv[k], multiply(vn, plane[k])), subtract(0., TANGENT)));
+        let mut tangent: [f32; 4] = std::array::from_fn(|k| {
+            multiply(
+                subtract(dv[k], multiply(vn, plane[k])),
+                subtract(0., TANGENT),
+            )
+        });
         let cone = multiply(impulse, friction);
-        let t2 = add(add(multiply(tangent[1], tangent[1]), multiply(tangent[0], tangent[0])), multiply(tangent[2], tangent[2]));
+        let t2 = add(
+            add(
+                multiply(tangent[1], tangent[1]),
+                multiply(tangent[0], tangent[0]),
+            ),
+            multiply(tangent[2], tangent[2]),
+        );
         if multiply(cone, cone) < t2 {
             let scale = inverse_length(t2);
             tangent = tangent.map(|t| multiply(multiply(t, scale), cone));
         }
         let awake = i32::from(c.age) > delay
-            && add(add(multiply(tangent[1], tangent[1]), multiply(tangent[0], tangent[0])), multiply(tangent[2], tangent[2])) > 0.;
+            && add(
+                add(
+                    multiply(tangent[1], tangent[1]),
+                    multiply(tangent[0], tangent[0]),
+                ),
+                multiply(tangent[2], tangent[2]),
+            ) > 0.;
         let j: [f32; 4] = std::array::from_fn(|k| add(multiply(raw, plane[k]), tangent[k]));
         let wake = |state: u16| {
             let count = (((state >> 1) & 3) + 1).min(3);
@@ -369,4 +510,3 @@ pub fn solve_angular(
         spin[ia][1] = std::array::from_fn(|k| add(wa[k], multiply(coefficient_a, torque_a[k])));
     }
 }
-

@@ -52,35 +52,30 @@ pub(crate) fn divide(_first: f32, _second: f32) -> f32 {
 }
 
 pub(crate) fn add(first: f32, second: f32) -> f32 {
-    if first.is_nan() {
-        f32::from_bits(first.to_bits() | 0x0040_0000)
-    } else if second.is_nan() {
-        f32::from_bits(second.to_bits() | 0x0040_0000)
-    } else {
-        first + second
-    }
+    binary_nan(first, second, |a, b| a + b)
 }
 
 /// SUBSS propagates a NaN operand before subtraction; rewriting it as addition
 /// with a negated operand can change the stored NaN sign.
 pub(crate) fn subtract(first: f32, second: f32) -> f32 {
-    if first.is_nan() {
-        f32::from_bits(first.to_bits() | 0x0040_0000)
-    } else if second.is_nan() {
-        f32::from_bits(second.to_bits() | 0x0040_0000)
-    } else {
-        first - second
-    }
+    binary_nan(first, second, |a, b| a - b)
 }
 
 /// MULSS has the same stored NaN precedence as ADDSS.
 pub(crate) fn multiply(first: f32, second: f32) -> f32 {
+    binary_nan(first, second, |a, b| a * b)
+}
+
+/// The x86 scalar operations quiet a NaN while preserving the first NaN
+/// operand's payload and sign. Keep that policy in one place so the three
+/// arithmetic wrappers cannot drift apart.
+fn binary_nan(first: f32, second: f32, operation: impl FnOnce(f32, f32) -> f32) -> f32 {
     if first.is_nan() {
         f32::from_bits(first.to_bits() | 0x0040_0000)
     } else if second.is_nan() {
         f32::from_bits(second.to_bits() | 0x0040_0000)
     } else {
-        first * second
+        operation(first, second)
     }
 }
 
@@ -125,7 +120,8 @@ pub fn sinf(x: f32) -> f32 {
     let magnitude = d.abs().to_bits();
     let sine = |d: f64, x2: f64| {
         let c = |bits: u64| f64::from_bits(bits);
-        d + ((((c(0x3ec7_1de3_a556_c734) * x2 + c(0xbf2a_01a0_1a01_a01a)) * x2) * x2 + c(0x3f81_1111_1111_1111) * x2)
+        d + ((((c(0x3ec7_1de3_a556_c734) * x2 + c(0xbf2a_01a0_1a01_a01a)) * x2) * x2
+            + c(0x3f81_1111_1111_1111) * x2)
             + c(0xbfc5_5555_5555_5555))
             * d
             * x2
@@ -166,7 +162,8 @@ pub fn sinf(x: f32) -> f32 {
             sine(d, x2)
         } else {
             (-0.5 * x2 + 1.)
-                + ((((c(0xbe92_7e4f_b778_9f5c) * x2 + c(0x3efa_01a0_1a01_a019)) * x2) * x2 + c(0xbf56_c16c_16c1_6c16) * x2)
+                + ((((c(0xbe92_7e4f_b778_9f5c) * x2 + c(0x3efa_01a0_1a01_a019)) * x2) * x2
+                    + c(0xbf56_c16c_16c1_6c16) * x2)
                     + c(0x3fa5_5555_5555_5555))
                     * x2
                     * x2
@@ -189,7 +186,11 @@ pub fn cosf(x: f32) -> f32 {
     let (n, mut r, x2) = if magnitude < 0x3fe9_21fb_5444_2d19 {
         (0, d, d * d)
     } else {
-        let positive = if d != f64::from_bits(magnitude) { 0. - d } else { d };
+        let positive = if d != f64::from_bits(magnitude) {
+            0. - d
+        } else {
+            d
+        };
         if !(magnitude < 500_000f64.to_bits()) {
             return crt_large(x, true);
         }
@@ -197,29 +198,42 @@ pub fn cosf(x: f32) -> f32 {
         let x2 = r * r;
         if exponent < 0x3f2 {
             let r = if exponent < 0x3df {
-                if n & 1 == 0 { 1. } else { r }
+                if n & 1 == 0 {
+                    1.
+                } else {
+                    r
+                }
             } else if n & 1 == 0 {
                 1. - x2 * 0.5
             } else {
                 r - SIXTH * r * x2
             };
-            return (if (n.wrapping_add(1)) & 2 != 0 { 0. - r } else { r }) as f32;
+            return (if (n.wrapping_add(1)) & 2 != 0 {
+                0. - r
+            } else {
+                r
+            }) as f32;
         }
         (n, r, x2)
     };
     r = if n & 1 == 0 {
-        ((((c(0xbe92_7e4f_a17f_65f6) * x2 + c(0x3efa_01a0_19f4_ec90)) * x2) * x2 + c(0xbf56_c16c_16c1_6967) * x2)
+        ((((c(0xbe92_7e4f_a17f_65f6) * x2 + c(0x3efa_01a0_19f4_ec90)) * x2) * x2
+            + c(0xbf56_c16c_16c1_6967) * x2)
             + c(0x3fa5_5555_5555_5555))
             * x2
             * x2
             - (0.5 * x2 - 1.)
     } else {
-        ((((c(0x3ec7_1de3_796c_de01) * x2 + c(0xbf2a_01a0_19e8_3e5c)) * x2) * x2 + c(0x3f81_1111_1111_0bb3) * x2)
+        ((((c(0x3ec7_1de3_796c_de01) * x2 + c(0xbf2a_01a0_19e8_3e5c)) * x2) * x2
+            + c(0x3f81_1111_1111_0bb3) * x2)
             + c(0xbfc5_5555_5555_5555))
             * x2
             * r
             + r
     };
-    (if (n.wrapping_add(1)) & 2 != 0 { 0. - r } else { r }) as f32
+    (if (n.wrapping_add(1)) & 2 != 0 {
+        0. - r
+    } else {
+        r
+    }) as f32
 }
-

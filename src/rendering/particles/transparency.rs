@@ -110,7 +110,10 @@ impl ParticleTransparency {
     pub fn new(cvars: &CVars) -> Self {
         Self([false, true].map(|additive| TransparencyParameters::resolve(cvars, additive, true)))
     }
-    pub fn get(&self, state: crate::render_state::RenderState) -> Result<TransparencyParameters, String> {
+    pub fn get(
+        &self,
+        state: crate::render_state::RenderState,
+    ) -> Result<TransparencyParameters, String> {
         self.0[TransparencyParameters::additive(state) as usize].clone()
     }
 }

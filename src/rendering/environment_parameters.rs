@@ -1,13 +1,13 @@
 //! Immutable typed environment inputs resolved before gameplay. No archive reads or
 //! declaration parsing are needed when camera-area tracks evaluate a frame.
-use hashbrown::{HashMap};
 use crate::assets::{
     archive::Catalog,
     entities::EnvironmentRenderParameters,
     environment::{ParameterReader, ParameterSource},
 };
 use bevy_math::Vec4;
-use std::{cell::RefCell};
+use hashbrown::HashMap;
+use std::cell::RefCell;
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum EnvironmentValue {
@@ -32,7 +32,6 @@ pub struct WeightedEnvironment<'a> {
     pub weight: f32,
     pub influence: f32,
 }
-
 
 impl EnvironmentParameters {
     /// Apply numeric entries after the ordinary track publication. Image
@@ -205,7 +204,9 @@ impl EnvironmentTracks {
         self.frame.apply_numeric_overrides(explicit, environments)?;
         Ok(&self.frame)
     }
-    pub fn current_mut(&mut self)->&mut EnvironmentParameters{&mut self.frame}
+    pub fn current_mut(&mut self) -> &mut EnvironmentParameters {
+        &mut self.frame
+    }
     pub fn current(&self) -> &EnvironmentParameters {
         &self.frame
     }

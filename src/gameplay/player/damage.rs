@@ -4,7 +4,10 @@ use super::{
     adrenaline::Adrenaline, controller::Controller, health::Health, mana::Mana, states::Attributes,
     EntityEvent,
 };
-use crate::gameplay::{damage::{Context, DamageResult, Parameters, Receiver}, entity_lifetime::EntityId};
+use crate::gameplay::{
+    damage::{Context, DamageResult, Parameters, Receiver},
+    entity_lifetime::EntityId,
+};
 use bevy_math::Vec3;
 
 #[derive(Default)]

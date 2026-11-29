@@ -2,7 +2,6 @@
 use super::*;
 use crate::gameplay::{shape_transform::matches_transform, space_cells::SpaceCells};
 
-
 /// Resource/event operations retained by the physics world. These are required
 /// live owners, not substitutes for missing geometry or deactivation behavior.
 pub trait TransformCallbacks: PublicationCallbacks {
@@ -104,16 +103,32 @@ impl BodyPublication<'_> {
             if body.broadphase_id != u32::MAX {
                 self.bodies.mark_bounds_changed(id)?;
             }
-            let body = self.bodies.get(id).ok_or("transformed static body disappeared")?;
+            let body = self
+                .bodies
+                .get(id)
+                .ok_or("transformed static body disappeared")?;
             let previous = body.bounds;
             let bounds = callbacks.bounds(body.selected_shape(3)?, body.transform)?;
             let bounds = self.packing.pack_bounds(bounds, self.tolerance);
-            if bounds.words != self.bodies.get(id).ok_or("transformed static body disappeared")?.bounds.words {
+            if bounds.words
+                != self
+                    .bodies
+                    .get(id)
+                    .ok_or("transformed static body disappeared")?
+                    .bounds
+                    .words
+            {
                 self.bodies
                     .get_mut(id)
                     .ok_or("transformed static body disappeared")?
                     .bounds = bounds;
-                if self.bodies.get(id).ok_or("transformed static body disappeared")?.broadphase_id != u32::MAX {
+                if self
+                    .bodies
+                    .get(id)
+                    .ok_or("transformed static body disappeared")?
+                    .broadphase_id
+                    != u32::MAX
+                {
                     self.broadphase.mark_bodies([id]);
                     self.bodies
                         .get_mut(id)
@@ -131,7 +146,10 @@ impl BodyPublication<'_> {
                 }
             }
         } else {
-            let body = self.bodies.get(id).ok_or("transformed motion body disappeared")?;
+            let body = self
+                .bodies
+                .get(id)
+                .ok_or("transformed motion body disappeared")?;
             let motion = self
                 .motions
                 .get_mut(motion_id)

@@ -12,7 +12,10 @@ pub enum Namespace {
     Protected(Rc<str>),
     StaticProtected(Rc<str>),
     Explicit(Rc<str>),
-    Private { unit: u32, index: u32 },
+    Private {
+        unit: u32,
+        index: u32,
+    },
 }
 
 impl Namespace {
@@ -48,7 +51,10 @@ pub struct QName {
 
 impl QName {
     pub fn new(ns: Namespace, name: &str) -> Self {
-        QName { ns, name: name.into() }
+        QName {
+            ns,
+            name: name.into(),
+        }
     }
 
     pub fn public(name: &str) -> Self {
@@ -67,17 +73,35 @@ impl QName {
 /// A constant-pool multiname before runtime components are popped.
 #[derive(Clone, Debug)]
 pub enum PoolName {
-    QName { name: QName, attribute: bool },
+    QName {
+        name: QName,
+        attribute: bool,
+    },
     /// Compile-time name, namespace set.
-    Multiname { name: Rc<str>, set: Rc<[Namespace]>, attribute: bool },
+    Multiname {
+        name: Rc<str>,
+        set: Rc<[Namespace]>,
+        attribute: bool,
+    },
     /// Runtime namespace, compile-time name.
-    RtQName { name: Rc<str>, attribute: bool },
+    RtQName {
+        name: Rc<str>,
+        attribute: bool,
+    },
     /// Runtime namespace and name.
-    RtQNameL { attribute: bool },
+    RtQNameL {
+        attribute: bool,
+    },
     /// Runtime name, namespace set.
-    MultinameL { set: Rc<[Namespace]>, attribute: bool },
+    MultinameL {
+        set: Rc<[Namespace]>,
+        attribute: bool,
+    },
     /// `Vector.<T>` style application.
-    TypeName { base: u32, params: Vec<u32> },
+    TypeName {
+        base: u32,
+        params: Vec<u32>,
+    },
     /// Index zero: the any name.
     Any,
 }
@@ -88,7 +112,10 @@ impl PoolName {
     }
 
     pub fn runtime_name(&self) -> bool {
-        matches!(self, PoolName::RtQNameL { .. } | PoolName::MultinameL { .. })
+        matches!(
+            self,
+            PoolName::RtQNameL { .. } | PoolName::MultinameL { .. }
+        )
     }
 }
 
@@ -102,11 +129,19 @@ pub struct Name {
 
 impl Name {
     pub fn qname(q: &QName) -> Self {
-        Name { name: Some(q.name.clone()), set: Rc::new([q.ns.clone()]), attribute: false }
+        Name {
+            name: Some(q.name.clone()),
+            set: Rc::new([q.ns.clone()]),
+            attribute: false,
+        }
     }
 
     pub fn public(name: &str) -> Self {
-        Name { name: Some(name.into()), set: Rc::new([Namespace::public()]), attribute: false }
+        Name {
+            name: Some(name.into()),
+            set: Rc::new([Namespace::public()]),
+            attribute: false,
+        }
     }
 
     pub fn includes_public(&self) -> bool {
@@ -130,8 +165,11 @@ pub struct Pools {
 impl Pools {
     pub fn new(unit: u32, abc: &AbcFile) -> Self {
         let pool = &abc.constant_pool;
-        let strings: Vec<Rc<str>> =
-            pool.strings.iter().map(|s| String::from_utf8_lossy(s).as_ref().into()).collect();
+        let strings: Vec<Rc<str>> = pool
+            .strings
+            .iter()
+            .map(|s| String::from_utf8_lossy(s).as_ref().into())
+            .collect();
         let string = |i: &Index<String>| -> Rc<str> {
             match i.0 {
                 0 => "".into(),
@@ -143,12 +181,17 @@ impl Pools {
             .iter()
             .enumerate()
             .map(|(i, ns)| match ns {
-                AbcNamespace::Namespace(s) | AbcNamespace::Package(s) => Namespace::Public(string(s)),
+                AbcNamespace::Namespace(s) | AbcNamespace::Package(s) => {
+                    Namespace::Public(string(s))
+                }
                 AbcNamespace::PackageInternal(s) => Namespace::Internal(string(s)),
                 AbcNamespace::Protected(s) => Namespace::Protected(string(s)),
                 AbcNamespace::StaticProtected(s) => Namespace::StaticProtected(string(s)),
                 AbcNamespace::Explicit(s) => Namespace::Explicit(string(s)),
-                AbcNamespace::Private(_) => Namespace::Private { unit, index: i as u32 + 1 },
+                AbcNamespace::Private(_) => Namespace::Private {
+                    unit,
+                    index: i as u32 + 1,
+                },
             })
             .collect();
         let namespace = |i: &Index<AbcNamespace>| -> Namespace {
@@ -167,41 +210,75 @@ impl Pools {
             .multinames
             .iter()
             .map(|m| match m {
-                AbcMultiname::QName { namespace: ns, name } => PoolName::QName {
-                    name: QName { ns: namespace(ns), name: string(name) },
+                AbcMultiname::QName {
+                    namespace: ns,
+                    name,
+                } => PoolName::QName {
+                    name: QName {
+                        ns: namespace(ns),
+                        name: string(name),
+                    },
                     attribute: false,
                 },
-                AbcMultiname::QNameA { namespace: ns, name } => PoolName::QName {
-                    name: QName { ns: namespace(ns), name: string(name) },
+                AbcMultiname::QNameA {
+                    namespace: ns,
+                    name,
+                } => PoolName::QName {
+                    name: QName {
+                        ns: namespace(ns),
+                        name: string(name),
+                    },
                     attribute: true,
                 },
-                AbcMultiname::RTQName { name } => PoolName::RtQName { name: string(name), attribute: false },
-                AbcMultiname::RTQNameA { name } => PoolName::RtQName { name: string(name), attribute: true },
+                AbcMultiname::RTQName { name } => PoolName::RtQName {
+                    name: string(name),
+                    attribute: false,
+                },
+                AbcMultiname::RTQNameA { name } => PoolName::RtQName {
+                    name: string(name),
+                    attribute: true,
+                },
                 AbcMultiname::RTQNameL => PoolName::RtQNameL { attribute: false },
                 AbcMultiname::RTQNameLA => PoolName::RtQNameL { attribute: true },
-                AbcMultiname::Multiname { namespace_set, name } => PoolName::Multiname {
+                AbcMultiname::Multiname {
+                    namespace_set,
+                    name,
+                } => PoolName::Multiname {
                     name: string(name),
                     set: set(namespace_set.0),
                     attribute: false,
                 },
-                AbcMultiname::MultinameA { namespace_set, name } => PoolName::Multiname {
+                AbcMultiname::MultinameA {
+                    namespace_set,
+                    name,
+                } => PoolName::Multiname {
                     name: string(name),
                     set: set(namespace_set.0),
                     attribute: true,
                 },
-                AbcMultiname::MultinameL { namespace_set } => {
-                    PoolName::MultinameL { set: set(namespace_set.0), attribute: false }
-                }
-                AbcMultiname::MultinameLA { namespace_set } => {
-                    PoolName::MultinameL { set: set(namespace_set.0), attribute: true }
-                }
-                AbcMultiname::TypeName { base_type, parameters } => PoolName::TypeName {
+                AbcMultiname::MultinameL { namespace_set } => PoolName::MultinameL {
+                    set: set(namespace_set.0),
+                    attribute: false,
+                },
+                AbcMultiname::MultinameLA { namespace_set } => PoolName::MultinameL {
+                    set: set(namespace_set.0),
+                    attribute: true,
+                },
+                AbcMultiname::TypeName {
+                    base_type,
+                    parameters,
+                } => PoolName::TypeName {
                     base: base_type.0,
                     params: parameters.iter().map(|p| p.0).collect(),
                 },
             })
             .collect();
-        Pools { strings, namespaces, sets, names }
+        Pools {
+            strings,
+            namespaces,
+            sets,
+            names,
+        }
     }
 
     pub fn string(&self, index: u32) -> Rc<str> {

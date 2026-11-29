@@ -22,10 +22,14 @@ pub struct WorldEffectGroup {
     pub lights: Vec<Result<Arc<crate::assets::fx::light::LightAsset>, String>>,
     pub decals: Vec<Result<Arc<crate::assets::fx::decal::DecalDefinition>, String>>,
     pub(crate) quads: Vec<Result<Arc<crate::assets::fx::screen_quad::ScreenQuadAsset>, String>>,
-    pub(crate) quad_materials: Vec<(crate::assets::fx::screen_quad::ScreenQuadStage,Arc<crate::rendering::screen_quad::ScreenQuadMaterial>)>,
+    pub(crate) quad_materials: Vec<(
+        crate::assets::fx::screen_quad::ScreenQuadStage,
+        Arc<crate::rendering::screen_quad::ScreenQuadMaterial>,
+    )>,
     pub(crate) fovs: Vec<Result<Arc<crate::assets::fx::fov::Asset>, String>>,
     pub(crate) rumbles: Vec<Result<Arc<crate::assets::fx::rumble::Asset>, String>>,
-    pub(crate) screen_distortions: Vec<Result<Arc<crate::assets::fx::screen_distortion::Prepared>, String>>,
+    pub(crate) screen_distortions:
+        Vec<Result<Arc<crate::assets::fx::screen_distortion::Prepared>, String>>,
     pub(crate) entity_defs: Vec<Arc<WorldEntityDef>>,
     pub(crate) explosions: Vec<Arc<WorldExplosion>>,
     /// Index in the shared source generation, including disabled source groups.
@@ -96,7 +100,12 @@ pub struct WorldEffectDefinition {
 impl WorldEffectDefinition {
     pub(crate) fn gameplay_ready(&self) -> bool {
         self.groups.iter().all(|group| {
-            group.environments.iter().all(|entry| entry.environment.prepared.load(std::sync::atomic::Ordering::Acquire)) && group
+            group.environments.iter().all(|entry| {
+                entry
+                    .environment
+                    .prepared
+                    .load(std::sync::atomic::Ordering::Acquire)
+            }) && group
                 .entity_defs
                 .iter()
                 .all(|entry| entry.prepared.load(std::sync::atomic::Ordering::Acquire))
@@ -106,10 +115,7 @@ impl WorldEffectDefinition {
                     .all(|entry| entry.prepared.load(std::sync::atomic::Ordering::Acquire))
         })
     }
-    pub fn other_families(
-        &self,
-        group: &WorldEffectGroup,
-    ) -> &[(String, Result<bool, String>)] {
+    pub fn other_families(&self, group: &WorldEffectGroup) -> &[(String, Result<bool, String>)] {
         &self.source.groups[group.source_group]
             .world_other_families
             .get()
@@ -122,8 +128,10 @@ impl WorldEffectDefinition {
 pub struct WorldFxSources {
     pub effects: HashMap<String, Result<Arc<WorldEffectDefinition>, String>>,
     pub declarations: Arc<crate::assets::entities::effects::declarations::FxDeclarations>,
-    pub(crate) graph_sounds: Arc<HashMap<String, Result<Arc<crate::assets::wwise::SoundEventDeclaration>, String>>>,
-    pub(crate) graph_damage: Arc<HashMap<String, Result<Arc<crate::assets::damage::Declaration>, String>>>,
+    pub(crate) graph_sounds:
+        Arc<HashMap<String, Result<Arc<crate::assets::wwise::SoundEventDeclaration>, String>>>,
+    pub(crate) graph_damage:
+        Arc<HashMap<String, Result<Arc<crate::assets::damage::Declaration>, String>>>,
     /// Heap payload previously retained for unsupported-family syntax, and its
     /// compact replacement. Excludes allocator bookkeeping in both figures.
     pub deferred_syntax_bytes: usize,
@@ -151,9 +159,16 @@ fn fx_event_effects(
 }
 
 impl WorldFxSources {
-    pub(crate) fn environments(&self) -> impl Iterator<Item=&Arc<crate::rendering::environment_resources::PreparedEnvironment>> {
-        self.effects.values().filter_map(|effect| effect.as_ref().ok()).flat_map(|effect| &effect.groups)
-            .flat_map(|group| &group.environments).map(|entry| &entry.environment)
+    pub(crate) fn environments(
+        &self,
+    ) -> impl Iterator<Item = &Arc<crate::rendering::environment_resources::PreparedEnvironment>>
+    {
+        self.effects
+            .values()
+            .filter_map(|effect| effect.as_ref().ok())
+            .flat_map(|effect| &effect.groups)
+            .flat_map(|group| &group.environments)
+            .map(|entry| &entry.environment)
     }
     pub(crate) fn gameplay_ready(&self) -> bool {
         self.effects
@@ -226,17 +241,40 @@ impl WorldFxSources {
             .collect()
     }
 
-    pub(crate) fn quad_materials(&self) -> impl Iterator<Item=&Arc<crate::rendering::screen_quad::ScreenQuadMaterial>> {
-        self.effects.values().filter_map(|effect|effect.as_ref().ok())
-            .flat_map(|effect|&effect.groups).flat_map(|group|&group.quad_materials).map(|(_,material)|material)
+    pub(crate) fn quad_materials(
+        &self,
+    ) -> impl Iterator<Item = &Arc<crate::rendering::screen_quad::ScreenQuadMaterial>> {
+        self.effects
+            .values()
+            .filter_map(|effect| effect.as_ref().ok())
+            .flat_map(|effect| &effect.groups)
+            .flat_map(|group| &group.quad_materials)
+            .map(|(_, material)| material)
     }
-    pub(crate) fn quad_material_stages(&self) -> impl Iterator<Item=(crate::assets::fx::screen_quad::ScreenQuadStage,&Arc<crate::rendering::screen_quad::ScreenQuadMaterial>)> {
-        self.effects.values().filter_map(|effect|effect.as_ref().ok()).flat_map(|effect|&effect.groups)
-            .flat_map(|group|&group.quad_materials).map(|(stage,material)|(*stage,material))
+    pub(crate) fn quad_material_stages(
+        &self,
+    ) -> impl Iterator<
+        Item = (
+            crate::assets::fx::screen_quad::ScreenQuadStage,
+            &Arc<crate::rendering::screen_quad::ScreenQuadMaterial>,
+        ),
+    > {
+        self.effects
+            .values()
+            .filter_map(|effect| effect.as_ref().ok())
+            .flat_map(|effect| &effect.groups)
+            .flat_map(|group| &group.quad_materials)
+            .map(|(stage, material)| (*stage, material))
     }
-    pub(crate) fn material_images(&self) -> impl Iterator<Item=&Arc<super::image_resources::ParticleImage>> {
-        self.particle_materials().flat_map(|material|material.images.values())
-            .chain(self.quad_materials().flat_map(|material|material.images.values()))
+    pub(crate) fn material_images(
+        &self,
+    ) -> impl Iterator<Item = &Arc<super::image_resources::ParticleImage>> {
+        self.particle_materials()
+            .flat_map(|material| material.images.values())
+            .chain(
+                self.quad_materials()
+                    .flat_map(|material| material.images.values()),
+            )
     }
     pub fn particle_materials(
         &self,
@@ -363,7 +401,12 @@ impl WorldFxSources {
             .flat_map(|s| [&s.start, &s.stop])
             .filter_map(|e| e.as_ref())
             .map(|e| e.declaration.id)
-            .chain(self.graph_sounds.values().filter_map(|event| event.as_ref().ok()).map(|event| event.id))
+            .chain(
+                self.graph_sounds
+                    .values()
+                    .filter_map(|event| event.as_ref().ok())
+                    .map(|event| event.id),
+            )
     }
 
     pub fn load(
@@ -382,19 +425,22 @@ impl WorldFxSources {
         library: &mut ProgramLibrary,
         resources: &mut super::definition::ParticleResources,
     ) -> Self {
-        let declarations=Arc::new(crate::assets::entities::effects::declarations::FxDeclarations::load(graphs,catalog));
-        Self::load_prepared_shared(graphs,actors,catalog,library,resources,declarations)
+        let declarations = Arc::new(
+            crate::assets::entities::effects::declarations::FxDeclarations::load(graphs, catalog),
+        );
+        Self::load_prepared_shared(graphs, actors, catalog, library, resources, declarations)
     }
     /// Gameplay preparation already resolves named actor demands through this
     /// same canonical declaration index. Retain it, rather than decoding or
     /// constructing another copy at render-source publication.
     pub fn load_prepared_shared(
-        graphs:&[Arc<FxGraph>],
-        actors:&[crate::assets::entities::effects::actors::ActorDefinition],
-        catalog:&Catalog,library:&mut ProgramLibrary,
-        resources:&mut super::definition::ParticleResources,
-        declarations:Arc<crate::assets::entities::effects::declarations::FxDeclarations>,
-    )->Self{
+        graphs: &[Arc<FxGraph>],
+        actors: &[crate::assets::entities::effects::actors::ActorDefinition],
+        catalog: &Catalog,
+        library: &mut ProgramLibrary,
+        resources: &mut super::definition::ParticleResources,
+        declarations: Arc<crate::assets::entities::effects::declarations::FxDeclarations>,
+    ) -> Self {
         let mut result = Self {
             declarations,
             ..Default::default()
@@ -411,15 +457,32 @@ impl WorldFxSources {
                 .iter()
                 .filter_map(|declaration| declaration.as_ref().ok()),
         ) {
-            for event in graph.nodes.iter().filter_map(crate::gameplay::effects::graph::sound_event) {
+            for event in graph
+                .nodes
+                .iter()
+                .filter_map(crate::gameplay::effects::graph::sound_event)
+            {
                 graph_sounds.entry(event.to_owned()).or_insert_with(|| {
-                    crate::assets::fx::SoundEventAsset { delay: [0.; 2], event: Some(event.to_owned()) }
-                        .resolve(catalog).and_then(|declaration| declaration.ok_or_else(|| format!("graph sound {event} is absent")))
+                    crate::assets::fx::SoundEventAsset {
+                        delay: [0.; 2],
+                        event: Some(event.to_owned()),
+                    }
+                    .resolve(catalog)
+                    .and_then(|declaration| {
+                        declaration.ok_or_else(|| format!("graph sound {event} is absent"))
+                    })
                 });
             }
-            for declaration in graph.nodes.iter().filter_map(crate::gameplay::effects::graph::damage_declaration) {
-                graph_damage.entry(declaration.to_owned())
-                    .or_insert_with(|| crate::assets::damage::Declaration::acquire(catalog, declaration));
+            for declaration in graph
+                .nodes
+                .iter()
+                .filter_map(crate::gameplay::effects::graph::damage_declaration)
+            {
+                graph_damage
+                    .entry(declaration.to_owned())
+                    .or_insert_with(|| {
+                        crate::assets::damage::Declaration::acquire(catalog, declaration)
+                    });
             }
             names.extend(graph.nodes.iter().filter_map(|node| {
                 graph
@@ -507,8 +570,14 @@ impl WorldFxSources {
                 //typed declaration. Only metadata is retained by that owner;
                 //this prepared world bundle and all GPU dependencies still
                 //follow their existing instance/tail weak-lease lifetimes.
-                let contacts = catalog.contact_database.lock().unwrap_or_else(|error| error.into_inner()).clone();
-                if let Some(contacts) = contacts { contacts.retain_definition(name, source.clone()); }
+                let contacts = catalog
+                    .contact_database
+                    .lock()
+                    .unwrap_or_else(|error| error.into_inner())
+                    .clone();
+                if let Some(contacts) = contacts {
+                    contacts.retain_definition(name, source.clone());
+                }
                 let mut groups = Vec::new();
                 for (source_group, group) in source.groups.iter().enumerate() {
                     if cancelled() {
@@ -662,27 +731,88 @@ impl WorldFxSources {
                             prepared: false.into(),
                         }));
                     }
-                    let quads: Vec<_> = group.quads.get().ok_or("world quad family not acquired")?.as_ref().map_err(Clone::clone)?.iter().cloned().collect();
-                    let mut quad_materials=Vec::new();
+                    let quads: Vec<_> = group
+                        .quads
+                        .get()
+                        .ok_or("world quad family not acquired")?
+                        .as_ref()
+                        .map_err(Clone::clone)?
+                        .iter()
+                        .cloned()
+                        .collect();
+                    let mut quad_materials = Vec::new();
                     for quad in &quads {
-                        let quad=quad.as_ref().map_err(Clone::clone)?;
-                        if !quad.enabled || quad.stage==crate::assets::fx::screen_quad::ScreenQuadStage::Never {continue;}
-                        if quad.material.is_some() && quad.stage==crate::assets::fx::screen_quad::ScreenQuadStage::ShadowWalkEnd {
+                        let quad = quad.as_ref().map_err(Clone::clone)?;
+                        if !quad.enabled
+                            || quad.stage == crate::assets::fx::screen_quad::ScreenQuadStage::Never
+                        {
+                            continue;
+                        }
+                        if quad.material.is_some()
+                            && quad.stage
+                                == crate::assets::fx::screen_quad::ScreenQuadStage::ShadowWalkEnd
+                        {
                             return Err("screen quad ShadowWalkEnd requires the actual31dce0 ShadowWalk geometry consumer".into());
                         }
-                        if let Some(name)=&quad.material {quad_materials.push((quad.stage,resources.quad_material(catalog,library,name)?));}
+                        if let Some(name) = &quad.material {
+                            quad_materials.push((
+                                quad.stage,
+                                resources.quad_material(catalog, library, name)?,
+                            ));
+                        }
                     }
-                    let fovs = group.fovs.get().ok_or("world FOV family not acquired")?.as_ref().map_err(Clone::clone)?.iter().cloned().collect();
-                    let rumbles = group.rumbles.get().ok_or("world rumble family not acquired")?.as_ref().map_err(Clone::clone)?.iter().cloned().collect();
-                    let screen_distortions = group.screen_distortions.get()
-                        .ok_or("world FSDisto family not acquired")?.as_ref().map_err(Clone::clone)?
-                        .iter().map(|asset| asset.as_ref().map_err(Clone::clone)
-                            .and_then(|asset| crate::assets::fx::screen_distortion::Prepared::new(asset.clone(), catalog).map(Arc::new)))
+                    let fovs = group
+                        .fovs
+                        .get()
+                        .ok_or("world FOV family not acquired")?
+                        .as_ref()
+                        .map_err(Clone::clone)?
+                        .iter()
+                        .cloned()
                         .collect();
-                    let environment_marker = catalog.fx_resources.get().map(|owner| owner.lock()
-                        .map_err(|_| "FX declaration registry is poisoned")
-                        .map(|owner| owner.producer_scope(&format!("generated/decls/fx/{name}.decl").replace('\\', "/").to_ascii_lowercase())))
-                        .transpose()?.unwrap_or(0);
+                    let rumbles = group
+                        .rumbles
+                        .get()
+                        .ok_or("world rumble family not acquired")?
+                        .as_ref()
+                        .map_err(Clone::clone)?
+                        .iter()
+                        .cloned()
+                        .collect();
+                    let screen_distortions = group
+                        .screen_distortions
+                        .get()
+                        .ok_or("world FSDisto family not acquired")?
+                        .as_ref()
+                        .map_err(Clone::clone)?
+                        .iter()
+                        .map(|asset| {
+                            asset.as_ref().map_err(Clone::clone).and_then(|asset| {
+                                crate::assets::fx::screen_distortion::Prepared::new(
+                                    asset.clone(),
+                                    catalog,
+                                )
+                                .map(Arc::new)
+                            })
+                        })
+                        .collect();
+                    let environment_marker = catalog
+                        .fx_resources
+                        .get()
+                        .map(|owner| {
+                            owner
+                                .lock()
+                                .map_err(|_| "FX declaration registry is poisoned")
+                                .map(|owner| {
+                                    owner.producer_scope(
+                                        &format!("generated/decls/fx/{name}.decl")
+                                            .replace('\\', "/")
+                                            .to_ascii_lowercase(),
+                                    )
+                                })
+                        })
+                        .transpose()?
+                        .unwrap_or(0);
                     let environments = asset.environments.iter().enumerate()
                         .filter(|(_, environment)| environment.enabled && environment.environment.is_some())
                         .map(|(index, environment)| Ok(WorldEnvironment { index,

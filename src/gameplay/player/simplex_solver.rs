@@ -153,7 +153,8 @@ impl Solver<'_> {
                         self.support = vec![self.support[1]];
                         return;
                     }
-                    self.output.velocity = self.solve2(self.support[0], self.support[1], input_velocity);
+                    self.output.velocity =
+                        self.solve2(self.support[0], self.support[1], input_velocity);
                     return;
                 }
                 3 => {
@@ -181,11 +182,17 @@ impl Solver<'_> {
                 }
                 4 => {
                     self.sort_support();
-                    let mut s = [self.support[0], self.support[1], self.support[2], self.support[3]];
+                    let mut s = [
+                        self.support[0],
+                        self.support[1],
+                        self.support[2],
+                        self.support[3],
+                    ];
                     let mut dropped = false;
                     for i in 1..=3 {
                         let k = i - 1;
-                        let candidate = self.solve3(s[i % 3], s[(i + 1) % 3], s[3], false, input_velocity);
+                        let candidate =
+                            self.solve3(s[i % 3], s[(i + 1) % 3], s[3], false, input_velocity);
                         if !self.violates(s[k], candidate) {
                             s[k] = s[2];
                             s[2] = s[3];
@@ -203,8 +210,16 @@ impl Solver<'_> {
                     velocity = self.solve3(s[0], s[2], s[3], false, velocity);
                     velocity = self.solve3(s[1], s[2], s[3], false, velocity);
                     self.output.velocity = velocity;
-                    let worst = s.iter().map(|&i| self.output.interactions[i].status).max().unwrap_or(0).max(0);
-                    let k = s.iter().position(|&i| self.output.interactions[i].status == worst).unwrap_or(0);
+                    let worst = s
+                        .iter()
+                        .map(|&i| self.output.interactions[i].status)
+                        .max()
+                        .unwrap_or(0)
+                        .max(0);
+                    let k = s
+                        .iter()
+                        .position(|&i| self.output.interactions[i].status == worst)
+                        .unwrap_or(0);
                     s[k] = s[3];
                     self.support = vec![s[0], s[1], s[2]];
                     for &index in &self.support {
@@ -221,9 +236,13 @@ impl Solver<'_> {
         let n = self.support.len();
         for i in 0..n {
             for j in i + 1..n {
-                let (a, b) = (self.constraint(self.support[i]), self.constraint(self.support[j]));
+                let (a, b) = (
+                    self.constraint(self.support[i]),
+                    self.constraint(self.support[j]),
+                );
                 if b.priority < a.priority
-                    || (b.priority == a.priority && b.velocity.length_squared() <= a.velocity.length_squared())
+                    || (b.priority == a.priority
+                        && b.velocity.length_squared() <= a.velocity.length_squared())
                 {
                     self.support.swap(i, j);
                 }
@@ -272,8 +291,12 @@ impl Solver<'_> {
         let dynamic_friction = c.dynamic_friction;
         let tangent_length2 = tangent.length_squared();
         // 0.001 (DAT_141ab3b04).
-        if dynamic_friction < 1.0 && tangent_length2 >= EPSILON && 0.001 * relative_length2 < tangent_length2 {
-            tangent *= (1.0 - dynamic_friction) * (relative_length2 / tangent_length2).sqrt() + dynamic_friction;
+        if dynamic_friction < 1.0
+            && tangent_length2 >= EPSILON
+            && 0.001 * relative_length2 < tangent_length2
+        {
+            tangent *= (1.0 - dynamic_friction) * (relative_length2 / tangent_length2).sqrt()
+                + dynamic_friction;
             tangent -= c.normal * tangent.dot(c.normal);
         }
         tangent + c.velocity
@@ -295,7 +318,11 @@ impl Solver<'_> {
                 + axis.cross(c1.normal) * c2.normal.dot(c2.velocity))
                 * inverse_length
                 + axis * axis_velocity;
-            if plane_velocity.abs().cmple(self.input.max_surface_velocity).all() {
+            if plane_velocity
+                .abs()
+                .cmple(self.input.max_surface_velocity)
+                .all()
+            {
                 let relative = velocity - plane_velocity;
                 let relative_length2 = relative.length_squared();
                 let mut along = relative.dot(axis);
@@ -305,13 +332,18 @@ impl Solver<'_> {
                 } else {
                     c1.extra_up_static_friction + c2.extra_up_static_friction
                 };
-                let static_friction = (c1.static_friction + c2.static_friction + extra * up_along) * 0.5;
-                if along * along <= static_friction * static_friction * (relative_length2 - along * along) {
+                let static_friction =
+                    (c1.static_friction + c2.static_friction + extra * up_along) * 0.5;
+                if along * along
+                    <= static_friction * static_friction * (relative_length2 - along * along)
+                {
                     return plane_velocity;
                 }
                 let dynamic_friction = (c1.dynamic_friction + c2.dynamic_friction) * 0.5;
                 if dynamic_friction < 1.0 && 0.001 * relative_length2 < along * along {
-                    along *= relative_length2.sqrt() * (1.0 / along).abs() * (1.0 - dynamic_friction) + dynamic_friction;
+                    along *=
+                        relative_length2.sqrt() * (1.0 / along).abs() * (1.0 - dynamic_friction)
+                            + dynamic_friction;
                 }
                 return axis * along + plane_velocity;
             }
@@ -328,15 +360,30 @@ impl Solver<'_> {
     }
 
     /// FUN_140b838f0.
-    fn solve3(&mut self, first: usize, second: usize, third: usize, sort: bool, velocity: Vec3) -> Vec3 {
-        let (c1, c2, c3) = (*self.constraint(first), *self.constraint(second), *self.constraint(third));
+    fn solve3(
+        &mut self,
+        first: usize,
+        second: usize,
+        third: usize,
+        sort: bool,
+        velocity: Vec3,
+    ) -> Vec3 {
+        let (c1, c2, c3) = (
+            *self.constraint(first),
+            *self.constraint(second),
+            *self.constraint(third),
+        );
         let determinant = c1.normal.dot(c2.normal.cross(c3.normal));
         if determinant.abs() >= EPSILON {
             let point_velocity = (c2.normal.cross(c3.normal) * c1.normal.dot(c1.velocity)
                 + c3.normal.cross(c1.normal) * c2.normal.dot(c2.velocity)
                 + c1.normal.cross(c2.normal) * c3.normal.dot(c3.velocity))
                 / determinant;
-            if point_velocity.abs().cmple(self.input.max_surface_velocity).all() {
+            if point_velocity
+                .abs()
+                .cmple(self.input.max_surface_velocity)
+                .all()
+            {
                 return point_velocity;
             }
         }
@@ -355,4 +402,3 @@ impl Solver<'_> {
         self.solve2(b, c, velocity)
     }
 }
-

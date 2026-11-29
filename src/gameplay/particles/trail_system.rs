@@ -11,7 +11,10 @@ use super::{
 use crate::{
     assets::fx::{particle_declaration::ParticleWind, particle_trail::DeclarationTrailAsset},
     float::{add, divide, multiply, subtract},
-    gameplay::{effects::timing::sample_range, reference_frame::{basis_quaternion, ReferenceFrame}},
+    gameplay::{
+        effects::timing::sample_range,
+        reference_frame::{basis_quaternion, ReferenceFrame},
+    },
     random::lcg_step,
 };
 
@@ -41,7 +44,11 @@ impl DeclarationTrail {
     /// 140211de0 draws two seeds from the system seed; the system start
     /// (1401fd7b0) then samples the delay (140212a10) and resets the clock
     /// (1402129c0) from the cycle seed.
-    pub fn new(asset: &DeclarationTrailAsset, system_seed: &mut u32, pose: ReferenceFrame) -> Result<Self, String> {
+    pub fn new(
+        asset: &DeclarationTrailAsset,
+        system_seed: &mut u32,
+        pose: ReferenceFrame,
+    ) -> Result<Self, String> {
         // +0x10 is overwritten by 1402129c0 below.
         lcg_step(system_seed);
         let mut cycle_seed = lcg_step(system_seed);
@@ -73,7 +80,12 @@ impl DeclarationTrail {
 
     /// 140212de0: advance the clock only, reseeding at a cycle restart.
     fn advance_clock(&mut self, asset: &DeclarationTrailAsset, delta: f32) -> Result<(), String> {
-        self.clock.advance(delta, asset.timings.emitter.cycles, asset.timings.emitter.duration, &mut self.cycle_seed)?;
+        self.clock.advance(
+            delta,
+            asset.timings.emitter.cycles,
+            asset.timings.emitter.duration,
+            &mut self.cycle_seed,
+        )?;
         if self.clock.restarted {
             self.cycle_seed = lcg_step(&mut self.cycle_seed);
             self.seed = self.cycle_seed;
@@ -90,13 +102,38 @@ impl DeclarationTrail {
     }
 
     /// 140212ae0.
-    fn spawn(&mut self, asset: &DeclarationTrailAsset, wind: &ParticleWind, position: [f32; 3], basis: [[f32; 3]; 3], delta: f32) -> Result<(), String> {
-        let Some(&slot) = self.free.last() else { return Ok(()) };
+    fn spawn(
+        &mut self,
+        asset: &DeclarationTrailAsset,
+        wind: &ParticleWind,
+        position: [f32; 3],
+        basis: [[f32; 3]; 3],
+        delta: f32,
+    ) -> Result<(), String> {
+        let Some(&slot) = self.free.last() else {
+            return Ok(());
+        };
         let previous_age = self.records[slot].as_ref().map_or(0., |record| record.age);
-        let mut record = TrailRecord::start(previous_age, &asset.trail, Some(&asset.timings.life), self.emitting,
-            self.clock.fraction, position, basis, &mut self.cycle_seed)?;
+        let mut record = TrailRecord::start(
+            previous_age,
+            &asset.trail,
+            Some(&asset.timings.life),
+            self.emitting,
+            self.clock.fraction,
+            position,
+            basis,
+            &mut self.cycle_seed,
+        )?;
         let force = self.record_wind(wind, &record)?;
-        let alive = record.advance_declaration(&asset.trail, asset.timings.infinite_life, self.clock.fraction, delta, position, basis, force)?;
+        let alive = record.advance_declaration(
+            &asset.trail,
+            asset.timings.infinite_life,
+            self.clock.fraction,
+            delta,
+            position,
+            basis,
+            force,
+        )?;
         self.records[slot] = Some(record);
         if alive {
             self.free.pop();
@@ -106,15 +143,32 @@ impl DeclarationTrail {
     }
 
     /// 140212c70.
-    fn update_records(&mut self, asset: &DeclarationTrailAsset, wind: &ParticleWind, position: [f32; 3], basis: [[f32; 3]; 3], delta: f32) -> Result<(), String> {
+    fn update_records(
+        &mut self,
+        asset: &DeclarationTrailAsset,
+        wind: &ParticleWind,
+        position: [f32; 3],
+        basis: [[f32; 3]; 3],
+        delta: f32,
+    ) -> Result<(), String> {
         for slot in 0..self.records.len() {
             if !self.live[slot] {
                 continue;
             }
-            let mut record = self.records[slot].take().ok_or("live trail record is absent")?;
+            let mut record = self.records[slot]
+                .take()
+                .ok_or("live trail record is absent")?;
             record.set_emitting(self.emitting);
             let force = self.record_wind(wind, &record)?;
-            let alive = record.advance_declaration(&asset.trail, asset.timings.infinite_life, self.clock.fraction, delta, position, basis, force)?;
+            let alive = record.advance_declaration(
+                &asset.trail,
+                asset.timings.infinite_life,
+                self.clock.fraction,
+                delta,
+                position,
+                basis,
+                force,
+            )?;
             self.records[slot] = Some(record);
             if !alive {
                 self.free.push(slot);
@@ -125,7 +179,15 @@ impl DeclarationTrail {
     }
 
     /// 140212760: rate emission in 1/60 s steps, at most one spawn per step.
-    fn emit(&mut self, asset: &DeclarationTrailAsset, wind: &ParticleWind, position: [f32; 3], basis: [[f32; 3]; 3], mut delta: f32, scale: f32) -> Result<(), String> {
+    fn emit(
+        &mut self,
+        asset: &DeclarationTrailAsset,
+        wind: &ParticleWind,
+        position: [f32; 3],
+        basis: [[f32; 3]; 3],
+        mut delta: f32,
+        scale: f32,
+    ) -> Result<(), String> {
         let step_limit = f32::from_bits(0x3c88_8889);
         while 0. < delta {
             if self.free.is_empty() || !self.clock.can_emit(asset.timings.emitter.cycles) {
@@ -136,14 +198,23 @@ impl DeclarationTrail {
             let curve_mix = crate::random::lcg_unit(&mut self.seed);
             let [max, min] = rate.range.range;
             let rate = multiply(
-                multiply(rate.curve.sample(self.clock.fraction, curve_mix)?, add(multiply(range_mix, subtract(max, min)), min)),
+                multiply(
+                    rate.curve.sample(self.clock.fraction, curve_mix)?,
+                    add(multiply(range_mix, subtract(max, min)), min),
+                ),
                 scale,
             );
-            if f32::from_bits(0x3dcc_cccd) <= rate && 0. <= subtract(self.since_spawn, divide(1., rate)) {
+            if f32::from_bits(0x3dcc_cccd) <= rate
+                && 0. <= subtract(self.since_spawn, divide(1., rate))
+            {
                 self.since_spawn = 0.;
                 self.spawn(asset, wind, position, basis, delta)?;
             }
-            let step = if step_limit <= delta { step_limit } else { delta };
+            let step = if step_limit <= delta {
+                step_limit
+            } else {
+                delta
+            };
             self.since_spawn = add(step, self.since_spawn);
             self.advance_clock(asset, step)?;
             delta = subtract(delta, step);
@@ -155,14 +226,26 @@ impl DeclarationTrail {
     }
 
     /// 1402120f0: a cycle restart spawns round(rate x scale) records.
-    fn burst(&mut self, asset: &DeclarationTrailAsset, wind: &ParticleWind, position: [f32; 3], basis: [[f32; 3]; 3], delta: f32, scale: f32) -> Result<(), String> {
+    fn burst(
+        &mut self,
+        asset: &DeclarationTrailAsset,
+        wind: &ParticleWind,
+        position: [f32; 3],
+        basis: [[f32; 3]; 3],
+        delta: f32,
+        scale: f32,
+    ) -> Result<(), String> {
         if !self.clock.can_emit(asset.timings.emitter.cycles) {
             return Ok(());
         }
         if self.clock.restarted {
             let mix = crate::random::lcg_unit(&mut self.cycle_seed);
             let [max, min] = asset.timings.emitter.rate.range.range;
-            let mut count = add(multiply(add(multiply(mix, subtract(max, min)), min), scale), 0.5).floor() as i32;
+            let mut count = add(
+                multiply(add(multiply(mix, subtract(max, min)), min), scale),
+                0.5,
+            )
+            .floor() as i32;
             while 0 < count && !self.free.is_empty() {
                 self.spawn(asset, wind, position, basis, delta)?;
                 count -= 1;
@@ -186,7 +269,11 @@ impl DeclarationTrail {
     ) -> Result<(), String> {
         self.pose.set_orientation(basis_quaternion(system.basis));
         // 140212310
-        let consumed = if delta <= self.delay { delta } else { self.delay };
+        let consumed = if delta <= self.delay {
+            delta
+        } else {
+            self.delay
+        };
         self.delay = subtract(self.delay, consumed);
         let mut remaining = subtract(delta, consumed);
         let epsilon = f32::from_bits(EPSILON);
@@ -243,7 +330,10 @@ impl DeclarationTrail {
         transform: Option<&TrailTransform>,
         vertices: &mut Vec<TrailVertex>,
     ) -> Result<[[f32; 3]; 2], String> {
-        let mut bounds = [[f32::from_bits(0x7149_f2ca); 3], [f32::from_bits(0xf149_f2ca); 3]];
+        let mut bounds = [
+            [f32::from_bits(0x7149_f2ca); 3],
+            [f32::from_bits(0xf149_f2ca); 3],
+        ];
         let live: Vec<&TrailRecord> = (0..self.records.len())
             .filter(|&slot| self.live[slot])
             .filter_map(|slot| self.records[slot].as_ref())

@@ -7,7 +7,8 @@
 pub(crate) mod cloth;
 
 // Host equivalent of the resource registry's scoped purge (140060180).
-static HISTORY_SCOPES: crate::loading::CatalogHistoryScopes = crate::loading::CatalogHistoryScopes::new();
+static HISTORY_SCOPES: crate::loading::CatalogHistoryScopes =
+    crate::loading::CatalogHistoryScopes::new();
 
 pub(crate) struct HistoryLease(u64);
 
@@ -106,7 +107,8 @@ pub(crate) fn compiled_mesh_resource(name: &str) -> Option<String> {
 }
 
 pub(crate) fn compiled_mesh_parent(declaration: &str) -> Option<&str> {
-    declaration.split_once("inherit \"")
+    declaration
+        .split_once("inherit \"")
         .and_then(|(_, rest)| rest.split_once('"').map(|(path, _)| path))
 }
 
@@ -175,9 +177,13 @@ pub fn resolve_skeleton_binding(
     mut read: impl FnMut(&str) -> Option<String>,
 ) -> Result<Option<SkeletonBinding>, String> {
     resolve_skeleton_binding_tokens(compiled_guess, |path| {
-        let Some(source) = read(path) else { return Ok(None) };
+        let Some(source) = read(path) else {
+            return Ok(None);
+        };
         let tokens = crate::entities::declaration_lexemes(&source)?
-            .into_iter().map(str::to_owned).collect::<Vec<_>>();
+            .into_iter()
+            .map(str::to_owned)
+            .collect::<Vec<_>>();
         Ok(Some(tokens.into()))
     })
 }
@@ -224,16 +230,26 @@ pub(crate) fn resolve_skeleton_binding_tokens(
             if depth == 1 && token == "inherit" {
                 parent = tokens.get(i + 1).map(String::as_str);
             }
-            if depth == 1 && token == "jointInfos" && tokens.get(i + 1).map(String::as_str) == Some("{") {
+            if depth == 1
+                && token == "jointInfos"
+                && tokens.get(i + 1).map(String::as_str) == Some("{")
+            {
                 has_joint_info |= tokens.get(i + 2).is_some_and(|token| token != "}");
             }
-            if (depth == 1 || init == Some(depth)) && token == "calcRefBoundsFromJoints"
-                && calc_ref_bounds_from_joints.is_none() {
-                let value = tokens.get(i + 1).map(String::as_str).ok_or("missing MD6 calcRefBoundsFromJoints")?;
+            if (depth == 1 || init == Some(depth))
+                && token == "calcRefBoundsFromJoints"
+                && calc_ref_bounds_from_joints.is_none()
+            {
+                let value = tokens
+                    .get(i + 1)
+                    .map(String::as_str)
+                    .ok_or("missing MD6 calcRefBoundsFromJoints")?;
                 calc_ref_bounds_from_joints = Some(match value {
                     "true" => true,
                     "false" => false,
-                    _ => value.parse::<i32>().map(|integer| integer != 0)
+                    _ => value
+                        .parse::<i32>()
+                        .map(|integer| integer != 0)
                         .map_err(|_| "invalid MD6 calcRefBoundsFromJoints")?,
                 });
             }
@@ -270,26 +286,43 @@ pub(crate) fn resolve_skeleton_binding_tokens(
                 if !closed || values.len() != 3 || values.iter().any(|value| !value.is_finite()) {
                     return Err("invalid MD6 init offset".into());
                 }
-                offset = Some(values.try_into().unwrap());
+                offset = Some(values.try_into().map_err(|_| "invalid MD6 init offset")?);
             }
         }
         if depth != 0 {
             return Err("unbalanced MD6 declaration".into());
         }
-        if skeleton.is_some() && offset.is_some() && ragdoll.is_some() && calc_ref_bounds_from_joints.is_some() {
+        if skeleton.is_some()
+            && offset.is_some()
+            && ragdoll.is_some()
+            && calc_ref_bounds_from_joints.is_some()
+        {
             break;
         }
         let Some(parent) = parent else {
             break;
         };
-        let stem = parent.get(..parent.len().saturating_sub(4))
-            .filter(|_| parent.get(parent.len().saturating_sub(4)..)
-                .is_some_and(|suffix| suffix.eq_ignore_ascii_case(".md6")))
+        let stem = parent
+            .get(..parent.len().saturating_sub(4))
+            .filter(|_| {
+                parent
+                    .get(parent.len().saturating_sub(4)..)
+                    .is_some_and(|suffix| suffix.eq_ignore_ascii_case(".md6"))
+            })
             .ok_or("invalid MD6 inherit path")?;
         path = format!("generated/decls/md6def/{stem}.md6.decl");
     }
-    Ok((skeleton.is_some() || offset.is_some() || ragdoll.is_some() || calc_ref_bounds_from_joints.is_some())
-        .then_some(SkeletonBinding { name: skeleton, offset, ragdoll, calc_ref_bounds_from_joints, has_joint_info }))
+    Ok((skeleton.is_some()
+        || offset.is_some()
+        || ragdoll.is_some()
+        || calc_ref_bounds_from_joints.is_some())
+    .then_some(SkeletonBinding {
+        name: skeleton,
+        offset,
+        ragdoll,
+        calc_ref_bounds_from_joints,
+        has_joint_info,
+    }))
 }
 
 impl Reader<'_> {
@@ -305,11 +338,16 @@ impl Reader<'_> {
     fn u8(&mut self) -> Result<u8, String> {
         Ok(self.take(1)?[0])
     }
+    fn array<const N: usize>(&mut self) -> Result<[u8; N], String> {
+        self.take(N)?
+            .try_into()
+            .map_err(|_| format!("MD6 read was not {N} bytes"))
+    }
     fn u32(&mut self) -> Result<u32, String> {
-        Ok(u32::from_le_bytes(self.take(4)?.try_into().unwrap()))
+        Ok(u32::from_le_bytes(self.array()?))
     }
     fn u64(&mut self) -> Result<u64, String> {
-        Ok(u64::from_le_bytes(self.take(8)?.try_into().unwrap()))
+        Ok(u64::from_le_bytes(self.array()?))
     }
     fn string(&mut self) -> Result<String, String> {
         let length = self.u32()? as usize;
@@ -324,34 +362,59 @@ impl Reader<'_> {
     }
     fn signed_string(&mut self) -> Result<String, String> {
         let length = self.u32()? as i32;
-        if length <= 0 { return Ok(String::new()); }
+        if length <= 0 {
+            return Ok(String::new());
+        }
         let raw = self.take(length as usize)?;
-        Ok(std::str::from_utf8(raw).map_err(|error| error.to_string())?.trim_end_matches('\0').to_owned())
+        Ok(std::str::from_utf8(raw)
+            .map_err(|error| error.to_string())?
+            .trim_end_matches('\0')
+            .to_owned())
     }
     /// 25aa00 and 2538f0/2537d0. Auxiliary groups have no current consumer;
     /// bounds-check their actual serialized records without retaining bytes.
     fn model_tail(&mut self) -> Result<ModelTail, String> {
         let count = self.u32()? as usize;
-        if count > (self.bytes.len() - self.at) / 16 { return Err("MD6 material-binding count exceeds data".into()); }
+        if count > (self.bytes.len() - self.at) / 16 {
+            return Err("MD6 material-binding count exceeds data".into());
+        }
         let mut material_bindings = Vec::new();
-        material_bindings.try_reserve_exact(count).map_err(|error| format!("MD6 material bindings: {error}"))?;
+        material_bindings
+            .try_reserve_exact(count)
+            .map_err(|error| format!("MD6 material bindings: {error}"))?;
         for _ in 0..count {
             let material_path = self.signed_string()?;
             let words = [self.u32()?, self.u32()?, self.u32()?];
-            material_bindings.push(MaterialBinding { material_path, words });
+            material_bindings.push(MaterialBinding {
+                material_path,
+                words,
+            });
         }
         let groups = self.u32()? as usize;
-        if groups > (self.bytes.len() - self.at) / 8 { return Err("MD6 auxiliary-group count exceeds data".into()); }
+        if groups > (self.bytes.len() - self.at) / 8 {
+            return Err("MD6 auxiliary-group count exceeds data".into());
+        }
         for _ in 0..groups {
             let length = self.u32()? as i32; // 069340 serialized idStr.
-            if length > 0 { self.take(length as usize)?; }
+            if length > 0 {
+                self.take(length as usize)?;
+            }
             let records = self.u32()? as usize;
             // Each 2537d0 record reads a u16, u32 and three floats.
-            self.take(records.checked_mul(18).ok_or("MD6 auxiliary-record size overflow")?)?;
+            self.take(
+                records
+                    .checked_mul(18)
+                    .ok_or("MD6 auxiliary-record size overflow")?,
+            )?;
         }
         let load_flags = self.u8()? & 1;
-        if self.take(4)? != b"MM6B" { return Err("MD6 closing magic missing".into()); }
-        Ok(ModelTail { material_bindings, load_flags })
+        if self.take(4)? != b"MM6B" {
+            return Err("MD6 closing magic missing".into());
+        }
+        Ok(ModelTail {
+            material_bindings,
+            load_flags,
+        })
     }
 }
 
@@ -360,11 +423,25 @@ pub fn inspect(bytes: &[u8]) -> Result<ModelInfo, String> {
 }
 
 fn check_model_acquisition(cancelled: Option<&dyn Fn() -> bool>) -> Result<(), String> {
-    if cancelled.is_some_and(|stop| stop()) { return Err("compiled model acquisition cancelled".into()); }
+    if cancelled.is_some_and(|stop| stop()) {
+        return Err("compiled model acquisition cancelled".into());
+    }
     Ok(())
 }
 
-fn inspect_model<const RENDER_DATA: bool>(bytes: &[u8], cancelled: Option<&dyn Fn() -> bool>) -> Result<ModelInfo, String> {
+fn model_f32(bytes: &[u8], at: usize, what: &str) -> Result<f32, String> {
+    let raw = bytes
+        .get(at..at + 4)
+        .ok_or_else(|| format!("invalid MD6 {what}"))?;
+    Ok(f32::from_le_bytes(
+        raw.try_into().map_err(|_| format!("invalid MD6 {what}"))?,
+    ))
+}
+
+fn inspect_model<const RENDER_DATA: bool>(
+    bytes: &[u8],
+    cancelled: Option<&dyn Fn() -> bool>,
+) -> Result<ModelInfo, String> {
     check_model_acquisition(cancelled)?;
     let mut input = Reader { bytes, at: 0 };
     if input.take(4)? != b"MM6B" {
@@ -374,18 +451,22 @@ fn inspect_model<const RENDER_DATA: bool>(bytes: &[u8], cancelled: Option<&dyn F
     // The original loader reads a 16-bit skeleton reference when a source
     // name is present; models without one proceed directly to bounds.
     let skeleton_reference = if !source_name.is_empty() {
-        Some(u16::from_le_bytes(input.take(2)?.try_into().unwrap()))
+        Some(u16::from_le_bytes(input.array()?))
     } else {
         None
     };
     let bounds_raw = input.take(24)?;
     let authored_bounds = [
-        std::array::from_fn(|axis| {
-            f32::from_le_bytes(bounds_raw[axis * 4..axis * 4 + 4].try_into().unwrap())
-        }),
-        std::array::from_fn(|axis| {
-            f32::from_le_bytes(bounds_raw[12 + axis * 4..16 + axis * 4].try_into().unwrap())
-        }),
+        [
+            model_f32(bounds_raw, 0, "bounds")?,
+            model_f32(bounds_raw, 4, "bounds")?,
+            model_f32(bounds_raw, 8, "bounds")?,
+        ],
+        [
+            model_f32(bounds_raw, 12, "bounds")?,
+            model_f32(bounds_raw, 16, "bounds")?,
+            model_f32(bounds_raw, 20, "bounds")?,
+        ],
     ];
     let surface_count = input.u32()? as usize;
     if surface_count > 256 {
@@ -456,7 +537,11 @@ fn inspect_model<const RENDER_DATA: bool>(bytes: &[u8], cancelled: Option<&dyn F
             .get(..(vertex_count as usize * 8))
             .ok_or("MD6 texture-coordinate stream truncated")?;
         let mut positions = Vec::with_capacity(vertex_count as usize);
-        let mut uvs = if RENDER_DATA { Vec::with_capacity(vertex_count as usize) } else { Vec::new() };
+        let mut uvs = if RENDER_DATA {
+            Vec::with_capacity(vertex_count as usize)
+        } else {
+            Vec::new()
+        };
         let mut packed_channels = Vec::with_capacity(vertex_count as usize);
         let mut skin_weights = Vec::with_capacity(vertex_count as usize);
         let mut skin_indices = Vec::with_capacity(vertex_count as usize);
@@ -466,9 +551,11 @@ fn inspect_model<const RENDER_DATA: bool>(bytes: &[u8], cancelled: Option<&dyn F
         let skin_influences = if cpu_vertex_declaration == 9 { 4 } else { 8 };
         let mut geometry_valid = true;
         for (vertex_index, vertex) in primary.chunks_exact(primary_stride).enumerate() {
-            let point = std::array::from_fn(|axis| {
-                f32::from_le_bytes(vertex[axis * 4..axis * 4 + 4].try_into().unwrap())
-            });
+            let point = [
+                model_f32(vertex, 0, "vertex")?,
+                model_f32(vertex, 4, "vertex")?,
+                model_f32(vertex, 8, "vertex")?,
+            ];
             if !point
                 .iter()
                 .all(|value: &f32| value.is_finite() && value.abs() < 100_000.0)
@@ -487,7 +574,9 @@ fn inspect_model<const RENDER_DATA: bool>(bytes: &[u8], cancelled: Option<&dyn F
                 return Err(format!("surface {number} has non-finite UV0"));
             }
             if geometry_valid {
-                if RENDER_DATA { uvs.push([u, v]); }
+                if RENDER_DATA {
+                    uvs.push([u, v]);
+                }
                 let mut packed = [0; 12];
                 packed[..4].copy_from_slice(&uv[4..8]);
                 packed[4..8]
@@ -522,15 +611,24 @@ fn inspect_model<const RENDER_DATA: bool>(bytes: &[u8], cancelled: Option<&dyn F
                 .ok_or("MD6 index size overflow")?,
         )?;
         for pair in indices.chunks_exact(2) {
-            if u16::from_le_bytes(pair.try_into().unwrap()) as u32 >= vertex_count {
+            if u16::from_le_bytes(pair.try_into().map_err(|_| "invalid MD6 index")?) as u32
+                >= vertex_count
+            {
                 return Err(format!("surface {number} index exceeds vertex count"));
             }
         }
         let indices = if RENDER_DATA {
-            indices.chunks_exact(2)
-                .map(|pair| u16::from_le_bytes(pair.try_into().unwrap()))
-                .collect()
-        } else { Vec::new() };
+            indices
+                .chunks_exact(2)
+                .map(|pair| -> Result<u16, &'static str> {
+                    Ok(u16::from_le_bytes(
+                        pair.try_into().map_err(|_| "invalid MD6 index")?,
+                    ))
+                })
+                .collect::<Result<Vec<_>, _>>()?
+        } else {
+            Vec::new()
+        };
         input.take(28)?; // six bounds floats and one extent field
         let attachment_count = input.u32()?;
         if attachment_count > 100_000 {
@@ -563,7 +661,11 @@ fn inspect_model<const RENDER_DATA: bool>(bytes: &[u8], cancelled: Option<&dyn F
     }
     check_model_acquisition(cancelled)?;
     let bytes_after_surfaces = bytes.len() - input.at;
-    let tail = if bytes_after_surfaces == 0 { None } else { Some(input.model_tail()?) };
+    let tail = if bytes_after_surfaces == 0 {
+        None
+    } else {
+        Some(input.model_tail()?)
+    };
     let margin = (0..3)
         .map(|axis| authored_bounds[1][axis] - authored_bounds[0][axis])
         .fold(0.0f32, f32::max)
@@ -601,12 +703,21 @@ fn inspect_model<const RENDER_DATA: bool>(bytes: &[u8], cancelled: Option<&dyn F
 mod acquisition {
     use super::ModelInfo;
 
-    pub(super) fn decoded<const RENDER_DATA: bool>(catalog: &crate::archive::Catalog, path: &str, cancelled: Option<&dyn Fn() -> bool>)
-        -> Result<ModelInfo, String> {
-        let bytes = catalog.read_cancellable(path, cancelled).map_err(|error| error.to_string())?
+    pub(super) fn decoded<const RENDER_DATA: bool>(
+        catalog: &crate::archive::Catalog,
+        path: &str,
+        cancelled: Option<&dyn Fn() -> bool>,
+    ) -> Result<ModelInfo, String> {
+        let bytes = catalog
+            .read_cancellable(path, cancelled)
+            .map_err(|error| error.to_string())?
             .ok_or_else(|| format!("{path} is absent"))?;
         let model = super::inspect_model::<RENDER_DATA>(&bytes, cancelled)?;
-        if model.tail.is_none() { return Err(format!("{path}: installed MD6 resource has no closing tail")); }
+        if model.tail.is_none() {
+            return Err(format!(
+                "{path}: installed MD6 resource has no closing tail"
+            ));
+        }
         Ok(model)
     }
 }
@@ -616,7 +727,9 @@ mod acquisition {
 pub(crate) struct SkinModel(std::sync::Arc<ModelInfo>);
 
 impl SkinModel {
-    pub(crate) fn surfaces(&self) -> &[SurfaceInfo] { &self.0.surfaces }
+    pub(crate) fn surfaces(&self) -> &[SurfaceInfo] {
+        &self.0.surfaces
+    }
 }
 
 /// Preparation-scoped references to shared immutable MD6 models.
@@ -628,18 +741,27 @@ pub(crate) struct ModelSources {
 }
 impl ModelSources {
     pub(crate) fn new(catalog: &crate::archive::Catalog) -> Self {
-        Self { catalog: catalog.identity(), share: !catalog.has_overlays(),
-            models: Default::default(), paths: Default::default() }
+        Self {
+            catalog: catalog.identity(),
+            share: !catalog.has_overlays(),
+            models: Default::default(),
+            paths: Default::default(),
+        }
     }
 
-    pub(crate) fn acquire(&mut self, catalog: &crate::archive::Catalog, resource: &str)
-        -> Result<std::sync::Arc<ModelInfo>, String>
-    {
+    pub(crate) fn acquire(
+        &mut self,
+        catalog: &crate::archive::Catalog,
+        resource: &str,
+    ) -> Result<std::sync::Arc<ModelInfo>, String> {
         self.acquire_resolved::<true>(catalog, resource, None, || None)
     }
 
-    pub(crate) fn acquire_skin_for_rig(catalog: &crate::archive::Catalog, resource: &str,
-        rig: &crate::assets::animation_rig::Rig, cancelled: Option<&dyn Fn() -> bool>,
+    pub(crate) fn acquire_skin_for_rig(
+        catalog: &crate::archive::Catalog,
+        resource: &str,
+        rig: &crate::assets::animation_rig::Rig,
+        cancelled: Option<&dyn Fn() -> bool>,
     ) -> Result<SkinModel, String> {
         let admitted = || rig.model_reference().compiled_mesh();
         // This short scope cannot mix skin-only entries with render consumers.
@@ -648,8 +770,12 @@ impl ModelSources {
         Ok(SkinModel(model))
     }
 
-    fn acquire_resolved<const RENDER_DATA: bool>(&mut self, catalog: &crate::archive::Catalog, resource: &str,
-        cancelled: Option<&dyn Fn() -> bool>, admitted_mesh: impl FnOnce() -> Option<String>,
+    fn acquire_resolved<const RENDER_DATA: bool>(
+        &mut self,
+        catalog: &crate::archive::Catalog,
+        resource: &str,
+        cancelled: Option<&dyn Fn() -> bool>,
+        admitted_mesh: impl FnOnce() -> Option<String>,
     ) -> Result<std::sync::Arc<ModelInfo>, String> {
         check_model_acquisition(cancelled)?;
         if self.catalog != catalog.identity() {
@@ -659,29 +785,43 @@ impl ModelSources {
             self.share = !catalog.has_overlays();
         }
         if self.share {
-            if let Some(model) = self.paths.get(resource).and_then(|path| self.models.get(path)) {
+            if let Some(model) = self
+                .paths
+                .get(resource)
+                .and_then(|path| self.models.get(path))
+            {
                 return Ok(model.clone());
             }
         }
         let admitted = if self.share { admitted_mesh() } else { None };
         let path = match admitted {
             Some(path) => path,
-            None => resolve_mesh_with(resource, |decl| {
-                catalog.read_cancellable(decl, cancelled).ok().flatten().map(|bytes| {
-                    crate::assets::declaration_texts::adopt_utf8(bytes, "md6")
-                })
-            }, |declaration, source, mesh| {
-                let name = compiled_mesh_name(source).ok_or("selected MD6 mesh has no source name")?;
-                match cloth::select_base(catalog, declaration, source, name, 0, cancelled)? {
+            None => resolve_mesh_with(
+                resource,
+                |decl| {
+                    catalog
+                        .read_cancellable(decl, cancelled)
+                        .ok()
+                        .flatten()
+                        .map(|bytes| crate::assets::declaration_texts::adopt_utf8(bytes, "md6"))
+                },
+                |declaration, source, mesh| {
+                    let name =
+                        compiled_mesh_name(source).ok_or("selected MD6 mesh has no source name")?;
+                    match cloth::select_base(catalog, declaration, source, name, 0, cancelled)? {
                     None => Ok(mesh),
                     Some(Some(base)) => Ok(base),
                     Some(None) => Err(format!("{declaration}: cloth-only model requires the unimplemented cloth runtime; no standard skinned projection")),
                 }
-            })?,
+                },
+            )?,
         };
         // A validated alias resolves to the same catalog identity despite
         // differences in ASCII case or slash direction (140140da0/140140de0).
-        let key = if path.bytes().all(|byte| byte != b'\\' && !byte.is_ascii_uppercase()) {
+        let key = if path
+            .bytes()
+            .all(|byte| byte != b'\\' && !byte.is_ascii_uppercase())
+        {
             std::borrow::Cow::Borrowed(path.as_str())
         } else {
             let mut normalized = path.replace('\\', "/");
@@ -706,4 +846,3 @@ impl ModelSources {
         Ok(model)
     }
 }
-

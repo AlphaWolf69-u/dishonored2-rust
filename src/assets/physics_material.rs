@@ -15,9 +15,13 @@ pub(crate) struct MaterialConstants {
 }
 impl MaterialConstants {
     pub(crate) fn acquire(catalog: &crate::archive::Catalog) -> Result<Arc<Self>, String> {
-        let mut owner = catalog.material_constants.lock()
+        let mut owner = catalog
+            .material_constants
+            .lock()
             .map_err(|_| "physics material constants owner is poisoned")?;
-        if owner.is_none() { *owner = Some(Self::load(catalog.base()).map(Arc::new)?); }
+        if owner.is_none() {
+            *owner = Some(Self::load(catalog.base()).map(Arc::new)?);
+        }
         Ok(owner.as_ref().unwrap().clone())
     }
 
@@ -37,7 +41,11 @@ impl MaterialConstants {
             Ok(f32::from_bits(word(image.read(rva, 4)?, 0, 4)? as u32))
         };
         Ok(Self {
-            face_half_angle_cosines: std::array::from_fn(|i| f32::from_bits(u32::from_le_bytes(face_cosines[i*4..i*4+4].try_into().unwrap()))),
+            face_half_angle_cosines: std::array::from_fn(|i| {
+                f32::from_bits(u32::from_le_bytes(
+                    face_cosines[i * 4..i * 4 + 4].try_into().unwrap(),
+                ))
+            }),
             distances: std::array::from_fn(|i| {
                 u16::from_le_bytes(table[i * 2..i * 2 + 2].try_into().unwrap())
             }),

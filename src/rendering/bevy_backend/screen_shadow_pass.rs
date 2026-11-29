@@ -1,8 +1,6 @@
 //! Live screen-shadow owner. The source-backed material Z branch establishes
 //! opaque/alpha depth before screen visibility and forward lighting.
-use crate::{
-    screen_shadow_pipeline::*, shadow_pass::*, shadow_sampling::ParallelSamplingBuffer,
-};
+use crate::{screen_shadow_pipeline::*, shadow_pass::*, shadow_sampling::ParallelSamplingBuffer};
 use bevy::render::diagnostic::RecordDiagnostics;
 use bevy::{
     core_pipeline::{core_3d::main_opaque_pass_3d, Core3d, Core3dSystems},
@@ -71,17 +69,22 @@ impl Plugin for ScreenShadowScenePlugin {
         let Some(render) = app.get_sub_app_mut(RenderApp) else {
             return;
         };
-        render.add_systems(ExtractSchedule, super::extract_level_resource::<ScreenShadowFrame>)
-            .init_resource::<ScreenGpu>().add_systems(
-            Core3d,
-            (
-                clear_view_stencil.before(Core3dSystems::Prepass),
-                render_screen_shadow
-                    .in_set(ScreenShadowPass)
-                    .in_set(Core3dSystems::MainPass)
-                    .before(main_opaque_pass_3d),
-            ),
-        );
+        render
+            .add_systems(
+                ExtractSchedule,
+                super::extract_level_resource::<ScreenShadowFrame>,
+            )
+            .init_resource::<ScreenGpu>()
+            .add_systems(
+                Core3d,
+                (
+                    clear_view_stencil.before(Core3dSystems::Prepass),
+                    render_screen_shadow
+                        .in_set(ScreenShadowPass)
+                        .in_set(Core3dSystems::MainPass)
+                        .before(main_opaque_pass_3d),
+                ),
+            );
     }
 }
 
@@ -168,7 +171,10 @@ impl ScreenPrograms {
         depth_format: TextureFormat,
         state: [u32; 9],
     ) -> Result<&'a [ScreenShadowPipelines; 2], String> {
-        if current.as_ref().is_none_or(|old| old.depth_format != depth_format || old.state != state) {
+        if current
+            .as_ref()
+            .is_none_or(|old| old.depth_format != depth_format || old.state != state)
+        {
             let states = screen_producer_states(state, TextureFormat::Rgba8Unorm, depth_format)?;
             let producer = states.map(|state| {
                 ScreenShadowPipelines::new(
@@ -182,7 +188,11 @@ impl ScreenPrograms {
                     },
                 )
             });
-            *current = Some(Self { depth_format, state, producer });
+            *current = Some(Self {
+                depth_format,
+                state,
+                producer,
+            });
         }
         Ok(&current.as_ref().expect("screen programs prepared").producer)
     }
@@ -255,9 +265,17 @@ impl ScreenTargets {
             || extent != [depth.texture.width(), depth.texture.height()]
             || output.texture.format() != TextureFormat::Rgba8Unorm
         {
-            return Err("screen shadows require matching single-sample current-view depth and RGBA8 output".into());
+            return Err(
+                "screen shadows require matching single-sample current-view depth and RGBA8 output"
+                    .into(),
+            );
         }
-        let producer = ScreenPrograms::acquire(programs, device, depth.texture.format(), view.producer_state)?;
+        let producer = ScreenPrograms::acquire(
+            programs,
+            device,
+            depth.texture.format(),
+            view.producer_state,
+        )?;
         // screenShadows/DepthBuffer is the unhacked copy (0x21181874).
         let depth_view = sampled.create_view(&TextureViewDescriptor {
             aspect: TextureAspect::DepthOnly,
@@ -340,7 +358,11 @@ fn render_screen_shadow(
     let span = diagnostics.time_span(context.command_encoder(), "screen_shadow_pipeline");
     let unhacked = (|| -> Result<Texture, String> {
         let (depth, _, _) = views.single().map_err(|e| e.to_string())?;
-        if gpu.unhack.as_ref().is_none_or(|old| old.source_id() != depth.texture.id()) {
+        if gpu
+            .unhack
+            .as_ref()
+            .is_none_or(|old| old.source_id() != depth.texture.id())
+        {
             gpu.unhack = None;
             gpu.unhack = Some(super::depth_buffer_hack::DepthBufferHack::new(
                 &device,
@@ -349,50 +371,99 @@ fn render_screen_shadow(
             )?);
         }
         let unhack = gpu.unhack.as_ref().unwrap();
-        unhack.record(&queue, context.command_encoder(), &depth.texture, frame.player_depth_hack);
+        unhack.record(
+            &queue,
+            context.command_encoder(),
+            &depth.texture,
+            frame.player_depth_hack,
+        );
         Ok(unhack.texture.clone())
     })();
     let ambient_result = (|| -> Result<(), String> {
-        let view = frame.ambient_occlusion.as_ref().ok_or("AO current view pending")?;
+        let view = frame
+            .ambient_occlusion
+            .as_ref()
+            .ok_or("AO current view pending")?;
         let unhacked = unhacked.as_ref().map_err(Clone::clone)?;
         let (_, _, camera) = views.single().map_err(|e| e.to_string())?;
         if camera.physical_viewport_size != camera.physical_target_size
-            || camera.viewport.as_ref().is_some_and(|v| v.physical_position != UVec2::ZERO) {
+            || camera
+                .viewport
+                .as_ref()
+                .is_some_and(|v| v.physical_position != UVec2::ZERO)
+        {
             return Err("AO sub-view owner is unresolved".into());
         }
-        let output = images.get(frame.output.id()).ok_or("AO target pending GPU upload")?;
+        let output = images
+            .get(frame.output.id())
+            .ok_or("AO target pending GPU upload")?;
         if output.texture.format() != TextureFormat::Rgba8Unorm
-            || view.extent != [output.texture.width(), output.texture.height()] {
+            || view.extent != [output.texture.width(), output.texture.height()]
+        {
             return Err("AO target does not match the current view".into());
         }
-        let depth_default = frame.depth_default.as_ref().map(|image| images.get(image.id()).ok_or("AO depth initializer pending GPU upload")).transpose()?;
-        let depth_default_id = depth_default.map(|image|image.texture.id());
-        if gpu.ambient.as_ref().is_none_or(|old| old.depth_id != unhacked.id()
-            || old.output_id != output.texture.id() || old.mode != view.parameters.mode()
-            || old.blur_state != view.blur_state || old.depth_default_id != depth_default_id) {
+        let depth_default = frame
+            .depth_default
+            .as_ref()
+            .map(|image| {
+                images
+                    .get(image.id())
+                    .ok_or("AO depth initializer pending GPU upload")
+            })
+            .transpose()?;
+        let depth_default_id = depth_default.map(|image| image.texture.id());
+        if gpu.ambient.as_ref().is_none_or(|old| {
+            old.depth_id != unhacked.id()
+                || old.output_id != output.texture.id()
+                || old.mode != view.parameters.mode()
+                || old.blur_state != view.blur_state
+                || old.depth_default_id != depth_default_id
+        }) {
             gpu.ambient = Some(AmbientTargets {
                 depth_default_id,
-                depth_id: unhacked.id(), output_id: output.texture.id(),
-                mode: view.parameters.mode(), blur_state: view.blur_state,
+                depth_id: unhacked.id(),
+                output_id: output.texture.id(),
+                mode: view.parameters.mode(),
+                blur_state: view.blur_state,
                 producer: super::ambient_occlusion::AmbientOcclusionPass::new(
-                    &device, &pipelines, unhacked, &view.parameters)?,
+                    &device,
+                    &pipelines,
+                    unhacked,
+                    &view.parameters,
+                )?,
                 filter: super::screen_visibility::ScreenVisibilityFilter::new(
-                    &device, unhacked, &output.texture_view, view.extent, view.blur_state, depth_default.map(|image| &image.texture_view))?,
+                    &device,
+                    unhacked,
+                    &output.texture_view,
+                    view.extent,
+                    view.blur_state,
+                    depth_default.map(|image| &image.texture_view),
+                )?,
             });
         }
         let cached = gpu.ambient.as_mut().unwrap();
         let encoder = context.command_encoder();
-        cached.filter.pack(&queue, encoder, &output.texture_view, view.unproject, view.render_scale);
-        cached.producer.record(&device, &queue, encoder, &pipelines, &cached.filter.depth,
-            &output.texture_view, &view.parameters)?;
+        cached.filter.pack(
+            &queue,
+            encoder,
+            &output.texture_view,
+            view.unproject,
+            view.render_scale,
+        );
+        cached.producer.record(
+            &device,
+            &queue,
+            encoder,
+            &pipelines,
+            &cached.filter.depth,
+            &output.texture_view,
+            &view.parameters,
+        )?;
         Ok(())
     })();
     let result = (|| -> Result<(), String> {
         ambient_result.as_ref().map_err(Clone::clone)?;
-        let view = frame
-            .current
-            .as_ref()
-            .ok_or("screen CPU frame pending")?;
+        let view = frame.current.as_ref().ok_or("screen CPU frame pending")?;
         if view.revision != atlas_frame.revision || !atlas_gpu.completed_revision(view.revision) {
             return Err("screen pass awaits the same-frame atlas submission".into());
         }
@@ -422,8 +493,17 @@ fn render_screen_shadow(
             .and_then(|s| buffers.get(s.buffer.id()))
             .ok_or("parallel parameters pending GPU upload")?;
         let unhacked = unhacked.as_ref().map_err(Clone::clone)?;
-        let ScreenGpu { ambient, cached, programs, .. } = &mut *gpu;
-        let scratch = ambient.as_ref().expect("ambient pass succeeded").filter.scratch();
+        let ScreenGpu {
+            ambient,
+            cached,
+            programs,
+            ..
+        } = &mut *gpu;
+        let scratch = ambient
+            .as_ref()
+            .expect("ambient pass succeeded")
+            .filter
+            .scratch();
         if cached.as_ref().is_none_or(|old| {
             old.depth_id != depth.texture.id()
                 || old.sampled_id != unhacked.id()
@@ -448,7 +528,10 @@ fn render_screen_shadow(
             )?);
         }
         let cached = cached.as_ref().expect("screen targets prepared");
-        let producer = &programs.as_ref().expect("screen programs prepared").producer;
+        let producer = &programs
+            .as_ref()
+            .expect("screen programs prepared")
+            .producer;
         view.parameters.validate()?;
         let mut cloud = view.parameters.cloud_density;
         cloud.w = view.parameters.options.z as f32;
@@ -505,19 +588,29 @@ fn render_screen_shadow(
         Ok(())
     })();
     if ambient_result.is_ok() {
-        if let (Some(cached), Some(output)) = (gpu.ambient.as_ref(), images.get(frame.output.id())) {
-            cached.filter.filter(context.command_encoder(), &output.texture_view);
-            frame.produced.fetch_add(1, std::sync::atomic::Ordering::Release);
+        if let (Some(cached), Some(output)) = (gpu.ambient.as_ref(), images.get(frame.output.id()))
+        {
+            cached
+                .filter
+                .filter(context.command_encoder(), &output.texture_view);
+            frame
+                .produced
+                .fetch_add(1, std::sync::atomic::Ordering::Release);
         }
         *last_ao_error = None;
     } else if last_ao_error.as_ref() != ambient_result.as_ref().err() {
-        warn!("Ambient occlusion pending: {}", ambient_result.as_ref().unwrap_err());
+        warn!(
+            "Ambient occlusion pending: {}",
+            ambient_result.as_ref().unwrap_err()
+        );
         *last_ao_error = ambient_result.as_ref().err().cloned();
     }
     span.end(context.command_encoder());
     match result {
         Ok(()) => {
-            frame.directional_produced.fetch_add(1, std::sync::atomic::Ordering::Release);
+            frame
+                .directional_produced
+                .fetch_add(1, std::sync::atomic::Ordering::Release);
             if !gpu.reported {
                 println!("Screen shadow producer and X/Y blur online");
                 gpu.reported = true;
@@ -539,7 +632,10 @@ fn render_screen_shadow(
         }
     }
     if let Some(buffer) = sampling.as_ref().and_then(|s| buffers.get(s.buffer.id())) {
-        queue.write_buffer(&buffer.buffer, 424, &u32::from(ambient_result.is_ok()).to_le_bytes());
+        queue.write_buffer(
+            &buffer.buffer,
+            424,
+            &u32::from(ambient_result.is_ok()).to_le_bytes(),
+        );
     }
-
 }

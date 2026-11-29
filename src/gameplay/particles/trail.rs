@@ -4,8 +4,8 @@
 //! particles' trails are built (1401f3060) and a respawn restarts the record.
 //! Basis arguments are the stage owner's row-major 3x3 (stage +0x1c).
 mod strip;
-pub use strip::{TrailTransform, TrailVertex};
 pub(crate) use strip::{centre_and_tangent, half, unorm, vertex_pair, StripFrame, StripMapping};
+pub use strip::{TrailTransform, TrailVertex};
 
 use super::pose::EmitterPose;
 use crate::{
@@ -56,20 +56,35 @@ pub struct TrailRecord {
     pub(crate) bounds: [[f32; 3]; 2],
 }
 
-pub(crate) const EMPTY_BOUNDS: [[f32; 3]; 2] = [[f32::from_bits(0x7149_f2ca); 3], [f32::from_bits(0xf149_f2ca); 3]];
+pub(crate) const EMPTY_BOUNDS: [[f32; 3]; 2] = [
+    [f32::from_bits(0x7149_f2ca); 3],
+    [f32::from_bits(0xf149_f2ca); 3],
+];
 
 /// The row-major basis product used by 14020d300, 140209070 and 14020ba40:
 /// x' = y*m3 + x*m0 + z*m6, y' = x*m1 + y*m4 + z*m7, z' = x*m2 + y*m5 + z*m8.
 pub(crate) fn rotate(v: [f32; 3], m: &[[f32; 3]; 3]) -> [f32; 3] {
     [
-        add(add(multiply(v[1], m[1][0]), multiply(v[0], m[0][0])), multiply(v[2], m[2][0])),
-        add(add(multiply(v[0], m[0][1]), multiply(v[1], m[1][1])), multiply(v[2], m[2][1])),
-        add(add(multiply(v[0], m[0][2]), multiply(v[1], m[1][2])), multiply(v[2], m[2][2])),
+        add(
+            add(multiply(v[1], m[1][0]), multiply(v[0], m[0][0])),
+            multiply(v[2], m[2][0]),
+        ),
+        add(
+            add(multiply(v[0], m[0][1]), multiply(v[1], m[1][1])),
+            multiply(v[2], m[2][1]),
+        ),
+        add(
+            add(multiply(v[0], m[0][2]), multiply(v[1], m[1][2])),
+            multiply(v[2], m[2][2]),
+        ),
     ]
 }
 
 fn squared(d: [f32; 3]) -> f32 {
-    add(add(multiply(d[1], d[1]), multiply(d[0], d[0])), multiply(d[2], d[2]))
+    add(
+        add(multiply(d[1], d[1]), multiply(d[0], d[0])),
+        multiply(d[2], d[2]),
+    )
 }
 
 /// 140204d70's binary search over the point times.
@@ -120,16 +135,35 @@ pub fn owner_transform(owner: crate::gameplay::reference_frame::ReferenceFrame) 
 /// 1402117d0/140211bc0 move a local stage's particle into world space for
 /// a world-space trail: the position by the owner matrix and the basis by
 /// 140211630.
-pub fn to_world(m: &TrailTransform, position: [f32; 3], basis: [[f32; 3]; 3]) -> ([f32; 3], [[f32; 3]; 3]) {
+pub fn to_world(
+    m: &TrailTransform,
+    position: [f32; 3],
+    basis: [[f32; 3]; 3],
+) -> ([f32; 3], [[f32; 3]; 3]) {
     let (x, y, z) = (position[0], position[1], position[2]);
     let position = std::array::from_fn(|r| {
-        add(add(add(multiply(m[r][3], 1.), multiply(m[r][1], y)), multiply(m[r][2], z)), multiply(m[r][0], x))
+        add(
+            add(
+                add(multiply(m[r][3], 1.), multiply(m[r][1], y)),
+                multiply(m[r][2], z),
+            ),
+            multiply(m[r][0], x),
+        )
     });
     let basis = basis.map(|row| {
         [
-            add(add(multiply(m[0][1], row[1]), multiply(m[0][0], row[0])), multiply(m[0][2], row[2])),
-            add(add(multiply(m[1][1], row[1]), multiply(m[1][0], row[0])), multiply(m[1][2], row[2])),
-            add(add(multiply(m[2][0], row[0]), multiply(m[2][1], row[1])), multiply(m[2][2], row[2])),
+            add(
+                add(multiply(m[0][1], row[1]), multiply(m[0][0], row[0])),
+                multiply(m[0][2], row[2]),
+            ),
+            add(
+                add(multiply(m[1][1], row[1]), multiply(m[1][0], row[0])),
+                multiply(m[1][2], row[2]),
+            ),
+            add(
+                add(multiply(m[2][0], row[0]), multiply(m[2][1], row[1])),
+                multiply(m[2][2], row[2]),
+            ),
         ]
     });
     (position, basis)
@@ -156,7 +190,10 @@ impl TrailBudget {
     }
     /// 1402134d0: (segments + 2) x 2 x capacity - 2 vertices.
     pub fn vertices(per: i32, capacity: usize) -> u32 {
-        (per + 2).wrapping_mul(capacity as i32).wrapping_mul(2).wrapping_sub(2) as u32
+        (per + 2)
+            .wrapping_mul(capacity as i32)
+            .wrapping_mul(2)
+            .wrapping_sub(2) as u32
     }
     pub fn new(segments: impl Iterator<Item = i32>, limit: u32) -> Self {
         let (mut total, mut count) = (0u32, 0u32);
@@ -228,11 +265,16 @@ impl TrailRecord {
         } else {
             (distance, multiply(distance, distance))
         };
-        let mut pose = EmitterPose::new(crate::gameplay::reference_frame::ReferenceFrame { position, basis });
+        let mut pose =
+            EmitterPose::new(crate::gameplay::reference_frame::ReferenceFrame { position, basis });
         pose.set_position(position);
         pose.set_orientation(basis_quaternion(basis));
         pose.commit_orientation();
-        let frame = if trail.flipbook.cycle_rate { trail.flipbook.initial.sample(seed) } else { 0. };
+        let frame = if trail.flipbook.cycle_rate {
+            trail.flipbook.initial.sample(seed)
+        } else {
+            0.
+        };
         let point_seed = crate::random::lcg_step(seed);
         let mut record = Self {
             lifetime,
@@ -326,7 +368,10 @@ impl TrailRecord {
             self.frame = self.age;
         } else {
             let mut seed = self.seed;
-            self.frame = add(multiply(trail.flipbook.rate.sample(self.age, &mut seed)?, delta), self.frame);
+            self.frame = add(
+                multiply(trail.flipbook.rate.sample(self.age, &mut seed)?, delta),
+                self.frame,
+            );
         }
         self.prune();
         let mut motion = self.motion(trail, &basis)?;
@@ -357,26 +402,56 @@ impl TrailRecord {
 
     /// 14020d300: the spawn location (stage-rotated unless world space),
     /// the emitter position and m_offsetOverLife at the particle's age.
-    fn initial_point(&mut self, trail: &ParticleTrailAsset, position: [f32; 3], basis: &[[f32; 3]; 3]) -> Result<[f32; 3], String> {
+    fn initial_point(
+        &mut self,
+        trail: &ParticleTrailAsset,
+        position: [f32; 3],
+        basis: &[[f32; 3]; 3],
+    ) -> Result<[f32; 3], String> {
         let mut point = self.location;
         if !trail.spawn.location.worldspace {
             point = rotate(point, basis);
         }
         point = std::array::from_fn(|i| add(point[i], position[i]));
-        let offset = trail.offset_over_life.value.sample(self.age, &mut self.point_seed)?;
-        let offset = if trail.offset_over_life.worldspace { offset } else { rotate(offset, basis) };
+        let offset = trail
+            .offset_over_life
+            .value
+            .sample(self.age, &mut self.point_seed)?;
+        let offset = if trail.offset_over_life.worldspace {
+            offset
+        } else {
+            rotate(offset, basis)
+        };
         Ok(std::array::from_fn(|i| add(point[i], offset[i])))
     }
 
     /// 140209070.
-    fn add_point(&mut self, trail: &ParticleTrailAsset, fraction: f32, time: f32, point: [f32; 3], basis: &[[f32; 3]; 3]) -> Result<(), String> {
+    fn add_point(
+        &mut self,
+        trail: &ParticleTrailAsset,
+        fraction: f32,
+        time: f32,
+        point: [f32; 3],
+        basis: &[[f32; 3]; 3],
+    ) -> Result<(), String> {
         self.times.push(time);
         self.positions.push(point);
-        let velocity = trail.spawn.velocity.value.sample(fraction, &mut self.point_seed)?;
-        self.base_velocities.push(if trail.spawn.velocity.worldspace { velocity } else { rotate(velocity, basis) });
+        let velocity = trail
+            .spawn
+            .velocity
+            .value
+            .sample(fraction, &mut self.point_seed)?;
+        self.base_velocities
+            .push(if trail.spawn.velocity.worldspace {
+                velocity
+            } else {
+                rotate(velocity, basis)
+            });
         self.velocities.push([0.; 3]);
         if trail.vector_oriented {
-            let orientation = trail.orientation_vector.sample(self.age, &mut self.point_seed)?;
+            let orientation = trail
+                .orientation_vector
+                .sample(self.age, &mut self.point_seed)?;
             self.orientations.push(rotate(orientation, basis));
         }
         Ok(())
@@ -386,7 +461,10 @@ impl TrailRecord {
     /// older than one life, keeping the last one before it.
     fn prune(&mut self) {
         let count = self.times.len();
-        if count <= 3 || !(f32::from_bits(0x3fc0_0000) < divide(subtract(self.time, self.times[0]), self.life)) {
+        if count <= 3
+            || !(f32::from_bits(0x3fc0_0000)
+                < divide(subtract(self.time, self.times[0]), self.life))
+        {
             return;
         }
         let first = search(&self.times, subtract(self.time, self.life)) as i64 - 1;
@@ -403,7 +481,11 @@ impl TrailRecord {
     }
 
     /// 14020ba40.
-    fn motion(&self, trail: &ParticleTrailAsset, basis: &[[f32; 3]; 3]) -> Result<TrailMotion, String> {
+    fn motion(
+        &self,
+        trail: &ParticleTrailAsset,
+        basis: &[[f32; 3]; 3],
+    ) -> Result<TrailMotion, String> {
         let curves = &trail.trail_life;
         let mut seed = self.seed;
         let mut acceleration = curves.acceleration.value.sample(self.age, &mut seed)?;
@@ -413,39 +495,92 @@ impl TrailRecord {
         let gravity = curves.acceleration.gravity.sample(self.age, &mut seed)?;
         let velocity_scale = curves.velocity_over_life.sample(self.age, &mut seed)?;
         let linear = curves.acceleration.linear.sample(self.age, &mut seed)?;
-        Ok(TrailMotion { acceleration, gravity, velocity_scale, linear, wind: [0.; 3] })
+        Ok(TrailMotion {
+            acceleration,
+            gravity,
+            velocity_scale,
+            linear,
+            wind: [0.; 3],
+        })
     }
 
     /// 14020c620. The gravity term samples the trail-life gravity at the
     /// segment age; the segment-life gravity is never read (original).
-    fn move_point(&mut self, trail: &ParticleTrailAsset, motion: &TrailMotion, point: usize, basis: &[[f32; 3]; 3], delta: f32) -> Result<(), String> {
+    fn move_point(
+        &mut self,
+        trail: &ParticleTrailAsset,
+        motion: &TrailMotion,
+        point: usize,
+        basis: &[[f32; 3]; 3],
+        delta: f32,
+    ) -> Result<(), String> {
         let mut seed = self.seed;
         let age = divide(subtract(self.time, self.times[point]), self.life);
         let segment = &trail.segment_life;
         let mut a = segment.acceleration.value.sample(age, &mut seed)?;
         if !segment.acceleration.worldspace {
             let m = basis;
-            let z = add(add(multiply(a[0], m[0][2]), multiply(a[1], m[1][2])), multiply(a[2], m[2][2]));
-            let x = add(add(multiply(a[1], m[1][0]), multiply(a[0], m[0][0])), multiply(a[2], m[2][0]));
-            let y = add(add(multiply(a[0], m[0][1]), multiply(a[1], m[1][1])), multiply(a[2], m[2][1]));
+            let z = add(
+                add(multiply(a[0], m[0][2]), multiply(a[1], m[1][2])),
+                multiply(a[2], m[2][2]),
+            );
+            let x = add(
+                add(multiply(a[1], m[1][0]), multiply(a[0], m[0][0])),
+                multiply(a[2], m[2][0]),
+            );
+            let y = add(
+                add(multiply(a[0], m[0][1]), multiply(a[1], m[1][1])),
+                multiply(a[2], m[2][1]),
+            );
             a = [x, y, z];
         }
-        let gravity = multiply(trail.trail_life.acceleration.gravity.sample(age, &mut seed)?, motion.gravity);
-        let (down, flat) = (multiply(gravity, f32::from_bits(0xc11c_cccd)), multiply(gravity, 0.));
+        let gravity = multiply(
+            trail
+                .trail_life
+                .acceleration
+                .gravity
+                .sample(age, &mut seed)?,
+            motion.gravity,
+        );
+        let (down, flat) = (
+            multiply(gravity, f32::from_bits(0xc11c_cccd)),
+            multiply(gravity, 0.),
+        );
         let v = &mut self.velocities[point];
-        v[0] = add(multiply(add(multiply(a[0], motion.acceleration[0]), flat), delta), v[0]);
-        v[1] = add(multiply(add(multiply(a[1], motion.acceleration[1]), flat), delta), v[1]);
-        v[2] = add(multiply(add(multiply(a[2], motion.acceleration[2]), down), delta), v[2]);
+        v[0] = add(
+            multiply(add(multiply(a[0], motion.acceleration[0]), flat), delta),
+            v[0],
+        );
+        v[1] = add(
+            multiply(add(multiply(a[1], motion.acceleration[1]), flat), delta),
+            v[1],
+        );
+        v[2] = add(
+            multiply(add(multiply(a[2], motion.acceleration[2]), down), delta),
+            v[2],
+        );
         let base = self.base_velocities[point];
         let scale = segment.velocity_over_life.sample(age, &mut seed)?;
         let velocity: [f32; 3] = std::array::from_fn(|i| {
-            add(add(multiply(multiply(base[i], motion.velocity_scale[i]), scale[i]), self.velocities[point][i]), motion.wind[i])
+            add(
+                add(
+                    multiply(multiply(base[i], motion.velocity_scale[i]), scale[i]),
+                    self.velocities[point][i],
+                ),
+                motion.wind[i],
+            )
         });
         let linear = segment.acceleration.linear.sample(age, &mut seed)?;
         let inverse = divide(1., squared(velocity).max(f32::MIN_POSITIVE).sqrt());
         for i in 0..3 {
             self.velocities[point][i] = add(
-                multiply(multiply(multiply(multiply(linear, velocity[i]), inverse), motion.linear), delta),
+                multiply(
+                    multiply(
+                        multiply(multiply(linear, velocity[i]), inverse),
+                        motion.linear,
+                    ),
+                    delta,
+                ),
                 self.velocities[point][i],
             );
             self.positions[point][i] = add(multiply(velocity[i], delta), self.positions[point][i]);
@@ -456,7 +591,14 @@ impl TrailRecord {
     /// 140209de0: add a point once the emitter moved m_minimalEmitterMove
     /// and the new point is m_minimalParticleDistance from the last one,
     /// first inserting interpolated points every m_interpolationDistance.
-    fn emit(&mut self, trail: &ParticleTrailAsset, fraction: f32, position: [f32; 3], basis: [[f32; 3]; 3], motion: &TrailMotion) -> Result<(), String> {
+    fn emit(
+        &mut self,
+        trail: &ParticleTrailAsset,
+        fraction: f32,
+        position: [f32; 3],
+        basis: [[f32; 3]; 3],
+        motion: &TrailMotion,
+    ) -> Result<(), String> {
         let start = self.pose.start();
         let moved = squared(std::array::from_fn(|i| subtract(position[i], start[i])));
         let spawn = &trail.spawn;
@@ -464,7 +606,10 @@ impl TrailRecord {
             return Ok(());
         }
         let point = self.initial_point(trail, position, &basis)?;
-        let minimum = multiply(spawn.minimal_particle_distance, spawn.minimal_particle_distance);
+        let minimum = multiply(
+            spawn.minimal_particle_distance,
+            spawn.minimal_particle_distance,
+        );
         let last = *self.positions.last().ok_or("trail record has no points")?;
         if !(minimum <= squared(std::array::from_fn(|i| subtract(point[i], last[i])))) {
             return Ok(());
@@ -486,11 +631,21 @@ impl TrailRecord {
                 let last = *self.positions.last().ok_or("trail record has no points")?;
                 let from_last = squared(std::array::from_fn(|i| subtract(between[i], last[i])));
                 let to_point = squared(std::array::from_fn(|i| subtract(between[i], point[i])));
-                let nearest = if to_point <= from_last { to_point } else { from_last };
+                let nearest = if to_point <= from_last {
+                    to_point
+                } else {
+                    from_last
+                };
                 if minimum < nearest {
                     self.add_point(trail, fraction, time, between, &sampled.basis)?;
                     let index = self.times.len() - 1;
-                    self.move_point(trail, motion, index, &sampled.basis, subtract(self.time, time))?;
+                    self.move_point(
+                        trail,
+                        motion,
+                        index,
+                        &sampled.basis,
+                        subtract(self.time, time),
+                    )?;
                 }
                 steps -= 1;
                 if steps == 0 {
@@ -516,8 +671,12 @@ impl TrailRecord {
         }
         let include = |bounds: &mut [[f32; 3]; 2], p: [f32; 3]| {
             for i in 0..3 {
-                if p[i] <= bounds[0][i] { bounds[0][i] = p[i]; }
-                if bounds[1][i] <= p[i] { bounds[1][i] = p[i]; }
+                if p[i] <= bounds[0][i] {
+                    bounds[0][i] = p[i];
+                }
+                if bounds[1][i] <= p[i] {
+                    bounds[1][i] = p[i];
+                }
             }
         };
         let mut previous = self.positions[0];
@@ -556,30 +715,39 @@ impl TrailRecord {
 /// outside the key range, otherwise Catmull-Rom over the interval's four
 /// control points.
 pub(crate) fn curve_centre(times: &[f32], positions: &[[f32; 3]], time: f32) -> [f32; 3] {
-        let n = times.len();
-        if n == 1 || time <= times[0] {
-            return positions[0];
-        }
-        if times[n - 1] <= time {
-            return positions[n - 1];
-        }
-        let mut index = 0;
-        while index + 1 < n && !(time <= times[index + 1]) {
-            index += 1;
-        }
-        let [start, end] = crate::gameplay::effects::curve::curve_key_times(times, index as i32);
-        let mut t = subtract(time, start);
-        if f32::from_bits(0x3400_0000) < subtract(end, start) {
-            t = divide(t, subtract(end, start));
-        }
-        let half = multiply(t, 0.5);
-        let w3 = multiply(multiply(subtract(t, 1.), t), half);
-        let w0 = multiply(subtract(multiply(subtract(2., t), t), 1.), half);
-        let w1 = add(multiply(multiply(subtract(multiply(t, 3.), 5.), t), half), 1.);
-        let w2 = multiply(add(multiply(subtract(4., multiply(t, 3.)), t), 1.), half);
-        let i = index as i64;
-        let [p0, p1, p2, p3] = [i - 1, i, i + 1, i + 2].map(|k| control_point(positions, k));
-        std::array::from_fn(|c| {
-            add(add(add(multiply(p1[c], w1), multiply(p0[c], w0)), multiply(p2[c], w2)), multiply(p3[c], w3))
-        })
+    let n = times.len();
+    if n == 1 || time <= times[0] {
+        return positions[0];
+    }
+    if times[n - 1] <= time {
+        return positions[n - 1];
+    }
+    let mut index = 0;
+    while index + 1 < n && !(time <= times[index + 1]) {
+        index += 1;
+    }
+    let [start, end] = crate::gameplay::effects::curve::curve_key_times(times, index as i32);
+    let mut t = subtract(time, start);
+    if f32::from_bits(0x3400_0000) < subtract(end, start) {
+        t = divide(t, subtract(end, start));
+    }
+    let half = multiply(t, 0.5);
+    let w3 = multiply(multiply(subtract(t, 1.), t), half);
+    let w0 = multiply(subtract(multiply(subtract(2., t), t), 1.), half);
+    let w1 = add(
+        multiply(multiply(subtract(multiply(t, 3.), 5.), t), half),
+        1.,
+    );
+    let w2 = multiply(add(multiply(subtract(4., multiply(t, 3.)), t), 1.), half);
+    let i = index as i64;
+    let [p0, p1, p2, p3] = [i - 1, i, i + 1, i + 2].map(|k| control_point(positions, k));
+    std::array::from_fn(|c| {
+        add(
+            add(
+                add(multiply(p1[c], w1), multiply(p0[c], w0)),
+                multiply(p2[c], w2),
+            ),
+            multiply(p3[c], w3),
+        )
+    })
 }

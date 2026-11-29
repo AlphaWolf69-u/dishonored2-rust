@@ -83,7 +83,9 @@ impl Domain {
     pub(super) fn quantize_inside(&self, point: [f32; 4]) -> Option<[i32; 3]> {
         for axis in 0..3 {
             let value = (point[axis] - self.centre[axis]) * self.to_integer[axis];
-            if value < -8192.0 || 8191.0 < value { return None; }
+            if value < -8192.0 || 8191.0 < value {
+                return None;
+            }
         }
         Some(self.quantize(point))
     }

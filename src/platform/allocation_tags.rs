@@ -54,11 +54,16 @@ pub fn tag(name: &'static str) -> Guard {
 /// are process diagnostic metadata: intern each category once, rather than
 /// leaking a new string on every marker or embedding varying counts/timings.
 pub fn enter_phase(phase: &'static str) {
-    if !cfg!(feature = "debug_allocations") { return; }
+    if !cfg!(feature = "debug_allocations") {
+        return;
+    }
     let untagged = tag("untagged");
     let index = {
         let mut names = NAMES.lock().unwrap_or_else(|error| error.into_inner());
-        match names.iter().position(|name| name.strip_prefix("after ") == Some(phase)) {
+        match names
+            .iter()
+            .position(|name| name.strip_prefix("after ") == Some(phase))
+        {
             Some(index) => index,
             None if names.len() < TAGS => {
                 names.push(Box::leak(format!("after {phase}").into_boxed_str()));
@@ -74,24 +79,37 @@ pub fn enter_phase(phase: &'static str) {
 /// Interned heap-label payload only; static owner labels and the registry
 /// vector are separate metadata. Used by real repeated-load observations.
 pub fn phase_label_storage() -> Option<(usize, usize)> {
-    if !cfg!(feature = "debug_allocations") { return None; }
+    if !cfg!(feature = "debug_allocations") {
+        return None;
+    }
     let names = NAMES.lock().unwrap_or_else(|error| error.into_inner());
-    Some(names.iter().filter(|name| name.starts_with("after "))
-        .fold((0, 0), |(count, bytes), name| (count + 1, bytes + name.len())))
+    Some(
+        names
+            .iter()
+            .filter(|name| name.starts_with("after "))
+            .fold((0, 0), |(count, bytes), name| {
+                (count + 1, bytes + name.len())
+            }),
+    )
 }
 
 /// Live bytes per tag, largest first.
 pub fn report() -> Vec<(&'static str, isize)> {
     #[cfg(not(feature = "debug_allocations"))]
-    { Vec::new() }
+    {
+        Vec::new()
+    }
     #[cfg(feature = "debug_allocations")]
     {
         // Reporting owns its temporary snapshot. In small-block tracing mode,
         // allocation under NAMES would otherwise recurse into tag registration.
         let _diagnostic_tag = tag("untagged");
         let names = NAMES.lock().unwrap_or_else(|error| error.into_inner());
-        let mut out: Vec<_> = names.iter().enumerate()
-            .map(|(i, n)| (*n, LIVE[i].load(Ordering::Relaxed))).collect();
+        let mut out: Vec<_> = names
+            .iter()
+            .enumerate()
+            .map(|(i, n)| (*n, LIVE[i].load(Ordering::Relaxed)))
+            .collect();
         out.sort_by(|a, b| b.1.cmp(&a.1));
         out
     }
@@ -101,9 +119,13 @@ pub fn report() -> Vec<(&'static str, isize)> {
 /// None means tracking is disabled or this name has not been registered;
 /// an unobserved/overflowed context must not look like verified zero bytes.
 pub fn live_bytes(name: &str) -> Option<isize> {
-    if !cfg!(feature = "debug_allocations") { return None; }
+    if !cfg!(feature = "debug_allocations") {
+        return None;
+    }
     let names = NAMES.lock().unwrap_or_else(|error| error.into_inner());
-    names.iter().position(|candidate| *candidate == name)
+    names
+        .iter()
+        .position(|candidate| *candidate == name)
         .map(|index| LIVE[index].load(Ordering::Relaxed))
 }
 
@@ -113,17 +135,23 @@ pub fn live_reserved_bytes(name: &str) -> Option<isize> {
     #[cfg(feature = "debug_allocations")]
     {
         let names = NAMES.lock().unwrap_or_else(|error| error.into_inner());
-        names.iter().position(|candidate| *candidate == name)
+        names
+            .iter()
+            .position(|candidate| *candidate == name)
             .map(|index| RESERVED[index].load(Ordering::Relaxed))
     }
     #[cfg(not(feature = "debug_allocations"))]
-    { let _ = name; None }
+    {
+        let _ = name;
+        None
+    }
 }
 
 /// Live blocks of at least `BIG_BYTES`, with the stack that allocated them.
 #[cfg(feature = "debug_allocations")]
-static BIG: std::sync::Mutex<Option<hashbrown::HashMap<usize, (usize, u8, std::backtrace::Backtrace)>>> =
-    std::sync::Mutex::new(None);
+static BIG: std::sync::Mutex<
+    Option<hashbrown::HashMap<usize, (usize, u8, std::backtrace::Backtrace)>>,
+> = std::sync::Mutex::new(None);
 #[cfg(feature = "debug_allocations")]
 const BIG_BYTES: usize = 1 << 20;
 #[cfg(feature = "debug_allocations")]
@@ -145,7 +173,14 @@ fn record_big(ptr: usize, size: usize, allocation_tag: u8, live: bool) {
         let mut big = BIG.lock().unwrap_or_else(|e| e.into_inner());
         let big = big.get_or_insert_with(Default::default);
         if live {
-            big.insert(ptr, (size, allocation_tag, std::backtrace::Backtrace::force_capture()));
+            big.insert(
+                ptr,
+                (
+                    size,
+                    allocation_tag,
+                    std::backtrace::Backtrace::force_capture(),
+                ),
+            );
         } else {
             big.remove(&ptr);
         }
@@ -163,13 +198,22 @@ pub fn big_blocks() -> Vec<(String, usize, usize)> {
         let mut groups = hashbrown::HashMap::<String, (usize, usize)>::new();
         if let Some(big) = BIG.lock().unwrap_or_else(|e| e.into_inner()).as_ref() {
             for (size, _, trace) in big.values() {
-                if *size < BIG_BYTES { continue; }
+                if *size < BIG_BYTES {
+                    continue;
+                }
                 let text = trace.to_string();
-                let frames: Vec<&str> = text.lines().map(str::trim)
+                let frames: Vec<&str> = text
+                    .lines()
+                    .map(str::trim)
                     .filter(|line| line.contains(": ") && !line.starts_with("at "))
                     .map(|line| line.split_once(": ").map_or(line, |(_, name)| name))
-                    .filter(|name| (name.contains("dishonored2_rust") || name.contains("bevy") || name.contains("wgpu"))
-                        && !name.contains("allocation_tags") && !name.contains("alloc::"))
+                    .filter(|name| {
+                        (name.contains("dishonored2_rust")
+                            || name.contains("bevy")
+                            || name.contains("wgpu"))
+                            && !name.contains("allocation_tags")
+                            && !name.contains("alloc::")
+                    })
                     .take(4)
                     .collect();
                 let entry = groups.entry(frames.join(" <- ")).or_default();
@@ -180,10 +224,12 @@ pub fn big_blocks() -> Vec<(String, usize, usize)> {
         let _ = RECORDING.try_with(|r| r.set(false));
         let mut out: Vec<_> = groups.into_iter().map(|(k, (b, n))| (k, b, n)).collect();
         out.sort_by(|a, b| b.1.cmp(&a.1));
-        return out;
+        out
     }
-    #[allow(unreachable_code)]
-    Vec::new()
+    #[cfg(not(feature = "debug_allocations"))]
+    {
+        Vec::new()
+    }
 }
 
 #[cfg(feature = "debug_allocations")]
@@ -193,7 +239,9 @@ pub struct TaggedAllocator;
 unsafe impl std::alloc::GlobalAlloc for TaggedAllocator {
     unsafe fn alloc(&self, layout: std::alloc::Layout) -> *mut u8 {
         let prefix = layout.align().max(16);
-        let Ok(full) = std::alloc::Layout::from_size_align(layout.size() + prefix, layout.align().max(16)) else {
+        let Ok(full) =
+            std::alloc::Layout::from_size_align(layout.size() + prefix, layout.align().max(16))
+        else {
             return std::ptr::null_mut();
         };
         let base = unsafe { std::alloc::System.alloc(full) };
@@ -219,7 +267,12 @@ unsafe impl std::alloc::GlobalAlloc for TaggedAllocator {
             record_big(ptr as usize, layout.size(), tag, false);
         }
         LIVE[tag as usize].fetch_sub(layout.size() as isize, Ordering::Relaxed);
-        let full = unsafe { std::alloc::Layout::from_size_align_unchecked(layout.size() + prefix, layout.align().max(16)) };
+        let full = unsafe {
+            std::alloc::Layout::from_size_align_unchecked(
+                layout.size() + prefix,
+                layout.align().max(16),
+            )
+        };
         RESERVED[tag as usize].fetch_sub(full.size() as isize, Ordering::Relaxed);
         unsafe { std::alloc::System.dealloc(base, full) };
     }

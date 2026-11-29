@@ -1,0 +1,154 @@
+# Shader structural audit
+
+Every tracked WGSL file was read from start to finish. The metrics below record the source evidence used for each disposition.
+
+| File | Lines | Functions | Entry points | Rust refs | Disposition |
+|---|---:|---:|---:|---:|---|
+| `assets/shaders/depth_copy_2d.wgsl` | 31 | 4 | 4 | 1 | Retained after full read. It has a live Rust include/registration or a selected shader entry point, and no unreferenced function was proven. |
+| `assets/shaders/depth_copy.wgsl` | 27 | 2 | 2 | 2 | Retained after full read. It has a live Rust include/registration or a selected shader entry point, and no unreferenced function was proven. |
+| `assets/shaders/dh2_alpha_clip.wgsl` | 75 | 1 | 0 | 1 | Retained after full read. It has a live Rust include/registration or a selected shader entry point, and no unreferenced function was proven. |
+| `assets/shaders/dh2_alpha_depth.wgsl` | 82 | 5 | 2 | 1 | Retained after full read. It has a live Rust include/registration or a selected shader entry point, and no unreferenced function was proven. |
+| `assets/shaders/dh2_animate_vegetation.wgsl` | 40 | 1 | 0 | 3 | Retained after full read. It has a live Rust include/registration or a selected shader entry point, and no unreferenced function was proven. |
+| `assets/shaders/dh2_ao_coarse.wgsl` | 41 | 3 | 1 | 1 | Retained after full read. It has a live Rust include/registration or a selected shader entry point, and no unreferenced function was proven. |
+| `assets/shaders/dh2_ao_deinterleave.wgsl` | 18 | 4 | 2 | 1 | Retained after full read. It has a live Rust include/registration or a selected shader entry point, and no unreferenced function was proven. |
+| `assets/shaders/dh2_ao_dwao.wgsl` | 44 | 3 | 2 | 1 | Retained after full read. It has a live Rust include/registration or a selected shader entry point, and no unreferenced function was proven. |
+| `assets/shaders/dh2_ao_linear_depth.wgsl` | 7 | 1 | 1 | 1 | Retained after full read. It has a live Rust include/registration or a selected shader entry point, and no unreferenced function was proven. |
+| `assets/shaders/dh2_ao_normals.wgsl` | 16 | 3 | 1 | 1 | Retained after full read. It has a live Rust include/registration or a selected shader entry point, and no unreferenced function was proven. |
+| `assets/shaders/dh2_ao_parameters.wgsl` | 13 | 2 | 1 | 1 | Retained after full read. It has a live Rust include/registration or a selected shader entry point, and no unreferenced function was proven. |
+| `assets/shaders/dh2_ao_reinterleave.wgsl` | 8 | 1 | 1 | 1 | Retained after full read. It has a live Rust include/registration or a selected shader entry point, and no unreferenced function was proven. |
+| `assets/shaders/dh2_area_light_copy.wgsl` | 11 | 1 | 1 | 1 | Retained after full read. It has a live Rust include/registration or a selected shader entry point, and no unreferenced function was proven. |
+| `assets/shaders/dh2_area_light_opaque.wgsl` | 67 | 2 | 0 | 1 | Retained after full read. It has a live Rust include/registration or a selected shader entry point, and no unreferenced function was proven. |
+| `assets/shaders/dh2_area_light.wgsl` | 113 | 7 | 0 | 2 | Retained after full read. It has a live Rust include/registration or a selected shader entry point, and no unreferenced function was proven. |
+| `assets/shaders/dh2_autofocus.wgsl` | 44 | 1 | 1 | 1 | Retained after full read. It has a live Rust include/registration or a selected shader entry point, and no unreferenced function was proven. |
+| `assets/shaders/dh2_bloom.wgsl` | 35 | 3 | 2 | 1 | Retained after full read. It has a live Rust include/registration or a selected shader entry point, and no unreferenced function was proven. |
+| `assets/shaders/dh2_camera_alpha_composite.wgsl` | 27 | 2 | 2 | 1 | Retained after full read. It has a live Rust include/registration or a selected shader entry point, and no unreferenced function was proven. |
+| `assets/shaders/dh2_camera_blur.wgsl` | 130 | 11 | 3 | 1 | Retained after full read. It has a live Rust include/registration or a selected shader entry point, and no unreferenced function was proven. |
+| `assets/shaders/dh2_camera_combine.wgsl` | 54 | 2 | 2 | 1 | Retained after full read. It has a live Rust include/registration or a selected shader entry point, and no unreferenced function was proven. |
+| `assets/shaders/dh2_camera_effects.wgsl` | 58 | 6 | 0 | 2 | Retained after full read. It has a live Rust include/registration or a selected shader entry point, and no unreferenced function was proven. |
+| `assets/shaders/dh2_camera_fuzziness.wgsl` | 45 | 2 | 2 | 1 | Retained after full read. It has a live Rust include/registration or a selected shader entry point, and no unreferenced function was proven. |
+| `assets/shaders/dh2_camera_mask_blur.wgsl` | 28 | 2 | 2 | 1 | Retained after full read. It has a live Rust include/registration or a selected shader entry point, and no unreferenced function was proven. |
+| `assets/shaders/dh2_camera_stencil.wgsl` | 32 | 8 | 7 | 1 | Retained after full read. It has a live Rust include/registration or a selected shader entry point, and no unreferenced function was proven. |
+| `assets/shaders/dh2_coarse_depth.wgsl` | 36 | 1 | 1 | 1 | Retained after full read. It has a live Rust include/registration or a selected shader entry point, and no unreferenced function was proven. |
+| `assets/shaders/dh2_colour_cube.wgsl` | 29 | 2 | 2 | 1 | Retained after full read. It has a live Rust include/registration or a selected shader entry point, and no unreferenced function was proven. |
+| `assets/shaders/dh2_colour_downscale_source.wgsl` | 5 | 2 | 0 | 1 | Retained after full read. It has a live Rust include/registration or a selected shader entry point, and no unreferenced function was proven. |
+| `assets/shaders/dh2_colour_downscale.wgsl` | 75 | 6 | 4 | 2 | Retained after full read. It has a live Rust include/registration or a selected shader entry point, and no unreferenced function was proven. |
+| `assets/shaders/dh2_colour_output.wgsl` | 25 | 3 | 0 | 8 | Retained after full read. It has a live Rust include/registration or a selected shader entry point, and no unreferenced function was proven. |
+| `assets/shaders/dh2_dark_vision_layers.wgsl` | 77 | 5 | 3 | 1 | Retained after full read. It has a live Rust include/registration or a selected shader entry point, and no unreferenced function was proven. |
+| `assets/shaders/dh2_dark_vision_wave.wgsl` | 69 | 5 | 3 | 1 | Retained after full read. It has a live Rust include/registration or a selected shader entry point, and no unreferenced function was proven. |
+| `assets/shaders/dh2_decal_projection.wgsl` | 86 | 8 | 0 | 1 | Removed five unreferenced helpers. Retained exports are decal_record, decal_position, decal_inside, decal_min_diff, decal_depth_coordinates, decal_set_gradients, and decal_effect_colour. |
+| `assets/shaders/dh2_decal.wgsl` | 201 | 2 | 1 | 1 | Retained after full read. It has a live Rust include/registration or a selected shader entry point, and no unreferenced function was proven. |
+| `assets/shaders/dh2_depth_reduction.wgsl` | 69 | 4 | 1 | 1 | Retained after full read. It has a live Rust include/registration or a selected shader entry point, and no unreferenced function was proven. |
+| `assets/shaders/dh2_direct.wgsl` | 71 | 4 | 0 | 1 | Removed unimported skin, eye-direct, hair-direct, and area-translucency implementations. Retained structs and helpers imported by dh2_probe. |
+| `assets/shaders/dh2_dwao_shadow_blur.wgsl` | 51 | 3 | 2 | 1 | Retained after full read. It has a live Rust include/registration or a selected shader entry point, and no unreferenced function was proven. |
+| `assets/shaders/dh2_exposure_math.wgsl` | 28 | 3 | 0 | 1 | Retained after full read. It has a live Rust include/registration or a selected shader entry point, and no unreferenced function was proven. |
+| `assets/shaders/dh2_exposure.wgsl` | 28 | 2 | 2 | 2 | Retained after full read. It has a live Rust include/registration or a selected shader entry point, and no unreferenced function was proven. |
+| `assets/shaders/dh2_filling.wgsl` | 27 | 5 | 0 | 1 | Retained after full read. It has a live Rust include/registration or a selected shader entry point, and no unreferenced function was proven. |
+| `assets/shaders/dh2_flash_filters.wgsl` | 56 | 3 | 3 | 2 | Retained after full read. It has a live Rust include/registration or a selected shader entry point, and no unreferenced function was proven. |
+| `assets/shaders/dh2_flash_transfer.wgsl` | 40 | 6 | 4 | 2 | Retained after full read. It has a live Rust include/registration or a selected shader entry point, and no unreferenced function was proven. |
+| `assets/shaders/dh2_flash.wgsl` | 72 | 2 | 2 | 2 | Retained after full read. It has a live Rust include/registration or a selected shader entry point, and no unreferenced function was proven. |
+| `assets/shaders/dh2_fog_alpha.wgsl` | 76 | 5 | 0 | 2 | Retained after full read. It has a live Rust include/registration or a selected shader entry point, and no unreferenced function was proven. |
+| `assets/shaders/dh2_fog_filter.wgsl` | 51 | 4 | 2 | 1 | Retained after full read. It has a live Rust include/registration or a selected shader entry point, and no unreferenced function was proven. |
+| `assets/shaders/dh2_fog_lookup.wgsl` | 28 | 3 | 3 | 1 | Retained after full read. It has a live Rust include/registration or a selected shader entry point, and no unreferenced function was proven. |
+| `assets/shaders/dh2_fog_material.wgsl` | 81 | 6 | 0 | 2 | Retained after full read. It has a live Rust include/registration or a selected shader entry point, and no unreferenced function was proven. |
+| `assets/shaders/dh2_fog_math.wgsl` | 83 | 6 | 0 | 6 | Retained after full read. It has a live Rust include/registration or a selected shader entry point, and no unreferenced function was proven. |
+| `assets/shaders/dh2_fog_ray_visibility_filter.wgsl` | 26 | 2 | 2 | 1 | Retained after full read. It has a live Rust include/registration or a selected shader entry point, and no unreferenced function was proven. |
+| `assets/shaders/dh2_fog_rays_stencil.wgsl` | 10 | 1 | 1 | 1 | Retained after full read. It has a live Rust include/registration or a selected shader entry point, and no unreferenced function was proven. |
+| `assets/shaders/dh2_fog_rays.wgsl` | 68 | 6 | 3 | 1 | Retained after full read. It has a live Rust include/registration or a selected shader entry point, and no unreferenced function was proven. |
+| `assets/shaders/dh2_fog_shadow.wgsl` | 66 | 2 | 0 | 2 | Retained after full read. It has a live Rust include/registration or a selected shader entry point, and no unreferenced function was proven. |
+| `assets/shaders/dh2_fog_sun_mask.wgsl` | 65 | 2 | 2 | 1 | Retained after full read. It has a live Rust include/registration or a selected shader entry point, and no unreferenced function was proven. |
+| `assets/shaders/dh2_fog_sun_sprite.wgsl` | 12 | 1 | 1 | 1 | Retained after full read. It has a live Rust include/registration or a selected shader entry point, and no unreferenced function was proven. |
+| `assets/shaders/dh2_fog_volume.wgsl` | 74 | 6 | 4 | 1 | Retained after full read. It has a live Rust include/registration or a selected shader entry point, and no unreferenced function was proven. |
+| `assets/shaders/dh2_fog.wgsl` | 146 | 13 | 10 | 1 | Retained after full read. It has a live Rust include/registration or a selected shader entry point, and no unreferenced function was proven. |
+| `assets/shaders/dh2_fresnel.wgsl` | 10 | 1 | 0 | 2 | Retained after full read. It has a live Rust include/registration or a selected shader entry point, and no unreferenced function was proven. |
+| `assets/shaders/dh2_fullscreen_distortion.wgsl` | 123 | 2 | 2 | 1 | Retained after full read. It has a live Rust include/registration or a selected shader entry point, and no unreferenced function was proven. |
+| `assets/shaders/dh2_glass_distortion.wgsl` | 6 | 1 | 0 | 2 | Retained after full read. It has a live Rust include/registration or a selected shader entry point, and no unreferenced function was proven. |
+| `assets/shaders/dh2_hair_resolve.wgsl` | 22 | 2 | 2 | 1 | Retained after full read. It has a live Rust include/registration or a selected shader entry point, and no unreferenced function was proven. |
+| `assets/shaders/dh2_hdr_downscale_source.wgsl` | 11 | 2 | 0 | 1 | Retained after full read. It has a live Rust include/registration or a selected shader entry point, and no unreferenced function was proven. |
+| `assets/shaders/dh2_hdr.wgsl` | 8 | 1 | 0 | 7 | Retained after full read. It has a live Rust include/registration or a selected shader entry point, and no unreferenced function was proven. |
+| `assets/shaders/dh2_indirect.wgsl` | 213 | 13 | 0 | 3 | Removed unreferenced vertex_sh wrapper, cube index field, and unused diffuse/reflectance facade functions. |
+| `assets/shaders/dh2_lens_composite.wgsl` | 42 | 1 | 0 | 1 | Retained after full read. It has a live Rust include/registration or a selected shader entry point, and no unreferenced function was proven. |
+| `assets/shaders/dh2_lens_flare.wgsl` | 85 | 8 | 4 | 1 | Retained after full read. It has a live Rust include/registration or a selected shader entry point, and no unreferenced function was proven. |
+| `assets/shaders/dh2_lens_streak.wgsl` | 29 | 4 | 0 | 1 | Retained after full read. It has a live Rust include/registration or a selected shader entry point, and no unreferenced function was proven. |
+| `assets/shaders/dh2_light_scattering_pass.wgsl` | 124 | 4 | 2 | 1 | Retained after full read. It has a live Rust include/registration or a selected shader entry point, and no unreferenced function was proven. |
+| `assets/shaders/dh2_light_scattering.wgsl` | 177 | 13 | 0 | 2 | Removed unreferenced scatter_unshadowed overload. The pass uses scatter_opaque_light. |
+| `assets/shaders/dh2_luminance.wgsl` | 28 | 3 | 3 | 1 | Retained after full read. It has a live Rust include/registration or a selected shader entry point, and no unreferenced function was proven. |
+| `assets/shaders/dh2_material_samplers.wgsl` | 5 | 0 | 0 | 1 | Retained after full read. It has a live Rust include/registration or a selected shader entry point, and no unreferenced function was proven. |
+| `assets/shaders/dh2_motion_distortion.wgsl` | 36 | 2 | 2 | 1 | Retained after full read. It has a live Rust include/registration or a selected shader entry point, and no unreferenced function was proven. |
+| `assets/shaders/dh2_motion_vector.wgsl` | 6 | 1 | 0 | 4 | Retained after full read. It has a live Rust include/registration or a selected shader entry point, and no unreferenced function was proven. |
+| `assets/shaders/dh2_occlusion_query.wgsl` | 18 | 1 | 1 | 1 | Retained after full read. It has a live Rust include/registration or a selected shader entry point, and no unreferenced function was proven. |
+| `assets/shaders/dh2_ocean_collision.wgsl` | 20 | 2 | 2 | 1 | Retained after full read. It has a live Rust include/registration or a selected shader entry point, and no unreferenced function was proven. |
+| `assets/shaders/dh2_ocean_colour_exposure.wgsl` | 12 | 1 | 1 | 1 | Retained after full read. It has a live Rust include/registration or a selected shader entry point, and no unreferenced function was proven. |
+| `assets/shaders/dh2_ocean_colour_pass.wgsl` | 69 | 3 | 2 | 1 | Retained after full read. It has a live Rust include/registration or a selected shader entry point, and no unreferenced function was proven. |
+| `assets/shaders/dh2_ocean_colour.wgsl` | 43 | 1 | 0 | 1 | Retained after full read. It has a live Rust include/registration or a selected shader entry point, and no unreferenced function was proven. |
+| `assets/shaders/dh2_ocean_depth.wgsl` | 37 | 2 | 2 | 1 | Retained after full read. It has a live Rust include/registration or a selected shader entry point, and no unreferenced function was proven. |
+| `assets/shaders/dh2_ocean_displacement.wgsl` | 24 | 2 | 2 | 1 | Retained after full read. It has a live Rust include/registration or a selected shader entry point, and no unreferenced function was proven. |
+| `assets/shaders/dh2_ocean_fft.wgsl` | 79 | 7 | 2 | 1 | Retained after full read. It has a live Rust include/registration or a selected shader entry point, and no unreferenced function was proven. |
+| `assets/shaders/dh2_ocean_foam.wgsl` | 35 | 2 | 2 | 1 | Retained after full read. It has a live Rust include/registration or a selected shader entry point, and no unreferenced function was proven. |
+| `assets/shaders/dh2_ocean_gradients.wgsl` | 25 | 2 | 2 | 1 | Retained after full read. It has a live Rust include/registration or a selected shader entry point, and no unreferenced function was proven. |
+| `assets/shaders/dh2_ocean_height_query.wgsl` | 47 | 1 | 1 | 1 | Retained after full read. It has a live Rust include/registration or a selected shader entry point, and no unreferenced function was proven. |
+| `assets/shaders/dh2_ocean_noise.wgsl` | 100 | 9 | 0 | 6 | Retained after full read. It has a live Rust include/registration or a selected shader entry point, and no unreferenced function was proven. |
+| `assets/shaders/dh2_ocean_spectrum.wgsl` | 51 | 1 | 1 | 1 | Retained after full read. It has a live Rust include/registration or a selected shader entry point, and no unreferenced function was proven. |
+| `assets/shaders/dh2_ocean_surface.wgsl` | 161 | 6 | 0 | 5 | Retained after full read. It has a live Rust include/registration or a selected shader entry point, and no unreferenced function was proven. |
+| `assets/shaders/dh2_ocean_vertex.wgsl` | 46 | 1 | 0 | 3 | Retained after full read. It has a live Rust include/registration or a selected shader entry point, and no unreferenced function was proven. |
+| `assets/shaders/dh2_ocean_water_line.wgsl` | 35 | 2 | 2 | 1 | Retained after full read. It has a live Rust include/registration or a selected shader entry point, and no unreferenced function was proven. |
+| `assets/shaders/dh2_oit.wgsl` | 38 | 1 | 0 | 2 | Retained after full read. It has a live Rust include/registration or a selected shader entry point, and no unreferenced function was proven. |
+| `assets/shaders/dh2_parallel_receiver.wgsl` | 100 | 5 | 0 | 2 | Retained after full read. It has a live Rust include/registration or a selected shader entry point, and no unreferenced function was proven. |
+| `assets/shaders/dh2_particle_lighting.wgsl` | 220 | 11 | 0 | 1 | Retained after full read. It has a live Rust include/registration or a selected shader entry point, and no unreferenced function was proven. |
+| `assets/shaders/dh2_particle_surface.wgsl` | 36 | 3 | 0 | 1 | Retained after full read. It has a live Rust include/registration or a selected shader entry point, and no unreferenced function was proven. |
+| `assets/shaders/dh2_particle_transparency_resolve.wgsl` | 22 | 2 | 2 | 1 | Retained after full read. It has a live Rust include/registration or a selected shader entry point, and no unreferenced function was proven. |
+| `assets/shaders/dh2_particles.wgsl` | 958 | 22 | 8 | 1 | Retained after full read. It has a live Rust include/registration or a selected shader entry point, and no unreferenced function was proven. |
+| `assets/shaders/dh2_point_sampling.wgsl` | 65 | 6 | 0 | 10 | Retained after full read. It has a live Rust include/registration or a selected shader entry point, and no unreferenced function was proven. |
+| `assets/shaders/dh2_probe_prepass.wgsl` | 16 | 1 | 1 | 2 | Retained after full read. It has a live Rust include/registration or a selected shader entry point, and no unreferenced function was proven. |
+| `assets/shaders/dh2_probe_weights.wgsl` | 17 | 1 | 0 | 3 | Retained after full read. It has a live Rust include/registration or a selected shader entry point, and no unreferenced function was proven. |
+| `assets/shaders/dh2_probe.wgsl` | 704 | 2 | 1 | 1 | Removed zero-only skin direct-diffuse accumulator and its unused skin surface/fuzz setup. |
+| `assets/shaders/dh2_reflection.wgsl` | 90 | 4 | 0 | 3 | Retained after full read. It has a live Rust include/registration or a selected shader entry point, and no unreferenced function was proven. |
+| `assets/shaders/dh2_screen_distortion.wgsl` | 91 | 4 | 2 | 1 | Retained after full read. It has a live Rust include/registration or a selected shader entry point, and no unreferenced function was proven. |
+| `assets/shaders/dh2_screen_quad.wgsl` | 133 | 6 | 3 | 1 | Retained after full read. It has a live Rust include/registration or a selected shader entry point, and no unreferenced function was proven. |
+| `assets/shaders/dh2_screen_ray.wgsl` | 106 | 5 | 0 | 3 | Retained after full read. It has a live Rust include/registration or a selected shader entry point, and no unreferenced function was proven. |
+| `assets/shaders/dh2_screen_shadows.wgsl` | 156 | 8 | 5 | 1 | Retained after full read. It has a live Rust include/registration or a selected shader entry point, and no unreferenced function was proven. |
+| `assets/shaders/dh2_separable_gaussian_blur.wgsl` | 32 | 3 | 2 | 1 | Retained after full read. It has a live Rust include/registration or a selected shader entry point, and no unreferenced function was proven. |
+| `assets/shaders/dh2_shader_math.wgsl` | 16 | 1 | 0 | 2 | Retained after full read. It has a live Rust include/registration or a selected shader entry point, and no unreferenced function was proven. |
+| `assets/shaders/dh2_shadow_alpha.wgsl` | 51 | 2 | 2 | 1 | Retained after full read. It has a live Rust include/registration or a selected shader entry point, and no unreferenced function was proven. |
+| `assets/shaders/dh2_shadow_depth_copy.wgsl` | 18 | 2 | 2 | 1 | Retained after full read. It has a live Rust include/registration or a selected shader entry point, and no unreferenced function was proven. |
+| `assets/shaders/dh2_shadow_opaque.wgsl` | 33 | 1 | 1 | 1 | Retained after full read. It has a live Rust include/registration or a selected shader entry point, and no unreferenced function was proven. |
+| `assets/shaders/dh2_shadow_skin.wgsl` | 72 | 7 | 2 | 1 | Retained after full read. It has a live Rust include/registration or a selected shader entry point, and no unreferenced function was proven. |
+| `assets/shaders/dh2_shadow_vegetation.wgsl` | 68 | 4 | 2 | 1 | Retained after full read. It has a live Rust include/registration or a selected shader entry point, and no unreferenced function was proven. |
+| `assets/shaders/dh2_shadow_world_project.wgsl` | 19 | 3 | 0 | 4 | Retained after full read. It has a live Rust include/registration or a selected shader entry point, and no unreferenced function was proven. |
+| `assets/shaders/dh2_shadow_world_vegetation.wgsl` | 91 | 5 | 3 | 1 | Retained after full read. It has a live Rust include/registration or a selected shader entry point, and no unreferenced function was proven. |
+| `assets/shaders/dh2_shadow_world.wgsl` | 75 | 5 | 4 | 1 | Retained after full read. It has a live Rust include/registration or a selected shader entry point, and no unreferenced function was proven. |
+| `assets/shaders/dh2_shadow.wgsl` | 224 | 20 | 0 | 14 | Removed unreferenced UV-normal-offset and paraboloid helpers. Directional/local sampling exports remain. |
+| `assets/shaders/dh2_sky_mask.wgsl` | 57 | 2 | 2 | 1 | Retained after full read. It has a live Rust include/registration or a selected shader entry point, and no unreferenced function was proven. |
+| `assets/shaders/dh2_sky.wgsl` | 56 | 4 | 0 | 2 | Retained after full read. It has a live Rust include/registration or a selected shader entry point, and no unreferenced function was proven. |
+| `assets/shaders/dh2_sss_blur.wgsl` | 348 | 2 | 2 | 1 | Retained after full read. It has a live Rust include/registration or a selected shader entry point, and no unreferenced function was proven. |
+| `assets/shaders/dh2_surface.wgsl` | 417 | 8 | 0 | 1 | Retained after full read. It has a live Rust include/registration or a selected shader entry point, and no unreferenced function was proven. |
+| `assets/shaders/dh2_texture_array_sampling.wgsl` | 6 | 1 | 0 | 5 | Retained after full read. It has a live Rust include/registration or a selected shader entry point, and no unreferenced function was proven. |
+| `assets/shaders/dh2_tlf_cull.wgsl` | 155 | 9 | 2 | 2 | Retained after full read. It has a live Rust include/registration or a selected shader entry point, and no unreferenced function was proven. |
+| `assets/shaders/dh2_tlf_depth.wgsl` | 73 | 2 | 1 | 1 | Retained after full read. It has a live Rust include/registration or a selected shader entry point, and no unreferenced function was proven. |
+| `assets/shaders/dh2_tlf_list.wgsl` | 35 | 4 | 0 | 2 | Retained after full read. It has a live Rust include/registration or a selected shader entry point, and no unreferenced function was proven. |
+| `assets/shaders/dh2_tone_lens_pass.wgsl` | 21 | 1 | 1 | 1 | Retained after full read. It has a live Rust include/registration or a selected shader entry point, and no unreferenced function was proven. |
+| `assets/shaders/dh2_tone_mapping_pass.wgsl` | 19 | 2 | 2 | 1 | Retained after full read. It has a live Rust include/registration or a selected shader entry point, and no unreferenced function was proven. |
+| `assets/shaders/dh2_tone_mapping.wgsl` | 33 | 5 | 0 | 1 | Retained after full read. It has a live Rust include/registration or a selected shader entry point, and no unreferenced function was proven. |
+| `assets/shaders/dh2_underwater_scattering.wgsl` | 123 | 5 | 4 | 1 | Retained after full read. It has a live Rust include/registration or a selected shader entry point, and no unreferenced function was proven. |
+| `assets/shaders/dh2_underwater_stencil.wgsl` | 34 | 3 | 3 | 1 | Retained after full read. It has a live Rust include/registration or a selected shader entry point, and no unreferenced function was proven. |
+| `assets/shaders/dh2_vegetation_wind.wgsl` | 74 | 2 | 0 | 2 | Retained after full read. It has a live Rust include/registration or a selected shader entry point, and no unreferenced function was proven. |
+| `assets/shaders/dh2_vista.wgsl` | 61 | 3 | 0 | 1 | Retained after full read. It has a live Rust include/registration or a selected shader entry point, and no unreferenced function was proven. |
+| `assets/shaders/dh2_ward.wgsl` | 122 | 11 | 0 | 2 | Retained after full read. It has a live Rust include/registration or a selected shader entry point, and no unreferenced function was proven. |
+| `assets/shaders/dh2_water_colour.wgsl` | 38 | 2 | 0 | 1 | Retained after full read. It has a live Rust include/registration or a selected shader entry point, and no unreferenced function was proven. |
+| `assets/shaders/dh2_water_depth.wgsl` | 25 | 2 | 2 | 1 | Retained after full read. It has a live Rust include/registration or a selected shader entry point, and no unreferenced function was proven. |
+| `assets/shaders/dh2_water_environment.wgsl` | 34 | 1 | 0 | 3 | Retained after full read. It has a live Rust include/registration or a selected shader entry point, and no unreferenced function was proven. |
+| `assets/shaders/dh2_water_foam_depth.wgsl` | 76 | 6 | 2 | 1 | Retained after full read. It has a live Rust include/registration or a selected shader entry point, and no unreferenced function was proven. |
+| `assets/shaders/dh2_water_hdr.wgsl` | 29 | 3 | 3 | 1 | Retained after full read. It has a live Rust include/registration or a selected shader entry point, and no unreferenced function was proven. |
+| `assets/shaders/dh2_water_lighting.wgsl` | 20 | 2 | 0 | 3 | Retained after full read. It has a live Rust include/registration or a selected shader entry point, and no unreferenced function was proven. |
+| `assets/shaders/dh2_water_normals.wgsl` | 38 | 3 | 0 | 1 | Retained after full read. It has a live Rust include/registration or a selected shader entry point, and no unreferenced function was proven. |
+| `assets/shaders/dh2_water_probes.wgsl` | 29 | 3 | 0 | 3 | Retained after full read. It has a live Rust include/registration or a selected shader entry point, and no unreferenced function was proven. |
+| `assets/shaders/dh2_water_reflection.wgsl` | 60 | 1 | 0 | 3 | Retained after full read. It has a live Rust include/registration or a selected shader entry point, and no unreferenced function was proven. |
+| `assets/shaders/dh2_water_refraction.wgsl` | 87 | 2 | 0 | 4 | Retained after full read. It has a live Rust include/registration or a selected shader entry point, and no unreferenced function was proven. |
+| `assets/shaders/dh2_water_surface.wgsl` | 95 | 1 | 0 | 2 | Retained after full read. It has a live Rust include/registration or a selected shader entry point, and no unreferenced function was proven. |
+| `assets/shaders/dh2_water_world_colour_exposure.wgsl` | 10 | 1 | 1 | 1 | Retained after full read. It has a live Rust include/registration or a selected shader entry point, and no unreferenced function was proven. |
+| `assets/shaders/dh2_water_world_colour_parameters.wgsl` | 22 | 1 | 0 | 1 | Retained after full read. It has a live Rust include/registration or a selected shader entry point, and no unreferenced function was proven. |
+| `assets/shaders/dh2_water_world_colour_pass.wgsl` | 46 | 2 | 1 | 1 | Retained after full read. It has a live Rust include/registration or a selected shader entry point, and no unreferenced function was proven. |
+| `assets/shaders/dh2_water_world_colour.wgsl` | 113 | 5 | 3 | 1 | Retained after full read. It has a live Rust include/registration or a selected shader entry point, and no unreferenced function was proven. |
+| `assets/shaders/dh2_water_world_depth.wgsl` | 18 | 1 | 1 | 1 | Retained after full read. It has a live Rust include/registration or a selected shader entry point, and no unreferenced function was proven. |
+| `assets/shaders/position_depth.wgsl` | 10 | 1 | 1 | 1 | Retained after full read. It has a live Rust include/registration or a selected shader entry point, and no unreferenced function was proven. |
+
+Deleted file: `assets/shaders/dh2_mask_grading.wgsl` (21 lines). Repository-wide scans found no include/import call site for mask grading. `dh2_local_receiver.wgsl` was initially considered dead from Rust-only scans, then retained after the vendor audit found the live `DH2_LOCAL_SHADOWS` import in `vendor/bevy_pbr-0.19.1/src/render/pbr_functions.wgsl`; its particle composition and internal registration remain required.

@@ -1,5 +1,5 @@
 //! Original resource-index records shared by loading and diagnostic tools.
-use hashbrown::{HashSet};
+use hashbrown::HashSet;
 use std::{
     error::Error,
     fs::{self, File},
@@ -73,15 +73,18 @@ fn read_name(input: &mut impl Read, value: &mut String) -> io::Result<()> {
     Ok(())
 }
 
-
 fn skip_name(input: &mut (impl Read + Seek)) -> io::Result<()> {
     let length = le_u32(input)?;
-    if length > 65_536 { return Err(invalid(format!("unreasonable string length: {length}"))); }
+    if length > 65_536 {
+        return Err(invalid(format!("unreasonable string length: {length}")));
+    }
     input.seek_relative(i64::from(length))
 }
 
 fn parse_selected_index(
-    input: &mut (impl Read + Seek), group: u8, ids: Option<&HashSet<u32>>,
+    input: &mut (impl Read + Seek),
+    group: u8,
+    ids: Option<&HashSet<u32>>,
     mut visit: impl FnMut(&mut IndexEntry),
 ) -> io::Result<u32> {
     if number::<4>(input)? != *b"\x05SER" {
@@ -133,9 +136,16 @@ pub(super) fn primary_header_groups(base: &Path) -> Result<Box<[u8]>> {
     for _ in 0..count {
         let index = name(&mut input)?.replace('\\', "/").to_ascii_lowercase();
         let _data = name(&mut input)?;
-        let group = index.strip_prefix("game").and_then(|name| name.strip_suffix("_patch.index"))
-            .and_then(|number| number.parse::<u8>().ok()).filter(|group| (1..=4).contains(group))
-            .ok_or_else(|| invalid(format!("primary header index is not hosted by this catalog: {index}")))?;
+        let group = index
+            .strip_prefix("game")
+            .and_then(|name| name.strip_suffix("_patch.index"))
+            .and_then(|number| number.parse::<u8>().ok())
+            .filter(|group| (1..=4).contains(group))
+            .ok_or_else(|| {
+                invalid(format!(
+                    "primary header index is not hosted by this catalog: {index}"
+                ))
+            })?;
         if groups.contains(&group) {
             return Err(invalid(format!("duplicate primary header group: {group}")).into());
         }
@@ -162,9 +172,16 @@ pub fn visit_group(base: &Path, group: u8, visit: impl FnMut(IndexEntry)) -> Res
 /// The catalog takes only names that it retains. Remaining buffers stay
 /// available to the next row in this same installed index.
 pub(super) fn visit_group_records(
-    base: &Path, group: u8, visit: impl FnMut(&mut IndexEntry),
+    base: &Path,
+    group: u8,
+    visit: impl FnMut(&mut IndexEntry),
 ) -> Result<()> {
-    visit_file_records(&base.join(format!("game{group}_patch.index")), group, None, visit)
+    visit_file_records(
+        &base.join(format!("game{group}_patch.index")),
+        group,
+        None,
+        visit,
+    )
 }
 
 /// The index file whose records describe archive `slot` of `group`
@@ -174,7 +191,12 @@ pub fn slot_index_path(base: &Path, group: u8, slot: u16) -> Result<PathBuf> {
         0 => format!("game{group}.index"),
         1..=5 => format!("game{group}_{slot:03}.index"),
         6 => format!("game{group}_patch.index"),
-        _ => return Err(invalid(format!("no index file for resource slot {slot} of game{group}")).into()),
+        _ => {
+            return Err(invalid(format!(
+                "no index file for resource slot {slot} of game{group}"
+            ))
+            .into())
+        }
     };
     Ok(base.join(filename))
 }
@@ -185,15 +207,30 @@ pub fn visit_file(path: &Path, group: u8, visit: impl FnMut(IndexEntry)) -> Resu
 
 /// Read only the requested id namespace without retaining or decoding names
 /// for unrelated resources. Duplicate ids retain all localization variants.
-pub fn visit_file_ids(path: &Path, group: u8, ids: &HashSet<u32>, visit: impl FnMut(IndexEntry)) -> Result<()> {
+pub fn visit_file_ids(
+    path: &Path,
+    group: u8,
+    ids: &HashSet<u32>,
+    visit: impl FnMut(IndexEntry),
+) -> Result<()> {
     visit_selected_file(path, group, Some(ids), visit)
 }
 
-fn visit_selected_file(path: &Path, group: u8, ids: Option<&HashSet<u32>>, mut visit: impl FnMut(IndexEntry)) -> Result<()> {
+fn visit_selected_file(
+    path: &Path,
+    group: u8,
+    ids: Option<&HashSet<u32>>,
+    mut visit: impl FnMut(IndexEntry),
+) -> Result<()> {
     visit_file_records(path, group, ids, |record| visit(std::mem::take(record)))
 }
 
-fn visit_file_records(path: &Path, group: u8, ids: Option<&HashSet<u32>>, visit: impl FnMut(&mut IndexEntry)) -> Result<()> {
+fn visit_file_records(
+    path: &Path,
+    group: u8,
+    ids: Option<&HashSet<u32>>,
+    visit: impl FnMut(&mut IndexEntry),
+) -> Result<()> {
     let mut input = BufReader::new(File::open(path)?);
     let payload_size = parse_selected_index(&mut input, group, ids, visit)?;
     let consumed = input.stream_position()?;
@@ -234,4 +271,3 @@ pub fn read_entry(base: &Path, entry: &IndexEntry) -> Result<Vec<u8>> {
         },
     )
 }
-

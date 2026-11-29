@@ -207,10 +207,13 @@ impl AlphaDepthPass {
                 Self::binding(device, &self.copy, &view, &self.point),
             ));
         }
+        let Some((_, source_binding)) = self.source.as_ref() else {
+            return Err("alpha depth source binding was not initialized".into());
+        };
         for (pipeline, binding, target, clear_stencil, viewport, allocated) in [
             (
                 &self.copy,
-                &self.source.as_ref().unwrap().1,
+                source_binding,
                 &self.full_attachment,
                 view_flags & 8 == 0,
                 self.extents.full,
@@ -255,4 +258,3 @@ impl AlphaDepthPass {
         Ok(())
     }
 }
-

@@ -128,7 +128,8 @@ impl PointCorrespondence {
             let previous_error = old.position_error[anchor];
             for (slot, &candidate) in selected.iter().enumerate() {
                 cache.distance_offset[slot] = offset;
-                cache.position_error[slot] = super::max(distance(candidate) - offset, previous_error);
+                cache.position_error[slot] =
+                    super::max(distance(candidate) - offset, previous_error);
             }
             // DAT1423ccd00 redistributes the total normal force across all
             // new points with [0,1,1/2,1/3,1/4].

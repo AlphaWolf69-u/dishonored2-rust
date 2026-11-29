@@ -13,11 +13,11 @@ pub mod unit;
 pub mod value;
 pub mod xml;
 
+use hashbrown::HashMap;
 pub use interpreter::{loose_equals, strict_equals};
 use name::{Name, Namespace, PoolName, QName};
 use object::{Binding, Class, Function, Kind, Method, MethodKind, Obj, ObjectData, Scope, Traits};
 use std::cell::Cell;
-use hashbrown::HashMap;
 use std::rc::Rc;
 use unit::Unit;
 use value::Value;
@@ -140,9 +140,13 @@ impl Vm {
         self.heap.allocate(data)
     }
 
-    pub fn collect_garbage(&self) { self.heap.collect(true); }
+    pub fn collect_garbage(&self) {
+        self.heap.collect(true);
+    }
 
-    pub(crate) fn collect_at_safepoint(&self) { self.heap.collect(false); }
+    pub(crate) fn collect_at_safepoint(&self) {
+        self.heap.collect(false);
+    }
 
     // ---- errors ----
 
@@ -182,9 +186,27 @@ impl Vm {
     /// IllegalOperationError, RangeError, ReferenceError, StackOverflowError,
     /// TypeError and VerifyError. The message atom is not modelled.
     pub fn iggy_error(&mut self, code: u32) -> Error {
-        const CLASSES: [&str; 9] = ["Error", "ArgumentError", "DefinitionError", "IllegalOperationError", "RangeError", "ReferenceError", "StackOverflowError", "TypeError", "VerifyError"];
-        let name = CLASSES.get(code.wrapping_sub(0x71) as usize).copied().unwrap_or("Error");
-        let class = self.table_classes.get(name).cloned().or_else(|| self.class_by_name(name).ok().flatten().and_then(|v| v.as_object().and_then(Obj::as_class)));
+        const CLASSES: [&str; 9] = [
+            "Error",
+            "ArgumentError",
+            "DefinitionError",
+            "IllegalOperationError",
+            "RangeError",
+            "ReferenceError",
+            "StackOverflowError",
+            "TypeError",
+            "VerifyError",
+        ];
+        let name = CLASSES
+            .get(code.wrapping_sub(0x71) as usize)
+            .copied()
+            .unwrap_or("Error");
+        let class = self.table_classes.get(name).cloned().or_else(|| {
+            self.class_by_name(name)
+                .ok()
+                .flatten()
+                .and_then(|v| v.as_object().and_then(Obj::as_class))
+        });
         match class {
             Some(class) => self.error_of(class, 0, String::new()),
             None => Error::Internal(name.into()),
@@ -208,7 +230,11 @@ impl Vm {
     }
 
     pub fn load_shared_abc(&mut self, parsed: Rc<swf::avm2::types::AbcFile>) -> Result<Rc<Unit>> {
-        let unit = Unit::with_shared_abc(self.units.len() as u32, parsed, Some(self.b().namespace.clone()));
+        let unit = Unit::with_shared_abc(
+            self.units.len() as u32,
+            parsed,
+            Some(self.b().namespace.clone()),
+        );
         unit.set_heap(Rc::downgrade(&self.heap));
         self.units.push(unit.clone());
         for (index, script) in unit.abc.scripts.iter().enumerate() {
@@ -220,9 +246,16 @@ impl Vm {
                 proto: Some(self.b().object.prototype()),
                 ..ObjectData::plain(None)
             });
-            let script_ref = Rc::new(Script { unit: unit.clone(), index, global, state: Cell::new(ScriptState::Pending) });
+            let script_ref = Rc::new(Script {
+                unit: unit.clone(),
+                index,
+                global,
+                state: Cell::new(ScriptState::Pending),
+            });
             for name in traits.bindings.keys() {
-                self.definitions.entry(name.clone()).or_insert_with(|| script_ref.clone());
+                self.definitions
+                    .entry(name.clone())
+                    .or_insert_with(|| script_ref.clone());
             }
             self.scripts.push(script_ref);
         }
@@ -234,15 +267,29 @@ impl Vm {
             return Ok(());
         }
         script.state.set(ScriptState::Running);
-        let scope: Rc<[Scope]> = Rc::new([Scope { value: Value::Object(script.global.clone()), with: false }]);
-        let functions = unit::function_traits(&script.unit, &script.unit.abc.scripts[script.index].traits);
+        let scope: Rc<[Scope]> = Rc::new([Scope {
+            value: Value::Object(script.global.clone()),
+            with: false,
+        }]);
+        let functions =
+            unit::function_traits(&script.unit, &script.unit.abc.scripts[script.index].traits);
         for (name, method) in functions {
             let f = self.function(script.unit.method(method), scope.clone(), None);
-            self.init_property(&Value::Object(script.global.clone()), &Name::qname(&name), f.into())?;
+            self.init_property(
+                &Value::Object(script.global.clone()),
+                &Name::qname(&name),
+                f.into(),
+            )?;
         }
         let init = script.unit.abc.scripts[script.index].init_method.0;
         let method = script.unit.method(init);
-        let result = self.call_method(&method, Value::Object(script.global.clone()), &[], Rc::new([]), None);
+        let result = self.call_method(
+            &method,
+            Value::Object(script.global.clone()),
+            &[],
+            Rc::new([]),
+            None,
+        );
         script.state.set(ScriptState::Done);
         result.map(|_| ())
     }
@@ -250,7 +297,12 @@ impl Vm {
     /// Run every loaded script that has not run (Iggy runs a movie's
     /// entry script when the player is created).
     pub fn run_entry_script(&mut self, unit: &Rc<Unit>) -> Result<()> {
-        let last = self.scripts.iter().filter(|s| Rc::ptr_eq(&s.unit, unit)).last().cloned();
+        let last = self
+            .scripts
+            .iter()
+            .filter(|s| Rc::ptr_eq(&s.unit, unit))
+            .last()
+            .cloned();
         match last {
             Some(script) => self.ensure_script(&script),
             None => Ok(()),
@@ -266,7 +318,8 @@ impl Vm {
             return Ok(None);
         };
         self.ensure_script(&script)?;
-        self.get_property(&Value::Object(script.global.clone()), &Name::qname(q)).map(Some)
+        self.get_property(&Value::Object(script.global.clone()), &Name::qname(q))
+            .map(Some)
     }
 
     /// The global object (script or native holder) that defines `name`.
@@ -275,7 +328,10 @@ impl Vm {
             return Ok(None);
         };
         for ns in name.set.iter() {
-            let q = QName { ns: ns.clone(), name: local.clone() };
+            let q = QName {
+                ns: ns.clone(),
+                name: local.clone(),
+            };
             if self.natives.contains_key(&q) {
                 return Ok(Some(Value::Object(self.native_holder(&q))));
             }
@@ -306,7 +362,9 @@ impl Vm {
                     None => None,
                 };
                 match base {
-                    Some(b) if Rc::ptr_eq(&b, &self.b().vector) => Ok(Some(self.vector_class(param)?)),
+                    Some(b) if Rc::ptr_eq(&b, &self.b().vector) => {
+                        Ok(Some(self.vector_class(param)?))
+                    }
                     _ => Ok(None),
                 }
             }
@@ -341,13 +399,25 @@ impl Vm {
         let f = self.new_object(ObjectData {
             class: Some(function.clone()),
             traits: Some(function.instance.clone()),
-            kind: Kind::Function(Function { method, scope, this }),
+            kind: Kind::Function(Function {
+                method,
+                scope,
+                this,
+            }),
             ..ObjectData::plain(Some(function.prototype()))
         });
         // Every function closure gets a fresh prototype object.
-        proto.borrow_mut().dynamic.set("constructor".into(), Value::Object(f.clone()));
-        proto.borrow_mut().dynamic.set_enumerable("constructor", false);
-        f.borrow_mut().dynamic.set("prototype".into(), Value::Object(proto));
+        proto
+            .borrow_mut()
+            .dynamic
+            .set("constructor".into(), Value::Object(f.clone()));
+        proto
+            .borrow_mut()
+            .dynamic
+            .set_enumerable("constructor", false);
+        f.borrow_mut()
+            .dynamic
+            .set("prototype".into(), Value::Object(proto));
         f.borrow_mut().dynamic.set_enumerable("prototype", false);
         f
     }
@@ -361,7 +431,11 @@ impl Vm {
         let class_class = self.builtins.as_ref().map(|b| b.class.clone());
         // Base-less classes (interfaces) still chain to Object.prototype.
         let object_proto = self.builtins.as_ref().map(|b| b.object.prototype());
-        let proto_parent = class.super_class.as_ref().map(|s| s.prototype()).or(object_proto);
+        let proto_parent = class
+            .super_class
+            .as_ref()
+            .map(|s| s.prototype())
+            .or(object_proto);
         let prototype = self.new_object(ObjectData {
             class: self.builtins.as_ref().map(|b| b.object.clone()),
             ..ObjectData::plain(proto_parent)
@@ -373,8 +447,14 @@ impl Vm {
             kind: Kind::Class(class.clone()),
             ..ObjectData::plain(class_class.as_ref().map(|c| c.prototype()))
         });
-        prototype.borrow_mut().dynamic.set("constructor".into(), Value::Object(object.clone()));
-        prototype.borrow_mut().dynamic.set_enumerable("constructor", false);
+        prototype
+            .borrow_mut()
+            .dynamic
+            .set("constructor".into(), Value::Object(object.clone()));
+        prototype
+            .borrow_mut()
+            .dynamic
+            .set_enumerable("constructor", false);
         *class.object.borrow_mut() = Some(object.clone());
         *class.prototype.borrow_mut() = Some(prototype);
         *class.scope.borrow_mut() = scope;
@@ -388,7 +468,10 @@ impl Vm {
             return Ok(c.clone());
         }
         let base = self.b().vector.clone();
-        let name = format!("Vector.<{}>", element.as_ref().map_or("*".into(), |e| e.name.qualified()));
+        let name = format!(
+            "Vector.<{}>",
+            element.as_ref().map_or("*".into(), |e| e.name.qualified())
+        );
         let class = Rc::new(Class {
             name: QName::new(Namespace::package("__AS3__.vec"), &name),
             super_class: base.super_class.clone(),
@@ -420,7 +503,11 @@ impl Vm {
             return Ok(p.clone());
         }
         // Date objects default to the string hint; none are used by Iggy UIs.
-        let order = if hint_string { ["toString", "valueOf"] } else { ["valueOf", "toString"] };
+        let order = if hint_string {
+            ["toString", "valueOf"]
+        } else {
+            ["valueOf", "toString"]
+        };
         for method in order {
             let f = self.get_property(v, &Name::public(method))?;
             if matches!(&f, Value::Object(f) if f.is_function()) {
@@ -528,7 +615,11 @@ impl Vm {
             return self.coerce_string(v);
         }
         if Rc::ptr_eq(class, &b.object) {
-            return Ok(if matches!(v, Value::Undefined) { Value::Null } else { v.clone() });
+            return Ok(if matches!(v, Value::Undefined) {
+                Value::Null
+            } else {
+                v.clone()
+            });
         }
         if v.is_nullish() {
             return Ok(Value::Null);
@@ -536,10 +627,16 @@ impl Vm {
         if self.is_type(v, class) {
             return Ok(v.clone());
         }
-        let from = self.class_of(v).map_or("?".to_string(), |c| c.name.qualified());
+        let from = self
+            .class_of(v)
+            .map_or("?".to_string(), |c| c.name.qualified());
         Err(self.type_error(
             1034,
-            format!("Type Coercion failed: cannot convert {} to {}.", from, class.name.qualified()),
+            format!(
+                "Type Coercion failed: cannot convert {} to {}.",
+                from,
+                class.name.qualified()
+            ),
         ))
     }
 
@@ -559,7 +656,13 @@ impl Vm {
                     "Number" => return Ok(Value::from(self.to_number(&v)?)),
                     "Boolean" => return Ok(Value::from(v.to_boolean())),
                     "String" => return self.coerce_string(&v),
-                    "Object" => return Ok(if matches!(v, Value::Undefined) { Value::Null } else { v }),
+                    "Object" => {
+                        return Ok(if matches!(v, Value::Undefined) {
+                            Value::Null
+                        } else {
+                            v
+                        })
+                    }
                     _ => {}
                 }
             }
@@ -591,9 +694,21 @@ impl Vm {
 
     fn null_error(&mut self, v: &Value, name: &Name) -> Error {
         if matches!(v, Value::Undefined) {
-            self.type_error(1010, format!("A term is undefined and has no properties. ({})", name.local()))
+            self.type_error(
+                1010,
+                format!(
+                    "A term is undefined and has no properties. ({})",
+                    name.local()
+                ),
+            )
         } else {
-            self.type_error(1009, format!("Cannot access a property or method of a null object reference. ({})", name.local()))
+            self.type_error(
+                1009,
+                format!(
+                    "Cannot access a property or method of a null object reference. ({})",
+                    name.local()
+                ),
+            )
         }
     }
 
@@ -607,16 +722,20 @@ impl Vm {
         if b.is_empty() || (b.len() > 1 && b[0] == b'0') || !b.iter().all(u8::is_ascii_digit) {
             return None;
         }
-        local.parse::<u32>().ok().filter(|&i| i != u32::MAX).map(|i| i as usize)
+        local
+            .parse::<u32>()
+            .ok()
+            .filter(|&i| i != u32::MAX)
+            .map(|i| i as usize)
     }
 
     pub fn get_property(&mut self, target: &Value, name: &Name) -> Result<Value> {
         let Some((obj, traits, proto)) = self.lookup_target(target) else {
             return Err(self.null_error(target, name));
         };
-        let local = name.name.clone().unwrap_or_else(|| "*".into());
+        let local = name.local();
         if let Some(traits) = &traits {
-            if let Some((q, binding)) = traits.find(&local, &name.set) {
+            if let Some((q, binding)) = traits.find(local, &name.set) {
                 let (q, binding) = (q.clone(), binding.clone());
                 return self.read_binding(target, obj.as_ref(), &q, &binding, name);
             }
@@ -642,23 +761,43 @@ impl Vm {
         }
         // Sealed instances throw for unknown properties (#1069).
         let sealed = match target {
-            Value::Object(o) => o.class().is_some_and(|c| c.sealed) && !matches!(o.borrow().kind, Kind::Class(_) | Kind::Function(_)),
+            Value::Object(o) => {
+                o.class().is_some_and(|c| c.sealed)
+                    && !matches!(o.borrow().kind, Kind::Class(_) | Kind::Function(_))
+            }
             _ => true,
         };
         if sealed && !name.attribute {
-            let class = self.class_of(target).map_or("?".to_string(), |c| c.name.qualified());
+            let class = self
+                .class_of(target)
+                .map_or("?".to_string(), |c| c.name.qualified());
             return Err(self.reference_error(
                 1069,
-                format!("Property {} not found on {} and there is no default value.", local, class),
+                format!(
+                    "Property {} not found on {} and there is no default value.",
+                    local, class
+                ),
             ));
         }
         Ok(Value::Undefined)
     }
 
-    fn read_binding(&mut self, target: &Value, obj: Option<&Obj>, q: &QName, binding: &Binding, name: &Name) -> Result<Value> {
+    fn read_binding(
+        &mut self,
+        target: &Value,
+        obj: Option<&Obj>,
+        q: &QName,
+        binding: &Binding,
+        name: &Name,
+    ) -> Result<Value> {
         match binding {
             Binding::Slot(i) => Ok(match obj {
-                Some(o) => o.borrow().slots.get(*i as usize).cloned().unwrap_or_default(),
+                Some(o) => o
+                    .borrow()
+                    .slots
+                    .get(*i as usize)
+                    .cloned()
+                    .unwrap_or_default(),
                 None => Value::Undefined,
             }),
             Binding::Method(m) => {
@@ -702,7 +841,11 @@ impl Vm {
                 let d = o.borrow();
                 match &d.kind {
                     Kind::Class(c) => c.scope.borrow().clone(),
-                    _ => d.class.as_ref().map(|c| c.scope.borrow().clone()).unwrap_or_else(|| Rc::new([])),
+                    _ => d
+                        .class
+                        .as_ref()
+                        .map(|c| c.scope.borrow().clone())
+                        .unwrap_or_else(|| Rc::new([])),
                 }
             }
             _ => Rc::new([]),
@@ -718,7 +861,9 @@ impl Vm {
     fn get_kind_property(&mut self, o: &Obj, name: &Name) -> Result<Option<Value>> {
         let d = o.borrow();
         match &d.kind {
-            Kind::Array(items) => Ok(Self::index_of(name).map(|i| items.get(i).cloned().unwrap_or_default())),
+            Kind::Array(items) => {
+                Ok(Self::index_of(name).map(|i| items.get(i).cloned().unwrap_or_default()))
+            }
             Kind::Vector(v) => match Self::index_of(name) {
                 Some(i) if i < v.items.len() => Ok(Some(v.items[i].clone())),
                 Some(i) => {
@@ -730,7 +875,10 @@ impl Vm {
             },
             Kind::Dictionary(entries) => {
                 let key = name.name.clone().map(Value::String).unwrap_or_default();
-                Ok(entries.iter().find(|(k, _)| dictionary_key_eq(k, &key)).map(|(_, v)| v.clone()))
+                Ok(entries
+                    .iter()
+                    .find(|(k, _)| dictionary_key_eq(k, &key))
+                    .map(|(_, v)| v.clone()))
             }
             Kind::Xml(_) | Kind::XmlList(_) => {
                 drop(d);
@@ -743,9 +891,13 @@ impl Vm {
     /// Dictionary access with an arbitrary key value (`d[obj]`).
     pub fn dictionary_get(&self, o: &Obj, key: &Value) -> Option<Value> {
         match &o.borrow().kind {
-            Kind::Dictionary(entries) => {
-                Some(entries.iter().find(|(k, _)| dictionary_key_eq(k, key)).map(|(_, v)| v.clone()).unwrap_or_default())
-            }
+            Kind::Dictionary(entries) => Some(
+                entries
+                    .iter()
+                    .find(|(k, _)| dictionary_key_eq(k, key))
+                    .map(|(_, v)| v.clone())
+                    .unwrap_or_default(),
+            ),
             _ => None,
         }
     }
@@ -758,7 +910,13 @@ impl Vm {
         self.write_property(target, name, value, true)
     }
 
-    fn write_property(&mut self, target: &Value, name: &Name, value: Value, init: bool) -> Result<()> {
+    fn write_property(
+        &mut self,
+        target: &Value,
+        name: &Name,
+        value: Value,
+        init: bool,
+    ) -> Result<()> {
         let Value::Object(o) = target else {
             if target.is_nullish() {
                 return Err(self.null_error(target, name));
@@ -766,10 +924,10 @@ impl Vm {
             // Writes to primitives are ignored for dynamic names, errors for fixed.
             return Ok(());
         };
-        let local = name.name.clone().unwrap_or_else(|| "*".into());
+        let local = name.local();
         let traits = o.borrow().traits.clone();
         if let Some(traits) = &traits {
-            if let Some((_, binding)) = traits.find(&local, &name.set) {
+            if let Some((_, binding)) = traits.find(local, &name.set) {
                 match binding.clone() {
                     Binding::Slot(i) => {
                         let slot = traits.slots.get(i as usize).cloned().flatten();
@@ -798,10 +956,16 @@ impl Vm {
                         return Ok(());
                     }
                     Binding::Accessor { set: None, .. } => {
-                        return Err(self.reference_error(1074, format!("Illegal write to read-only property {}.", local)));
+                        return Err(self.reference_error(
+                            1074,
+                            format!("Illegal write to read-only property {}.", local),
+                        ));
                     }
                     Binding::Method(_) => {
-                        return Err(self.reference_error(1037, format!("Cannot assign to a method {}.", local)));
+                        return Err(self.reference_error(
+                            1037,
+                            format!("Cannot assign to a method {}.", local),
+                        ));
                     }
                 }
             }
@@ -819,7 +983,7 @@ impl Vm {
                     }
                 }
                 Kind::Dictionary(entries) => {
-                    let key = Value::String(local.clone());
+                    let key = Value::String(local.into());
                     dictionary_set(entries, key, value);
                     return Ok(());
                 }
@@ -835,7 +999,8 @@ impl Vm {
         if matches!(o.borrow().kind, Kind::Xml(_) | Kind::XmlList(_)) {
             return xml::set_property(self, o, name, value);
         }
-        let dynamic = o.class().is_none_or(|c| !c.sealed) || matches!(o.borrow().kind, Kind::Class(_) | Kind::Function(_));
+        let dynamic = o.class().is_none_or(|c| !c.sealed)
+            || matches!(o.borrow().kind, Kind::Class(_) | Kind::Function(_));
         if !dynamic || !name.includes_public() {
             let class = o.class().map_or("?".to_string(), |c| c.name.qualified());
             return Err(self.reference_error(
@@ -843,7 +1008,7 @@ impl Vm {
                 format!("Cannot create property {} on {}.", local, class),
             ));
         }
-        o.borrow_mut().dynamic.set(local, value);
+        o.borrow_mut().dynamic.set(local.into(), value);
         Ok(())
     }
 
@@ -861,9 +1026,9 @@ impl Vm {
         let Value::Object(o) = target else {
             return Ok(true);
         };
-        let local = name.name.clone().unwrap_or_else(|| "*".into());
+        let local = name.local();
         if let Some(traits) = o.borrow().traits.clone() {
-            if traits.find(&local, &name.set).is_some() {
+            if traits.find(local, &name.set).is_some() {
                 return Ok(false);
             }
         }
@@ -878,7 +1043,7 @@ impl Vm {
                 }
             }
             Kind::Dictionary(entries) => {
-                let key = Value::String(local.clone());
+                let key = Value::String(local.into());
                 entries.retain(|(k, _)| !dictionary_key_eq(k, &key));
                 return Ok(true);
             }
@@ -905,8 +1070,11 @@ impl Vm {
         let Some((obj, traits, proto)) = self.lookup_target(target) else {
             return Err(self.null_error(target, name));
         };
-        let local = name.name.clone().unwrap_or_else(|| "*".into());
-        if traits.as_ref().is_some_and(|t| t.find(&local, &name.set).is_some()) {
+        let local = name.local();
+        if traits
+            .as_ref()
+            .is_some_and(|t| t.find(local, &name.set).is_some())
+        {
             return Ok(true);
         }
         if let Some(o) = &obj {
@@ -923,7 +1091,7 @@ impl Vm {
                     }
                 }
                 Kind::Dictionary(entries) => {
-                    let key = Value::String(local.clone());
+                    let key = Value::String(local.into());
                     return Ok(entries.iter().any(|(k, _)| dictionary_key_eq(k, &key)));
                 }
                 _ => {}
@@ -951,7 +1119,10 @@ impl Vm {
         };
         let d = o.borrow();
         let local = name.name.as_deref().unwrap_or("*");
-        if d.traits.as_ref().is_some_and(|t| t.find(local, &name.set).is_some()) {
+        if d.traits
+            .as_ref()
+            .is_some_and(|t| t.find(local, &name.set).is_some())
+        {
             return true;
         }
         name.includes_public() && d.dynamic.contains(local)
@@ -972,19 +1143,19 @@ impl Vm {
             return Ok(g);
         }
         if strict {
-            return Err(self.reference_error(1065, format!("Variable {} is not defined.", name.local())));
+            return Err(
+                self.reference_error(1065, format!("Variable {} is not defined.", name.local()))
+            );
         }
         Ok(scopes.first().map(|s| s.value.clone()).unwrap_or_default())
     }
 
     pub fn call_property(&mut self, target: &Value, name: &Name, args: &[Value]) -> Result<Value> {
-        if let Some((obj, Some(traits), _)) = self.lookup_target(target) {
-            let local = name.name.clone().unwrap_or_else(|| "*".into());
-            if let Some((_, Binding::Method(m))) = traits.find(&local, &name.set) {
-                let m = m.clone();
-                let scope = self.scope_for(&m, target);
-                let _ = obj;
-                return self.call_method(&m, target.clone(), args, scope, None);
+        if let Some((_, Some(traits), _)) = self.lookup_target(target) {
+            let local = name.local();
+            if let Some((_, Binding::Method(m))) = traits.find(local, &name.set) {
+                let scope = self.scope_for(m, target);
+                return self.call_method(m, target.clone(), args, scope, None);
             }
         }
         let f = self.get_property(target, name)?;
@@ -1013,7 +1184,13 @@ impl Vm {
         if let Some(func) = kind {
             let this = func.this.clone().unwrap_or(this);
             // Unbound functions called with null receive the global object.
-            return self.call_method(&func.method, this, args, func.scope.clone(), Some(o.clone()));
+            return self.call_method(
+                &func.method,
+                this,
+                args,
+                func.scope.clone(),
+                Some(o.clone()),
+            );
         }
         if let Some(class) = o.as_class() {
             return self.call_class(&class, args);
@@ -1050,7 +1227,11 @@ impl Vm {
                 _ => Some(self.b().object.prototype()),
             };
             let class = self.b().object.clone();
-            let object = self.new_object(ObjectData { traits: Some(class.instance.clone()), class: Some(class), ..ObjectData::plain(proto) });
+            let object = self.new_object(ObjectData {
+                traits: Some(class.instance.clone()),
+                class: Some(class),
+                ..ObjectData::plain(proto)
+            });
             let r = self.call(ctor, Value::Object(object.clone()), args)?;
             return Ok(match r {
                 Value::Object(_) => r,
@@ -1070,7 +1251,9 @@ impl Vm {
     /// timeline objects first and constructs them later, `FUN_1410452c0`).
     pub fn allocate(&mut self, class: &Rc<Class>) -> Result<Obj> {
         if class.interface {
-            return Err(self.type_error(1001, format!("{} is an interface.", class.name.qualified())));
+            return Err(
+                self.type_error(1001, format!("{} is an interface.", class.name.qualified()))
+            );
         }
         let kind = match class.allocator() {
             Some((_, alloc)) => alloc(self, class)?,
@@ -1089,7 +1272,12 @@ impl Vm {
     }
 
     /// Run `class`'s instance initializer on `this` (`construct`/`constructsuper`).
-    pub fn run_constructor(&mut self, class: &Rc<Class>, this: &Value, args: &[Value]) -> Result<()> {
+    pub fn run_constructor(
+        &mut self,
+        class: &Rc<Class>,
+        this: &Value,
+        args: &[Value],
+    ) -> Result<()> {
         if let Some(init) = &class.instance_init {
             let scope = class.scope.borrow().clone();
             self.call_method(init, this.clone(), args, scope, None)?;
@@ -1115,7 +1303,9 @@ impl Vm {
         callee: Option<Obj>,
     ) -> Result<Value> {
         if self.depth >= MAX_CALL_DEPTH {
-            return Err(Error::Internal("Error #1023: Stack overflow occurred.".into()));
+            return Err(Error::Internal(
+                "Error #1023: Stack overflow occurred.".into(),
+            ));
         }
         self.depth += 1;
         self.stack.push(match &method.kind {
@@ -1128,7 +1318,9 @@ impl Vm {
                 "Iggy native {} ({address:#x}) is not ported",
                 method.name
             ))),
-            MethodKind::Field { offset, ty, set } => self.native_field(&this, *offset, ty, *set, args),
+            MethodKind::Field { offset, ty, set } => {
+                self.native_field(&this, *offset, ty, *set, args)
+            }
             MethodKind::Bytecode { unit, index } => {
                 let (unit, index) = (unit.clone(), *index);
                 interpreter::run(self, &unit, index, this, args, scope, callee)
@@ -1144,8 +1336,17 @@ impl Vm {
 
     /// A native field shared accessor. Number fields are stored as f32 (the
     /// accessors read and write 32-bit floats), Boolean fields as bytes.
-    fn native_field(&mut self, this: &Value, offset: u32, ty: &str, set: bool, args: &[Value]) -> Result<Value> {
-        let Some(o) = this.as_object() else { return Err(self.type_error(1009, "null receiver")) };
+    fn native_field(
+        &mut self,
+        this: &Value,
+        offset: u32,
+        ty: &str,
+        set: bool,
+        args: &[Value],
+    ) -> Result<Value> {
+        let Some(o) = this.as_object() else {
+            return Err(self.type_error(1009, "null receiver"));
+        };
         // TextField bytes live in the text object.
         if let Some(mut t) = crate::flash::text::text_object(o) {
             if let Some(v) = t.flag(offset) {
@@ -1170,7 +1371,9 @@ impl Vm {
             }
             return Ok(Value::Undefined);
         }
-        let stored = o.host::<crate::flash::Native>().and_then(|n| n.fields.get(&offset).cloned());
+        let stored = o
+            .host::<crate::flash::Native>()
+            .and_then(|n| n.fields.get(&offset).cloned());
         Ok(stored.unwrap_or(match ty {
             "Boolean" => Value::Bool(false),
             "Number" | "int" | "uint" => Value::Number(0.0),
@@ -1180,7 +1383,10 @@ impl Vm {
 
     /// Resolve a class by qualified name (`getDefinitionByName`).
     pub fn class_by_name(&mut self, qualified: &str) -> Result<Option<Value>> {
-        let (ns, name) = match qualified.rsplit_once("::").or_else(|| qualified.rsplit_once('.')) {
+        let (ns, name) = match qualified
+            .rsplit_once("::")
+            .or_else(|| qualified.rsplit_once('.'))
+        {
             Some((ns, name)) => (ns, name),
             None => ("", qualified),
         };
@@ -1188,18 +1394,34 @@ impl Vm {
     }
 
     /// Create a class from an ABC class definition (`newclass`).
-    pub fn new_class(&mut self, unit: &Rc<Unit>, index: u32, base: Value, scope: Rc<[Scope]>) -> Result<Obj> {
+    pub fn new_class(
+        &mut self,
+        unit: &Rc<Unit>,
+        index: u32,
+        base: Value,
+        scope: Rc<[Scope]>,
+    ) -> Result<Obj> {
         let instance = &unit.abc.instances[index as usize];
-        let name = unit.pools.qname(instance.name.0).ok_or_else(|| Error::Internal("class name".into()))?;
+        let name = unit
+            .pools
+            .qname(instance.name.0)
+            .ok_or_else(|| Error::Internal("class name".into()))?;
         let super_class = match &base {
-            Value::Object(o) => Some(o.as_class().ok_or_else(|| Error::Internal("base is not a class".into()))?),
+            Value::Object(o) => Some(
+                o.as_class()
+                    .ok_or_else(|| Error::Internal("base is not a class".into()))?,
+            ),
             _ => None,
         };
         let mut interfaces = Vec::new();
         for i in &instance.interfaces {
             let iface = match unit.pools.name(i.0) {
                 PoolName::Multiname { name, set, .. } => {
-                    let n = Name { name: Some(name), set, attribute: false };
+                    let n = Name {
+                        name: Some(name),
+                        set,
+                        attribute: false,
+                    };
                     let holder = self.find_property(&scope, &n, true)?;
                     self.get_property(&holder, &n)?
                 }
@@ -1210,7 +1432,11 @@ impl Vm {
                 interfaces.push(c);
             }
         }
-        let mut traits = unit::build_traits(unit, &instance.traits, super_class.as_ref().map(|s| &*s.instance))?;
+        let mut traits = unit::build_traits(
+            unit,
+            &instance.traits,
+            super_class.as_ref().map(|s| &*s.instance),
+        )?;
         // Interface method names alias the public implementation (Tamarin
         // binds interface namespaces to the class's public methods). The
         // interfaces of base classes are re-bound too, so an override of a
@@ -1234,7 +1460,10 @@ impl Vm {
         }
         for iface in &all {
             for q in iface.instance.bindings.keys() {
-                let public = QName { ns: Namespace::public(), name: q.name.clone() };
+                let public = QName {
+                    ns: Namespace::public(),
+                    name: q.name.clone(),
+                };
                 if let Some(b) = traits.bindings.get(&public).cloned() {
                     traits.bindings.insert(q.clone(), b);
                 }
@@ -1262,7 +1491,10 @@ impl Vm {
         // Methods close over the defining scope plus the class object.
         let object = self.finish_class(&class, Rc::new([]));
         let mut chain: Vec<Scope> = scope.to_vec();
-        chain.push(Scope { value: Value::Object(object.clone()), with: false });
+        chain.push(Scope {
+            value: Value::Object(object.clone()),
+            with: false,
+        });
         let chain: Rc<[Scope]> = chain.into();
         *class.scope.borrow_mut() = chain.clone();
         unit.classes.borrow_mut()[index as usize] = Some(class.clone());
@@ -1273,7 +1505,11 @@ impl Vm {
             | swf::avm2::types::TraitKind::Setter { method, .. } => Some(method.0),
             _ => None,
         };
-        let methods = instance.traits.iter().chain(&class_def.traits).filter_map(own)
+        let methods = instance
+            .traits
+            .iter()
+            .chain(&class_def.traits)
+            .filter_map(own)
             .chain([instance.init_method.0, class_def.init_method.0]);
         for m in methods {
             *unit.method(m).owner.borrow_mut() = Some(Rc::downgrade(&class));
@@ -1320,7 +1556,9 @@ fn dictionary_set(entries: &mut Vec<(Value, Value)>, key: Value, value: Value) {
 
 impl Drop for Vm {
     fn drop(&mut self) {
-        for unit in &self.units { unit.release_runtime(); }
+        for unit in &self.units {
+            unit.release_runtime();
+        }
         self.scripts.clear();
         self.definitions.clear();
         self.natives.clear();
@@ -1333,4 +1571,3 @@ impl Drop for Vm {
         self.heap.release();
     }
 }
-

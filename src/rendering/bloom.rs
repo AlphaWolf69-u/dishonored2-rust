@@ -57,4 +57,3 @@ impl BloomSchedule {
         Ok(Some(Self { source_mip, draws }))
     }
 }
-

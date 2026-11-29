@@ -101,7 +101,8 @@ impl PhysicsScene {
                     scale: [1.; 3],
                     velocities: [[0.; 3]; 2],
                 },
-                timespace, verified: std::sync::atomic::AtomicU64::new(u64::MAX),
+                timespace,
+                verified: std::sync::atomic::AtomicU64::new(u64::MAX),
             };
             if index == self.entities.len() {
                 self.entities.push(owner);
@@ -218,15 +219,29 @@ impl PhysicsScene {
         //752900's bound equipment joints reuse the same already-published
         //palette as the weapon itself. Only demanded live bindings are kept.
         for (&(parent, joint), local) in &mut self.document_hierarchy.external_joints {
-            if parent != index { continue; }
+            if parent != index {
+                continue;
+            }
             let player = player.ok_or("bound equipment joint has no actual published palette")?;
-            let (position, axis) = player.equipment_joint_world(id, usize::try_from(joint).map_err(|_|"invalid equipment joint")?)
+            let (position, axis) = player
+                .equipment_joint_world(
+                    id,
+                    usize::try_from(joint).map_err(|_| "invalid equipment joint")?,
+                )
                 .ok_or("bound equipment joint pose absent")?;
-            let joint_frame = ReferenceFrame { position: position.to_array(), basis: axis.to_cols_array_2d() };
+            let joint_frame = ReferenceFrame {
+                position: position.to_array(),
+                basis: axis.to_cols_array_2d(),
+            };
             let (offset, orientation) = relative_binding(frame, joint_frame);
-            *local = crate::gameplay::reference_frame::bind(ReferenceFrame::default(), offset, orientation);
+            *local = crate::gameplay::reference_frame::bind(
+                ReferenceFrame::default(),
+                offset,
+                orientation,
+            );
         }
-        self.request_post_physics_actor(handle.slot as usize, generation).map(|_| ())
+        self.request_post_physics_actor(handle.slot as usize, generation)
+            .map(|_| ())
     }
 
     pub(in crate::app) fn detach_equipment_reference(
@@ -294,7 +309,9 @@ impl PhysicsScene {
         self.entities[index].retired = true;
         self.entities[index].name = String::new();
         *self.entities[index].verified.get_mut() = u64::MAX;
-        if let Some(presence)=self.removal_tampering.get_mut(index){*presence=None;}
+        if let Some(presence) = self.removal_tampering.get_mut(index) {
+            *presence = None;
+        }
         self.free_entities.push(index);
         Ok(())
     }

@@ -8,13 +8,13 @@ mod model;
 pub use model::{ModelProjection, MODEL_PROJECTION_LIMIT};
 pub mod material;
 mod pool;
-mod world_draws;
 pub mod systems;
+mod world_draws;
 pub use effect::{DecalAttachment, DecalAttachmentDefinition, DecalEffect, DecalEffectBinding};
 pub use pool::{DecalPool, DecalSlot};
 pub use world_draws::{
-    gather_world_draws, receiver_target_floor, receiver_accepts_geometry, ProjectedWorldDraw, ProjectedWorldDraws, ProjectionData,
-    ProjectionMaterial, WorldReceiver,
+    gather_world_draws, receiver_accepts_geometry, receiver_target_floor, ProjectedWorldDraw,
+    ProjectedWorldDraws, ProjectionData, ProjectionMaterial, WorldReceiver,
 };
 
 pub struct WorldProjection {
@@ -131,7 +131,9 @@ impl<M: Clone> DecalPool<DecalDescription<M>, CommittedDecal<M>> {
         mut register: impl FnMut(u32, [[f32; 3]; 2], u32) -> Result<u32, String>,
     ) -> Result<(), String> {
         for index in 0..self.limit() as u32 {
-            let slot = self.slot_mut(index).unwrap();
+            let Some(slot) = self.slot_mut(index) else {
+                break;
+            };
             if slot.owner().is_none() || slot.registered {
                 continue;
             }
@@ -156,7 +158,9 @@ impl<M: Clone> DecalPool<DecalDescription<M>, CommittedDecal<M>> {
     pub fn prepare_world(&mut self, tree: &LocalWorldQuery) -> Result<Vec<u32>, String> {
         let mut indices = Vec::with_capacity(self.alive().len());
         for index in 0..self.limit() as u32 {
-            let slot = self.slot_mut(index).unwrap();
+            let Some(slot) = self.slot_mut(index) else {
+                break;
+            };
             if slot.owner().is_none() {
                 continue;
             }
@@ -167,7 +171,9 @@ impl<M: Clone> DecalPool<DecalDescription<M>, CommittedDecal<M>> {
             // A zero-volume initial phase has no covered pixels. The executable
             // retains unwritten inverse storage; the host defers publication
             // until it can retain a real inverse instead of fabricating one.
-            if slot.renderer.is_none() && description.scale.contains(&0.0) { continue; }
+            if slot.renderer.is_none() && description.scale.contains(&0.0) {
+                continue;
+            }
             if let Some(renderer) = slot.renderer.as_mut() {
                 renderer.update(description, tree);
             } else {

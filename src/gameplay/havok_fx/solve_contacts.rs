@@ -35,17 +35,29 @@ pub struct SolveContacts {
 fn clamp(value: f32) -> f32 {
     // MAXPS(0, value < big ? value : big).
     let value = if value < BIG { value } else { BIG };
-    if 0. > value { 0. } else { value }
+    if 0. > value {
+        0.
+    } else {
+        value
+    }
 }
 
 fn dot3(a: [f32; 4], b: [f32; 4]) -> f32 {
-    add(add(multiply(a[1], b[1]), multiply(a[0], b[0])), multiply(a[2], b[2]))
+    add(
+        add(multiply(a[1], b[1]), multiply(a[0], b[0])),
+        multiply(a[2], b[2]),
+    )
 }
 
 /// The plane's signed distance of `p`: n.xyz . p.xyz + n.w, summed with
 /// the shuffles of 140fba03c.
 fn plane_distance(n: [f32; 4], p: [f32; 4]) -> f32 {
-    let t = [multiply(n[0], p[0]), multiply(n[1], p[1]), multiply(n[2], p[2]), n[3]];
+    let t = [
+        multiply(n[0], p[0]),
+        multiply(n[1], p[1]),
+        multiply(n[2], p[2]),
+        n[3],
+    ];
     add(add(t[3], t[1]), add(t[2], t[0]))
 }
 
@@ -85,7 +97,10 @@ impl SolveContacts {
         let inverse_dt = if dt == 0. { 0. } else { reciprocal(dt) };
         let stickiness = clamp(self.stickiness);
         let restitution_threshold = clamp(multiply(self.restitution_threshold, dt));
-        let friction_threshold = clamp(multiply(multiply(self.friction_threshold, dt), self.friction));
+        let friction_threshold = clamp(multiply(
+            multiply(self.friction_threshold, dt),
+            self.friction,
+        ));
         let friction_threshold = multiply(friction_threshold, friction_threshold);
         let steps = self.sleep_steps as f32;
         for &body in bodies {
@@ -97,8 +112,14 @@ impl SolveContacts {
             // Dynamic first, then static (140fb9e77..140fb9fbb).
             let mut contacts: Vec<(Contact, f32, f32)> = Vec::with_capacity(2);
             for (contact, material) in [
-                (&collide.dynamic_contacts[index], collide.dynamic_materials[index]),
-                (&collide.static_contacts[index], collide.static_materials[index]),
+                (
+                    &collide.dynamic_contacts[index],
+                    collide.dynamic_materials[index],
+                ),
+                (
+                    &collide.static_contacts[index],
+                    collide.static_materials[index],
+                ),
             ] {
                 if !(0. > material[0]) {
                     contacts.push((*contact, clamp(material[0]), clamp(material[1])));
@@ -120,7 +141,14 @@ impl SolveContacts {
                         friction,
                         restitution,
                         body_radius,
-                        [dt, inverse_dt, stickiness, restitution_threshold, friction_threshold, steps],
+                        [
+                            dt,
+                            inverse_dt,
+                            stickiness,
+                            restitution_threshold,
+                            friction_threshold,
+                            steps,
+                        ],
                         &mut linear[index],
                     );
                 }
@@ -128,7 +156,14 @@ impl SolveContacts {
                     index,
                     [contacts[0], contacts[1]],
                     body_radius,
-                    [dt, inverse_dt, stickiness, restitution_threshold, friction_threshold, steps],
+                    [
+                        dt,
+                        inverse_dt,
+                        stickiness,
+                        restitution_threshold,
+                        friction_threshold,
+                        steps,
+                    ],
                     &mut linear[index],
                 ),
             }
@@ -155,11 +190,27 @@ impl SolveContacts {
         let surface = if n.iter().all(|&lane| lane == 0.) {
             ZERO
         } else {
-            let d: [f32; 4] = std::array::from_fn(|i| subtract(body[0][i], contact.centre_of_mass[i]));
+            let d: [f32; 4] =
+                std::array::from_fn(|i| subtract(body[0][i], contact.centre_of_mass[i]));
             let w = contact.angular_velocity;
-            let a = [multiply(w[1], d[0]), multiply(w[2], d[1]), multiply(w[0], d[2]), multiply(w[3], d[3])];
-            let b = [multiply(d[1], w[0]), multiply(d[2], w[1]), multiply(d[0], w[2]), multiply(d[3], w[3])];
-            let c = [subtract(b[0], a[0]), subtract(b[1], a[1]), subtract(b[2], a[2]), subtract(b[3], a[3])];
+            let a = [
+                multiply(w[1], d[0]),
+                multiply(w[2], d[1]),
+                multiply(w[0], d[2]),
+                multiply(w[3], d[3]),
+            ];
+            let b = [
+                multiply(d[1], w[0]),
+                multiply(d[2], w[1]),
+                multiply(d[0], w[2]),
+                multiply(d[3], w[3]),
+            ];
+            let c = [
+                subtract(b[0], a[0]),
+                subtract(b[1], a[1]),
+                subtract(b[2], a[2]),
+                subtract(b[3], a[3]),
+            ];
             let cross = [c[1], c[2], c[0], c[3]];
             std::array::from_fn(|i| add(cross[i], contact.linear_velocity[i]))
         };
@@ -169,7 +220,8 @@ impl SolveContacts {
         let normal_speed = dot3(n, relative);
         let state = &mut self.bodies[index];
         if 0x7f <= old_state {
-            let tangent: [f32; 4] = std::array::from_fn(|i| subtract(relative[i], multiply(n[i], normal_speed)));
+            let tangent: [f32; 4] =
+                std::array::from_fn(|i| subtract(relative[i], multiply(n[i], normal_speed)));
             let squares = tangent.map(|lane| multiply(lane, lane));
             let sliding = add(add(squares[1], squares[0]), squares[2]);
             if 0. <= normal_speed || friction_threshold < sliding {
@@ -187,7 +239,9 @@ impl SolveContacts {
         let velocity = body[1];
         let relative: [f32; 4] = std::array::from_fn(|i| subtract(velocity[i], surface[i]));
         let normal_speed = dot3(n, relative);
-        if !(normal_speed >= stickiness) && !(add(multiply(normal_speed, dt), gap) > multiply(stickiness, dt)) {
+        if !(normal_speed >= stickiness)
+            && !(add(multiply(normal_speed, dt), gap) > multiply(stickiness, dt))
+        {
             let bounce = add(multiply(restitution, normal_speed), restitution_threshold);
             // MINPS(0, x) keeps x unless 0 < x.
             let bounce = if 0. < bounce { 0. } else { bounce };
@@ -205,7 +259,8 @@ impl SolveContacts {
                 let separation = if 0. > separation { 0. } else { separation };
                 let budget = multiply(subtract(stickiness, normal_speed), friction);
                 let correction = subtract(subtract(0., normal_speed), separation);
-                let mut tangent: [f32; 4] = std::array::from_fn(|i| subtract(relative[i], multiply(n[i], normal_speed)));
+                let mut tangent: [f32; 4] =
+                    std::array::from_fn(|i| subtract(relative[i], multiply(n[i], normal_speed)));
                 let squares = tangent.map(|lane| multiply(lane, lane));
                 let sliding = add(add(squares[1], squares[0]), squares[2]);
                 let slides = sliding > multiply(budget, budget);
@@ -297,11 +352,27 @@ impl SolveContacts {
             surfaces[k] = if n.iter().all(|&lane| lane == 0.) {
                 ZERO
             } else {
-                let d: [f32; 4] = std::array::from_fn(|i| subtract(p[i], contact.centre_of_mass[i]));
+                let d: [f32; 4] =
+                    std::array::from_fn(|i| subtract(p[i], contact.centre_of_mass[i]));
                 let w = contact.angular_velocity;
-                let b = [multiply(d[1], w[0]), multiply(d[2], w[1]), multiply(d[0], w[2]), multiply(d[3], w[3])];
-                let a = [multiply(w[1], d[0]), multiply(w[2], d[1]), multiply(w[0], d[2]), multiply(w[3], d[3])];
-                let c = [subtract(b[0], a[0]), subtract(b[1], a[1]), subtract(b[2], a[2]), subtract(b[3], a[3])];
+                let b = [
+                    multiply(d[1], w[0]),
+                    multiply(d[2], w[1]),
+                    multiply(d[0], w[2]),
+                    multiply(d[3], w[3]),
+                ];
+                let a = [
+                    multiply(w[1], d[0]),
+                    multiply(w[2], d[1]),
+                    multiply(w[0], d[2]),
+                    multiply(w[3], d[3]),
+                ];
+                let c = [
+                    subtract(b[0], a[0]),
+                    subtract(b[1], a[1]),
+                    subtract(b[2], a[2]),
+                    subtract(b[3], a[3]),
+                ];
                 let cross = [c[1], c[2], c[0], c[3]];
                 std::array::from_fn(|i| add(cross[i], contact.linear_velocity[i]))
             };
@@ -316,7 +387,8 @@ impl SolveContacts {
             if k == 1 {
                 let d: [f32; 4] = std::array::from_fn(|i| subtract(surfaces[0][i], surfaces[1][i]));
                 let squares = d.map(|lane| multiply(lane, lane));
-                agree = agree && !(add(add(squares[1], squares[0]), squares[2]) >= friction_threshold);
+                agree =
+                    agree && !(add(add(squares[1], squares[0]), squares[2]) >= friction_threshold);
             }
         }
         let mut stay_awake = false;
@@ -324,11 +396,14 @@ impl SolveContacts {
             let (mut still, mut still_wake, mut moving_wake) = (false, true, false);
             for k in 0..2 {
                 let n = contacts[k].0.plane;
-                let tangent: [f32; 4] = std::array::from_fn(|i| subtract(relatives[k][i], multiply(normal_speeds[k], n[i])));
+                let tangent: [f32; 4] = std::array::from_fn(|i| {
+                    subtract(relatives[k][i], multiply(normal_speeds[k], n[i]))
+                });
                 let is_still = surfaces[k][..3].iter().all(|&lane| lane == 0.);
                 still |= is_still;
                 let squares = tangent.map(|lane| multiply(lane, lane));
-                let wake = normal_speeds[k] >= 0. || add(add(squares[1], squares[0]), squares[2]) > friction_threshold;
+                let wake = normal_speeds[k] >= 0.
+                    || add(add(squares[1], squares[0]), squares[2]) > friction_threshold;
                 if is_still {
                     still_wake = still_wake && wake;
                 } else {
@@ -352,7 +427,9 @@ impl SolveContacts {
             let velocity = body[1];
             let relative: [f32; 4] = std::array::from_fn(|i| subtract(velocity[i], surfaces[k][i]));
             let normal_speed = dot3(n, relative);
-            if normal_speed >= stickiness || add(multiply(normal_speed, dt), gaps[k]) > multiply(stickiness, dt) {
+            if normal_speed >= stickiness
+                || add(multiply(normal_speed, dt), gaps[k]) > multiply(stickiness, dt)
+            {
                 continue;
             }
             let bounce = add(multiply(restitution, normal_speed), restitution_threshold);
@@ -372,7 +449,8 @@ impl SolveContacts {
             let separation = if 0. > separation { 0. } else { separation };
             let budget = multiply(subtract(stickiness, normal_speed), friction);
             let correction = subtract(subtract(0., normal_speed), separation);
-            let mut tangent: [f32; 4] = std::array::from_fn(|i| subtract(relative[i], multiply(normal_speed, n[i])));
+            let mut tangent: [f32; 4] =
+                std::array::from_fn(|i| subtract(relative[i], multiply(normal_speed, n[i])));
             let squares = tangent.map(|lane| multiply(lane, lane));
             let sliding = add(add(squares[1], squares[0]), squares[2]);
             let slides = sliding > multiply(budget, budget);
@@ -394,7 +472,11 @@ impl SolveContacts {
         // 140fba9e6: the closest contact drives the sleep timer.
         let n = contacts[closest].0.plane;
         let surface = surfaces[closest];
-        let penetration = if 0. < gaps[closest] { 0. } else { gaps[closest] };
+        let penetration = if 0. < gaps[closest] {
+            0.
+        } else {
+            gaps[closest]
+        };
         let relative: [f32; 4] = std::array::from_fn(|i| subtract(body[1][i], surface[i]));
         let mut asleep = false;
         if !agree {

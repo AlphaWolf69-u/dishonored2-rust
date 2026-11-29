@@ -82,7 +82,9 @@ fn progress(line: String) {
 }
 
 fn arg<'a>(args: &'a [String], i: usize, what: &str) -> Result<&'a str, String> {
-    args.get(i).map(String::as_str).ok_or_else(|| format!("missing {what}; see `help`"))
+    args.get(i)
+        .map(String::as_str)
+        .ok_or_else(|| format!("missing {what}; see `help`"))
 }
 
 fn cargo() -> Option<std::path::PathBuf> {
@@ -95,18 +97,25 @@ fn command(args: &[String]) -> Result<Value, String> {
     match args[0].as_str() {
         "status" => Ok(status(rest.iter().any(|a| a == "--updates"))),
         "conflicts" => conflicts(),
-        "resolve" => resolve(arg(rest, 0, "conflict id")?, arg(rest, 1, "edit, earlier, mod, edited or undo")?),
+        "resolve" => resolve(
+            arg(rest, 0, "conflict id")?,
+            arg(rest, 1, "edit, earlier, mod, edited or undo")?,
+        ),
         "enable" => ops::set_enabled(arg(rest, 0, "mod name")?, true).map(message),
         "disable" => {
             let name = arg(rest, 0, "mod name")?;
-            let permanent = home::installed_mods().iter().any(|m| m.name.eq_ignore_ascii_case(name) && m.saves == home::SaveSafety::Permanent);
+            let permanent = home::installed_mods().iter().any(|m| {
+                m.name.eq_ignore_ascii_case(name) && m.saves == home::SaveSafety::Permanent
+            });
             if permanent && !rest.iter().any(|a| a == "--force") {
                 return Err(format!("{name} is permanent in saves: saves started with it need it to load. Pass --force to disable it anyway."));
             }
             ops::set_enabled(name, false).map(message)
         }
         "move" => {
-            let position: usize = arg(rest, 1, "position")?.parse().map_err(|_| "the position is a number from 1".to_string())?;
+            let position: usize = arg(rest, 1, "position")?
+                .parse()
+                .map_err(|_| "the position is a number from 1".to_string())?;
             ops::move_to(arg(rest, 0, "mod name")?, position.saturating_sub(1)).map(message)
         }
         "sort" => home::sort_modlist().map(|()| json!({ "enabled": home::modlist() })),
@@ -114,7 +123,11 @@ fn command(args: &[String]) -> Result<Value, String> {
             let newer = if rest.iter().any(|a| a == "--update") {
                 let repo = source::open();
                 let revision = source::revision(repo.as_ref());
-                let branch = repo.as_ref().and_then(|r| r.find_reference(&format!("refs/remotes/origin/{revision}")).ok()?.target());
+                let branch = repo.as_ref().and_then(|r| {
+                    r.find_reference(&format!("refs/remotes/origin/{revision}"))
+                        .ok()?
+                        .target()
+                });
                 updates::check(&revision, branch, &[]).rewrite
             } else {
                 None
@@ -128,8 +141,10 @@ fn command(args: &[String]) -> Result<Value, String> {
             let r = home::import_saves(Path::new(arg(rest, 0, "folder")?))?;
             Ok(json!({ "copied": r.copied, "kept": r.kept }))
         }
-        "import-config" => home::import_config(Path::new(arg(rest, 0, "file")?)).map(|()| message("Imported the config.".into())),
-        "build" => ops::build(cargo(), &mut progress).map(|built| json!({ "built": built, "exe": build::game_exe() })),
+        "import-config" => home::import_config(Path::new(arg(rest, 0, "file")?))
+            .map(|()| message("Imported the config.".into())),
+        "build" => ops::build(cargo(), &mut progress)
+            .map(|built| json!({ "built": built, "exe": build::game_exe() })),
         "launch" => ops::launch(cargo(), &mut progress).map(message),
         other => Err(format!("unknown command {other:?}; see `help`")),
     }
@@ -141,7 +156,11 @@ fn status(with_updates: bool) -> Value {
     let repo = source::open();
     let revision = source::revision(repo.as_ref());
     let commit = match (&repo, &local) {
-        (Some(r), Some(_)) => r.head().ok().and_then(|h| h.peel_to_commit().ok()).map(|c| c.id()),
+        (Some(r), Some(_)) => r
+            .head()
+            .ok()
+            .and_then(|h| h.peel_to_commit().ok())
+            .map(|c| c.id()),
         (Some(r), None) => source::resolve(r, &revision).ok(),
         _ => None,
     };
@@ -177,7 +196,10 @@ fn status(with_updates: bool) -> Value {
         .collect();
     let layers = home::layers();
     let up_to_date = match (&local, commit) {
-        (None, Some(id)) => Some(build::built().as_deref() == Some(build::fingerprint(&id.to_string(), &layers.mods).as_str())),
+        (None, Some(id)) => Some(
+            build::built().as_deref()
+                == Some(build::fingerprint(&id.to_string(), &layers.mods).as_str()),
+        ),
         _ => None,
     };
     let mut out = json!({
@@ -204,7 +226,11 @@ fn status(with_updates: bool) -> Value {
         "fingerprint": base.as_deref().map(|b| home::fingerprint(b, &layers)),
     });
     if with_updates {
-        let branch = repo.as_ref().and_then(|r| r.find_reference(&format!("refs/remotes/origin/{revision}")).ok()?.target());
+        let branch = repo.as_ref().and_then(|r| {
+            r.find_reference(&format!("refs/remotes/origin/{revision}"))
+                .ok()?
+                .target()
+        });
         let mut p = Vec::new();
         let u = updates::check(&revision, branch, &home::enabled_mods(&mut p));
         out["updates"] = json!({ "rewrite": u.rewrite, "mods": u.mods, "problems": u.problems });
@@ -229,9 +255,15 @@ fn conflict_json(store: &Store, c: &Conflict) -> Value {
 fn conflicts() -> Result<Value, String> {
     let store = Store::home();
     let Some(merged) = ops::merge_check()? else {
-        return Ok(json!({ "conflicts": [], "unresolved": 0, "note": "no enabled mod changes the source" }));
+        return Ok(
+            json!({ "conflicts": [], "unresolved": 0, "note": "no enabled mod changes the source" }),
+        );
     };
-    let list: Vec<Value> = merged.conflicts.iter().map(|c| conflict_json(&store, c)).collect();
+    let list: Vec<Value> = merged
+        .conflicts
+        .iter()
+        .map(|c| conflict_json(&store, c))
+        .collect();
     Ok(json!({ "conflicts": list, "unresolved": merged.unresolved().count() }))
 }
 
@@ -242,15 +274,23 @@ fn resolve(id: &str, how: &str) -> Result<Value, String> {
         return Ok(message(format!("Forgot the resolution {id}.")));
     }
     let merged = ops::merge_check()?.ok_or("No enabled mod changes the source.")?;
-    let c = merged.conflicts.iter().find(|c| c.id == id).ok_or_else(|| format!("No current conflict has the id {id}; run `conflicts`."))?;
+    let c = merged
+        .conflicts
+        .iter()
+        .find(|c| c.id == id)
+        .ok_or_else(|| format!("No current conflict has the id {id}; run `conflicts`."))?;
     match how {
         "edit" => {
             let repo = source::open().ok_or("Download the rewrite source first.")?;
             let file = store.open(&repo, c)?;
-            Ok(json!({ "working_file": file, "message": "Edit the file, remove the conflict markers, then run `resolve <id> edited`." }))
+            Ok(
+                json!({ "working_file": file, "message": "Edit the file, remove the conflict markers, then run `resolve <id> edited`." }),
+            )
         }
         other => {
-            let choice = Choice::parse(other).ok_or_else(|| format!("unknown resolution {other:?}; use edit, earlier, mod, edited or undo"))?;
+            let choice = Choice::parse(other).ok_or_else(|| {
+                format!("unknown resolution {other:?}; use edit, earlier, mod, edited or undo")
+            })?;
             store.choose(c, choice)?;
             Ok(message(format!("Resolved {}: {}.", c.path, choice.name())))
         }

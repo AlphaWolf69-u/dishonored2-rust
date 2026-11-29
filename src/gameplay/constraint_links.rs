@@ -17,9 +17,17 @@ pub struct ConstraintLinks<'a> {
     pub next: &'a [[u32; 2]],
 }
 
-pub(crate) struct ConstraintCursor { current: u32, visited: usize }
+pub(crate) struct ConstraintCursor {
+    current: u32,
+    visited: usize,
+}
 impl ConstraintCursor {
-    pub(crate) fn new(head: u32) -> Self { Self { current: head, visited: 0 } }
+    pub(crate) fn new(head: u32) -> Self {
+        Self {
+            current: head,
+            visited: 0,
+        }
+    }
 }
 
 impl ConstraintLinks<'_> {
@@ -41,14 +49,25 @@ impl ConstraintLinks<'_> {
     }
 
     pub(crate) fn cursor(&self, body: u32) -> ConstraintCursor {
-        ConstraintCursor::new(self.heads.get((body & 0x00ff_ffff) as usize).copied().unwrap_or(0x7fff_ffff))
+        ConstraintCursor::new(
+            self.heads
+                .get((body & 0x00ff_ffff) as usize)
+                .copied()
+                .unwrap_or(0x7fff_ffff),
+        )
     }
 
     pub(crate) fn activate_neighbors_resumable(
-        &self, enabled: bool, bodies: &BodyStorage, body: u32, cursor: &mut ConstraintCursor,
+        &self,
+        enabled: bool,
+        bodies: &BodyStorage,
+        body: u32,
+        cursor: &mut ConstraintCursor,
         mut activate: impl FnMut(u32, u32) -> Result<(), String>,
     ) -> Result<(), String> {
-        if !enabled { return Ok(()); }
+        if !enabled {
+            return Ok(());
+        }
         while cursor.current != 0x7fff_ffff {
             if cursor.visited >= self.constraints.len() {
                 return Err("cyclic constraint adjacency".into());
@@ -76,4 +95,3 @@ impl ConstraintLinks<'_> {
         Ok(())
     }
 }
-

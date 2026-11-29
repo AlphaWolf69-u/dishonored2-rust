@@ -162,12 +162,7 @@ impl OceanWaterLine {
         // Preserve that viewport for fragment reconstruction; it is not an
         // attachment-size constraint (wgpu-core's set_viewport agrees).
         let vp = parameters.viewport;
-        if !vp.is_finite()
-            || vp.x < 0.
-            || vp.y < 0.
-            || vp.z <= 0.
-            || vp.w <= 0.
-        {
+        if !vp.is_finite() || vp.x < 0. || vp.y < 0. || vp.z <= 0. || vp.w <= 0. {
             return Err("water-line viewport is invalid".into());
         }
         self.parameters.set(parameters);
@@ -281,4 +276,3 @@ impl OceanWaterLine {
         )
     }
 }
-

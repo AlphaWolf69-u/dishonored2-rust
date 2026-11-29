@@ -71,7 +71,9 @@ pub(super) fn rollback(
             if scene.is_rigid_class(handle.class_id) {
                 rollback_rigid(scene, &mut registry, entity_events, handle)
                     .map_err(|error| format!("RigidBody {handle:?} preparation abort: {error}"))?;
-            } else if [scene.classes[14], scene.classes[62]].contains(&handle.class_id) && scene.owner(handle)?.flags & 3 < 2 {
+            } else if [scene.classes[14], scene.classes[62]].contains(&handle.class_id)
+                && scene.owner(handle)?.flags & 3 < 2
+            {
                 // The lifecycle skips Deinitialize before mark_initialized. Release
                 // the prepared source and unwind any interrupted world-body creation.
                 scene.retire_level_bodies(handle, &mut registry, entity_events)?;
@@ -321,15 +323,22 @@ pub(super) fn rollback_runtime_entities(
     scene.finish_accepted_constraint_ignores_owned(events)?;
     let mut handles = Vec::new();
     for &entity in entities {
-        let actor = scene.entities.get(entity).ok_or("runtime rollback actor absent")?;
+        let actor = scene
+            .entities
+            .get(entity)
+            .ok_or("runtime rollback actor absent")?;
         for &packed in actor.components.entries.values() {
             let handle = ComponentHandle::from_packed(packed)?;
             let owner = scene.owner(handle)?;
-            if owner.entity != Some(entity) { return Err("runtime rollback component owner differs".into()); }
+            if owner.entity != Some(entity) {
+                return Err("runtime rollback component owner differs".into());
+            }
             handles.push((handle, owner.generation));
         }
     }
-    let bodies = handles.iter().map(|&(handle, _)|handle)
+    let bodies = handles
+        .iter()
+        .map(|&(handle, _)| handle)
         .filter(|handle| scene.is_rigid_class(handle.class_id))
         .map(|handle| {
             scene

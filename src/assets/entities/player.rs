@@ -71,21 +71,35 @@ impl DeclarationSource {
     fn can_share(catalog: &crate::archive::Catalog) -> bool {
         !catalog.has_overlays()
     }
-    fn matches(&self, catalog: &crate::archive::Catalog, character: &str, require_full: bool) -> bool {
-        Self::can_share(catalog) && self.cached.as_ref().is_some_and(|(id, name, full, _)|
-            *id == catalog.identity() && name == character && (!require_full || *full))
+    fn matches(
+        &self,
+        catalog: &crate::archive::Catalog,
+        character: &str,
+        require_full: bool,
+    ) -> bool {
+        Self::can_share(catalog)
+            && self.cached.as_ref().is_some_and(|(id, name, full, _)| {
+                *id == catalog.identity() && name == character && (!require_full || *full)
+            })
     }
-    pub(crate) fn full<'a>(&'a mut self, catalog: &crate::archive::Catalog, character: &str)
-        -> Result<std::borrow::Cow<'a, PlayerDeclarations>, String>
-    {
+    pub(crate) fn full<'a>(
+        &'a mut self,
+        catalog: &crate::archive::Catalog,
+        character: &str,
+    ) -> Result<std::borrow::Cow<'a, PlayerDeclarations>, String> {
         if !self.matches(catalog, character, true) {
-            let mut value = player_declarations_with_listener(character, Self::can_share(catalog), |path| {
-                Ok(catalog.read(path).map_err(|error| error.to_string())?
-                    .map(super::owned_declaration_text))
-            })?;
+            let mut value =
+                player_declarations_with_listener(character, Self::can_share(catalog), |path| {
+                    Ok(catalog
+                        .read(path)
+                        .map_err(|error| error.to_string())?
+                        .map(super::owned_declaration_text))
+                })?;
             // Keep the public parser complete, and only compact this private
             // setup copy after every authored declaration has been resolved.
-            value.states.retain(|(kind, _)| crate::gameplay::player::decls::retains_default_state(kind));
+            value
+                .states
+                .retain(|(kind, _)| crate::gameplay::player::decls::retains_default_state(kind));
             if Self::can_share(catalog) {
                 self.cached = Some((catalog.identity(), character.to_owned(), true, value));
             } else {
@@ -93,24 +107,40 @@ impl DeclarationSource {
                 return Ok(std::borrow::Cow::Owned(value));
             }
         }
-        let cached = self.cached.as_ref().ok_or("player declaration cache missing")?;
+        let cached = self
+            .cached
+            .as_ref()
+            .ok_or("player declaration cache missing")?;
         Ok(std::borrow::Cow::Borrowed(&cached.3))
     }
-    pub(crate) fn screen<'a>(&'a mut self, catalog: &crate::archive::Catalog, character: &str)
-        -> Result<std::borrow::Cow<'a, PlayerDeclarations>, String>
-    {
-        if !self.matches(catalog, character, false) { return self.full(catalog, character); }
-        let cached = self.cached.as_ref().ok_or("player declaration cache missing")?;
+    pub(crate) fn screen<'a>(
+        &'a mut self,
+        catalog: &crate::archive::Catalog,
+        character: &str,
+    ) -> Result<std::borrow::Cow<'a, PlayerDeclarations>, String> {
+        if !self.matches(catalog, character, false) {
+            return self.full(catalog, character);
+        }
+        let cached = self
+            .cached
+            .as_ref()
+            .ok_or("player declaration cache missing")?;
         Ok(std::borrow::Cow::Borrowed(&cached.3))
     }
     /// After the player/arms consumers finish, the later screen effect only
     /// needs FX and controller fields. Drop every other generic subtree.
     pub(crate) fn keep_screen_inputs(&mut self) {
-        let Some((id, name, full, mut value)) = self.cached.take() else { return; };
+        let Some((id, name, full, mut value)) = self.cached.take() else {
+            return;
+        };
         if full {
             let fx = std::mem::take(&mut value.fx);
             let controller = std::mem::take(&mut value.controller);
-            value = PlayerDeclarations { fx, controller, ..Default::default() };
+            value = PlayerDeclarations {
+                fx,
+                controller,
+                ..Default::default()
+            };
         }
         self.cached = Some((id, name, false, value));
     }
@@ -118,7 +148,7 @@ impl DeclarationSource {
 
 pub(crate) fn component_entries(chain: &[Fields]) -> Result<Vec<(String, Fields)>, String> {
     let mut list = super::processed_decl::ComponentList::default();
-    for (index,fields) in chain.iter().enumerate() {
+    for (index, fields) in chain.iter().enumerate() {
         list.apply(fields, false, &format!("runtime component layer {index}"))?;
     }
     list.into_components("runtime entity component list")
@@ -126,24 +156,34 @@ pub(crate) fn component_entries(chain: &[Fields]) -> Result<Vec<(String, Fields)
 
 /// Resolve one optional component through entity and component inheritance.
 /// Audio owners use this for body and bound arm declarations alike.
-pub fn entity_component(entity: &str, kind: &str,
-    mut read: impl FnMut(&str) -> Result<Option<String>, String>) -> Result<Option<Fields>, String>
-{
+pub fn entity_component(
+    entity: &str,
+    kind: &str,
+    mut read: impl FnMut(&str) -> Result<Option<String>, String>,
+) -> Result<Option<Fields>, String> {
     let chain = entity_chain(entity, &mut read)?;
     entity_component_from_chain(&chain, kind, read)
 }
 
 /// Dynamic entity families prepare their actual descriptor once and resolve
 /// their component from that same retained chain, without reading it twice.
-pub(crate) fn entity_component_from_chain(chain: &[Fields], kind: &str,
-    mut read: impl FnMut(&str) -> Result<Option<String>, String>) -> Result<Option<Fields>, String> {
+pub(crate) fn entity_component_from_chain(
+    chain: &[Fields],
+    kind: &str,
+    mut read: impl FnMut(&str) -> Result<Option<String>, String>,
+) -> Result<Option<Fields>, String> {
     let entries = component_entries(chain)?;
     let mut result = None;
     let mut cache = HashMap::new();
     for (_, entry) in entries {
-        let Some(name) = atom(&entry, "inheritedDecl").filter(|name| kind_of(name) == Some(kind)) else { continue };
+        let Some(name) = atom(&entry, "inheritedDecl").filter(|name| kind_of(name) == Some(kind))
+        else {
+            continue;
+        };
         let mut fields = component_fields(kind, name, 0, &mut cache, &mut read)?;
-        if let Some(inline) = scope(field(&entry, "inlineDecl")) { overlay(&mut fields, inline); }
+        if let Some(inline) = scope(field(&entry, "inlineDecl")) {
+            overlay(&mut fields, inline);
+        }
         result = Some(fields);
     }
     Ok(result)
@@ -151,17 +191,25 @@ pub(crate) fn entity_component_from_chain(chain: &[Fields], kind: &str,
 
 /// Resolve matching component declarations in their inherited entity slot
 /// order, sharing the same component-declaration cache for the whole entity.
-pub fn entity_components_with_prefix(entity: &str, prefix: &str,
-    mut read: impl FnMut(&str) -> Result<Option<String>, String>) -> Result<Vec<(String, Fields)>, String>
-{
+pub fn entity_components_with_prefix(
+    entity: &str,
+    prefix: &str,
+    mut read: impl FnMut(&str) -> Result<Option<String>, String>,
+) -> Result<Vec<(String, Fields)>, String> {
     let entries = component_entries(&entity_chain(entity, &mut read)?)?;
     let mut cache = HashMap::new();
     let mut result = Vec::new();
     for (_, entry) in entries {
-        let Some(name) = atom(&entry, "inheritedDecl") else { continue };
-        let Some(kind) = kind_of(name).filter(|kind| kind.starts_with(prefix)) else { continue };
+        let Some(name) = atom(&entry, "inheritedDecl") else {
+            continue;
+        };
+        let Some(kind) = kind_of(name).filter(|kind| kind.starts_with(prefix)) else {
+            continue;
+        };
         let mut fields = component_fields(kind, name, 0, &mut cache, &mut read)?;
-        if let Some(inline) = scope(field(&entry, "inlineDecl")) { overlay(&mut fields, inline); }
+        if let Some(inline) = scope(field(&entry, "inlineDecl")) {
+            overlay(&mut fields, inline);
+        }
         result.push((kind.to_owned(), fields));
     }
     Ok(result)
@@ -200,7 +248,10 @@ fn kind_of(name: &str) -> Option<&str> {
 }
 
 /// The entity def chain from the root ancestor to `name`.
-pub(crate) fn entity_chain(name: &str, read: &mut impl FnMut(&str) -> Result<Option<String>, String>) -> Result<Vec<Fields>, String> {
+pub(crate) fn entity_chain(
+    name: &str,
+    read: &mut impl FnMut(&str) -> Result<Option<String>, String>,
+) -> Result<Vec<Fields>, String> {
     let mut chain = Vec::new();
     let mut active = hashbrown::HashSet::new();
     let mut next = Some(name.to_owned());
@@ -210,7 +261,8 @@ pub(crate) fn entity_chain(name: &str, read: &mut impl FnMut(&str) -> Result<Opt
             return Err(format!("entity def inheritance cycle at {name}"));
         }
         let source = read(&path)?.ok_or_else(|| format!("entity def missing: {path}"))?;
-        let fields = super::parse_declaration(&source).map_err(|error| format!("{path}: {error}"))?;
+        let fields =
+            super::parse_declaration(&source).map_err(|error| format!("{path}: {error}"))?;
         next = atom(&fields, "inherit").map(str::to_owned);
         chain.push(fields);
     }
@@ -219,7 +271,9 @@ pub(crate) fn entity_chain(name: &str, read: &mut impl FnMut(&str) -> Result<Opt
 }
 
 fn list_items(fields: &[(String, Value)], name: &str) -> Vec<String> {
-    let Some(list) = scope(field(fields, name)) else { return Vec::new() };
+    let Some(list) = scope(field(fields, name)) else {
+        return Vec::new();
+    };
     let mut items: Vec<(usize, String)> = list
         .iter()
         .filter_map(|(key, value)| {
@@ -236,7 +290,11 @@ fn list_items(fields: &[(String, Value)], name: &str) -> Vec<String> {
 
 /// A `kind` decl resolved through its `inherit` chain with the `edit`
 /// overlays (as the player components are).
-pub fn resolved_decl(kind: &str, name: &str, mut read: impl FnMut(&str) -> Result<Option<String>, String>) -> Result<Vec<(String, Value)>, String> {
+pub fn resolved_decl(
+    kind: &str,
+    name: &str,
+    mut read: impl FnMut(&str) -> Result<Option<String>, String>,
+) -> Result<Vec<(String, Value)>, String> {
     component_fields(kind, name, 0, &mut HashMap::new(), &mut read)
 }
 
@@ -252,20 +310,28 @@ pub(crate) fn body_definition(character: &str) -> String {
 }
 
 fn player_declarations_with_listener(
-    character: &str, include_listener: bool,
+    character: &str,
+    include_listener: bool,
     mut read: impl FnMut(&str) -> Result<Option<String>, String>,
 ) -> Result<PlayerDeclarations, String> {
     let entity = body_definition(character);
     let chain = entity_chain(&entity, &mut read)?;
     let entries = component_entries(&chain)?;
     let mut body_model = String::new();
-    let ai_tampering_declared = entries.iter().any(|(_, entry)|
-        atom(entry, "inheritedDecl").is_some_and(|name| kind_of(name) == Some("cpntaitampering")));
-    let crafting = entries.iter().any(|(_, entry)|
-        atom(entry, "inheritedDecl").is_some_and(|name| kind_of(name) == Some("cpntbonecharmcrafting")));
+    let ai_tampering_declared = entries.iter().any(|(_, entry)| {
+        atom(entry, "inheritedDecl").is_some_and(|name| kind_of(name) == Some("cpntaitampering"))
+    });
+    let crafting = entries.iter().any(|(_, entry)| {
+        atom(entry, "inheritedDecl")
+            .is_some_and(|name| kind_of(name) == Some("cpntbonecharmcrafting"))
+    });
     for fields in &chain {
-        let Some(edit) = scope(field(fields, "edit")) else { continue };
-        if let Some(model) = scope(field(edit, "renderModelInfo")).and_then(|info| atom(info, "model")) {
+        let Some(edit) = scope(field(fields, "edit")) else {
+            continue;
+        };
+        if let Some(model) =
+            scope(field(edit, "renderModelInfo")).and_then(|info| atom(info, "model"))
+        {
             body_model = model.to_owned();
         }
     }
@@ -273,34 +339,52 @@ fn player_declarations_with_listener(
     let mut resolved: HashMap<String, Fields> = HashMap::new();
     let mut listener_fields: Option<Result<Fields, String>> = None;
     for (_, entry) in &entries {
-        let Some(name) = atom(entry, "inheritedDecl") else { continue };
+        let Some(name) = atom(entry, "inheritedDecl") else {
+            continue;
+        };
         if include_listener && kind_of(name) == Some("cpntaudiolistener") {
             if !listener_fields.as_ref().is_some_and(Result::is_err) {
-                listener_fields = Some(component_fields("cpntaudiolistener", name, 0, &mut cache, &mut read)
-                    .map(|mut fields| {
-                        if let Some(inline) = scope(field(entry, "inlineDecl")) { overlay(&mut fields, inline); }
-                        fields
-                    }));
+                listener_fields = Some(
+                    component_fields("cpntaudiolistener", name, 0, &mut cache, &mut read).map(
+                        |mut fields| {
+                            if let Some(inline) = scope(field(entry, "inlineDecl")) {
+                                overlay(&mut fields, inline);
+                            }
+                            fields
+                        },
+                    ),
+                );
             }
             continue;
         }
-        let Some(kind) = kind_of(name).filter(|kind| PLAYER_COMPONENTS.contains(kind)) else { continue };
+        let Some(kind) = kind_of(name).filter(|kind| PLAYER_COMPONENTS.contains(kind)) else {
+            continue;
+        };
         let mut fields = component_fields(kind, name, 0, &mut cache, &mut read)?;
         if let Some(inline) = scope(field(entry, "inlineDecl")) {
             overlay(&mut fields, inline);
         }
         resolved.insert(kind.to_owned(), fields);
     }
-    let audio_listener = listener_fields.map(|fields| fields.and_then(|fields|
-        crate::gameplay::sound::listener::Settings::read(&fields)));
+    let audio_listener = listener_fields.map(|fields| {
+        fields.and_then(|fields| crate::gameplay::sound::listener::Settings::read(&fields))
+    });
     let pickup_components = PickupComponents {
         crafting,
         // 4b9550 initializes the declaration price to zero.
-        duplicate_blueprint_coins: resolved.remove("cpntnewgameplus")
-            .as_ref().and_then(|fields| atom(fields, "m_blueprintCoins"))
-            .unwrap_or("0").parse().map_err(|_| "invalid m_blueprintCoins")?,
+        duplicate_blueprint_coins: resolved
+            .remove("cpntnewgameplus")
+            .as_ref()
+            .and_then(|fields| atom(fields, "m_blueprintCoins"))
+            .unwrap_or("0")
+            .parse()
+            .map_err(|_| "invalid m_blueprintCoins")?,
     };
-    let mut take = |kind: &str| resolved.remove(kind).ok_or_else(|| format!("{entity} has no {kind} component"));
+    let mut take = |kind: &str| {
+        resolved
+            .remove(kind)
+            .ok_or_else(|| format!("{entity} has no {kind} component"))
+    };
     let physics = take("cpntplayerphysics")?;
     let audio = take("cpntaudio")?;
     let camera = take("cpntplayercamera")?;
@@ -323,10 +407,18 @@ fn player_declarations_with_listener(
     let machine = take("cpntplayerstatemachine")?;
     // Character-specific sensors are optional in the shared player bundle;
     // the actual owned power requires its own sensor before admission.
-    let blink_mantle_sensor = resolved.remove("cpntplayersensorblinktomantle").unwrap_or_default();
-    let grapple_sensor = resolved.remove("cpntplayersensorgrapple").unwrap_or_default();
-    let grapple_to_mantle_sensor = resolved.remove("cpntplayersensorgrappletomantle").unwrap_or_default();
-    let startup = atom(&machine, "m_startupModeId").unwrap_or("PLAYER_MODE_DEFAULT").to_owned();
+    let blink_mantle_sensor = resolved
+        .remove("cpntplayersensorblinktomantle")
+        .unwrap_or_default();
+    let grapple_sensor = resolved
+        .remove("cpntplayersensorgrapple")
+        .unwrap_or_default();
+    let grapple_to_mantle_sensor = resolved
+        .remove("cpntplayersensorgrappletomantle")
+        .unwrap_or_default();
+    let startup = atom(&machine, "m_startupModeId")
+        .unwrap_or("PLAYER_MODE_DEFAULT")
+        .to_owned();
     let mut mode = None;
     let mut swimming_mode = None;
     for name in list_items(&machine, "m_modes") {
@@ -345,7 +437,10 @@ fn player_declarations_with_listener(
     let mut states = Vec::new();
     for name in list_items(&mode, "m_states") {
         let Some(kind) = kind_of(&name) else { continue };
-        states.push((kind.to_owned(), component_fields(kind, &name, 0, &mut cache, &mut read)?));
+        states.push((
+            kind.to_owned(),
+            component_fields(kind, &name, 0, &mut cache, &mut read)?,
+        ));
     }
     let swimming_mode = swimming_mode.unwrap_or_default();
     let mut swimming_states = Vec::new();
@@ -354,7 +449,10 @@ fn player_declarations_with_listener(
         //8642c0 acquires each mode's actual declarations. SWIM also authors
         //UsePower/Blinking and shared action/equipment states; their typed
         //runtime admission remains the supported-state decoder's decision.
-        swimming_states.push((kind.to_owned(), component_fields(kind, &name, 0, &mut cache, &mut read)?));
+        swimming_states.push((
+            kind.to_owned(),
+            component_fields(kind, &name, 0, &mut cache, &mut read)?,
+        ));
     }
     let locomotion = match md6_decl(&body_model, "locomotionDecl", &mut read)? {
         Some(name) => component_fields("playerlocomotion", &name, 0, &mut cache, &mut read)?,
@@ -364,9 +462,40 @@ fn player_declarations_with_listener(
         Some(name) => component_fields("animbasic", &name, 0, &mut cache, &mut read)?,
         None => Vec::new(),
     };
-    Ok(PlayerDeclarations { ai_tampering_declared, pickup_components, physics, audio, audio_listener, camera, controller, attributes, autocrouch_sensor, lean_sensor, mantle_sensor, ranged_target_sensor, rune_charms_sensor, blink_mantle_sensor, grapple_sensor, grapple_to_mantle_sensor, health, mana, chaos, powers, outsider_mark, adrenaline, breath, body, fx, mode,
- states, swimming_mode, swimming_states, locomotion, additives, body_model })
-
+    Ok(PlayerDeclarations {
+        ai_tampering_declared,
+        pickup_components,
+        physics,
+        audio,
+        audio_listener,
+        camera,
+        controller,
+        attributes,
+        autocrouch_sensor,
+        lean_sensor,
+        mantle_sensor,
+        ranged_target_sensor,
+        rune_charms_sensor,
+        blink_mantle_sensor,
+        grapple_sensor,
+        grapple_to_mantle_sensor,
+        health,
+        mana,
+        chaos,
+        powers,
+        outsider_mark,
+        adrenaline,
+        breath,
+        body,
+        fx,
+        mode,
+        states,
+        swimming_mode,
+        swimming_states,
+        locomotion,
+        additives,
+        body_model,
+    })
 }
 
 /// What the body component's start puts on screen for the first-person view.
@@ -407,7 +536,9 @@ pub fn player_view_models(
         }
     }
     let decl = match atom(body, "m_depthHack") {
-        Some(text) => text.parse::<f32>().map_err(|e| format!("body m_depthHack {text}: {e}"))?,
+        Some(text) => text
+            .parse::<f32>()
+            .map_err(|e| format!("body m_depthHack {text}: {e}"))?,
         None => BODY_DEPTH_HACK,
     };
     Ok(PlayerViewModels {
@@ -419,22 +550,38 @@ pub fn player_view_models(
 
 /// A decl named by the md6 declaration (`locomotionDecl`, `animBasicDecl`),
 /// inherited through `inherit`.
-fn md6_decl(model: &str, key: &str, read: &mut impl FnMut(&str) -> Result<Option<String>, String>) -> Result<Option<String>, String> {
-    let Some(stem) = model.strip_suffix(".md6") else { return Ok(None) };
+fn md6_decl(
+    model: &str,
+    key: &str,
+    read: &mut impl FnMut(&str) -> Result<Option<String>, String>,
+) -> Result<Option<String>, String> {
+    let Some(stem) = model.strip_suffix(".md6") else {
+        return Ok(None);
+    };
     let mut path = format!("generated/decls/md6def/{stem}.md6.decl");
     let mut active = hashbrown::HashSet::new();
     loop {
         if !active.insert(path.replace('\\', "/").to_ascii_lowercase()) {
-            return Err(format!("{model}: md6 declaration inheritance cycle at {path}"));
+            return Err(format!(
+                "{model}: md6 declaration inheritance cycle at {path}"
+            ));
         }
-        let Some(source) = read(&path)? else { return Ok(None) };
+        let Some(source) = read(&path)? else {
+            return Ok(None);
+        };
         let tokens = super::declaration_lexemes(&source)?;
         if let Some(i) = tokens.iter().position(|t| *t == key) {
             return Ok(tokens.get(i + 1).map(|t| t.trim_matches('"').to_owned()));
         }
-        let Some(i) = tokens.iter().position(|t| *t == "inherit") else { return Ok(None) };
-        let Some(parent) = tokens.get(i + 1) else { return Ok(None) };
-        path = format!("generated/decls/md6def/{}.md6.decl", parent.trim_matches('"').trim_end_matches(".md6"));
+        let Some(i) = tokens.iter().position(|t| *t == "inherit") else {
+            return Ok(None);
+        };
+        let Some(parent) = tokens.get(i + 1) else {
+            return Ok(None);
+        };
+        path = format!(
+            "generated/decls/md6def/{}.md6.decl",
+            parent.trim_matches('"').trim_end_matches(".md6")
+        );
     }
 }
-

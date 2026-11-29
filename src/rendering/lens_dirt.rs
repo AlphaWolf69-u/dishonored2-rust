@@ -198,4 +198,3 @@ impl<T: Clone> LensDirtTrack<T> {
         &self.published
     }
 }
-

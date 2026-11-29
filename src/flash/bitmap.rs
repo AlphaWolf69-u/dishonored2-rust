@@ -24,7 +24,9 @@ fn data_state(o: &Value) -> Option<BitmapDataState> {
 
 /// Size of a Bitmap display object's data.
 pub fn bitmap_size(o: &Obj) -> Option<(f64, f64)> {
-    if let Some([width, height]) = display_ref(o).and_then(|d| d.game_texture_size) { return Some((width, height)); }
+    if let Some([width, height]) = display_ref(o).and_then(|d| d.game_texture_size) {
+        return Some((width, height));
+    }
     let data = o.host::<Native>()?.target_value.clone()?;
     let s = data_state(&data)?;
     Some((s.width as f64, s.height as f64))
@@ -35,7 +37,10 @@ fn alloc_data(vm: &mut Vm, class: &Rc<Class>) -> Result<Kind> {
     let qualified = class.name.qualified().replace("::", ".");
     let shared = player::state(vm);
     let p = shared.borrow();
-    let mut state = BitmapDataState { transparent: true, ..Default::default() };
+    let mut state = BitmapDataState {
+        transparent: true,
+        ..Default::default()
+    };
     if let Some(c) = p.character_for_class(&qualified) {
         if let Ok(Some(b)) = p.file(c.library).bitmap(c.id as usize) {
             state.width = b.width as u32;
@@ -43,7 +48,10 @@ fn alloc_data(vm: &mut Vm, class: &Rc<Class>) -> Result<Kind> {
             state.character = Some(c);
         }
     }
-    Ok(Kind::Host(Box::new(Native { bitmap_data: Some(state), ..Native::default() })))
+    Ok(Kind::Host(Box::new(Native {
+        bitmap_data: Some(state),
+        ..Native::default()
+    })))
 }
 
 pub fn install(vm: &mut Vm) {
@@ -69,9 +77,15 @@ pub fn install(vm: &mut Vm) {
         }),
     };
     s.getters = vec![
-        ("width", |_, this, _| Ok(data_state(this).map_or(0, |s| s.width).into())),
-        ("height", |_, this, _| Ok(data_state(this).map_or(0, |s| s.height).into())),
-        ("transparent", |_, this, _| Ok(data_state(this).is_some_and(|s| s.transparent).into())),
+        ("width", |_, this, _| {
+            Ok(data_state(this).map_or(0, |s| s.width).into())
+        }),
+        ("height", |_, this, _| {
+            Ok(data_state(this).map_or(0, |s| s.height).into())
+        }),
+        ("transparent", |_, this, _| {
+            Ok(data_state(this).is_some_and(|s| s.transparent).into())
+        }),
     ];
     define(vm, s);
 
@@ -88,8 +102,18 @@ pub fn install(vm: &mut Vm) {
         }),
     };
     s.getters = vec![
-        ("bitmapData", |_, this, _| Ok(this.as_object().and_then(|o| o.host::<Native>().and_then(|n| n.target_value.clone())).unwrap_or(Value::Null))),
-        ("smoothing", |_, this, _| Ok(this.as_object().is_some_and(|o| o.host::<Native>().is_some_and(|n| n.flag)).into())),
+        ("bitmapData", |_, this, _| {
+            Ok(this
+                .as_object()
+                .and_then(|o| o.host::<Native>().and_then(|n| n.target_value.clone()))
+                .unwrap_or(Value::Null))
+        }),
+        ("smoothing", |_, this, _| {
+            Ok(this
+                .as_object()
+                .is_some_and(|o| o.host::<Native>().is_some_and(|n| n.flag))
+                .into())
+        }),
         ("pixelSnapping", |_, _, _| Ok("auto".into())),
     ];
     s.setters = vec![

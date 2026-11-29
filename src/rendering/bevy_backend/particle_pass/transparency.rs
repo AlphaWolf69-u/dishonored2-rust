@@ -163,7 +163,11 @@ impl TransparencyPass {
             ),
         });
         self.parameters.write_buffer(device, queue);
-        let key = (input.adaptation.id(), targets.accumulation.id(), targets.opacity.id());
+        let key = (
+            input.adaptation.id(),
+            targets.accumulation.id(),
+            targets.opacity.id(),
+        );
         if self.binding.as_ref().is_none_or(|b| b.0 != key) {
             self.binding = Some((
                 key,

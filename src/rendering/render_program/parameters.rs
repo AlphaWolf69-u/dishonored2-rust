@@ -15,7 +15,7 @@ impl ParameterScopes<'_> {
                 p.name
                     .split(|&b| b == 0)
                     .next()
-                    .unwrap()
+                    .unwrap_or_default()
                     .eq_ignore_ascii_case(name.as_bytes())
             })
         })
@@ -52,7 +52,7 @@ impl ParameterSource for ParameterScopes<'_> {
     fn image_source(&self, name: &str) -> Result<String, String> {
         match self.parameter(name).map(|p| &p.value) {
             Some(SerializedParameterValue::Name(value)) => {
-                String::from_utf8(value.split(|&b| b == 0).next().unwrap().to_vec())
+                String::from_utf8(value.split(|&b| b == 0).next().unwrap_or_default().to_vec())
                     .map_err(|e| format!("invalid draw image name {name}: {e}"))
             }
             None => self.view.image_source(name),
@@ -60,4 +60,3 @@ impl ParameterSource for ParameterScopes<'_> {
         }
     }
 }
-

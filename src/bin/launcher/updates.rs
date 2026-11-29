@@ -24,18 +24,25 @@ pub fn check(current_revision: &str, local_branch: Option<git2::Oid>, mods: &[Mo
     match source::remote_refs(source::REPOSITORY) {
         Ok(refs) => {
             if let Some(tag) = newest_tag(&refs) {
-                if version_key(&tag) > version_key(current_revision) && !version_key(current_revision).is_empty() {
+                if version_key(&tag) > version_key(current_revision)
+                    && !version_key(current_revision).is_empty()
+                {
                     u.rewrite = Some(tag);
                 }
             }
             if version_key(current_revision).is_empty() {
-                let remote = refs.iter().find(|(n, _)| *n == format!("refs/heads/{current_revision}")).map(|r| r.1);
+                let remote = refs
+                    .iter()
+                    .find(|(n, _)| *n == format!("refs/heads/{current_revision}"))
+                    .map(|r| r.1);
                 if remote.is_some() && remote != local_branch {
                     u.rewrite = Some(current_revision.to_string());
                 }
             }
         }
-        Err(e) => u.problems.push(format!("Update check for the rewrite failed: {e}")),
+        Err(e) => u
+            .problems
+            .push(format!("Update check for the rewrite failed: {e}")),
     }
     for m in mods.iter().filter(|m| !m.repository.is_empty()) {
         match source::remote_refs(&m.repository) {
@@ -46,7 +53,9 @@ pub fn check(current_revision: &str, local_branch: Option<git2::Oid>, mods: &[Mo
                     }
                 }
             }
-            Err(e) => u.problems.push(format!("Update check for {} failed: {e}", m.name)),
+            Err(e) => u
+                .problems
+                .push(format!("Update check for {} failed: {e}", m.name)),
         }
     }
     u

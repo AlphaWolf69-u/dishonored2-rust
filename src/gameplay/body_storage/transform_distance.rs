@@ -14,9 +14,13 @@ pub(crate) struct TransformDistanceCursor {
     visited: usize,
 }
 impl TransformDistanceCursor {
-    pub(crate) fn new(first: u32) -> Self { Self { current: first, visited: 0 } }
+    pub(crate) fn new(first: u32) -> Self {
+        Self {
+            current: first,
+            visited: 0,
+        }
+    }
 }
-
 
 impl BodyStorage {
     /// Refresh12816e0 is a required world operation and may change each body
@@ -31,11 +35,22 @@ impl BodyStorage {
         refresh: impl FnMut(&mut Self, u32) -> Result<(), String>,
     ) -> Result<(), String> {
         let mut cursor = TransformDistanceCursor::new(first);
-        self.accumulate_transform_distance_resumable(first, linear, angular, scale, &mut cursor, refresh)
+        self.accumulate_transform_distance_resumable(
+            first,
+            linear,
+            angular,
+            scale,
+            &mut cursor,
+            refresh,
+        )
     }
 
     pub(crate) fn accumulate_transform_distance_resumable(
-        &mut self, first: u32, linear: [f32; 4], angular: [f32; 4], scale: [f32; 4],
+        &mut self,
+        first: u32,
+        linear: [f32; 4],
+        angular: [f32; 4],
+        scale: [f32; 4],
         cursor: &mut TransformDistanceCursor,
         mut refresh: impl FnMut(&mut Self, u32) -> Result<(), String>,
     ) -> Result<(), String> {

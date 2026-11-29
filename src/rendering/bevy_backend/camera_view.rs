@@ -92,7 +92,9 @@ impl CameraView {
             visit("dof-low-colour", colours.low_colour_texture());
             visit("dof-low-mask", colours.low_mask_texture());
         }
-        if let Some((_, colours, _)) = &self.alpha_colours { colours.visit_owned_targets(visit); }
+        if let Some((_, colours, _)) = &self.alpha_colours {
+            colours.visit_owned_targets(visit);
+        }
         // CameraFuzziness/AlphaComposite/Blur hold pipelines/bindings, not textures.
     }
     pub fn new(
@@ -232,8 +234,9 @@ impl CameraView {
         let region = |extent: [u32; 2]| [0, 0, extent[0], extent[1]];
         let high = region(self.half_extent);
         let engine_luminance = 139.26 * input.camera_exposure;
-        if let Some(alpha) = input.alpha.as_ref().filter(|alpha|
-            alpha.special_alpha || settings.far_sharp_distance() < input.effects.far_clip) {
+        if let Some(alpha) = input.alpha.as_ref().filter(|alpha| {
+            alpha.special_alpha || settings.far_sharp_distance() < input.effects.far_clip
+        }) {
             let material = input
                 .resources
                 .materials
@@ -374,15 +377,27 @@ impl CameraView {
     }
     /// Convenience for callers owning the whole colour sequence. Gameplay
     /// schedules these stages separately around transparent colour rendering.
-    pub fn record(&mut self, device: &RenderDevice, queue: &RenderQueue,
-        encoder: &mut CommandEncoder, input: CameraViewInputs<'_>) -> Result<(), String> {
+    pub fn record(
+        &mut self,
+        device: &RenderDevice,
+        queue: &RenderQueue,
+        encoder: &mut CommandEncoder,
+        input: CameraViewInputs<'_>,
+    ) -> Result<(), String> {
         self.record_alpha(device, queue, encoder, input)?;
         self.record_after_alpha(device, queue, encoder, input)
     }
-    pub fn record_after_alpha(&mut self, device: &RenderDevice, queue: &RenderQueue,
-        encoder: &mut CommandEncoder, input: CameraViewInputs<'_>) -> Result<(), String> {
+    pub fn record_after_alpha(
+        &mut self,
+        device: &RenderDevice,
+        queue: &RenderQueue,
+        encoder: &mut CommandEncoder,
+        input: CameraViewInputs<'_>,
+    ) -> Result<(), String> {
         let mut view_settings = input.effects.settings.clone();
-        if let Some(alpha) = &input.alpha {view_settings.set_special_alpha(alpha.special_alpha);}
+        if let Some(alpha) = &input.alpha {
+            view_settings.set_special_alpha(alpha.special_alpha);
+        }
         let settings = &view_settings;
         let optics = settings.combine(input.effects.far_clip);
         let autofocus = &self.focus_views[self.focus_index];

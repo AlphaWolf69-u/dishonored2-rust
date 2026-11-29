@@ -160,7 +160,6 @@ impl TlfPipelines {
             depth_stencil: Some(depth),
         })
     }
-
 }
 
 impl FromWorld for TlfPipelines {
@@ -181,8 +180,14 @@ impl FromWorld for TlfPipelines {
             })
         };
         Self {
-            area_copy: compile(include_str!("../../../assets/shaders/dh2_area_light_copy.wgsl"), "copy_area_light"),
-            clear_heads: compile(include_str!("../../../assets/shaders/dh2_tlf_cull.wgsl"),"clear_heads"),
+            area_copy: compile(
+                include_str!("../../../assets/shaders/dh2_area_light_copy.wgsl"),
+                "copy_area_light",
+            ),
+            clear_heads: compile(
+                include_str!("../../../assets/shaders/dh2_tlf_cull.wgsl"),
+                "clear_heads",
+            ),
             depth: compile(
                 include_str!(concat!(
                     env!("CARGO_MANIFEST_DIR"),
@@ -339,7 +344,9 @@ impl TlfBuffers {
 // Host upload representation for 1402f7260's prepared u32 record arrays.
 // This borrows only for the synchronous queue upload; no staging owner escapes.
 pub(super) fn write_words(queue: &RenderQueue, buffer: &Buffer, words: &[u32]) {
-    if words.is_empty() { return; }
+    if words.is_empty() {
+        return;
+    }
     // SAFETY: u32 has no padding and all initialized bit patterns are valid
     // bytes. The immutable byte view has exactly the source slice's extent
     // and lifetime. Host endianness matches the installed little-endian ABI.
@@ -348,7 +355,7 @@ pub(super) fn write_words(queue: &RenderQueue, buffer: &Buffer, words: &[u32]) {
         std::slice::from_raw_parts(words.as_ptr().cast::<u8>(), std::mem::size_of_val(words))
     });
     #[cfg(target_endian = "big")]
-    let bytes: std::borrow::Cow<'_, [u8]> = std::borrow::Cow::Owned(
-        words.iter().flat_map(|word| word.to_le_bytes()).collect());
+    let bytes: std::borrow::Cow<'_, [u8]> =
+        std::borrow::Cow::Owned(words.iter().flat_map(|word| word.to_le_bytes()).collect());
     queue.write_buffer(buffer, 0, &bytes);
 }

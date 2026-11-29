@@ -1,12 +1,27 @@
 //! Original render-model flag and finite query helpers.
-use crate::tome::NoDepthAabbQuery;
+use crate::storage::growth_capacity as surface_candidate_growth_capacity;
 pub use crate::storage::{
     allocate_zeroed_pointers as allocate_zeroed_surface_pointers,
     reallocate_pointers as reallocate_surface_pointers,
     reserve_index as reserve_surface_candidate_row_index, PointerList as SurfacePointerList,
 };
-use crate::storage::growth_capacity as surface_candidate_growth_capacity;
+use crate::tome::NoDepthAabbQuery;
 
+fn read_u64_le(bytes: &[u8], start: usize) -> u64 {
+    let mut value = [0; 8];
+    value.copy_from_slice(&bytes[start..start + 8]);
+    u64::from_le_bytes(value)
+}
+
+fn read_i32_le(bytes: &[u8], start: usize) -> i32 {
+    let mut value = [0; 4];
+    value.copy_from_slice(&bytes[start..start + 4]);
+    i32::from_le_bytes(value)
+}
+
+fn read_f32_le(bytes: &[u8], start: usize) -> f32 {
+    f32::from_bits(read_i32_le(bytes, start) as u32)
+}
 
 /// FUN_141374630 registers r_multiSamples="0" (no multisampled FBO).
 /// FUN_140347410 copies the setting into renderer state. This default must
@@ -329,8 +344,14 @@ pub struct DepthAlphaDrawState {
 }
 ///321860's state overrides after the source owner admitted a real program.
 ///Backend draws reuse this without constructing synthetic pointer banks.
-pub fn depth_alpha_draw_state(base: [u32; 9], flags49: u8, pass: u8) -> Result<DepthAlphaDrawState, String> {
-    if pass > 2 { return Err("depth-alpha pass must be 0, 1 or 2".into()); }
+pub fn depth_alpha_draw_state(
+    base: [u32; 9],
+    flags49: u8,
+    pass: u8,
+) -> Result<DepthAlphaDrawState, String> {
+    if pass > 2 {
+        return Err("depth-alpha pass must be 0, 1 or 2".into());
+    }
     let mut state = base;
     state[0] &= 0xfe1f_ffff;
     state[1] &= 0xfe1f_ffff;
@@ -430,11 +451,7 @@ pub const fn static_model_lod_refresh_required(flags_d4: u8, actual_level: i32) 
 
 /// FUN_14087c730 registers with the dynamic LOD manager only when all three
 /// native gates are clear: `+0xd2 & 0x40`, `+0xd4 & 1`, and `+0xd1 & 1`.
-pub const fn lod_manager_registration_allowed(
-    flags_d2: u8,
-    flags_d4: u8,
-    flags_d1: u8,
-) -> bool {
+pub const fn lod_manager_registration_allowed(flags_d2: u8, flags_d4: u8, flags_d1: u8) -> bool {
     flags_d2 & 0x40 == 0 && flags_d4 & 1 == 0 && flags_d1 & 1 == 0
 }
 
@@ -497,9 +514,7 @@ pub fn lod_model_variant_eligible<T>(
 ) -> bool {
     match predicate {
         LodModelPredicate::Predicate2 => predicate2_raw_count & 0x00ff_ffff > 1,
-        LodModelPredicate::Predicate3 => {
-            static_model_has_lod1_or_2(predicate3_model_per_lod)
-        }
+        LodModelPredicate::Predicate3 => static_model_has_lod1_or_2(predicate3_model_per_lod),
         LodModelPredicate::Predicate7 => predicate7_models_per_lod
             .iter()
             .any(static_model_has_lod1_or_2),
@@ -714,10 +729,7 @@ fn lod_select_level(
 
 /// FUN_14064c1a0: bounds-aware camera-distance evaluator. Native bounds and
 /// flag names are unresolved; the fields deliberately retain source offsets.
-pub fn lod_level_for_bounds(
-    view: &LodViewParameters,
-    input: LodBoundsInput,
-) -> LodDecision {
+pub fn lod_level_for_bounds(view: &LodViewParameters, input: LodBoundsInput) -> LodDecision {
     let center = [
         (input.minimum[0] + input.maximum[0]) * 0.5,
         (input.minimum[1] + input.maximum[1]) * 0.5,
@@ -755,10 +767,7 @@ pub fn lod_level_for_bounds(
 }
 
 /// FUN_14064c3a0: direct-position camera-distance evaluator.
-pub fn lod_level_for_position(
-    view: &LodViewParameters,
-    input: LodPositionInput,
-) -> LodDecision {
+pub fn lod_level_for_position(view: &LodViewParameters, input: LodPositionInput) -> LodDecision {
     let distance_squared = lod_min_view_distance_squared(input.position, view);
     let optimal_level = lod_select_level(
         distance_squared * view.fov_sin_half_squared,
@@ -894,10 +903,7 @@ pub fn reallocate_surface_candidate_rows(
     replacement
         .try_reserve_exact(requested_capacity as usize)
         .map_err(|error| format!("surface row allocation failed: {error}"))?;
-    replacement.resize(
-        requested_capacity as usize,
-        SurfaceCandidateRow::default(),
-    );
+    replacement.resize(requested_capacity as usize, SurfaceCandidateRow::default());
     replacement[..copy_count].copy_from_slice(&rows[..copy_count]);
     *rows = replacement;
     Ok(())
@@ -987,9 +993,7 @@ pub fn first_qword_of_surface_batch_row(row: &SurfaceBatchRow) -> u64 {
     u64::from(row[0]) | (u64::from(row[1]) << 32)
 }
 
-fn allocate_zeroed_surface_rows(
-    capacity: u32,
-) -> Result<Vec<SurfaceBatchRow>, String> {
+fn allocate_zeroed_surface_rows(capacity: u32) -> Result<Vec<SurfaceBatchRow>, String> {
     if capacity > 0x00ff_ffff {
         return Err("surface row capacity exceeds 24 bits".to_owned());
     }
@@ -1334,7 +1338,9 @@ impl SurfaceHashIndex {
             return Ok(());
         }
         let index = index as usize;
-        let next = *self.next_indices.get(index)
+        let next = *self
+            .next_indices
+            .get(index)
             .ok_or("surface HashIndex removal index exceeds storage")?;
         let bucket = (key & self.bucket_mask) as usize;
         let mut current = self.bucket_heads[bucket];
@@ -1347,7 +1353,9 @@ impl SurfaceHashIndex {
                 if visited > self.next_indices.len() {
                     return Err("surface HashIndex chain is cyclic".into());
                 }
-                let link = self.next_indices.get_mut(current as usize)
+                let link = self
+                    .next_indices
+                    .get_mut(current as usize)
                     .ok_or("surface HashIndex link exceeds storage")?;
                 if *link == index as u32 {
                     *link = next;
@@ -1422,9 +1430,7 @@ pub struct SurfaceCandidateSortFields {
 /// FUN_140359bd0: create the seven-qword auxiliary sort payload copied into
 /// candidate-row +0x40..+0x77. Padding bytes are zeroed; native stack padding
 /// is unspecified and is not claimed to match.
-pub fn surface_candidate_sort_payload(
-    fields: &SurfaceCandidateSortFields,
-) -> [u8; 0x38] {
+pub fn surface_candidate_sort_payload(fields: &SurfaceCandidateSortFields) -> [u8; 0x38] {
     let mut bytes = [0; 0x38];
     bytes[0x00..0x08].copy_from_slice(&fields.candidate_material_pointer.to_le_bytes());
     bytes[0x08..0x10].copy_from_slice(&fields.owner_sort_value_1bb0.to_le_bytes());
@@ -1461,9 +1467,7 @@ pub struct SurfaceCandidateBranchFields {
     pub auxiliary_payload: [u8; 0x38],
 }
 
-pub fn surface_candidate_branch_row(
-    fields: &SurfaceCandidateBranchFields,
-) -> SurfaceCandidateRow {
+pub fn surface_candidate_branch_row(fields: &SurfaceCandidateBranchFields) -> SurfaceCandidateRow {
     let mut row = surface_candidate_row_default();
     row.bytes[0] = ((fields.owner_byte_1c31 >> 1) & 1) ^ fields.global_byte_77b0;
     row.bytes[1] = 0xff;
@@ -1722,8 +1726,9 @@ pub fn visit_surface_container_rows(
             continue;
         }
         let start = index as usize * 0x80;
-        let row: &[u8; 0x80] = rows[start..start + 0x80].try_into().unwrap();
-        visit(mode, index, row)?;
+        let mut row = [0; 0x80];
+        row.copy_from_slice(&rows[start..start + 0x80]);
+        visit(mode, index, &row)?;
         visited += 1;
     }
     Ok(visited)
@@ -1970,14 +1975,14 @@ pub fn prepass_surface_pointers_for_bucket(
             .rows()
             .get(row_index as usize)
             .ok_or_else(|| "prepass hash index exceeds candidate rows".to_owned())?;
-        let surface_pointer = u64::from_le_bytes(row.bytes[0x10..0x18].try_into().unwrap());
+        let surface_pointer = read_u64_le(&row.bytes, 0x10);
         nodes.push(SurfaceHashChainNode {
             next: (position + 1 < chain.len()).then_some(position + 1),
             surface_pointer,
         });
     }
-    let capacity = u32::try_from(chain.len())
-        .map_err(|_| "prepass chain exceeds 32-bit count".to_owned())?;
+    let capacity =
+        u32::try_from(chain.len()).map_err(|_| "prepass chain exceeds 32-bit count".to_owned())?;
     let mut slots = vec![0; chain.len()];
     let mut count = 0;
     build_prepass_hash_chain_pointer_list(&nodes, Some(0), &mut slots, &mut count, capacity)?;
@@ -2040,12 +2045,11 @@ pub fn static_surface_program_selector(
     if state.len() < 0x2c8 {
         return Err("static surface state is shorter than offset +0x2c7".to_owned());
     }
-    let resource = u64::from_le_bytes(state[0x100..0x108].try_into().unwrap());
+    let resource = read_u64_le(state, 0x100);
     let flags48 = state[0x48];
     let flags4a = state[0x4a];
     let flags4b = state[0x4b];
-    let value = f32::from_le_bytes(state[0x2c4..0x2c8].try_into().unwrap())
-        + f32::from_le_bytes(state[0x2c0..0x2c4].try_into().unwrap());
+    let value = read_f32_le(state, 0x2c4) + read_f32_le(state, 0x2c0);
 
     if resource != 0 && flags4a & 0x10 == 0 {
         return Ok(0x25);
@@ -2098,7 +2102,7 @@ pub fn parameterized_surface_program_selector(
     }
     let flags48 = state[0x48];
     let flags4a = state[0x4a];
-    if u64::from_le_bytes(state[0x100..0x108].try_into().unwrap()) != 0 && flags4a & 0x10 == 0 {
+    if read_u64_le(state, 0x100) != 0 && flags4a & 0x10 == 0 {
         return Ok(0x25);
     }
     if flags48 & 0x80 != 0 {
@@ -2140,7 +2144,7 @@ pub fn surface_parameter_float_lookup(
     let owner = parameter_object
         .get(0x10..0x18)
         .ok_or("parameter object is shorter than its owner pointer at +0x10")?;
-    let property = u64::from_le_bytes(owner.try_into().unwrap()).wrapping_add(0x2d8);
+    let property = read_u64_le(owner, 0).wrapping_add(0x2d8);
     Ok((property, parameter_id, 0))
 }
 
@@ -2156,7 +2160,7 @@ fn indirect_pointer_plus(base: &[u8], addend: u64) -> Result<u64, &'static str> 
     let pointer = base
         .get(0x10..0x18)
         .ok_or("object is shorter than its pointer at +0x10")?;
-    let pointer = u64::from_le_bytes(pointer.try_into().unwrap());
+    let pointer = read_u64_le(pointer, 0);
     Ok(pointer.wrapping_add(addend))
 }
 
@@ -2193,7 +2197,7 @@ pub fn dispatch_depthpass_worker(
     let index = context
         .get(0xf8..0xfc)
         .ok_or_else(|| "depth-pass context is shorter than its worker index".to_owned())?;
-    let worker_index = i32::from_le_bytes(index.try_into().unwrap());
+    let worker_index = read_i32_le(index, 0);
     Ok(match worker_index {
         0 => worker_0(),
         1 => worker_1(),
@@ -2231,8 +2235,9 @@ pub fn copy_64_to_four_destinations(
     let staged = *source;
     for destination in 0..4 {
         let start = destination * 16;
-        let chunk: &[u8; 16] = staged[start..start + 16].try_into().unwrap();
-        write_destination(destination, chunk);
+        let mut chunk = [0; 16];
+        chunk.copy_from_slice(&staged[start..start + 16]);
+        write_destination(destination, &chunk);
     }
 }
 
@@ -2249,13 +2254,13 @@ pub fn write_depthpass_parameter_slots(
         let bytes = context
             .get(field..field + 4)
             .ok_or("depth-pass context lacks parameter slot indices")?;
-        let index = i32::from_le_bytes(bytes.try_into().unwrap());
+        let index = read_i32_le(bytes, 0);
         let start = i64::from(index)
             .checked_mul(16)
             .and_then(|offset| offset.checked_add(16))
             .ok_or("depth-pass parameter slot offset overflow")?;
-        let start = usize::try_from(start)
-            .map_err(|_| "depth-pass parameter slot index is negative")?;
+        let start =
+            usize::try_from(start).map_err(|_| "depth-pass parameter slot index is negative")?;
         let end = start
             .checked_add(16)
             .ok_or("depth-pass parameter slot range overflow")?;
@@ -2313,7 +2318,6 @@ pub fn build_zprepass_list(
     }
 }
 
-
 /// FUN_140872a50, 140872b1a: the qword store at +0xa8 also zeros
 /// maxVisibleRange at +0xac. This is the constructor default, not a cutoff.
 pub const INITIAL_MODEL_MAX_VISIBLE_RANGE: f32 = 0.0;
@@ -2321,12 +2325,12 @@ pub const INITIAL_MODEL_MAX_VISIBLE_RANGE: f32 = 0.0;
 #[path = "render_model/owner_flags.rs"]
 mod owner_flags;
 pub use owner_flags::{
-    collect_local_model_casters, collect_local_model_casters_into, mark_model_owner_dirty, model_caster_sort_distance,
-    model_is_dynamic_caster, model_owner_bounds_flags, model_shadow_radial_sort_key,
-    point_clip_mask, prepare_model_caster_info, set_actor_dynamic_caster,
-    set_actors_dynamic_caster_for_view, set_model_dynamic_caster_flag,
+    collect_local_model_casters, collect_local_model_casters_into, mark_model_owner_dirty,
+    model_caster_sort_distance, model_is_dynamic_caster, model_owner_bounds_flags,
+    model_shadow_radial_sort_key, point_clip_mask, prepare_model_caster_info,
+    set_actor_dynamic_caster, set_actors_dynamic_caster_for_view, set_model_dynamic_caster_flag,
     set_model_dynamic_caster_with_children, sort_model_shadow_records, ActorCasterAccess,
-    LocalModelCasterRecord, LocalShadowCacheControls, ModelOwnerDirtyQueues, ModelCasterInfo,
+    LocalModelCasterRecord, LocalShadowCacheControls, ModelCasterInfo, ModelOwnerDirtyQueues,
     INITIAL_MODEL_CONTEXT_FLAGS_18BC,
 };
 
@@ -2444,20 +2448,27 @@ pub fn model_visible_area(
     viewport: [u32; 2],
     model: ModelQueryInput,
 ) -> Result<Option<f32>, String> {
-    if !model_eligible(model.frame_flags,model.shape_flags){return Ok(None);}
+    if !model_eligible(model.frame_flags, model.shape_flags) {
+        return Ok(None);
+    }
     //31ad30 multiplies integer view dimensions before converting to float.
-    let pixels=viewport[0].checked_mul(viewport[1]).ok_or("model viewport pixel count overflow")?;
-    model_visible_area_pixels(query,camera,pixels,model)
+    let pixels = viewport[0]
+        .checked_mul(viewport[1])
+        .ok_or("model viewport pixel count overflow")?;
+    model_visible_area_pixels(query, camera, pixels, model)
 }
 ///31ad30/31c710 normalize by the render view's +7848/+784c product,
 ///independent of the Tome descriptor's 64-unit depth-grid tile.
 pub fn model_visible_area_pixels(
-    query:&NoDepthAabbQuery,camera:[f32;3],viewport_pixels:u32,model:ModelQueryInput,
-)->Result<Option<f32>,String>{
+    query: &NoDepthAabbQuery,
+    camera: [f32; 3],
+    viewport_pixels: u32,
+    model: ModelQueryInput,
+) -> Result<Option<f32>, String> {
     if !model_eligible(model.frame_flags, model.shape_flags) {
         return Ok(None);
     }
-    if viewport_pixels==0
+    if viewport_pixels == 0
         || camera
             .iter()
             .chain(model.region.iter())
@@ -2469,10 +2480,10 @@ pub fn model_visible_area_pixels(
         return Ok(None);
     }
     let (visible, area) = query.visibility_and_area(model.bounds)?;
-    Ok((visible
-        && (model.frame_flags & 0x40 != 0
-            || !(area < 25.0 / viewport_pixels as f32)))
-        .then_some(area))
+    Ok(
+        (visible && (model.frame_flags & 0x40 != 0 || !(area < 25.0 / viewport_pixels as f32)))
+            .then_some(area),
+    )
 }
 
 /// FUN_140399620: the base render-model virtual callback has no side effects.
@@ -2756,11 +2767,7 @@ fn parameter_slot_index(id: i32, slot_count: usize) -> Result<usize, String> {
 }
 
 /// FUN_140310720: zero the first qword and write an exact second qword.
-pub fn write_parameter_u64(
-    slots: &mut [[u32; 4]],
-    id: i32,
-    value: u64,
-) -> Result<(), String> {
+pub fn write_parameter_u64(slots: &mut [[u32; 4]], id: i32, value: u64) -> Result<(), String> {
     let slot = parameter_slot_index(id, slots.len())?;
     slots[slot] = [0, 0, value as u32, (value >> 32) as u32];
     Ok(())
@@ -2789,11 +2796,7 @@ pub fn write_parameter_4_words(
 }
 
 /// FUN_140310920: zero-extend the word into the first qword and clear the second.
-pub fn write_parameter_u32(
-    slots: &mut [[u32; 4]],
-    id: i32,
-    value: u32,
-) -> Result<(), String> {
+pub fn write_parameter_u32(slots: &mut [[u32; 4]], id: i32, value: u32) -> Result<(), String> {
     let slot = parameter_slot_index(id, slots.len())?;
     slots[slot] = [value, 0, 0, 0];
     Ok(())
@@ -2968,7 +2971,7 @@ pub fn publish_model_depth_state(
 pub fn game_clock_group_time(records: &[[u8; 0x50]], group: usize) -> Option<f64> {
     records
         .get(group)
-        .map(|record| f64::from_le_bytes(record[0x18..0x20].try_into().unwrap()))
+        .map(|record| f64::from_bits(read_u64_le(record, 0x18)))
 }
 
 /// FUN_140875cf0: reset the entity's group to zero, including model-less entities.
@@ -3029,4 +3032,3 @@ impl VisibilityNode {
         }
     }
 }
-

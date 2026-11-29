@@ -197,21 +197,25 @@ impl LensView {
             let half = if let Some(source) = images.pre_dof {
                 source
             } else {
-                let half = self.half_hdr.as_mut().ok_or("flare pre-DoF source unavailable")?;
+                let half = self
+                    .half_hdr
+                    .as_mut()
+                    .ok_or("flare pre-DoF source unavailable")?;
                 half.record(
-                device,
-                queue,
-                encoder,
-                hdr,
-                full,
-                camera_exposure,
-                adapt_max,
-                frame.white_level,
-                exposure,
+                    device,
+                    queue,
+                    encoder,
+                    hdr,
+                    full,
+                    camera_exposure,
+                    adapt_max,
+                    frame.white_level,
+                    exposure,
                 )?;
                 half.output()
             };
-            let size = crate::rendering::luminance::downsample_extent(full, frame.settings.downsample)?;
+            let size =
+                crate::rendering::luminance::downsample_extent(full, frame.settings.downsample)?;
             let inputs = crate::rendering::colour_downscale::DownscaleInputs::new(size, [0.; 3])?;
             let p = super::lens_flare::FlareParameters {
                 threshold: bevy::math::Vec4::new(

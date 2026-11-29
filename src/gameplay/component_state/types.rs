@@ -30,7 +30,9 @@ impl ComponentTypes {
             let value = Self::new(ClassDeclarations::load(catalog.base())?)?;
             Ok::<_, String>(Arc::new(value))
         };
-        let mut owner = catalog.component_types.lock()
+        let mut owner = catalog
+            .component_types
+            .lock()
             .map_err(|_| "component metadata owner is poisoned")?;
         if let Some(value) = owner.as_ref() {
             return Ok(Arc::clone(value));
@@ -40,7 +42,9 @@ impl ComponentTypes {
         Ok(value)
     }
 
-    pub(crate) fn factories(&self) -> &[ComponentPoolDeclaration] { &self.factories }
+    pub(crate) fn factories(&self) -> &[ComponentPoolDeclaration] {
+        &self.factories
+    }
 
     pub fn new(installed: ClassDeclarations) -> Result<Self, String> {
         let classes = installed.registry()?;
@@ -88,15 +92,28 @@ impl ComponentTypes {
 
     /// Reuse registered class spellings before admitting a dynamic name.
     /// All runtime entity/tag clients of this shared type owner use this API.
-    pub fn intern_name(&self, bytes: Option<&[u8]>) -> Result<crate::gameplay::name_pool::NameId, String> {
+    pub fn intern_name(
+        &self,
+        bytes: Option<&[u8]>,
+    ) -> Result<crate::gameplay::name_pool::NameId, String> {
         if let Some(bytes) = bytes {
             for &class in self.classes.hierarchy().registration_order() {
-                let metadata = self.classes.metadata(class).ok_or("registered class metadata absent")?;
-                if self.classes.name_text(metadata.name) == Some(bytes) { return Ok(metadata.name); }
-                if self.classes.name_text(metadata.base_name) == Some(bytes) { return Ok(metadata.base_name); }
+                let metadata = self
+                    .classes
+                    .metadata(class)
+                    .ok_or("registered class metadata absent")?;
+                if self.classes.name_text(metadata.name) == Some(bytes) {
+                    return Ok(metadata.name);
+                }
+                if self.classes.name_text(metadata.base_name) == Some(bytes) {
+                    return Ok(metadata.base_name);
+                }
             }
         }
-        self.runtime_names.lock().map_err(|_| "component runtime-name owner is poisoned")?.intern(bytes)
+        self.runtime_names
+            .lock()
+            .map_err(|_| "component runtime-name owner is poisoned")?
+            .intern(bytes)
     }
 
     /// Actual virtual80 priority, resolved from the installed dependency graph.
@@ -175,4 +192,3 @@ impl ComponentTypes {
         )
     }
 }
-

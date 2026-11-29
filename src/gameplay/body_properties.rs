@@ -15,7 +15,10 @@ struct ReleaseProgress {
 
 impl ReleaseProgress {
     fn new(first: u16) -> Self {
-        Self { first, current: first }
+        Self {
+            first,
+            current: first,
+        }
     }
 }
 
@@ -79,8 +82,16 @@ impl<T: Default> BodyProperties<T> {
             self.heads[(body & 0x00ff_ffff) as usize] = u16::MAX;
             self.pending_release = Some((body, ReleaseProgress::new(first)));
         }
-        let (_, progress) = self.pending_release.as_mut().expect("property release progress exists");
-        Self::release_chain(&mut self.properties, &mut self.free, progress, &mut destroy_value)?;
+        let (_, progress) = self
+            .pending_release
+            .as_mut()
+            .expect("property release progress exists");
+        Self::release_chain(
+            &mut self.properties,
+            &mut self.free,
+            progress,
+            &mut destroy_value,
+        )?;
         self.pending_release = None;
         Ok(())
     }
@@ -117,7 +128,12 @@ impl<T: Default> BodyProperties<T> {
         result?;
         if !outer_dispatch {
             while let Some(progress) = self.deferred_release.get_mut(self.deferred_cursor) {
-                Self::release_chain(&mut self.properties, &mut self.free, progress, &mut destroy_value)?;
+                Self::release_chain(
+                    &mut self.properties,
+                    &mut self.free,
+                    progress,
+                    &mut destroy_value,
+                )?;
                 self.deferred_cursor += 1;
             }
             self.deferred_release.clear();
@@ -246,4 +262,3 @@ impl<T: Default> BodyProperties<T> {
         Ok(&mut property.value)
     }
 }
-

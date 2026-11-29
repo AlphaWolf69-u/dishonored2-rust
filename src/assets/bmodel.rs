@@ -1,7 +1,11 @@
 //! Read-only decoder for static BML1/BTRI model geometry.
 
 use hashbrown::{HashMap, HashSet};
-use std::{io::{self, Read}, mem::size_of, sync::{Arc, Mutex}};
+use std::{
+    io::{self, Read},
+    mem::size_of,
+    sync::{Arc, Mutex},
+};
 
 const STREAM_THRESHOLD: usize = 256 * 1024;
 const READ_BLOCK_SIZE: usize = 8 * 1024;
@@ -19,17 +23,29 @@ impl CommonModels {
         if catalog.has_overlays() {
             return None;
         }
-        catalog.common_models.get_or_init(|| {
-            let language = super::lang::read_text_language(catalog.base()).map_err(|error| error.to_string())?;
-            let mut paths = HashSet::new();
-            for name in ["init", "common"] {
-                let list = super::map_resources::acquire_list(catalog.base(), catalog, name, language)
+        catalog
+            .common_models
+            .get_or_init(|| {
+                let language = super::lang::read_text_language(catalog.base())
                     .map_err(|error| error.to_string())?;
-                paths.extend(list.iter().filter(|resource| resource.kind.eq_ignore_ascii_case("model"))
-                    .map(|resource| resource.path.clone()));
-            }
-            Ok(Self { paths, models: Mutex::default() })
-        }).as_ref().ok()
+                let mut paths = HashSet::new();
+                for name in ["init", "common"] {
+                    let list =
+                        super::map_resources::acquire_list(catalog.base(), catalog, name, language)
+                            .map_err(|error| error.to_string())?;
+                    paths.extend(
+                        list.iter()
+                            .filter(|resource| resource.kind.eq_ignore_ascii_case("model"))
+                            .map(|resource| resource.path.clone()),
+                    );
+                }
+                Ok(Self {
+                    paths,
+                    models: Mutex::default(),
+                })
+            })
+            .as_ref()
+            .ok()
     }
 }
 
@@ -42,14 +58,19 @@ impl std::ops::Deref for ModelSource {
     type Target = Model;
 
     fn deref(&self) -> &Model {
-        match self { Self::Level(model) => model, Self::Common(model) => model }
+        match self {
+            Self::Level(model) => model,
+            Self::Common(model) => model,
+        }
     }
 }
 
 /// Load one model without extending its lifetime past the caller's lease.
 pub fn load(catalog: &super::archive::Catalog, path: &str) -> Result<Option<Model>, String> {
     if !catalog.has_overlays()
-        && catalog.resource_size(path).is_some_and(|size| size >= STREAM_THRESHOLD)
+        && catalog
+            .resource_size(path)
+            .is_some_and(|size| size >= STREAM_THRESHOLD)
     {
         return catalog.with_stream(path, |reader, size| {
             let mut scratch = [0; READ_BLOCK_SIZE];
@@ -69,7 +90,9 @@ pub fn load(catalog: &super::archive::Catalog, path: &str) -> Result<Option<Mode
             Ok(model)
         });
     }
-    catalog.read(path).map_err(|error| error.to_string())?
+    catalog
+        .read(path)
+        .map_err(|error| error.to_string())?
         .map(|bytes| parse(&bytes).map_err(|error| format!("{path}: {error}")))
         .transpose()
 }
@@ -84,16 +107,25 @@ pub(crate) fn acquire(
         return Ok(read()?.map(ModelSource::Level));
     };
     let trace = crate::env_is!("DH2_DEBUG_LOAD_TIMING", "1");
-    let mut models = common.models.lock().unwrap_or_else(|error| error.into_inner());
+    let mut models = common
+        .models
+        .lock()
+        .unwrap_or_else(|error| error.into_inner());
     if let Some(model) = models.get(path) {
         crate::loading::read_catalog(catalog.identity(), "model", path);
-        if trace { report_model(path, model, "reused"); }
+        if trace {
+            report_model(path, model, "reused");
+        }
         return Ok(Some(ModelSource::Common(model.clone())));
     }
     let _tag = crate::platform::allocation_tags::tag("common static model sources");
-    let Some(model) = read()? else { return Ok(None); };
+    let Some(model) = read()? else {
+        return Ok(None);
+    };
     let model = Arc::new(model);
-    if trace { report_model(path, &model, "acquired"); }
+    if trace {
+        report_model(path, &model, "acquired");
+    }
     models.insert(path.to_owned(), model.clone());
     Ok(Some(ModelSource::Common(model)))
 }
@@ -103,15 +135,24 @@ fn report_model(path: &str, model: &Model, action: &str) {
     let mut geometry_bytes = 0;
     for surface in &model.surfaces {
         crc.update(surface.material_path.as_bytes());
-        for value in surface.authored_bounds.iter().flatten()
+        for value in surface
+            .authored_bounds
+            .iter()
+            .flatten()
             .chain(surface.positions.iter().flatten())
         {
             crc.update(&value.to_le_bytes());
         }
         // Keep diagnostic signatures comparable with the earlier float staging.
-        for value in surface.uvs.iter().flatten() { crc.update(&value.to_f32().to_le_bytes()); }
-        for channels in &surface.packed_channels { crc.update(channels); }
-        for index in &surface.indices { crc.update(&index.to_le_bytes()); }
+        for value in surface.uvs.iter().flatten() {
+            crc.update(&value.to_f32().to_le_bytes());
+        }
+        for channels in &surface.packed_channels {
+            crc.update(channels);
+        }
+        for index in &surface.indices {
+            crc.update(&index.to_le_bytes());
+        }
         geometry_bytes += surface.positions.capacity() * size_of::<[f32; 3]>()
             + surface.uvs.capacity() * size_of::<[half::f16; 2]>()
             + surface.packed_channels.capacity() * size_of::<[u8; 16]>()
@@ -122,7 +163,8 @@ fn report_model(path: &str, model: &Model, action: &str) {
 
 // Host equivalent of 140060180: retain model read identities for the level
 // that owns the prepared meshes, including pending preparation.
-static HISTORY_SCOPES: crate::loading::CatalogHistoryScopes = crate::loading::CatalogHistoryScopes::new();
+static HISTORY_SCOPES: crate::loading::CatalogHistoryScopes =
+    crate::loading::CatalogHistoryScopes::new();
 pub(crate) struct ModelHistoryLease(Arc<super::archive::Catalog>);
 impl ModelHistoryLease {
     pub(crate) fn acquire(catalog: &Arc<super::archive::Catalog>) -> Arc<Self> {
@@ -131,7 +173,9 @@ impl ModelHistoryLease {
         HISTORY_SCOPES.acquire(catalog.identity());
         let lease = Arc::new(Self(catalog.clone()));
         if trace {
-            let cycles = start.zip(crate::loading::thread_cycles()).map_or(0, |(a,b)| b.saturating_sub(a));
+            let cycles = start
+                .zip(crate::loading::thread_cycles())
+                .map_or(0, |(a, b)| b.saturating_sub(a));
             eprintln!("MEMORY model history scope acquisition: cycles={cycles}");
         }
         lease
@@ -188,7 +232,11 @@ fn region(bytes: &[u8], at: usize, size: usize) -> Result<&[u8], String> {
 }
 
 fn float_at(bytes: &[u8], at: usize) -> Result<f32, String> {
-    let value = f32::from_le_bytes(region(bytes, at, 4)?.try_into().unwrap());
+    let value = f32::from_le_bytes(
+        region(bytes, at, 4)?
+            .try_into()
+            .map_err(|_| format!("model float at {at} is truncated"))?,
+    );
     if value.is_finite() {
         Ok(value)
     } else {
@@ -211,7 +259,10 @@ impl ModelInput<'_> {
     fn section_end(&self, size: usize) -> Result<usize, String> {
         let end = self.at.checked_add(size).ok_or("offset overflow")?;
         if end > self.length {
-            return Err(format!("model section at {} exceeds {} bytes", self.at, self.length));
+            return Err(format!(
+                "model section at {} exceeds {} bytes",
+                self.at, self.length
+            ));
         }
         Ok(end)
     }
@@ -222,7 +273,9 @@ impl ModelInput<'_> {
             ModelSourceBytes::Slice(bytes) => &bytes[self.at..end],
             ModelSourceBytes::Stream(reader, scratch) => {
                 let bytes = &mut scratch[..size];
-                reader.read_exact(bytes).map_err(|error| error.to_string())?;
+                reader
+                    .read_exact(bytes)
+                    .map_err(|error| error.to_string())?;
                 bytes
             }
         };
@@ -230,8 +283,14 @@ impl ModelInput<'_> {
         Ok(bytes)
     }
 
+    fn array<const N: usize>(&mut self) -> Result<[u8; N], String> {
+        self.read(N)?
+            .try_into()
+            .map_err(|_| format!("model read was not {N} bytes"))
+    }
+
     fn u32(&mut self) -> Result<u32, String> {
-        Ok(u32::from_le_bytes(self.read(4)?.try_into().unwrap()))
+        Ok(u32::from_le_bytes(self.array()?))
     }
 
     fn string(&mut self, length: usize) -> Result<String, String> {
@@ -336,14 +395,26 @@ fn read_model(input: &mut ModelInput<'_>) -> Result<Model, String> {
                     float_at(vertex, 4)?,
                     float_at(vertex, 8)?,
                 ];
-                let u = half::f16::from_le_bytes(vertex[12..14].try_into().unwrap());
-                let v = half::f16::from_le_bytes(vertex[14..16].try_into().unwrap());
+                let u = half::f16::from_le_bytes(
+                    vertex[12..14]
+                        .try_into()
+                        .map_err(|_| "model UV data is truncated")?,
+                );
+                let v = half::f16::from_le_bytes(
+                    vertex[14..16]
+                        .try_into()
+                        .map_err(|_| "model UV data is truncated")?,
+                );
                 if !u.is_finite() || !v.is_finite() {
                     return Err(format!("surface {surface_number} has invalid UVs"));
                 }
                 positions.push(position);
                 uvs.push([u, v]);
-                packed_channels.push(vertex[16..32].try_into().unwrap());
+                packed_channels.push(
+                    vertex[16..32]
+                        .try_into()
+                        .map_err(|_| "model packed channels are truncated")?,
+                );
             }
         }
         let index_count = input.u32()? as usize;
@@ -355,7 +426,8 @@ fn read_model(input: &mut ModelInput<'_>) -> Result<Model, String> {
         for first in (0..index_count).step_by(READ_BLOCK_SIZE / 2) {
             let count = (index_count - first).min(READ_BLOCK_SIZE / 2);
             for pair in input.read(count * 2)?.chunks_exact(2) {
-                let index = u16::from_le_bytes(pair.try_into().unwrap());
+                let index =
+                    u16::from_le_bytes(pair.try_into().map_err(|_| "model index is truncated")?);
                 if index as usize >= vertex_count {
                     return Err(format!(
                         "surface {surface_number} index {index} exceeds {vertex_count} vertices"
@@ -419,4 +491,3 @@ fn read_model(input: &mut ModelInput<'_>) -> Result<Model, String> {
         bytes_after_bindings: input.length - input.at,
     })
 }
-

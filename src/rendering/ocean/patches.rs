@@ -40,9 +40,9 @@ pub fn ocean_patch_visible(
     bounds: [[f32; 3]; 2],
     camera_clip: &crate::render_shadow::ShadowMatrix,
 ) -> bool {
-    !crate::render_model::transformed_aabb_clip_cull(
-        camera_clip.as_flattened().try_into().unwrap(), bounds[0], bounds[1],
-    ).culled
+    let mut clip = [0.; 16];
+    clip.copy_from_slice(camera_clip.as_flattened());
+    !crate::render_model::transformed_aabb_clip_cull(&clip, bounds[0], bounds[1]).culled
 }
 
 /// 302d50's two patch visibility paths. ARK_RENDERPASS_CULL_OCEAN's second
@@ -177,4 +177,3 @@ pub fn build_ocean_patches(
         &mut projected_area,
     )
 }
-

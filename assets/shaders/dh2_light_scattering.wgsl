@@ -174,16 +174,3 @@ fn scatter_attenuation(kind:u32, origin:vec3<f32>, direction:vec3<f32>, minimum:
 fn scatter_turbulence(first:f32,second:f32,light:FogScatterLight)->f32 {
     return fma(select(first,second,light.second_canvas!=0u)-1.0,light.turbulence,1.0);
 }
-// The transparent SurfaceContext overload passes NO_SHADOW(9999), which
-// skips both shadow taps AND canvas turbulence. The opaque owner is separate.
-fn scatter_unshadowed(kind:u32, origin:vec3<f32>, direction:vec3<f32>, distance:f32,
-    light:FogScatterLight)->vec4<f32> {
-    let segment=scatter_light_interval(kind,origin,direction,distance,light);
-    var scatter=0.0;
-    if segment.y>0.0 {
-        let position=light.position-light.direction*light.offset;
-        scatter=scatter_integral(origin+direction*segment.x,direction,position,segment.y);
-        scatter*=scatter_attenuation(kind,origin,direction,segment.x,segment.y,light);
-    }
-    return vec4(light.color*scatter,scatter);
-}

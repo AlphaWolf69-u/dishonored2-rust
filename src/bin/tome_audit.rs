@@ -4,42 +4,40 @@ use dishonored2_rust::world_mesh;
 use std::{env, fs};
 use tome::object_ids;
 
+fn read_word(bytes: &[u8], offset: usize, what: &str) -> Result<u32, String> {
+    let end = offset.checked_add(4).ok_or("word offset overflow")?;
+    let data = bytes
+        .get(offset..end)
+        .ok_or_else(|| format!("truncated Tome {what}"))?;
+    Ok(u32::from_le_bytes([data[0], data[1], data[2], data[3]]))
+}
+
 // FUN_140a765a0 searches the header-relative gate-ID array at +0x6c,
 // whose count is the word at +0x68.
 fn gate_ids(bytes: &[u8]) -> Result<Vec<u32>, String> {
-    let word = |offset: usize| -> Result<u32, String> {
-        let data = bytes
-            .get(offset..offset.checked_add(4).ok_or("offset overflow")?)
-            .ok_or("truncated Tome gate table")?;
-        Ok(u32::from_le_bytes(data.try_into().unwrap()))
-    };
-    let count = word(0x68)? as usize;
-    let offset = word(0x6c)? as usize;
+    let count = read_word(bytes, 0x68, "gate table")? as usize;
+    let offset = read_word(bytes, 0x6c, "gate table")? as usize;
     let end = offset
         .checked_add(count.checked_mul(4).ok_or("gate count overflow")?)
         .ok_or("gate table overflow")?;
     if bytes.get(offset..end).is_none() {
         return Err("Tome gate table exceeds file".into());
     }
-    (0..count).map(|index| word(offset + index * 4)).collect()
+    (0..count)
+        .map(|index| read_word(bytes, offset + index * 4, "gate table"))
+        .collect()
 }
 
 // FUN_140a7c020 gives the query a header-relative u32 table at +0xa0,
 // with +0x2c / 32 entries. FUN_140a7bbf0 reads entries as offsets to
 // Tome spatial records; zero denotes no record for that index.
 fn spatial_record_offsets(bytes: &[u8]) -> Result<Vec<u32>, String> {
-    let word = |offset: usize| -> Result<u32, String> {
-        let data = bytes
-            .get(offset..offset.checked_add(4).ok_or("offset overflow")?)
-            .ok_or("truncated Tome spatial table")?;
-        Ok(u32::from_le_bytes(data.try_into().unwrap()))
-    };
-    let bit_count = word(0x2c)? as usize;
+    let bit_count = read_word(bytes, 0x2c, "spatial table")? as usize;
     if bit_count % 32 != 0 {
         return Err("Tome spatial count is not divisible by 32".into());
     }
     let count = bit_count / 32;
-    let table = word(0xa0)? as usize;
+    let table = read_word(bytes, 0xa0, "spatial table")? as usize;
     let end = table
         .checked_add(count.checked_mul(4).ok_or("spatial count overflow")?)
         .ok_or("spatial table overflow")?;
@@ -47,7 +45,7 @@ fn spatial_record_offsets(bytes: &[u8]) -> Result<Vec<u32>, String> {
         return Err("Tome spatial table exceeds file".into());
     }
     let offsets = (0..count)
-        .map(|index| word(table + index * 4))
+        .map(|index| read_word(bytes, table + index * 4, "spatial table"))
         .collect::<Result<Vec<_>, _>>()?;
     if offsets
         .iter()
@@ -65,7 +63,8 @@ fn spatial_bounds(bytes: &[u8], offset: u32) -> Result<[[f32; 3]; 2], String> {
         .ok_or("truncated Tome spatial bounds")?;
     let mut values = [0.0f32; 6];
     for (index, value) in values.iter_mut().enumerate() {
-        *value = f32::from_le_bytes(data[index * 4..index * 4 + 4].try_into().unwrap());
+        let at = index * 4;
+        *value = f32::from_le_bytes([data[at], data[at + 1], data[at + 2], data[at + 3]]);
     }
     if (0..3).any(|axis| {
         !values[axis].is_finite()
@@ -112,24 +111,19 @@ fn verify_world_bounds(world: &world_mesh::WorldMesh) -> (usize, usize, f32) {
     (checked, escaped, largest_escape)
 }
 
-#[path="tome_audit/gather_replay.rs"]
+#[path = "tome_audit/gather_replay.rs"]
 mod gather_replay;
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let args: Vec<String> = env::args().collect();
-    if args.get(1).is_some_and(|value|value=="--gather-replay") {
+    if args.get(1).is_some_and(|value| value == "--gather-replay") {
         return gather_replay::run(&args[2..]);
     }
     let path = args.get(1).ok_or(
         "usage: tome-audit <extracted .tome> [matching .bwm] [--point x y z] [--slot-rows] [--verify-bounds]",
     )?;
     let bytes = fs::read(&path)?;
-    let word = |offset: usize| -> Result<u32, String> {
-        let range = bytes
-            .get(offset..offset + 4)
-            .ok_or("truncated Tome header")?;
-        Ok(u32::from_le_bytes(range.try_into().unwrap()))
-    };
+    let word = |offset| read_word(&bytes, offset, "header");
     let signature = word(0)?;
     if signature != 0xd600_0012 {
         return Err(format!("unsupported Tome signature/version {signature:#x}").into());
@@ -170,11 +164,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         .collect::<Result<_, _>>()?;
     println!("Header bounds: {:?} .. {:?}", &bounds[..3], &bounds[3..]);
     let ids = object_ids(&bytes)?;
-    let unique = ids
-        .iter()
-        .copied()
-        .collect::<hashbrown::HashSet<_>>()
-        .len();
+    let unique = ids.iter().copied().collect::<hashbrown::HashSet<_>>().len();
     println!(
         "Object IDs: {} entries, {} distinct; first 8: {:?}",
         ids.len(),
@@ -216,7 +206,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 if tree.is_leaf(index) != Some(true) || tree.record_offset(index) == Some(0) {
                     return false;
                 }
-                let bounds = tree.bounds(index).unwrap();
+                let Some(bounds) = tree.bounds(index) else {
+                    return false;
+                };
                 (0..3).all(|axis| {
                     bounds[0][axis] <= query[1][axis] && query[0][axis] <= bounds[1][axis]
                 })
@@ -251,7 +243,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             .filter(|&index| {
                 tree.is_leaf(index) == Some(true)
                     && tree.record_offset(index) != Some(0)
-                    && tome::quad_intersects_aabb(tree.bounds(index).unwrap(), quad)
+                    && tree
+                        .bounds(index)
+                        .is_some_and(|bounds| tome::quad_intersects_aabb(bounds, quad))
             })
             .collect::<Vec<_>>();
         let mut selected_sorted = selected.clone();
@@ -544,8 +538,12 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         );
         if let Some(leaf) = tree.leaf_for_point([point[0], point[1], point[2]]) {
             let bounds = tree.bounds(leaf).unwrap();
-            println!("Global split-tree leaf: index {leaf}, record offset {:?}, bounds {:?} .. {:?}",
-                tree.record_offset(leaf), bounds[0], bounds[1]);
+            println!(
+                "Global split-tree leaf: index {leaf}, record offset {:?}, bounds {:?} .. {:?}",
+                tree.record_offset(leaf),
+                bounds[0],
+                bounds[1]
+            );
             if let Some(offset) = tree.record_offset(leaf).filter(|&offset| offset != 0) {
                 let (center, tolerance) = tome::direct_link_query_quantization(
                     &bytes,
@@ -835,4 +833,3 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     }
     Ok(())
 }
-

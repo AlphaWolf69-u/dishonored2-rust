@@ -10,13 +10,13 @@ use crate::{
         collision_filter::CollisionQueryFilter,
         collision_hit::ShapeHitInfo,
         explosions::Request,
-        reference_frame::{ReferenceFrame, basis_product, direction_basis},
+        reference_frame::{basis_product, direction_basis, ReferenceFrame},
         shape_ray_query::ShapeRayContact,
         world_ray_query::{WorldRayQuery, WorldRayRequest},
     },
 };
 use bevy::prelude::World;
-use bevy::tasks::{IoTaskPool, Task, block_on, futures_lite::future::poll_once};
+use bevy::tasks::{block_on, futures_lite::future::poll_once, IoTaskPool, Task};
 use bevy_math::Vec3;
 use std::sync::Mutex;
 
@@ -87,10 +87,7 @@ pub(in crate::app) struct Queries {
     water: Vec<ShapePointContact>,
 }
 
-fn acquire(
-    catalog: Arc<archive::Catalog>,
-    spec: Spec,
-) -> Result<Prepared, String> {
+fn acquire(catalog: Arc<archive::Catalog>, spec: Spec) -> Result<Prepared, String> {
     let mut rows = HashMap::new();
     let mut paths = Vec::new();
     let mut materials = if let Some(target) = &spec.contact_target {
@@ -148,16 +145,40 @@ fn acquire(
 ///635c90 and7b24f0/7b2e60 supply actual source and witness declarations.
 ///Explosion and ground packets use this same lookup; their query/damage,
 ///orientation and water RNG stages remain with the existing source owners.
-fn contact_path(prepared:&Prepared,contact:&Contact)->Result<Option<String>,String>{
-    let row=(contact.source.to_ascii_lowercase(),contact.target.to_ascii_lowercase());
-    if let Some(path)=prepared.rows.get(&row){return Ok(path.clone());}
-    let source=prepared._materials.iter().find(|material|material.name.eq_ignore_ascii_case(&contact.source))
+fn contact_path(prepared: &Prepared, contact: &Contact) -> Result<Option<String>, String> {
+    let row = (
+        contact.source.to_ascii_lowercase(),
+        contact.target.to_ascii_lowercase(),
+    );
+    if let Some(path) = prepared.rows.get(&row) {
+        return Ok(path.clone());
+    }
+    let source = prepared
+        ._materials
+        .iter()
+        .find(|material| material.name.eq_ignore_ascii_case(&contact.source))
         .ok_or("contact source material lease absent")?;
-    let target=contact.target_definition.as_ref().ok_or("contact witness has no material declaration lease")?;
-    Ok(contact_pair_path(prepared._database.as_ref().ok_or("contact database lease absent")?,source,target))
+    let target = contact
+        .target_definition
+        .as_ref()
+        .ok_or("contact witness has no material declaration lease")?;
+    Ok(contact_pair_path(
+        prepared
+            ._database
+            .as_ref()
+            .ok_or("contact database lease absent")?,
+        source,
+        target,
+    ))
 }
-fn contact_pair_path(database:&ContactDatabase,source:&Definition,target:&Definition)->Option<String>{
-    database.effect(source.contact_chain(),target.contact_chain()).map(str::to_owned)
+fn contact_pair_path(
+    database: &ContactDatabase,
+    source: &Definition,
+    target: &Definition,
+) -> Option<String> {
+    database
+        .effect(source.contact_chain(), target.contact_chain())
+        .map(str::to_owned)
 }
 
 impl Owner {
@@ -167,8 +188,10 @@ impl Owner {
             || self.scopes.values().any(|scope| scope.task.is_some())
     }
 
-    pub(in crate::app) fn debug_scope(&self,world:&World,key:&str)->String {
-        let Some(scope)=self.scopes.get(key)else{return format!("contact[{key}] absent");};
+    pub(in crate::app) fn debug_scope(&self, world: &World, key: &str) -> String {
+        let Some(scope) = self.scopes.get(key) else {
+            return format!("contact[{key}] absent");
+        };
         format!("contact[{key}] source={:?} ground={:?} target={:?} water={:?} task={} prepared={} rows={} source_materials={:?} error={:?}\n    resolved_pairs={:?}\n    {}",
             scope.spec.contact,scope.spec.ground,scope.spec.contact_target,scope.spec.water,
             scope.task.is_some(),scope.prepared.is_some(),scope.prepared.as_ref().map_or(0,|prepared|prepared.rows.len()),
@@ -218,26 +241,44 @@ impl Owner {
             water: None,
         };
         if let Some(scope) = self.scopes.get(&key) {
-            let prepared = scope.prepared.as_ref().ok_or("contact pair lease publication absent")?;
-            if scope.spec != spec || prepared._materials.len() != 2
+            let prepared = scope
+                .prepared
+                .as_ref()
+                .ok_or("contact pair lease publication absent")?;
+            if scope.spec != spec
+                || prepared._materials.len() != 2
                 || !Arc::ptr_eq(&prepared._materials[0], &source)
                 || !Arc::ptr_eq(&prepared._materials[1], &target)
-            { return Err("contact scope reused for another material generation".into()); }
+            {
+                return Err("contact scope reused for another material generation".into());
+            }
             return Ok(());
         }
-        let row = (source.name.to_ascii_lowercase(), target.name.to_ascii_lowercase());
+        let row = (
+            source.name.to_ascii_lowercase(),
+            target.name.to_ascii_lowercase(),
+        );
         //Use the SAME paired resolver as635c90/7b24f0. This is a material
         //operation and needs no invented query witness or geometry.
         let path = contact_pair_path(&database, &source, &target);
         let prepared = Prepared {
-            rows: HashMap::from([(row, path)]), paths: Vec::new(),
-            _materials: vec![source, target], _database: Some(database),
+            rows: HashMap::from([(row, path)]),
+            paths: Vec::new(),
+            _materials: vec![source, target],
+            _database: Some(database),
         };
         let fx_key = Arc::from(format!("{key}:materials"));
-        self.scopes.insert(key, Scope {
-            spec, fx_key, task: None, prepared: Some(prepared),
-            error: None, reserved: false,
-        });
+        self.scopes.insert(
+            key,
+            Scope {
+                spec,
+                fx_key,
+                task: None,
+                prepared: Some(prepared),
+                error: None,
+                reserved: false,
+            },
+        );
         Ok(())
     }
     ///Actual current-ground demand can reserve the selected WHOLE effect
@@ -393,33 +434,55 @@ impl Owner {
     ) -> Result<ContactPost, String> {
         if selected.is_none() {
             let Some(mut contact) = world.resource::<PhysicsScene>().explosion_contact(
-                source, Vec3::from_slice(&hit.position[..3]), hit)? else {
+                source,
+                Vec3::from_slice(&hit.position[..3]),
+                hit,
+            )?
+            else {
                 return Ok(ContactPost::Complete(None));
             };
             contact.direction = direction;
             *selected = Some(contact);
         }
-        if !self.ready_contact(world, key, source)? { return Ok(ContactPost::Pending); }
-        let contact = selected.as_ref().ok_or("selected contact packet disappeared")?;
+        if !self.ready_contact(world, key, source)? {
+            return Ok(ContactPost::Pending);
+        }
+        let contact = selected
+            .as_ref()
+            .ok_or("selected contact packet disappeared")?;
         //635c90→60a480/60a8b0 selects the actual two declarations on impact.
         //Both are already resident: source admission holds one and the real
         //witness hands off the other. No metadata worker, world scan or extra
         //readiness frame is needed. Cache only pairs which actually occurred.
-        let prepared=self.scopes.get_mut(key).and_then(|scope|scope.prepared.as_mut())
+        let prepared = self
+            .scopes
+            .get_mut(key)
+            .and_then(|scope| scope.prepared.as_mut())
             .ok_or("contact source preparation disappeared")?;
-        let row=(source.to_ascii_lowercase(),contact.target.to_ascii_lowercase());
+        let row = (
+            source.to_ascii_lowercase(),
+            contact.target.to_ascii_lowercase(),
+        );
         if !prepared.rows.contains_key(&row) {
-            let target=contact.target_definition.as_ref().ok_or("contact witness has no material declaration lease")?;
-            let path=contact_path(prepared,contact)?;
-            if !prepared._materials.iter().any(|old|Arc::ptr_eq(old,target)) {
+            let target = contact
+                .target_definition
+                .as_ref()
+                .ok_or("contact witness has no material declaration lease")?;
+            let path = contact_path(prepared, contact)?;
+            if !prepared
+                ._materials
+                .iter()
+                .any(|old| Arc::ptr_eq(old, target))
+            {
                 prepared._materials.push(target.clone());
             }
-            prepared.rows.insert(row,path);
+            prepared.rows.insert(row, path);
         }
         //The normal one-shot FX request owns activation and any cold resource
         //publication. Its existing world/common/subset fast path is preserved;
         //this packet does not claim that GPU preparation has completed.
-        self.post_contact_value(world, key, contact.clone(), context).map(ContactPost::Complete)
+        self.post_contact_value(world, key, contact.clone(), context)
+            .map(ContactPost::Complete)
     }
     pub(in crate::app) fn post_contact_value(
         &mut self,
@@ -456,7 +519,10 @@ impl Owner {
             //60a8b0 checks the actual source entity's D2 bit7 before
             //creating any contact instance. D0..D3 already share the
             //canonical entity_flags word; do not invent an FX-local flag.
-            if !world.resource::<PhysicsScene>().contact_effect_enabled(entity)? {
+            if !world
+                .resource::<PhysicsScene>()
+                .contact_effect_enabled(entity)?
+            {
                 return Ok(None);
             }
             self.sequence = self
@@ -525,7 +591,7 @@ impl Owner {
             .ok_or("explosion FX source reservation is absent")?;
         let mut packets = Vec::new();
         for contact in contacts {
-            let path = contact_path(prepared,contact)?;
+            let path = contact_path(prepared, contact)?;
             if let Some(path) = path {
                 packets.push(Packet {
                     path,
@@ -646,11 +712,21 @@ pub(in crate::app) fn contact_frame(
 }
 
 impl PhysicsScene {
-    pub(in crate::app) fn contact_effect_enabled(&self, source: crate::gameplay::entity_lifetime::EntityId)
-        -> Result<bool, String> {
-        let &index = self.shared_indices.get(&source).ok_or("contact FX source header absent")?;
-        let entity = self.entities.get(index).ok_or("contact FX source slot absent")?;
-        if entity.retired || entity.shared != source { return Err("contact FX source generation is stale".into()); }
+    pub(in crate::app) fn contact_effect_enabled(
+        &self,
+        source: crate::gameplay::entity_lifetime::EntityId,
+    ) -> Result<bool, String> {
+        let &index = self
+            .shared_indices
+            .get(&source)
+            .ok_or("contact FX source header absent")?;
+        let entity = self
+            .entities
+            .get(index)
+            .ok_or("contact FX source slot absent")?;
+        if entity.retired || entity.shared != source {
+            return Err("contact FX source generation is stale".into());
+        }
         Ok(entity.entity_flags & 0x0080_0000 == 0)
     }
 
@@ -786,8 +862,9 @@ impl PhysicsScene {
         let target_definition = world
             .storage
             .materials
-            .definition_for_id(hit.target.material_id)?.clone();
-        let target=target_definition.name.clone();
+            .definition_for_id(hit.target.material_id)?
+            .clone();
+        let target = target_definition.name.clone();
         let position = Vec3::from_slice(&hit.position[..3]);
         let delta = position - origin;
         let direction = delta * (1. / delta.length_squared().max(f32::MIN_POSITIVE).sqrt());

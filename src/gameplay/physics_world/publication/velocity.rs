@@ -1,7 +1,6 @@
 //! Body velocity publication (c85dc0) and ring bounds refresh (c88dd0).
 use super::*;
 
-
 impl BodyPublication<'_> {
     /// c870c0 changes the actual shared motion profile and then publishes the
     /// world's ordinary body-change notification, including for static bodies.

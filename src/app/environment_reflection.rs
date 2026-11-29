@@ -1,6 +1,6 @@
 //! Upload the installed reflection cubemaps without expanding their BC6H data.
-use crate::rendering::bevy_backend::asset_preparation::AssetWrite;
 use super::{archive, material, probe_lighting, texture, ShaderBuffer};
+use crate::rendering::bevy_backend::asset_preparation::AssetWrite;
 use bevy::{
     asset::RenderAssetUsages,
     image::{ImageAddressMode, ImageSampler, ImageSamplerDescriptor},
@@ -99,8 +99,8 @@ pub(super) fn load(
                 .read(&path)
                 .map_err(|e| e.to_string())?
                 .ok_or_else(|| format!("reflection cube missing: {path}"))?;
-            let (info, ranges) = texture::compressed_cube_records(&bytes)
-                .map_err(|e| format!("{path}: {e}"))?;
+            let (info, ranges) =
+                texture::compressed_cube_records(&bytes).map_err(|e| format!("{path}: {e}"))?;
             if info.format != texture::ImageFormat::Bc6Unsigned {
                 return Err(format!("{path}: expected BC6H unsigned reflection cube"));
             }
@@ -110,16 +110,28 @@ pub(super) fn load(
                 }
             } else {
                 let one_cube: usize = ranges.iter().map(|range| range.len()).sum();
-                let total = one_cube.checked_mul(count).ok_or("reflection array size overflow")?;
-                data.try_reserve_exact(total).map_err(|error| format!("reflection array allocation: {error}"))?;
+                let total = one_cube
+                    .checked_mul(count)
+                    .ok_or("reflection array size overflow")?;
+                data.try_reserve_exact(total)
+                    .map_err(|error| format!("reflection array allocation: {error}"))?;
                 growths += usize::from(total != 0);
             }
             spec = Some(info);
-            cube_indices.push(cube_indices.len().try_into().map_err(|_| "too many reflection cubes")?);
+            cube_indices.push(
+                cube_indices
+                    .len()
+                    .try_into()
+                    .map_err(|_| "too many reflection cubes")?,
+            );
             let start = data.len();
             for face in 0..6usize {
                 for level in 0..info.mip_count as usize {
-                    append(&mut data, &bytes[ranges[level * 6 + face].clone()], &mut growths);
+                    append(
+                        &mut data,
+                        &bytes[ranges[level * 6 + face].clone()],
+                        &mut growths,
+                    );
                 }
             }
             if crate::env_is!("DH2_DEBUG_LOAD_TIMING", "1") {

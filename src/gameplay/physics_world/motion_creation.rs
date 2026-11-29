@@ -46,4 +46,3 @@ impl BodyPublication<'_> {
         Ok(motion)
     }
 }
-

@@ -320,11 +320,14 @@ impl ColourDownscalePass {
         self.parameters.set(parameters);
         self.parameters.write_buffer(device, queue);
         let key = (source.id(), adaptation.map(Buffer::id));
+        let Some(parameters_binding) = self.parameters.binding() else {
+            return;
+        };
         if self.binding.as_ref().is_none_or(|v| v.0 != key) {
             let mut entries = vec![
                 BindGroupEntry {
                     binding: 0,
-                    resource: self.parameters.binding().unwrap(),
+                    resource: parameters_binding,
                 },
                 BindGroupEntry {
                     binding: 1,
@@ -354,6 +357,9 @@ impl ColourDownscalePass {
                 ),
             ));
         }
+        let Some((_, binding)) = self.binding.as_ref() else {
+            return;
+        };
         let mut pass = encoder.begin_render_pass(&RenderPassDescriptor {
             label: Some("colour downscale"),
             color_attachments: &[Some(RenderPassColorAttachment {
@@ -368,7 +374,7 @@ impl ColourDownscalePass {
             ..Default::default()
         });
         pass.set_pipeline(&self.shared.draw);
-        pass.set_bind_group(0, &self.binding.as_ref().unwrap().1, &[]);
+        pass.set_bind_group(0, binding, &[]);
         pass.set_viewport(
             viewport[0] as f32,
             viewport[1] as f32,
@@ -479,4 +485,3 @@ impl HdrDownscale {
         Ok(())
     }
 }
-

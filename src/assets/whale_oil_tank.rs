@@ -1,7 +1,7 @@
 //! arkDeclCpntWhaleOilTank741980; reflection141779340.
 use crate::{
     entities::Value,
-    gameplay::damage::{DamageType, atom, number},
+    gameplay::damage::{atom, number, DamageType},
 };
 use std::sync::Arc;
 

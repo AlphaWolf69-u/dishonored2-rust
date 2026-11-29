@@ -48,14 +48,23 @@ impl Choice {
     }
 
     pub fn parse(name: &str) -> Option<Choice> {
-        [Choice::Earlier, Choice::Mod, Choice::Edited].into_iter().find(|c| c.name() == name)
+        [Choice::Earlier, Choice::Mod, Choice::Edited]
+            .into_iter()
+            .find(|c| c.name() == name)
     }
 }
 
 impl Conflict {
     pub fn describe(&self) -> String {
-        let detail = if self.detail.is_empty() { String::new() } else { format!(" ({})", self.detail) };
-        format!("{} conflicts with {} in {}{detail}", self.module, self.earlier, self.path)
+        let detail = if self.detail.is_empty() {
+            String::new()
+        } else {
+            format!(" ({})", self.detail)
+        };
+        format!(
+            "{} conflicts with {} in {}{detail}",
+            self.module, self.earlier, self.path
+        )
     }
 }
 
@@ -76,12 +85,18 @@ pub fn key(path: &str, base: Option<Oid>, ours: Option<Oid>, theirs: Option<Oid>
 }
 
 fn has_markers(text: &[u8]) -> bool {
-    String::from_utf8_lossy(text).lines().any(|l| l.starts_with("<<<<<<<") || l.starts_with(">>>>>>>") || l == "=======")
+    String::from_utf8_lossy(text)
+        .lines()
+        .any(|l| l.starts_with("<<<<<<<") || l.starts_with(">>>>>>>") || l == "=======")
 }
 
 impl Store {
     pub fn home() -> Store {
-        Store(dishonored2_rust::platform::home::home().root.join("resolutions"))
+        Store(
+            dishonored2_rust::platform::home::home()
+                .root
+                .join("resolutions"),
+        )
     }
 
     fn folder(&self, id: &str) -> PathBuf {
@@ -90,7 +105,10 @@ impl Store {
 
     /// The file to edit for `conflict`.
     pub fn working_file(&self, conflict: &Conflict) -> PathBuf {
-        let name = Path::new(&conflict.path).file_name().map(|n| n.to_os_string()).unwrap_or_else(|| "file".into());
+        let name = Path::new(&conflict.path)
+            .file_name()
+            .map(|n| n.to_os_string())
+            .unwrap_or_else(|| "file".into());
         self.folder(&conflict.id).join(name)
     }
 
@@ -102,7 +120,11 @@ impl Store {
 
     /// What the resolution puts at the path: `Some(None)` removes the file,
     /// `None` when unresolved.
-    pub fn resolved(&self, repo: &Repository, conflict: &Conflict) -> Result<Option<Option<Oid>>, String> {
+    pub fn resolved(
+        &self,
+        repo: &Repository,
+        conflict: &Conflict,
+    ) -> Result<Option<Option<Oid>>, String> {
         Ok(match conflict.choice {
             None => None,
             Some(Choice::Earlier) => Some(conflict.ours),
@@ -110,7 +132,9 @@ impl Store {
             Some(Choice::Edited) => {
                 let file = self.working_file(conflict);
                 let bytes = std::fs::read(&file).map_err(|e| format!("{}: {e}", file.display()))?;
-                Some(Some(repo.blob(&bytes).map_err(|e| e.message().to_string())?))
+                Some(Some(
+                    repo.blob(&bytes).map_err(|e| e.message().to_string())?,
+                ))
             }
         })
     }
@@ -133,9 +157,17 @@ impl Store {
         let file = self.working_file(conflict);
         if !file.exists() {
             let blob = |id: Option<Oid>| -> Result<Vec<u8>, String> {
-                id.map_or(Ok(Vec::new()), |id| repo.find_blob(id).map(|b| b.content().to_vec()).map_err(|e| e.message().to_string()))
+                id.map_or(Ok(Vec::new()), |id| {
+                    repo.find_blob(id)
+                        .map(|b| b.content().to_vec())
+                        .map_err(|e| e.message().to_string())
+                })
             };
-            let (b, o, t) = (blob(conflict.base)?, blob(conflict.ours)?, blob(conflict.theirs)?);
+            let (b, o, t) = (
+                blob(conflict.base)?,
+                blob(conflict.ours)?,
+                blob(conflict.theirs)?,
+            );
             fn input<'a>(bytes: &'a [u8], path: &str) -> MergeFileInput<'a> {
                 let mut i = MergeFileInput::new();
                 i.content(bytes).path(path);
@@ -143,10 +175,18 @@ impl Store {
             }
             let input = |bytes| input(bytes, &conflict.path);
             let mut options = MergeFileOptions::new();
-            options.ancestor_label("common version").our_label(&conflict.earlier).their_label(&conflict.module);
-            let merged = git2::merge_file(&input(&b), &input(&o), &input(&t), Some(&mut options)).map_err(|e| e.message().to_string())?;
-            std::fs::create_dir_all(file.parent().unwrap()).map_err(|e| e.to_string())?;
-            std::fs::write(&file, merged.content()).map_err(|e| format!("{}: {e}", file.display()))?;
+            options
+                .ancestor_label("common version")
+                .our_label(&conflict.earlier)
+                .their_label(&conflict.module);
+            let merged = git2::merge_file(&input(&b), &input(&o), &input(&t), Some(&mut options))
+                .map_err(|e| e.message().to_string())?;
+            let parent = file
+                .parent()
+                .ok_or_else(|| format!("resolution path has no parent: {}", file.display()))?;
+            std::fs::create_dir_all(parent).map_err(|e| e.to_string())?;
+            std::fs::write(&file, merged.content())
+                .map_err(|e| format!("{}: {e}", file.display()))?;
         }
         if self.choice(&conflict.id).is_none() {
             self.record(conflict, None)?;
@@ -159,12 +199,18 @@ impl Store {
     pub fn choose(&self, conflict: &Conflict, choice: Choice) -> Result<(), String> {
         if choice == Choice::Edited {
             let file = self.working_file(conflict);
-            let bytes = std::fs::read(&file).map_err(|_| format!("{} has not been opened for editing", conflict.path))?;
+            let bytes = std::fs::read(&file)
+                .map_err(|_| format!("{} has not been opened for editing", conflict.path))?;
             if has_markers(&bytes) {
-                return Err(format!("{} still has conflict markers (<<<<<<<, =======, >>>>>>>)", file.display()));
+                return Err(format!(
+                    "{} still has conflict markers (<<<<<<<, =======, >>>>>>>)",
+                    file.display()
+                ));
             }
             if conflict.path.ends_with("Cargo.toml") {
-                String::from_utf8_lossy(&bytes).parse::<toml_edit::DocumentMut>().map_err(|e| format!("{} is not valid TOML: {e}", file.display()))?;
+                String::from_utf8_lossy(&bytes)
+                    .parse::<toml_edit::DocumentMut>()
+                    .map_err(|e| format!("{} is not valid TOML: {e}", file.display()))?;
             }
         }
         self.record(conflict, Some(choice))

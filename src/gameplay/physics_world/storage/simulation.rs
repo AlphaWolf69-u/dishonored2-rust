@@ -193,7 +193,9 @@ impl WorldStorage {
         }
         //097bc0 commits the canonical MotionTimespaces factors before this
         //solve boundary;098890 updates existing constraints before new rows.
-        if self.simulation.is_idle()&&step.seconds>0.{self.synchronize_joint_timespaces(geometry,events)?;}
+        if self.simulation.is_idle() && step.seconds > 0. {
+            self.synchronize_joint_timespaces(geometry, events)?;
+        }
         if !self.publication_idle() {
             return Err("physics publication must finish before simulation".into());
         }
@@ -357,7 +359,9 @@ impl WorldStorage {
             // The component host may need the same world's body mutators.
             // Yield its lock with all numeric rows/velocities retained; the
             // driver dispatches the actual 81b... callbacks before retrying.
-            if !contacts.prepared_callbacks_ready() { return Ok(false); }
+            if !contacts.prepared_callbacks_ready() {
+                return Ok(false);
+            }
             scratch.set_phase(Phase::Solve)?;
         }
         if scratch.phase()? == Phase::Solve {
@@ -365,7 +369,11 @@ impl WorldStorage {
             // intermediate velocity integration, then final publication.
             for substep in 0..step.substeps {
                 for iteration in 0..step.iterations {
-                    self.solve_joints(&step, step.phase(substep, iteration), &mut scratch.velocities);
+                    self.solve_joints(
+                        &step,
+                        step.phase(substep, iteration),
+                        &mut scratch.velocities,
+                    );
                     contacts.solve(
                         &step,
                         step.phase(substep, iteration),
@@ -484,7 +492,12 @@ impl WorldStorage {
                 scratch.advance_cursor()?;
             }
             scratch.parents.extend(0..scratch.motions.len());
-            for [a, b] in contacts.body_links().iter().copied().chain(self.enabled_joint_pairs()) {
+            for [a, b] in contacts
+                .body_links()
+                .iter()
+                .copied()
+                .chain(self.enabled_joint_pairs())
+            {
                 let a = self
                     .bodies
                     .get(a)
@@ -547,11 +560,17 @@ impl WorldStorage {
             scratch.set_phase(Phase::LinkSleep)?;
         }
         if scratch.phase()? == Phase::LinkSleep {
-            while scratch.cursor()? < contacts.body_links().len()+self.joint_slot_count() {
-                let cursor=scratch.cursor()?;
-                let pair=if cursor<contacts.body_links().len(){Some(contacts.body_links()[cursor])}
-                    else{self.enabled_joint_pair_at(cursor-contacts.body_links().len())};
-                let Some([first,second])=pair else{scratch.advance_cursor()?;continue};
+            while scratch.cursor()? < contacts.body_links().len() + self.joint_slot_count() {
+                let cursor = scratch.cursor()?;
+                let pair = if cursor < contacts.body_links().len() {
+                    Some(contacts.body_links()[cursor])
+                } else {
+                    self.enabled_joint_pair_at(cursor - contacts.body_links().len())
+                };
+                let Some([first, second]) = pair else {
+                    scratch.advance_cursor()?;
+                    continue;
+                };
                 // cd8310 creates/merges the real sleeping islands after solver
                 // deactivation, retaining the actual body pair and step stamp.
                 self.deactivation.link_bodies(

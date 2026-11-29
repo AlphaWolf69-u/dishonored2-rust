@@ -3,7 +3,6 @@
 //! Neither observation writes configuration files or collects performance timings.
 use bevy::{prelude::*, render::renderer::RenderDevice, window::PrimaryWindow};
 
-
 #[derive(Resource, Clone, Default)]
 pub(super) struct TargetObservation(std::sync::Arc<std::sync::Mutex<TargetState>>);
 #[derive(Default)]
@@ -25,38 +24,76 @@ pub(super) fn install_offscreen(app: &mut App) {
     app.insert_resource(observation.clone());
     app.insert_resource(submitted.clone());
     app.sub_app_mut(bevy::render::RenderApp)
-        .insert_resource(observation).insert_resource(submitted)
-        .add_systems(bevy::render::Render, observe_submitted_targets.in_set(bevy::render::RenderSystems::Cleanup));
+        .insert_resource(observation)
+        .insert_resource(submitted)
+        .add_systems(
+            bevy::render::Render,
+            observe_submitted_targets.in_set(bevy::render::RenderSystems::Cleanup),
+        );
 }
 
 pub(super) fn sequence_completed(world: &World, kind: &str) -> bool {
-    world.get_resource::<TargetObservation>().is_some_and(|observation| {
-        observation.0.lock().unwrap().completed_sequence == Some(kind)
-    })
+    world
+        .get_resource::<TargetObservation>()
+        .is_some_and(|observation| {
+            observation
+                .0
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .completed_sequence
+                == Some(kind)
+        })
 }
-fn mark_sequence_completed(observation: Option<&TargetObservation>, kind: &'static str, samples: usize) {
+fn mark_sequence_completed(
+    observation: Option<&TargetObservation>,
+    kind: &'static str,
+    samples: usize,
+) {
     // Called only after the seventh actual sampled submission was fenced.
     if let Some(observation) = observation {
-        assert_eq!(samples, 7, "diagnostic sequence must contain seven actual samples");
-        observation.0.lock().unwrap().completed_sequence = Some(kind);
+        assert_eq!(
+            samples, 7,
+            "diagnostic sequence must contain seven actual samples"
+        );
+        observation
+            .0
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .completed_sequence = Some(kind);
     }
 }
 
 fn observe_submitted_targets(world: &mut World) {
     let observation = world.resource::<TargetObservation>().clone();
-    let mut state = observation.0.lock().unwrap();
-    if state.request.is_none() { return; }
-    let (fog_ready, mut rows) = crate::rendering::bevy_backend::fog_scene::observe_target_resources(world);
-    let (camera_ready, camera_rows) = crate::rendering::bevy_backend::camera_scene::observe_target_resources(world);
+    let mut state = observation
+        .0
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    if state.request.is_none() {
+        return;
+    }
+    let (fog_ready, mut rows) =
+        crate::rendering::bevy_backend::fog_scene::observe_target_resources(world);
+    let (camera_ready, camera_rows) =
+        crate::rendering::bevy_backend::camera_scene::observe_target_resources(world);
     rows.extend(camera_rows);
     state.rows = rows;
     state.ready = fog_ready && camera_ready;
-    state.submitted = world.resource::<bevy::render::renderer::ObservedSubmission>().latest();
+    state.submitted = world
+        .resource::<bevy::render::renderer::ObservedSubmission>()
+        .latest();
     // Status rows contain booleans/errors, never changing frame or texture IDs.
     // Keep the first eight distinct transitions, plus a full timeout snapshot.
-    let mut signature: Vec<String> = state.rows.iter()
-        .filter(|row| row.starts_with("readiness ")).cloned().collect();
-    signature.push(format!("readiness submission present={}", state.submitted.is_some()));
+    let mut signature: Vec<String> = state
+        .rows
+        .iter()
+        .filter(|row| row.starts_with("readiness "))
+        .cloned()
+        .collect();
+    signature.push(format!(
+        "readiness submission present={}",
+        state.submitted.is_some()
+    ));
     if !state.ready && signature != state.pending_signature {
         let (kind, sample) = state.request.unwrap();
         if state.pending_transitions < 8 {
@@ -64,17 +101,28 @@ fn observe_submitted_targets(world: &mut World) {
                 eprintln!("MEMORY {kind} target pending: sample={sample} {row}");
             }
         } else if state.pending_transitions == 8 {
-            eprintln!("MEMORY {kind} target pending: sample={sample} further_transitions_suppressed=true");
+            eprintln!(
+                "MEMORY {kind} target pending: sample={sample} further_transitions_suppressed=true"
+            );
         }
         state.pending_transitions += 1;
         state.pending_signature = signature;
     }
 }
 
-fn submitted_targets_ready(observation: Option<&TargetObservation>, device: &RenderDevice,
-    kind: &'static str, sample: usize) -> bool {
-    let Some(observation) = observation else { return true; };
-    let mut state = observation.0.lock().unwrap();
+fn submitted_targets_ready(
+    observation: Option<&TargetObservation>,
+    device: &RenderDevice,
+    kind: &'static str,
+    sample: usize,
+) -> bool {
+    let Some(observation) = observation else {
+        return true;
+    };
+    let mut state = observation
+        .0
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
     if state.request != Some((kind, sample)) {
         state.request = Some((kind, sample));
         state.pending_signature.clear();
@@ -83,14 +131,20 @@ fn submitted_targets_ready(observation: Option<&TargetObservation>, device: &Ren
         state.submitted = None;
         return false;
     }
-    if !state.ready { return false; }
-    let Some(submission) = state.submitted.take() else { return false; };
+    if !state.ready {
+        return false;
+    }
+    let Some(submission) = state.submitted.take() else {
+        return false;
+    };
     if let Err(error) = device.poll(submission) {
         eprintln!("MEMORY {kind} submission wait failed: sample={sample} error={error}");
         state.ready = false;
         return false;
     }
-    for row in state.rows.drain(..) { eprintln!("MEMORY {kind} rendered target: sample={sample} {row}"); }
+    for row in state.rows.drain(..) {
+        eprintln!("MEMORY {kind} rendered target: sample={sample} {row}");
+    }
     eprintln!("MEMORY {kind} actual submission completed: sample={sample}");
     state.request = None;
     true
@@ -101,7 +155,10 @@ fn report_target_timeout(observation: Option<&TargetObservation>, kind: &str, sa
         eprintln!("MEMORY {kind} target timeout: sample={sample} observer=missing");
         return;
     };
-    let state = observation.0.lock().unwrap();
+    let state = observation
+        .0
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
     eprintln!("MEMORY {kind} target timeout: sample={sample} request={:?} ready={} submission_present={} transitions={}",
         state.request, state.ready, state.submitted.is_some(), state.pending_transitions);
     for row in &state.rows {
@@ -171,7 +228,9 @@ pub(super) fn observe_resize(
     if sequence.frames < 120 {
         return;
     }
-    if !submitted_targets_ready(targets.as_deref(), &device, "resize", sequence.step) { return; }
+    if !submitted_targets_ready(targets.as_deref(), &device, "resize", sequence.step) {
+        return;
+    }
     let finer_bytes: u64 = scene
         .diffuse_mip_states
         .iter()
@@ -221,7 +280,9 @@ pub(super) fn allocator_snapshot(device: &RenderDevice, kind: &str, sample: usiz
         let mut empty_blocks = 0usize;
         for (index, block) in report.blocks.iter().enumerate() {
             let Some(allocations) = report.allocations.get(block.allocations.clone()) else {
-                eprintln!("MEMORY {kind} allocation block unavailable: sample={sample} block={index}");
+                eprintln!(
+                    "MEMORY {kind} allocation block unavailable: sample={sample} block={index}"
+                );
                 return false;
             };
             for allocation in allocations {
@@ -414,9 +475,18 @@ pub(super) fn observe_quality(
     if sequence.frames < 120 {
         return;
     }
-    if !submitted_targets_ready(targets.as_deref(), &device, "quality", sequence.step) { return; }
-    for (role, image) in [("directional", parallel.target_image.id()), ("local", local.atlas_image.id()), ("local-cache", local.cache_image.id())] {
-        eprintln!("MEMORY quality target identity: sample={} role={role} image={image:?}", sequence.step);
+    if !submitted_targets_ready(targets.as_deref(), &device, "quality", sequence.step) {
+        return;
+    }
+    for (role, image) in [
+        ("directional", parallel.target_image.id()),
+        ("local", local.atlas_image.id()),
+        ("local-cache", local.cache_image.id()),
+    ] {
+        eprintln!(
+            "MEMORY quality target identity: sample={} role={role} image={image:?}",
+            sequence.step
+        );
     }
     eprintln!("MEMORY quality snapshot: sample={} extent={extent:?} values={:?} parallel={:?} local_atlas={:?} local_cache={:?} finer_bytes={} reserved_stream_bytes={}",
         sequence.step, sequence.states[sequence.step], parallel.dimensions, local.atlas_image.id(), local.cache_image.id(),

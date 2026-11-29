@@ -1,22 +1,22 @@
+pub mod allocation_tags;
+pub mod bindings;
 #[cfg(feature = "game")]
 pub mod client_diagnostics;
-#[cfg(feature = "game")]
-pub mod frame_profile;
-#[cfg(feature = "game")]
-pub mod system_timeline;
-pub mod bindings;
 pub mod console;
 pub mod cvars;
-pub mod game_folder;
-pub mod home;
 pub mod display_modes;
+#[cfg(feature = "game")]
+pub mod frame_profile;
+pub mod game_folder;
 pub mod game_settings;
-pub mod local_time;
-pub mod process_memory;
-pub mod allocation_tags;
+pub mod home;
 #[cfg(all(feature = "game", target_os = "windows"))]
 pub mod host_graphics;
+pub mod local_time;
+pub mod process_memory;
 pub mod rewrite_settings;
+#[cfg(feature = "game")]
+pub mod system_timeline;
 pub mod worker_topology;
 
 pub mod performance_counter;

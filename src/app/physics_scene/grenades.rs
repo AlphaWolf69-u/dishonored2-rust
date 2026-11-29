@@ -194,9 +194,13 @@ impl PhysicsScene {
         paths.dedup();
         let scope: Arc<str> = Arc::from(format!("grenade:{:016x}:{}", key.0, key.1));
         let id = self.entities[self.grenade_index(handle)?].shared;
-        let prepared = super::super::runtime_entities::grenade_dependency_scope(world,id,&component.definition)?;
+        let prepared = super::super::runtime_entities::grenade_dependency_scope(
+            world,
+            id,
+            &component.definition,
+        )?;
         let owns_reservation = prepared.is_none();
-        let dependency_scope = prepared.unwrap_or_else(||scope.clone());
+        let dependency_scope = prepared.unwrap_or_else(|| scope.clone());
         if owns_reservation {
             world
                 .get_resource_mut::<EffectRequests>()
@@ -235,23 +239,52 @@ impl PhysicsScene {
         }
         super::super::usable_effects::reservation_ready(world, &resources.dependency_scope)
     }
-    pub(in crate::app) fn debug_grenade_resources(&self,world:&World,handle:ComponentHandle)->String {
-        match self.grenade_key(handle).and_then(|key|self.grenade_resources.get(&key).ok_or("scope=absent".into())) {
-            Ok(resources)=>format!("Grenade {handle:?} closing={} armed={} stopped={} explosion={}\n    {}",resources.closing,resources.armed.is_some(),resources.stopped.len(),resources.explosion.is_some(),
-                super::super::usable_effects::debug_reservation(world,&resources.dependency_scope)),
-            Err(error)=>format!("Grenade {handle:?} {error}"),
+    pub(in crate::app) fn debug_grenade_resources(
+        &self,
+        world: &World,
+        handle: ComponentHandle,
+    ) -> String {
+        match self.grenade_key(handle).and_then(|key| {
+            self.grenade_resources
+                .get(&key)
+                .ok_or("scope=absent".into())
+        }) {
+            Ok(resources) => format!(
+                "Grenade {handle:?} closing={} armed={} stopped={} explosion={}\n    {}",
+                resources.closing,
+                resources.armed.is_some(),
+                resources.stopped.len(),
+                resources.explosion.is_some(),
+                super::super::usable_effects::debug_reservation(world, &resources.dependency_scope)
+            ),
+            Err(error) => format!("Grenade {handle:?} {error}"),
         }
     }
     ///Opt-in action observer: the actual synchronous call cursor, native
     ///remove-on-FX-end predicate and real one-shot completion receipt.
     ///No ticket/source lease or history is retained by this observation.
-    pub(in crate::app) fn debug_grenade_tail(&self,
-        live: &LiveEntities, id: EntityId) -> Result<Option<(Option<u8>, bool, Option<bool>)>, String> {
-        let Some(checked) = self.grenade_component(live, id)? else { return Ok(None) };
-        let Some(resources) = self.grenade_resources.get(&self.grenade_key(checked.handle)?) else { return Ok(None) };
-        Ok(Some((resources.exploding.as_ref().map(|call| call.phase),
+    pub(in crate::app) fn debug_grenade_tail(
+        &self,
+        live: &LiveEntities,
+        id: EntityId,
+    ) -> Result<Option<(Option<u8>, bool, Option<bool>)>, String> {
+        let Some(checked) = self.grenade_component(live, id)? else {
+            return Ok(None);
+        };
+        let Some(resources) = self
+            .grenade_resources
+            .get(&self.grenade_key(checked.handle)?)
+        else {
+            return Ok(None);
+        };
+        Ok(Some((
+            resources.exploding.as_ref().map(|call| call.phase),
             resources.remove_after_explosion,
-            resources.explosion.as_ref().map(super::super::usable_effects::effect_completed))))
+            resources
+                .explosion
+                .as_ref()
+                .map(super::super::usable_effects::effect_completed),
+        )))
     }
     pub(super) fn initialize_grenade(
         &mut self,
@@ -1413,7 +1446,9 @@ impl PhysicsScene {
             .shared;
             //6dd550 simply does nothing when the managed identity is gone.
             if live.get(id).is_some() {
-                super::super::entity_functions::enqueue_remove_or_ghost_with_live(world, live, id, 0.)?;
+                super::super::entity_functions::enqueue_remove_or_ghost_with_live(
+                    world, live, id, 0.,
+                )?;
             }
             resources.remove_after_explosion = false;
         }
@@ -1435,7 +1470,8 @@ impl PhysicsScene {
         else {
             return Ok(());
         };
-        let component = self.pickable(checked.handle)
+        let component = self
+            .pickable(checked.handle)
             .ok_or("Grenade Pickable cache is stale")?;
         if component.owner.generation != checked.generation {
             return Err("Grenade Pickable generation differs".into());
@@ -1473,11 +1509,13 @@ pub(in crate::app) fn finish_accepted(world: &mut World) -> Result<(), String> {
     run(world, false, true)
 }
 ///8af8a0 executes source stages0/1/2 before the entity Think879ba0.
-pub(in crate::app) fn before_actors(world:&mut World)->Result<(),String>{run(world,true,false)}
+pub(in crate::app) fn before_actors(world: &mut World) -> Result<(), String> {
+    run(world, true, false)
+}
 pub(in crate::app) fn update(world: &mut World) -> Result<(), String> {
     run(world, true, true)
 }
-fn run(world: &mut World, advance: bool, after_actors:bool) -> Result<(), String> {
+fn run(world: &mut World, advance: bool, after_actors: bool) -> Result<(), String> {
     if !world.contains_resource::<PhysicsScene>() {
         return Ok(());
     }
@@ -1495,48 +1533,91 @@ fn run(world: &mut World, advance: bool, after_actors:bool) -> Result<(), String
         .drain_grenade_actions(world, &mut live, &mut events)
         .and_then(|()| scene.finish_grenade_explosions(world, &mut live, &mut events))
         .and_then(|()| scene.dispatch_grenade_fx_completions(world, &live))
-        .and_then(|()| scene.finish_ai_cues(world,&mut live,&mut events,false))
+        .and_then(|()| scene.finish_ai_cues(world, &mut live, &mut events, false))
         .and_then(|()| {
-            if !advance{return Ok(())}
-            let clock=world.get_resource::<crate::gameplay::game_clock_runtime::ClockRuntime>().ok_or("AI stage clock owner absent")?;
-            if !clock.advanced(){return Ok(())}
-            let marker=clock.clock().map_err(str::to_owned)?.frame_marker();
+            if !advance {
+                return Ok(());
+            }
+            let clock = world
+                .get_resource::<crate::gameplay::game_clock_runtime::ClockRuntime>()
+                .ok_or("AI stage clock owner absent")?;
+            if !clock.advanced() {
+                return Ok(());
+            }
+            let marker = clock.clock().map_err(str::to_owned)?.frame_marker();
             match scene.ai_stage_frame {
-                Some((accepted,phase)) if accepted!=marker&&phase<9=>return Err("previous accepted AI source-stage frame is unfinished".into()),
-                Some((accepted,_)) if accepted==marker=>{},
-                _=>scene.ai_stage_frame=Some((marker,0)),
+                Some((accepted, phase)) if accepted != marker && phase < 9 => {
+                    return Err("previous accepted AI source-stage frame is unfinished".into())
+                }
+                Some((accepted, _)) if accepted == marker => {}
+                _ => scene.ai_stage_frame = Some((marker, 0)),
             }
             loop {
-                let phase=scene.ai_stage_frame.ok_or("AI stage retry position absent")?.1;
-                if phase==7&&!after_actors{return Ok(())}
+                let phase = scene
+                    .ai_stage_frame
+                    .ok_or("AI stage retry position absent")?
+                    .1;
+                if phase == 7 && !after_actors {
+                    return Ok(());
+                }
                 match phase {
-                    0=>{
+                    0 => {
                         //8ab880 drains7ea6e0 before the update task stages.
                         //Concrete Crew callbacks need these actual borrowed
                         //owners; a base-only Scene callback is insufficient.
-                        let mut registry=scene.registry.take().ok_or("AI stage component registry borrowed")?;
-                        let result=registry.drain_update_changes(&mut super::interaction_components::Startup{
-                            world:Some(world),scene:&mut scene,live:&mut live,events:&mut events});
-                        scene.registry=Some(registry);result?;
+                        let mut registry = scene
+                            .registry
+                            .take()
+                            .ok_or("AI stage component registry borrowed")?;
+                        let result = registry.drain_update_changes(
+                            &mut super::interaction_components::Startup {
+                                world: Some(world),
+                                scene: &mut scene,
+                                live: &mut live,
+                                events: &mut events,
+                            },
+                        );
+                        scene.registry = Some(registry);
+                        result?;
                     }
                     //Dynamic SearchSpot's update_mask1 is actual stage0;
                     //its accepted messages pump before stage1 Timers.
-                    1=>scene.update_dynamic_search_spots(world,&live)?,
-                    2=>super::super::entity_messages::finish_borrowed(world,&mut scene,&mut live,&mut events)?,
-                    3=>scene.update_ai_timers(world,&live,&mut events)?,
-                    4=>super::super::entity_messages::finish_borrowed(world,&mut scene,&mut live,&mut events)?,
-                    5=>{
-                        scene.finish_ai_cues(world,&mut live,&mut events,true)?;
-                        scene.advance_grenades(world,&mut live,&mut events)?;
+                    1 => scene.update_dynamic_search_spots(world, &live)?,
+                    2 => super::super::entity_messages::finish_borrowed(
+                        world,
+                        &mut scene,
+                        &mut live,
+                        &mut events,
+                    )?,
+                    3 => scene.update_ai_timers(world, &live, &mut events)?,
+                    4 => super::super::entity_messages::finish_borrowed(
+                        world,
+                        &mut scene,
+                        &mut live,
+                        &mut events,
+                    )?,
+                    5 => {
+                        scene.finish_ai_cues(world, &mut live, &mut events, true)?;
+                        scene.advance_grenades(world, &mut live, &mut events)?;
                         scene.update_ai_danger_sources(&live)?;
                     }
-                    6=>super::super::entity_messages::finish_borrowed(world,&mut scene,&mut live,&mut events)?,
-                    7=>scene.update_crew_decisions(world,&mut events)?,
-                    8=>super::super::entity_messages::finish_borrowed(world,&mut scene,&mut live,&mut events)?,
-                    9=>return Ok(()),
-                    _=>return Err("AI stage retry position invalid".into()),
+                    6 => super::super::entity_messages::finish_borrowed(
+                        world,
+                        &mut scene,
+                        &mut live,
+                        &mut events,
+                    )?,
+                    7 => scene.update_crew_decisions(world, &mut events)?,
+                    8 => super::super::entity_messages::finish_borrowed(
+                        world,
+                        &mut scene,
+                        &mut live,
+                        &mut events,
+                    )?,
+                    9 => return Ok(()),
+                    _ => return Err("AI stage retry position invalid".into()),
                 }
-                scene.ai_stage_frame=Some((marker,phase+1));
+                scene.ai_stage_frame = Some((marker, phase + 1));
             }
         });
     world.insert_resource(events);

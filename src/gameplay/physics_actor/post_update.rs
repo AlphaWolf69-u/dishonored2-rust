@@ -1,12 +1,11 @@
 //! 753c10 publication/traversal, sharing the real request and prediction owners.
-use super::{ActorUpdatePhase, PhysicsActorLinks, pre_update::PrePhysicsWorld};
-use crate::gameplay::reference_frame::{PublishedFrame, ReferenceFrame, relative_binding};
+use super::{pre_update::PrePhysicsWorld, ActorUpdatePhase, PhysicsActorLinks};
+use crate::gameplay::reference_frame::{relative_binding, PublishedFrame, ReferenceFrame};
 
 pub struct BoundFrame {
     pub pose: ReferenceFrame,
     pub velocities: [[f32; 3]; 2],
 }
-
 
 /// All external owners are required. Concrete body, entity, render and joint
 /// implementations must preserve live callback mutations; none has a no-op default.

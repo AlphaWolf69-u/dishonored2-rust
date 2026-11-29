@@ -17,8 +17,13 @@ impl<'w, 's> SetupCommands<'w, 's> {
         crate::rendering::bevy_backend::entity_preparation::initialize(world);
         Self::reserved(crate::rendering::bevy_backend::entity_preparation::Reservations::new(world))
     }
-    pub fn reserved(reservations: crate::rendering::bevy_backend::entity_preparation::Reservations) -> Self {
-        Self::Prepared { queue: Default::default(), reservations }
+    pub fn reserved(
+        reservations: crate::rendering::bevy_backend::entity_preparation::Reservations,
+    ) -> Self {
+        Self::Prepared {
+            queue: Default::default(),
+            reservations,
+        }
     }
     pub fn queue<C: Command<Out = ()>>(&mut self, command: C) {
         match self {
@@ -34,7 +39,10 @@ impl<'w, 's> SetupCommands<'w, 's> {
     pub fn spawn<B: Bundle>(&mut self, bundle: B) -> SetupEntity<'_, 'w, 's> {
         let id = match self {
             Self::Direct(commands) => commands.spawn(bundle).id(),
-            Self::Prepared { reservations, queue } => {
+            Self::Prepared {
+                reservations,
+                queue,
+            } => {
                 let (id, receipt) = reservations.reserve();
                 queue.push(move |world: &mut World| {
                     world.spawn_at(id, bundle).expect("reserved scene entity");
@@ -46,7 +54,11 @@ impl<'w, 's> SetupCommands<'w, 's> {
         SetupEntity { commands: self, id }
     }
     pub fn publish(self, world: &mut World) {
-        if let Self::Prepared { mut queue, reservations } = self {
+        if let Self::Prepared {
+            mut queue,
+            reservations,
+        } = self
+        {
             reservations.validate(world);
             queue.apply(world);
         }

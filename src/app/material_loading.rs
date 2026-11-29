@@ -1,19 +1,18 @@
 //! Material loading.
-use crate::rendering::bevy_backend::asset_preparation::AssetWrite;
 use super::{
-    archive, entities, material, material_surface, probe_lighting, render_program,
-    render_state, shader_cache, surface_gpu, CachedMaterial, DecalExtension, DecalMaterial,
-    HashMap, HashSet, MaterialHandle, ProbeExtension, ProbeMaterial, ResolvedMaterial, ShaderBuffer,
+    archive, entities, material, material_surface, probe_lighting, render_program, render_state,
+    shader_cache, surface_gpu, CachedMaterial, DecalExtension, DecalMaterial, HashMap, HashSet,
+    MaterialHandle, ProbeExtension, ProbeMaterial, ResolvedMaterial, ShaderBuffer,
     ShadowMaterialInputs, ShadowMaterialParameters, ShadowMaterials,
 };
+use crate::rendering::bevy_backend::asset_preparation::AssetWrite;
 use bevy::prelude::*;
 
+pub(in crate::app) mod alpha;
 mod cache;
 mod decal;
 mod water;
-pub(in crate::app) mod alpha;
 pub(super) use cache::{MaterialCache, MaterialGeometry};
-
 
 /// Only boat-list membership is resolved here. World and model predicates
 /// differ; ordinary source admission and the other draw lists retain their owners.
@@ -188,8 +187,15 @@ pub(super) fn resolve_shadow_slot_presence(
     // before the later arkWater sort override. It does not clear the actual
     // program pointer, so retain its source independently of this flag.
     let main = main_program.ok_or("shadow material MAIN absent")?;
-    let sort = library.material_stage_sort_parameters(catalog, main.as_bytes(), &entities::declaration_text(bytes))?;
-    let empty = render_program::SerializedParameterBlock {flags: 0, parameters: Vec::new()};
+    let sort = library.material_stage_sort_parameters(
+        catalog,
+        main.as_bytes(),
+        &entities::declaration_text(bytes),
+    )?;
+    let empty = render_program::SerializedParameterBlock {
+        flags: 0,
+        parameters: Vec::new(),
+    };
     let boat = library.registered_float_vector(catalog, &empty, b"sortboatvolume", None)?[0];
     if f32::from_bits(sort[0]) == f32::from_bits(boat) {
         return Ok(false);
@@ -493,7 +499,8 @@ pub(super) struct MaterialResolver<'a> {
     pub(super) catalog: Option<&'a archive::Catalog>,
     pub(super) programs: Option<&'a mut Result<shader_cache::ProgramLibrary, String>>,
     pub(super) probe_materials: &'a mut dyn AssetWrite<ProbeMaterial>,
-    pub(super) sky_materials: &'a mut dyn AssetWrite<crate::rendering::bevy_backend::sky_mask::SkyMaterial>,
+    pub(super) sky_materials:
+        &'a mut dyn AssetWrite<crate::rendering::bevy_backend::sky_mask::SkyMaterial>,
     pub(super) decal_materials: &'a mut dyn AssetWrite<DecalMaterial>,
     pub(super) probe_sh_buffers: &'a mut dyn AssetWrite<ShaderBuffer>,
     pub(super) probe_sh_buffer: Handle<ShaderBuffer>,
@@ -508,7 +515,8 @@ pub(super) struct MaterialResolver<'a> {
     pub(super) vegetation: super::vegetation_wind::VegetationMaterials,
     pub(super) water_materials: crate::rendering::bevy_backend::water_scene::WaterMaterials,
     pub(super) water_model_colours: crate::rendering::bevy_backend::water_scene::WaterModelColours,
-    pub(super) water_stencil_materials: crate::rendering::bevy_backend::water_scene::WaterStencilMaterials,
+    pub(super) water_stencil_materials:
+        crate::rendering::bevy_backend::water_scene::WaterStencilMaterials,
     pub(super) boat_materials: crate::rendering::bevy_backend::boat_scene::BoatMaterials,
     pub(super) diffuse_image_slots: HashMap<String, usize>,
     pub(super) diffuse_image_paths: Vec<String>,
@@ -602,7 +610,8 @@ impl MaterialResolver<'_> {
         )?;
         let admission = u8::from(present) | (u8::from(source.needs_wind) << 6);
         self.cache.record_source(path, &bytes, Some(admission));
-        self.cache.stage_source(path, bytes, !catalog.has_overlays());
+        self.cache
+            .stage_source(path, bytes, !catalog.has_overlays());
         Ok(admission)
     }
     pub(super) fn append_probe_record(&mut self, game_position: [f32; 3]) -> u32 {
@@ -634,14 +643,23 @@ impl MaterialResolver<'_> {
             || self.vegetation.parameters.contains_key(material)
     }
 
-    pub(super) fn upload_probe_records(&mut self, writable_start: usize) -> Option<super::model_motion::ModelProbeLighting> {
+    pub(super) fn upload_probe_records(
+        &mut self,
+        writable_start: usize,
+    ) -> Option<super::model_motion::ModelProbeLighting> {
         let buffer = self.probe_sh_buffers.get_mut(&self.probe_sh_buffer)?;
         buffer.set_data(std::mem::take(&mut self.probe_sh_records));
-        Some(super::model_motion::ModelProbeLighting::new(self.probe_sh_buffer.clone(), writable_start, buffer))
+        Some(super::model_motion::ModelProbeLighting::new(
+            self.probe_sh_buffer.clone(),
+            writable_start,
+            buffer,
+        ))
     }
 
     pub(super) fn register_image(&mut self, name: &str) -> Option<usize> {
-        if self.cache.pipeline_only() { return None; }
+        if self.cache.pipeline_only() {
+            return None;
+        }
         let catalog = self.catalog?;
         let mut stem = material::image_load_resource(catalog, name)?;
         if stem == "_default" && !name.trim().eq_ignore_ascii_case("_default") {
@@ -689,7 +707,11 @@ impl MaterialResolver<'_> {
         geometry: MaterialGeometry,
         game_position: [f32; 3],
     ) -> Option<ResolvedMaterial> {
-        if let Some(cached) = self.cache.get_for(path, geometry).filter(|_| !self.cache.pipeline_only()) {
+        if let Some(cached) = self
+            .cache
+            .get_for(path, geometry)
+            .filter(|_| !self.cache.pipeline_only())
+        {
             let cached = cached.clone()?;
             let probe_index = self.append_probe_record(game_position);
             return Some(ResolvedMaterial {
@@ -700,11 +722,13 @@ impl MaterialResolver<'_> {
             });
         }
         let key = path.to_owned();
-        let bytes = self.cache.take_source(path).or_else(|| self.catalog.and_then(|c| {
-            c.read(&format!("generated/decls/material/{path}.decl"))
-                .ok()
-                .flatten()
-        }));
+        let bytes = self.cache.take_source(path).or_else(|| {
+            self.catalog.and_then(|c| {
+                c.read(&format!("generated/decls/material/{path}.decl"))
+                    .ok()
+                    .flatten()
+            })
+        });
         let physics_material_source_present = bytes.is_some();
         let bytes = bytes.as_deref().unwrap_or(&[]);
         self.cache.record_source(path, bytes, None);
@@ -725,9 +749,11 @@ impl MaterialResolver<'_> {
         }
         let mut uniform = surface_gpu::SurfaceUniform::from(&surface);
         if matches!(uniform.misc.z, 1 | 2 | 6 | 12) {
-            match self.float_vectors(bytes,["sheen","sheenImportance"]) {
-                Ok(v) => uniform.direct = Vec4::new(v[0][0],v[1][0],0.0,0.0),
-                Err(error) => eprintln!("Surface direct-light parameters unavailable {path}: {error}"),
+            match self.float_vectors(bytes, ["sheen", "sheenImportance"]) {
+                Ok(v) => uniform.direct = Vec4::new(v[0][0], v[1][0], 0.0, 0.0),
+                Err(error) => {
+                    eprintln!("Surface direct-light parameters unavailable {path}: {error}")
+                }
             }
         }
         let mut sky_depth_parameters = None;
@@ -921,7 +947,11 @@ impl MaterialResolver<'_> {
                 .ok_or("program library unavailable")?
                 .as_mut()
                 .map_err(|e| e.clone())?;
-            library.material_stage_sort(catalog, main.as_bytes(), &entities::declaration_text(bytes))
+            library.material_stage_sort(
+                catalog,
+                main.as_bytes(),
+                &entities::declaration_text(bytes),
+            )
         })();
         let boat_routes = (|| -> Result<[bool; 2], String> {
             let sort = *stage_sort.as_ref().map_err(Clone::clone)?;
@@ -1012,7 +1042,10 @@ impl MaterialResolver<'_> {
                     .ok_or("program library is unavailable")?
                     .as_mut()
                     .map_err(|error| error.clone())?;
-                let main = surface.main_program.as_deref().ok_or("skin MAIN is absent")?;
+                let main = surface
+                    .main_program
+                    .as_deref()
+                    .ok_or("skin MAIN is absent")?;
                 let overrides = material_option_overrides(library, bytes)?;
                 let mut option =
                     |name: &[u8]| library.option_value(main.as_bytes(), &overrides, name);
@@ -1053,7 +1086,10 @@ impl MaterialResolver<'_> {
                     .ok_or("program library is unavailable")?
                     .as_mut()
                     .map_err(|error| error.clone())?;
-                let main = surface.main_program.as_deref().ok_or("hair MAIN is absent")?;
+                let main = surface
+                    .main_program
+                    .as_deref()
+                    .ok_or("hair MAIN is absent")?;
                 let overrides = material_option_overrides(library, bytes)?;
                 let mut option =
                     |name: &[u8]| library.option_value(main.as_bytes(), &overrides, name);
@@ -1069,8 +1105,12 @@ impl MaterialResolver<'_> {
             })();
             match options {
                 Ok([flow, mask, noise, translucency_type, translucency, two_sided, bump]) => {
-                    uniform.hair_flags.x = flow | (mask << 1) | (noise << 2) | (translucency_type << 3)
-                        | (translucency << 4) | (two_sided << 5);
+                    uniform.hair_flags.x = flow
+                        | (mask << 1)
+                        | (noise << 2)
+                        | (translucency_type << 3)
+                        | (translucency << 4)
+                        | (two_sided << 5);
                     uniform.misc.x = bump;
                     if translucency != 0 && two_sided == 0 && surface.hair.translucency[0] != 0.0 {
                         // BRDF_hair's one-sided translucency reads shadow-map
@@ -1087,8 +1127,12 @@ impl MaterialResolver<'_> {
             // hairLuminanceHack per pass from these cvars (14031dce0).
             let console = crate::platform::console::shared().read();
             let value = |name: &str| console.cvars.float(name);
-            match (value("r_hairLuminanceHack"), value("r_hairAlphaTestLit"), value("r_hairAlphaTestOpaque"),
-                value("r_hairAlphaTestAlpha")) {
+            match (
+                value("r_hairLuminanceHack"),
+                value("r_hairAlphaTestLit"),
+                value("r_hairAlphaTestOpaque"),
+                value("r_hairAlphaTestAlpha"),
+            ) {
                 (Some(hack), Some(lit), Some(opaque), Some(alpha)) => {
                     uniform.hair_flags.z = alpha.to_bits();
                     uniform.hair[4].y = hack;
@@ -1107,7 +1151,9 @@ impl MaterialResolver<'_> {
             // BRDF_vegetation reads vegetation/transmittanceParms: the
             // material's value, else the registered renderParm default.
             let resolved = (|| {
-                let catalog = self.catalog.ok_or("vegetation parameter catalog is unavailable")?;
+                let catalog = self
+                    .catalog
+                    .ok_or("vegetation parameter catalog is unavailable")?;
                 let library = self
                     .programs
                     .as_deref_mut()
@@ -1117,13 +1163,30 @@ impl MaterialResolver<'_> {
                 let float = |library: &mut shader_cache::ProgramLibrary, name: &[u8]| {
                     resolved_float_parameter(library, catalog, bytes, name).map(|v| v[0])
                 };
-                let transmittance =
-                    resolved_float_parameter(library, catalog, bytes, b"vegetation/transmittanceparms")?;
-                let main = surface.main_program.as_deref().ok_or("vegetation MAIN is absent")?;
+                let transmittance = resolved_float_parameter(
+                    library,
+                    catalog,
+                    bytes,
+                    b"vegetation/transmittanceparms",
+                )?;
+                let main = surface
+                    .main_program
+                    .as_deref()
+                    .ok_or("vegetation MAIN is absent")?;
                 let overrides = material_option_overrides(library, bytes)?;
-                let translucent = library.option_value(main.as_bytes(), &overrides, b"translucency/enable")? != 0;
-                if translucent && library.option_value(main.as_bytes(), &overrides, b"vegetation/usetransmittancemap")? != 0 {
-                    return Err("vegetation/useTransmittanceMap (HL2 transmittance map) is unported".to_string());
+                let translucent =
+                    library.option_value(main.as_bytes(), &overrides, b"translucency/enable")? != 0;
+                if translucent
+                    && library.option_value(
+                        main.as_bytes(),
+                        &overrides,
+                        b"vegetation/usetransmittancemap",
+                    )? != 0
+                {
+                    return Err(
+                        "vegetation/useTransmittanceMap (HL2 transmittance map) is unported"
+                            .to_string(),
+                    );
                 }
                 let translucency = if translucent {
                     Vec4::new(
@@ -1149,7 +1212,9 @@ impl MaterialResolver<'_> {
                     uniform.vegetation_translucency = translucency;
                     uniform.vegetation_options = options;
                 }
-                Err(error) => eprintln!("Vegetation lighting parameters unavailable for {path}: {error}"),
+                Err(error) => {
+                    eprintln!("Vegetation lighting parameters unavailable for {path}: {error}")
+                }
             }
         }
         // FUN_1402d5210 encodes inherited `invisible` as material+0x4b's
@@ -1174,15 +1239,24 @@ impl MaterialResolver<'_> {
                 )?;
                 let mut state = [0; 9];
                 state[0] = source.main_blend_state;
-                let additive = crate::rendering::particles::transparency::TransparencyParameters::additive(state);
+                let additive =
+                    crate::rendering::particles::transparency::TransparencyParameters::additive(
+                        state,
+                    );
                 let console = crate::platform::console::shared().read();
                 crate::rendering::particles::transparency::TransparencyParameters::resolve(
-                    &console.cvars, additive, false,
-                ).map(|oit| (oit, additive))
+                    &console.cvars,
+                    additive,
+                    false,
+                )
+                .map(|oit| (oit, additive))
             })();
             match oit {
                 Ok((oit, additive)) => {
-                    uniform.oit = [Vec4::from_array(oit.weights), Vec4::from_array(oit.parameters)];
+                    uniform.oit = [
+                        Vec4::from_array(oit.weights),
+                        Vec4::from_array(oit.parameters),
+                    ];
                     // .y: the blend class oit_parameters re-resolves when the
                     // console values change.
                     uniform.oit_mode = UVec4::new(oit.mode as u32, u32::from(additive) + 1, 0, 0);
@@ -1193,7 +1267,10 @@ impl MaterialResolver<'_> {
             // material values over the MAIN program's defaults.
             let glass = (|| -> Result<Vec4, String> {
                 let catalog = self.catalog.ok_or("material catalog unavailable")?;
-                let main = surface.main_program.as_deref().ok_or("material MAIN absent")?;
+                let main = surface
+                    .main_program
+                    .as_deref()
+                    .ok_or("material MAIN absent")?;
                 let library = self
                     .programs
                     .as_deref_mut()
@@ -1206,28 +1283,39 @@ impl MaterialResolver<'_> {
                     .defaults
                     .clone();
                 let names = ["alpha/refractionior", "alpha/transmittance"];
-                let parameters = entities::material_float_parameters(
-                    &entities::declaration_text(bytes),
-                    |n| names.contains(&n),
-                )?
-                .into_iter()
-                .map(|(name, words)| render_program::SerializedParameter {
-                    name: name.into_bytes(),
-                    kind: render_program::RenderParameterKind::Uniform,
-                    value: render_program::SerializedParameterValue::Words(words),
-                })
-                .collect();
-                let values = render_program::SerializedParameterBlock { flags: 0, parameters };
+                let parameters =
+                    entities::material_float_parameters(&entities::declaration_text(bytes), |n| {
+                        names.contains(&n)
+                    })?
+                    .into_iter()
+                    .map(|(name, words)| render_program::SerializedParameter {
+                        name: name.into_bytes(),
+                        kind: render_program::RenderParameterKind::Uniform,
+                        value: render_program::SerializedParameterValue::Words(words),
+                    })
+                    .collect();
+                let values = render_program::SerializedParameterBlock {
+                    flags: 0,
+                    parameters,
+                };
                 let mut value = |name: &[u8]| -> Result<f32, String> {
                     Ok(f32::from_bits(
-                        library.registered_float_vector(catalog, &values, name, Some(&fallback))?[0],
+                        library.registered_float_vector(catalog, &values, name, Some(&fallback))?
+                            [0],
                     ))
                 };
-                Ok(Vec4::new(value(b"alpha/refractionior")?, value(b"alpha/transmittance")?, 0.0, 0.0))
+                Ok(Vec4::new(
+                    value(b"alpha/refractionior")?,
+                    value(b"alpha/transmittance")?,
+                    0.0,
+                    0.0,
+                ))
             })();
             match glass {
                 Ok(glass) => uniform.glass_transmittance = glass,
-                Err(error) => eprintln!("Glass transmittance parameters unavailable for {path}: {error}"),
+                Err(error) => {
+                    eprintln!("Glass transmittance parameters unavailable for {path}: {error}")
+                }
             }
         }
         let program_is_decal = material::program_option(bytes, program, "isDecal");
@@ -1262,21 +1350,46 @@ impl MaterialResolver<'_> {
             let inputs = (|| {
                 let main = surface.main_program.as_deref().ok_or("decal MAIN absent")?;
                 let catalog = self.catalog.ok_or("decal catalog absent")?;
-                let library = self.programs.as_deref_mut().ok_or("decal program library absent")?
-                    .as_mut().map_err(|error| error.clone())?;
+                let library = self
+                    .programs
+                    .as_deref_mut()
+                    .ok_or("decal program library absent")?
+                    .as_mut()
+                    .map_err(|error| error.clone())?;
                 let options = material_option_overrides(library, bytes)?;
-                crate::rendering::decals::material::DecalProgram::load(catalog, library, bytes, main, &options)
+                crate::rendering::decals::material::DecalProgram::load(
+                    catalog, library, bytes, main, &options,
+                )
             })();
             match inputs {
                 Ok(inputs) => Some(std::sync::Arc::new(inputs)),
-                Err(error) => { eprintln!("Decal program inputs unavailable {path}: {error}"); return None; }
+                Err(error) => {
+                    eprintln!("Decal program inputs unavailable {path}: {error}");
+                    return None;
+                }
             }
-        } else { None };
+        } else {
+            None
+        };
         let pipeline_only = self.cache.pipeline_only();
         let mut images = Vec::new();
-        for (role, name) in surface.texture_bindings(program_is_decal).into_iter().filter(|_| !pipeline_only && !boat_volume && surface.program() != material_surface::Program::Water) {
+        for (role, name) in surface
+            .texture_bindings(program_is_decal)
+            .into_iter()
+            .filter(|_| {
+                !pipeline_only
+                    && !boat_volume
+                    && surface.program() != material_surface::Program::Water
+            })
+        {
             if let Some(slot) = self.register_image(name) {
-                self.cache.raise_image_priority(slot, crate::texture::image_sampling_priority(surface.texture_parameter_name(role), alpha_test));
+                self.cache.raise_image_priority(
+                    slot,
+                    crate::texture::image_sampling_priority(
+                        surface.texture_parameter_name(role),
+                        alpha_test,
+                    ),
+                );
                 images.push((slot, surface_gpu::ImageRole(role)));
             } else {
                 eprintln!("Material image missing {path} role={role} name={name}");
@@ -1286,8 +1399,15 @@ impl MaterialResolver<'_> {
             .iter()
             .find(|(_, role)| role.0 == 0)
             .map(|&(slot, _)| slot);
-        if !pipeline_only && diffuse_image_slot.is_none()
-            && !boat_volume && !matches!(surface.program(), material_surface::Program::InteriorVolume | material_surface::Program::BoatVolume | material_surface::Program::Water)
+        if !pipeline_only
+            && diffuse_image_slot.is_none()
+            && !boat_volume
+            && !matches!(
+                surface.program(),
+                material_surface::Program::InteriorVolume
+                    | material_surface::Program::BoatVolume
+                    | material_surface::Program::Water
+            )
         {
             self.misses += 1;
         }
@@ -1314,7 +1434,9 @@ impl MaterialResolver<'_> {
                 self.blended += 1;
                 if surface.program() == material_surface::Program::InGameIggy {
                     AlphaMode::Premultiplied
-                } else { AlphaMode::Blend }
+                } else {
+                    AlphaMode::Blend
+                }
             }
         };
         let cull_mode = match material::cull_mode_with_program(bytes, program) {
@@ -1329,31 +1451,53 @@ impl MaterialResolver<'_> {
         };
         let world_movie_state = if surface.program() == material_surface::Program::InGameIggy {
             let result = (|| -> Result<_, String> {
-                let library = self.programs.as_deref_mut().ok_or("world movie program library absent")?
-                    .as_mut().map_err(|error| error.clone())?;
-                let main = surface.main_program.as_deref().ok_or("world movie MAIN absent")?;
-                let definition = library.definition(main.as_bytes())?.ok_or("world movie MAIN definition absent")?;
-                let state = render_state::material_render_state(&entities::declaration_text(bytes), definition.render_state())?;
+                let library = self
+                    .programs
+                    .as_deref_mut()
+                    .ok_or("world movie program library absent")?
+                    .as_mut()
+                    .map_err(|error| error.clone())?;
+                let main = surface
+                    .main_program
+                    .as_deref()
+                    .ok_or("world movie MAIN absent")?;
+                let definition = library
+                    .definition(main.as_bytes())?
+                    .ok_or("world movie MAIN definition absent")?;
+                let state = render_state::material_render_state(
+                    &entities::declaration_text(bytes),
+                    definition.render_state(),
+                )?;
                 //Validate once during the existing material admission. The
                 //pipeline key keeps these exact native words for both variants.
                 crate::rendering::bevy_backend::pipeline_state::depth_stencil_gpu(
-                    &state, bevy::core_pipeline::core_3d::CORE_3D_DEPTH_FORMAT)?;
+                    &state,
+                    bevy::core_pipeline::core_3d::CORE_3D_DEPTH_FORMAT,
+                )?;
                 crate::rendering::bevy_backend::pipeline_state::blend_target(
-                    render_state::blend_state(&state).targets[0].ok_or("world movie colour state absent")?)?;
+                    render_state::blend_state(&state).targets[0]
+                        .ok_or("world movie colour state absent")?,
+                )?;
                 Ok(state)
             })();
             match result {
                 Ok(state) => Some(std::sync::Arc::new(state)),
-                Err(error) => { eprintln!("World movie material {path}: {error}"); self.misses += 1; return None; }
+                Err(error) => {
+                    eprintln!("World movie material {path}: {error}");
+                    self.misses += 1;
+                    return None;
+                }
             }
-        } else { None };
+        } else {
+            None
+        };
         let base = StandardMaterial {
             base_color: Color::WHITE,
             base_color_texture: None,
             alpha_mode,
             depth_bias: 0.0,
             unlit: (surface.program() == material_surface::Program::Filling
-                    && uniform.filling_flags.y == 0)
+                && uniform.filling_flags.y == 0)
                 || surface.main_program.as_deref().is_some_and(|p| {
                     p.eq_ignore_ascii_case("arkSky")
                         || p.eq_ignore_ascii_case("arkClouds")
@@ -1370,40 +1514,65 @@ impl MaterialResolver<'_> {
         let handle = if surface.program() == material_surface::Program::InteriorVolume {
             MaterialHandle::Interior(path.into())
         } else if boat_volume || surface.program() == material_surface::Program::BoatVolume {
-            let result=(||->Result<_,String>{
-                let library=self.programs.as_deref_mut().ok_or("boat program library unavailable")?.as_mut().map_err(|e|e.clone())?;
+            let result = (|| -> Result<_, String> {
+                let library = self
+                    .programs
+                    .as_deref_mut()
+                    .ok_or("boat program library unavailable")?
+                    .as_mut()
+                    .map_err(|e| e.clone())?;
                 if self.boat_materials.model.is_none() {
-                    self.boat_materials.model=Some(library.boat_volume_program_state(b"arkBoatVolume",&render_program::SerializedParameterBlock{flags:0,parameters:Vec::new()},false));
+                    self.boat_materials.model = Some(library.boat_volume_program_state(
+                        b"arkBoatVolume",
+                        &render_program::SerializedParameterBlock {
+                            flags: 0,
+                            parameters: Vec::new(),
+                        },
+                        false,
+                    ));
                 }
-                let main=surface.main_program.as_deref().unwrap_or("arkDefault");
-                let options=material_option_overrides(library,bytes)?;
-                let base=library.boat_volume_program_state(main.as_bytes(),&options,true)?;
-                render_state::material_render_state(&entities::declaration_text(bytes),base)
+                let main = surface.main_program.as_deref().unwrap_or("arkDefault");
+                let options = material_option_overrides(library, bytes)?;
+                let base = library.boat_volume_program_state(main.as_bytes(), &options, true)?;
+                render_state::material_render_state(&entities::declaration_text(bytes), base)
             })();
-            std::sync::Arc::make_mut(&mut self.boat_materials.world).insert(path.into(),result);
+            std::sync::Arc::make_mut(&mut self.boat_materials.world).insert(path.into(), result);
             MaterialHandle::BoatVolume(path.into())
         } else if surface.program() == material_surface::Program::Water {
             let inputs = (|| -> Result<_, String> {
-                let library = self.programs.as_deref_mut()
-                    .ok_or("water program library unavailable")?.as_mut().map_err(|e|e.clone())?;
+                let library = self
+                    .programs
+                    .as_deref_mut()
+                    .ok_or("water program library unavailable")?
+                    .as_mut()
+                    .map_err(|e| e.clone())?;
                 let main = surface.main_program.as_deref().ok_or("water MAIN absent")?;
-                let base = library.definition(main.as_bytes())?
-                    .ok_or("water MAIN definition absent")?.render_state();
-                let state = render_state::material_render_state(&entities::declaration_text(bytes), base)?;
+                let base = library
+                    .definition(main.as_bytes())?
+                    .ok_or("water MAIN definition absent")?
+                    .render_state();
+                let state =
+                    render_state::material_render_state(&entities::declaration_text(bytes), base)?;
                 let options = material_option_overrides(library, bytes)?;
                 let depth = water::depth_sources(library, bytes, main, &options, state);
-                let stencil=water::stencil_sources(library,bytes,main,&options,state);
-                std::sync::Arc::make_mut(&mut self.water_stencil_materials.0).insert(path.into(),stencil);
+                let stencil = water::stencil_sources(library, bytes, main, &options, state);
+                std::sync::Arc::make_mut(&mut self.water_stencil_materials.0)
+                    .insert(path.into(), stencil);
                 let colours = water::colour_sources(library, bytes, path, main, &options, state)?;
-                std::sync::Arc::make_mut(&mut self.water_model_colours.0).insert(path.into(),colours.model);
-                Ok(std::sync::Arc::new(crate::rendering::bevy_backend::water_scene::WaterMaterialSource {
-                    state,
-                    depth,
-                    parameters: colours.parameters,
-                    world_colour: colours.world,
-                }))
+                std::sync::Arc::make_mut(&mut self.water_model_colours.0)
+                    .insert(path.into(), colours.model);
+                Ok(std::sync::Arc::new(
+                    crate::rendering::bevy_backend::water_scene::WaterMaterialSource {
+                        state,
+                        depth,
+                        parameters: colours.parameters,
+                        world_colour: colours.world,
+                    },
+                ))
             })();
-            if let Err(error) = &inputs { eprintln!("Water material unavailable {path}: {error}"); }
+            if let Err(error) = &inputs {
+                eprintln!("Water material unavailable {path}: {error}");
+            }
             std::sync::Arc::make_mut(&mut self.water_materials.0).insert(path.into(), inputs);
             MaterialHandle::Water(path.into())
         } else if let Some((depth_offset, depth_uv)) = sky_depth_parameters {
@@ -1446,7 +1615,8 @@ impl MaterialResolver<'_> {
             MaterialHandle::Decal(self.decal_materials.add(DecalMaterial {
                 base,
                 extension: DecalExtension {
-                    projection_parameters: decal_program.as_deref().map(Into::into).unwrap_or_default(),
+                    projection_parameters:
+                        decal_program.as_deref().map(Into::into).unwrap_or_default(),
                     projection: decal_program,
                     projection_opacity: None,
                     projected: false,
@@ -1506,75 +1676,77 @@ impl MaterialResolver<'_> {
                 },
             }))
         } else {
-            MaterialHandle::Probe(self.probe_materials.add(ProbeMaterial {
-                base,
-                extension: ProbeExtension {
-                    world_movie_state,
-                    fog_parameters: self.fog_material.parameters.clone(),
-                    fog_objects: self.fog_material.objects.clone(),
-                    fog_world: self.fog_material.world.clone(),
-                    fog_canvas: self.fog_material.canvas.clone(),
-                    fog_curve: self.fog_material.curve.clone(),
-                    fog_depth: self.fog_material.opaque_depth.clone(),
-                    reflections: self.reflections.clone(),
-                    reflection_brdf_lookup: self.reflection_brdf_lookup.clone(),
-                    reflection_planes: self.reflection_planes.clone(),
-                    material_exposure: self.material_exposure.clone(),
-                    sh: self.probe_sh_buffer.clone(),
-                    vertex_probes: self.vertex_probe_buffer.clone(),
-                    shadow: self.shadow_buffer.clone(),
-                    local_shadow: self.local_shadow_buffer.clone(),
-                    local_shadow_map: Some(self.shadow_map.clone()),
-                    shadow_map: Some(self.shadow_map.clone()),
-                    screen_map: None,
-                    cloud_map: None,
-                    surface: uniform,
-                    diffuse0: None,
-                    diffuse1: None,
-                    diffuse2: None,
-                    bump0: None,
-                    bump1: None,
-                    bump2: None,
-                    gloss0: None,
-                    gloss1: None,
-                    gloss2: None,
-                    metallic0: None,
-                    metallic1: None,
-                    metallic2: None,
-                    mask0: None,
-                    mask1: None,
-                    mask2: None,
-                    specular0: None,
-                    specular1: None,
-                    specular2: None,
-                    detail_bump: None,
-                    emissive_map: None,
-                    emissive_mask: None,
-                    anisotropic_sampler_image: Some(self.anisotropic_sampler_image.clone()),
-                    lightmap: None,
-                    filling_diffuse: None,
-                    filling_distortion1: None,
-                    filling_distortion2: None,
-                    filling_lookup: None,
-                    filling_normal: None,
-                    filling_fresnel: None,
-                    cloud_opacity: None,
-                    cloud_density: None,
-                    cloud_back_density: None,
-                    linear_clamp_image: Some(self.linear_clamp_image.clone()),
-                    vegetation_slots: self.vegetation.slots.clone(),
-                    vegetation_instances: self.vegetation.instances.clone(),
-                    skin_fresnel_lookup: None,
-                    diffuse_lookup: None,
-                    sss_mask: None,
-                    fuzz_mask: None,
-                    translucency_mask: None,
-                    eye_caustic: None,
-                    eye_caustic_source: (surface.program() == material_surface::Program::Eye
-                        && surface.eye.internal_caustic)
-                        .then(|| std::sync::Arc::from(surface.eye.caustic_map.as_str())),
-                },
-            }))
+            MaterialHandle::Probe(
+                self.probe_materials.add(ProbeMaterial {
+                    base,
+                    extension: ProbeExtension {
+                        world_movie_state,
+                        fog_parameters: self.fog_material.parameters.clone(),
+                        fog_objects: self.fog_material.objects.clone(),
+                        fog_world: self.fog_material.world.clone(),
+                        fog_canvas: self.fog_material.canvas.clone(),
+                        fog_curve: self.fog_material.curve.clone(),
+                        fog_depth: self.fog_material.opaque_depth.clone(),
+                        reflections: self.reflections.clone(),
+                        reflection_brdf_lookup: self.reflection_brdf_lookup.clone(),
+                        reflection_planes: self.reflection_planes.clone(),
+                        material_exposure: self.material_exposure.clone(),
+                        sh: self.probe_sh_buffer.clone(),
+                        vertex_probes: self.vertex_probe_buffer.clone(),
+                        shadow: self.shadow_buffer.clone(),
+                        local_shadow: self.local_shadow_buffer.clone(),
+                        local_shadow_map: Some(self.shadow_map.clone()),
+                        shadow_map: Some(self.shadow_map.clone()),
+                        screen_map: None,
+                        cloud_map: None,
+                        surface: uniform,
+                        diffuse0: None,
+                        diffuse1: None,
+                        diffuse2: None,
+                        bump0: None,
+                        bump1: None,
+                        bump2: None,
+                        gloss0: None,
+                        gloss1: None,
+                        gloss2: None,
+                        metallic0: None,
+                        metallic1: None,
+                        metallic2: None,
+                        mask0: None,
+                        mask1: None,
+                        mask2: None,
+                        specular0: None,
+                        specular1: None,
+                        specular2: None,
+                        detail_bump: None,
+                        emissive_map: None,
+                        emissive_mask: None,
+                        anisotropic_sampler_image: Some(self.anisotropic_sampler_image.clone()),
+                        lightmap: None,
+                        filling_diffuse: None,
+                        filling_distortion1: None,
+                        filling_distortion2: None,
+                        filling_lookup: None,
+                        filling_normal: None,
+                        filling_fresnel: None,
+                        cloud_opacity: None,
+                        cloud_density: None,
+                        cloud_back_density: None,
+                        linear_clamp_image: Some(self.linear_clamp_image.clone()),
+                        vegetation_slots: self.vegetation.slots.clone(),
+                        vegetation_instances: self.vegetation.instances.clone(),
+                        skin_fresnel_lookup: None,
+                        diffuse_lookup: None,
+                        sss_mask: None,
+                        fuzz_mask: None,
+                        translucency_mask: None,
+                        eye_caustic: None,
+                        eye_caustic_source: (surface.program() == material_surface::Program::Eye
+                            && surface.eye.internal_caustic)
+                            .then(|| std::sync::Arc::from(surface.eye.caustic_map.as_str())),
+                    },
+                }),
+            )
         };
         if alpha_mode == AlphaMode::Blend && !self.cache.pipeline_only() {
             self.blended_materials.insert(handle.clone());
@@ -1610,7 +1782,9 @@ impl MaterialResolver<'_> {
                     p.branch_amplitude[0],
                 ])
             })();
-            self.vegetation.parameters.insert(handle.clone(), parameters);
+            self.vegetation
+                .parameters
+                .insert(handle.clone(), parameters);
         }
         let shadow = resolve_shadow_source_inputs(
             self.programs.as_deref_mut(),
@@ -1621,7 +1795,10 @@ impl MaterialResolver<'_> {
         .map(|source| {
             let base_slot10_present = match self.catalog {
                 Some(catalog) => resolve_shadow_slot_presence(
-                    self.programs.as_deref_mut(), catalog, bytes, &source,
+                    self.programs.as_deref_mut(),
+                    catalog,
+                    bytes,
+                    &source,
                     surface.main_program.as_deref(),
                 ),
                 None => Err("shadow material catalog unavailable".into()),
@@ -1682,13 +1859,22 @@ impl MaterialResolver<'_> {
             // Material +0x4a[7:5] (`rendering/darkVisionLayer`) selects the
             // ARK_RENDERPASS_DARKVISION layer list; +0x140 is darkVisionProgram.
             let darkvision = (|| {
-                let library = self.programs.as_deref_mut()
+                let library = self
+                    .programs
+                    .as_deref_mut()
                     .ok_or("program library is unavailable")?
-                    .as_mut().map_err(|error| error.clone())?;
+                    .as_mut()
+                    .map_err(|error| error.clone())?;
                 let overrides = material_option_overrides(library, bytes)?;
-                let layer = library.registered_option_value(&overrides, b"rendering/darkVisionLayer")? as u8 & 7;
-                Ok((layer, material::authored_program_override(bytes, "darkVisionProgram")
-                    .filter(|program| !program.is_empty() && program != "0")))
+                let layer = library
+                    .registered_option_value(&overrides, b"rendering/darkVisionLayer")?
+                    as u8
+                    & 7;
+                Ok((
+                    layer,
+                    material::authored_program_override(bytes, "darkVisionProgram")
+                        .filter(|program| !program.is_empty() && program != "0"),
+                ))
             })();
             ShadowMaterialInputs {
                 darkvision,
@@ -1705,11 +1891,14 @@ impl MaterialResolver<'_> {
                 cull_mode,
             }
         });
-        if !self.cache.pipeline_only() { self.shadow_materials.0.insert(handle.clone(), shadow); }
+        if !self.cache.pipeline_only() {
+            self.shadow_materials.map.insert(handle.clone(), shadow);
+        }
         let cached = CachedMaterial {
             physics_material: surface.physics_material.as_deref().map(Into::into),
             physics_material_source_present,
-            physics_material_preprocessing_required: surface.physics_material_preprocessing_required,
+            physics_material_preprocessing_required: surface
+                .physics_material_preprocessing_required,
             handle,
             diffuse_image_slot,
             images,
@@ -1717,8 +1906,14 @@ impl MaterialResolver<'_> {
             stage_sort,
             compatible_geometry_routes: boat_routes[0] == boat_routes[1],
         };
-        if !self.cache.pipeline_only() { self.cache.insert(key, geometry, Some(cached.clone())); }
-        let probe_index = if self.cache.pipeline_only() { 0 } else { self.append_probe_record(game_position) };
+        if !self.cache.pipeline_only() {
+            self.cache.insert(key, geometry, Some(cached.clone()));
+        }
+        let probe_index = if self.cache.pipeline_only() {
+            0
+        } else {
+            self.append_probe_record(game_position)
+        };
         Some(ResolvedMaterial {
             handle: cached.handle,
             diffuse_image_slot: cached.diffuse_image_slot,

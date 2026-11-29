@@ -2,16 +2,20 @@
 //! 619380 marks player equipment +d4 bit3 before 8aecc0/657ae0 registration;
 //! 44dd00/62b240 spawn the ammo child normally, then set bit4 and bind it.
 //! Model leases/fences remain with PlayerArms, not with this identity table.
-use hashbrown::{HashMap};
 use crate::gameplay::{
     component_state::types::ComponentTypes,
     entity_lifetime::{EntityId, LiveEntities, Stage},
 };
 use bevy::prelude::*;
-use std::{sync::Arc};
+use hashbrown::HashMap;
+use std::sync::Arc;
 
-#[derive(Clone, Hash, PartialEq, Eq)]
-enum Role { Equipment, Attachment, Arm }
+#[derive(Clone, Copy, Hash, PartialEq, Eq)]
+enum Role {
+    Equipment,
+    Attachment,
+    Arm,
+}
 #[derive(Clone, Hash, PartialEq, Eq)]
 struct Key {
     parent: EntityId,
@@ -32,7 +36,6 @@ struct Entry {
     graph_retired: bool,
     reference_retirement: Option<Box<super::physics_scene::lifetime::Retirement>>,
     movable: Option<super::runtime_entities::actor_class::Movable>,
-    _player_part: Option<super::runtime_entities::actor_class::PlayerPart>,
 }
 struct PendingRetirement {
     id: EntityId,
@@ -80,29 +83,64 @@ pub(super) fn initialize(world: &mut World) -> Result<(), String> {
 ///770560/8ae9b0 create two actual source-declared arm actors. Their existing
 ///Player rigs, controllers, sound objects and render surfaces remain owners.
 fn admit_arms(world: &mut World) -> Result<(), String> {
-    let Some(mut state)=world.remove_resource::<super::player::PlayerState>() else {
+    let Some(mut state) = world.remove_resource::<super::player::PlayerState>() else {
         return Err("arm admission has no actual PlayerState".into());
     };
-    let result=(||{
-        let Some(player)=state.player.as_mut() else{return Ok(());};
-        let parent=player.managed_entity().ok_or("arm admission player identity absent")?;
-        let timespace=world.resource::<crate::gameplay::game_clock_runtime::ClockRuntime>().entity_time_state(parent).map_err(str::to_owned)?.0;
-        super::runtime_entities::with_scene(world,|_,scene,live,events|
-            scene.admit_player_reference(player,live,events,timespace))?;
+    let result = (|| {
+        let Some(player) = state.player.as_mut() else {
+            return Ok(());
+        };
+        let parent = player
+            .managed_entity()
+            .ok_or("arm admission player identity absent")?;
+        let timespace = world
+            .resource::<crate::gameplay::game_clock_runtime::ClockRuntime>()
+            .entity_time_state(parent)
+            .map_err(str::to_owned)?
+            .0;
+        super::runtime_entities::with_scene(world, |_, scene, live, events| {
+            scene.admit_player_reference(player, live, events, timespace)
+        })?;
         for side in 0..player.body.arms.len() {
-            let arm=&player.body.arms[side];
-            if arm.managed_entity.is_some(){continue;}
-            if arm.entity_class!="arkPlayer" {return Err(format!("arm {} requires actual constructor {}",arm.entity_declaration,arm.entity_class));}
-            let id=admit(world,&format!("player-arm:{side}"),&arm.entity_declaration,&arm.entity_declaration,
-                &arm.entity_class,parent,Role::Arm,arm.ai_tampering_declared)?;
-            player.body.arms[side].managed_entity=Some(id);
-            world.resource_mut::<crate::gameplay::game_clock_runtime::ClockRuntime>().register_entity_time(id,0)?;
-            super::runtime_entities::with_scene(world,|_,scene,live,events|
-                scene.bind_to_player(live,id,player,&player.body.arms[side].bind_tag,[0.;3],[0.,0.,0.,1.],events))?;
-            if let Some(mut renders)=world.get_resource_mut::<super::player_arms::PlayerArms>() {
-                renders.bind_arm_identity(&player.body.arms[side].model,id)?;
+            let arm = &player.body.arms[side];
+            if arm.managed_entity.is_some() {
+                continue;
+            }
+            if arm.entity_class != "arkPlayer" {
+                return Err(format!(
+                    "arm {} requires actual constructor {}",
+                    arm.entity_declaration, arm.entity_class
+                ));
+            }
+            let id = admit(
+                world,
+                &format!("player-arm:{side}"),
+                &arm.entity_declaration,
+                &arm.entity_declaration,
+                &arm.entity_class,
+                parent,
+                Role::Arm,
+                arm.ai_tampering_declared,
+            )?;
+            player.body.arms[side].managed_entity = Some(id);
+            world
+                .resource_mut::<crate::gameplay::game_clock_runtime::ClockRuntime>()
+                .register_entity_time(id, 0)?;
+            super::runtime_entities::with_scene(world, |_, scene, live, events| {
+                scene.bind_to_player(
+                    live,
+                    id,
+                    player,
+                    &player.body.arms[side].bind_tag,
+                    [0.; 3],
+                    [0., 0., 0., 1.],
+                    events,
+                )
+            })?;
+            if let Some(mut renders) = world.get_resource_mut::<super::player_arms::PlayerArms>() {
+                renders.bind_arm_identity(&player.body.arms[side].model, id)?;
                 drop(renders);
-                mark_rendered(world,id)?;
+                mark_rendered(world, id)?;
             }
         }
         Ok(())
@@ -116,7 +154,10 @@ fn admit_arms(world: &mut World) -> Result<(), String> {
 /// 619380 copies the live player's frame at registration; until the player's
 /// Scene owner has published one, equipment registration waits for it.
 pub(super) fn player_frame_published(world: &World) -> bool {
-    let Some(parent) = world.get_resource::<Identities>().and_then(|owner| owner.player) else {
+    let Some(parent) = world
+        .get_resource::<Identities>()
+        .and_then(|owner| owner.player)
+    else {
         return false;
     };
     let (Some(scene), Some(live)) = (
@@ -226,7 +267,7 @@ fn admit(
         parent,
         identity: identity.to_owned(),
         declaration: declaration.to_owned(),
-        role: role.clone(),
+        role,
     };
     if let Some((&id, _entry)) = world.get_resource::<Identities>().and_then(|owner| {
         owner
@@ -240,8 +281,11 @@ fn admit(
         //619380's allocation/inventory owner stays the Player even while
         //61aed0 attaches the equipped actor to its actual arm. Other child
         //roles retain the original fixed immediate parent.
-        let parent_matches = if role == Role::Equipment { live.owner(id)? == Some(parent) }
-            else { live.parent(id)? == Some(parent) };
+        let parent_matches = if role == Role::Equipment {
+            live.owner(id)? == Some(parent)
+        } else {
+            live.parent(id)? == Some(parent)
+        };
         if live.stage(id) != Some(Stage::Spawned) || !parent_matches {
             return Err("equipment identity is retiring or stale".into());
         }
@@ -253,13 +297,19 @@ fn admit(
     let types = world.resource::<Identities>().types.clone();
     //619380 and44dd00/62b240 copy the actual parent's current transform
     //before registration. This is the same frame, not a camera/root fallback.
-    let birth_frame = world.get_resource::<super::physics_scene::PhysicsScene>()
+    let birth_frame = world
+        .get_resource::<super::physics_scene::PhysicsScene>()
         .ok_or("equipment reference scene is absent")?
         .equipment_parent_frame(world.resource::<LiveEntities>(), parent)?;
-    let timespace = if role != Role::Equipment { 0 } else {
-        world.get_resource::<crate::gameplay::game_clock_runtime::ClockRuntime>()
-            .ok_or("equipment reference clock is absent")?.entity_time_state(parent)
-            .map_err(str::to_owned)?.0
+    let timespace = if role != Role::Equipment {
+        0
+    } else {
+        world
+            .get_resource::<crate::gameplay::game_clock_runtime::ClockRuntime>()
+            .ok_or("equipment reference clock is absent")?
+            .entity_time_state(parent)
+            .map_err(str::to_owned)?
+            .0
     };
     let classes = types.classes();
     let class_id = classes
@@ -288,10 +338,17 @@ fn admit(
     }
     //4e65a0's arkGrenade constructor precedes619380 equipment admission.
     let constructor_flags = if class == "arkGrenade" { 0x20 } else { 0 };
-    let class_flags=if role==Role::Arm {
-        super::runtime_entities::actor_class::PlayerPart::declaration_flags(declaration)
-    }else{0};
-    let runtime_flags = constructor_flags | class_flags | if role == Role::Equipment { 8 } else { 0 };
+    let class_flags = if role == Role::Arm {
+        if declaration.contains("/player/") {
+            8
+        } else {
+            4
+        }
+    } else {
+        0
+    };
+    let runtime_flags =
+        constructor_flags | class_flags | if role == Role::Equipment { 8 } else { 0 };
     let id = live.allocate_managed_auto_name(name_source, class_id, runtime_flags, tag)?;
     let publication = live
         //619380 writes the actual inventory owner's ID at equipment+ac
@@ -316,7 +373,11 @@ fn admit(
         Entry {
             key,
             linked: false,
-            runtime_flags: if role == Role::Attachment { constructor_flags | 0x10 } else { runtime_flags },
+            runtime_flags: if role == Role::Attachment {
+                constructor_flags | 0x10
+            } else {
+                runtime_flags
+            },
             frame: Some(birth_frame),
             time_scale: 1.0,
             audio: None,
@@ -325,14 +386,22 @@ fn admit(
             identity_retired: false,
             graph_retired: false,
             reference_retirement: None,
-            movable: (class == "arkGrenade").then(super::runtime_entities::actor_class::Movable::new),
-            _player_part: (role==Role::Arm).then(||super::runtime_entities::actor_class::PlayerPart::new(birth_frame.position)),
+            movable: (class == "arkGrenade")
+                .then(super::runtime_entities::actor_class::Movable::new),
         },
     );
     let admitted = super::runtime_entities::with_scene(world, |_, scene, live, events| {
         scene.admit_equipment_reference(live, events, id, birth_frame, timespace)?;
         scene.publish_external_tampering_presence(live, id, ai_tampering_declared)?;
-        scene.publish_equipment_runtime_flags(live, id, if role == Role::Attachment { constructor_flags | 0x10 } else { runtime_flags })?;
+        scene.publish_equipment_runtime_flags(
+            live,
+            id,
+            if role == Role::Attachment {
+                constructor_flags | 0x10
+            } else {
+                runtime_flags
+            },
+        )?;
         scene.bind_equipment_reference(live, events, id, parent)
     });
     if let Err(error) = admitted {
@@ -341,8 +410,12 @@ fn admit(
         }
         return Err(format!("equipment {declaration} admission failed: {error}"));
     }
-    world.resource_mut::<Identities>().entries.get_mut(&id)
-        .ok_or("equipment admission journal disappeared")?.linked = true;
+    world
+        .resource_mut::<Identities>()
+        .entries
+        .get_mut(&id)
+        .ok_or("equipment admission journal disappeared")?
+        .linked = true;
     Ok(id)
 }
 
@@ -359,21 +432,34 @@ pub(super) fn runtime_flags(world: &World, id: EntityId) -> Option<u8> {
         .map(|entry| entry.runtime_flags)
 }
 pub(super) fn mark_movable_picked_up(world: &mut World, id: EntityId) -> Result<bool, String> {
-    let Some(mut owner) = world.get_resource_mut::<Identities>() else { return Ok(false); };
-    let Some(entry) = owner.entries.get_mut(&id) else { return Ok(false); };
-    let Some(state) = entry.movable.as_mut() else { return Ok(false); };
+    let Some(mut owner) = world.get_resource_mut::<Identities>() else {
+        return Ok(false);
+    };
+    let Some(entry) = owner.entries.get_mut(&id) else {
+        return Ok(false);
+    };
+    let Some(state) = entry.movable.as_mut() else {
+        return Ok(false);
+    };
     state.picked_up(true);
     entry.runtime_flags |= 4;
     Ok(true)
 }
-pub(super) fn movable_linked_entity(world:&World,id:EntityId)->Option<Option<EntityId>> {
-    world.get_resource::<Identities>()?.entries.get(&id)?.movable.as_ref().map(|state|state.linked_entity())
+pub(super) fn movable_linked_entity(world: &World, id: EntityId) -> Option<Option<EntityId>> {
+    world
+        .get_resource::<Identities>()?
+        .entries
+        .get(&id)?
+        .movable
+        .as_ref()
+        .map(|state| state.linked_entity())
 }
 
 pub(super) fn equipment(world: &World, identity: &str) -> Option<EntityId> {
     let owner = world.get_resource::<Identities>()?;
     owner.entries.iter().find_map(|(&id, entry)| {
-        (entry.key.role == Role::Equipment && entry.linked && entry.key.identity == identity).then_some(id)
+        (entry.key.role == Role::Equipment && entry.linked && entry.key.identity == identity)
+            .then_some(id)
     })
 }
 
@@ -427,8 +513,11 @@ pub(super) fn publish_frame(
     publish_frame_using(world, id, frame, time_scale, None)
 }
 pub(super) fn publish_frame_using(
-    world: &mut World, id: EntityId, frame: crate::gameplay::reference_frame::ReferenceFrame,
-    time_scale: f32, player: Option<&crate::gameplay::player::Player>,
+    world: &mut World,
+    id: EntityId,
+    frame: crate::gameplay::reference_frame::ReferenceFrame,
+    time_scale: f32,
+    player: Option<&crate::gameplay::player::Player>,
 ) -> Result<(), String> {
     if !time_scale.is_finite() || time_scale < 0.0 {
         return Err("equipment time scale is invalid".into());
@@ -448,7 +537,8 @@ pub(super) fn publish_frame_using(
     drop(owner);
     super::runtime_entities::with_scene(world, |world, scene, live, events| {
         if let Some(player) = player {
-            let parent = player.equipment_reference_parent(id)
+            let parent = player
+                .equipment_reference_parent(id)
                 .ok_or("published equipment has no actual binding parent")?;
             //The retained tree has already resolved the source arm/body tag
             //and world pose. Keep the sole reciprocal Scene hierarchy in sync
@@ -457,10 +547,18 @@ pub(super) fn publish_frame_using(
                 scene.bind_equipment_reference(live, events, id, parent)?;
             }
         }
-        let clock = world.get_resource::<crate::gameplay::game_clock_runtime::ClockRuntime>()
+        let clock = world
+            .get_resource::<crate::gameplay::game_clock_runtime::ClockRuntime>()
             .ok_or("equipment publication clock is absent")?;
         let timespace = clock.entity_time_state(id).map_err(str::to_owned)?.0;
-        scene.publish_equipment_reference(live, id, frame, timespace, clock.clock().map_err(str::to_owned)?, player)
+        scene.publish_equipment_reference(
+            live,
+            id,
+            frame,
+            timespace,
+            clock.clock().map_err(str::to_owned)?,
+            player,
+        )
     })
 }
 
@@ -501,7 +599,11 @@ pub(super) fn detach(world: &mut World, id: EntityId) -> Result<(), String> {
 /// Called only after the existing PlayerArms submitted-work acknowledgement.
 /// Source/model leases stay with the retired render payload through that ack.
 pub(super) fn retire_acknowledged(world: &mut World, id: EntityId) -> Result<bool, String> {
-    if super::animation_effects::blocks_retirement(world, id)||super::script_spawner::blocks_retirement(world,id) { return Ok(false); }
+    if super::animation_effects::blocks_retirement(world, id)
+        || super::script_spawner::blocks_retirement(world, id)
+    {
+        return Ok(false);
+    }
     let owner = world
         .get_resource::<Identities>()
         .ok_or("equipment identity owner is absent")?;
@@ -528,17 +630,30 @@ pub(super) fn retire_acknowledged(world: &mut World, id: EntityId) -> Result<boo
     let identity_retired = entry.identity_retired;
     let audio = entry.audio;
     retire_graph(world, id)?;
-    let mut state = world.resource_mut::<Identities>().entries.get_mut(&id)
+    let mut state = world
+        .resource_mut::<Identities>()
+        .entries
+        .get_mut(&id)
         .ok_or("equipment reference retirement journal disappeared")?
-        .reference_retirement.take().unwrap_or_default();
+        .reference_retirement
+        .take()
+        .unwrap_or_default();
     let retired = super::runtime_entities::with_scene(world, |world, scene, live, events| {
         scene.retire_equipment_reference(world, live, events, id, &mut state)
     });
-    world.resource_mut::<Identities>().entries.get_mut(&id)
-        .ok_or("equipment reference retirement journal disappeared")?.reference_retirement = Some(state);
-    if !retired? { return Ok(false); }
+    world
+        .resource_mut::<Identities>()
+        .entries
+        .get_mut(&id)
+        .ok_or("equipment reference retirement journal disappeared")?
+        .reference_retirement = Some(state);
+    if !retired? {
+        return Ok(false);
+    }
     //80e050 must still be able to resolve the actual actor headers and roots.
-    if !identity_retired && world.contains_resource::<crate::gameplay::game_clock_runtime::ClockRuntime>() {
+    if !identity_retired
+        && world.contains_resource::<crate::gameplay::game_clock_runtime::ClockRuntime>()
+    {
         super::time_sync::retire_entity_time(world, id)?;
     }
     if !identity_retired && world.resource_mut::<LiveEntities>().retire(id).is_none() {
@@ -647,13 +762,19 @@ pub(super) fn poll_retirements(world: &mut World) -> Result<bool, String> {
             // actually holds for this full generation. No missing Audio
             // declaration allocates a component, emitter, voice or position.
             let emitter = match declared {
-                Some(emitter)=>Some(emitter),
-                None=>super::audio::registered_equipment_object(world,id)?,
+                Some(emitter) => Some(emitter),
+                None => super::audio::registered_equipment_object(world, id)?,
             };
-            let Some(emitter)=emitter else {continue;};
+            let Some(emitter) = emitter else {
+                continue;
+            };
             if declared.is_none() {
-                world.resource_mut::<Identities>().entries.get_mut(&id)
-                    .ok_or("equipment audio retirement owner disappeared")?.audio=Some(emitter);
+                world
+                    .resource_mut::<Identities>()
+                    .entries
+                    .get_mut(&id)
+                    .ok_or("equipment audio retirement owner disappeared")?
+                    .audio = Some(emitter);
             }
             have_audio = true;
             let acknowledged = super::audio::retire_component_object(world, emitter)?;
@@ -691,7 +812,9 @@ pub(super) fn poll_retirements(world: &mut World) -> Result<bool, String> {
         let Some(id) = next else {
             return Ok(owner.pending.is_empty());
         };
-        if !retire_acknowledged(world, id)? { return Ok(false); }
+        if !retire_acknowledged(world, id)? {
+            return Ok(false);
+        }
         let mut owner = world.resource_mut::<Identities>();
         let index = owner
             .pending
@@ -707,15 +830,29 @@ pub(super) fn poll_retirements(world: &mut World) -> Result<bool, String> {
 pub(super) fn shutdown(world: &mut World) -> Result<bool, String> {
     //The same per-model GPU receipt owns first-person arms as equipment;
     //withdraw after producers stop, before their real identities are freed.
-    let arms=world.get_resource::<Identities>().map(|owner|owner.entries.iter()
-        .filter_map(|(&id,entry)|(entry.key.role==Role::Arm&&entry.linked).then_some(id)).collect::<Vec<_>>()).unwrap_or_default();
+    let arms = world
+        .get_resource::<Identities>()
+        .map(|owner| {
+            owner
+                .entries
+                .iter()
+                .filter_map(|(&id, entry)| {
+                    (entry.key.role == Role::Arm && entry.linked).then_some(id)
+                })
+                .collect::<Vec<_>>()
+        })
+        .unwrap_or_default();
     for id in arms {
-        let mut commands=super::setup_commands::SetupCommands::prepared(world);
-        let receipt=world.get_resource_mut::<super::player_arms::PlayerArms>()
-            .and_then(|mut models|models.remove_arm_model(id,&mut commands));
+        let mut commands = super::setup_commands::SetupCommands::prepared(world);
+        let receipt = world
+            .get_resource_mut::<super::player_arms::PlayerArms>()
+            .and_then(|mut models| models.remove_arm_model(id, &mut commands));
         commands.publish(world);
-        if let Some(receipt)=receipt {await_render_retirement(world,id,receipt)?;}
-        else {await_unrendered_retirement(world,id)?;}
+        if let Some(receipt) = receipt {
+            await_render_retirement(world, id, receipt)?;
+        } else {
+            await_unrendered_retirement(world, id)?;
+        }
     }
     if !poll_retirements(world)? {
         return Ok(false);

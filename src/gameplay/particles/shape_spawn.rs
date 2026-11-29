@@ -24,7 +24,11 @@ fn draw(seed: &mut u32) -> u32 {
 }
 
 fn pick(count: u32, seed: &mut u32) -> u32 {
-    if count == 0 { 0 } else { draw(seed) % count }
+    if count == 0 {
+        0
+    } else {
+        draw(seed) % count
+    }
 }
 
 /// 14067a050: a random face, a point on the segment between points on two
@@ -32,13 +36,26 @@ fn pick(count: u32, seed: &mut u32) -> u32 {
 pub fn face_point(shape: &ConvexPolytope, seed: &mut u32) -> Result<([f32; 4], [f32; 4]), String> {
     let unit = f32::from_bits(0x3800_0100);
     let face_index = pick(shape.faces.len() as u32, seed) as usize;
-    let normal = *shape.planes.get(face_index).ok_or("polytope face without a plane")?;
-    let face = shape.faces.get(face_index).ok_or("polytope without faces")?;
+    let normal = *shape
+        .planes
+        .get(face_index)
+        .ok_or("polytope face without a plane")?;
+    let face = shape
+        .faces
+        .get(face_index)
+        .ok_or("polytope without faces")?;
     let count = u32::from(face.num_indices);
     let first = usize::from(face.first_index);
     let corner = |k: u32| -> Result<[f32; 4], String> {
-        let index = *shape.indices.get(first + k as usize).ok_or("polytope face index out of range")?;
-        shape.vertices.get(usize::from(index)).copied().ok_or_else(|| "polytope vertex out of range".into())
+        let index = *shape
+            .indices
+            .get(first + k as usize)
+            .ok_or("polytope face index out of range")?;
+        shape
+            .vertices
+            .get(usize::from(index))
+            .copied()
+            .ok_or_else(|| "polytope vertex out of range".into())
     };
     let a = pick(count, seed);
     let (a0, a1) = (corner(a)?, corner((a + 1) % count)?);
@@ -60,10 +77,26 @@ pub fn face_point(shape: &ConvexPolytope, seed: &mut u32) -> Result<([f32; 4], [
 /// axes.
 pub fn sample(owner: &OwnerShapes, seed: &mut u32) -> Result<([f32; 3], [f32; 3]), String> {
     let index = pick(owner.bodies.len() as u32, seed) as usize;
-    let (shape, x) = owner.bodies.get(index).ok_or("owner physics shape list is empty")?;
+    let (shape, x) = owner
+        .bodies
+        .get(index)
+        .ok_or("owner physics shape list is empty")?;
     let (p, n) = face_point(shape, seed)?;
-    let point = std::array::from_fn(|i| add(add(add(multiply(p[1], x[1][i]), multiply(p[0], x[0][i])), multiply(p[2], x[2][i])), x[3][i]));
-    let normal = std::array::from_fn(|i| add(add(multiply(n[1], x[1][i]), multiply(n[0], x[0][i])), multiply(n[2], x[2][i])));
+    let point = std::array::from_fn(|i| {
+        add(
+            add(
+                add(multiply(p[1], x[1][i]), multiply(p[0], x[0][i])),
+                multiply(p[2], x[2][i]),
+            ),
+            x[3][i],
+        )
+    });
+    let normal = std::array::from_fn(|i| {
+        add(
+            add(multiply(n[1], x[1][i]), multiply(n[0], x[0][i])),
+            multiply(n[2], x[2][i]),
+        )
+    });
     Ok((point, normal))
 }
 
@@ -89,11 +122,21 @@ pub fn compare_face_point_fixture(text: &str) -> (usize, Vec<String>) {
     use crate::assets::physworld::polytope::PolytopeFace;
     let mut failures = Vec::new();
     let mut cases = 0;
-    for line in text.lines().filter(|line| !line.starts_with('#') && !line.is_empty()) {
-        let w: Vec<u32> = line.split_whitespace().map(|word| u32::from_str_radix(word, 16).unwrap()).collect();
+    for line in text
+        .lines()
+        .filter(|line| !line.starts_with('#') && !line.is_empty())
+    {
+        let w: Vec<u32> = line
+            .split_whitespace()
+            .map(|word| u32::from_str_radix(word, 16).unwrap())
+            .collect();
         let (vertices, faces, indices) = (w[0] as usize, w[1] as usize, w[2] as usize);
         let mut at = 3;
-        let mut take = |n: usize| { let s = w[at..at + n].to_vec(); at += n; s };
+        let mut take = |n: usize| {
+            let s = w[at..at + n].to_vec();
+            at += n;
+            s
+        };
         let v = take(vertices * 4);
         let pl = take(faces * 4);
         let fc = take(faces);
@@ -101,9 +144,22 @@ pub fn compare_face_point_fixture(text: &str) -> (usize, Vec<String>) {
         let seed_in = take(1)[0];
         let expected = take(9);
         let shape = ConvexPolytope {
-            vertices: v.chunks(4).map(|c| std::array::from_fn(|i| f32::from_bits(c[i]))).collect(),
-            planes: pl.chunks(4).map(|c| std::array::from_fn(|i| f32::from_bits(c[i]))).collect(),
-            faces: fc.iter().map(|&f| PolytopeFace { first_index: (f & 0xffff) as u16, num_indices: (f >> 16) as u8, min_half_angle: 0 }).collect(),
+            vertices: v
+                .chunks(4)
+                .map(|c| std::array::from_fn(|i| f32::from_bits(c[i])))
+                .collect(),
+            planes: pl
+                .chunks(4)
+                .map(|c| std::array::from_fn(|i| f32::from_bits(c[i])))
+                .collect(),
+            faces: fc
+                .iter()
+                .map(|&f| PolytopeFace {
+                    first_index: (f & 0xffff) as u16,
+                    num_indices: (f >> 16) as u8,
+                    min_half_angle: 0,
+                })
+                .collect(),
             indices: ix.iter().map(|&i| i as u8).collect(),
             radius: 0.,
             connectivity: None,
@@ -113,7 +169,12 @@ pub fn compare_face_point_fixture(text: &str) -> (usize, Vec<String>) {
         cases += 1;
         match face_point(&shape, &mut seed) {
             Ok((p, n)) => {
-                let got: Vec<u32> = p.iter().chain(&n).map(|x| x.to_bits()).chain([seed]).collect();
+                let got: Vec<u32> = p
+                    .iter()
+                    .chain(&n)
+                    .map(|x| x.to_bits())
+                    .chain([seed])
+                    .collect();
                 if got != expected {
                     failures.push(format!("case {cases}: got {got:08x?} want {expected:08x?}"));
                 }
@@ -123,4 +184,3 @@ pub fn compare_face_point_fixture(text: &str) -> (usize, Vec<String>) {
     }
     (cases, failures)
 }
-

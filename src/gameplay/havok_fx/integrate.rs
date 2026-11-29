@@ -110,7 +110,12 @@ impl Integrate {
             multiply(inverse_dt, f32::from_bits(0x4049_0fdb))
         };
         let planar = plane.iter().any(|&lane| lane != 0.);
-        let dot3 = |a: [f32; 4], b: [f32; 4]| add(add(multiply(a[1], b[1]), multiply(a[0], b[0])), multiply(a[2], b[2]));
+        let dot3 = |a: [f32; 4], b: [f32; 4]| {
+            add(
+                add(multiply(a[1], b[1]), multiply(a[0], b[0])),
+                multiply(a[2], b[2]),
+            )
+        };
         // Gravity x dt, projected onto the plane (w 0).
         let mut gravity_dt: [f32; 4] = std::array::from_fn(|i| multiply(self.gravity[i], dt));
         let along = dot3(gravity_dt, plane);
@@ -144,7 +149,8 @@ impl Integrate {
             let mut v = state[1];
             if planar {
                 let along = dot3(plane, v);
-                let projected: [f32; 4] = std::array::from_fn(|i| subtract(v[i], multiply(along, plane[i])));
+                let projected: [f32; 4] =
+                    std::array::from_fn(|i| subtract(v[i], multiply(along, plane[i])));
                 v = [projected[0], projected[1], projected[2], v[3]];
                 state[1] = v;
             }
@@ -156,7 +162,12 @@ impl Integrate {
                     w = plane.map(|lane| multiply(along, lane));
                 }
                 // 140ff9980: q + (dt/2 w) q, renormalized.
-                let h = [multiply(half_dt_rotation, w[0]), multiply(half_dt_rotation, w[1]), multiply(half_dt_rotation, w[2]), 0.];
+                let h = [
+                    multiply(half_dt_rotation, w[0]),
+                    multiply(half_dt_rotation, w[1]),
+                    multiply(half_dt_rotation, w[2]),
+                    0.,
+                ];
                 let cross = [
                     subtract(multiply(q[2], h[1]), multiply(h[2], q[1])),
                     subtract(multiply(q[0], h[2]), multiply(h[0], q[2])),
@@ -174,7 +185,10 @@ impl Integrate {
                 let inverse = inverse_length(length_squared);
                 q = turned.map(|lane| multiply(inverse, lane));
                 w = w.map(|lane| multiply(angular_damping, lane));
-                let length_squared = add(add(multiply(w[1], w[1]), multiply(w[0], w[0])), multiply(w[2], w[2]));
+                let length_squared = add(
+                    add(multiply(w[1], w[1]), multiply(w[0], w[0])),
+                    multiply(w[2], w[2]),
+                );
                 let inverse = inverse_length(length_squared);
                 if angular_clamp < multiply(inverse, length_squared) {
                     let factor = multiply(inverse, angular_clamp);
@@ -205,7 +219,10 @@ impl Integrate {
             let scale = v[3];
             v = multiply_add(v, [linear_damping; 4], gravity_dt);
             if clamp {
-                let length_squared = add(add(multiply(v[1], v[1]), multiply(v[0], v[0])), multiply(v[2], v[2]));
+                let length_squared = add(
+                    add(multiply(v[1], v[1]), multiply(v[0], v[0])),
+                    multiply(v[2], v[2]),
+                );
                 let inverse = inverse_length(length_squared);
                 if self.linear_clamping < multiply(inverse, length_squared) {
                     let factor = multiply(self.linear_clamping, inverse);
@@ -214,7 +231,12 @@ impl Integrate {
             }
             if planar {
                 // pshufd 0x4e/0xb1 horizontal sum of n.xyz x p.xyz and n.w.
-                let terms = [multiply(plane[0], p[0]), multiply(plane[1], p[1]), multiply(plane[2], p[2]), plane[3]];
+                let terms = [
+                    multiply(plane[0], p[0]),
+                    multiply(plane[1], p[1]),
+                    multiply(plane[2], p[2]),
+                    plane[3],
+                ];
                 let distance = add(add(terms[1], terms[3]), add(terms[0], terms[2]));
                 p = [
                     subtract(p[0], multiply(distance, plane[0])),

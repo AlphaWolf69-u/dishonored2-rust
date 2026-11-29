@@ -76,14 +76,31 @@ pub trait PlayerWorld {
     /// which also expose legacy navigation owners override this boundary so
     /// synthetic owner indices can never collide with a real generation.
     fn cast_shape_filtered(
-        &self, filter: QueryFilter, shape: &[Vec3], rotation: Mat3, from: Vec3,
-        displacement: Vec3, tolerance: f32, cast: &mut Vec<WorldHit>,
+        &self,
+        filter: QueryFilter,
+        shape: &[Vec3],
+        rotation: Mat3,
+        from: Vec3,
+        displacement: Vec3,
+        tolerance: f32,
+        cast: &mut Vec<WorldHit>,
         mut start: Option<&mut Vec<WorldHit>>,
-        accepts_body: &mut dyn FnMut(u32,bool)->bool,
+        accepts_body: &mut dyn FnMut(u32, bool) -> bool,
     ) {
-        self.cast_shape(filter,shape,rotation,from,displacement,tolerance,cast,start.as_deref_mut());
-        cast.retain(|hit|accepts_body(hit.body,false));
-        if let Some(start)=start {start.retain(|hit|accepts_body(hit.body,true));}
+        self.cast_shape(
+            filter,
+            shape,
+            rotation,
+            from,
+            displacement,
+            tolerance,
+            cast,
+            start.as_deref_mut(),
+        );
+        cast.retain(|hit| accepts_body(hit.body, false));
+        if let Some(start) = start {
+            start.retain(|hit| accepts_body(hit.body, true));
+        }
     }
     fn cast_ray(
         &self,
@@ -235,9 +252,16 @@ struct ManifoldPoint {
 
 impl ManifoldPoint {
     fn hit(&self) -> WorldHit {
-        WorldHit { body_flags: self.body_flags, user_data: self.user_data,
-            material_id: self.material_id, position: self.position, normal: self.normal,
-            value: self.distance, body: self.body, key: self.key }
+        WorldHit {
+            body_flags: self.body_flags,
+            user_data: self.user_data,
+            material_id: self.material_id,
+            position: self.position,
+            normal: self.normal,
+            value: self.distance,
+            body: self.body,
+            key: self.key,
+        }
     }
     fn start(hit: &WorldHit) -> Self {
         Self {
@@ -340,8 +364,13 @@ impl CharacterProxy {
     fn metric(&self, world: &dyn PlayerWorld, a: &ManifoldPoint, b: &ManifoldPoint) -> f32 {
         let sensitivity = self.settings.contact_angle_sensitivity;
         let velocity = |point: &ManifoldPoint| {
-            if point.body_flags & 1 != 0 { Vec3::ZERO }
-            else { world.surface_velocity(&point.hit(), false).unwrap_or(Vec3::ZERO) }
+            if point.body_flags & 1 != 0 {
+                Vec3::ZERO
+            } else {
+                world
+                    .surface_velocity(&point.hit(), false)
+                    .unwrap_or(Vec3::ZERO)
+            }
         };
         // c8ae90 compares current point velocities as well as normals and
         // separation: DAT_141abf158=10, DAT_141ab3b0c=0.1.
@@ -372,7 +401,13 @@ impl CharacterProxy {
     }
 
     /// FUN_140c8a250.
-    fn update_manifold(&mut self, world: &dyn PlayerWorld, start: &[WorldHit], cast: &[WorldHit], displacement: Vec3) {
+    fn update_manifold(
+        &mut self,
+        world: &dyn PlayerWorld,
+        start: &[WorldHit],
+        cast: &[WorldHit],
+        displacement: Vec3,
+    ) {
         if start.is_empty() {
             self.manifold.clear();
         } else {
@@ -401,7 +436,10 @@ impl CharacterProxy {
         }
         if let Some(hit) = cast.first() {
             let point = ManifoldPoint::cast(hit, displacement);
-            if self.find_surface(world, &point, &self.manifold, 0.1).is_none() {
+            if self
+                .find_surface(world, &point, &self.manifold, 0.1)
+                .is_none()
+            {
                 self.manifold.push(point);
             }
         }
@@ -418,7 +456,11 @@ impl CharacterProxy {
     }
 
     /// FUN_140c8a9e0 → FUN_140c8aae0 + FUN_140c8ad10.
-    fn surface_constraints(&self, world: Option<&dyn PlayerWorld>, elapsed: f32) -> Vec<SurfaceConstraint> {
+    fn surface_constraints(
+        &self,
+        world: Option<&dyn PlayerWorld>,
+        elapsed: f32,
+    ) -> Vec<SurfaceConstraint> {
         let settings = &self.settings;
         let mut constraints =
             Vec::with_capacity(self.manifold.len() + 10 + settings.user_planes.max(0) as usize);
@@ -438,7 +480,9 @@ impl CharacterProxy {
                 // navigation hit is explicitly static, never a body-ID lookup.
                 if point.body_flags & 1 != 0 {
                     constraint.priority = 2;
-                } else if let Some(velocity) = world.and_then(|world| world.surface_velocity(&point.hit(), true)) {
+                } else if let Some(velocity) =
+                    world.and_then(|world| world.surface_velocity(&point.hit(), true))
+                {
                     constraint.velocity = velocity;
                     constraint.distance -= point.normal.dot(velocity) * elapsed;
                     constraint.priority = i32::from(point.body_flags & 4 != 0);
@@ -504,7 +548,8 @@ impl CharacterProxy {
             cast.clear();
             start.clear();
             let ignored = &self.ignored_bodies;
-            let mut accepts_body = |body,contact| !ignored.contains(&body) && pairs.accepts(body,contact);
+            let mut accepts_body =
+                |body, contact| !ignored.contains(&body) && pairs.accepts(body, contact);
             world.cast_shape_filtered(
                 QueryFilter::World(self.settings.collision_filter),
                 &self.shape,
@@ -545,7 +590,8 @@ impl CharacterProxy {
             {
                 cast.clear();
                 let ignored = &self.ignored_bodies;
-                let mut accepts_body = |body,contact| !ignored.contains(&body) && pairs.accepts(body,contact);
+                let mut accepts_body =
+                    |body, contact| !ignored.contains(&body) && pairs.accepts(body, contact);
                 world.cast_shape_filtered(
                     QueryFilter::World(self.settings.collision_filter),
                     &self.shape,
@@ -560,7 +606,10 @@ impl CharacterProxy {
                 cast.sort_by(|a, b| a.value.total_cmp(&b.value));
                 for hit in &cast {
                     let point = ManifoldPoint::cast(hit, displacement);
-                    if self.find_surface(world, &point, &self.manifold, 0.1).is_some() {
+                    if self
+                        .find_surface(world, &point, &self.manifold, 0.1)
+                        .is_some()
+                    {
                         continue;
                     }
                     self.manifold.push(point);
@@ -597,7 +646,11 @@ impl CharacterProxy {
         self.check_support_with_world(direction, Some(world))
     }
 
-    fn check_support_with_world(&self, direction: Vec3, world: Option<&dyn PlayerWorld>) -> SurfaceInfo {
+    fn check_support_with_world(
+        &self,
+        direction: Vec3,
+        world: Option<&dyn PlayerWorld>,
+    ) -> SurfaceInfo {
         // The caller's surface info starts as {SUPPORTED, (0,0,1)}; only the
         // solver path clears its normal.
         let unsupported = SurfaceInfo {
@@ -657,4 +710,3 @@ impl CharacterProxy {
         }
     }
 }
-

@@ -331,7 +331,11 @@ impl ParticleEmitter {
     /// seed after its field setup; the system reset (1401fd7b0) then samples
     /// the delay (1401e6860) and the cycle with its seed (1401e6800). Unlike
     /// 1f3c30/1f3bf0 it resets no fields.
-    pub fn havok(definition: Arc<EmitterDefinition>, seed: u32, pose: ReferenceFrame) -> Result<Self, String> {
+    pub fn havok(
+        definition: Arc<EmitterDefinition>,
+        seed: u32,
+        pose: ReferenceFrame,
+    ) -> Result<Self, String> {
         let [simulation_step, emission_step] = definition.steps()?;
         let mut seed = seed;
         let delay = StartDelay::new(definition.delay, &mut seed);
@@ -364,8 +368,15 @@ impl ParticleEmitter {
     ) -> Result<(), String> {
         while delta > 0. && self.cycle.can_emit(self.definition.cycles) {
             if room > 0 {
-                let rate = self.definition.rate.sample(lod, self.cycle.fraction, self.cycle_seed, multiplier)?;
-                if f32::from_bits(0x3dcc_cccd) <= rate && subtract(self.unemitted_time, divide(1., rate)) >= 0. {
+                let rate = self.definition.rate.sample(
+                    lod,
+                    self.cycle.fraction,
+                    self.cycle_seed,
+                    multiplier,
+                )?;
+                if f32::from_bits(0x3dcc_cccd) <= rate
+                    && subtract(self.unemitted_time, divide(1., rate)) >= 0.
+                {
                     self.unemitted_time = 0.;
                     let context = EmissionContext {
                         pose: self.pose.sample(),
@@ -379,7 +390,11 @@ impl ParticleEmitter {
                     room -= 1;
                 }
             }
-            let step = if self.emission_step <= delta { self.emission_step } else { delta };
+            let step = if self.emission_step <= delta {
+                self.emission_step
+            } else {
+                delta
+            };
             self.unemitted_time = add(step, self.unemitted_time);
             self.advance_clock(step, bindings)?;
             self.pose.advance(step);
@@ -401,7 +416,14 @@ impl ParticleEmitter {
     ) -> Result<(), String> {
         if self.cycle.can_emit(self.definition.cycles) {
             if room > 0 && self.cycle.restarted {
-                let count = add(multiply(self.definition.rate.range.sample(lod, &mut self.seed), multiplier), 0.5).floor();
+                let count = add(
+                    multiply(
+                        self.definition.rate.range.sample(lod, &mut self.seed),
+                        multiplier,
+                    ),
+                    0.5,
+                )
+                .floor();
                 let count = crate::float::truncate_i32(count).min(room);
                 if count > 0 {
                     let pose = self.pose.sample();

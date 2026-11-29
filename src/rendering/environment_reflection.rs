@@ -27,11 +27,10 @@ pub fn probe_words(probe: &bprobe::Probe) -> [u32; 16] {
             p[i / 2] = if i % 2 == 0 { -1. } else { 1. };
             p
         };
-        words[i * 2..i * 2 + 2].copy_from_slice(&pack_plane(p[..3].try_into().unwrap(), p[3]));
+        words[i * 2..i * 2 + 2].copy_from_slice(&pack_plane([p[0], p[1], p[2]], p[3]));
     }
     if probe.reflection_parallax {
         words[12..15].copy_from_slice(&probe.position.map(f32::to_bits));
     }
     words
 }
-

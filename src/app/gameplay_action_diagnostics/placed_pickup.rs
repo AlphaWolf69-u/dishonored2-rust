@@ -58,15 +58,21 @@ fn selection(world: &World) -> Option<EntityId> {
 
 fn within_pickup_distance(world: &World, point: Vec3) -> Result<bool, String> {
     let p = player(world)?;
-    let state = p.machine.state(StateId::LOOT_OBJECT)
+    let state = p
+        .machine
+        .state(StateId::LOOT_OBJECT)
         .ok_or("pickup observation has no LootObject declaration")?;
     let crate::gameplay::player::states::Kind::LootObject(decl) = &state.decl.kind else {
         return Err("pickup observation found a different declared state".into());
     };
-    let bounds = world.resource::<app::player_arms::PlayerArms>().body_model_bounds(p)?;
+    let bounds = world
+        .resource::<app::player_arms::PlayerArms>()
+        .body_model_bounds(p)?;
     let center = (Vec3::from(bounds[0]) + Vec3::from(bounds[1])) * 0.5;
-    Ok(center.distance_squared(point - Vec3::Z * decl.object_pickup_z_offset)
-        < decl.distance * decl.distance)
+    Ok(
+        center.distance_squared(point - Vec3::Z * decl.object_pickup_z_offset)
+            < decl.distance * decl.distance,
+    )
 }
 
 impl Observation {
@@ -183,18 +189,33 @@ impl Observation {
                         live, eye, forward, sensor, &mut query, &mut casts,
                     )?;
                     let mut blocked_witness = None;
-                    for hit in casts.hits[..3].iter().flatten().filter(|hit| hit.entity == Some(id)) {
+                    for hit in casts.hits[..3]
+                        .iter()
+                        .flatten()
+                        .filter(|hit| hit.entity == Some(id))
+                    {
                         let witness = Vec3::from_array(app::view_to_game(hit.position));
-                        if !scene.interaction_occluded(live, id, eye, witness, sensor.shape_radii[0], &mut query)? {
+                        if !scene.interaction_occluded(
+                            live,
+                            id,
+                            eye,
+                            witness,
+                            sensor.shape_radii[0],
+                            &mut query,
+                        )? {
                             return Err(format!(
                                 "saved laboratory bottle has an exposed surface from actual eye {eye:?} at {witness:?}"
                             ));
                         }
                         blocked_witness = Some(witness);
                     }
-                    let Some(witness) = blocked_witness else { return Ok(false) };
+                    let Some(witness) = blocked_witness else {
+                        return Ok(false);
+                    };
                     if selected == Some(id) {
-                        return Err(format!("occluded laboratory bottle still selected from {eye:?} at {witness:?}"));
+                        return Err(format!(
+                            "occluded laboratory bottle still selected from {eye:?} at {witness:?}"
+                        ));
                     }
                     if selected.is_some() {
                         return Ok(false);

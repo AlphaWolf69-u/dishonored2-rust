@@ -1,5 +1,5 @@
 //! `flash.geom.Transform`, `Matrix3D` and `PerspectiveProjection`.
-use super::avm2::builtins::{argument as arg, define, native_class, number_property as num, set_number_property as set_num, Spec};
+use super::avm2::builtins::{argument as arg, define, native_class, number_property as num, Spec};
 use super::avm2::object::{Kind, NativeClass, Obj, Vector};
 use super::avm2::value::Value;
 use super::avm2::{Result, Vm};
@@ -9,7 +9,9 @@ use super::Native;
 
 /// Transform objects hold their display object.
 fn target(vm: &mut Vm, this: &Value) -> Result<Obj> {
-    let t = this.as_object().and_then(|o| o.host::<Native>().and_then(|n| n.target.clone()));
+    let t = this
+        .as_object()
+        .and_then(|o| o.host::<Native>().and_then(|n| n.target.clone()));
     t.ok_or_else(|| vm.type_error(1009, "Transform has no display object."))
 }
 
@@ -42,12 +44,18 @@ pub fn assign_transform(vm: &mut Vm, o: &Obj, t: &Value) -> Result<()> {
 fn number_vector(vm: &mut Vm, values: &[f64]) -> Result<Value> {
     let number = vm.b().number.clone();
     let class = vm.vector_class(Some(number))?;
-    Ok(Value::Object(vm.new_object(super::avm2::object::ObjectData {
-        class: Some(class.clone()),
-        traits: Some(class.instance.clone()),
-        kind: Kind::Vector(Vector { element: class.applied.clone().flatten(), fixed: false, items: values.iter().map(|v| Value::from(*v)).collect() }),
-        ..super::avm2::object::ObjectData::plain(Some(class.prototype()))
-    })))
+    Ok(Value::Object(vm.new_object(
+        super::avm2::object::ObjectData {
+            class: Some(class.clone()),
+            traits: Some(class.instance.clone()),
+            kind: Kind::Vector(Vector {
+                element: class.applied.clone().flatten(),
+                fixed: false,
+                items: values.iter().map(|v| Value::from(*v)).collect(),
+            }),
+            ..super::avm2::object::ObjectData::plain(Some(class.prototype()))
+        },
+    )))
 }
 
 fn set_raw(_: &mut Vm, this: &Value, m: [f64; 16]) -> Result<()> {
@@ -57,7 +65,9 @@ fn set_raw(_: &mut Vm, this: &Value, m: [f64; 16]) -> Result<()> {
     Ok(())
 }
 
-const IDENTITY: [f64; 16] = [1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0];
+const IDENTITY: [f64; 16] = [
+    1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0,
+];
 
 /// Column-major product `a * b` (applies `b` first).
 fn multiply(a: &[f64; 16], b: &[f64; 16]) -> [f64; 16] {
@@ -72,7 +82,11 @@ fn multiply(a: &[f64; 16], b: &[f64; 16]) -> [f64; 16] {
 
 fn rotation(degrees: f64, axis: [f64; 3]) -> [f64; 16] {
     let len = (axis[0] * axis[0] + axis[1] * axis[1] + axis[2] * axis[2]).sqrt();
-    let (x, y, z) = if len > 0.0 { (axis[0] / len, axis[1] / len, axis[2] / len) } else { (0.0, 0.0, 1.0) };
+    let (x, y, z) = if len > 0.0 {
+        (axis[0] / len, axis[1] / len, axis[2] / len)
+    } else {
+        (0.0, 0.0, 1.0)
+    };
     let (s, c) = degrees.to_radians().sin_cos();
     let t = 1.0 - c;
     [
@@ -101,22 +115,70 @@ fn vec3(vm: &mut Vm, v: &Value) -> Result<[f64; 3]> {
 
 fn invert(m: &[f64; 16]) -> Option<[f64; 16]> {
     let mut inv = [0.0; 16];
-    inv[0] = m[5] * m[10] * m[15] - m[5] * m[11] * m[14] - m[9] * m[6] * m[15] + m[9] * m[7] * m[14] + m[13] * m[6] * m[11] - m[13] * m[7] * m[10];
-    inv[4] = -m[4] * m[10] * m[15] + m[4] * m[11] * m[14] + m[8] * m[6] * m[15] - m[8] * m[7] * m[14] - m[12] * m[6] * m[11] + m[12] * m[7] * m[10];
-    inv[8] = m[4] * m[9] * m[15] - m[4] * m[11] * m[13] - m[8] * m[5] * m[15] + m[8] * m[7] * m[13] + m[12] * m[5] * m[11] - m[12] * m[7] * m[9];
-    inv[12] = -m[4] * m[9] * m[14] + m[4] * m[10] * m[13] + m[8] * m[5] * m[14] - m[8] * m[6] * m[13] - m[12] * m[5] * m[10] + m[12] * m[6] * m[9];
-    inv[1] = -m[1] * m[10] * m[15] + m[1] * m[11] * m[14] + m[9] * m[2] * m[15] - m[9] * m[3] * m[14] - m[13] * m[2] * m[11] + m[13] * m[3] * m[10];
-    inv[5] = m[0] * m[10] * m[15] - m[0] * m[11] * m[14] - m[8] * m[2] * m[15] + m[8] * m[3] * m[14] + m[12] * m[2] * m[11] - m[12] * m[3] * m[10];
-    inv[9] = -m[0] * m[9] * m[15] + m[0] * m[11] * m[13] + m[8] * m[1] * m[15] - m[8] * m[3] * m[13] - m[12] * m[1] * m[11] + m[12] * m[3] * m[9];
-    inv[13] = m[0] * m[9] * m[14] - m[0] * m[10] * m[13] - m[8] * m[1] * m[14] + m[8] * m[2] * m[13] + m[12] * m[1] * m[10] - m[12] * m[2] * m[9];
-    inv[2] = m[1] * m[6] * m[15] - m[1] * m[7] * m[14] - m[5] * m[2] * m[15] + m[5] * m[3] * m[14] + m[13] * m[2] * m[7] - m[13] * m[3] * m[6];
-    inv[6] = -m[0] * m[6] * m[15] + m[0] * m[7] * m[14] + m[4] * m[2] * m[15] - m[4] * m[3] * m[14] - m[12] * m[2] * m[7] + m[12] * m[3] * m[6];
-    inv[10] = m[0] * m[5] * m[15] - m[0] * m[7] * m[13] - m[4] * m[1] * m[15] + m[4] * m[3] * m[13] + m[12] * m[1] * m[7] - m[12] * m[3] * m[5];
-    inv[14] = -m[0] * m[5] * m[14] + m[0] * m[6] * m[13] + m[4] * m[1] * m[14] - m[4] * m[2] * m[13] - m[12] * m[1] * m[6] + m[12] * m[2] * m[5];
-    inv[3] = -m[1] * m[6] * m[11] + m[1] * m[7] * m[10] + m[5] * m[2] * m[11] - m[5] * m[3] * m[10] - m[9] * m[2] * m[7] + m[9] * m[3] * m[6];
-    inv[7] = m[0] * m[6] * m[11] - m[0] * m[7] * m[10] - m[4] * m[2] * m[11] + m[4] * m[3] * m[10] + m[8] * m[2] * m[7] - m[8] * m[3] * m[6];
-    inv[11] = -m[0] * m[5] * m[11] + m[0] * m[7] * m[9] + m[4] * m[1] * m[11] - m[4] * m[3] * m[9] - m[8] * m[1] * m[7] + m[8] * m[3] * m[5];
-    inv[15] = m[0] * m[5] * m[10] - m[0] * m[6] * m[9] - m[4] * m[1] * m[10] + m[4] * m[2] * m[9] + m[8] * m[1] * m[6] - m[8] * m[2] * m[5];
+    inv[0] = m[5] * m[10] * m[15] - m[5] * m[11] * m[14] - m[9] * m[6] * m[15]
+        + m[9] * m[7] * m[14]
+        + m[13] * m[6] * m[11]
+        - m[13] * m[7] * m[10];
+    inv[4] = -m[4] * m[10] * m[15] + m[4] * m[11] * m[14] + m[8] * m[6] * m[15]
+        - m[8] * m[7] * m[14]
+        - m[12] * m[6] * m[11]
+        + m[12] * m[7] * m[10];
+    inv[8] = m[4] * m[9] * m[15] - m[4] * m[11] * m[13] - m[8] * m[5] * m[15]
+        + m[8] * m[7] * m[13]
+        + m[12] * m[5] * m[11]
+        - m[12] * m[7] * m[9];
+    inv[12] = -m[4] * m[9] * m[14] + m[4] * m[10] * m[13] + m[8] * m[5] * m[14]
+        - m[8] * m[6] * m[13]
+        - m[12] * m[5] * m[10]
+        + m[12] * m[6] * m[9];
+    inv[1] = -m[1] * m[10] * m[15] + m[1] * m[11] * m[14] + m[9] * m[2] * m[15]
+        - m[9] * m[3] * m[14]
+        - m[13] * m[2] * m[11]
+        + m[13] * m[3] * m[10];
+    inv[5] = m[0] * m[10] * m[15] - m[0] * m[11] * m[14] - m[8] * m[2] * m[15]
+        + m[8] * m[3] * m[14]
+        + m[12] * m[2] * m[11]
+        - m[12] * m[3] * m[10];
+    inv[9] = -m[0] * m[9] * m[15] + m[0] * m[11] * m[13] + m[8] * m[1] * m[15]
+        - m[8] * m[3] * m[13]
+        - m[12] * m[1] * m[11]
+        + m[12] * m[3] * m[9];
+    inv[13] = m[0] * m[9] * m[14] - m[0] * m[10] * m[13] - m[8] * m[1] * m[14]
+        + m[8] * m[2] * m[13]
+        + m[12] * m[1] * m[10]
+        - m[12] * m[2] * m[9];
+    inv[2] = m[1] * m[6] * m[15] - m[1] * m[7] * m[14] - m[5] * m[2] * m[15]
+        + m[5] * m[3] * m[14]
+        + m[13] * m[2] * m[7]
+        - m[13] * m[3] * m[6];
+    inv[6] = -m[0] * m[6] * m[15] + m[0] * m[7] * m[14] + m[4] * m[2] * m[15]
+        - m[4] * m[3] * m[14]
+        - m[12] * m[2] * m[7]
+        + m[12] * m[3] * m[6];
+    inv[10] = m[0] * m[5] * m[15] - m[0] * m[7] * m[13] - m[4] * m[1] * m[15]
+        + m[4] * m[3] * m[13]
+        + m[12] * m[1] * m[7]
+        - m[12] * m[3] * m[5];
+    inv[14] = -m[0] * m[5] * m[14] + m[0] * m[6] * m[13] + m[4] * m[1] * m[14]
+        - m[4] * m[2] * m[13]
+        - m[12] * m[1] * m[6]
+        + m[12] * m[2] * m[5];
+    inv[3] = -m[1] * m[6] * m[11] + m[1] * m[7] * m[10] + m[5] * m[2] * m[11]
+        - m[5] * m[3] * m[10]
+        - m[9] * m[2] * m[7]
+        + m[9] * m[3] * m[6];
+    inv[7] = m[0] * m[6] * m[11] - m[0] * m[7] * m[10] - m[4] * m[2] * m[11]
+        + m[4] * m[3] * m[10]
+        + m[8] * m[2] * m[7]
+        - m[8] * m[3] * m[6];
+    inv[11] = -m[0] * m[5] * m[11] + m[0] * m[7] * m[9] + m[4] * m[1] * m[11]
+        - m[4] * m[3] * m[9]
+        - m[8] * m[1] * m[7]
+        + m[8] * m[3] * m[5];
+    inv[15] = m[0] * m[5] * m[10] - m[0] * m[6] * m[9] - m[4] * m[1] * m[10]
+        + m[4] * m[2] * m[9]
+        + m[8] * m[1] * m[6]
+        - m[8] * m[2] * m[5];
     let det = m[0] * inv[0] + m[1] * inv[4] + m[2] * inv[8] + m[3] * inv[12];
     if det == 0.0 {
         return None;
@@ -126,10 +188,16 @@ fn invert(m: &[f64; 16]) -> Option<[f64; 16]> {
 
 /// The 4x4 matrix of a `Matrix3D` value.
 pub fn matrix3d(_: &Vm, m: &Value) -> [f64; 16] {
-    m.as_object().and_then(|o| o.host::<Native>().and_then(|n| n.matrix3d)).unwrap_or(IDENTITY)
+    m.as_object()
+        .and_then(|o| o.host::<Native>().and_then(|n| n.matrix3d))
+        .unwrap_or(IDENTITY)
 }
 
-fn with_raw(vm: &mut Vm, this: &Value, f: impl FnOnce(&mut Vm, [f64; 16]) -> Result<[f64; 16]>) -> Result<Value> {
+fn with_raw(
+    vm: &mut Vm,
+    this: &Value,
+    f: impl FnOnce(&mut Vm, [f64; 16]) -> Result<[f64; 16]>,
+) -> Result<Value> {
     let m = matrix3d(vm, this);
     let r = f(vm, m)?;
     set_raw(vm, this, r)?;
@@ -222,7 +290,9 @@ pub fn install(vm: &mut Vm) {
         ("matrix3D", |vm, this, a| {
             let o = target(vm, this)?;
             let v = arg(a, 0);
-            let Some(m) = v.as_object().cloned() else { return Err(vm.iggy_error(0x78)) };
+            let Some(m) = v.as_object().cloned() else {
+                return Err(vm.iggy_error(0x78));
+            };
             let owner = m.host::<Native>().and_then(|n| n.target.clone());
             if owner.as_ref().is_some_and(|w| *w != o) {
                 return Err(vm.iggy_error(0x72));
@@ -245,7 +315,9 @@ pub fn install(vm: &mut Vm) {
         ("perspectiveProjection", |vm, this, a| {
             let o = target(vm, this)?;
             let v = arg(a, 0);
-            let is_projection = v.as_object().is_some_and(|p| p.host::<Native>().is_some_and(|n| n.projection.is_some()));
+            let is_projection = v
+                .as_object()
+                .is_some_and(|p| p.host::<Native>().is_some_and(|n| n.projection.is_some()));
             if !is_projection {
                 return Err(vm.iggy_error(0x78));
             }
@@ -281,7 +353,10 @@ pub fn install(vm: &mut Vm) {
         ("position", |vm, this, _| {
             let m = matrix3d(vm, this);
             let class = native_class(vm, "flash.geom", "Vector3D");
-            vm.construct_class(&class, &[m[12].into(), m[13].into(), m[14].into(), 0.into()])
+            vm.construct_class(
+                &class,
+                &[m[12].into(), m[13].into(), m[14].into(), 0.into()],
+            )
         }),
     ];
     s.setters = vec![
@@ -308,7 +383,9 @@ pub fn install(vm: &mut Vm) {
         }),
     ];
     s.methods = vec![
-        ("identity", |vm, this, _| with_raw(vm, this, |_, _| Ok(IDENTITY))),
+        ("identity", |vm, this, _| {
+            with_raw(vm, this, |_, _| Ok(IDENTITY))
+        }),
         ("clone", |vm, this, _| {
             let m = matrix3d(vm, this);
             let v = number_vector(vm, &m)?;
@@ -324,7 +401,11 @@ pub fn install(vm: &mut Vm) {
             with_raw(vm, this, |_, m| Ok(multiply(&m, &rhs)))
         }),
         ("appendTranslation", |vm, this, a| {
-            let (x, y, z) = (vm.to_number(&arg(a, 0))?, vm.to_number(&arg(a, 1))?, vm.to_number(&arg(a, 2))?);
+            let (x, y, z) = (
+                vm.to_number(&arg(a, 0))?,
+                vm.to_number(&arg(a, 1))?,
+                vm.to_number(&arg(a, 2))?,
+            );
             with_raw(vm, this, |_, m| {
                 let mut t = IDENTITY;
                 t[12] = x;
@@ -334,7 +415,11 @@ pub fn install(vm: &mut Vm) {
             })
         }),
         ("prependTranslation", |vm, this, a| {
-            let (x, y, z) = (vm.to_number(&arg(a, 0))?, vm.to_number(&arg(a, 1))?, vm.to_number(&arg(a, 2))?);
+            let (x, y, z) = (
+                vm.to_number(&arg(a, 0))?,
+                vm.to_number(&arg(a, 1))?,
+                vm.to_number(&arg(a, 2))?,
+            );
             with_raw(vm, this, |_, m| {
                 let mut t = IDENTITY;
                 t[12] = x;
@@ -344,7 +429,11 @@ pub fn install(vm: &mut Vm) {
             })
         }),
         ("appendScale", |vm, this, a| {
-            let (x, y, z) = (vm.to_number(&arg(a, 0))?, vm.to_number(&arg(a, 1))?, vm.to_number(&arg(a, 2))?);
+            let (x, y, z) = (
+                vm.to_number(&arg(a, 0))?,
+                vm.to_number(&arg(a, 1))?,
+                vm.to_number(&arg(a, 2))?,
+            );
             with_raw(vm, this, |_, m| {
                 let mut t = IDENTITY;
                 t[0] = x;
@@ -376,13 +465,20 @@ pub fn install(vm: &mut Vm) {
     let mut s = Spec::new("flash.geom", "PerspectiveProjection", Some(object));
     s.native = NativeClass {
         // The constructor ignores its arguments: fov 55, centre (250, 250).
-        allocate: Some(|_, _| Ok(Kind::Host(Box::new(Native { projection: Some([55.0, 250.0, 250.0]), ..Native::default() })))),
+        allocate: Some(|_, _| {
+            Ok(Kind::Host(Box::new(Native {
+                projection: Some([55.0, 250.0, 250.0]),
+                ..Native::default()
+            })))
+        }),
         call: None,
         init: None,
     };
     s.getters = vec![
         // `0x141017e80`: the raw f32.
-        ("fieldOfView", |vm, this, _| Ok((projection_values(vm, this)[0] as f64).into())),
+        ("fieldOfView", |vm, this, _| {
+            Ok((projection_values(vm, this)[0] as f64).into())
+        }),
         // `0x141017ee0`: ((f32)W·0.5) / tan((f64)(fov·0.5)·3.141592/180).
         ("focalLength", |vm, this, _| {
             let fov = projection_values(vm, this)[0];
@@ -421,7 +517,6 @@ pub fn install(vm: &mut Vm) {
         }),
     ];
     define(vm, s);
-    let _ = set_num;
 }
 
 /// `P+0x10`: the stage width as the integer the natives read.
@@ -444,7 +539,10 @@ fn object_projection(vm: &Vm, o: &Obj) -> Option<[f32; 3]> {
         let state = super::player::state(vm);
         let p = state.borrow();
         let (w, h) = (p.stage_size.0 as i32, p.stage_size.1 as i32);
-        let [x, y] = p.stage_projection.1.unwrap_or([w as f32 * 0.5, h as f32 * 0.5]);
+        let [x, y] = p
+            .stage_projection
+            .1
+            .unwrap_or([w as f32 * 0.5, h as f32 * 0.5]);
         return Some([p.stage_projection.0, x, y]);
     }
     display_ref(o).and_then(|d| d.projection)
@@ -460,12 +558,16 @@ fn set_object_projection(vm: &Vm, o: &Obj, v: [f32; 3]) {
 
 /// A PerspectiveProjection's values: the linked object's, else its own.
 fn projection_values(vm: &Vm, this: &Value) -> [f32; 3] {
-    let Some(p) = this.as_object() else { return [55.0, 250.0, 250.0] };
+    let Some(p) = this.as_object() else {
+        return [55.0, 250.0, 250.0];
+    };
     let (link, own) = match p.host::<Native>() {
         Some(n) => (n.target.clone(), n.projection),
         None => (None, None),
     };
-    link.and_then(|o| object_projection(vm, &o)).or(own).unwrap_or([55.0, 250.0, 250.0])
+    link.and_then(|o| object_projection(vm, &o))
+        .or(own)
+        .unwrap_or([55.0, 250.0, 250.0])
 }
 
 fn update_projection(vm: &Vm, this: &Value, f: impl FnOnce(&mut [f32; 3])) {

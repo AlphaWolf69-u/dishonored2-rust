@@ -68,7 +68,7 @@ impl<C: Clone> DecalPool<DecalDescription<C>, CommittedDecal<C>> {
     {
         let decals = (0..self.limit() as u32)
             .filter_map(|index| {
-                let slot = self.slot(index).unwrap();
+                let slot = self.slot(index)?;
                 slot.owner().is_some().then(|| {
                     slot.renderer
                         .as_ref()

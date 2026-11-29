@@ -13,7 +13,7 @@ pub struct CuePool {
     pub children: Vec<EntityId>,
     pub used: usize,
     ///bevy_backend: resume synchronous Init after a fallible host callback.
-    pub configured:usize,
+    pub configured: usize,
 }
 pub struct Cues {
     pub owner: ComponentOwner,
@@ -22,8 +22,8 @@ pub struct Cues {
     pub initialized: bool,
     pub started: bool,
     ///bevy_backend: acknowledgement cursor within synchronous458b30.
-    pub retire_cursor:[usize;2],
-    pub retire_phase:u8,
+    pub retire_cursor: [usize; 2],
+    pub retire_phase: u8,
 }
 impl Cues {
     pub fn new(definition: Arc<Definition>) -> Result<Self, String> {
@@ -36,12 +36,12 @@ impl Cues {
             pools: std::array::from_fn(|_| CuePool {
                 children: Vec::new(),
                 used: 0,
-                configured:0,
+                configured: 0,
             }),
             initialized: false,
             started: false,
-            retire_cursor:[0;2],
-            retire_phase:0,
+            retire_cursor: [0; 2],
+            retire_phase: 0,
         })
     }
     pub fn validate_children(&self) -> Result<(), String> {
@@ -64,9 +64,9 @@ pub struct CrewDispatch {
     pub definition: Arc<Definition>,
     pub children: Vec<EntityId>,
     ///bevy_backend: the child actor exists before configuration can fail.
-    pub configured:usize,
+    pub configured: usize,
     ///bevy_backend: retain source5780e0's reflected-removal progress.
-    pub retire_cursor:usize,
+    pub retire_cursor: usize,
     pub requester: Option<EntityId>,
     pub request_next: i64,
     pub request_active: bool,
@@ -82,8 +82,8 @@ impl CrewDispatch {
             owner: ComponentOwner::default(),
             definition,
             children: Vec::new(),
-            configured:0,
-            retire_cursor:0,
+            configured: 0,
+            retire_cursor: 0,
             requester: None,
             request_next: -1,
             request_active: false,
@@ -112,7 +112,7 @@ pub struct Dsm {
     pub navigation_listener: bool,
     pub initialized: bool,
     pub started: bool,
-    pub(super) spot_influence:Option<super::dsm_influence::State>,
+    pub(super) spot_influence: Option<super::dsm_influence::State>,
 }
 impl Dsm {
     pub fn new(definition: Arc<Definition>) -> Result<Self, String> {
@@ -137,7 +137,7 @@ impl Dsm {
             navigation_listener: false,
             initialized: false,
             started: false,
-            spot_influence:None,
+            spot_influence: None,
         })
     }
 }
@@ -220,23 +220,27 @@ impl Flee {
     }
 }
 ///417740's32-byte row: cue managed identity, NPC managed-ID list and word+18.
-pub struct CuePerception {pub cue:EntityId,pub perceivers:Vec<EntityId>,pub midnight_handle:u32}
+pub struct CuePerception {
+    pub cue: EntityId,
+    pub perceivers: Vec<EntityId>,
+    pub midnight_handle: u32,
+}
 ///415800's actual40-byte SearchSpot row (managed component plus usage data).
 pub struct SearchSpot {
-    pub component:crate::gameplay::pickable_component::CheckedComponent,
-    pub last_used:f64,
-    pub state:u32,
-    pub tag:u32,
+    pub component: crate::gameplay::pickable_component::CheckedComponent,
+    pub last_used: f64,
+    pub state: u32,
+    pub tag: u32,
 }
 pub struct Coordination {
     pub owner: ComponentOwner,
     pub definition: Arc<Definition>,
     pub barks: Vec<BarkRecord>,
     pub bark_written: bool,
-    pub cue_perception:Vec<CuePerception>,
-    pub cue_perception_dirty:bool,
-    pub search_spots:Vec<SearchSpot>,
-    pub search_spots_written:bool,
+    pub cue_perception: Vec<CuePerception>,
+    pub cue_perception_dirty: bool,
+    pub search_spots: Vec<SearchSpot>,
+    pub search_spots_written: bool,
     pub initialized: bool,
     pub started: bool,
 }
@@ -250,10 +254,10 @@ impl Coordination {
             definition,
             barks: Vec::new(),
             bark_written: false,
-            cue_perception:Vec::new(),
-            cue_perception_dirty:false,
-            search_spots:Vec::new(),
-            search_spots_written:false,
+            cue_perception: Vec::new(),
+            cue_perception_dirty: false,
+            search_spots: Vec::new(),
+            search_spots_written: false,
             initialized: false,
             started: false,
         })
@@ -270,24 +274,43 @@ impl Coordination {
         self.bark_written = !self.barks.is_empty();
     }
     ///417210 clears the uncommitted list;4e4960 appends the actual row.
-    pub fn add_search_spot(&mut self,component:crate::gameplay::pickable_component::CheckedComponent) {
-        if !self.search_spots_written {self.search_spots.clear();}
-        self.search_spots.push(SearchSpot{component,last_used:-1.,state:0,tag:0x3fff0010});
-        self.search_spots_written=!self.search_spots.is_empty();
+    pub fn add_search_spot(
+        &mut self,
+        component: crate::gameplay::pickable_component::CheckedComponent,
+    ) {
+        if !self.search_spots_written {
+            self.search_spots.clear();
+        }
+        self.search_spots.push(SearchSpot {
+            component,
+            last_used: -1.,
+            state: 0,
+            tag: 0x3fff0010,
+        });
+        self.search_spots_written = !self.search_spots.is_empty();
     }
     ///4e5d70/4e5e70 remove the first matching managed component, in order.
-    pub fn remove_search_spot(&mut self,component:crate::gameplay::pickable_component::CheckedComponent) {
-        if !self.search_spots_written {self.search_spots.clear();}
-        if let Some(index)=self.search_spots.iter().position(|row|row.component==component) {
+    pub fn remove_search_spot(
+        &mut self,
+        component: crate::gameplay::pickable_component::CheckedComponent,
+    ) {
+        if !self.search_spots_written {
+            self.search_spots.clear();
+        }
+        if let Some(index) = self
+            .search_spots
+            .iter()
+            .position(|row| row.component == component)
+        {
             self.search_spots.remove(index);
-            self.search_spots_written=!self.search_spots.is_empty();
+            self.search_spots_written = !self.search_spots.is_empty();
         }
     }
     pub fn reset(&mut self) {
-        self.search_spots=Vec::new();
-        self.search_spots_written=false;
-        self.cue_perception=Vec::new();
-        self.cue_perception_dirty=false;
+        self.search_spots = Vec::new();
+        self.search_spots_written = false;
+        self.cue_perception = Vec::new();
+        self.cue_perception_dirty = false;
         self.barks.clear();
         self.bark_written = false;
     }
@@ -299,7 +322,7 @@ pub struct ObservableRef {
 }
 pub struct VisionBudget {
     ///607570's three actual words at+0/+4/+8. Evaluation owns their use.
-    pub counters: [u32;3],
+    pub counters: [u32; 3],
     pub enabled: bool,
 }
 pub struct Vision {
@@ -320,7 +343,7 @@ impl Vision {
             definition,
             rosters: std::array::from_fn(|_| Vec::new()),
             budgets: std::array::from_fn(|_| VisionBudget {
-                counters: [0,30,0],
+                counters: [0, 30, 0],
                 enabled: true,
             }),
             initialized: false,

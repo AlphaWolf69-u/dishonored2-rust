@@ -4,7 +4,8 @@ use std::sync::Mutex;
 /// Called only after the session closes producers. Decoder leases own their
 /// payloads independently (141122400 / 1410f1910).
 pub(crate) fn retire_cache<T: Default>(
-    cache: &Mutex<T>, name: &str,
+    cache: &Mutex<T>,
+    name: &str,
     usage: impl Fn(&T) -> (usize, usize),
 ) -> usize {
     let mut cache = cache.lock().unwrap_or_else(|error| error.into_inner());
@@ -15,7 +16,9 @@ pub(crate) fn retire_cache<T: Default>(
     // Payload destructors must run outside the process-wide cache lock.
     drop(retired);
     if crate::env_is!("DH2_DEBUG_LOAD_TIMING", "1") {
-        eprintln!("MEMORY sound cache retirement: name={name} entries={count} capacity={before}->{after}");
+        eprintln!(
+            "MEMORY sound cache retirement: name={name} entries={count} capacity={before}->{after}"
+        );
     }
     count
 }

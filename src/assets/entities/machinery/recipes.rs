@@ -1,11 +1,11 @@
 //! Archive-backed physical recipes for constrained ambient assemblies.
-use hashbrown::{HashMap, HashSet};
 use super::{constraints, ConstraintSettings};
 use crate::{
     archive::Catalog,
     entities::{self, Document, PlacedModel},
     physworld::{self, mass::PrincipalMassProperties},
 };
+use hashbrown::{HashMap, HashSet};
 pub struct BodyRecipe {
     pub entity_id: String,
     pub placement: usize,
@@ -80,23 +80,24 @@ fn physics_systems(
     placements: &[PlacedModel],
     unsupported: &mut Vec<String>,
 ) -> Vec<SystemRecipe> {
-    let edit = |declaration: &str, key: &str| {
-        document
-            .definitions
-            .iter()
-            .find(|d| d.kind == "component" && d.id == declaration)
-            .and_then(|d| d.fields.iter().find(|(k, _)| k == "edit"))
-            .and_then(|(_, v)| match v {
-                entities::Value::Scope(fields) => fields
-                    .iter()
-                    .find(|(k, _)| k == key)
-                    .and_then(|(_, v)| match v {
-                        entities::Value::Atom(a) => Some(a.trim_matches('"').to_owned()),
-                        _ => None,
-                    }),
-                _ => None,
-            })
-    };
+    let edit =
+        |declaration: &str, key: &str| {
+            document
+                .definitions
+                .iter()
+                .find(|d| d.kind == "component" && d.id == declaration)
+                .and_then(|d| d.fields.iter().find(|(k, _)| k == "edit"))
+                .and_then(|(_, v)| match v {
+                    entities::Value::Scope(fields) => fields
+                        .iter()
+                        .find(|(k, _)| k == key)
+                        .and_then(|(_, v)| match v {
+                            entities::Value::Atom(a) => Some(a.trim_matches('"').to_owned()),
+                            _ => None,
+                        }),
+                    _ => None,
+                })
+        };
     let read = |path: &str| {
         catalog
             .read(path)
@@ -109,7 +110,8 @@ fn physics_systems(
         if binding.class != "cpntPhysicsSystem" {
             continue;
         }
-        if edit(&binding.declaration_id, "m_PhysicsBehavior").as_deref() != Some("BEHAVIOR_DYNAMIC") {
+        if edit(&binding.declaration_id, "m_PhysicsBehavior").as_deref() != Some("BEHAVIOR_DYNAMIC")
+        {
             continue;
         }
         let layer = edit(&binding.declaration_id, "m_layer");
@@ -117,9 +119,13 @@ fn physics_systems(
         // 14076abc0 gives every system body the component layer's filter
         // info (14081a5d0); machinery bodies have no contacts, so only a
         // layer that collides with nothing (HIDDEN) is simulated faithfully.
-        let index = layer.as_deref().and_then(crate::gameplay::collision_filter::layer_index);
+        let index = layer
+            .as_deref()
+            .and_then(crate::gameplay::collision_filter::layer_index);
         if index.is_none_or(crate::gameplay::collision_filter::layer_collides) {
-            unsupported.push(format!("{id}: physics system on layer {layer:?} needs contacts"));
+            unsupported.push(format!(
+                "{id}: physics system on layer {layer:?} needs contacts"
+            ));
             continue;
         }
         let load = || -> Result<Option<SystemRecipe>, String> {
@@ -130,11 +136,16 @@ fn physics_systems(
             else {
                 return Ok(None);
             };
-            let Some(binding) = crate::bmd6::resolve_skeleton_binding(&p.resource_path, read)? else {
+            let Some(binding) = crate::bmd6::resolve_skeleton_binding(&p.resource_path, read)?
+            else {
                 return Err(format!("{id}: MD6 has no skeleton"));
             };
-            let skeleton = binding.name.ok_or_else(|| format!("{id}: MD6 has no skeleton"))?;
-            let ragdoll = binding.ragdoll.ok_or_else(|| format!("{id}: MD6 init has no ragdoll"))?;
+            let skeleton = binding
+                .name
+                .ok_or_else(|| format!("{id}: MD6 has no skeleton"))?;
+            let ragdoll = binding
+                .ragdoll
+                .ok_or_else(|| format!("{id}: MD6 init has no ragdoll"))?;
             let stem = ragdoll
                 .strip_suffix(".hkt")
                 .ok_or_else(|| format!("{id}: unsupported ragdoll {ragdoll}"))?;
@@ -180,7 +191,13 @@ pub fn load(
     placements: &[PlacedModel],
 ) -> Result<MachineryRecipes, String> {
     let mut sources = physworld::source::ShapeSources::new(catalog);
-    load_with_sources(catalog, document, placements, &mut Default::default(), &mut sources)
+    load_with_sources(
+        catalog,
+        document,
+        placements,
+        &mut Default::default(),
+        &mut sources,
+    )
 }
 
 pub(crate) fn load_with_sources(
@@ -244,11 +261,15 @@ pub(crate) fn load_with_sources(
     // Keep this cache within preparation; mutable overlays retain the old reads.
     let share_shapes = !catalog.has_overlays();
     let mut mass_sources = physworld::mass::MassSources::new(catalog);
-    let mut wind_cache = HashMap::<String, (Vec<crate::gameplay::aerodynamics::AeroFace>, Vec<BodyHull>)>::new();
+    let mut wind_cache =
+        HashMap::<String, (Vec<crate::gameplay::aerodynamics::AeroFace>, Vec<BodyHull>)>::new();
     // Assemblies a force drives: motors, or a dynamic body that the wind
     // manager pushes (809d80 registers positive m_windSpeedFactor).
     let windy = |id: &str| {
-        dynamic(id) && bodies.get(id).is_some_and(|b| b.wind_speed_factor.unwrap_or(0.) > 0.)
+        dynamic(id)
+            && bodies
+                .get(id)
+                .is_some_and(|b| b.wind_speed_factor.unwrap_or(0.) > 0.)
     };
     // Physics systems simulate from spawn (live Dust cables settle under
     // gravity before their LOD freezes them), so their joints seed too.
@@ -359,21 +380,33 @@ pub(crate) fn load_with_sources(
                         )
                         .ok_or_else(|| format!("{id}: invalid shape scale"))?;
                         let path = format!("generated/{key}.massProps");
-                        let mut mass = mass_sources.acquire(catalog, path).map_err(|error| match error {
-                            physworld::mass::MassSourceError::Missing(path) => format!("{id}: missing {path}"),
-                            physworld::mass::MassSourceError::Failed(error) => error,
-                        })?;
-                        let target = if let Some(m) = body.descriptor_mass_override {
-                            m
-                        } else {
-                            let name = body.material.as_deref().ok_or_else(|| {
-                                format!("{id}: unresolved model physics material")
-                            })?;
-                            mass.volume * entities::physics_material::resources::acquire_with(
-                                catalog, name, |path| texts.read(catalog, path,
-                                    crate::assets::declaration_texts::PhysicsUse::Machinery),
-                            )?.positive_density()?
-                        };
+                        let mut mass =
+                            mass_sources
+                                .acquire(catalog, path)
+                                .map_err(|error| match error {
+                                    physworld::mass::MassSourceError::Missing(path) => {
+                                        format!("{id}: missing {path}")
+                                    }
+                                    physworld::mass::MassSourceError::Failed(error) => error,
+                                })?;
+                        let target =
+                            if let Some(m) = body.descriptor_mass_override {
+                                m
+                            } else {
+                                let name = body.material.as_deref().ok_or_else(|| {
+                                    format!("{id}: unresolved model physics material")
+                                })?;
+                                mass.volume
+                                    * entities::physics_material::resources::acquire_with(
+                                        catalog,
+                                        name,
+                                        |path| {
+                                            texts.read(catalog, path,
+                                    crate::assets::declaration_texts::PhysicsUse::Machinery)
+                                        },
+                                    )?
+                                    .positive_density()?
+                            };
                         mass.set_mass(target);
                         // The cooked shape the hknp body is created with.
                         let mut path = physworld::physics_shape_asset_path(&key);
@@ -388,11 +421,21 @@ pub(crate) fn load_with_sources(
                             .map_err(|error| error.message())
                             .and_then(|source| source.ok_or_else(|| format!("missing {path}")))
                             .and_then(|source| source.physics.query_shapes(&source.bytes, 1))
-                            .map(|shapes| if factor == 1. { shapes } else { shapes.scaled(factor) })
+                            .map(|shapes| {
+                                if factor == 1. {
+                                    shapes
+                                } else {
+                                    shapes.scaled(factor)
+                                }
+                            })
                             .map_err(|error| format!("{path}: {error}"));
                         let material = body.material.as_deref().map(|name| {
                             entities::physics_material::physics_material(name, |path| {
-                                texts.read(catalog, path, crate::assets::declaration_texts::PhysicsUse::Machinery)
+                                texts.read(
+                                    catalog,
+                                    path,
+                                    crate::assets::declaration_texts::PhysicsUse::Machinery,
+                                )
                             })
                         });
                         match (shapes, material.transpose(), body.collision_filter()) {
@@ -403,8 +446,12 @@ pub(crate) fn load_with_sources(
                                     filter,
                                 }));
                             }
-                            (Err(error), ..) | (_, Err(error), _) => eprintln!("{id}: no particle collision: {error}"),
-                            (.., None) => eprintln!("{id}: no particle collision: unknown collision filter"),
+                            (Err(error), ..) | (_, Err(error), _) => {
+                                eprintln!("{id}: no particle collision: {error}")
+                            }
+                            (.., None) => {
+                                eprintln!("{id}: no particle collision: unknown collision filter")
+                            }
                         }
                         // 140808ea0: a locked axis (decl +0xc4 bits 3..5)
                         // replaces the major-axis space with identity and
@@ -422,11 +469,18 @@ pub(crate) fn load_with_sources(
                             body.wind_speed_factor.filter(|factor| *factor > 0.)
                         {
                             let path = physworld::physics_shape_asset_path(&key);
-                            let cached = share_shapes.then(|| wind_cache.get(&path).cloned()).flatten();
+                            let cached = share_shapes
+                                .then(|| wind_cache.get(&path).cloned())
+                                .flatten();
                             let (faces, hulls) = if let Some(cached) = cached {
                                 cached
                             } else {
-                                let geometry = shape_sources.geometry(catalog, &path, physworld::source::ShapeUse::Machinery)?
+                                let geometry = shape_sources
+                                    .geometry(
+                                        catalog,
+                                        &path,
+                                        physworld::source::ShapeUse::Machinery,
+                                    )?
                                     .ok_or_else(|| format!("{id}: missing {path}"))?;
                                 if !geometry.unknown_shapes.is_empty()
                                     || !geometry.compressed_decode_failures.is_empty()
@@ -446,7 +500,9 @@ pub(crate) fn load_with_sources(
                                         vertices: hull.vertices.clone(),
                                     })
                                     .collect();
-                                if share_shapes { wind_cache.insert(path, (faces.clone(), hulls.clone())); }
+                                if share_shapes {
+                                    wind_cache.insert(path, (faces.clone(), hulls.clone()));
+                                }
                                 (faces, hulls)
                             };
                             wind = Some(BodyWind {
@@ -491,7 +547,8 @@ pub(crate) fn load_with_sources(
                     let dynamic = bodies
                         .get(child)
                         .is_some_and(|b| b.physics_behavior.as_deref() == Some("BEHAVIOR_DYNAMIC"));
-                    if !dynamic || is_system(child) || recipes.iter().any(|r| r.entity_id == child) {
+                    if !dynamic || is_system(child) || recipes.iter().any(|r| r.entity_id == child)
+                    {
                         continue;
                     }
                     let mut recipe = make(child)?;

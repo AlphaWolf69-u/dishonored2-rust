@@ -84,14 +84,18 @@ impl UiTextures {
     pub fn touch(&mut self, key: &TextureKey) -> bool {
         if let Some(entry) = self.entries.get_mut(key) {
             entry.used = self.frame;
-            if self.trace && matches!(key, TextureKey::Bitmap(_)) { self.bitmap_reuses += 1; }
+            if self.trace && matches!(key, TextureKey::Bitmap(_)) {
+                self.bitmap_reuses += 1;
+            }
             true
         } else {
             false
         }
     }
     pub fn insert(&mut self, key: TextureKey, image: Image) {
-        if self.trace && matches!(key, TextureKey::Bitmap(_)) { self.bitmap_uploads += 1; }
+        if self.trace && matches!(key, TextureKey::Bitmap(_)) {
+            self.bitmap_uploads += 1;
+        }
         let bytes = payload_bytes(&image.0);
         self.bytes += bytes;
         let ordinal = self.next_ordinal;
@@ -117,24 +121,45 @@ impl UiTextures {
     }
     /// A GPU bitmap is shared by every live movie that references the same
     /// immutable image. Weak maps do not retain the movie or its assets.
-    pub fn track_bitmap(&mut self, key: &TextureKey, images: &Arc<MovieBitmaps>, image: &Arc<crate::flash::bitmap_resources::Image>) {
+    pub fn track_bitmap(
+        &mut self,
+        key: &TextureKey,
+        images: &Arc<MovieBitmaps>,
+        image: &Arc<crate::flash::bitmap_resources::Image>,
+    ) {
         let identity = Arc::downgrade(image);
         // Keep a weak allocation reference as well as the movie-map leases:
         // this prevents an address from being recycled before pruning and
         // lets us reject an unexpected identity mismatch safely.
-        let mismatch = self.entries.get(key).and_then(|entry| entry.bitmap_image.as_ref())
+        let mismatch = self
+            .entries
+            .get(key)
+            .and_then(|entry| entry.bitmap_image.as_ref())
             .is_some_and(|existing| !existing.ptr_eq(&identity));
-        if mismatch { self.remove(key); return; }
-        let Some(entry) = self.entries.get_mut(key) else { return };
+        if mismatch {
+            self.remove(key);
+            return;
+        }
+        let Some(entry) = self.entries.get_mut(key) else {
+            return;
+        };
         entry.bitmap_image = Some(identity);
-        entry.bitmap_owners.retain(|owner| owner.strong_count() != 0);
+        entry
+            .bitmap_owners
+            .retain(|owner| owner.strong_count() != 0);
         let owner = Arc::downgrade(images);
-        if !entry.bitmap_owners.iter().any(|existing| existing.ptr_eq(&owner)) {
+        if !entry
+            .bitmap_owners
+            .iter()
+            .any(|existing| existing.ptr_eq(&owner))
+        {
             entry.bitmap_owners.push(owner);
         }
     }
     pub fn track_glyph(&mut self, key: &TextureKey, page: &Arc<crate::flash::glyph_cache::Page>) {
-        if let Some(entry) = self.entries.get_mut(key) { entry.glyph_owner = Some(Arc::downgrade(page)); }
+        if let Some(entry) = self.entries.get_mut(key) {
+            entry.glyph_owner = Some(Arc::downgrade(page));
+        }
     }
     /// Prune entries once all movie and submitted-frame owners are gone.
     pub fn retire_unowned(&mut self, incoming_pages: &[Arc<crate::flash::glyph_cache::Page>]) {
@@ -144,28 +169,49 @@ impl UiTextures {
         self.entries.retain(|key, entry| {
             let keep = match key {
                 TextureKey::Bitmap(_) => {
-                    entry.bitmap_owners.retain(|owner| owner.strong_count() != 0);
+                    entry
+                        .bitmap_owners
+                        .retain(|owner| owner.strong_count() != 0);
                     !entry.bitmap_owners.is_empty()
                 }
-                TextureKey::Glyphs(id, _) => incoming_pages.iter().any(|page| page.id == *id)
-                    || entry.glyph_owner.as_ref().is_some_and(|owner| owner.strong_count() != 0),
+                TextureKey::Glyphs(id, _) => {
+                    incoming_pages.iter().any(|page| page.id == *id)
+                        || entry
+                            .glyph_owner
+                            .as_ref()
+                            .is_some_and(|owner| owner.strong_count() != 0)
+                }
                 _ => true,
             };
-            if !keep { removed += entry.bytes; count += 1; }
+            if !keep {
+                removed += entry.bytes;
+                count += 1;
+            }
             keep
         });
         self.bytes -= removed;
         if self.trace {
             self.unowned_retirements += count;
-            if count != 0 { eprintln!("MEMORY UI unowned textures retired: count={count} bytes={removed}"); }
+            if count != 0 {
+                eprintln!("MEMORY UI unowned textures retired: count={count} bytes={removed}");
+            }
         }
-        if let Some(started) = started { self.owner_scans += 1; self.owner_scan_time += started.elapsed(); }
+        if let Some(started) = started {
+            self.owner_scans += 1;
+            self.owner_scan_time += started.elapsed();
+        }
     }
     pub fn record_key_build(&mut self, duration: std::time::Duration) {
-        if self.trace { self.key_build_frames += 1; self.key_build_time += duration; }
+        if self.trace {
+            self.key_build_frames += 1;
+            self.key_build_time += duration;
+        }
     }
     pub fn record_owner_tracking(&mut self, duration: std::time::Duration) {
-        if self.trace { self.owner_track_frames += 1; self.owner_track_time += duration; }
+        if self.trace {
+            self.owner_track_frames += 1;
+            self.owner_track_time += duration;
+        }
     }
     pub fn remove(&mut self, key: &TextureKey) -> Option<Image> {
         let entry = self.entries.remove(key)?;

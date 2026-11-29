@@ -194,4 +194,3 @@ fn wide_integer_word(value: f32) -> u32 {
         0
     }
 }
-

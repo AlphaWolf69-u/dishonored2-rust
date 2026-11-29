@@ -1,8 +1,7 @@
 //! Scene queue.
 use super::{
-    render_model, surface_gpu, texture, tome, DiffuseMipState, HashMap,
-    MaterialHandle, RenderInstance, RenderModelSurface, TomeRenderInstanceMap,
-    TomeWorld,
+    render_model, surface_gpu, texture, tome, DiffuseMipState, HashMap, MaterialHandle,
+    RenderInstance, RenderModelSurface, TomeRenderInstanceMap, TomeWorld,
 };
 use bevy::prelude::*;
 
@@ -209,7 +208,6 @@ impl SceneRenderQueue {
     }
 }
 
-
 /// FUN_140330c10 copies each prepared model's +0x1840/+0x1850 bounds
 /// before invoking FUN_140a70710. This list is independent of forward-camera
 /// visibility and of the per-surface shadow-program admission tests.
@@ -233,7 +231,9 @@ impl ShadowModelBoundsSources {
     ) -> Result<Vec<[[f32; 3]; 2]>, String> {
         let mut bounds = Vec::with_capacity(self.0.len());
         for source in &self.0 {
-            if retired.is_some_and(|retired| retired.0.contains(&source.placement)) { continue; }
+            if retired.is_some_and(|retired| retired.0.contains(&source.placement)) {
+                continue;
+            }
             if source.instances.is_empty() || source.instances.end > scene.instances.len() {
                 return Err("shadow model bounds reference an invalid owner range".into());
             }
@@ -244,7 +244,10 @@ impl ShadowModelBoundsSources {
                 .all(|value| value.is_finite())
                 || (0..3).any(|axis| source.bounds[0][axis] > source.bounds[1][axis])
             {
-                return Err(format!("shadow model owner {} has invalid prepared bounds: {:?}",source.placement,source.bounds));
+                return Err(format!(
+                    "shadow model owner {} has invalid prepared bounds: {:?}",
+                    source.placement, source.bounds
+                ));
             }
             for instance in &scene.instances[source.instances.clone()] {
                 let placement = match instance.source.as_ref().map(|value| &value.surface) {

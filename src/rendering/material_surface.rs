@@ -210,58 +210,100 @@ fn fields_with_evidence(bytes: &[u8]) -> (HashMap<String, String>, bool) {
     let mut preamble = true;
     for raw in crate::entities::declaration_text(bytes).lines() {
         let line = raw.split("//").next().unwrap_or("").trim();
-        if line.as_bytes().iter().any(|byte| matches!(*byte, b'#' | b'$'))
-            || line.contains("/*") || line.contains("*/") { unsupported = true; }
+        if line
+            .as_bytes()
+            .iter()
+            .any(|byte| matches!(*byte, b'#' | b'$'))
+            || line.contains("/*")
+            || line.contains("*/")
+        {
+            unsupported = true;
+        }
         let at = line.find(char::is_whitespace);
         let key = at.map(|at| line[..at].to_ascii_lowercase());
-        let reference = line.as_bytes().windows(b"m_physicsmaterial".len())
+        let reference = line
+            .as_bytes()
+            .windows(b"m_physicsmaterial".len())
             .any(|window| window.eq_ignore_ascii_case(b"m_physicsmaterial"));
-        if key.as_deref() == Some("inherit") { unsupported = true; }
+        if key.as_deref() == Some("inherit") {
+            unsupported = true;
+        }
         if reference && (key.as_deref() != Some("m_physicsmaterial") || depth != 1 || !preamble) {
             unsupported = true;
         }
         if key.as_deref() == Some("m_physicsmaterial") {
             let value = at.map(|at| line[at..].trim()).unwrap_or("");
             let supported = if let Some(value) = value.strip_prefix('"') {
-                value.strip_suffix('"').is_some_and(|value| !value.chars().any(|ch| matches!(ch, '"' | '\\')))
+                value
+                    .strip_suffix('"')
+                    .is_some_and(|value| !value.chars().any(|ch| matches!(ch, '"' | '\\')))
             } else {
-                !value.is_empty() && !value.chars().any(|ch| ch.is_whitespace() || matches!(ch, ';' | '=' | '{' | '}'))
+                !value.is_empty()
+                    && !value
+                        .chars()
+                        .any(|ch| ch.is_whitespace() || matches!(ch, ';' | '=' | '{' | '}'))
             };
-            if !supported { unsupported = true; }
+            if !supported {
+                unsupported = true;
+            }
         }
         if depth == 1 {
             if let Some(key) = key.as_deref() {
-                if !matches!(key, "version" | "m_physicsmaterial" | "options" | "state" | "parms" | "{" | "}") {
+                if !matches!(
+                    key,
+                    "version" | "m_physicsmaterial" | "options" | "state" | "parms" | "{" | "}"
+                ) {
                     preamble = false;
                 }
-            } else if !line.is_empty() && line != "{" && line != "}"
-                && !["version", "options", "state", "parms"].iter().any(|name| line.eq_ignore_ascii_case(name)) {
+            } else if !line.is_empty()
+                && line != "{"
+                && line != "}"
+                && !["version", "options", "state", "parms"]
+                    .iter()
+                    .any(|name| line.eq_ignore_ascii_case(name))
+            {
                 preamble = false;
             }
         }
-        if let (Some(at), Some(key)) = (at, key) { result.insert(key, line[at..].trim().to_owned()); }
+        if let (Some(at), Some(key)) = (at, key) {
+            result.insert(key, line[at..].trim().to_owned());
+        }
         let mut quoted = false;
         let mut escaped = false;
         for byte in line.bytes() {
-            if quoted && escaped { escaped = false; continue; }
-            if quoted && byte == b'\\' { escaped = true; continue; }
-            if byte == b'"' { quoted = !quoted; }
-            else if !quoted && byte == b'{' { depth += 1; }
-            else if !quoted && byte == b'}' { depth -= 1; }
+            if quoted && escaped {
+                escaped = false;
+                continue;
+            }
+            if quoted && byte == b'\\' {
+                escaped = true;
+                continue;
+            }
+            if byte == b'"' {
+                quoted = !quoted;
+            } else if !quoted && byte == b'{' {
+                depth += 1;
+            } else if !quoted && byte == b'}' {
+                depth -= 1;
+            }
         }
-        if quoted || depth < 0 { unsupported = true; }
+        if quoted || depth < 0 {
+            unsupported = true;
+        }
     }
-    if depth != 0 { unsupported = true; }
+    if depth != 0 {
+        unsupported = true;
+    }
     (result, unsupported)
 }
 
 /// The 140807c80 material reference uses the existing last-authored-value rule.
 fn physics_material_field(values: &HashMap<String, String>) -> Option<String> {
-    values.get("m_physicsmaterial")
+    values
+        .get("m_physicsmaterial")
         .map(|value| value.trim().trim_matches('"').to_owned())
         .filter(|value| !value.is_empty() && !value.eq_ignore_ascii_case("NULL"))
 }
-
 
 fn number(values: &HashMap<String, String>, key: &str, default: u32) -> u32 {
     values
@@ -438,7 +480,10 @@ impl Surface {
             vertex_color_multiply: number(&v, "vtxcolormultiply", 0) != 0,
             ward: vector(&v, "wardroughness", [0.0, 0.5, 0.0, 0.0]),
             // Installed sheen / sheenImportance renderParm initializers.
-            sheen: [vector(&v,"sheen",[0.0])[0], vector(&v,"sheenimportance",[1.0])[0]],
+            sheen: [
+                vector(&v, "sheen", [0.0])[0],
+                vector(&v, "sheenimportance", [1.0])[0],
+            ],
             metallic_min_max: vector(&v, "metallicminmax", [0.0, 0.5]),
             alpha_test: number(&v, "alphatest", 0) != 0,
             alpha_cutoff: vector(&v, "defaultalphatest", [0.5])[0],
@@ -458,31 +503,42 @@ impl Surface {
                 && number(&v, "translucencyusevertexcolor", 1) == 0)
                 .then(|| image(&v, "translucencymap").unwrap_or_else(|| "_default".into())),
             hair: HairInputs {
-                primary: [vector(&v, "primaryspecularpower", [1.0])[0],
+                primary: [
+                    vector(&v, "primaryspecularpower", [1.0])[0],
                     vector(&v, "primaryspecularintensity", [1.0])[0],
-                    vector(&v, "primaryspecularshift", [0.0])[0]],
-                secondary: [vector(&v, "secondaryspecularpower", [1.0])[0],
+                    vector(&v, "primaryspecularshift", [0.0])[0],
+                ],
+                secondary: [
+                    vector(&v, "secondaryspecularpower", [1.0])[0],
                     vector(&v, "secondaryspecularintensity", [1.0])[0],
-                    vector(&v, "secondaryspecularshift", [0.0])[0]],
+                    vector(&v, "secondaryspecularshift", [0.0])[0],
+                ],
                 flow_angle: vector(&v, "specularflowangle", [0.0])[0],
                 noise_mask_scale: vector(&v, "specularnoisemaskscale", [0.0])[0],
                 ibl: vector(&v, "hairibl", [0.5])[0],
                 fresnel_strength: vector(&v, "fresnelstrength", [1.0])[0],
                 translucency_coef: vector(&v, "translucencycoef", [1.4, 0.033, 0.15, 0.5]),
-                translucency: [vector(&v, "translucency/intensity", [0.0])[0],
+                translucency: [
+                    vector(&v, "translucency/intensity", [0.0])[0],
                     vector(&v, "translucency/distortion", [0.2])[0],
                     vector(&v, "translucency/power", [8.0])[0],
-                    vector(&v, "translucency/min", [0.0])[0]],
-                flow_map: image(&v, "hairflowmap").unwrap_or_else(|| "ipr_constantColor(0,0,0,0)".into()),
-                specular_mask: image(&v, "hairspecularmask").unwrap_or_else(|| "ipr_constantColor(0,0,0,0)".into()),
-                noise_mask: image(&v, "hairspecularnoisemask").unwrap_or_else(|| "ipr_constantColor(0,0,0,0)".into()),
+                    vector(&v, "translucency/min", [0.0])[0],
+                ],
+                flow_map: image(&v, "hairflowmap")
+                    .unwrap_or_else(|| "ipr_constantColor(0,0,0,0)".into()),
+                specular_mask: image(&v, "hairspecularmask")
+                    .unwrap_or_else(|| "ipr_constantColor(0,0,0,0)".into()),
+                noise_mask: image(&v, "hairspecularnoisemask")
+                    .unwrap_or_else(|| "ipr_constantColor(0,0,0,0)".into()),
             },
             eye: EyeInputs {
                 uv_settings: vector(&v, "eye/uvsettings", [0.23, 0.465, 2.0, 0.05]),
                 refraction: vector(&v, "eye/refraction", [0.746, 0.0, 0.0, 0.0]),
                 gloss: vector(&v, "eye/glossparm", [1.0, 1.0, 1.0, 1.0]),
-                fake_lights: [vector(&v, "eye/fakelight_1", [-0.2, -0.5, 0.8, 1.0]),
-                    vector(&v, "eye/fakelight_2", [-0.2, -0.25, 0.4, 0.5])],
+                fake_lights: [
+                    vector(&v, "eye/fakelight_1", [-0.2, -0.5, 0.8, 1.0]),
+                    vector(&v, "eye/fakelight_2", [-0.2, -0.25, 0.4, 0.5]),
+                ],
                 internal_caustic: number(&v, "eye/internalcaustic", 0) != 0,
                 caustic_strength: vector(&v, "eye/causticstrength", [1.0])[0],
                 cornea_normal: image(&v, "layer1_bumpmap").unwrap_or_else(|| "_default".into()),
@@ -494,7 +550,10 @@ impl Surface {
                 ward3: vector(&v, "wardroughness3", [0.0, 0.5]),
                 tweak_specular: vector(&v, "sss/tweakspecularintensity", [0.6, 0.4, 1.0, 0.2]),
                 scale: vector(&v, "sss/scale", [0.001])[0],
-                fuzz: [vector(&v, "fuzz/intensity", [0.25])[0], vector(&v, "fuzz/fresnel", [5.0])[0]],
+                fuzz: [
+                    vector(&v, "fuzz/intensity", [0.25])[0],
+                    vector(&v, "fuzz/fresnel", [5.0])[0],
+                ],
                 // Option-gated images; an enabled option without an authored
                 // image reads the registered `_default`.
                 sss_mask: (number(&v, "sss/hasmask", 0) != 0)
@@ -504,7 +563,8 @@ impl Surface {
                 }),
                 diffuse_lookup: (number(&v, "hasdiffuselookup", 0) != 0)
                     .then(|| image(&v, "diffuselookup").unwrap_or_else(|| "_default".into())),
-                fuzz_mask: (number(&v, "fuzz/enable", 0) != 0 && number(&v, "fuzz/hasmask", 0) != 0)
+                fuzz_mask: (number(&v, "fuzz/enable", 0) != 0
+                    && number(&v, "fuzz/hasmask", 0) != 0)
                     .then(|| image(&v, "fuzz/mask").unwrap_or_else(|| "_default".into())),
                 translucency_mask: (number(&v, "translucency_hq/enable", 0) != 0
                     && number(&v, "translucency/hasmask", 0) != 0)
@@ -535,13 +595,16 @@ impl Surface {
     /// Disabled and reused maps do not cause independent texture requests.
     pub fn texture_bindings(&self, is_decal: bool) -> Vec<(usize, &str)> {
         if self.program() == Program::SimpleSprite {
-            return vec![(0, self.layers[0].diffuse.as_deref().unwrap())];
+            let Some(diffuse) = self.layers[0].diffuse.as_deref() else {
+                return Vec::new();
+            };
+            return vec![(0, diffuse)];
         }
         if matches!(self.program(), Program::Sky | Program::Clouds) {
-            let mut bindings = vec![
-                (0, self.layers[0].diffuse.as_deref().unwrap()),
-                (33, self.sky_depth.as_str()),
-            ];
+            let Some(diffuse) = self.layers[0].diffuse.as_deref() else {
+                return Vec::new();
+            };
+            let mut bindings = vec![(0, diffuse), (33, self.sky_depth.as_str())];
             if self.program() == Program::Clouds {
                 for (i, name) in self.cloud_images.iter().enumerate() {
                     bindings.push((29 + i, name.as_str()));
@@ -549,19 +612,26 @@ impl Surface {
             }
             return bindings;
         }
-        if matches!(self.program(), Program::InteriorVolume | Program::BoatVolume) {
+        if matches!(
+            self.program(),
+            Program::InteriorVolume | Program::BoatVolume
+        ) {
             return Vec::new();
         }
         if self.program() == Program::Vista {
-            let mut bindings = vec![
-                (0, self.layers[0].diffuse.as_deref().unwrap()),
-                (22, self.lightmap.as_str()),
-            ];
+            let Some(diffuse) = self.layers[0].diffuse.as_deref() else {
+                return Vec::new();
+            };
+            let mut bindings = vec![(0, diffuse), (22, self.lightmap.as_str())];
             if self.has_bump {
-                bindings.push((3, self.layers[0].bump.as_deref().unwrap()));
+                if let Some(bump) = self.layers[0].bump.as_deref() {
+                    bindings.push((3, bump));
+                }
             }
             if self.has_gloss {
-                bindings.push((6, self.layers[0].gloss.as_deref().unwrap()));
+                if let Some(gloss) = self.layers[0].gloss.as_deref() {
+                    bindings.push((6, gloss));
+                }
             }
             if self.has_emissive_map {
                 bindings.push((20, self.emissive_map.as_str()));
@@ -641,11 +711,17 @@ impl Surface {
         if self.program() == Program::Hair {
             // The compile options gating these samples are resolved with the
             // program library at material load; binding all three is harmless.
-            bindings.extend([(34, self.hair.flow_map.as_str()), (35, self.hair.specular_mask.as_str()),
-                (36, self.hair.noise_mask.as_str())]);
+            bindings.extend([
+                (34, self.hair.flow_map.as_str()),
+                (35, self.hair.specular_mask.as_str()),
+                (36, self.hair.noise_mask.as_str()),
+            ]);
         }
         if self.program() == Program::Eye {
-            bindings.extend([(34, self.eye.cornea_normal.as_str()), (35, self.eye.sss_lut.as_str())]);
+            bindings.extend([
+                (34, self.eye.cornea_normal.as_str()),
+                (35, self.eye.sss_lut.as_str()),
+            ]);
         }
         if self.program() == Program::Skin {
             for (role, name) in [
@@ -830,5 +906,3 @@ impl Surface {
         Ok(1.0 - gloss)
     }
 }
-
-

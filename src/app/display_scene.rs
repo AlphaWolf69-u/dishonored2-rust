@@ -435,4 +435,3 @@ pub(super) fn publish_display_frame(
         }
     }
 }
-

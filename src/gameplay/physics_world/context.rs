@@ -23,9 +23,14 @@ pub trait PublicationEvents {
         active: bool,
     ) -> Result<(), String>;
     fn activation_with_timespaces(
-        &mut self, owners: ActivationOwners<'_>, ids: &[u32], active: bool,
+        &mut self,
+        owners: ActivationOwners<'_>,
+        ids: &[u32],
+        active: bool,
         _timespaces: Option<&crate::gameplay::motion_timespaces::MotionTimespaces>,
-    ) -> Result<(), String> { self.activation(owners, ids, active) }
+    ) -> Result<(), String> {
+        self.activation(owners, ids, active)
+    }
     fn added(&mut self, owners: ActivationOwners<'_>, ids: &[u32]) -> Result<(), String>;
     fn removed(&mut self, _owners: ActivationOwners<'_>, _ids: &[u32]) -> Result<(), String> {
         Err("body-removal observer dispatch is unavailable".into())
@@ -33,16 +38,30 @@ pub trait PublicationEvents {
     fn destroyed(&mut self, _owners: ActivationOwners<'_>, _ids: &[u32]) -> Result<(), String> {
         Err("body-destruction observer dispatch is unavailable".into())
     }
-    fn motion_destroyed(&mut self, _owners: ActivationOwners<'_>, _motion: u32) -> Result<(), String> {
+    fn motion_destroyed(
+        &mut self,
+        _owners: ActivationOwners<'_>,
+        _motion: u32,
+    ) -> Result<(), String> {
         Err("motion-destruction observer dispatch is unavailable".into())
     }
     /// c892c0: the distinct world+8a0 static/motion-backed transition signal.
-    fn motion_type_changed(&mut self, _owners: ActivationOwners<'_>, _body: u32, _is_static: bool) -> Result<(), String> {
+    fn motion_type_changed(
+        &mut self,
+        _owners: ActivationOwners<'_>,
+        _body: u32,
+        _is_static: bool,
+    ) -> Result<(), String> {
         Err("body motion-kind observer dispatch is unavailable".into())
     }
     /// c91140/c910d0/c91030 world constraint signals, before slot reuse.
-    fn constraint_changed(&mut self,_owners:ActivationOwners<'_>,_slot:usize,_generation:u32,
-        _change:super::events::ConstraintChange)->Result<(),String>{
+    fn constraint_changed(
+        &mut self,
+        _owners: ActivationOwners<'_>,
+        _slot: usize,
+        _generation: u32,
+        _change: super::events::ConstraintChange,
+    ) -> Result<(), String> {
         Err("constraint observer dispatch is unavailable".into())
     }
     fn transform_changed(
@@ -113,7 +132,8 @@ impl<G: PublicationGeometry, E: PublicationEvents> PublicationCallbacks
         ids: &[u32],
         active: bool,
     ) -> Result<(), String> {
-        self.events.activation_with_timespaces(owners, ids, active, self.timespaces)
+        self.events
+            .activation_with_timespaces(owners, ids, active, self.timespaces)
     }
     fn added(&mut self, owners: ActivationOwners<'_>, ids: &[u32]) -> Result<(), String> {
         self.events.added(owners, ids)

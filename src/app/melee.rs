@@ -1,27 +1,24 @@
 //! Owned melee components, authored active frames and deferred query results.
 //! 630180/6302a0 own dependencies,637160 submits,636b40 receives,631020
 //! filters,634320 damages and635c90 posts the canonical material-contact FX.
-use hashbrown::{HashMap};
 use super::physics_scene::{
-    PhysicsScene,
     melee::{Contact, Hit, MeleeQueries, Ray, Shape, Sweep},
+    PhysicsScene,
 };
 use crate::gameplay::{
     collision_queries::QueryId,
     entity_events::EntityEvents,
     entity_lifetime::{EntityId, LiveEntities},
     player::{
-        AnimationEvent,
         melee::{ActiveFrames, Declaration},
+        AnimationEvent,
     },
-    reference_frame::{ReferenceFrame, direction_basis},
+    reference_frame::{direction_basis, ReferenceFrame},
     shape_ray_query::ShapeRayContact,
 };
 use bevy::prelude::*;
-use std::{
-    collections::{VecDeque},
-    sync::Arc,
-};
+use hashbrown::HashMap;
+use std::{collections::VecDeque, sync::Arc};
 
 struct ContactScope {
     material: String,
@@ -110,8 +107,14 @@ struct WorldContact {
     callback_entity_time: f64,
     callback_frame: Option<u32>,
     request_app_frame: Option<u32>,
-    raw: (Option<EntityId>, crate::gameplay::collision_hit::ShapeHitInfo),
-    selected: (Option<EntityId>, crate::gameplay::collision_hit::ShapeHitInfo),
+    raw: (
+        Option<EntityId>,
+        crate::gameplay::collision_hit::ShapeHitInfo,
+    ),
+    selected: (
+        Option<EntityId>,
+        crate::gameplay::collision_hit::ShapeHitInfo,
+    ),
     focused: bool,
     forward: bool,
     source_flags: u32,
@@ -190,32 +193,71 @@ pub(super) struct Melee {
     generation: u64,
     error: Option<String>,
     active_frame_events: u64,
-    last_contact: Option<(Option<EntityId>, crate::gameplay::collision_hit::ShapeHitInfo)>,
+    last_contact: Option<(
+        Option<EntityId>,
+        crate::gameplay::collision_hit::ShapeHitInfo,
+    )>,
     world_contacts: WorldContacts,
 }
 
 impl Melee {
     /// Last accepted physical callback, including non-damageable world/props.
     /// F8 borrows this single receipt; it does not run another collision query.
-    pub(super) fn diagnostic_last_contact(&self) -> Option<(Option<EntityId>, crate::gameplay::collision_hit::ShapeHitInfo)> {
+    pub(super) fn diagnostic_last_contact(
+        &self,
+    ) -> Option<(
+        Option<EntityId>,
+        crate::gameplay::collision_hit::ShapeHitInfo,
+    )> {
         self.last_contact
     }
     pub(super) fn write_diagnostics(&self, report: &mut String) {
         use std::fmt::Write;
-        let _ = writeln!(report, "  melee owners={} query_work_pending={} active_frame_events={} error={:.240}", self.owned.len(), self.queries.has_pending(), self.active_frame_events, self.error.as_deref().unwrap_or("<none>"));
+        let _ = writeln!(
+            report,
+            "  melee owners={} query_work_pending={} active_frame_events={} error={:.240}",
+            self.owned.len(),
+            self.queries.has_pending(),
+            self.active_frame_events,
+            self.error.as_deref().unwrap_or("<none>")
+        );
         for entry in self.owned.values().take(4) {
             let _ = writeln!(report, "    entity={:?} ready={} requested={} retiring={} active={} stop_pending={} forward={} heavy_block={} damage_factor={} previous_frame={} hit_count={} seen_count={} contact_callbacks={} tails={} world_hit_duration={}", entry.entity, entry.ready, entry.requested, entry.retiring, entry.active, entry.stop_after_update, entry.forward_attack, entry.heavy_block, entry.factor, entry.previous.is_some(), entry.hits.len(), entry.seen.len(), entry.deliveries.len(), entry.tails.len(), entry.world_hit_duration);
-            let _ = writeln!(report, "      receipts={:?} last_sweep={:?}", entry.receipts, entry.last_sweep);
-            let _ = writeln!(report, "      last_retained_WORLD_before_focus={:?}\n      last_rejected_WORLD={:?}", entry.last_world_witness, entry.last_rejected_world);
-            let _ = writeln!(report,"      last_forward_window={} frames={} dropped_frames={} max_frames=64",entry.forward_window,entry.forward_frames.len(),entry.forward_frames_dropped);
-            for frame in &entry.forward_frames { let _=writeln!(report,"        forward_frame={frame:?}"); }
+            let _ = writeln!(
+                report,
+                "      receipts={:?} last_sweep={:?}",
+                entry.receipts, entry.last_sweep
+            );
+            let _ = writeln!(
+                report,
+                "      last_retained_WORLD_before_focus={:?}\n      last_rejected_WORLD={:?}",
+                entry.last_world_witness, entry.last_rejected_world
+            );
+            let _ = writeln!(
+                report,
+                "      last_forward_window={} frames={} dropped_frames={} max_frames=64",
+                entry.forward_window,
+                entry.forward_frames.len(),
+                entry.forward_frames_dropped
+            );
+            for frame in &entry.forward_frames {
+                let _ = writeln!(report, "        forward_frame={frame:?}");
+            }
             let _ = writeln!(report, "      damage_input amount={} sword_factor={} target={:?} accepted={} health_damage={} focused={} forward={}",
                 entry.receipts.last_damage_amount, entry.receipts.last_damage_factor,
                 entry.receipts.last_damage_target, entry.receipts.last_damage_accepted,
                 entry.receipts.last_health_damage, entry.receipts.last_damage_focused,
                 entry.receipts.last_damage_forward);
             if let Some(delivery) = entry.deliveries.front() {
-                let _ = writeln!(report, "      front_contact target={:?} phase={} focused={} recoil={} velocity={:?}", delivery.target, delivery.phase, delivery.focused, delivery.recoil, delivery.velocity);
+                let _ = writeln!(
+                    report,
+                    "      front_contact target={:?} phase={} focused={} recoil={} velocity={:?}",
+                    delivery.target,
+                    delivery.phase,
+                    delivery.focused,
+                    delivery.recoil,
+                    delivery.velocity
+                );
             }
         }
     }
@@ -223,38 +265,84 @@ impl Melee {
 
 /// Actual action-smoke receipts: no synthesized attack, collision or health.
 pub(super) fn active_windows(world: &World) -> u64 {
-    world.get_resource::<Melee>().map_or(0, |owner|
-        owner.owned.values().map(|entry| entry.receipts.windows).sum())
+    world.get_resource::<Melee>().map_or(0, |owner| {
+        owner
+            .owned
+            .values()
+            .map(|entry| entry.receipts.windows)
+            .sum()
+    })
 }
 pub(super) fn action_receipt(world: &World, target: EntityId) -> Option<(u64, bool, f32)> {
-    world.get_resource::<Melee>()?.owned.values().find_map(|entry| {
-        let receipt = &entry.receipts;
-        (receipt.last_damage_target == Some(target)).then_some((receipt.last_damage_serial,
-            receipt.last_damage_accepted, receipt.last_health_damage))
-    })
+    world
+        .get_resource::<Melee>()?
+        .owned
+        .values()
+        .find_map(|entry| {
+            let receipt = &entry.receipts;
+            (receipt.last_damage_target == Some(target)).then_some((
+                receipt.last_damage_serial,
+                receipt.last_damage_accepted,
+                receipt.last_health_damage,
+            ))
+        })
 }
-pub(super) fn focused_action_receipt(world: &World, target: EntityId)
-    -> Option<(u64, bool, f32, bool, bool)> {
-    world.get_resource::<Melee>()?.owned.values().find_map(|entry| {
-        let receipt = &entry.receipts;
-        (receipt.last_damage_target == Some(target)).then_some((receipt.last_damage_serial,
-            receipt.last_damage_accepted, receipt.last_health_damage,
-            receipt.last_damage_focused, receipt.last_damage_forward))
-    })
+pub(super) fn focused_action_receipt(
+    world: &World,
+    target: EntityId,
+) -> Option<(u64, bool, f32, bool, bool)> {
+    world
+        .get_resource::<Melee>()?
+        .owned
+        .values()
+        .find_map(|entry| {
+            let receipt = &entry.receipts;
+            (receipt.last_damage_target == Some(target)).then_some((
+                receipt.last_damage_serial,
+                receipt.last_damage_accepted,
+                receipt.last_health_damage,
+                receipt.last_damage_focused,
+                receipt.last_damage_forward,
+            ))
+        })
 }
 
 ///Actual last WORLD callback, for the same production-input smoke path.
 ///The final bool means a real FX request ticket exists, not GPU/audio ready.
-pub(super) fn world_action_receipt(world: &World)
-    -> Option<(u64, crate::gameplay::collision_hit::ShapeHitInfo, bool, bool, bool, bool)> {
-    let receipt = world.get_resource::<Melee>()?.world_contacts.last.as_ref()?;
-    Some((receipt.serial, receipt.selected.1, receipt.focused, receipt.forward,
-        receipt.recoil_requested, receipt.ticket.is_some()))
+pub(super) fn world_action_receipt(
+    world: &World,
+) -> Option<(
+    u64,
+    crate::gameplay::collision_hit::ShapeHitInfo,
+    bool,
+    bool,
+    bool,
+    bool,
+)> {
+    let receipt = world
+        .get_resource::<Melee>()?
+        .world_contacts
+        .last
+        .as_ref()?;
+    Some((
+        receipt.serial,
+        receipt.selected.1,
+        receipt.focused,
+        receipt.forward,
+        receipt.recoil_requested,
+        receipt.ticket.is_some(),
+    ))
 }
 
 /// Clone only the weak request receipt; diagnostics cannot prolong its tail.
 pub(super) fn world_effect_ticket(world: &World) -> Option<super::usable_effects::EffectTicket> {
-    world.get_resource::<Melee>()?.world_contacts.last.as_ref()?.ticket.clone()
+    world
+        .get_resource::<Melee>()?
+        .world_contacts
+        .last
+        .as_ref()?
+        .ticket
+        .clone()
 }
 
 pub(super) fn request_owned(
@@ -267,13 +355,18 @@ pub(super) fn request_owned(
     };
     let entity = super::equipment_identity::id(world, &identity)
         .ok_or("owned melee equipment identity is not admitted")?;
-    if world.get_resource::<Melee>().is_some_and(|owner| owner.owned.contains_key(&entity)) {
+    if world
+        .get_resource::<Melee>()
+        .is_some_and(|owner| owner.owned.contains_key(&entity))
+    {
         return Ok(());
     }
     if !world.contains_resource::<Melee>() {
         world.init_resource::<Melee>();
     }
-    let physics_base = world.resource::<PhysicsScene>().melee_physics_base_range()?;
+    let physics_base = world
+        .resource::<PhysicsScene>()
+        .melee_physics_base_range()?;
     let npc_range = world.resource::<PhysicsScene>().melee_npc_range()?;
     let mut owner = world.resource_mut::<Melee>();
     let mut shape = None;
@@ -364,10 +457,13 @@ pub(super) fn ready_owned(world: &World, identity: &str) -> Result<bool, String>
         })
         .is_some_and(|entry| entry.ready && !entry.retiring))
 }
-pub(super) fn debug_startup_pending(world:&World)->String {
+pub(super) fn debug_startup_pending(world: &World) -> String {
     use std::fmt::Write;
-    let Some(owner)=world.get_resource::<Melee>()else{return "melee owner=absent".into();};
-    let mut report=String::new();owner.write_diagnostics(&mut report);
+    let Some(owner) = world.get_resource::<Melee>() else {
+        return "melee owner=absent".into();
+    };
+    let mut report = String::new();
+    owner.write_diagnostics(&mut report);
     if let Some(contact) = &owner.world_contacts.last {
         let _ = writeln!(report,
             "    last_WORLD_contact serial={} equipment={:?} window={} activation_player_time={} callback_entity_time={} callback_app_frame={:?} request_app_frame={:?} focused={} forward={} protected_target=None raw={:?} selected={:?} source_D2={:#04x} target_D3={:?} recoil_requested_before_FX={} result={}",
@@ -377,12 +473,24 @@ pub(super) fn debug_startup_pending(world:&World)->String {
             contact.target_flags.map(|flags| (flags >> 24) as u8),
             contact.recoil_requested, contact.result);
         if let Some(ticket) = &contact.ticket {
-            let _ = writeln!(report, "      WORLD_FX {}", super::usable_effects::debug_ticket(world, ticket));
+            let _ = writeln!(
+                report,
+                "      WORLD_FX {}",
+                super::usable_effects::debug_ticket(world, ticket)
+            );
         }
     }
-    for entry in owner.owned.values(){for scope in &entry.scopes{
-        let _=writeln!(report,"    identity={} {}",entry.identity,super::explosions::debug_owned(world,&scope.key));
-    }}report
+    for entry in owner.owned.values() {
+        for scope in &entry.scopes {
+            let _ = writeln!(
+                report,
+                "    identity={} {}",
+                entry.identity,
+                super::explosions::debug_owned(world, &scope.key)
+            );
+        }
+    }
+    report
 }
 pub(super) fn remove_owned(world: &mut World, identity: &str) {
     if let Some(mut owner) = world.get_resource_mut::<Melee>() {
@@ -419,8 +527,10 @@ pub(super) fn handle_animation_event(
         return Err("weapon active frames arrived without a timed-event phase".into());
     };
     let settings = ActiveFrames::read(&event.properties)?;
-    let activation_player_time = world.resource::<crate::gameplay::game_clock_runtime::ClockRuntime>()
-        .player_time().map_err(str::to_owned)?;
+    let activation_player_time = world
+        .resource::<crate::gameplay::game_clock_runtime::ClockRuntime>()
+        .player_time()
+        .map_err(str::to_owned)?;
     let Some(mut owner) = world.get_resource_mut::<Melee>() else {
         return Ok(());
     };
@@ -470,7 +580,9 @@ fn witness(hit: Hit) -> ShapeRayContact {
             //point+normal*distance.6340f0/81b1a0 uses the raw point for2.
             position: if hit.flags == 4 {
                 std::array::from_fn(|axis| hit.position[axis] + hit.normal[axis] * hit.distance)
-            } else { hit.position },
+            } else {
+                hit.position
+            },
             normal: hit.normal,
             flags: hit.flags,
         },
@@ -511,11 +623,7 @@ fn player_contact(
     };
     let scene = world.resource::<PhysicsScene>();
     let live = world.resource::<LiveEntities>();
-    let contacts = scene.melee_ray_contacts(
-        live,
-        queries,
-        &ray,
-    )?;
+    let contacts = scene.melee_ray_contacts(live, queries, &ray)?;
     let mut selected = (raw, target);
     for contact in contacts {
         if contact.entity == Some(attacker) || contact.entity == Some(equipment) {
@@ -532,10 +640,16 @@ fn player_contact(
         break;
     }
     if forward_attack {
-        let ray = Ray { origin: eye.to_array(), direction: (camera.x_axis * length).to_array(),
-            maximum_fraction: 1., layers: 0x443e };
+        let ray = Ray {
+            origin: eye.to_array(),
+            direction: (camera.x_axis * length).to_array(),
+            maximum_fraction: 1.,
+            layers: 0x443e,
+        };
         for contact in scene.melee_ray_contacts(live, queries, &ray)? {
-            if contact.entity == Some(attacker) { continue; }
+            if contact.entity == Some(attacker) {
+                continue;
+            }
             if scene.melee_forward_candidate(live, contact.entity, physics_base)? {
                 selected = (witness(contact.hit), contact.entity);
             }
@@ -546,13 +660,23 @@ fn player_contact(
     Ok(selected)
 }
 
-fn deliver(world: &mut World, entry: &mut Owned, queries: &mut MeleeQueries,
-    last_contact: &mut Option<(Option<EntityId>, crate::gameplay::collision_hit::ShapeHitInfo)>,
-    world_contacts: &mut WorldContacts) -> Result<(), String> {
+fn deliver(
+    world: &mut World,
+    entry: &mut Owned,
+    queries: &mut MeleeQueries,
+    last_contact: &mut Option<(
+        Option<EntityId>,
+        crate::gameplay::collision_hit::ShapeHitInfo,
+    )>,
+    world_contacts: &mut WorldContacts,
+) -> Result<(), String> {
     while let Some(delivery) = entry.deliveries.front_mut() {
         let attacker = delivery.attacker;
         if delivery.phase == 0 {
-            if !world.resource::<PhysicsScene>().melee_contact_current(delivery.hit.target)? {
+            if !world
+                .resource::<PhysicsScene>()
+                .melee_contact_current(delivery.hit.target)?
+            {
                 entry.deliveries.pop_front();
                 continue;
             }
@@ -561,28 +685,42 @@ fn deliver(world: &mut World, entry: &mut Owned, queries: &mut MeleeQueries,
             //host's asynchronous contact-FX publication must not delay the
             //actual Slash→Recoil request until a cold effect becomes ready.
             if delivery.recoil {
-                if let Some(player) = world.get_resource_mut::<super::player::PlayerState>()
-                    .as_mut().and_then(|state| state.player.as_mut()) {
+                if let Some(player) = world
+                    .get_resource_mut::<super::player::PlayerState>()
+                    .as_mut()
+                    .and_then(|state| state.player.as_mut())
+                {
                     player.machine.request_melee_recoil(1);
                 }
             }
             if delivery.world {
                 world_contacts.serial = world_contacts.serial.wrapping_add(1);
                 let serial = world_contacts.serial;
-                let (source_flags, target_flags) = world.resource::<PhysicsScene>()
+                let (source_flags, target_flags) = world
+                    .resource::<PhysicsScene>()
                     .melee_contact_flags(entry.entity, delivery.target)?;
                 world_contacts.last = Some(WorldContact {
-                    serial, equipment: entry.entity, window: entry.receipts.windows,
+                    serial,
+                    equipment: entry.entity,
+                    window: entry.receipts.windows,
                     activation_player_time: entry.activation_player_time,
-                    callback_entity_time: world.resource::<crate::gameplay::game_clock_runtime::ClockRuntime>()
-                        .entity_time(entry.entity).map_err(str::to_owned)?,
-                    callback_frame: world.get_resource::<bevy::diagnostic::FrameCount>().map(|frame|frame.0),
+                    callback_entity_time: world
+                        .resource::<crate::gameplay::game_clock_runtime::ClockRuntime>()
+                        .entity_time(entry.entity)
+                        .map_err(str::to_owned)?,
+                    callback_frame: world
+                        .get_resource::<bevy::diagnostic::FrameCount>()
+                        .map(|frame| frame.0),
                     request_app_frame: None,
                     raw: (delivery.raw_target, delivery.raw_hit.target),
                     selected: (delivery.target, delivery.hit.target),
-                    focused: delivery.focused, forward: delivery.frame.forward,
-                    source_flags, target_flags, recoil_requested: delivery.recoil,
-                    result: "callback accepted; ContactFX pending", ticket: None,
+                    focused: delivery.focused,
+                    forward: delivery.frame.forward,
+                    source_flags,
+                    target_flags,
+                    recoil_requested: delivery.recoil,
+                    result: "callback accepted; ContactFX pending",
+                    ticket: None,
                 });
                 delivery.world_receipt = Some(serial);
             }
@@ -594,8 +732,13 @@ fn deliver(world: &mut World, entry: &mut Owned, queries: &mut MeleeQueries,
                     .melee_body_dynamic(delivery.hit.target)?
             {
                 let impulse = world.resource::<PhysicsScene>().melee_point_impulse(
-                    world.resource::<LiveEntities>(), delivery.target, delivery.hit.position,
-                    delivery.frame.origin.to_array(), delivery.velocity.to_array(), entry.definition.impulse)?;
+                    world.resource::<LiveEntities>(),
+                    delivery.target,
+                    delivery.hit.position,
+                    delivery.frame.origin.to_array(),
+                    delivery.velocity.to_array(),
+                    entry.definition.impulse,
+                )?;
                 world
                     .resource_mut::<PhysicsScene>()
                     .projectile_contact_impulse(delivery.hit, Vec3::from_array(impulse))?;
@@ -617,20 +760,39 @@ fn deliver(world: &mut World, entry: &mut Owned, queries: &mut MeleeQueries,
                 //declaration is null; it does not invent a contact callback.
                 delivery.contact_enabled = false;
             }
-            if let Some(declaration) = declaration.filter(|_| !delivery.recoil && delivery.damageable) {
+            if let Some(declaration) =
+                declaration.filter(|_| !delivery.recoil && delivery.damageable)
+            {
                 //635140's point impulse above uses the original packet.
                 //634320 invokes player118 on a COPY for target/FX only;
                 //damage position, direction and region retain the original.
                 if delivery.effect_hit.is_none() {
                     let frame = delivery.frame;
-                    let (copy, target) = player_contact(world, queries, entry.entity,
-                        attacker, frame.weapon, frame.length, delivery.target, delivery.target, delivery.hit,
-                        frame.origin, frame.eye, frame.camera, frame.forward, entry.physics_base)?;
-                    if target != delivery.target { entry.receipts.retargeted += 1; }
+                    let (copy, target) = player_contact(
+                        world,
+                        queries,
+                        entry.entity,
+                        attacker,
+                        frame.weapon,
+                        frame.length,
+                        delivery.target,
+                        delivery.target,
+                        delivery.hit,
+                        frame.origin,
+                        frame.eye,
+                        frame.camera,
+                        frame.forward,
+                        entry.physics_base,
+                    )?;
+                    if target != delivery.target {
+                        entry.receipts.retargeted += 1;
+                    }
                     delivery.target = target;
                     delivery.effect_hit = Some(copy);
                 }
-                let copy = delivery.effect_hit.expect("accepted damage callback packet retained");
+                let copy = delivery
+                    .effect_hit
+                    .expect("accepted damage callback packet retained");
                 let target = delivery.target;
                 let region = world
                     .resource::<PhysicsScene>()
@@ -676,13 +838,12 @@ fn deliver(world: &mut World, entry: &mut Owned, queries: &mut MeleeQueries,
                 parameters.inflictor = Some(entry.entity);
                 let result = world.resource_scope(|world, mut scene: Mut<PhysicsScene>| {
                     world.resource_scope(|world, mut live: Mut<LiveEntities>| {
-                        scene
-                            .damage_collision_target(
-                                &mut live,
-                                &mut world.resource_mut::<EntityEvents>(),
-                                copy.target.user_data,
-                                &parameters,
-                            )
+                        scene.damage_collision_target(
+                            &mut live,
+                            &mut world.resource_mut::<EntityEvents>(),
+                            copy.target.user_data,
+                            &parameters,
+                        )
                     })
                 })?;
                 entry.receipts.damage += 1;
@@ -698,15 +859,18 @@ fn deliver(world: &mut World, entry: &mut Owned, queries: &mut MeleeQueries,
                 }
                 //634320 records the returned target;635140 also retains
                 //the raw body's target, already journaled at acceptance.
-                if !entry.seen.contains(&target) { entry.seen.push(target); }
+                if !entry.seen.contains(&target) {
+                    entry.seen.push(target);
+                }
             }
             delivery.phase = 2;
         }
         if delivery.phase == 2 {
             //Player virtual110 is62fec0; its target-D3 gate precedes both
             //ordinary635c90 and focused-material contact packets.
-            delivery.contact_enabled &= world.resource::<PhysicsScene>().melee_contact_enabled(
-                world.resource::<LiveEntities>(), delivery.target)?;
+            delivery.contact_enabled &= world
+                .resource::<PhysicsScene>()
+                .melee_contact_enabled(world.resource::<LiveEntities>(), delivery.target)?;
             let material = if delivery.focused {
                 entry
                     .definition
@@ -746,26 +910,38 @@ fn deliver(world: &mut World, entry: &mut Owned, queries: &mut MeleeQueries,
                 )? {
                     super::explosions::ContactPost::Pending => return Ok(()),
                     super::explosions::ContactPost::Complete(Some(ticket)) => {
-                        if let Some(receipt) = world_contacts.last.as_mut()
-                            .filter(|receipt| Some(receipt.serial) == delivery.world_receipt) {
+                        if let Some(receipt) = world_contacts
+                            .last
+                            .as_mut()
+                            .filter(|receipt| Some(receipt.serial) == delivery.world_receipt)
+                        {
                             receipt.result = "ContactFX requested";
-                            receipt.request_app_frame = world.get_resource::<bevy::diagnostic::FrameCount>().map(|frame|frame.0);
+                            receipt.request_app_frame = world
+                                .get_resource::<bevy::diagnostic::FrameCount>()
+                                .map(|frame| frame.0);
                             receipt.ticket = Some(ticket.clone());
                         }
                         entry.receipts.contact_tickets += 1;
                         entry.tails.push(ticket);
                     }
                     super::explosions::ContactPost::Complete(None) => {
-                        if let Some(receipt) = world_contacts.last.as_mut()
-                            .filter(|receipt| Some(receipt.serial) == delivery.world_receipt) {
+                        if let Some(receipt) = world_contacts
+                            .last
+                            .as_mut()
+                            .filter(|receipt| Some(receipt.serial) == delivery.world_receipt)
+                        {
                             receipt.result = "no material effect or source flag suppressed";
                         }
-                    },
+                    }
                 }
                 entry.receipts.contact_fx += 1;
-            } else if let Some(receipt) = world_contacts.last.as_mut()
-                .filter(|receipt| Some(receipt.serial) == delivery.world_receipt) {
-                receipt.result = "contact callback suppressed by target flag or absent source material";
+            } else if let Some(receipt) = world_contacts
+                .last
+                .as_mut()
+                .filter(|receipt| Some(receipt.serial) == delivery.world_receipt)
+            {
+                receipt.result =
+                    "contact callback suppressed by target flag or absent source material";
             }
             delivery.phase = 3;
         }
@@ -777,19 +953,39 @@ fn deliver(world: &mut World, entry: &mut Owned, queries: &mut MeleeQueries,
 ///Complete source634320/635c90 callbacks already accepted by a real query.
 ///This does not sample a blade, submit queries or advance another attack.
 pub(super) fn finish_accepted(world: &mut World) -> Result<bool, String> {
-    if !world.get_resource::<Melee>().is_some_and(Melee::work_pending) {
+    if !world
+        .get_resource::<Melee>()
+        .is_some_and(Melee::work_pending)
+    {
         return Ok(true);
     }
-    let Some(mut owner)=world.remove_resource::<Melee>() else{return Ok(true);};
-    let result=(||{
-        for entry in owner.owned.values_mut(){deliver(world,entry,&mut owner.queries,&mut owner.last_contact,&mut owner.world_contacts)?;}
-        Ok(owner.owned.values().all(|entry|entry.deliveries.is_empty()))
+    let Some(mut owner) = world.remove_resource::<Melee>() else {
+        return Ok(true);
+    };
+    let result = (|| {
+        for entry in owner.owned.values_mut() {
+            deliver(
+                world,
+                entry,
+                &mut owner.queries,
+                &mut owner.last_contact,
+                &mut owner.world_contacts,
+            )?;
+        }
+        Ok(owner
+            .owned
+            .values()
+            .all(|entry| entry.deliveries.is_empty()))
     })();
-    world.insert_resource(owner);result
+    world.insert_resource(owner);
+    result
 }
 
 pub(super) fn update(world: &mut World) -> Result<(), String> {
-    if !world.get_resource::<Melee>().is_some_and(Melee::work_pending) {
+    if !world
+        .get_resource::<Melee>()
+        .is_some_and(Melee::work_pending)
+    {
         return Ok(());
     }
     let Some(mut owner) = world.remove_resource::<Melee>() else {
@@ -832,7 +1028,13 @@ fn update_owned(world: &mut World, owner: &mut Melee) -> Result<(), String> {
                 let id = &mut entry.queries[bank];
                 owner.queries.cancel(id)?;
             }
-            deliver(world, entry, &mut owner.queries, &mut owner.last_contact, &mut owner.world_contacts)?;
+            deliver(
+                world,
+                entry,
+                &mut owner.queries,
+                &mut owner.last_contact,
+                &mut owner.world_contacts,
+            )?;
             continue;
         }
         if !entry.requested {
@@ -882,11 +1084,27 @@ fn update_owned(world: &mut World, owner: &mut Melee) -> Result<(), String> {
                 continue;
             }
             let previous = entry.previous.unwrap_or(current);
-            let mut forward_trace=(entry.forward_attack&&(entry.active||entry.stop_after_update||entry.queries.iter().any(|id|id.is_valid()))).then(||ForwardFrame{
-                app_frame:world.get_resource::<bevy::diagnostic::FrameCount>().map(|frame|frame.0),
-                previous,current,origin,eye,camera,dt,consumed:entry.queries.map(QueryId::bits),
-                raw:[0;4],eligible:[0;4],candidates:[None;32],candidate_count:0,selected:None,
-                submitted:[u32::MAX;4],
+            let mut forward_trace = (entry.forward_attack
+                && (entry.active
+                    || entry.stop_after_update
+                    || entry.queries.iter().any(|id| id.is_valid())))
+            .then(|| ForwardFrame {
+                app_frame: world
+                    .get_resource::<bevy::diagnostic::FrameCount>()
+                    .map(|frame| frame.0),
+                previous,
+                current,
+                origin,
+                eye,
+                camera,
+                dt,
+                consumed: entry.queries.map(QueryId::bits),
+                raw: [0; 4],
+                eligible: [0; 4],
+                candidates: [None; 32],
+                candidate_count: 0,
+                selected: None,
+                submitted: [u32::MAX; 4],
             });
             let velocity =
                 (Vec3::from_array(current.position) - Vec3::from_array(previous.position)) / dt;
@@ -897,7 +1115,9 @@ fn update_owned(world: &mut World, owner: &mut Melee) -> Result<(), String> {
                 let scene = world.resource::<PhysicsScene>();
                 let live = world.resource::<LiveEntities>();
                 if let Some(hits) = scene.poll_melee_query(live, &mut owner.queries, id)? {
-                    if let Some(trace)=&mut forward_trace {trace.raw[bank]=hits.len();}
+                    if let Some(trace) = &mut forward_trace {
+                        trace.raw[bank] = hits.len();
+                    }
                     entry.receipts.completed += 1;
                     entry.receipts.raw_contacts += hits.len() as u64;
                     for hit in hits {
@@ -914,32 +1134,45 @@ fn update_owned(world: &mut World, owner: &mut Melee) -> Result<(), String> {
                         // list. 62f450 reads the remaining live contacts only
                         // for a selected combat target, which the host has no
                         // NPC target provider for yet.
-                        if bank == 1 && (hit.entity.is_none() || scene.heart_context_target_alive(live, hit.entity)?) {
+                        if bank == 1
+                            && (hit.entity.is_none()
+                                || scene.heart_context_target_alive(live, hit.entity)?)
+                        {
                             continue;
                         }
                         entry.receipts.eligible_contacts += 1;
-                        if let Some(trace)=&mut forward_trace {trace.eligible[bank]+=1;}
+                        if let Some(trace) = &mut forward_trace {
+                            trace.eligible[bank] += 1;
+                        }
                         let world_hit = scene.melee_contact_world(live, hit, bank)?;
-                        let pass = if world_hit { ContactPass::World } else { ContactPass::Entity };
+                        let pass = if world_hit {
+                            ContactPass::World
+                        } else {
+                            ContactPass::Entity
+                        };
                         entry.receipts.world_packets += u64::from(world_hit);
                         let mut append = true;
                         let mut new_collision = true;
-                        if let Some(existing) = entry
-                            .hits
-                            .iter_mut()
-                            .find(|(existing, category)| *category == pass && existing.same_collision_data(hit))
+                        if let Some(existing) =
+                            entry.hits.iter_mut().find(|(existing, category)| {
+                                *category == pass && existing.same_collision_data(hit)
+                            })
                         {
                             //633a70/633e50 compare packet+54: squared distance
                             //from the real weapon origin to the prepared point.
                             //Penetration distance and cast fraction have
                             //different units and cannot be compared together.
                             let origin = Vec3::from_array(current.position);
-                            let candidate = Vec3::from_slice(&witness(hit.hit).position).distance_squared(origin);
-                            let previous = Vec3::from_slice(&witness(existing.0.hit).position).distance_squared(origin);
+                            let candidate = Vec3::from_slice(&witness(hit.hit).position)
+                                .distance_squared(origin);
+                            let previous = Vec3::from_slice(&witness(existing.0.hit).position)
+                                .distance_squared(origin);
                             if candidate < previous {
                                 existing.0 = *hit;
                                 new_collision = false;
-                            } else { append = false; }
+                            } else {
+                                append = false;
+                            }
                         }
                         let count = &mut packet_counts[usize::from(!world_hit)];
                         if append && *count < 32 {
@@ -950,7 +1183,8 @@ fn update_owned(world: &mut World, owner: &mut Melee) -> Result<(), String> {
                             //earlier witnesses or merge collision owners.
                             entry.hits.push((*hit, pass));
                             *count += 1;
-                            entry.receipts.distinct_world_packets += u64::from(world_hit && new_collision);
+                            entry.receipts.distinct_world_packets +=
+                                u64::from(world_hit && new_collision);
                         }
                     }
                 }
@@ -961,31 +1195,58 @@ fn update_owned(world: &mut World, owner: &mut Melee) -> Result<(), String> {
             while index < entry.hits.len() {
                 let (hit, pass) = entry.hits[index];
                 let point = Vec3::from_slice(&witness(hit.hit).position);
-                let contains = |focus: crate::gameplay::player::melee::FocusShape|
-                    focus.contains(origin, eye, camera, entry.definition.focus_step_back, point);
+                let contains = |focus: crate::gameplay::player::melee::FocusShape| {
+                    focus.contains(origin, eye, camera, entry.definition.focus_step_back, point)
+                };
                 let mut keep = contains(if pass == ContactPass::World {
                     entry.definition.world_focus
-                } else { entry.definition.npc_focus });
+                } else {
+                    entry.definition.npc_focus
+                });
                 if pass == ContactPass::World {
-                    if let Some(trace)=&mut forward_trace {
-                        if trace.candidate_count<trace.candidates.len(){trace.candidates[trace.candidate_count]=Some((witness(hit.hit),keep));}
-                        trace.candidate_count+=1;
+                    if let Some(trace) = &mut forward_trace {
+                        if trace.candidate_count < trace.candidates.len() {
+                            trace.candidates[trace.candidate_count] =
+                                Some((witness(hit.hit), keep));
+                        }
+                        trace.candidate_count += 1;
                     }
-                    let snapshot = WorldWitness { stage: "retained collision-data packet before focus", window: entry.receipts.windows,
-                        target: hit.entity, hit: witness(hit.hit), weapon: current,
-                        previous_weapon: previous, entity_delta: dt,
-                        player_origin: origin, eye, camera, focus: entry.definition.world_focus,
-                        focus_step_back: entry.definition.focus_step_back, inside_focus: keep };
+                    let snapshot = WorldWitness {
+                        stage: "retained collision-data packet before focus",
+                        window: entry.receipts.windows,
+                        target: hit.entity,
+                        hit: witness(hit.hit),
+                        weapon: current,
+                        previous_weapon: previous,
+                        entity_delta: dt,
+                        player_origin: origin,
+                        eye,
+                        camera,
+                        focus: entry.definition.world_focus,
+                        focus_step_back: entry.definition.focus_step_back,
+                        inside_focus: keep,
+                    };
                     entry.last_world_witness = Some(snapshot);
-                    if !keep { entry.last_rejected_world = Some(snapshot); }
+                    if !keep {
+                        entry.last_rejected_world = Some(snapshot);
+                    }
                 }
-                if keep && pass == ContactPass::Entity
-                    && world.resource::<PhysicsScene>().melee_entity_needs_world_focus(
-                        world.resource::<LiveEntities>(), hit.entity, entry.npc_range)? {
+                if keep
+                    && pass == ContactPass::Entity
+                    && world
+                        .resource::<PhysicsScene>()
+                        .melee_entity_needs_world_focus(
+                            world.resource::<LiveEntities>(),
+                            hit.entity,
+                            entry.npc_range,
+                        )?
+                {
                     keep = contains(entry.definition.world_focus);
                     entry.hits[index].1 = ContactPass::EntityWorldFocus;
                 }
-                if keep { index += 1; } else {
+                if keep {
+                    index += 1;
+                } else {
                     entry.receipts.outside_focus += 1;
                     entry.hits.remove(index);
                 }
@@ -996,9 +1257,23 @@ fn update_owned(world: &mut World, owner: &mut Melee) -> Result<(), String> {
                 //with62e200, then635140 processes that ENTITY list before
                 //the separate world-impact pass. Iterator order preserves
                 //this without copying packets or allocating another list.
-                let contacts = entry.hits.iter().rev().filter(|(_, pass)| *pass == ContactPass::EntityWorldFocus)
-                    .chain(entry.hits.iter().filter(|(_, pass)| *pass == ContactPass::Entity))
-                    .chain(entry.hits.iter().filter(|(_, pass)| *pass == ContactPass::World));
+                let contacts = entry
+                    .hits
+                    .iter()
+                    .rev()
+                    .filter(|(_, pass)| *pass == ContactPass::EntityWorldFocus)
+                    .chain(
+                        entry
+                            .hits
+                            .iter()
+                            .filter(|(_, pass)| *pass == ContactPass::Entity),
+                    )
+                    .chain(
+                        entry
+                            .hits
+                            .iter()
+                            .filter(|(_, pass)| *pass == ContactPass::World),
+                    );
                 let mut blocking_contact = None;
                 for (hit, pass) in contacts {
                     let world_hit = *pass == ContactPass::World;
@@ -1008,25 +1283,35 @@ fn update_owned(world: &mut World, owner: &mut Melee) -> Result<(), String> {
                         continue;
                     }
                     let raw_witness = witness(hit.hit);
-                    let (witness, target) = if world_hit { player_contact(
-                        world,
-                        &mut owner.queries,
-                        entry.entity,
-                        attacker,
-                        current,
-                        entry.shape_length,
-                        hit.entity,
-                        None,
-                        raw_witness,
-                        origin,
-                        eye,
-                        camera,
-                        entry.forward_attack,
-                        entry.physics_base,
-                    )? } else { (raw_witness, hit.entity) };
-                    if target != hit.entity { entry.receipts.retargeted += 1; }
-                    if let Some(trace)=&mut forward_trace {trace.selected=Some(witness);}
-                    if entry.seen.contains(&target) { continue; }
+                    let (witness, target) = if world_hit {
+                        player_contact(
+                            world,
+                            &mut owner.queries,
+                            entry.entity,
+                            attacker,
+                            current,
+                            entry.shape_length,
+                            hit.entity,
+                            None,
+                            raw_witness,
+                            origin,
+                            eye,
+                            camera,
+                            entry.forward_attack,
+                            entry.physics_base,
+                        )?
+                    } else {
+                        (raw_witness, hit.entity)
+                    };
+                    if target != hit.entity {
+                        entry.receipts.retargeted += 1;
+                    }
+                    if let Some(trace) = &mut forward_trace {
+                        trace.selected = Some(witness);
+                    }
+                    if entry.seen.contains(&target) {
+                        continue;
+                    }
                     let point = Vec3::new(
                         witness.position[0],
                         witness.position[1],
@@ -1034,18 +1319,28 @@ fn update_owned(world: &mut World, owner: &mut Melee) -> Result<(), String> {
                     );
                     //World impacts are checked again after630890 has
                     //replaced their packet; entity damage follows634320.
-                    if world_hit && !entry.definition.world_focus.contains(
-                        origin,
-                        eye,
-                        camera,
-                        entry.definition.focus_step_back,
-                        point,
-                    ) {
+                    if world_hit
+                        && !entry.definition.world_focus.contains(
+                            origin,
+                            eye,
+                            camera,
+                            entry.definition.focus_step_back,
+                            point,
+                        )
+                    {
                         entry.last_rejected_world = Some(WorldWitness {
-                            stage: "player118 retargeted packet after focus", window: entry.receipts.windows,
-                            target, hit: witness, weapon: current, previous_weapon: previous,
-                            entity_delta: dt, player_origin: origin, eye, camera,
-                            focus: entry.definition.world_focus, focus_step_back: entry.definition.focus_step_back,
+                            stage: "player118 retargeted packet after focus",
+                            window: entry.receipts.windows,
+                            target,
+                            hit: witness,
+                            weapon: current,
+                            previous_weapon: previous,
+                            entity_delta: dt,
+                            player_origin: origin,
+                            eye,
+                            camera,
+                            focus: entry.definition.world_focus,
+                            focus_step_back: entry.definition.focus_step_back,
                             inside_focus: false,
                         });
                         entry.receipts.outside_focus += 1;
@@ -1060,18 +1355,21 @@ fn update_owned(world: &mut World, owner: &mut Melee) -> Result<(), String> {
                     } else {
                         entry.definition.damage.as_deref()
                     };
-                    let recoil = world_hit && world.resource::<PhysicsScene>().melee_world_blocks(
-                        world.resource::<LiveEntities>(),
-                        witness.target,
-                        target,
-                        attacker,
-                        damage,
-                    )?;
+                    let recoil = world_hit
+                        && world.resource::<PhysicsScene>().melee_world_blocks(
+                            world.resource::<LiveEntities>(),
+                            witness.target,
+                            target,
+                            attacker,
+                            damage,
+                        )?;
                     if recoil {
                         //631020 retains the first qualified hard packet,
                         //but scans the remaining WORLD packets: a later
                         //nonblocking entity takes635140 instead of recoil.
-                        if blocking_contact.is_some() { continue; }
+                        if blocking_contact.is_some() {
+                            continue;
+                        }
                         //631020 waits the actual hard-contact dwell (.09s),
                         //except a forward attack which requests recoil now.
                         entry.world_hit_duration += dt;
@@ -1097,10 +1395,17 @@ fn update_owned(world: &mut World, owner: &mut Melee) -> Result<(), String> {
                         //3424 belongs to the separate NPC combat branches.
                         factor: 1.,
                         recoil,
-                        damageable: world.resource::<PhysicsScene>().melee_damageable(
-                            world.resource::<LiveEntities>(), target)?,
-                        frame: ContactFrame { weapon: current, length: entry.shape_length,
-                            origin, eye, camera, forward: entry.forward_attack },
+                        damageable: world
+                            .resource::<PhysicsScene>()
+                            .melee_damageable(world.resource::<LiveEntities>(), target)?,
+                        frame: ContactFrame {
+                            weapon: current,
+                            length: entry.shape_length,
+                            origin,
+                            eye,
+                            camera,
+                            forward: entry.forward_attack,
+                        },
                         effect_hit: None,
                         contact_enabled: true,
                         phase: 0,
@@ -1127,7 +1432,13 @@ fn update_owned(world: &mut World, owner: &mut Melee) -> Result<(), String> {
                     entry.world_hit_duration = 0.;
                 }
             }
-            deliver(world, entry, &mut owner.queries, &mut owner.last_contact, &mut owner.world_contacts)?;
+            deliver(
+                world,
+                entry,
+                &mut owner.queries,
+                &mut owner.last_contact,
+                &mut owner.world_contacts,
+            )?;
             if entry.stop_after_update {
                 entry.active = false;
                 entry.stop_after_update = false;
@@ -1147,10 +1458,13 @@ fn update_owned(world: &mut World, owner: &mut Melee) -> Result<(), String> {
                 )?;
             }
             entry.previous = Some(current);
-            if let Some(mut trace)=forward_trace {
-                trace.submitted=entry.queries.map(QueryId::bits);
-                if entry.forward_frames.len()<64 {entry.forward_frames.push(trace);}
-                else {entry.forward_frames_dropped+=1;}
+            if let Some(mut trace) = forward_trace {
+                trace.submitted = entry.queries.map(QueryId::bits);
+                if entry.forward_frames.len() < 64 {
+                    entry.forward_frames.push(trace);
+                } else {
+                    entry.forward_frames_dropped += 1;
+                }
             }
         }
     }
@@ -1197,8 +1511,12 @@ fn submit(
         entry.forward_attack,
     );
     entry.shape_length = sweep.shape_length;
-    entry.last_sweep = Some((sweep.from.to_array(), sweep.to.to_array(),
-        sweep.blade_direction.to_array(), sweep.shape_length));
+    entry.last_sweep = Some((
+        sweep.from.to_array(),
+        sweep.to.to_array(),
+        sweep.blade_direction.to_array(),
+        sweep.shape_length,
+    ));
     let dimensions = Vec3::new(
         sweep.shape_length,
         entry.definition.dimensions.y,

@@ -1,9 +1,9 @@
 //! Contact-system FX database (FUN_1400040a0 / FUN_1400041a0).
 //! Entries retain the authored hash; material-pair lookup uses the game's
 //! filename construction (140003cd0) and inheritance order (140002c60).
-use hashbrown::{HashMap, HashSet};
 use super::{declaration_name_hash, parse_declaration, Parser, Token, Value};
-use std::{sync::Arc};
+use hashbrown::{HashMap, HashSet};
+use std::sync::Arc;
 
 #[derive(Clone)]
 pub struct ContactDatabase {
@@ -12,21 +12,39 @@ pub struct ContactDatabase {
     //Demand-only host admission retains the actual typed definition when the
     //existing FX worker first acquires it. This never owns Sources, materials,
     //PMODEL images, pipelines or mutable playback, and drops with this DB.
-    definitions: Arc<std::sync::Mutex<HashMap<u32, Arc<crate::assets::fx::definition::Definition>>>>,
+    definitions:
+        Arc<std::sync::Mutex<HashMap<u32, Arc<crate::assets::fx::definition::Definition>>>>,
 }
 impl std::fmt::Debug for ContactDatabase {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("ContactDatabase").field("effects", &self.effects).finish()
+        f.debug_struct("ContactDatabase")
+            .field("effects", &self.effects)
+            .finish()
     }
 }
-impl PartialEq for ContactDatabase { fn eq(&self, other: &Self) -> bool { self.effects == other.effects } }
+impl PartialEq for ContactDatabase {
+    fn eq(&self, other: &Self) -> bool {
+        self.effects == other.effects
+    }
+}
 impl Eq for ContactDatabase {}
 
 impl ContactDatabase {
-    pub(crate) fn retain_definition(&self, path: &str, definition: Arc<crate::assets::fx::definition::Definition>) {
+    pub(crate) fn retain_definition(
+        &self,
+        path: &str,
+        definition: Arc<crate::assets::fx::definition::Definition>,
+    ) {
         let hash = declaration_name_hash(path.to_ascii_lowercase().as_bytes());
-        if self.effects.get(&hash).is_some_and(|registered| registered.eq_ignore_ascii_case(path)) {
-            self.definitions.lock().unwrap_or_else(|error| error.into_inner()).insert(hash, definition);
+        if self
+            .effects
+            .get(&hash)
+            .is_some_and(|registered| registered.eq_ignore_ascii_case(path))
+        {
+            self.definitions
+                .lock()
+                .unwrap_or_else(|error| error.into_inner())
+                .insert(hash, definition);
         }
     }
     /// The installed common ContactSystemDB is a session resource (1400607f0).
@@ -34,14 +52,19 @@ impl ContactDatabase {
     pub(crate) fn acquire(catalog: &crate::archive::Catalog) -> Result<Arc<Self>, String> {
         const PATH: &str = "generated/decls/contactsystemdb/default_db.decl";
         let load = || {
-            let bytes = catalog.read(PATH).map_err(|error| error.to_string())?
+            let bytes = catalog
+                .read(PATH)
+                .map_err(|error| error.to_string())?
                 .ok_or("contact database is absent")?;
             Self::parse(&super::declaration_text(&bytes)).map(Arc::new)
         };
         if catalog.has_overlay_file(PATH) {
             return load();
         }
-        let mut resident = catalog.contact_database.lock().unwrap_or_else(|error| error.into_inner());
+        let mut resident = catalog
+            .contact_database
+            .lock()
+            .unwrap_or_else(|error| error.into_inner());
         if let Some(value) = resident.as_ref() {
             return Ok(value.clone());
         }
@@ -64,25 +87,42 @@ impl ContactDatabase {
             return Err("contact FX table has no count".into());
         }
         parser.expect(Token::Equals)?;
-        let count = parser.atom()?.parse::<usize>().map_err(|_| "invalid contact FX count")?;
-        if parser.ahead == Some(Token::Semicolon) { parser.advance()?; }
+        let count = parser
+            .atom()?
+            .parse::<usize>()
+            .map_err(|_| "invalid contact FX count")?;
+        if parser.ahead == Some(Token::Semicolon) {
+            parser.advance()?;
+        }
         let mut effects = HashMap::new();
         let mut records = 0;
         while parser.ahead != Some(Token::Close) {
             let path = parser.atom()?.trim_matches('"').to_owned();
-            let hash = parser.atom()?.parse::<i32>().map_err(|_| "invalid contact FX hash")? as u32;
+            let hash = parser
+                .atom()?
+                .parse::<i32>()
+                .map_err(|_| "invalid contact FX hash")? as u32;
             // The native hash table replaces an existing hash's descriptor.
             effects.insert(hash, path);
             records += 1;
-            if parser.ahead == Some(Token::Semicolon) { parser.advance()?; }
+            if parser.ahead == Some(Token::Semicolon) {
+                parser.advance()?;
+            }
         }
         parser.expect(Token::Close)?;
         parser.expect(Token::Close)?;
-        if parser.ahead.is_some() { return Err("trailing contact database data".into()); }
+        if parser.ahead.is_some() {
+            return Err("trailing contact database data".into());
+        }
         if records != count {
-            return Err(format!("contact FX table declares {count} records, contains {records}"));
+            return Err(format!(
+                "contact FX table declares {count} records, contains {records}"
+            ));
         }
-        Ok(Self { effects, definitions: Default::default() })
+        Ok(Self {
+            effects,
+            definitions: Default::default(),
+        })
     }
 
     /// Both chains start at the concrete material and end at its root.
@@ -102,8 +142,12 @@ impl ContactDatabase {
         None
     }
 
-    pub fn len(&self) -> usize { self.effects.len() }
-    pub fn is_empty(&self) -> bool { self.effects.is_empty() }
+    pub fn len(&self) -> usize {
+        self.effects.len()
+    }
+    pub fn is_empty(&self) -> bool {
+        self.effects.is_empty()
+    }
 }
 
 /// Preserve declaration ancestry separately from the resolved material values:
@@ -116,7 +160,9 @@ pub fn material_chain(
     let mut seen = HashSet::new();
     let mut name = name.to_owned();
     while !name.is_empty() {
-        if !seen.insert(name.clone()) { return Err(format!("physics material inheritance cycle at {name}")); }
+        if !seen.insert(name.clone()) {
+            return Err(format!("physics material inheritance cycle at {name}"));
+        }
         let path = format!("generated/decls/physicsmaterial/{name}.decl");
         let text = read(&path)?.ok_or_else(|| format!("missing physics material {path}"))?;
         let fields = parse_declaration(&text)?;

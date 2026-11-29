@@ -137,7 +137,9 @@ const CUSTOM_KEYS: [(usize, &str); 22] = [
 
 /// `arkDeclDifficultyPreset` ctor (`FUN_140647550`) and the static custom
 /// preset (`FUN_141387350`) defaults.
-const PRESET_DEFAULTS: [i32; VALUES] = [1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 0, 0];
+const PRESET_DEFAULTS: [i32; VALUES] = [
+    1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 0, 0,
+];
 
 pub use crate::assets::difficulty::{Preset, Slot};
 use std::sync::Arc;
@@ -173,12 +175,17 @@ pub struct Manager {
 // not additional difficulty settings.
 impl std::fmt::Debug for Manager {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("Manager").field("presets", &self.presets)
-            .field("custom_name", &self.custom_name).field("stepper", &self.stepper)
-            .field("slots", &self.slots).field("custom", &self.custom).field("current", &self.current)
+        f.debug_struct("Manager")
+            .field("presets", &self.presets)
+            .field("custom_name", &self.custom_name)
+            .field("stepper", &self.stepper)
+            .field("slots", &self.slots)
+            .field("custom", &self.custom)
+            .field("current", &self.current)
             .field("limited_lean_factors", &self.limited_lean_factors)
             .field("incoming_damage_factors", &self.incoming_damage_factors)
-            .field("health_regen_amount_scale", &self.health_regen_amount_scale).finish()
+            .field("health_regen_amount_scale", &self.health_regen_amount_scale)
+            .finish()
     }
 }
 
@@ -188,7 +195,11 @@ fn slot(fields: &[(String, DeclValue)]) -> Slot {
         category: decl::string_id(fields, "m_category"),
         description: decl::string_id(fields, "m_description"),
         values_description: decl::string_id(fields, "m_valuesDescription"),
-        levels: [decl::string_id(fields, "m_level1"), decl::string_id(fields, "m_level2"), decl::string_id(fields, "m_level3")],
+        levels: [
+            decl::string_id(fields, "m_level1"),
+            decl::string_id(fields, "m_level2"),
+            decl::string_id(fields, "m_level3"),
+        ],
         availability: decl::atom(fields, "m_availability")
             .and_then(|v| decl::enum_value(super::tables::AVAILABILITY, v))
             .unwrap_or(decl::availability::ALL),
@@ -208,23 +219,33 @@ fn level(fields: &[(String, DeclValue)], name: &str, default: i32) -> i32 {
 
 /// A profile key of the current campaign (`<name>_<campaignIndex:02>`).
 fn campaign_key(profile: &BTreeMap<String, String>, name: &str) -> String {
-    let campaign = profile.get("campaignIndex").map_or(0, |v| crate::platform::cvars::atoi(v));
+    let campaign = profile
+        .get("campaignIndex")
+        .map_or(0, |v| crate::platform::cvars::atoi(v));
     format!("{name}_{campaign:02}")
 }
 
 impl Manager {
-
     pub fn read(read: &mut dyn FnMut(&str) -> Option<Vec<u8>>) -> Result<Manager> {
-        Ok(Self::from_definition(Arc::new(Self::read_definition(read, None, 0)?)))
+        Ok(Self::from_definition(Arc::new(Self::read_definition(
+            read, None, 0,
+        )?)))
     }
-    pub fn acquire(catalog: &crate::archive::Catalog, read: &mut dyn FnMut(&str) -> Option<Vec<u8>>) -> Result<Manager> {
-        let definition = crate::assets::difficulty::acquire_manager(catalog,
-            |marker| Self::read_definition(read, Some(catalog), marker))?;
+    pub fn acquire(
+        catalog: &crate::archive::Catalog,
+        read: &mut dyn FnMut(&str) -> Option<Vec<u8>>,
+    ) -> Result<Manager> {
+        let definition = crate::assets::difficulty::acquire_manager(catalog, |marker| {
+            Self::read_definition(read, Some(catalog), marker)
+        })?;
         Ok(Self::from_definition(definition))
     }
     fn from_definition(definition: Arc<crate::assets::difficulty::Definition>) -> Self {
-        Self { presets: definition.presets.clone(), custom_name: definition.custom_name,
-            stepper: definition.stepper.clone(), slots: definition.slots.clone(),
+        Self {
+            presets: definition.presets.clone(),
+            custom_name: definition.custom_name,
+            stepper: definition.stepper.clone(),
+            slots: definition.slots.clone(),
             limited_lean_factors: definition.limited_lean_factors,
             incoming_damage_factors: definition.incoming_damage_factors,
             incoming_damage_back_factors: definition.incoming_damage_back_factors,
@@ -234,31 +255,56 @@ impl Manager {
             mana_heal_factors: definition.mana_heal_factors,
             health_regen_amount_scale: definition.health_regen_amount_scale,
             ammo_quantity_offsets: definition.ammo_quantity_offsets,
-            custom: PRESET_DEFAULTS, current: 0, _definition: definition }
+            custom: PRESET_DEFAULTS,
+            current: 0,
+            _definition: definition,
+        }
     }
-    fn read_definition(read: &mut dyn FnMut(&str) -> Option<Vec<u8>>, catalog: Option<&crate::archive::Catalog>, marker: u8)
-        -> Result<crate::assets::difficulty::Definition> {
-        let edit = decl::read_edit(read, "difficultymanager", "difficulty/difficultysettings.difficultymanager")?;
+    fn read_definition(
+        read: &mut dyn FnMut(&str) -> Option<Vec<u8>>,
+        catalog: Option<&crate::archive::Catalog>,
+        marker: u8,
+    ) -> Result<crate::assets::difficulty::Definition> {
+        let edit = decl::read_edit(
+            read,
+            "difficultymanager",
+            "difficulty/difficultysettings.difficultymanager",
+        )?;
         let mut presets = Vec::new();
         let mut preset_leases = Vec::new();
-        for item in decl::scope(&edit, "m_presets").map(decl::list_items).unwrap_or_default() {
-            let DeclValue::Atom(name) = item else { continue };
+        for item in decl::scope(&edit, "m_presets")
+            .map(decl::list_items)
+            .unwrap_or_default()
+        {
+            let DeclValue::Atom(name) = item else {
+                continue;
+            };
             let name = decl::unquote(name);
             let mut parse = || {
                 let p = decl::read_edit(read, "difficultypreset", name)?;
                 let mut values = PRESET_DEFAULTS;
-                for (i, field) in PRESET_FIELDS.iter().enumerate() { values[i] = level(&p, field, values[i]); }
-                Ok(Preset { name: decl::string_id(&p, "m_presetName"), values })
+                for (i, field) in PRESET_FIELDS.iter().enumerate() {
+                    values[i] = level(&p, field, values[i]);
+                }
+                Ok(Preset {
+                    name: decl::string_id(&p, "m_presetName"),
+                    values,
+                })
             };
             if let Some(catalog) = catalog {
-                let value = crate::assets::difficulty::acquire_preset(catalog, name, marker, parse)?;
+                let value =
+                    crate::assets::difficulty::acquire_preset(catalog, name, marker, parse)?;
                 presets.push((*value).clone());
                 preset_leases.push(value);
-            } else { presets.push(parse()?); }
+            } else {
+                presets.push(parse()?);
+            }
         }
         let parameters = decl::scope(&edit, "m_parameters").unwrap_or(&[]);
-        let limited_lean_factors =
-            [decl::float(parameters, "m_limitedMaxHorzLeanFactor", 0.5), decl::float(parameters, "m_limitedMaxVertLeanFactor", 0.5)];
+        let limited_lean_factors = [
+            decl::float(parameters, "m_limitedMaxHorzLeanFactor", 0.5),
+            decl::float(parameters, "m_limitedMaxVertLeanFactor", 0.5),
+        ];
         let damage = decl::scope(parameters, "m_damageAmountFront").unwrap_or(&[]);
         let incoming_damage_factors = [
             decl::float(damage, "m_multiplierLvl1", 0.75),
@@ -269,9 +315,11 @@ impl Manager {
         // low-level multiplier differs from the frontal one (0.25 vs0.75).
         let factors = |key, defaults: [f32; 3]| {
             let fields = decl::scope(parameters, key).unwrap_or(&[]);
-            [decl::float(fields, "m_multiplierLvl1", defaults[0]),
+            [
+                decl::float(fields, "m_multiplierLvl1", defaults[0]),
                 decl::float(fields, "m_multiplierLvl2", defaults[1]),
-                decl::float(fields, "m_multiplierLvl3", defaults[2])]
+                decl::float(fields, "m_multiplierLvl3", defaults[2]),
+            ]
         };
         let incoming_damage_back_factors = factors("m_damageAmountBack", [0.25, 1.0, 1.5]);
         let health_heal_factors = factors("m_healPotionSpeed", [3.0, 1.0, 0.1]);
@@ -281,22 +329,34 @@ impl Manager {
         //6472a0 initializes countOffset_t at174 to[1,0,-1]; reflection
         //141802090 places m_parameters.m_ammoQuantity at114(+60).
         let ammo = decl::scope(parameters, "m_ammoQuantity").unwrap_or(&[]);
-        let ammo_quantity_offsets = [decl::int(ammo, "m_offsetLvl1", 1),
-            decl::int(ammo, "m_offsetLvl2", 0), decl::int(ammo, "m_offsetLvl3", -1)];
+        let ammo_quantity_offsets = [
+            decl::int(ammo, "m_offsetLvl1", 1),
+            decl::int(ammo, "m_offsetLvl2", 0),
+            decl::int(ammo, "m_offsetLvl3", -1),
+        ];
         let ui = decl::scope(&edit, "m_uiInformation").unwrap_or(&[]);
         let slots: Vec<Slot> = SLOT_FIELDS[..ROWS + 1]
             .iter()
-            .map(|f| decl::scope(ui, if f.is_empty() { "m_mergeHealthMana" } else { f }).map(slot).unwrap_or_default())
+            .map(|f| {
+                decl::scope(ui, if f.is_empty() { "m_mergeHealthMana" } else { f })
+                    .map(slot)
+                    .unwrap_or_default()
+            })
             .collect();
         Ok(crate::assets::difficulty::Definition {
             presets: presets.into(),
             custom_name: decl::string_id(ui, "m_customDifficultyName"),
-            stepper: decl::scope(ui, "m_difficultyStepper").map(slot).unwrap_or_default(),
+            stepper: decl::scope(ui, "m_difficultyStepper")
+                .map(slot)
+                .unwrap_or_default(),
             slots: slots.into(),
             limited_lean_factors,
             incoming_damage_factors,
-            incoming_damage_back_factors, health_heal_factors, health_potion_factors,
-            mana_potion_factors, mana_heal_factors,
+            incoming_damage_back_factors,
+            health_heal_factors,
+            health_potion_factors,
+            mana_potion_factors,
+            mana_heal_factors,
             health_regen_amount_scale: decl::float(parameters, "m_healthRegenAmountScale", 1.0),
             ammo_quantity_offsets,
             preset_leases,
@@ -310,7 +370,9 @@ impl Manager {
         let override_index = env.cvar("ark_difficulty_level_override");
         let forced = env.console.cvars.list[override_index].int;
         self.current = if forced < 0 {
-            env.profile.get(&campaign_key(env.profile, "difficultyPresetIndex")).map_or(1, |v| crate::platform::cvars::atoi(v))
+            env.profile
+                .get(&campaign_key(env.profile, "difficultyPresetIndex"))
+                .map_or(1, |v| crate::platform::cvars::atoi(v))
         } else {
             env.console.cvars.set_int(override_index, -1, true);
             forced
@@ -321,7 +383,11 @@ impl Manager {
 
     /// FUN_140648590's custom-value reads for the current preset.
     pub fn read_custom(&mut self, profile: &BTreeMap<String, String>) {
-        let value = |name: &str| profile.get(&campaign_key(profile, name)).map_or(0, |v| crate::platform::cvars::atoi(v));
+        let value = |name: &str| {
+            profile
+                .get(&campaign_key(profile, name))
+                .map_or(0, |v| crate::platform::cvars::atoi(v))
+        };
         if self.current == CUSTOM {
             for (i, name) in CUSTOM_KEYS {
                 self.custom[i] = value(name);
@@ -349,7 +415,9 @@ impl Manager {
 
     ///647ee0 reads the current preset's ammo level, then declaration+174.
     pub fn ammo_quantity_offset(&self, difficulty: i32) -> Result<i32> {
-        self.ammo_quantity_offsets.get(self.preset(difficulty)[8] as usize).copied()
+        self.ammo_quantity_offsets
+            .get(self.preset(difficulty)[8] as usize)
+            .copied()
             .ok_or_else(|| "ammo difficulty level is outside the reflected three levels".into())
     }
 
@@ -374,32 +442,60 @@ impl Manager {
 
     pub fn incoming_damage_factor(&self, difficulty: i32) -> f32 {
         let level = self.preset(difficulty)[0];
-        self.incoming_damage_factors.get(level as usize).copied().unwrap_or(1.0)
+        self.incoming_damage_factors
+            .get(level as usize)
+            .copied()
+            .unwrap_or(1.0)
     }
     /// 717800 selects FRONT for forward dot incoming <=0, BACK otherwise.
     pub fn incoming_damage_factor_for_hit(&self, difficulty: i32, forward_dot_hit: f32) -> f32 {
-        let table = if forward_dot_hit <= 0.0 { &self.incoming_damage_factors } else { &self.incoming_damage_back_factors };
-        table.get(self.preset(difficulty)[0] as usize).copied().unwrap_or(1.0)
+        let table = if forward_dot_hit <= 0.0 {
+            &self.incoming_damage_factors
+        } else {
+            &self.incoming_damage_back_factors
+        };
+        table
+            .get(self.preset(difficulty)[0] as usize)
+            .copied()
+            .unwrap_or(1.0)
     }
     /// 648020 indexes m_healPotionSpeed using preset m_potionSpeed (+78).
     pub fn health_heal_factor(&self, difficulty: i32) -> f32 {
-        self.health_heal_factors.get(self.preset(difficulty)[4] as usize).copied().unwrap_or(1.0)
+        self.health_heal_factors
+            .get(self.preset(difficulty)[4] as usize)
+            .copied()
+            .unwrap_or(1.0)
     }
     pub fn mana_heal_factor(&self, difficulty: i32) -> f32 {
-        self.mana_heal_factors.get(self.preset(difficulty)[4] as usize).copied().unwrap_or(1.0)
+        self.mana_heal_factors
+            .get(self.preset(difficulty)[4] as usize)
+            .copied()
+            .unwrap_or(1.0)
     }
     /// 648050 /6481a0 use preset m_potionEffect (+74).
     pub fn health_potion_factor(&self, difficulty: i32) -> f32 {
-        self.health_potion_factors.get(self.preset(difficulty)[3] as usize).copied().unwrap_or(1.0)
+        self.health_potion_factors
+            .get(self.preset(difficulty)[3] as usize)
+            .copied()
+            .unwrap_or(1.0)
     }
     pub fn mana_potion_factor(&self, difficulty: i32) -> f32 {
-        self.mana_potion_factors.get(self.preset(difficulty)[3] as usize).copied().unwrap_or(1.0)
+        self.mana_potion_factors
+            .get(self.preset(difficulty)[3] as usize)
+            .copied()
+            .unwrap_or(1.0)
     }
 
     pub fn health_regen_factor(&self, difficulty: i32) -> f32 {
-        if self.preset(difficulty)[16] != 0 { self.health_regen_amount_scale } else { 1.0 }
+        if self.preset(difficulty)[16] != 0 {
+            self.health_regen_amount_scale
+        } else {
+            1.0
+        }
     }
-    pub fn mana_replenishes(&self, difficulty: i32) -> bool { self.preset(difficulty)[15] == 0 }
+    pub fn mana_replenishes(&self, difficulty: i32) -> bool {
+        self.preset(difficulty)[15] == 0
+    }
 
     /// `FUN_140648300`: the name of a preset, the custom name otherwise.
     pub fn name(&self, index: i32) -> u32 {
@@ -434,11 +530,27 @@ impl State {
     pub fn new(read: &mut dyn FnMut(&str) -> Option<Vec<u8>>) -> Result<State> {
         Self::with_resources(None, read)
     }
-    pub(super) fn with_resources(catalog: Option<&crate::archive::Catalog>, read: &mut dyn FnMut(&str) -> Option<Vec<u8>>) -> Result<State> {
-        let manager = if let Some(catalog) = catalog { Manager::acquire(catalog, read)? } else { Manager::read(read)? };
+    pub(super) fn with_resources(
+        catalog: Option<&crate::archive::Catalog>,
+        read: &mut dyn FnMut(&str) -> Option<Vec<u8>>,
+    ) -> Result<State> {
+        let manager = if let Some(catalog) = catalog {
+            Manager::acquire(catalog, read)?
+        } else {
+            Manager::read(read)?
+        };
         let mut sorted: Vec<usize> = (0..ROWS).collect();
-        id_sort_quick(&mut sorted, |&a, &b| manager.slots[a].priority - manager.slots[b].priority);
-        Ok(State { manager: Some(manager), difficulty: Difficulty { sorted, committed: vec![0; ROWS + 1], modified: false } })
+        id_sort_quick(&mut sorted, |&a, &b| {
+            manager.slots[a].priority - manager.slots[b].priority
+        });
+        Ok(State {
+            manager: Some(manager),
+            difficulty: Difficulty {
+                sorted,
+                committed: vec![0; ROWS + 1],
+                modified: false,
+            },
+        })
     }
 }
 
@@ -469,7 +581,12 @@ fn fill_rows(env: &mut Env, section: &mut Section) -> Result<()> {
     let mut committed = vec![0; ROWS + 1];
     let write_texts = |env: &mut Env, row: usize, s: &Slot| -> Result<()> {
         let element = format!("{ROWS_PATH}.data[{row}]");
-        for (member, id) in [("label", s.label), ("categoryName", s.category), ("description", s.description), ("descriptionValues", s.values_description)] {
+        for (member, id) in [
+            ("label", s.label),
+            ("categoryName", s.category),
+            ("description", s.description),
+            ("descriptionValues", s.values_description),
+        ] {
             let text = env.text(id);
             env.set(&format!("{element}.{member}"), Value::from(text.as_str()))?;
         }
@@ -481,7 +598,10 @@ fn fill_rows(env: &mut Env, section: &mut Section) -> Result<()> {
     names.push(env.text(m.custom_name));
     let values = env.strings_array(names);
     env.set(&format!("{stepper}.values"), values)?;
-    env.set(&format!("{stepper}.updateGameCallback"), Value::from("OnDifficultyChange"))?;
+    env.set(
+        &format!("{stepper}.updateGameCallback"),
+        Value::from("OnDifficultyChange"),
+    )?;
     env.set(&format!("{stepper}.refreshEnabled"), true.into())?;
     env.set(&format!("{stepper}.selectedIndex"), (current as f64).into())?;
     committed[0] = current;
@@ -491,15 +611,25 @@ fn fill_rows(env: &mut Env, section: &mut Section) -> Result<()> {
         write_texts(env, row, s)?;
         let stepper = row_stepper(row);
         env.set(&format!("{stepper}.refreshEnabled"), true.into())?;
-        let levels: Vec<String> = s.levels.iter().enumerate().filter(|(i, &id)| *i < 2 || id != 0).map(|(_, &id)| env.text(id)).collect();
+        let levels: Vec<String> = s
+            .levels
+            .iter()
+            .enumerate()
+            .filter(|(i, &id)| *i < 2 || id != 0)
+            .map(|(_, &id)| env.text(id))
+            .collect();
         let values = env.strings_array(levels);
         env.set(&format!("{stepper}.values"), values)?;
-        env.set(&format!("{stepper}.updateGameCallback"), Value::from("OnDifficultySettingChange"))?;
+        env.set(
+            &format!("{stepper}.updateGameCallback"),
+            Value::from("OnDifficultySettingChange"),
+        )?;
         let v = m.value(env, current, slot);
         env.set(&format!("{stepper}.selectedIndex"), (v as f64).into())?;
         committed[row] = v;
         // The path prefix (helper+0x20) is empty in the options section.
-        let locked = s.availability == decl::availability::NONE || s.availability == decl::availability::MAIN_MENU;
+        let locked = s.availability == decl::availability::NONE
+            || s.availability == decl::availability::MAIN_MENU;
         if locked {
             env.set(&format!("{stepper}.locked"), true.into())?;
         }
@@ -513,9 +643,18 @@ fn fill_rows(env: &mut Env, section: &mut Section) -> Result<()> {
 /// Vfunc +0x90 (`FUN_140508770` -> `FUN_140509090`).
 pub fn link_fill(env: &mut Env, section: &mut Section, out: usize) -> Result<()> {
     let link = format!("{CURRENT}.settings.data[{out}].link");
-    env.set(&format!("{link}.as3callback"), Value::from("_C_ShowCustomDifficulty"))?;
-    env.set(&format!("{link}.gameCallbackConfirmation"), Value::from("OnDifficultyModifiedConfirmation"))?;
-    env.set(&format!("{link}.gameCallbackCancel"), Value::from("OnDifficultyCancel"))?;
+    env.set(
+        &format!("{link}.as3callback"),
+        Value::from("_C_ShowCustomDifficulty"),
+    )?;
+    env.set(
+        &format!("{link}.gameCallbackConfirmation"),
+        Value::from("OnDifficultyModifiedConfirmation"),
+    )?;
+    env.set(
+        &format!("{link}.gameCallbackCancel"),
+        Value::from("OnDifficultyCancel"),
+    )?;
     let m = manager(env, section);
     let current = env.console.cvars.int("ark_difficulty_current").unwrap_or(0);
     let name = env.text(m.name(current));
@@ -606,7 +745,10 @@ fn set_if_different(env: &mut Env, row: usize, v: i32) -> Result<()> {
 fn refill_rows(env: &mut Env, section: &mut Section, preset: i32) -> Result<()> {
     let sorted = state(section).difficulty.sorted.clone();
     let m = manager(env, section);
-    let values: Vec<i32> = sorted.iter().map(|&slot| m.value(env, preset, slot)).collect();
+    let values: Vec<i32> = sorted
+        .iter()
+        .map(|&slot| m.value(env, preset, slot))
+        .collect();
     state(section).manager = Some(m);
     for (k, v) in values.into_iter().enumerate() {
         set_if_different(env, k + 1, v)?;
@@ -614,8 +756,19 @@ fn refill_rows(env: &mut Env, section: &mut Section, preset: i32) -> Result<()> 
     Ok(())
 }
 
-pub fn handle(env: &mut Env, section: &mut Section, name: &str, _args: &[Value]) -> Option<Result<Vec<Effect>>> {
-    if !matches!(name, "OnDifficultyChange" | "OnDifficultySettingChange" | "OnDifficultyModifiedConfirmation" | "OnDifficultyCancel") {
+pub fn handle(
+    env: &mut Env,
+    section: &mut Section,
+    name: &str,
+    _args: &[Value],
+) -> Option<Result<Vec<Effect>>> {
+    if !matches!(
+        name,
+        "OnDifficultyChange"
+            | "OnDifficultySettingChange"
+            | "OnDifficultyModifiedConfirmation"
+            | "OnDifficultyCancel"
+    ) {
         return None;
     }
     Some((|| -> Result<Vec<Effect>> {
@@ -637,7 +790,10 @@ pub fn handle(env: &mut Env, section: &mut Section, name: &str, _args: &[Value])
                 let m = manager(env, section);
                 let name = env.text(m.name(p));
                 state(section).manager = Some(m);
-                env.set(&format!("{CURRENT}.settings.data[0].link.currentValue"), Value::from(name.as_str()))?;
+                env.set(
+                    &format!("{CURRENT}.settings.data[0].link.currentValue"),
+                    Value::from(name.as_str()),
+                )?;
                 let mut committed = Vec::with_capacity(ROWS + 1);
                 for row in 0..=ROWS {
                     committed.push(env.get_int(&format!("{}.selectedIndex", row_stepper(row)))?);
@@ -657,4 +813,3 @@ pub fn handle(env: &mut Env, section: &mut Section, name: &str, _args: &[Value])
         Ok(Vec::new())
     })())
 }
-

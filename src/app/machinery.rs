@@ -1,6 +1,5 @@
 //! Client wiring for archive-defined constrained ambient machinery.
 mod rigid_motors;
-use hashbrown::{HashMap};
 use super::model_motion::{ModelPose, ModelPoseUpdates};
 use crate::{
     archive::Catalog,
@@ -8,7 +7,8 @@ use crate::{
     gameplay::{game_clock_runtime::ClockRuntime, machinery_world::MachineryWorld},
 };
 use bevy::prelude::*;
-use std::{sync::Arc};
+use hashbrown::HashMap;
+use std::sync::Arc;
 
 struct SceneAsset {
     animation: crate::gameplay::scene_animation::SceneAnimation,
@@ -39,15 +39,25 @@ impl ConstraintAdmission {
         let mut retained = Vec::new();
         for assembly in recipes.assemblies.drain(..) {
             let mut motors = assembly.joints.iter().filter(|joint| joint.motor.is_some());
-            let motor = motors.next();
-            let eligible = motor.is_some_and(|motor| motor.entity_a.is_some() && motor.entity_b.is_some())
+            let Some(motor) = motors.next() else {
+                retained.push(assembly);
+                continue;
+            };
+            let eligible = motor.entity_a.is_some()
+                && motor.entity_b.is_some()
                 && motors.next().is_none()
-                && assembly.joints.iter().all(|joint| joint.joint_a.is_none() && joint.joint_b.is_none())
+                && assembly
+                    .joints
+                    .iter()
+                    .all(|joint| joint.joint_a.is_none() && joint.joint_b.is_none())
                 && assembly.bodies.len() == 2
-                && assembly.bodies.iter().all(|b| b.wind.is_none() && b.attached_to.is_none())
+                && assembly
+                    .bodies
+                    .iter()
+                    .all(|b| b.wind.is_none() && b.attached_to.is_none())
                 && assembly.bodies.iter().any(|b| b.mass.is_some());
             if eligible {
-                self.motors.insert(motor.unwrap().constraint_id.clone());
+                self.motors.insert(motor.constraint_id.clone());
                 self.rigid.push(assembly);
             } else {
                 retained.push(assembly);
@@ -65,51 +75,88 @@ impl ConstraintAdmission {
 
     // Each connected assembly has one solver owner. If any companion joint
     // cannot be hosted by the gameplay world, preserve the existing assembly.
-    pub(super) fn unavailable_assemblies(&self, available: &hashbrown::HashSet<&str>)
-        -> hashbrown::HashSet<&str> {
-        self.rigid.iter()
-            .filter(|assembly| assembly.joints.iter().any(|joint| !available.contains(joint.constraint_id.as_str())))
-            .flat_map(|assembly| assembly.joints.iter().map(|joint| joint.constraint_id.as_str()))
+    pub(super) fn unavailable_assemblies(
+        &self,
+        available: &hashbrown::HashSet<&str>,
+    ) -> hashbrown::HashSet<&str> {
+        self.rigid
+            .iter()
+            .filter(|assembly| {
+                assembly
+                    .joints
+                    .iter()
+                    .any(|joint| !available.contains(joint.constraint_id.as_str()))
+            })
+            .flat_map(|assembly| {
+                assembly
+                    .joints
+                    .iter()
+                    .map(|joint| joint.constraint_id.as_str())
+            })
             .collect()
     }
 
-    pub(super) fn finish(self, machinery: &mut AmbientMachinery,
-        scene: &mut super::physics_scene::PhysicsScene, live: &crate::gameplay::entity_lifetime::LiveEntities,
-        events: &mut crate::gameplay::entity_events::EntityEvents)
-        -> Result<(), String> {
+    pub(super) fn finish(
+        self,
+        machinery: &mut AmbientMachinery,
+        scene: &mut super::physics_scene::PhysicsScene,
+        live: &crate::gameplay::entity_lifetime::LiveEntities,
+        events: &mut crate::gameplay::entity_events::EntityEvents,
+    ) -> Result<(), String> {
         let mut fallback = crate::entities::machinery::recipes::MachineryRecipes {
-            assemblies: Vec::new(), windmills: Vec::new(), systems: Vec::new(), unsupported: Vec::new(),
+            assemblies: Vec::new(),
+            windmills: Vec::new(),
+            systems: Vec::new(),
+            unsupported: Vec::new(),
         };
         for assembly in self.rigid {
-            let motor = assembly.joints.iter().find(|joint| joint.motor.is_some())
+            let motor = assembly
+                .joints
+                .iter()
+                .find(|joint| joint.motor.is_some())
                 .ok_or("staged assembly has no motor")?;
             if let Some(joint) = scene.driven_joint(live, &motor.constraint_id)? {
-                machinery.rigid_motors.push(rigid_motors::Motor::new(assembly, joint)?);
+                machinery
+                    .rigid_motors
+                    .push(rigid_motors::Motor::new(assembly, joint)?);
             } else {
                 fallback.assemblies.push(assembly);
             }
         }
         for windmill in self.windmills {
-            if !scene.set_motor(live, &windmill.constraint, None, None,
-                Some(windmill.speed_degrees * f32::from_bits(0x3c8efa35)), None)? {
+            if !scene.set_motor(
+                live,
+                &windmill.constraint,
+                None,
+                None,
+                Some(windmill.speed_degrees * f32::from_bits(0x3c8efa35)),
+                None,
+            )? {
                 fallback.windmills.push(windmill);
             }
         }
         if !fallback.assemblies.is_empty() {
             let first = machinery.physics.bodies.len();
             machinery.physics.append_recipes(&fallback, |_| {})?;
-            let warmup = crate::platform::console::shared().read().cvars.int("lod_dist_warmup_framecount").unwrap_or(3);
+            let warmup = crate::platform::console::shared()
+                .read()
+                .cvars
+                .int("lod_dist_warmup_framecount")
+                .unwrap_or(3);
             for body in &mut machinery.physics.bodies[first..] {
                 if body.entity_placement.is_some() {
                     body.lod = crate::gameplay::entity_lod::EntityLod::spawned(warmup);
                 }
             }
-            machinery.visible_previous.resize(machinery.physics.bodies.len(), false);
+            machinery
+                .visible_previous
+                .resize(machinery.physics.bodies.len(), false);
         }
         machinery.breakable_endpoints = vec![None; machinery.physics.bodies.len()];
         for (index, body) in machinery.physics.bodies.iter().enumerate() {
             if let Some(placement) = body.placement {
-                machinery.breakable_endpoints[index] = scene.link_articulated_breakable(placement, live, events)?;
+                machinery.breakable_endpoints[index] =
+                    scene.link_articulated_breakable(placement, live, events)?;
             }
         }
         Ok(())
@@ -135,7 +182,11 @@ pub(super) struct AmbientMachinery {
 }
 impl AmbientMachinery {
     pub(super) fn retire_breakable(&mut self, id: crate::gameplay::entity_lifetime::EntityId) {
-        if let Some(index) = self.breakable_endpoints.iter().position(|endpoint| *endpoint == Some(id)) {
+        if let Some(index) = self
+            .breakable_endpoints
+            .iter()
+            .position(|endpoint| *endpoint == Some(id))
+        {
             self.physics.retire_body(index);
             self.breakable_endpoints[index] = None;
             self.moving_dirty = true;
@@ -143,31 +194,56 @@ impl AmbientMachinery {
     }
 
     /// Read only when the opt-in gameplay constraint observer is running.
-    pub(super) fn observe_motor(&self, joint: crate::gameplay::physics_world::storage::JointId)
-        -> Option<([usize; 2], [i32; 2], bool, [usize; 2])> {
-        let (placements, levels, frozen) = self.rigid_motors.iter().find_map(|motor| motor.observe(joint))?;
-        let ambient_bodies = placements.map(|placement|
-            self.physics.bodies.iter().filter(|b| b.placement == Some(placement)).count());
+    pub(super) fn observe_motor(
+        &self,
+        joint: crate::gameplay::physics_world::storage::JointId,
+    ) -> Option<([usize; 2], [i32; 2], bool, [usize; 2])> {
+        let (placements, levels, frozen) = self
+            .rigid_motors
+            .iter()
+            .find_map(|motor| motor.observe(joint))?;
+        let ambient_bodies = placements.map(|placement| {
+            self.physics
+                .bodies
+                .iter()
+                .filter(|b| b.placement == Some(placement))
+                .count()
+        });
         Some((placements, levels, frozen, ambient_bodies))
     }
-    pub(super) fn moving_world(&mut self, physics: &std::sync::RwLock<crate::gameplay::world_point_query::level::LevelPointQueries>)
-        -> Result<Option<std::sync::Arc<crate::gameplay::havok_fx::dynamic_collide::MovingWorld>>, String> {
+    pub(super) fn moving_world(
+        &mut self,
+        physics: &std::sync::RwLock<crate::gameplay::world_point_query::level::LevelPointQueries>,
+    ) -> Result<
+        Option<std::sync::Arc<crate::gameplay::havok_fx::dynamic_collide::MovingWorld>>,
+        String,
+    > {
         if self.moving_dirty {
             let mut moving = self.physics.moving_world();
             if !self.rigid_motors.is_empty() {
-                let guard = physics.read().map_err(|_| "particle motor world poisoned")?;
+                let guard = physics
+                    .read()
+                    .map_err(|_| "particle motor world poisoned")?;
                 for motor in &mut self.rigid_motors {
                     motor.publish_particle_bodies(&guard.storage, &mut moving)?;
                 }
             }
-            self.moving = moving.bodies.iter().any(Option::is_some).then(|| Arc::new(moving));
+            self.moving = moving
+                .bodies
+                .iter()
+                .any(Option::is_some)
+                .then(|| Arc::new(moving));
             self.moving_dirty = false;
         }
         Ok(self.moving.clone())
     }
     /// Placements whose MD6 vertices are re-posed from simulated bodies.
     pub(super) fn deformed_placements(&self) -> hashbrown::HashSet<usize> {
-        self.skins.iter().map(|s| s.placement()).chain(self.scene_skins.keys().copied()).collect()
+        self.skins
+            .iter()
+            .map(|s| s.placement())
+            .chain(self.scene_skins.keys().copied())
+            .collect()
     }
     pub(super) fn physics_placements(&self) -> hashbrown::HashSet<usize> {
         self.skins.iter().map(|s| s.placement()).collect()
@@ -175,18 +251,25 @@ impl AmbientMachinery {
     pub(super) fn scene_layer_active(&self, placement: usize) -> bool {
         self.scene_skins.contains_key(&placement)
     }
-    pub(super) fn animated_palette(&self, placement: usize, animation: &[super::physics_skinning::Affine],
-        joint_frames: Option<&mut super::joint_frames::JointFrames>)
-        -> Option<Result<Vec<super::physics_skinning::Affine>, String>> {
-        self.skins.iter().find(|skin| skin.placement() == placement)
+    pub(super) fn animated_palette(
+        &self,
+        placement: usize,
+        animation: &[super::physics_skinning::Affine],
+        joint_frames: Option<&mut super::joint_frames::JointFrames>,
+    ) -> Option<Result<Vec<super::physics_skinning::Affine>, String>> {
+        self.skins
+            .iter()
+            .find(|skin| skin.placement() == placement)
             .map(|skin| skin.animated_palette(&self.physics, animation, joint_frames))
     }
     ///Use the same lower-tree -> Midnight -> physics order as the live
     ///scene publisher, at its actual admitted startup scene clock.
-    pub(super) fn initial_joint_matrices(&self, placement: usize,
+    pub(super) fn initial_joint_matrices(
+        &self,
+        placement: usize,
         skeleton: &Arc<crate::edge_skeleton::EdgeSkeleton>,
-        animations: &super::usable_animation::UsableAnimations)
-        -> Result<Option<Vec<super::physics_skinning::Affine>>, String> {
+        animations: &super::usable_animation::UsableAnimations,
+    ) -> Result<Option<Vec<super::physics_skinning::Affine>>, String> {
         let lower_matrices = animations.initial_joint_matrices(placement, skeleton)?;
         let matrices;
         if let Some(skin) = self.scene_skins.get(&placement) {
@@ -194,7 +277,10 @@ impl AmbientMachinery {
             if !Arc::ptr_eq(animation.skeleton(), skeleton) {
                 return Err("attachment and scene skeleton owners differ".into());
             }
-            let time = self.scenes.animated_groups().find_map(|(index,_,_,time)| (index==placement).then_some(time))
+            let time = self
+                .scenes
+                .animated_groups()
+                .find_map(|(index, _, _, time)| (index == placement).then_some(time))
                 .ok_or("startup scene skin has no admitted scene clock")?;
             let pose = match animations.local_pose(placement) {
                 Some((lower_skeleton, lower)) => {
@@ -209,31 +295,23 @@ impl AmbientMachinery {
         } else {
             matrices = lower_matrices.map(|pose| pose.to_vec());
         }
-        if let Some(skin) = self.skins.iter().find(|skin| skin.placement()==placement) {
+        if let Some(skin) = self.skins.iter().find(|skin| skin.placement() == placement) {
             if !Arc::ptr_eq(skin.skeleton(), skeleton) {
                 return Err("attachment and physics pose skeleton owners differ".into());
             }
-            return Ok(Some(skin.current_with_animation(&self.physics, matrices.as_deref())?));
+            return Ok(Some(
+                skin.current_with_animation(&self.physics, matrices.as_deref())?,
+            ));
         }
         Ok(matrices)
     }
-    pub(super) fn skin_models(&self) -> impl Iterator<Item = (usize, &std::sync::Arc<crate::bmd6::ModelInfo>)> {
-        self.skins.iter().map(|skin| (skin.placement(), skin.model()))
+    pub(super) fn skin_models(
+        &self,
+    ) -> impl Iterator<Item = (usize, &std::sync::Arc<crate::bmd6::ModelInfo>)> {
+        self.skins
+            .iter()
+            .map(|skin| (skin.placement(), skin.model()))
     }
-    #[allow(dead_code)]
-    pub(super) fn load(
-        catalog: &Catalog,
-        document: Option<&Document>,
-        placements: &[PlacedModel],
-    ) -> Result<Self, String> {
-        if document.is_none() {
-            return Ok(Self::default());
-        }
-        let placements = super::expanded_model_placements(placements, catalog);
-        let mut sources = crate::physworld::source::ShapeSources::new(catalog);
-        Self::load_with_texts(catalog, document, &placements, &mut Default::default(), &mut sources)
-    }
-
     pub(super) fn load_with_texts(
         catalog: &Catalog,
         document: Option<&Document>,
@@ -241,7 +319,15 @@ impl AmbientMachinery {
         texts: &mut crate::assets::declaration_texts::PhysicsSeed,
         shape_sources: &mut crate::physworld::source::ShapeSources,
     ) -> Result<Self, String> {
-        Self::load_with_texts_cancellable(catalog, document, placements, texts, shape_sources, None, None)
+        Self::load_with_texts_cancellable(
+            catalog,
+            document,
+            placements,
+            texts,
+            shape_sources,
+            None,
+            None,
+        )
     }
 
     pub(super) fn load_with_texts_cancellable(
@@ -256,11 +342,19 @@ impl AmbientMachinery {
         let Some(document) = document else {
             return Ok(Self::default());
         };
-        let mut recipes = crate::entities::machinery::recipes::load_with_sources(catalog, document, placements, texts, shape_sources)?;
+        let mut recipes = crate::entities::machinery::recipes::load_with_sources(
+            catalog,
+            document,
+            placements,
+            texts,
+            shape_sources,
+        )?;
         for diagnostic in &recipes.unsupported {
             warn!("Ambient machinery assembly unsupported: {diagnostic}");
         }
-        if let Some(admission) = admitted_constraints.as_deref_mut() { admission.stage(&mut recipes); }
+        if let Some(admission) = admitted_constraints.as_deref_mut() {
+            admission.stage(&mut recipes);
+        }
         let mut world = MachineryWorld::from_recipes_with_constraint_admission(&recipes, |name| {
             if let Some(owners) = admitted_constraints.as_deref_mut() {
                 owners.legacy.insert(name.to_owned());
@@ -296,34 +390,73 @@ impl AmbientMachinery {
         let mut scene_skins = HashMap::new();
         let mut scene_assets = HashMap::new();
         for (placement, clip, group, _) in scenes.animated_groups() {
-            let Some(placed) = placements.get(placement) else { continue };
-            let key = (placed.resource_path.clone(), Arc::as_ptr(clip) as usize, group,
-                catalog.has_overlays().then_some(placement));
-            let asset = scene_assets.entry(key).or_insert_with(|| -> Result<Arc<SceneAsset>, String> {
-                let declaration = crate::bmd6::declaration_path(&placed.resource_path)
-                    .ok_or("scene model is not a compiled MD6")?;
-                let model_name = declaration.strip_prefix("generated/decls/md6def/")
-                    .and_then(|name| name.strip_suffix(".decl")).ok_or("scene MD6 path is invalid")?;
-                let rig = crate::assets::animation_rig::Rig::acquire(catalog, model_name)?;
-                let model = crate::bmd6::ModelSources::acquire_skin_for_rig(catalog, &placed.resource_path, &rig, None)?;
-                let uid = clip.motion.groups[group].uid;
-                let animation = crate::gameplay::scene_animation::SceneAnimation::load(catalog, rig, Arc::clone(clip), uid)?;
-                Ok(Arc::new(SceneAsset { animation, model }))
-            });
+            let Some(placed) = placements.get(placement) else {
+                continue;
+            };
+            let key = (
+                placed.resource_path.clone(),
+                Arc::as_ptr(clip) as usize,
+                group,
+                catalog.has_overlays().then_some(placement),
+            );
+            let asset =
+                scene_assets
+                    .entry(key)
+                    .or_insert_with(|| -> Result<Arc<SceneAsset>, String> {
+                        let declaration = crate::bmd6::declaration_path(&placed.resource_path)
+                            .ok_or("scene model is not a compiled MD6")?;
+                        let model_name = declaration
+                            .strip_prefix("generated/decls/md6def/")
+                            .and_then(|name| name.strip_suffix(".decl"))
+                            .ok_or("scene MD6 path is invalid")?;
+                        let rig = crate::assets::animation_rig::Rig::acquire(catalog, model_name)?;
+                        let model = crate::bmd6::ModelSources::acquire_skin_for_rig(
+                            catalog,
+                            &placed.resource_path,
+                            &rig,
+                            None,
+                        )?;
+                        let uid = clip.motion.groups[group].uid;
+                        let animation = crate::gameplay::scene_animation::SceneAnimation::load(
+                            catalog,
+                            rig,
+                            Arc::clone(clip),
+                            uid,
+                        )?;
+                        Ok(Arc::new(SceneAsset { animation, model }))
+                    });
             match asset {
                 Ok(asset) => {
                     if scene_skins.contains_key(&placement) {
                         warn!("Multiple scene animation tracks target placement {placement}");
                         continue;
                     }
-                    scene_skins.insert(placement, SceneSkin { asset: Arc::clone(asset), publication: Default::default(),
-                        time: None, lod: crate::gameplay::entity_lod::EntityLod::spawned(warmup),
-                        visible_previous: false, source: None, physics_skin: skins.iter().position(|skin| skin.placement() == placement), failed: false });
+                    scene_skins.insert(
+                        placement,
+                        SceneSkin {
+                            asset: Arc::clone(asset),
+                            publication: Default::default(),
+                            time: None,
+                            lod: crate::gameplay::entity_lod::EntityLod::spawned(warmup),
+                            visible_previous: false,
+                            source: None,
+                            physics_skin: skins
+                                .iter()
+                                .position(|skin| skin.placement() == placement),
+                            failed: false,
+                        },
+                    );
                 }
-                Err(error) => warn!("Scene animation unavailable for placement {placement}: {error}"),
+                Err(error) => {
+                    warn!("Scene animation unavailable for placement {placement}: {error}")
+                }
             }
         }
-        info!("Physics systems: {} simulated, {} skinned", world.systems.len(), skins.len());
+        info!(
+            "Physics systems: {} simulated, {} skinned",
+            world.systems.len(),
+            skins.len()
+        );
         Ok(Self {
             physics: world,
             rigid_motors: Vec::new(),
@@ -346,8 +479,9 @@ fn lod_view(
     let (camera, transform, projection) = cameras.single().ok()?;
     let viewport = camera.physical_viewport_size()?;
     let reference = super::reference_fov_from_projection(projection).ok()?;
-    let horizontal_fov =
-        crate::tome::render_fov_radians(reference, viewport.x, viewport.y, 1.0).ok()?.0;
+    let horizontal_fov = crate::tome::render_fov_radians(reference, viewport.x, viewport.y, 1.0)
+        .ok()?
+        .0;
     let position = super::view_to_game(transform.translation);
     Some(crate::gameplay::entity_lod::LodView {
         positions: [position; 2],
@@ -400,7 +534,9 @@ fn update_lod_levels(
             .and_then(|sources| sources[index])
             .and_then(|i| sources.0.get(i));
         let visible_now = source.is_some_and(|source| {
-            scene.instances[source.instances.clone()].iter().any(|i| i.visible)
+            scene.instances[source.instances.clone()]
+                .iter()
+                .any(|i| i.visible)
         });
         let visible = visible_now || machinery.visible_previous[index];
         machinery.visible_previous[index] = visible_now;
@@ -409,9 +545,14 @@ fn update_lod_levels(
             continue;
         }
         let level = match source {
-            Some(source) => {
-                render_level(source.bounds, source.flags_1c30, visible, false, view, distances)
-            }
+            Some(source) => render_level(
+                source.bounds,
+                source.flags_1c30,
+                visible,
+                false,
+                view,
+                distances,
+            ),
             None => match placements.0.get(placement) {
                 Some(placed) => origin_level(placed.position, view, distances),
                 None => continue,
@@ -427,16 +568,33 @@ fn update_lod_levels(
     // 54b430 disables the animation tree at LOD >= 6; its scene clock
     // continues so reappearing actors resume at the current scene time.
     for (&placement, skin) in &mut machinery.scene_skins {
-        if !skin.source.and_then(|i| sources.0.get(i)).is_some_and(|s| s.placement == placement) {
+        if !skin
+            .source
+            .and_then(|i| sources.0.get(i))
+            .is_some_and(|s| s.placement == placement)
+        {
             skin.source = sources.0.iter().position(|s| s.placement == placement);
         }
         let source = skin.source.and_then(|i| sources.0.get(i));
-        let visible_now = source.is_some_and(|source| scene.instances[source.instances.clone()].iter().any(|i| i.visible));
+        let visible_now = source.is_some_and(|source| {
+            scene.instances[source.instances.clone()]
+                .iter()
+                .any(|i| i.visible)
+        });
         let visible = visible_now || skin.visible_previous;
         skin.visible_previous = visible_now;
-        if !skin.lod.listed() { continue; }
+        if !skin.lod.listed() {
+            continue;
+        }
         let level = match source {
-            Some(source) => render_level(source.bounds, source.flags_1c30, visible, false, view, distances),
+            Some(source) => render_level(
+                source.bounds,
+                source.flags_1c30,
+                visible,
+                false,
+                view,
+                distances,
+            ),
             None => match placements.0.get(placement) {
                 Some(placed) => origin_level(placed.position, view, distances),
                 None => continue,
@@ -444,7 +602,6 @@ fn update_lod_levels(
         };
         skin.lod.request(level);
     }
-
 }
 
 struct SceneMotors<'a> {
@@ -454,15 +611,26 @@ struct SceneMotors<'a> {
 }
 impl crate::gameplay::scene_motion::MotorControls for SceneMotors<'_> {
     fn get(&self, id: &str) -> Result<Option<(bool, f32, f32, f32)>, String> {
-        if let Some(parameters) = self.ambient.motor_parameters(id) { return Ok(Some(parameters)); }
+        if let Some(parameters) = self.ambient.motor_parameters(id) {
+            return Ok(Some(parameters));
+        }
         match (self.scene.as_deref(), self.live) {
             (Some(scene), Some(live)) => scene.motor_parameters(live, id),
             _ => Ok(None),
         }
     }
-    fn set(&mut self, id: &str, enabled: Option<bool>, position: Option<f32>,
-        velocity: Option<f32>, acceleration: Option<f32>) -> Result<(), String> {
-        if !self.ambient.set_motor_parameters(id, enabled, position, velocity, acceleration) {
+    fn set(
+        &mut self,
+        id: &str,
+        enabled: Option<bool>,
+        position: Option<f32>,
+        velocity: Option<f32>,
+        acceleration: Option<f32>,
+    ) -> Result<(), String> {
+        if !self
+            .ambient
+            .set_motor_parameters(id, enabled, position, velocity, acceleration)
+        {
             if let (Some(scene), Some(live)) = (self.scene.as_deref_mut(), self.live) {
                 scene.set_motor(live, id, enabled, position, velocity, acceleration)?;
             }
@@ -496,14 +664,22 @@ pub(super) fn update_machinery(
         update_lod_levels(machinery, &view, &distances, &sources, &scene, &placements);
         if let Some(physics) = physics_scene.as_deref_mut() {
             for motor in &mut machinery.rigid_motors {
-                if let Err(error) = motor.update_lod(physics, &view, &distances, &sources, &scene, &placements) {
+                if let Err(error) =
+                    motor.update_lod(physics, &view, &distances, &sources, &scene, &placements)
+                {
                     error!("Unable to apply constraint LOD: {error}");
                 }
             }
         }
     }
-    if let Err(error) = machinery.scenes.advance_motor_controls(clock.delta(3).expect("five clock groups"),
-        &mut SceneMotors { ambient: &mut machinery.physics, scene: physics_scene.as_deref_mut(), live: live.as_deref() }) {
+    if let Err(error) = machinery.scenes.advance_motor_controls(
+        clock.delta(3).expect("five clock groups"),
+        &mut SceneMotors {
+            ambient: &mut machinery.physics,
+            scene: physics_scene.as_deref_mut(),
+            live: live.as_deref(),
+        },
+    ) {
         error!("Unable to apply machinery motor control: {error}");
     }
     let manager = winds.as_deref().map(|winds| winds.manager());
@@ -520,21 +696,27 @@ pub(super) fn update_machinery(
             let wind = if !state.triggers.is_empty() || world.is_none() {
                 state.triggers.first().and_then(|&index| {
                     let manager = manager?;
-                    manager.trigger_shapes[index].1.then(|| &manager.triggers[index])
+                    manager.trigger_shapes[index]
+                        .1
+                        .then(|| &manager.triggers[index])
                 })
             } else {
                 world
             };
             if let Some(wind) = wind {
                 let velocity = wind.velocity(Vec3::from_array(body.mass_center()));
-                machinery.physics.apply_wind(index, velocity.to_array(), actor_seconds);
+                machinery
+                    .physics
+                    .apply_wind(index, velocity.to_array(), actor_seconds);
             }
         }
     }
     // 8af460 fills exactly two entries from1422952d8: clock groups3/4.
     // Raw wall/view clocks are not physics timespaces.
     machinery.physics.step(std::array::from_fn(|i| {
-        clock.entity_delta(i as u32).expect("two physics timespaces")
+        clock
+            .entity_delta(i as u32)
+            .expect("two physics timespaces")
     }));
     if let Some(manager) = manager {
         for body in &mut machinery.physics.bodies {
@@ -542,7 +724,9 @@ pub(super) fn update_machinery(
         }
     }
     for (index, body) in machinery.physics.bodies.iter().enumerate() {
-        let Some(placement) = body.placement else { continue };
+        let Some(placement) = body.placement else {
+            continue;
+        };
         if let Some(id) = machinery.breakable_endpoints.get(index).copied().flatten() {
             if let Some(scene) = physics_scene.as_deref_mut() {
                 let matrix = body.body_transform();
@@ -550,14 +734,25 @@ pub(super) fn update_machinery(
                     position: matrix[3][..3].try_into().unwrap(),
                     basis: std::array::from_fn(|axis| matrix[axis][..3].try_into().unwrap()),
                 };
-                match scene.publish_articulated_breakable(id, frame, body.motion_record(), clock.frame_marker()) {
-                    Ok(true) => pending.0.push(ModelPose { placement, delta: body.delta() }),
-                    Ok(false) => {},
+                match scene.publish_articulated_breakable(
+                    id,
+                    frame,
+                    body.motion_record(),
+                    clock.frame_marker(),
+                ) {
+                    Ok(true) => pending.0.push(ModelPose {
+                        placement,
+                        delta: body.delta(),
+                    }),
+                    Ok(false) => {}
                     Err(error) => error!("Unable to publish articulated Breakable pose: {error}"),
                 }
             }
         } else {
-            pending.0.push(ModelPose { placement, delta: body.delta() });
+            pending.0.push(ModelPose {
+                placement,
+                delta: body.delta(),
+            });
         }
     }
     machinery.scenes.step(
@@ -609,49 +804,87 @@ pub(super) fn pose_scene_systems(
     mut joint_frames: Option<ResMut<super::joint_frames::JointFrames>>,
 ) {
     let machinery = &mut *machinery;
-    let (scenes, skins, physics_skins, physics) = (&machinery.scenes, &mut machinery.scene_skins,
-        &machinery.skins, &machinery.physics);
+    let (scenes, skins, physics_skins, physics) = (
+        &machinery.scenes,
+        &mut machinery.scene_skins,
+        &machinery.skins,
+        &machinery.physics,
+    );
     for (placement, _, _, time) in scenes.animated_groups() {
-        let Some(skin) = skins.get_mut(&placement) else { continue };
+        let Some(skin) = skins.get_mut(&placement) else {
+            continue;
+        };
         let lower = animations.as_deref().and_then(|a| a.local_pose(placement));
-        if skin.failed || skin.lod.level >= 6 || (skin.time == Some(time) && lower.is_none()) { continue; }
-        if !skin.source.and_then(|index| sources.0.get(index)).is_some_and(|source| source.placement == placement) {
-            skin.source = sources.0.iter().position(|source| source.placement == placement);
+        if skin.failed || skin.lod.level >= 6 || (skin.time == Some(time) && lower.is_none()) {
+            continue;
         }
-        let (Some(source_index), Some(placed)) = (skin.source, placements.0.get(placement)) else { continue };
+        if !skin
+            .source
+            .and_then(|index| sources.0.get(index))
+            .is_some_and(|source| source.placement == placement)
+        {
+            skin.source = sources
+                .0
+                .iter()
+                .position(|source| source.placement == placement);
+        }
+        let (Some(source_index), Some(placed)) = (skin.source, placements.0.get(placement)) else {
+            continue;
+        };
         let animation = &skin.asset.animation;
         let result = (|| {
             let pose = match lower {
                 Some((skeleton, pose)) => {
-                    if !Arc::ptr_eq(skeleton, animation.skeleton()) { return Err("scene and lower tree skeleton owners differ".into()); }
+                    if !Arc::ptr_eq(skeleton, animation.skeleton()) {
+                        return Err("scene and lower tree skeleton owners differ".into());
+                    }
                     animation.pose_over(time, pose.clone())?
                 }
                 None => animation.pose(time)?,
             };
             let matrices = animation.matrices_from_pose(&pose)?;
-            if let Some(physics_skin) = skin.physics_skin.and_then(|index| physics_skins.get(index)).filter(|skin| skin.placement() == placement) {
+            if let Some(physics_skin) = skin
+                .physics_skin
+                .and_then(|index| physics_skins.get(index))
+                .filter(|skin| skin.placement() == placement)
+            {
                 if !Arc::ptr_eq(physics_skin.skeleton(), animation.skeleton()) {
                     return Err("scene and physics skeleton owners differ".into());
                 }
                 physics_skin.animated_palette(physics, &matrices, joint_frames.as_deref_mut())
             } else {
-                if let Some(frames) = joint_frames.as_deref_mut() { frames.publish(placement, &matrices); }
+                if let Some(frames) = joint_frames.as_deref_mut() {
+                    frames.publish(placement, &matrices);
+                }
                 // 24c340 uses SIMD-padded banks; this host evaluates only the
                 // logical joints. Project the same logical lanes, as usable and
                 // physics skin owners do; never invent transforms for padding.
-                let inverse = animation.skeleton().inverse_bind.get(..matrices.len())
+                let inverse = animation
+                    .skeleton()
+                    .inverse_bind
+                    .get(..matrices.len())
                     .ok_or("scene skeleton has fewer inverse bind matrices than joints")?;
                 crate::edge_skeleton::skin_palette(&matrices, inverse)
             }
         })();
         match result {
             Ok(palette) => {
-                super::skin_publication::publish_target(placed, &mut sources.0[source_index], skin.asset.model.surfaces(),
-                    palette, &mut skin.publication, &mut meshes, &mut buffers, &mut queue);
+                super::skin_publication::publish_target(
+                    placed,
+                    &mut sources.0[source_index],
+                    skin.asset.model.surfaces(),
+                    palette,
+                    &mut skin.publication,
+                    &mut meshes,
+                    &mut buffers,
+                    &mut queue,
+                );
                 skin.time = Some(time);
             }
-            Err(error) => { warn!("Scene pose unavailable for placement {placement}: {error}"); skin.failed = true; }
+            Err(error) => {
+                warn!("Scene pose unavailable for placement {placement}: {error}");
+                skin.failed = true;
+            }
         }
     }
 }
-

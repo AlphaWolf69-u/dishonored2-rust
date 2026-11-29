@@ -23,7 +23,11 @@ fn maxps(a: [f32; 4], b: [f32; 4]) -> [f32; 4] {
 }
 
 fn bounds(leaves: &[Leaf]) -> ([f32; 4], [f32; 4]) {
-    leaves.iter().fold(([FAR; 4], [-FAR; 4]), |(low, high), leaf| (minps(low, *leaf), maxps(high, *leaf)))
+    leaves
+        .iter()
+        .fold(([FAR; 4], [-FAR; 4]), |(low, high), leaf| {
+            (minps(low, *leaf), maxps(high, *leaf))
+        })
 }
 
 /// The largest extent's axis; ties go to z, then y (141e89850).
@@ -164,7 +168,12 @@ impl SpatialPartition {
     }
 
     fn members(&self) -> impl Iterator<Item = usize> + '_ {
-        let tree = self.in_tree.iter().enumerate().filter(|(_, &in_tree)| in_tree).map(|(body, _)| body);
+        let tree = self
+            .in_tree
+            .iter()
+            .enumerate()
+            .filter(|(_, &in_tree)| in_tree)
+            .map(|(body, _)| body);
         tree.chain(self.list.iter().map(leaf_body))
     }
 
@@ -188,8 +197,10 @@ impl SpatialPartition {
         let mut result = None::<([f32; 3], [f32; 3])>;
         for body in self.members() {
             let s = self.spheres[body];
-            let (low, high): ([f32; 3], [f32; 3]) =
-                (std::array::from_fn(|i| subtract(s[i], s[3])), std::array::from_fn(|i| add(s[3], s[i])));
+            let (low, high): ([f32; 3], [f32; 3]) = (
+                std::array::from_fn(|i| subtract(s[i], s[3])),
+                std::array::from_fn(|i| add(s[3], s[i])),
+            );
             result = Some(match result {
                 None => (low, high),
                 Some((l, h)) => (
@@ -251,9 +262,15 @@ impl SpatialPartition {
         for &body in bodies {
             let index = body as usize;
             let [p, v] = linear[index];
-            let squared = add(add(multiply(v[1], v[1]), multiply(v[0], v[0])), multiply(v[2], v[2]));
+            let squared = add(
+                add(multiply(v[1], v[1]), multiply(v[0], v[0])),
+                multiply(v[2], v[2]),
+            );
             let speed = multiply(inverse_length(squared), squared);
-            let reach = multiply(add(multiply(multiply(speed, 1.), dt), multiply(v[3], radius)), 1.);
+            let reach = multiply(
+                add(multiply(multiply(speed, 1.), dt), multiply(v[3], radius)),
+                1.,
+            );
             let limit = f32::from_bits(0x5f7f_fff0);
             let r = if reach < limit { reach } else { limit };
             let sphere = [p[0], p[1], p[2], r];

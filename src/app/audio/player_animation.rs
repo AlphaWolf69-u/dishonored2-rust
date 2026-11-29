@@ -107,7 +107,9 @@ pub(in crate::app) fn prepare_player_animations(world: &mut World) -> Result<(),
         .get_resource::<super::super::player::PlayerState>()
         .and_then(|state| state.player.as_ref())
         .map(|player| player.lower_animation_sound_revision());
-    let Some(revisions) = revisions else { return Ok(()); };
+    let Some(revisions) = revisions else {
+        return Ok(());
+    };
     if !world
         .get_resource::<super::super::player_actions::PlayerActions>()
         .is_some_and(|actions| actions.animation_audio.needs_prepare(revisions))

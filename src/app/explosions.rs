@@ -2,9 +2,9 @@
 //! Request admission precedes ammunition consumption; the actual physics
 //!scene executes grouped recipients, occlusion, health and body effects.
 use super::physics_scene::explosion_effects;
-pub(super) use explosion_effects::ContactPost;
 use crate::{assets::explosions::Declaration, gameplay::explosions::Request};
 use bevy::prelude::*;
+pub(super) use explosion_effects::ContactPost;
 use std::collections::VecDeque;
 use std::sync::Arc;
 #[derive(Resource, Default)]
@@ -34,7 +34,9 @@ fn pump_effects(world: &mut World) -> Result<(), bevy::ecs::error::BevyError> {
     {
         return Ok(());
     }
-    world.resource_scope(|world, mut owner: Mut<Explosions>| owner.effects.pump(world)).map_err(Into::into)
+    world
+        .resource_scope(|world, mut owner: Mut<Explosions>| owner.effects.pump(world))
+        .map_err(Into::into)
 }
 pub(super) fn prepare_owned(
     world: &mut World,
@@ -86,9 +88,11 @@ pub(super) fn prepare_contact_owned(
         owner.effects.prepare_contact(world, scope, source)
     })
 }
-pub(super) fn debug_owned(world:&World,key:&str)->String {
-    world.get_resource::<Explosions>().map_or_else(||format!("contact[{key}] manager=absent"),
-        |owner|owner.effects.debug_scope(world,key))
+pub(super) fn debug_owned(world: &World, key: &str) -> String {
+    world.get_resource::<Explosions>().map_or_else(
+        || format!("contact[{key}] manager=absent"),
+        |owner| owner.effects.debug_scope(world, key),
+    )
 }
 pub(super) fn ready_contact_owned(
     world: &World,
@@ -170,7 +174,9 @@ fn enqueue_inner(
 ///finish before Breakable callbacks and their actual FX/source scopes close.
 pub(super) fn finish_accepted(world: &mut World) -> Result<bool, String> {
     update(world)?;
-    Ok(world.get_resource::<Explosions>().is_none_or(|owner|owner.pending.is_empty()))
+    Ok(world
+        .get_resource::<Explosions>()
+        .is_none_or(|owner| owner.pending.is_empty()))
 }
 
 pub(super) fn shutdown(world: &mut World) {
@@ -202,47 +208,105 @@ pub(super) fn update(world: &mut World) -> Result<(), String> {
     if !world.contains_resource::<Explosions>() {
         return Ok(());
     }
-    world.resource_scope(|world,mut owner:Mut<Explosions>|{
+    world.resource_scope(|world, mut owner: Mut<Explosions>| {
         owner.effects.pump(world)?;
-        if let Some(error)=&owner.failure{return Err(error.clone())}
-        while let Some(pending)=owner.pending.front().cloned(){
-            let request=pending.request;
-            let result=(||->Result<(),String>{
-            if !owner.damage_done{let(modifiers,full)=modifiers(world,&request)?;
-            let mut player_state = world.remove_resource::<super::player::PlayerState>();
-            let damage = world.resource_scope(|world,mut scene:Mut<super::physics_scene::PhysicsScene>|{
-                world.resource_scope(|world,mut live:Mut<crate::gameplay::entity_lifetime::LiveEntities>|{
-                    world.resource_scope(|world,mut events:Mut<crate::gameplay::entity_events::EntityEvents>|{
-                        scene.execute_explosion(&mut owner.queries,&mut live,&mut events,&request,
-                            modifiers,full,player_state.as_mut().and_then(|state| state.player.as_mut()),
-                            |live,id|super::runtime_entities::bounds_for(world,live,id))
-                    })
-                })
-            });
-            if let Some(state) = player_state { world.insert_resource(state); }
-            damage?;
-            owner.damage_done=true;
-            super::gameplay_action_diagnostics::destruction::explosion_completed(world,&request,owner.queries.delivered_targets())?;
-            }
-            if owner.packets.is_none(){
-                let contact_hits=owner.queries.contact_hits.clone();
-                let(contacts,height)=world.resource_mut::<super::physics_scene::PhysicsScene>()
-                    .explosion_effect_contacts(&mut owner.effect_queries,&request,&contact_hits)?;
-                let water=height.map(|height|{
-                    let yaw=world.get_resource_mut::<super::player::PlayerState>().and_then(|mut state|state.player.as_mut().map(|player|
-                        player.inventory_random()*f32::from_bits(0x40c90fdb))).ok_or("explosion water FX requires the actual gameplay random owner")?;
-                    Ok::<_,String>((height,yaw))
-                }).transpose()?;
-                owner.packets=Some(owner.effects.packets(&request,&contacts,water)?);
-            }
-            let mut packets=owner.packets.take().unwrap();
-            let mut cursor=owner.effect_cursor;
-            let result=owner.effects.dispatch(world,&packets,&mut cursor);owner.effect_cursor=cursor;
-            if result.is_err(){owner.packets=Some(std::mem::take(&mut packets));}result
+        if let Some(error) = &owner.failure {
+            return Err(error.clone());
+        }
+        while let Some(pending) = owner.pending.front().cloned() {
+            let request = pending.request;
+            let result = (|| -> Result<(), String> {
+                if !owner.damage_done {
+                    let (modifiers, full) = modifiers(world, &request)?;
+                    let mut player_state = world.remove_resource::<super::player::PlayerState>();
+                    let damage = world.resource_scope(
+                        |world, mut scene: Mut<super::physics_scene::PhysicsScene>| {
+                            world.resource_scope(
+                                    |world,
+                                     mut live: Mut<
+                                        crate::gameplay::entity_lifetime::LiveEntities,
+                                    >| {
+                                        world.resource_scope(
+                                            |world,
+                                             mut events: Mut<
+                                                crate::gameplay::entity_events::EntityEvents,
+                                            >| {
+                                                scene.execute_explosion(
+                                                    &mut owner.queries,
+                                                    &mut live,
+                                                    &mut events,
+                                                    &request,
+                                                    modifiers,
+                                                    full,
+                                                    player_state
+                                                        .as_mut()
+                                                        .and_then(|state| state.player.as_mut()),
+                                                    |live, id| {
+                                                        super::runtime_entities::bounds_for(
+                                                            world, live, id,
+                                                        )
+                                                    },
+                                                )
+                                            },
+                                        )
+                                    },
+                                )
+                        },
+                    );
+                    if let Some(state) = player_state {
+                        world.insert_resource(state);
+                    }
+                    damage?;
+                    owner.damage_done = true;
+                    super::gameplay_action_diagnostics::destruction::explosion_completed(
+                        world,
+                        &request,
+                        owner.queries.delivered_targets(),
+                    )?;
+                }
+                if owner.packets.is_none() {
+                    let contact_hits = owner.queries.contact_hits.clone();
+                    let (contacts, height) = world
+                        .resource_mut::<super::physics_scene::PhysicsScene>()
+                        .explosion_effect_contacts(
+                            &mut owner.effect_queries,
+                            &request,
+                            &contact_hits,
+                        )?;
+                    let water = height
+                        .map(|height| {
+                            let yaw = world
+                                .get_resource_mut::<super::player::PlayerState>()
+                                .and_then(|mut state| {
+                                    state.player.as_mut().map(|player| {
+                                        player.inventory_random() * f32::from_bits(0x40c90fdb)
+                                    })
+                                })
+                                .ok_or(
+                                    "explosion water FX requires the actual gameplay random owner",
+                                )?;
+                            Ok::<_, String>((height, yaw))
+                        })
+                        .transpose()?;
+                    owner.packets = Some(owner.effects.packets(&request, &contacts, water)?);
+                }
+                let mut packets = owner.packets.take().unwrap();
+                let mut cursor = owner.effect_cursor;
+                let result = owner.effects.dispatch(world, &packets, &mut cursor);
+                owner.effect_cursor = cursor;
+                if result.is_err() {
+                    owner.packets = Some(std::mem::take(&mut packets));
+                }
+                result
             })();
-            if let Err(error)=result{owner.failure=Some(error.clone());return Err(error)}
+            if let Err(error) = result {
+                owner.failure = Some(error.clone());
+                return Err(error);
+            }
             owner.pending.pop_front();
-            owner.damage_done=false;owner.packets=None;owner.effect_cursor=0;
+            owner.damage_done = false;
+            owner.packets = None;
+            owner.effect_cursor = 0;
         }
         Ok(())
     })
@@ -282,8 +346,11 @@ fn modifiers(
             == Some(id);
     Ok(player_radius_modifiers(player, &request.declaration, owned))
 }
-fn player_radius_modifiers(player: &crate::gameplay::player::Player, declaration: &Declaration, owned: bool)
-    -> (crate::gameplay::explosions::RadiusModifiers, bool) {
+fn player_radius_modifiers(
+    player: &crate::gameplay::player::Player,
+    declaration: &Declaration,
+    owned: bool,
+) -> (crate::gameplay::explosions::RadiusModifiers, bool) {
     let attribute = |name| player.attributes.0.get(name).copied().unwrap_or(1.);
     let source_radius = match declaration.source {
         1 => attribute("ARK_ATTRIBUTE_INCENDIARY_BOLT_RANGE_FACTOR"),
@@ -313,31 +380,48 @@ fn player_radius_modifiers(player: &crate::gameplay::player::Player, declaration
     )
 }
 ///7b3630's true/false/true radius request, used by the real held-grenade HUD.
-pub(super) fn player_owned_damage_radius(world: &World, declaration: &Declaration) -> Result<f32,String> {
-    let player=world.get_resource::<super::player::PlayerState>().and_then(|state|state.player.as_ref())
+pub(super) fn player_owned_damage_radius(
+    world: &World,
+    declaration: &Declaration,
+) -> Result<f32, String> {
+    let player = world
+        .get_resource::<super::player::PlayerState>()
+        .and_then(|state| state.player.as_ref())
         .ok_or("held grenade radius requires the actual Player attribute owner")?;
-    let modifiers=player_radius_modifiers(player,declaration,true).0;
-    Ok((declaration.radius * declaration.player_radius_scale) * (modifiers.source_radius * modifiers.player_owned_radius))
+    let modifiers = player_radius_modifiers(player, declaration, true).0;
+    Ok((declaration.radius * declaration.player_radius_scale)
+        * (modifiers.source_radius * modifiers.player_owned_radius))
 }
 
 ///651020's real two-material SurfaceImpact packet uses the same ContactFX
 ///owner without constructing an artificial ray-query witness.
 pub(super) fn prepare_contact_pair_leases_owned(
-    world: &mut World, scope: Arc<str>,
+    world: &mut World,
+    scope: Arc<str>,
     source: Arc<crate::assets::entities::physics_material::resources::Definition>,
     target: Arc<crate::assets::entities::physics_material::resources::Definition>,
     database: Arc<crate::assets::entities::contacts::ContactDatabase>,
 ) -> Result<(), String> {
-    world.resource_scope(|_world,mut owner:Mut<Explosions>|
-        owner.effects.prepare_contact_pair_leases(scope,source,target,database))
+    world.resource_scope(|_world, mut owner: Mut<Explosions>| {
+        owner
+            .effects
+            .prepare_contact_pair_leases(scope, source, target, database)
+    })
 }
 pub(super) fn prewarm_contact_pair_owned(world: &mut World, scope: &str) -> Result<(), String> {
     world.resource_scope(|world, mut owner: Mut<Explosions>| {
         owner.effects.prewarm_contact_pair(world, scope)
     })
 }
-pub(super) fn post_contact_pair_owned(world:&mut World,scope:&str,contact:super::physics_scene::explosion_effects::Contact,
-    context:crate::rendering::bevy_backend::world_effects::EntityEffectContext,
-)->Result<Option<super::usable_effects::EffectTicket>,String>{
-    world.resource_scope(|world,mut owner:Mut<Explosions>|owner.effects.post_contact_value(world,scope,contact,context))
+pub(super) fn post_contact_pair_owned(
+    world: &mut World,
+    scope: &str,
+    contact: super::physics_scene::explosion_effects::Contact,
+    context: crate::rendering::bevy_backend::world_effects::EntityEffectContext,
+) -> Result<Option<super::usable_effects::EffectTicket>, String> {
+    world.resource_scope(|world, mut owner: Mut<Explosions>| {
+        owner
+            .effects
+            .post_contact_value(world, scope, contact, context)
+    })
 }

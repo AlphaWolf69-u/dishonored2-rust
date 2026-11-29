@@ -30,7 +30,6 @@ pub fn reserve_index(
     grow_one_at_a_time: bool,
     allocation_succeeds: bool,
 ) -> u32 {
-    const COUNT_MASK: u32 = 0x00ff_ffff;
     let count = *count_word & COUNT_MASK;
     let capacity = *capacity_word >> 8;
     if count == capacity {
@@ -167,7 +166,11 @@ impl PointerList {
     /// Host lifecycle queues must retain their existing entries when a
     /// fallible growth fails. Successful growth preserves the same packed
     /// header and insertion order as `append`.
-    pub fn append_preserving(&mut self, value: u64, grow_one_at_a_time: bool) -> Result<u32, String> {
+    pub fn append_preserving(
+        &mut self,
+        value: u64,
+        grow_one_at_a_time: bool,
+    ) -> Result<u32, String> {
         let count = self.count();
         let capacity = self.capacity();
         if count > capacity || capacity as usize != self.slots.len() {
@@ -195,14 +198,23 @@ impl PointerList {
 
     /// Insert into a lifecycle-owned list without losing its existing prefix
     /// when host allocation fails.
-    pub fn insert_preserving(&mut self, requested_index: u32, value: u64,
-        grow_one_at_a_time: bool) -> Result<u32, String> {
+    pub fn insert_preserving(
+        &mut self,
+        requested_index: u32,
+        value: u64,
+        grow_one_at_a_time: bool,
+    ) -> Result<u32, String> {
         let count = self.count();
-        let index = if (requested_index as i32) < 0 { 0 } else { requested_index.min(count) };
+        let index = if (requested_index as i32) < 0 {
+            0
+        } else {
+            requested_index.min(count)
+        };
         if self.append_preserving(value, grow_one_at_a_time)? != count {
             return Err("pointer allocator rejected growth mode".into());
         }
-        self.slots.copy_within(index as usize..count as usize, index as usize + 1);
+        self.slots
+            .copy_within(index as usize..count as usize, index as usize + 1);
         self.slots[index as usize] = value;
         Ok(index)
     }

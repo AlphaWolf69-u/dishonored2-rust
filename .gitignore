@@ -23,7 +23,6 @@
 !/analysis/generate_cvar_table.py
 !/analysis/generate_option_tables.py
 !/tests/
-!/tests/render_command_reuse.rs
 !/tests/fixtures/
 !/tests/fixtures/**
 !/docs/

@@ -148,4 +148,3 @@ pub fn shade(fog: &VolumeFog, ray: Vec3, camera_height: f32, interval: Vec4) -> 
     }
     Some(color.extend(1. - extinction))
 }
-

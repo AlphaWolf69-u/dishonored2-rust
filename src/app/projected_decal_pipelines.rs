@@ -259,48 +259,104 @@ fn acknowledge(world: &mut World) {
     world.resource_scope(|world, mut pending: Mut<Pending>| {
         let result = (|| -> Result<(), String> {
             if pending.dirty || pending.view != view {
-                pending.work.clear(); pending.view = view; pending.dirty = false;
-                let Pending { programs, samples, depth_box, work, .. } = &mut *pending;
+                pending.work.clear();
+                pending.view = view;
+                pending.dirty = false;
+                let Pending {
+                    programs,
+                    samples,
+                    depth_box,
+                    work,
+                    ..
+                } = &mut *pending;
                 for (index, program) in programs.iter().enumerate() {
                     if program.kind == ProjectionKind::DepthBox {
-                        if let Some(mesh) = *depth_box { work.push(Work { program: index, mesh, ids: Vec::new(), ready: false }); }
+                        if let Some(mesh) = *depth_box {
+                            work.push(Work {
+                                program: index,
+                                mesh,
+                                ids: Vec::new(),
+                                ready: false,
+                            });
+                        }
                     } else {
-                        for sample in samples.iter().filter(|sample| sample.world == program.world) {
-                            work.push(Work { program: index, mesh: sample.mesh, ids: Vec::new(), ready: false });
+                        for sample in samples
+                            .iter()
+                            .filter(|sample| sample.world == program.world)
+                        {
+                            work.push(Work {
+                                program: index,
+                                mesh: sample.mesh,
+                                ids: Vec::new(),
+                                ready: false,
+                            });
                         }
                     }
                 }
-                pending.complete.store(pending.programs.is_empty(), Ordering::Release);
+                pending
+                    .complete
+                    .store(pending.programs.is_empty(), Ordering::Release);
             }
             for index in 0..pending.properties.len() {
                 if pending.properties[index].is_none() {
-                    if let Some(material) = world.resource::<ErasedRenderAssets<PreparedMaterial>>().get(pending.programs[index].material) {
+                    if let Some(material) = world
+                        .resource::<ErasedRenderAssets<PreparedMaterial>>()
+                        .get(pending.programs[index].material)
+                    {
                         pending.properties[index] = Some(material.properties.clone());
                     }
                 }
             }
-            if pending.properties.iter().all(Option::is_some) { pending.captured.store(true, Ordering::Release); }
-            let Some((_, view_key, _)) = view else { return Ok(()) };
+            if pending.properties.iter().all(Option::is_some) {
+                pending.captured.store(true, Ordering::Release);
+            }
+            let Some((_, view_key, _)) = view else {
+                return Ok(());
+            };
             for index in 0..pending.work.len() {
-                if pending.work[index].ready { continue; }
+                if pending.work[index].ready {
+                    continue;
+                }
                 let program_index = pending.work[index].program;
-                let Some(properties) = pending.properties[program_index].clone() else { continue; };
+                let Some(properties) = pending.properties[program_index].clone() else {
+                    continue;
+                };
                 if pending.work[index].ids.is_empty() {
                     let work = &pending.work[index];
                     // Direct receiver draws consume only the current shared palette;
                     // these proxies have no PreviousSkin component/history.
-                    let surface = super::super::world_models::pipelines::Surface { mesh: work.mesh,
-                        material: pending.programs[program_index].material.untyped(), skinned: false, cpu_skin:false, alpha:None };
-                    let Some(ids) = super::super::world_models::pipelines::queue_properties(world, &surface, view_key, &properties)? else { continue; };
+                    let surface = super::super::world_models::pipelines::Surface {
+                        mesh: work.mesh,
+                        material: pending.programs[program_index].material.untyped(),
+                        skinned: false,
+                        cpu_skin: false,
+                        alpha: None,
+                    };
+                    let Some(ids) = super::super::world_models::pipelines::queue_properties(
+                        world,
+                        &surface,
+                        view_key,
+                        &properties,
+                    )?
+                    else {
+                        continue;
+                    };
                     pending.work[index].ids = ids;
                 }
                 let mut ready = true;
                 for &id in &pending.work[index].ids {
-                    match world.resource::<PipelineCache>().get_render_pipeline_state(id) {
+                    match world
+                        .resource::<PipelineCache>()
+                        .get_render_pipeline_state(id)
+                    {
                         CachedPipelineState::Ok(_) => (),
-                        CachedPipelineState::Err(bevy::shader::ShaderCacheError::ShaderNotLoaded(_)
-                            | bevy::shader::ShaderCacheError::ShaderImportNotYetAvailable) => ready = false,
-                        CachedPipelineState::Err(error) => return Err(format!("selected decal pipeline {id:?}: {error}")),
+                        CachedPipelineState::Err(
+                            bevy::shader::ShaderCacheError::ShaderNotLoaded(_)
+                            | bevy::shader::ShaderCacheError::ShaderImportNotYetAvailable,
+                        ) => ready = false,
+                        CachedPipelineState::Err(error) => {
+                            return Err(format!("selected decal pipeline {id:?}: {error}"))
+                        }
                         _ => ready = false,
                     }
                 }
@@ -308,9 +364,15 @@ fn acknowledge(world: &mut World) {
                     pending.work[index].ready = true;
                 }
             }
-            if pending.captured.load(Ordering::Acquire) && pending.work.iter().all(|work| work.ready) { pending.complete.store(true, Ordering::Release); }
+            if pending.captured.load(Ordering::Acquire)
+                && pending.work.iter().all(|work| work.ready)
+            {
+                pending.complete.store(true, Ordering::Release);
+            }
             Ok(())
         })();
-        if let Err(error) = result { pending.error.set(error); }
+        if let Err(error) = result {
+            pending.error.set(error);
+        }
     });
 }

@@ -63,7 +63,9 @@ fn strtol(s: &str) -> i32 {
         _ => (false, s),
     };
     let digits: String = digits.chars().take_while(char::is_ascii_digit).collect();
-    let v: i64 = digits.parse::<i64>().unwrap_or(if digits.is_empty() { 0 } else { i64::MAX });
+    let v: i64 = digits
+        .parse::<i64>()
+        .unwrap_or(if digits.is_empty() { 0 } else { i64::MAX });
     let v = if neg { -v } else { v };
     v.clamp(i32::MIN as i64, i32::MAX as i64) as i32
 }
@@ -103,7 +105,10 @@ fn parse_details(text: &[u8]) -> Option<BTreeMap<String, String>> {
 /// checksum keys.
 fn checksum(values: &BTreeMap<String, String>) -> u32 {
     let mut crc = Crc32::default();
-    for (k, v) in values.iter().filter(|(k, _)| *k != "fileChecksum" && *k != "checksum") {
+    for (k, v) in values
+        .iter()
+        .filter(|(k, _)| *k != "fileChecksum" && *k != "checksum")
+    {
         crc.update(k.as_bytes());
         crc.update(v.as_bytes());
     }
@@ -123,7 +128,11 @@ impl Crc32 {
         for &b in bytes {
             self.0 ^= b as u32;
             for _ in 0..8 {
-                self.0 = if self.0 & 1 != 0 { (self.0 >> 1) ^ 0xedb8_8320 } else { self.0 >> 1 };
+                self.0 = if self.0 & 1 != 0 {
+                    (self.0 >> 1) ^ 0xedb8_8320
+                } else {
+                    self.0 >> 1
+                };
             }
         }
     }
@@ -135,10 +144,14 @@ impl Crc32 {
 /// `FUN_1400e5150`: every `game.details` below the save folder.
 pub fn read_headers(savegame: &Path) -> Vec<Header> {
     let mut out = Vec::new();
-    let Ok(dirs) = std::fs::read_dir(savegame) else { return out };
+    let Ok(dirs) = std::fs::read_dir(savegame) else {
+        return out;
+    };
     for dir in dirs.flatten() {
         let path = dir.path().join("game.details");
-        let Ok(text) = std::fs::read(&path) else { continue };
+        let Ok(text) = std::fs::read(&path) else {
+            continue;
+        };
         let time = std::fs::metadata(&path)
             .and_then(|m| m.modified())
             .ok()
@@ -148,13 +161,25 @@ pub fn read_headers(savegame: &Path) -> Vec<Header> {
         let corrupted = match &parsed {
             None => true,
             Some(v) => {
-                let stored = v.get("fileChecksum").or_else(|| v.get("checksum")).map_or(0, |s| strtol(s));
+                let stored = v
+                    .get("fileChecksum")
+                    .or_else(|| v.get("checksum"))
+                    .map_or(0, |s| strtol(s));
                 stored == 0 || checksum(v) != stored as u32
             }
         };
         let name = dir.file_name().to_string_lossy().into_owned();
-        let values = if corrupted { BTreeMap::new() } else { parsed.unwrap_or_default() };
-        out.push(Header { name, time, values, corrupted });
+        let values = if corrupted {
+            BTreeMap::new()
+        } else {
+            parsed.unwrap_or_default()
+        };
+        out.push(Header {
+            name,
+            time,
+            values,
+            corrupted,
+        });
     }
     out
 }
@@ -188,7 +213,10 @@ pub fn system_list(headers: Vec<Header>, campaign: i32) -> Vec<Header> {
         if c != campaign {
             continue;
         }
-        let at = list.iter().position(|e| e.time < h.time).unwrap_or(list.len());
+        let at = list
+            .iter()
+            .position(|e| e.time < h.time)
+            .unwrap_or(list.len());
         list.insert(at, h);
     }
     list
@@ -198,7 +226,9 @@ pub fn system_list(headers: Vec<Header>, campaign: i32) -> Vec<Header> {
 pub fn next_free_slot(list: &[Header], campaign: i32, save_type: i32) -> i32 {
     let used = |s: i32| list.iter().any(|h| h.slot() == s);
     match save_type {
-        0 => (campaign * 30 + 4..=campaign * 30 + 20).find(|&s| !used(s)).unwrap_or(-1),
+        0 => (campaign * 30 + 4..=campaign * 30 + 20)
+            .find(|&s| !used(s))
+            .unwrap_or(-1),
         1 if !used(campaign * 30 + 3) => campaign * 30 + 3,
         _ => -1,
     }
@@ -237,7 +267,11 @@ const CHAPTERS: [(i32, &str, &str); 9] = [
 ];
 
 /// `arkPlayer::m_characterNames` from `models/characters/player/base/body.def`.
-const CHARACTER_NAMES: [Option<&str>; 3] = [None, Some("ui_charactername_corvo"), Some("ui_charactername_emily")];
+const CHARACTER_NAMES: [Option<&str>; 3] = [
+    None,
+    Some("ui_charactername_corvo"),
+    Some("ui_charactername_emily"),
+];
 
 fn text(strings: &StringTable, id: u32) -> String {
     strings.text(id).to_string()
@@ -247,7 +281,11 @@ fn text(strings: &StringTable, id: u32) -> String {
 /// hh:mm:ssam`, every other language `DD/MM/YYYY - HH:MM:SS`.
 pub fn format_date(time: i64, english: bool) -> String {
     let tm = crate::platform::local_time::local_time(time);
-    let (a, b) = if english { (tm.month, tm.day) } else { (tm.day, tm.month) };
+    let (a, b) = if english {
+        (tm.month, tm.day)
+    } else {
+        (tm.day, tm.month)
+    };
     let mut s = format!("{a:02}/{b:02}/{} - ", tm.year);
     if english {
         let hour = match tm.hour {
@@ -255,7 +293,12 @@ pub fn format_date(time: i64, english: bool) -> String {
             h if h > 12 => format!("{:02}", h - 12),
             h => format!("{h:02}"),
         };
-        s += &format!("{hour}:{:02}:{:02}{}", tm.minute, tm.second, if tm.hour < 12 { "am" } else { "pm" });
+        s += &format!(
+            "{hour}:{:02}:{:02}{}",
+            tm.minute,
+            tm.second,
+            if tm.hour < 12 { "am" } else { "pm" }
+        );
     } else {
         s += &format!("{:02}:{:02}:{:02}", tm.hour, tm.minute, tm.second);
     }
@@ -301,11 +344,20 @@ pub fn helper_entries(list: &[Header], strings: &StringTable, english: bool) -> 
             let chapter = h.int("chapter");
             let (mission_name, mission_image) = match mission_start {
                 None => {
-                    let image = if h.values.contains_key("screenshot") { format!("_savegame{}", h.name) } else { "dummysavegamescreenshot".into() };
+                    let image = if h.values.contains_key("screenshot") {
+                        format!("_savegame{}", h.name)
+                    } else {
+                        "dummysavegamescreenshot".into()
+                    };
                     (text(strings, h.int("mission") as u32), Some(image))
                 }
                 Some(_) => match CHAPTERS.iter().find(|c| c.0 == chapter) {
-                    Some((_, key, image)) => (text(strings, id(key)), Some(format!("models/guis/diary_chapters/diaryimage_{image}_is.png"))),
+                    Some((_, key, image)) => (
+                        text(strings, id(key)),
+                        Some(format!(
+                            "models/guis/diary_chapters/diaryimage_{image}_is.png"
+                        )),
+                    ),
                     None => (text(strings, 0), None),
                 },
             };
@@ -349,11 +401,16 @@ impl Saves {
         let int = |k: &str| profile.get(k).map_or(0, |v| strtol(v));
         let campaign = int("campaignIndex");
         let save_type = int(&format!("campaignSaveType_{campaign:02}"));
-        Some(Saves { folder, campaign, save_type })
+        Some(Saves {
+            folder,
+            campaign,
+            save_type,
+        })
     }
 
     pub fn profile_int(&self, key: &str) -> i32 {
-        read_profile(&self.folder).and_then(|p| p.get(key).map(|v| strtol(v))).unwrap_or(0)
+        read_profile(&self.folder)
+            .and_then(|p| p.get(key).map(|v| strtol(v)))
+            .unwrap_or(0)
     }
 }
-

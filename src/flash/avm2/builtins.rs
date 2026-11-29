@@ -3,12 +3,14 @@
 //! Rust ports of the natives.
 use super::name::{Name, Namespace, QName};
 use super::native_class;
-use super::object::{Binding, Class, Kind, Method, NativeClass, NativeFn, Obj, ObjectData, Traits, Vector};
+use super::object::{
+    Binding, Class, Kind, Method, NativeClass, NativeFn, Obj, ObjectData, Traits, Vector,
+};
 use super::value::{self, Value};
 use super::{Builtins, Error, Result, Vm};
 use crate::flash::native_decl::{self, ClassDecl, Imp};
-use std::cell::RefCell;
 use hashbrown::HashMap;
+use std::cell::RefCell;
 use std::rc::Rc;
 
 pub const AS3: &str = native_class::AS3;
@@ -39,7 +41,11 @@ impl Spec {
             package,
             name,
             sealed: true,
-            native: NativeClass { allocate: None, call: None, init: None },
+            native: NativeClass {
+                allocate: None,
+                call: None,
+                init: None,
+            },
             proto: Vec::new(),
             getters: Vec::new(),
             setters: Vec::new(),
@@ -66,7 +72,11 @@ pub fn define(vm: &mut Vm, spec: Spec) -> Rc<Class> {
     // Iggy registers Vector without a package (`FUN_141062630(vm, 0,
     // "Vector", ...)`); AS3 code names it `__AS3__.vec::Vector`.
     let decl = native_decl::find(spec.package, spec.name)
-        .or_else(|| (spec.package == "__AS3__.vec").then(|| native_decl::find("", spec.name)).flatten())
+        .or_else(|| {
+            (spec.package == "__AS3__.vec")
+                .then(|| native_decl::find("", spec.name))
+                .flatten()
+        })
         .unwrap_or_else(|| panic!("{}.{} is not an Iggy native class", spec.package, spec.name));
     build_class(vm, decl, spec)
 }
@@ -80,8 +90,18 @@ pub fn build_class(vm: &mut Vm, decl: &'static ClassDecl, spec: Spec) -> Rc<Clas
     });
     let class_instance = vm.builtins.as_ref().map(|b| b.class.instance.clone());
     let mut report = Vec::new();
-    let built = native_class::build(decl, &spec, base.as_ref().map(|b| &*b.instance), class_instance.as_deref(), &mut report);
-    let interfaces: Vec<Rc<Class>> = decl.interfaces.iter().filter_map(|n| vm.table_classes.get(n).cloned()).collect();
+    let built = native_class::build(
+        decl,
+        &spec,
+        base.as_ref().map(|b| &*b.instance),
+        class_instance.as_deref(),
+        &mut report,
+    );
+    let interfaces: Vec<Rc<Class>> = decl
+        .interfaces
+        .iter()
+        .filter_map(|n| vm.table_classes.get(n).cloned())
+        .collect();
     let mut instance = built.instance;
     // Interface names alias the public implementation, as for ABC classes.
     for iface in &interfaces {
@@ -97,15 +117,28 @@ pub fn build_class(vm: &mut Vm, decl: &'static ClassDecl, spec: Spec) -> Rc<Clas
     // Error subclasses register the throwing stub while Error has a native
     // constructor (0x14107ef30); whether `new TypeError()` reaches the stub
     // is unresolved (see docs/flash.md), so they keep Error's constructor.
-    let typed = matches!(decl.name, "Boolean" | "Number" | "int" | "uint" | "String" | "Namespace" | "Vector");
+    let typed = matches!(
+        decl.name,
+        "Boolean" | "Number" | "int" | "uint" | "String" | "Namespace" | "Vector"
+    );
     let error_subclass = decl.base == "Error";
-    if spec.native.init.is_some() && !typed && !error_subclass && matches!(decl.ctor, Imp::ThrowIllegalOperation | Imp::ThrowType) {
-        report.push(format!("{}.{}: Rust constructor overrides Iggy's throwing constructor", decl.package, decl.name));
+    if spec.native.init.is_some()
+        && !typed
+        && !error_subclass
+        && matches!(decl.ctor, Imp::ThrowIllegalOperation | Imp::ThrowType)
+    {
+        report.push(format!(
+            "{}.{}: Rust constructor overrides Iggy's throwing constructor",
+            decl.package, decl.name
+        ));
     }
     let init = spec.native.init.or_else(|| ctor_init(decl.ctor));
     if spec.native.init.is_none() && spec.native.allocate.is_none() {
         if let Imp::Native(address) = decl.ctor {
-            report.push(format!("{}.{}: constructor {address:#x} is not ported", decl.package, decl.name));
+            report.push(format!(
+                "{}.{}: constructor {address:#x} is not ported",
+                decl.package, decl.name
+            ));
         }
     }
     vm.native_report.extend(report);
@@ -119,7 +152,11 @@ pub fn build_class(vm: &mut Vm, decl: &'static ClassDecl, spec: Spec) -> Rc<Clas
         instance_init: None,
         sealed: spec.sealed,
         interface: decl.interface,
-        native: Some(NativeClass { allocate: spec.native.allocate, call: spec.native.call, init }),
+        native: Some(NativeClass {
+            allocate: spec.native.allocate,
+            call: spec.native.call,
+            init,
+        }),
         object: RefCell::default(),
         prototype: RefCell::default(),
         scope: RefCell::default(),
@@ -158,7 +195,11 @@ pub fn finish_table(vm: &mut Vm) {
         if !vm.natives.contains_key(&q) {
             match m.imp {
                 Imp::Native(address) => {
-                    let method = Rc::new(Method { name: m.name.into(), kind: super::object::MethodKind::Unimplemented(address), owner: RefCell::default() });
+                    let method = Rc::new(Method {
+                        name: m.name.into(),
+                        kind: super::object::MethodKind::Unimplemented(address),
+                        owner: RefCell::default(),
+                    });
                     let f = vm.function(method, Rc::new([]), None);
                     vm.natives.insert(q, Value::Object(f));
                 }
@@ -171,7 +212,13 @@ pub fn finish_table(vm: &mut Vm) {
 }
 
 /// Bootstrap one of Object/Class/Function before `Class` exists.
-fn bootstrap(decl: &'static ClassDecl, base: Option<Rc<Class>>, native: NativeClass, built: native_class::Built, sealed: bool) -> Rc<Class> {
+fn bootstrap(
+    decl: &'static ClassDecl,
+    base: Option<Rc<Class>>,
+    native: NativeClass,
+    built: native_class::Built,
+    sealed: bool,
+) -> Rc<Class> {
     Rc::new(Class {
         name: QName::public(decl.name),
         super_class: base,
@@ -193,7 +240,6 @@ fn arg(args: &[Value], i: usize) -> Value {
     args.get(i).cloned().unwrap_or_default()
 }
 
-
 pub fn install(vm: &mut Vm) {
     // Object, Function and Class reference each other; build them first.
     let find = |n: &str| native_decl::find("", n).unwrap();
@@ -203,16 +249,64 @@ pub fn install(vm: &mut Vm) {
     let built = native_class::build(find("Object"), &object_spec, None, None, &mut report);
     let object_instance = built.instance.clone();
     let mut built = built;
-    built.statics.bindings.extend(object_instance.bindings.clone());
+    built
+        .statics
+        .bindings
+        .extend(object_instance.bindings.clone());
     let object_proto = std::mem::take(&mut built.proto);
-    let object = bootstrap(find("Object"), None, NativeClass { allocate: None, call: Some(object_call), init: None }, built, false);
-    let mut built = native_class::build(find("Class"), &Spec::new("", "Class", None), Some(&object.instance), Some(&object_instance), &mut report);
-    built.statics.bindings.extend(object_instance.bindings.clone());
-    let class = bootstrap(find("Class"), Some(object.clone()), NativeClass { allocate: None, call: None, init: None }, built, false);
+    let object = bootstrap(
+        find("Object"),
+        None,
+        NativeClass {
+            allocate: None,
+            call: Some(object_call),
+            init: None,
+        },
+        built,
+        false,
+    );
+    let mut built = native_class::build(
+        find("Class"),
+        &Spec::new("", "Class", None),
+        Some(&object.instance),
+        Some(&object_instance),
+        &mut report,
+    );
+    built
+        .statics
+        .bindings
+        .extend(object_instance.bindings.clone());
+    let class = bootstrap(
+        find("Class"),
+        Some(object.clone()),
+        NativeClass {
+            allocate: None,
+            call: None,
+            init: None,
+        },
+        built,
+        false,
+    );
     let mut function_spec = Spec::new("", "Function", None);
     function_spec.methods = function_methods().to_vec();
-    let built = native_class::build(find("Function"), &function_spec, Some(&object.instance), Some(&class.instance), &mut report);
-    let function = bootstrap(find("Function"), Some(object.clone()), NativeClass { allocate: None, call: None, init: None }, built, false);
+    let built = native_class::build(
+        find("Function"),
+        &function_spec,
+        Some(&object.instance),
+        Some(&class.instance),
+        &mut report,
+    );
+    let function = bootstrap(
+        find("Function"),
+        Some(object.clone()),
+        NativeClass {
+            allocate: None,
+            call: None,
+            init: None,
+        },
+        built,
+        false,
+    );
     vm.native_report.extend(report);
     for c in [&object, &class, &function] {
         let proto_parent = c.super_class.as_ref().map(|s| s.prototype());
@@ -227,11 +321,24 @@ pub fn install(vm: &mut Vm) {
             ..ObjectData::plain(Some(class.prototype()))
         });
         c.prototype().borrow_mut().class = Some(object.clone());
-        c.prototype().borrow_mut().dynamic.set("constructor".into(), Value::Object(o.clone()));
-        c.prototype().borrow_mut().dynamic.set_enumerable("constructor", false);
+        c.prototype()
+            .borrow_mut()
+            .dynamic
+            .set("constructor".into(), Value::Object(o.clone()));
+        c.prototype()
+            .borrow_mut()
+            .dynamic
+            .set_enumerable("constructor", false);
         *c.object.borrow_mut() = Some(o.clone());
         vm.natives.insert(c.name.clone(), Value::Object(o));
-        vm.table_classes.insert(match c.name.name.as_ref() { "Object" => "Object", "Class" => "Class", _ => "Function" }, c.clone());
+        vm.table_classes.insert(
+            match c.name.name.as_ref() {
+                "Object" => "Object",
+                "Class" => "Class",
+                _ => "Function",
+            },
+            c.clone(),
+        );
     }
     // Placeholder builtins so later definitions can create functions/arrays.
     let placeholder = object.clone();
@@ -259,7 +366,11 @@ pub fn install(vm: &mut Vm) {
 
     let mut s = Spec::new("", "Array", Some(object.clone()));
     s.sealed = false;
-    s.native = NativeClass { allocate: Some(|_, _| Ok(Kind::Array(Vec::new()))), call: Some(array_call), init: Some(array_init) };
+    s.native = NativeClass {
+        allocate: Some(|_, _| Ok(Kind::Array(Vec::new()))),
+        call: Some(array_call),
+        init: Some(array_init),
+    };
     s.proto = array_methods();
     s.getters = vec![("length", array_length)];
     s.setters = vec![("length", array_set_length)];
@@ -274,7 +385,11 @@ pub fn install(vm: &mut Vm) {
     vm.builtins.as_mut().unwrap().array = array;
 
     let mut s = Spec::new("", "String", Some(object.clone()));
-    s.native = NativeClass { allocate: None, call: Some(string_call), init: Some(primitive_init::<0>) };
+    s.native = NativeClass {
+        allocate: None,
+        call: Some(string_call),
+        init: Some(primitive_init::<0>),
+    };
     s.proto = string_methods();
     s.getters = vec![("length", string_length)];
     s.statics = vec![("fromCharCode", string_from_char_code)];
@@ -282,7 +397,11 @@ pub fn install(vm: &mut Vm) {
     vm.builtins.as_mut().unwrap().string = string;
 
     let mut s = Spec::new("", "Number", Some(object.clone()));
-    s.native = NativeClass { allocate: None, call: Some(number_call), init: Some(primitive_init::<1>) };
+    s.native = NativeClass {
+        allocate: None,
+        call: Some(number_call),
+        init: Some(primitive_init::<1>),
+    };
     s.proto = number_methods();
     s.constants = vec![
         ("NaN", f64::NAN.into()),
@@ -295,32 +414,55 @@ pub fn install(vm: &mut Vm) {
     vm.builtins.as_mut().unwrap().number = number;
 
     let mut s = Spec::new("", "int", Some(object.clone()));
-    s.native = NativeClass { allocate: None, call: Some(int_call), init: Some(primitive_init::<2>) };
-    s.constants = vec![("MAX_VALUE", i32::MAX.into()), ("MIN_VALUE", i32::MIN.into())];
+    s.native = NativeClass {
+        allocate: None,
+        call: Some(int_call),
+        init: Some(primitive_init::<2>),
+    };
+    s.constants = vec![
+        ("MAX_VALUE", i32::MAX.into()),
+        ("MIN_VALUE", i32::MIN.into()),
+    ];
     let int = define(vm, s);
     vm.builtins.as_mut().unwrap().int = int;
 
     let mut s = Spec::new("", "uint", Some(object.clone()));
-    s.native = NativeClass { allocate: None, call: Some(uint_call), init: Some(primitive_init::<3>) };
+    s.native = NativeClass {
+        allocate: None,
+        call: Some(uint_call),
+        init: Some(primitive_init::<3>),
+    };
     s.constants = vec![("MAX_VALUE", u32::MAX.into()), ("MIN_VALUE", 0.into())];
     let uint = define(vm, s);
     vm.builtins.as_mut().unwrap().uint = uint;
 
     let mut s = Spec::new("", "Boolean", Some(object.clone()));
-    s.native = NativeClass { allocate: None, call: Some(boolean_call), init: Some(primitive_init::<4>) };
+    s.native = NativeClass {
+        allocate: None,
+        call: Some(boolean_call),
+        init: Some(primitive_init::<4>),
+    };
     s.proto = vec![("toString", boolean_to_string)];
     let boolean = define(vm, s);
     vm.builtins.as_mut().unwrap().boolean = boolean;
 
     let mut s = Spec::new("", "Namespace", Some(object.clone()));
-    s.native = NativeClass { allocate: Some(|_, _| Ok(Kind::Namespace(Namespace::public()))), call: None, init: Some(namespace_init) };
+    s.native = NativeClass {
+        allocate: Some(|_, _| Ok(Kind::Namespace(Namespace::public()))),
+        call: None,
+        init: Some(namespace_init),
+    };
     s.proto = vec![("toString", namespace_uri)];
     let namespace = define(vm, s);
     vm.builtins.as_mut().unwrap().namespace = namespace;
 
     let mut s = Spec::new("", "Error", Some(object.clone()));
     s.sealed = false;
-    s.native = NativeClass { allocate: None, call: Some(error_call), init: Some(error_init) };
+    s.native = NativeClass {
+        allocate: None,
+        call: Some(error_call),
+        init: Some(error_init),
+    };
     s.proto = vec![("toString", error_to_string)];
     s.vars = vec![("message", "".into()), ("name", "Error".into())];
     let error = define(vm, s);
@@ -340,7 +482,11 @@ pub fn install(vm: &mut Vm) {
     ] {
         let mut s = Spec::new("", name, Some(error.clone()));
         s.sealed = false;
-        s.native = NativeClass { allocate: None, call: Some(error_call), init: Some(error_init) };
+        s.native = NativeClass {
+            allocate: None,
+            call: Some(error_call),
+            init: Some(error_init),
+        };
         let c = define(vm, s);
         errors.insert(name, c);
     }
@@ -354,7 +500,11 @@ pub fn install(vm: &mut Vm) {
 
     let mut s = Spec::new("__AS3__.vec", "Vector", Some(object.clone()));
     s.sealed = false;
-    s.native = NativeClass { allocate: Some(vector_alloc), call: None, init: Some(vector_init) };
+    s.native = NativeClass {
+        allocate: Some(vector_alloc),
+        call: None,
+        init: Some(vector_init),
+    };
     s.proto = vector_methods();
     s.getters = vec![("length", vector_length), ("fixed", vector_fixed)];
     s.setters = vec![("length", vector_set_length)];
@@ -363,14 +513,19 @@ pub fn install(vm: &mut Vm) {
 
     let mut s = Spec::new("flash.utils", "Dictionary", Some(object.clone()));
     s.sealed = false;
-    s.native = NativeClass { allocate: Some(|_, _| Ok(Kind::Dictionary(Vec::new()))), call: None, init: Some(|_, this, args| {
-        // 141044820 special-cases Dictionary with exactly one true argument;
-        // its ordinary native constructor is intentionally empty.
-        if let Some(object) = this.as_object() {
-            object.borrow_mut().weak_dictionary_keys = args.len() == 1 && matches!(args[0], Value::Bool(true));
-        }
-        Ok(Value::Undefined)
-    }) };
+    s.native = NativeClass {
+        allocate: Some(|_, _| Ok(Kind::Dictionary(Vec::new()))),
+        call: None,
+        init: Some(|_, this, args| {
+            // 141044820 special-cases Dictionary with exactly one true argument;
+            // its ordinary native constructor is intentionally empty.
+            if let Some(object) = this.as_object() {
+                object.borrow_mut().weak_dictionary_keys =
+                    args.len() == 1 && matches!(args[0], Value::Bool(true));
+            }
+            Ok(Value::Undefined)
+        }),
+    };
     define(vm, s);
 
     super::xml::install(vm);
@@ -385,31 +540,52 @@ pub fn install(vm: &mut Vm) {
         ("LOG10E", |_, _, _| Ok(std::f64::consts::LOG10_E.into())),
         ("LOG2E", |_, _, _| Ok(std::f64::consts::LOG2_E.into())),
         ("PI", |_, _, _| Ok(std::f64::consts::PI.into())),
-        ("SQRT1_2", |_, _, _| Ok(std::f64::consts::FRAC_1_SQRT_2.into())),
+        ("SQRT1_2", |_, _, _| {
+            Ok(std::f64::consts::FRAC_1_SQRT_2.into())
+        }),
         ("SQRT2", |_, _, _| Ok(std::f64::consts::SQRT_2.into())),
     ];
     define(vm, math);
 
     let globals: [(&str, &str, NativeFn); 11] = [
         ("", "trace", global_trace),
-        ("", "isNaN", |vm, _, a| Ok(vm.to_number(&arg(a, 0))?.is_nan().into())),
-        ("", "isFinite", |vm, _, a| Ok(vm.to_number(&arg(a, 0))?.is_finite().into())),
+        ("", "isNaN", |vm, _, a| {
+            Ok(vm.to_number(&arg(a, 0))?.is_nan().into())
+        }),
+        ("", "isFinite", |vm, _, a| {
+            Ok(vm.to_number(&arg(a, 0))?.is_finite().into())
+        }),
         ("", "parseInt", global_parse_int),
         ("", "parseFloat", global_parse_float),
-        ("flash.utils", "getQualifiedClassName", get_qualified_class_name),
-        ("flash.utils", "getQualifiedSuperclassName", get_qualified_superclass_name),
+        (
+            "flash.utils",
+            "getQualifiedClassName",
+            get_qualified_class_name,
+        ),
+        (
+            "flash.utils",
+            "getQualifiedSuperclassName",
+            get_qualified_superclass_name,
+        ),
         ("flash.utils", "getDefinitionByName", get_definition_by_name),
         ("flash.utils", "describeType", super::xml::describe_type),
-        ("flash.utils", "getTimer", |vm, _, _| Ok(crate::flash::host_timer(vm).into())),
+        ("flash.utils", "getTimer", |vm, _, _| {
+            Ok(crate::flash::host_timer(vm).into())
+        }),
         ("", "escape", global_escape),
     ];
     for (package, name, f) in globals {
         let func = vm.native_function(name, f);
-        vm.natives.insert(QName::new(Namespace::package(package), name), Value::Object(func));
+        vm.natives.insert(
+            QName::new(Namespace::package(package), name),
+            Value::Object(func),
+        );
     }
     vm.natives.insert(QName::public("NaN"), f64::NAN.into());
-    vm.natives.insert(QName::public("Infinity"), f64::INFINITY.into());
-    vm.natives.insert(QName::public("undefined"), Value::Undefined);
+    vm.natives
+        .insert(QName::public("Infinity"), f64::INFINITY.into());
+    vm.natives
+        .insert(QName::public("undefined"), Value::Undefined);
     let as3 = namespace_object(vm, Namespace::package(AS3));
     vm.natives.insert(QName::public("AS3"), as3);
 }
@@ -417,7 +593,11 @@ pub fn install(vm: &mut Vm) {
 /// The holder object through which `findpropstrict` returns natives.
 pub fn native_globals(vm: &mut Vm) -> Obj {
     if let Some(h) = vm.native_holder.clone() {
-        if h.borrow().traits.as_ref().is_some_and(|t| t.bindings.len() == vm.natives.len()) {
+        if h.borrow()
+            .traits
+            .as_ref()
+            .is_some_and(|t| t.bindings.len() == vm.natives.len())
+        {
             return h;
         }
     }
@@ -425,11 +605,23 @@ pub fn native_globals(vm: &mut Vm) -> Obj {
     traits.slots.push(None);
     let mut slots = vec![Value::Undefined];
     for (q, v) in &vm.natives {
-        traits.bindings.insert(q.clone(), Binding::Slot(slots.len() as u32));
-        traits.slots.push(Some(super::object::Slot { name: q.clone(), type_name: 0, unit: None, default: v.clone(), constant: true }));
+        traits
+            .bindings
+            .insert(q.clone(), Binding::Slot(slots.len() as u32));
+        traits.slots.push(Some(super::object::Slot {
+            name: q.clone(),
+            type_name: 0,
+            unit: None,
+            default: v.clone(),
+            constant: true,
+        }));
         slots.push(v.clone());
     }
-    let holder = vm.new_object(ObjectData { traits: Some(Rc::new(traits)), slots, ..ObjectData::plain(None) });
+    let holder = vm.new_object(ObjectData {
+        traits: Some(Rc::new(traits)),
+        slots,
+        ..ObjectData::plain(None)
+    });
     vm.native_holder = Some(holder.clone());
     holder
 }
@@ -448,7 +640,11 @@ pub fn namespace_object(vm: &mut Vm, ns: Namespace) -> Value {
 
 fn object_call(vm: &mut Vm, _: &Value, args: &[Value]) -> Result<Value> {
     let v = arg(args, 0);
-    Ok(if v.is_nullish() { Value::Object(vm.plain_object()) } else { v })
+    Ok(if v.is_nullish() {
+        Value::Object(vm.plain_object())
+    } else {
+        v
+    })
 }
 
 /// Ports of Object's natives (AS3 traits and `Object.prototype`).
@@ -480,7 +676,10 @@ fn object_methods() -> [(&'static str, NativeFn); 4] {
         }),
         ("propertyIsEnumerable", |vm, this, a| {
             let name = vm.to_string(&arg(a, 0))?;
-            Ok(this.as_object().is_some_and(|o| o.borrow().dynamic.is_enumerable(&name)).into())
+            Ok(this
+                .as_object()
+                .is_some_and(|o| o.borrow().dynamic.is_enumerable(&name))
+                .into())
         }),
         ("toString", object_to_string),
     ]
@@ -512,7 +711,12 @@ fn object_to_string(vm: &mut Vm, this: &Value, _: &[Value]) -> Result<Value> {
     Ok(match this {
         Value::Object(o) => match o.as_class() {
             Some(c) => format!("[class {}]", c.name.name).into(),
-            None => format!("[object {}]", o.class().map_or_else(|| "Object".into(), |c| c.name.name.to_string())).into(),
+            None => format!(
+                "[object {}]",
+                o.class()
+                    .map_or_else(|| "Object".into(), |c| c.name.name.to_string())
+            )
+            .into(),
         },
         other => Value::String(vm.to_string(other)?),
     })
@@ -550,7 +754,10 @@ fn array_call(vm: &mut Vm, _: &Value, args: &[Value]) -> Result<Value> {
 fn array_init(vm: &mut Vm, this: &Value, args: &[Value]) -> Result<Value> {
     let initial = if let [Value::Number(n)] = args {
         if n.fract() != 0.0 || *n < 0.0 || *n > u32::MAX as f64 {
-            return Err(vm.range_error(1005, format!("Array index is not a positive integer ({n}).")));
+            return Err(vm.range_error(
+                1005,
+                format!("Array index is not a positive integer ({n})."),
+            ));
         }
         vec![Value::Undefined; *n as usize]
     } else {
@@ -572,7 +779,11 @@ fn array_set_length(vm: &mut Vm, this: &Value, a: &[Value]) -> Result<Value> {
 
 fn relative_index(n: f64, len: usize) -> usize {
     let n = value::to_integer(n);
-    if n < 0.0 { (len as f64 + n).max(0.0) as usize } else { (n as usize).min(len) }
+    if n < 0.0 {
+        (len as f64 + n).max(0.0) as usize
+    } else {
+        (n as usize).min(len)
+    }
 }
 
 fn join(vm: &mut Vm, items: &[Value], sep: &str) -> Result<String> {
@@ -588,11 +799,20 @@ fn join(vm: &mut Vm, items: &[Value], sep: &str) -> Result<String> {
     Ok(out)
 }
 
-fn callback_each(vm: &mut Vm, this: &Value, a: &[Value], mut visit: impl FnMut(&Value, Value) -> bool) -> Result<()> {
+fn callback_each(
+    vm: &mut Vm,
+    this: &Value,
+    a: &[Value],
+    mut visit: impl FnMut(&Value, Value) -> bool,
+) -> Result<()> {
     let f = arg(a, 0);
     let receiver = arg(a, 1);
     for (i, v) in items(this).into_iter().enumerate() {
-        let r = vm.call(&f, receiver.clone(), &[v.clone(), Value::from(i as u32), this.clone()])?;
+        let r = vm.call(
+            &f,
+            receiver.clone(),
+            &[v.clone(), Value::from(i as u32), this.clone()],
+        )?;
         if !visit(&v, r) {
             break;
         }
@@ -603,8 +823,8 @@ fn callback_each(vm: &mut Vm, this: &Value, a: &[Value], mut visit: impl FnMut(&
 fn array_methods() -> Vec<(&'static str, NativeFn)> {
     vec![
         ("push", |vm, this, a| {
-            if let Some(Err(e)) = this.as_object().map(|o| check_vector_push(vm, o, a)) {
-                return Err(e);
+            if let Some(o) = this.as_object() {
+                check_vector_push(vm, o)?;
             }
             Ok(with_items(this, |i| {
                 i.extend_from_slice(a);
@@ -613,8 +833,14 @@ fn array_methods() -> Vec<(&'static str, NativeFn)> {
             .unwrap_or(0)
             .into())
         }),
-        ("pop", |_, this, _| Ok(with_items(this, |i| i.pop()).flatten().unwrap_or_default())),
-        ("shift", |_, this, _| Ok(with_items(this, |i| (!i.is_empty()).then(|| i.remove(0))).flatten().unwrap_or_default())),
+        ("pop", |_, this, _| {
+            Ok(with_items(this, |i| i.pop()).flatten().unwrap_or_default())
+        }),
+        ("shift", |_, this, _| {
+            Ok(with_items(this, |i| (!i.is_empty()).then(|| i.remove(0)))
+                .flatten()
+                .unwrap_or_default())
+        }),
         ("unshift", |_, this, a| {
             Ok(with_items(this, |i| {
                 i.splice(0..0, a.iter().cloned());
@@ -643,13 +869,20 @@ fn array_methods() -> Vec<(&'static str, NativeFn)> {
                 Some(v) => (value::to_integer(vm.to_number(v)?).max(0.0) as usize).min(len - start),
                 None => len - start,
             };
-            let removed = with_items(this, |i| i.splice(start..start + count, a.iter().skip(2).cloned()).collect()).unwrap_or_default();
+            let removed = with_items(this, |i| {
+                i.splice(start..start + count, a.iter().skip(2).cloned())
+                    .collect()
+            })
+            .unwrap_or_default();
             Ok(like(vm, this, removed))
         }),
         ("concat", |vm, this, a| {
             let mut out = items(this);
             for v in a {
-                match v.as_object().map(|o| matches!(o.borrow().kind, Kind::Array(_) | Kind::Vector(_))) {
+                match v
+                    .as_object()
+                    .map(|o| matches!(o.borrow().kind, Kind::Array(_) | Kind::Vector(_)))
+                {
                     Some(true) => out.extend(items(v)),
                     _ => out.push(v.clone()),
                 }
@@ -663,7 +896,9 @@ fn array_methods() -> Vec<(&'static str, NativeFn)> {
             };
             Ok(join(vm, &items(this), &sep)?.into())
         }),
-        ("toString", |vm, this, _| Ok(join(vm, &items(this), ",")?.into())),
+        ("toString", |vm, this, _| {
+            Ok(join(vm, &items(this), ",")?.into())
+        }),
         ("reverse", |_, this, _| {
             with_items(this, |i| i.reverse());
             Ok(this.clone())
@@ -675,16 +910,31 @@ fn array_methods() -> Vec<(&'static str, NativeFn)> {
                 None => 0,
             };
             let needle = arg(a, 0);
-            Ok(all.iter().enumerate().skip(from).find(|(_, v)| super::interpreter::strict_equals(v, &needle)).map_or(-1, |(i, _)| i as i32).into())
+            Ok(all
+                .iter()
+                .enumerate()
+                .skip(from)
+                .find(|(_, v)| super::interpreter::strict_equals(v, &needle))
+                .map_or(-1, |(i, _)| i as i32)
+                .into())
         }),
         ("lastIndexOf", |vm, this, a| {
             let all = items(this);
             let from = match a.get(1) {
-                Some(v) => relative_index(vm.to_number(v)?, all.len()).min(all.len().saturating_sub(1)),
+                Some(v) => {
+                    relative_index(vm.to_number(v)?, all.len()).min(all.len().saturating_sub(1))
+                }
                 None => all.len().saturating_sub(1),
             };
             let needle = arg(a, 0);
-            Ok((0..=from).rev().find(|&i| all.get(i).is_some_and(|v| super::interpreter::strict_equals(v, &needle))).map_or(-1, |i| i as i32).into())
+            Ok((0..=from)
+                .rev()
+                .find(|&i| {
+                    all.get(i)
+                        .is_some_and(|v| super::interpreter::strict_equals(v, &needle))
+                })
+                .map_or(-1, |i| i as i32)
+                .into())
         }),
         ("forEach", |vm, this, a| {
             callback_each(vm, this, a, |_, _| true)?;
@@ -741,7 +991,11 @@ fn like(vm: &mut Vm, this: &Value, items: Vec<Value>) -> Value {
             return Value::Object(vm.new_object(ObjectData {
                 class: Some(class.clone()),
                 traits: Some(class.instance.clone()),
-                kind: Kind::Vector(Vector { element, fixed: false, items }),
+                kind: Kind::Vector(Vector {
+                    element,
+                    fixed: false,
+                    items,
+                }),
                 ..ObjectData::plain(Some(class.prototype()))
             }));
         }
@@ -780,7 +1034,11 @@ fn compare_default(vm: &mut Vm, a: &Value, b: &Value, options: u32) -> Result<st
 }
 
 /// Sort with a fallible comparator (insertion into a merge sort).
-fn sort_by(vm: &mut Vm, values: &mut [(usize, Value)], cmp: &mut dyn FnMut(&mut Vm, &Value, &Value) -> Result<std::cmp::Ordering>) -> Result<()> {
+fn sort_by(
+    vm: &mut Vm,
+    values: &mut [(usize, Value)],
+    cmp: &mut dyn FnMut(&mut Vm, &Value, &Value) -> Result<std::cmp::Ordering>,
+) -> Result<()> {
     let mut error = None;
     values.sort_by(|a, b| {
         if error.is_some() {
@@ -800,7 +1058,13 @@ fn sort_by(vm: &mut Vm, values: &mut [(usize, Value)], cmp: &mut dyn FnMut(&mut 
     }
 }
 
-fn finish_sort(vm: &mut Vm, this: &Value, mut sorted: Vec<(usize, Value)>, options: u32, unique_conflict: bool) -> Result<Value> {
+fn finish_sort(
+    vm: &mut Vm,
+    this: &Value,
+    mut sorted: Vec<(usize, Value)>,
+    options: u32,
+    unique_conflict: bool,
+) -> Result<Value> {
     if options & UNIQUESORT != 0 && unique_conflict {
         return Ok(0.into());
     }
@@ -808,18 +1072,30 @@ fn finish_sort(vm: &mut Vm, this: &Value, mut sorted: Vec<(usize, Value)>, optio
         sorted.reverse();
     }
     if options & RETURNINDEXEDARRAY != 0 {
-        return Ok(Value::Object(vm.array(sorted.into_iter().map(|(i, _)| Value::from(i as u32)).collect())));
+        return Ok(Value::Object(
+            vm.array(
+                sorted
+                    .into_iter()
+                    .map(|(i, _)| Value::from(i as u32))
+                    .collect(),
+            ),
+        ));
     }
-    with_items(this, |items| *items = sorted.into_iter().map(|(_, v)| v).collect());
+    with_items(this, |items| {
+        *items = sorted.into_iter().map(|(_, v)| v).collect()
+    });
     Ok(this.clone())
 }
 
 fn array_sort(vm: &mut Vm, this: &Value, a: &[Value]) -> Result<Value> {
     let (compare, options) = match a {
-        [f @ Value::Object(o), rest @ ..] if o.is_function() => (Some(f.clone()), match rest.first() {
-            Some(v) => vm.to_uint(v)?,
-            None => 0,
-        }),
+        [f @ Value::Object(o), rest @ ..] if o.is_function() => (
+            Some(f.clone()),
+            match rest.first() {
+                Some(v) => vm.to_uint(v)?,
+                None => 0,
+            },
+        ),
         [v, ..] => (None, vm.to_uint(v)?),
         [] => (None, 0),
     };
@@ -842,7 +1118,9 @@ fn array_sort(vm: &mut Vm, this: &Value, a: &[Value]) -> Result<Value> {
 
 fn array_sort_on(vm: &mut Vm, this: &Value, a: &[Value]) -> Result<Value> {
     let fields: Vec<Value> = match arg(a, 0) {
-        Value::Object(o) if matches!(o.borrow().kind, Kind::Array(_)) => items(&Value::Object(o.clone())),
+        Value::Object(o) if matches!(o.borrow().kind, Kind::Array(_)) => {
+            items(&Value::Object(o.clone()))
+        }
         v => vec![v],
     };
     let mut names = Vec::new();
@@ -885,7 +1163,11 @@ fn array_sort_on(vm: &mut Vm, this: &Value, a: &[Value]) -> Result<Value> {
 // ---- Vector ----
 
 fn vector_alloc(_: &mut Vm, class: &Rc<Class>) -> Result<Kind> {
-    Ok(Kind::Vector(Vector { element: class.applied.clone().flatten(), fixed: false, items: Vec::new() }))
+    Ok(Kind::Vector(Vector {
+        element: class.applied.clone().flatten(),
+        fixed: false,
+        items: Vec::new(),
+    }))
 }
 
 fn vector_init(vm: &mut Vm, this: &Value, a: &[Value]) -> Result<Value> {
@@ -924,15 +1206,12 @@ fn element_default(vm: &Vm, class: &Rc<Class>) -> Value {
     }
 }
 
-fn check_vector_push(vm: &mut Vm, o: &Obj, a: &[Value]) -> Result<()> {
+fn check_vector_push(vm: &mut Vm, o: &Obj) -> Result<()> {
     let fixed = matches!(&o.borrow().kind, Kind::Vector(v) if v.fixed);
     if fixed {
         return Err(vm.range_error(1126, "Cannot change the length of a fixed Vector."));
     }
-    Ok(()).and_then(|_| {
-        let _ = a;
-        Ok(())
-    })
+    Ok(())
 }
 
 /// `v[i] = x`: coerce to the element type; `i == length` appends.
@@ -964,7 +1243,9 @@ fn vector_length(_: &mut Vm, this: &Value, _: &[Value]) -> Result<Value> {
 
 fn vector_set_length(vm: &mut Vm, this: &Value, a: &[Value]) -> Result<Value> {
     let n = vm.to_uint(&arg(a, 0))? as usize;
-    let Some(o) = this.as_object() else { return Ok(Value::Undefined) };
+    let Some(o) = this.as_object() else {
+        return Ok(Value::Undefined);
+    };
     let (element, fixed) = match &o.borrow().kind {
         Kind::Vector(v) => (v.element.clone(), v.fixed),
         _ => return Ok(Value::Undefined),
@@ -978,14 +1259,19 @@ fn vector_set_length(vm: &mut Vm, this: &Value, a: &[Value]) -> Result<Value> {
 }
 
 fn vector_fixed(_: &mut Vm, this: &Value, _: &[Value]) -> Result<Value> {
-    Ok(this.as_object().is_some_and(|o| matches!(&o.borrow().kind, Kind::Vector(v) if v.fixed)).into())
+    Ok(this
+        .as_object()
+        .is_some_and(|o| matches!(&o.borrow().kind, Kind::Vector(v) if v.fixed))
+        .into())
 }
-
 
 fn vector_methods() -> Vec<(&'static str, NativeFn)> {
     // Vector shares Array's generic algorithms over its item list.
     // Iggy's Vector.map is a stub returning undefined.
-    array_methods().into_iter().filter(|(n, _)| !matches!(*n, "sortOn" | "map")).collect()
+    array_methods()
+        .into_iter()
+        .filter(|(n, _)| !matches!(*n, "sortOn" | "map"))
+        .collect()
 }
 
 // ---- String ----
@@ -1060,18 +1346,29 @@ fn string_methods() -> Vec<(&'static str, NativeFn)> {
         ("charAt", |vm, this, a| {
             let s = utf16(&this_string(vm, this)?);
             let i = value::to_integer(vm.to_number(&arg(a, 0))?);
-            Ok(if i >= 0.0 && (i as usize) < s.len() { from_utf16(&s[i as usize..i as usize + 1]) } else { "".into() })
+            Ok(if i >= 0.0 && (i as usize) < s.len() {
+                from_utf16(&s[i as usize..i as usize + 1])
+            } else {
+                "".into()
+            })
         }),
         ("charCodeAt", |vm, this, a| {
             let s = utf16(&this_string(vm, this)?);
             let i = value::to_integer(vm.to_number(&arg(a, 0))?);
-            Ok(if i >= 0.0 && (i as usize) < s.len() { (s[i as usize] as u32).into() } else { f64::NAN.into() })
+            Ok(if i >= 0.0 && (i as usize) < s.len() {
+                (s[i as usize] as u32).into()
+            } else {
+                f64::NAN.into()
+            })
         }),
         ("indexOf", |vm, this, a| {
             let s = utf16(&this_string(vm, this)?);
             let needle = utf16(&vm.to_string(&arg(a, 0))?);
-            let from = (value::to_integer(vm.to_number(&arg(a, 1))?).max(0.0) as usize).min(s.len());
-            Ok(find_utf16(&s, &needle, from).map_or(-1, |i| i as i32).into())
+            let from =
+                (value::to_integer(vm.to_number(&arg(a, 1))?).max(0.0) as usize).min(s.len());
+            Ok(find_utf16(&s, &needle, from)
+                .map_or(-1, |i| i as i32)
+                .into())
         }),
         ("lastIndexOf", |vm, this, a| {
             let s = utf16(&this_string(vm, this)?);
@@ -1079,11 +1376,17 @@ fn string_methods() -> Vec<(&'static str, NativeFn)> {
             let from = match a.get(1) {
                 Some(v) => {
                     let n = vm.to_number(v)?;
-                    if n.is_nan() { s.len() } else { value::to_integer(n).max(0.0) as usize }
+                    if n.is_nan() {
+                        s.len()
+                    } else {
+                        value::to_integer(n).max(0.0) as usize
+                    }
                 }
                 None => s.len(),
             };
-            let last = (0..=from.min(s.len().saturating_sub(needle.len()))).rev().find(|&i| s[i..].starts_with(&needle));
+            let last = (0..=from.min(s.len().saturating_sub(needle.len())))
+                .rev()
+                .find(|&i| s[i..].starts_with(&needle));
             Ok(last.map_or(-1, |i| i as i32).into())
         }),
         ("substr", |vm, this, a| {
@@ -1097,7 +1400,8 @@ fn string_methods() -> Vec<(&'static str, NativeFn)> {
         }),
         ("substring", |vm, this, a| {
             let s = utf16(&this_string(vm, this)?);
-            let clamp = |n: f64| (if n.is_nan() { 0.0 } else { n }).clamp(0.0, s.len() as f64) as usize;
+            let clamp =
+                |n: f64| (if n.is_nan() { 0.0 } else { n }).clamp(0.0, s.len() as f64) as usize;
             let x = clamp(vm.to_number(&arg(a, 0))?);
             let y = match a.get(1) {
                 Some(Value::Undefined) | None => s.len(),
@@ -1131,12 +1435,22 @@ fn string_methods() -> Vec<(&'static str, NativeFn)> {
                     }
                 }
             };
-            Ok(Value::Object(vm.array(parts.into_iter().take(limit).collect())))
+            Ok(Value::Object(
+                vm.array(parts.into_iter().take(limit).collect()),
+            ))
         }),
-        ("toLowerCase", |vm, this, _| Ok(this_string(vm, this)?.to_lowercase().into())),
-        ("toUpperCase", |vm, this, _| Ok(this_string(vm, this)?.to_uppercase().into())),
-        ("toLocaleLowerCase", |vm, this, _| Ok(this_string(vm, this)?.to_lowercase().into())),
-        ("toLocaleUpperCase", |vm, this, _| Ok(this_string(vm, this)?.to_uppercase().into())),
+        ("toLowerCase", |vm, this, _| {
+            Ok(this_string(vm, this)?.to_lowercase().into())
+        }),
+        ("toUpperCase", |vm, this, _| {
+            Ok(this_string(vm, this)?.to_uppercase().into())
+        }),
+        ("toLocaleLowerCase", |vm, this, _| {
+            Ok(this_string(vm, this)?.to_lowercase().into())
+        }),
+        ("toLocaleUpperCase", |vm, this, _| {
+            Ok(this_string(vm, this)?.to_uppercase().into())
+        }),
         ("concat", |vm, this, a| {
             let mut s = this_string(vm, this)?.to_string();
             for v in a {
@@ -1148,10 +1462,20 @@ fn string_methods() -> Vec<(&'static str, NativeFn)> {
             // Only string patterns occur in the installed UI code paths.
             let s = this_string(vm, this)?;
             let pattern = vm.to_string(&arg(a, 0))?;
-            let Some(at) = s.find(&*pattern) else { return Ok(Value::String(s)) };
+            let Some(at) = s.find(&*pattern) else {
+                return Ok(Value::String(s));
+            };
             let replacement = match arg(a, 1) {
                 f @ Value::Object(_) => {
-                    let r = vm.call(&f, Value::Null, &[Value::String(pattern.clone()), Value::from(at as u32), Value::String(s.clone())])?;
+                    let r = vm.call(
+                        &f,
+                        Value::Null,
+                        &[
+                            Value::String(pattern.clone()),
+                            Value::from(at as u32),
+                            Value::String(s.clone()),
+                        ],
+                    )?;
                     vm.to_string(&r)?
                 }
                 v => vm.to_string(&v)?,
@@ -1188,7 +1512,10 @@ fn number_methods() -> Vec<(&'static str, NativeFn)> {
                 Some(v) => vm.to_uint(v)?,
             };
             if !(2..=36).contains(&radix) {
-                return Err(vm.range_error(1003, format!("The radix argument must be between 2 and 36; got {radix}.")));
+                return Err(vm.range_error(
+                    1003,
+                    format!("The radix argument must be between 2 and 36; got {radix}."),
+                ));
             }
             Ok(value::number_to_radix_string(n, radix).into())
         }),
@@ -1212,9 +1539,15 @@ fn number_methods() -> Vec<(&'static str, NativeFn)> {
             if !n.is_finite() {
                 return Ok(value::number_to_string(n).into());
             }
-            let e = if n == 0.0 { 0 } else { n.abs().log10().floor() as i32 };
+            let e = if n == 0.0 {
+                0
+            } else {
+                n.abs().log10().floor() as i32
+            };
             Ok(if e < -6 || e >= p as i32 {
-                format!("{:.*e}", p - 1, n).replace('e', "e+").replace("e+-", "e-")
+                format!("{:.*e}", p - 1, n)
+                    .replace('e', "e+")
+                    .replace("e+-", "e-")
             } else {
                 format!("{:.*}", (p as i32 - 1 - e).max(0) as usize, n)
             }
@@ -1233,7 +1566,6 @@ fn boolean_to_string(_: &mut Vm, this: &Value, _: &[Value]) -> Result<Value> {
     }
     .into())
 }
-
 
 // ---- Namespace ----
 
@@ -1261,7 +1593,10 @@ fn namespace_uri(_: &mut Vm, this: &Value, _: &[Value]) -> Result<Value> {
 // ---- Error ----
 
 fn error_call(vm: &mut Vm, this: &Value, a: &[Value]) -> Result<Value> {
-    let class = this.as_object().and_then(Obj::as_class).unwrap_or_else(|| vm.b().error.clone());
+    let class = this
+        .as_object()
+        .and_then(Obj::as_class)
+        .unwrap_or_else(|| vm.b().error.clone());
     vm.construct_class(&class, a)
 }
 
@@ -1290,14 +1625,21 @@ fn error_to_string(vm: &mut Vm, this: &Value, _: &[Value]) -> Result<Value> {
     let message = vm.get_property(this, &Name::public("message"))?;
     let name = vm.to_string(&name)?;
     let message = vm.to_string(&message)?;
-    Ok(if message.is_empty() { Value::String(name) } else { format!("{name}: {message}").into() })
+    Ok(if message.is_empty() {
+        Value::String(name)
+    } else {
+        format!("{name}: {message}").into()
+    })
 }
 
 /// Text of a thrown value for diagnostics.
 pub fn describe_error(vm: &mut Vm, e: &Error) -> String {
     let mut text = match e {
         Error::Internal(s) => s.clone(),
-        Error::Throw(v) => vm.to_string(v).map(|s| s.to_string()).unwrap_or_else(|_| format!("{v:?}")),
+        Error::Throw(v) => vm
+            .to_string(v)
+            .map(|s| s.to_string())
+            .unwrap_or_else(|_| format!("{v:?}")),
     };
     if let Some(stack) = vm.failure_stack.take() {
         for frame in stack.iter().rev() {
@@ -1313,11 +1655,14 @@ pub fn describe_error(vm: &mut Vm, e: &Error) -> String {
 fn math_functions() -> Vec<(&'static str, NativeFn)> {
     macro_rules! unary {
         ($name:literal, $f:expr) => {
-            ($name, |vm: &mut Vm, _: &Value, a: &[Value]| -> Result<Value> {
-                let x = vm.to_number(&arg(a, 0))?;
-                let f: fn(f64) -> f64 = $f;
-                Ok(f(x).into())
-            })
+            (
+                $name,
+                |vm: &mut Vm, _: &Value, a: &[Value]| -> Result<Value> {
+                    let x = vm.to_number(&arg(a, 0))?;
+                    let f: fn(f64) -> f64 = $f;
+                    Ok(f(x).into())
+                },
+            )
         };
     }
     vec![
@@ -1331,7 +1676,11 @@ fn math_functions() -> Vec<(&'static str, NativeFn)> {
         unary!("floor", f64::floor),
         unary!("log", f64::ln),
         // ECMA-262 Math.round: floor(x + 0.5), keeping -0 for [-0.5, -0].
-        unary!("round", |x| if x.is_finite() && x < 0.0 && x >= -0.5 { -0.0 } else { (x + 0.5).floor() }),
+        unary!("round", |x| if x.is_finite() && x < 0.0 && x >= -0.5 {
+            -0.0
+        } else {
+            (x + 0.5).floor()
+        }),
         unary!("sin", f64::sin),
         unary!("sqrt", f64::sqrt),
         unary!("tan", f64::tan),
@@ -1367,7 +1716,10 @@ fn math_functions() -> Vec<(&'static str, NativeFn)> {
             }
             Ok(r.into())
         }),
-        ("random", |vm, _, _| Ok(crate::flash::host_random(vm).into())),
+        (
+            "random",
+            |vm, _, _| Ok(crate::flash::host_random(vm).into()),
+        ),
     ]
 }
 
@@ -1404,11 +1756,16 @@ fn global_parse_int(vm: &mut Vm, _: &Value, a: &[Value]) -> Result<Value> {
     if !(2..=36).contains(&radix) {
         return Ok(f64::NAN.into());
     }
-    let digits: String = t.chars().take_while(|c| c.to_digit(radix as u32).is_some()).collect();
+    let digits: String = t
+        .chars()
+        .take_while(|c| c.to_digit(radix as u32).is_some())
+        .collect();
     if digits.is_empty() {
         return Ok(f64::NAN.into());
     }
-    let n = digits.chars().fold(0.0, |acc, c| acc * radix as f64 + c.to_digit(radix as u32).unwrap() as f64);
+    let n = digits.chars().fold(0.0, |acc, c| {
+        acc * radix as f64 + c.to_digit(radix as u32).unwrap() as f64
+    });
     Ok((if negative { -n } else { n }).into())
 }
 
@@ -1464,7 +1821,16 @@ fn global_escape(vm: &mut Vm, _: &Value, a: &[Value]) -> Result<Value> {
     let mut out = String::new();
     for u in s.encode_utf16() {
         match u {
-            0x30..=0x39 | 0x41..=0x5a | 0x61..=0x7a | 0x40 | 0x2a | 0x5f | 0x2b | 0x2d | 0x2e | 0x2f => out.push(u as u8 as char),
+            0x30..=0x39
+            | 0x41..=0x5a
+            | 0x61..=0x7a
+            | 0x40
+            | 0x2a
+            | 0x5f
+            | 0x2b
+            | 0x2d
+            | 0x2e
+            | 0x2f => out.push(u as u8 as char),
             0..=0xff => out.push_str(&format!("%{u:02X}")),
             _ => out.push_str(&format!("%u{u:04X}")),
         }
@@ -1480,7 +1846,12 @@ fn get_qualified_class_name(vm: &mut Vm, _: &Value, a: &[Value]) -> Result<Value
     };
     Ok(match class {
         Some(c) => c.name.qualified().into(),
-        None => if matches!(v, Value::Null) { "null" } else { "void" }.into(),
+        None => if matches!(v, Value::Null) {
+            "null"
+        } else {
+            "void"
+        }
+        .into(),
     })
 }
 

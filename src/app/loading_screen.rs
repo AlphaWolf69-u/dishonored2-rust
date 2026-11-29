@@ -1,7 +1,6 @@
 //! bevy_backend: one device/window for engine bootstrap, map acquisition and play.
 //! The early image draw follows 140369120; map acquisition is a distinct
 //! phase (140062ce0), and readiness comes from the resource owners' gates.
-use hashbrown::{HashMap, HashSet};
 use crate::assets::{archive::Catalog, level::LevelResources};
 use bevy::{
     ecs::{
@@ -10,10 +9,11 @@ use bevy::{
     },
     prelude::*,
 };
+use hashbrown::{HashMap, HashSet};
 use std::{
-    collections::{VecDeque},
+    collections::VecDeque,
     path::PathBuf,
-    sync::{Arc, Mutex, mpsc},
+    sync::{mpsc, Arc, Mutex},
 };
 
 mod session_exit;
@@ -69,31 +69,52 @@ impl PreparedLevel {
     }
     pub fn insert_resource<R: Resource>(&mut self, resource: R) -> &mut Self {
         self.resources.push(PreparedResource {
-            kind: std::any::TypeId::of::<R>(), value: Box::new(resource),
-            publish: |value, world| { world.insert_resource(*value.downcast::<R>().unwrap()); },
+            kind: std::any::TypeId::of::<R>(),
+            value: Box::new(resource),
+            publish: |value, world| {
+                world.insert_resource(*value.downcast::<R>().unwrap());
+            },
         });
         self
     }
     pub(super) fn get_resource<R: Resource>(&self) -> Option<&R> {
-        self.resources.iter().find_map(|resource| resource.value.downcast_ref::<R>())
+        self.resources
+            .iter()
+            .find_map(|resource| resource.value.downcast_ref::<R>())
     }
     pub(super) fn take_resource<R: Resource>(&mut self) -> Option<R> {
-        let index = self.resources.iter().position(|resource| resource.kind == std::any::TypeId::of::<R>())?;
-        Some(*self.resources.swap_remove(index).value.downcast::<R>().unwrap())
+        let index = self
+            .resources
+            .iter()
+            .position(|resource| resource.kind == std::any::TypeId::of::<R>())?;
+        Some(
+            *self
+                .resources
+                .swap_remove(index)
+                .value
+                .downcast::<R>()
+                .unwrap(),
+        )
     }
     pub(super) fn on_publish(&mut self, publish: impl FnOnce(&mut World) + Send + Sync + 'static) {
         self.publications.push(Box::new(publish));
     }
     pub(super) fn publish(mut self, world: &mut World) {
-        for resource in self.resources.drain(..) { (resource.publish)(resource.value, world); }
-        for publish in self.publications.drain(..) { publish(world); }
+        for resource in self.resources.drain(..) {
+            (resource.publish)(resource.value, world);
+        }
+        for publish in self.publications.drain(..) {
+            publish(world);
+        }
         self.keep_registered_resources();
     }
 }
 
 impl Drop for PreparedLevel {
     fn drop(&mut self) {
-        let Some(catalog) = self.unpublished_catalog.take() else { return; };
+        let Some(catalog) = self.unpublished_catalog.take() else {
+            return;
+        };
         if let Err(error) = super::physics_scene::preparation::discard(self) {
             eprintln!("Unpublished level cancellation incomplete: {error}");
         }
@@ -300,11 +321,20 @@ pub(super) fn install(
     let map = level.entities.trim_end_matches(".entities").to_owned() + ".map";
     app.insert_resource(crate::gameplay::game_clock_runtime::GamePaused(true));
     app.init_resource::<super::resident_images::ResidentImages>();
-    let resident = app.world().resource::<super::resident_images::ResidentImages>().clone();
-    resident.prepare_intrinsics(&catalog, &mut *app.world_mut().resource_mut::<Assets<Image>>())?;
+    let resident = app
+        .world()
+        .resource::<super::resident_images::ResidentImages>()
+        .clone();
+    resident.prepare_intrinsics(
+        &catalog,
+        &mut *app.world_mut().resource_mut::<Assets<Image>>(),
+    )?;
     app.insert_resource(super::resident_images::UiImages::new(resident));
     app.insert_resource(super::texture_streaming::SharedImages::new(&catalog)?);
-    let upload_budget = app.world().resource::<bevy::render::render_asset::RenderAssetBytesPerFrame>().max_bytes;
+    let upload_budget = app
+        .world()
+        .resource::<bevy::render::render_asset::RenderAssetBytesPerFrame>()
+        .max_bytes;
     limit_loading_uploads(app.world_mut());
     app.insert_resource(Acquisition {
         catalog: catalog.clone(),
@@ -343,7 +373,10 @@ pub(super) fn install(
         movie_max_gap: std::time::Duration::ZERO,
         upload_budget,
     })
-    .add_systems(Startup, (show_bootstrap, super::performance::bootstrap_overlay))
+    .add_systems(
+        Startup,
+        (show_bootstrap, super::performance::bootstrap_overlay),
+    )
     .add_systems(First, acquire)
     .add_systems(
         First,
@@ -354,10 +387,20 @@ pub(super) fn install(
         PostUpdate,
         super::resident_images::publish_ui_images.before(bevy::asset::AssetEventSystems),
     )
-    .add_systems(Last, (initial_render_ready, world_movies_ready, finish_loading).chain().run_if(session_exit::running))
-    .add_systems(PostUpdate, (super::texture_streaming::particle_images::publish,
-        super::texture_streaming::environment_images::publish_ocean)
-        .before(bevy::asset::AssetEventSystems))
+    .add_systems(
+        Last,
+        (initial_render_ready, world_movies_ready, finish_loading)
+            .chain()
+            .run_if(session_exit::running),
+    )
+    .add_systems(
+        PostUpdate,
+        (
+            super::texture_streaming::particle_images::publish,
+            super::texture_streaming::environment_images::publish_ocean,
+        )
+            .before(bevy::asset::AssetEventSystems),
+    )
     .add_systems(PostUpdate, super::loading_fade::advance_fade);
     session_exit::install(app);
     Ok(())
@@ -376,14 +419,25 @@ fn show_bootstrap(
         bevy::camera::visibility::RenderLayers::none(),
         LoadingCamera,
     ));
-    commands.spawn((Node { position_type: PositionType::Absolute, width: percent(100), height: percent(100), ..default() },
-        BackgroundColor(Color::BLACK), GlobalZIndex(i32::MAX - 1), super::loading_fade::FadeLayer));
+    commands.spawn((
+        Node {
+            position_type: PositionType::Absolute,
+            width: percent(100),
+            height: percent(100),
+            ..default()
+        },
+        BackgroundColor(Color::BLACK),
+        GlobalZIndex(i32::MAX - 1),
+        super::loading_fade::FadeLayer,
+    ));
     let Some((catalog, _, _)) = state.input.as_ref() else {
         error!("loading screen started without catalog input");
         return;
     };
     let Ok(image) = cache.registry.load(
-        catalog, "models/guis/loading_screens/loading_mainmenu_is.png", &mut images,
+        catalog,
+        "models/guis/loading_screens/loading_mainmenu_is.png",
+        &mut images,
     ) else {
         error!("startup loading background is unavailable");
         return;
@@ -406,10 +460,18 @@ fn show_bootstrap(
 /// Retain its actual thread handle until that reader has returned; observing
 /// a result alone does not establish that source owners have retired.
 fn retire_map_worker(state: &mut Acquisition) -> Result<bool, String> {
-    if state.map_worker.as_ref().is_some_and(|worker| !worker.is_finished()) { return Ok(false); }
+    if state
+        .map_worker
+        .as_ref()
+        .is_some_and(|worker| !worker.is_finished())
+    {
+        return Ok(false);
+    }
     if let Some(worker) = state.map_worker.take() {
         worker.join().map_err(|error| {
-            let detail = error.downcast_ref::<&str>().copied()
+            let detail = error
+                .downcast_ref::<&str>()
+                .copied()
                 .or_else(|| error.downcast_ref::<String>().map(String::as_str))
                 .unwrap_or("non-string panic payload");
             format!("map acquisition worker failed during retirement: {detail}")
@@ -426,7 +488,9 @@ fn cancel_map_worker(state: &mut Acquisition) {
 }
 
 fn acquire(world: &mut World) {
-    if session_exit::pending(world) { return; }
+    if session_exit::pending(world) {
+        return;
+    }
     let current = world.resource::<Acquisition>();
     if current.finished
         && !current.debug_sequence_active
@@ -434,7 +498,9 @@ fn acquire(world: &mut World) {
     {
         return;
     }
-    let Some(mut state) = world.remove_resource::<Acquisition>() else { return; };
+    let Some(mut state) = world.remove_resource::<Acquisition>() else {
+        return;
+    };
     if state.finished {
         if state.debug_sequence_active {
             state.played_seconds += world.resource::<Time<Real>>().delta_secs_f64();
@@ -460,7 +526,9 @@ fn acquire(world: &mut World) {
         if let Some(request) = request {
             match LevelResources::resolve(&state.catalog, &request) {
                 Ok(level) => {
-                    state.upload_budget = world.resource::<bevy::render::render_asset::RenderAssetBytesPerFrame>().max_bytes;
+                    state.upload_budget = world
+                        .resource::<bevy::render::render_asset::RenderAssetBytesPerFrame>()
+                        .max_bytes;
                     limit_loading_uploads(world);
                     state.last_loading_update = std::time::Instant::now();
                     state.max_loading_gap = std::time::Duration::ZERO;
@@ -498,22 +566,45 @@ fn acquire(world: &mut World) {
     if gap > state.max_loading_gap {
         state.max_loading_gap = gap;
         if crate::env_is!("DH2_DEBUG_LOAD_TIMING", "1") {
-            eprintln!("LOAD window gap: {:.3} ms frame={} movie={} worker={} published={} gpu_phase={}",
-                gap.as_secs_f64()*1000., state.frames, state.movie_visible, state.result.is_some(), state.published,
-                state.gpu.0.load(std::sync::atomic::Ordering::Acquire));
-            if let Some(profile) = world.get_resource::<crate::platform::frame_profile::CpuFrameProfile>() {
+            eprintln!(
+                "LOAD window gap: {:.3} ms frame={} movie={} worker={} published={} gpu_phase={}",
+                gap.as_secs_f64() * 1000.,
+                state.frames,
+                state.movie_visible,
+                state.result.is_some(),
+                state.published,
+                state.gpu.0.load(std::sync::atomic::Ordering::Acquire)
+            );
+            if let Some(profile) =
+                world.get_resource::<crate::platform::frame_profile::CpuFrameProfile>()
+            {
                 let mut phases: Vec<_> = profile.latest_ns().into_iter().enumerate().collect();
                 phases.sort_unstable_by_key(|(_, ns)| std::cmp::Reverse(*ns));
-                eprintln!("LOAD window gap phases: {:?}", phases.into_iter().take(8).map(|(i, ns)| (crate::platform::frame_profile::LABELS[i], ns as f64 / 1_000_000.0)).collect::<Vec<_>>());
+                eprintln!(
+                    "LOAD window gap phases: {:?}",
+                    phases
+                        .into_iter()
+                        .take(8)
+                        .map(|(i, ns)| (
+                            crate::platform::frame_profile::LABELS[i],
+                            ns as f64 / 1_000_000.0
+                        ))
+                        .collect::<Vec<_>>()
+                );
             }
         }
     }
-    if state.movie_visible { state.movie_max_gap = state.movie_max_gap.max(gap); }
+    if state.movie_visible {
+        state.movie_max_gap = state.movie_max_gap.max(gap);
+    }
     state.last_loading_update = now;
     if state.next.is_some() {
         match retire_map_worker(&mut state) {
-            Ok(true) => {},
-            Ok(false) => { world.insert_resource(state); return; },
+            Ok(true) => {}
+            Ok(false) => {
+                world.insert_resource(state);
+                return;
+            }
             Err(error) => {
                 error!("Outgoing map worker retirement failed: {error}");
                 crate::platform::client_diagnostics::record(&error);
@@ -522,10 +613,16 @@ fn acquire(world: &mut World) {
                 return;
             }
         }
-        if !matches!(state.gpu.0.load(std::sync::atomic::Ordering::Acquire), 3 | 4) {
+        if !matches!(
+            state.gpu.0.load(std::sync::atomic::Ordering::Acquire),
+            3 | 4
+        ) {
             match state.lifetime.finish_producers(world) {
-                Ok(true) => {},
-                Ok(false) => { world.insert_resource(state); return; },
+                Ok(true) => {}
+                Ok(false) => {
+                    world.insert_resource(state);
+                    return;
+                }
                 Err(error) => {
                     error!("Outgoing component operations failed: {error}");
                     crate::platform::client_diagnostics::record(&error);
@@ -536,12 +633,20 @@ fn acquire(world: &mut World) {
             }
             //Withdraw old views before releasing their actual render bindings.
             world.resource_mut::<ScenePublished>().0 = false;
-            for mut camera in world.query_filtered::<&mut Camera, (With<Camera3d>, Without<LoadingCamera>)>().iter_mut(world) {
+            for mut camera in world
+                .query_filtered::<&mut Camera, (With<Camera3d>, Without<LoadingCamera>)>()
+                .iter_mut(world)
+            {
                 camera.is_active = false;
             }
             world.remove_resource::<crate::screen_shadow_pass::ScreenShadowFrame>();
-            world.spawn((Camera3d::default(), bevy::core_pipeline::tonemapping::Tonemapping::None,
-                Msaa::Off, bevy::camera::visibility::RenderLayers::none(), LoadingCamera));
+            world.spawn((
+                Camera3d::default(),
+                bevy::core_pipeline::tonemapping::Tonemapping::None,
+                Msaa::Off,
+                bevy::camera::visibility::RenderLayers::none(),
+                LoadingCamera,
+            ));
             state.gpu.0.store(3, std::sync::atomic::Ordering::Release);
         }
         if state.gpu.0.load(std::sync::atomic::Ordering::Acquire) != 4 {
@@ -552,10 +657,15 @@ fn acquire(world: &mut World) {
             let _span = super::load_timing::Span::new("outgoing world release");
             match state.lifetime.clear(world) {
                 Ok(true) => {}
-                Ok(false) => { world.insert_resource(state); return; }
+                Ok(false) => {
+                    world.insert_resource(state);
+                    return;
+                }
                 Err(error) => {
                     error!("Outgoing level release failed: {error}");
-                    crate::platform::client_diagnostics::record(&format!("Outgoing level release failed: {error}"));
+                    crate::platform::client_diagnostics::record(&format!(
+                        "Outgoing level release failed: {error}"
+                    ));
                     world.write_message(AppExit::error());
                     world.insert_resource(state);
                     return;
@@ -596,7 +706,8 @@ fn acquire(world: &mut World) {
     if state.published {
         // A failed player resource never completes its gate: report it
         // instead of waiting on it forever.
-        let player_error = world.get_resource::<super::player_actions::PlayerActions>()
+        let player_error = world
+            .get_resource::<super::player_actions::PlayerActions>()
             .and_then(|actions| actions.startup_error().map(str::to_owned));
         if let Some(error) = player_error
             .or_else(|| super::runtime_materials::equipment_admission::startup_error(world))
@@ -606,7 +717,8 @@ fn acquire(world: &mut World) {
             .or_else(|| super::animation_effects::startup_error(world))
             .or_else(|| super::ai_world::creation::startup_error(world).map(str::to_owned))
             .or_else(|| super::fx_lights::error(world).map(str::to_owned))
-            .or_else(|| super::carrying_resources::startup_error(world)) {
+            .or_else(|| super::carrying_resources::startup_error(world))
+        {
             fail_initial_images(world, &error);
             world.insert_resource(state);
             return;
@@ -616,26 +728,31 @@ fn acquire(world: &mut World) {
             world.insert_resource(state);
             return;
         }
-        let grenade_pending=match super::physics_scene::grenades::startup_pending(world) {
-            Ok(pending)=>pending,
-            Err(error)=>{
-                fail_initial_images(world,&error);
+        let grenade_pending = match super::physics_scene::grenades::startup_pending(world) {
+            Ok(pending) => pending,
+            Err(error) => {
+                fail_initial_images(world, &error);
                 world.insert_resource(state);
                 return;
             }
         };
-        let has_player = world.get_resource::<super::player::PlayerState>()
+        let has_player = world
+            .get_resource::<super::player::PlayerState>()
             .is_some_and(|state| state.player.is_some());
-        let usable_pending = world.get_resource::<super::usable_animation::UsableAnimations>()
+        let usable_pending = world
+            .get_resource::<super::usable_animation::UsableAnimations>()
             .zip(world.get_resource::<super::interactions::Interactions>())
             .is_some_and(|(animations, interactions)| animations.startup_pending(interactions));
-        let player_pending = has_player && (
-            !super::audio::player_breath_ready(world)
-            || !super::audio::player_animations_ready(world)
-            || world.get_resource::<super::player_actions::PlayerActions>()
-                .is_some_and(|actions| actions.startup_pending())
-            || super::runtime_materials::equipment_admission::startup_pending(world));
-        if !player_pending && !usable_pending && !super::physics_scene::runtime_animation::audio_pending(world)
+        let player_pending = has_player
+            && (!super::audio::player_breath_ready(world)
+                || !super::audio::player_animations_ready(world)
+                || world
+                    .get_resource::<super::player_actions::PlayerActions>()
+                    .is_some_and(|actions| actions.startup_pending())
+                || super::runtime_materials::equipment_admission::startup_pending(world));
+        if !player_pending
+            && !usable_pending
+            && !super::physics_scene::runtime_animation::audio_pending(world)
             && !super::weapon_firing::startup_pending(world)
             && !super::runtime_entities::startup_pending(world)
             && !super::ai_world::creation::startup_pending(world)
@@ -647,7 +764,8 @@ fn acquire(world: &mut World) {
             && !super::grenade_cooking::startup_pending(world)
             && !super::water_impacts::startup_pending(world)
             && !grenade_pending
-            && !super::carrying_resources::startup_pending(world) {
+            && !super::carrying_resources::startup_pending(world)
+        {
             crate::loading::complete("initial runtime resources");
         }
         if let Some(error) = super::weapon_firing::startup_error(world).map(str::to_owned) {
@@ -660,12 +778,17 @@ fn acquire(world: &mut World) {
             world.insert_resource(state);
             return;
         }
-        if !player_pending { crate::loading::complete("initial player resources"); }
-        else if crate::env_is!("DH2_DEBUG_LOAD_TIMING", "1") {
-            eprintln!("LOAD player startup pending: actions[{}] equipment={} admission[{}]",
-                world.get_resource::<super::player_actions::PlayerActions>().map_or(String::new(), |a| a.debug_startup_pending()),
+        if !player_pending {
+            crate::loading::complete("initial player resources");
+        } else if crate::env_is!("DH2_DEBUG_LOAD_TIMING", "1") {
+            eprintln!(
+                "LOAD player startup pending: actions[{}] equipment={} admission[{}]",
+                world
+                    .get_resource::<super::player_actions::PlayerActions>()
+                    .map_or(String::new(), |a| a.debug_startup_pending()),
                 super::runtime_materials::equipment_admission::startup_pending(world),
-                super::runtime_materials::equipment_admission::debug_startup_pending(world));
+                super::runtime_materials::equipment_admission::debug_startup_pending(world)
+            );
         }
         match advance_initial_images(world, &state.catalog, &state.gpu) {
             Ok(true) => {
@@ -676,7 +799,10 @@ fn acquire(world: &mut World) {
                 for camera in cameras {
                     world.despawn(camera);
                 }
-                for mut camera in world.query_filtered::<&mut Camera, With<Camera3d>>().iter_mut(world) {
+                for mut camera in world
+                    .query_filtered::<&mut Camera, With<Camera3d>>()
+                    .iter_mut(world)
+                {
                     camera.is_active = true;
                 }
                 world.resource_mut::<ScenePublished>().0 = true;
@@ -768,7 +894,9 @@ fn acquire(world: &mut World) {
             let preparation = super::scene_preparation::ScenePreparation::new(world);
             let base_image_batch_bytes = initial_image_batch_bytes(world);
             let benchmark_loadout = crate::env_present!("DH2_BENCHMARK_WALK");
-            let needs_initial_inventory = !world.resource::<super::interaction_focus::DiscoveredDocuments>().is_initialized()
+            let needs_initial_inventory = !world
+                .resource::<super::interaction_focus::DiscoveredDocuments>()
+                .is_initialized()
                 || benchmark_loadout;
             if benchmark_loadout {
                 eprintln!("BENCHMARK initial inventory gate needs={needs_initial_inventory} initialized={}", world.resource::<super::interaction_focus::DiscoveredDocuments>().is_initialized());
@@ -783,31 +911,54 @@ fn acquire(world: &mut World) {
                 .stack_size(32 << 20)
                 .spawn(move || {
                     let _audio_work = audio_work;
-                    let cancelled = || cancel.load(std::sync::atomic::Ordering::Acquire) || _audio_work.is_closing();
-                    if cancelled() { return; }
-                    let result = super::level_prepare::prepare_level(base, catalog, level, needs_initial_inventory, benchmark_loadout, initial_load, |_| cancelled())
-                        .map_err(|e| e.to_string())
-                        .and_then(|mut prepared| {
-                            if cancelled() { return Err("map acquisition is closing".into()); }
-                            let reader = if prepared.diagnostic_exit { None } else {
-                                preparation.prepare(&mut prepared, base_image_batch_bytes, cancelled)?
-                            };
-                            Ok((prepared, reader))
-                        });
+                    let cancelled = || {
+                        cancel.load(std::sync::atomic::Ordering::Acquire)
+                            || _audio_work.is_closing()
+                    };
+                    if cancelled() {
+                        return;
+                    }
+                    let result = super::level_prepare::prepare_level(
+                        base,
+                        catalog,
+                        level,
+                        needs_initial_inventory,
+                        benchmark_loadout,
+                        initial_load,
+                        |_| cancelled(),
+                    )
+                    .map_err(|e| e.to_string())
+                    .and_then(|mut prepared| {
+                        if cancelled() {
+                            return Err("map acquisition is closing".into());
+                        }
+                        let reader = if prepared.diagnostic_exit {
+                            None
+                        } else {
+                            preparation.prepare(&mut prepared, base_image_batch_bytes, cancelled)?
+                        };
+                        Ok((prepared, reader))
+                    });
                     match result {
                         Ok((prepared, reader)) => {
                             if send.send(Ok(prepared)).is_ok() {
-                                if let Some(reader) = reader { reader.read(cancelled); }
+                                if let Some(reader) = reader {
+                                    reader.read(cancelled);
+                                }
                             }
                         }
-                        Err(error) => { let _ = send.send(Err(error)); }
+                        Err(error) => {
+                            let _ = send.send(Err(error));
+                        }
                     }
                 });
             match worker {
                 Ok(worker) => state.map_worker = Some(worker),
                 Err(error) => {
                     error!("Map acquisition thread creation failed: {error}");
-                    crate::platform::client_diagnostics::record(&format!("Map acquisition thread creation failed: {error}"));
+                    crate::platform::client_diagnostics::record(&format!(
+                        "Map acquisition thread creation failed: {error}"
+                    ));
                     world.write_message(AppExit::error());
                 }
             }
@@ -846,7 +997,8 @@ fn acquire(world: &mut World) {
                 for camera in cameras {
                     world.despawn(camera);
                 }
-                let (mut lifetime, resources) = super::level_lifetime::LevelLifetime::begin(world, state.catalog.clone());
+                let (mut lifetime, resources) =
+                    super::level_lifetime::LevelLifetime::begin(world, state.catalog.clone());
                 prepared.publish(world);
                 super::entity_removal::initialize(world);
                 world.insert_resource(super::carrying::Carrying::default());
@@ -857,11 +1009,18 @@ fn acquire(world: &mut World) {
                     .and_then(|_| super::water_impacts::initialize(world))
                     .and_then(|_| super::world_models::initialize(world))
                     .and_then(|_| super::player_arms::register_initial_model_pipelines(world))
-                    .and_then(|_| {super::flash_surface_movie::initialize(world);Ok(())})
-                    .and_then(|_| super::runtime_entities::initialize(world)) {
+                    .and_then(|_| {
+                        super::flash_surface_movie::initialize(world);
+                        Ok(())
+                    })
+                    .and_then(|_| super::runtime_entities::initialize(world))
+                {
                     lifetime.published(world, &resources);
                     state.lifetime = lifetime;
-                    fail_initial_images(world, &format!("Runtime resource initialization failed: {error}"));
+                    fail_initial_images(
+                        world,
+                        &format!("Runtime resource initialization failed: {error}"),
+                    );
                     world.insert_resource(state);
                     return;
                 }
@@ -873,7 +1032,10 @@ fn acquire(world: &mut World) {
                 if let Err(error) = super::environment_effects::initialize(world) {
                     lifetime.published(world, &resources);
                     state.lifetime = lifetime;
-                    fail_initial_images(world, &format!("Environment resource initialization failed: {error}"));
+                    fail_initial_images(
+                        world,
+                        &format!("Environment resource initialization failed: {error}"),
+                    );
                     world.insert_resource(state);
                     return;
                 }
@@ -925,28 +1087,47 @@ fn acquire(world: &mut World) {
 /// Reuse the production renderer's readiness signals. The benchmark's 30
 /// consecutive-frame warmup is deliberately absent: one complete submission
 /// is enough, without an arbitrary loading delay.
-fn world_movies_ready(world:&mut World) {
-    if world.get_resource::<Acquisition>().is_some_and(|state|state.finished) {return}
-    if world.get_resource::<ScenePublished>().is_some_and(|state|state.0)
-        &&super::flash_surfaces::ready(world) {
+fn world_movies_ready(world: &mut World) {
+    if world
+        .get_resource::<Acquisition>()
+        .is_some_and(|state| state.finished)
+    {
+        return;
+    }
+    if world
+        .get_resource::<ScenePublished>()
+        .is_some_and(|state| state.0)
+        && super::flash_surfaces::ready(world)
+    {
         crate::loading::complete("initial world movies");
     }
 }
 
 fn initial_render_ready(
-    mut state: ResMut<Acquisition>, published: Res<ScenePublished>,
+    mut state: ResMut<Acquisition>,
+    published: Res<ScenePublished>,
     forward: Res<crate::shadow_pass::ShadowCaptureReadiness>,
     directional: Res<crate::shadow_pass::ShadowSceneFrame>,
     sun: Option<Res<super::ParallelShadowOwner>>,
     local: Option<Res<super::local_shadow_updates::LocalShadowOwner>>,
     local_done: Res<crate::shadow_pass::LocalShadowCompletion>,
 ) {
-    if state.finished || state.render_finished || !published.0 { return; }
+    if state.finished || state.render_finished || !published.0 {
+        return;
+    }
     let ready = forward.0.load(std::sync::atomic::Ordering::Acquire) != 0
-        && (sun.is_none() || matches!(directional.state, crate::shadow_pass::ShadowSceneState::Ready { .. }))
-        && local.as_ref().is_none_or(|owner| local_done.0.lock().is_ok_and(|done| {
-            done.as_ref().is_some_and(|(_, atlas, cache, _)| *atlas == owner.atlas_image.id() && *cache == owner.cache_image.id())
-        }));
+        && (sun.is_none()
+            || matches!(
+                directional.state,
+                crate::shadow_pass::ShadowSceneState::Ready { .. }
+            ))
+        && local.as_ref().is_none_or(|owner| {
+            local_done.0.lock().is_ok_and(|done| {
+                done.as_ref().is_some_and(|(_, atlas, cache, _)| {
+                    *atlas == owner.atlas_image.id() && *cache == owner.cache_image.id()
+                })
+            })
+        });
     if ready {
         state.render_finished = true;
         crate::loading::complete("initial forward and shadow submissions");
@@ -958,16 +1139,24 @@ fn initial_render_ready(
 /// while displaying loading UI. Restore the host's normal policy before play.
 /// Oversized single assets still progress, per Bevy's soft-limit contract.
 pub(super) fn limit_loading_uploads(world: &mut World) {
-    let kb = crate::platform::console::shared().read().cvars.float("r_textureStreamingPerFrameBudgetKB")
+    let kb = crate::platform::console::shared()
+        .read()
+        .cvars
+        .float("r_textureStreamingPerFrameBudgetKB")
         .unwrap_or(super::texture_streaming::TEXTURE_UPLOAD_BUDGET_KB);
-    world.resource_mut::<bevy::render::render_asset::RenderAssetBytesPerFrame>().max_bytes =
-        (kb > 0.).then_some((kb * 1024.) as usize);
+    world
+        .resource_mut::<bevy::render::render_asset::RenderAssetBytesPerFrame>()
+        .max_bytes = (kb > 0.).then_some((kb * 1024.) as usize);
 }
 
 pub(super) fn initial_image_batch_bytes(world: &World) -> Option<usize> {
-    Some(world.resource::<bevy::render::render_asset::RenderAssetBytesPerFrame>().max_bytes
-        .filter(|bytes| *bytes != 0)
-        .unwrap_or((super::texture_streaming::TEXTURE_UPLOAD_BUDGET_KB * 1024.) as usize))
+    Some(
+        world
+            .resource::<bevy::render::render_asset::RenderAssetBytesPerFrame>()
+            .max_bytes
+            .filter(|bytes| *bytes != 0)
+            .unwrap_or((super::texture_streaming::TEXTURE_UPLOAD_BUDGET_KB * 1024.) as usize),
+    )
 }
 
 fn finish_loading(
@@ -981,7 +1170,9 @@ fn finish_loading(
     mut uploads: ResMut<bevy::render::render_asset::RenderAssetBytesPerFrame>,
 ) {
     if state.published && state.movie.is_some() && state.continued && crate::loading::ready() {
-        if let Some(fade) = fade.as_deref_mut() { fade.start(); }
+        if let Some(fade) = fade.as_deref_mut() {
+            fade.start();
+        }
         uploads.max_bytes = state.upload_budget;
         state.initial_load = false;
         state.finished = true;
@@ -991,7 +1182,10 @@ fn finish_loading(
             cursor.visible = false;
             cursor.grab_mode = bevy::window::CursorGrabMode::Locked;
             if crate::env_is!("DH2_DEBUG_LOAD_TIMING", "1") {
-                eprintln!("LOAD cursor handoff: visible={} grab={:?}", cursor.visible, cursor.grab_mode);
+                eprintln!(
+                    "LOAD cursor handoff: visible={} grab={:?}",
+                    cursor.visible, cursor.grab_mode
+                );
             }
         }
         for mut overlay in &mut overlays {
@@ -1046,7 +1240,9 @@ pub(super) fn install_scene_image_requests(app: &mut App) {
 /// The outgoing render publication has been acknowledged. Keep the plugin
 /// resource present, but release the completed phase's old world ID list.
 pub(super) fn retire_scene_image_requests(world: &mut World) {
-    let Some(mut request) = world.get_resource_mut::<SceneImageRequests>() else { return };
+    let Some(mut request) = world.get_resource_mut::<SceneImageRequests>() else {
+        return;
+    };
     if crate::env_is!("DH2_DEBUG_LOAD_TIMING", "1") {
         eprintln!("MEMORY loading image IDs retired: phase={} generation={} records={} capacity_bytes={} owners={}",
             request.phase, request.generation, request.images.len(),
@@ -1063,13 +1259,19 @@ pub(super) fn image_uploads_deferred(world: &World) -> bool {
 fn fail_initial_images(world: &mut World, error: &str) {
     world.remove_resource::<super::texture_streaming::PreparedBaseImages>();
     error!("Scene image acquisition failed: {error}");
-    crate::platform::client_diagnostics::record(&format!("Scene image acquisition failed: {error}"));
+    crate::platform::client_diagnostics::record(&format!(
+        "Scene image acquisition failed: {error}"
+    ));
     world.write_message(AppExit::error());
 }
 
 /// Returns true once the final map batch and the scene's other GPU inputs
 /// are ready. The renderer acknowledges one submitted generation at a time.
-fn advance_initial_images(world: &mut World, catalog: &Catalog, gpu: &GpuReadiness) -> Result<bool, String> {
+fn advance_initial_images(
+    world: &mut World,
+    catalog: &Catalog,
+    gpu: &GpuReadiness,
+) -> Result<bool, String> {
     use std::sync::atomic::Ordering;
     let common = match gpu.0.load(Ordering::Acquire) {
         0 => true,
@@ -1078,7 +1280,9 @@ fn advance_initial_images(world: &mut World, catalog: &Catalog, gpu: &GpuReadine
         GPU_MAP_IMAGES_READY => false,
         _ => return Ok(false),
     };
-    let Some((images, last)) = super::texture_streaming::publish_initial_images(world, catalog, common)? else {
+    let Some((images, last)) =
+        super::texture_streaming::publish_initial_images(world, catalog, common)?
+    else {
         return Ok(false);
     };
     let phase = if common {
@@ -1113,11 +1317,23 @@ fn acknowledge_initial_image_batch(
         && requested.phase == phase
         && requested.generation == gpu.1.load(Ordering::Acquire)
         && requested.images.iter().all(|id| images.get(*id).is_some())
-        && (phase != GPU_MAP_IMAGES || !requested.last || (
-            scene_inputs.0.images.iter().all(|id| images.get(*id).is_some())
-            && scene_inputs.0.meshes.iter().all(|id| scene_inputs.1.get(*id).is_some())
-            && scene_inputs.0.buffers.iter().all(|id| scene_inputs.2.get(*id).is_some())
-        ))
+        && (phase != GPU_MAP_IMAGES
+            || !requested.last
+            || (scene_inputs
+                .0
+                .images
+                .iter()
+                .all(|id| images.get(*id).is_some())
+                && scene_inputs
+                    .0
+                    .meshes
+                    .iter()
+                    .all(|id| scene_inputs.1.get(*id).is_some())
+                && scene_inputs
+                    .0
+                    .buffers
+                    .iter()
+                    .all(|id| scene_inputs.2.get(*id).is_some())))
     {
         gpu.0.store(phase + 1, Ordering::Release);
     }
@@ -1141,7 +1357,12 @@ fn gpu_ready(
     use std::sync::atomic::Ordering;
     let phase = state.0.load(Ordering::Acquire);
     if !published.0 && matches!(phase, GPU_COMMON_IMAGES | GPU_MAP_IMAGES) {
-        acknowledge_initial_image_batch(&state, &requested, &images, (&scene_inputs.0, &scene_inputs.1, &scene_inputs.2));
+        acknowledge_initial_image_batch(
+            &state,
+            &requested,
+            &images,
+            (&scene_inputs.0, &scene_inputs.1, &scene_inputs.2),
+        );
         return;
     }
     if !published.0 && state.0.load(Ordering::Acquire) == 3 {

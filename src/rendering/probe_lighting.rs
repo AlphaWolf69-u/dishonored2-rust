@@ -204,12 +204,18 @@ impl ProbeLease {
 impl Drop for ProbeLease {
     fn drop(&mut self) {
         let mut owners = PROBE_OWNERS.lock().unwrap_or_else(|e| e.into_inner());
-        let count = owners.get_mut(&self.0).expect("probe lease has no catalog scope");
+        let count = owners
+            .get_mut(&self.0)
+            .expect("probe lease has no catalog scope");
         *count -= 1;
         if *count == 0 {
             owners.remove(&self.0);
-            if owners.is_empty() { *owners = Default::default(); }
-            if let Some((entries, string_bytes, slots)) = crate::loading::forget_catalog_kind(self.0, "EnvProbe") {
+            if owners.is_empty() {
+                *owners = Default::default();
+            }
+            if let Some((entries, string_bytes, slots)) =
+                crate::loading::forget_catalog_kind(self.0, "EnvProbe")
+            {
                 if std::env::var_os("DH2_DEBUG_LOAD_TIMING").is_some_and(|v| v == "1") {
                     eprintln!("MEMORY probe history release: catalog={} entries={entries} path_capacity_bytes={string_bytes} table_capacity={slots}", self.0);
                 }
@@ -301,13 +307,18 @@ pub fn load_for_world(
 
 #[cfg(feature = "game")]
 pub(crate) fn load_for_rendered_world(
-    catalog: &archive::Catalog, world: &str, instances: usize,
+    catalog: &archive::Catalog,
+    world: &str,
+    instances: usize,
 ) -> Result<Option<ProbeLightingSet>, String> {
     load_world_probes(catalog, world, Some(instances), false)
 }
 
 fn load_world_probes(
-    catalog: &archive::Catalog, world: &str, instances: Option<usize>, retain_samples: bool,
+    catalog: &archive::Catalog,
+    world: &str,
+    instances: Option<usize>,
+    retain_samples: bool,
 ) -> Result<Option<ProbeLightingSet>, String> {
     let level = crate::assets::level::LevelResources::resolve(catalog, world)
         .map_err(|error| error.to_string())?;
@@ -317,11 +328,16 @@ fn load_world_probes(
     let lease = ProbeLease::acquire(catalog.identity());
     // 1402b15e0 consumes the network from its input stream. Parse in the
     // same order from the archive decoder, keeping only the required tables.
-    let expected_size = catalog.resource_size(&network_resource)
+    let expected_size = catalog
+        .resource_size(&network_resource)
         .ok_or_else(|| format!("missing probe network {network_resource}"))?;
     let (names, secondary_resources, spatial, vertex_references) = catalog
         .with_stream(&network_resource, |source, size| {
-            if size != expected_size { return Err(format!("probe network size changed: {size} vs {expected_size}")); }
+            if size != expected_size {
+                return Err(format!(
+                    "probe network size changed: {size} vs {expected_size}"
+                ));
+            }
             pnetwork::read_stream(source, size, instances)
         })?
         .ok_or_else(|| format!("missing probe network {network_resource}"))?;
@@ -334,10 +350,17 @@ fn load_world_probes(
     let mut reflection_probes = Vec::with_capacity(secondary_resources.len());
     let mut scratch = Vec::new();
     let mut read_probe = |path: &str, keep_samples| {
-        if !catalog.read_into(path, &mut scratch).map_err(|error| error.to_string())? {
+        if !catalog
+            .read_into(path, &mut scratch)
+            .map_err(|error| error.to_string())?
+        {
             return Err(format!("missing probe resource {path}"));
         }
-        if retain_samples { bprobe::parse(&scratch) } else { bprobe::parse_for_lighting(&scratch, keep_samples) }
+        if retain_samples {
+            bprobe::parse(&scratch)
+        } else {
+            bprobe::parse_for_lighting(&scratch, keep_samples)
+        }
     };
     let sample_start = trace_staging.then(crate::loading::thread_cycles).flatten();
     let mut cells_by_probe = hashbrown::HashMap::new();
@@ -356,7 +379,10 @@ fn load_world_probes(
     }
     for name in &secondary_resources {
         let path = format!("{name}.bprobe");
-        reflection_probes.push(read_probe(&path, false).map_err(|error| format!("reflection probe {path}: {error}"))?);
+        reflection_probes.push(
+            read_probe(&path, false)
+                .map_err(|error| format!("reflection probe {path}: {error}"))?,
+        );
     }
     let rejected_resources = Vec::new();
     for name in names {
@@ -399,26 +425,48 @@ fn load_world_probes(
     }
     drop(scratch);
     let cell_geometry = if retain_samples {
-        spatial.cells.iter().map(|cell| {
-            let name = format!("{}.bprobe", cell.probe_name);
-            let probe = probes.iter().find(|probe| probe.resource == name)
-                .ok_or_else(|| format!("missing CPU Voronoi probe {name}"))?;
-            query::geometry(probe.position, &probe.samples, &cell.occluder_samples)
-        }).collect::<Result<Vec<_>, _>>()?
+        spatial
+            .cells
+            .iter()
+            .map(|cell| {
+                let name = format!("{}.bprobe", cell.probe_name);
+                let probe = probes
+                    .iter()
+                    .find(|probe| probe.resource == name)
+                    .ok_or_else(|| format!("missing CPU Voronoi probe {name}"))?;
+                query::geometry(probe.position, &probe.samples, &cell.occluder_samples)
+            })
+            .collect::<Result<Vec<_>, _>>()?
     } else {
-        built_cells.into_iter().zip(&spatial.cells).map(|(geometry, cell)| {
-            geometry.ok_or_else(|| format!("missing CPU Voronoi probe {}.bprobe", cell.probe_name))
-        }).collect::<Result<Vec<_>, _>>()?
+        built_cells
+            .into_iter()
+            .zip(&spatial.cells)
+            .map(|(geometry, cell)| {
+                geometry
+                    .ok_or_else(|| format!("missing CPU Voronoi probe {}.bprobe", cell.probe_name))
+            })
+            .collect::<Result<Vec<_>, _>>()?
     };
     if trace_staging {
-        let cycles = sample_start.zip(crate::loading::thread_cycles())
+        let cycles = sample_start
+            .zip(crate::loading::thread_cycles())
             .map_or(0, |(start, end)| end.saturating_sub(start));
-        let retained = probes.iter().map(|probe| probe.samples.capacity()).sum::<usize>() * size_of::<bprobe::Sample>();
+        let retained = probes
+            .iter()
+            .map(|probe| probe.samples.capacity())
+            .sum::<usize>()
+            * size_of::<bprobe::Sample>();
         eprintln!("PROBE_SAMPLE_STAGING retain={retain_samples} retained_primary_bytes={retained} geometry_crc={:08x} cycles={cycles}",
             query::geometry_crc(&cell_geometry));
         let mut crc = flate2::Crc::new();
-        for probe in &probes { crc.update(probe.resource.as_bytes()); crc.update(&[0]); }
-        for name in &secondary_resources { crc.update(name.as_bytes()); crc.update(&[0]); }
+        for probe in &probes {
+            crc.update(probe.resource.as_bytes());
+            crc.update(&[0]);
+        }
+        for name in &secondary_resources {
+            crc.update(name.as_bytes());
+            crc.update(&[0]);
+        }
         eprintln!("MEMORY probe network stream: phase=after_probes path={network_resource} source_bytes={expected_size} peak_input_buffer_bytes=65536 primary={} secondary={} cells={} tetrahedra={} vertex_indices={} instance_offsets={} identity_crc={:08x}",
             probes.len(), reflection_probes.len(), spatial.cells.len(), spatial.tetrahedra.len(), vertex_references.tetrahedron_indices.len(), vertex_references.instance_offsets.len(), crc.sum());
     }
@@ -460,8 +508,16 @@ impl ProbeLightingSet {
         let capacity = |set: &Self| {
             let records = set.reflection_probes.capacity() * size_of::<bprobe::Probe>();
             let names = set.secondary_resources.capacity() * size_of::<String>()
-                + set.secondary_resources.iter().map(String::capacity).sum::<usize>()
-                + set.reflection_probes.iter().map(|probe| probe.cubemap_name.capacity()).sum::<usize>();
+                + set
+                    .secondary_resources
+                    .iter()
+                    .map(String::capacity)
+                    .sum::<usize>()
+                + set
+                    .reflection_probes
+                    .iter()
+                    .map(|probe| probe.cubemap_name.capacity())
+                    .sum::<usize>();
             (records, names)
         };
         let before = trace.then(|| capacity(self));
@@ -477,19 +533,45 @@ impl ProbeLightingSet {
     /// through 382d90/383d80 at runtime. Retire superseded preparation backing;
     /// retain the complete parsed representation for standalone asset readers.
     pub fn release_preparation_data(&mut self) {
-        let capacities = |set: &Self| [
-            set.probes.iter().map(|p| p.samples.capacity()).sum::<usize>() * std::mem::size_of::<bprobe::Sample>(),
-            set.reflection_probes.iter().map(|p| p.samples.capacity()).sum::<usize>() * std::mem::size_of::<bprobe::Sample>(),
-            set.reflection_probes.iter().filter_map(|p|p.alternate_results.as_ref()).map(|p|p.samples.capacity()).sum::<usize>() * std::mem::size_of::<bprobe::Sample>(),
-            set.spatial.cells.iter().map(|c|c.occluder_samples.capacity()).sum::<usize>() * std::mem::size_of::<usize>(),
-        ];
+        let capacities = |set: &Self| {
+            [
+                set.probes
+                    .iter()
+                    .map(|p| p.samples.capacity())
+                    .sum::<usize>()
+                    * std::mem::size_of::<bprobe::Sample>(),
+                set.reflection_probes
+                    .iter()
+                    .map(|p| p.samples.capacity())
+                    .sum::<usize>()
+                    * std::mem::size_of::<bprobe::Sample>(),
+                set.reflection_probes
+                    .iter()
+                    .filter_map(|p| p.alternate_results.as_ref())
+                    .map(|p| p.samples.capacity())
+                    .sum::<usize>()
+                    * std::mem::size_of::<bprobe::Sample>(),
+                set.spatial
+                    .cells
+                    .iter()
+                    .map(|c| c.occluder_samples.capacity())
+                    .sum::<usize>()
+                    * std::mem::size_of::<usize>(),
+            ]
+        };
         let before = capacities(self);
-        for probe in &mut self.probes { probe.samples = Vec::new(); }
+        for probe in &mut self.probes {
+            probe.samples = Vec::new();
+        }
         for probe in &mut self.reflection_probes {
             probe.samples = Vec::new();
-            if let Some(alternate) = &mut probe.alternate_results { alternate.samples = Vec::new(); }
+            if let Some(alternate) = &mut probe.alternate_results {
+                alternate.samples = Vec::new();
+            }
         }
-        for cell in &mut self.spatial.cells { cell.occluder_samples = Vec::new(); }
+        for cell in &mut self.spatial.cells {
+            cell.occluder_samples = Vec::new();
+        }
         if crate::env_is!("DH2_DEBUG_LOAD_TIMING", "1") {
             let after = capacities(self);
             eprintln!("MEMORY probe preparation retirement: primary_bytes={}->{} reflection_bytes={}->{} alternate_bytes={}->{} index_bytes={}->{} geometry_cells={} geometry_quads={} primary_probes={} reflection_probes={}",
@@ -540,9 +622,18 @@ impl ProbeLightingSet {
         let reflection_start = vertex_start + vertices * 4;
         let word_count = reflection_start + probes * 2;
         let header = [
-            instance_start, index_start, tetrahedron_start, vertex_start,
-            instances, indices, tetrahedra, vertices, reflection_start, probes,
-        ].map(|word| u32::try_from(word).expect("PNW GPU word count"));
+            instance_start,
+            index_start,
+            tetrahedron_start,
+            vertex_start,
+            instances,
+            indices,
+            tetrahedra,
+            vertices,
+            reflection_start,
+            probes,
+        ]
+        .map(|word| u32::try_from(word).expect("PNW GPU word count"));
         (header, word_count)
     }
 
@@ -554,7 +645,12 @@ impl ProbeLightingSet {
                 u32::from(tetra.probe_indices[2]) | u32::from(tetra.probe_indices[3]) << 16,
             ]);
         }
-        for (position, weights) in self.spatial.vertex_positions.iter().zip(&self.spatial.vertex_probe_weights) {
+        for (position, weights) in self
+            .spatial
+            .vertex_positions
+            .iter()
+            .zip(&self.spatial.vertex_probe_weights)
+        {
             append(&position.map(f32::to_bits));
             append(&[u32::from_le_bytes(*weights)]);
         }
@@ -571,8 +667,12 @@ impl ProbeLightingSet {
         words[0] = words.len().try_into().expect("PNW GPU word count");
         words.extend_from_slice(&refs.instance_offsets);
         words[1] = words.len().try_into().expect("PNW GPU word count");
-        words.extend(refs.tetrahedron_indices.bytes().chunks_exact(4)
-            .map(|bytes| u32::from_le_bytes(bytes.try_into().unwrap())));
+        words.extend(
+            refs.tetrahedron_indices
+                .bytes()
+                .chunks_exact(4)
+                .map(|bytes| u32::from_le_bytes(bytes.try_into().unwrap())),
+        );
         words[2] = words.len().try_into().expect("PNW GPU word count");
         for tetra in &self.spatial.tetrahedra {
             words.extend_from_slice(&tetra.vertex_indices);
@@ -580,7 +680,12 @@ impl ProbeLightingSet {
             words.push(u32::from(tetra.probe_indices[2]) | u32::from(tetra.probe_indices[3]) << 16);
         }
         words[3] = words.len().try_into().expect("PNW GPU word count");
-        for (position, weights) in self.spatial.vertex_positions.iter().zip(&self.spatial.vertex_probe_weights) {
+        for (position, weights) in self
+            .spatial
+            .vertex_positions
+            .iter()
+            .zip(&self.spatial.vertex_probe_weights)
+        {
             words.extend(position.map(f32::to_bits));
             words.push(u32::from_le_bytes(*weights));
         }
@@ -618,9 +723,13 @@ impl ProbeLightingSet {
         let (header, word_count) = self.vertex_shader_layout();
         let mut data = Vec::with_capacity(word_count * size_of::<u32>());
         data.extend_from_slice(shader_word_bytes(&header).as_ref());
-        data.extend_from_slice(shader_word_bytes(&self.vertex_references.instance_offsets).as_ref());
+        data.extend_from_slice(
+            shader_word_bytes(&self.vertex_references.instance_offsets).as_ref(),
+        );
         data.extend_from_slice(self.vertex_references.tetrahedron_indices.bytes());
-        self.write_vertex_shader_tail(|words| data.extend_from_slice(shader_word_bytes(words).as_ref()));
+        self.write_vertex_shader_tail(|words| {
+            data.extend_from_slice(shader_word_bytes(words).as_ref())
+        });
         data
     }
 
@@ -633,8 +742,11 @@ impl ProbeLightingSet {
             .into_upload(index_start, word_count * size_of::<u32>());
         let header_end = size_of_val(&header);
         data[..header_end].copy_from_slice(shader_word_bytes(&header).as_ref());
-        data[header_end..index_start].copy_from_slice(shader_word_bytes(&refs.instance_offsets).as_ref());
-        self.write_vertex_shader_tail(|words| data.extend_from_slice(shader_word_bytes(words).as_ref()));
+        data[header_end..index_start]
+            .copy_from_slice(shader_word_bytes(&refs.instance_offsets).as_ref());
+        self.write_vertex_shader_tail(|words| {
+            data.extend_from_slice(shader_word_bytes(words).as_ref())
+        });
         (data, direct)
     }
 
@@ -651,7 +763,11 @@ impl ProbeLightingSet {
         let selected = query.select(self, position);
         selected.and_then(|selected| self.interpolate_selected_sh(position, selected))
     }
-    fn interpolate_selected_sh(&self, position: [f32; 3], selected: usize) -> Option<InterpolatedProbeLighting> {
+    fn interpolate_selected_sh(
+        &self,
+        position: [f32; 3],
+        selected: usize,
+    ) -> Option<InterpolatedProbeLighting> {
         let barycentric = |points: [[f32; 3]; 4]| {
             let sub = |a: [f32; 3], b: [f32; 3]| [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
             let cross = |a: [f32; 3], b: [f32; 3]| {
@@ -776,4 +892,3 @@ impl ProbeLightingSet {
         None
     }
 }
-

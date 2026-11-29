@@ -71,16 +71,40 @@ pub(super) fn encode_layer(
     let counted = remaining.len() as u64;
     match layer.cache {
         ShadowCacheOp::None => {
-            draw_shadow_groups(encoder, atlas, layer_in_atlas, pipelines, remaining, layer.ops)?;
+            draw_shadow_groups(
+                encoder,
+                atlas,
+                layer_in_atlas,
+                pipelines,
+                remaining,
+                layer.ops,
+            )?;
         }
         ShadowCacheOp::Restore => {
-            atlas.copy_layer_from(encoder, layer_in_atlas, &target.static_cache[layer_index - 1], 0)?;
+            atlas.copy_layer_from(
+                encoder,
+                layer_in_atlas,
+                &target.static_cache[layer_index - 1],
+                0,
+            )?;
             draw_shadow_groups(encoder, atlas, layer_in_atlas, pipelines, remaining, load)?;
         }
         ShadowCacheOp::Store { static_instances } => {
             let dynamic = remaining.split_off(static_instances);
-            draw_shadow_groups(encoder, atlas, layer_in_atlas, pipelines, remaining, layer.ops)?;
-            target.static_cache[layer_index - 1].copy_layer_from(encoder, 0, atlas, layer_in_atlas)?;
+            draw_shadow_groups(
+                encoder,
+                atlas,
+                layer_in_atlas,
+                pipelines,
+                remaining,
+                layer.ops,
+            )?;
+            target.static_cache[layer_index - 1].copy_layer_from(
+                encoder,
+                0,
+                atlas,
+                layer_in_atlas,
+            )?;
             publication.cache = CacheUpdate::Written(None);
             draw_shadow_groups(encoder, atlas, layer_in_atlas, pipelines, dynamic, load)?;
         }
@@ -94,11 +118,20 @@ pub(super) fn encode_layer(
                 let span = diagnostics.time_span(encoder, "cache_restore");
                 atlas.copy_layer_from(encoder, layer_in_atlas, &target.static_cache[cache], 0)?;
                 span.end(encoder);
-                LAYER_STATS[layer_index.min(4)][1].fetch_add(remaining.len() as u64, std::sync::atomic::Ordering::Relaxed);
+                LAYER_STATS[layer_index.min(4)][1]
+                    .fetch_add(remaining.len() as u64, std::sync::atomic::Ordering::Relaxed);
             } else {
-                LAYER_STATS[layer_index.min(4)][2].fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                LAYER_STATS[layer_index.min(4)][2]
+                    .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
                 let span = diagnostics.time_span(encoder, "static_draws");
-                draw_shadow_groups(encoder, atlas, layer_in_atlas, pipelines, remaining, layer.ops)?;
+                draw_shadow_groups(
+                    encoder,
+                    atlas,
+                    layer_in_atlas,
+                    pipelines,
+                    remaining,
+                    layer.ops,
+                )?;
                 span.end(encoder);
                 let span = diagnostics.time_span(encoder, "cache_store");
                 target.static_cache[cache].copy_layer_from(encoder, 0, atlas, layer_in_atlas)?;
@@ -133,30 +166,33 @@ pub(super) fn record_layers(
     // Each slice has its own static cache and draws into its own atlas
     // layer, so the encoders touch disjoint subresources.
     // Publish and submit in the owner's order after all recording finishes.
-    let mut encoded = bevy::tasks::ComputeTaskPool::get().scope_with_executor(crate::platform::worker_topology::scope_ticks_pool(), None, |scope| {
-        for (index, layer) in layers.iter().enumerate() {
-            scope.spawn(async move {
-                let result = (|| {
-                    let mut encoder = device.create_command_encoder(&Default::default());
-                    let publication = encode_layer(
-                        &mut encoder,
-                        target,
-                        first_layer + index,
-                        index,
-                        layer,
-                        records,
-                        pipelines,
-                        receiver,
-                        None,
-                    )?;
-                    let encoder = publication.emitted.then_some(encoder);
-                    Ok((publication, encoder))
-                })();
-                (index, result)
-            });
-        }
-    });
+    let mut encoded = bevy::tasks::ComputeTaskPool::get().scope_with_executor(
+        crate::platform::worker_topology::scope_ticks_pool(),
+        None,
+        |scope| {
+            for (index, layer) in layers.iter().enumerate() {
+                scope.spawn(async move {
+                    let result = (|| {
+                        let mut encoder = device.create_command_encoder(&Default::default());
+                        let publication = encode_layer(
+                            &mut encoder,
+                            target,
+                            first_layer + index,
+                            index,
+                            layer,
+                            records,
+                            pipelines,
+                            receiver,
+                            None,
+                        )?;
+                        let encoder = publication.emitted.then_some(encoder);
+                        Ok((publication, encoder))
+                    })();
+                    (index, result)
+                });
+            }
+        },
+    );
     encoded.sort_by_key(|entry| entry.0);
     encoded
 }
-

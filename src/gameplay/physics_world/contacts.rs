@@ -136,14 +136,14 @@ pub(crate) struct WorldSupportObservation {
 ///Actual solved impulse, without interpreting its normal as floor support.
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct BodyContactObservation {
-    pub completed_frame:i32,
-    pub serial:u64,
-    pub bodies:[u32;2],
-    pub shape_keys:[u32;2],
-    pub normal:[f32;3],
-    pub count:u8,
-    pub points:[ContactPoint;4],
-    pub impulses:[f32;4],
+    pub completed_frame: i32,
+    pub serial: u64,
+    pub bodies: [u32; 2],
+    pub shape_keys: [u32; 2],
+    pub normal: [f32; 3],
+    pub count: u8,
+    pub points: [ContactPoint; 4],
+    pub impulses: [f32; 4],
 }
 
 pub(crate) struct Contacts {
@@ -179,14 +179,40 @@ pub(crate) struct Contacts {
     retired_admission: Option<u16>,
 }
 impl Contacts {
-    pub(crate) fn observe_world_support(&self, world: &WorldStorage, body: u32, completed_frame: i32) -> Option<WorldSupportObservation> {
-        let row=self.observe_body_contact_inner(world,body,completed_frame,true)?;
-        Some(WorldSupportObservation{completed_frame:row.completed_frame,serial:row.serial,body:row.bodies[0],world_body:row.bodies[1],shape_keys:row.shape_keys,normal:row.normal,count:row.count,points:row.points,impulses:row.impulses})
+    pub(crate) fn observe_world_support(
+        &self,
+        world: &WorldStorage,
+        body: u32,
+        completed_frame: i32,
+    ) -> Option<WorldSupportObservation> {
+        let row = self.observe_body_contact_inner(world, body, completed_frame, true)?;
+        Some(WorldSupportObservation {
+            completed_frame: row.completed_frame,
+            serial: row.serial,
+            body: row.bodies[0],
+            world_body: row.bodies[1],
+            shape_keys: row.shape_keys,
+            normal: row.normal,
+            count: row.count,
+            points: row.points,
+            impulses: row.impulses,
+        })
     }
-    pub(crate) fn observe_body_contact(&self,world:&WorldStorage,body:u32,completed_frame:i32)->Option<BodyContactObservation>{
-        self.observe_body_contact_inner(world,body,completed_frame,false)
+    pub(crate) fn observe_body_contact(
+        &self,
+        world: &WorldStorage,
+        body: u32,
+        completed_frame: i32,
+    ) -> Option<BodyContactObservation> {
+        self.observe_body_contact_inner(world, body, completed_frame, false)
     }
-    fn observe_body_contact_inner(&self,world:&WorldStorage,body:u32,completed_frame:i32,support:bool)->Option<BodyContactObservation>{
+    fn observe_body_contact_inner(
+        &self,
+        world: &WorldStorage,
+        body: u32,
+        completed_frame: i32,
+        support: bool,
+    ) -> Option<BodyContactObservation> {
         world.bodies.get(body)?;
         for key in &self.active_keys {
             let side = key.bodies.iter().position(|&id| id == body);
@@ -196,23 +222,36 @@ impl Contacts {
                 continue;
             }
             let other = world.bodies.get(key.bodies[1 - side])?;
-            if support && other.flags & 1 == 0 { continue; }
-            let Some(rows) = entry.rows.as_ref() else { continue };
+            if support && other.flags & 1 == 0 {
+                continue;
+            }
+            let Some(rows) = entry.rows.as_ref() else {
+                continue;
+            };
             if !entry.callback_state.stream_live || rows.stream_type == 3 || rows.count == 0 {
                 continue;
             }
             let sign = if side == 0 { 1.0 } else { -1.0 };
             let normal = rows.normal.map(|value| value * sign);
-            let gravity_dot = (normal[0] * world.info.gravity[0] + normal[1] * world.info.gravity[1])
+            let gravity_dot = (normal[0] * world.info.gravity[0]
+                + normal[1] * world.info.gravity[1])
                 + normal[2] * world.info.gravity[2];
-            if (support && !(gravity_dot < 0.0)) || !entry.state.normal_impulses[..usize::from(rows.count).min(4)]
-                .iter().any(|&impulse| impulse > 0.0) {
+            if (support && !(gravity_dot < 0.0))
+                || !entry.state.normal_impulses[..usize::from(rows.count).min(4)]
+                    .iter()
+                    .any(|&impulse| impulse > 0.0)
+            {
                 continue;
             }
             return Some(BodyContactObservation {
-                completed_frame, serial: self.serial, bodies:[body,other.id],
-                shape_keys: [key.shapes[side],key.shapes[1-side]], normal, count: rows.count,
-                points: entry.points, impulses: entry.state.normal_impulses,
+                completed_frame,
+                serial: self.serial,
+                bodies: [body, other.id],
+                shape_keys: [key.shapes[side], key.shapes[1 - side]],
+                normal,
+                count: rows.count,
+                points: entry.points,
+                impulses: entry.state.normal_impulses,
             });
         }
         None
@@ -220,19 +259,42 @@ impl Contacts {
 
     /// Explicit F8 observation of the retained canonical contact owner.
     /// This does not run broadphase, geometry, callbacks or solver work.
-    pub(crate) fn write_body_diagnostics(&self, world: &WorldStorage, body: u32, report: &mut String) {
+    pub(crate) fn write_body_diagnostics(
+        &self,
+        world: &WorldStorage,
+        body: u32,
+        report: &mut String,
+    ) {
         use std::fmt::Write;
-        let total = self.manifolds.keys().filter(|key| key.bodies.contains(&body)).count();
-        let pairs = self.pairs.iter().filter(|pair| pair.contains(&body)).count();
+        let total = self
+            .manifolds
+            .keys()
+            .filter(|key| key.bodies.contains(&body))
+            .count();
+        let pairs = self
+            .pairs
+            .iter()
+            .filter(|pair| pair.contains(&body))
+            .count();
         let _ = writeln!(report, "    contacts serial={} pairs={} retained={} prepared_ready={} collision_pending={} (at most8 manifolds)",
             self.serial, pairs, total, self.prepared_callbacks_ready, self.collision_pending);
-        for pair in self.pairs.iter().filter(|pair| pair.contains(&body)).take(8) {
+        for pair in self
+            .pairs
+            .iter()
+            .filter(|pair| pair.contains(&body))
+            .take(8)
+        {
             let _ = writeln!(report, "      broadphase_pair bodies={pair:?}");
             for id in *pair {
                 let _ = writeln!(report, "        candidate={:?}", world.bodies.get(id));
             }
         }
-        for entry in self.manifolds.values().filter(|entry| entry.key.bodies.contains(&body)).take(8) {
+        for entry in self
+            .manifolds
+            .values()
+            .filter(|entry| entry.key.bodies.contains(&body))
+            .take(8)
+        {
             let _ = writeln!(report, "      manifold bodies={:?} shapes={:?} resources={:?} seen={} active={} response={:?} context={:#x} materials={:?} normal={:?} separation={} points={:?} correspondence={:?} solvers={:?} callbacks={:?} state={:?} cache={:?}",
                 entry.key.bodies, entry.key.shapes, entry.key.resources, entry.seen,
                 self.active_keys.contains(&entry.key), entry.response, entry.context_flags,
@@ -569,9 +631,8 @@ impl<G: ContactGeometry, E: PublicationEvents + BodyCreationCallbacks> Simulatio
             // again, so keep their owned rows with the live stream pointer.
             // Active Prepare replaces them; cf1fe0 clears nonordinary stream
             // pointers before Finish drops those rows.
-            self.manifolds.retain(|key, _| {
-                key.bodies.iter().all(|&id| world.bodies.get(id).is_some())
-            });
+            self.manifolds
+                .retain(|key, _| key.bodies.iter().all(|&id| world.bodies.get(id).is_some()));
             // Only actual active body publications issue broadphase work. The
             // packed AABBs admit real shape pairs; they never become colliders.
             for &id in world.bodies.active_body_ids() {
@@ -775,7 +836,8 @@ impl<G: ContactGeometry, E: PublicationEvents + BodyCreationCallbacks> Simulatio
                         return Err("contact candidate storage does not preserve source IDs".into());
                     }
                     let first_in_batch = entry.seen != serial;
-                    let reset_history = patch.new_manifold || entry.correspondence.faces != Some(patch.faces);
+                    let reset_history =
+                        patch.new_manifold || entry.correspondence.faces != Some(patch.faces);
                     entry.reset_history = reset_history || (!first_in_batch && entry.reset_history);
                     let order = entry.correspondence.update(
                         patch.faces,

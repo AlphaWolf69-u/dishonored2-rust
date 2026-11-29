@@ -20,29 +20,49 @@ impl ComponentInstance for UsableComponent {
 }
 
 impl PhysicsScene {
-    pub(in crate::app) fn has_charm_assignments(&self) -> bool { !self.charm_assignments.is_empty() }
+    pub(in crate::app) fn has_charm_assignments(&self) -> bool {
+        !self.charm_assignments.is_empty()
+    }
 
     /// A prepared level can start its components on a loader thread, before
     /// the player's session inventory is attached. Complete 725c10/725d30
     /// against the real inventory before any collection can be delivered.
-    pub(in crate::app) fn assign_charms(&mut self, collection: Option<&crate::assets::bone_charms::Collection>,
-        inventory: &mut super::super::interaction_focus::DiscoveredDocuments) {
+    pub(in crate::app) fn assign_charms(
+        &mut self,
+        collection: Option<&crate::assets::bone_charms::Collection>,
+        inventory: &mut super::super::interaction_focus::DiscoveredDocuments,
+    ) {
         if let Some(collection) = collection {
             for fixed in [true, false] {
                 for checked in &self.charm_assignments {
-                    let Some(component) = self.charm_pickables.get_mut(checked.handle.slot) else { continue };
-                    let Some(place) = &component.definition.charm else { continue };
-                    if component.owner.generation != checked.generation || component.charm.is_some() || fixed != place.fixed() {
+                    let Some(component) = self.charm_pickables.get_mut(checked.handle.slot) else {
+                        continue;
+                    };
+                    let Some(place) = &component.definition.charm else {
+                        continue;
+                    };
+                    if component.owner.generation != checked.generation
+                        || component.charm.is_some()
+                        || fixed != place.fixed()
+                    {
                         continue;
                     }
                     // Dismantling sets separate inventory flag 8. Fresh game sessions
                     // have no dismantled charms; pickup itself only sets ownership.
-                    component.charm = collection.assign(place, |id| inventory.reserved_charms.contains(id),
-                        |id| inventory.owned_charms.contains(id), |_| false, |path| inventory.quantity(path));
+                    component.charm = collection.assign(
+                        place,
+                        |id| inventory.reserved_charms.contains(id),
+                        |id| inventory.owned_charms.contains(id),
+                        |_| false,
+                        |path| inventory.quantity(path),
+                    );
                     if let Some(name) = component.charm.and_then(|index| collection.name(index)) {
                         inventory.reserved_charms.insert(name.clone());
                         if crate::env_present!("DH2_DEBUG_ACTION_SCENARIO") {
-                            eprintln!("BONE_CHARM reserved={name} entity={:?} slot={}", component.owner.entity, checked.handle.slot);
+                            eprintln!(
+                                "BONE_CHARM reserved={name} entity={:?} slot={}",
+                                component.owner.entity, checked.handle.slot
+                            );
                         }
                     }
                 }
@@ -50,41 +70,84 @@ impl PhysicsScene {
         }
         self.charm_assignments.clear();
     }
-    pub(in crate::app) fn assigned_charm(&self, checked: crate::gameplay::pickable_component::CheckedComponent) -> Option<usize> {
+    pub(in crate::app) fn assigned_charm(
+        &self,
+        checked: crate::gameplay::pickable_component::CheckedComponent,
+    ) -> Option<usize> {
         let component = self.pickable(checked.handle)?;
-        (component.owner.generation == checked.generation).then_some(component.charm).flatten()
+        (component.owner.generation == checked.generation)
+            .then_some(component.charm)
+            .flatten()
     }
     pub(super) fn is_pickable_class(&self, class: i32) -> bool {
         class == self.classes[6] || class == self.classes[61]
     }
-    pub(super) fn pickable_range(&self) -> [i32; 2] { self.pickable_class_range }
-    pub(super) fn pickable(&self, handle: ComponentHandle) -> Option<&crate::gameplay::pickable_component::PickableComponent> {
-        if handle.class_id == self.classes[6] { self.pickables.get(handle.slot) }
-        else if handle.class_id == self.classes[61] { self.charm_pickables.get(handle.slot) }
-        else { None }
+    pub(super) fn pickable_range(&self) -> [i32; 2] {
+        self.pickable_class_range
     }
-    pub(super) fn pickable_pool_mut(&mut self, class: i32) -> &mut ComponentPool<crate::gameplay::pickable_component::PickableComponent> {
+    pub(super) fn pickable(
+        &self,
+        handle: ComponentHandle,
+    ) -> Option<&crate::gameplay::pickable_component::PickableComponent> {
+        if handle.class_id == self.classes[6] {
+            self.pickables.get(handle.slot)
+        } else if handle.class_id == self.classes[61] {
+            self.charm_pickables.get(handle.slot)
+        } else {
+            None
+        }
+    }
+    pub(super) fn pickable_pool_mut(
+        &mut self,
+        class: i32,
+    ) -> &mut ComponentPool<crate::gameplay::pickable_component::PickableComponent> {
         debug_assert!(self.is_pickable_class(class));
-        if class == self.classes[61] { &mut self.charm_pickables } else { &mut self.pickables }
+        if class == self.classes[61] {
+            &mut self.charm_pickables
+        } else {
+            &mut self.pickables
+        }
     }
-    pub(super) fn pickable_mut(&mut self, handle: ComponentHandle) -> Option<&mut crate::gameplay::pickable_component::PickableComponent> {
-        if !self.is_pickable_class(handle.class_id) { return None; }
+    pub(super) fn pickable_mut(
+        &mut self,
+        handle: ComponentHandle,
+    ) -> Option<&mut crate::gameplay::pickable_component::PickableComponent> {
+        if !self.is_pickable_class(handle.class_id) {
+            return None;
+        }
         self.pickable_pool_mut(handle.class_id).get_mut(handle.slot)
     }
     ///76e8b0 captures mode1 PhysicsBase/PhysicsSystemEvolved references at
     ///Start. These are weak checked component generations, not resource leases.
-    pub(super) fn start_pickable_physics_references(&mut self,handle:ComponentHandle)->Result<(),String> {
-        use crate::gameplay::pickable_component::{CheckedComponent,PickableReferences};
-        let index=self.owner(handle)?.entity.ok_or("Pickable Start entity absent")?;
-        let checked=|candidate:Option<ComponentHandle>|->Result<Option<CheckedComponent>,String>{
-            candidate.map(|handle|self.owner(handle).map(|o|CheckedComponent{handle,generation:o.generation})).transpose()
-        };
-        let physics_base=checked(self.document_rigid(index)?)?;
-        let physics_system=checked(self.grapple_dependency(index,4,[0x20,0])?)?;
-        let refs=self.pickable_mut(handle).ok_or("Pickable Start payload absent")?
-            .references.get_or_insert_with(PickableReferences::default);
-        refs.physics_base=physics_base;
-        refs.physics_system=physics_system;
+    pub(super) fn start_pickable_physics_references(
+        &mut self,
+        handle: ComponentHandle,
+    ) -> Result<(), String> {
+        use crate::gameplay::pickable_component::{CheckedComponent, PickableReferences};
+        let index = self
+            .owner(handle)?
+            .entity
+            .ok_or("Pickable Start entity absent")?;
+        let checked =
+            |candidate: Option<ComponentHandle>| -> Result<Option<CheckedComponent>, String> {
+                candidate
+                    .map(|handle| {
+                        self.owner(handle).map(|o| CheckedComponent {
+                            handle,
+                            generation: o.generation,
+                        })
+                    })
+                    .transpose()
+            };
+        let physics_base = checked(self.document_rigid(index)?)?;
+        let physics_system = checked(self.grapple_dependency(index, 4, [0x20, 0])?)?;
+        let refs = self
+            .pickable_mut(handle)
+            .ok_or("Pickable Start payload absent")?
+            .references
+            .get_or_insert_with(PickableReferences::default);
+        refs.physics_base = physics_base;
+        refs.physics_system = physics_system;
         Ok(())
     }
     pub(super) fn admit_interaction_components(
@@ -172,22 +235,38 @@ impl PhysicsScene {
                         ..crate::gameplay::reference_frame::ReferenceFrameCache::default()
                             .published()
                     },
-                    timespace: 0, verified: std::sync::atomic::AtomicU64::new(u64::MAX),
+                    timespace: 0,
+                    verified: std::sync::atomic::AtomicU64::new(u64::MAX),
                 });
                 self.entity_flags_d4.push(0);
                 indices.insert(actor.entity.clone(), index);
                 index
             };
-            let is_static=actor.definition.static_definition.is_some();
-            let factory=if is_static{58}else{5};
-            let locked=if is_static&&self.throwable_class_is(self.entities[index].class,b"arkUsable")? {
-                let edit=definitions.get(actor.entity.as_str()).and_then(|def|entities::scope(entities::field(&def.fields,"edit"))).unwrap_or(&[]);
-                entities::scene_motion::atom(edit,"m_locked")==Some("true")
-            }else{false};
-            let declaration = self.types.declaration(self.factories[factory],actor_index,actor.scheduling.clone())?;
+            let is_static = actor.definition.static_definition.is_some();
+            let factory = if is_static { 58 } else { 5 };
+            let locked = if is_static
+                && self.throwable_class_is(self.entities[index].class, b"arkUsable")?
+            {
+                let edit = definitions
+                    .get(actor.entity.as_str())
+                    .and_then(|def| entities::scope(entities::field(&def.fields, "edit")))
+                    .unwrap_or(&[]);
+                entities::scene_motion::atom(edit, "m_locked") == Some("true")
+            } else {
+                false
+            };
+            let declaration = self.types.declaration(
+                self.factories[factory],
+                actor_index,
+                actor.scheduling.clone(),
+            )?;
             let handle = ComponentFactory {
                 declaration: &declaration,
-                pool: if is_static {&mut self.static_usables}else{&mut self.usables},
+                pool: if is_static {
+                    &mut self.static_usables
+                } else {
+                    &mut self.usables
+                },
                 registry,
                 grow_one_at_a_time: false,
             }
@@ -195,12 +274,16 @@ impl PhysicsScene {
                 &mut self.entities[index].components,
                 declaration.scheduling.starts_on_spawn(),
                 |_, _, _| {
-                    let mut owner=ComponentOwner::default();
-                    if is_static{owner.request_update(1);} //4cd0f0.
+                    let mut owner = ComponentOwner::default();
+                    if is_static {
+                        owner.request_update(1);
+                    } //4cd0f0.
                     Ok(UsableComponent {
                         owner,
                         actor: actor_index,
-                        static_state:is_static.then(||super::usable_static::State::new(actor.definition.clone(),locked)),
+                        static_state: is_static.then(|| {
+                            super::usable_static::State::new(actor.definition.clone(), locked)
+                        }),
                     })
                 },
                 |_, _, _| Ok(()),
@@ -254,7 +337,8 @@ impl PhysicsScene {
                         ..crate::gameplay::reference_frame::ReferenceFrameCache::default()
                             .published()
                     },
-                    timespace: 0, verified: std::sync::atomic::AtomicU64::new(u64::MAX),
+                    timespace: 0,
+                    verified: std::sync::atomic::AtomicU64::new(u64::MAX),
                 });
                 self.entity_flags_d4.push(0);
                 indices.insert(binding.entity.clone(), index);
@@ -285,7 +369,8 @@ impl PhysicsScene {
                 |_, _, _| Ok(()),
             )?
             .ok_or("Pickable component creation disabled")?;
-            let generation = self.pickable(handle)
+            let generation = self
+                .pickable(handle)
                 .ok_or("new Pickable component absent")?
                 .owner
                 .generation;
@@ -374,7 +459,8 @@ impl PhysicsScene {
                         ..crate::gameplay::reference_frame::ReferenceFrameCache::default()
                             .published()
                     },
-                    timespace: 0, verified: std::sync::atomic::AtomicU64::new(u64::MAX),
+                    timespace: 0,
+                    verified: std::sync::atomic::AtomicU64::new(u64::MAX),
                 });
                 self.entity_flags_d4.push(0);
                 indices.insert(binding.entity.clone(), index);
@@ -385,7 +471,11 @@ impl PhysicsScene {
             } else {
                 Some(interactions.acquire_readable_item(&binding.definition.item)?)
             };
-            let factory = if binding.definition.charm.is_some() { 61 } else { 6 };
+            let factory = if binding.definition.charm.is_some() {
+                61
+            } else {
+                6
+            };
             let declaration = self.types.declaration(
                 self.factories[factory],
                 Arc::as_ptr(&binding.definition) as usize,
@@ -393,7 +483,11 @@ impl PhysicsScene {
             )?;
             let handle = ComponentFactory {
                 declaration: &declaration,
-                pool: if factory == 61 { &mut self.charm_pickables } else { &mut self.pickables },
+                pool: if factory == 61 {
+                    &mut self.charm_pickables
+                } else {
+                    &mut self.pickables
+                },
                 registry,
                 grow_one_at_a_time: false,
             }
@@ -413,7 +507,8 @@ impl PhysicsScene {
             if let Some(definition) = &binding.loot {
                 self.create_placed_loot(index, definition, registry)?;
             }
-            let generation = self.pickable(handle)
+            let generation = self
+                .pickable(handle)
                 .ok_or("new carried Pickable absent")?
                 .owner
                 .generation;
@@ -426,9 +521,17 @@ impl PhysicsScene {
         Ok(())
     }
 
-    pub(super) fn start_usable_backend(&self, world: &mut bevy::prelude::World,
-        handle: ComponentHandle) -> Result<(), String> {
-        let component = if handle.class_id==self.classes[58]{self.static_usables.get(handle.slot)}else{self.usables.get(handle.slot)}.ok_or("Usable Start component absent")?;
+    pub(super) fn start_usable_backend(
+        &self,
+        world: &mut bevy::prelude::World,
+        handle: ComponentHandle,
+    ) -> Result<(), String> {
+        let component = if handle.class_id == self.classes[58] {
+            self.static_usables.get(handle.slot)
+        } else {
+            self.usables.get(handle.slot)
+        }
+        .ok_or("Usable Start component absent")?;
         let preserve_state = component.owner.flags & (1 << 30) != 0;
         if !world.contains_resource::<super::super::interactions::Interactions>() {
             return Err("Usable Start interaction owner absent".into());
@@ -450,18 +553,35 @@ impl PhysicsScene {
         if live.stage(id) != Some(crate::gameplay::entity_lifetime::Stage::Spawned) {
             return Ok(None);
         }
-        let Some(&index) = self.shared_indices.get(&id) else { return Ok(None); };
+        let Some(&index) = self.shared_indices.get(&id) else {
+            return Ok(None);
+        };
         let entity = &self.entities[index];
-        if entity.retired || entity.entity_flags & 1 != 0 { return Ok(None); }
-        let handle = entity.components.find_component([self.classes[5]; 2], [0x28, 0], |handle| {
-            Ok(crate::gameplay::component_state::entity_lookup::ComponentLookupState {
-                flags: self.owner(handle)?.flags,
-                start_phases: self.declarations.get(&handle.packed())
-                    .map(|declaration| declaration.scheduling.start_phases),
+        if entity.retired || entity.entity_flags & 1 != 0 {
+            return Ok(None);
+        }
+        let handle =
+            entity
+                .components
+                .find_component([self.classes[5]; 2], [0x28, 0], |handle| {
+                    Ok(
+                        crate::gameplay::component_state::entity_lookup::ComponentLookupState {
+                            flags: self.owner(handle)?.flags,
+                            start_phases: self
+                                .declarations
+                                .get(&handle.packed())
+                                .map(|declaration| declaration.scheduling.start_phases),
+                        },
+                    )
+                })?;
+        handle
+            .map(|handle| {
+                self.usables
+                    .get(handle.slot)
+                    .map(|component| component.actor)
+                    .ok_or_else(|| "interaction Usable generation absent".to_owned())
             })
-        })?;
-        handle.map(|handle| self.usables.get(handle.slot).map(|component| component.actor)
-            .ok_or_else(|| "interaction Usable generation absent".to_owned())).transpose()
+            .transpose()
     }
 
     pub(in crate::app) fn readable_identity(
@@ -489,7 +609,8 @@ impl PhysicsScene {
         if live.stage(entity.shared) != Some(crate::gameplay::entity_lifetime::Stage::Spawned)
             || owner.flags & 0xf != 0xa
             || entity.entity_flags & 3 != 0
-            || self.pickable(reference.handle)
+            || self
+                .pickable(reference.handle)
                 .is_some_and(|component| component.interaction_flags & 0xa != 0)
         {
             return Ok(None);
@@ -514,7 +635,8 @@ impl PhysicsScene {
         let Some(identity) = self.readable_identity(entity, live)? else {
             return Ok(None);
         };
-        let item = self.pickable(identity.1.handle)
+        let item = self
+            .pickable(identity.1.handle)
             .and_then(|component| component.item.as_ref())
             .ok_or("readable Pickable item lease is absent")?;
         Ok(Some((identity, item.clone())))
@@ -536,7 +658,8 @@ impl PhysicsScene {
         let Some((id, reference)) = self.readable_identity(entity, live)? else {
             return Ok(None);
         };
-        let component = self.pickable(reference.handle)
+        let component = self
+            .pickable(reference.handle)
             .ok_or("carried Pickable disappeared")?;
         if !component.interaction_enabled
             || !component.definition.usable_by_player
@@ -561,13 +684,25 @@ impl PhysicsScene {
         if let Some(bounds) = runtime.and_then(|models| models.interaction_bounds(id)) {
             return Ok(Some(bounds));
         }
-        if let Some(placement) = self.shared_indices.get(&id).and_then(|i| self.rigid_placements.get(i)) {
-            let index = sources.0.binary_search_by_key(placement, |source| source.placement);
+        if let Some(placement) = self
+            .shared_indices
+            .get(&id)
+            .and_then(|i| self.rigid_placements.get(i))
+        {
+            let index = sources
+                .0
+                .binary_search_by_key(placement, |source| source.placement);
             if let Ok(index) = index {
                 return Ok(Some(sources.0[index].bounds));
             }
         }
-        super::super::world_models::entity_bounds_from_parts(live, id, None, Some(sources), placements)
+        super::super::world_models::entity_bounds_from_parts(
+            live,
+            id,
+            None,
+            Some(sources),
+            placements,
+        )
     }
 
     /// 8780d0's current entity bounds and pose for 3b80a0. A null render
@@ -588,7 +723,8 @@ impl PhysicsScene {
         let Some((id, reference)) = self.readable_identity(entity, live)? else {
             return Ok(None);
         };
-        let component = self.pickable(reference.handle)
+        let component = self
+            .pickable(reference.handle)
             .ok_or("carry context Pickable absent")?;
         if !component.interaction_enabled
             || !component.definition.usable_by_player
@@ -624,7 +760,11 @@ impl crate::gameplay::component_state::updates::ComponentUpdateWorld for Physics
         handle: ComponentHandle,
         registry: &mut ComponentRegistry,
     ) -> Result<(), String> {
-        if handle.class_id==self.classes[32]||handle.class_id==self.classes[38]{return Err("Crew update removal requires the canonical borrowed lifecycle/event host".into())}
+        if handle.class_id == self.classes[32] || handle.class_id == self.classes[38] {
+            return Err(
+                "Crew update removal requires the canonical borrowed lifecycle/event host".into(),
+            );
+        }
         registry.base_update_remove(handle, self)?;
         self.throwable_update_membership(handle, false)
     }
@@ -633,7 +773,9 @@ impl crate::gameplay::component_state::updates::ComponentUpdateWorld for Physics
         handle: ComponentHandle,
         registry: &mut ComponentRegistry,
     ) -> Result<(), String> {
-        if handle.class_id==self.classes[32]{return Err("Crew update admission requires the canonical borrowed event host".into())}
+        if handle.class_id == self.classes[32] {
+            return Err("Crew update admission requires the canonical borrowed event host".into());
+        }
         registry.base_update_add(handle, self)?;
         self.throwable_update_membership(handle, true)
     }
@@ -688,43 +830,71 @@ impl ComponentLifecycleWorld for Startup<'_> {
                 return self.scene.initialize_flammable(handle, self.events);
             }
             if handle.class_id == self.scene.classes[59] {
-                return self.scene.initialize_constraint(self.live, self.events, registry, handle);
+                return self
+                    .scene
+                    .initialize_constraint(self.live, self.events, registry, handle);
             }
             if handle.class_id == self.scene.classes[57] {
                 return self.scene.initialize_fx_component(self.live, handle);
             }
             if handle.class_id == self.scene.classes[60] {
-                return self.scene.initialize_whale_oil_tank(self.world.as_deref_mut().ok_or("WhaleOilTank Initialize requires world")?,self.live,self.events,registry,handle);
+                return self.scene.initialize_whale_oil_tank(
+                    self.world
+                        .as_deref_mut()
+                        .ok_or("WhaleOilTank Initialize requires world")?,
+                    self.live,
+                    self.events,
+                    registry,
+                    handle,
+                );
             }
             if handle.class_id == self.scene.classes[55] {
                 return self.scene.initialize_openable(
-                    self.world.as_deref_mut().ok_or("Openable Initialize requires published world")?,
-                    self.live, self.events, registry, handle,
+                    self.world
+                        .as_deref_mut()
+                        .ok_or("Openable Initialize requires published world")?,
+                    self.live,
+                    self.events,
+                    registry,
+                    handle,
                 );
             }
             if handle.class_id == self.scene.classes[56] {
                 return self.scene.initialize_retargeting(handle);
             }
             if self.scene.is_flash_class(handle.class_id) {
-                return self.scene.initialize_flash_component(self.live,self.events,handle);
+                return self
+                    .scene
+                    .initialize_flash_component(self.live, self.events, handle);
             }
             if self.scene.is_smart_object_class(handle.class_id) {
-                return self.scene.initialize_smart_object(self.live,self.events,handle);
+                return self
+                    .scene
+                    .initialize_smart_object(self.live, self.events, handle);
             }
-            if handle.class_id==self.scene.classes[48]||handle.class_id==self.scene.classes[49] {
-                return self.scene.initialize_cue_component(self.live,handle);
+            if handle.class_id == self.scene.classes[48]
+                || handle.class_id == self.scene.classes[49]
+            {
+                return self.scene.initialize_cue_component(self.live, handle);
             }
             if self.scene.is_ai_startup_class(handle.class_id) {
                 return self.scene.initialize_ai_startup(
-                    self.world.as_deref_mut().ok_or("AI manager Initialize requires published world")?,
-                    self.live,self.events,registry,handle,
+                    self.world
+                        .as_deref_mut()
+                        .ok_or("AI manager Initialize requires published world")?,
+                    self.live,
+                    self.events,
+                    registry,
+                    handle,
                 );
             }
-            if handle.class_id==self.scene.classes[21] {
+            if handle.class_id == self.scene.classes[21] {
                 return self.scene.initialize_statistics(handle);
             }
-            if handle.class_id==self.scene.classes[22] {
-                return self.scene.initialize_timers(self.world.as_deref_mut(),self.live,handle);
+            if handle.class_id == self.scene.classes[22] {
+                return self
+                    .scene
+                    .initialize_timers(self.world.as_deref_mut(), self.live, handle);
             }
             if self.scene.is_crew_class(handle.class_id) {
                 self.scene.initialize_crew(handle)
@@ -733,20 +903,31 @@ impl ComponentLifecycleWorld for Startup<'_> {
             } else if self.scene.is_crew_module_class(handle.class_id) {
                 self.scene.initialize_crew_module(handle)
             } else if handle.class_id == self.scene.classes[20] {
-                self.scene.initialize_ai_danger(self.world.as_deref_mut().ok_or("AI danger Initialize requires published world")?,self.live,handle)
+                self.scene.initialize_ai_danger(
+                    self.world
+                        .as_deref_mut()
+                        .ok_or("AI danger Initialize requires published world")?,
+                    self.live,
+                    handle,
+                )
             } else if handle.class_id == self.scene.classes[19] {
-                self.scene.initialize_grenade(handle,self.live)
+                self.scene.initialize_grenade(handle, self.live)
             } else if handle.class_id == self.scene.classes[18] {
-                self.scene.initialize_damage_zone(handle,self.live)
+                self.scene.initialize_damage_zone(handle, self.live)
             } else if handle.class_id == self.scene.classes[17] {
                 self.scene.initialize_sound_volume(
-                    self.world.as_deref_mut().ok_or("sound volume Initialize requires its published world")?,
-                    self.live, handle,
+                    self.world
+                        .as_deref_mut()
+                        .ok_or("sound volume Initialize requires its published world")?,
+                    self.live,
+                    handle,
                 )
             } else if self.scene.is_rigid_class(handle.class_id) {
                 self.scene
                     .initialize_placed_rigid(self.live, handle, registry, self.events)?;
-                if self.scene.owner(handle)?.entity.is_none(){return Ok(());}
+                if self.scene.owner(handle)?.entity.is_none() {
+                    return Ok(());
+                }
                 self.scene
                     .finish_rigid_instigator_initialize(self.live, handle)?;
                 if handle.class_id == self.scene.classes[12] {
@@ -759,7 +940,9 @@ impl ComponentLifecycleWorld for Startup<'_> {
                 self.scene.initialize_breakable(handle)
             } else if handle.class_id == self.scene.classes[13] {
                 self.scene.initialize_projectile(handle)
-            } else if handle.class_id == self.scene.classes[14] || handle.class_id == self.scene.classes[62] {
+            } else if handle.class_id == self.scene.classes[14]
+                || handle.class_id == self.scene.classes[62]
+            {
                 self.scene.initialize_level_bodies(handle, registry)
             } else if handle.class_id == self.scene.classes[15] {
                 self.scene.initialize_animation(handle)
@@ -783,84 +966,121 @@ impl ComponentLifecycleWorld for Startup<'_> {
         let result = (|| {
             if handle.class_id == self.scene.classes[57] {
                 self.scene.start(handle, registry)?;
-                return self.scene.start_fx_component(self.live, self.events, handle);
+                return self
+                    .scene
+                    .start_fx_component(self.live, self.events, handle);
             }
             if handle.class_id == self.scene.classes[60] {
-                self.scene.start(handle,registry)?;
+                self.scene.start(handle, registry)?;
                 return self.scene.start_whale_oil_tank(handle);
             }
             if handle.class_id == self.scene.classes[55] {
                 self.scene.start(handle, registry)?;
                 return self.scene.start_openable(
-                    self.world.as_deref_mut().ok_or("Openable Start requires published world")?,
-                    self.live, self.events, registry, handle,
+                    self.world
+                        .as_deref_mut()
+                        .ok_or("Openable Start requires published world")?,
+                    self.live,
+                    self.events,
+                    registry,
+                    handle,
                 );
             }
             if handle.class_id == self.scene.classes[4] {
                 //708340 can create objects after an acknowledged708620 Stop
                 //on this same component generation. Retain pending Stops.
-                if let Some(world)=self.world.as_deref_mut() {
-                    super::super::audio::resume_component_object(world,crate::gameplay::sound::Emitter::Component {
-                        handle:handle.packed(),generation:self.scene.audios.get(handle.slot)
-                            .ok_or("audio Start component absent")?.owner.generation,
-                    })?;
+                if let Some(world) = self.world.as_deref_mut() {
+                    super::super::audio::resume_component_object(
+                        world,
+                        crate::gameplay::sound::Emitter::Component {
+                            handle: handle.packed(),
+                            generation: self
+                                .scene
+                                .audios
+                                .get(handle.slot)
+                                .ok_or("audio Start component absent")?
+                                .owner
+                                .generation,
+                        },
+                    )?;
                 }
                 self.scene.start(handle, registry)?;
-                return self.scene.start_audio_events(self.live, self.events, handle);
+                return self
+                    .scene
+                    .start_audio_events(self.live, self.events, handle);
             }
             if self.scene.is_smart_object_class(handle.class_id) {
-                self.scene.start(handle,registry)?;
-                return self.scene.start_smart_object(self.world.as_deref(),self.live,handle);
+                self.scene.start(handle, registry)?;
+                return self
+                    .scene
+                    .start_smart_object(self.world.as_deref(), self.live, handle);
             }
             if self.scene.is_flash_class(handle.class_id) {
-                self.scene.start(handle,registry)?;
+                self.scene.start(handle, registry)?;
                 return self.scene.start_flash_component(handle);
             }
-            if handle.class_id==self.scene.classes[48]||handle.class_id==self.scene.classes[49] {
-                self.scene.start(handle,registry)?;
-                return self.scene.start_cue_component(self.world.as_deref(),self.live,self.events,handle);
-            }
-            if self.scene.is_ai_startup_class(handle.class_id) {
-                self.scene.start(handle,registry)?;
-                return self.scene.start_ai_startup(
-                    self.world.as_deref_mut().ok_or("AI manager Start requires published world")?,
-                    self.events,registry,handle,
+            if handle.class_id == self.scene.classes[48]
+                || handle.class_id == self.scene.classes[49]
+            {
+                self.scene.start(handle, registry)?;
+                return self.scene.start_cue_component(
+                    self.world.as_deref(),
+                    self.live,
+                    self.events,
+                    handle,
                 );
             }
-            if handle.class_id==self.scene.classes[21] {
-                self.scene.start(handle,registry)?;
-                return self.scene.start_statistics(self.events,handle);
+            if self.scene.is_ai_startup_class(handle.class_id) {
+                self.scene.start(handle, registry)?;
+                return self.scene.start_ai_startup(
+                    self.world
+                        .as_deref_mut()
+                        .ok_or("AI manager Start requires published world")?,
+                    self.events,
+                    registry,
+                    handle,
+                );
             }
-            if handle.class_id==self.scene.classes[22] {
-                self.scene.start(handle,registry)?;
-                return self.scene.start_timers(self.live,handle);
+            if handle.class_id == self.scene.classes[21] {
+                self.scene.start(handle, registry)?;
+                return self.scene.start_statistics(self.events, handle);
+            }
+            if handle.class_id == self.scene.classes[22] {
+                self.scene.start(handle, registry)?;
+                return self.scene.start_timers(self.live, handle);
             }
             if self.scene.is_crew_class(handle.class_id) {
-                self.scene.start(handle,registry)?;
-                self.scene.start_crew(self.events,handle)
+                self.scene.start(handle, registry)?;
+                self.scene.start_crew(self.events, handle)
             } else if self.scene.is_crew_collector_class(handle.class_id) {
-                self.scene.start(handle,registry)?;
-                self.scene.start_crew_collector(self.events,registry,handle)
+                self.scene.start(handle, registry)?;
+                self.scene
+                    .start_crew_collector(self.events, registry, handle)
             } else if self.scene.is_crew_module_class(handle.class_id) {
-                self.scene.start(handle,registry)?;
-                self.scene.start_crew_module(self.events,registry,handle)
+                self.scene.start(handle, registry)?;
+                self.scene.start_crew_module(self.events, registry, handle)
             } else if handle.class_id == self.scene.classes[20] {
-                self.scene.start(handle,registry)?;
-                self.scene.start_ai_danger(handle,self.events)
+                self.scene.start(handle, registry)?;
+                self.scene.start_ai_danger(handle, self.events)
             } else if handle.class_id == self.scene.classes[19] {
-                self.scene.start(handle,registry)?;
-                self.scene.start_grenade(self.world.as_deref_mut(),self.live,self.events,handle)
-            } else if handle.class_id==self.scene.classes[59] {
-                self.scene.start(handle,registry)?;
+                self.scene.start(handle, registry)?;
+                self.scene
+                    .start_grenade(self.world.as_deref_mut(), self.live, self.events, handle)
+            } else if handle.class_id == self.scene.classes[59] {
+                self.scene.start(handle, registry)?;
                 self.scene.start_constraint(handle)
-            } else if handle.class_id==self.scene.classes[58] {
-                self.scene.start(handle,registry)?;
-                self.scene.start_static_usable(self.live,self.events,handle)?;
-                if let Some(world)=self.world.as_deref_mut(){self.scene.start_usable_backend(world,handle)?;}
+            } else if handle.class_id == self.scene.classes[58] {
+                self.scene.start(handle, registry)?;
+                self.scene
+                    .start_static_usable(self.live, self.events, handle)?;
+                if let Some(world) = self.world.as_deref_mut() {
+                    self.scene.start_usable_backend(world, handle)?;
+                }
                 Ok(())
             } else if handle.class_id == self.scene.classes[5] {
                 self.scene.start(handle, registry)?;
-                self.scene.start_usable_events(self.live,self.events,handle)?;
+                self.scene
+                    .start_usable_events(self.live, self.events, handle)?;
                 //Preparation has not published Interactions yet. Its initial
                 //state/body queue already belongs to the prepared level.
                 if let Some(world) = self.world.as_deref_mut() {
@@ -869,15 +1089,27 @@ impl ComponentLifecycleWorld for Startup<'_> {
                 Ok(())
             } else if self.scene.is_pickable_class(handle.class_id) {
                 self.scene.start_pickable_physics_references(handle)?;
-                self.scene.start(handle,registry)?;
-                if let Some(world)=self.world.as_deref_mut(){self.scene.heart_pickable_started(world,handle)?;}
+                self.scene.start(handle, registry)?;
+                if let Some(world) = self.world.as_deref_mut() {
+                    self.scene.heart_pickable_started(world, handle)?;
+                }
                 Ok(())
             } else if handle.class_id == self.scene.classes[18] {
-                self.scene.start(handle,registry)?;
-                self.scene.start_damage_zone(self.world.as_deref_mut().ok_or("DamageZone Start requires published world")?,self.live,handle)
+                self.scene.start(handle, registry)?;
+                self.scene.start_damage_zone(
+                    self.world
+                        .as_deref_mut()
+                        .ok_or("DamageZone Start requires published world")?,
+                    self.live,
+                    handle,
+                )
             } else if handle.class_id == self.scene.classes[17] {
                 self.scene.start(handle, registry)?;
-                self.scene.sound_volumes.get_mut(handle.slot).ok_or("sound volume Start payload absent")?.started = true;
+                self.scene
+                    .sound_volumes
+                    .get_mut(handle.slot)
+                    .ok_or("sound volume Start payload absent")?
+                    .started = true;
                 Ok(())
             } else if self.scene.is_rigid_class(handle.class_id) {
                 self.scene
@@ -888,14 +1120,15 @@ impl ComponentLifecycleWorld for Startup<'_> {
                 }
                 Ok(())
             } else if handle.class_id == self.scene.classes[7] {
-                self.scene.start(handle,registry)?;
-                self.scene.start_loot(self.live,self.events,registry,handle)
+                self.scene.start(handle, registry)?;
+                self.scene
+                    .start_loot(self.live, self.events, registry, handle)
             } else if handle.class_id == self.scene.classes[11] {
                 self.scene.start(handle, registry)?;
                 self.scene.start_breakable(handle, self.events)
             } else if handle.class_id == self.scene.classes[13] {
                 self.scene.start(handle, registry)?;
-                self.scene.start_projectile(handle,self.events)
+                self.scene.start_projectile(handle, self.events)
             } else if handle.class_id == self.scene.classes[15] {
                 self.scene.start(handle, registry)?;
                 self.scene.start_animation(handle)
@@ -963,10 +1196,14 @@ impl crate::gameplay::component_state::updates::ComponentUpdateWorld for Startup
         handle: ComponentHandle,
         registry: &mut ComponentRegistry,
     ) -> Result<(), String> {
-        if self.scene.is_crew_module_class(handle.class_id){self.scene.update_remove_crew_module(handle,registry,self.live,self.events)?;}
+        if self.scene.is_crew_module_class(handle.class_id) {
+            self.scene
+                .update_remove_crew_module(handle, registry, self.live, self.events)?;
+        }
         registry.base_update_remove(handle, self)?;
         self.scene.throwable_update_membership(handle, false)?;
-        self.scene.crew_update_subscription(handle,self.events,false)
+        self.scene
+            .crew_update_subscription(handle, self.events, false)
     }
     fn update_add(
         &mut self,
@@ -975,7 +1212,8 @@ impl crate::gameplay::component_state::updates::ComponentUpdateWorld for Startup
     ) -> Result<(), String> {
         registry.base_update_add(handle, self)?;
         self.scene.throwable_update_membership(handle, true)?;
-        self.scene.crew_update_subscription(handle,self.events,true)
+        self.scene
+            .crew_update_subscription(handle, self.events, true)
     }
     fn set_update_scheduled(
         &mut self,
@@ -1017,7 +1255,11 @@ impl PhysicsScene {
         } else if handle.class_id == self.classes[5] {
             membership!(self.usables)
         } else if self.is_pickable_class(handle.class_id) {
-            if handle.class_id == self.classes[61] { membership!(self.charm_pickables) } else { membership!(self.pickables) }
+            if handle.class_id == self.classes[61] {
+                membership!(self.charm_pickables)
+            } else {
+                membership!(self.pickables)
+            }
         } else if handle.class_id == self.classes[7] {
             membership!(self.loots)
         } else if self.is_rigid_class(handle.class_id) {
@@ -1062,65 +1304,65 @@ impl PhysicsScene {
             membership!(self.ai_coordination)
         } else if handle.class_id == self.classes[28] {
             membership!(self.ai_vision)
-        } else if handle.class_id==self.classes[29] {
+        } else if handle.class_id == self.classes[29] {
             membership!(self.crew_cores)
-        } else if handle.class_id==self.classes[30] {
+        } else if handle.class_id == self.classes[30] {
             membership!(self.crew_knowledge)
-        } else if handle.class_id==self.classes[31] {
+        } else if handle.class_id == self.classes[31] {
             membership!(self.crew_coordination)
-        } else if handle.class_id==self.classes[32] {
+        } else if handle.class_id == self.classes[32] {
             membership!(self.crew_decisions)
-        } else if handle.class_id==self.classes[33] {
+        } else if handle.class_id == self.classes[33] {
             membership!(self.ai_crew_area)
-        } else if handle.class_id==self.classes[34] {
+        } else if handle.class_id == self.classes[34] {
             membership!(self.ai_crew_combat)
-        } else if handle.class_id==self.classes[35] {
+        } else if handle.class_id == self.classes[35] {
             membership!(self.ai_crew_notification)
-        } else if handle.class_id==self.classes[36] {
+        } else if handle.class_id == self.classes[36] {
             membership!(self.ai_crew_search)
-        } else if handle.class_id==self.classes[37] {
+        } else if handle.class_id == self.classes[37] {
             membership!(self.ai_crew_herd)
-        } else if handle.class_id==self.classes[38] {
+        } else if handle.class_id == self.classes[38] {
             membership!(self.crew_chase)
-        } else if handle.class_id==self.classes[39] {
+        } else if handle.class_id == self.classes[39] {
             membership!(self.crew_melee)
-        } else if handle.class_id==self.classes[40] {
+        } else if handle.class_id == self.classes[40] {
             membership!(self.crew_search_module)
-        } else if handle.class_id==self.classes[41] {
+        } else if handle.class_id == self.classes[41] {
             membership!(self.crew_link)
-        } else if handle.class_id==self.classes[42] {
+        } else if handle.class_id == self.classes[42] {
             membership!(self.crew_ranged)
-        } else if handle.class_id==self.classes[43] {
+        } else if handle.class_id == self.classes[43] {
             membership!(self.crew_fake)
-        } else if handle.class_id==self.classes[44] {
+        } else if handle.class_id == self.classes[44] {
             membership!(self.crew_flank)
-        } else if handle.class_id==self.classes[45] {
+        } else if handle.class_id == self.classes[45] {
             membership!(self.crew_hideout)
-        } else if handle.class_id==self.classes[46] {
+        } else if handle.class_id == self.classes[46] {
             membership!(self.crew_tether)
-        } else if handle.class_id==self.classes[47] {
+        } else if handle.class_id == self.classes[47] {
             membership!(self.crew_alarm)
-        } else if handle.class_id==self.classes[48] {
+        } else if handle.class_id == self.classes[48] {
             membership!(self.observables)
-        } else if handle.class_id==self.classes[49] {
+        } else if handle.class_id == self.classes[49] {
             membership!(self.attention_sources)
-        } else if handle.class_id==self.classes[50] {
+        } else if handle.class_id == self.classes[50] {
             membership!(self.investigate_spots)
-        } else if handle.class_id==self.classes[51] {
+        } else if handle.class_id == self.classes[51] {
             membership!(self.dynamic_search_spots)
-        } else if handle.class_id==self.classes[52] {
+        } else if handle.class_id == self.classes[52] {
             membership!(self.flash_surfaces)
-        } else if handle.class_id==self.classes[53] {
+        } else if handle.class_id == self.classes[53] {
             membership!(self.interactive_maps)
-        } else if handle.class_id==self.classes[54] {
+        } else if handle.class_id == self.classes[54] {
             membership!(self.cooking_surfaces)
-        } else if handle.class_id==self.classes[55] {
+        } else if handle.class_id == self.classes[55] {
             membership!(self.openables)
-        } else if handle.class_id==self.classes[56] {
+        } else if handle.class_id == self.classes[56] {
             membership!(self.retargeters)
-        } else if handle.class_id==self.classes[57] {
+        } else if handle.class_id == self.classes[57] {
             membership!(self.fx_components)
-        } else if handle.class_id==self.classes[60] {
+        } else if handle.class_id == self.classes[60] {
             membership!(self.whale_oil_tanks)
         } else if handle.class_id == self.classes[18] {
             membership!(self.damage_zones)
@@ -1140,10 +1382,18 @@ impl PhysicsScene {
         events: &mut crate::gameplay::entity_events::EntityEvents,
         registry: &mut ComponentRegistry,
     ) -> Result<(), String> {
-        let mut host = Startup { world: Some(world), scene: self, live, events };
+        let mut host = Startup {
+            world: Some(world),
+            scene: self,
+            live,
+            events,
+        };
         registry.initialize_and_start(&mut host)?;
         registry.drain_update_changes(&mut host)?;
-        if !host.scene.finish_constraint_admission(registry, host.events)? {
+        if !host
+            .scene
+            .finish_constraint_admission(registry, host.events)?
+        {
             return Err("constraint startup awaits actual endpoint body publication".into());
         }
         Ok(())
@@ -1162,7 +1412,10 @@ impl PhysicsScene {
         };
         registry.initialize_and_start(&mut host)?;
         registry.drain_update_changes(&mut host)?;
-        if !host.scene.finish_constraint_admission(registry, host.events)? {
+        if !host
+            .scene
+            .finish_constraint_admission(registry, host.events)?
+        {
             return Err("constraint startup awaits actual endpoint body publication".into());
         }
         Ok(())
@@ -1178,9 +1431,12 @@ impl PhysicsScene {
             .map_err(|_| "level physics query owner is poisoned")?;
         let world = &mut *guard;
         scene_publication_events!(self, registry, events);
-        let pool = if handle.class_id == self.classes[14] { &mut self.level_bodies } else { &mut self.animated_bodies };
-        pool
-            .get_mut(handle.slot)
+        let pool = if handle.class_id == self.classes[14] {
+            &mut self.level_bodies
+        } else {
+            &mut self.animated_bodies
+        };
+        pool.get_mut(handle.slot)
             .ok_or("PhysicsWorld component absent")?
             .initialize(handle, &mut world.storage, &mut world.geometry, &mut events)
     }

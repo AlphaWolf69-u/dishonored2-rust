@@ -9,7 +9,6 @@ use std::sync::Arc;
 pub(crate) struct Definition {
     pub rigid: Arc<entities::rigid_body::Definition>,
     pub settings: Settings,
-
 }
 impl Definition {
     pub(crate) fn from_resolved(

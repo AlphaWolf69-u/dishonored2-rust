@@ -24,11 +24,13 @@ impl PhysicsScene {
         //empty;022fd0 makes the same length check before generic inheritance.
         //An explicit malformed value or a nonempty missing path is not that
         //absence case and must remain an acquisition error.
-        fn parent(fields:&[(String,entities::Value)])->Result<Option<&str>,String>{
-            match entities::field(fields,"inherit"){
-                None=>Ok(None),
-                Some(entities::Value::Atom(value))=>Ok(Some(value.trim_matches('"')).filter(|name|!name.is_empty())),
-                Some(_)=>Err("removal metadata entity inheritance is not a string".into()),
+        fn parent(fields: &[(String, entities::Value)]) -> Result<Option<&str>, String> {
+            match entities::field(fields, "inherit") {
+                None => Ok(None),
+                Some(entities::Value::Atom(value)) => {
+                    Ok(Some(value.trim_matches('"')).filter(|name| !name.is_empty()))
+                }
+                Some(_) => Err("removal metadata entity inheritance is not a string".into()),
             }
         }
         fn inherited(
@@ -50,14 +52,18 @@ impl PhysicsScene {
                 .ok_or_else(|| format!("removal metadata source absent: {path}"))?;
             let fields =
                 entities::parse_declaration(&source).map_err(|error| format!("{path}: {error}"))?;
-            let mut slots = if ComponentList::expands(&fields).map_err(|error|format!("{path}: {error}"))? {
-                if let Some(parent) = parent(&fields).map_err(|error|format!("{path}: {error}"))? {
+            let mut slots = if ComponentList::expands(&fields)
+                .map_err(|error| format!("{path}: {error}"))?
+            {
+                if let Some(parent) = parent(&fields).map_err(|error| format!("{path}: {error}"))? {
                     (*inherited(catalog, parent, cache, stack)?).clone()
-                } else { ComponentList::default() }
+                } else {
+                    ComponentList::default()
+                }
             } else {
                 ComponentList::default()
             };
-            slots.apply(&fields,true,&path)?;
+            slots.apply(&fields, true, &path)?;
             stack.pop();
             let slots = Arc::new(slots);
             cache.insert(key, slots.clone());
@@ -77,28 +83,41 @@ impl PhysicsScene {
             .enumerate()
             .filter(|(_, entity)| !entity.retired && !entity.external)
         {
-            if self.removal_tampering[index].is_some() { continue; }
+            if self.removal_tampering[index].is_some() {
+                continue;
+            }
             let Some(definition) = definitions.get(entity.name.as_str()) else {
                 continue;
             };
-            let context=format!("removal metadata entity={}",entity.name);
-            let result=(||{
-                let mut slots=if ComponentList::expands(&definition.fields)?{
-                    if let Some(parent)=parent(&definition.fields)?{
-                        (*inherited(catalog,parent,&mut cache,&mut Vec::new())?).clone()
-                    }else{ComponentList::default()}
-                }else{ComponentList::default()};
-                slots.apply(&definition.fields,true,&context)?;
-                let mut tampering=false;
-                for(slot,fields)in slots.into_components(&context)?{
-                    let class=entities::components::entry_class(&fields,&declarations)
-                        .map_err(|error|format!("{context}: slot={slot} value={fields:?}: {error}"))?
-                        .ok_or_else(||format!("{context}: slot={slot} has no declaration class value={fields:?}"))?;
-                    tampering|=class.eq_ignore_ascii_case("cpntAITampering");
+            let context = format!("removal metadata entity={}", entity.name);
+            let result = (|| {
+                let mut slots = if ComponentList::expands(&definition.fields)? {
+                    if let Some(parent) = parent(&definition.fields)? {
+                        (*inherited(catalog, parent, &mut cache, &mut Vec::new())?).clone()
+                    } else {
+                        ComponentList::default()
+                    }
+                } else {
+                    ComponentList::default()
+                };
+                slots.apply(&definition.fields, true, &context)?;
+                let mut tampering = false;
+                for (slot, fields) in slots.into_components(&context)? {
+                    let class = entities::components::entry_class(&fields, &declarations)
+                        .map_err(|error| {
+                            format!("{context}: slot={slot} value={fields:?}: {error}")
+                        })?
+                        .ok_or_else(|| {
+                            format!(
+                                "{context}: slot={slot} has no declaration class value={fields:?}"
+                            )
+                        })?;
+                    tampering |= class.eq_ignore_ascii_case("cpntAITampering");
                 }
                 Ok(tampering)
             })();
-            self.removal_tampering[index]=Some(result.map_err(|error:String|format!("{context}: {error}"))?);
+            self.removal_tampering[index] =
+                Some(result.map_err(|error: String| format!("{context}: {error}"))?);
         }
         Ok(())
     }
@@ -111,16 +130,27 @@ impl PhysicsScene {
     ///External Player/equipment hosts supply the same complete source-list
     ///presence projection while retaining their actual typed component owners.
     pub(in crate::app) fn publish_external_tampering_presence(
-        &mut self, live:&LiveEntities, id:EntityId, declared:bool,
-    )->Result<(),String>{
-        let (_,class)=live.get(id).ok_or("external tampering projection generation is stale")?;
-        let index=*self.shared_indices.get(&id).ok_or("external tampering projection Scene owner absent")?;
-        let entity=self.entities.get(index).ok_or("external tampering projection header absent")?;
-        if entity.retired || !entity.external || entity.shared!=id || entity.class!=class {
+        &mut self,
+        live: &LiveEntities,
+        id: EntityId,
+        declared: bool,
+    ) -> Result<(), String> {
+        let (_, class) = live
+            .get(id)
+            .ok_or("external tampering projection generation is stale")?;
+        let index = *self
+            .shared_indices
+            .get(&id)
+            .ok_or("external tampering projection Scene owner absent")?;
+        let entity = self
+            .entities
+            .get(index)
+            .ok_or("external tampering projection header absent")?;
+        if entity.retired || !entity.external || entity.shared != id || entity.class != class {
             return Err("external tampering projection has a different actual owner".into());
         }
-        self.removal_tampering.resize(self.entities.len(),None);
-        self.removal_tampering[index]=Some(declared);
+        self.removal_tampering.resize(self.entities.len(), None);
+        self.removal_tampering[index] = Some(declared);
         Ok(())
     }
     /// 876ff0 leaves a tampering entity for its own retirement path.
@@ -134,7 +164,9 @@ impl PhysicsScene {
         let index = self.removal_index(live, id)?;
         match self.removal_tampering.get(index).copied().flatten() {
             Some(declared) => Ok(!declared),
-            None=>Err("removeOrGhost has no complete source component-absence certificate".into()),
+            None => {
+                Err("removeOrGhost has no complete source component-absence certificate".into())
+            }
         }
     }
     fn removal_index(&self, live: &LiveEntities, id: EntityId) -> Result<usize, String> {

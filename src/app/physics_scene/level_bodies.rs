@@ -20,16 +20,27 @@ pub(in crate::app) struct PreparedLevelBodies {
 }
 
 impl PhysicsScene {
-    pub(super) fn retire_level_bodies(&mut self, handle: ComponentHandle,
-        registry: &mut ComponentRegistry, events: &mut crate::gameplay::entity_events::EntityEvents,
+    pub(super) fn retire_level_bodies(
+        &mut self,
+        handle: ComponentHandle,
+        registry: &mut ComponentRegistry,
+        events: &mut crate::gameplay::entity_events::EntityEvents,
     ) -> Result<(), String> {
         let shared = self.world.clone();
-        let mut guard = shared.write().map_err(|_| "physics world retirement lock poisoned")?;
+        let mut guard = shared
+            .write()
+            .map_err(|_| "physics world retirement lock poisoned")?;
         let query = &mut *guard;
         let scene = self;
         scene_publication_events!(scene, registry, publication, events);
-        let pool = if handle.class_id == scene.classes[14] { &mut scene.level_bodies } else { &mut scene.animated_bodies };
-        let component = pool.get_mut(handle.slot).ok_or("retiring body batch absent")?;
+        let pool = if handle.class_id == scene.classes[14] {
+            &mut scene.level_bodies
+        } else {
+            &mut scene.animated_bodies
+        };
+        let component = pool
+            .get_mut(handle.slot)
+            .ok_or("retiring body batch absent")?;
         component.retire(&mut query.storage, &mut query.geometry, &mut publication)?;
         if let Some((placement, _)) = component.animation.take() {
             scene.animated_collision.remove(&placement);
@@ -39,22 +50,42 @@ impl PhysicsScene {
 
     ///7bf3e0 selects the graph through gameLocal's actual worldspawn pointer.
     ///Publish its existing managed generation, never an assumed entity name.
-    pub(in crate::app) fn worldspawn_identity(&self,document:&entities::Document,
-        live:&crate::gameplay::entity_lifetime::LiveEntities)
-        ->Result<crate::gameplay::entity_lifetime::WorldspawnEntity,String> {
-        let mut authored=document.definitions.iter().filter(|definition|definition.kind=="entity"
-            && entities::scene_motion::atom(&definition.fields,"class")==Some("idWorldspawn"));
-        let definition=authored.next().ok_or("authored worldspawn is absent")?;
-        if authored.next().is_some(){return Err("multiple authored worldspawn entities".into());}
-        let id=live.find(&definition.id).ok_or("authored worldspawn has no admitted managed generation")?;
-        let (_,class)=live.get(id).ok_or("worldspawn managed generation is stale")?;
-        let metadata=self.types.classes().metadata(class).ok_or("worldspawn class metadata absent")?;
-        if self.types.classes().name_text(metadata.name)!=Some(b"idWorldspawn".as_slice()) {
+    pub(in crate::app) fn worldspawn_identity(
+        &self,
+        document: &entities::Document,
+        live: &crate::gameplay::entity_lifetime::LiveEntities,
+    ) -> Result<crate::gameplay::entity_lifetime::WorldspawnEntity, String> {
+        let mut authored = document.definitions.iter().filter(|definition| {
+            definition.kind == "entity"
+                && entities::scene_motion::atom(&definition.fields, "class") == Some("idWorldspawn")
+        });
+        let definition = authored.next().ok_or("authored worldspawn is absent")?;
+        if authored.next().is_some() {
+            return Err("multiple authored worldspawn entities".into());
+        }
+        let id = live
+            .find(&definition.id)
+            .ok_or("authored worldspawn has no admitted managed generation")?;
+        let (_, class) = live
+            .get(id)
+            .ok_or("worldspawn managed generation is stale")?;
+        let metadata = self
+            .types
+            .classes()
+            .metadata(class)
+            .ok_or("worldspawn class metadata absent")?;
+        if self.types.classes().name_text(metadata.name) != Some(b"idWorldspawn".as_slice()) {
             return Err("authored and managed worldspawn classes differ".into());
         }
-        let index=*self.shared_indices.get(&id).ok_or("worldspawn has no canonical scene header")?;
-        let header=self.entities.get(index).ok_or("worldspawn scene header absent")?;
-        if header.shared!=id || header.class!=class || header.retired || header.external {
+        let index = *self
+            .shared_indices
+            .get(&id)
+            .ok_or("worldspawn has no canonical scene header")?;
+        let header = self
+            .entities
+            .get(index)
+            .ok_or("worldspawn scene header absent")?;
+        if header.shared != id || header.class != class || header.retired || header.external {
             return Err("worldspawn scene generation is not the actual admitted map owner".into());
         }
         Ok(crate::gameplay::entity_lifetime::WorldspawnEntity(id))
@@ -126,7 +157,8 @@ impl PhysicsScene {
                 entity_flags_d7: 0,
                 priority: 0,
                 frame: crate::gameplay::reference_frame::ReferenceFrameCache::default().published(),
-                timespace: 0, verified: std::sync::atomic::AtomicU64::new(u64::MAX),
+                timespace: 0,
+                verified: std::sync::atomic::AtomicU64::new(u64::MAX),
             });
             self.entity_flags_d4.push(4); // 882300 marks the actual worldspawn.
             index
@@ -227,7 +259,12 @@ impl PhysicsWorldComponent {
         Ok(Self::from_creation(path, source, materials, creation))
     }
 
-    pub(super) fn from_creation(path: String, source: Arc<ShapeSource>, materials: Vec<u16>, creation: Vec<BodyInfo>) -> Self {
+    pub(super) fn from_creation(
+        path: String,
+        source: Arc<ShapeSource>,
+        materials: Vec<u16>,
+        creation: Vec<BodyInfo>,
+    ) -> Self {
         let count = creation.len();
         Self {
             owner: Default::default(),
@@ -270,7 +307,9 @@ impl PhysicsWorldComponent {
         if !self.bodies.is_empty() || self.creation_entered {
             return Err("cannot reject prepared geometry after body creation".into());
         }
-        for shape in self.shapes.drain(..) { geometry.retire_world_shape(shape)?; }
+        for shape in self.shapes.drain(..) {
+            geometry.retire_world_shape(shape)?;
+        }
         Ok(())
     }
 
@@ -281,7 +320,9 @@ impl PhysicsWorldComponent {
         geometry: &mut TriggerAssets,
         events: &mut E,
     ) -> Result<(), String> {
-        if self.destroyed { return Err("level physics component is retired".into()); }
+        if self.destroyed {
+            return Err("level physics component is retired".into());
+        }
         if self.creation_owner.is_some_and(|owner| owner != handle) {
             return Err("level physics initialization belongs to another component".into());
         }
@@ -354,7 +395,9 @@ impl PhysicsWorldComponent {
             // motion owners before their shape/resource references can leave.
             world.destroy_bodies(geometry, events, &self.bodies, 0)?;
             if self.animation.is_some() && self.bodies.len() > 1 {
-                world.retire_system_collision_matrix(self.creation_owner.ok_or("animated body owner absent")?);
+                world.retire_system_collision_matrix(
+                    self.creation_owner.ok_or("animated body owner absent")?,
+                );
             }
             self.destroyed = true;
             self.bodies.clear();

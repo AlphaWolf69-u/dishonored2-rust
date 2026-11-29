@@ -1,10 +1,19 @@
 //! Backend residency of immutable particle images. The game's image registry
 //! (1400607f0/14005feb0) owns one image independently of material draw states.
 //! Compiled blocks are uploaded unchanged; samplers belong to material bindings.
-use hashbrown::{HashMap};
-use bevy::render::{render_resource::*, renderer::{RenderDevice, RenderQueue}};
-use bevy::{prelude::{Resource, Handle, Image}, render::{extract_resource::ExtractResource, render_asset::RenderAssets, texture::GpuImage}};
-use std::{sync::{Arc, Weak}, time::{Duration, Instant}};
+use bevy::render::{
+    render_resource::*,
+    renderer::{RenderDevice, RenderQueue},
+};
+use bevy::{
+    prelude::{Handle, Image, Resource},
+    render::{extract_resource::ExtractResource, render_asset::RenderAssets, texture::GpuImage},
+};
+use hashbrown::HashMap;
+use std::{
+    sync::{Arc, Weak},
+    time::{Duration, Instant},
+};
 
 type SceneHandles = HashMap<Arc<str>, Handle<Image>>;
 
@@ -12,9 +21,15 @@ type SceneHandles = HashMap<Arc<str>, Handle<Image>>;
 /// at residency commits; immutable definitions/demands share their identity.
 #[derive(Resource, Clone, Default, ExtractResource)]
 pub(crate) struct SceneParticleImages {
-    pub slots: Arc<Vec<(usize, Arc<crate::rendering::particles::image_resources::ParticleImage>)>>,
+    pub slots: Arc<
+        Vec<(
+            usize,
+            Arc<crate::rendering::particles::image_resources::ParticleImage>,
+        )>,
+    >,
     pub handles: Arc<SceneHandles>,
-    pub world_materials: Arc<HashMap<String, Vec<Arc<crate::rendering::particles::image_resources::ParticleImage>>>>,
+    pub world_materials:
+        Arc<HashMap<String, Vec<Arc<crate::rendering::particles::image_resources::ParticleImage>>>>,
 }
 
 struct ResidentImage {
@@ -42,10 +57,17 @@ pub(super) struct ParticleImagesGpu {
 impl Default for ParticleImagesGpu {
     fn default() -> Self {
         Self {
-            resident: Default::default(), scene_handles: Weak::new(), scene_views_current: false,
-            scene_views: Default::default(), changed_paths: Default::default(),
+            resident: Default::default(),
+            scene_handles: Weak::new(),
+            scene_views_current: false,
+            scene_views: Default::default(),
+            changed_paths: Default::default(),
             timing: crate::env_is!("DH2_DEBUG_LOAD_TIMING", "1"),
-            requests: 0, uploads: 0, bytes: 0, cpu_released_bytes: 0, elapsed: Duration::ZERO,
+            requests: 0,
+            uploads: 0,
+            bytes: 0,
+            cpu_released_bytes: 0,
+            elapsed: Duration::ZERO,
         }
     }
 }
@@ -57,7 +79,9 @@ impl ParticleImagesGpu {
     pub fn retire_unused(&mut self) {
         let mut cached = HashMap::<usize, usize>::new();
         for image in self.resident.values() {
-            *cached.entry(Arc::as_ptr(&image._source) as usize).or_default() += 1;
+            *cached
+                .entry(Arc::as_ptr(&image._source) as usize)
+                .or_default() += 1;
         }
         self.resident.retain(|_, image| {
             Arc::strong_count(&image._source) > cached[&(Arc::as_ptr(&image._source) as usize)]
@@ -68,28 +92,43 @@ impl ParticleImagesGpu {
     /// or its new textures are still being prepared. Retained paths still own
     /// their previously committed views until replacement succeeds.
     pub(super) fn retire_scene_views(&mut self, sources: &SceneParticleImages) {
-        if self.scene_handles.as_ptr() == Arc::as_ptr(&sources.handles) { return; }
+        if self.scene_handles.as_ptr() == Arc::as_ptr(&sources.handles) {
+            return;
+        }
         self.scene_handles = Arc::downgrade(&sources.handles);
         self.scene_views_current = false;
-        self.scene_views.retain(|path, _| sources.handles.contains_key(path));
+        self.scene_views
+            .retain(|path, _| sources.handles.contains_key(path));
     }
 
     /// Stable frames compare one publication identity without copying its map.
-    pub fn sync_scene(&mut self, sources: &SceneParticleImages,
-        images: &RenderAssets<GpuImage>, force: bool) -> Result<bool, String> {
+    pub fn sync_scene(
+        &mut self,
+        sources: &SceneParticleImages,
+        images: &RenderAssets<GpuImage>,
+        force: bool,
+    ) -> Result<bool, String> {
         self.retire_scene_views(sources);
-        if !force && self.scene_views_current { return Ok(false); }
+        if !force && self.scene_views_current {
+            return Ok(false);
+        }
         if sources.handles.len() != sources.slots.len() {
             return Err("particle image handles await scene registration".into());
         }
         let mut next = HashMap::with_capacity(sources.handles.len());
         for (path, handle) in sources.handles.iter() {
-            let image = images.get(handle.id()).ok_or_else(|| format!("particle image awaits scene upload: {path}"))?;
+            let image = images
+                .get(handle.id())
+                .ok_or_else(|| format!("particle image awaits scene upload: {path}"))?;
             next.insert(path.clone(), image.texture_view.clone());
         }
         self.changed_paths.clear();
         for (path, view) in &next {
-            if self.scene_views.get(path).is_none_or(|old| old.id() != view.id()) {
+            if self
+                .scene_views
+                .get(path)
+                .is_none_or(|old| old.id() != view.id())
+            {
                 self.changed_paths.insert(path.clone());
             }
         }
@@ -112,25 +151,40 @@ impl ParticleImagesGpu {
             if descriptor.dimension != TextureDimension::D2 {
                 return Err("scene-owned particle image has incompatible dimension".into());
             }
-            let view = self.scene_views.get(&source.path)
-                .ok_or_else(|| format!("particle image is not scene-resident: {}", source.path))?.clone();
-            if let Some(started) = started { self.elapsed += started.elapsed(); }
+            let view = self
+                .scene_views
+                .get(&source.path)
+                .ok_or_else(|| format!("particle image is not scene-resident: {}", source.path))?
+                .clone();
+            if let Some(started) = started {
+                self.elapsed += started.elapsed();
+            }
             return Ok(view);
         }
         let key = (descriptor.dimension, Arc::as_ptr(source) as usize);
         if let Some(image) = self.resident.get(&key) {
-            if let Some(started) = started { self.elapsed += started.elapsed(); }
+            if let Some(started) = started {
+                self.elapsed += started.elapsed();
+            }
             return Ok(image.view.clone());
         }
-        let (texture, released) = source.upload(|bytes| device.create_texture_with_data(queue, descriptor, order, bytes))?;
+        let (texture, released) = source
+            .upload(|bytes| device.create_texture_with_data(queue, descriptor, order, bytes))?;
         self.cpu_released_bytes += released;
         let view = texture.create_view(&Default::default());
         self.uploads += 1;
         self.bytes += source.payload_bytes;
-        self.resident.insert(key, ResidentImage {
-            _source: source.clone(), _texture: texture, view: view.clone(),
-        });
-        if let Some(started) = started { self.elapsed += started.elapsed(); }
+        self.resident.insert(
+            key,
+            ResidentImage {
+                _source: source.clone(),
+                _texture: texture,
+                view: view.clone(),
+            },
+        );
+        if let Some(started) = started {
+            self.elapsed += started.elapsed();
+        }
         Ok(view)
     }
 }

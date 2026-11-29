@@ -2,17 +2,16 @@
 //! 1404daa60 consumes completed queries, then1404dab70 issues the next batch.
 //! The synchronous host query completes into a retained result packet; only
 //! the following source UpdateResults phase dispatches that packet.
-use hashbrown::{HashSet};
 use super::physics_scene::{
-    PhysicsScene,
     windblast::{Target, TargetsQuery},
+    PhysicsScene,
 };
 use crate::{
     archive::Catalog,
     assets::{
         damage::Declaration as DamageDeclaration,
         declaration_texts::read_common_or_catalog,
-        entities::{Value, player},
+        entities::{player, Value},
     },
     gameplay::{
         component_state::types::ComponentTypes,
@@ -25,7 +24,8 @@ use crate::{
     },
 };
 use bevy::prelude::Resource;
-use std::{sync::Arc};
+use hashbrown::HashSet;
+use std::sync::Arc;
 
 /// Canonical FX owner implements this interface. Its acquired definitions,
 /// render handles, sound callbacks and emitted tails remain in that owner.

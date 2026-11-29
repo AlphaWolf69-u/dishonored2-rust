@@ -22,7 +22,7 @@ use bevy::{
         storage::GpuShaderBuffer,
         sync_world::MainEntity,
         texture::GpuImage,
-        view::{ViewTarget,ExtractedView},
+        view::{ExtractedView, ViewTarget},
         Render, RenderApp, RenderSystems,
     },
 };
@@ -125,7 +125,11 @@ fn render_display(
     queue: Res<RenderQueue>,
     images: Res<RenderAssets<GpuImage>>,
     buffers: Res<RenderAssets<GpuShaderBuffer>>,
-    camera_outputs: (ResMut<super::camera_scene::CameraGpu>, Res<super::alpha_depth_scene::AlphaGpu>, Res<super::fog_scene::FogGpu>),
+    camera_outputs: (
+        ResMut<super::camera_scene::CameraGpu>,
+        Res<super::alpha_depth_scene::AlphaGpu>,
+        Res<super::fog_scene::FogGpu>,
+    ),
     water_frame: Res<super::water_scene::WaterSceneFrame>,
     mut gpu: ResMut<DisplayGpu>,
     mut pyramids: ResMut<LuminanceViews>,
@@ -141,7 +145,11 @@ fn render_display(
         &mut Tonemapping,
         &ExtractedView,
     )>,
-    status: (Local<Option<String>>, Local<Option<String>>, Local<Option<Entity>>),
+    status: (
+        Local<Option<String>>,
+        Local<Option<String>>,
+        Local<Option<Entity>>,
+    ),
     capture_request: Res<super::display_capture::DisplayCaptureRequest>,
     mut capture: ResMut<super::display_capture::DisplayCaptureGpu>,
 ) {
@@ -150,7 +158,16 @@ fn render_display(
     let Some(frame) = &frame.0 else {
         return;
     };
-    let (entity, main, target, camera, exposure, exposure_parameters, mut tonemapping_mode,render_view) = view.into_inner();
+    let (
+        entity,
+        main,
+        target,
+        camera,
+        exposure,
+        exposure_parameters,
+        mut tonemapping_mode,
+        render_view,
+    ) = view.into_inner();
     if main.id() != frame.camera {
         return;
     }
@@ -208,7 +225,10 @@ fn render_display(
                 last_cubes: None,
             });
         }
-        let current = gpu.current.as_mut().unwrap();
+        let current = gpu
+            .current
+            .as_mut()
+            .ok_or("display view state was not initialized")?;
         let cube_ids = CubeInputIds {
             source: cube.texture_view.id(),
             weight: frame.weight.to_bits(),
@@ -250,8 +270,10 @@ fn render_display(
                 if !(139.26 * camera.exposure).is_finite() {
                     return Err("lens host radiance multiplier is invalid".into());
                 }
-                let pre_dof = water_frame.0.as_ref().and_then(|water|
-                    camera_gpu.half_colour(frame.camera, water.matrices.frame));
+                let pre_dof = water_frame
+                    .0
+                    .as_ref()
+                    .and_then(|water| camera_gpu.half_colour(frame.camera, water.matrices.frame));
                 let inputs = LensImages::resolve(lens, &images)?.with_pre_dof(pre_dof);
                 let pyramid = pyramids.prepare(
                     &device,
@@ -283,21 +305,32 @@ fn render_display(
                 None
             }
         };
-        let capture_source = capture_request.is_pending()
+        let capture_source = capture_request
+            .is_pending()
             .then(|| target.main_texture().clone());
         let post = target.post_process_write();
         let lens_drawn = if let (Some(inputs), Some(lens)) = (lens_inputs, frame.lens.as_ref()) {
-            match current.lens.as_mut().unwrap().record(
+            let lens_view = current
+                .lens
+                .as_mut()
+                .ok_or("lens view state was not initialized")?;
+            let pyramids = pyramids
+                .get_mut(entity)
+                .ok_or("lens pyramid state was not initialized")?;
+            match lens_view.record(
                 &device,
                 &queue,
                 context.command_encoder(),
                 lens,
                 inputs,
-                pyramids.get_mut(entity).unwrap(),
+                pyramids,
                 &pyramid_programs,
                 full,
                 camera.exposure,
-                exposure_parameters.ok_or("lens adaptation parameters unavailable")?.range.y,
+                exposure_parameters
+                    .ok_or("lens adaptation parameters unavailable")?
+                    .range
+                    .y,
                 &parameters,
                 post.source,
                 current.cubes.view(),
@@ -321,15 +354,22 @@ fn render_display(
         };
         if lens_drawn {
             if let Some(source) = capture_source.as_ref() {
-                let lens = frame.lens.as_ref().unwrap();
+                let Some(lens) = frame.lens.as_ref() else {
+                    return Err("lens draw completed without lens frame data".into());
+                };
                 if capture_request.is_pending() {
                     let mut planes = vec![("hdr", source), ("display", post.destination_texture)];
                     if let Some(water) = &water_frame.0 {
-                        planes.extend(camera_gpu.capture_planes(frame.camera, water.matrices.frame));
-                        if let Some(ocean) = fog_gpu.ocean_capture(frame.camera, water.matrices.frame) {
+                        planes
+                            .extend(camera_gpu.capture_planes(frame.camera, water.matrices.frame));
+                        if let Some(ocean) =
+                            fog_gpu.ocean_capture(frame.camera, water.matrices.frame)
+                        {
                             planes.extend(ocean.capture_planes());
                         }
-                        if let Some(opacity) = alpha_gpu.opacity_texture(frame.camera, water.matrices.frame) {
+                        if let Some(opacity) =
+                            alpha_gpu.opacity_texture(frame.camera, water.matrices.frame)
+                        {
                             planes.push(("dof_opacity", opacity));
                         }
                     }
@@ -345,10 +385,21 @@ fn render_display(
                     }
                     let mut details = format!("camera={:?} camera_exposure={} settings={:?}\nveil_size={} veil_strength={} dirt_strength={} dirt_blend={} use_default_dirt={} white_level={} camera_axis={}\ntone_bytes={:?}\ncamera_effects={:?}\n", frame.camera,camera.exposure,lens.settings,lens.veil_size,lens.veil_strength,lens.dirt_strength,lens.dirt.weight,lens.use_default_dirt,lens.white_level,lens.camera_axis,parameters.uniform_bytes(),frame.camera_effects);
                     if let Some(water) = &water_frame.0 {
-                        details.push_str(&format!("ocean_settings={:?}\nwater_delta={} water_local_time={:?}\n", water.ocean_environment, water.delta_seconds, water.local_time));
-                        details.push_str(&format!("head_water_surface={:?}\n", water.head_water_surface));
-                        details.push_str(&format!("head_wave_points={:?}\nhead_wave_query={:?}\n",water.head_wave_points,
-                            fog_gpu.ocean_capture(frame.camera,water.matrices.frame).and_then(|o|o.head_water_snapshot(water.matrices.frame))));
+                        details.push_str(&format!(
+                            "ocean_settings={:?}\nwater_delta={} water_local_time={:?}\n",
+                            water.ocean_environment, water.delta_seconds, water.local_time
+                        ));
+                        details.push_str(&format!(
+                            "head_water_surface={:?}\n",
+                            water.head_water_surface
+                        ));
+                        details.push_str(&format!(
+                            "head_wave_points={:?}\nhead_wave_query={:?}\n",
+                            water.head_wave_points,
+                            fog_gpu
+                                .ocean_capture(frame.camera, water.matrices.frame)
+                                .and_then(|o| o.head_water_snapshot(water.matrices.frame))
+                        ));
                     }
                     if let Err(error) = capture.record(
                         &capture_request,
@@ -375,19 +426,37 @@ fn render_display(
                 post.destination,
             );
         }
-        if let (Some(water),Some(fx))=(&water_frame.0,&fx_publication.0) {
-            if fx.camera==frame.camera && fx.frame==water.matrices.frame {
-                let depth=fog_gpu.camera_depth(frame.camera,water.matrices.frame)
-                    .ok_or("screen quad depth awaits atmosphere")?.0;
+        if let (Some(water), Some(fx)) = (&water_frame.0, &fx_publication.0) {
+            if fx.camera == frame.camera && fx.frame == water.matrices.frame {
+                let depth = fog_gpu
+                    .camera_depth(frame.camera, water.matrices.frame)
+                    .ok_or("screen quad depth awaits atmosphere")?
+                    .0;
                 if camera_gpu.screen_quads.samples_capture(&fx.screen_quads) {
-                    camera_gpu.screen_quads.capture(&device, context.command_encoder(), post.destination_texture);
+                    camera_gpu.screen_quads.capture(
+                        &device,
+                        context.command_encoder(),
+                        post.destination_texture,
+                    );
                 }
-                camera_gpu.screen_quads.record(&device,&queue,context.command_encoder(),&fx.screen_quads,
-                    crate::assets::fx::screen_quad::ScreenQuadStage::AfterToneMap,post.destination,
-                    target.main_texture_format(),&depth.alpha.full_sample,&exposure.buffer,full,water.shader_time,water.local_time[0],{
-                        let inverse=render_view.clip_from_view.inverse();
-                        [inverse.z_axis.w,inverse.w_axis.w,inverse.w_axis.z]
-                    })?;
+                camera_gpu.screen_quads.record(
+                    &device,
+                    &queue,
+                    context.command_encoder(),
+                    &fx.screen_quads,
+                    crate::assets::fx::screen_quad::ScreenQuadStage::AfterToneMap,
+                    post.destination,
+                    target.main_texture_format(),
+                    &depth.alpha.full_sample,
+                    &exposure.buffer,
+                    full,
+                    water.shader_time,
+                    water.local_time[0],
+                    {
+                        let inverse = render_view.clip_from_view.inverse();
+                        [inverse.z_axis.w, inverse.w_axis.w, inverse.w_axis.z]
+                    },
+                )?;
             }
         }
         // Extracted from the unchanged main-world setting again next frame.
@@ -395,11 +464,19 @@ fn render_display(
         *tonemapping_mode = Tonemapping::None;
         // Pipeline idleness alone can precede the first successful scene.
         // Publish readiness only after the real atmosphere/camera/lens chain.
-        let skip_camera = frame.lens.as_ref().is_none_or(|lens| lens.settings.skip_post_process);
-        if *ready_view != Some(frame.camera) && water_frame.0.as_ref().is_some_and(|water| {
-            (skip_camera || camera_gpu.is_complete(frame.camera, water.matrices.frame))
-                && fog_gpu.camera_depth(frame.camera, water.matrices.frame).is_some()
-        }) && (lens_drawn || skip_camera) {
+        let skip_camera = frame
+            .lens
+            .as_ref()
+            .is_none_or(|lens| lens.settings.skip_post_process);
+        if *ready_view != Some(frame.camera)
+            && water_frame.0.as_ref().is_some_and(|water| {
+                (skip_camera || camera_gpu.is_complete(frame.camera, water.matrices.frame))
+                    && fog_gpu
+                        .camera_depth(frame.camera, water.matrices.frame)
+                        .is_some()
+            })
+            && (lens_drawn || skip_camera)
+        {
             crate::loading::complete("initial gameplay composition");
             *ready_view = Some(frame.camera);
         }
@@ -415,4 +492,3 @@ fn render_display(
         }
     }
 }
-

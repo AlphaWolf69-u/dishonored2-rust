@@ -1,6 +1,6 @@
 //!Loot membership and source743af0/743c30/743cf0/744ef0 ownership.
 use super::{
-    component_state::{ComponentInstance, ComponentOwner, declaration::DeclarationScheduling},
+    component_state::{declaration::DeclarationScheduling, ComponentInstance, ComponentOwner},
     entity_lifetime::EntityId,
     name_pool::NameId,
 };

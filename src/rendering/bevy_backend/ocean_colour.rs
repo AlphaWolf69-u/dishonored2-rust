@@ -547,5 +547,3 @@ impl OceanColourProgram {
         Ok(())
     }
 }
-
-

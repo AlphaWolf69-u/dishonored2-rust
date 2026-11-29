@@ -5,13 +5,13 @@ use super::*;
 use crate::app::model_motion::ModelPoseUpdates;
 use crate::gameplay::{
     body_activation::ActivationOwners,
-    collision_user_data::{CollisionUserData, velocity::CollisionVelocities},
+    collision_user_data::{velocity::CollisionVelocities, CollisionUserData},
     constraint_solver::step::SolverParameters,
     entity_events::EntityEvents,
     entity_lifetime::LiveEntities,
     game_clock::GameClock,
     game_clock_runtime::ClockRuntime,
-    physics_world::{PublicationEvents, contacts::Contacts},
+    physics_world::{contacts::Contacts, PublicationEvents},
 };
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -62,19 +62,42 @@ pub(super) struct PhysicsFrameDriver {
     last_solver: Option<SolverParameters>,
 }
 impl PhysicsFrameDriver {
-    pub(super) fn observed_completed_frame(&self)->Option<i32> {
-        if self.is_idle() {self.completed} else {None}
+    pub(super) fn observed_completed_frame(&self) -> Option<i32> {
+        if self.is_idle() {
+            self.completed
+        } else {
+            None
+        }
     }
-    pub(super) fn observe_world_support(&self, storage: &WorldStorage, body: u32) -> Option<crate::gameplay::physics_world::contacts::WorldSupportObservation> {
-        if !self.is_idle() { return None; }
-        self.contacts.observe_world_support(storage, body, self.completed?)
+    pub(super) fn observe_world_support(
+        &self,
+        storage: &WorldStorage,
+        body: u32,
+    ) -> Option<crate::gameplay::physics_world::contacts::WorldSupportObservation> {
+        if !self.is_idle() {
+            return None;
+        }
+        self.contacts
+            .observe_world_support(storage, body, self.completed?)
     }
-    pub(super) fn observe_body_contact(&self,storage:&WorldStorage,body:u32)->Option<crate::gameplay::physics_world::contacts::BodyContactObservation>{
-        if !self.is_idle(){return None;}
-        self.contacts.observe_body_contact(storage,body,self.completed?)
+    pub(super) fn observe_body_contact(
+        &self,
+        storage: &WorldStorage,
+        body: u32,
+    ) -> Option<crate::gameplay::physics_world::contacts::BodyContactObservation> {
+        if !self.is_idle() {
+            return None;
+        }
+        self.contacts
+            .observe_body_contact(storage, body, self.completed?)
     }
 
-    pub(super) fn write_body_diagnostics(&self, storage: &WorldStorage, body: u32, report: &mut String) {
+    pub(super) fn write_body_diagnostics(
+        &self,
+        storage: &WorldStorage,
+        body: u32,
+        report: &mut String,
+    ) {
         self.contacts.write_body_diagnostics(storage, body, report);
     }
 
@@ -701,7 +724,13 @@ impl PhysicsScene {
                     while let Some(contact) = driver.contacts.started_impulse(frame.cursor) {
                         while frame.side_cursor < 2 {
                             self.deliver_solved_rigid_impact(
-                                live, events, runtime, player, &contact, frame.side_cursor, &mut frame.impact_stage,
+                                live,
+                                events,
+                                runtime,
+                                player,
+                                &contact,
+                                frame.side_cursor,
+                                &mut frame.impact_stage,
                             )?;
                             frame.impact_stage = 0;
                             frame.side_cursor += 1;
@@ -806,7 +835,9 @@ pub(in crate::app) fn update(
     world_wind: Option<bevy::prelude::Res<super::super::fog_scene::WorldWind>>,
     profile: Option<bevy::prelude::Res<crate::frame_profile::CpuFrameProfile>>,
 ) {
-    let _span = profile.as_ref().map(|p| p.measure(crate::frame_profile::PHYSICS_FRAME));
+    let _span = profile
+        .as_ref()
+        .map(|p| p.measure(crate::frame_profile::PHYSICS_FRAME));
     let Some(mut scene) = scene else {
         return;
     };

@@ -1,6 +1,6 @@
 //! Publish placed world water's source geometry without host transform baking.
-use crate::rendering::bevy_backend::asset_preparation::AssetWrite;
 use super::{world_instances::WorldMatrices, world_mesh, MaterialHandle, WorldShadowMeshSources};
+use crate::rendering::bevy_backend::asset_preparation::AssetWrite;
 use crate::rendering::bevy_backend::{
     water_scene::{WaterWorldMesh, WaterWorldMeshes},
     water_world_colour,
@@ -17,7 +17,12 @@ pub(super) fn prepare_world_geometry(
     let objects: hashbrown::HashMap<_, _> = sources
         .objects
         .iter()
-        .filter(|source| matches!(source.material, Some(MaterialHandle::Water(_) | MaterialHandle::BoatVolume(_))))
+        .filter(|source| {
+            matches!(
+                source.material,
+                Some(MaterialHandle::Water(_) | MaterialHandle::BoatVolume(_))
+            )
+        })
         .map(|source| {
             let result = (|| {
                 let geometry = world
@@ -28,12 +33,17 @@ pub(super) fn prepare_world_geometry(
                     .get_mut(&source.mesh)
                     .ok_or("world water shared mesh asset is unavailable")?;
                 source.raw_vertex_count.as_ref().map_err(Clone::clone)?;
-                if matches!(source.material,Some(MaterialHandle::Water(_))) {
+                if matches!(source.material, Some(MaterialHandle::Water(_))) {
                     water_world_colour::retain_normal_w(&mut mesh, geometry.packed_channels())?;
                 }
                 // The water passes read raw game-space positions.
-                if !mesh.contains_attribute(crate::rendering::bevy_backend::shadow_pass::VEGETATION_POSITION) {
-                    mesh.insert_attribute(crate::rendering::bevy_backend::shadow_pass::VEGETATION_POSITION, geometry.positions().to_vec());
+                if !mesh.contains_attribute(
+                    crate::rendering::bevy_backend::shadow_pass::VEGETATION_POSITION,
+                ) {
+                    mesh.insert_attribute(
+                        crate::rendering::bevy_backend::shadow_pass::VEGETATION_POSITION,
+                        geometry.positions().to_vec(),
+                    );
                 }
                 Ok(WaterWorldMesh {
                     mesh: source.mesh.clone(),

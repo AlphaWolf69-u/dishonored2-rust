@@ -4,7 +4,7 @@ use super::avm2::name::Name;
 use super::avm2::object::{Class, Kind, NativeClass, NativeFn, Obj};
 use super::avm2::value::Value;
 use super::avm2::{Result, Vm};
-use super::events::{self, native};
+use super::events;
 use super::geom::{self, Affine, Colour};
 use super::player::{self, CharRef};
 use super::Native;
@@ -165,7 +165,14 @@ impl Display {
     pub fn rebuild_matrix(&mut self) {
         let r = self.rotation.to_radians();
         let (sx, sy) = self.scale;
-        self.matrix = Affine { a: r.cos() * sx, b: r.sin() * sx, c: -r.sin() * sy, d: r.cos() * sy, tx: self.matrix.tx, ty: self.matrix.ty };
+        self.matrix = Affine {
+            a: r.cos() * sx,
+            b: r.sin() * sx,
+            c: -r.sin() * sy,
+            d: r.cos() * sy,
+            tx: self.matrix.tx,
+            ty: self.matrix.ty,
+        };
     }
 }
 
@@ -189,7 +196,9 @@ pub fn parent(o: &Obj) -> Option<Obj> {
 }
 
 pub fn children(o: &Obj) -> Vec<Obj> {
-    display_ref(o).map(|d| d.children.clone()).unwrap_or_default()
+    display_ref(o)
+        .map(|d| d.children.clone())
+        .unwrap_or_default()
 }
 
 /// The top of `o`'s parent chain.
@@ -227,7 +236,10 @@ pub fn concatenated(o: &Obj) -> Affine {
 pub fn alloc(kind: DisplayKind) -> fn(&mut Vm, &Rc<Class>) -> Result<Kind> {
     fn make(vm: &mut Vm, class: &Rc<Class>, kind: DisplayKind) -> Result<Kind> {
         let mut d = Display::new(kind);
-        if matches!(kind, DisplayKind::Sprite | DisplayKind::MovieClip | DisplayKind::Button) {
+        if matches!(
+            kind,
+            DisplayKind::Sprite | DisplayKind::MovieClip | DisplayKind::Button
+        ) {
             // A class bound by SymbolClass instantiates its character
             // (`FUN_14102ad10` binding, `FUN_1410209c0` lookup).
             let qualified = class.name.qualified().replace("::", ".");
@@ -237,11 +249,21 @@ pub fn alloc(kind: DisplayKind) -> fn(&mut Vm, &Rc<Class>) -> Result<Kind> {
                 d.character = Some(c);
                 if let Some(t) = p.timeline(c) {
                     d.scale9 = t.scale9;
-                    d.timeline = Some(TimelineState { timeline: t, source: c, current: 0, playing: true, scripts: Vec::new(), script_pending: false });
+                    d.timeline = Some(TimelineState {
+                        timeline: t,
+                        source: c,
+                        current: 0,
+                        playing: true,
+                        scripts: Vec::new(),
+                        script_pending: false,
+                    });
                 }
             }
         }
-        Ok(Kind::Host(Box::new(Native { display: Some(d), ..Native::default() })))
+        Ok(Kind::Host(Box::new(Native {
+            display: Some(d),
+            ..Native::default()
+        })))
     }
     match kind {
         DisplayKind::Shape => |vm, c| make(vm, c, DisplayKind::Shape),
@@ -266,7 +288,9 @@ fn dispatch_tree(vm: &mut Vm, o: &Obj, kind: &str) -> Result<()> {
 
 /// Detach `child` from its parent with the Flash removal events.
 pub fn detach(vm: &mut Vm, child: &Obj) -> Result<()> {
-    let Some(p) = parent(child) else { return Ok(()) };
+    let Some(p) = parent(child) else {
+        return Ok(());
+    };
     events::dispatch_simple(vm, &Value::Object(child.clone()), "removed", true)?;
     if on_stage(child) {
         dispatch_tree(vm, child, "removedFromStage")?;
@@ -332,14 +356,24 @@ pub fn dispatch_added(vm: &mut Vm, o: &Obj) -> Result<()> {
 /// depth is greater (script children have no depth and stay on top).
 pub fn depth_index(parent_obj: &Obj, depth: i32) -> usize {
     let kids = children(parent_obj);
-    kids.iter().position(|c| display_ref(c).and_then(|d| d.depth).is_some_and(|d| d > depth)).unwrap_or_else(|| {
-        // Above every timeline child but below script children placed later.
-        kids.iter().rposition(|c| display_ref(c).and_then(|d| d.depth).is_some()).map_or(0, |i| i + 1)
-    })
+    kids.iter()
+        .position(|c| {
+            display_ref(c)
+                .and_then(|d| d.depth)
+                .is_some_and(|d| d > depth)
+        })
+        .unwrap_or_else(|| {
+            // Above every timeline child but below script children placed later.
+            kids.iter()
+                .rposition(|c| display_ref(c).and_then(|d| d.depth).is_some())
+                .map_or(0, |i| i + 1)
+        })
 }
 
 pub fn child_at_depth(parent_obj: &Obj, depth: i32) -> Option<Obj> {
-    children(parent_obj).into_iter().find(|c| display_ref(c).and_then(|d| d.depth) == Some(depth))
+    children(parent_obj)
+        .into_iter()
+        .find(|c| display_ref(c).and_then(|d| d.depth) == Some(depth))
 }
 
 fn child_arg(vm: &mut Vm, a: &[Value], i: usize) -> Result<Obj> {
@@ -363,7 +397,11 @@ fn container_methods() -> Vec<(&'static str, NativeFn)> {
             let p = this_obj(vm, this)?;
             let c = child_arg(vm, a, 0)?;
             let len = children(&p).len();
-            let len = if parent(&c).as_ref() == Some(&p) { len - 1 } else { len };
+            let len = if parent(&c).as_ref() == Some(&p) {
+                len - 1
+            } else {
+                len
+            };
             attach(vm, &p, &c, len)?;
             Ok(Value::Object(c))
         }),
@@ -379,7 +417,10 @@ fn container_methods() -> Vec<(&'static str, NativeFn)> {
             let p = this_obj(vm, this)?;
             let c = child_arg(vm, a, 0)?;
             if parent(&c).as_ref() != Some(&p) {
-                return Err(vm.argument_error(2025, "The supplied DisplayObject must be a child of the caller."));
+                return Err(vm.argument_error(
+                    2025,
+                    "The supplied DisplayObject must be a child of the caller.",
+                ));
             }
             detach(vm, &c)?;
             Ok(Value::Object(c))
@@ -397,7 +438,10 @@ fn container_methods() -> Vec<(&'static str, NativeFn)> {
         ("getChildAt", |vm, this, a| {
             let p = this_obj(vm, this)?;
             let i = vm.to_int(&arg(a, 0))?;
-            match (i >= 0).then(|| children(&p).get(i as usize).cloned()).flatten() {
+            match (i >= 0)
+                .then(|| children(&p).get(i as usize).cloned())
+                .flatten()
+            {
                 Some(c) => Ok(Value::Object(c)),
                 None => Err(vm.range_error(2006, "The supplied index is out of bounds.")),
             }
@@ -405,14 +449,21 @@ fn container_methods() -> Vec<(&'static str, NativeFn)> {
         ("getChildByName", |vm, this, a| {
             let p = this_obj(vm, this)?;
             let name = vm.to_string(&arg(a, 0))?;
-            Ok(children(&p).into_iter().find(|c| display_ref(c).is_some_and(|d| d.name == name)).map(Value::Object).unwrap_or(Value::Null))
+            Ok(children(&p)
+                .into_iter()
+                .find(|c| display_ref(c).is_some_and(|d| d.name == name))
+                .map(Value::Object)
+                .unwrap_or(Value::Null))
         }),
         ("getChildIndex", |vm, this, a| {
             let p = this_obj(vm, this)?;
             let c = child_arg(vm, a, 0)?;
             match children(&p).iter().position(|x| *x == c) {
                 Some(i) => Ok((i as i32).into()),
-                None => Err(vm.argument_error(2025, "The supplied DisplayObject must be a child of the caller.")),
+                None => Err(vm.argument_error(
+                    2025,
+                    "The supplied DisplayObject must be a child of the caller.",
+                )),
             }
         }),
         ("setChildIndex", |vm, this, a| {
@@ -421,7 +472,10 @@ fn container_methods() -> Vec<(&'static str, NativeFn)> {
             let len = children(&p).len();
             let i = index_arg(vm, a, 1, len.saturating_sub(1))?;
             if parent(&c).as_ref() != Some(&p) {
-                return Err(vm.argument_error(2025, "The supplied DisplayObject must be a child of the caller."));
+                return Err(vm.argument_error(
+                    2025,
+                    "The supplied DisplayObject must be a child of the caller.",
+                ));
             }
             attach(vm, &p, &c, i)?;
             Ok(Value::Undefined)
@@ -430,9 +484,15 @@ fn container_methods() -> Vec<(&'static str, NativeFn)> {
             let p = this_obj(vm, this)?;
             let (x, y) = (child_arg(vm, a, 0)?, child_arg(vm, a, 1)?);
             let mut d = display(&p).unwrap();
-            let (Some(i), Some(j)) = (d.children.iter().position(|c| *c == x), d.children.iter().position(|c| *c == y)) else {
+            let (Some(i), Some(j)) = (
+                d.children.iter().position(|c| *c == x),
+                d.children.iter().position(|c| *c == y),
+            ) else {
                 drop(d);
-                return Err(vm.argument_error(2025, "The supplied DisplayObject must be a child of the caller."));
+                return Err(vm.argument_error(
+                    2025,
+                    "The supplied DisplayObject must be a child of the caller.",
+                ));
             };
             d.children.swap(i, j);
             Ok(Value::Undefined)
@@ -463,7 +523,9 @@ fn container_methods() -> Vec<(&'static str, NativeFn)> {
             let y = super::avm2::builtins::number_property(vm, &pt, "y")?;
             // Children flagged HITTEST_NO_GET_OBJECTS_UNDER_POINT (2) are skipped.
             let hits = super::hit::objects_under_point_masked(vm, &p, x, y, 2);
-            Ok(Value::Object(vm.array(hits.into_iter().map(Value::Object).collect())))
+            Ok(Value::Object(
+                vm.array(hits.into_iter().map(Value::Object).collect()),
+            ))
         }),
     ]
 }
@@ -484,46 +546,110 @@ macro_rules! num_arg {
 
 fn display_getters() -> Vec<(&'static str, NativeFn)> {
     vec![
-        ("x", |vm, this, _| Ok(display_ref(&this_obj(vm, this)?).unwrap().matrix.tx.into())),
-        ("y", |vm, this, _| Ok(display_ref(&this_obj(vm, this)?).unwrap().matrix.ty.into())),
+        ("x", |vm, this, _| {
+            Ok(display_ref(&this_obj(vm, this)?).unwrap().matrix.tx.into())
+        }),
+        ("y", |vm, this, _| {
+            Ok(display_ref(&this_obj(vm, this)?).unwrap().matrix.ty.into())
+        }),
         // 3D getters: 0 (scaleZ 1) for a 2D object (notes-3d.md section 1).
-        ("z", |vm, this, _| Ok(super::three_d::matrix(&this_obj(vm, this)?).map_or(0.0, |m| m[11] as f64).into())),
+        ("z", |vm, this, _| {
+            Ok(super::three_d::matrix(&this_obj(vm, this)?)
+                .map_or(0.0, |m| m[11] as f64)
+                .into())
+        }),
         // `FUN_141010690` / `FUN_141010720`: a 3D object's scale is the length
         // of its Matrix3D row 0 / row 1.
         ("scaleX", |vm, this, _| {
             let o = this_obj(vm, this)?;
-            Ok(super::three_d::matrix(&o).map_or_else(|| display_ref(&o).unwrap().scale.0, |m| super::three_d::row_length(&m, 0) as f64).into())
+            Ok(super::three_d::matrix(&o)
+                .map_or_else(
+                    || display_ref(&o).unwrap().scale.0,
+                    |m| super::three_d::row_length(&m, 0) as f64,
+                )
+                .into())
         }),
         ("scaleY", |vm, this, _| {
             let o = this_obj(vm, this)?;
-            Ok(super::three_d::matrix(&o).map_or_else(|| display_ref(&o).unwrap().scale.1, |m| super::three_d::row_length(&m, 1) as f64).into())
+            Ok(super::three_d::matrix(&o)
+                .map_or_else(
+                    || display_ref(&o).unwrap().scale.1,
+                    |m| super::three_d::row_length(&m, 1) as f64,
+                )
+                .into())
         }),
-        ("scaleZ", |vm, this, _| Ok(super::three_d::matrix(&this_obj(vm, this)?).map_or(1.0, |m| super::three_d::row_length(&m, 2) as f64).into())),
-        ("rotation", |vm, this, _| Ok(display_ref(&this_obj(vm, this)?).unwrap().rotation.into())),
-        ("rotationX", |vm, this, _| Ok((super::three_d::angles(&this_obj(vm, this)?)[0] as f64).into())),
-        ("rotationY", |vm, this, _| Ok((super::three_d::angles(&this_obj(vm, this)?)[1] as f64).into())),
-        ("rotationZ", |vm, this, _| Ok((super::three_d::angles(&this_obj(vm, this)?)[2] as f64).into())),
-        ("alpha", |vm, this, _| Ok(display_ref(&this_obj(vm, this)?).unwrap().colour.mul[3].into())),
-        ("visible", |vm, this, _| Ok(display_ref(&this_obj(vm, this)?).unwrap().visible.into())),
-        ("name", |vm, this, _| Ok(Value::String(display_ref(&this_obj(vm, this)?).unwrap().name.clone()))),
-        ("parent", |vm, this, _| Ok(parent(&this_obj(vm, this)?).map(Value::Object).unwrap_or(Value::Null))),
+        ("scaleZ", |vm, this, _| {
+            Ok(super::three_d::matrix(&this_obj(vm, this)?)
+                .map_or(1.0, |m| super::three_d::row_length(&m, 2) as f64)
+                .into())
+        }),
+        ("rotation", |vm, this, _| {
+            Ok(display_ref(&this_obj(vm, this)?).unwrap().rotation.into())
+        }),
+        ("rotationX", |vm, this, _| {
+            Ok((super::three_d::angles(&this_obj(vm, this)?)[0] as f64).into())
+        }),
+        ("rotationY", |vm, this, _| {
+            Ok((super::three_d::angles(&this_obj(vm, this)?)[1] as f64).into())
+        }),
+        ("rotationZ", |vm, this, _| {
+            Ok((super::three_d::angles(&this_obj(vm, this)?)[2] as f64).into())
+        }),
+        ("alpha", |vm, this, _| {
+            Ok(display_ref(&this_obj(vm, this)?).unwrap().colour.mul[3].into())
+        }),
+        ("visible", |vm, this, _| {
+            Ok(display_ref(&this_obj(vm, this)?).unwrap().visible.into())
+        }),
+        ("name", |vm, this, _| {
+            Ok(Value::String(
+                display_ref(&this_obj(vm, this)?).unwrap().name.clone(),
+            ))
+        }),
+        ("parent", |vm, this, _| {
+            Ok(parent(&this_obj(vm, this)?)
+                .map(Value::Object)
+                .unwrap_or(Value::Null))
+        }),
         ("root", |vm, this, _| {
             // The movie root of an on-stage object; the topmost ancestor otherwise.
             let o = this_obj(vm, this)?;
             let r = root_of(&o);
-            Ok(Value::Object(if is_stage(&r) { player::state(vm).borrow().root.clone().unwrap_or(r) } else { r }))
+            Ok(Value::Object(if is_stage(&r) {
+                player::state(vm).borrow().root.clone().unwrap_or(r)
+            } else {
+                r
+            }))
         }),
         ("stage", |vm, this, _| {
             let r = root_of(&this_obj(vm, this)?);
-            Ok(if is_stage(&r) { Value::Object(r) } else { Value::Null })
+            Ok(if is_stage(&r) {
+                Value::Object(r)
+            } else {
+                Value::Null
+            })
         }),
-        ("mask", |vm, this, _| Ok(display_ref(&this_obj(vm, this)?).unwrap().mask.clone().map(Value::Object).unwrap_or(Value::Null))),
+        ("mask", |vm, this, _| {
+            Ok(display_ref(&this_obj(vm, this)?)
+                .unwrap()
+                .mask
+                .clone()
+                .map(Value::Object)
+                .unwrap_or(Value::Null))
+        }),
         ("filters", |vm, this, _| {
             let f = display_ref(&this_obj(vm, this)?).unwrap().filters.clone();
             Ok(Value::Object(vm.array(f)))
         }),
-        ("blendMode", |vm, this, _| Ok(blend_name(display_ref(&this_obj(vm, this)?).unwrap().blend).into())),
-        ("cacheAsBitmap", |vm, this, _| Ok(display_ref(&this_obj(vm, this)?).unwrap().cache_as_bitmap.into())),
+        ("blendMode", |vm, this, _| {
+            Ok(blend_name(display_ref(&this_obj(vm, this)?).unwrap().blend).into())
+        }),
+        ("cacheAsBitmap", |vm, this, _| {
+            Ok(display_ref(&this_obj(vm, this)?)
+                .unwrap()
+                .cache_as_bitmap
+                .into())
+        }),
         ("width", |vm, this, _| {
             let o = this_obj(vm, this)?;
             let b = super::bounds::bounds(vm, &o, Some(&parent_space(&o)));
@@ -544,11 +670,19 @@ fn display_getters() -> Vec<(&'static str, NativeFn)> {
             let (mx, my) = player::state(vm).borrow().mouse.position;
             Ok(concatenated(&o).invert().apply(mx, my).1.into())
         }),
-        ("transform", |vm, this, _| super::transform::new_transform(vm, this)),
+        ("transform", |vm, this, _| {
+            super::transform::new_transform(vm, this)
+        }),
         ("scale9Grid", |vm, this, _| {
             let s = display_ref(&this_obj(vm, this)?).unwrap().scale9;
             match s {
-                Some(r) => geom::new_rectangle(vm, r[0] as f64, r[1] as f64, (r[2] - r[0]) as f64, (r[3] - r[1]) as f64),
+                Some(r) => geom::new_rectangle(
+                    vm,
+                    r[0] as f64,
+                    r[1] as f64,
+                    (r[2] - r[0]) as f64,
+                    (r[3] - r[1]) as f64,
+                ),
                 None => Ok(Value::Null),
             }
         }),
@@ -635,7 +769,9 @@ fn display_setters() -> Vec<(&'static str, NativeFn)> {
             }
             // `FUN_14101f6b0`: row 0 of an existing Matrix3D to length v.
             if super::three_d::matrix_object(&o).is_some() {
-                super::three_d::update(vm, &o, |m, _| super::three_d::set_row_length(m, 0, v as f32))?;
+                super::three_d::update(vm, &o, |m, _| {
+                    super::three_d::set_row_length(m, 0, v as f32)
+                })?;
             }
             Ok(Value::Undefined)
         }),
@@ -649,7 +785,9 @@ fn display_setters() -> Vec<(&'static str, NativeFn)> {
             }
             // `FUN_14101f6b0`: row 1 of an existing Matrix3D to length v.
             if super::three_d::matrix_object(&o).is_some() {
-                super::three_d::update(vm, &o, |m, _| super::three_d::set_row_length(m, 1, v as f32))?;
+                super::three_d::update(vm, &o, |m, _| {
+                    super::three_d::set_row_length(m, 1, v as f32)
+                })?;
             }
             Ok(Value::Undefined)
         }),
@@ -732,7 +870,10 @@ fn display_setters() -> Vec<(&'static str, NativeFn)> {
             let mut records = Vec::with_capacity(list.len());
             for f in list {
                 records.push(filter_record(vm, &f)?);
-                copies.push(vm.call_property(&f, &Name::public("clone"), &[]).unwrap_or(f));
+                copies.push(
+                    vm.call_property(&f, &Name::public("clone"), &[])
+                        .unwrap_or(f),
+                );
             }
             let mut d = display(&o).unwrap();
             d.filters = copies;
@@ -863,10 +1004,28 @@ fn bounds_method(vm: &mut Vm, this: &Value, a: &[Value]) -> Result<Value> {
 
 fn interactive_accessors() -> (Vec<(&'static str, NativeFn)>, Vec<(&'static str, NativeFn)>) {
     let getters: Vec<(&'static str, NativeFn)> = vec![
-        ("mouseEnabled", |vm, this, _| Ok(display_ref(&this_obj(vm, this)?).unwrap().mouse_enabled.into())),
-        ("doubleClickEnabled", |vm, this, _| Ok(display_ref(&this_obj(vm, this)?).unwrap().double_click.into())),
-        ("tabEnabled", |vm, this, _| Ok(display_ref(&this_obj(vm, this)?).unwrap().tab_enabled.unwrap_or(false).into())),
-        ("tabIndex", |vm, this, _| Ok(display_ref(&this_obj(vm, this)?).unwrap().tab_index.into())),
+        ("mouseEnabled", |vm, this, _| {
+            Ok(display_ref(&this_obj(vm, this)?)
+                .unwrap()
+                .mouse_enabled
+                .into())
+        }),
+        ("doubleClickEnabled", |vm, this, _| {
+            Ok(display_ref(&this_obj(vm, this)?)
+                .unwrap()
+                .double_click
+                .into())
+        }),
+        ("tabEnabled", |vm, this, _| {
+            Ok(display_ref(&this_obj(vm, this)?)
+                .unwrap()
+                .tab_enabled
+                .unwrap_or(false)
+                .into())
+        }),
+        ("tabIndex", |vm, this, _| {
+            Ok(display_ref(&this_obj(vm, this)?).unwrap().tab_index.into())
+        }),
     ];
     let setters: Vec<(&'static str, NativeFn)> = vec![
         ("mouseEnabled", |vm, this, a| {
@@ -892,8 +1051,15 @@ fn interactive_accessors() -> (Vec<(&'static str, NativeFn)>, Vec<(&'static str,
 
 fn container_accessors() -> (Vec<(&'static str, NativeFn)>, Vec<(&'static str, NativeFn)>) {
     let getters: Vec<(&'static str, NativeFn)> = vec![
-        ("numChildren", |vm, this, _| Ok((children(&this_obj(vm, this)?).len() as u32).into())),
-        ("mouseChildren", |vm, this, _| Ok(display_ref(&this_obj(vm, this)?).unwrap().mouse_children.into())),
+        ("numChildren", |vm, this, _| {
+            Ok((children(&this_obj(vm, this)?).len() as u32).into())
+        }),
+        ("mouseChildren", |vm, this, _| {
+            Ok(display_ref(&this_obj(vm, this)?)
+                .unwrap()
+                .mouse_children
+                .into())
+        }),
         ("tabChildren", |_, _, _| Ok(true.into())),
     ];
     let setters: Vec<(&'static str, NativeFn)> = vec![
@@ -909,8 +1075,19 @@ fn container_accessors() -> (Vec<(&'static str, NativeFn)>, Vec<(&'static str, N
 fn sprite_accessors() -> (Vec<(&'static str, NativeFn)>, Vec<(&'static str, NativeFn)>) {
     let getters: Vec<(&'static str, NativeFn)> = vec![
         ("graphics", graphics_getter),
-        ("buttonMode", |vm, this, _| Ok(display_ref(&this_obj(vm, this)?).unwrap().button_mode.into())),
-        ("hitArea", |vm, this, _| Ok(display_ref(&this_obj(vm, this)?).unwrap().hit_area.clone().map_or(Value::Null, Value::Object))),
+        ("buttonMode", |vm, this, _| {
+            Ok(display_ref(&this_obj(vm, this)?)
+                .unwrap()
+                .button_mode
+                .into())
+        }),
+        ("hitArea", |vm, this, _| {
+            Ok(display_ref(&this_obj(vm, this)?)
+                .unwrap()
+                .hit_area
+                .clone()
+                .map_or(Value::Null, Value::Object))
+        }),
         ("dropTarget", |_, _, _| Ok(Value::Null)),
     ];
     let setters: Vec<(&'static str, NativeFn)> = vec![
@@ -946,19 +1123,31 @@ pub fn install(vm: &mut Vm) {
     let dispatcher = native_class(vm, "flash.events", "EventDispatcher");
 
     let mut s = Spec::new("flash.display", "DisplayObject", Some(dispatcher));
-    s.native = NativeClass { allocate: Some(alloc(DisplayKind::Shape)), call: None, init: Some(|_, _, _| Ok(Value::Undefined)) };
+    s.native = NativeClass {
+        allocate: Some(alloc(DisplayKind::Shape)),
+        call: None,
+        init: Some(|_, _, _| Ok(Value::Undefined)),
+    };
     s.getters = display_getters();
     s.setters = display_setters();
     s.methods = display_methods();
     let display_object = define(vm, s);
 
-    let mut s = Spec::new("flash.display", "InteractiveObject", Some(display_object.clone()));
+    let mut s = Spec::new(
+        "flash.display",
+        "InteractiveObject",
+        Some(display_object.clone()),
+    );
     let (g, st) = interactive_accessors();
     s.getters = g;
     s.setters = st;
     let interactive = define(vm, s);
 
-    let mut s = Spec::new("flash.display", "DisplayObjectContainer", Some(interactive.clone()));
+    let mut s = Spec::new(
+        "flash.display",
+        "DisplayObjectContainer",
+        Some(interactive.clone()),
+    );
     let (g, st) = container_accessors();
     s.getters = g;
     s.setters = st;
@@ -966,7 +1155,11 @@ pub fn install(vm: &mut Vm) {
     let container = define(vm, s);
 
     let mut s = Spec::new("flash.display", "Sprite", Some(container.clone()));
-    s.native = NativeClass { allocate: Some(alloc(DisplayKind::Sprite)), call: None, init: Some(super::timeline::construct_frame) };
+    s.native = NativeClass {
+        allocate: Some(alloc(DisplayKind::Sprite)),
+        call: None,
+        init: Some(super::timeline::construct_frame),
+    };
     let (g, st) = sprite_accessors();
     s.getters = g;
     s.setters = st;
@@ -979,12 +1172,20 @@ pub fn install(vm: &mut Vm) {
     super::timeline::install(vm, &sprite);
 
     let mut s = Spec::new("flash.display", "Shape", Some(display_object.clone()));
-    s.native = NativeClass { allocate: Some(alloc(DisplayKind::Shape)), call: None, init: None };
+    s.native = NativeClass {
+        allocate: Some(alloc(DisplayKind::Shape)),
+        call: None,
+        init: None,
+    };
     s.getters = vec![("graphics", graphics_getter)];
     define(vm, s);
 
     let mut s = Spec::new("flash.display", "SimpleButton", Some(interactive));
-    s.native = NativeClass { allocate: Some(alloc(DisplayKind::Button)), call: None, init: None };
+    s.native = NativeClass {
+        allocate: Some(alloc(DisplayKind::Button)),
+        call: None,
+        init: None,
+    };
     s.getters = vec![
         ("upState", |_, _, _| Ok(Value::Null)),
         ("overState", |_, _, _| Ok(Value::Null)),
@@ -995,12 +1196,29 @@ pub fn install(vm: &mut Vm) {
     define(vm, s);
 
     let mut s = Spec::new("flash.display", "Stage", Some(container));
-    s.native = NativeClass { allocate: Some(alloc(DisplayKind::Stage)), call: None, init: None };
+    s.native = NativeClass {
+        allocate: Some(alloc(DisplayKind::Stage)),
+        call: None,
+        init: None,
+    };
     s.getters = vec![
-        ("stageWidth", |vm, _, _| Ok(player::state(vm).borrow().stage_size.0.into())),
-        ("stageHeight", |vm, _, _| Ok(player::state(vm).borrow().stage_size.1.into())),
-        ("frameRate", |vm, _, _| Ok(player::state(vm).borrow().frame_rate.into())),
-        ("focus", |vm, _, _| Ok(player::state(vm).borrow().focus.clone().map(Value::Object).unwrap_or(Value::Null))),
+        ("stageWidth", |vm, _, _| {
+            Ok(player::state(vm).borrow().stage_size.0.into())
+        }),
+        ("stageHeight", |vm, _, _| {
+            Ok(player::state(vm).borrow().stage_size.1.into())
+        }),
+        ("frameRate", |vm, _, _| {
+            Ok(player::state(vm).borrow().frame_rate.into())
+        }),
+        ("focus", |vm, _, _| {
+            Ok(player::state(vm)
+                .borrow()
+                .focus
+                .clone()
+                .map(Value::Object)
+                .unwrap_or(Value::Null))
+        }),
         ("quality", |_, _, _| Ok("HIGH".into())),
         ("scaleMode", |_, _, _| Ok("noScale".into())),
         ("align", |_, _, _| Ok("".into())),
@@ -1020,8 +1238,6 @@ pub fn install(vm: &mut Vm) {
     ];
     s.methods = vec![("invalidate", |_, _, _| Ok(Value::Undefined))];
     define(vm, s);
-
-    let _ = native;
 }
 
 /// Indented display-tree listing for diagnostics.
@@ -1080,17 +1296,33 @@ fn filter_record(vm: &mut Vm, f: &Value) -> Result<super::filter_passes::FilterR
     Ok(match name.as_str() {
         "BlurFilter" => {
             let quality = vm.get_property(f, &Name::public("quality"))?;
-            FilterRecord::Blur { blur: [num(vm, "blurX")? as f32, num(vm, "blurY")? as f32], passes: vm.to_int(&quality)? as u8 }
+            FilterRecord::Blur {
+                blur: [num(vm, "blurX")? as f32, num(vm, "blurY")? as f32],
+                passes: vm.to_int(&quality)? as u8,
+            }
         }
         "DropShadowFilter" => {
             let colour = super::avm2::value::to_uint32(num(vm, "color")?);
             // `FUN_141012600`: below 0 is 0, above 1 is 255, else a × 255.5.
             let alpha = num(vm, "alpha")? as f32;
-            let alpha = if alpha < 0.0 { 0 } else if alpha > 1.0 { 255 } else { (alpha * 255.5) as i32 as u8 };
-            let flag = |vm: &mut Vm, field: &str| -> Result<bool> { Ok(vm.get_property(f, &Name::public(field))?.to_boolean()) };
+            let alpha = if alpha < 0.0 {
+                0
+            } else if alpha > 1.0 {
+                255
+            } else {
+                (alpha * 255.5) as i32 as u8
+            };
+            let flag = |vm: &mut Vm, field: &str| -> Result<bool> {
+                Ok(vm.get_property(f, &Name::public(field))?.to_boolean())
+            };
             let quality = vm.get_property(f, &Name::public("quality"))?;
             FilterRecord::DropShadow {
-                colour: [(colour >> 16) as u8, (colour >> 8) as u8, colour as u8, alpha],
+                colour: [
+                    (colour >> 16) as u8,
+                    (colour >> 8) as u8,
+                    colour as u8,
+                    alpha,
+                ],
                 blur: [num(vm, "blurX")? as f32, num(vm, "blurY")? as f32],
                 // `FUN_141012690`: degrees × π × (1/180), in single precision.
                 angle: num(vm, "angle")? as f32 * std::f32::consts::PI * (1.0f32 / 180.0),

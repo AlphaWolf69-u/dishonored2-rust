@@ -11,7 +11,9 @@ fn valid_base(path: &Path) -> bool {
 /// The `base` folder of a chosen game folder: the folder itself or its
 /// `base` subfolder (any store's installation with the standard files).
 pub fn base_of(path: &Path) -> Option<PathBuf> {
-    [path.to_path_buf(), path.join("base")].into_iter().find(|p| valid_base(p))
+    [path.to_path_buf(), path.join("base")]
+        .into_iter()
+        .find(|p| valid_base(p))
 }
 
 /// The installed game: `DH2_GAME_BASE` (authoritative, including when it is
@@ -37,7 +39,10 @@ fn find_game_base() -> io::Result<PathBuf> {
             ))
         };
     }
-    if let Some(base) = crate::platform::home::saved_game_path().as_deref().and_then(base_of) {
+    if let Some(base) = crate::platform::home::saved_game_path()
+        .as_deref()
+        .and_then(base_of)
+    {
         return Ok(base);
     }
     steam_base()
@@ -102,10 +107,19 @@ pub fn steam_language(base: &Path) -> io::Result<String> {
         .ancestors()
         .nth(3)
         .map(|library| library.join("appmanifest_403640.acf"))
-        .ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, "game base is not inside a Steam library"))?;
+        .ok_or_else(|| {
+            io::Error::new(
+                io::ErrorKind::NotFound,
+                "game base is not inside a Steam library",
+            )
+        })?;
     let text = fs::read_to_string(&manifest)?;
-    vdf_value(&text, "language")
-        .ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, format!("{} has no language", manifest.display())))
+    vdf_value(&text, "language").ok_or_else(|| {
+        io::Error::new(
+            io::ErrorKind::NotFound,
+            format!("{} has no language", manifest.display()),
+        )
+    })
 }
 
 fn quoted_fields(line: &str) -> Vec<String> {
@@ -149,5 +163,3 @@ fn library_paths(text: &str) -> Vec<PathBuf> {
         })
         .collect()
 }
-
-

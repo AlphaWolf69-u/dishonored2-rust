@@ -74,7 +74,11 @@ pub struct ClippingPlane {
 }
 impl Default for ClippingPlane {
     fn default() -> Self {
-        Self { normal: [0., 0., 1.], distance: 0., worldspace: true }
+        Self {
+            normal: [0., 0., 1.],
+            distance: 0.,
+            worldspace: true,
+        }
     }
 }
 
@@ -145,7 +149,9 @@ impl ParticleClipping {
                         let index = name
                             .strip_prefix("item[")
                             .and_then(|v| v.strip_suffix(']'))
-                            .ok_or_else(|| format!("unknown particle clipping plane array field {name}"))?
+                            .ok_or_else(|| {
+                                format!("unknown particle clipping plane array field {name}")
+                            })?
                             .parse::<usize>()
                             .map_err(|e| format!("particle clipping plane index: {e}"))?;
                         let plane = self.planes.get_mut(index).ok_or_else(|| {
@@ -156,7 +162,11 @@ impl ParticleClipping {
                                 "m_normal" => particles::vector(&mut plane.normal, scope(value)?)?,
                                 "m_distance" => plane.distance = number(value)?,
                                 "m_worldspace" => plane.worldspace = boolean(value)?,
-                                _ => return Err(format!("unknown particle clipping plane field {name}")),
+                                _ => {
+                                    return Err(format!(
+                                        "unknown particle clipping plane field {name}"
+                                    ))
+                                }
                             }
                         }
                     }
@@ -253,9 +263,17 @@ impl ParticleVelocityInheritance {
         for (name, value) in fields {
             match name.as_str() {
                 "m_enabled" => self.enabled = boolean(value)?,
-                "m_linearVelocityOverCycle" => particles::scalar_parameter(&mut self.linear, scope(value)?)?,
-                "m_angularVelocityOverCycle" => particles::scalar_parameter(&mut self.angular, scope(value)?)?,
-                _ => return Err(format!("unknown particle velocity inheritance field {name}")),
+                "m_linearVelocityOverCycle" => {
+                    particles::scalar_parameter(&mut self.linear, scope(value)?)?
+                }
+                "m_angularVelocityOverCycle" => {
+                    particles::scalar_parameter(&mut self.angular, scope(value)?)?
+                }
+                _ => {
+                    return Err(format!(
+                        "unknown particle velocity inheritance field {name}"
+                    ))
+                }
             }
         }
         Ok(())
@@ -286,7 +304,13 @@ pub struct ParticleOcclusionQuery {
 impl Default for ParticleOcclusionQuery {
     fn default() -> Self {
         let one = || crate::gameplay::effects::curve::EffectFloatCurvePair::constant(1.).maximum;
-        Self { enabled: false, radius: 1., offset: 0., size: one(), alpha: one() }
+        Self {
+            enabled: false,
+            radius: 1.,
+            offset: 0.,
+            size: one(),
+            alpha: one(),
+        }
     }
 }
 
@@ -350,7 +374,9 @@ pub struct FxEventAsset {
 impl FxEventAsset {
     /// 1401da0d0: a name, an FX, and distinct custom axes.
     pub fn valid(&self) -> bool {
-        !self.event.is_empty() && self.fx.is_some() && !(self.custom_axis && self.velocity_axis == self.view_axis)
+        !self.event.is_empty()
+            && self.fx.is_some()
+            && !(self.custom_axis && self.velocity_axis == self.view_axis)
     }
 }
 
@@ -428,7 +454,8 @@ fn fx_event(fields: &Fields) -> Result<FxEventAsset, String> {
             "m_offset" => super::particles::vector(&mut event.offset, scope(value)?)?,
             // arkFXEventDesc::target_t (1419fbc10).
             "m_target" => {
-                event.target_is_system_target = match atom(value)?.rsplit("::").next().unwrap_or("") {
+                event.target_is_system_target = match atom(value)?.rsplit("::").next().unwrap_or("")
+                {
                     "PARTICLESYSTEM_ORIGIN" => false,
                     "PARTICLESYSTEM_TARGET" => true,
                     other => return Err(format!("unknown FX event target {other}")),
@@ -444,7 +471,9 @@ impl ParticleDeclaration {
     /// 1ffb10 stops at the first distance >= the selected camera's emitter
     /// distance. Preserve authored order and equality at the boundary.
     pub fn detail_level(&self, distance: f32) -> usize {
-        self.lod_distances.iter().position(|&threshold| distance <= threshold)
+        self.lod_distances
+            .iter()
+            .position(|&threshold| distance <= threshold)
             .unwrap_or(self.lod_distances.len())
     }
 }
@@ -469,7 +498,11 @@ pub fn declaration(fields: &Fields) -> Result<ParticleDeclaration, String> {
                                 match name.as_str() {
                                     "m_size" => curve(&mut query.size, scope(value)?)?,
                                     "m_alpha" => curve(&mut query.alpha, scope(value)?)?,
-                                    _ => return Err(format!("unknown particle query visibility field {name}")),
+                                    _ => {
+                                        return Err(format!(
+                                            "unknown particle query visibility field {name}"
+                                        ))
+                                    }
                                 }
                             }
                         }
@@ -488,16 +521,21 @@ pub fn declaration(fields: &Fields) -> Result<ParticleDeclaration, String> {
                 }
             }
             "m_distance" => result.distance.edit(scope(value)?)?,
-            "m_lod" => edit_list(&mut result.lod_distances, scope(value)?, 0., |slot, value| {
-                // lod_t contains just m_distance (15590a0); 1c1a30 initializes0.
-                for (name, value) in scope(value)? {
-                    match name.as_str() {
-                        "m_distance" => *slot = number(value)?,
-                        _ => return Err(format!("unknown particle detail field {name}")),
+            "m_lod" => edit_list(
+                &mut result.lod_distances,
+                scope(value)?,
+                0.,
+                |slot, value| {
+                    // lod_t contains just m_distance (15590a0); 1c1a30 initializes0.
+                    for (name, value) in scope(value)? {
+                        match name.as_str() {
+                            "m_distance" => *slot = number(value)?,
+                            _ => return Err(format!("unknown particle detail field {name}")),
+                        }
                     }
-                }
-                Ok(())
-            })?,
+                    Ok(())
+                },
+            )?,
             "m_wind" => result.wind.edit(scope(value)?)?,
             "m_velocityInheritance" => result.velocity_inheritance.edit(scope(value)?)?,
             "m_stages" => {
@@ -533,10 +571,24 @@ pub fn declaration(fields: &Fields) -> Result<ParticleDeclaration, String> {
                     }
                 }
             }
-            "m_beams" => descriptor_list(&mut result.beams, scope(value)?, super::particle_beam::beam)?,
-            "m_trails" => descriptor_list(&mut result.trails, scope(value)?, super::particle_trail::declaration_trail)?,
-            "m_ribbons" => descriptor_list(&mut result.ribbons, scope(value)?, super::particle_ribbon::ribbon)?,
-            "m_havokStages" => descriptor_list(&mut result.havok_stages, scope(value)?, super::particle_havok_stage::havok_stage)?,
+            "m_beams" => {
+                descriptor_list(&mut result.beams, scope(value)?, super::particle_beam::beam)?
+            }
+            "m_trails" => descriptor_list(
+                &mut result.trails,
+                scope(value)?,
+                super::particle_trail::declaration_trail,
+            )?,
+            "m_ribbons" => descriptor_list(
+                &mut result.ribbons,
+                scope(value)?,
+                super::particle_ribbon::ribbon,
+            )?,
+            "m_havokStages" => descriptor_list(
+                &mut result.havok_stages,
+                scope(value)?,
+                super::particle_havok_stage::havok_stage,
+            )?,
             "m_fxEvents" => descriptor_list(&mut result.fx_events, scope(value)?, fx_event)?,
             _ => return Err(format!("unresolved particle declaration producer {name}")),
         }

@@ -3,9 +3,9 @@ use super::name::{Namespace, QName};
 use super::unit::Unit;
 use super::value::Value;
 use super::{Result, Vm};
+use hashbrown::HashMap;
 use std::any::Any;
 use std::cell::{Ref, RefCell, RefMut};
-use hashbrown::HashMap;
 use std::fmt;
 use std::rc::Rc;
 
@@ -18,9 +18,15 @@ pub struct Obj(Rc<RefCell<ObjectData>>);
 pub struct WeakObj(std::rc::Weak<RefCell<ObjectData>>);
 
 impl WeakObj {
-    pub fn upgrade(&self) -> Option<Obj> { self.0.upgrade().map(Obj) }
-    pub fn alive(&self) -> bool { self.0.strong_count() != 0 }
-    pub fn matches(&self, object: &Obj) -> bool { self.0.as_ptr() == Rc::as_ptr(&object.0) }
+    pub fn upgrade(&self) -> Option<Obj> {
+        self.0.upgrade().map(Obj)
+    }
+    pub fn alive(&self) -> bool {
+        self.0.strong_count() != 0
+    }
+    pub fn matches(&self, object: &Obj) -> bool {
+        self.0.as_ptr() == Rc::as_ptr(&object.0)
+    }
 }
 
 impl fmt::Debug for Obj {
@@ -58,7 +64,9 @@ impl Obj {
         Rc::downgrade(&self.0)
     }
 
-    pub fn weak(&self) -> WeakObj { WeakObj(Rc::downgrade(&self.0)) }
+    pub fn weak(&self) -> WeakObj {
+        WeakObj(Rc::downgrade(&self.0))
+    }
 
     pub fn borrow(&self) -> Ref<'_, ObjectData> {
         self.0.borrow()
@@ -252,12 +260,19 @@ pub struct Scope {
 pub type NativeFn = fn(&mut Vm, &Value, &[Value]) -> Result<Value>;
 
 pub enum MethodKind {
-    Bytecode { unit: Rc<Unit>, index: u32 },
+    Bytecode {
+        unit: Rc<Unit>,
+        index: u32,
+    },
     Native(NativeFn),
     /// An Iggy native (at this executable address) not yet ported.
     Unimplemented(u64),
     /// A native field accessor (`FieldGet`/`FieldSet` table members).
-    Field { offset: u32, ty: &'static str, set: bool },
+    Field {
+        offset: u32,
+        ty: &'static str,
+        set: bool,
+    },
 }
 
 pub struct Method {
@@ -276,7 +291,11 @@ impl fmt::Debug for Method {
 
 impl Method {
     pub fn native(name: &str, f: NativeFn) -> Rc<Self> {
-        Rc::new(Method { name: name.into(), kind: MethodKind::Native(f), owner: RefCell::default() })
+        Rc::new(Method {
+            name: name.into(),
+            kind: MethodKind::Native(f),
+            owner: RefCell::default(),
+        })
     }
 }
 
@@ -284,7 +303,10 @@ impl Method {
 pub enum Binding {
     Slot(u32),
     Method(Rc<Method>),
-    Accessor { get: Option<Rc<Method>>, set: Option<Rc<Method>> },
+    Accessor {
+        get: Option<Rc<Method>>,
+        set: Option<Rc<Method>>,
+    },
 }
 
 /// A declared slot or constant.
@@ -310,7 +332,10 @@ impl Traits {
     /// The first binding whose namespace is in `set` (AVM2 multiname lookup).
     pub fn find(&self, name: &str, set: &[Namespace]) -> Option<(&QName, &Binding)> {
         set.iter().find_map(|ns| {
-            let q = QName { ns: ns.clone(), name: name.into() };
+            let q = QName {
+                ns: ns.clone(),
+                name: name.into(),
+            };
             self.bindings.get_key_value(&q)
         })
     }
@@ -320,7 +345,10 @@ impl Traits {
     }
 
     pub fn initial_slots(&self) -> Vec<Value> {
-        self.slots.iter().map(|s| s.as_ref().map(|s| s.default.clone()).unwrap_or_default()).collect()
+        self.slots
+            .iter()
+            .map(|s| s.as_ref().map(|s| s.default.clone()).unwrap_or_default())
+            .collect()
     }
 }
 
@@ -362,11 +390,17 @@ impl fmt::Debug for Class {
 
 impl Class {
     pub fn object(&self) -> Obj {
-        self.object.borrow().clone().expect("class object not initialized")
+        self.object
+            .borrow()
+            .clone()
+            .expect("class object not initialized")
     }
 
     pub fn prototype(&self) -> Obj {
-        self.prototype.borrow().clone().expect("class prototype not initialized")
+        self.prototype
+            .borrow()
+            .clone()
+            .expect("class prototype not initialized")
     }
 
     /// Whether `self` is `other` or derives from / implements it.
@@ -382,11 +416,15 @@ impl Class {
     }
 
     fn implements(&self, other: &Rc<Class>) -> bool {
-        self.interfaces.iter().any(|i| Rc::ptr_eq(i, other) || i.implements(other))
+        self.interfaces
+            .iter()
+            .any(|i| Rc::ptr_eq(i, other) || i.implements(other))
     }
 
     /// The nearest class (self or ancestor) with native allocation.
-    pub fn allocator(self: &Rc<Self>) -> Option<(Rc<Class>, fn(&mut Vm, &Rc<Class>) -> Result<Kind>)> {
+    pub fn allocator(
+        self: &Rc<Self>,
+    ) -> Option<(Rc<Class>, fn(&mut Vm, &Rc<Class>) -> Result<Kind>)> {
         let mut c = Some(self.clone());
         while let Some(class) = c {
             if let Some(alloc) = class.native.and_then(|n| n.allocate) {

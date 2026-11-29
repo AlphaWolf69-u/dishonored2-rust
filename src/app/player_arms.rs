@@ -18,11 +18,11 @@
 //! weights; the GPU blends them (DH2_SKIN8, the installed skin VS order)
 //! with the palette joint × inverse bind from `Player::arms()`, published
 //! each frame as the model's joint transforms.
-use super::view_geometry::{MeshUvs, source_mesh_from_uvs};
+use super::view_geometry::{source_mesh_from_uvs, MeshUvs};
 use super::{
-    MaterialHandle, MaterialResolver, MeshTag, SceneData, ShaderBuffer, archive, bmd6,
-    edge_skeleton, entities, material, model_motion, player::PlayerState, render_model,
-    shadow_preparation,
+    archive, bmd6, edge_skeleton, entities, material, model_motion, player::PlayerState,
+    render_model, shadow_preparation, MaterialHandle, MaterialResolver, MeshTag, SceneData,
+    ShaderBuffer,
 };
 use crate::gameplay::player::ArmRender;
 use crate::rendering::bevy_backend::asset_preparation::AssetWrite;
@@ -33,7 +33,7 @@ pub(super) mod attachment;
 #[path = "player_equipment.rs"]
 mod equipment;
 
-pub(super) use equipment::{RetiredModel, install_equipment_retirement};
+pub(super) use equipment::{install_equipment_retirement, RetiredModel};
 
 struct ArmSurface {
     entity: Entity,
@@ -47,24 +47,42 @@ struct ArmSurface {
 
 /// Worker records use local indices; only publication allocates actual shared
 /// bank rows. Mesh/material handles remain shared across model instances.
-fn assign_probe_slots(surfaces: &mut [ArmSurface], records: Option<&[[Vec4; 9]]>,
-    world: &mut World, commands: &mut super::setup_commands::SetupCommands) -> Result<(), String> {
-    let records = surfaces.iter().filter(|surface| surface.probe_index & 0x8000_0000 == 0).map(|surface| {
-        let record = match records {
-            Some(records) => records.get(surface.probe_index as usize)
-                .ok_or("runtime model probe record missing")?.map(|row| row.to_array()),
-            None => [[0.; 4]; 9], // Actual world bounds publish before visibility.
-        };
-        Ok(super::model_motion::probe_record_bytes(record))
-    }).collect::<Result<Vec<_>, String>>()?;
-    if records.is_empty() { return Ok(()) }
+fn assign_probe_slots(
+    surfaces: &mut [ArmSurface],
+    records: Option<&[[Vec4; 9]]>,
+    world: &mut World,
+    commands: &mut super::setup_commands::SetupCommands,
+) -> Result<(), String> {
+    let records = surfaces
+        .iter()
+        .filter(|surface| surface.probe_index & 0x8000_0000 == 0)
+        .map(|surface| {
+            let record = match records {
+                Some(records) => records
+                    .get(surface.probe_index as usize)
+                    .ok_or("runtime model probe record missing")?
+                    .map(|row| row.to_array()),
+                None => [[0.; 4]; 9], // Actual world bounds publish before visibility.
+            };
+            Ok(super::model_motion::probe_record_bytes(record))
+        })
+        .collect::<Result<Vec<_>, String>>()?;
+    if records.is_empty() {
+        return Ok(());
+    }
     let slots = super::model_motion::ModelProbeLighting::allocate_draws(world, records)?;
-    for (surface, slot) in surfaces.iter_mut().filter(|surface| surface.probe_index & 0x8000_0000 == 0).zip(slots) {
+    for (surface, slot) in surfaces
+        .iter_mut()
+        .filter(|surface| surface.probe_index & 0x8000_0000 == 0)
+        .zip(slots)
+    {
         surface.probe_index = slot.index();
         surface._probe_slot = Some(slot);
         let entity = surface.entity;
         let index = surface.probe_index;
-        commands.queue(move |world: &mut World| { world.entity_mut(entity).insert(MeshTag(index)); });
+        commands.queue(move |world: &mut World| {
+            world.entity_mut(entity).insert(MeshTag(index));
+        });
     }
     Ok(())
 }
@@ -136,17 +154,31 @@ pub(super) struct PlayerArms {
 pub(super) struct PreparedEquipmentModel(ArmModel);
 impl ArmModel {
     fn pipeline_surfaces(&self) -> Vec<super::world_models::pipelines::Surface> {
-        self.surfaces.iter().map(|surface|super::world_models::pipelines::Surface {
-            mesh:surface._mesh.id(), material:match &surface.material {
-                MaterialHandle::Probe(handle)=>handle.id().untyped(), _=>unreachable!("equipment ordinary material")
-            }, skinned:true, cpu_skin:false, alpha:None,
-        }).collect()
+        self.surfaces
+            .iter()
+            .map(|surface| super::world_models::pipelines::Surface {
+                mesh: surface._mesh.id(),
+                material: match &surface.material {
+                    MaterialHandle::Probe(handle) => handle.id().untyped(),
+                    _ => unreachable!("equipment ordinary material"),
+                },
+                skinned: true,
+                cpu_skin: false,
+                alpha: None,
+            })
+            .collect()
     }
 }
 impl PreparedEquipmentModel {
-    pub(super) fn pipeline_surfaces(&self) -> Vec<super::world_models::pipelines::Surface> { self.0.pipeline_surfaces() }
-    pub(super) fn assign_probe_slots(&mut self, records: &[[Vec4; 9]], world: &mut World,
-        commands: &mut super::setup_commands::SetupCommands) -> Result<(), String> {
+    pub(super) fn pipeline_surfaces(&self) -> Vec<super::world_models::pipelines::Surface> {
+        self.0.pipeline_surfaces()
+    }
+    pub(super) fn assign_probe_slots(
+        &mut self,
+        records: &[[Vec4; 9]],
+        world: &mut World,
+        commands: &mut super::setup_commands::SetupCommands,
+    ) -> Result<(), String> {
         assign_probe_slots(&mut self.0.surfaces, Some(records), world, commands)
     }
 }
@@ -154,19 +186,39 @@ impl PreparedEquipmentModel {
 /// Called once after per-map pipeline initialization, when the real source arm
 /// actors and primary player have already been admitted. The body's ticket is
 /// owned by that real primary player; it does not rebind a renderer identity.
-pub(super) fn register_initial_model_pipelines(world:&mut World)->Result<(),String> {
-    let Some(player)=super::player_lifetime::id(world) else { return Ok(()); };
-    let requests={
-        let arms=world.get_resource::<PlayerArms>().ok_or("player model pipeline admission has no render owner")?;
-        let body=arms.body_models.checked_sub(1).ok_or("player model pipeline admission has no actual body")?;
-        let mut requests=Vec::with_capacity(arms.body_models);
+pub(super) fn register_initial_model_pipelines(world: &mut World) -> Result<(), String> {
+    let Some(player) = super::player_lifetime::id(world) else {
+        return Ok(());
+    };
+    let requests = {
+        let arms = world
+            .get_resource::<PlayerArms>()
+            .ok_or("player model pipeline admission has no render owner")?;
+        let body = arms
+            .body_models
+            .checked_sub(1)
+            .ok_or("player model pipeline admission has no actual body")?;
+        let mut requests = Vec::with_capacity(arms.body_models);
         for model in arms.arms.iter().take(body) {
-            requests.push((model.managed_entity.ok_or("initial arm model has no actual actor")?, model.pipeline_surfaces()));
+            requests.push((
+                model
+                    .managed_entity
+                    .ok_or("initial arm model has no actual actor")?,
+                model.pipeline_surfaces(),
+            ));
         }
-        requests.push((player,arms.arms.get(body).ok_or("player body render model is absent")?.pipeline_surfaces()));
+        requests.push((
+            player,
+            arms.arms
+                .get(body)
+                .ok_or("player body render model is absent")?
+                .pipeline_surfaces(),
+        ));
         requests
     };
-    for (id,surfaces) in requests { super::world_models::register_pipelines(world,id,surfaces)?; }
+    for (id, surfaces) in requests {
+        super::world_models::register_pipelines(world, id, surfaces)?;
+    }
     Ok(())
 }
 
@@ -185,50 +237,128 @@ impl PreparedEquipmentModel {
 }
 
 impl PlayerArms {
-    pub(super) fn bind_arm_identity(&mut self, model: &str, id: crate::gameplay::entity_lifetime::EntityId) -> Result<(), String> {
-        let arm=self.arms.iter_mut().take(self.body_models.saturating_sub(1)).find(|arm|arm.model==model)
-            .ok_or_else(||format!("actual arm render model {model} absent"))?;
-        if arm.managed_entity.is_some_and(|previous|previous!=id){return Err("arm render model rebound to another live generation".into());}
-        arm.managed_entity=Some(id);
+    pub(super) fn bind_arm_identity(
+        &mut self,
+        model: &str,
+        id: crate::gameplay::entity_lifetime::EntityId,
+    ) -> Result<(), String> {
+        let arm = self
+            .arms
+            .iter_mut()
+            .take(self.body_models.saturating_sub(1))
+            .find(|arm| arm.model == model)
+            .ok_or_else(|| format!("actual arm render model {model} absent"))?;
+        if arm.managed_entity.is_some_and(|previous| previous != id) {
+            return Err("arm render model rebound to another live generation".into());
+        }
+        arm.managed_entity = Some(id);
         Ok(())
     }
     ///878230 reads the player's own render model even when leg materials are
     ///hidden.771a00 installs that model; its bounds share the same source
     ///geometry and root pose as the body draw, independent of arm visibility.
-    pub(super) fn body_model_bounds(&self, player: &crate::gameplay::player::Player) -> Result<[[f32; 3]; 2], String> {
-        let body = self.body_models.checked_sub(1).and_then(|index| self.arms.get(index))
+    pub(super) fn body_model_bounds(
+        &self,
+        player: &crate::gameplay::player::Player,
+    ) -> Result<[[f32; 3]; 2], String> {
+        let body = self
+            .body_models
+            .checked_sub(1)
+            .and_then(|index| self.arms.get(index))
             .ok_or("player body render model is not prepared")?;
-        if body.model != player.body_model() { return Err("player body render model disagrees with the actual character".into()); }
+        if body.model != player.body_model() {
+            return Err("player body render model disagrees with the actual character".into());
+        }
         let root = player.reference_local_joint(0)?;
         let axis = player.physics.axis();
         let position = player.physics.position() + axis * Vec3::from(root.position);
         let basis = axis * Mat3::from_cols_array_2d(&root.basis);
-        Ok(render_model::transformed_bounds(body.info.authored_bounds, position.to_array(), basis.to_cols_array_2d(), [1.; 3]))
+        Ok(render_model::transformed_bounds(
+            body.info.authored_bounds,
+            position.to_array(),
+            basis.to_cols_array_2d(),
+            [1.; 3],
+        ))
     }
-    pub(super) fn has_managed_model(&self,id:crate::gameplay::entity_lifetime::EntityId)->bool{
-        self.arms.iter().any(|model|model.managed_entity==Some(id)) || self.attachments.has(id)
+    pub(super) fn has_managed_model(&self, id: crate::gameplay::entity_lifetime::EntityId) -> bool {
+        self.arms
+            .iter()
+            .any(|model| model.managed_entity == Some(id))
+            || self.attachments.has(id)
     }
     ///87e040 must inherit the actual first-person owner state, not ordinary
     ///world defaults. Keep the established body/arm depth-hack projection.
-    pub(super) fn managed_model_depth_state(&self,id:crate::gameplay::entity_lifetime::EntityId)->Option<(u8,f32)>{
-        self.arms.iter().any(|model|model.managed_entity==Some(id)).then(|| {
-            let state=body_model_depth_state(self.player_depth_hack);
-            (0x10 | (state.model_mask << 3),state.depth_hack)
-        }).or_else(||self.attachments.shadow_casting(id).map(|casts|((u8::from(casts)<<3),body_model_depth_state(self.player_depth_hack).depth_hack)))
+    pub(super) fn managed_model_depth_state(
+        &self,
+        id: crate::gameplay::entity_lifetime::EntityId,
+    ) -> Option<(u8, f32)> {
+        self.arms
+            .iter()
+            .any(|model| model.managed_entity == Some(id))
+            .then(|| {
+                let state = body_model_depth_state(self.player_depth_hack);
+                (0x10 | (state.model_mask << 3), state.depth_hack)
+            })
+            .or_else(|| {
+                self.attachments.shadow_casting(id).map(|casts| {
+                    (
+                        (u8::from(casts) << 3),
+                        body_model_depth_state(self.player_depth_hack).depth_hack,
+                    )
+                })
+            })
     }
-    pub(super) fn managed_model_local_depth_hack(&self,id:crate::gameplay::entity_lifetime::EntityId)->f32{
-        if self.body_models.checked_sub(1).and_then(|index|self.arms.get(index)).is_some_and(|model|model.managed_entity==Some(id)) {self.player_depth_hack}else{0.}
-    }
-    pub(super) fn managed_model_shadow_entities(&self,id:crate::gameplay::entity_lifetime::EntityId)->Vec<Entity>{
-        self.arms.iter().filter(|model|model.managed_entity==Some(id)).flat_map(|model|model.surfaces.iter().map(|surface|surface.entity))
-            .chain(self.attachments.shadow_entities(id)).collect()
-    }
-    pub(super) fn publish_shader_clock(&self,id:crate::gameplay::entity_lifetime::EntityId,
-        bank:&mut model_motion::ModelProbeLighting,patches:&mut crate::rendering::bevy_backend::shader_buffer_patches::ShaderBufferPatches,time:[f32;2]){
-        for model in self.arms.iter().filter(|model|model.managed_entity==Some(id)){
-            for surface in &model.surfaces{if surface.probe_index&0x80000000==0{bank.publish_clock(patches,surface.probe_index,time);}}
+    pub(super) fn managed_model_local_depth_hack(
+        &self,
+        id: crate::gameplay::entity_lifetime::EntityId,
+    ) -> f32 {
+        if self
+            .body_models
+            .checked_sub(1)
+            .and_then(|index| self.arms.get(index))
+            .is_some_and(|model| model.managed_entity == Some(id))
+        {
+            self.player_depth_hack
+        } else {
+            0.
         }
-        if let Some(draws)=self.attachments.projection_draws(id){for(_,_,_,tag,_)in draws{if tag&0x80000000==0{bank.publish_clock(patches,tag,time);}}}
+    }
+    pub(super) fn managed_model_shadow_entities(
+        &self,
+        id: crate::gameplay::entity_lifetime::EntityId,
+    ) -> Vec<Entity> {
+        self.arms
+            .iter()
+            .filter(|model| model.managed_entity == Some(id))
+            .flat_map(|model| model.surfaces.iter().map(|surface| surface.entity))
+            .chain(self.attachments.shadow_entities(id))
+            .collect()
+    }
+    pub(super) fn publish_shader_clock(
+        &self,
+        id: crate::gameplay::entity_lifetime::EntityId,
+        bank: &mut model_motion::ModelProbeLighting,
+        patches: &mut crate::rendering::bevy_backend::shader_buffer_patches::ShaderBufferPatches,
+        time: [f32; 2],
+    ) {
+        for model in self
+            .arms
+            .iter()
+            .filter(|model| model.managed_entity == Some(id))
+        {
+            for surface in &model.surfaces {
+                if surface.probe_index & 0x80000000 == 0 {
+                    bank.publish_clock(patches, surface.probe_index, time);
+                }
+            }
+        }
+        if let Some(draws) = self.attachments.projection_draws(id) {
+            for (_, _, _, tag, _) in draws {
+                if tag & 0x80000000 == 0 {
+                    bank.publish_clock(patches, tag, time);
+                }
+            }
+        }
     }
 
     pub(super) fn retire_completed_models(&mut self) {
@@ -245,7 +375,10 @@ pub(super) fn prepare_equipment_model(
     commands: &mut super::setup_commands::SetupCommands,
 ) -> Result<PreparedEquipmentModel, String> {
     let (hack, parameter) = arm_model_depth_hack(player_depth_hack);
-    let visual = descriptor.visual.as_ref().ok_or("equipment without a render model has no draw model")?;
+    let visual = descriptor
+        .visual
+        .as_ref()
+        .ok_or("equipment without a render model has no draw model")?;
     let mut model = prepare_model(
         visual.model.clone(),
         visual.geometry.clone(),
@@ -398,25 +531,40 @@ impl PlayerArms {
         model: crate::gameplay::entity_lifetime::EntityId,
         commands: &mut super::setup_commands::SetupCommands,
     ) -> Option<RetiredModel> {
-        self.remove_owned_model(model,commands,false)
+        self.remove_owned_model(model, commands, false)
     }
-    pub(super) fn remove_arm_model(&mut self, model: crate::gameplay::entity_lifetime::EntityId,
-        commands:&mut super::setup_commands::SetupCommands)->Option<RetiredModel>{
-        self.remove_owned_model(model,commands,true)
+    pub(super) fn remove_arm_model(
+        &mut self,
+        model: crate::gameplay::entity_lifetime::EntityId,
+        commands: &mut super::setup_commands::SetupCommands,
+    ) -> Option<RetiredModel> {
+        self.remove_owned_model(model, commands, true)
     }
-    fn remove_owned_model(&mut self,model:crate::gameplay::entity_lifetime::EntityId,
-        commands:&mut super::setup_commands::SetupCommands,arm:bool)->Option<RetiredModel>{
+    fn remove_owned_model(
+        &mut self,
+        model: crate::gameplay::entity_lifetime::EntityId,
+        commands: &mut super::setup_commands::SetupCommands,
+        arm: bool,
+    ) -> Option<RetiredModel> {
         let Some(index) = self
             .arms
             .iter()
             .enumerate()
-            .filter(|(index,_)|if arm {*index<self.body_models.saturating_sub(1)}else{*index>=self.body_models})
+            .filter(|(index, _)| {
+                if arm {
+                    *index < self.body_models.saturating_sub(1)
+                } else {
+                    *index >= self.body_models
+                }
+            })
             .find_map(|(index, entry)| (entry.managed_entity == Some(model)).then_some(index))
         else {
             return None;
         };
         let entry = self.arms.remove(index);
-        if arm {self.body_models-=1;}
+        if arm {
+            self.body_models -= 1;
+        }
         let entities: Vec<_> = entry
             .surfaces
             .iter()
@@ -441,7 +589,7 @@ impl PlayerArms {
         id: crate::gameplay::entity_lifetime::EntityId,
         commands: &mut super::setup_commands::SetupCommands,
     ) -> Option<RetiredModel> {
-        commands.queue(move |world:&mut World|super::world_models::release_pipelines(world,id));
+        commands.queue(move |world: &mut World| super::world_models::release_pipelines(world, id));
         let receipt = self.attachments.remove(id, commands)?;
         self.retiring_equipment.push(receipt.clone());
         Some(receipt)
@@ -1218,4 +1366,3 @@ pub(super) fn update_player_arms(
         *last_error = error;
     }
 }
-

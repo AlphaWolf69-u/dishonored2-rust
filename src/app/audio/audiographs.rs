@@ -6,8 +6,8 @@ use crate::assets::{archive::Catalog, inventory_item::PickableItem, speech::Reco
 use std::{
     collections::VecDeque,
     sync::{
-        Mutex,
         atomic::{AtomicBool, Ordering},
+        Mutex,
     },
 };
 
@@ -287,15 +287,21 @@ pub(super) fn update(
                     device.item,
                     1,
                     device.declaration.clone(),
-                ) { device.pickup_log_pending = true; }
+                ) {
+                    device.pickup_log_pending = true;
+                }
             }
         }
         //496760 directly requests6734b0 only for the recording's first
         //actual acquisition; ordinary inventory messages are not a log.
         if device.pickup_log_pending {
-            match hud.as_ref().map(|hud| hud.queue_pickup(device.declaration.clone(), 1)).transpose() {
+            match hud
+                .as_ref()
+                .map(|hud| hud.queue_pickup(device.declaration.clone(), 1))
+                .transpose()
+            {
                 Ok(Some(())) => device.pickup_log_pending = false,
-                Ok(None) => {},
+                Ok(None) => {}
                 Err(error) => error!("Audiograph pickup log delivery failed: {error}"),
             }
         }
@@ -322,7 +328,7 @@ pub(super) fn update(
                 interactions
                     .pending
                     .push(crate::app::interactions::PendingChange {
-                        stage:None,
+                        stage: None,
                         actor: device.actor,
                         animation,
                         stop_effect,
@@ -517,7 +523,8 @@ pub fn inspect_audiograph_resources(base: &std::path::Path, args: &[String]) -> 
     {
         let Some(name) = path
             .strip_prefix("generated/decls/inventoryitem/")
-            .and_then(|path| path.strip_suffix(".decl")) else {
+            .and_then(|path| path.strip_suffix(".decl"))
+        else {
             continue;
         };
         let declaration = sources

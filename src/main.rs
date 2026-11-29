@@ -102,12 +102,26 @@ fn run() -> Result<()> {
     // These owners open the canonical packed Catalog themselves. Do not keep
     // a second, fully expanded table of every index record beside them.
     match args[1].as_str() {
-        "inspect-world-geometry" | "inspect-separate-mips" | "inspect-inline-volumes"
-        | "inspect-acoustics" | "inspect-ui-bitmap-ownership" | "inspect-ui-fonts" | "inspect-fonts"
-        | "inspect-fx-resources" | "inspect-fx-definitions" | "inspect-material-program"
-        | "inspect-decal-materials" | "inspect-world-queries" | "inspect-cpu-preparation"
-        | "inspect-scene-preparation" | "inspect-scene-publication" | "inspect-scene-gpu-resources"
-        | "inspect-runtime-lifecycles" | "inspect-character-selection" | "inspect-gameflow" | "inspect-audiographs" => {
+        "inspect-world-geometry"
+        | "inspect-separate-mips"
+        | "inspect-inline-volumes"
+        | "inspect-acoustics"
+        | "inspect-ui-bitmap-ownership"
+        | "inspect-ui-fonts"
+        | "inspect-fonts"
+        | "inspect-fx-resources"
+        | "inspect-fx-definitions"
+        | "inspect-material-program"
+        | "inspect-decal-materials"
+        | "inspect-world-queries"
+        | "inspect-cpu-preparation"
+        | "inspect-scene-preparation"
+        | "inspect-scene-publication"
+        | "inspect-scene-gpu-resources"
+        | "inspect-runtime-lifecycles"
+        | "inspect-character-selection"
+        | "inspect-gameflow"
+        | "inspect-audiographs" => {
             return resource_audit::run(&args[1], base, &args[3..]);
         }
         _ => {}
@@ -257,8 +271,11 @@ fn run() -> Result<()> {
             let bytes = read_entry(base, matching[0])?;
             let world = world_mesh::parse(&bytes).map_err(invalid)?;
             let vertex_count: usize = world.meshes.iter().map(|mesh| mesh.positions().len()).sum();
-            let triangle_count: usize =
-                world.meshes.iter().map(|mesh| mesh.indices().len() / 3).sum();
+            let triangle_count: usize = world
+                .meshes
+                .iter()
+                .map(|mesh| mesh.indices().len() / 3)
+                .sum();
             println!(
                 "{} meshes, {} objects, {vertex_count} vertices, {triangle_count} triangles",
                 world.meshes.len(),
@@ -327,4 +344,3 @@ fn main() {
         std::process::exit(1);
     }
 }
-

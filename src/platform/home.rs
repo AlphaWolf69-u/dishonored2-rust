@@ -58,7 +58,12 @@ impl Home {
     fn locate() -> Home {
         let root = std::env::var_os("DH2_REWRITE_HOME")
             .map(PathBuf::from)
-            .or_else(|| std::env::current_exe().ok()?.parent().map(Path::to_path_buf))
+            .or_else(|| {
+                std::env::current_exe()
+                    .ok()?
+                    .parent()
+                    .map(Path::to_path_buf)
+            })
             .unwrap_or_else(|| PathBuf::from("."));
         Home { root }
     }
@@ -102,30 +107,48 @@ impl Home {
             }
         };
         setup.created = !self.config_dir().exists();
-        for dir in [self.config_dir(), self.saves_dir(), self.mods_dir(), self.cache_dir(), self.logs_dir()] {
+        for dir in [
+            self.config_dir(),
+            self.saves_dir(),
+            self.mods_dir(),
+            self.cache_dir(),
+            self.logs_dir(),
+        ] {
             note(fs::create_dir_all(&dir), &dir.display().to_string());
         }
-        note(write_new(&self.modlist_file(), MODLIST_TEMPLATE), MODLIST_FILE);
-        note(write_new(&self.settings_file(), SETTINGS_TEMPLATE), SETTINGS_FILE);
-        note(write_new(&self.mods_dir().join("README.txt"), MODS_README), "mods/README.txt");
+        note(
+            write_new(&self.modlist_file(), MODLIST_TEMPLATE),
+            MODLIST_FILE,
+        );
+        note(
+            write_new(&self.settings_file(), SETTINGS_TEMPLATE),
+            SETTINGS_FILE,
+        );
+        note(
+            write_new(&self.mods_dir().join("README.txt"), MODS_README),
+            "mods/README.txt",
+        );
         setup
     }
 }
 
 /// The rewrite's folder, created on first use.
-pub fn home() -> &'static Home {
-    &HOME.get_or_init(|| {
+fn state() -> &'static (Home, Setup) {
+    HOME.get_or_init(|| {
         let home = Home::locate();
         let setup = home.ensure();
         (home, setup)
     })
-    .0
+}
+
+/// The rewrite's folder, created on first use.
+pub fn home() -> &'static Home {
+    &state().0
 }
 
 /// What the first use of [`home`] did.
 pub fn setup() -> &'static Setup {
-    home();
-    &HOME.get().unwrap().1
+    &state().1
 }
 
 fn write_new(path: &Path, text: &str) -> io::Result<()> {
@@ -140,7 +163,10 @@ fn write_new(path: &Path, text: &str) -> io::Result<()> {
 pub fn import_config(from: &Path) -> Result<(), String> {
     let text = fs::read_to_string(from).map_err(|e| format!("{}: {e}", from.display()))?;
     if !text.trim_start().starts_with("configVersion") {
-        return Err(format!("{} is not a Dishonored 2 config (no configVersion header)", from.display()));
+        return Err(format!(
+            "{} is not a Dishonored 2 config (no configVersion header)",
+            from.display()
+        ));
     }
     fs::write(home().config_file(), text).map_err(|e| e.to_string())
 }
@@ -156,8 +182,16 @@ pub struct Imported {
 /// Copy a game save folder (the original's `savegame` layout: `profile.bin`
 /// and `SLOTxx` folders) into `saves/`, never overwriting a file there.
 pub fn import_saves(from: &Path) -> Result<Imported, String> {
-    if !from.join("profile.bin").is_file() && !fs::read_dir(from).map_err(|e| format!("{}: {e}", from.display()))?.flatten().any(|e| e.file_name().to_string_lossy().starts_with("SLOT")) {
-        return Err(format!("{} is not a Dishonored 2 save folder (no profile.bin or SLOT folders)", from.display()));
+    if !from.join("profile.bin").is_file()
+        && !fs::read_dir(from)
+            .map_err(|e| format!("{}: {e}", from.display()))?
+            .flatten()
+            .any(|e| e.file_name().to_string_lossy().starts_with("SLOT"))
+    {
+        return Err(format!(
+            "{} is not a Dishonored 2 save folder (no profile.bin or SLOT folders)",
+            from.display()
+        ));
     }
     let mut imported = Imported::default();
     copy_tree(from, &home().saves_dir(), &mut imported).map_err(|e| e.to_string())?;
@@ -191,8 +225,12 @@ pub fn setting(key: &str) -> Option<String> {
 /// Remove a setting from `config/rewrite.toml`, keeping its comments.
 pub fn remove_setting(key: &str) -> Result<(), String> {
     let file = home().settings_file();
-    let Ok(text) = fs::read_to_string(&file) else { return Ok(()) };
-    let mut doc: toml_edit::DocumentMut = text.parse().map_err(|e| format!("{}: {e}", file.display()))?;
+    let Ok(text) = fs::read_to_string(&file) else {
+        return Ok(());
+    };
+    let mut doc: toml_edit::DocumentMut = text
+        .parse()
+        .map_err(|e| format!("{}: {e}", file.display()))?;
     doc.remove(key);
     fs::write(&file, doc.to_string()).map_err(|e| format!("{}: {e}", file.display()))
 }
@@ -201,7 +239,9 @@ pub fn remove_setting(key: &str) -> Result<(), String> {
 pub fn set_setting(key: &str, value: &str) -> Result<(), String> {
     let file = home().settings_file();
     let text = fs::read_to_string(&file).unwrap_or_else(|_| SETTINGS_TEMPLATE.to_string());
-    let mut doc: toml_edit::DocumentMut = text.parse().map_err(|e| format!("{}: {e}", file.display()))?;
+    let mut doc: toml_edit::DocumentMut = text
+        .parse()
+        .map_err(|e| format!("{}: {e}", file.display()))?;
     doc[key] = toml_edit::value(value);
     fs::write(&file, doc.to_string()).map_err(|e| format!("{}: {e}", file.display()))
 }
@@ -267,7 +307,15 @@ impl ModInfo {
     /// `patches/*.patch`, by file name.
     pub fn patches(&self) -> Vec<PathBuf> {
         let mut out: Vec<PathBuf> = fs::read_dir(self.folder.join(MOD_PATCHES))
-            .map(|d| d.flatten().map(|e| e.path()).filter(|p| p.extension().is_some_and(|x| x.eq_ignore_ascii_case("patch"))).collect())
+            .map(|d| {
+                d.flatten()
+                    .map(|e| e.path())
+                    .filter(|p| {
+                        p.extension()
+                            .is_some_and(|x| x.eq_ignore_ascii_case("patch"))
+                    })
+                    .collect()
+            })
             .unwrap_or_default();
         out.sort();
         out
@@ -276,7 +324,10 @@ impl ModInfo {
 
 /// Read a mod folder's `mod.toml`.
 pub fn read_mod(folder: &Path) -> ModInfo {
-    let fallback = folder.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+    let fallback = folder
+        .file_name()
+        .map(|n| n.to_string_lossy().into_owned())
+        .unwrap_or_default();
     let mut info = ModInfo {
         name: fallback,
         version: String::new(),
@@ -310,7 +361,13 @@ pub fn read_mod(folder: &Path) -> ModInfo {
             return info;
         }
     };
-    let field = |k: &str| doc.get(k).and_then(|v| v.as_str()).unwrap_or("").trim().to_string();
+    let field = |k: &str| {
+        doc.get(k)
+            .and_then(|v| v.as_str())
+            .unwrap_or("")
+            .trim()
+            .to_string()
+    };
     if !field("name").is_empty() {
         info.name = field("name");
     }
@@ -321,19 +378,36 @@ pub fn read_mod(folder: &Path) -> ModInfo {
     info.description = field("description");
     let saves = field("saves");
     let names = |k: &str| -> Vec<String> {
-        doc.get(k).and_then(|v| v.as_array()).map(|a| a.iter().filter_map(|v| v.as_str()).map(|v| v.trim().to_string()).collect()).unwrap_or_default()
+        doc.get(k)
+            .and_then(|v| v.as_array())
+            .map(|a| {
+                a.iter()
+                    .filter_map(|v| v.as_str())
+                    .map(|v| v.trim().to_string())
+                    .collect()
+            })
+            .unwrap_or_default()
     };
     // `requires = ["A"]` or `requires = { A = "1.2" }`.
     info.requires = match doc.get("requires") {
-        Some(v) if v.is_table_like() => {
-            v.as_table_like().unwrap().iter().map(|(k, v)| (k.to_string(), v.as_str().unwrap_or("*").trim().to_string())).collect()
-        }
-        _ => names("requires").into_iter().map(|n| (n, "*".to_string())).collect(),
+        Some(v) if v.is_table_like() => v
+            .as_table_like()
+            .unwrap()
+            .iter()
+            .map(|(k, v)| (k.to_string(), v.as_str().unwrap_or("*").trim().to_string()))
+            .collect(),
+        _ => names("requires")
+            .into_iter()
+            .map(|n| (n, "*".to_string()))
+            .collect(),
     };
     info.incompatible = names("incompatible");
     info.load_after = names("load_after");
     info.load_before = names("load_before");
-    let mut missing: Vec<&str> = ["name", "version"].into_iter().filter(|k| field(k).is_empty()).collect();
+    let mut missing: Vec<&str> = ["name", "version"]
+        .into_iter()
+        .filter(|k| field(k).is_empty())
+        .collect();
     if !info.patches().is_empty() && info.rewrite.is_empty() {
         missing.push("rewrite (its patches need the rewrite release they were made against)");
     }
@@ -356,12 +430,26 @@ pub fn read_mod(folder: &Path) -> ModInfo {
 /// are both reported.
 pub fn installed_mods() -> Vec<ModInfo> {
     let mut out: Vec<ModInfo> = fs::read_dir(home().mods_dir())
-        .map(|d| d.flatten().filter(|e| e.path().is_dir()).map(|e| read_mod(&e.path())).collect())
+        .map(|d| {
+            d.flatten()
+                .filter(|e| e.path().is_dir())
+                .map(|e| read_mod(&e.path()))
+                .collect()
+        })
         .unwrap_or_default();
     let names: Vec<String> = out.iter().map(|m| m.name.to_lowercase()).collect();
     for m in &mut out {
-        if names.iter().filter(|n| **n == m.name.to_lowercase()).count() > 1 && m.problem.is_none() {
-            m.problem = Some(format!("another folder also contains a mod named {:?}", m.name));
+        if names
+            .iter()
+            .filter(|n| **n == m.name.to_lowercase())
+            .count()
+            > 1
+            && m.problem.is_none()
+        {
+            m.problem = Some(format!(
+                "another folder also contains a mod named {:?}",
+                m.name
+            ));
         }
     }
     out.sort_by(|a, b| a.name.to_lowercase().cmp(&b.name.to_lowercase()));
@@ -373,7 +461,13 @@ pub fn modlist() -> Vec<String> {
     fs::read_to_string(home().modlist_file())
         .ok()
         .and_then(|t| t.parse::<toml_edit::DocumentMut>().ok())
-        .and_then(|d| d.get("enabled")?.as_array().map(|a| a.iter().filter_map(|v| v.as_str().map(str::to_string)).collect()))
+        .and_then(|d| {
+            d.get("enabled")?.as_array().map(|a| {
+                a.iter()
+                    .filter_map(|v| v.as_str().map(str::to_string))
+                    .collect()
+            })
+        })
         .unwrap_or_default()
 }
 
@@ -381,7 +475,9 @@ pub fn modlist() -> Vec<String> {
 pub fn save_modlist(names: &[String]) -> Result<(), String> {
     let file = home().modlist_file();
     let text = fs::read_to_string(&file).unwrap_or_else(|_| MODLIST_TEMPLATE.to_string());
-    let mut doc: toml_edit::DocumentMut = text.parse().map_err(|e| format!("{}: {e}", file.display()))?;
+    let mut doc: toml_edit::DocumentMut = text
+        .parse()
+        .map_err(|e| format!("{}: {e}", file.display()))?;
     let mut array = toml_edit::Array::new();
     for name in names {
         array.push(name.as_str());
@@ -401,7 +497,10 @@ pub fn enabled_mods(problems: &mut Vec<String>) -> Vec<ModInfo> {
         if mods.iter().any(|m| m.name.eq_ignore_ascii_case(&name)) {
             continue;
         }
-        match installed.iter().find(|m| m.name.eq_ignore_ascii_case(&name)) {
+        match installed
+            .iter()
+            .find(|m| m.name.eq_ignore_ascii_case(&name))
+        {
             None => problems.push(format!("Mod {name} skipped: it is not installed")),
             Some(m) => match &m.problem {
                 Some(p) => problems.push(format!("Mod {name} skipped: {p}")),
@@ -411,7 +510,11 @@ pub fn enabled_mods(problems: &mut Vec<String>) -> Vec<ModInfo> {
     }
     // Of two incompatible mods the later one in load order is skipped;
     // skipping a mod can leave another without its requirement: repeat.
-    while let Some((i, p)) = mods.iter().enumerate().find_map(|(i, m)| relationship_problem(m, &mods[..i], &mods, &installed).map(|p| (i, p))) {
+    while let Some((i, p)) = mods
+        .iter()
+        .enumerate()
+        .find_map(|(i, m)| relationship_problem(m, &mods[..i], &mods, &installed).map(|p| (i, p)))
+    {
         problems.push(format!("Mod {} skipped: {p}", mods[i].name));
         mods.remove(i);
     }
@@ -425,17 +528,31 @@ fn same(a: &str, b: &str) -> bool {
 
 /// A missing requirement among the `enabled` mods, or an incompatible mod
 /// among those loading `earlier`.
-pub fn relationship_problem(m: &ModInfo, earlier: &[ModInfo], enabled: &[ModInfo], installed: &[ModInfo]) -> Option<String> {
+pub fn relationship_problem(
+    m: &ModInfo,
+    earlier: &[ModInfo],
+    enabled: &[ModInfo],
+    installed: &[ModInfo],
+) -> Option<String> {
     for (name, req) in &m.requires {
         match enabled.iter().find(|e| same(&e.name, name)) {
-            Some(e) if !version_satisfies(&e.version, req) => return Some(format!("it needs {name} {req}, but {name} is version {}", e.version)),
+            Some(e) if !version_satisfies(&e.version, req) => {
+                return Some(format!(
+                    "it needs {name} {req}, but {name} is version {}",
+                    e.version
+                ))
+            }
             Some(_) => {}
-            None if installed.iter().any(|i| same(&i.name, name)) => return Some(format!("it needs {name}; enable it")),
+            None if installed.iter().any(|i| same(&i.name, name)) => {
+                return Some(format!("it needs {name}; enable it"))
+            }
             None => return Some(format!("it needs {name}, which is not installed")),
         }
     }
     for e in earlier.iter().filter(|e| !same(&e.name, &m.name)) {
-        if m.incompatible.iter().any(|n| same(n, &e.name)) || e.incompatible.iter().any(|n| same(n, &m.name)) {
+        if m.incompatible.iter().any(|n| same(n, &e.name))
+            || e.incompatible.iter().any(|n| same(n, &m.name))
+        {
             return Some(format!("it is incompatible with {}", e.name));
         }
     }
@@ -445,7 +562,9 @@ pub fn relationship_problem(m: &ModInfo, earlier: &[ModInfo], enabled: &[ModInfo
 /// Whether `a` must load before `b`: `b` requires or loads after `a`, or
 /// `a` loads before `b`.
 fn must_precede(a: &ModInfo, b: &ModInfo) -> bool {
-    b.requires.iter().any(|(n, _)| same(n, &a.name)) || b.load_after.iter().any(|n| same(n, &a.name)) || a.load_before.iter().any(|n| same(n, &b.name))
+    b.requires.iter().any(|(n, _)| same(n, &a.name))
+        || b.load_after.iter().any(|n| same(n, &a.name))
+        || a.load_before.iter().any(|n| same(n, &b.name))
 }
 
 /// Load-order relationships the order of `mods` breaks.
@@ -472,7 +591,10 @@ pub fn sort_by_relationships(names: &[String], installed: &[ModInfo]) -> Vec<Str
         let next = (0..left.len())
             .find(|&i| {
                 let Some(m) = info(&left[i]) else { return true };
-                !left.iter().enumerate().any(|(j, o)| j != i && info(o).is_some_and(|o| must_precede(o, m)))
+                !left
+                    .iter()
+                    .enumerate()
+                    .any(|(j, o)| j != i && info(o).is_some_and(|o| must_precede(o, m)))
             })
             .unwrap_or(0);
         out.push(left.remove(next));
@@ -489,7 +611,12 @@ pub fn sort_modlist() -> Result<(), String> {
 /// `1.2` / `^1.2` (at least 1.2 within its compatibility range: the
 /// left-most non-zero component matches, cargo's caret rule).
 pub fn version_satisfies(version: &str, req: &str) -> bool {
-    let nums = |v: &str| -> Vec<u64> { v.split(|c: char| !c.is_ascii_digit()).filter(|p| !p.is_empty()).filter_map(|p| p.parse().ok()).collect() };
+    let nums = |v: &str| -> Vec<u64> {
+        v.split(|c: char| !c.is_ascii_digit())
+            .filter(|p| !p.is_empty())
+            .filter_map(|p| p.parse().ok())
+            .collect()
+    };
     let pad = |v: Vec<u64>| [0, 1, 2].map(|i| v.get(i).copied().unwrap_or(0));
     let req = req.trim();
     let have = pad(nums(version));
@@ -510,13 +637,20 @@ pub fn version_satisfies(version: &str, req: &str) -> bool {
 /// Every file under `root` as (normalized resource path, file).
 fn resource_files(root: &Path, out: &mut Vec<(String, PathBuf)>) {
     fn walk(root: &Path, dir: &Path, out: &mut Vec<(String, PathBuf)>) {
-        let Ok(entries) = fs::read_dir(dir) else { return };
+        let Ok(entries) = fs::read_dir(dir) else {
+            return;
+        };
         for entry in entries.flatten() {
             let path = entry.path();
             if path.is_dir() {
                 walk(root, &path, out);
             } else if let Ok(rel) = path.strip_prefix(root) {
-                out.push((rel.to_string_lossy().replace('\\', "/").to_ascii_lowercase(), path));
+                out.push((
+                    rel.to_string_lossy()
+                        .replace('\\', "/")
+                        .to_ascii_lowercase(),
+                    path,
+                ));
             }
         }
     }
@@ -542,7 +676,11 @@ pub fn layers() -> Layers {
         resource_files(&m.folder.join(MOD_RESOURCES), &mut layer);
         files.extend(layer);
     }
-    Layers { mods, files: files.into_iter().collect(), problems }
+    Layers {
+        mods,
+        files: files.into_iter().collect(),
+        problems,
+    }
 }
 
 /// BLAKE3 over length-prefixed parts.
@@ -574,4 +712,3 @@ pub fn fingerprint(base: &Path, layers: &Layers) -> String {
     }
     h.finalize().to_hex().to_string()
 }
-

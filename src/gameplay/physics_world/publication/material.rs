@@ -48,11 +48,16 @@ impl BodyPublication<'_> {
     ///a real observer fails, so retry never selects a different branch merely
     ///because the first callback already changed the body's active bit.
     pub(crate) fn invalidate_dynamic_collision_cache(
-        &mut self, id: u32, mode: i32, wake: bool,
+        &mut self,
+        id: u32,
+        mode: i32,
+        wake: bool,
         activation: Option<&mut crate::gameplay::body_activation::BodyActivationController>,
         callbacks: &mut impl PublicationCallbacks,
     ) -> Result<(), String> {
-        let body = self.bodies.get_by_index(id & 0xffffff)
+        let body = self
+            .bodies
+            .get_by_index(id & 0xffffff)
             .ok_or("invalidated dynamic collision body is missing")?;
         if body.flags & 2 == 0 {
             return Err("dynamic collision invalidation received a nondynamic body".into());
@@ -68,8 +73,10 @@ impl BodyPublication<'_> {
                 self.deactivation.queue_island(self.bodies, id, 0)?;
             }
         } else {
-            self.deactivation.state_mut(body.motion_id)
-                .ok_or("collision invalidation motion state is missing")?.restart();
+            self.deactivation
+                .state_mut(body.motion_id)
+                .ok_or("collision invalidation motion state is missing")?
+                .restart();
         }
         Ok(())
     }

@@ -117,7 +117,10 @@ pub(super) struct AreaFog {
     settings: VolumeSettings,
 }
 impl AreaFogSource {
-    pub(super) fn upload(self, meshes: &mut dyn crate::rendering::bevy_backend::asset_preparation::AssetWrite<Mesh>) -> AreaFog {
+    pub(super) fn upload(
+        self,
+        meshes: &mut dyn crate::rendering::bevy_backend::asset_preparation::AssetWrite<Mesh>,
+    ) -> AreaFog {
         let transform = super::placed_transform(&self.placement).to_matrix();
         let bounds = crate::render_model::transformed_bounds(
             self.model.authored_bounds,
@@ -217,4 +220,3 @@ pub(super) struct AreaFogView {
     pub fov_radians: f32,
     pub lod_scale: f32,
 }
-

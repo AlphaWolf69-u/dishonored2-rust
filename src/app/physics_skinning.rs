@@ -6,7 +6,9 @@
 use super::{
     shadow_updates::ModelShadowSources, RenderSourcePlacements, SceneRenderQueue, ShaderBuffer,
 };
-use crate::{archive::Catalog, assets::edge_skeleton, bmd6, gameplay::machinery_world::MachineryWorld};
+use crate::{
+    archive::Catalog, assets::edge_skeleton, bmd6, gameplay::machinery_world::MachineryWorld,
+};
 use bevy::prelude::*;
 use std::sync::Arc;
 
@@ -46,8 +48,11 @@ fn inverse(m: &Affine) -> Affine {
 /// Animation may contain authored scale. Unlike body transforms, these
 /// matrices are not necessarily rigid and require a full affine inverse.
 fn inverse_animation(m: &Affine) -> Result<Affine, String> {
-    let basis = Mat3::from_cols(Vec3::new(m[0][0], m[1][0], m[2][0]),
-        Vec3::new(m[0][1], m[1][1], m[2][1]), Vec3::new(m[0][2], m[1][2], m[2][2]));
+    let basis = Mat3::from_cols(
+        Vec3::new(m[0][0], m[1][0], m[2][0]),
+        Vec3::new(m[0][1], m[1][1], m[2][1]),
+        Vec3::new(m[0][2], m[1][2], m[2][2]),
+    );
     let determinant = basis.determinant();
     if !determinant.is_finite() || determinant == 0.0 {
         return Err("animated parent joint transform is singular".into());
@@ -55,7 +60,14 @@ fn inverse_animation(m: &Affine) -> Result<Affine, String> {
     let inverse = basis.inverse();
     let translation = -(inverse * Vec3::new(m[0][3], m[1][3], m[2][3]));
     let columns = [inverse.x_axis, inverse.y_axis, inverse.z_axis];
-    Ok(std::array::from_fn(|row| [columns[0][row], columns[1][row], columns[2][row], translation[row]]))
+    Ok(std::array::from_fn(|row| {
+        [
+            columns[0][row],
+            columns[1][row],
+            columns[2][row],
+            translation[row],
+        ]
+    }))
 }
 
 /// An hkTransform (columns and translation) as a row-major 3x4.
@@ -74,7 +86,9 @@ pub(super) fn load_skins(
     for (index, system) in world.systems.iter().enumerate() {
         let mut load = || -> Result<SystemSkin, String> {
             let rig = rigs.acquire(catalog, &system.skeleton)?;
-            let placement = placements.get(system.placement).ok_or("missing system placement")?;
+            let placement = placements
+                .get(system.placement)
+                .ok_or("missing system placement")?;
             let model = models.acquire(catalog, &placement.resource_path)?;
             Ok(SystemSkin {
                 system: index,
@@ -103,14 +117,21 @@ impl SystemSkin {
     }
 
     fn current(&self, world: &MachineryWorld) -> Vec<Affine> {
-        self.current_with_animation(world, None).expect("rigid rest transform")
+        self.current_with_animation(world, None)
+            .expect("rigid rest transform")
     }
 
     /// 14076d640 installs world-space modifications only for physics-driven
     /// joints; 14053bcd0 composes their untouched descendants from the active
     /// animation pose rather than resetting them to their bind pose.
-    pub(super) fn current_with_animation(&self, world: &MachineryWorld, animation: Option<&[Affine]>) -> Result<Vec<Affine>, String> {
-        let base = animation.filter(|pose| pose.len() == self.rest.len()).unwrap_or(&self.rest);
+    pub(super) fn current_with_animation(
+        &self,
+        world: &MachineryWorld,
+        animation: Option<&[Affine]>,
+    ) -> Result<Vec<Affine>, String> {
+        let base = animation
+            .filter(|pose| pose.len() == self.rest.len())
+            .unwrap_or(&self.rest);
         let system = &world.systems[self.system];
         let entity = {
             let basis = crate::physworld::quaternion_basis(system.orientation);
@@ -141,7 +162,11 @@ impl SystemSkin {
                     done[j] = true;
                 } else if let Some(p) = self.skeleton.parents.get(j).copied().flatten() {
                     if done[p] {
-                        let parent_inverse = if animation.is_some() { inverse_animation(&base[p])? } else { inverse(&base[p]) };
+                        let parent_inverse = if animation.is_some() {
+                            inverse_animation(&base[p])?
+                        } else {
+                            inverse(&base[p])
+                        };
                         let local = multiply(&parent_inverse, &base[j]);
                         out[j] = multiply(&out[p], &local);
                         done[j] = true;
@@ -154,13 +179,23 @@ impl SystemSkin {
         Ok(out)
     }
 
-    pub(super) fn skeleton(&self) -> &Arc<edge_skeleton::EdgeSkeleton> { &self.skeleton }
+    pub(super) fn skeleton(&self) -> &Arc<edge_skeleton::EdgeSkeleton> {
+        &self.skeleton
+    }
 
-    pub(super) fn animated_palette(&self, world: &MachineryWorld, animation: &[Affine],
-        joint_frames: Option<&mut super::joint_frames::JointFrames>) -> Result<Vec<Affine>, String> {
-        if animation.len() != self.rest.len() { return Err("animation and physics skeleton joint counts differ".into()); }
+    pub(super) fn animated_palette(
+        &self,
+        world: &MachineryWorld,
+        animation: &[Affine],
+        joint_frames: Option<&mut super::joint_frames::JointFrames>,
+    ) -> Result<Vec<Affine>, String> {
+        if animation.len() != self.rest.len() {
+            return Err("animation and physics skeleton joint counts differ".into());
+        }
         let current = self.current_with_animation(world, Some(animation))?;
-        if let Some(frames) = joint_frames { frames.publish(self.placement, &current); }
+        if let Some(frames) = joint_frames {
+            frames.publish(self.placement, &current);
+        }
         edge_skeleton::skin_palette(&current, &self.skeleton.inverse_bind[..current.len()])
     }
 }
@@ -181,8 +216,12 @@ pub(super) fn pose_physics_systems(
     mut joint_frames: Option<&mut super::joint_frames::JointFrames>,
 ) {
     for skin in skins {
-        if scene_owned(skin.placement) { continue; }
-        if animated.is_some_and(|animations| animations.combines_physics(skin.placement)) { continue; }
+        if scene_owned(skin.placement) {
+            continue;
+        }
+        if animated.is_some_and(|animations| animations.combines_physics(skin.placement)) {
+            continue;
+        }
         let Some(placement) = placements.0.get(skin.placement) else {
             continue;
         };
@@ -190,13 +229,23 @@ pub(super) fn pose_physics_systems(
             continue;
         };
         let current = skin.current(world);
-        if let Some(frames) = joint_frames.as_deref_mut() { frames.publish(skin.placement, &current); }
-        let Ok(palette) = edge_skeleton::skin_palette(&current, &skin.skeleton.inverse_bind[..current.len()]) else {
+        if let Some(frames) = joint_frames.as_deref_mut() {
+            frames.publish(skin.placement, &current);
+        }
+        let Ok(palette) =
+            edge_skeleton::skin_palette(&current, &skin.skeleton.inverse_bind[..current.len()])
+        else {
             continue;
         };
         super::skin_publication::publish_target(
-            placement, source, &skin.model.surfaces, palette, &mut skin.publication, meshes, buffers, queue,
+            placement,
+            source,
+            &skin.model.surfaces,
+            palette,
+            &mut skin.publication,
+            meshes,
+            buffers,
+            queue,
         );
     }
 }
-

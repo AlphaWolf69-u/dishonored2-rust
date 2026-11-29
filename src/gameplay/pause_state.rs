@@ -31,11 +31,20 @@ pub fn write_bindable_actions(player: &mut Player, actions: &[BindableAction]) -
     player.set_value("bindableActionsData.length", (actions.len() as f64).into())?;
     for (i, action) in actions.iter().enumerate() {
         let element = format!("bindableActionsData.data[{i}]");
-        player.set_value(&format!("{element}.label"), Value::from(action.label.as_str()))?;
+        player.set_value(
+            &format!("{element}.label"),
+            Value::from(action.label.as_str()),
+        )?;
         let strings = |items: &[String; 3]| items.iter().map(|s| Value::from(s.as_str())).collect();
         let bindings = player.array(strings(&action.bindings));
         let localized = player.array(strings(&action.localized_bindings));
-        let key_codes = player.array(action.key_codes.iter().map(|&k| (k as f64).into()).collect());
+        let key_codes = player.array(
+            action
+                .key_codes
+                .iter()
+                .map(|&k| (k as f64).into())
+                .collect(),
+        );
         player.set_value(&format!("{element}.bindings"), bindings)?;
         player.set_value(&format!("{element}.localizedBindings"), localized)?;
         player.set_value(&format!("{element}.keyCodes"), key_codes)?;
@@ -55,7 +64,11 @@ pub fn screen_size(rgb: (u32, u32), viewport: (u32, u32)) -> (i32, i32) {
 /// `screenPositions._C_UpdateScreenSize(w, h)` (`FUN_140035490`).
 pub fn file_ready(player: &mut Player, size: (i32, i32)) -> std::result::Result<(), String> {
     player
-        .call_path_method("screenPositions", "_C_UpdateScreenSize", &[(size.0 as f64).into(), (size.1 as f64).into()])
+        .call_path_method(
+            "screenPositions",
+            "_C_UpdateScreenSize",
+            &[(size.0 as f64).into(), (size.1 as f64).into()],
+        )
         .map(|_| ())
         .map_err(|e| format!("_C_UpdateScreenSize: {}", player.describe(&e)))
 }
@@ -113,7 +126,8 @@ pub struct Pause {
     pub config_path: Option<PathBuf>,
     /// The message box manager and the loader of its global movie.
     pub boxes: crate::gameplay::message_box::Manager,
-    pub load_global: Box<dyn FnMut() -> std::result::Result<(Player, Vec<(usize, String)>), String>>,
+    pub load_global:
+        Box<dyn FnMut() -> std::result::Result<(Player, Vec<(usize, String)>), String>>,
 }
 
 impl Pause {
@@ -125,9 +139,18 @@ impl Pause {
         base: &Path,
         state: GameState,
         config_path: Option<PathBuf>,
-        load_global: Box<dyn FnMut() -> std::result::Result<(Player, Vec<(usize, String)>), String>>,
+        load_global: Box<
+            dyn FnMut() -> std::result::Result<(Player, Vec<(usize, String)>), String>,
+        >,
     ) -> std::result::Result<Pause, String> {
-        Pause::with_options(player, read_options(catalog)?, base, state, config_path, load_global)
+        Pause::with_options(
+            player,
+            read_options(catalog)?,
+            base,
+            state,
+            config_path,
+            load_global,
+        )
     }
 
     /// [`Pause::new`] with options already read ([`read_options`]).
@@ -137,9 +160,16 @@ impl Pause {
         base: &Path,
         state: GameState,
         config_path: Option<PathBuf>,
-        load_global: Box<dyn FnMut() -> std::result::Result<(Player, Vec<(usize, String)>), String>>,
+        load_global: Box<
+            dyn FnMut() -> std::result::Result<(Player, Vec<(usize, String)>), String>,
+        >,
     ) -> std::result::Result<Pause, String> {
-        let strings = player.state.borrow().strings.clone().ok_or("no string table")?;
+        let strings = player
+            .state
+            .borrow()
+            .strings
+            .clone()
+            .ok_or("no string table")?;
         let profile = crate::gameplay::save_list::Saves::locate()
             .and_then(|s| crate::gameplay::save_list::read_profile(&s.folder))
             .unwrap_or_default();
@@ -160,8 +190,19 @@ impl Pause {
 
     /// Run `f` with the options' view of the game: the shared command state,
     /// the pause state active, the main menu not, and a level as the map.
-    fn with_env<R>(&mut self, player: &mut Player, f: impl FnOnce(&mut Options, &mut options::Env) -> R) -> R {
-        let Pause { options, keyboard, strings, profile, base, .. } = self;
+    fn with_env<R>(
+        &mut self,
+        player: &mut Player,
+        f: impl FnOnce(&mut Options, &mut options::Env) -> R,
+    ) -> R {
+        let Pause {
+            options,
+            keyboard,
+            strings,
+            profile,
+            base,
+            ..
+        } = self;
         console::shared().write(|console| {
             let mut env = options::Env {
                 player,
@@ -183,40 +224,60 @@ impl Pause {
     /// `statsEntryAvailable`.
     pub fn on_flash_loaded(&mut self, player: &mut Player) -> std::result::Result<(), String> {
         self.write_bindable_actions(player)?;
-        write_stats_available(player, &self.state).map_err(|e| format!("statsEntryAvailable: {}", player.describe(&e)))
+        write_stats_available(player, &self.state)
+            .map_err(|e| format!("statsEntryAvailable: {}", player.describe(&e)))
     }
 
     fn write_bindable_actions(&mut self, player: &mut Player) -> std::result::Result<(), String> {
-        let actions = bindings::bindable_actions(&console::shared().read().bindings, &self.strings, &mut self.keyboard);
-        write_bindable_actions(player, &actions).map_err(|e| format!("bindableActionsData: {}", player.describe(&e)))
+        let actions = bindings::bindable_actions(
+            &console::shared().read().bindings,
+            &self.strings,
+            &mut self.keyboard,
+        );
+        write_bindable_actions(player, &actions)
+            .map_err(|e| format!("bindableActionsData: {}", player.describe(&e)))
     }
 
     /// `Show(1)` (`FUN_1404f45a0`): FillData (its last write is
     /// `optionsData.sections`), then `_C_ShowPauseMenu()` with no arguments.
     pub fn show(&mut self, player: &mut Player) -> std::result::Result<(), String> {
-        write_entries(player, &self.state).map_err(|e| format!("FillData: {}", player.describe(&e)))?;
+        write_entries(player, &self.state)
+            .map_err(|e| format!("FillData: {}", player.describe(&e)))?;
         self.with_env(player, |options, env| options.write_sections(env))?;
-        player.call_root_method("_C_ShowPauseMenu", &[]).map(|_| ()).map_err(|e| format!("_C_ShowPauseMenu: {}", player.describe(&e)))
+        player
+            .call_root_method("_C_ShowPauseMenu", &[])
+            .map(|_| ())
+            .map_err(|e| format!("_C_ShowPauseMenu: {}", player.describe(&e)))
     }
 
     /// `FUN_14002b610`: run the deferred `ExternalInterface` handlers in
     /// call order. Names the game does not register for this file are
     /// dropped; handlers the rewrite cannot perform yet are returned as
     /// unhandled.
-    pub fn handle_notifications(&mut self, player: &mut Player, unhandled: &mut Vec<String>) -> std::result::Result<Vec<Request>, String> {
+    pub fn handle_notifications(
+        &mut self,
+        player: &mut Player,
+        unhandled: &mut Vec<String>,
+    ) -> std::result::Result<Vec<Request>, String> {
         let mut requests = Vec::new();
         for (name, args) in player.take_notifications() {
             match name.as_str() {
                 "PostSoundEvent" => match args.first() {
                     // FUN_14002ca20 converts this numeric callback argument
                     // to uint32 before posting it to Wwise.
-                    Some(Value::Number(id)) => requests.push(Request::SoundEvent(crate::flash::avm2::value::to_uint32(*id))),
+                    Some(Value::Number(id)) => requests.push(Request::SoundEvent(
+                        crate::flash::avm2::value::to_uint32(*id),
+                    )),
                     _ => unhandled.push(name.clone()),
                 },
                 // Global `SetFlashFocus` -> `FUN_140035020`.
                 "SetFlashFocus" => {
                     player
-                        .call_path_method("controllerTypeHandler", "_C_UpdateControllerType", &[(controller_type() as f64).into()])
+                        .call_path_method(
+                            "controllerTypeHandler",
+                            "_C_UpdateControllerType",
+                            &[(controller_type() as f64).into()],
+                        )
                         .map_err(|e| format!("_C_UpdateControllerType: {}", player.describe(&e)))?;
                     requests.push(Request::Focus(Movie::Pause, true));
                 }
@@ -233,7 +294,8 @@ impl Pause {
                 // `OnOptionsClicked` has no C++ registration (dropped by the hub).
                 "OnOptionsClicked" => {}
                 _ => {
-                    let handled = self.with_env(player, |options, env| options.handle(env, &name, &args));
+                    let handled =
+                        self.with_env(player, |options, env| options.handle(env, &name, &args));
                     match handled {
                         Some(effects) => {
                             let effects = effects?;
@@ -248,24 +310,46 @@ impl Pause {
         Ok(requests)
     }
 
-    fn apply_effects(&mut self, player: &mut Player, effects: Vec<Effect>, requests: &mut Vec<Request>) -> std::result::Result<(), String> {
+    fn apply_effects(
+        &mut self,
+        player: &mut Player,
+        effects: Vec<Effect>,
+        requests: &mut Vec<Request>,
+    ) -> std::result::Result<(), String> {
         for effect in effects {
             match effect {
                 Effect::MessageBox(b) => {
                     // `FUN_140517470`: the leave-section box answers the options
                     // container; the video-card notice has no callback.
-                    let confirm = self.options.pending.is_some().then_some(crate::gameplay::message_box::Confirm::Options);
-                    let info = crate::gameplay::message_box::Info::with_buttons(b.text, b.buttons, b.timer);
+                    let confirm = self
+                        .options
+                        .pending
+                        .is_some()
+                        .then_some(crate::gameplay::message_box::Confirm::Options);
+                    let info = crate::gameplay::message_box::Info::with_buttons(
+                        b.text, b.buttons, b.timer,
+                    );
                     self.show_box(player, info, confirm, requests)?;
                 }
                 // `FUN_1406509f0`: the pause state shows bindings.
                 Effect::BindingsChanged => self.write_bindable_actions(player)?,
                 Effect::RefillTutorials => {
-                    let set = |player: &mut Player, path: &str, v: bool| player.set_value(path, v.into());
+                    let set =
+                        |player: &mut Player, path: &str, v: bool| player.set_value(path, v.into());
                     let st = &self.state;
-                    set(player, "pauseData.hasTutorials", st.new_tutorials + st.read_tutorials != 0)
-                        .and_then(|_| set(player, "pauseData.tutorialsEntry.hasNewElements", st.new_tutorials != 0))
-                        .map_err(|e| format!("tutorials: {}", player.describe(&e)))?;
+                    set(
+                        player,
+                        "pauseData.hasTutorials",
+                        st.new_tutorials + st.read_tutorials != 0,
+                    )
+                    .and_then(|_| {
+                        set(
+                            player,
+                            "pauseData.tutorialsEntry.hasNewElements",
+                            st.new_tutorials != 0,
+                        )
+                    })
+                    .map_err(|e| format!("tutorials: {}", player.describe(&e)))?;
                 }
                 Effect::DisplayChanged => requests.push(Request::DisplayChanged),
             }
@@ -280,7 +364,14 @@ impl Pause {
         confirm: Option<crate::gameplay::message_box::Confirm>,
         requests: &mut Vec<Request>,
     ) -> std::result::Result<(), String> {
-        let (_, events) = self.boxes.show(info, 0, confirm, player, &self.strings, &mut *self.load_global)?;
+        let (_, events) = self.boxes.show(
+            info,
+            0,
+            confirm,
+            player,
+            &self.strings,
+            &mut *self.load_global,
+        )?;
         if !events.is_empty() {
             requests.push(Request::GlobalChanged);
         }
@@ -290,39 +381,58 @@ impl Pause {
     /// The front message box's global movie: its notifications (the
     /// global file's registrations `FUN_140462210` and the global focus
     /// callbacks). `parent` is the pause movie.
-    pub fn handle_global_notifications(&mut self, parent: &mut Player, unhandled: &mut Vec<String>) -> std::result::Result<Vec<Request>, String> {
+    pub fn handle_global_notifications(
+        &mut self,
+        parent: &mut Player,
+        unhandled: &mut Vec<String>,
+    ) -> std::result::Result<Vec<Request>, String> {
         use crate::gameplay::message_box::{Confirm, Event};
         let mut requests = Vec::new();
-        let Some(global) = self.boxes.global() else { return Ok(requests) };
+        let Some(global) = self.boxes.global() else {
+            return Ok(requests);
+        };
         let notifications = global.take_notifications();
         for (name, args) in notifications {
             match name.as_str() {
                 // 14002c220 registers the sound handler for every movie,
                 // including the global movie loaded by 140462210.
                 "PostSoundEvent" => match args.first() {
-                    Some(Value::Number(id)) => requests.push(Request::SoundEvent(crate::flash::avm2::value::to_uint32(*id))),
+                    Some(Value::Number(id)) => requests.push(Request::SoundEvent(
+                        crate::flash::avm2::value::to_uint32(*id),
+                    )),
                     _ => unhandled.push(name.clone()),
                 },
                 "SetFlashFocus" => {
                     if let Some(g) = self.boxes.global() {
-                        g.call_path_method("controllerTypeHandler", "_C_UpdateControllerType", &[(controller_type() as f64).into()])
-                            .map_err(|e| format!("_C_UpdateControllerType: {}", g.describe(&e)))?;
+                        g.call_path_method(
+                            "controllerTypeHandler",
+                            "_C_UpdateControllerType",
+                            &[(controller_type() as f64).into()],
+                        )
+                        .map_err(|e| format!("_C_UpdateControllerType: {}", g.describe(&e)))?;
                     }
                     requests.push(Request::Focus(Movie::Global, true));
                 }
                 "KillFlashFocus" => requests.push(Request::Focus(Movie::Global, false)),
                 // `FUN_140463090`.
                 "OnMessageBoxConfirmed" => {
-                    if let Some(Event::Confirmed { confirm: Confirm::Options, answer }) = self.boxes.confirmed(&args) {
+                    if let Some(Event::Confirmed {
+                        confirm: Confirm::Options,
+                        answer,
+                    }) = self.boxes.confirmed(&args)
+                    {
                         requests.extend(self.answer(parent, answer.max(0) as u32)?);
                     }
-                    self.boxes.close_front(parent, &self.strings, &mut *self.load_global)?;
+                    self.boxes
+                        .close_front(parent, &self.strings, &mut *self.load_global)?;
                     requests.push(Request::GlobalChanged);
                     // The closed movie's remaining notifications go with it.
                     break;
                 }
                 "MessageBoxRequest" => {
-                    let Some(g) = self.boxes.global() else { continue };
+                    let Some(g) = self.boxes.global() else {
+                        continue;
+                    };
                     let info = crate::gameplay::message_box::Info::from_request(g, &args);
                     self.show_box(parent, info, None, &mut requests)?;
                 }
@@ -336,7 +446,11 @@ impl Pause {
     }
 
     /// The answer of a message box the options asked for.
-    pub fn answer(&mut self, player: &mut Player, answer: u32) -> std::result::Result<Vec<Request>, String> {
+    pub fn answer(
+        &mut self,
+        player: &mut Player,
+        answer: u32,
+    ) -> std::result::Result<Vec<Request>, String> {
         let effects = self.with_env(player, |options, env| options.answer(env, answer))?;
         let mut requests = Vec::new();
         self.apply_effects(player, effects, &mut requests)?;
@@ -346,7 +460,11 @@ impl Pause {
 
     /// Pause Update (`FUN_14078ff90`): the options' per-frame work. `pressed`
     /// is the first engine key pressed this frame.
-    pub fn update(&mut self, player: &mut Player, pressed: Option<u32>) -> std::result::Result<Vec<Request>, String> {
+    pub fn update(
+        &mut self,
+        player: &mut Player,
+        pressed: Option<u32>,
+    ) -> std::result::Result<Vec<Request>, String> {
         self.boxes.update(&self.strings)?;
         let effects = self.with_env(player, |options, env| options.update(env, pressed))?;
         let mut requests = Vec::new();
@@ -411,11 +529,22 @@ pub struct GameState {
 }
 
 /// The element fields shared by both lists, in the writers' order.
-fn write_save_entry(player: &mut Player, element: &str, e: &crate::gameplay::save_list::Entry, mission_plus: bool) -> Result<()> {
+fn write_save_entry(
+    player: &mut Player,
+    element: &str,
+    e: &crate::gameplay::save_list::Entry,
+    mission_plus: bool,
+) -> Result<()> {
     let s = |v: &str| Value::from(v);
     player.set_value(&format!("{element}.missionName"), s(&e.mission_name))?;
-    player.set_value(&format!("{element}.missionIndex"), (e.mission_index as f64).into())?;
-    player.set_value(&format!("{element}.levelChaos"), (e.level_chaos as f64).into())?;
+    player.set_value(
+        &format!("{element}.missionIndex"),
+        (e.mission_index as f64).into(),
+    )?;
+    player.set_value(
+        &format!("{element}.levelChaos"),
+        (e.level_chaos as f64).into(),
+    )?;
     player.set_value(&format!("{element}.characterName"), s(&e.character_name))?;
     player.set_value(&format!("{element}.saveDate"), s(&e.save_date))?;
     player.set_value(&format!("{element}.type"), (e.kind as f64).into())?;
@@ -433,19 +562,34 @@ pub fn write_save_data(player: &mut Player, state: &GameState) -> Result<()> {
     let kept: Vec<_> = state
         .saves
         .iter()
-        .filter(|e| if state.save_type == 1 { !matches!(e.kind, 2 | 4) } else { !matches!(e.kind, 1 | 2 | 4) })
+        .filter(|e| {
+            if state.save_type == 1 {
+                !matches!(e.kind, 2 | 4)
+            } else {
+                !matches!(e.kind, 1 | 2 | 4)
+            }
+        })
         .collect();
     let create = state.can_create_save as usize;
-    player.set_value("savesData.saveData.length", ((kept.len() + create) as f64).into())?;
+    player.set_value(
+        "savesData.saveData.length",
+        ((kept.len() + create) as f64).into(),
+    )?;
     if create == 1 {
-        player.set_value("savesData.saveData.data[0].label", Value::from(state.new_save_label.as_str()))?;
+        player.set_value(
+            "savesData.saveData.data[0].label",
+            Value::from(state.new_save_label.as_str()),
+        )?;
         player.set_value("savesData.saveData.data[0].type", 3.0.into())?;
     }
     for (i, e) in kept.iter().enumerate() {
         let element = format!("savesData.saveData.data[{}]", i + create);
         write_save_entry(player, &element, e, state.mission_plus)?;
         if let Some(image) = &e.mission_image {
-            player.set_value(&format!("{element}.missionImage"), Value::from(image.as_str()))?;
+            player.set_value(
+                &format!("{element}.missionImage"),
+                Value::from(image.as_str()),
+            )?;
         }
     }
     Ok(())
@@ -455,14 +599,23 @@ pub fn write_save_data(player: &mut Player, state: &GameState) -> Result<()> {
 /// available, so `chunkLockedCallback` is `SlotLocked` only for a trial
 /// application loading a full-game save.
 pub fn write_load_data(player: &mut Player, state: &GameState) -> Result<()> {
-    player.set_value("savesData.loadData.length", (state.saves.len() as f64).into())?;
+    player.set_value(
+        "savesData.loadData.length",
+        (state.saves.len() as f64).into(),
+    )?;
     for (i, e) in state.saves.iter().enumerate() {
         let element = format!("savesData.loadData.data[{i}]");
         write_save_entry(player, &element, e, state.mission_plus)?;
         let locked = state.trial && !e.trial_save;
-        player.set_value(&format!("{element}.chunkLockedCallback"), Value::from(if locked { "SlotLocked" } else { "" }))?;
+        player.set_value(
+            &format!("{element}.chunkLockedCallback"),
+            Value::from(if locked { "SlotLocked" } else { "" }),
+        )?;
         if let Some(image) = &e.mission_image {
-            player.set_value(&format!("{element}.missionImage"), Value::from(image.as_str()))?;
+            player.set_value(
+                &format!("{element}.missionImage"),
+                Value::from(image.as_str()),
+            )?;
         }
     }
     Ok(())
@@ -471,34 +624,61 @@ pub fn write_load_data(player: &mut Player, state: &GameState) -> Result<()> {
 /// The rewrite's game state for a player: the installed full game (not the
 /// trial) and the user's saves, formatted for the text language (English
 /// dates use the 12-hour US format, `sys_date_format_europa` otherwise).
-pub fn current_state(player: &Player, language: &str, catalog: &crate::assets::archive::Catalog) -> GameState {
+pub fn current_state(
+    player: &Player,
+    language: &str,
+    catalog: &crate::assets::archive::Catalog,
+) -> GameState {
     let strings = player.state.borrow().strings.clone();
     match strings {
-        Some(strings) => with_chapter(with_saves(GameState::default(), &strings, language == "english"), &strings, catalog),
+        Some(strings) => with_chapter(
+            with_saves(GameState::default(), &strings, language == "english"),
+            &strings,
+            catalog,
+        ),
         None => GameState::default(),
     }
 }
 
 /// The options sections the pause state shows (`FUN_140516d70`); the game
 /// creates them with the game, so the client reads them before the open.
-pub fn read_options(catalog: &crate::assets::archive::Catalog) -> std::result::Result<Options, String> {
+pub fn read_options(
+    catalog: &crate::assets::archive::Catalog,
+) -> std::result::Result<Options, String> {
     let mut read = |path: &str| catalog.read(path).ok().flatten();
-    Ok(console::shared().write(|console| options::read_with_resources(Some(catalog), &mut read, console))?)
+    Ok(console::shared()
+        .write(|console| options::read_with_resources(Some(catalog), &mut read, console))?)
 }
 
 /// The chapter header's values (`FUN_1404f3640`).
-pub fn with_chapter(mut state: GameState, strings: &crate::assets::lang::StringTable, catalog: &crate::assets::archive::Catalog) -> GameState {
+pub fn with_chapter(
+    mut state: GameState,
+    strings: &crate::assets::lang::StringTable,
+    catalog: &crate::assets::archive::Catalog,
+) -> GameState {
     use crate::gameplay::map_info;
-    state.chapter = map_info::current_loading_info(catalog).map(|info| (strings.lookup(&info.mission_name).to_string(), info.mission_index));
-    let seconds = crate::gameplay::save_list::Saves::locate().map_or(0, |s| s.profile_int(&format!("PlayTime_{}", s.campaign)));
+    state.chapter = map_info::current_loading_info(catalog).map(|info| {
+        (
+            strings.lookup(&info.mission_name).to_string(),
+            info.mission_index,
+        )
+    });
+    let seconds = crate::gameplay::save_list::Saves::locate()
+        .map_or(0, |s| s.profile_int(&format!("PlayTime_{}", s.campaign)));
     state.play_time = crate::gameplay::save_list::format_playtime(strings, seconds);
     state.playthrough_index = 1;
     state
 }
 
 /// The save lists from the user's saves (`FUN_140658950`, `FUN_140467010`).
-pub fn with_saves(mut state: GameState, strings: &crate::assets::lang::StringTable, english: bool) -> GameState {
-    use crate::gameplay::save_list::{helper_entries, next_free_slot, read_headers, system_list, Saves};
+pub fn with_saves(
+    mut state: GameState,
+    strings: &crate::assets::lang::StringTable,
+    english: bool,
+) -> GameState {
+    use crate::gameplay::save_list::{
+        helper_entries, next_free_slot, read_headers, system_list, Saves,
+    };
     if let Some(saves) = Saves::locate() {
         let list = system_list(read_headers(&saves.folder), saves.campaign);
         state.can_create_save = next_free_slot(&list, saves.campaign, saves.save_type) != -1;
@@ -519,36 +699,63 @@ pub fn write_entries(player: &mut Player, state: &GameState) -> Result<()> {
     // `FUN_14078e740` (vtable +0xa0).
     set(player, "pauseData.saveEntry.locked", !state.can_save)?;
     set(player, "pauseData.loadEntry.locked", !state.can_load)?;
-    set(player, "pauseData.quickLoadEntry.locked", !(state.can_load && state.quick_save_available))?;
+    set(
+        player,
+        "pauseData.quickLoadEntry.locked",
+        !(state.can_load && state.quick_save_available),
+    )?;
     set(player, "pauseData.quickSaveEntry.locked", !state.can_save)?;
     // `FUN_14078e9e0`.
-    set(player, "pauseData.hasTutorials", state.new_tutorials + state.read_tutorials != 0)?;
-    set(player, "pauseData.tutorialsEntry.hasNewElements", state.new_tutorials != 0)?;
+    set(
+        player,
+        "pauseData.hasTutorials",
+        state.new_tutorials + state.read_tutorials != 0,
+    )?;
+    set(
+        player,
+        "pauseData.tutorialsEntry.hasNewElements",
+        state.new_tutorials != 0,
+    )?;
     // `FUN_1404f3640`: the chapter header.
     if let Some((name, index)) = &state.chapter {
         player.set_value("chapterData.chapterName", Value::from(name.as_str()))?;
         player.set_value("chapterData.chapterIndex", (*index as f64).into())?;
     }
     set(player, "chapterData.missionPlus", state.mission_plus)?;
-    player.set_value("chapterData.playTime", Value::from(state.play_time.as_str()))?;
-    player.set_value("chapterData.playthroughIndex", (state.playthrough_index as f64).into())?;
+    player.set_value(
+        "chapterData.playTime",
+        Value::from(state.play_time.as_str()),
+    )?;
+    player.set_value(
+        "chapterData.playthroughIndex",
+        (state.playthrough_index as f64).into(),
+    )?;
     // `FUN_14078e850`.
     set(player, "pauseData.statsEntry.locked", false)?;
     // `FUN_1404f3800`.
-    set(player, "pauseData.restartEntry.locked", !state.restart_available)?;
+    set(
+        player,
+        "pauseData.restartEntry.locked",
+        !state.restart_available,
+    )?;
     set(player, "pauseData.optionsEntry.locked", false)?;
     Ok(())
 }
 
 /// OnFlashLoaded's `pauseData.statsEntryAvailable` (`FUN_14078f170`).
 pub fn write_stats_available(player: &mut Player, state: &GameState) -> Result<()> {
-    player.set_value("pauseData.statsEntryAvailable", state.stats_available.into())
+    player.set_value(
+        "pauseData.statsEntryAvailable",
+        state.stats_available.into(),
+    )
 }
 
 /// The pause state's OnEnter cvar work (`FUN_1404f2fc0`): the depth of field
 /// is kept while paused, the user's `r_skipDOF` saved in `r_skipDofBck`.
 pub fn enter(cvars: &mut crate::platform::cvars::CVars) {
-    let (Some(skip), Some(backup)) = (cvars.find("r_skipDOF"), cvars.find("r_skipDofBck")) else { return };
+    let (Some(skip), Some(backup)) = (cvars.find("r_skipDOF"), cvars.find("r_skipDofBck")) else {
+        return;
+    };
     let saved = cvars.list[skip].int != 0;
     cvars.set_bool(backup, saved, true);
     cvars.set_bool(skip, false, true);
@@ -556,17 +763,23 @@ pub fn enter(cvars: &mut crate::platform::cvars::CVars) {
 
 /// OnExit (`FUN_1404f3240`): `r_skipDOF` back from `r_skipDofBck`.
 pub fn exit(cvars: &mut crate::platform::cvars::CVars) {
-    let (Some(skip), Some(backup)) = (cvars.find("r_skipDOF"), cvars.find("r_skipDofBck")) else { return };
+    let (Some(skip), Some(backup)) = (cvars.find("r_skipDOF"), cvars.find("r_skipDofBck")) else {
+        return;
+    };
     let saved = cvars.list[backup].int != 0;
     cvars.set_bool(skip, saved, true);
 }
-
 
 /// A movie's bitmap font caching from its `iggyfile` decl
 /// (`m_vectorFontBuffer` {m_maxNumGlyph, m_maxGlyphWidth, m_maxGlyphHeight},
 /// the descriptor `FUN_14002c440` reads at decl +0x64), for a display of
 /// `display` pixels.
-pub fn font_caching(catalog: &crate::assets::archive::Catalog, movie: &str, stage: (f64, f64), display: (u32, u32)) -> Option<crate::flash::glyph_cache::FontCaching> {
+pub fn font_caching(
+    catalog: &crate::assets::archive::Catalog,
+    movie: &str,
+    stage: (f64, f64),
+    display: (u32, u32),
+) -> Option<crate::flash::glyph_cache::FontCaching> {
     use crate::gameplay::options::decl::read_edit;
     let mut read = |p: &str| catalog.read(p).ok().flatten();
     let name = format!("{}.iggyfile", movie.strip_suffix(".iggy").unwrap_or(movie));
@@ -575,10 +788,21 @@ pub fn font_caching(catalog: &crate::assets::archive::Catalog, movie: &str, stag
 }
 
 /// Use the actual resolved descriptor when its identity differs from the movie.
-pub fn font_caching_fields(edit: &crate::gameplay::options::decl::Fields, movie: &str, stage: (f64, f64), display: (u32, u32)) -> Option<crate::flash::glyph_cache::FontCaching> {
+pub fn font_caching_fields(
+    edit: &crate::gameplay::options::decl::Fields,
+    movie: &str,
+    stage: (f64, f64),
+    display: (u32, u32),
+) -> Option<crate::flash::glyph_cache::FontCaching> {
     use crate::gameplay::options::decl::{int, scope};
     let buffer = scope(edit, "m_vectorFontBuffer")?;
     let field = |n: &str| int(buffer, n, 0).max(0) as u32;
-    crate::flash::glyph_cache::FontCaching::for_movie(field("m_maxNumGlyph"), field("m_maxGlyphWidth"), field("m_maxGlyphHeight"), (stage.0 as u32, stage.1 as u32), movie, display)
+    crate::flash::glyph_cache::FontCaching::for_movie(
+        field("m_maxNumGlyph"),
+        field("m_maxGlyphWidth"),
+        field("m_maxGlyphHeight"),
+        (stage.0 as u32, stage.1 as u32),
+        movie,
+        display,
+    )
 }
-

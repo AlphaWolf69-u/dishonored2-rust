@@ -1,29 +1,27 @@
 //! Setup.
-use super::{
-    apply_rest_pose, authored_area_light_transform, authored_light_cosines,
-    authored_world_bounds, auto_exposure, bmd6, bmodel, camera_projection, coarse_depth, entities,
-    env, environment_sun_ray, f8_camera_pose, f8_reference_fov, fs,
-    game_affine_to_view, game_to_view, initial_placed_model_query, light_backend_intensity,
-    light_distance, light_preset, light_projection_bounds, light_proximity_from_cached_bounds,
-    local_light_clip_to_world, local_shadow_updates, material, mean_game_position,
-    needs_exact_world_mesh, placed_direction, placed_transform, placed_vertex,
-    preserved_half_point_angular_scale, render_bounds, render_light, render_model,
-    rest_skinning, retain_model_shadow_position, retain_skin_inputs, shadow_pipeline,
-    shadow_sampling, shadow_updates, surface_sampler_image, tome,
-    transformed, transformed_direction, view_of, view_to_game, Arc, BTreeMap, Bounds,
-    CascadeShadowConfigBuilder, DecalMaterial, DiffuseMipState,
-    FocusTarget, FocusTargets, HashMap, HashSet, LocalLightCull,
-    MaterialResolver, NavigationWorld, PathBuf,
-    PlacedModelQueries, PlacedModelQueryGroup, ProbeMaterial, ProgramCacheSource, Projection,
-    RectLight, RenderDevice, RenderInstance, RenderInstanceSource, RenderModelSurface,
-    RenderSourcePlacements, RenderSuppressionGroup, SceneData, SceneRenderQueue, ShaderBuffer,
-    ShadowMaterials, ShadowModelBoundsSource, ShadowModelBoundsSources, TextureFormat,
-    TextureReadWorker, TomeRenderInstanceMap, VegetationMeshInputs, ViewSettings,
-    WorldShadowMeshSources, DEFAULT_FAR, DEFAULT_HORIZONTAL_FOV_DEGREES, DEFAULT_NEAR,
-};
 use super::view_geometry::{authored_mesh_from_uvs, source_mesh_from_uvs, MeshUvs};
-use bevy::prelude::*;
+use super::{
+    apply_rest_pose, authored_area_light_transform, authored_light_cosines, authored_world_bounds,
+    auto_exposure, bmd6, bmodel, camera_projection, coarse_depth, entities, env,
+    environment_sun_ray, f8_camera_pose, f8_reference_fov, fs, game_affine_to_view, game_to_view,
+    initial_placed_model_query, light_backend_intensity, light_distance, light_preset,
+    light_projection_bounds, light_proximity_from_cached_bounds, local_light_clip_to_world,
+    local_shadow_updates, material, mean_game_position, needs_exact_world_mesh, placed_direction,
+    placed_transform, placed_vertex, preserved_half_point_angular_scale, render_bounds,
+    render_light, render_model, rest_skinning, retain_model_shadow_position, retain_skin_inputs,
+    shadow_pipeline, shadow_sampling, shadow_updates, surface_sampler_image, tome, transformed,
+    transformed_direction, view_of, view_to_game, Arc, BTreeMap, Bounds,
+    CascadeShadowConfigBuilder, DecalMaterial, DiffuseMipState, FocusTarget, FocusTargets, HashMap,
+    HashSet, LocalLightCull, MaterialResolver, NavigationWorld, PathBuf, PlacedModelQueries,
+    PlacedModelQueryGroup, ProbeMaterial, ProgramCacheSource, Projection, RectLight, RenderDevice,
+    RenderInstance, RenderInstanceSource, RenderModelSurface, RenderSourcePlacements,
+    RenderSuppressionGroup, SceneData, SceneRenderQueue, ShaderBuffer, ShadowMaterials,
+    ShadowModelBoundsSource, ShadowModelBoundsSources, TextureFormat, TextureReadWorker,
+    TomeRenderInstanceMap, VegetationMeshInputs, ViewSettings, WorldShadowMeshSources, DEFAULT_FAR,
+    DEFAULT_HORIZONTAL_FOV_DEGREES, DEFAULT_NEAR,
+};
 use crate::rendering::bevy_backend::asset_preparation::AssetWrite;
+use bevy::prelude::*;
 
 enum SceneSkeletalModel {
     Prepared(Arc<bmd6::ModelInfo>),
@@ -37,8 +35,10 @@ struct StaticModelSlot {
 }
 
 fn uses_static_model(path: &str) -> bool {
-    !path.ends_with(".blueprint.decl") && !path.ends_with(".bmd6model")
-        && !path.contains("/collisions/") && !path.contains("/templates/occlusion/")
+    !path.ends_with(".blueprint.decl")
+        && !path.ends_with(".bmd6model")
+        && !path.contains("/collisions/")
+        && !path.contains("/templates/occlusion/")
         && !path.contains("/skiff_01_noswim")
 }
 
@@ -66,7 +66,10 @@ impl TransformScratch {
 impl std::ops::Deref for SceneSkeletalModel {
     type Target = bmd6::ModelInfo;
     fn deref(&self) -> &Self::Target {
-        match self { Self::Prepared(model) => model, Self::Shared(model) => model }
+        match self {
+            Self::Prepared(model) => model,
+            Self::Shared(model) => model,
+        }
     }
 }
 
@@ -118,24 +121,42 @@ fn report_placement_storage(
 ) {
     fn capacity_bytes(placements: &Vec<entities::PlacedModel>) -> usize {
         placements.capacity() * std::mem::size_of::<entities::PlacedModel>()
-            + placements.iter().map(|placement| {
-                placement.id.capacity() + placement.resource_path.capacity()
-                    + placement.custom_materials.capacity() * std::mem::size_of::<Option<String>>()
-                    + placement.custom_materials.iter().flatten().map(String::capacity).sum::<usize>()
-            }).sum::<usize>()
+            + placements
+                .iter()
+                .map(|placement| {
+                    placement.id.capacity()
+                        + placement.resource_path.capacity()
+                        + placement.custom_materials.capacity()
+                            * std::mem::size_of::<Option<String>>()
+                        + placement
+                            .custom_materials
+                            .iter()
+                            .flatten()
+                            .map(String::capacity)
+                            .sum::<usize>()
+                })
+                .sum::<usize>()
     }
     let mut signature = flate2::Crc::new();
     for placement in expanded {
         signature.update(format!("{placement:?}").as_bytes());
     }
-    eprintln!("MEMORY model placement storage: staging={} render={} count={} signature={:08x}",
-        capacity_bytes(source), capacity_bytes(expanded), expanded.len(), signature.sum());
+    eprintln!(
+        "MEMORY model placement storage: staging={} render={} count={} signature={:08x}",
+        capacity_bytes(source),
+        capacity_bytes(expanded),
+        expanded.len(),
+        signature.sum()
+    );
 }
 
 pub(super) fn setup(
     commands: Commands,
     mut scene: ResMut<SceneData>,
-    programs: (Option<ResMut<ProgramCacheSource>>, Option<Res<super::scene_preparation::SetupPrepared>>),
+    programs: (
+        Option<ResMut<ProgramCacheSource>>,
+        Option<Res<super::scene_preparation::SetupPrepared>>,
+    ),
     navigation: Option<Res<NavigationWorld>>,
     mut meshes: ResMut<Assets<Mesh>>,
     mut images: ResMut<Assets<Image>>,
@@ -146,21 +167,49 @@ pub(super) fn setup(
     mut decal_materials: ResMut<Assets<DecalMaterial>>,
     view_settings: Res<ViewSettings>,
     mut world_matrices: ResMut<super::world_instances::WorldMatrices>,
-    moving: (Option<Res<super::machinery::AmbientMachinery>>, Option<Res<super::interactions::Interactions>>),
+    moving: (
+        Option<Res<super::machinery::AmbientMachinery>>,
+        Option<Res<super::interactions::Interactions>>,
+    ),
     environment_volumes: Option<Res<super::state::EnvironmentVolumes>>,
-    effects_and_images: (Option<Res<crate::rendering::bevy_backend::world_effects::WorldEffectDefinitions>>, Res<super::resident_images::ResidentImages>, Option<Res<crate::gameplay::entity_lifetime::LiveEntities>>),
+    effects_and_images: (
+        Option<Res<crate::rendering::bevy_backend::world_effects::WorldEffectDefinitions>>,
+        Res<super::resident_images::ResidentImages>,
+        Option<Res<crate::gameplay::entity_lifetime::LiveEntities>>,
+    ),
 ) {
     let (mut programs, prepared) = programs;
     let (effect_graphs, resident_images, live_entities) = effects_and_images;
     let (machinery, interactions) = moving;
-    if prepared.is_some() { return; }
+    if prepared.is_some() {
+        return;
+    }
     let mut commands = super::setup_commands::SetupCommands::Direct(commands);
-    let _ = prepare(&mut commands, &mut scene, programs.as_deref_mut(), navigation.as_deref(),
-        &mut meshes, None, &mut images, &mut probe_materials, &mut sky_materials,
-        &mut probe_sh_buffers, &render_device, &mut decal_materials, &view_settings,
-        &mut world_matrices, machinery.as_deref(), interactions.as_deref(), environment_volumes.as_deref(),
-        effect_graphs.as_deref(), live_entities.as_deref(), None, &resident_images, &|| Ok(()))
-        .unwrap_or_else(|error| panic!("Scene preparation failed: {error}"));
+    let _ = prepare(
+        &mut commands,
+        &mut scene,
+        programs.as_deref_mut(),
+        navigation.as_deref(),
+        &mut meshes,
+        None,
+        &mut images,
+        &mut probe_materials,
+        &mut sky_materials,
+        &mut probe_sh_buffers,
+        &render_device,
+        &mut decal_materials,
+        &view_settings,
+        &mut world_matrices,
+        machinery.as_deref(),
+        interactions.as_deref(),
+        environment_volumes.as_deref(),
+        effect_graphs.as_deref(),
+        live_entities.as_deref(),
+        None,
+        &resident_images,
+        &|| Ok(()),
+    )
+    .unwrap_or_else(|error| panic!("Scene preparation failed: {error}"));
 }
 
 pub(super) fn prepare(
@@ -217,9 +266,11 @@ pub(super) fn prepare(
         let cache = programs
             .as_deref_mut()
             .expect("atmosphere requires the installed program cache")
-            .0.clone();
+            .0
+            .clone();
         let mut cache = cache.lock().unwrap_or_else(|e| e.into_inner());
-        let program_library = cache.as_mut()
+        let program_library = cache
+            .as_mut()
             .unwrap_or_else(|error| panic!("atmosphere program cache unavailable: {error}"));
         let mut fog = super::fog_scene::FogScene::load(
             catalog,
@@ -263,7 +314,9 @@ pub(super) fn prepare(
             set.probes
                 .iter()
                 .map(|probe| {
-                    probe.render_lighting_sh.map(|v| Vec4::new(v[0], v[1], v[2], 0.0))
+                    probe
+                        .render_lighting_sh
+                        .map(|v| Vec4::new(v[0], v[1], v[2], 0.0))
                 })
                 .collect::<Vec<_>>()
         })
@@ -281,7 +334,10 @@ pub(super) fn prepare(
         let buffer = if let Some(set) = Arc::get_mut(set) {
             let (bytes, direct) = set.take_vertex_shader_bytes();
             reuse_index_backing = direct;
-            ShaderBuffer { data: Some(bytes), ..default() }
+            ShaderBuffer {
+                data: Some(bytes),
+                ..default()
+            }
         } else {
             ShaderBuffer {
                 data: Some(set.vertex_shader_bytes()),
@@ -292,8 +348,10 @@ pub(super) fn prepare(
             set.vertex_references.instance_offsets = Vec::new();
             set.vertex_references.tetrahedron_indices = Default::default();
             if trace_probe {
-                let position_bytes = set.spatial.vertex_positions.capacity() * size_of::<[f32; 3]>();
-                let table_bytes = set.vertex_references.cell_probe_indices.capacity() * size_of::<[u32; 4]>();
+                let position_bytes =
+                    set.spatial.vertex_positions.capacity() * size_of::<[f32; 3]>();
+                let table_bytes =
+                    set.vertex_references.cell_probe_indices.capacity() * size_of::<[u32; 4]>();
                 eprintln!("MEMORY vertex probe source retirement: retain=false position_bytes={position_bytes} table_bytes={table_bytes}");
             }
             set.spatial.vertex_positions = Vec::new();
@@ -306,10 +364,14 @@ pub(super) fn prepare(
             ..default()
         }
     };
-    let data = vertex_probe_buffer.data.as_ref().expect("prepared PNW GPU buffer");
+    let data = vertex_probe_buffer
+        .data
+        .as_ref()
+        .expect("prepared PNW GPU buffer");
     let bytes = data.len() as u64;
     if trace_probe {
-        let cycles = started.zip(crate::loading::thread_cycles())
+        let cycles = started
+            .zip(crate::loading::thread_cycles())
             .map_or(0, |(start, end)| end.saturating_sub(start));
         let mut crc = flate2::Crc::new();
         crc.update(data);
@@ -355,7 +417,12 @@ pub(super) fn prepare(
     });
     //19a510 retains128 FXLight renderer slots in addition to level lights.
     //Reserve the existing receiver buffer once, not again for each flash.
-    let local_capacity = scene.placed_lights.len().saturating_add(128).max(1).next_power_of_two() as u32;
+    let local_capacity = scene
+        .placed_lights
+        .len()
+        .saturating_add(128)
+        .max(1)
+        .next_power_of_two() as u32;
     let local_shadow_buffer = probe_sh_buffers.add(ShaderBuffer::from(
         vec![0u32; shadow_sampling::local_sampling_word_count(local_capacity)],
     ));
@@ -365,8 +432,11 @@ pub(super) fn prepare(
     });
     let anisotropic_sampler_image =
         images.add(surface_sampler_image(catalog).expect("invalid original material sampler"));
-    commands.insert_resource(crate::rendering::bevy_backend::particle_pass::ParticleMaterialSampler(
-        anisotropic_sampler_image.clone()));
+    commands.insert_resource(
+        crate::rendering::bevy_backend::particle_pass::ParticleMaterialSampler(
+            anisotropic_sampler_image.clone(),
+        ),
+    );
     // The original publishes parallelLightDir/Color from the environment
     // even in levels with no placed LIGHT_PRESET_SUN entity (Dust District).
     let vista_sun = scene
@@ -387,14 +457,13 @@ pub(super) fn prepare(
     let linear_clamp_image = images.add(linear_clamp);
     let material_exposure = probe_sh_buffers.add(auto_exposure::initial_material_exposure());
     let vegetation = super::vegetation_wind::VegetationMaterials::new(probe_sh_buffers);
-    let loaded_reflections =
-        super::environment_reflection::load(
-            catalog,
-            scene.environment_probes.as_deref(),
-            images,
-            probe_sh_buffers,
-            check_cancelled,
-        )?;
+    let loaded_reflections = super::environment_reflection::load(
+        catalog,
+        scene.environment_probes.as_deref(),
+        images,
+        probe_sh_buffers,
+        check_cancelled,
+    )?;
     let water_probes = loaded_reflections.water_probes(
         scene.environment_probes.as_deref(),
         vertex_probe_buffer.clone(),
@@ -413,7 +482,9 @@ pub(super) fn prepare(
     let reflection_brdf_lookup = loaded_reflections.brdf_lookup;
     // Scene preparation runs before runtime FX requests and owns the same
     // program library that those requests later acquire on their worker.
-    let mut program_guard = programs.as_ref().map(|source| source.0.lock().unwrap_or_else(|e| e.into_inner()));
+    let mut program_guard = programs
+        .as_ref()
+        .map(|source| source.0.lock().unwrap_or_else(|e| e.into_inner()));
     let mut resolver = MaterialResolver {
         blended_materials: Default::default(),
         fog_material: fog_material.bindings(),
@@ -468,11 +539,11 @@ pub(super) fn prepare(
     // names it. Load it through the same resolver before preparing water's
     // immutable program/image registries; ordinary area blending excludes these
     // profiles and therefore cannot discover these dependencies itself.
-    if let Some(volumes)=environment_volumes.as_ref() {
-        for volume in volumes.0.iter().filter(|v|v.is_water_volume) {
-            if let Some(material)=volume.surface_material.as_deref() {
-                let resolved=resolver.get(material,0,volume.position);
-                if !resolved.is_some_and(|m|matches!(m.handle,super::MaterialHandle::Water(_))) {
+    if let Some(volumes) = environment_volumes.as_ref() {
+        for volume in volumes.0.iter().filter(|v| v.is_water_volume) {
+            if let Some(material) = volume.surface_material.as_deref() {
+                let resolved = resolver.get(material, 0, volume.position);
+                if !resolved.is_some_and(|m| matches!(m.handle, super::MaterialHandle::Water(_))) {
                     warn!("Water volume {} surface material is not ready for water rendering: {material}",volume.id);
                 }
             }
@@ -487,7 +558,10 @@ pub(super) fn prepare(
         if object_number == scene.world.objects.len() / 2 {
             super::load_timing::mark("setup: half of the world objects");
         }
-        let _growth = super::load_timing::Growth::new(format!("BWM object {object_number} material {}", object.material_path));
+        let _growth = super::load_timing::Growth::new(format!(
+            "BWM object {object_number} material {}",
+            object.material_path
+        ));
         *authored_lod_instances.entry(object.lod).or_default() +=
             object.matrix_end - object.matrix_start;
         // Preserve every serialized BWM representation until the native
@@ -669,13 +743,23 @@ pub(super) fn prepare(
     if env::var_os("DH2_DEBUG_LOAD_TIMING").is_some_and(|value| value == "1") {
         report_placement_storage(&scene.placed_models, &expanded_placements);
     }
-    let trace_model_staging = env::var_os("DH2_DEBUG_LOAD_TIMING").is_some_and(|value| value == "1");
-    let placement_start = trace_model_staging.then(crate::loading::thread_cycles).flatten();
+    let trace_model_staging =
+        env::var_os("DH2_DEBUG_LOAD_TIMING").is_some_and(|value| value == "1");
+    let placement_start = trace_model_staging
+        .then(crate::loading::thread_cycles)
+        .flatten();
     let mut model_cache = HashMap::new();
     for (number, placement) in expanded_placements.iter().enumerate() {
         let path = placement.resource_path.as_str();
         if uses_static_model(path) {
-            model_cache.insert(path, StaticModelSlot { last_placement: number, source: None, level_bytes: 0 });
+            model_cache.insert(
+                path,
+                StaticModelSlot {
+                    last_placement: number,
+                    source: None,
+                    level_bytes: 0,
+                },
+            );
         }
     }
     let mut static_live_bytes = 0;
@@ -696,14 +780,24 @@ pub(super) fn prepare(
     let mut skin_palettes =
         HashMap::<String, Result<Arc<shadow_updates::RestSkinning>, String>>::new();
     let mut placed_model_default_ranges = 0usize;
-    let deformed=super::skin_publication::deformed_placements(machinery,interactions,&expanded_placements);
+    let deformed =
+        super::skin_publication::deformed_placements(machinery, interactions, &expanded_placements);
     // Scene preparation can borrow already acquired physics sources. Editable
     // layers use fresh reads so changes between preparation phases remain visible.
-    let physics_models: HashMap<&str, &Arc<bmd6::ModelInfo>> = if catalog.is_some_and(|c| !c.has_overlays()) {
-        machinery.into_iter().flat_map(|m| m.skin_models()).filter_map(|(index, model)| {
-            expanded_placements.get(index).map(|placement| (placement.resource_path.as_str(), model))
-        }).collect()
-    } else { HashMap::new() };
+    let physics_models: HashMap<&str, &Arc<bmd6::ModelInfo>> =
+        if catalog.is_some_and(|c| !c.has_overlays()) {
+            machinery
+                .into_iter()
+                .flat_map(|m| m.skin_models())
+                .filter_map(|(index, model)| {
+                    expanded_placements
+                        .get(index)
+                        .map(|placement| (placement.resource_path.as_str(), model))
+                })
+                .collect()
+        } else {
+            HashMap::new()
+        };
     let mut placed_points = TransformScratch::new();
     for (number, placement) in expanded_placements.iter().enumerate() {
         if number % 32 == 0 {
@@ -717,11 +811,18 @@ pub(super) fn prepare(
                 .entry(placement.resource_path.clone())
                 .or_insert_with(|| {
                     if let Some(model) = physics_models.get(placement.resource_path.as_str()) {
-                        return model.has_decoded_geometry.then(|| SceneSkeletalModel::Shared(Arc::clone(model)));
+                        return model
+                            .has_decoded_geometry
+                            .then(|| SceneSkeletalModel::Shared(Arc::clone(model)));
                     }
                     let catalog = catalog?;
-                    match model_sources.as_mut()?.acquire(catalog, &placement.resource_path) {
-                        Ok(model) if model.has_decoded_geometry => Some(SceneSkeletalModel::Prepared(model)),
+                    match model_sources
+                        .as_mut()?
+                        .acquire(catalog, &placement.resource_path)
+                    {
+                        Ok(model) if model.has_decoded_geometry => {
+                            Some(SceneSkeletalModel::Prepared(model))
+                        }
                         Ok(_) => None,
                         Err(error) => {
                             eprintln!("MD6 parse failed {}: {error}", placement.resource_path);
@@ -772,7 +873,9 @@ pub(super) fn prepare(
                     if material::is_null_material(material_path) {
                         continue;
                     }
-                    placed_points.fill(&surface.positions, |vertex| placed_vertex(placement, vertex));
+                    placed_points.fill(&surface.positions, |vertex| {
+                        placed_vertex(placement, vertex)
+                    });
                     let points = placed_points.points.as_slice();
                     if points.is_empty() || surface.indices.is_empty() {
                         continue;
@@ -787,8 +890,8 @@ pub(super) fn prepare(
                     let bounds = render_bounds(points);
                     let instance = placed_transform(placement);
                     let deforms = deformed.contains(&number);
-                    let world_baked = !deforms
-                        && needs_exact_world_mesh(&instance, &surface.positions, points);
+                    let world_baked =
+                        !deforms && needs_exact_world_mesh(&instance, &surface.positions, points);
                     let skin_influences = resolver.shadow_materials.skin_influences(&mat.handle);
                     let flipped = instance.to_matrix().determinant() < 0.0;
                     let initialize_mesh = |mesh: &mut Mesh| {
@@ -799,10 +902,22 @@ pub(super) fn prepare(
                         }
                         retain_skin_inputs(mesh, surface);
                         if skin_influences != 0 {
-                            if let Err(error) = skinning.as_ref().map_err(Clone::clone).and_then(|skin| {
-                                apply_rest_pose(mesh, surface, &skin.matrices, skin_influences, placement, world_baked)
-                            }) {
-                                eprintln!("Model rest pose pending {}: {error}", placement.resource_path);
+                            if let Err(error) =
+                                skinning.as_ref().map_err(Clone::clone).and_then(|skin| {
+                                    apply_rest_pose(
+                                        mesh,
+                                        surface,
+                                        &skin.matrices,
+                                        skin_influences,
+                                        placement,
+                                        world_baked,
+                                    )
+                                })
+                            {
+                                eprintln!(
+                                    "Model rest pose pending {}: {error}",
+                                    placement.resource_path
+                                );
                             }
                         }
                     };
@@ -932,7 +1047,9 @@ pub(super) fn prepare(
                     // arkSkinnedRenderModel shares idRenderModelStatic's
                     // vtable +0xc0 update (140235680, bounds bit 4), so
                     // 14031ad30 selects MD6 owners the same way as BML.
-                    if let Some(input) = initial_placed_model_query(placement, model.authored_bounds) {
+                    if let Some(input) =
+                        initial_placed_model_query(placement, model.authored_bounds)
+                    {
                         placed_model_queries.push(PlacedModelQueryGroup {
                             indices: model_render_start..render_instances.len(),
                             input,
@@ -944,16 +1061,29 @@ pub(super) fn prepare(
         }
         // Authoring helpers have no slot because they are not visible objects.
         let path = placement.resource_path.as_str();
-        let Some(slot) = model_cache.get_mut(path) else { continue; };
-        let StaticModelSlot { last_placement, source, level_bytes } = slot;
+        let Some(slot) = model_cache.get_mut(path) else {
+            continue;
+        };
+        let StaticModelSlot {
+            last_placement,
+            source,
+            level_bytes,
+        } = slot;
         let model = source.get_or_insert_with(|| {
             let catalog = catalog.as_ref()?;
             match bmodel::acquire(catalog, path, common_models) {
                 Ok(Some(model)) => {
                     if trace_model_staging && matches!(&model, bmodel::ModelSource::Level(_)) {
-                        *level_bytes = model.surfaces.iter().map(|s| capacity_bytes(&s.positions)
-                            + capacity_bytes(&s.uvs) + capacity_bytes(&s.packed_channels)
-                            + capacity_bytes(&s.indices)).sum();
+                        *level_bytes = model
+                            .surfaces
+                            .iter()
+                            .map(|s| {
+                                capacity_bytes(&s.positions)
+                                    + capacity_bytes(&s.uvs)
+                                    + capacity_bytes(&s.packed_channels)
+                                    + capacity_bytes(&s.indices)
+                            })
+                            .sum();
                         static_live_bytes += *level_bytes;
                         static_decoded_bytes += *level_bytes;
                         static_peak_bytes = static_peak_bytes.max(static_live_bytes);
@@ -1003,7 +1133,9 @@ pub(super) fn prepare(
             if material::is_null_material(material_path) {
                 continue;
             }
-            placed_points.fill(&surface.positions, |vertex| placed_vertex(placement, vertex));
+            placed_points.fill(&surface.positions, |vertex| {
+                placed_vertex(placement, vertex)
+            });
             let points = placed_points.points.as_slice();
             for &point in points {
                 whole_world.add(point);
@@ -1022,13 +1154,28 @@ pub(super) fn prepare(
             let bounds = render_bounds(points);
             let instance = placed_transform(placement);
             let world_baked = needs_exact_world_mesh(&instance, &surface.positions, points);
-            let initialize_mesh = |mesh: &mut Mesh| retain_model_shadow_position(mesh, &surface.positions);
+            let initialize_mesh =
+                |mesh: &mut Mesh| retain_model_shadow_position(mesh, &surface.positions);
             let needs_vegetation = resolver.needs_vegetation_channels(&mat.handle);
-            let cached_common = if !world_baked && matches!(&*model, bmodel::ModelSource::Common(_)) {
-                common_meshes.as_deref_mut().filter(|common| common.enabled()).map(|common|
-                    common.acquire(path, surface_number, instance.to_matrix().determinant() < 0.0,
-                        needs_vegetation, surface, meshes, |mesh| initialize_mesh(mesh)))
-            } else { None };
+            let cached_common = if !world_baked && matches!(&*model, bmodel::ModelSource::Common(_))
+            {
+                common_meshes
+                    .as_deref_mut()
+                    .filter(|common| common.enabled())
+                    .map(|common| {
+                        common.acquire(
+                            path,
+                            surface_number,
+                            instance.to_matrix().determinant() < 0.0,
+                            needs_vegetation,
+                            surface,
+                            meshes,
+                            |mesh| initialize_mesh(mesh),
+                        )
+                    })
+            } else {
+                None
+            };
             let mut prepare_mesh = |mut mesh: Mesh| {
                 initialize_mesh(&mut mesh);
                 meshes.add(mesh)
@@ -1070,7 +1217,15 @@ pub(super) fn prepare(
                                 {
                                     packed_uv_pairs += uvs.len();
                                     packed_uv_mismatches += surface.uvs.len().abs_diff(uvs.len())
-                                        + surface.uvs.iter().zip(uvs).filter(|(a, b)| a.map(half::f16::to_bits) != b.map(half::f16::to_bits)).count();
+                                        + surface
+                                            .uvs
+                                            .iter()
+                                            .zip(uvs)
+                                            .filter(|(a, b)| {
+                                                a.map(half::f16::to_bits)
+                                                    != b.map(half::f16::to_bits)
+                                            })
+                                            .count();
                                 }
                             }
                             prepare_mesh(mesh)
@@ -1084,8 +1239,13 @@ pub(super) fn prepare(
                     vegetation_meshes.0.insert(mesh.id(), result.clone());
                 }
             } else {
-                vegetation_meshes.prepare(needs_vegetation, &mesh, meshes,
-                    &surface.positions, &surface.packed_channels);
+                vegetation_meshes.prepare(
+                    needs_vegetation,
+                    &mesh,
+                    meshes,
+                    &surface.positions,
+                    &surface.packed_channels,
+                );
             }
             render_instances.push(RenderInstance {
                 source: Some(RenderInstanceSource {
@@ -1159,7 +1319,8 @@ pub(super) fn prepare(
     let static_resource_count = model_cache.len();
     drop(model_cache);
     if trace_model_staging {
-        let cycles = placement_start.zip(crate::loading::thread_cycles())
+        let cycles = placement_start
+            .zip(crate::loading::thread_cycles())
             .map_or(0, |(start, end)| end.saturating_sub(start));
         eprintln!("STATIC_MODEL_STAGING retained=false sources={static_resource_count} decoded_bytes={static_decoded_bytes} peak_bytes={static_peak_bytes} live_bytes={static_live_bytes} cycles={cycles}");
     }
@@ -1170,16 +1331,27 @@ pub(super) fn prepare(
     );
     let mut player_declarations = crate::entities::player::DeclarationSource::default();
     if let Some(catalog) = catalog {
-        match super::player_arms::load_player_arms(catalog, &mut resolver, meshes, commands, &mut player_declarations) {
+        match super::player_arms::load_player_arms(
+            catalog,
+            &mut resolver,
+            meshes,
+            commands,
+            &mut player_declarations,
+        ) {
             Ok(arms) => commands.insert_resource(arms),
             Err(error) => eprintln!("First-person arms unavailable: {error}"),
         }
     }
     let probe_sh_record_count = resolver.probe_sh_records.len().saturating_sub(1);
-    commands.insert_resource(crate::rendering::bevy_backend::water_scene::WaterModelLighting {
-        records: resolver.probe_sh_buffer.clone(),
-        indices: render_instances.iter().map(|instance| instance.probe_index).collect(),
-    });
+    commands.insert_resource(
+        crate::rendering::bevy_backend::water_scene::WaterModelLighting {
+            records: resolver.probe_sh_buffer.clone(),
+            indices: render_instances
+                .iter()
+                .map(|instance| instance.probe_index)
+                .collect(),
+        },
+    );
     check_cancelled()?;
     super::load_timing::mark("setup: placed models");
     if let Some(lighting) = resolver.upload_probe_records(writable_probe_start) {
@@ -1205,12 +1377,20 @@ pub(super) fn prepare(
     // as with input retirement at 14025aa00's exit, staging is not residency.
     if trace_model_staging {
         eprintln!("MEMORY BML1 packed UV preparation: pairs={packed_uv_pairs} mismatches={packed_uv_mismatches}");
-        let skeletal_bytes: usize = md6_cache.values().flatten()
+        let skeletal_bytes: usize = md6_cache
+            .values()
+            .flatten()
             .filter(|model| matches!(model, SceneSkeletalModel::Prepared(_)))
             .flat_map(|model| &model.surfaces)
-            .map(|s| capacity_bytes(&s.positions) + capacity_bytes(&s.uvs)
-                + capacity_bytes(&s.packed_channels) + capacity_bytes(&s.indices)
-                + capacity_bytes(&s.skin_weights) + capacity_bytes(&s.skin_indices)).sum();
+            .map(|s| {
+                capacity_bytes(&s.positions)
+                    + capacity_bytes(&s.uvs)
+                    + capacity_bytes(&s.packed_channels)
+                    + capacity_bytes(&s.indices)
+                    + capacity_bytes(&s.skin_weights)
+                    + capacity_bytes(&s.skin_indices)
+            })
+            .sum();
         eprintln!("MEMORY model staging retirement: static_resources={} skeletal_resources={} vertex_index_capacity_bytes={}",
             static_resource_count, md6_cache.len(), skeletal_bytes);
     }
@@ -1279,12 +1459,24 @@ pub(super) fn prepare(
     // not move the saved camera while comparing rendering at that same pose.
     let player = match (navigation.as_ref(), scene.player_start, catalog) {
         (Some(_), Some(start), Some(catalog)) if !crate::env_present!("DH2_REPLAY_F8") => {
-            match super::player::load_player_setup_with_source_cancellable(catalog, super::pause_menu::debug_character(), &mut player_declarations, Some(&|| check_cancelled().is_err())) {
+            match super::player::load_player_setup_with_source_cancellable(
+                catalog,
+                super::pause_menu::debug_character(),
+                &mut player_declarations,
+                Some(&|| check_cancelled().is_err()),
+            ) {
                 Ok(setup) => {
                     let yaw = start.forward_xy[1].atan2(start.forward_xy[0]);
-                    crate::gameplay::player::Player::new(setup, Vec3::from(start.position), yaw, reference_horizontal_fov)
-                        .map_err(|error| eprintln!("Player unavailable, debug free camera only: {error}"))
-                        .ok()
+                    crate::gameplay::player::Player::new(
+                        setup,
+                        Vec3::from(start.position),
+                        yaw,
+                        reference_horizontal_fov,
+                    )
+                    .map_err(|error| {
+                        eprintln!("Player unavailable, debug free camera only: {error}")
+                    })
+                    .ok()
                 }
                 Err(error) => {
                     eprintln!("Player unavailable, debug free camera only: {error}");
@@ -1298,20 +1490,31 @@ pub(super) fn prepare(
     // still borrowed; release its generic trees with the other player inputs.
     if let Some(catalog) = catalog_storage.as_ref() {
         let character = super::pause_menu::debug_character();
-        let declarations = player_declarations.full(catalog,
-            super::player::character_name(character))?;
+        let declarations =
+            player_declarations.full(catalog, super::player::character_name(character))?;
         let limits = match interactions {
             Some(interactions) => interactions.limits(),
-            None => Arc::new(crate::assets::inventory_item::ReadableLimits::load(catalog,
-                super::player::character_name(character))?),
+            None => Arc::new(crate::assets::inventory_item::ReadableLimits::load(
+                catalog,
+                super::player::character_name(character),
+            )?),
         };
         // 140455850 resolves powers over the inventory's item entries
         // (1406144e0), which hold the loadout's items whether or not the
         // collection lists them (Corvo's collection lists no power items).
-        let loadout = crate::assets::inventory_item::default_loadout_definition(catalog,
-            super::player::character_name(character))?;
-        let mut power_candidates: Vec<_> = limits.assignments().map(|(path, _)| path)
-            .chain(loadout.iter().flat_map(|loadout| loadout.assignments()).map(|(path, _)| path))
+        let loadout = crate::assets::inventory_item::default_loadout_definition(
+            catalog,
+            super::player::character_name(character),
+        )?;
+        let mut power_candidates: Vec<_> = limits
+            .assignments()
+            .map(|(path, _)| path)
+            .chain(
+                loadout
+                    .iter()
+                    .flat_map(|loadout| loadout.assignments())
+                    .map(|(path, _)| path),
+            )
             .collect();
         if let Some(interactions) = interactions {
             // An all-registered collection can admit a world power absent
@@ -1320,24 +1523,38 @@ pub(super) fn prepare(
             let mut seen: hashbrown::HashSet<_> = power_candidates.iter().copied().collect();
             for binding in &interactions.carrying {
                 let path = binding.definition.item.as_str();
-                if !path.is_empty() && seen.insert(path) && limits.maximum(path) > 0
-                    && interactions.acquire_readable_item(path)?.type_number == 9 {
+                if !path.is_empty()
+                    && seen.insert(path)
+                    && limits.maximum(path) > 0
+                    && interactions.acquire_readable_item(path)?.type_number == 9
+                {
                     power_candidates.push(path);
                 }
             }
         }
-        let powers = super::powers::Powers::prepare(catalog,
-            &declarations.powers, &declarations.outsider_mark, character,
-            power_candidates)?;
+        let powers = super::powers::Powers::prepare(
+            catalog,
+            &declarations.powers,
+            &declarations.outsider_mark,
+            character,
+            power_candidates,
+        )?;
         // Actual owned power entities prepare their family dependencies in
         // the owned-target worker; Journal metadata alone does not load them.
         commands.insert_resource(super::power_world::PowerWorld::prepare(catalog, &[])?);
-        commands.insert_resource(super::dark_vision::DarkVisionOwner::prepare(catalog,
-            super::player::character_name(character))?);
-        commands.insert_resource(super::windblast::Windblasts::prepare(catalog, std::iter::empty::<&str>())?);
+        commands.insert_resource(super::dark_vision::DarkVisionOwner::prepare(
+            catalog,
+            super::player::character_name(character),
+        )?);
+        commands.insert_resource(super::windblast::Windblasts::prepare(
+            catalog,
+            std::iter::empty::<&str>(),
+        )?);
         commands.insert_resource(powers);
         commands.insert_resource(super::player_actions::PlayerActions::prepare(
-            catalog.clone(), &declarations)?);
+            catalog.clone(),
+            &declarations,
+        )?);
     }
     player_declarations.keep_screen_inputs();
     if let Some(probes) = &scene.environment_probes {
@@ -1436,22 +1653,32 @@ pub(super) fn prepare(
         println!("Exposure parameters: {exposure:?}");
         camera_entity.insert((exposure, auto_exposure::MaterialExposure(material_exposure)));
     }
-    commands.insert_resource(super::player::PlayerState { debug_free_fly: player.is_none(), player, difficulty: catalog.and_then(super::player::load_difficulty) });
+    commands.insert_resource(super::player::PlayerState {
+        debug_free_fly: player.is_none(),
+        player,
+        difficulty: catalog.and_then(super::player::load_difficulty),
+    });
     commands.insert_resource(super::player::PlayerInput::default());
     if let Some(catalog) = catalog {
-        commands.insert_resource(super::player_statistics::PreparedStatisticsChapter::prepare_current(catalog));
+        commands.insert_resource(
+            super::player_statistics::PreparedStatisticsChapter::prepare_current(catalog),
+        );
     }
     commands.queue(|world: &mut World| {
         if let Err(error) = super::player_lifetime::admit(world) {
             error!("Player entity publication failed: {error}");
-            crate::platform::client_diagnostics::record(&format!("Player entity publication failed: {error}"));
+            crate::platform::client_diagnostics::record(&format!(
+                "Player entity publication failed: {error}"
+            ));
             world.write_message(AppExit::error());
             return;
         }
         if super::player_lifetime::id(world).is_some() {
             if let Err(error) = super::equipment_identity::initialize(world) {
                 error!("Equipment identity publication failed: {error}");
-                crate::platform::client_diagnostics::record(&format!("Equipment identity publication failed: {error}"));
+                crate::platform::client_diagnostics::record(&format!(
+                    "Equipment identity publication failed: {error}"
+                ));
                 world.write_message(AppExit::error());
                 return;
             }
@@ -1630,10 +1857,8 @@ pub(super) fn prepare(
                     unsupported += 1;
                     continue;
                 }
-                let angular_scale = preserved_half_point_angular_scale(
-                    light.angular_cutoff,
-                    light.angular_falloff,
-                );
+                let angular_scale =
+                    preserved_half_point_angular_scale(light.angular_cutoff, light.angular_falloff);
                 commands.spawn((
                     PointLight {
                         color,
@@ -1675,8 +1900,7 @@ pub(super) fn prepare(
                 // Bevy's spot-light implementation requires a sub-90°
                 // outer cone; the authored mission cutoffs are within
                 // that range after the game's half-angle conversion.
-                let outer_angle =
-                    outer_angle.clamp(0.01, std::f32::consts::FRAC_PI_2 - 0.01);
+                let outer_angle = outer_angle.clamp(0.01, std::f32::consts::FRAC_PI_2 - 0.01);
                 let inner_angle = inner_angle.min(outer_angle);
                 commands.spawn((
                     SpotLight {
@@ -1703,8 +1927,7 @@ pub(super) fn prepare(
             entities::LightType::Area => {
                 // The rect carries the stable scene-record index; the
                 // forward evaluator uses its authored area profile and pool.
-                let Some(transform) =
-                    authored_area_light_transform(position, light.rotation)
+                let Some(transform) = authored_area_light_transform(position, light.rotation)
                 else {
                     unsupported += 1;
                     continue;
@@ -1727,11 +1950,8 @@ pub(super) fn prepare(
             entities::LightType::Parallel => {
                 let (parallel_color, direction) =
                     parallel_light_inputs(light, scene.environment_lighting, preset.color);
-                let sun_color = Color::linear_rgb(
-                    parallel_color[0],
-                    parallel_color[1],
-                    parallel_color[2],
-                );
+                let sun_color =
+                    Color::linear_rgb(parallel_color[0], parallel_color[1], parallel_color[2]);
                 let up = game_to_view(light.rotation[1]).normalize_or_zero();
                 if direction == Vec3::ZERO
                     || up == Vec3::ZERO
@@ -1803,7 +2023,10 @@ pub(super) fn prepare(
         .collect();
     if let Some(graphs) = effect_graphs {
         commands.insert_resource(super::graph_materials::Bindings::prepare(
-            graphs, &expanded_placements, &render_instances, &mut resolver,
+            graphs,
+            &expanded_placements,
+            &render_instances,
+            &mut resolver,
         )?);
     }
     let mut diffuse_image_materials = vec![Vec::new(); resolver.diffuse_image_paths.len()];
@@ -1823,10 +2046,18 @@ pub(super) fn prepare(
     commands.insert_resource(alpha_materials.clone());
     tome_render_instances.bind_texture_demands(&render_instances, &material_images);
     if env::var_os("DH2_DEBUG_LOAD_TIMING").is_some_and(|value| value == "1") {
-        let bytes: usize = expanded_placements.iter().map(|placement| {
-            placement.custom_materials.capacity() * std::mem::size_of::<Option<String>>()
-                + placement.custom_materials.iter().flatten().map(String::capacity).sum::<usize>()
-        }).sum();
+        let bytes: usize = expanded_placements
+            .iter()
+            .map(|placement| {
+                placement.custom_materials.capacity() * std::mem::size_of::<Option<String>>()
+                    + placement
+                        .custom_materials
+                        .iter()
+                        .flatten()
+                        .map(String::capacity)
+                        .sum::<usize>()
+            })
+            .sum();
         eprintln!("MEMORY placement material overrides retired: bytes={bytes}");
     }
     for placement in &mut expanded_placements {
@@ -1838,31 +2069,55 @@ pub(super) fn prepare(
     commands.insert_resource(shadow_updates::ModelShadowSources(model_shadow_sources));
     let mut ocean_image_slots = Vec::new();
     let mut ocean_inline_slots = hashbrown::HashSet::new();
-    let mut particle_resources = crate::rendering::particles::definition::ParticleResources::default();
+    let mut particle_resources =
+        crate::rendering::particles::definition::ParticleResources::default();
     particle_resources.use_scene_images();
-    if let (Some(catalog),Some(parameters))=(catalog,scene.environment_render_parameters.as_ref()) {
-        let (water,sources)=super::water_scene::WaterScene::load_with_model_colours(catalog,parameters,&scene.area_environments,&resolver.water_materials,&resolver.water_model_colours, resident_images, images)
-            .unwrap_or_else(|error|panic!("water scene preparation failed: {error}"));
+    if let (Some(catalog), Some(parameters)) =
+        (catalog, scene.environment_render_parameters.as_ref())
+    {
+        let (water, sources) = super::water_scene::WaterScene::load_with_model_colours(
+            catalog,
+            parameters,
+            &scene.area_environments,
+            &resolver.water_materials,
+            &resolver.water_model_colours,
+            resident_images,
+            images,
+        )
+        .unwrap_or_else(|error| panic!("water scene preparation failed: {error}"));
         for path in sources.ocean.keys() {
             // 1402e9ff0 registers images whose authored finer mips exist.
-            if !(0..=15).any(|mip| catalog.contains(&format!("{path}_mip{mip}"))) { continue; }
+            if !(0..=15).any(|mip| catalog.contains(&format!("{path}_mip{mip}"))) {
+                continue;
+            }
             let previous_count = resolver.diffuse_image_paths.len();
-            let slot = resolver.register_image(path).expect("prepared ocean image must resolve");
-            if slot == previous_count { ocean_inline_slots.insert(slot); }
+            let slot = resolver
+                .register_image(path)
+                .expect("prepared ocean image must resolve");
+            if slot == previous_count {
+                ocean_inline_slots.insert(slot);
+            }
             ocean_image_slots.push((path.clone(), slot));
         }
         commands.insert_resource(water);
         commands.insert_resource(sources);
-        let programs=resolver.programs.as_deref_mut().expect("ocean program library").as_mut()
-            .unwrap_or_else(|error|panic!("ocean program library: {error}"));
-        commands.insert_resource(crate::rendering::bevy_backend::ocean_scene::OceanSources::load(catalog,programs)
-            .unwrap_or_else(|error|panic!("ocean programs: {error}")));
+        let programs = resolver
+            .programs
+            .as_deref_mut()
+            .expect("ocean program library")
+            .as_mut()
+            .unwrap_or_else(|error| panic!("ocean program library: {error}"));
+        commands.insert_resource(
+            crate::rendering::bevy_backend::ocean_scene::OceanSources::load(catalog, programs)
+                .unwrap_or_else(|error| panic!("ocean programs: {error}")),
+        );
         commands.insert_resource(crate::rendering::bevy_backend::screen_effects::ScreenEffectMaterials(Some(Arc::new(
             crate::rendering::bevy_backend::screen_effects::ScreenEffectSources::load_shared_with_player(catalog,programs,
                 super::player::character_name(super::pause_menu::debug_character()), &mut particle_resources, &mut player_declarations)
                 .unwrap_or_else(|error|panic!("player screen effects: {error}"))
         ))));
-        commands.insert_resource(crate::rendering::bevy_backend::camera_scene::FxSimulation::default());
+        commands
+            .insert_resource(crate::rendering::bevy_backend::camera_scene::FxSimulation::default());
     }
     // World FX load after the water and ocean programs, as before. Particle
     // surface proxies may register further images: extend the tables.
@@ -1870,59 +2125,114 @@ pub(super) fn prepare(
     let mut particle_world_images = hashbrown::HashMap::new();
     let mut dynamic_particle_materials = HashSet::new();
     if let (Some(catalog), Some(graphs)) = (catalog, effect_graphs) {
-        let programs = resolver.programs.as_deref_mut().expect("world FX program library").as_mut()
+        let programs = resolver
+            .programs
+            .as_deref_mut()
+            .expect("world FX program library")
+            .as_mut()
             .unwrap_or_else(|error| panic!("world FX program library: {error}"));
         let sources = Arc::new(
-            crate::rendering::particles::world_sources::WorldFxSources::load_prepared_shared(&graphs.graphs,&graphs.actors,catalog,programs,&mut particle_resources,graphs.declarations.clone())
+            crate::rendering::particles::world_sources::WorldFxSources::load_prepared_shared(
+                &graphs.graphs,
+                &graphs.actors,
+                catalog,
+                programs,
+                &mut particle_resources,
+                graphs.declarations.clone(),
+            ),
         );
-        let surface_failures = prepare_particle_surfaces(sources.world_meshes(), &mut resolver, meshes,
-            &mut particle_resources, &mut particle_world_images, &mut dynamic_particle_materials, &mut vegetation_meshes,
-            Some(&alpha_materials), &mut Default::default(),
-            |surface| particle_surfaces.push(super::particle_surface::publish(commands, surface)));
-        for error in surface_failures { eprintln!("Particle surface: {error}"); }
-        particle_surfaces.extend(super::projected_decals::prepare(&sources, &scene.world, &render_instances,
-            &mut resolver, meshes, commands));
+        let surface_failures = prepare_particle_surfaces(
+            sources.world_meshes(),
+            &mut resolver,
+            meshes,
+            &mut particle_resources,
+            &mut particle_world_images,
+            &mut dynamic_particle_materials,
+            &mut vegetation_meshes,
+            Some(&alpha_materials),
+            &mut Default::default(),
+            |surface| particle_surfaces.push(super::particle_surface::publish(commands, surface)),
+        );
+        for error in surface_failures {
+            eprintln!("Particle surface: {error}");
+        }
+        particle_surfaces.extend(super::projected_decals::prepare(
+            &sources,
+            &scene.world,
+            &render_instances,
+            &mut resolver,
+            meshes,
+            commands,
+        ));
         let mut simulation = crate::rendering::bevy_backend::camera_scene::FxSimulation::default();
         simulation.prepare_entity_graphs(graphs, &sources, live_entities)?;
-        simulation.set_player_definition(crate::entities::player::body_definition(
-            super::player::character_name(super::pause_menu::debug_character()),
-        ).into());
-        commands.queue(move |world:&mut World|{
-            if let Some(worldspawn)=world.get_resource::<crate::gameplay::entity_lifetime::WorldspawnEntity>() {
-                if let Err(error)=simulation.bind_story_root(worldspawn.0) {
+        simulation.set_player_definition(
+            crate::entities::player::body_definition(super::player::character_name(
+                super::pause_menu::debug_character(),
+            ))
+            .into(),
+        );
+        commands.queue(move |world: &mut World| {
+            if let Some(worldspawn) =
+                world.get_resource::<crate::gameplay::entity_lifetime::WorldspawnEntity>()
+            {
+                if let Err(error) = simulation.bind_story_root(worldspawn.0) {
                     error!("Story variable owner publication failed: {error}");
-                    crate::platform::client_diagnostics::record(&format!("Story variable owner publication failed: {error}"));
+                    crate::platform::client_diagnostics::record(&format!(
+                        "Story variable owner publication failed: {error}"
+                    ));
                     world.write_message(AppExit::error());
                     return;
                 }
             }
-            super::objectives::attach(world,&mut simulation);
-            super::script_spawner::attach(world,&mut simulation);
+            super::objectives::attach(world, &mut simulation);
+            super::script_spawner::attach(world, &mut simulation);
             world.insert_resource(simulation);
         });
-        commands.insert_resource(crate::rendering::bevy_backend::world_effects::WorldEffectSources(sources));
+        commands.insert_resource(
+            crate::rendering::bevy_backend::world_effects::WorldEffectSources(sources),
+        );
     }
-    commands.insert_resource(super::texture_streaming::environment_images::OceanImageSlots(ocean_image_slots));
+    commands.insert_resource(
+        super::texture_streaming::environment_images::OceanImageSlots(ocean_image_slots),
+    );
     particle_resources.retire_unused();
     let mut particle_image_slots = Vec::new();
-    for image in particle_resources.images().filter(|image| image.scene_owned) {
-        let slot = resolver.register_image(&image.path)
+    for image in particle_resources
+        .images()
+        .filter(|image| image.scene_owned)
+    {
+        let slot = resolver
+            .register_image(&image.path)
             .unwrap_or_else(|| panic!("particle scene image unresolved: {}", image.path));
-        resolver.cache.raise_image_priority(slot,
-            image.sampling_priority.load(std::sync::atomic::Ordering::Relaxed));
+        resolver.cache.raise_image_priority(
+            slot,
+            image
+                .sampling_priority
+                .load(std::sync::atomic::Ordering::Relaxed),
+        );
         particle_image_slots.push((slot, image.clone()));
     }
-    commands.insert_resource(crate::rendering::bevy_backend::particle_images::SceneParticleImages {
-        slots: Arc::new(particle_image_slots), world_materials: Arc::new(particle_world_images), ..Default::default()
-    });
+    commands.insert_resource(
+        crate::rendering::bevy_backend::particle_images::SceneParticleImages {
+            slots: Arc::new(particle_image_slots),
+            world_materials: Arc::new(particle_world_images),
+            ..Default::default()
+        },
+    );
     particle_resources.report_scene_images(&resolver.diffuse_image_paths);
-    commands.insert_resource(super::usable_effects::ParticleResourceOwner::new(particle_resources));
+    commands.insert_resource(super::usable_effects::ParticleResourceOwner::new(
+        particle_resources,
+    ));
     diffuse_image_materials.resize(resolver.diffuse_image_paths.len(), Vec::new());
     let diffuse_image_count = resolver.diffuse_image_paths.len();
     // A proxy streams the images of the material it was cloned from.
     let mut particle_surface_images = Vec::new();
     for (proxy, images) in particle_surfaces {
-        material_images.insert(proxy.clone(), images.iter().map(|&(slot, _)| slot).collect());
+        material_images.insert(
+            proxy.clone(),
+            images.iter().map(|&(slot, _)| slot).collect(),
+        );
         for (slot, role) in images {
             diffuse_image_materials[slot].push((proxy.clone(), role));
             if !dynamic_particle_materials.contains(&proxy) {
@@ -1953,8 +2263,11 @@ pub(super) fn prepare(
     );
     commands.insert_resource(vegetation_meshes);
     commands.insert_resource(super::water_objects::prepare_world_geometry(
-        &scene.world, &world_shadow_mesh_sources, meshes,
-        world_matrices, resolver.probe_sh_buffers,
+        &scene.world,
+        &world_shadow_mesh_sources,
+        meshes,
+        world_matrices,
+        resolver.probe_sh_buffers,
     ));
     world_shadow_mesh_sources.release_cpu_copies(meshes);
     commands.insert_resource(world_shadow_mesh_sources);
@@ -1973,8 +2286,13 @@ pub(super) fn prepare(
         light_query_state: None,
         shadow_ordinary_query: None,
         visibility_suppression_groups,
-        diffuse_image_demands: resolver.diffuse_image_paths.iter().enumerate()
-            .map(|(slot, path)| super::texture_streaming::image_demand(path, resolver.cache.image_priority(slot)))
+        diffuse_image_demands: resolver
+            .diffuse_image_paths
+            .iter()
+            .enumerate()
+            .map(|(slot, path)| {
+                super::texture_streaming::image_demand(path, resolver.cache.image_priority(slot))
+            })
             .collect(),
         diffuse_image_paths: std::mem::take(&mut resolver.diffuse_image_paths),
         diffuse_image_materials,
@@ -1986,7 +2304,10 @@ pub(super) fn prepare(
         shadow_diffuse_membership: Vec::new(),
         diffuse_image_pending: vec![None; diffuse_image_count],
         diffuse_mip_states: (0..diffuse_image_count)
-            .map(|slot| DiffuseMipState { sampling_priority: resolver.cache.image_priority(slot), ..Default::default() })
+            .map(|slot| DiffuseMipState {
+                sampling_priority: resolver.cache.image_priority(slot),
+                ..Default::default()
+            })
             .collect(),
         diffuse_image_attempted: vec![false; diffuse_image_count],
         diffuse_image_last_visible: vec![0; diffuse_image_count],
@@ -1994,13 +2315,22 @@ pub(super) fn prepare(
         texture_viewport_pixels: 0,
         diffuse_mip_upgrades: 0,
     };
-    let base_reader = if let (Some(catalog), Some((shared, budget))) = (&catalog_storage, shared_images) {
-        let (prepared, reader) = super::texture_streaming::prepare_base_images(
-            catalog, &render_queue, shared, resident_images, &ocean_inline_slots, budget, check_cancelled,
-        )?;
-        commands.insert_resource(prepared);
-        reader
-    } else { None };
+    let base_reader =
+        if let (Some(catalog), Some((shared, budget))) = (&catalog_storage, shared_images) {
+            let (prepared, reader) = super::texture_streaming::prepare_base_images(
+                catalog,
+                &render_queue,
+                shared,
+                resident_images,
+                &ocean_inline_slots,
+                budget,
+                check_cancelled,
+            )?;
+            commands.insert_resource(prepared);
+            reader
+        } else {
+            None
+        };
     resolver.cache.retire_staged_source();
     resolver.cache.report_source_handoff();
     resolver.cache.report_runtime_retention();
@@ -2027,7 +2357,9 @@ pub(super) fn prepare(
         // acquire through the same owner immediately, as setup did before.
         if !super::loading_screen::image_uploads_deferred(world) {
             for common in [true, false] {
-                if let Err(error) = super::texture_streaming::initialize_scene_images(world, &catalog, common) {
+                if let Err(error) =
+                    super::texture_streaming::initialize_scene_images(world, &catalog, common)
+                {
                     error!("Scene image acquisition failed: {error}");
                     world.write_message(AppExit::error());
                     break;
@@ -2043,11 +2375,18 @@ pub(super) fn prepare(
 /// world material; one proxy per (PMODEL, material) pair carries that
 /// material's own pipelines, and the FX update supplies its instances.
 pub(super) fn prepare_particle_surfaces(
-    world_meshes: Vec<(String, String, Arc<crate::assets::particle_model::ParticleModel>)>,
+    world_meshes: Vec<(
+        String,
+        String,
+        Arc<crate::assets::particle_model::ParticleModel>,
+    )>,
     resolver: &mut MaterialResolver,
     meshes: &mut dyn AssetWrite<Mesh>,
     resources: &mut crate::rendering::particles::definition::ParticleResources,
-    world_images: &mut hashbrown::HashMap<String, Vec<Arc<crate::rendering::particles::image_resources::ParticleImage>>>,
+    world_images: &mut hashbrown::HashMap<
+        String,
+        Vec<Arc<crate::rendering::particles::image_resources::ParticleImage>>,
+    >,
     dynamic_materials: &mut HashSet<super::MaterialHandle>,
     vegetation: &mut VegetationMeshInputs,
     alpha_materials: Option<&super::material_loading::alpha::AlphaDepthMaterials>,
@@ -2062,7 +2401,9 @@ pub(super) fn prepare_particle_surfaces(
         };
         let resolved_handle = resolved.handle.clone();
         let super::MaterialHandle::Probe(handle) = &resolved.handle else {
-            failures.push(format!("{source} {material} is not a forward model material"));
+            failures.push(format!(
+                "{source} {material} is not a forward model material"
+            ));
             continue;
         };
         let Some(mut instanced) = resolver.probe_materials.get(handle).cloned() else {
@@ -2073,17 +2414,27 @@ pub(super) fn prepare_particle_surfaces(
         // through their material like any model surface.
         let shadow = match resolver.caster_admission(&material) {
             Ok(admission) => (admission & 1 != 0).then(|| resolved_handle.clone()),
-            Err(error) => { failures.push(format!("{source} {material} caster admission: {error}")); continue; }
+            Err(error) => {
+                failures.push(format!("{source} {material} caster admission: {error}"));
+                continue;
+            }
         };
         let grid = source.strip_prefix("sprite-grid:").map(str::parse::<u32>);
-        let positions = super::particle_surface::local_positions(grid.clone().and_then(Result::ok), &model);
+        let positions =
+            super::particle_surface::local_positions(grid.clone().and_then(Result::ok), &model);
         let bounds = super::particle_surface::local_bounds(&positions);
         let prepared_mesh = match grid {
             Some(Ok(level)) => super::particle_surface::prepare_sprite_grid(level),
-            Some(Err(error)) => { failures.push(format!("{source} {error}")); continue; }
+            Some(Err(error)) => {
+                failures.push(format!("{source} {error}"));
+                continue;
+            }
             None => match super::particle_surface::prepare_mesh(&model) {
                 Ok(mesh) => mesh,
-                Err(error) => { failures.push(format!("{source} {error}")); continue; }
+                Err(error) => {
+                    failures.push(format!("{source} {error}"));
+                    continue;
+                }
             },
         };
         instanced.extension.surface.particle_instances.x = 1;
@@ -2092,8 +2443,13 @@ pub(super) fn prepare_particle_surfaces(
         // and glass Z-prepass parameters as other arkDefault meshes.
         let alpha = (instanced.base.alpha_mode == AlphaMode::Blend).then(|| {
             let (route, glass) = alpha_routes.entry(handle.id()).or_insert_with(|| {
-                if let Some(routes) = alpha_materials.and_then(|materials| materials.0.get(&resolved_handle)) {
-                    (Arc::new(routes[1].clone()), instanced.extension.surface.glass)
+                if let Some(routes) =
+                    alpha_materials.and_then(|materials| materials.0.get(&resolved_handle))
+                {
+                    (
+                        Arc::new(routes[1].clone()),
+                        instanced.extension.surface.glass,
+                    )
                 } else {
                     let ([_, route, _], glass) = resolver.alpha_surfaces(&material);
                     (Arc::new(route), glass)
@@ -2110,7 +2466,10 @@ pub(super) fn prepare_particle_surfaces(
                 match resources.scene_image(catalog, &resolver.diffuse_image_paths[slot]) {
                     Ok(Some(image)) => bindings.push(image),
                     Ok(None) => {}
-                    Err(error) => { image_failure = Some(error); break; }
+                    Err(error) => {
+                        image_failure = Some(error);
+                        break;
+                    }
                 }
             }
         }
@@ -2127,8 +2486,15 @@ pub(super) fn prepare_particle_surfaces(
         let mesh = meshes.add(prepared_mesh);
         // Vegetation shadow programs also read the raw colour and normal.
         if shadow.is_some() {
-            let packed = super::particle_surface::local_packed(grid.clone().and_then(Result::ok), &model);
-            vegetation.prepare(resolver.needs_vegetation_channels(&resolved_handle), &mesh, meshes, &positions, &packed);
+            let packed =
+                super::particle_surface::local_packed(grid.clone().and_then(Result::ok), &model);
+            vegetation.prepare(
+                resolver.needs_vegetation_channels(&resolved_handle),
+                &mesh,
+                meshes,
+                &positions,
+                &packed,
+            );
         }
         let instanced = resolver.probe_materials.add(instanced);
         if !bindings.is_empty() && bindings.len() == images.len() {
@@ -2136,7 +2502,14 @@ pub(super) fn prepare_particle_surfaces(
             dynamic_materials.insert(super::MaterialHandle::Probe(instanced.clone()));
         }
         prepared(super::particle_surface::PreparedSurface {
-            source, material, mesh, handle: instanced, images, alpha, shadow, bounds,
+            source,
+            material,
+            mesh,
+            handle: instanced,
+            images,
+            alpha,
+            shadow,
+            bounds,
         });
     }
     failures

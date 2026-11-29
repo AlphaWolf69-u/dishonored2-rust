@@ -38,9 +38,27 @@ impl<'a> DrawStage<'a> {
         Some((
             r,
             [
-                subtract(position[0], add(add(multiply(o[1], r[1][0]), multiply(o[0], r[0][0])), multiply(o[2], r[2][0]))),
-                subtract(position[1], add(add(multiply(o[0], r[0][1]), multiply(o[1], r[1][1])), multiply(o[2], r[2][1]))),
-                subtract(position[2], add(add(multiply(o[0], r[0][2]), multiply(o[1], r[1][2])), multiply(o[2], r[2][2]))),
+                subtract(
+                    position[0],
+                    add(
+                        add(multiply(o[1], r[1][0]), multiply(o[0], r[0][0])),
+                        multiply(o[2], r[2][0]),
+                    ),
+                ),
+                subtract(
+                    position[1],
+                    add(
+                        add(multiply(o[0], r[0][1]), multiply(o[1], r[1][1])),
+                        multiply(o[2], r[2][1]),
+                    ),
+                ),
+                subtract(
+                    position[2],
+                    add(
+                        add(multiply(o[0], r[0][2]), multiply(o[1], r[1][2])),
+                        multiply(o[2], r[2][2]),
+                    ),
+                ),
             ],
         ))
     }
@@ -127,7 +145,8 @@ pub fn stage_instances(
             body_view.emitter_basis = basis;
             state.position = position;
         }
-        let instance = ParticleInstance::new(descriptor, initial, &state, particle.seed, &body_view)?;
+        let instance =
+            ParticleInstance::new(descriptor, initial, &state, particle.seed, &body_view)?;
         for i in 0..3 {
             let position = instance.position[i];
             if !(bounds[0][i] < position) {

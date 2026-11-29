@@ -382,8 +382,14 @@ pub fn fog_interval_draw_state(mut state: RenderState) -> RenderState {
 }
 
 /// 317890's alpha blur keeps the selected material's other render state.
-pub fn camera_alpha_blur_state(mut state: RenderState, stencil: bool, special_alpha: bool) -> (RenderState, u32) {
-    if !stencil { return (state, 0); }
+pub fn camera_alpha_blur_state(
+    mut state: RenderState,
+    stencil: bool,
+    special_alpha: bool,
+) -> (RenderState, u32) {
+    if !stencil {
+        return (state, 0);
+    }
     state[0] = (state[0] & 0xffff_fea9) | 0xa9;
     state[4] = (state[4] & 0xff) | 0x4004_0000;
     let reference = if special_alpha {
@@ -412,7 +418,9 @@ pub fn camera_alpha_composite_state(stencil: bool, special_alpha: bool) -> (Rend
             state[5] = (state[5] & 0xfc0a_0aef) | 0x000a_0a2f;
             10
         }
-    } else { 0 };
+    } else {
+        0
+    };
     (state, reference)
 }
 
@@ -773,5 +781,3 @@ pub fn sampler_descriptor(canonical: &[u32; 9], image_anisotropy: f32) -> [u32; 
         canonical[7],
     ]
 }
-
-

@@ -11,8 +11,13 @@ pub struct InlineVolumeChain {
 
 pub fn compressed_inline_volume(bytes: &[u8]) -> Result<InlineVolumeChain, String> {
     let mut payload = Vec::new();
-    let (info, depth) = visit_volume_slices(bytes, |range| payload.extend_from_slice(&bytes[range]))?;
-    Ok(InlineVolumeChain { info, depth, payload })
+    let (info, depth) =
+        visit_volume_slices(bytes, |range| payload.extend_from_slice(&bytes[range]))?;
+    Ok(InlineVolumeChain {
+        info,
+        depth,
+        payload,
+    })
 }
 
 /// Reuse the installed member allocation for the contiguous upload payload.
@@ -21,7 +26,11 @@ pub fn compressed_inline_volume_owned(bytes: Vec<u8>) -> Result<InlineVolumeChai
     let mut ranges = Vec::new();
     let (info, depth) = visit_volume_slices(&bytes, |range| ranges.push(range))?;
     let payload = compact_payload_ranges(bytes, &ranges);
-    Ok(InlineVolumeChain { info, depth, payload })
+    Ok(InlineVolumeChain {
+        info,
+        depth,
+        payload,
+    })
 }
 
 fn visit_volume_slices(
@@ -53,9 +62,13 @@ fn visit_volume_slices(
         let height = (info.height >> level).max(1);
         for slice in 0..(depth >> level).max(1) {
             let start = at.checked_add(20).ok_or("volume slice record overflow")?;
-            let header = bytes.get(at..start).ok_or("truncated volume slice header")?;
+            let header = bytes
+                .get(at..start)
+                .ok_or("truncated volume slice header")?;
             let size = word(header, 16)? as usize;
-            let end = start.checked_add(size).ok_or("volume slice record overflow")?;
+            let end = start
+                .checked_add(size)
+                .ok_or("volume slice record overflow")?;
             let record = bytes.get(at..end).ok_or("truncated volume slice payload")?;
             let mip = compressed_mip(record, level, info.format)?;
             if word(record, 4)? != slice || (mip.width, mip.height) != (width, height) {
@@ -70,4 +83,3 @@ fn visit_volume_slices(
     }
     Ok((info, depth))
 }
-

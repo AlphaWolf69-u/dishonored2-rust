@@ -1,5 +1,5 @@
 //! The wheel state delegates to the real game-logic/movie owner (692010).
-use super::{Player, states::StateId};
+use super::{states::StateId, Player};
 impl Player {
     pub fn set_power_wheel_status(&mut self, ready: bool, active: bool) {
         self.machine.wheel_status(ready, active);

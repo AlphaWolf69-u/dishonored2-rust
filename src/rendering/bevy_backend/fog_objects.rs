@@ -52,7 +52,9 @@ impl FogObjectFrame {
             return Ok(());
         }
         let data = ShaderBuffer::from(self.updates.iter().map(|(_, p)| *p).collect::<Vec<_>>());
-        let data = data.data.as_ref().unwrap();
+        let Some(data) = data.data.as_ref() else {
+            return Err("alpha fog object upload has no serialized data".into());
+        };
         let mut first = 0;
         while first < self.updates.len() {
             let mut last = first + 1;

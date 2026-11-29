@@ -144,7 +144,11 @@ pub fn to_uint32(n: f64) -> u32 {
 
 /// ECMA-262 ToInteger.
 pub fn to_integer(n: f64) -> f64 {
-    if n.is_nan() { 0.0 } else { n.trunc() }
+    if n.is_nan() {
+        0.0
+    } else {
+        n.trunc()
+    }
 }
 
 /// ECMA-262 9.3.1 ToNumber applied to the String type, as AS3 does it
@@ -159,16 +163,24 @@ pub fn string_to_number(s: &str) -> f64 {
         b'+' => (false, &t[1..]),
         _ => (false, t),
     };
-    let magnitude = if let Some(hex) = digits.strip_prefix("0x").or_else(|| digits.strip_prefix("0X")) {
+    let magnitude = if let Some(hex) = digits
+        .strip_prefix("0x")
+        .or_else(|| digits.strip_prefix("0X"))
+    {
         if hex.is_empty() || !hex.bytes().all(|b| b.is_ascii_hexdigit()) {
             return f64::NAN;
         }
-        hex.bytes().fold(0.0, |acc, b| acc * 16.0 + (b as char).to_digit(16).unwrap() as f64)
+        hex.bytes().fold(0.0, |acc, b| {
+            acc * 16.0 + (b as char).to_digit(16).unwrap() as f64
+        })
     } else if digits == "Infinity" {
         f64::INFINITY
     } else {
         // Rust accepts "inf"/"nan" spellings that ECMAScript rejects.
-        if !digits.bytes().all(|b| b.is_ascii_digit() || matches!(b, b'.' | b'e' | b'E' | b'+' | b'-')) {
+        if !digits
+            .bytes()
+            .all(|b| b.is_ascii_digit() || matches!(b, b'.' | b'e' | b'E' | b'+' | b'-'))
+        {
             return f64::NAN;
         }
         match digits.parse::<f64>() {
@@ -176,7 +188,11 @@ pub fn string_to_number(s: &str) -> f64 {
             Err(_) => return f64::NAN,
         }
     };
-    if negative { -magnitude } else { magnitude }
+    if negative {
+        -magnitude
+    } else {
+        magnitude
+    }
 }
 
 /// ECMA-262 9.8.1 ToString applied to the Number type.
@@ -202,7 +218,11 @@ pub fn number_to_string(n: f64) -> String {
     if k <= point && point <= 21 {
         format!("{digits}{}", "0".repeat((point - k) as usize))
     } else if 0 < point && point <= 21 {
-        format!("{}.{}", &digits[..point as usize], &digits[point as usize..])
+        format!(
+            "{}.{}",
+            &digits[..point as usize],
+            &digits[point as usize..]
+        )
     } else if -6 < point && point <= 0 {
         format!("0.{}{digits}", "0".repeat((-point) as usize))
     } else {
@@ -218,7 +238,7 @@ pub fn number_to_string(n: f64) -> String {
 
 /// `Number.prototype.toString(radix)` for radix other than 10.
 pub fn number_to_radix_string(n: f64, radix: u32) -> String {
-    if radix == 10 || !n.is_finite() {
+    if !(2..=36).contains(&radix) || radix == 10 || !n.is_finite() {
         return number_to_string(n);
     }
     let negative = n < 0.0;
@@ -229,13 +249,12 @@ pub fn number_to_radix_string(n: f64, radix: u32) -> String {
     }
     while int >= 1.0 {
         let digit = (int % radix as f64) as u32;
-        out.push(std::char::from_digit(digit, radix).unwrap() as u8);
+        out.push(std::char::from_digit(digit, radix).unwrap_or('0') as u8);
         int = (int / radix as f64).trunc();
     }
     if negative {
         out.push(b'-');
     }
     out.reverse();
-    String::from_utf8(out).unwrap()
+    out.into_iter().map(char::from).collect()
 }
-

@@ -8,6 +8,7 @@ No game shader source or copyrighted shader bytecode is written to disk.
 from __future__ import annotations
 
 import ctypes as C
+import argparse
 import re
 import struct
 from pathlib import Path
@@ -291,4 +292,11 @@ def capture(fixture: Path | None = None):
 
 
 if __name__ == "__main__":
-    capture()
+    parser = argparse.ArgumentParser(description=__doc__.split("The probe", 1)[0].strip())
+    parser.add_argument(
+        "--fixture",
+        type=Path,
+        help="output fixture path, relative to the repository root by default",
+    )
+    args = parser.parse_args()
+    capture(args.fixture)

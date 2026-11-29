@@ -16,27 +16,56 @@ pub(super) struct Systems {
     slots: Vec<Option<SkinDecal>>,
 }
 impl Default for Systems {
-    fn default() -> Self { Self { links: EffectPoolLinks::skin_decals(), slots: Vec::new() } }
+    fn default() -> Self {
+        Self {
+            links: EffectPoolLinks::skin_decals(),
+            slots: Vec::new(),
+        }
+    }
 }
 impl Systems {
     /// 222f80 bit 0x20: an enabled descriptor with a texture (22dcb0) and a
     /// free slot (222240) samples its delay (one draw) after the start time.
-    pub(super) fn start(&mut self, head: &mut u16, asset: &crate::assets::fx::SkinDecalAsset,
-        offsets: [f32; 4], seed: &mut u32) -> Result<(), String> {
-        if !asset.enabled || !asset.textures.iter().any(|texture| !texture.is_empty() && texture != "NULL") {
+    pub(super) fn start(
+        &mut self,
+        head: &mut u16,
+        asset: &crate::assets::fx::SkinDecalAsset,
+        offsets: [f32; 4],
+        seed: &mut u32,
+    ) -> Result<(), String> {
+        if !asset.enabled
+            || !asset
+                .textures
+                .iter()
+                .any(|texture| !texture.is_empty() && texture != "NULL")
+        {
             return Ok(());
         }
-        if !self.links.acquire(head)? { return Ok(()); }
+        if !self.links.acquire(head)? {
+            return Ok(());
+        }
         let index = usize::from(*head);
-        while self.slots.len() <= index { self.slots.push(None); }
-        if self.slots[index].is_some() { return Err("FX skin decal free slot retains a decal".into()); }
+        while self.slots.len() <= index {
+            self.slots.push(None);
+        }
+        if self.slots[index].is_some() {
+            return Err("FX skin decal free slot retains a decal".into());
+        }
         let delay = crate::gameplay::effects::parameters::sample_range(asset.delay, seed);
-        self.slots[index] = Some(SkinDecal { remaining: crate::float::add(delay, offsets[0]), armed: true });
+        self.slots[index] = Some(SkinDecal {
+            remaining: crate::float::add(delay, offsets[0]),
+            armed: true,
+        });
         Ok(())
     }
 
     /// 220180/22ea00. `skin_target` is the record's skinned render model.
-    pub(super) fn update(&mut self, head: &mut u16, delta: f32, skin_target: bool) -> Result<u32, String> {
+    pub(super) fn update(
+        &mut self,
+        head: &mut u16,
+        delta: f32,
+        skin_target: bool,
+    ) -> Result<u32, String> {
         let slots = &mut self.slots;
         self.links.update_chain(head, |index| {
             let decal = slots.get_mut(usize::from(index)).and_then(Option::as_mut).ok_or("FX skin decal absent")?;
@@ -60,10 +89,14 @@ impl Systems {
         while *head != u16::MAX {
             let index = usize::from(*head);
             self.links.release_head(head)?;
-            if let Some(slot) = self.slots.get_mut(index) { *slot = None; }
+            if let Some(slot) = self.slots.get_mut(index) {
+                *slot = None;
+            }
         }
         Ok(())
     }
 
-    pub(super) fn drained(&self) -> bool { self.links.allocated_count == 0 }
+    pub(super) fn drained(&self) -> bool {
+        self.links.allocated_count == 0
+    }
 }

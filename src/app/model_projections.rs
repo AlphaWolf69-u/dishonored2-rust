@@ -1,16 +1,14 @@
 //! Actual model-local projected-decal contexts. The shared FX projection
 //! manager retains descriptions/materials; these rows retain only identity,
 //! matrices and source surface masks (233a30/234ab0/235680/1c0a10).
-use hashbrown::{HashMap, HashSet};
 use super::*;
 pub(in crate::app) use crate::app::model_motion::ModelKey;
 use crate::{
     gameplay::entity_lifetime::{EntityId, LiveEntities},
-    rendering::decals::{MODEL_PROJECTION_LIMIT, ModelProjection},
+    rendering::decals::{ModelProjection, MODEL_PROJECTION_LIMIT},
 };
-use std::{
-    sync::Arc,
-};
+use hashbrown::{HashMap, HashSet};
+use std::sync::Arc;
 #[derive(Resource, Default)]
 pub(in crate::app) struct ModelProjectionContexts {
     rows: HashMap<ModelKey, Arc<[ModelProjection]>>,

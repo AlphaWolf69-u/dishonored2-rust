@@ -20,15 +20,27 @@ impl RandomProperties {
             // serialized ranges, including bus properties 5/0x17, are not
             // sampled by this source getter (1410dbb30).
             for (slot, property) in [0, 2, 3, 4, 0x21].into_iter().enumerate() {
-                let Some(range) = node.ranges.iter().find(|range| range.property == property) else { continue };
+                let Some(range) = node.ranges.iter().find(|range| range.property == property)
+                else {
+                    continue;
+                };
                 let difference = range.max - range.min;
-                let offset = if difference == 0.0 { 0.0 } else {
-                    (f64::from(random15()) * f64::from_bits(0x3f00002000400080) * f64::from(difference)) as f32
+                let offset = if difference == 0.0 {
+                    0.0
+                } else {
+                    (f64::from(random15())
+                        * f64::from_bits(0x3f00002000400080)
+                        * f64::from(difference)) as f32
                 };
                 values[slot] = offset + range.min + values[slot];
             }
         }
-        Self { volume_db: values[0], pitch_cents: values[1], low_pass: values[2],
-            high_pass: values[3], makeup_db: values[4] }
+        Self {
+            volume_db: values[0],
+            pitch_cents: values[1],
+            low_pass: values[2],
+            high_pass: values[3],
+            makeup_db: values[4],
+        }
     }
 }

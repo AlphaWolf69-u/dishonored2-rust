@@ -6,14 +6,14 @@ use super::point_query::{
 };
 #[path = "broadphase/batch.rs"]
 mod batch;
+#[path = "broadphase/overlap.rs"]
+mod overlap;
 #[path = "broadphase/rebuild.rs"]
 mod rebuild;
 #[path = "broadphase/sort.rs"]
 mod sort;
 #[path = "broadphase/world.rs"]
 mod world;
-#[path = "broadphase/overlap.rs"]
-mod overlap;
 pub use overlap::OverlapWorkspace;
 pub use world::{body_layer, BroadphaseBody, BroadphaseLayerSettings, HybridBroadphase};
 #[path = "broadphase/quantization.rs"]
@@ -59,22 +59,37 @@ impl HybridTree {
     /// 128fbd0 removes a body from its published leaf, preserving the order
     /// of survivors. Empty leaves remain allocated for the existing tree.
     pub(crate) fn remove_body(&mut self, id: u32, leaf: usize) -> Result<(), String> {
-        let node = self.nodes.get(leaf).ok_or("broadphase removal leaf is missing")?;
+        let node = self
+            .nodes
+            .get(leaf)
+            .ok_or("broadphase removal leaf is missing")?;
         let PointNodeChildren::Leaf { block } = node.children else {
             return Err("broadphase removal location is not a leaf".into());
         };
-        let entries = self.blocks.get_mut(block).ok_or("broadphase removal block is missing")?;
-        let index = entries.iter().position(|entry| entry.index == id)
+        let entries = self
+            .blocks
+            .get_mut(block)
+            .ok_or("broadphase removal block is missing")?;
+        let index = entries
+            .iter()
+            .position(|entry| entry.index == id)
             .ok_or("broadphase removal body is missing")?;
         let removed = entries[index].bounds;
         let bounds = node.bounds;
-        let touches = (0..3).any(|axis| removed.min[axis] == bounds.min[axis]
-            || removed.max[axis] == bounds.max[axis]);
-        let next_count = self.body_count.checked_sub(1).ok_or("broadphase body count underflow")?;
+        let touches = (0..3).any(|axis| {
+            removed.min[axis] == bounds.min[axis] || removed.max[axis] == bounds.max[axis]
+        });
+        let next_count = self
+            .body_count
+            .checked_sub(1)
+            .ok_or("broadphase body count underflow")?;
         entries.remove(index);
         self.body_count = next_count;
         if touches || entries.is_empty() {
-            let mut bounds = QuantizedBounds { min: [u16::MAX; 3], max: [0; 3] };
+            let mut bounds = QuantizedBounds {
+                min: [u16::MAX; 3],
+                max: [0; 3],
+            };
             for entry in entries.iter() {
                 for axis in 0..3 {
                     bounds.min[axis] = bounds.min[axis].min(entry.bounds.min[axis]);
@@ -85,7 +100,6 @@ impl HybridTree {
         }
         Ok(())
     }
-
 
     pub fn query_tree(&self) -> PointQueryTree<'_> {
         PointQueryTree {
@@ -159,10 +173,11 @@ impl HybridTree {
                 }
             }
         } else {
-            let mut bodies = self.blocks[block].clone();
+            // Move the leaf contents into the rebuild instead of cloning all
+            // bodies just to empty the old block before partitioning.
+            let mut bodies = std::mem::take(&mut self.blocks[block]);
             bodies.extend_from_slice(incoming);
             let centers = center_bounds(&bodies);
-            self.blocks[block].clear();
             self.free_blocks.push(block);
             self.leaf_count -= 1;
             self.ensure_free_nodes((bodies.len() / (LEAF_LIMIT >> 2)) * 2 + 1);
@@ -186,4 +201,3 @@ fn center_bounds(bodies: &[PointQueryBody]) -> QuantizedBounds {
     }
     result
 }
-

@@ -62,7 +62,10 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
         .any(|arg| arg == "--sphere")
         .then(|| parse("--sphere", 4))
         .transpose()?
-        .map(|values| <[f32; 4]>::try_from(values).unwrap());
+        .map(|values| {
+            <[f32; 4]>::try_from(values).map_err(|_| "--sphere requires four values".to_string())
+        })
+        .transpose()?;
     if sphere.is_some_and(|sphere| sphere.iter().any(|value| !value.is_finite())) {
         return Err("nonfinite sphere input".into());
     }

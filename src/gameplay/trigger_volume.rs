@@ -62,7 +62,10 @@ fn closest_on_simplex(simplex: &mut Vec<V>) -> V {
             let faces = [[0, 1, 2], [0, 1, 3], [0, 2, 3], [1, 2, 3]];
             let inside = faces.iter().all(|f| {
                 let other = (0..4).find(|i| !f.contains(i)).unwrap();
-                let n = cross(sub(simplex[f[1]], simplex[f[0]]), sub(simplex[f[2]], simplex[f[0]]));
+                let n = cross(
+                    sub(simplex[f[1]], simplex[f[0]]),
+                    sub(simplex[f[2]], simplex[f[0]]),
+                );
                 let side_origin = dot(n, sub([0.; 3], simplex[f[0]]));
                 let side_other = dot(n, sub(simplex[other], simplex[f[0]]));
                 side_origin * side_other >= 0.
@@ -121,7 +124,10 @@ fn closest_on_triangle(simplex: &mut Vec<V>) -> V {
         return add(b, scale(sub(c, b), (d4 - d3) / ((d4 - d3) + (d5 - d6))));
     }
     let denominator = 1. / (va + vb + vc);
-    add(a, add(scale(ab, vb * denominator), scale(ac, vc * denominator)))
+    add(
+        a,
+        add(scale(ab, vb * denominator), scale(ac, vc * denominator)),
+    )
 }
 
 /// Distance between two convex vertex sets (zero when they intersect).
@@ -188,19 +194,32 @@ impl TriggerVolume {
         position: [f32; 3],
         rotation: [[f32; 3]; 3],
     ) -> Result<Self, String> {
-        Self::load_with_sources(catalog, id, model, position, rotation,
-            &mut physworld::source::ShapeSources::uncached(catalog), physworld::source::ShapeUse::Area)
+        Self::load_with_sources(
+            catalog,
+            id,
+            model,
+            position,
+            rotation,
+            &mut physworld::source::ShapeSources::uncached(catalog),
+            physworld::source::ShapeUse::Area,
+        )
     }
 
     pub(crate) fn load_with_sources(
-        catalog: &archive::Catalog, id: &str, model: &str, position: [f32; 3],
-        rotation: [[f32; 3]; 3], sources: &mut physworld::source::ShapeSources,
+        catalog: &archive::Catalog,
+        id: &str,
+        model: &str,
+        position: [f32; 3],
+        rotation: [[f32; 3]; 3],
+        sources: &mut physworld::source::ShapeSources,
         role: physworld::source::ShapeUse,
     ) -> Result<Self, String> {
         let key = physworld::physics_shape_key(model, 4, [1.0; 3], 0.0, false)
             .ok_or("invalid trigger shape key")?;
         let path = physworld::physics_shape_asset_path(&key);
-        let source = sources.acquire(catalog, &path, role).map_err(|e| e.message())?
+        let source = sources
+            .acquire(catalog, &path, role)
+            .map_err(|e| e.message())?
             .ok_or_else(|| format!("{id}: missing trigger {path}"))?;
         let geometry = source.physics.standalone_shapes(&source.bytes)?;
         if !geometry.unknown_shapes.is_empty()
@@ -214,7 +233,10 @@ impl TriggerVolume {
         }
         let placed = |v: [f32; 3]| -> [f32; 3] {
             std::array::from_fn(|row| {
-                position[row] + (0..3).map(|axis| rotation[axis][row] * v[axis]).sum::<f32>()
+                position[row]
+                    + (0..3)
+                        .map(|axis| rotation[axis][row] * v[axis])
+                        .sum::<f32>()
             })
         };
         let mut bounds = [[f32::INFINITY; 3], [f32::NEG_INFINITY; 3]];
@@ -272,4 +294,3 @@ impl TriggerVolume {
         })
     }
 }
-

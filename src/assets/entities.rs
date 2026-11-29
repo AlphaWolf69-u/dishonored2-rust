@@ -1,29 +1,29 @@
 //! Parser for textual `.entities` files. Unknown fields remain in the tree.
 pub mod blueprint;
 mod light_sources;
-use hashbrown::{HashMap, HashSet};
 use crate::render_light::ScatteringParameters;
+use hashbrown::{HashMap, HashSet};
+pub(crate) mod carrying;
+pub mod character_selection;
 pub(crate) mod components;
 mod processed_decl;
 pub mod spawn;
-pub mod character_selection;
-pub(crate) mod carrying;
-pub use components::scheduling_bindings as component_scheduling;
 pub(crate) use components::overlay_owned;
-pub mod wind;
-pub mod machinery;
-pub mod physics_material;
+pub use components::scheduling_bindings as component_scheduling;
+pub mod audio;
 pub mod contacts;
-pub mod midnight;
-pub mod scene_motion;
-pub mod event_graph;
 pub mod effects;
+pub mod event_graph;
+pub mod machinery;
+pub mod midnight;
+pub mod physics_material;
 pub mod player;
+mod pose;
+pub mod scene_motion;
 pub mod triggers;
 pub mod usable;
 pub mod water;
-pub mod audio;
-mod pose;
+pub mod wind;
 pub use pose::spawn_frame;
 pub mod physics;
 
@@ -233,13 +233,18 @@ impl RigidBodySettings {
             Some(name) => filter::layer_index(name)?,
             None => filter::layer::RIGID_BODY,
         };
-        let word = crate::gameplay::shape_tags::material_filter(filter::filter_info(layer), self.collision?.flags);
+        let word = crate::gameplay::shape_tags::material_filter(
+            filter::filter_info(layer),
+            self.collision?.flags,
+        );
         let trigger = 1 << (filter::layer::TRIGGER + 5);
-        Some(if self.can_touch_trigger || self.wind_speed_factor.unwrap_or(0.0) > 0.0 {
-            word | trigger
-        } else {
-            word & !trigger
-        })
+        Some(
+            if self.can_touch_trigger || self.wind_speed_factor.unwrap_or(0.0) > 0.0 {
+                word | trigger
+            } else {
+                word & !trigger
+            },
+        )
     }
 }
 
@@ -418,7 +423,10 @@ impl EnvironmentRenderParameters {
             return Ok(None);
         };
         let values = material_float_parameters(&format!("{{ value {value} }}"), |n| n == "value")?;
-        let words = values.first().ok_or_else(|| format!("missing vector {name}"))?.1;
+        let words = values
+            .first()
+            .ok_or_else(|| format!("missing vector {name}"))?
+            .1;
         Ok(Some(words.map(f32::from_bits)))
     }
     /// Resolve an authored scalar: current layer precedes inherited layers,
@@ -539,7 +547,11 @@ impl<'a> Lexer<'a> {
 /// Shared original-declaration tokenization; keep drawing-state parsing on the
 /// same comment/string rules as material and render-parameter declarations.
 pub(crate) fn declaration_lexemes(text: &str) -> Result<Vec<&str>, String> {
-    let mut lexer = Lexer { text, at: 0, map_quotes: false };
+    let mut lexer = Lexer {
+        text,
+        at: 0,
+        map_quotes: false,
+    };
     let mut result = Vec::new();
     while let Some(token) = lexer.next()? {
         result.push(match token {
@@ -563,14 +575,22 @@ struct Parser<'a> {
 
 impl<'a> Parser<'a> {
     fn new(text: &'a str) -> Result<Self, String> {
-        let mut lexer = Lexer { text, at: 0, map_quotes: false };
+        let mut lexer = Lexer {
+            text,
+            at: 0,
+            map_quotes: false,
+        };
         let ahead = lexer.next()?;
         Ok(Self { lexer, ahead })
     }
     fn new_map(text: &'a str) -> Result<Self, String> {
         // idMapFile uses lexer flag 0x20: backslashes are literal and do not
         // escape a following quote (1400acba0 / 140135700).
-        let mut lexer = Lexer { text, at: 0, map_quotes: true };
+        let mut lexer = Lexer {
+            text,
+            at: 0,
+            map_quotes: true,
+        };
         let ahead = lexer.next()?;
         Ok(Self { lexer, ahead })
     }
@@ -620,8 +640,10 @@ impl<'a> Parser<'a> {
             // 140014850 reads these entity-definition properties as raw
             // braced text (14013c5d0), not reflected property dictionaries.
             // Brush primitives contain anonymous scopes and plane tuples.
-            let value = if depth == 0 && matches!(key.as_str(), "primitives" | "kisculeDiff")
-                && self.ahead == Some(Token::Open) {
+            let value = if depth == 0
+                && matches!(key.as_str(), "primitives" | "kisculeDiff")
+                && self.ahead == Some(Token::Open)
+            {
                 let start = self.lexer.at - 1;
                 let mut nesting = 0usize;
                 let end = loop {
@@ -630,7 +652,9 @@ impl<'a> Parser<'a> {
                         Some(Token::Open) => nesting += 1,
                         Some(Token::Close) => {
                             nesting -= 1;
-                            if nesting == 0 { break end; }
+                            if nesting == 0 {
+                                break end;
+                            }
                         }
                         None => return Err("unterminated raw entity-definition property".into()),
                         _ => {}
@@ -681,7 +705,9 @@ impl<'a> Parser<'a> {
                 Some(Token::Atom(atom)) => {
                     if let Some(name) = atom.strip_prefix('"').and_then(|s| s.strip_suffix('"')) {
                         if let Some(names) = names.as_deref_mut() {
-                            if !names.iter().any(|existing| existing == name) { names.push(name.to_owned()); }
+                            if !names.iter().any(|existing| existing == name) {
+                                names.push(name.to_owned());
+                            }
                         }
                     }
                 }
@@ -692,7 +718,11 @@ impl<'a> Parser<'a> {
         }
     }
 
-    fn document(&mut self, capture_metadata: bool, capture_ranges: bool) -> Result<(Document, MapMetadata, Vec<std::ops::Range<usize>>), String> {
+    fn document(
+        &mut self,
+        capture_metadata: bool,
+        capture_ranges: bool,
+    ) -> Result<(Document, MapMetadata, Vec<std::ops::Range<usize>>), String> {
         if self.atom()? != "Version" {
             return Err("missing Version header".into());
         }
@@ -707,8 +737,14 @@ impl<'a> Parser<'a> {
             let mut groups = Vec::new();
             while kind == "entity" {
                 match self.ahead {
-                    Some(Token::Atom("layers")) => { self.advance()?; self.map_names(capture_metadata.then_some(&mut layers))?; }
-                    Some(Token::Atom("groups")) => { self.advance()?; self.map_names(capture_metadata.then_some(&mut groups))?; }
+                    Some(Token::Atom("layers")) => {
+                        self.advance()?;
+                        self.map_names(capture_metadata.then_some(&mut layers))?;
+                    }
+                    Some(Token::Atom("groups")) => {
+                        self.advance()?;
+                        self.map_names(capture_metadata.then_some(&mut groups))?;
+                    }
                     _ => break,
                 }
             }
@@ -730,8 +766,14 @@ impl<'a> Parser<'a> {
             self.expect(Token::Close)?;
             while kind == "entity" {
                 match self.ahead {
-                    Some(Token::Atom("layers")) => { self.advance()?; self.map_names(capture_metadata.then_some(&mut layers))?; }
-                    Some(Token::Atom("groups")) => { self.advance()?; self.map_names(capture_metadata.then_some(&mut groups))?; }
+                    Some(Token::Atom("layers")) => {
+                        self.advance()?;
+                        self.map_names(capture_metadata.then_some(&mut layers))?;
+                    }
+                    Some(Token::Atom("groups")) => {
+                        self.advance()?;
+                        self.map_names(capture_metadata.then_some(&mut groups))?;
+                    }
                     _ => break,
                 }
             }
@@ -742,7 +784,9 @@ impl<'a> Parser<'a> {
                 id,
                 fields,
             });
-            if capture_ranges { definition_ranges.push(definition_start..definition_end); }
+            if capture_ranges {
+                definition_ranges.push(definition_start..definition_end);
+            }
             if !layers.is_empty() || !groups.is_empty() {
                 metadata.entries.push(MapEntryMetadata {
                     definition_index: definitions.len() - 1,
@@ -751,15 +795,21 @@ impl<'a> Parser<'a> {
                 });
             }
         }
-        Ok((Document {
-            version,
-            definitions,
-        }, metadata, definition_ranges))
+        Ok((
+            Document {
+                version,
+                definitions,
+            },
+            metadata,
+            definition_ranges,
+        ))
     }
 }
 
 pub fn parse(text: &str) -> Result<Document, String> {
-    Parser::new_map(text)?.document(false, false).map(|(document, _, _)| document)
+    Parser::new_map(text)?
+        .document(false, false)
+        .map(|(document, _, _)| document)
 }
 
 pub fn parse_map(text: &str) -> Result<(Document, MapMetadata), String> {
@@ -836,7 +886,13 @@ pub fn world_far_shadow_bounds(document: &Document) -> Result<Option<[[f32; 3]; 
 /// lines with a bare CR, which the decl lexer also treats as a line break.
 fn decode_environment_source(source: &str) -> std::borrow::Cow<'_, str> {
     let mut source = std::borrow::Cow::Borrowed(source.trim_matches('"'));
-    for (from, to) in [("\\t", "\t"), ("\\n", "\n"), ("\\\"", "\""), ("\r\n", "\n"), ("\r", "\n")] {
+    for (from, to) in [
+        ("\\t", "\t"),
+        ("\\n", "\n"),
+        ("\\\"", "\""),
+        ("\r\n", "\n"),
+        ("\r", "\n"),
+    ] {
         if source.contains(from) {
             source = std::borrow::Cow::Owned(source.replace(from, to));
         }
@@ -854,7 +910,10 @@ pub fn environment_blend_duration(source: &str) -> Result<f32, String> {
 pub fn environment_sound_event(source: &str) -> Result<Option<String>, String> {
     let source = decode_environment_source(source);
     let tokens = declaration_lexemes(&source)?;
-    Ok(tokens.windows(2).rev().find(|pair| pair[0].eq_ignore_ascii_case("soundEvent"))
+    Ok(tokens
+        .windows(2)
+        .rev()
+        .find(|pair| pair[0].eq_ignore_ascii_case("soundEvent"))
         .map(|pair| pair[1].trim_matches('"'))
         .filter(|name| !name.is_empty() && !name.eq_ignore_ascii_case("NULL"))
         .map(str::to_owned))
@@ -872,7 +931,6 @@ fn environment_blend_duration_decoded(source: &str) -> Result<f32, String> {
     }
     Ok(1.0)
 }
-
 
 fn environment_render_parameters_decoded(source: &str) -> Vec<(String, String)> {
     let mut in_render_parms = false;
@@ -1127,13 +1185,18 @@ where
 pub fn load_world_environment(
     catalog: &crate::archive::Catalog,
     resource: &str,
-) -> Result<Option<(EnvironmentLighting, EnvironmentRenderParameters, f32)>, Box<dyn std::error::Error>> {
+) -> Result<
+    Option<(EnvironmentLighting, EnvironmentRenderParameters, f32)>,
+    Box<dyn std::error::Error>,
+> {
     let mut current = resource.to_owned();
     let mut layers = Vec::new();
     let mut lighting = Vec::new();
     let mut duration = Ok(1.0);
     loop {
-        let Some(bytes) = catalog.read(&format!("generated/decls/env/{current}.decl"))? else { break; };
+        let Some(bytes) = catalog.read(&format!("generated/decls/env/{current}.decl"))? else {
+            break;
+        };
         let text = String::from_utf8_lossy(&bytes);
         let source = decode_environment_source(&text);
         if layers.is_empty() {
@@ -1145,17 +1208,27 @@ pub fn load_world_environment(
             resource: current,
             parameters: environment_render_parameters_decoded(&source),
         });
-        let Some(parent) = parent else { break; };
+        let Some(parent) = parent else {
+            break;
+        };
         // Depths 0 through 16 are valid. The old walks track ancestors only.
         if layers.len() > 16 || layers[1..].iter().any(|layer| layer.resource == parent) {
             break;
         }
         current = parent;
     }
-    let Some(lighting) = lighting.into_iter().rev().reduce(overlay_environment_lighting) else {
+    let Some(lighting) = lighting
+        .into_iter()
+        .rev()
+        .reduce(overlay_environment_lighting)
+    else {
         return Ok(None);
     };
-    Ok(Some((lighting, EnvironmentRenderParameters { layers }, duration.map_err(std::io::Error::other)?)))
+    Ok(Some((
+        lighting,
+        EnvironmentRenderParameters { layers },
+        duration.map_err(std::io::Error::other)?,
+    )))
 }
 
 #[derive(Clone)]
@@ -1171,30 +1244,54 @@ pub(crate) struct EnvironmentParentCache {
 }
 
 pub(crate) fn environment_parameters_with_parent_cache<F>(
-    resource: &str, source: &str, mut resolve: F, mut cache: Option<&mut EnvironmentParentCache>,
+    resource: &str,
+    source: &str,
+    mut resolve: F,
+    mut cache: Option<&mut EnvironmentParentCache>,
 ) -> Result<EnvironmentRenderParameters, String>
-where F: FnMut(&str) -> Result<Option<String>, String> {
+where
+    F: FnMut(&str) -> Result<Option<String>, String>,
+{
     let source = decode_environment_source(source);
     let mut layers = vec![EnvironmentRenderParameterLayer {
-        resource: resource.to_owned(), parameters: environment_render_parameters_decoded(&source),
+        resource: resource.to_owned(),
+        parameters: environment_render_parameters_decoded(&source),
     }];
     let mut next = environment_parent_decoded(&source);
     let mut visited = Vec::<String>::new();
     // The source pushes depth 0 through depth 16, then stops.
     while layers.len() <= 16 {
-        let Some(parent) = next else { break; };
-        if visited.iter().any(|existing| existing == &parent) { break; }
-        let cached = cache.as_deref().and_then(|owner| owner.parents.get(&parent)).cloned();
+        let Some(parent) = next else {
+            break;
+        };
+        if visited.iter().any(|existing| existing == &parent) {
+            break;
+        }
+        let cached = cache
+            .as_deref()
+            .and_then(|owner| owner.parents.get(&parent))
+            .cloned();
         let entry = if let Some(entry) = cached {
             entry
         } else {
-            let Some(source) = resolve(&parent)? else { break; };
+            let Some(source) = resolve(&parent)? else {
+                break;
+            };
             let source = decode_environment_source(&source);
             let entry = CachedEnvironmentParent {
-                layer: EnvironmentRenderParameterLayer { resource: parent.clone(), parameters: environment_render_parameters_decoded(&source) },
-                parent: if layers.len() < 16 || cache.is_some() { environment_parent_decoded(&source) } else { None },
+                layer: EnvironmentRenderParameterLayer {
+                    resource: parent.clone(),
+                    parameters: environment_render_parameters_decoded(&source),
+                },
+                parent: if layers.len() < 16 || cache.is_some() {
+                    environment_parent_decoded(&source)
+                } else {
+                    None
+                },
             };
-            if let Some(owner) = cache.as_deref_mut() { owner.parents.insert(parent.clone(), entry.clone()); }
+            if let Some(owner) = cache.as_deref_mut() {
+                owner.parents.insert(parent.clone(), entry.clone());
+            }
             entry
         };
         visited.push(parent);
@@ -1650,40 +1747,64 @@ pub fn material_resource_parameters(
     text: &str,
     mut is_parameter: impl FnMut(&str) -> bool,
 ) -> Result<Vec<(String, String)>, String> {
-    let mut parser=Parser::new(text)?;
+    let mut parser = Parser::new(text)?;
     parser.expect(Token::Open)?;
-    let mut values=Vec::new();
-    let mut in_parms=false;
+    let mut values = Vec::new();
+    let mut in_parms = false;
     loop {
-        if parser.ahead==Some(Token::Close) {
-            if !in_parms {break;}
-            parser.advance()?;in_parms=false;continue;
+        if parser.ahead == Some(Token::Close) {
+            if !in_parms {
+                break;
+            }
+            parser.advance()?;
+            in_parms = false;
+            continue;
         }
-        let name=parser.atom()?.trim_matches('"').to_ascii_lowercase();
-        if name=="parms" && !in_parms {
-            parser.expect(Token::Open)?;in_parms=true;continue;
+        let name = parser.atom()?.trim_matches('"').to_ascii_lowercase();
+        if name == "parms" && !in_parms {
+            parser.expect(Token::Open)?;
+            in_parms = true;
+            continue;
         }
         if is_parameter(&name) {
-            let first=parser.atom()?;
-            let parentheses=|token:&str| -> i32 {
-                if token.starts_with('"') {return 0;}
-                token.bytes().map(|b|match b {b'('=>1,b')'=>-1,_=>0}).sum()
+            let first = parser.atom()?;
+            let parentheses = |token: &str| -> i32 {
+                if token.starts_with('"') {
+                    return 0;
+                }
+                token
+                    .bytes()
+                    .map(|b| match b {
+                        b'(' => 1,
+                        b')' => -1,
+                        _ => 0,
+                    })
+                    .sum()
             };
-            let mut last=first;
-            let mut depth=parentheses(first);
-            if depth==0 && matches!(parser.ahead,Some(Token::Atom(v)) if v.starts_with('(')) {
-                last=parser.atom()?;
-                depth+=parentheses(last);
+            let mut last = first;
+            let mut depth = parentheses(first);
+            if depth == 0 && matches!(parser.ahead,Some(Token::Atom(v)) if v.starts_with('(')) {
+                last = parser.atom()?;
+                depth += parentheses(last);
             }
-            while depth>0 {last=parser.atom()?;depth+=parentheses(last);}
-            if depth<0 {return Err(format!("unbalanced material image program: {name}"));}
-            let start=first.as_ptr() as usize-text.as_ptr() as usize;
-            let end=last.as_ptr() as usize-text.as_ptr() as usize+last.len();
-            values.push((name,text[start..end].trim_matches('"').to_owned()));
-        } else {skip_material_value(&mut parser)?;}
+            while depth > 0 {
+                last = parser.atom()?;
+                depth += parentheses(last);
+            }
+            if depth < 0 {
+                return Err(format!("unbalanced material image program: {name}"));
+            }
+            let start = first.as_ptr() as usize - text.as_ptr() as usize;
+            let end = last.as_ptr() as usize - text.as_ptr() as usize + last.len();
+            values.push((name, text[start..end].trim_matches('"').to_owned()));
+        } else {
+            skip_material_value(&mut parser)?;
+        }
     }
     parser.expect(Token::Close)?;
-    if parser.ahead.is_some() {return Err("trailing material parameter data".into());}
+    if parser.ahead.is_some() {
+        return Err("trailing material parameter data".into());
+    }
     Ok(values)
 }
 
@@ -1957,10 +2078,16 @@ pub fn has_key(fields: &[(String, Value)], wanted: &str) -> bool {
 /// metadata only: excludes allocator headers, shared resources and process RSS.
 pub(crate) fn fields_storage_bytes(fields: &Vec<(String, Value)>) -> usize {
     fields.capacity() * std::mem::size_of::<(String, Value)>()
-        + fields.iter().map(|(name, value)| name.capacity() + match value {
-            Value::Atom(text) => text.capacity(),
-            Value::Scope(fields) => fields_storage_bytes(fields),
-        }).sum::<usize>()
+        + fields
+            .iter()
+            .map(|(name, value)| {
+                name.capacity()
+                    + match value {
+                        Value::Atom(text) => text.capacity(),
+                        Value::Scope(fields) => fields_storage_bytes(fields),
+                    }
+            })
+            .sum::<usize>()
 }
 
 pub(crate) fn field<'a>(fields: &'a [(String, Value)], wanted: &str) -> Option<&'a Value> {
@@ -2094,15 +2221,27 @@ pub(crate) fn placed_lights_from_sources(
         }
         let parent = light_atom(&definition.fields, "inherit");
         let inherited = if reuse {
-            parent.map(|parent| sources.acquire(parent, 0, &mut read)).transpose()?
-        } else { None };
+            parent
+                .map(|parent| sources.acquire(parent, 0, &mut read))
+                .transpose()?
+        } else {
+            None
+        };
         let separate = if !reuse {
             let _tag = crate::platform::allocation_tags::tag("Light declaration sources");
-            parent.map(|parent| inherited_light_edits(parent, 0, &mut read)).transpose()?.unwrap_or_default()
-        } else { Vec::new() };
+            parent
+                .map(|parent| inherited_light_edits(parent, 0, &mut read))
+                .transpose()?
+                .unwrap_or_default()
+        } else {
+            Vec::new()
+        };
         let mut edits = Vec::new();
-        if let Some(inherited) = &inherited { inherited.append(&mut edits); }
-        else { edits.extend(separate.iter().map(Vec::as_slice)); }
+        if let Some(inherited) = &inherited {
+            inherited.append(&mut edits);
+        } else {
+            edits.extend(separate.iter().map(Vec::as_slice));
+        }
         edits.push(edit);
         let last = |name: &str| -> Result<Option<&str>, String> {
             match edits
@@ -2259,9 +2398,11 @@ pub(crate) fn placed_lights_from_sources(
                     number("m_scatterShapeScaleX")?.unwrap_or(scattering_defaults.shape_scale[0]),
                     number("m_scatterShapeScaleY")?.unwrap_or(scattering_defaults.shape_scale[1]),
                 ],
-                origin_offset: number("m_originOffset")?.unwrap_or(scattering_defaults.origin_offset),
+                origin_offset: number("m_originOffset")?
+                    .unwrap_or(scattering_defaults.origin_offset),
                 offset: number("m_scatterOffset")?.unwrap_or(scattering_defaults.offset),
-                turbulence: number("m_scatterTurbulence")?.unwrap_or(scattering_defaults.turbulence),
+                turbulence: number("m_scatterTurbulence")?
+                    .unwrap_or(scattering_defaults.turbulence),
                 second_canvas: flag("m_scatter2ndTurbulence"),
                 custom_shape: flag("m_scatterCustomShape"),
             },
@@ -2381,7 +2522,9 @@ pub struct EntityBind {
 
 pub fn entity_binds(document: &Document) -> Vec<EntityBind> {
     let text = |fields: &[(String, Value)], key: &str| match field(fields, key) {
-        Some(Value::Atom(value)) => Some(value.trim_matches('"').to_owned()).filter(|v| !v.is_empty()),
+        Some(Value::Atom(value)) => {
+            Some(value.trim_matches('"').to_owned()).filter(|v| !v.is_empty())
+        }
         _ => None,
     };
     document
@@ -2410,23 +2553,34 @@ pub fn resolved_entity_binds(document: &Document) -> Vec<EntityBind> {
     #[derive(Clone, Copy)]
     struct Name<'a>(&'a str);
     impl PartialEq for Name<'_> {
-        fn eq(&self, other: &Self) -> bool { self.0.eq_ignore_ascii_case(other.0) }
+        fn eq(&self, other: &Self) -> bool {
+            self.0.eq_ignore_ascii_case(other.0)
+        }
     }
     impl Eq for Name<'_> {}
     impl std::hash::Hash for Name<'_> {
         fn hash<H: std::hash::Hasher>(&self, state: &mut H) {
-            for byte in self.0.bytes() { state.write_u8(byte.to_ascii_lowercase()); }
+            for byte in self.0.bytes() {
+                state.write_u8(byte.to_ascii_lowercase());
+            }
         }
     }
-    let names: HashMap<_, _> = document.definitions.iter()
+    let names: HashMap<_, _> = document
+        .definitions
+        .iter()
         .filter(|definition| definition.kind == "entity")
         .map(|definition| (Name(definition.id.as_str()), definition.id.as_str()))
         .collect();
-    entity_binds(document).into_iter().filter_map(|mut binding| {
-        let parent = *names.get(&Name(&binding.parent))?;
-        if binding.parent != parent { binding.parent = parent.to_owned(); }
-        Some(binding)
-    }).collect()
+    entity_binds(document)
+        .into_iter()
+        .filter_map(|mut binding| {
+            let parent = *names.get(&Name(&binding.parent))?;
+            if binding.parent != parent {
+                binding.parent = parent.to_owned();
+            }
+            Some(binding)
+        })
+        .collect()
 }
 
 pub fn rigid_body_settings(document: &Document) -> Vec<RigidBodySettings> {
@@ -2464,8 +2618,7 @@ pub fn rigid_body_settings(document: &Document) -> Vec<RigidBodySettings> {
                 collision_layer: atom("m_CollisionLayer"),
                 material: atom("m_MaterialOverride"),
                 mass_override,
-                descriptor_mass_override: mass_override
-                    .filter(|&mass| mass > 0.),
+                descriptor_mass_override: mass_override.filter(|&mass| mass > 0.),
                 density_override: atom("m_densityOverride").and_then(|value| value.parse().ok()),
                 start_asleep: match atom("m_startAsleep") {
                     Some(value) => value.parse().ok(),
@@ -2597,7 +2750,11 @@ fn inherited_model(
 /// Declaration bodies may contain brush/patch syntax rather than key-value
 /// fields. Inspect only the two property paths needed for model inheritance.
 fn declaration_inheritance(text: &str) -> Result<(Option<String>, Option<String>), String> {
-    let mut lexer = Lexer { text, at: 0, map_quotes: false };
+    let mut lexer = Lexer {
+        text,
+        at: 0,
+        map_quotes: false,
+    };
     let mut scopes = Vec::<String>::new();
     let mut previous = None;
     let mut before_previous = None;
@@ -2650,8 +2807,18 @@ fn placed_models_using(
     inherited: &HashMap<String, String>,
     blueprints: bool,
 ) -> Vec<PlacedModel> {
-    document.definitions.iter().filter(|definition| definition.kind == "entity" && !entity_hidden(definition))
-        .filter_map(|definition| placed_model_descriptor(definition, inherited.get(&definition.id).map(String::as_str), blueprints, false))
+    document
+        .definitions
+        .iter()
+        .filter(|definition| definition.kind == "entity" && !entity_hidden(definition))
+        .filter_map(|definition| {
+            placed_model_descriptor(
+                definition,
+                inherited.get(&definition.id).map(String::as_str),
+                blueprints,
+                false,
+            )
+        })
         .collect()
 }
 
@@ -2675,12 +2842,20 @@ pub(crate) fn model_descriptor(
     let explicit = scope(field(edit, "renderModelInfo")).and_then(|info| field(info, "model"));
     let inherited = if explicit.is_none() {
         match field(&definition.fields, "inherit") {
-            Some(Value::Atom(name)) => inherited_model(name.trim_matches('"'), 0, &mut HashMap::new(), &mut read)?,
+            Some(Value::Atom(name)) => {
+                inherited_model(name.trim_matches('"'), 0, &mut HashMap::new(), &mut read)?
+            }
             _ => None,
         }
-    } else { None };
+    } else {
+        None
+    };
     if matches!(explicit, Some(Value::Atom(path)) if path.trim_matches('"').is_empty() || path.trim_matches('"').eq_ignore_ascii_case("NULL"))
-        || (explicit.is_none() && inherited.as_deref().is_some_and(|path| path.is_empty() || path.eq_ignore_ascii_case("NULL"))) {
+        || (explicit.is_none()
+            && inherited
+                .as_deref()
+                .is_some_and(|path| path.is_empty() || path.eq_ignore_ascii_case("NULL")))
+    {
         return Ok(None);
     }
     let descriptor = placed_model_descriptor(definition, inherited.as_deref(), true, true);
@@ -2690,8 +2865,15 @@ pub(crate) fn model_descriptor(
     Ok(descriptor)
 }
 
-fn placed_model_descriptor(definition: &Definition, inherited: Option<&str>, blueprints: bool, map_models: bool) -> Option<PlacedModel> {
-    if definition.kind != "entity" { return None; }
+fn placed_model_descriptor(
+    definition: &Definition,
+    inherited: Option<&str>,
+    blueprints: bool,
+    map_models: bool,
+) -> Option<PlacedModel> {
+    if definition.kind != "entity" {
+        return None;
+    }
     let edit = scope(field(&definition.fields, "edit")).unwrap_or(&[]);
     let render_info = scope(field(edit, "renderModelInfo"));
     let model_path = match render_info.and_then(|info| field(info, "model")) {
@@ -2717,8 +2899,10 @@ fn placed_model_descriptor(definition: &Definition, inherited: Option<&str>, blu
             "generated/basemodel/{}.bmd6model",
             model_path.trim_end_matches(".md6")
         )
-    } else if map_models && model_path.starts_with("maps/")
-        && !model_path.rsplit('/').next()?.contains('.') {
+    } else if map_models
+        && model_path.starts_with("maps/")
+        && !model_path.rsplit('/').next()?.contains('.')
+    {
         //Map-local volume models use their indexed BML name directly;
         //ordinary world draws already belong to the BWM projection.
         format!("{model_path}.bmodel")
@@ -2845,7 +3029,10 @@ pub fn pickups(document: &Document) -> Vec<Pickup> {
 
 /// Expand authored submodels through their parent's complete affine transform.
 /// Pure source-reader entry; production batches use blueprint::Sources.
-pub fn expand_blueprint(parent: &PlacedModel, declaration: &str) -> Result<Vec<PlacedModel>, String> {
+pub fn expand_blueprint(
+    parent: &PlacedModel,
+    declaration: &str,
+) -> Result<Vec<PlacedModel>, String> {
     Ok(blueprint::Blueprint::parse(declaration)?.expand(parent))
 }
 
@@ -2878,10 +3065,6 @@ pub fn player_start(document: &Document) -> Option<PlayerStart> {
     }
     None
 }
-
-
-
-
 
 pub(crate) mod rigid_body;
 

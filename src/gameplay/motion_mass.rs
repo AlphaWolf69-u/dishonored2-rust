@@ -98,4 +98,3 @@ pub fn recompute_motion_mass(
     }
     Ok(())
 }
-

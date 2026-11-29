@@ -27,7 +27,14 @@ impl BodyAllocator {
         if let Some(last) = states.last_mut() {
             *last = END;
         }
-        Self { states, allocated: Vec::new(), count: 0, dirty: false, head: 0, cursor: 0 }
+        Self {
+            states,
+            allocated: Vec::new(),
+            count: 0,
+            dirty: false,
+            head: 0,
+            cursor: 0,
+        }
     }
 
     pub fn capacity(&self) -> usize {
@@ -39,7 +46,9 @@ impl BodyAllocator {
     }
 
     pub fn is_allocated(&self, body: i32) -> bool {
-        self.states.get(body as usize).is_some_and(|&state| state == ALLOCATED)
+        self.states
+            .get(body as usize)
+            .is_some_and(|&state| state == ALLOCATED)
     }
 
     /// The allocated indices of the last rebuild. The original asserts that
@@ -113,7 +122,11 @@ impl BodyAllocator {
         if self.dirty {
             self.allocated.clear();
             self.allocated.extend(
-                self.states.iter().enumerate().filter(|(_, &state)| state == ALLOCATED).map(|(body, _)| body as i32),
+                self.states
+                    .iter()
+                    .enumerate()
+                    .filter(|(_, &state)| state == ALLOCATED)
+                    .map(|(body, _)| body as i32),
             );
             self.dirty = false;
         }

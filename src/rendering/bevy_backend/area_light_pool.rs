@@ -54,7 +54,9 @@ impl AreaLightPool {
         }
     }
 
-    pub fn copy_revision(&self) -> u64 { self.copy_revision }
+    pub fn copy_revision(&self) -> u64 {
+        self.copy_revision
+    }
 
     /// World references end with 1400410f0; the fixed pool allocation remains
     /// reusable. Slot handles otherwise keep outgoing images resident even
@@ -155,7 +157,9 @@ impl AreaLightPool {
                         },
                         BindGroupEntry {
                             binding: 2,
-                            resource: parameters.binding().unwrap(),
+                            resource: parameters
+                                .binding()
+                                .ok_or("area-light copy parameters were not uploaded")?,
                         },
                     ],
                 );

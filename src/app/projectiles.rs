@@ -201,10 +201,7 @@ fn update_trail(
             runtime.declaration.clone(),
         )
     };
-    if disable_trail
-        || impact_stopped
-        || owner.trails.get(&id).is_some_and(|trail| trail.stopped)
-    {
+    if disable_trail || impact_stopped || owner.trails.get(&id).is_some_and(|trail| trail.stopped) {
         return Ok(());
     }
     let (timespace, remaining) = world
@@ -310,15 +307,21 @@ pub(super) fn finish_accepted(world: &mut World) -> Result<bool, String> {
     //Phase9 has forwarded accepted gameplay operations. A final trail tail
     //retains its real journal until FXshutdown acknowledges it; waiting for
     //that tail here would prevent the shutdown which ends the same tail.
-    Ok(world.get_resource::<Projectiles>().is_none_or(|owner|
-        owner.deliveries.values().all(|delivery|delivery.phase >= 9)))
+    Ok(world.get_resource::<Projectiles>().is_none_or(|owner| {
+        owner
+            .deliveries
+            .values()
+            .all(|delivery| delivery.phase >= 9)
+    }))
 }
 
 ///After actual FX shutdown, acknowledge terminal trails and enqueue their
 ///ordinary removals before component and managed identity destruction.
 pub(super) fn finish_retirement(world: &mut World) -> Result<bool, String> {
     advance(world, false)?;
-    Ok(world.get_resource::<Projectiles>().is_none_or(|owner|owner.deliveries.is_empty()))
+    Ok(world
+        .get_resource::<Projectiles>()
+        .is_none_or(|owner| owner.deliveries.is_empty()))
 }
 
 fn advance(world: &mut World, simulate: bool) -> Result<(), String> {
@@ -357,7 +360,8 @@ fn advance(world: &mut World, simulate: bool) -> Result<(), String> {
         owner.batch.clear();
         owner.effect_stops.clear();
         if simulate {
-            world.resource::<PhysicsScene>()
+            world
+                .resource::<PhysicsScene>()
                 .projectile_batch(&mut owner.batch, &mut owner.effect_stops)?;
         }
         for &(handle, id) in &owner.effect_stops {
@@ -402,7 +406,9 @@ fn advance(world: &mut World, simulate: bool) -> Result<(), String> {
         'projectile: for index in 0..owner.batch.len() {
             let (handle, id) = owner.batch[index];
             if !owner.deliveries.contains_key(&id) {
-                if !simulate { return Err("accepted projectile drain admitted a new flight tick".into()); }
+                if !simulate {
+                    return Err("accepted projectile drain admitted a new flight tick".into());
+                }
                 if world.resource::<LiveEntities>().stage(id)
                     != Some(crate::gameplay::entity_lifetime::Stage::Spawned)
                 {
@@ -412,7 +418,8 @@ fn advance(world: &mut World, simulate: bool) -> Result<(), String> {
                     .resource::<ClockRuntime>()
                     .entity_delta(id)
                     .map_err(str::to_owned)?;
-                let runtime_snapshot = if crate::env_is!("DH2_OPT_PROJECTILE_RUNTIME_SNAPSHOT", "1") {
+                let runtime_snapshot = if crate::env_is!("DH2_OPT_PROJECTILE_RUNTIME_SNAPSHOT", "1")
+                {
                     let runtime = world
                         .resource::<PhysicsScene>()
                         .projectile_runtime(handle)?;
@@ -590,7 +597,9 @@ fn advance(world: &mut World, simulate: bool) -> Result<(), String> {
                             },
                         )
                     })?;
-                if step.witness.is_some(){super::gameplay_action_diagnostics::projectile_contact(world,&step);}
+                if step.witness.is_some() {
+                    super::gameplay_action_diagnostics::projectile_contact(world, &step);
+                }
                 owner.deliveries.insert(
                     id,
                     Delivery {
@@ -715,7 +724,9 @@ fn advance(world: &mut World, simulate: bool) -> Result<(), String> {
                             )
                         },
                     )?;
-                    if delivery.step.witness.is_some(){super::gameplay_action_diagnostics::projectile_attachment(world,id);}
+                    if delivery.step.witness.is_some() {
+                        super::gameplay_action_diagnostics::projectile_attachment(world, id);
+                    }
                     delivery.handoff_phase = 3;
                 }
                 if matches!(delivery.step.handoff, Handoff::Stick) {
@@ -852,8 +863,10 @@ fn advance(world: &mut World, simulate: bool) -> Result<(), String> {
                                 context,
                             )? {
                                 super::explosions::ContactPost::Pending => continue 'projectile,
-                                super::explosions::ContactPost::Complete(Some(ticket)) => owner.contacts.push((id, ticket)),
-                                super::explosions::ContactPost::Complete(None) => {},
+                                super::explosions::ContactPost::Complete(Some(ticket)) => {
+                                    owner.contacts.push((id, ticket))
+                                }
+                                super::explosions::ContactPost::Complete(None) => {}
                             }
                             delivery.contact = None;
                             delivery.contact_cursor += 1;
@@ -975,28 +988,50 @@ fn advance(world: &mut World, simulate: bool) -> Result<(), String> {
                 //start the dormant Throwable or publish its query body.
                 if matches!(delivery.step.handoff, Handoff::Stick) {
                     if delivery.stick_start_requested.is_none() {
-                        delivery.stick_start_requested = Some(!world.resource::<PhysicsScene>()
-                            .projectile_throwable_started(handle)?);
+                        delivery.stick_start_requested = Some(
+                            !world
+                                .resource::<PhysicsScene>()
+                                .projectile_throwable_started(handle)?,
+                        );
                     }
                     if delivery.stick_start_requested == Some(true) {
-                        world.resource_scope(|world, mut scene: bevy::prelude::Mut<PhysicsScene>| {
-                            world.resource_scope(|world, mut live: bevy::prelude::Mut<LiveEntities>| {
-                                scene.start_throwable(&mut live, id, &mut world.resource_mut::<EntityEvents>())
-                            })
-                        })?;
+                        world.resource_scope(
+                            |world, mut scene: bevy::prelude::Mut<PhysicsScene>| {
+                                world.resource_scope(
+                                    |world, mut live: bevy::prelude::Mut<LiveEntities>| {
+                                        scene.start_throwable(
+                                            &mut live,
+                                            id,
+                                            &mut world.resource_mut::<EntityEvents>(),
+                                        )
+                                    },
+                                )
+                            },
+                        )?;
                         //624540 returning false on the new request causes
                         //628df0(false), preserving actual child bindings.
                         if delivery.stick_children.is_none() {
-                            delivery.stick_children = Some(world.resource::<PhysicsScene>()
-                                .projectile_child_frames(world.resource::<LiveEntities>(), id, delivery.step.frame)?);
+                            delivery.stick_children =
+                                Some(world.resource::<PhysicsScene>().projectile_child_frames(
+                                    world.resource::<LiveEntities>(),
+                                    id,
+                                    delivery.step.frame,
+                                )?);
                         }
-                        world.resource_scope(|world, mut scene: bevy::prelude::Mut<PhysicsScene>| {
-                            world.resource_scope(|world, mut live: bevy::prelude::Mut<LiveEntities>| {
-                                scene.publish_projectile_children(&mut live,
-                                    &mut world.resource_mut::<EntityEvents>(),
-                                    delivery.stick_children.as_mut().unwrap(), false)
-                            })
-                        })?;
+                        world.resource_scope(
+                            |world, mut scene: bevy::prelude::Mut<PhysicsScene>| {
+                                world.resource_scope(
+                                    |world, mut live: bevy::prelude::Mut<LiveEntities>| {
+                                        scene.publish_projectile_children(
+                                            &mut live,
+                                            &mut world.resource_mut::<EntityEvents>(),
+                                            delivery.stick_children.as_mut().unwrap(),
+                                            false,
+                                        )
+                                    },
+                                )
+                            },
+                        )?;
                     }
                 }
                 delivery.phase = 9;
@@ -1207,14 +1242,20 @@ pub(super) fn spawn(
     };
     let sound = super::runtime_entities::fired_sound(world, &prepared.entity);
     let disable_trail = request.flags.disable_trail;
-    let diagnostic_source=(request.attacker,request.equipment);
+    let diagnostic_source = (request.attacker, request.equipment);
     let id = super::runtime_entities::spawn_projectile(
         world,
         prepared.entity.clone(),
         options,
         request,
     )?;
-    super::gameplay_action_diagnostics::projectile_birth(world,id,diagnostic_source.0,diagnostic_source.1,Arc::as_ptr(&prepared.declaration)as usize);
+    super::gameplay_action_diagnostics::projectile_birth(
+        world,
+        id,
+        diagnostic_source.0,
+        diagnostic_source.1,
+        Arc::as_ptr(&prepared.declaration) as usize,
+    );
     //627110 uses the actor's real optional Audio component. Its source and
     //banks were reserved during preparation; starting flight does no I/O.
     if let Some(event) = sound {

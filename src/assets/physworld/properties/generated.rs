@@ -5,8 +5,8 @@ use super::super::{
     query_geometry::{QueryGeometry, QueryShapes},
 };
 use crate::gameplay::{
-    aerodynamics::{AeroFace, aero_face},
-    shape_transform::{ShapeMatrix, compose, transform_point},
+    aerodynamics::{aero_face, AeroFace},
+    shape_transform::{compose, transform_point, ShapeMatrix},
     water_forces::Geometry,
 };
 use std::sync::Arc;
@@ -97,7 +97,12 @@ impl Surface {
                 //that already ported kernel, not the general convex hull.
                 let triangles = if shapes.get(item)?.header.shape_type == 2 {
                     super::super::compressed_mesh::surface::sphere(
-                        *convex.vertices.first().ok_or("sphere property centre absent")?, convex.radius)?
+                        *convex
+                            .vertices
+                            .first()
+                            .ok_or("sphere property centre absent")?,
+                        convex.radius,
+                    )?
                 } else {
                     //Actual hknpConvexShape buildGeometry ce1e30: derive the hull
                     //from support vertices, including the authored convex radius.
@@ -163,9 +168,10 @@ impl Surface {
                                     index,
                                     shapes.get(item)?.header.radius,
                                 )? {
-                                    let first = u32::try_from(self.vertices.len()).map_err(
-                                        |_| "shape property convex vertex count overflow",
-                                    )?;
+                                    let first =
+                                        u32::try_from(self.vertices.len()).map_err(|_| {
+                                            "shape property convex vertex count overflow"
+                                        })?;
                                     self.vertices.extend(triangle.map(|vertex| {
                                         let mut point = transform_point(
                                             frame,

@@ -4,8 +4,8 @@
 //! immutable scene handles so background preparation can reconstruct it with
 //! `AssetBatch` writers without creating another material identity owner.
 use super::{
-    ImageAccess, MaterialResolver,
     material_loading::{MaterialCache, MaterialGeometry},
+    ImageAccess, MaterialResolver,
 };
 use crate::rendering::bevy_backend::asset_preparation::{AssetBatch, AssetWrite};
 use crate::rendering::bevy_backend::fog_material::FogMaterialBindings;
@@ -15,8 +15,8 @@ use bevy::platform::collections::{HashMap, HashSet};
 use bevy::prelude::*;
 use bevy::render::storage::ShaderBuffer;
 use std::sync::{
-    Arc, Mutex,
     atomic::{AtomicBool, Ordering},
+    Arc, Mutex,
 };
 
 #[path = "equipment_admission.rs"]
@@ -101,15 +101,21 @@ pub(super) struct MaterialEffectTargets {
 
 pub(super) fn rebuild_material_effect_targets(world: &mut World) {
     let mut targets = HashMap::<usize, Vec<Handle<super::ProbeMaterial>>>::new();
-    let Some(queue) = world.get_resource::<super::SceneRenderQueue>() else { return; };
+    let Some(queue) = world.get_resource::<super::SceneRenderQueue>() else {
+        return;
+    };
     for instance in &queue.instances {
-        let Some(source) = instance.source else { continue; };
+        let Some(source) = instance.source else {
+            continue;
+        };
         let placement = match source.surface {
             super::RenderModelSurface::Bmodel { placement, .. }
             | super::RenderModelSurface::Bmd6 { placement, .. } => placement,
             _ => continue,
         };
-        let super::MaterialHandle::Probe(handle) = &instance.material else { continue; };
+        let super::MaterialHandle::Probe(handle) = &instance.material else {
+            continue;
+        };
         let handles = targets.entry(placement).or_default();
         if !handles.iter().any(|existing| existing == handle) {
             handles.push(handle.clone());
@@ -118,7 +124,9 @@ pub(super) fn rebuild_material_effect_targets(world: &mut World) {
     if let Some(mut owner) = world.get_resource_mut::<MaterialEffectTargets>() {
         owner.by_placement = targets;
     } else {
-        world.insert_resource(MaterialEffectTargets { by_placement: targets });
+        world.insert_resource(MaterialEffectTargets {
+            by_placement: targets,
+        });
     }
 }
 
@@ -133,7 +141,14 @@ pub(super) fn set_material_effect(
         };
         placements
             .into_iter()
-            .flat_map(|placement| targets.by_placement.get(&placement).into_iter().flatten().cloned())
+            .flat_map(|placement| {
+                targets
+                    .by_placement
+                    .get(&placement)
+                    .into_iter()
+                    .flatten()
+                    .cloned()
+            })
             .collect::<Vec<_>>()
     };
     let mut materials = world.resource_mut::<Assets<super::ProbeMaterial>>();
@@ -309,10 +324,12 @@ pub(super) struct MaterialWork {
     pub decal_requests: Vec<(String, bool)>,
     pub mesh_requests: HashSet<(String, String)>,
     pub equipment: Vec<equipment_admission::EquipmentRequest>,
-    pub equipment_reservations: Option<crate::rendering::bevy_backend::entity_preparation::Reservations>,
+    pub equipment_reservations:
+        Option<crate::rendering::bevy_backend::entity_preparation::Reservations>,
     pub attachments: Vec<equipment_admission::AttachmentRequest>,
     pub world_models: Vec<super::world_models::Request>,
-    pub world_reservations: Option<crate::rendering::bevy_backend::entity_preparation::Reservations>,
+    pub world_reservations:
+        Option<crate::rendering::bevy_backend::entity_preparation::Reservations>,
     pub player_depth_hack: f32,
     pub snapshot: MaterialSnapshot,
     pub assets: MaterialAssets,
@@ -389,7 +406,9 @@ impl MaterialWork {
             probe_sample_misses: 0,
         };
         let mut equipment = Vec::new();
-        let mut equipment_commands = self.equipment_reservations.take()
+        let mut equipment_commands = self
+            .equipment_reservations
+            .take()
             .map(super::setup_commands::SetupCommands::reserved);
         let mut equipment_dependencies = HashMap::new();
         for request in &self.equipment {
@@ -437,14 +456,32 @@ impl MaterialWork {
                     .insert(MaterialConsumer::Attachment(request.entity));
             }
         }
-        let mut world_models=Vec::new();
-        let mut world_commands=self.world_reservations.take().map(super::setup_commands::SetupCommands::reserved);
-        for request in &self.world_models{
-            check_active()?;resolver.cache.take_dependencies();
-            let model=super::player_arms::attachment::prepare_template(request.descriptor.clone(),&mut resolver,&mut self.assets.meshes,
-                world_commands.as_mut().ok_or("world model prototype allocator is absent")?)?;
-            world_models.push(super::world_models::Prepared{key:request.key,model});
-            for key in resolver.cache.take_dependencies(){equipment_dependencies.entry(key).or_insert_with(HashSet::new).insert(MaterialConsumer::WorldModel(request.key));}
+        let mut world_models = Vec::new();
+        let mut world_commands = self
+            .world_reservations
+            .take()
+            .map(super::setup_commands::SetupCommands::reserved);
+        for request in &self.world_models {
+            check_active()?;
+            resolver.cache.take_dependencies();
+            let model = super::player_arms::attachment::prepare_template(
+                request.descriptor.clone(),
+                &mut resolver,
+                &mut self.assets.meshes,
+                world_commands
+                    .as_mut()
+                    .ok_or("world model prototype allocator is absent")?,
+            )?;
+            world_models.push(super::world_models::Prepared {
+                key: request.key,
+                model,
+            });
+            for key in resolver.cache.take_dependencies() {
+                equipment_dependencies
+                    .entry(key)
+                    .or_insert_with(HashSet::new)
+                    .insert(MaterialConsumer::WorldModel(request.key));
+            }
         }
         // No world actor exists during prewarm. Return these unpublished
         // proxy reservations; templates retain only shared GPU asset handles.
@@ -669,7 +706,9 @@ pub(super) enum BindingId {
     Probe(AssetId<super::ProbeMaterial>),
     Sky(AssetId<crate::rendering::bevy_backend::sky_mask::SkyMaterial>),
     Decal(AssetId<super::DecalMaterial>),
-    Interior(Arc<str>), BoatVolume(Arc<str>), Water(Arc<str>),
+    Interior(Arc<str>),
+    BoatVolume(Arc<str>),
+    Water(Arc<str>),
 }
 impl BindingId {
     fn of(handle: &super::MaterialHandle) -> Self {
@@ -738,40 +777,81 @@ impl Drop for RuntimeMaterialCoordinator {
 }
 
 impl RuntimeMaterialCoordinator {
-    pub(super) fn binding_revision(&self) -> u64 { self.binding_revision }
-    pub(super) fn capture_bindings<'a>(&self, mesh_keys: impl Iterator<Item = (&'a String, &'a String)>,
-        decal_keys: impl Iterator<Item = &'a DecalKey>) -> PreparedBindings {
+    pub(super) fn binding_revision(&self) -> u64 {
+        self.binding_revision
+    }
+    pub(super) fn capture_bindings<'a>(
+        &self,
+        mesh_keys: impl Iterator<Item = (&'a String, &'a String)>,
+        decal_keys: impl Iterator<Item = &'a DecalKey>,
+    ) -> PreparedBindings {
         let mut meshes = HashMap::new();
         for (source, material) in mesh_keys {
             let key = &(source.clone(), material.clone());
-            if !self.static_meshes.contains_key(key) && !self.surfaces.contains_key(key) { continue; }
-            meshes.entry(key.clone()).or_insert_with(|| (
-                self.static_meshes.get(key).cloned().unwrap_or_default(),
-                self.surfaces.get(key).map(|surface| (surface.entity, BindingId::of(&surface.handle)))));
+            if !self.static_meshes.contains_key(key) && !self.surfaces.contains_key(key) {
+                continue;
+            }
+            meshes.entry(key.clone()).or_insert_with(|| {
+                (
+                    self.static_meshes.get(key).cloned().unwrap_or_default(),
+                    self.surfaces
+                        .get(key)
+                        .map(|surface| (surface.entity, BindingId::of(&surface.handle))),
+                )
+            });
         }
-        let mut decals = HashMap::new(); let mut static_decals = HashMap::new();
+        let mut decals = HashMap::new();
+        let mut static_decals = HashMap::new();
         for key in decal_keys {
-            if let Some(value) = self.decals.get(key) { decals.insert(key.clone(), value.handle.id()); }
-            if let Some(values) = self.static_decal_bindings.get(key) { static_decals.insert(key.clone(), values.clone()); }
+            if let Some(value) = self.decals.get(key) {
+                decals.insert(key.clone(), value.handle.id());
+            }
+            if let Some(values) = self.static_decal_bindings.get(key) {
+                static_decals.insert(key.clone(), values.clone());
+            }
         }
-        PreparedBindings { meshes, decals, static_decals }
+        PreparedBindings {
+            meshes,
+            decals,
+            static_decals,
+        }
     }
     pub(super) fn mesh_binding_matches(&self, prepared: &PreparedBindings, key: &MeshKey) -> bool {
-        let Some((static_entities, dynamic)) = prepared.meshes.get(key) else { return false; };
-        self.static_meshes.get(key).map_or(static_entities.is_empty(), |entities| entities == static_entities)
+        let Some((static_entities, dynamic)) = prepared.meshes.get(key) else {
+            return false;
+        };
+        self.static_meshes
+            .get(key)
+            .map_or(static_entities.is_empty(), |entities| {
+                entities == static_entities
+            })
             && match (dynamic, self.surfaces.get(key)) {
                 (None, None) => true,
-                (Some((entity, binding)), Some(surface)) => *entity == surface.entity && *binding == BindingId::of(&surface.handle),
+                (Some((entity, binding)), Some(surface)) => {
+                    *entity == surface.entity && *binding == BindingId::of(&surface.handle)
+                }
                 _ => false,
             }
     }
-    pub(super) fn decal_binding_matches(&self, prepared: &PreparedBindings, key: &(String, bool)) -> bool {
-        prepared.static_decals.get(key).zip(self.static_decal_bindings.get(key))
+    pub(super) fn decal_binding_matches(
+        &self,
+        prepared: &PreparedBindings,
+        key: &(String, bool),
+    ) -> bool {
+        prepared
+            .static_decals
+            .get(key)
+            .zip(self.static_decal_bindings.get(key))
             .is_some_and(|(ids, current)| ids == current)
-            || prepared.decals.get(key).zip(self.decals.get(key))
-            .is_some_and(|(id, current)| *id == current.handle.id())
+            || prepared
+                .decals
+                .get(key)
+                .zip(self.decals.get(key))
+                .is_some_and(|(id, current)| *id == current.handle.id())
     }
-    pub(super) fn static_decal_binding(&self, key: &(String, bool)) -> bool { self.static_decal_bindings.contains_key(key) }
+    pub(super) fn static_decal_binding(&self, key: &(String, bool)) -> bool {
+        self.static_decal_bindings.contains_key(key)
+    }
     fn cancel_acquisition(&self) {
         // Dropping a task handle cannot stop synchronous archive or program
         // work already running. Keep the slot until the worker returns.
@@ -798,9 +878,12 @@ impl RuntimeMaterialCoordinator {
     }
 }
 
-pub(super) fn invalidate_world_models(world:&mut World){
-    if let Some(mut state)=world.get_resource_mut::<RuntimeMaterialCoordinator>(){
-        state.cancel_acquisition();state.waiting=None;state.revision=None;state.published_generation=None;
+pub(super) fn invalidate_world_models(world: &mut World) {
+    if let Some(mut state) = world.get_resource_mut::<RuntimeMaterialCoordinator>() {
+        state.cancel_acquisition();
+        state.waiting = None;
+        state.revision = None;
+        state.published_generation = None;
     }
 }
 
@@ -1014,7 +1097,10 @@ pub(super) fn needs_update(
     }
     if !state.initialized
         || state.revision != Some(generation)
-        || state.source_snapshot.as_ref().is_none_or(|old| !Arc::ptr_eq(old, &request.leases))
+        || state
+            .source_snapshot
+            .as_ref()
+            .is_none_or(|old| !Arc::ptr_eq(old, &request.leases))
         || state.seen_retired != prewarm.retired_signal.load(Ordering::Acquire)
         || (state.pending_prune && state.leases.iter().any(|lease| lease.strong_count() == 0))
         || equipment_admission::needs_update(&state)
@@ -1042,7 +1128,7 @@ pub(super) fn coordinate(world: &mut World) {
     let result = coordinate_inner(world, &mut state);
     if let Err(error) = result {
         equipment_admission::failed(world, &mut state, &error);
-        super::world_models::failed(world,&error);
+        super::world_models::failed(world, &error);
         let generation = world
             .get_resource::<super::usable_effects::DynamicWorldMaterials>()
             .map_or(0, |request| request.generation);
@@ -1110,27 +1196,40 @@ fn coordinate_inner(
     equipment_admission::retire_expired(state);
     //An actor can change its source lease without changing any immutable
     //material input. Refresh ownership independently of GPU generation.
-    if state.source_snapshot.as_ref().is_none_or(|old| !Arc::ptr_eq(old, &request.leases)) {
+    if state
+        .source_snapshot
+        .as_ref()
+        .is_none_or(|old| !Arc::ptr_eq(old, &request.leases))
+    {
         if state.revision == Some(generation) {
             for lease in request.leases.iter() {
                 add_lease(&mut state.leases, lease);
-                let Some(source) = lease.upgrade() else { continue; };
+                let Some(source) = lease.upgrade() else {
+                    continue;
+                };
                 let meshes = source.world_meshes();
                 let decals = source.decal_materials();
                 for cached in state.cache.values_mut() {
                     let owns = cached.consumers.iter().any(|consumer| match consumer {
-                        MaterialConsumer::Mesh((name, material)) => meshes.iter()
+                        MaterialConsumer::Mesh((name, material)) => meshes
+                            .iter()
                             .any(|(source, path, _)| source == name && path == material),
                         MaterialConsumer::Decal(key) => decals.contains(key),
                         _ => false,
                     });
-                    if owns { add_lease(&mut cached.leases, lease); }
+                    if owns {
+                        add_lease(&mut cached.leases, lease);
+                    }
                 }
             }
             //Keep real older tails represented until their weak owner dies.
             //Existing expiry/prune uses the SAME generation and real keys.
-            state.pending_prune |= state.leases.iter().any(|old|
-                !request.leases.iter().any(|current| std::sync::Weak::ptr_eq(old, current)));
+            state.pending_prune |= state.leases.iter().any(|old| {
+                !request
+                    .leases
+                    .iter()
+                    .any(|current| std::sync::Weak::ptr_eq(old, current))
+            });
         }
         state.source_snapshot = Some(request.leases.clone());
     }
@@ -1168,15 +1267,24 @@ fn coordinate_inner(
                 .or_default()
                 .push(entity);
         }
-        let mut query = world.query::<(Entity, &ProjectedDecalProxy, Option<&MeshMaterial3d<super::DecalMaterial>>)>();
+        let mut query = world.query::<(
+            Entity,
+            &ProjectedDecalProxy,
+            Option<&MeshMaterial3d<super::DecalMaterial>>,
+        )>();
         state.static_decals.extend(
             query
                 .iter(world)
                 .map(|(_, proxy, _)| (proxy.material.clone(), proxy.world)),
         );
         for (entity, proxy, material) in query.iter(world) {
-            if let Some(material) = material { state.static_decal_bindings.entry((proxy.material.clone(), proxy.world))
-                .or_default().push((entity, material.0.id())); }
+            if let Some(material) = material {
+                state
+                    .static_decal_bindings
+                    .entry((proxy.material.clone(), proxy.world))
+                    .or_default()
+                    .push((entity, material.0.id()));
+            }
         }
         state.initialized = true;
     }
@@ -1226,7 +1334,9 @@ fn coordinate_inner(
         }
         let previous_decals = state.decals.len();
         state.decals.retain(|key, _| decal_leases.contains_key(key));
-        if state.decals.len() != previous_decals { state.binding_revision = state.binding_revision.wrapping_add(1); }
+        if state.decals.len() != previous_decals {
+            state.binding_revision = state.binding_revision.wrapping_add(1);
+        }
         {
             let mut publication =
                 world.resource_mut::<super::usable_effects::DynamicDecalMaterials>();
@@ -1243,12 +1353,16 @@ fn coordinate_inner(
             cached.leases.retain(|lease| lease.strong_count() != 0);
             cached.equipment.retain(|lease| lease.strong_count() != 0);
             cached.attachments.retain(|lease| lease.strong_count() != 0);
-            cached.world_models.retain(|lease| lease.strong_count() != 0);
+            cached
+                .world_models
+                .retain(|lease| lease.strong_count() != 0);
             for consumer in &cached.consumers {
                 let owners = match consumer {
                     MaterialConsumer::Mesh(key) => mesh_leases.get(key),
                     MaterialConsumer::Decal(key) => decal_leases.get(key),
-                    MaterialConsumer::Equipment(_) | MaterialConsumer::Attachment(_) | MaterialConsumer::WorldModel(_) => None,
+                    MaterialConsumer::Equipment(_)
+                    | MaterialConsumer::Attachment(_)
+                    | MaterialConsumer::WorldModel(_) => None,
                 };
                 if let Some(owners) = owners {
                     for lease in owners {
@@ -1368,8 +1482,12 @@ fn coordinate_inner(
         .collect();
     let equipment = equipment_admission::requested(world, state);
     let attachments = equipment_admission::requested_attachments(world, state);
-    let world_models=super::world_models::requested(world);
-    if !meshes.is_empty() || !decals.is_empty() || !equipment.is_empty() || !attachments.is_empty() || !world_models.is_empty()
+    let world_models = super::world_models::requested(world);
+    if !meshes.is_empty()
+        || !decals.is_empty()
+        || !equipment.is_empty()
+        || !attachments.is_empty()
+        || !world_models.is_empty()
     {
         let mut requests: Vec<_> = meshes
             .iter()
@@ -1378,7 +1496,13 @@ fn coordinate_inner(
         requests.extend(
             equipment
                 .iter()
-                .flat_map(|request| request.descriptor.visual.iter().flat_map(|visual| visual.geometry.surfaces.iter()))
+                .flat_map(|request| {
+                    request
+                        .descriptor
+                        .visual
+                        .iter()
+                        .flat_map(|visual| visual.geometry.surfaces.iter())
+                })
                 .filter(|surface| !crate::material::is_null_material(&surface.material_path))
                 .map(|surface| (surface.material_path.clone(), MaterialGeometry::Model)),
         );
@@ -1389,7 +1513,13 @@ fn coordinate_inner(
                 .into_iter()
                 .map(|path| (path, MaterialGeometry::Model))
         }));
-        requests.extend(world_models.iter().flat_map(|request|request.descriptor.material_requests().into_iter().map(|path|(path,MaterialGeometry::Model))));
+        requests.extend(world_models.iter().flat_map(|request| {
+            request
+                .descriptor
+                .material_requests()
+                .into_iter()
+                .map(|path| (path, MaterialGeometry::Model))
+        }));
         requests.extend(decals.iter().map(|(name, world)| {
             (
                 name.clone(),
@@ -1438,9 +1568,12 @@ fn coordinate_inner(
             assets,
             cancelled,
             superseded: superseded.clone(),
-            equipment_reservations: (!equipment.is_empty() || !attachments.is_empty())
-                .then(|| crate::rendering::bevy_backend::entity_preparation::Reservations::new(world)),
-            world_reservations: (!world_models.is_empty()).then(||crate::rendering::bevy_backend::entity_preparation::Reservations::new(world)),
+            equipment_reservations: (!equipment.is_empty() || !attachments.is_empty()).then(|| {
+                crate::rendering::bevy_backend::entity_preparation::Reservations::new(world)
+            }),
+            world_reservations: (!world_models.is_empty()).then(|| {
+                crate::rendering::bevy_backend::entity_preparation::Reservations::new(world)
+            }),
             player_depth_hack: if equipment.is_empty() && attachments.is_empty() {
                 0.0
             } else {
@@ -1453,8 +1586,11 @@ fn coordinate_inner(
             attachments,
             world_models,
         };
-        state.task = Some(PendingMaterialWork { generation, superseded, task: Mutex::new(
-            bevy::tasks::IoTaskPool::get().spawn(async move { work.prepare() })) });
+        state.task = Some(PendingMaterialWork {
+            generation,
+            superseded,
+            task: Mutex::new(bevy::tasks::IoTaskPool::get().spawn(async move { work.prepare() })),
+        });
         return Ok(());
     }
     if state.published_generation != Some(generation) || changed {
@@ -1479,10 +1615,15 @@ fn coordinate_inner(
                 proxies.push(surface.entity);
             }
         }
-        let alpha = proxies.iter().filter_map(|&entity| {
-            let surface = &world.get::<super::particle_surface::ParticleSurfaceAlpha>(entity)?.0;
-            (surface.depth.is_ok() && surface.lit.is_ok()).then(|| (entity, surface.clone()))
-        }).collect();
+        let alpha = proxies
+            .iter()
+            .filter_map(|&entity| {
+                let surface = &world
+                    .get::<super::particle_surface::ParticleSurfaceAlpha>(entity)?
+                    .0;
+                (surface.depth.is_ok() && surface.lit.is_ok()).then(|| (entity, surface.clone()))
+            })
+            .collect();
         let mut ready = world.resource_mut::<DynamicProxyReadiness>();
         ready.world_meshes = ProxyReadinessBatch {
             generation,
@@ -1622,7 +1763,9 @@ fn publish_batch(
             .iter()
             .any(|(mesh, material, _)| mesh == &key.0 && material == &key.1),
         MaterialConsumer::Decal(key) => source.decal_materials().contains(key),
-        MaterialConsumer::Equipment(_) | MaterialConsumer::Attachment(_) | MaterialConsumer::WorldModel(_) => false,
+        MaterialConsumer::Equipment(_)
+        | MaterialConsumer::Attachment(_)
+        | MaterialConsumer::WorldModel(_) => false,
     };
     for (key, consumers) in &dependencies {
         if let Some(cached) = state.cache.get_mut(key) {
@@ -1637,7 +1780,17 @@ fn publish_batch(
                 consumers,
                 &mut cached.attachments,
             );
-            super::world_models::add_leases(world,consumers.iter().filter_map(|consumer|if let MaterialConsumer::WorldModel(id)=consumer{Some(*id)}else{None}),&mut cached.world_models);
+            super::world_models::add_leases(
+                world,
+                consumers.iter().filter_map(|consumer| {
+                    if let MaterialConsumer::WorldModel(id) = consumer {
+                        Some(*id)
+                    } else {
+                        None
+                    }
+                }),
+                &mut cached.world_models,
+            );
             for lease in &state.leases {
                 if let Some(source) = lease.upgrade() {
                     if consumers
@@ -1659,13 +1812,15 @@ fn publish_batch(
             &attachment.model,
         )?;
     }
-    for model in &world_models{super::world_models::validate(world,model)?;}
+    for model in &world_models {
+        super::world_models::validate(world, model)?;
+    }
     // Reserved identities become live before any proxy entity is spawned.
     assets.publish(world);
     {
         let mut owners = world.resource_mut::<super::ShadowMaterials>();
-        for (handle, inputs) in shadow_materials.0 {
-            owners.0.entry(handle).or_insert(inputs);
+        for (handle, inputs) in shadow_materials.map {
+            owners.map.entry(handle).or_insert(inputs);
         }
         let mut meshes = world.resource_mut::<super::VegetationMeshInputs>();
         for (mesh, inputs) in vegetation.0 {
@@ -1709,7 +1864,17 @@ fn publish_batch(
             &mut attachment_leases,
         );
         let mut world_model_leases = Vec::new();
-        super::world_models::add_leases(world,consumers.iter().filter_map(|consumer|if let MaterialConsumer::WorldModel(id)=consumer{Some(*id)}else{None}),&mut world_model_leases);
+        super::world_models::add_leases(
+            world,
+            consumers.iter().filter_map(|consumer| {
+                if let MaterialConsumer::WorldModel(id) = consumer {
+                    Some(*id)
+                } else {
+                    None
+                }
+            }),
+            &mut world_model_leases,
+        );
         state.cache.insert(
             key,
             CacheLease {
@@ -1724,8 +1889,14 @@ fn publish_batch(
         );
     }
     if let Some(commands) = &mut equipment_commands {
-        for model in &mut equipment { model.assign_probe_slots(&probe_records, world, commands)?; }
-        for attachment in &mut attachments { attachment.model.assign_probe_slots(Some(&probe_records), world, commands)?; }
+        for model in &mut equipment {
+            model.assign_probe_slots(&probe_records, world, commands)?;
+        }
+        for attachment in &mut attachments {
+            attachment
+                .model
+                .assign_probe_slots(Some(&probe_records), world, commands)?;
+        }
     }
     if let Some(commands) = equipment_commands {
         commands.publish(world);
@@ -1734,7 +1905,9 @@ fn publish_batch(
         for model in equipment {
             let id = model.entity();
             let surfaces = model.pipeline_surfaces();
-            world.resource_mut::<super::player_arms::PlayerArms>().publish_equipment_model(model)?;
+            world
+                .resource_mut::<super::player_arms::PlayerArms>()
+                .publish_equipment_model(model)?;
             super::world_models::register_pipelines(world, id, surfaces)?;
         }
     }
@@ -1744,7 +1917,9 @@ fn publish_batch(
     for attachment in attachments {
         super::equipment_attachment_admission::publish(world, attachment.entity, attachment.model)?;
     }
-    for model in world_models{super::world_models::publish(world,model)?;}
+    for model in world_models {
+        super::world_models::publish(world, model)?;
+    }
     for (surface, binding) in surfaces {
         let key = (surface.source.clone(), surface.material.clone());
         let images = surface_images

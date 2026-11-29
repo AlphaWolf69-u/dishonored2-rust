@@ -2,10 +2,10 @@
 use bevy::{
     prelude::*,
     render::{
-        Render, RenderApp, RenderSystems,
         extract_resource::{ExtractResource, ExtractResourcePlugin},
         render_resource::*,
         renderer::RenderDevice,
+        Render, RenderApp, RenderSystems,
     },
 };
 use std::{
@@ -17,7 +17,10 @@ use std::{
 pub struct FogCaptureRequest(Arc<Mutex<Option<PathBuf>>>);
 impl FogCaptureRequest {
     pub fn request(&self, path: PathBuf) {
-        *self.0.lock().unwrap() = Some(path);
+        *self
+            .0
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(path);
     }
 }
 #[derive(Resource, Default)]
@@ -60,7 +63,12 @@ impl FogCaptureGpu {
         if self.pending.is_some() {
             return Ok(());
         }
-        let Some(path) = request.0.lock().unwrap().take() else {
+        let Some(path) = request
+            .0
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .take()
+        else {
             return Ok(());
         };
         let full = fog.targets.extents.full;
@@ -284,14 +292,23 @@ fn finish(mut gpu: ResMut<FogCaptureGpu>, device: Res<RenderDevice>) {
             .buffer
             .slice(..)
             .map_async(MapMode::Read, move |value| {
-                *result.lock().unwrap() = Some(value.map_err(|e| e.to_string()));
+                *result
+                    .lock()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner) =
+                    Some(value.map_err(|e| e.to_string()));
             });
         pending.mapped = true;
     }
     let _ = device.poll(PollType::Poll);
-    let result = pending.result.lock().unwrap().take();
+    let result = pending
+        .result
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .take();
     if let Some(result) = result {
-        let pending = gpu.pending.take().unwrap();
+        let Some(pending) = gpu.pending.take() else {
+            return;
+        };
         if let Err(error) = result {
             warn!("Fog numeric capture failed: {error}");
             return;
@@ -333,4 +350,3 @@ struct Sizes { full:vec2<u32>, atlas:vec2<u32>, layers:u32, shadow_width:u32, sh
     i-=sizes.shadow_width*sizes.shadow_height;output[index]=parallel[i];
 }
 "#;
-

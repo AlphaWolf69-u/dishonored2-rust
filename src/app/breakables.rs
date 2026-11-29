@@ -21,8 +21,15 @@ struct Tail {
 }
 /// Borrow only this damaged source generation's real destruction requests.
 /// Retained child FX targets remain attributable to their originating component.
-pub(super) fn visit_tails(world: &World, source: EntityId,
-    mut visit: impl FnMut(crate::gameplay::pickable_component::CheckedComponent, usize, &super::usable_effects::EffectTicket)) {
+pub(super) fn visit_tails(
+    world: &World,
+    source: EntityId,
+    mut visit: impl FnMut(
+        crate::gameplay::pickable_component::CheckedComponent,
+        usize,
+        &super::usable_effects::EffectTicket,
+    ),
+) {
     if let Some(owner) = world.get_resource::<Breakables>() {
         for tail in owner.tails.iter().filter(|tail| tail.source == source) {
             visit(tail.component, tail.step, &tail.ticket);
@@ -33,15 +40,25 @@ pub(super) fn install(app: &mut App) {
     app.init_resource::<Breakables>();
 }
 
-pub(super) fn write_diagnostics(world:&World,eye:[f32;3],report:&mut String) {
+pub(super) fn write_diagnostics(world: &World, eye: [f32; 3], report: &mut String) {
     use std::fmt::Write;
-    if let Some(scene)=world.get_resource::<super::physics_scene::PhysicsScene>() {
-        scene.write_breakable_diagnostics(eye,report);
+    if let Some(scene) = world.get_resource::<super::physics_scene::PhysicsScene>() {
+        scene.write_breakable_diagnostics(eye, report);
     }
-    if let Some(owner)=world.get_resource::<Breakables>() {
-        let _=writeln!(report,"  Breakable destruction FX tails={} (actual tickets, at most32):",owner.tails.len());
+    if let Some(owner) = world.get_resource::<Breakables>() {
+        let _ = writeln!(
+            report,
+            "  Breakable destruction FX tails={} (actual tickets, at most32):",
+            owner.tails.len()
+        );
         for tail in owner.tails.iter().take(32) {
-            let _=writeln!(report,"    owner={:?} remove_owner={} {}",tail.owner,tail.remove_owner,super::usable_effects::debug_ticket(world,&tail.ticket));
+            let _ = writeln!(
+                report,
+                "    owner={:?} remove_owner={} {}",
+                tail.owner,
+                tail.remove_owner,
+                super::usable_effects::debug_ticket(world, &tail.ticket)
+            );
         }
     }
 }
@@ -228,7 +245,7 @@ fn child_instigator(
     //Placed prebuilt chunks use the same lazy874c50 clock admission as other
     //placed actors.80e9c0 synchronization intentionally does nothing outside
     //bent time, so it cannot be the prerequisite for7278e0's timestamp read.
-    super::time_sync::register_entity_time(scene,live,&mut clock,child)?;
+    super::time_sync::register_entity_time(scene, live, &mut clock, child)?;
     scene.set_rigid_instigator(
         live,
         child,
@@ -244,8 +261,10 @@ pub(super) fn begin_entity_retirement(world: &mut World, id: EntityId) -> Result
     //Source destruction waits for this owner's journal. A global dispatcher
     //sweep for every unrelated actor repeats a whole-scene scan during exit.
     //Keep its existing ordering/acknowledgements whenever actual work exists.
-    if world.resource::<super::physics_scene::PhysicsScene>()
-        .entity_has_pending_breakable_effect(id) {
+    if world
+        .resource::<super::physics_scene::PhysicsScene>()
+        .entity_has_pending_breakable_effect(id)
+    {
         update(world)?;
     }
     let children = world
@@ -267,7 +286,8 @@ pub(super) fn entity_retired(world: &mut World, id: EntityId) -> Result<bool, St
     //7ed9a0/7ecc90 borrows its manager; it does not copy the world. Scope the
     //small identity owner so Scene stays in its canonical ECS resource slot.
     world.resource_scope(|world, live: Mut<LiveEntities>| {
-        world.resource_mut::<super::physics_scene::PhysicsScene>()
+        world
+            .resource_mut::<super::physics_scene::PhysicsScene>()
             .breakable_retirement_complete(&live, id)
     })
 }

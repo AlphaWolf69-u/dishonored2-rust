@@ -225,8 +225,12 @@ fn expose(
     // here would replace its chain twice each frame after a live quality change.
     let downsample = match display.as_deref().and_then(|display| display.0.as_ref()) {
         Some(frame) => {
-            if frame.camera != main.id() { return; }
-            let Some(lens) = frame.lens.as_ref() else { return; };
+            if frame.camera != main.id() {
+                return;
+            }
+            let Some(lens) = frame.lens.as_ref() else {
+                return;
+            };
             lens.settings.downsample
         }
         // Before the authored view exists, retain the startup exposure path.
@@ -330,4 +334,3 @@ fn expose(
         pass.dispatch_workgroups(1, 1, 1);
     }
 }
-

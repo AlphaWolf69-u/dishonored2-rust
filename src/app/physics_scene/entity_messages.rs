@@ -14,14 +14,23 @@ impl PhysicsScene {
         clock: Option<&crate::gameplay::game_clock_runtime::ClockRuntime>,
         player: Option<&mut crate::gameplay::player::Player>,
         ai_worlds: Option<&mut crate::gameplay::ai_world::Worlds>,
-        hearts:Option<&mut crate::app::heart::Hearts>,
-        statistics:Option<&mut crate::app::player_statistics::PlayerStatistics>,
+        hearts: Option<&mut crate::app::heart::Hearts>,
+        statistics: Option<&mut crate::app::player_statistics::PlayerStatistics>,
     ) -> Result<(), String> {
         let mut registry = self
             .registry
             .take()
             .ok_or("entity messages have no component registry")?;
-        let result = self.pump_entity_messages_with_registry(live, events, &mut registry, clock, player, ai_worlds,hearts,statistics);
+        let result = self.pump_entity_messages_with_registry(
+            live,
+            events,
+            &mut registry,
+            clock,
+            player,
+            ai_worlds,
+            hearts,
+            statistics,
+        );
         self.registry = Some(registry);
         result
     }
@@ -34,8 +43,8 @@ impl PhysicsScene {
         clock: Option<&crate::gameplay::game_clock_runtime::ClockRuntime>,
         mut player: Option<&mut crate::gameplay::player::Player>,
         mut ai_worlds: Option<&mut crate::gameplay::ai_world::Worlds>,
-        mut hearts:Option<&mut crate::app::heart::Hearts>,
-        mut statistics:Option<&mut crate::app::player_statistics::PlayerStatistics>,
+        mut hearts: Option<&mut crate::app::heart::Hearts>,
+        mut statistics: Option<&mut crate::app::player_statistics::PlayerStatistics>,
     ) -> Result<(), String> {
         let errors = events.pump(|listener, event, _commands| {
             if matches!(listener,Listener::Component{handle,..} if handle.class_id==self.classes[60]) {return self.dispatch_whale_oil_tank(live,listener,event);}
@@ -95,35 +104,68 @@ impl PhysicsScene {
         player: Option<&mut crate::gameplay::player::Player>,
     ) -> Result<(), String> {
         if let Listener::ControllerFeedback { generation } = listener {
-            return self.controller_feedback.as_ref().ok_or("rumble callback owner absent")?
+            return self
+                .controller_feedback
+                .as_ref()
+                .ok_or("rumble callback owner absent")?
                 .message(generation, event, clock);
         }
-        if let Listener::PlayerChaos {player:identity}=listener {
-            if event.id!=0xa5{return Err("PlayerChaos listener received a different message".into())}
-            if live.get(identity).is_none(){return Err("PlayerChaos callback generation is stale".into())}
-            let Payload::Incapacitation{params,non_counting}=&event.payload else{return Err("PlayerChaos A5 packet is not the retained incapacitation source".into())};
-            let player=player.ok_or("PlayerChaos callback owner is absent")?;
-            if player.managed_entity()!=Some(identity){return Err("PlayerChaos callback owner generation differs".into())}
+        if let Listener::PlayerChaos { player: identity } = listener {
+            if event.id != 0xa5 {
+                return Err("PlayerChaos listener received a different message".into());
+            }
+            if live.get(identity).is_none() {
+                return Err("PlayerChaos callback generation is stale".into());
+            }
+            let Payload::Incapacitation {
+                params,
+                non_counting,
+            } = &event.payload
+            else {
+                return Err(
+                    "PlayerChaos A5 packet is not the retained incapacitation source".into(),
+                );
+            };
+            let player = player.ok_or("PlayerChaos callback owner is absent")?;
+            if player.managed_entity() != Some(identity) {
+                return Err("PlayerChaos callback owner generation differs".into());
+            }
             //4c14b0 requires the real AICharacterDescription payload after
             //excluding both actual Doppelganger classes. Current admitted
             //non-NPC actors take that genuine null-component branch.
-            let target=event.target.filter(|&target|live.get(target).is_some());
-            if let Some(target)=target.filter(|_|!*non_counting&&params.damage_type.0&1==0) {
-                let excluded=self.heart_context_component_present(target,b"arkCpntDoppelganger")?
-                    ||self.heart_context_component_present(target,b"arkCpntDoppelgangerNpc")?;
-                if !excluded&&self.heart_context_component_present(target,b"arkCpntAICharacterDescription")? {
+            let target = event.target.filter(|&target| live.get(target).is_some());
+            if let Some(target) = target.filter(|_| !*non_counting && params.damage_type.0 & 1 == 0)
+            {
+                let excluded = self
+                    .heart_context_component_present(target, b"arkCpntDoppelganger")?
+                    || self.heart_context_component_present(target, b"arkCpntDoppelgangerNpc")?;
+                if !excluded
+                    && self
+                        .heart_context_component_present(target, b"arkCpntAICharacterDescription")?
+                {
                     return Err("PlayerChaos requires actual AICharacterDescription morality/armed fields and7806e0/71b690 responsibility providers".into());
                 }
             }
-            return player.chaos.incapacitated(params,*non_counting,None);
+            return player.chaos.incapacitated(params, *non_counting, None);
         }
-        if let Listener::HeartState {player:identity}=listener {
-            if live.get(identity).is_none() || event.target!=Some(identity) {return Err("UseHeart message identity differs from live subscription".into())}
-            if event.id!=0x11d {return Err("UseHeart listener received a different message".into())}
-            let Payload::Bytes(bytes)=&event.payload else {return Err("UseHeart rate payload is not bytes".into())};
-            let bytes:[u8;4]=bytes.as_slice().try_into().map_err(|_|"UseHeart rate packet size differs")?;
-            let player=player.ok_or("UseHeart registered Player owner absent")?;
-            if player.managed_entity()!=Some(identity) {return Err("UseHeart registered Player generation differs".into())}
+        if let Listener::HeartState { player: identity } = listener {
+            if live.get(identity).is_none() || event.target != Some(identity) {
+                return Err("UseHeart message identity differs from live subscription".into());
+            }
+            if event.id != 0x11d {
+                return Err("UseHeart listener received a different message".into());
+            }
+            let Payload::Bytes(bytes) = &event.payload else {
+                return Err("UseHeart rate payload is not bytes".into());
+            };
+            let bytes: [u8; 4] = bytes
+                .as_slice()
+                .try_into()
+                .map_err(|_| "UseHeart rate packet size differs")?;
+            let player = player.ok_or("UseHeart registered Player owner absent")?;
+            if player.managed_entity() != Some(identity) {
+                return Err("UseHeart registered Player generation differs".into());
+            }
             return player.heart_playrate(f32::from_le_bytes(bytes));
         }
         let Listener::Component {
@@ -140,8 +182,12 @@ impl PhysicsScene {
         if handle.class_id == self.classes[4] {
             return self.audio_message(live, listener, event);
         }
-        if handle.class_id==self.classes[58]{return self.static_usable_message(live,registry,listener,event);}
-        if handle.class_id==self.classes[5]{return self.usable_message(live,listener,event);}
+        if handle.class_id == self.classes[58] {
+            return self.static_usable_message(live, registry, listener, event);
+        }
+        if handle.class_id == self.classes[5] {
+            return self.usable_message(live, listener, event);
+        }
 
         //7ed9f0's A2/A5/1A6 subscribers belong to the actual Breakable
         //pool, never the RigidBody/Throwable payload projection.
@@ -152,7 +198,7 @@ impl PhysicsScene {
             return self.flammable_message(listener, event);
         }
         if handle.class_id == self.classes[19] {
-            return self.grenade_message(live,listener,event);
+            return self.grenade_message(live, listener, event);
         }
         if handle.class_id == self.classes[13] {
             return self.projectile_message(live, registry, listener, event, clock);
@@ -164,7 +210,7 @@ impl PhysicsScene {
             return self.crew_module_message(live, registry, listener, event);
         }
         if self.is_crew_class(handle.class_id) {
-            return self.crew_message(listener,event);
+            return self.crew_message(listener, event);
         }
         if owner != self.owner_id || !self.is_rigid_class(handle.class_id) {
             return Err(format!(
@@ -216,12 +262,17 @@ impl PhysicsScene {
                         .get_mut(handle.slot)
                         .ok_or("rigid component slot is absent")?
                         .apply_motion_request(bytes)?;
-                    static TRACE:std::sync::OnceLock<bool>=std::sync::OnceLock::new();
-                    if *TRACE.get_or_init(||matches!(std::env::var("DH2_DEBUG_ACTION_SCENARIO").as_deref(),Ok("carry"|"full"))){
+                    static TRACE: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+                    if *TRACE.get_or_init(|| {
+                        matches!(
+                            std::env::var("DH2_DEBUG_ACTION_SCENARIO").as_deref(),
+                            Ok("carry" | "full")
+                        )
+                    }) {
                         eprintln!("ACTION_SMOKE_MOTION149_ACCEPTED body={body} component={handle:?} payload={bytes:?} source=727100 consumption_by_body_owner_still_required=true");
                     }
                     Ok(())
-                },
+                }
                 _ => Err("rigid velocity request has no source message payload".into()),
             },
             0xfa | 0x148 => {

@@ -64,4 +64,3 @@ pub fn decode_shape_tag(
     hit.filter_info = filter;
     Ok(())
 }
-

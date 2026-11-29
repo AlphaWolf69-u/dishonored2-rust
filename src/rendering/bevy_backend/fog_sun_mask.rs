@@ -134,7 +134,11 @@ impl FogSunMaskPipelines {
     pub fn with_program(device: &RenderDevice, program: &FogSunProgram) -> Self {
         Self::with_depth_scale(device, program, [1., 1.])
     }
-    pub fn with_depth_scale(device: &RenderDevice, program: &FogSunProgram, depth_scale: [f32; 2]) -> Self {
+    pub fn with_depth_scale(
+        device: &RenderDevice,
+        program: &FogSunProgram,
+        depth_scale: [f32; 2],
+    ) -> Self {
         let module = program.module.clone();
         let pipeline_layout = program.pipeline_layout.clone();
         let layout = program.layout.clone();

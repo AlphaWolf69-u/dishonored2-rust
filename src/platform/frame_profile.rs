@@ -162,7 +162,9 @@ fn measure_main_schedule(app: &mut App, schedule: impl ScheduleLabel + Clone, in
         order.insert_before(schedule.clone(), begin);
         order.insert_after(schedule, end);
     }
-    app.add_systems(begin, move |profile: Res<CpuFrameProfile>| profile.start(index));
+    app.add_systems(begin, move |profile: Res<CpuFrameProfile>| {
+        profile.start(index)
+    });
     app.add_systems(end, move |profile: Res<CpuFrameProfile>| profile.end(index));
 }
 
@@ -333,4 +335,3 @@ pub fn install(app: &mut App) {
         wrap_extract(extract, profile, 2);
     }
 }
-

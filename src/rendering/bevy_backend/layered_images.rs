@@ -124,9 +124,12 @@ impl LayeredImage {
     }
     /// Alternate sampling descriptor over the same six faces (1402bd380).
     pub(super) fn cube_array_view(&self) -> &TextureView {
-        self.cube_array.get_or_init(|| self.texture.create_view(&TextureViewDescriptor {
-            dimension: Some(TextureViewDimension::CubeArray), ..Default::default()
-        }))
+        self.cube_array.get_or_init(|| {
+            self.texture.create_view(&TextureViewDescriptor {
+                dimension: Some(TextureViewDimension::CubeArray),
+                ..Default::default()
+            })
+        })
     }
     pub fn payload_bytes(&self) -> u64 {
         self.payload_bytes
@@ -154,33 +157,84 @@ fn trace() -> bool {
     *TRACE.get_or_init(|| crate::env_is!("DH2_DEBUG_LOAD_TIMING", "1"))
 }
 impl LayeredImageSource {
-    pub(crate) fn is_cube(&self) -> bool { self.dimension == TextureViewDimension::Cube }
+    pub(crate) fn is_cube(&self) -> bool {
+        self.dimension == TextureViewDimension::Cube
+    }
     pub fn cube(name: String, chain: InlineCubeChain) -> Self {
-        Self::new(name, chain.info, 6, chain.payload, TextureViewDimension::Cube)
+        Self::new(
+            name,
+            chain.info,
+            6,
+            chain.payload,
+            TextureViewDimension::Cube,
+        )
     }
     pub fn array(name: String, chain: InlineArrayChain) -> Self {
-        Self::new(name, chain.info, chain.layers, chain.payload, TextureViewDimension::D2Array)
+        Self::new(
+            name,
+            chain.info,
+            chain.layers,
+            chain.payload,
+            TextureViewDimension::D2Array,
+        )
     }
-    fn new(name: String, info: BimageInfo, layers: u32, payload: Vec<u8>, dimension: TextureViewDimension) -> Self {
+    fn new(
+        name: String,
+        info: BimageInfo,
+        layers: u32,
+        payload: Vec<u8>,
+        dimension: TextureViewDimension,
+    ) -> Self {
         let signature = if trace() {
-            let mut crc = flate2::Crc::new(); crc.update(&payload); crc.sum()
-        } else { 0 };
-        Self { name, info, layers, dimension, payload: std::sync::Mutex::new(Some(payload)),
-            image: Default::default(), requests: Default::default(), uploads: Default::default(),
-            uploaded_bytes: Default::default(), retired_bytes: Default::default(), signature }
+            let mut crc = flate2::Crc::new();
+            crc.update(&payload);
+            crc.sum()
+        } else {
+            0
+        };
+        Self {
+            name,
+            info,
+            layers,
+            dimension,
+            payload: std::sync::Mutex::new(Some(payload)),
+            image: Default::default(),
+            requests: Default::default(),
+            uploads: Default::default(),
+            uploaded_bytes: Default::default(),
+            retired_bytes: Default::default(),
+            signature,
+        }
     }
-    pub fn acquire(&self, device: &RenderDevice, queue: &RenderQueue) -> Result<std::sync::Arc<LayeredImage>, String> {
+    pub fn acquire(
+        &self,
+        device: &RenderDevice,
+        queue: &RenderQueue,
+    ) -> Result<std::sync::Arc<LayeredImage>, String> {
         use std::sync::atomic::Ordering::Relaxed;
         let trace = trace();
-        if trace { self.requests.fetch_add(1, Relaxed); }
+        if trace {
+            self.requests.fetch_add(1, Relaxed);
+        }
         let upload = || {
             if self.dimension == TextureViewDimension::Cube && self.info.width != self.info.height {
                 return Err("cube faces must be square".into());
             }
-            let mut staging = self.payload.lock().unwrap();
-            let payload = staging.as_ref().ok_or("layered image staging already consumed without a GPU owner")?;
-            let image = std::sync::Arc::new(LayeredImage::new(device, queue, self.info,
-                self.layers, payload, self.dimension)?);
+            let mut staging = self
+                .payload
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            let payload = staging
+                .as_ref()
+                .ok_or("layered image staging already consumed without a GPU owner")?;
+            let image = std::sync::Arc::new(LayeredImage::new(
+                device,
+                queue,
+                self.info,
+                self.layers,
+                payload,
+                self.dimension,
+            )?);
             if trace {
                 self.uploads.fetch_add(1, Relaxed);
                 self.uploaded_bytes.fetch_add(payload.len() as u64, Relaxed);
@@ -188,8 +242,13 @@ impl LayeredImageSource {
                     self.name, self.dimension, self.info.width, self.info.height, self.layers,
                     self.info.mip_count, self.info.format, payload.len(), self.signature);
             }
-            let retired = staging.take().unwrap();
-            if trace { self.retired_bytes.fetch_add(retired.capacity() as u64, Relaxed); }
+            let retired = staging
+                .take()
+                .ok_or("layered image staging was consumed during upload")?;
+            if trace {
+                self.retired_bytes
+                    .fetch_add(retired.capacity() as u64, Relaxed);
+            }
             // The queue has copied the upload source; only GPU/frame leases remain.
             drop(retired);
             Ok(image)
@@ -199,11 +258,12 @@ impl LayeredImageSource {
 }
 impl Drop for LayeredImageSource {
     fn drop(&mut self) {
-        if !trace() { return; }
+        if !trace() {
+            return;
+        }
         use std::sync::atomic::Ordering::Relaxed;
         eprintln!("MEMORY layered image release: path={} requests={} uploads={} uploaded_bytes={} retired_staging_bytes={} remaining_staging_bytes={}",
             self.name, self.requests.load(Relaxed), self.uploads.load(Relaxed), self.uploaded_bytes.load(Relaxed),
-            self.retired_bytes.load(Relaxed), self.payload.get_mut().unwrap().as_ref().map_or(0, Vec::capacity));
+            self.retired_bytes.load(Relaxed), self.payload.get_mut().map_or(0, |payload| payload.as_ref().map_or(0, Vec::capacity)));
     }
 }
-

@@ -1,7 +1,6 @@
 //! c93410 collects cross-motion overlap pairs before deactivation updates.
 use crate::gameplay::{body_storage::BodyStorage, broadphase::PackedBodyBounds};
 
-
 /// The query is the world's real packed-AABB broadphase traversal. Preserve
 /// duplicates, full IDs and the source's advancing index after swap removal.
 pub fn prepare_contacts(

@@ -56,15 +56,21 @@ impl Env<'_> {
 
     /// A profile dictionary integer; a missing key reads 0.
     pub fn profile_int(&self, key: &str) -> i32 {
-        self.profile.get(key).map_or(0, |v| crate::platform::cvars::atoi(v))
+        self.profile
+            .get(key)
+            .map_or(0, |v| crate::platform::cvars::atoi(v))
     }
 
     fn set(&mut self, path: &str, value: Value) -> Result<()> {
-        self.player.set_value(path, value).map_err(|e| format!("{path}: {}", self.player.describe(&e)))
+        self.player
+            .set_value(path, value)
+            .map_err(|e| format!("{path}: {}", self.player.describe(&e)))
     }
 
     fn get(&mut self, path: &str) -> Result<Value> {
-        self.player.get_value(path).map_err(|e| format!("{path}: {}", self.player.describe(&e)))
+        self.player
+            .get_value(path)
+            .map_err(|e| format!("{path}: {}", self.player.describe(&e)))
     }
 
     /// `IggyValueGetS32RS`.
@@ -80,15 +86,22 @@ impl Env<'_> {
     }
 
     fn call_root(&mut self, method: &str) -> Result<()> {
-        self.player.call_root_method(method, &[]).map(|_| ()).map_err(|e| format!("{method}: {}", self.player.describe(&e)))
+        self.player
+            .call_root_method(method, &[])
+            .map(|_| ())
+            .map_err(|e| format!("{method}: {}", self.player.describe(&e)))
     }
 
     fn strings_array(&self, items: impl IntoIterator<Item = String>) -> Value {
-        self.player.array(items.into_iter().map(|s| Value::from(s.as_str())).collect())
+        self.player
+            .array(items.into_iter().map(|s| Value::from(s.as_str())).collect())
     }
 
     fn cvar(&self, name: &str) -> usize {
-        self.console.cvars.find(name).unwrap_or_else(|| panic!("cvar {name} is registered by the executable"))
+        self.console
+            .cvars
+            .find(name)
+            .unwrap_or_else(|| panic!("cvar {name} is registered by the executable"))
     }
 }
 
@@ -160,17 +173,30 @@ pub enum Effect {
 
 /// Reads the decls `ui/gamelogic/pause/sections/options` names, in
 /// `arkOptionMenuItem_t` order (`FUN_140516d70`).
-pub fn read(read: &mut dyn FnMut(&str) -> Option<Vec<u8>>, console: &mut Console) -> Result<Options> {
+pub fn read(
+    read: &mut dyn FnMut(&str) -> Option<Vec<u8>>,
+    console: &mut Console,
+) -> Result<Options> {
     read_with_resources(None, read, console)
 }
-pub fn read_with_resources(catalog: Option<&crate::archive::Catalog>, read: &mut dyn FnMut(&str) -> Option<Vec<u8>>, console: &mut Console) -> Result<Options> {
+pub fn read_with_resources(
+    catalog: Option<&crate::archive::Catalog>,
+    read: &mut dyn FnMut(&str) -> Option<Vec<u8>>,
+    console: &mut Console,
+) -> Result<Options> {
     let _tag = crate::platform::allocation_tags::tag("Option section resources");
     let trace = crate::env_is!("DH2_DEBUG_LOAD_TIMING", "1");
-    let pause = decl::read_edit(read, "pausemenusectionoptions", "ui/gamelogic/pause/sections/options.pausemenusectionoptions")?;
+    let pause = decl::read_edit(
+        read,
+        "pausemenusectionoptions",
+        "ui/gamelogic/pause/sections/options.pausemenusectionoptions",
+    )?;
     let defs = decl::scope(&pause, "m_optionsDefs").ok_or("options decl without m_optionsDefs")?;
     let mut sections = Vec::new();
     for (id, value) in decl::enum_items(defs, MENU_ITEMS) {
-        let crate::assets::entities::Value::Atom(name) = value else { continue };
+        let crate::assets::entities::Value::Atom(name) = value else {
+            continue;
+        };
         let name = decl::unquote(name);
         let (kind_name, settings) = match id {
             CONTROLS => ("menusectionoptioncontrols", tables::CONTROL_SETTINGS),
@@ -192,15 +218,37 @@ pub fn read_with_resources(catalog: Option<&crate::archive::Catalog>, read: &mut
         decl.edit = Vec::new();
         if let Some(before) = syntax_before {
             let after = crate::entities::fields_storage_bytes(&decl.edit);
-            let typed = format!("{:?}", (id, decl.label, &decl.screen_class_name,
-                &decl.categories, &decl.settings, &kind));
+            let typed = format!(
+                "{:?}",
+                (
+                    id,
+                    decl.label,
+                    &decl.screen_class_name,
+                    &decl.categories,
+                    &decl.settings,
+                    &kind
+                )
+            );
             eprintln!("OPTIONS_SECTION_SOURCE id={id} kind={kind_name} syntax_before={before} syntax_after={after} signature={}", blake3::hash(typed.as_bytes()));
             eprintln!("OPTIONS_SECTION_TYPED id={id} data={typed}");
         }
-        sections.push((id, Section { id, decl, kind, filled: false }));
+        sections.push((
+            id,
+            Section {
+                id,
+                decl,
+                kind,
+                filled: false,
+            },
+        ));
     }
     sections.sort_by_key(|s| s.0);
-    Ok(Options { sections: sections.into_iter().map(|s| s.1).collect(), current: None, pending: None, save_requested: false })
+    Ok(Options {
+        sections: sections.into_iter().map(|s| s.1).collect(),
+        current: None,
+        pending: None,
+        save_requested: false,
+    })
 }
 
 impl Section {
@@ -218,7 +266,8 @@ impl Section {
             availability::ALL => true,
             _ => false,
         };
-        let base = platform && available && (s.category_index as usize) < self.decl.categories.len();
+        let base =
+            platform && available && (s.category_index as usize) < self.decl.categories.len();
         base && match &self.kind {
             Kind::Audio => audio::visible(env, index),
             Kind::Visuals(_) => visuals::visible(s, index),
@@ -228,11 +277,17 @@ impl Section {
 
     /// The visible settings in enum order: (element index, enum index).
     fn elements(&self, env: &Env) -> Vec<(usize, usize)> {
-        (0..self.decl.settings.len()).filter(|&i| self.visible(env, i)).enumerate().collect()
+        (0..self.decl.settings.len())
+            .filter(|&i| self.visible(env, i))
+            .enumerate()
+            .collect()
     }
 
     fn element_of(&self, env: &Env, index: usize) -> Option<usize> {
-        self.elements(env).into_iter().find(|e| e.1 == index).map(|e| e.0)
+        self.elements(env)
+            .into_iter()
+            .find(|e| e.1 == index)
+            .map(|e| e.0)
     }
 }
 
@@ -271,7 +326,13 @@ fn values(env: &Env, s: &Setting) -> Option<Value> {
 
 /// `FUN_140502720` (stepper, boolean stepper, dropbox) and `FUN_1405025f0`
 /// (slider): the widget object's fields.
-fn write_value_widget(env: &mut Env, s: &Setting, path: &str, refresh_enabled: bool, callback: Option<&str>) -> Result<()> {
+fn write_value_widget(
+    env: &mut Env,
+    s: &Setting,
+    path: &str,
+    refresh_enabled: bool,
+    callback: Option<&str>,
+) -> Result<()> {
     let w = &s.widget;
     env.set(&format!("{path}.refreshEnabled"), refresh_enabled.into())?;
     env.set(&format!("{path}.locked"), w.locked.into())?;
@@ -320,9 +381,15 @@ fn write_element(
     let s = section.decl.settings[index].clone();
     if s.description != 0 {
         let text = env.text(s.description);
-        env.set(&format!("{element}.description"), Value::from(text.as_str()))?;
+        env.set(
+            &format!("{element}.description"),
+            Value::from(text.as_str()),
+        )?;
     }
-    env.set(&format!("{element}.categoryIndex"), (s.category_index as f64).into())?;
+    env.set(
+        &format!("{element}.categoryIndex"),
+        (s.category_index as f64).into(),
+    )?;
     let path = widget_path(&s, out);
     match s.widget.kind {
         widget::KEYBOARD_BINDING => {
@@ -350,9 +417,14 @@ fn write_element(
 /// `FUN_140503740`: rewrite a value widget with `refreshEnabled` and no
 /// callback, then call its `refresh()`. Bindings and links are skipped.
 fn refresh(env: &mut Env, section: &Section, index: usize) -> Result<()> {
-    let Some(out) = section.element_of(env, index) else { return Ok(()) };
+    let Some(out) = section.element_of(env, index) else {
+        return Ok(());
+    };
     let s = &section.decl.settings[index];
-    if matches!(s.widget.kind, widget::KEYBOARD_BINDING | widget::GAMMA | widget::CONTROL_SCHEME | widget::DIFFICULTY) {
+    if matches!(
+        s.widget.kind,
+        widget::KEYBOARD_BINDING | widget::GAMMA | widget::CONTROL_SCHEME | widget::DIFFICULTY
+    ) {
         return Ok(());
     }
     let path = widget_path(s, out);
@@ -372,7 +444,13 @@ fn movie_value(env: &mut Env, section: &Section, out: usize, index: usize) -> Re
 
 /// `FUN_140502a60` (store) and `FUN_140503100` (compare only): the movie
 /// value against the widget's; returns whether they differ.
-fn read_back(env: &mut Env, section: &mut Section, out: usize, index: usize, store: bool) -> Result<bool> {
+fn read_back(
+    env: &mut Env,
+    section: &mut Section,
+    out: usize,
+    index: usize,
+    store: bool,
+) -> Result<bool> {
     let kind = section.decl.settings[index].widget.kind;
     match kind {
         widget::KEYBOARD_BINDING => {
@@ -387,7 +465,9 @@ fn read_back(env: &mut Env, section: &mut Section, out: usize, index: usize, sto
             }
             Ok(changed)
         }
-        widget::GAMMA | widget::CONTROL_SCHEME | widget::DIFFICULTY => link_read(env, section, index, store),
+        widget::GAMMA | widget::CONTROL_SCHEME | widget::DIFFICULTY => {
+            link_read(env, section, index, store)
+        }
         _ => {
             let v = movie_value(env, section, out, index)?;
             let w = &mut section.decl.settings[index].widget;
@@ -404,11 +484,16 @@ fn read_back(env: &mut Env, section: &mut Section, out: usize, index: usize, sto
 fn load_cvar(env: &Env, s: &mut Setting, cvar: &str, invert: bool) {
     let c = &env.console.cvars.list[env.cvar(cvar)];
     let w = &mut s.widget;
-    let numeric = c.flags & (crate::platform::cvars::flag::INT | crate::platform::cvars::flag::FLOAT) != 0;
+    let numeric =
+        c.flags & (crate::platform::cvars::flag::INT | crate::platform::cvars::flag::FLOAT) != 0;
     w.selected = if matches!(w.kind, widget::SLIDER | widget::GAMMA) && numeric {
         let range = c.max - c.min;
         let span = (w.maximum - w.minimum) as f32;
-        let q = if range.abs() < f32::EPSILON { 0.0 } else { span * (c.float - c.min) / range };
+        let q = if range.abs() < f32::EPSILON {
+            0.0
+        } else {
+            span * (c.float - c.min) / range
+        };
         (q + 0.5).floor() as i32 + w.minimum
     } else if c.flags & crate::platform::cvars::flag::BOOL != 0 {
         ((c.int != 0) ^ invert) as i32
@@ -424,11 +509,16 @@ fn apply_cvar(env: &mut Env, s: &Setting, cvar: &str, invert: bool) {
     let index = env.cvar(cvar);
     let c = env.console.cvars.list[index].clone();
     let w = &s.widget;
-    let numeric = c.flags & (crate::platform::cvars::flag::INT | crate::platform::cvars::flag::FLOAT) != 0;
+    let numeric =
+        c.flags & (crate::platform::cvars::flag::INT | crate::platform::cvars::flag::FLOAT) != 0;
     let cvars = &mut env.console.cvars;
     if matches!(w.kind, widget::SLIDER | widget::GAMMA) && numeric {
         let span = w.maximum - w.minimum;
-        let v = if span == 0 { 0.0 } else { (c.max - c.min) * (w.selected - w.minimum) as f32 / span as f32 } + c.min;
+        let v = if span == 0 {
+            0.0
+        } else {
+            (c.max - c.min) * (w.selected - w.minimum) as f32 / span as f32
+        } + c.min;
         cvars.set_float(index, v, true);
     } else if c.flags & crate::platform::cvars::flag::BOOL != 0 {
         cvars.set_bool(index, (w.selected == 1) ^ invert, true);
@@ -468,20 +558,32 @@ fn fill(env: &mut Env, section: &mut Section) -> Result<()> {
     }
     let label = env.text(section.decl.label);
     env.set(&format!("{CURRENT}.label"), Value::from(label.as_str()))?;
-    env.set(&format!("{CURRENT}.screenClassName"), Value::from(section.decl.screen_class_name.as_str()))?;
+    env.set(
+        &format!("{CURRENT}.screenClassName"),
+        Value::from(section.decl.screen_class_name.as_str()),
+    )?;
     if !section.decl.categories.is_empty() {
         let names: Vec<String> = section
             .decl
             .categories
             .iter()
-            .map(|c| env.text(if c[platform::ALL as usize] != 0 { c[platform::ALL as usize] } else { c[platform::PC as usize] }))
+            .map(|c| {
+                env.text(if c[platform::ALL as usize] != 0 {
+                    c[platform::ALL as usize]
+                } else {
+                    c[platform::PC as usize]
+                })
+            })
             .collect();
         let array = env.strings_array(names);
         env.set(&format!("{CURRENT}.categories"), array)?;
     }
     // FillSettings (vfunc +0x70).
     let elements = section.elements(env);
-    env.set(&format!("{CURRENT}.settings.length"), (elements.len() as f64).into())?;
+    env.set(
+        &format!("{CURRENT}.settings.length"),
+        (elements.len() as f64).into(),
+    )?;
     for (out, index) in elements {
         let (refresh_enabled, callback, locked) = match &section.kind {
             Kind::Audio | Kind::Gameplay(_) => (false, None, false),
@@ -567,20 +669,31 @@ impl Options {
     /// `FUN_140516ed0`, the last write of every pause FillData:
     /// `optionsData.sections`.
     pub fn write_sections(&self, env: &mut Env) -> Result<()> {
-        env.set("optionsData.sections.length", (self.sections.len() as f64).into())?;
+        env.set(
+            "optionsData.sections.length",
+            (self.sections.len() as f64).into(),
+        )?;
         for (i, s) in self.sections.iter().enumerate() {
             let element = format!("optionsData.sections.data[{i}]");
             let label = env.text(s.decl.label);
             env.set(&format!("{element}.label"), Value::from(label.as_str()))?;
-            env.set(&format!("{element}.screenClassName"), Value::from(s.decl.screen_class_name.as_str()))?;
-            env.set(&format!("{element}.gameCallbackOnClick"), Value::from("OnOptionSectionSelected"))?;
+            env.set(
+                &format!("{element}.screenClassName"),
+                Value::from(s.decl.screen_class_name.as_str()),
+            )?;
+            env.set(
+                &format!("{element}.gameCallbackOnClick"),
+                Value::from("OnOptionSectionSelected"),
+            )?;
         }
         Ok(())
     }
 
     /// Base Close (`FUN_140503650`, visuals `FUN_14050e2a0`).
     fn close(&mut self, env: &mut Env, apply_changes: bool) -> Result<Vec<Effect>> {
-        let Some(at) = self.current.take() else { return Ok(Vec::new()) };
+        let Some(at) = self.current.take() else {
+            return Ok(Vec::new());
+        };
         let section = &mut self.sections[at];
         let mut effects = Vec::new();
         if let Kind::Visuals(_) = section.kind {
@@ -601,13 +714,23 @@ impl Options {
 
     /// The container's and the sections' movie callbacks. Returns `None`
     /// for a name no options code registers.
-    pub fn handle(&mut self, env: &mut Env, name: &str, args: &[Value]) -> Option<Result<Vec<Effect>>> {
+    pub fn handle(
+        &mut self,
+        env: &mut Env,
+        name: &str,
+        args: &[Value],
+    ) -> Option<Result<Vec<Effect>>> {
         let index = |args: &[Value]| args.first().map(|v| v.primitive_to_number() as i64);
         Some(match name {
             // `FUN_1405171f0`.
             "OnOptionSectionSelected" => (|| {
-                let i = index(args).filter(|&i| (0..=3).contains(&i)).ok_or("OnOptionSectionSelected: bad index")? as usize;
-                let section = self.sections.get_mut(i).ok_or("OnOptionSectionSelected: no section")?;
+                let i = index(args)
+                    .filter(|&i| (0..=3).contains(&i))
+                    .ok_or("OnOptionSectionSelected: bad index")? as usize;
+                let section = self
+                    .sections
+                    .get_mut(i)
+                    .ok_or("OnOptionSectionSelected: no section")?;
                 self.current = Some(i);
                 load(env, section);
                 fill(env, section)?;
@@ -616,16 +739,24 @@ impl Options {
             })(),
             // `FUN_140517110`.
             "OnBackFromSettingsList" => (|| {
-                let Some(at) = self.current else { return Ok(Vec::new()) };
+                let Some(at) = self.current else {
+                    return Ok(Vec::new());
+                };
                 if !has_changes(env, &mut self.sections[at])? {
                     return self.close(env, false);
                 }
                 self.pending = Some(Pending::LeaveSection);
-                Ok(vec![Effect::MessageBox(MessageBox { text: "ui_main_settings_confirmation", buttons: 2, timer: 0.0 })])
+                Ok(vec![Effect::MessageBox(MessageBox {
+                    text: "ui_main_settings_confirmation",
+                    buttons: 2,
+                    timer: 0.0,
+                })])
             })(),
             // `FUN_1405172d0`.
             "OnRestoreSettings" => (|| {
-                let Some(at) = self.current else { return Ok(Vec::new()) };
+                let Some(at) = self.current else {
+                    return Ok(Vec::new());
+                };
                 let section = &mut self.sections[at];
                 let effects = restore(env, section)?;
                 load(env, section);
@@ -651,7 +782,11 @@ impl Options {
     pub fn answer(&mut self, env: &mut Env, answer: u32) -> Result<Vec<Effect>> {
         match self.pending.take() {
             Some(Pending::LeaveSection) => self.close(env, answer != 0),
-            Some(Pending::KeepChanges) => match self.sections.iter_mut().find(|s| matches!(s.kind, Kind::Visuals(_))) {
+            Some(Pending::KeepChanges) => match self
+                .sections
+                .iter_mut()
+                .find(|s| matches!(s.kind, Kind::Visuals(_)))
+            {
                 Some(section) => visuals::keep_changes(env, section, answer),
                 None => Ok(Vec::new()),
             },
@@ -662,7 +797,9 @@ impl Options {
     /// `FUN_1405175f0` (pause Update): the current section's per-frame work.
     /// `pressed` is the engine key pressed this frame, if any.
     pub fn update(&mut self, env: &mut Env, pressed: Option<u32>) -> Result<Vec<Effect>> {
-        let Some(at) = self.current else { return Ok(Vec::new()) };
+        let Some(at) = self.current else {
+            return Ok(Vec::new());
+        };
         let section = &mut self.sections[at];
         match section.kind {
             Kind::Controls(_) => controls::update(env, section, pressed).map(|_| Vec::new()),

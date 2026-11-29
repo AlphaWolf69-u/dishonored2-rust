@@ -1,8 +1,8 @@
 //! Bounded transform-update tasks, including both world enqueue sites
 //! (8a60e0/8a6030). Stable handles replace queued process addresses.
 use std::sync::{
-    Mutex,
     atomic::{AtomicU32, Ordering},
+    Mutex,
 };
 
 pub const UPDATE_CAPACITY: usize = 0x2000;
@@ -368,4 +368,3 @@ impl<T> Drop for ObjectUpdateTask<T> {
             .expect("task owns its valid sentinel index");
     }
 }
-

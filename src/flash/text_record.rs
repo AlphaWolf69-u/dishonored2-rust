@@ -1,6 +1,5 @@
 //! Initialise timeline-created text fields and bitmaps from their records.
 use super::avm2::object::Obj;
-use super::avm2::value::Value;
 use super::avm2::{Result, Vm};
 use super::player::{self, CharRef};
 use super::text::{fonts, text_object};
@@ -11,18 +10,28 @@ use crate::assets::iggy::IggyFile;
 
 /// `FUN_141023c20`: the text object from an edit-text record.
 pub fn init_text(vm: &mut Vm, o: &Obj, file: &IggyFile, id: usize) -> Result<()> {
-    let Ok(Some(r)) = file.edit_text(id) else { return Ok(()) };
+    let Ok(Some(r)) = file.edit_text(id) else {
+        return Ok(());
+    };
     // The default format's font name, bold and italic come from the font
     // record behind the field's font class.
     let font = r.font_class.as_ref().and_then(|class| {
         let shared = player::state(vm);
         let p = shared.borrow();
         let c = p.character_for_class(class)?;
-        p.file(c.library).font_metadata(c.id as usize).ok().flatten()
+        p.file(c.library)
+            .font_metadata(c.id as usize)
+            .ok()
+            .flatten()
     });
-    let text = r.text.clone().map(|text| super::iggy_functions::substitute(vm, &text));
+    let text = r
+        .text
+        .clone()
+        .map(|text| super::iggy_functions::substitute(vm, &text));
     let fonts = fonts(vm);
-    let Some(mut t) = text_object(o) else { return Ok(()) };
+    let Some(mut t) = text_object(o) else {
+        return Ok(());
+    };
     t.origin = [r.bounds[0], r.bounds[1]];
     t.width = r.bounds[2] - r.bounds[0];
     t.height = r.bounds[3] - r.bounds[1];
@@ -47,7 +56,11 @@ pub fn init_text(vm: &mut Vm, o: &Obj, file: &IggyFile, id: usize) -> Result<()>
     t.default.right_margin = r.right_margin;
     t.default.leading = r.leading;
     t.default.align = r.align.min(3);
-    let resolved = t.default.name.as_deref().and_then(|n| fonts.resolve(n, t.default.italic, t.default.bold));
+    let resolved = t
+        .default
+        .name
+        .as_deref()
+        .and_then(|n| fonts.resolve(n, t.default.italic, t.default.bold));
     t.default.font = resolved;
     match text {
         Some(text) if r.has(edit::HTML) => {
@@ -69,15 +82,27 @@ pub fn init_bitmap(vm: &mut Vm, o: &Obj, c: CharRef) -> Result<()> {
     let linked = {
         let shared = player::state(vm);
         let p = shared.borrow();
-        p.libraries[c.library].symbols.iter().find(|(_, &id)| id == c.id as u32).map(|(n, _)| n.clone())
+        p.libraries[c.library]
+            .symbols
+            .iter()
+            .find(|(_, &id)| id == c.id as u32)
+            .map(|(n, _)| n.clone())
     };
     let class = match linked {
-        Some(n) => vm.class_by_name(&n)?.and_then(|v| v.as_object().and_then(super::avm2::object::Obj::as_class)),
+        Some(n) => vm
+            .class_by_name(&n)?
+            .and_then(|v| v.as_object().and_then(super::avm2::object::Obj::as_class)),
         None => None,
     };
-    let class = class.unwrap_or_else(|| super::avm2::builtins::native_class(vm, "flash.display", "BitmapData"));
+    let class = class
+        .unwrap_or_else(|| super::avm2::builtins::native_class(vm, "flash.display", "BitmapData"));
     let data = vm.construct_class(&class, &[0.into(), 0.into()])?;
-    let size = player::state(vm).borrow().file(c.library).bitmap(c.id as usize).ok().flatten();
+    let size = player::state(vm)
+        .borrow()
+        .file(c.library)
+        .bitmap(c.id as usize)
+        .ok()
+        .flatten();
     if let Some(mut n) = data.as_object().and_then(|d| d.host_mut::<Native>()) {
         if let (Some(s), Some(b)) = (n.bitmap_data.as_mut(), size) {
             s.width = b.width as u32;
@@ -88,6 +113,5 @@ pub fn init_bitmap(vm: &mut Vm, o: &Obj, c: CharRef) -> Result<()> {
     if let Some(mut n) = o.host_mut::<Native>() {
         n.target_value = Some(data);
     }
-    let _ = Value::Undefined;
     Ok(())
 }

@@ -21,26 +21,55 @@ pub(super) fn advance_view_effects(
 ) {
     // The level collision world precedes every FX tick (Havok particle
     // stages collide with it from their first step).
-    let (Some(simulation), Some(physics), Some(navigation)) = (simulation.as_mut(), physics.as_ref(), navigation.as_ref())
-        else { return };
+    let (Some(simulation), Some(physics), Some(navigation)) =
+        (simulation.as_mut(), physics.as_ref(), navigation.as_ref())
+    else {
+        return;
+    };
     let (collision_map, collision_owners) = navigation.0.map_refs();
     simulation.set_particle_collision_refs(collision_map, collision_owners);
     let mut cameras = cameras;
-    let Ok((mut pose, mut projection)) = cameras.single_mut() else { return };
+    let Ok((mut pose, mut projection)) = cameras.single_mut() else {
+        return;
+    };
     let camera = crate::gameplay::reference_frame::ReferenceFrame {
         position: super::view_to_game(pose.translation),
-        basis: [super::view_to_game(pose.rotation*Vec3::NEG_Z),
-            super::view_to_game(pose.rotation*Vec3::NEG_X), super::view_to_game(pose.rotation*Vec3::Y)],
+        basis: [
+            super::view_to_game(pose.rotation * Vec3::NEG_Z),
+            super::view_to_game(pose.rotation * Vec3::NEG_X),
+            super::view_to_game(pose.rotation * Vec3::Y),
+        ],
     };
     let result = (|| -> Result<(), String> {
-        if actions.as_ref().is_some_and(|actions| actions.world_screen_fx_ready()) {
+        if actions
+            .as_ref()
+            .is_some_and(|actions| actions.world_screen_fx_ready())
+        {
             simulation.handoff_screen_fx()?;
         }
         let world = physics.point_queries()?;
-        let world = world.read().map_err(|_| "level physics query owner is poisoned")?;
-        let managed=fx.live().map(|live|super::managed_frames::Resolver{live,scene:physics,player:player.player.as_ref(),clocks:clocks.as_deref()});
-        simulation.advance_world(&fx, frame.0, camera,
-            player.player.as_ref().is_some_and(|player| player.is_underwater()), &world,managed.as_ref().map(|resolver|resolver as &dyn crate::rendering::bevy_backend::world_effects::ManagedFrames))?;
+        let world = world
+            .read()
+            .map_err(|_| "level physics query owner is poisoned")?;
+        let managed = fx.live().map(|live| super::managed_frames::Resolver {
+            live,
+            scene: physics,
+            player: player.player.as_ref(),
+            clocks: clocks.as_deref(),
+        });
+        simulation.advance_world(
+            &fx,
+            frame.0,
+            camera,
+            player
+                .player
+                .as_ref()
+                .is_some_and(|player| player.is_underwater()),
+            &world,
+            managed.as_ref().map(|resolver| {
+                resolver as &dyn crate::rendering::bevy_backend::world_effects::ManagedFrames
+            }),
+        )?;
         // 14022dac0 -> 14088c5e0: this update's camera shakes move the view
         // origin and turn its axes (rows: forward, left, up); the FX saw
         // the unshaken camera above.
@@ -50,7 +79,10 @@ pub(super) fn advance_view_effects(
             let mut axes = camera.basis;
             shake.apply(&mut origin, &mut axes);
             *pose = Transform::from_translation(super::view_geometry::game_to_view(origin))
-                .looking_to(super::view_geometry::game_to_view(axes[0]), super::view_geometry::game_to_view(axes[2]));
+                .looking_to(
+                    super::view_geometry::game_to_view(axes[0]),
+                    super::view_geometry::game_to_view(axes[2]),
+                );
         }
         if let Some(fade) = screen_fade.as_mut() {
             fade.0 = simulation.screen_fade_frame();
@@ -62,7 +94,9 @@ pub(super) fn advance_view_effects(
                 if let Some(game) = custom.get::<super::camera_projection::GameProjection>() {
                     let fov = simulation.apply_fov(player.camera.fov);
                     if game.reference_horizontal_degrees != fov {
-                        *projection = Projection::custom(super::camera_projection::GameProjection::new(fov, game.near, game.far));
+                        *projection = Projection::custom(
+                            super::camera_projection::GameProjection::new(fov, game.near, game.far),
+                        );
                     }
                 }
             }
@@ -72,7 +106,9 @@ pub(super) fn advance_view_effects(
     match result {
         Ok(()) => *last_error = None,
         Err(error) => {
-            if last_error.as_ref() != Some(&error) { warn!("World FX view preparation pending: {error}"); }
+            if last_error.as_ref() != Some(&error) {
+                warn!("World FX view preparation pending: {error}");
+            }
             *last_error = Some(error);
         }
     }
@@ -111,10 +147,19 @@ pub(super) fn publish_reference_frames(
         };
         let mut first_failure = None;
         for (target, tag, component_target) in dynamic.0.iter().flat_map(|effect| {
-            effect.initial_world.is_none().then_some((&effect.target, effect.tag.as_str(), false))
-                .into_iter().chain(effect.component_parameters.as_ref().and_then(|parameters|parameters.target.as_ref()).map(|(target,tag)|(target,tag.as_str(),true)))
-        })
-        {
+            effect
+                .initial_world
+                .is_none()
+                .then_some((&effect.target, effect.tag.as_str(), false))
+                .into_iter()
+                .chain(
+                    effect
+                        .component_parameters
+                        .as_ref()
+                        .and_then(|parameters| parameters.target.as_ref())
+                        .map(|(target, tag)| (target, tag.as_str(), true)),
+                )
+        }) {
             let crate::gameplay::event_graph::EntityReference::Named(name) = target else {
                 continue;
             };
@@ -158,7 +203,13 @@ pub(super) fn publish_reference_frames(
                 let equipment = player
                     .player
                     .as_ref()
-                    .map(|player| if component_target {player.animation_entity_tag_world(id,tag)} else {player.equipment_entity_tag_world(id, tag)})
+                    .map(|player| {
+                        if component_target {
+                            player.animation_entity_tag_world(id, tag)
+                        } else {
+                            player.equipment_entity_tag_world(id, tag)
+                        }
+                    })
                     .transpose()?
                     .flatten();
                 let tag_frame = if let Some(frame) = equipment {
@@ -186,9 +237,7 @@ pub(super) fn publish_reference_frames(
                         frame,
                     )?
                     .ok_or_else(|| {
-                        format!(
-                            "FX tag/joint {name}/{tag} is absent from its actual model"
-                        )
+                        format!("FX tag/joint {name}/{tag} is absent from its actual model")
                     })?
                 };
                 effect_frames.publish_ephemeral_frame(name, tag, tag_frame);

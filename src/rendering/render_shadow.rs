@@ -585,9 +585,7 @@ pub fn parallel_shadow_depth_format(
     match (packed >> 13) & 255 {
         56 => Ok(ParallelShadowDepthFormat::Depth16), // DXGI_R16_UNORM
         44 => Ok(ParallelShadowDepthFormat::Depth24Stencil8), // DXGI_R24G8_TYPELESS
-        mapped => Err(format!(
-            "unsupported parallel shadow image format {mapped}"
-        )),
+        mapped => Err(format!("unsupported parallel shadow image format {mapped}")),
     }
 }
 
@@ -662,8 +660,8 @@ pub fn adaptive_directional_far(
     if !enabled {
         return Ok(-1.0);
     }
-    let depths = depth_maxima
-        .ok_or_else(|| "adaptive shadow far needs the 64x64 depth owner".to_owned())?;
+    let depths =
+        depth_maxima.ok_or_else(|| "adaptive shadow far needs the 64x64 depth owner".to_owned())?;
     let project = |far: f32| {
         let z = -far;
         let z_zero = projection[2][1] * 0.0 + projection[2][0] * 0.0;
@@ -705,8 +703,7 @@ pub fn adaptive_directional_far(
     let far = -(z / w) + 0.5;
     if far.is_nan() {
         return Err(
-            "adaptive shadow unprojection produced NaN; CRT math-error path is not mapped"
-                .into(),
+            "adaptive shadow unprojection produced NaN; CRT math-error path is not mapped".into(),
         );
     }
     // FUN_1411b5ad8 is ceilf; std ceil is equivalent for this non-NaN domain.
@@ -1633,11 +1630,15 @@ pub fn prepare_spot_projections(
         } * 0.5;
         let half_cosine = angle.cos();
         let tangent = (1.0 - half_cosine * half_cosine).sqrt() / half_cosine;
+        let left = axis_rotation(2, -angle)
+            .ok_or("split spot projection has an unsupported rotation axis")?;
+        let right = axis_rotation(2, angle)
+            .ok_or("split spot projection has an unsupported rotation axis")?;
         (
             tangent,
             vec![
-                basis_product(axis_rotation(2, -angle).unwrap(), input.basis),
-                basis_product(axis_rotation(2, angle).unwrap(), input.basis),
+                basis_product(left, input.basis),
+                basis_product(right, input.basis),
             ],
         )
     } else {
@@ -2554,4 +2555,3 @@ pub fn whole_view_shadow_projection(
         near_far: [shadow_near, far],
     })
 }
-

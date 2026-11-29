@@ -24,9 +24,17 @@ pub struct GraphicsState {
 impl GraphicsState {
     fn layer(&mut self) -> &mut Layer {
         if self.layers.is_empty() {
-            self.layers.push(Layer { bounds: [0.0; 4], points: Vec::new(), fills: Vec::new(), lines: Vec::new(), fill_bounds: Vec::new(), no_strokes: true });
+            self.layers.push(Layer {
+                bounds: [0.0; 4],
+                points: Vec::new(),
+                fills: Vec::new(),
+                lines: Vec::new(),
+                fill_bounds: Vec::new(),
+                no_strokes: true,
+            });
         }
-        self.layers.last_mut().unwrap()
+        let index = self.layers.len() - 1;
+        &mut self.layers[index]
     }
 
     fn point(&mut self, segment: Segment, x: f32, y: f32, c: (f32, f32)) {
@@ -36,7 +44,16 @@ impl GraphicsState {
         if line != 0 {
             layer.no_strokes = false;
         }
-        layer.points.push(PathPoint { x, y, cx: c.0, cy: c.1, segment, fill0: 0, fill1: fill, line });
+        layer.points.push(PathPoint {
+            x,
+            y,
+            cx: c.0,
+            cy: c.1,
+            segment,
+            fill0: 0,
+            fill1: fill,
+            line,
+        });
         self.pen = (x, y);
     }
 
@@ -72,7 +89,9 @@ impl GraphicsState {
         layer.fill_bounds.push([0.0; 4]);
         self.fill = self.layer().fills.len() as u16;
         if let Some(b) = bitmap {
-            let character = b.as_object().and_then(|o| o.host::<super::Native>()?.bitmap_data.as_ref()?.character);
+            let character = b
+                .as_object()
+                .and_then(|o| o.host::<super::Native>()?.bitmap_data.as_ref()?.character);
             if let Some(c) = character {
                 let at = (self.layers.len() - 1, self.fill, c);
                 self.bitmap_chars.push(at);
@@ -84,14 +103,24 @@ impl GraphicsState {
     }
 
     pub fn shape(&self) -> Shape {
-        Shape { bounds: self.bounds().map_or([0.0; 4], |b| b.map(|v| v as f32)), layers: self.layers.clone() }
+        Shape {
+            bounds: self.bounds().map_or([0.0; 4], |b| b.map(|v| v as f32)),
+            layers: self.layers.clone(),
+        }
     }
 
     fn bounds(&self) -> Option<[f64; 4]> {
         let mut b = super::bounds::EMPTY;
         for layer in &self.layers {
             for p in &layer.points {
-                let half = if p.line != 0 { layer.lines.get(p.line as usize - 1).map_or(0.0, |l| l.width as f64 / 2.0) } else { 0.0 };
+                let half = if p.line != 0 {
+                    layer
+                        .lines
+                        .get(p.line as usize - 1)
+                        .map_or(0.0, |l| l.width as f64 / 2.0)
+                } else {
+                    0.0
+                };
                 let mut add = |x: f64, y: f64| {
                     b[0] = b[0].min(x - half);
                     b[1] = b[1].min(y - half);
@@ -126,7 +155,12 @@ fn rgba(vm: &mut Vm, a: &[Value], colour: usize, alpha: usize) -> Result<[u8; 4]
         Some(Value::Undefined) | None => 1.0,
         Some(v) => vm.to_number(v)?,
     };
-    Ok([(c >> 16) as u8, (c >> 8) as u8, c as u8, (alpha.clamp(0.0, 1.0) * 255.0).round() as u8])
+    Ok([
+        (c >> 16) as u8,
+        (c >> 8) as u8,
+        c as u8,
+        (alpha.clamp(0.0, 1.0) * 255.0).round() as u8,
+    ])
 }
 
 fn with<R>(this: &Value, f: impl FnOnce(&mut GraphicsState) -> R) -> Option<R> {
@@ -155,13 +189,30 @@ fn methods() -> Vec<(&'static str, NativeFn)> {
             let matrix = match arg(a, 1) {
                 Value::Object(_) => {
                     let m = super::geom::read_matrix(vm, &arg(a, 1))?;
-                    [m.a as f32, m.c as f32, m.b as f32, m.d as f32, m.tx as f32, m.ty as f32]
+                    [
+                        m.a as f32,
+                        m.c as f32,
+                        m.b as f32,
+                        m.d as f32,
+                        m.tx as f32,
+                        m.ty as f32,
+                    ]
                 }
                 _ => [1.0, 0.0, 0.0, 1.0, 0.0, 0.0],
             };
             let repeat = a.get(2).is_none_or(|v| v.to_boolean());
             let smooth = arg(a, 3).to_boolean();
-            with(this, |s| s.begin(Fill::Bitmap { matrix, bitmap: None, repeat, smooth }, Some(bitmap)));
+            with(this, |s| {
+                s.begin(
+                    Fill::Bitmap {
+                        matrix,
+                        bitmap: None,
+                        repeat,
+                        smooth,
+                    },
+                    Some(bitmap),
+                )
+            });
             Ok(Value::Undefined)
         }),
         ("endFill", |_, this, _| {
@@ -180,7 +231,12 @@ fn methods() -> Vec<(&'static str, NativeFn)> {
             let c = rgba(vm, a, 1, 2)?;
             with(this, |s| {
                 let layer = s.layer();
-                layer.lines.push(Line { fill: Fill::Solid(c), width, multiplier: 1.0, scale_mode: 0 });
+                layer.lines.push(Line {
+                    fill: Fill::Solid(c),
+                    width,
+                    multiplier: 1.0,
+                    scale_mode: 0,
+                });
                 s.line = s.layer().lines.len() as u16;
             });
             Ok(Value::Undefined)
@@ -244,7 +300,12 @@ pub fn install(vm: &mut Vm) {
     let object = vm.b().object.clone();
     let mut s = Spec::new("flash.display", "Graphics", Some(object));
     s.native = NativeClass {
-        allocate: Some(|_, _| Ok(Kind::Host(Box::new(Native { graphics: Some(GraphicsState::default()), ..Native::default() })))),
+        allocate: Some(|_, _| {
+            Ok(Kind::Host(Box::new(Native {
+                graphics: Some(GraphicsState::default()),
+                ..Native::default()
+            })))
+        }),
         call: None,
         init: None,
     };

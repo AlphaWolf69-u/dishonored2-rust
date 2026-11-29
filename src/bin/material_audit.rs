@@ -1,4 +1,3 @@
-use hashbrown::{HashSet};
 use dishonored2_rust::archive;
 #[allow(dead_code)]
 use dishonored2_rust::entities;
@@ -6,7 +5,8 @@ use dishonored2_rust::material;
 use dishonored2_rust::material_surface;
 use dishonored2_rust::texture;
 use dishonored2_rust::world_mesh;
-use std::collections::{BTreeMap};
+use hashbrown::HashSet;
+use std::collections::BTreeMap;
 use std::error::Error;
 use std::fs;
 
@@ -36,7 +36,9 @@ fn main() -> Result<(), Box<dyn Error>> {
             if !path.starts_with("generated/decls/material/") {
                 continue;
             }
-            let Ok(Some(bytes)) = catalog.read(&path) else { continue };
+            let Ok(Some(bytes)) = catalog.read(&path) else {
+                continue;
+            };
             let program = material::authored_program_override(&bytes, "mainProgram")
                 .unwrap_or_else(|| "<none>".into())
                 .to_ascii_lowercase();
@@ -140,7 +142,8 @@ fn main() -> Result<(), Box<dyn Error>> {
             }
             let Some(name) = path
                 .strip_prefix("generated/decls/renderparm/")
-                .and_then(|path| path.strip_suffix(".decl")) else {
+                .and_then(|path| path.strip_suffix(".decl"))
+            else {
                 continue;
             };
             rows.insert(
@@ -187,7 +190,7 @@ fn main() -> Result<(), Box<dyn Error>> {
                 }
             }
             for line in text.lines() {
-                let line = line.split("//").next().unwrap().trim();
+                let line = line.split_once("//").map_or(line, |(code, _)| code).trim();
                 let Some(at) = line.find(char::is_whitespace) else {
                     continue;
                 };
@@ -263,10 +266,19 @@ fn main() -> Result<(), Box<dyn Error>> {
     // (e.g. generated/decls/) whose bytes contain <term>, case-insensitively.
     if world_path == "--find-content" {
         let prefix = args.next().ok_or("--find-content needs a path prefix")?;
-        let term = args.next().ok_or("--find-content needs a term")?.to_ascii_lowercase();
+        let term = args
+            .next()
+            .ok_or("--find-content needs a term")?
+            .to_ascii_lowercase();
         for path in catalog.paths_containing(&prefix) {
-            let Some(bytes) = catalog.read(&path)? else { continue };
-            if bytes.to_ascii_lowercase().windows(term.len()).any(|w| w == term.as_bytes()) {
+            let Some(bytes) = catalog.read(&path)? else {
+                continue;
+            };
+            if bytes
+                .to_ascii_lowercase()
+                .windows(term.len())
+                .any(|w| w == term.as_bytes())
+            {
                 println!("{path}");
             }
         }
@@ -275,11 +287,17 @@ fn main() -> Result<(), Box<dyn Error>> {
     // --program-option-census <mainProgram> <option>: each installed material
     // using that main program, with the option as the material declares it.
     if world_path == "--program-option-census" {
-        let program = args.next().ok_or("--program-option-census needs a program")?;
-        let option = args.next().ok_or("--program-option-census needs an option")?;
+        let program = args
+            .next()
+            .ok_or("--program-option-census needs a program")?;
+        let option = args
+            .next()
+            .ok_or("--program-option-census needs an option")?;
         let mut counts = std::collections::BTreeMap::<String, usize>::new();
         for path in catalog.paths_containing("generated/decls/material/") {
-            let Some(bytes) = catalog.read(&path)? else { continue };
+            let Some(bytes) = catalog.read(&path)? else {
+                continue;
+            };
             let text = entities::declaration_text(&bytes);
             let mut main = None;
             let mut value = None;
@@ -287,7 +305,9 @@ fn main() -> Result<(), Box<dyn Error>> {
                 let mut words = line.split_whitespace();
                 match words.next() {
                     Some(key) if key.eq_ignore_ascii_case("mainProgram") => {
-                        main = words.next().map(|w| w.trim_matches('"').to_ascii_lowercase())
+                        main = words
+                            .next()
+                            .map(|w| w.trim_matches('"').to_ascii_lowercase())
                     }
                     Some(key) if key.eq_ignore_ascii_case(&option) => {
                         value = words.next().map(str::to_owned)
@@ -340,7 +360,8 @@ fn main() -> Result<(), Box<dyn Error>> {
     let world = if std::path::Path::new(&world_path).is_file() {
         world_mesh::parse(&fs::read(&world_path)?)?
     } else {
-        let level = dishonored2_rust::assets::level::LevelResources::resolve(&catalog, &world_path)?;
+        let level =
+            dishonored2_rust::assets::level::LevelResources::resolve(&catalog, &world_path)?;
         world_mesh::load(&catalog, &level.world, || false)?
     };
     if filter.as_deref() == Some("--program-census") {

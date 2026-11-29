@@ -4,10 +4,7 @@ use crate::assets::fx::particle_mesh::ParticleMeshAsset;
 use crate::{
     float::{add, divide, multiply, subtract},
     gameplay::{
-        particles::{
-            mesh_appearance::MeshInitialState, orientation::normalize,
-            ParticleState,
-        },
+        particles::{mesh_appearance::MeshInitialState, orientation::normalize, ParticleState},
         reference_frame::{basis_product, ReferenceFrame},
     },
 };
@@ -147,7 +144,13 @@ pub fn stage_instances(
             body_view.emitter_basis = basis;
             state.position = position;
         }
-        output.push(instance(descriptor, initial, &state, particle.seed, &body_view)?);
+        output.push(instance(
+            descriptor,
+            initial,
+            &state,
+            particle.seed,
+            &body_view,
+        )?);
     }
     Ok(())
 }

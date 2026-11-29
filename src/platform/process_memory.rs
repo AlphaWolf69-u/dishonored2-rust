@@ -48,4 +48,3 @@ pub fn sample() -> Option<ProcessMemory> {
 pub fn sample() -> Option<ProcessMemory> {
     None
 }
-

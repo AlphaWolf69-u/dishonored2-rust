@@ -99,7 +99,13 @@ pub(crate) struct AssetWrites<A: Asset> {
 }
 impl<'a, A: Asset> DeferredAssets<'a, A> {
     pub fn new(live: &'a Assets<A>) -> Self {
-        Self { live, writes: AssetWrites { added: AssetBatch::new(live), replaced: HashMap::new() } }
+        Self {
+            live,
+            writes: AssetWrites {
+                added: AssetBatch::new(live),
+                replaced: HashMap::new(),
+            },
+        }
     }
     pub fn into_writes(self) -> AssetWrites<A> {
         self.writes
@@ -116,7 +122,9 @@ impl<A: Asset + Clone> AssetWrite<A> for DeferredAssets<'_, A> {
         self.writes.added.add(value)
     }
     fn get(&self, handle: &Handle<A>) -> Option<&A> {
-        self.writes.added.get(handle)
+        self.writes
+            .added
+            .get(handle)
             .or_else(|| self.writes.replaced.get(&handle.id()))
             .or_else(|| self.live.get(handle))
     }

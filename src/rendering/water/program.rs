@@ -75,13 +75,17 @@ pub fn parameters(
             value: SerializedParameterValue::Words(words),
         })
         .collect();
-    parameters.extend(crate::entities::material_integer_parameters(&text, |name| {
-        super::rays::BOOLEAN_PARAMETERS.contains(&name)
-    })?.into_iter().map(|(name, value)| SerializedParameter {
-        name: name.into_bytes(),
-        kind: RenderParameterKind::Uniform,
-        value: SerializedParameterValue::Words([value as u32, 0, 0, 0]),
-    }));
+    parameters.extend(
+        crate::entities::material_integer_parameters(&text, |name| {
+            super::rays::BOOLEAN_PARAMETERS.contains(&name)
+        })?
+        .into_iter()
+        .map(|(name, value)| SerializedParameter {
+            name: name.into_bytes(),
+            kind: RenderParameterKind::Uniform,
+            value: SerializedParameterValue::Words([value as u32, 0, 0, 0]),
+        }),
+    );
     parameters.extend(images.into_iter().map(|(name, image)| SerializedParameter {
         name: name.into_bytes(),
         kind: RenderParameterKind::Texture,

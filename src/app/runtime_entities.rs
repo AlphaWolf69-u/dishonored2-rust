@@ -1,6 +1,5 @@
 //! Runtime entity admission8aecc0/87a4b0. Source prototypes prepare without
 //! managed IDs; only accepted Spawn allocates the actual entity/component set.
-use hashbrown::{HashMap, HashSet};
 use crate::{
     assets::{
         equipment::attachment::Geometry,
@@ -10,20 +9,21 @@ use crate::{
 };
 use bevy::{
     prelude::*,
-    tasks::{IoTaskPool, Task, block_on, futures_lite::future::poll_once},
+    tasks::{block_on, futures_lite::future::poll_once, IoTaskPool, Task},
 };
+use hashbrown::{HashMap, HashSet};
 use std::{
-    collections::{VecDeque},
+    collections::VecDeque,
     sync::{
-        Arc, Mutex, Weak,
         atomic::{AtomicBool, Ordering},
+        Arc, Mutex, Weak,
     },
 };
 
-mod placed;
-mod openables;
-mod whale_oil_tanks;
 pub(super) mod actor_class;
+mod openables;
+mod placed;
+mod whale_oil_tanks;
 pub(in crate::app) use placed::SoundVolume as PreparedSoundVolume;
 pub(in crate::app) use placed::{Child as PreparedBreakableChild, Prepared as PreparedBreakable};
 
@@ -115,13 +115,33 @@ struct Actor {
     ///Host destruction edge for actors created by actual manager Initialize;
     ///their typed source manager array remains the lifetime owner.
     startup_parent: Option<EntityId>,
-    script_source:Option<(Option<EntityId>,Option<String>)>,
+    script_source: Option<(Option<EntityId>, Option<String>)>,
 }
-struct GrenadeBirth { held: EntityId, target_flags: u32, transferred: bool, targeted: bool }
+struct GrenadeBirth {
+    held: EntityId,
+    target_flags: u32,
+    transferred: bool,
+    targeted: bool,
+}
 impl Actor {
-    fn placed()->Self{
-        Self{definition:None,prototype:None,removing:false,rollback:false,rollback_queued:false,children:Vec::new(),
-            release:None,stick:None,dynamic:None,breakable_class:None,movable:None,grenade_birth:None,cue:None,startup_parent:None,script_source:None}
+    fn placed() -> Self {
+        Self {
+            definition: None,
+            prototype: None,
+            removing: false,
+            rollback: false,
+            rollback_queued: false,
+            children: Vec::new(),
+            release: None,
+            stick: None,
+            dynamic: None,
+            breakable_class: None,
+            movable: None,
+            grenade_birth: None,
+            cue: None,
+            startup_parent: None,
+            script_source: None,
+        }
     }
 }
 #[derive(Default)]
@@ -150,7 +170,7 @@ pub(super) struct RuntimeEntities {
     placed_pending: VecDeque<PreparedBreakable>,
     placed_sound_volumes: VecDeque<PreparedSoundVolume>,
     placed_openables: Vec<super::physics_scene::openable::Prepared>,
-    placed_whale_oil_tanks:Vec<super::physics_scene::whale_oil_tank::Prepared>,
+    placed_whale_oil_tanks: Vec<super::physics_scene::whale_oil_tank::Prepared>,
     placed_leases: HashMap<EntityId, Vec<placed::Lease>>,
     source_error: Option<String>,
 }
@@ -163,8 +183,14 @@ impl RuntimeEntities {
             || !self.placed_sound_volumes.is_empty()
             || !self.placed_openables.is_empty()
             || !self.placed_whale_oil_tanks.is_empty()
-            || self.actors.values().any(|actor| actor.rollback && !actor.rollback_queued)
-            || self.prototypes.values().any(|prototype| prototype.owners.is_empty())
+            || self
+                .actors
+                .values()
+                .any(|actor| actor.rollback && !actor.rollback_queued)
+            || self
+                .prototypes
+                .values()
+                .any(|prototype| prototype.owners.is_empty())
     }
 }
 fn key(definition: &Definition) -> PrototypeKey {
@@ -234,22 +260,49 @@ pub(super) fn picked_up_builtin_absent(world: &World, id: EntityId) -> Result<bo
 }
 ///8e7870 case12d calls the actual arkMovable783980 builtin before the
 ///normal named-event graph receiver. A failed pickup has no class side effect.
-pub(super) fn picked_up_builtin(world: &mut World, id: EntityId, successful: bool) -> Result<(), String> {
-    if picked_up_builtin_absent(world, id)? || !successful { return Ok(()); }
-    let dynamic = world.get_resource_mut::<RuntimeEntities>().and_then(|mut owner| {
-        owner.actors.get_mut(&id).and_then(|actor| actor.movable.as_mut())
-            .map(|state| state.picked_up(true))
-    });
+pub(super) fn picked_up_builtin(
+    world: &mut World,
+    id: EntityId,
+    successful: bool,
+) -> Result<(), String> {
+    if picked_up_builtin_absent(world, id)? || !successful {
+        return Ok(());
+    }
+    let dynamic = world
+        .get_resource_mut::<RuntimeEntities>()
+        .and_then(|mut owner| {
+            owner
+                .actors
+                .get_mut(&id)
+                .and_then(|actor| actor.movable.as_mut())
+                .map(|state| state.picked_up(true))
+        });
     if dynamic.is_none() && !super::equipment_identity::mark_movable_picked_up(world, id)? {
         //Placed actual arkGrenade headers use the same ordinary retirement
         //journal. Project its ctor members only when this class consumes them.
         let mut owner = world.resource_mut::<RuntimeEntities>();
         let actor = owner.actors.entry(id).or_insert(Actor {
-            definition: None, prototype: None, removing: false, rollback: false,
-            rollback_queued: false, children: Vec::new(), release: None, stick: None,
-            dynamic: None, breakable_class: None, movable: Some(actor_class::Movable::new()), grenade_birth: None, cue: None, startup_parent: None, script_source:None,
+            definition: None,
+            prototype: None,
+            removing: false,
+            rollback: false,
+            rollback_queued: false,
+            children: Vec::new(),
+            release: None,
+            stick: None,
+            dynamic: None,
+            breakable_class: None,
+            movable: Some(actor_class::Movable::new()),
+            grenade_birth: None,
+            cue: None,
+            startup_parent: None,
+            script_source: None,
         });
-        actor.movable.as_mut().ok_or("arkGrenade constructor state is absent")?.picked_up(true);
+        actor
+            .movable
+            .as_mut()
+            .ok_or("arkGrenade constructor state is absent")?
+            .picked_up(true);
     }
     with_scene(world, |world, scene, live, _| {
         scene.mark_movable_picked_up(live, id)?;
@@ -257,33 +310,63 @@ pub(super) fn picked_up_builtin(world: &mut World, id: EntityId, successful: boo
     })
 }
 ///43f9b0 reads actual arkMovable+360, not idEntity's bind parent or culprit.
-pub(in crate::app) fn movable_linked_entity(world:&World,id:EntityId)->Result<Option<EntityId>,String> {
-    let live=world.get_resource::<crate::gameplay::entity_lifetime::LiveEntities>()
+pub(in crate::app) fn movable_linked_entity(
+    world: &World,
+    id: EntityId,
+) -> Result<Option<EntityId>, String> {
+    let live = world
+        .get_resource::<crate::gameplay::entity_lifetime::LiveEntities>()
         .ok_or("Movable link requires the actual identity owner")?;
-    let (_,class)=live.get(id).ok_or("Movable link target generation is stale")?;
-    let owner=world.get_resource::<RuntimeEntities>().ok_or("Movable constructor owner absent")?;
-    let types=owner.catalog.component_types.lock().map_err(|_|"Movable class metadata poisoned")?
-        .clone().ok_or("Movable executable class metadata absent")?;
-    let metadata=types.classes().metadata(class).ok_or("Movable class metadata absent")?;
-    let name=types.classes().name_text(metadata.name).ok_or("Movable class name absent")?;
-    if !matches!(name,b"arkMovable"|b"arkGrenade") {
-        return Err(format!("Movable link constructor is not hosted for {}",String::from_utf8_lossy(name)));
+    let (_, class) = live
+        .get(id)
+        .ok_or("Movable link target generation is stale")?;
+    let owner = world
+        .get_resource::<RuntimeEntities>()
+        .ok_or("Movable constructor owner absent")?;
+    let types = owner
+        .catalog
+        .component_types
+        .lock()
+        .map_err(|_| "Movable class metadata poisoned")?
+        .clone()
+        .ok_or("Movable executable class metadata absent")?;
+    let metadata = types
+        .classes()
+        .metadata(class)
+        .ok_or("Movable class metadata absent")?;
+    let name = types
+        .classes()
+        .name_text(metadata.name)
+        .ok_or("Movable class name absent")?;
+    if !matches!(name, b"arkMovable" | b"arkGrenade") {
+        return Err(format!(
+            "Movable link constructor is not hosted for {}",
+            String::from_utf8_lossy(name)
+        ));
     }
-    if let Some(definition)=owner.actors.get(&id).and_then(|actor|actor.definition.as_ref()) {
-        if definition.class_index!=class || definition.class.as_bytes()!=name {
+    if let Some(definition) = owner
+        .actors
+        .get(&id)
+        .and_then(|actor| actor.definition.as_ref())
+    {
+        if definition.class_index != class || definition.class.as_bytes() != name {
             return Err("Movable constructor and live class differ".into());
         }
         if owner.actors[&id].movable.is_none() {
             return Err("runtime Movable constructor payload absent".into());
         }
     }
-    let link=owner.actors.get(&id).and_then(|actor|actor.movable.as_ref())
-        .map(|state|state.linked_entity()).or_else(||super::equipment_identity::movable_linked_entity(world,id));
+    let link = owner
+        .actors
+        .get(&id)
+        .and_then(|actor| actor.movable.as_ref())
+        .map(|state| state.linked_entity())
+        .or_else(|| super::equipment_identity::movable_linked_entity(world, id));
     //Placed headers project ctor state on demand.783940 sets the managed
     //link NULL;4e65a0 preserves it. No admitted class setter7839c0 currently
     //changes that member. A future setter must retain it in this same journal.
-    let linked=link.flatten();
-    Ok(linked.filter(|linked|live.get(*linked).is_some()))
+    let linked = link.flatten();
+    Ok(linked.filter(|linked| live.get(*linked).is_some()))
 }
 pub(super) fn bounds(world: &World, id: EntityId) -> Result<Option<[[f32; 3]; 2]>, String> {
     if let Some(bounds) = super::world_models::bounds(world, id) {
@@ -327,8 +410,12 @@ pub(super) fn initialize(world: &mut World) -> Result<(), String> {
     let volumes = world
         .resource_mut::<super::physics_scene::PhysicsScene>()
         .take_prepared_sound_volumes();
-    let openables=world.resource_mut::<super::physics_scene::PhysicsScene>().take_prepared_openables();
-    let tanks=world.resource_mut::<super::physics_scene::PhysicsScene>().take_prepared_whale_oil_tanks();
+    let openables = world
+        .resource_mut::<super::physics_scene::PhysicsScene>()
+        .take_prepared_openables();
+    let tanks = world
+        .resource_mut::<super::physics_scene::PhysicsScene>()
+        .take_prepared_whale_oil_tanks();
     world.insert_resource(RuntimeEntities {
         catalog,
         source,
@@ -343,8 +430,8 @@ pub(super) fn initialize(world: &mut World) -> Result<(), String> {
         active_retirement: None,
         placed_pending: placed.into(),
         placed_sound_volumes: volumes.into(),
-        placed_openables:openables,
-        placed_whale_oil_tanks:tanks,
+        placed_openables: openables,
+        placed_whale_oil_tanks: tanks,
         placed_leases: HashMap::new(),
         source_error: None,
     });
@@ -360,9 +447,9 @@ fn effect_paths(definition: &Definition) -> Vec<String> {
         match &component.kind {
             Kind::Projectile(value) => paths.extend(value.effect_paths().map(str::to_owned)),
             Kind::Breakable(value) => paths.extend(value.fx_paths().map(str::to_owned)),
-            Kind::DamageZone(value)=>paths.extend(value.effect_paths().map(str::to_owned)),
-            Kind::Grenade(value)=>paths.extend(value.fx_paths().map(str::to_owned)),
-            Kind::Fx(value)=>paths.extend(value.effect.iter().map(|path|path.to_string())),
+            Kind::DamageZone(value) => paths.extend(value.effect_paths().map(str::to_owned)),
+            Kind::Grenade(value) => paths.extend(value.fx_paths().map(str::to_owned)),
+            Kind::Fx(value) => paths.extend(value.effect.iter().map(|path| path.to_string())),
             _ => {}
         }
     }
@@ -416,7 +503,16 @@ fn request_inner(
     override_scale: Option<[f32; 3]>,
     admitted: &mut Vec<(PrototypeKey, Arc<str>)>,
 ) -> Result<(), String> {
-    if !matches!(definition.class.as_str(), "idEntity" | "arkProjectile" | "idDynamicEntity" | "arkBreakable" | "arkGrenade" | "arkAIWorld" | "arkAICue") {
+    if !matches!(
+        definition.class.as_str(),
+        "idEntity"
+            | "arkProjectile"
+            | "idDynamicEntity"
+            | "arkBreakable"
+            | "arkGrenade"
+            | "arkAIWorld"
+            | "arkAICue"
+    ) {
         return Err(format!(
             "runtime actor {} class {} has no actual constructor adapter",
             definition.entity, definition.class
@@ -523,10 +619,14 @@ fn request_inner(
 pub(super) fn ready(world: &World, definition: &Definition) -> Result<bool, String> {
     ready_inner(world, definition, None)
 }
-pub(super) fn debug_readiness(world:&World,definition:&Definition)->String {
-    let Some(owner)=world.get_resource::<RuntimeEntities>()else{return format!("entity[{}] owner=absent",definition.entity);};
-    let key=scaled_key(definition,Some(entity_scale(definition,None)));
-    let Some(prototype)=owner.prototypes.get(&key)else{return format!("entity[{}] demand=absent",definition.entity);};
+pub(super) fn debug_readiness(world: &World, definition: &Definition) -> String {
+    let Some(owner) = world.get_resource::<RuntimeEntities>() else {
+        return format!("entity[{}] owner=absent", definition.entity);
+    };
+    let key = scaled_key(definition, Some(entity_scale(definition, None)));
+    let Some(prototype) = owner.prototypes.get(&key) else {
+        return format!("entity[{}] demand=absent", definition.entity);
+    };
     format!("entity[{}] ready={:?} resources={} task={} queued={} error={:?} audio={:?} model={:?} stick_model={:?} children={:?}\n    {}\n    {}",
         definition.entity,ready(world,definition),prototype.resources.is_some(),owner.pending.as_ref().is_some_and(|pending|pending.key==key),owner.queue.contains(&key),
         prototype.error,super::audio::events_ready(world,&prototype.fx_key),
@@ -589,7 +689,9 @@ fn ready_inner(
         }
     }
     for child in &definition.startup_children {
-        if !ready_inner(world, child, None)? { return Ok(false); }
+        if !ready_inner(world, child, None)? {
+            return Ok(false);
+        }
     }
     Ok(true)
 }
@@ -615,7 +717,10 @@ fn startup_readiness(world: &World) -> Result<bool, String> {
             return Ok(false);
         }
     }
-    Ok(owner.placed_pending.is_empty() && owner.placed_sound_volumes.is_empty() && owner.placed_openables.is_empty() && owner.placed_whale_oil_tanks.is_empty())
+    Ok(owner.placed_pending.is_empty()
+        && owner.placed_sound_volumes.is_empty()
+        && owner.placed_openables.is_empty()
+        && owner.placed_whale_oil_tanks.is_empty())
 }
 pub(super) fn startup_pending(world: &World) -> bool {
     !matches!(startup_readiness(world), Ok(true))
@@ -636,20 +741,37 @@ pub(super) fn contact_scope(world: &World, definition: &Definition) -> Option<Ar
 ///The actual born actor retains this prototype until component Stop/Deinit
 ///and its FX tickets retire. Its already acknowledged dependency reservation
 ///can therefore serve that same Grenade without another asynchronous Reserve.
-pub(super) fn grenade_dependency_scope(world: &World, id: EntityId,
-    grenade: &Arc<crate::assets::grenades::Definition>) -> Result<Option<Arc<str>>, String> {
-    let Some(owner) = world.get_resource::<RuntimeEntities>() else { return Ok(None); };
-    let Some(actor) = owner.actors.get(&id) else { return Ok(None); };
+pub(super) fn grenade_dependency_scope(
+    world: &World,
+    id: EntityId,
+    grenade: &Arc<crate::assets::grenades::Definition>,
+) -> Result<Option<Arc<str>>, String> {
+    let Some(owner) = world.get_resource::<RuntimeEntities>() else {
+        return Ok(None);
+    };
+    let Some(actor) = owner.actors.get(&id) else {
+        return Ok(None);
+    };
     //Placed actors can have a removal-only journal with no runtime prototype.
     //Their actual component still owns its ordinary dependency reservation.
-    if actor.prototype.is_none() && actor.definition.is_none() { return Ok(None); }
-    let definition = actor.definition.as_ref().ok_or("Grenade actor has no actual source definition")?;
+    if actor.prototype.is_none() && actor.definition.is_none() {
+        return Ok(None);
+    }
+    let definition = actor
+        .definition
+        .as_ref()
+        .ok_or("Grenade actor has no actual source definition")?;
     if !definition.components.iter().chain(&definition.stick_components)
         .any(|component|matches!(&component.kind, Kind::Grenade(source) if Arc::ptr_eq(source, grenade))) {
         return Err("Grenade payload differs from its actual runtime prototype source".into());
     }
-    let key = actor.prototype.ok_or("Grenade actor has no retained source prototype")?;
-    let prototype = owner.prototypes.get(&key).ok_or("Grenade actor's retained source prototype is absent")?;
+    let key = actor
+        .prototype
+        .ok_or("Grenade actor has no retained source prototype")?;
+    let prototype = owner
+        .prototypes
+        .get(&key)
+        .ok_or("Grenade actor's retained source prototype is absent")?;
     Ok(Some(prototype.fx_key.clone()))
 }
 pub(super) fn fired_sound(
@@ -677,7 +799,9 @@ pub(super) fn release_for(
     for chunk in definition.chunks.iter().chain(&definition.stick_chunks) {
         release_for(world, scope, &chunk.definition)?;
     }
-    for child in &definition.startup_children { release_for(world, scope, child)?; }
+    for child in &definition.startup_children {
+        release_for(world, scope, child)?;
+    }
     Ok(())
 }
 /// Complete canonical dependency workers during loading and play. Requests
@@ -880,12 +1004,9 @@ pub(super) fn advance(world: &mut World) -> Result<(), String> {
             }
         }
         owner.active_prototypes.clear();
-        owner.active_prototypes.extend(
-            owner
-                .actors
-                .values()
-                .filter_map(|actor| actor.prototype),
-        );
+        owner
+            .active_prototypes
+            .extend(owner.actors.values().filter_map(|actor| actor.prototype));
         let dead = owner
             .prototypes
             .iter()
@@ -930,17 +1051,33 @@ pub(super) fn advance(world: &mut World) -> Result<(), String> {
         .iter()
         .filter_map(|(&id, actor)| (actor.rollback && !actor.rollback_queued).then_some(id))
         .collect::<Vec<_>>();
-    let abort = failed.iter().copied().filter(|id|world.resource::<RuntimeEntities>().actors[id]
-        .release.as_ref().is_none_or(|release|!release.rollback_done)).collect::<Vec<_>>();
+    let abort = failed
+        .iter()
+        .copied()
+        .filter(|id| {
+            world.resource::<RuntimeEntities>().actors[id]
+                .release
+                .as_ref()
+                .is_none_or(|release| !release.rollback_done)
+        })
+        .collect::<Vec<_>>();
     if !abort.is_empty() {
         //Keep source parent/child state available to callbacks while the one
         //registry withdraws this failed constructor closure in one cursor edit.
-        if !with_scene(world, |world,scene,live,events|
-            scene.prepare_runtime_rollbacks(world,live,events,&abort))? { return Ok(()); }
+        if !with_scene(world, |world, scene, live, events| {
+            scene.prepare_runtime_rollbacks(world, live, events, &abort)
+        })? {
+            return Ok(());
+        }
         let mut owner = world.resource_mut::<RuntimeEntities>();
         for id in abort {
-            owner.actors.get_mut(&id).ok_or("runtime rollback journal absent")?
-                .release.get_or_insert_with(Default::default).rollback_done = true;
+            owner
+                .actors
+                .get_mut(&id)
+                .ok_or("runtime rollback journal absent")?
+                .release
+                .get_or_insert_with(Default::default)
+                .rollback_done = true;
         }
     }
     for id in failed {
@@ -997,11 +1134,40 @@ pub(super) fn spawn(
     spawn_inner(world, definition, options, None, None)
 }
 ///79dc40 ->8ae9b0: source owner/tag precede shared Initialize.
-pub(super) fn spawn_script(world:&mut World,definition:Arc<Definition>,frame:ReferenceFrame,source:Option<EntityId>,source_tag:Option<String>)->Result<EntityId,String>{
-    spawn_constructed(world,definition,SpawnOptions{frame,scale:None,hidden_disabled:false},None,None,None,None,None,Some((source,source_tag)),&mut Construction::World)
+pub(super) fn spawn_script(
+    world: &mut World,
+    definition: Arc<Definition>,
+    frame: ReferenceFrame,
+    source: Option<EntityId>,
+    source_tag: Option<String>,
+) -> Result<EntityId, String> {
+    spawn_constructed(
+        world,
+        definition,
+        SpawnOptions {
+            frame,
+            scale: None,
+            hidden_disabled: false,
+        },
+        None,
+        None,
+        None,
+        None,
+        None,
+        Some((source, source_tag)),
+        &mut Construction::World,
+    )
 }
-pub(in crate::app) fn constructor_script_source(world:&World,id:EntityId)->Option<(Option<EntityId>,Option<String>)>{
-    world.get_resource::<RuntimeEntities>()?.actors.get(&id)?.script_source.clone()
+pub(in crate::app) fn constructor_script_source(
+    world: &World,
+    id: EntityId,
+) -> Option<(Option<EntityId>, Option<String>)> {
+    world
+        .get_resource::<RuntimeEntities>()?
+        .actors
+        .get(&id)?
+        .script_source
+        .clone()
 }
 pub(super) fn spawn_projectile(
     world: &mut World,
@@ -1013,77 +1179,191 @@ pub(super) fn spawn_projectile(
 }
 ///64bc20's code-created idEntity/CpntFX transaction. All source parameters
 ///and the actual source-actor binding precede the one shared Init/Start drain.
-pub(super) fn spawn_animation_effect(world:&mut World, definition:Arc<Definition>,
-    owner:EntityId,target:Option<EntityId>,culprit:Option<EntityId>,
-    binding:super::physics_scene::throwable::BindingPose)->Result<EntityId,String>{
-    if definition.class!="idEntity" || definition.components.len()!=1 || !matches!(&definition.components[0].kind,Kind::Fx(_)) {
-        return Err("animation FX requires its actual bare idEntity/CpntFX constructor recipe".into());
+pub(super) fn spawn_animation_effect(
+    world: &mut World,
+    definition: Arc<Definition>,
+    owner: EntityId,
+    target: Option<EntityId>,
+    culprit: Option<EntityId>,
+    binding: super::physics_scene::throwable::BindingPose,
+) -> Result<EntityId, String> {
+    if definition.class != "idEntity"
+        || definition.components.len() != 1
+        || !matches!(&definition.components[0].kind, Kind::Fx(_))
+    {
+        return Err(
+            "animation FX requires its actual bare idEntity/CpntFX constructor recipe".into(),
+        );
     }
-    let joint_world=if binding.joint>=0 {
-        let player=world.get_resource::<super::player::PlayerState>().and_then(|state|state.player.as_ref())
+    let joint_world = if binding.joint >= 0 {
+        let player = world
+            .get_resource::<super::player::PlayerState>()
+            .and_then(|state| state.player.as_ref())
             .ok_or("animation FX actual Player pose owner absent")?;
-        if player.managed_entity()==Some(owner){
-            let local=player.reference_local_joint(binding.joint)?;
-            let root=ReferenceFrame{position:player.physics.position().to_array(),basis:player.physics.axis().to_cols_array_2d()};
-            Some(crate::gameplay::reference_frame::compose(root,local))
-        }else{
-            let (position,basis)=player.equipment_joint_world(owner,usize::try_from(binding.joint).map_err(|_|"animation FX joint index invalid")?)
+        if player.managed_entity() == Some(owner) {
+            let local = player.reference_local_joint(binding.joint)?;
+            let root = ReferenceFrame {
+                position: player.physics.position().to_array(),
+                basis: player.physics.axis().to_cols_array_2d(),
+            };
+            Some(crate::gameplay::reference_frame::compose(root, local))
+        } else {
+            let (position, basis) = player
+                .equipment_joint_world(
+                    owner,
+                    usize::try_from(binding.joint)
+                        .map_err(|_| "animation FX joint index invalid")?,
+                )
                 .ok_or("animation FX actual arm/equipment source joint absent")?;
-            Some(ReferenceFrame{position:position.to_array(),basis:basis.to_cols_array_2d()})
+            Some(ReferenceFrame {
+                position: position.to_array(),
+                basis: basis.to_cols_array_2d(),
+            })
         }
-    }else{None};
-    with_scene(world,|world,scene,live,events|{
-        live.get(owner).ok_or("animation FX source owner generation is stale")?;
-        if let Some(target)=target {live.get(target).ok_or("animation FX target generation is stale")?;}
-        if let Some(culprit)=culprit {live.get(culprit).ok_or("animation FX culprit generation is stale")?;}
-        let mut born=None;
-        let result=scene.with_runtime_registry(|scene,registry|{
-            let id=spawn_constructed(world,definition,SpawnOptions{frame:ReferenceFrame::default(),scale:None,hidden_disabled:false},
-                None,None,None,None,None,None,&mut Construction::Callback{scene,live,events,registry})?;
-            born=Some(id);
-            scene.bind_animation_effect(live,events,id,owner,binding,joint_world,registry)?;
-            scene.configure_animation_fx(live,id,target,culprit,registry)?;
-            scene.run_runtime_startup(world,live,events,registry)?;
+    } else {
+        None
+    };
+    with_scene(world, |world, scene, live, events| {
+        live.get(owner)
+            .ok_or("animation FX source owner generation is stale")?;
+        if let Some(target) = target {
+            live.get(target)
+                .ok_or("animation FX target generation is stale")?;
+        }
+        if let Some(culprit) = culprit {
+            live.get(culprit)
+                .ok_or("animation FX culprit generation is stale")?;
+        }
+        let mut born = None;
+        let result = scene.with_runtime_registry(|scene, registry| {
+            let id = spawn_constructed(
+                world,
+                definition,
+                SpawnOptions {
+                    frame: ReferenceFrame::default(),
+                    scale: None,
+                    hidden_disabled: false,
+                },
+                None,
+                None,
+                None,
+                None,
+                None,
+                None,
+                &mut Construction::Callback {
+                    scene,
+                    live,
+                    events,
+                    registry,
+                },
+            )?;
+            born = Some(id);
+            scene.bind_animation_effect(live, events, id, owner, binding, joint_world, registry)?;
+            scene.configure_animation_fx(live, id, target, culprit, registry)?;
+            scene.run_runtime_startup(world, live, events, registry)?;
             Ok(id)
         });
-        if result.is_err(){if let Some(id)=born {
-            world.resource_mut::<RuntimeEntities>().actors.get_mut(&id)
-                .ok_or("animation FX failed birth journal absent")?.rollback=true;
-        }}
+        if result.is_err() {
+            if let Some(id) = born {
+                world
+                    .resource_mut::<RuntimeEntities>()
+                    .actors
+                    .get_mut(&id)
+                    .ok_or("animation FX failed birth journal absent")?
+                    .rollback = true;
+            }
+        }
         result
     })
 }
 ///639970 configures accepted throw momentum before component Initialize.
-pub(super) fn spawn_grenade(world: &mut World, definition: Arc<Definition>, options: SpawnOptions,
-    attacker: EntityId, linear: bevy::math::Vec3, angular: bevy::math::Vec3,
-    held: EntityId, target_flags: u32) -> Result<EntityId, String> {
-    spawn_inner(world, definition, options, None, Some((attacker, linear.to_array(), angular.to_array(), held, target_flags)))
+pub(super) fn spawn_grenade(
+    world: &mut World,
+    definition: Arc<Definition>,
+    options: SpawnOptions,
+    attacker: EntityId,
+    linear: bevy::math::Vec3,
+    angular: bevy::math::Vec3,
+    held: EntityId,
+    target_flags: u32,
+) -> Result<EntityId, String> {
+    spawn_inner(
+        world,
+        definition,
+        options,
+        None,
+        Some((
+            attacker,
+            linear.to_array(),
+            angular.to_array(),
+            held,
+            target_flags,
+        )),
+    )
 }
 ///632f70 transfers the same armed component before GameLocal consumes Start.
 ///Keep that source boundary across the backend's real FX readiness wait.
 pub(super) fn finish_grenade_birth(world: &mut World, id: EntityId) -> Result<bool, String> {
     let (held, flags, transferred, targeted) = {
-        let actor = world.resource::<RuntimeEntities>().actors.get(&id).ok_or("grenade birth generation absent")?;
-        let Some(birth) = &actor.grenade_birth else { return Ok(true); };
-        (birth.held, birth.target_flags, birth.transferred, birth.targeted)
+        let actor = world
+            .resource::<RuntimeEntities>()
+            .actors
+            .get(&id)
+            .ok_or("grenade birth generation absent")?;
+        let Some(birth) = &actor.grenade_birth else {
+            return Ok(true);
+        };
+        (
+            birth.held,
+            birth.target_flags,
+            birth.transferred,
+            birth.targeted,
+        )
     };
     let ready = with_scene(world, |world, scene, live, events| {
         if !transferred {
-            let component = scene.grenade_component(live, id)?.ok_or("grenade birth component absent")?;
+            let component = scene
+                .grenade_component(live, id)?
+                .ok_or("grenade birth component absent")?;
             scene.prepare_grenade_resources(world, component.handle)?;
-            if !scene.grenade_resources_ready(world, component.handle)? { return Ok(false); }
+            if !scene.grenade_resources_ready(world, component.handle)? {
+                return Ok(false);
+            }
             scene.grenade_transfer(world, live, events, id, held)?;
-            world.resource_mut::<RuntimeEntities>().actors.get_mut(&id).unwrap().grenade_birth.as_mut().unwrap().transferred = true;
+            world
+                .resource_mut::<RuntimeEntities>()
+                .actors
+                .get_mut(&id)
+                .unwrap()
+                .grenade_birth
+                .as_mut()
+                .unwrap()
+                .transferred = true;
         }
         if !targeted {
             scene.grenade_set_targeted(live, id, flags & 4 != 0)?;
-            world.resource_mut::<RuntimeEntities>().actors.get_mut(&id).unwrap().grenade_birth.as_mut().unwrap().targeted = true;
+            world
+                .resource_mut::<RuntimeEntities>()
+                .actors
+                .get_mut(&id)
+                .unwrap()
+                .grenade_birth
+                .as_mut()
+                .unwrap()
+                .targeted = true;
         }
         scene.finish_runtime_birth(world, live, events, id)?;
         Ok(true)
     })?;
-    if !ready { return Ok(false); }
-    world.resource_mut::<RuntimeEntities>().actors.get_mut(&id).ok_or("grenade birth journal absent")?.grenade_birth = None;
+    if !ready {
+        return Ok(false);
+    }
+    world
+        .resource_mut::<RuntimeEntities>()
+        .actors
+        .get_mut(&id)
+        .ok_or("grenade birth journal absent")?
+        .grenade_birth = None;
     Ok(true)
 }
 fn spawn_inner(
@@ -1095,25 +1375,62 @@ fn spawn_inner(
 ) -> Result<EntityId, String> {
     spawn_named_inner(world, definition, options, projectile, grenade, None, None)
 }
-pub(super) fn spawn_named(world: &mut World, definition: Arc<Definition>, options: SpawnOptions,
-    name: Arc<str>) -> Result<EntityId, String> {
+pub(super) fn spawn_named(
+    world: &mut World,
+    definition: Arc<Definition>,
+    options: SpawnOptions,
+    name: Arc<str>,
+) -> Result<EntityId, String> {
     spawn_named_inner(world, definition, options, None, None, Some(name), None)
 }
 pub(super) struct AIWorldBirth {
     pub area: usize,
     pub section: Option<(EntityId, [[f32; 3]; 2])>,
 }
-pub(super) fn spawn_ai_world(world: &mut World, definition: Arc<Definition>, name: Arc<str>,
-    birth: AIWorldBirth) -> Result<EntityId, String> {
-    if definition.class != "arkAIWorld" { return Err("AIWorld source definition has a different actual class".into()); }
-    spawn_named_inner(world, definition, SpawnOptions { frame: ReferenceFrame::default(), scale: None,
-        hidden_disabled: false }, None, None, Some(name), Some(birth))
+pub(super) fn spawn_ai_world(
+    world: &mut World,
+    definition: Arc<Definition>,
+    name: Arc<str>,
+    birth: AIWorldBirth,
+) -> Result<EntityId, String> {
+    if definition.class != "arkAIWorld" {
+        return Err("AIWorld source definition has a different actual class".into());
+    }
+    spawn_named_inner(
+        world,
+        definition,
+        SpawnOptions {
+            frame: ReferenceFrame::default(),
+            scale: None,
+            hidden_disabled: false,
+        },
+        None,
+        None,
+        Some(name),
+        Some(birth),
+    )
 }
-fn spawn_named_inner(world: &mut World, definition: Arc<Definition>, options: SpawnOptions,
+fn spawn_named_inner(
+    world: &mut World,
+    definition: Arc<Definition>,
+    options: SpawnOptions,
     projectile: Option<crate::gameplay::projectiles::SpawnRequest>,
-    grenade: Option<(EntityId, [f32; 3], [f32; 3], EntityId, u32)>, authored_name: Option<Arc<str>>,
-    ai_world: Option<AIWorldBirth>) -> Result<EntityId, String> {
-    spawn_constructed(world, definition, options, projectile, grenade, authored_name, ai_world, None, None, &mut Construction::World)
+    grenade: Option<(EntityId, [f32; 3], [f32; 3], EntityId, u32)>,
+    authored_name: Option<Arc<str>>,
+    ai_world: Option<AIWorldBirth>,
+) -> Result<EntityId, String> {
+    spawn_constructed(
+        world,
+        definition,
+        options,
+        projectile,
+        grenade,
+        authored_name,
+        ai_world,
+        None,
+        None,
+        &mut Construction::World,
+    )
 }
 enum Construction<'a> {
     World,
@@ -1125,90 +1442,213 @@ enum Construction<'a> {
     },
 }
 impl Construction<'_> {
-    fn visit<R>(&mut self, world: &mut World, callback: impl FnOnce(&mut World,
-        &mut super::physics_scene::PhysicsScene, &mut crate::gameplay::entity_lifetime::LiveEntities,
-        &mut crate::gameplay::entity_events::EntityEvents,
-        Option<&mut crate::gameplay::component_state::ComponentRegistry>) -> Result<R, String>) -> Result<R, String> {
+    fn visit<R>(
+        &mut self,
+        world: &mut World,
+        callback: impl FnOnce(
+            &mut World,
+            &mut super::physics_scene::PhysicsScene,
+            &mut crate::gameplay::entity_lifetime::LiveEntities,
+            &mut crate::gameplay::entity_events::EntityEvents,
+            Option<&mut crate::gameplay::component_state::ComponentRegistry>,
+        ) -> Result<R, String>,
+    ) -> Result<R, String> {
         match self {
-            Self::World => with_scene(world, |world, scene, live, events| callback(world, scene, live, events, None)),
-            Self::Callback { scene, live, events, registry } => callback(world, scene, live, events, Some(registry)),
+            Self::World => with_scene(world, |world, scene, live, events| {
+                callback(world, scene, live, events, None)
+            }),
+            Self::Callback {
+                scene,
+                live,
+                events,
+                registry,
+            } => callback(world, scene, live, events, Some(registry)),
         }
     }
 }
 ///The same source factory may append child construction during Initialize.
 ///Its caller supplies the actual borrowed registry; no second queue is made.
-pub(super) fn spawn_in_registry(world: &mut World, scene: &mut super::physics_scene::PhysicsScene,
-    live: &mut crate::gameplay::entity_lifetime::LiveEntities, events: &mut crate::gameplay::entity_events::EntityEvents,
+pub(super) fn spawn_in_registry(
+    world: &mut World,
+    scene: &mut super::physics_scene::PhysicsScene,
+    live: &mut crate::gameplay::entity_lifetime::LiveEntities,
+    events: &mut crate::gameplay::entity_events::EntityEvents,
     registry: &mut crate::gameplay::component_state::ComponentRegistry,
-    definition: Arc<Definition>, options: SpawnOptions, name: Option<Arc<str>>, parent: EntityId) -> Result<EntityId, String> {
+    definition: Arc<Definition>,
+    options: SpawnOptions,
+    name: Option<Arc<str>>,
+    parent: EntityId,
+) -> Result<EntityId, String> {
     let expected = prepared_child(world, parent, &definition.entity)?;
-    if !Arc::ptr_eq(&expected, &definition) { return Err("startup child belongs to another prepared source generation".into()); }
-    spawn_component_child_in_registry(world,scene,live,events,registry,definition,options,name,parent)
+    if !Arc::ptr_eq(&expected, &definition) {
+        return Err("startup child belongs to another prepared source generation".into());
+    }
+    spawn_component_child_in_registry(
+        world, scene, live, events, registry, definition, options, name, parent,
+    )
 }
 ///74c1f0's child is retained by an actual Openable declaration/component,
 ///including placed parents without a runtime entityDef journal. The caller
 ///must have requested that same Arc through its component's demand scope.
 ///The common constructor below still checks canonical prototype readiness.
-pub(super) fn spawn_component_child_in_registry(world:&mut World,scene:&mut super::physics_scene::PhysicsScene,
-    live:&mut crate::gameplay::entity_lifetime::LiveEntities,events:&mut crate::gameplay::entity_events::EntityEvents,
-    registry:&mut crate::gameplay::component_state::ComponentRegistry,definition:Arc<Definition>,options:SpawnOptions,
-    name:Option<Arc<str>>,parent:EntityId)->Result<EntityId,String>{
-    live.get(parent).ok_or("component child parent generation is stale")?;
-    spawn_constructed(world, definition, options, None, None, name, None, Some(parent), None,
-        &mut Construction::Callback { scene, live, events, registry })
+pub(super) fn spawn_component_child_in_registry(
+    world: &mut World,
+    scene: &mut super::physics_scene::PhysicsScene,
+    live: &mut crate::gameplay::entity_lifetime::LiveEntities,
+    events: &mut crate::gameplay::entity_events::EntityEvents,
+    registry: &mut crate::gameplay::component_state::ComponentRegistry,
+    definition: Arc<Definition>,
+    options: SpawnOptions,
+    name: Option<Arc<str>>,
+    parent: EntityId,
+) -> Result<EntityId, String> {
+    live.get(parent)
+        .ok_or("component child parent generation is stale")?;
+    spawn_constructed(
+        world,
+        definition,
+        options,
+        None,
+        None,
+        name,
+        None,
+        Some(parent),
+        None,
+        &mut Construction::Callback {
+            scene,
+            live,
+            events,
+            registry,
+        },
+    )
 }
-pub(super) fn prepared_child(world: &World, parent: EntityId, source: &str) -> Result<Arc<Definition>, String> {
-    let definition = world.get_resource::<RuntimeEntities>().and_then(|owner| owner.actors.get(&parent))
-        .and_then(|actor| actor.definition.as_ref()).ok_or("startup child has no retained parent definition")?;
-    definition.startup_children.iter().find(|child| child.entity.eq_ignore_ascii_case(source)).cloned()
-        .ok_or_else(|| format!("{}: startup child {source} was not prepared by its source owner", definition.entity))
+pub(super) fn prepared_child(
+    world: &World,
+    parent: EntityId,
+    source: &str,
+) -> Result<Arc<Definition>, String> {
+    let definition = world
+        .get_resource::<RuntimeEntities>()
+        .and_then(|owner| owner.actors.get(&parent))
+        .and_then(|actor| actor.definition.as_ref())
+        .ok_or("startup child has no retained parent definition")?;
+    definition
+        .startup_children
+        .iter()
+        .find(|child| child.entity.eq_ignore_ascii_case(source))
+        .cloned()
+        .ok_or_else(|| {
+            format!(
+                "{}: startup child {source} was not prepared by its source owner",
+                definition.entity
+            )
+        })
 }
-pub(super) fn set_ai_cue_category(world: &mut World, live: &crate::gameplay::entity_lifetime::LiveEntities,
-    id: EntityId, category: i32) -> Result<(), String> {
+pub(super) fn set_ai_cue_category(
+    world: &mut World,
+    live: &crate::gameplay::entity_lifetime::LiveEntities,
+    id: EntityId,
+    category: i32,
+) -> Result<(), String> {
     let (_, class) = live.get(id).ok_or("Cue category generation is stale")?;
-    let mut owner = world.get_resource_mut::<RuntimeEntities>().ok_or("Cue constructor owner absent")?;
-    let actor = owner.actors.get_mut(&id).ok_or("Cue constructor generation absent")?;
-    let definition = actor.definition.as_ref().ok_or("Cue source definition absent")?;
+    let mut owner = world
+        .get_resource_mut::<RuntimeEntities>()
+        .ok_or("Cue constructor owner absent")?;
+    let actor = owner
+        .actors
+        .get_mut(&id)
+        .ok_or("Cue constructor generation absent")?;
+    let definition = actor
+        .definition
+        .as_ref()
+        .ok_or("Cue source definition absent")?;
     if definition.class != "arkAICue" || definition.class_index != class {
         return Err("Cue category source and actual class differ".into());
     }
-    actor.cue.as_mut().ok_or("Cue constructor payload absent")?.category = category;
+    actor
+        .cue
+        .as_mut()
+        .ok_or("Cue constructor payload absent")?
+        .category = category;
     Ok(())
 }
-pub(super) fn with_ai_cue<R>(world: &World, live: &crate::gameplay::entity_lifetime::LiveEntities,
-    id: EntityId, callback: impl FnOnce(&actor_class::Cue) -> Result<R, String>) -> Result<R, String> {
+pub(super) fn with_ai_cue<R>(
+    world: &World,
+    live: &crate::gameplay::entity_lifetime::LiveEntities,
+    id: EntityId,
+    callback: impl FnOnce(&actor_class::Cue) -> Result<R, String>,
+) -> Result<R, String> {
     let (_, class) = live.get(id).ok_or("Cue generation is stale")?;
-    let actor = world.get_resource::<RuntimeEntities>().and_then(|owner| owner.actors.get(&id))
+    let actor = world
+        .get_resource::<RuntimeEntities>()
+        .and_then(|owner| owner.actors.get(&id))
         .ok_or("Cue constructor generation absent")?;
-    if actor.definition.as_ref().is_none_or(|definition| definition.class != "arkAICue" || definition.class_index != class) {
+    if actor
+        .definition
+        .as_ref()
+        .is_none_or(|definition| definition.class != "arkAICue" || definition.class_index != class)
+    {
         return Err("Cue source and actual class differ".into());
     }
     callback(actor.cue.as_ref().ok_or("Cue constructor payload absent")?)
 }
 ///None means a placed/externally hosted source, whose existing model owner
 ///must answer. Some(false) is the actual runtime declaration's null model.
-pub(super) fn runtime_model_declared(world: &World, live: &crate::gameplay::entity_lifetime::LiveEntities,
-    id: EntityId) -> Result<Option<bool>, String> {
-    let (_, class) = live.get(id).ok_or("runtime model query generation is stale")?;
-    let Some(definition) = world.get_resource::<RuntimeEntities>().and_then(|owner|owner.actors.get(&id))
-        .and_then(|actor|actor.definition.as_ref()) else { return Ok(None); };
-    if definition.class_index != class { return Err("runtime model source and actual class differ".into()); }
+pub(super) fn runtime_model_declared(
+    world: &World,
+    live: &crate::gameplay::entity_lifetime::LiveEntities,
+    id: EntityId,
+) -> Result<Option<bool>, String> {
+    let (_, class) = live
+        .get(id)
+        .ok_or("runtime model query generation is stale")?;
+    let Some(definition) = world
+        .get_resource::<RuntimeEntities>()
+        .and_then(|owner| owner.actors.get(&id))
+        .and_then(|actor| actor.definition.as_ref())
+    else {
+        return Ok(None);
+    };
+    if definition.class_index != class {
+        return Err("runtime model source and actual class differ".into());
+    }
     Ok(Some(definition.model.is_some()))
 }
-pub(super) fn with_ai_cue_mut<R>(world: &mut World, live: &crate::gameplay::entity_lifetime::LiveEntities,
-    id: EntityId, callback: impl FnOnce(&mut actor_class::Cue) -> Result<R, String>) -> Result<R, String> {
+pub(super) fn with_ai_cue_mut<R>(
+    world: &mut World,
+    live: &crate::gameplay::entity_lifetime::LiveEntities,
+    id: EntityId,
+    callback: impl FnOnce(&mut actor_class::Cue) -> Result<R, String>,
+) -> Result<R, String> {
     let (_, class) = live.get(id).ok_or("Cue generation is stale")?;
-    let mut owner = world.get_resource_mut::<RuntimeEntities>().ok_or("Cue constructor owner absent")?;
-    let actor = owner.actors.get_mut(&id).ok_or("Cue constructor generation absent")?;
-    if actor.definition.as_ref().is_none_or(|definition| definition.class != "arkAICue" || definition.class_index != class) {
+    let mut owner = world
+        .get_resource_mut::<RuntimeEntities>()
+        .ok_or("Cue constructor owner absent")?;
+    let actor = owner
+        .actors
+        .get_mut(&id)
+        .ok_or("Cue constructor generation absent")?;
+    if actor
+        .definition
+        .as_ref()
+        .is_none_or(|definition| definition.class != "arkAICue" || definition.class_index != class)
+    {
         return Err("Cue source and actual class differ".into());
     }
     callback(actor.cue.as_mut().ok_or("Cue constructor payload absent")?)
 }
-fn spawn_constructed(world: &mut World, definition: Arc<Definition>, options: SpawnOptions,
+fn spawn_constructed(
+    world: &mut World,
+    definition: Arc<Definition>,
+    options: SpawnOptions,
     projectile: Option<crate::gameplay::projectiles::SpawnRequest>,
-    grenade: Option<(EntityId, [f32; 3], [f32; 3], EntityId, u32)>, authored_name: Option<Arc<str>>,
-    ai_world: Option<AIWorldBirth>, startup_parent: Option<EntityId>, script_source: Option<(Option<EntityId>,Option<String>)>, construction: &mut Construction<'_>) -> Result<EntityId, String> {
+    grenade: Option<(EntityId, [f32; 3], [f32; 3], EntityId, u32)>,
+    authored_name: Option<Arc<str>>,
+    ai_world: Option<AIWorldBirth>,
+    startup_parent: Option<EntityId>,
+    script_source: Option<(Option<EntityId>, Option<String>)>,
+    construction: &mut Construction<'_>,
+) -> Result<EntityId, String> {
     if (definition.class == "arkAIWorld") != ai_world.is_some() {
         return Err("actual AIWorld construction requires its source world-list admission".into());
     }
@@ -1229,7 +1669,13 @@ fn spawn_constructed(world: &mut World, definition: Arc<Definition>, options: Sp
         .cloned()
         .ok_or("runtime item source preparation is absent")?;
     let id = construction.visit(world, |_, scene, live, _, registry| {
-        scene.allocate_runtime_actor(live, &definition, options, authored_name, registry.is_some())
+        scene.allocate_runtime_actor(
+            live,
+            &definition,
+            options,
+            authored_name,
+            registry.is_some(),
+        )
     })?;
     // Journal before any fallible backend/constructor callback. Failure retains
     // the actual identity, source leases and entered bodies until rollback ack.
@@ -1246,13 +1692,17 @@ fn spawn_constructed(world: &mut World, definition: Arc<Definition>, options: Sp
             stick: None,
             dynamic: (definition.class == "idDynamicEntity")
                 .then(|| actor_class::Dynamic::new(definition.hide_on_spawn)),
-            breakable_class: (definition.class == "arkBreakable")
-                .then(|| actor_class::Breakable::new(definition.navmesh_static_cutting)),
+            breakable_class: (definition.class == "arkBreakable").then(actor_class::Breakable::new),
             movable: (definition.class == "arkGrenade").then(actor_class::Movable::new),
-            grenade_birth: grenade.map(|(_, _, _, held, target_flags)| GrenadeBirth { held, target_flags, transferred: false, targeted: false }),
+            grenade_birth: grenade.map(|(_, _, _, held, target_flags)| GrenadeBirth {
+                held,
+                target_flags,
+                transferred: false,
+                targeted: false,
+            }),
             cue: (definition.class == "arkAICue").then(actor_class::Cue::new),
             startup_parent,
-            script_source:script_source.clone(),
+            script_source: script_source.clone(),
         },
     );
     let result: Result<(), String> = (|| {
@@ -1260,17 +1710,32 @@ fn spawn_constructed(world: &mut World, definition: Arc<Definition>, options: Sp
             use crate::gameplay::ai_world::Worlds;
             if birth.area == 0 {
                 if birth.section.is_some() || world.contains_resource::<Worlds>() {
-                    return Err("default AIWorld constructor list is already owned or has section bounds".into());
+                    return Err(
+                        "default AIWorld constructor list is already owned or has section bounds"
+                            .into(),
+                    );
                 }
                 world.insert_resource(Worlds::new(id));
             } else {
-                let (owner, bounds) = birth.section.ok_or("section AIWorld has no actual bounds owner")?;
-                let area = world.get_resource_mut::<Worlds>().ok_or("section AIWorld has no constructed default world")?
+                let (owner, bounds) = birth
+                    .section
+                    .ok_or("section AIWorld has no actual bounds owner")?;
+                let area = world
+                    .get_resource_mut::<Worlds>()
+                    .ok_or("section AIWorld has no constructed default world")?
                     .add_section(id, owner, bounds);
-                if area != birth.area { return Err("section AIWorld constructor order differs from source area index".into()); }
+                if area != birth.area {
+                    return Err(
+                        "section AIWorld constructor order differs from source area index".into(),
+                    );
+                }
             }
-            world.resource_mut::<crate::gameplay::entity_lifetime::LiveEntities>().set_ai_world_index(id,
-                u32::try_from(birth.area).map_err(|_| "AIWorld area index overflows")?)?;
+            world
+                .resource_mut::<crate::gameplay::entity_lifetime::LiveEntities>()
+                .set_ai_world_index(
+                    id,
+                    u32::try_from(birth.area).map_err(|_| "AIWorld area index overflows")?,
+                )?;
         }
         if let Some(mut clock) =
             world.get_resource_mut::<crate::gameplay::game_clock_runtime::ClockRuntime>()
@@ -1279,7 +1744,13 @@ fn spawn_constructed(world: &mut World, definition: Arc<Definition>, options: Sp
         }
         if let Some(model) = &model {
             construction.visit(world, |world, _, live, _, _| {
-                super::world_models::request_with_live(world, live, id, model.clone(), options.frame)
+                super::world_models::request_with_live(
+                    world,
+                    live,
+                    id,
+                    model.clone(),
+                    options.frame,
+                )
             })?;
             super::world_models::set_scale(world, id, scale)?;
             super::world_models::update(world, id, options.frame, false)?;
@@ -1316,15 +1787,43 @@ fn spawn_constructed(world: &mut World, definition: Arc<Definition>, options: Sp
         }
         construction.visit(world, |world, scene, live, events, registry| {
             if let Some(registry) = registry {
-                scene.admit_runtime_actor_with_registry(world, live, events, id, definition.clone(),
-                    &resources, &items, &chunks, projectile, grenade, false, false, registry, false)
+                scene.admit_runtime_actor_with_registry(
+                    world,
+                    live,
+                    events,
+                    id,
+                    definition.clone(),
+                    &resources,
+                    &items,
+                    &chunks,
+                    projectile,
+                    grenade,
+                    false,
+                    false,
+                    registry,
+                    false,
+                )
             } else {
-                scene.admit_runtime_actor(world, live, events, id, definition.clone(), &resources,
-                    &items, &chunks, projectile, grenade, false, false)
+                scene.admit_runtime_actor(
+                    world,
+                    live,
+                    events,
+                    id,
+                    definition.clone(),
+                    &resources,
+                    &items,
+                    &chunks,
+                    projectile,
+                    grenade,
+                    false,
+                    false,
+                )
             }
         })?;
-        if script_source.is_some(){
-            construction.visit(world,|_,scene,live,_,_|scene.mark_script_spawn(live,id))?;
+        if script_source.is_some() {
+            construction.visit(world, |_, scene, live, _, _| {
+                scene.mark_script_spawn(live, id)
+            })?;
         }
         Ok(())
     })();
@@ -1333,22 +1832,29 @@ fn spawn_constructed(world: &mut World, definition: Arc<Definition>, options: Sp
         let mut pending = vec![id];
         let mut visited = HashSet::new();
         while let Some(failed) = pending.pop() {
-            if !visited.insert(failed) { continue; }
+            if !visited.insert(failed) {
+                continue;
+            }
             //Constructor callbacks register child actors directly into the
             //outer Init queue. Their typed manager owns the IDs even though
             //their own spawn call returned before outer initialization failed.
-            pending.extend(owner.actors.iter().filter_map(|(&child,actor)|
-                (actor.startup_parent == Some(failed)).then_some(child)));
+            pending.extend(owner.actors.iter().filter_map(|(&child, actor)| {
+                (actor.startup_parent == Some(failed)).then_some(child)
+            }));
             if let Some(actor) = owner.actors.get_mut(&failed) {
                 actor.rollback = true;
                 pending.extend(actor.children.iter().copied());
             }
         }
-        return Err(format!("runtime entity construction {} class {} {id:?}: {error}",
-            definition.entity, definition.class));
+        return Err(format!(
+            "runtime entity construction {} class {} {id:?}: {error}",
+            definition.entity, definition.class
+        ));
     }
     if model.is_some() {
-        let visible = construction.visit(world, |_, scene, live, _, _| scene.runtime_actor_visible(live, id))?;
+        let visible = construction.visit(world, |_, scene, live, _, _| {
+            scene.runtime_actor_visible(live, id)
+        })?;
         super::world_models::update(world, id, options.frame, visible)?;
     }
     let mut owner = world.resource_mut::<RuntimeEntities>();
@@ -1533,7 +2039,8 @@ pub(super) fn append_projectile_stick(
 pub(super) fn retire_components(world: &mut World, id: EntityId) -> Result<bool, String> {
     if super::pickups::blocks_retirement(world, id)
         || super::animation_effects::blocks_retirement(world, id)
-        || super::script_spawner::blocks_retirement(world,id) {
+        || super::script_spawner::blocks_retirement(world, id)
+    {
         return Ok(false);
     }
     let whole_world = world
@@ -1551,7 +2058,9 @@ pub(super) fn retire_components(world: &mut World, id: EntityId) -> Result<bool,
         return Ok(false);
     }
     let removing = {
-        let mut owner = world.get_resource_mut::<RuntimeEntities>().ok_or("runtime entity lifetime owner is absent")?;
+        let mut owner = world
+            .get_resource_mut::<RuntimeEntities>()
+            .ok_or("runtime entity lifetime owner is absent")?;
         // Placed actors share the exact same component destructor; absence
         // from the dynamic allocation journal is not proof of retirement.
         let actor = owner.actors.entry(id).or_insert(Actor {
@@ -1574,33 +2083,38 @@ pub(super) fn retire_components(world: &mut World, id: EntityId) -> Result<bool,
         actor.removing
     };
     if !removing {
-            //A world-screen's model owns the texture parameter that its real
-            //FlashSurface Stop resets. Drain that actual component's existing
-            //registry/ACK path before withdrawing the model, including direct
-            //rollback callers that bypass the ordinary removal FIFO.
-            if super::flash_surface_movie::model_retirement_pending(world,id)
-                && !with_scene(world,|world,scene,live,events|
-                    scene.prepare_flash_model_retirement(world,live,events,id))? {
-                return Ok(false);
-            }
-            super::projectiles::begin_retirement(world, id);
-            let live = world
-                .remove_resource::<crate::gameplay::entity_lifetime::LiveEntities>()
-                .ok_or("actor renderer retirement identity owner absent")?;
-            let removed = super::world_models::remove_entity(world, &live, id);
-            world.insert_resource(live);
-            removed?;
-            super::entity_graphs::retire(world, id)?;
-            world.resource_mut::<RuntimeEntities>().actors.get_mut(&id).ok_or("runtime retirement actor vanished")?.removing = true;
-    }
-        if !super::projectiles::retired(world, id)
-            || !super::world_models::retired_entity(world, id)
+        //A world-screen's model owns the texture parameter that its real
+        //FlashSurface Stop resets. Drain that actual component's existing
+        //registry/ACK path before withdrawing the model, including direct
+        //rollback callers that bypass the ordinary removal FIFO.
+        if super::flash_surface_movie::model_retirement_pending(world, id)
+            && !with_scene(world, |world, scene, live, events| {
+                scene.prepare_flash_model_retirement(world, live, events, id)
+            })?
         {
             return Ok(false);
         }
-        //The shared component registry owns one resumable entity destructor.
-        //Independent renderer withdrawals precede that lease: claiming it
-        //before GPU acknowledgement serializes world exit by one frame/actor.
+        super::projectiles::begin_retirement(world, id);
+        let live = world
+            .remove_resource::<crate::gameplay::entity_lifetime::LiveEntities>()
+            .ok_or("actor renderer retirement identity owner absent")?;
+        let removed = super::world_models::remove_entity(world, &live, id);
+        world.insert_resource(live);
+        removed?;
+        super::entity_graphs::retire(world, id)?;
+        world
+            .resource_mut::<RuntimeEntities>()
+            .actors
+            .get_mut(&id)
+            .ok_or("runtime retirement actor vanished")?
+            .removing = true;
+    }
+    if !super::projectiles::retired(world, id) || !super::world_models::retired_entity(world, id) {
+        return Ok(false);
+    }
+    //The shared component registry owns one resumable entity destructor.
+    //Independent renderer withdrawals precede that lease: claiming it
+    //before GPU acknowledgement serializes world exit by one frame/actor.
     let (rollback, mut release) = {
         let mut owner = world.resource_mut::<RuntimeEntities>();
         if owner.active_retirement.is_some_and(|active| active != id) {
@@ -1608,8 +2122,13 @@ pub(super) fn retire_components(world: &mut World, id: EntityId) -> Result<bool,
         }
         let resumed = owner.active_retirement == Some(id);
         owner.active_retirement = Some(id);
-        let actor = owner.actors.get_mut(&id).ok_or("runtime retirement actor vanished")?;
-        if resumed && actor.release.is_none() { return Err("runtime retirement cursor is already borrowed by its callback".into()); }
+        let actor = owner
+            .actors
+            .get_mut(&id)
+            .ok_or("runtime retirement actor vanished")?;
+        if resumed && actor.release.is_none() {
+            return Err("runtime retirement cursor is already borrowed by its callback".into());
+        }
         (actor.rollback, actor.release.take().unwrap_or_default())
     };
     //Only the active release cursor is borrowed. Actual parent/child class
@@ -1617,14 +2136,21 @@ pub(super) fn retire_components(world: &mut World, id: EntityId) -> Result<bool,
     let result = with_scene(world, |world, scene, live, events| {
         scene.retire_runtime_actor(world, live, events, id, &mut release, rollback)
     });
-    world.resource_mut::<RuntimeEntities>().actors.get_mut(&id)
-        .ok_or("runtime retirement callback removed its actual actor journal")?.release = Some(release);
+    world
+        .resource_mut::<RuntimeEntities>()
+        .actors
+        .get_mut(&id)
+        .ok_or("runtime retirement callback removed its actual actor journal")?
+        .release = Some(release);
     result
 }
 fn finish_retirement(world: &mut World, id: EntityId, mode: RetireMode) -> Result<bool, String> {
     //The whole-world component drain may already have returned this identity
     //while preserving its GameLocal source journal for the late owner phase.
-    let alive = world.resource::<crate::gameplay::entity_lifetime::LiveEntities>().get(id).is_some();
+    let alive = world
+        .resource::<crate::gameplay::entity_lifetime::LiveEntities>()
+        .get(id)
+        .is_some();
     if alive && !retire_components(world, id)? {
         return Ok(false);
     }
@@ -1633,24 +2159,39 @@ fn finish_retirement(world: &mut World, id: EntityId, mode: RetireMode) -> Resul
         // child's header before this late GameLocal journal is visited.
         // Its actual renderer/effect owners still require withdrawal; merely
         // waiting for their receipts cannot initiate that work.
-        let removing = world.resource::<RuntimeEntities>().actors.get(&id)
-            .ok_or("late runtime retirement actor journal absent")?.removing;
+        let removing = world
+            .resource::<RuntimeEntities>()
+            .actors
+            .get(&id)
+            .ok_or("late runtime retirement actor journal absent")?
+            .removing;
         if !removing {
-            let source = world.resource::<RuntimeEntities>().actors.get(&id)
-                .and_then(|actor| actor.definition.as_ref()).map(|definition| definition.entity.as_str());
+            let source = world
+                .resource::<RuntimeEntities>()
+                .actors
+                .get(&id)
+                .and_then(|actor| actor.definition.as_ref())
+                .map(|definition| definition.entity.as_str());
             eprintln!("RUNTIME_ACTOR_LATE_RETIREMENT_BEGIN id={id:?} source={source:?} actual_model={} live_generation_absent=true receipts_not_fabricated=true",
                 super::world_models::descriptor(world,id).is_some());
-            super::projectiles::begin_retirement(world,id);
+            super::projectiles::begin_retirement(world, id);
             // This is the existing runtime model owner, keyed by the full
             // generation. remove_entity's placed-name lookup needs a live
             // header and therefore is inappropriate after the shared drain.
-            super::world_models::remove(world,id)?;
-            super::entity_graphs::retire(world,id)?;
-            world.resource_mut::<RuntimeEntities>().actors.get_mut(&id)
-                .ok_or("late runtime retirement actor journal vanished")?.removing = true;
+            super::world_models::remove(world, id)?;
+            super::entity_graphs::retire(world, id)?;
+            world
+                .resource_mut::<RuntimeEntities>()
+                .actors
+                .get_mut(&id)
+                .ok_or("late runtime retirement actor journal vanished")?
+                .removing = true;
         }
-        if !super::world_models::retired_entity(world,id)
-            || !super::projectiles::retired(world,id) { return Ok(false); }
+        if !super::world_models::retired_entity(world, id)
+            || !super::projectiles::retired(world, id)
+        {
+            return Ok(false);
+        }
     }
     if world.contains_resource::<crate::gameplay::game_clock_runtime::ClockRuntime>() {
         super::time_sync::retire_entity_time(world, id)?;
@@ -1694,13 +2235,32 @@ pub(super) fn retire(world: &mut World, id: EntityId) -> Result<bool, String> {
 ///World teardown retires bound CpntFX actors after their real manager drain,
 ///before their equipment/arm parents. This is not gameplay auto-collection:
 ///the same generic component, attachment and header destructor is used.
-pub(super) fn retire_effect_actors(world:&mut World)->Result<bool,String>{
-    let ids=world.get_resource::<RuntimeEntities>().map(|owner|owner.actors.iter()
-        .filter_map(|(&id,actor)|actor.definition.as_ref().is_some_and(|definition|
-            definition.components.iter().any(|component|matches!(component.kind,Kind::Fx(_))))
-            .then_some(id)).collect::<Vec<_>>()).unwrap_or_default();
-    let mut complete=true;
-    for id in ids{complete &= finish_retirement(world,id,RetireMode::World)?;}
+pub(super) fn retire_effect_actors(world: &mut World) -> Result<bool, String> {
+    let ids = world
+        .get_resource::<RuntimeEntities>()
+        .map(|owner| {
+            owner
+                .actors
+                .iter()
+                .filter_map(|(&id, actor)| {
+                    actor
+                        .definition
+                        .as_ref()
+                        .is_some_and(|definition| {
+                            definition
+                                .components
+                                .iter()
+                                .any(|component| matches!(component.kind, Kind::Fx(_)))
+                        })
+                        .then_some(id)
+                })
+                .collect::<Vec<_>>()
+        })
+        .unwrap_or_default();
+    let mut complete = true;
+    for id in ids {
+        complete &= finish_retirement(world, id, RetireMode::World)?;
+    }
     Ok(complete)
 }
 pub(super) fn begin_retirement(world: &mut World) -> Result<bool, String> {
@@ -1714,12 +2274,25 @@ pub(super) fn begin_retirement(world: &mut World) -> Result<bool, String> {
     //Withdraw that failed cursor before any independent component teardown.
     advance(world)?;
     let owner = world.resource::<RuntimeEntities>();
-    if owner.actors.values().any(|actor|actor.rollback && !actor.rollback_queued) {
+    if owner
+        .actors
+        .values()
+        .any(|actor| actor.rollback && !actor.rollback_queued)
+    {
         return Ok(false);
     }
-    let mut ids = owner.actors.iter().filter_map(|(&id, actor)|
-        (actor.startup_parent.is_none() && actor.definition.as_ref().is_none_or(|definition|definition.class != "arkAIWorld"))
-            .then_some(id)).collect::<Vec<_>>();
+    let mut ids = owner
+        .actors
+        .iter()
+        .filter_map(|(&id, actor)| {
+            (actor.startup_parent.is_none()
+                && actor
+                    .definition
+                    .as_ref()
+                    .is_none_or(|definition| definition.class != "arkAIWorld"))
+            .then_some(id)
+        })
+        .collect::<Vec<_>>();
     if let Some(entered) = world
         .resource::<super::physics_scene::PhysicsScene>()
         .runtime_startup_owner()?
@@ -1735,21 +2308,34 @@ pub(super) fn begin_retirement(world: &mut World) -> Result<bool, String> {
     if !complete {
         return Ok(false);
     }
-    if world.resource::<RuntimeEntities>().pending.is_some() { return Ok(false); }
-    if !world.resource::<RuntimeEntities>().actors.is_empty() { return Ok(true); }
+    if world.resource::<RuntimeEntities>().pending.is_some() {
+        return Ok(false);
+    }
+    if !world.resource::<RuntimeEntities>().actors.is_empty() {
+        return Ok(true);
+    }
     finish_preparation_retirement(world)
 }
 ///After the shared whole-world component/attachment drain, release the actual
 ///GameLocal manager identities and their constructor-owned descendants.
 pub(super) fn retire_ai_worlds(world: &mut World) -> Result<bool, String> {
-    let ids = world.get_resource::<RuntimeEntities>().map(|owner|owner.actors.keys().copied().collect::<Vec<_>>()).unwrap_or_default();
+    let ids = world
+        .get_resource::<RuntimeEntities>()
+        .map(|owner| owner.actors.keys().copied().collect::<Vec<_>>())
+        .unwrap_or_default();
     let mut complete = true;
-    for id in ids { complete &= finish_retirement(world,id,RetireMode::World)?; }
-    if !complete { return Ok(false); }
+    for id in ids {
+        complete &= finish_retirement(world, id, RetireMode::World)?;
+    }
+    if !complete {
+        return Ok(false);
+    }
     finish_preparation_retirement(world)
 }
 fn finish_preparation_retirement(world: &mut World) -> Result<bool, String> {
-    if !world.contains_resource::<RuntimeEntities>() { return Ok(true); }
+    if !world.contains_resource::<RuntimeEntities>() {
+        return Ok(true);
+    }
     placed::shutdown(world)?;
     advance(world)?;
     let owner = world.resource::<RuntimeEntities>();

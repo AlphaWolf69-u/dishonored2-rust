@@ -183,7 +183,6 @@ def main() -> int:
     while done is None and time.monotonic() < deadline: time.sleep(.1)
     if done is None: raise RuntimeError("timing marker capture did not complete")
     report={"schema":"dishonored2-original-timing-markers-v1","pid":args.pid,
-      "process_path":r"D:\Programs\Steam\steamapps\common\Dishonored2\Dishonored2.exe",
       "steam_app_id":403640,"steam_launch_verified":True,
       "instrumentation":"Frida Interceptor entry/exit on VoidEngine timing-marker scopes and QPC timestamps in target",
       "discovery_seconds":args.discovery_seconds,"measurement_seconds":args.seconds,"messages":messages,"capture":done}

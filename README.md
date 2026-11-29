@@ -69,7 +69,8 @@ cargo test --locked --features game --lib
 The build script produces `target/release/dishonored2-rust.exe`. Dependencies
 are downloaded on the first build; `--offline` is only appropriate once cached.
 Tests marked ignored need a local game installation, private research captures,
-or a GPU. Numeric regression fixtures ship in `tests/fixtures/`; the normal suite
+or a GPU. When the private numeric regression fixtures are available under
+`tests/fixtures/`, they are used by the corresponding checks. The normal suite
 does not need extracted assets or the private research directory.
 
 Patched Bevy crates are included under `vendor/`, with their original MIT and
@@ -147,7 +148,7 @@ shadow cost. A value of `0` also selects the authored ranges.
   a run whose viewport changes (a minimized window) reports INVALID.
 - `DH2_BENCHMARK_CAMERA=px,py,pz,fx,fy,fz` places the benchmark camera at a
   game-space eye and forward (up +Z), such as an original capture's
-  `cb_wscampos`/`cb_wscamforwarddir` (`analysis/rdc_view_constants.py`).
+  `cb_wscampos`/`cb_wscamforwarddir` values from a matching RenderDoc capture.
   Compare with the original only under its own config
   (`DH2_HOST_CONFIG_PATH`) and resolution.
 - `DH2_BENCHMARK_SCREENSHOT=<png>` saves the first measured frame.

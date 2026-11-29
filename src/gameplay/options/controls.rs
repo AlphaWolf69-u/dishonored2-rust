@@ -101,7 +101,9 @@ impl State {
                                             decl::list_items(l)
                                                 .into_iter()
                                                 .filter_map(|v| match v {
-                                                    DeclValue::Atom(a) => Some(key_id(decl::unquote(a))),
+                                                    DeclValue::Atom(a) => {
+                                                        Some(key_id(decl::unquote(a)))
+                                                    }
                                                     _ => None,
                                                 })
                                                 .collect()
@@ -113,10 +115,16 @@ impl State {
                             .collect()
                     })
                     .unwrap_or_default();
-                gamepads[pad as usize] = Gamepad { layout_image: decl::atom(f, "m_layoutImage").unwrap_or("").to_string(), presets };
+                gamepads[pad as usize] = Gamepad {
+                    layout_image: decl::atom(f, "m_layoutImage").unwrap_or("").to_string(),
+                    presets,
+                };
             }
         }
-        State { gamepads, ..State::default() }
+        State {
+            gamepads,
+            ..State::default()
+        }
     }
 }
 
@@ -166,14 +174,29 @@ pub fn load(env: &mut Env, section: &mut Section, index: usize) {
 /// `FUN_140501930(widget, set)`: clear the action's keyboard and mouse keys
 /// in `set`, then bind both slots (a zero code is written too).
 fn apply_binding(env: &mut Env, w: &decl::Widget, set: usize) {
-    let old: Vec<u32> = bound_keys(env, w, set).into_iter().filter(|&k| keyboard_or_mouse(k)).collect();
-    let (action, command) = if w.binding_type == 1 { (0, w.bindable_console_command.clone()) } else { (w.bindable_game_action, String::new()) };
+    let old: Vec<u32> = bound_keys(env, w, set)
+        .into_iter()
+        .filter(|&k| keyboard_or_mouse(k))
+        .collect();
+    let (action, command) = if w.binding_type == 1 {
+        (0, w.bindable_console_command.clone())
+    } else {
+        (w.bindable_game_action, String::new())
+    };
     let entries = &mut env.console.bindings.sets[set];
     for key in old {
         entries[key as usize] = Binding::default();
     }
-    entries[w.key_code_0 as usize] = Binding { secondary: false, action, command: command.clone() };
-    entries[w.key_code_1 as usize] = Binding { secondary: true, action, command };
+    entries[w.key_code_0 as usize] = Binding {
+        secondary: false,
+        action,
+        command: command.clone(),
+    };
+    entries[w.key_code_1 as usize] = Binding {
+        secondary: true,
+        action,
+        command,
+    };
 }
 
 /// `FUN_140507a90`.
@@ -209,7 +232,8 @@ pub fn apply(env: &mut Env, section: &mut Section) -> Result<Vec<Effect>> {
 pub fn restore(env: &mut Env) -> Result<Vec<Effect>> {
     // `exec default_keybinds.cfg -s`, executed at once.
     let base = env.base.to_path_buf();
-    env.console.execute(&base, "exec default_keybinds.cfg -s\n")?;
+    env.console
+        .execute(&base, "exec default_keybinds.cfg -s\n")?;
     for name in RESTORED {
         let i = env.cvar(name);
         env.console.cvars.reset(i);
@@ -222,21 +246,37 @@ fn link_path(out: usize) -> String {
 }
 
 /// `FUN_140506df0`: the control-scheme data for preset `selected`.
-fn fill_scheme(env: &mut Env, section: &mut Section, out: usize, index: usize, selected: i32) -> Result<()> {
+fn fill_scheme(
+    env: &mut Env,
+    section: &mut Section,
+    out: usize,
+    index: usize,
+    selected: i32,
+) -> Result<()> {
     let st = state(section);
     let xbox = st.gamepads.get(XBOX).cloned().unwrap_or_default();
     let ps4 = st.gamepads.get(PS4).cloned().unwrap_or_default();
     let last = xbox.presets.len() as i32 - 1;
     let selected = if selected < 0 { 0 } else { selected.min(last) };
-    env.set("optionsData.controlSchemeData.controllers.length", 2.0.into())?;
+    env.set(
+        "optionsData.controlSchemeData.controllers.length",
+        2.0.into(),
+    )?;
     // `FUN_140034990`: 3 for an active pad of controller type 1, else 0;
     // the rewrite has no pad input, so no pad is active.
     let active_type = 0;
     for (c, pad) in [(XBOX, &xbox), (PS4, &ps4)] {
         let element = format!("optionsData.controlSchemeData.controllers.data[{c}]");
-        env.set(&format!("{element}.isActive"), ([0, 3][c] == active_type).into())?;
+        env.set(
+            &format!("{element}.isActive"),
+            ([0, 3][c] == active_type).into(),
+        )?;
         env.set(&format!("{element}.type"), (c as f64).into())?;
-        let actions = pad.presets.get(selected.max(0) as usize).map(|p| p.layout.iter().map(|&id| env.text(id)).collect::<Vec<_>>()).unwrap_or_default();
+        let actions = pad
+            .presets
+            .get(selected.max(0) as usize)
+            .map(|p| p.layout.iter().map(|&id| env.text(id)).collect::<Vec<_>>())
+            .unwrap_or_default();
         let actions = env.strings_array(actions);
         env.set(&format!("{element}.actions"), actions)?;
         // `image` is the resolved image's name (`FUN_1400607f0`, field +8);
@@ -245,20 +285,44 @@ fn fill_scheme(env: &mut Env, section: &mut Section, out: usize, index: usize, s
         let _ = &pad.layout_image;
     }
     let link = link_path(out);
-    env.set(&format!("{link}.as3callback"), Value::from("_C_DisplayGamepadScheme"))?;
-    env.set(&format!("{link}.gameCallbackConfirmation"), Value::from("OnControlSchemeModifiedConfirmation"))?;
-    env.set(&format!("{link}.gameCallbackCancel"), Value::from("OnControlSchemeCancel"))?;
+    env.set(
+        &format!("{link}.as3callback"),
+        Value::from("_C_DisplayGamepadScheme"),
+    )?;
+    env.set(
+        &format!("{link}.gameCallbackConfirmation"),
+        Value::from("OnControlSchemeModifiedConfirmation"),
+    )?;
+    env.set(
+        &format!("{link}.gameCallbackCancel"),
+        Value::from("OnControlSchemeCancel"),
+    )?;
     env.set(&format!("{link}.gameDataProvider.length"), 1.0.into())?;
     let description = env.text(section.decl.settings[index].widget.description);
-    env.set(&format!("{link}.gameDataProvider.data[0].label"), Value::from(description.as_str()))?;
+    env.set(
+        &format!("{link}.gameDataProvider.data[0].label"),
+        Value::from(description.as_str()),
+    )?;
     let stepper = format!("{link}.gameDataProvider.data[0].optionStepper");
-    env.set(&format!("{stepper}.updateGameCallback"), Value::from("OnControlSchemeUpdated"))?;
+    env.set(
+        &format!("{stepper}.updateGameCallback"),
+        Value::from("OnControlSchemeUpdated"),
+    )?;
     let names: Vec<String> = xbox.presets.iter().map(|p| env.text(p.name)).collect();
-    let current = names.get(selected.max(0) as usize).cloned().unwrap_or_default();
+    let current = names
+        .get(selected.max(0) as usize)
+        .cloned()
+        .unwrap_or_default();
     let values = env.strings_array(names);
     env.set(&format!("{stepper}.values"), values)?;
-    env.set(&format!("{stepper}.selectedIndex"), (selected as f64).into())?;
-    env.set(&format!("{link}.currentValue"), Value::from(current.as_str()))
+    env.set(
+        &format!("{stepper}.selectedIndex"),
+        (selected as f64).into(),
+    )?;
+    env.set(
+        &format!("{link}.currentValue"),
+        Value::from(current.as_str()),
+    )
 }
 
 /// Vfunc +0x90 (`FUN_140505e30`).
@@ -271,7 +335,10 @@ pub fn link_fill(env: &mut Env, section: &mut Section, out: usize, index: usize)
 /// The scheme stepper's index; the link element is always `data[0]`
 /// (vfunc +0xa8 returns 0).
 fn scheme_stepper_index(env: &mut Env) -> Result<i32> {
-    env.get_int(&format!("{}.gameDataProvider.data[0].optionStepper.selectedIndex", link_path(0)))
+    env.get_int(&format!(
+        "{}.gameDataProvider.data[0].optionStepper.selectedIndex",
+        link_path(0)
+    ))
 }
 
 /// Vfunc +0x98 / +0xa0.
@@ -291,7 +358,11 @@ fn finish_capture(env: &mut Env, section: &mut Section, key: u32) -> Result<()> 
     let path = format!("{CURRENT}.settings.data[{target}].keyboardBinding");
     let slot = env.get_int(&format!("{path}.selectedBindingIndex"))?;
     let cancelled = key == 1;
-    let key = if cancelled { env.get_int(&format!("{path}.keyCode_{slot}"))? as u32 } else { key };
+    let key = if cancelled {
+        env.get_int(&format!("{path}.keyCode_{slot}"))? as u32
+    } else {
+        key
+    };
     let name = env.keyboard.localized_name(key, env.strings);
     env.set(&format!("{path}.key_{slot}"), Value::from(name.as_str()))?;
     env.set(&format!("{path}.keyCode_{slot}"), (key as f64).into())?;
@@ -302,12 +373,16 @@ fn finish_capture(env: &mut Env, section: &mut Section, key: u32) -> Result<()> 
             }
             let other = format!("{CURRENT}.settings.data[{out}].keyboardBinding");
             let mut cleared = false;
-            if env.get_int(&format!("{other}.keyCode_0"))? as u32 == key && (out != target || slot == 1) {
+            if env.get_int(&format!("{other}.keyCode_0"))? as u32 == key
+                && (out != target || slot == 1)
+            {
                 env.set(&format!("{other}.keyCode_0"), 0.0.into())?;
                 env.set(&format!("{other}.key_0"), Value::from(""))?;
                 cleared = true;
             }
-            if env.get_int(&format!("{other}.keyCode_1"))? as u32 == key && (out != target || slot == 0) {
+            if env.get_int(&format!("{other}.keyCode_1"))? as u32 == key
+                && (out != target || slot == 0)
+            {
                 env.set(&format!("{other}.keyCode_1"), 0.0.into())?;
                 env.set(&format!("{other}.key_1"), Value::from(""))?;
                 cleared = true;
@@ -327,14 +402,25 @@ pub fn update(env: &mut Env, section: &mut Section, pressed: Option<u32>) -> Res
     if !state(section).capturing {
         return Ok(());
     }
-    let Some(key) = pressed.filter(|&k| k != 0 && k != 0xea && crate::platform::bindings::KEY_NAMES.iter().any(|n| n.0 == k)) else {
+    let Some(key) = pressed.filter(|&k| {
+        k != 0
+            && k != 0xea
+            && crate::platform::bindings::KEY_NAMES
+                .iter()
+                .any(|n| n.0 == k)
+    }) else {
         return Ok(());
     };
     state(section).captured = key;
     finish_capture(env, section, key)
 }
 
-pub fn handle(env: &mut Env, section: &mut Section, name: &str, args: &[Value]) -> Option<Result<Vec<Effect>>> {
+pub fn handle(
+    env: &mut Env,
+    section: &mut Section,
+    name: &str,
+    args: &[Value],
+) -> Option<Result<Vec<Effect>>> {
     if !matches!(
         name,
         "EnterControlSchemeScreen"
@@ -348,7 +434,10 @@ pub fn handle(env: &mut Env, section: &mut Section, name: &str, args: &[Value]) 
         return None;
     }
     let arg = args.first().cloned().unwrap_or(Value::Undefined);
-    let scheme = section.elements(env).into_iter().find(|e| e.1 == CONTROL_SCHEME);
+    let scheme = section
+        .elements(env)
+        .into_iter()
+        .find(|e| e.1 == CONTROL_SCHEME);
     Some((|| -> Result<Vec<Effect>> {
         match name {
             // The input-device-change refill callback is removed while the
@@ -356,7 +445,11 @@ pub fn handle(env: &mut Env, section: &mut Section, name: &str, args: &[Value]) 
             "EnterControlSchemeScreen" | "ExitControlSchemeScreen" => {}
             "OnControlSchemeUpdated" => {
                 if !args.is_empty() {
-                    let v = env.player.member(&arg, "selectedIndex").map_err(|e| env.player.describe(&e))?.primitive_to_number() as i32;
+                    let v = env
+                        .player
+                        .member(&arg, "selectedIndex")
+                        .map_err(|e| env.player.describe(&e))?
+                        .primitive_to_number() as i32;
                     if let Some((out, index)) = scheme {
                         fill_scheme(env, section, out, index, v)?;
                     }
@@ -374,7 +467,11 @@ pub fn handle(env: &mut Env, section: &mut Section, name: &str, args: &[Value]) 
                 env.call_root("_C_BackFromOptionSection")?;
             }
             "StartKeyboardBindingAssignation" => {
-                let element = env.player.member(&arg, "actionID").map_err(|e| env.player.describe(&e))?.primitive_to_number() as usize;
+                let element = env
+                    .player
+                    .member(&arg, "actionID")
+                    .map_err(|e| env.player.describe(&e))?
+                    .primitive_to_number() as usize;
                 let st = state(section);
                 if !st.capturing {
                     st.captured = 0;
@@ -383,10 +480,18 @@ pub fn handle(env: &mut Env, section: &mut Section, name: &str, args: &[Value]) 
                 }
             }
             "OnKeyboardBindingUnassigned" => {
-                let slot = env.player.member(&arg, "selectedBindingIndex").map_err(|e| env.player.describe(&e))?.primitive_to_number() as i32;
+                let slot = env
+                    .player
+                    .member(&arg, "selectedBindingIndex")
+                    .map_err(|e| env.player.describe(&e))?
+                    .primitive_to_number() as i32;
                 let target = arg.clone();
-                env.player.set_member(&target, &format!("key_{slot}"), Value::from("")).map_err(|e| env.player.describe(&e))?;
-                env.player.set_member(&target, &format!("keyCode_{slot}"), 0.0.into()).map_err(|e| env.player.describe(&e))?;
+                env.player
+                    .set_member(&target, &format!("key_{slot}"), Value::from(""))
+                    .map_err(|e| env.player.describe(&e))?;
+                env.player
+                    .set_member(&target, &format!("keyCode_{slot}"), 0.0.into())
+                    .map_err(|e| env.player.describe(&e))?;
             }
             _ => return Err(format!("unregistered controls callback {name}")),
         }

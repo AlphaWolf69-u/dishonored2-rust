@@ -145,9 +145,7 @@ impl ParallelSamplingUniform {
         Ok(value)
     }
 
-    fn pack_receiver(
-        receiver: &crate::shadow_pass::ParallelReceiverVars,
-    ) -> Result<Self, String> {
+    fn pack_receiver(receiver: &crate::shadow_pass::ParallelReceiverVars) -> Result<Self, String> {
         let count = receiver.world_to_shadow.len();
         if count == 0
             || count > 5
@@ -236,4 +234,3 @@ pub struct LocalSamplingBuffer {
 pub fn local_sampling_word_count(light_capacity: u32) -> usize {
     16 + light_capacity as usize * 16 + crate::tiled_lighting::SHADOW_BUFFER_CAPACITY * 36
 }
-

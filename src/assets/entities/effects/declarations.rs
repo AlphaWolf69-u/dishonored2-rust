@@ -1,5 +1,4 @@
 //! Installed Kiscule declarations shared by independently owned instances.
-use hashbrown::{HashMap, HashSet};
 use super::{child, parse_graph, FxGraph};
 use crate::{
     archive::Catalog,
@@ -8,7 +7,8 @@ use crate::{
         Value,
     },
 };
-use std::{sync::Arc};
+use hashbrown::{HashMap, HashSet};
+use std::sync::Arc;
 
 /// Keep the reflected variable record intact until its runtime type consumes
 /// it. Entity lists and other values must not be coerced into scalar defaults.
@@ -35,7 +35,7 @@ pub fn instance_declaration(node: &Node) -> Option<&str> {
 impl FxDeclarations {
     pub fn load(roots: &[Arc<FxGraph>], catalog: &Catalog) -> Self {
         let mut declarations = Self::default();
-        declarations.extend_roots(roots,catalog);
+        declarations.extend_roots(roots, catalog);
         declarations
     }
     /// Resolve Delay and ActionTimer clocks through nested declaration instances.
@@ -43,24 +43,42 @@ impl FxDeclarations {
         // 7bbf20 walks from a declaration instance to its owning map actor.
         // Resolve nested declarations once per preparation rather than per timer tick.
         let mut timed = HashSet::new();
-        let needs_clock = |node: &Node| matches!(node.class.as_str(), "arkKisculeNodeDelay" | "arkKisculeNodeActionTimer");
+        let needs_clock = |node: &Node| {
+            matches!(
+                node.class.as_str(),
+                "arkKisculeNodeDelay" | "arkKisculeNodeActionTimer"
+            )
+        };
         loop {
             let previous = timed.len();
             for (name, &index) in &self.indices {
-                if self.declarations[index].as_ref().is_ok_and(|graph| graph.nodes.iter().any(|node|
-                    needs_clock(node) || instance_declaration(node).is_some_and(|name| timed.contains(name)))) {
+                if self.declarations[index].as_ref().is_ok_and(|graph| {
+                    graph.nodes.iter().any(|node| {
+                        needs_clock(node)
+                            || instance_declaration(node).is_some_and(|name| timed.contains(name))
+                    })
+                }) {
                     timed.insert(name.as_str());
                 }
             }
-            if previous == timed.len() { break; }
+            if previous == timed.len() {
+                break;
+            }
         }
-        roots.iter().filter(|root| root.nodes.iter().any(|node|
-            needs_clock(node) || instance_declaration(node).is_some_and(|name| timed.contains(name))))
-            .map(|root| root.owner.to_ascii_lowercase()).collect()
+        roots
+            .iter()
+            .filter(|root| {
+                root.nodes.iter().any(|node| {
+                    needs_clock(node)
+                        || instance_declaration(node).is_some_and(|name| timed.contains(name))
+                })
+            })
+            .map(|root| root.owner.to_ascii_lowercase())
+            .collect()
     }
     /// Extend the same first-reference index when a real named actor program
     /// is admitted. Existing declarations/leases are never decoded twice.
-    pub fn extend_roots(&mut self,roots:&[Arc<FxGraph>],catalog:&Catalog){
+    pub fn extend_roots(&mut self, roots: &[Arc<FxGraph>], catalog: &Catalog) {
         let mut bootstrap_dependencies = HashSet::new();
         for graph in roots {
             self.load_dependencies(graph, catalog, 0, &mut bootstrap_dependencies);
@@ -75,8 +93,13 @@ impl FxDeclarations {
         self.declarations[*index].as_ref().map_err(Clone::clone)
     }
 
-    fn load_dependencies(&mut self, graph: &FxGraph, catalog: &Catalog, inherited_scope: u8,
-        bootstrap_dependencies: &mut HashSet<String>) {
+    fn load_dependencies(
+        &mut self,
+        graph: &FxGraph,
+        catalog: &Catalog,
+        inherited_scope: u8,
+        bootstrap_dependencies: &mut HashSet<String>,
+    ) {
         for name in graph.nodes.iter().filter_map(instance_declaration) {
             if self.indices.contains_key(name) {
                 // A graph reached later through a deferred bootstrap parent
@@ -84,33 +107,52 @@ impl FxDeclarations {
                 // before recursing, including when declarations form a cycle.
                 if inherited_scope == 2 && bootstrap_dependencies.insert(name.to_owned()) {
                     if let Ok((declaration, scope)) = acquire_declaration(catalog, name, 2) {
-                        self.load_dependencies(&declaration, catalog, scope, bootstrap_dependencies);
+                        self.load_dependencies(
+                            &declaration,
+                            catalog,
+                            scope,
+                            bootstrap_dependencies,
+                        );
                     }
                 }
                 continue;
             }
             let index = self.declarations.len();
             self.indices.insert(name.to_owned(), index);
-            self.declarations.push(Err(format!("Kiscule declaration is being prepared: {name}")));
-            let parsed = acquire_declaration(catalog, name, inherited_scope).map(|(declaration, scope)| {
-                if scope == 2 { bootstrap_dependencies.insert(name.to_owned()); }
-                self.load_dependencies(&declaration, catalog, scope, bootstrap_dependencies);
-                declaration
-            });
+            self.declarations.push(Err(format!(
+                "Kiscule declaration is being prepared: {name}"
+            )));
+            let parsed =
+                acquire_declaration(catalog, name, inherited_scope).map(|(declaration, scope)| {
+                    if scope == 2 {
+                        bootstrap_dependencies.insert(name.to_owned());
+                    }
+                    self.load_dependencies(&declaration, catalog, scope, bootstrap_dependencies);
+                    declaration
+                });
             self.declarations[index] = parsed.map_err(|error| format!("{name}: {error}"));
         }
     }
 }
 
 fn resource_path(name: &str) -> String {
-    format!("generated/decls/kiscule/{}.decl", name.replace('\\', "/").to_ascii_lowercase())
+    format!(
+        "generated/decls/kiscule/{}.decl",
+        name.replace('\\', "/").to_ascii_lowercase()
+    )
 }
-fn acquire_declaration(catalog: &Catalog, name: &str, inherited_scope: u8)
-    -> Result<(Arc<FxGraph>, u8), String> {
+fn acquire_declaration(
+    catalog: &Catalog,
+    name: &str,
+    inherited_scope: u8,
+) -> Result<(Arc<FxGraph>, u8), String> {
     let path = resource_path(name);
     let shared = !catalog.has_overlays();
     let trace = crate::env_is!("DH2_DEBUG_LOAD_TIMING", "1");
-    let mut registry = catalog.kiscule_resources.get_or_init(Default::default).lock()
+    let mut registry = catalog
+        .kiscule_resources
+        .get_or_init(Default::default)
+        .lock()
         .map_err(|_| "Kiscule resource registry is poisoned")?;
     let mut decoded = false;
     let value = registry.acquire_with_sharing(&path, inherited_scope, shared, |_| {
@@ -118,7 +160,9 @@ fn acquire_declaration(catalog: &Catalog, name: &str, inherited_scope: u8)
         read_declaration(catalog, name).map(Arc::new)
     });
     let scope = registry.producer_scope(&path);
-    if trace { eprintln!("FX_GRAPH_ACQUIRE path={path} decoded={decoded} shared={shared} scope={scope}"); }
+    if trace {
+        eprintln!("FX_GRAPH_ACQUIRE path={path} decoded={decoded} shared={shared} scope={scope}");
+    }
     value.map(|graph| (graph, scope))
 }
 
@@ -128,21 +172,36 @@ pub(crate) fn acquire_projection(catalog: &Catalog, name: &str) -> Result<Arc<Fx
     acquire_declaration(catalog, name, 0).map(|(graph, _)| graph)
 }
 
-pub(crate) fn register_preload(catalog: &Catalog, path: &str, marker: u8, persistent: bool) -> Result<(), String> {
+pub(crate) fn register_preload(
+    catalog: &Catalog,
+    path: &str,
+    marker: u8,
+    persistent: bool,
+) -> Result<(), String> {
     let path = path.replace('\\', "/").to_ascii_lowercase();
-    catalog.kiscule_resources.get_or_init(Default::default).lock()
-        .map_err(|_| "Kiscule resource registry is poisoned")?.register(&path, marker, persistent);
+    catalog
+        .kiscule_resources
+        .get_or_init(Default::default)
+        .lock()
+        .map_err(|_| "Kiscule resource registry is poisoned")?
+        .register(&path, marker, persistent);
     Ok(())
 }
 pub(crate) fn promote_bootstrap(catalog: &Catalog) -> Result<(), String> {
     if let Some(registry) = catalog.kiscule_resources.get() {
-        registry.lock().map_err(|_| "Kiscule resource registry is poisoned")?.promote_bootstrap();
+        registry
+            .lock()
+            .map_err(|_| "Kiscule resource registry is poisoned")?
+            .promote_bootstrap();
     }
     Ok(())
 }
 pub(crate) fn release_marker(catalog: &Catalog, marker: u8) {
     if let Some(registry) = catalog.kiscule_resources.get() {
-        registry.lock().unwrap_or_else(|error| error.into_inner()).release(catalog.identity(), "kiscule", marker);
+        registry
+            .lock()
+            .unwrap_or_else(|error| error.into_inner())
+            .release(catalog.identity(), "kiscule", marker);
     }
 }
 

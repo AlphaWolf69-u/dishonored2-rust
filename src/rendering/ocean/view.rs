@@ -127,4 +127,3 @@ pub fn prepare_ocean_view(
     };
     (state, controls)
 }
-

@@ -100,17 +100,32 @@ impl Reader<'_> {
         self.at = end;
         Ok(data)
     }
+    fn array<const N: usize>(&mut self) -> Result<[u8; N], String> {
+        self.bytes(N)?
+            .try_into()
+            .map_err(|_| format!("Edge skeleton read was not {N} bytes"))
+    }
     fn u16(&mut self) -> Result<u16, String> {
-        Ok(u16::from_le_bytes(self.bytes(2)?.try_into().unwrap()))
+        Ok(u16::from_le_bytes(self.array()?))
     }
     fn u32(&mut self) -> Result<u32, String> {
-        Ok(u32::from_le_bytes(self.bytes(4)?.try_into().unwrap()))
+        Ok(u32::from_le_bytes(self.array()?))
     }
     fn text(&mut self) -> Result<String, String> {
         let length = self.u32()? as usize;
         let text = std::str::from_utf8(self.bytes(length)?).map_err(|e| e.to_string())?;
         Ok(text.trim_end_matches('\0').to_owned())
     }
+}
+
+fn f32_at(bytes: &[u8], offset: usize) -> Result<f32, String> {
+    let raw = bytes
+        .get(offset..offset + 4)
+        .ok_or("truncated Edge skeleton float")?;
+    Ok(f32::from_bits(u32::from_le_bytes(
+        raw.try_into()
+            .map_err(|_| "truncated Edge skeleton float")?,
+    )))
 }
 
 pub fn parse(bytes: &[u8]) -> Result<EdgeSkeleton, String> {
@@ -165,15 +180,15 @@ pub fn parse(bytes: &[u8]) -> Result<EdgeSkeleton, String> {
                 at: rest_start + joint * 48,
             };
             let raw = data.bytes(48)?;
-            let value = |i: usize| {
-                f32::from_bits(u32::from_le_bytes(
-                    raw[i * 4..i * 4 + 4].try_into().unwrap(),
-                ))
-            };
             rest.push(JointRestPose {
-                rotation: std::array::from_fn(value),
-                translation: std::array::from_fn(|i| value(i + 4)),
-                scale: std::array::from_fn(|i| value(i + 8)),
+                rotation: [
+                    f32_at(raw, 0)?,
+                    f32_at(raw, 4)?,
+                    f32_at(raw, 8)?,
+                    f32_at(raw, 12)?,
+                ],
+                translation: [f32_at(raw, 16)?, f32_at(raw, 20)?, f32_at(raw, 24)?],
+                scale: [f32_at(raw, 32)?, f32_at(raw, 36)?, f32_at(raw, 40)?],
             });
             let index = Reader {
                 data: bytes,
@@ -244,12 +259,26 @@ pub fn parse(bytes: &[u8]) -> Result<EdgeSkeleton, String> {
     let mut inverse_bind = Vec::with_capacity(padded);
     for _ in 0..padded {
         let raw = data.bytes(48)?;
-        inverse_bind.push(std::array::from_fn(|row| {
-            std::array::from_fn(|col| {
-                let i = (row * 4 + col) * 4;
-                f32::from_bits(u32::from_le_bytes(raw[i..i + 4].try_into().unwrap()))
-            })
-        }));
+        inverse_bind.push([
+            [
+                f32_at(raw, 0)?,
+                f32_at(raw, 4)?,
+                f32_at(raw, 8)?,
+                f32_at(raw, 12)?,
+            ],
+            [
+                f32_at(raw, 16)?,
+                f32_at(raw, 20)?,
+                f32_at(raw, 24)?,
+                f32_at(raw, 28)?,
+            ],
+            [
+                f32_at(raw, 32)?,
+                f32_at(raw, 36)?,
+                f32_at(raw, 40)?,
+                f32_at(raw, 44)?,
+            ],
+        ]);
     }
     if joint_count != count {
         return Err("Edge rest and custom joint counts differ".into());
@@ -552,4 +581,3 @@ impl RestRigSources {
         Ok(rig)
     }
 }
-

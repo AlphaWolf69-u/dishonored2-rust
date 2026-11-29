@@ -58,4 +58,3 @@ impl WaterReflectionParameters {
         bytes
     }
 }
-

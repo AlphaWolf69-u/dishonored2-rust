@@ -79,7 +79,9 @@ pub fn attractor(fields: &Fields) -> Result<ParticleAttractor, String> {
                             curves(&mut result.random_radius_over_cycle, scope(value)?)?
                         }
                         "m_randomPeriod" => bounds(&mut result.random_period, scope(value)?)?,
-                        _ => return Err(format!("unknown particle attractor position field {name}")),
+                        _ => {
+                            return Err(format!("unknown particle attractor position field {name}"))
+                        }
                     }
                 }
             }
@@ -89,7 +91,9 @@ pub fn attractor(fields: &Fields) -> Result<ParticleAttractor, String> {
                         "m_toleranceDistance" => result.tolerance_distance = number(value)?,
                         "m_maxStrengthFactor" => result.max_strength_factor = number(value)?,
                         "m_decelerationFactor" => result.deceleration_factor = number(value)?,
-                        _ => return Err(format!("unknown particle attractor damping field {name}")),
+                        _ => {
+                            return Err(format!("unknown particle attractor damping field {name}"))
+                        }
                     }
                 }
             }

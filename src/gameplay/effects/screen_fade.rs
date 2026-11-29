@@ -26,12 +26,28 @@ pub struct ScreenFade {
 }
 
 impl ScreenFade {
-    pub fn new(asset: Arc<ScreenFadeAsset>, offsets: [f32; 4], seed: &mut u32) -> Result<Self, String> {
+    pub fn new(
+        asset: Arc<ScreenFadeAsset>,
+        offsets: [f32; 4],
+        seed: &mut u32,
+    ) -> Result<Self, String> {
         let timing = EffectTimings::new(&asset.timing, offsets, seed);
         let colour = VectorEnvelopeSample::new(&asset.colour, seed)?;
         let alpha = ScalarEnvelopeSample::new(&asset.alpha, seed)?;
-        let rgba = [colour.current[0], colour.current[1], colour.current[2], alpha.current];
-        Ok(Self { asset, timing, colour, alpha, rgba, active: true })
+        let rgba = [
+            colour.current[0],
+            colour.current[1],
+            colour.current[2],
+            alpha.current,
+        ];
+        Ok(Self {
+            asset,
+            timing,
+            colour,
+            alpha,
+            rgba,
+            active: true,
+        })
     }
 
     pub fn can_loop(&self) -> bool {
@@ -39,7 +55,8 @@ impl ScreenFade {
     }
 
     pub fn stop(&mut self, now: f32) {
-        self.timing.begin_fade_out(self.asset.keep_duration_on_stop, now);
+        self.timing
+            .begin_fade_out(self.asset.keep_duration_on_stop, now);
     }
 
     /// 14022a220.
@@ -50,22 +67,38 @@ impl ScreenFade {
         let (phase, mut t) = if self.timing.duration_end <= age {
             if !self.asset.looping || self.timing.fading_out {
                 self.timing.fading_out = true;
-                (EnvelopePhase::FadeOut, (age - self.timing.duration_end) * self.timing.fade_out_rate)
+                (
+                    EnvelopePhase::FadeOut,
+                    (age - self.timing.duration_end) * self.timing.fade_out_rate,
+                )
             } else {
-                self.timing.restart(&self.asset.timing, self.timing.duration_end, seed);
+                self.timing
+                    .restart(&self.asset.timing, self.timing.duration_end, seed);
                 if self.timing.fade_in_end <= age {
                     if self.timing.duration_end <= age {
                         return Ok(());
                     }
-                    (EnvelopePhase::Duration, (age - self.timing.fade_in_end) * self.timing.duration_rate)
+                    (
+                        EnvelopePhase::Duration,
+                        (age - self.timing.fade_in_end) * self.timing.duration_rate,
+                    )
                 } else {
-                    (EnvelopePhase::FadeIn, (age - self.timing.delay_end) * self.timing.fade_in_rate)
+                    (
+                        EnvelopePhase::FadeIn,
+                        (age - self.timing.delay_end) * self.timing.fade_in_rate,
+                    )
                 }
             }
         } else if self.timing.fade_in_end <= age {
-            (EnvelopePhase::Duration, (age - self.timing.fade_in_end) * self.timing.duration_rate)
+            (
+                EnvelopePhase::Duration,
+                (age - self.timing.fade_in_end) * self.timing.duration_rate,
+            )
         } else {
-            (EnvelopePhase::FadeIn, (age - self.timing.delay_end) * self.timing.fade_in_rate)
+            (
+                EnvelopePhase::FadeIn,
+                (age - self.timing.delay_end) * self.timing.fade_in_rate,
+            )
         };
         if matches!(phase, EnvelopePhase::FadeOut) && 1. < t {
             self.active = false;
@@ -87,7 +120,12 @@ pub fn compose(fades: impl IntoIterator<Item = [f32; 4]>) -> Option<[f32; 4]> {
     for fade in fades {
         let [r, g, b, a] = clamp(fade);
         let keep = 1. - a;
-        result = [result[0] * keep + r, result[1] * keep + g, result[2] * keep + b, 1. - (1. - result[3]) * keep];
+        result = [
+            result[0] * keep + r,
+            result[1] * keep + g,
+            result[2] * keep + b,
+            1. - (1. - result[3]) * keep,
+        ];
     }
     Some(result)
 }

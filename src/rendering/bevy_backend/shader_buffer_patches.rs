@@ -40,8 +40,14 @@ impl ShaderBufferPatches {
         let id = id.into();
         // Queue writes need 4-byte aligned offsets and sizes.
         if offset % 4 != 0 || bytes.len() % 4 != 0 {
-            let Some(mut buffer) = buffers.get_mut(id) else { return false };
-            let Some(target) = buffer.data.as_mut().and_then(|data| data.get_mut(offset..offset + bytes.len())) else {
+            let Some(mut buffer) = buffers.get_mut(id) else {
+                return false;
+            };
+            let Some(target) = buffer
+                .data
+                .as_mut()
+                .and_then(|data| data.get_mut(offset..offset + bytes.len()))
+            else {
                 return false;
             };
             target.copy_from_slice(bytes);
@@ -82,7 +88,9 @@ pub(super) fn release_level(world: &mut World) {
 pub(super) fn register(app: &mut App) {
     app.init_resource::<ShaderBufferPatches>()
         .add_plugins(ExtractResourcePlugin::<ShaderBufferPatches>::default())
-        .add_systems(First, |mut patches: ResMut<ShaderBufferPatches>| patches.0.clear());
+        .add_systems(First, |mut patches: ResMut<ShaderBufferPatches>| {
+            patches.0.clear()
+        });
     if let Some(render) = app.get_sub_app_mut(RenderApp) {
         render
             .init_resource::<PendingPatches>()
@@ -105,8 +113,14 @@ fn apply(
     for (order, (id, offset, bytes)) in pending.0.iter().enumerate() {
         // A growth event can reach extraction after its first patch. Retain
         // that patch until the actual replacement buffer covers its range.
-        if buffers.get(*id).is_some_and(|gpu| *offset + bytes.len() as u64 <= gpu.buffer_descriptor.size) {
-            ready.entry(*id).or_default().push((order, *offset, *offset + bytes.len() as u64));
+        if buffers
+            .get(*id)
+            .is_some_and(|gpu| *offset + bytes.len() as u64 <= gpu.buffer_descriptor.size)
+        {
+            ready
+                .entry(*id)
+                .or_default()
+                .push((order, *offset, *offset + bytes.len() as u64));
         }
     }
     for (id, mut ranges) in ready {
@@ -114,7 +128,8 @@ fn apply(
         ranges.sort_unstable_by_key(|&(order, start, _)| (start, order));
         let mut group: Vec<usize> = Vec::new();
         let (mut start, mut end) = (ranges[0].1, ranges[0].1);
-        for (order, range_start, range_end) in ranges.into_iter().chain([(usize::MAX, u64::MAX, 0)]) {
+        for (order, range_start, range_end) in ranges.into_iter().chain([(usize::MAX, u64::MAX, 0)])
+        {
             if range_start > end {
                 group.sort_unstable();
                 let mut bytes = vec![0; (end - start) as usize];
@@ -131,6 +146,9 @@ fn apply(
             end = end.max(range_end);
         }
     }
-    pending.0.retain(|(id, offset, bytes)| buffers.get(*id)
-        .is_none_or(|gpu| *offset + bytes.len() as u64 > gpu.buffer_descriptor.size));
+    pending.0.retain(|(id, offset, bytes)| {
+        buffers
+            .get(*id)
+            .is_none_or(|gpu| *offset + bytes.len() as u64 > gpu.buffer_descriptor.size)
+    });
 }
