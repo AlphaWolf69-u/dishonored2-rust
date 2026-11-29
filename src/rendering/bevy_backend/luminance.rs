@@ -309,3 +309,4 @@ impl LuminancePyramid {
         }
     }
 }
+

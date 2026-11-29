@@ -144,11 +144,7 @@ pub fn build(
     let [a, b] = bodies;
     let [va, vb] = input.motions;
     let fixed = vb.solver_id == 0;
-    let predict_history = if fixed {
-        !input.reset_history
-    } else {
-        vb.cell == 0
-    };
+    let predict_history = if fixed { !input.reset_history } else { vb.cell == 0 };
     let linear_mass = a.inverse_mass + b.inverse_mass;
     let step = input.step;
     let mut output = ContactRows {
@@ -199,12 +195,10 @@ pub fn build(
             } else {
                 (
                     std::array::from_fn(|i| {
-                        (va.previous_step_linear_velocity[i] - vb.previous_step_linear_velocity[i])
-                            * input.normal[i]
+                        (va.previous_step_linear_velocity[i] - vb.previous_step_linear_velocity[i]) * input.normal[i]
                     }),
                     std::array::from_fn(|i| {
-                        va.previous_step_angular_velocity[i] * angular_a[i]
-                            + vb.previous_step_angular_velocity[i] * angular_b[i]
+                        va.previous_step_angular_velocity[i] * angular_a[i] + vb.previous_step_angular_velocity[i] * angular_b[i]
                     }),
                 )
             };

@@ -38,17 +38,14 @@ impl UnderwaterStencilPass {
         format: TextureFormat,
         state: crate::render_state::RenderState,
     ) -> Result<Self, String> {
-        Self::with_target_formats(device, [format; 2], state)
+        Self::with_target_formats(device,[format;2],state)
     }
     pub fn with_target_formats(
         device: &RenderDevice,
-        formats: [TextureFormat; 2],
+        formats: [TextureFormat;2],
         state: crate::render_state::RenderState,
-    ) -> Result<Self, String> {
-        if formats
-            .iter()
-            .any(|format| !format.has_depth_aspect() || !format.has_stencil_aspect())
-        {
+    ) -> Result<Self,String> {
+        if formats.iter().any(|format|!format.has_depth_aspect() || !format.has_stencil_aspect()) {
             return Err("underwater marking requires the shared depth/stencil attachment".into());
         }
         let prepared = crate::render_state::underwater_stencil_state(state);
@@ -59,62 +56,58 @@ impl UnderwaterStencilPass {
                 include_str!("../../../assets/shaders/dh2_underwater_stencil.wgsl").into(),
             ),
         });
-        let make = |format| -> Result<[RenderPipeline; 2], String> {
-            let depth = super::pipeline_state::depth_stencil_gpu(&prepared, format)?;
+        let make = |format| -> Result<[RenderPipeline;2],String> {
+            let depth=super::pipeline_state::depth_stencil_gpu(&prepared,format)?;
             Ok(std::array::from_fn(|index| {
-                device.create_render_pipeline(&RawRenderPipelineDescriptor {
-                    label: Some("underwater stencil"),
-                    layout: None,
-                    vertex: RawVertexState {
-                        module: &shader,
-                        entry_point: Some("vertex"),
-                        compilation_options: default(),
-                        buffers: &[RawVertexBufferLayout {
-                            array_stride: 20,
-                            step_mode: VertexStepMode::Vertex,
-                            attributes: &[
-                                VertexAttribute {
-                                    format: VertexFormat::Float32x3,
-                                    offset: 0,
-                                    shader_location: 0,
-                                },
-                                VertexAttribute {
-                                    format: VertexFormat::Float32x2,
-                                    offset: 12,
-                                    shader_location: 1,
-                                },
-                            ],
-                        }],
-                    },
-                    fragment: Some(RawFragmentState {
-                        module: &shader,
-                        entry_point: Some(if index == 0 {
-                            "ocean_fragment"
-                        } else {
-                            "volume_fragment"
-                        }),
-                        compilation_options: default(),
-                        targets: &[],
+            device.create_render_pipeline(&RawRenderPipelineDescriptor {
+                label: Some("underwater stencil"),
+                layout: None,
+                vertex: RawVertexState {
+                    module: &shader,
+                    entry_point: Some("vertex"),
+                    compilation_options: default(),
+                    buffers: &[RawVertexBufferLayout {
+                        array_stride: 20,
+                        step_mode: VertexStepMode::Vertex,
+                        attributes: &[
+                            VertexAttribute {
+                                format: VertexFormat::Float32x3,
+                                offset: 0,
+                                shader_location: 0,
+                            },
+                            VertexAttribute {
+                                format: VertexFormat::Float32x2,
+                                offset: 12,
+                                shader_location: 1,
+                            },
+                        ],
+                    }],
+                },
+                fragment: Some(RawFragmentState {
+                    module: &shader,
+                    entry_point: Some(if index == 0 {
+                        "ocean_fragment"
+                    } else {
+                        "volume_fragment"
                     }),
-                    primitive: PrimitiveState {
-                        front_face,
-                        cull_mode,
-                        ..default()
-                    },
-                    depth_stencil: Some(depth.clone()),
-                    multisample: default(),
-                    multiview_mask: None,
-                    cache: None,
-                })
+                    compilation_options: default(),
+                    targets: &[],
+                }),
+                primitive: PrimitiveState {
+                    front_face,
+                    cull_mode,
+                    ..default()
+                },
+                depth_stencil: Some(depth.clone()),
+                multisample: default(),
+                multiview_mask: None,
+                cache: None,
+            })
             }))
         };
-        let first = make(formats[0])?;
-        let second = if formats[0] == formats[1] {
-            first.clone()
-        } else {
-            make(formats[1])?
-        };
-        let pipelines = [first, second];
+        let first=make(formats[0])?;
+        let second=if formats[0]==formats[1] {first.clone()} else {make(formats[1])?};
+        let pipelines=[first,second];
         Ok(Self {
             pipelines,
             uniforms: std::array::from_fn(|_| default()),
@@ -211,3 +204,4 @@ impl UnderwaterStencilPass {
         Ok(())
     }
 }
+

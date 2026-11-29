@@ -14,21 +14,12 @@ pub struct MotionStorage {
 impl MotionStorage {
     pub(crate) fn cancel_uninitialized_reservation(&mut self, id: u32) -> Result<(), String> {
         let index = id as usize;
-        let motion = self
-            .motions
-            .get(index)
-            .ok_or("reserved motion is missing")?;
-        if index == 0
-            || self.initialized.get(index).copied() != Some(false)
-            || motion.space_splitter_weight == 0
-            || motion.first_body_id != 0x00ff_ffff
-        {
+        let motion = self.motions.get(index).ok_or("reserved motion is missing")?;
+        if index == 0 || self.initialized.get(index).copied() != Some(false)
+            || motion.space_splitter_weight == 0 || motion.first_body_id != 0x00ff_ffff {
             return Err("motion is not an uninitialized reservation".into());
         }
-        let count = self
-            .active_count
-            .checked_sub(1)
-            .ok_or("motion count underflow")?;
+        let count = self.active_count.checked_sub(1).ok_or("motion count underflow")?;
         self.motions[index] = Motion::default();
         self.next_free[index] = self.free_head;
         self.free_head = Some(index);
@@ -39,17 +30,12 @@ impl MotionStorage {
     /// 140cd7310 retires the motion after its last body and solver entry.
     pub(crate) fn release_detached(&mut self, id: u32) -> Result<(), String> {
         let index = id as usize;
-        if index == 0 {
-            return Err("cannot release the static anchor motion".into());
-        }
+        if index == 0 { return Err("cannot release the static anchor motion".into()); }
         let motion = self.get(id).ok_or("released motion is not initialized")?;
         if motion.first_body_id != 0x00ff_ffff || motion.solver_id != 0x7fff_ffff {
             return Err("motion must be detached from bodies and solver before release".into());
         }
-        let count = self
-            .active_count
-            .checked_sub(1)
-            .ok_or("motion count underflow")?;
+        let count = self.active_count.checked_sub(1).ok_or("motion count underflow")?;
         let mut cleared = Motion::default();
         cleared.pose.orientation = [0., 0., 0., 1.];
         cleared.cell = u8::MAX;
@@ -87,9 +73,7 @@ impl MotionStorage {
         if index >= list.len() {
             return Err("motion solver index exceeds its cell list".into());
         }
-        if list[index] != id {
-            return Err("motion solver index identifies another motion".into());
-        }
+        if list[index] != id { return Err("motion solver index identifies another motion".into()); }
         let last = *list.last().unwrap();
         if index + 1 < list.len() && self.get(last).is_none() {
             return Err("moved solver motion is missing".into());
@@ -97,9 +81,7 @@ impl MotionStorage {
         let list = &mut self.cell_lists[cell];
         list.swap_remove(index);
         if index < list.len() {
-            self.get_mut(last)
-                .expect("validated moved solver motion")
-                .solver_id = index as u32;
+            self.get_mut(last).expect("validated moved solver motion").solver_id = index as u32;
         }
         self.get_mut(id).unwrap().solver_id = 0x7fff_ffff;
         Ok(())
@@ -212,3 +194,4 @@ impl MotionStorage {
         &self.cell_lists
     }
 }
+

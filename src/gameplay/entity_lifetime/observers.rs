@@ -147,11 +147,7 @@ impl LiveEntities {
             .is_some_and(|list| list.contains(&other)))
     }
     pub(crate) fn trigger_touching(&self, trigger: EntityId) -> Result<&[EntityId], String> {
-        Ok(self
-            .receiver(trigger)?
-            .trigger_touching
-            .as_ref()
-            .map_or(&[], |list| list.as_slice()))
+        Ok(self.receiver(trigger)?.trigger_touching.as_ref().map_or(&[], |list| list.as_slice()))
     }
     ///7854d0 appends once and registers its generic notice observer even
     ///when the entity was already touching.

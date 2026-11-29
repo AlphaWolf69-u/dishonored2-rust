@@ -37,11 +37,7 @@ pub(in crate::app) fn snapshot(
     //460580 invokes each actually active state's status callback.856820
     //adds the selected power's cancel row for the real UsePower63 owner;
     //a selected/affordable power alone does not produce a cancel prompt.
-    if player
-        .active_player_states()
-        .iter()
-        .any(|state| state.0 == 63)
-    {
+    if player.active_player_states().iter().any(|state| state.0 == 63) {
         out.cancel_power = player.selected_power().map(|cast| cast.settings.id);
     }
     if let Some(path) = inventory.equipped(1) {
@@ -111,13 +107,11 @@ pub(in crate::app) fn snapshot(
                     //141b9bb78 slot points to43cc00, reading base byte+a4:
                     //61bc20 sets it at Begin,61be50 clears it at End. The
                     //same Cast owner retains that interval beyond UsePower63.
-                    let casting = player
-                        .selected_power()
-                        .is_some_and(|cast| cast.phase() != crate::gameplay::powers::Phase::Idle)
-                        || player
-                            .active_player_states()
-                            .iter()
-                            .any(|state| state.0 == 63);
+                    let casting = player.selected_power().is_some_and(|cast|
+                        cast.phase()!=crate::gameplay::powers::Phase::Idle) || player
+                        .active_player_states()
+                        .iter()
+                        .any(|state| state.0 == 63);
                     //673760 publishes (61bce0 == 0), and673d30 forwards it
                     //unchanged: _C_SetPower's third argument is bHasEnoughMana.
                     out.power = Some((item.hud_index, casting, available));

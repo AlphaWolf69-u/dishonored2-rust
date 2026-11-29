@@ -159,9 +159,7 @@ impl VectorParameter<3> {
         Ok(std::array::from_fn(|i| {
             let endpoint = if self.range[0][i] <= self.range[1][i] {
                 self.range[1][i]
-            } else {
-                self.range[0][i]
-            };
+            } else { self.range[0][i] };
             multiply(endpoint, maximum[i])
         }))
     }

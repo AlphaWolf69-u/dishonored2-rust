@@ -76,3 +76,4 @@ pub fn rayleigh_phase(theta: f32) -> [f32; 3] {
     let phase = (3. / (16. * std::f32::consts::PI)) * (1. + theta * theta);
     [0.2 * phase, 0.5 * phase, 0.8 * phase]
 }
+

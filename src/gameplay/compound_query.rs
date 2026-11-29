@@ -148,3 +148,4 @@ impl CompoundQuery {
         Ok(())
     }
 }
+

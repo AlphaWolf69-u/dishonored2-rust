@@ -22,9 +22,7 @@ pub(crate) mod level;
 pub trait PointQueryBodies {
     /// Borrowed consumer admission, before geometry traversal. The body and
     /// its generation remain owned by the canonical storage.
-    fn accepts_body(&self, _body: &super::collision_body::CollisionBody) -> bool {
-        true
-    }
+    fn accepts_body(&self, _body: &super::collision_body::CollisionBody) -> bool { true }
     fn body(&self, index: u32) -> Option<&super::collision_body::CollisionBody>;
 }
 impl PointQueryBodies for BodyStorage {

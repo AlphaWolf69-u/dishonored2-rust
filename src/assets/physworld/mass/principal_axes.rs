@@ -95,3 +95,4 @@ pub fn principal_inertia_axes(tensor: &mut [[f32; 4]; 3]) -> [[f32; 4]; 3] {
     axes[2] = normalize(cross(axes[0], axes[1]));
     axes
 }
+

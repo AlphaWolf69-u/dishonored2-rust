@@ -124,6 +124,7 @@ pub struct PhysicsActorLinks {
     pub bodies: Vec<ActorBody>,
 }
 
+
 pub trait ActorMotionBody {
     fn accepts(&mut self, actors: &mut PhysicsActorLinks, actor: usize) -> Result<bool, String>;
     fn apply(
@@ -401,3 +402,4 @@ impl PhysicsActorLinks {
         Ok(())
     }
 }
+

@@ -227,9 +227,7 @@ impl GameClock {
 
     /// GameLocal virtual+c0 (1408a89a0 -> 1410701c0) returns the same
     /// clock-owned frame marker used by reference-frame publication.
-    pub fn frame_marker(&self) -> i32 {
-        self.u32(0) as i32
-    }
+    pub fn frame_marker(&self) -> i32 { self.u32(0) as i32 }
 
     /// 877eb0 selects the entity's timespace through DAT_1422952d8 before
     /// calling the same 059680 delta getter. Entity timespace is not a raw
@@ -280,7 +278,9 @@ impl GameClock {
         duration: f32,
     ) -> Result<(), String> {
         if group >= GROUP_COUNT {
-            return Err(format!("time group {group} outside 0..{GROUP_COUNT}"));
+            return Err(format!(
+                "time group {group} outside 0..{GROUP_COUNT}"
+            ));
         }
         let base = group * GROUP_STRIDE;
         self.put_float(base + 0x48, value);
@@ -594,3 +594,4 @@ fn truncate_i32(value: f32) -> i32 {
         value as i32
     }
 }
+

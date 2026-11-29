@@ -191,3 +191,4 @@ impl ClosestPointDispatch {
         Ok(self.entry(query, target)?.handler)
     }
 }
+

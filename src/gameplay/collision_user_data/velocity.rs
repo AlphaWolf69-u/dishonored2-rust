@@ -47,6 +47,7 @@ impl CollisionVelocities {
     }
 }
 
+
 /// The physics owner resolves the live body reference, motion-property scale,
 /// real immediate/queued setter, and each body's canonical collision payload.
 pub trait BodyVelocityWorld {

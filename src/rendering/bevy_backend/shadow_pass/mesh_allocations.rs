@@ -23,12 +23,8 @@ impl MeshAllocationCache {
         let epoch = (allocator.slab_buffer_replacements(), generation);
         match self.epoch {
             Some(previous) if previous == epoch => {}
-            Some((replacements, previous))
-                if replacements == epoch.0 && previous + 1 == generation =>
-            {
-                for id in freed {
-                    self.entries.remove(id);
-                }
+            Some((replacements, previous)) if replacements == epoch.0 && previous + 1 == generation => {
+                for id in freed { self.entries.remove(id); }
             }
             _ => self.entries.clear(),
         }
@@ -107,3 +103,4 @@ impl MeshAllocationCache {
         })
     }
 }
+

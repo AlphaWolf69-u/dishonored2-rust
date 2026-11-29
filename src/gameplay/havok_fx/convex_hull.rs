@@ -1347,6 +1347,7 @@ impl Hull {
     }
 }
 
+
 /// The axis swap of 140baba50's planar build (the dominant normal axis
 /// becomes z), undone after the chain.
 fn swap_axes(records: &mut [Point], axis: usize) {

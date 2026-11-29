@@ -57,6 +57,7 @@ pub struct WaterSettings {
     pub reflection: WaterReflectionSettings,
 }
 
+
 impl WaterSettings {
     /// Read the effective material/environment, preserving registered defaults
     /// through ParameterSource. Program options and dynamic SSR admission belong

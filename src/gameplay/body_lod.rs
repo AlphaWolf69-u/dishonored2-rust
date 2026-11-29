@@ -69,3 +69,4 @@ impl LodVariants {
         &self.table
     }
 }
+

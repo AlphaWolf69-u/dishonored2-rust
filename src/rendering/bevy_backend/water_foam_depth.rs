@@ -299,3 +299,4 @@ impl WaterFoamDepth {
         pass.draw(0..3, 0..1);
     }
 }
+

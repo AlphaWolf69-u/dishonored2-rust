@@ -134,3 +134,4 @@ impl FogSettings {
         })
     }
 }
+

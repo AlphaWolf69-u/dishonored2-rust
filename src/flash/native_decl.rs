@@ -104,14 +104,9 @@ pub fn is_pseudo(decl: &ClassDecl) -> bool {
 }
 
 pub fn find(package: &str, name: &str) -> Option<&'static ClassDecl> {
-    super::native_table::CLASSES
-        .iter()
-        .find(|c| c.package == package && c.name == name)
+    super::native_table::CLASSES.iter().find(|c| c.package == package && c.name == name)
 }
 
 pub fn globals() -> &'static ClassDecl {
-    super::native_table::CLASSES
-        .iter()
-        .find(|c| c.name.starts_with("(global"))
-        .expect("global function table")
+    super::native_table::CLASSES.iter().find(|c| c.name.starts_with("(global")).expect("global function table")
 }

@@ -436,6 +436,7 @@ impl HbaoPass {
     }
 }
 
+
 pub enum AmbientOcclusionPass {
     Disabled,
     Hbao(HbaoPass),

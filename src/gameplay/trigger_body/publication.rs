@@ -12,6 +12,7 @@ use crate::gameplay::{
     space_cells::SpaceCells,
 };
 
+
 pub struct TriggerPublication<'a, 'world, 'resources, G, E, S, K> {
     pub reference: ComponentHandle,
     pub world: &'a mut BodyPublication<'world>,

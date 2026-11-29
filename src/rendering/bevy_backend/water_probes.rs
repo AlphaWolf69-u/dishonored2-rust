@@ -8,3 +8,4 @@ pub const SHADER_SOURCE: &str = concat!(
     "\n",
     include_str!("../../../assets/shaders/dh2_water_probes.wgsl"),
 );
+

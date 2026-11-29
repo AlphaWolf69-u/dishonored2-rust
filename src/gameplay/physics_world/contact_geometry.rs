@@ -35,8 +35,8 @@ use crate::{
         ray_query::RayQueryControl,
         shape_tags::{decode_shape_tag, ShapeTagSource},
         shape_transform::{
-            inverse_rigid, relative_rigid, rotate_vector, transform_bounds, transform_point,
-            ScaledShapeTransform, ShapeMatrix,
+            inverse_rigid, relative_rigid, rotate_vector, transform_bounds,
+            transform_point, ScaledShapeTransform, ShapeMatrix,
         },
     },
 };

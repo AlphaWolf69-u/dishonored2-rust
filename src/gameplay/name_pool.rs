@@ -74,6 +74,7 @@ impl Default for NamePool {
     }
 }
 impl NamePool {
+
     fn key(&self, index: u32) -> NameId {
         let entry = &self.entries[index as usize];
         NameId(self.blocks[entry.block].address() + entry.text_offset)
@@ -165,3 +166,4 @@ impl NamePool {
         None
     }
 }
+

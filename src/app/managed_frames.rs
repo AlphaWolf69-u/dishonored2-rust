@@ -15,15 +15,10 @@ pub(super) struct Resolver<'a> {
 }
 impl ManagedFrames for Resolver<'_> {
     fn graph_clock(&self, owner: &str) -> Result<f64, String> {
-        let id = self
-            .live
-            .find(owner)
-            .ok_or_else(|| format!("script clock owner {owner} is absent"))?;
+        let id = self.live.find(owner).ok_or_else(|| format!("script clock owner {owner} is absent"))?;
         let clock = self.clocks.ok_or("game clock unavailable")?;
         let (selector, _) = self.scene.entity_time_binding(self.live, id)?;
-        clock
-            .entity_time_from_definition(id, selector)
-            .map_err(str::to_owned)
+        clock.entity_time_from_definition(id, selector).map_err(str::to_owned)
     }
     fn entity(&self, reference: &EntityReference) -> Result<Option<EntityId>, String> {
         Ok(match reference {
@@ -43,9 +38,7 @@ impl ManagedFrames for Resolver<'_> {
         Ok(self.live.spawn_tag_text(id)?.to_owned())
     }
     fn animated_model(&self, id: EntityId) -> Result<bool, String> {
-        if self.live.get(id).is_none() {
-            return Ok(false);
-        }
+        if self.live.get(id).is_none() { return Ok(false); }
         Ok(self.scene.runtime_animation_rig(id)?.is_some())
     }
     fn frame(&self, id: EntityId, tag: &str) -> Result<Option<ReferenceFrame>, String> {

@@ -196,8 +196,9 @@ impl ClassHierarchy {
             .ok_or("class node is missing")?
             .type_id)
     }
-    pub fn type_range(&self, index: usize) -> Result<[i32; 2], String> {
+    pub fn type_range(&self, index: usize) -> Result<[i32;2], String> {
         let first = self.type_id(index)?;
-        Ok([first, self.nodes[index].last_type_id])
+        Ok([first,self.nodes[index].last_type_id])
     }
 }
+

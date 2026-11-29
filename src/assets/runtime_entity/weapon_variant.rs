@@ -65,9 +65,7 @@ pub(crate) fn weapon_variant(
                 entities::Value::Atom(override_decl.clone()),
             )];
             let mut source_paths = Vec::new();
-            let declaration_kind = catalog
-                .component_declaration_kind(kind)?
-                .to_ascii_lowercase();
+            let declaration_kind = catalog.component_declaration_kind(kind)?.to_ascii_lowercase();
             let fields = entities::components::entry_fields(
                 &entry,
                 &declaration_kind,
@@ -93,8 +91,7 @@ pub(crate) fn weapon_variant(
                     variant.projectile = Some(projectile);
                 }
                 1 => {
-                    component.kind =
-                        Kind::Grenade(Arc::new(super::super::grenades::Definition::read(&fields)?));
+                    component.kind = Kind::Grenade(Arc::new(super::super::grenades::Definition::read(&fields)?));
                 }
                 _ => unreachable!("actual missing component family was rejected above"),
             }

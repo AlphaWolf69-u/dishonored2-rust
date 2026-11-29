@@ -399,11 +399,7 @@ pub fn response(
                 } else {
                     declaration.required_stick_angle
                 };
-                if contact.can_stick
-                    && contact.target_allows_stick
-                    && contact.angle >= required
-                    && !contact.active_water_trigger
-                {
+                if contact.can_stick && contact.target_allows_stick && contact.angle >= required && !contact.active_water_trigger {
                     result = Response::Stick;
                 }
                 if contact.can_break && declaration.can_break {

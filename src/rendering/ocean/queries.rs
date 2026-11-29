@@ -116,29 +116,16 @@ impl OceanQueryQueue {
     /// Called only after the selected submission has actually been mapped
     /// and copied into its canonical CPU ring (304c40 host handoff).
     pub fn mark_completed(&mut self, ring: usize) -> Result<(), String> {
-        let generation = *self
-            .submitted_generations
-            .get(ring)
-            .ok_or("ocean completion ring is out of range")?;
+        let generation = *self.submitted_generations.get(ring).ok_or("ocean completion ring is out of range")?;
         self.completed_generations[ring] = generation;
         Ok(())
     }
 
     pub fn is_ready(&self, handle: OceanQueryHandle) -> Result<bool, String> {
-        if handle.is_invalid() {
-            return Ok(true);
-        }
-        let record = self
-            .records
-            .get(usize::from(handle.slot))
-            .ok_or("ocean query handle slot is out of range")?;
-        let completed = *self
-            .completed_generations
-            .get(usize::from(handle.ring))
-            .ok_or("ocean query handle ring is out of range")?;
-        if record.count == 0 {
-            return Ok(true);
-        }
+        if handle.is_invalid() { return Ok(true); }
+        let record = self.records.get(usize::from(handle.slot)).ok_or("ocean query handle slot is out of range")?;
+        let completed = *self.completed_generations.get(usize::from(handle.ring)).ok_or("ocean query handle ring is out of range")?;
+        if record.count == 0 { return Ok(true); }
         if completed > record.generation {
             return Err(format!("ocean query result expired before consumption: slot={} ring={} expected={} completed={completed}", handle.slot, handle.ring, record.generation));
         }
@@ -155,9 +142,7 @@ impl OceanQueryQueue {
         output: &mut [[f32; 4]],
     ) -> Result<Option<usize>, String> {
         let count = self.peek(*handle, completed, output)?;
-        if count.is_some() {
-            self.release(handle)?;
-        }
+        if count.is_some() { self.release(handle)?; }
         Ok(count)
     }
 
@@ -169,12 +154,8 @@ impl OceanQueryQueue {
         completed: [&[[f32; 4]]; 4],
         output: &mut [[f32; 4]],
     ) -> Result<Option<usize>, String> {
-        if handle.is_invalid() {
-            return Ok(None);
-        }
-        if !self.is_ready(handle)? {
-            return Ok(None);
-        }
+        if handle.is_invalid() { return Ok(None); }
+        if !self.is_ready(handle)? { return Ok(None); }
         let slot = usize::from(handle.slot);
         let record = *self
             .records
@@ -262,9 +243,7 @@ impl OceanMultiQuery {
     pub fn exchange(&mut self, shared: &mut SharedOceanQueries) -> Result<(), String> {
         if self.positions.is_empty() || !shared.active {
             for ring in &mut self.rings {
-                for handle in ring.iter_mut() {
-                    shared.queue.release(handle)?;
-                }
+                for handle in ring.iter_mut() { shared.queue.release(handle)?; }
                 ring.clear();
             }
             return Ok(());
@@ -272,26 +251,16 @@ impl OceanMultiQuery {
         // Keep the whole source ring until its actual render submission is
         // available; clearing it on pending would leak live handle records.
         for &handle in &self.rings[self.ring] {
-            if !shared.queue.is_ready(handle)? {
-                return Ok(());
-            }
+            if !shared.queue.is_ready(handle)? { return Ok(()); }
         }
-        let SharedOceanQueries {
-            queue,
-            completed,
-            register_ring,
-            ..
-        } = shared;
+        let SharedOceanQueries { queue, completed, register_ring, .. } = shared;
         let completed = completed.each_ref().map(Vec::as_slice);
         let mut offset = 0;
         for handle in &mut self.rings[self.ring] {
             if handle.is_invalid() {
                 continue;
             }
-            let output = self
-                .results
-                .get_mut(offset..)
-                .ok_or("ocean query results overflow")?;
+            let output = self.results.get_mut(offset..).ok_or("ocean query results overflow")?;
             queue.take(handle, completed, output)?;
             offset += 32;
         }
@@ -304,3 +273,4 @@ impl OceanMultiQuery {
         Ok(())
     }
 }
+

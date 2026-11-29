@@ -30,9 +30,7 @@ impl BitField {
     /// 1412862b0 clears one removed body's pending mark, retaining every
     /// other bit and the bitfield's allocated length/capacity.
     pub(crate) fn reset(&mut self, bit: usize) -> Result<(), String> {
-        if bit >= self.bits {
-            return Err("bit index exceeds bitfield length".into());
-        }
+        if bit >= self.bits { return Err("bit index exceeds bitfield length".into()); }
         self.words[bit >> 5] &= !(1u32 << (bit & 31));
         Ok(())
     }
@@ -73,3 +71,4 @@ impl BitField {
         }
     }
 }
+

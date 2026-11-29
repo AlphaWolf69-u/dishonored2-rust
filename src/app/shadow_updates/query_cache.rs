@@ -1,8 +1,8 @@
 //! Host memoization of immutable, fully specified caster queries. Raw float
 //! words are compared; no camera-motion threshold or elapsed-time assumption.
 use crate::tome::shadow_caster::{
-    CasterDirection, GlobalShadowCasterHit, GlobalShadowCasterInput, ReceiverDepthProjection,
-    ShadowObjectDistanceQuery, ShadowReceiverState,
+    CasterDirection, GlobalShadowCasterHit, GlobalShadowCasterInput,
+    ReceiverDepthProjection, ShadowObjectDistanceQuery, ShadowReceiverState,
 };
 use std::sync::Arc;
 
@@ -160,3 +160,4 @@ impl ProjectionMaskCache {
         value
     }
 }
+

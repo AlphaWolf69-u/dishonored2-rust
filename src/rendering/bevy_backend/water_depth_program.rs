@@ -16,6 +16,7 @@ pub const SHADER_SOURCE: &str = concat!(
     include_str!("../../../assets/shaders/dh2_water_world_depth.wgsl"),
 );
 
+
 #[derive(Clone, Copy, Debug)]
 pub struct WaterDepthParameters {
     /// Logical rows, before modelDepthHack, from the actual instance owner.

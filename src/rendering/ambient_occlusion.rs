@@ -131,3 +131,4 @@ pub fn hbao_jitters() -> [[f32; 4]; 16] {
         ]
     })
 }
+

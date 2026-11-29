@@ -9,8 +9,7 @@ impl PhysicsScene {
         if !self.is_pickable_class(handle.class_id) {
             return Err("RuneCharms Start requires actual Pickable class".into());
         }
-        let component = self
-            .pickable(handle)
+        let component = self.pickable(handle)
             .ok_or("RuneCharms Start Pickable absent")?;
         let Some(item) = &component.item else {
             return Ok(());
@@ -40,8 +39,7 @@ impl PhysicsScene {
         if !self.is_pickable_class(handle.class_id) {
             return Err("RuneCharms Stop requires actual Pickable class".into());
         }
-        let component = self
-            .pickable(handle)
+        let component = self.pickable(handle)
             .ok_or("RuneCharms Stop Pickable absent")?;
         let Some(item) = &component.item else {
             return Ok(());

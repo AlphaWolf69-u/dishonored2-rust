@@ -94,3 +94,4 @@ pub fn relative_binding(parent: ReferenceFrame, child: ReferenceFrame) -> ([f32;
         basis_quaternion(basis_product(child.basis, inverse)),
     )
 }
+

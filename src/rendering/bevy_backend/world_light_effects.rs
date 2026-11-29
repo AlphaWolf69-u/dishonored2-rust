@@ -60,9 +60,7 @@ impl LightSystems {
             }
         };
         let required = usize::from(*head) + 1;
-        if self.slots.len() < required {
-            self.slots.resize_with(required, Slot::default);
-        }
+        if self.slots.len() < required { self.slots.resize_with(required, Slot::default); }
         let slot = self
             .slots
             .get_mut(usize::from(*head))

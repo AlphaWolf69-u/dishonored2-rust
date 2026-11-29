@@ -130,3 +130,4 @@ pub fn trigger_bindings(
     }
     Ok(result)
 }
+

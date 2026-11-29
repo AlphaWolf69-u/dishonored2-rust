@@ -13,7 +13,9 @@ pub fn model_masking_admitted(
     stage_sort: [f32; 2],
     boat_sort: f32,
 ) -> bool {
-    masking_program_present && bend_time_factor > 0.0 && stage_sort[0] + stage_sort[1] != boat_sort
+    masking_program_present
+        && bend_time_factor > 0.0
+        && stage_sort[0] + stage_sort[1] != boat_sort
 }
 
 /// Destinations identified by 33bf30's worldSort context and list diagnostics.
@@ -94,3 +96,4 @@ pub fn world_draw_list(
         + (u32::from(material.main_blend_state & 1 == 0) << 1);
     select_world_draw_list(key, decal_front, layer)
 }
+
