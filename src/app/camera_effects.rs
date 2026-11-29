@@ -75,16 +75,6 @@ impl CameraScene {
     pub(super) fn blur_resources(&self) -> &std::sync::Arc<BlurResources> {
         &self.blur_resources
     }
-    pub(super) fn update(
-        &mut self,
-        areas: &[AreaEnvironment],
-        screen_fx: f32,
-        position: [f32; 3],
-        world_duration: f32,
-        delta: f32,
-    ) -> Result<CameraEffectsFrame, String> {
-        self.update_internal(areas, screen_fx, position, world_duration, delta, None)
-    }
     pub(super) fn update_with_environment_frame(
         &mut self,
         areas: &[AreaEnvironment],

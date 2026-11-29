@@ -1884,11 +1884,9 @@ impl MaterialResolver<'_> {
                 world_source,
                 world_parameters,
                 main_program: surface.main_program.clone(),
-                alpha_test,
                 world_uv_set: surface.layers.first().map(|layer| layer.uv_set),
                 diffuse_image_slot,
                 parameters,
-                cull_mode,
             }
         });
         if !self.cache.pipeline_only() {

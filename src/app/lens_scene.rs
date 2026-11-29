@@ -138,25 +138,6 @@ impl LensScene {
             initialized: false,
         })
     }
-    pub(super) fn update(
-        &mut self,
-        areas: &[AreaEnvironment],
-        position: [f32; 3],
-        world_duration: f32,
-        delta: f32,
-        camera_axis: f32,
-        white_level: f32,
-    ) -> Result<LensFrame, String> {
-        self.update_with_environment_frame(
-            areas,
-            position,
-            world_duration,
-            delta,
-            camera_axis,
-            white_level,
-            None,
-        )
-    }
     pub(super) fn update_with_environment_frame(
         &mut self,
         areas: &[AreaEnvironment],

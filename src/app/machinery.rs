@@ -312,24 +312,6 @@ impl AmbientMachinery {
             .iter()
             .map(|skin| (skin.placement(), skin.model()))
     }
-    pub(super) fn load_with_texts(
-        catalog: &Catalog,
-        document: Option<&Document>,
-        placements: &[PlacedModel],
-        texts: &mut crate::assets::declaration_texts::PhysicsSeed,
-        shape_sources: &mut crate::physworld::source::ShapeSources,
-    ) -> Result<Self, String> {
-        Self::load_with_texts_cancellable(
-            catalog,
-            document,
-            placements,
-            texts,
-            shape_sources,
-            None,
-            None,
-        )
-    }
-
     pub(super) fn load_with_texts_cancellable(
         catalog: &Catalog,
         document: Option<&Document>,

@@ -139,35 +139,6 @@ impl DisplayScene {
             )?,
         })
     }
-    /// `screen_fx` is the pause screen FX's weight in the override slots.
-    fn update(
-        &mut self,
-        areas: &[AreaEnvironment],
-        screen_fx: f32,
-        position: [f32; 3],
-        world_duration: f32,
-        delta: f32,
-        camera_axis: f32,
-    ) -> Result<
-        (
-            ToneMappingParameters,
-            Handle<Image>,
-            f32,
-            ExposureParameters,
-            crate::rendering::bevy_backend::lens_scene::LensFrame,
-        ),
-        String,
-    > {
-        self.update_with_environment_frame(
-            areas,
-            screen_fx,
-            position,
-            world_duration,
-            delta,
-            camera_axis,
-            None,
-        )
-    }
     fn update_with_environment_frame(
         &mut self,
         areas: &[AreaEnvironment],
@@ -293,21 +264,6 @@ impl DisplayScene {
         Ok((parameters, cube, fraction, exposure, lens))
     }
 
-    /// The override colour cubes (`m_overrideColorCubes`, 88e220): the pause
-    /// screen FX's cube with its weight (weights summing above one are
-    /// scaled down to one; a single slot never is).
-    fn cube_overrides(
-        &self,
-        screen_fx: f32,
-    ) -> Option<crate::rendering::bevy_backend::display_scene::DisplayCubeOverrides> {
-        let cube = self.screen_fx.as_ref()?.cube.clone()?;
-        (screen_fx > 0.).then(|| {
-            crate::rendering::bevy_backend::display_scene::DisplayCubeOverrides {
-                images: [cube.clone(), cube.clone(), cube.clone(), cube],
-                weights: Vec4::new(screen_fx.min(1.), 0., 0., 0.),
-            }
-        })
-    }
 }
 
 fn load_cube(

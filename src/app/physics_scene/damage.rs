@@ -272,19 +272,6 @@ impl PhysicsScene {
             },
         ))
     }
-    /// A source may name only a real spawned entity with an admitted health
-    /// component. Authored breakable tags and render placements do not create
-    /// an entity/component identity or fabricate a damage receiver.
-    pub(in crate::app) fn named_damage_target(
-        &self,
-        live: &LiveEntities,
-        name: &str,
-    ) -> Result<Option<EntityId>, String> {
-        let Some(id) = live.find(name) else {
-            return Ok(None);
-        };
-        Ok(self.health_component(live, id)?.map(|_| id))
-    }
     pub(super) fn admit_health_components(
         &mut self,
         catalog: &archive::Catalog,

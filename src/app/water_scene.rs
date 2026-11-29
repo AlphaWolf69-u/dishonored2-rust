@@ -17,7 +17,6 @@ use std::{sync::Arc};
 
 #[derive(Resource)]
 pub(super) struct WaterScene {
-    ocean_render_settings: crate::platform::game_settings::OceanRenderSettings,
     ocean_environment: crate::rendering::ocean::environment::OceanEnvironment,
     world: PreparedWaterValues,
     areas: Vec<(String, PreparedWaterValues)>,
@@ -39,24 +38,12 @@ impl WaterScene {
     pub(super) fn swimming_current(&self) -> Option<[f32; 3]> {
         self.swimming_contacts.head_water_current
     }
-    pub(super) fn load(
-        catalog: &archive::Catalog,
-        world: &EnvironmentRenderParameters,
-        areas: &[AreaEnvironment],
-        materials: &WaterMaterials,
-        images: &mut dyn crate::rendering::bevy_backend::asset_preparation::AssetWrite<Image>,
-    ) -> Result<(Self, WaterImageSources), String> {
-        Self::load_with_model_colours(catalog,world,areas,materials,&crate::rendering::bevy_backend::water_scene::WaterModelColours::default(),&super::resident_images::ResidentImages::default(), images)
-    }
-
     pub(super) fn load_with_model_colours(
         catalog:&archive::Catalog,world:&EnvironmentRenderParameters,areas:&[AreaEnvironment],
         materials:&WaterMaterials,models:&crate::rendering::bevy_backend::water_scene::WaterModelColours,
         resident: &super::resident_images::ResidentImages,
         images: &mut dyn crate::rendering::bevy_backend::asset_preparation::AssetWrite<Image>,
     )->Result<(Self,WaterImageSources),String> {
-        let (_, ocean_render_settings) =
-            crate::platform::game_settings::read_ocean_render_settings()?;
         let ocean_environment =
             crate::rendering::ocean::environment::OceanEnvironment::load(catalog, world, areas)?;
         let defaults = PreparedWaterValues::load(
@@ -197,7 +184,6 @@ impl WaterScene {
         }
         Ok((
             Self {
-                ocean_render_settings,
                 ocean_environment,
                 world,
                 areas: prepared,

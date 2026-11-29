@@ -477,19 +477,6 @@ impl PhysicsScene {
         Ok(())
     }
 
-    /// The point-query half of1fc710. This returns the selected body's packed
-    /// AABB top (c85490), independently of the view's water component plane.
-    /// The caller still owns the downward-ray fallback when this returns None.
-    pub(super) fn particle_water_body_height(
-        &mut self,
-        position: [f32; 3],
-    ) -> Result<Option<f32>, String> {
-        self.world
-            .read()
-            .map_err(|_| "level physics query owner is poisoned")?
-            .particle_water_body_height(&mut self.executor, position)
-    }
-
     pub(super) fn load(
         catalog: &archive::Catalog,
         document: &entities::Document,

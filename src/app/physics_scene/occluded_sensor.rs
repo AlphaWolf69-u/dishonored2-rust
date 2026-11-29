@@ -481,18 +481,4 @@ impl PhysicsScene {
     ) -> Result<(), String> {
         self.with_occluded_sensor(live, sensor, |sensor, host| sensor.submit(host))
     }
-    pub(in crate::app) fn reset_occluded_sensor(
-        &mut self,
-        live: &LiveEntities,
-        sensor: &mut Sensor,
-    ) -> Result<(), String> {
-        self.with_occluded_sensor(live, sensor, |sensor, host| sensor.reset(host))
-    }
-    pub(in crate::app) fn retire_occluded_sensor(
-        &mut self,
-        live: &LiveEntities,
-        sensor: &mut Sensor,
-    ) -> Result<(), String> {
-        self.with_occluded_sensor(live, sensor, |sensor, host| sensor.retire(host))
-    }
 }

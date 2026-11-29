@@ -148,18 +148,6 @@ impl PhysicsScene {
         Ok(())
     }
 
-    /// A9 posts already accepted by the message owner remain drainable during Stop.
-    pub(in crate::app) fn drain_audio_posts(&mut self,world:&mut bevy::prelude::World)->Result<(),String>{
-        for index in 0..self.audios.chunk_count()*self.audios.items_per_chunk {
-            let Some(component)=self.audios.get_at_mut(index) else {continue};
-            if component.posts.is_empty(){continue;}
-            let handle=ComponentHandle{class_id:self.classes[4],slot:u16::try_from(index)
-                .map_err(|_|"audio post slot exceeds pool identity")?};
-            super::super::audio::drain_component_posts(world,handle,component.owner.generation,component)?;
-        }
-        Ok(())
-    }
-
     /// 875ba0 -> 70a030 retains the real declaration through 708810 dispatch.
     pub(super) fn audio_message(&mut self,live:&LiveEntities,
         listener:crate::gameplay::entity_events::Listener,

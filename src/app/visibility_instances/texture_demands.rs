@@ -106,16 +106,6 @@ impl PreparedTextureDemands {
         result
     }
 
-    pub(crate) fn submit(
-        &self,
-        indices: &[u32],
-        metrics: &[Option<f32>],
-        demands: &[texture::ProjectedAreaDemand],
-    ) -> Result<usize, String> {
-        let mut scratch = TextureDemandScratch::default();
-        self.submit_with_scratch(indices, metrics, demands, &mut scratch)
-    }
-
     pub(crate) fn submit_with_scratch(
         &self,
         indices: &[u32],
@@ -154,34 +144,5 @@ impl PreparedTextureDemands {
         result
     }
 
-    pub(crate) fn verify(
-        &self,
-        mapping: &TomeRenderInstanceMap,
-        indices: &[u32],
-        metrics: &[Option<f32>],
-        instances: &[RenderInstance],
-        bindings: &HashMap<MaterialHandle, Vec<usize>>,
-        image_count: usize,
-    ) {
-        let actual: Vec<_> = (0..image_count)
-            .map(|_| texture::ProjectedAreaDemand::default())
-            .collect();
-        let expected: Vec<_> = (0..image_count)
-            .map(|_| texture::ProjectedAreaDemand::default())
-            .collect();
-        assert_eq!(
-            self.submit(indices, metrics, &actual),
-            mapping
-                .submit_material_texture_demands(indices, metrics, instances, &expected, bindings),
-            "prepared image associations changed submission count or error"
-        );
-        for (slot, (actual, expected)) in actual.iter().zip(&expected).enumerate() {
-            assert_eq!(
-                actual.area().to_bits(),
-                expected.area().to_bits(),
-                "prepared image association changed area at image {slot}"
-            );
-        }
-    }
 }
 

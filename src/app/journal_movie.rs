@@ -422,12 +422,6 @@ impl Movie {
         Ok(())
     }
 
-    pub(super) fn set_history(&mut self, show: bool) -> Result<(), String> {
-        self.player.set_value("journalData.mission.showHistory", show.into()).map_err(|e| self.player.describe(&e))?;
-        self.last = None;
-        Ok(())
-    }
-
     /// 140521580/14078d1f0 refresh cost and runes only after a successful purchase.
     pub(super) fn purchase_result(&mut self, success: bool, runes: u32) -> Result<(), String> {
         if let Some(object) = self.purchase_object.take() {
@@ -443,10 +437,6 @@ impl Movie {
 
     pub(super) fn report_uncaught(&mut self) {
         super::pause_menu::report_uncaught(&mut self.player, "Journal");
-    }
-
-    pub(super) fn interval(&self) -> f64 {
-        self.interval
     }
 
     /// The journal's message-box handler is suspended while another game

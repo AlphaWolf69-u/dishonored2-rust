@@ -133,10 +133,6 @@ impl Movie {
         super::pause_menu::report_uncaught(&mut self.player, "Readable");
     }
 
-    pub fn interval(&self) -> f64 {
-        self.interval
-    }
-
     pub fn frame(&mut self, dt: f64, force: bool) -> Result<Frame, String> {
         self.accumulated += dt;
         let tick = self.accumulated >= self.interval;

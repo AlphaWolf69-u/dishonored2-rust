@@ -480,48 +480,6 @@ pub(super) fn inspect_view_replacement(catalog: &archive::Catalog, path: &str) -
     Ok(())
 }
 
-fn observe_discarded_layered_batch(catalog: &archive::Catalog, registry: &ResidentImages,
-    assets: &mut Assets<Image>) -> Result<(), String> {
-    const DUST_CUBE: &str = "generated/image/models/campaign/dust/dust_oceancube.bimage7";
-    const EOTW_CUBE: &str = "generated/image/models/campaign/eotw/eotw_oceancube.bimage7";
-    const CAUSTICS: &str = "generated/image/rendering/water/caustics3.bimage7";
-    let cube = |registry: &ResidentImages, path: &str| {
-        registry.layered(catalog, path, true, || {
-            let source = crate::material::load_cube_image(catalog, path)?;
-            Ok(LayeredImageSource::cube(path.to_owned(), source.image))
-        })
-    };
-    let array = |registry: &ResidentImages| {
-        registry.layered(catalog, CAUSTICS, false, || {
-            let bytes = catalog.read(CAUSTICS).map_err(|error| error.to_string())?
-                .ok_or("missing installed caustics array")?;
-            let chain = crate::texture::compressed_inline_array_owned(bytes)?;
-            Ok(LayeredImageSource::array(CAUSTICS.to_owned(), chain))
-        })
-    };
-    let abandoned = PreparedImages::new(assets, registry.clone(), SharedImages::default());
-    let abandoned_cube = Arc::downgrade(&cube(abandoned.registry(), DUST_CUBE)?);
-    let abandoned_array = Arc::downgrade(&array(abandoned.registry())?);
-    let committed = PreparedImages::new(assets, registry.clone(), SharedImages::default());
-    let committed_cube = cube(committed.registry(), EOTW_CUBE)?;
-    committed.publish(assets);
-    let staged = abandoned_cube.strong_count() == 1 && abandoned_array.strong_count() == 1;
-    drop(abandoned);
-    let retired = abandoned_cube.strong_count() == 0 && abandoned_array.strong_count() == 0;
-    let preserved = Arc::ptr_eq(&committed_cube, &cube(registry, EOTW_CUBE)?);
-    let next = PreparedImages::new(assets, registry.clone(), SharedImages::default());
-    let next_cube = cube(next.registry(), DUST_CUBE)?;
-    let next_array = array(next.registry())?;
-    next.publish(assets);
-    let retried = Arc::ptr_eq(&next_cube, &cube(registry, DUST_CUBE)?)
-        && Arc::ptr_eq(&next_array, &array(registry)?);
-    eprintln!("DISCARDED_LAYERED_BATCH staged={staged} retired={retired} preserved={preserved} retried={retried}");
-    if !(staged && retired && preserved && retried) {
-        return Err("layered image registration did not follow scene publication".into());
-    }
-    Ok(())
-}
-
 pub(super) fn prepare_image(catalog: &archive::Catalog, name: &str,
     images: &mut dyn AssetWrite<Image>, resident: &ResidentImages,
     aliases: &mut HashMap<String, Handle<Image>>) -> Result<Handle<Image>, String> {

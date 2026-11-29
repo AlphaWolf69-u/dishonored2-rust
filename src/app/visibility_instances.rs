@@ -176,62 +176,6 @@ impl TomeRenderInstanceMap {
         Ok(ids)
     }
 
-    /// Forward the original accepted Tome indices and their projected-area
-    /// outputs to the diffuse images on the associated static BWM instances.
-    pub(super) fn submit_texture_demands(
-        &self,
-        visible_tome_indices: &[u32],
-        area_metrics: &[Option<f32>],
-        render_instances: &[RenderInstance],
-        image_demands: &[texture::ProjectedAreaDemand],
-    ) -> Result<usize, String> {
-        let mut scratch = TextureDemandScratch::default();
-        self.submit_texture_demands_with_scratch(
-            visible_tome_indices,
-            area_metrics,
-            render_instances,
-            image_demands,
-            &mut scratch,
-        )
-    }
-
-    pub(super) fn submit_texture_demands_with_scratch(
-        &self,
-        visible_tome_indices: &[u32],
-        area_metrics: &[Option<f32>],
-        render_instances: &[RenderInstance],
-        image_demands: &[texture::ProjectedAreaDemand],
-        scratch: &mut TextureDemandScratch,
-    ) -> Result<usize, String> {
-        self.submit_material_texture_demands_with_scratch(
-            visible_tome_indices,
-            area_metrics,
-            render_instances,
-            image_demands,
-            &HashMap::new(),
-            scratch,
-        )
-    }
-
-    pub(super) fn submit_material_texture_demands(
-        &self,
-        visible_tome_indices: &[u32],
-        area_metrics: &[Option<f32>],
-        render_instances: &[RenderInstance],
-        image_demands: &[texture::ProjectedAreaDemand],
-        bindings: &HashMap<MaterialHandle, Vec<usize>>,
-    ) -> Result<usize, String> {
-        let mut scratch = TextureDemandScratch::default();
-        self.submit_material_texture_demands_with_scratch(
-            visible_tome_indices,
-            area_metrics,
-            render_instances,
-            image_demands,
-            bindings,
-            &mut scratch,
-        )
-    }
-
     pub(super) fn submit_material_texture_demands_with_scratch(
         &self,
         visible_tome_indices: &[u32],

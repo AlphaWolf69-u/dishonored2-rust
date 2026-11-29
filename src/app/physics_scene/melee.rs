@@ -112,13 +112,6 @@ impl Hit {
             Self::Ray(hit) => hit.target,
         }
     }
-    pub fn distance_parameter(self) -> f32 {
-        match self {
-            Self::Shape(hit) if hit.flags == 4 => hit.distance,
-            Self::Shape(hit) => hit.fraction,
-            Self::Ray(hit) => hit.fraction,
-        }
-    }
 }
 #[derive(Clone, Copy)]
 pub(in crate::app) struct Contact {

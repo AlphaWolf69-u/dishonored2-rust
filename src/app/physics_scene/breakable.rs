@@ -431,54 +431,6 @@ impl PhysicsScene {
         }
         Ok(())
     }
-    ///7ee050 asks the same real Health receiver without applying damage.
-    /// Type acceptance precedes calculation; a thrown override is independent
-    /// of the calculation's directional rejection;7ee050 delegates to7edfe0.
-    pub(in crate::app) fn breakable_would_break(
-        &self,
-        live: &LiveEntities,
-        id: EntityId,
-        params: &crate::gameplay::damage::Parameters,
-        last_only: bool,
-    ) -> Result<bool, String> {
-        let Some(handle) = self.breakable_component(live, id)? else {
-            return Ok(false);
-        };
-        let component = self
-            .breakables
-            .get(handle.slot)
-            .ok_or("breakable prediction slot absent")?;
-        let checked = component
-            .health
-            .ok_or("breakable prediction Health reference absent")?;
-        let health = self.health_payload(checked.handle)?;
-        let index = component
-            .owner
-            .entity
-            .ok_or("breakable prediction owner absent")?;
-        if !self.is_health_class(checked.handle.class_id)
-            || health.owner.generation != checked.generation
-            || health.owner.entity != Some(index)
-            || health.owner.flags & 0xc < 8
-        {
-            return Err("breakable prediction Health generation stale".into());
-        }
-        let context = crate::gameplay::damage::Context {
-            forward: bevy_math::Vec3::from_array(self.entities[index].frame.pose.basis[0]),
-            started: true,
-            ..Default::default()
-        };
-        let result = self.evaluate_health(live, checked.handle, params, context)?;
-        Ok(component.runtime.predicts_break(
-            Health {
-                current: health.current,
-                infinite: health.receiver.infinite_health,
-            },
-            result,
-            health.receiver.accepts(params.damage_type),
-            last_only,
-        ))
-    }
     ///7edfe0's raw amount gate, used by the immediate Throwable contact
     ///prediction. This deliberately does not run717800 or filter damage type.
     pub(in crate::app) fn breakable_would_break_amount(

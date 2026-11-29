@@ -27,19 +27,6 @@ pub(super) struct LocalShadowViewControls(
     pub(super) local_shadow_cache::LocalShadowCacheControls,
 );
 
-impl LocalShadowViewControls {
-    /// Runtime actor owners supply their real graph and resolved actor list.
-    /// The resulting view signals are consumed before the next local prepare.
-    pub fn set_actors_dynamic_caster(
-        &mut self,
-        access: &mut impl render_model::ActorCasterAccess,
-        actors: impl IntoIterator<Item = Option<usize>>,
-        dynamic: bool,
-    ) -> bool {
-        render_model::set_actors_dynamic_caster_for_view(access, actors, dynamic, &mut self.0)
-    }
-}
-
 #[derive(Resource)]
 pub(super) struct LocalShadowOwner {
     pub settings: game_settings::LocalShadowSettings,
@@ -63,10 +50,8 @@ pub(super) struct LocalProjectedLight {
     pub source_orientation: [[f32; 3]; 2],
     pub request: render_shadow::LocalShadowRequest,
     pub clips: Vec<render_shadow::ShadowMatrix>,
-    pub crops: Vec<[f32; 4]>,
     pub sides: Vec<Option<LocalShadowSide>>,
     pub receiver_sides: Vec<(render_shadow::AtlasAllocation, render_shadow::ShadowMatrix)>,
-    pub bounds: [[f32; 3]; 2],
     pub world_casters: Vec<Vec<u32>>,
     ///3285a0/328900 whole-light surface lists, static then dynamic. Each
     ///entry retains its model source and independently owned draw instance.
@@ -77,11 +62,7 @@ pub(super) struct LocalProjectedLight {
 pub(super) struct LocalShadowSide {
     pub allocation: render_shadow::AtlasAllocation,
     pub geometry: render_shadow::LocalShadowSideGeometry,
-    pub cache_key: u32,
     pub cache: Option<local_shadow_cache::LocalShadowCacheEntry>,
-    /// Metadata match only. GPU publication also requires the render owner's
-    /// acknowledgement of this exact cache allocation's completed draw.
-    pub cache_match: bool,
 }
 
 #[derive(Resource, Default)]
@@ -1260,7 +1241,6 @@ pub(super) fn prepare_local_shadow_cpu(
                         //below; this error never publishes an accepted frame.
                         Err(_) => true,
                     });
-                let cache_match = cached.is_some();
                 let cached = cached.or_else(|| {
                     owner
                         .cache
@@ -1270,9 +1250,7 @@ pub(super) fn prepare_local_shadow_cpu(
                 sides.push(Some(LocalShadowSide {
                     allocation,
                     geometry,
-                    cache_key: key,
                     cache: cached,
-                    cache_match,
                 }));
             }
             let precomputed = owner

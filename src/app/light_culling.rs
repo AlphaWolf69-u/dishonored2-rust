@@ -124,18 +124,6 @@ pub(super) fn light_rgb_nonzero(color: [f32; 3]) -> bool {
         != 0
 }
 
-// FUN_140232bc0's flag update; the owning-world update lifecycle is separate.
-pub(super) fn render_light_update_flags(
-    primary: u8,
-    previous: u8,
-    updates: u32,
-    color: [f32; 3],
-) -> u8 {
-    let active = updates != 0;
-    let eligible = active && primary & 1 != 0 && light_rgb_nonzero(color);
-    (previous & 0xe7) | (u8::from(active) << 4) | (u8::from(eligible) << 3)
-}
-
 pub(super) fn cull_small_local_lights(
     enabled: Res<LocalLightCullEnabled>,
     cameras: Query<(&Camera, &GlobalTransform), With<Camera3d>>,

@@ -392,7 +392,6 @@ impl Models {
         // Runtime AnimBase belongs to its real component pool, not rendering.
         let node = None;
         let cast_shadows = prepared.descriptor.cast_shadows;
-        if matches!(&prepared.geometry, PreparedGeometry::Animated(_)) {}
         self.live.insert(
             id,
             Model {

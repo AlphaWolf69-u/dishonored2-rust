@@ -446,19 +446,6 @@ pub(super) fn initial_placed_model_query(
     })
 }
 
-pub(super) fn apply_placed_model_queries(
-    visible: &mut [bool],
-    groups: &[PlacedModelQueryGroup],
-    state: &tome::RenderQueryState,
-    camera: [f32; 3],
-    viewport: [u32; 2],
-) -> Result<usize, String> {
-    query_placed_models(visible.len(), groups, state, camera, viewport, |indices, _| {
-        visible[indices].fill(true);
-        Ok(())
-    })
-}
-
 /// Keep visibility and image demand on the same accepted model query, so
 /// placed BML/MD6 surfaces use their current bounds without a second query.
 pub(super) fn query_placed_models(
@@ -781,37 +768,6 @@ pub(super) fn mirrored_render_mesh(mut mesh: Mesh, indices: &[u16], flipped: boo
         mesh.insert_indices(Indices::U16(indices.to_vec()));
     }
     mesh
-}
-
-pub(super) fn mesh_from_points(points: &[Vec3], uvs: &[[f32; 2]], indices: &[u16]) -> Mesh {
-    let mut normals = vec![Vec3::ZERO; points.len()];
-    for face in indices.chunks_exact(3) {
-        let [a, b, c] = [face[0] as usize, face[1] as usize, face[2] as usize];
-        let normal = (points[c] - points[a]).cross(points[b] - points[a]);
-        normals[a] += normal;
-        normals[b] += normal;
-        normals[c] += normal;
-    }
-    Mesh::new(
-        PrimitiveTopology::TriangleList,
-        RenderAssetUsages::RENDER_WORLD,
-    )
-    .with_inserted_attribute(
-        Mesh::ATTRIBUTE_POSITION,
-        points
-            .iter()
-            .map(|point| point.to_array())
-            .collect::<Vec<_>>(),
-    )
-    .with_inserted_attribute(
-        Mesh::ATTRIBUTE_NORMAL,
-        normals
-            .into_iter()
-            .map(|normal| normal.normalize_or_zero().to_array())
-            .collect::<Vec<_>>(),
-    )
-    .with_inserted_attribute(Mesh::ATTRIBUTE_UV_0, uvs.to_vec())
-    .with_inserted_indices(render_indices(indices))
 }
 
 pub(super) fn mean_game_position(points: &[Vec3]) -> [f32; 3] {
