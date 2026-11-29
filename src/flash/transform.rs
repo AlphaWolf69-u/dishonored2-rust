@@ -204,6 +204,7 @@ fn with_raw(
     Ok(Value::Undefined)
 }
 
+#[allow(clippy::approx_constant)]
 pub fn install(vm: &mut Vm) {
     let object = vm.b().object.clone();
 

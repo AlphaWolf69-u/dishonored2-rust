@@ -29,7 +29,7 @@ pub(super) fn cross(a: [f32; 4], b: [f32; 4]) -> [f32; 4] {
         b[2] * a[1] - a[2] * b[1],
         b[0] * a[2] - a[0] * b[2],
         b[1] * a[0] - a[1] * b[0],
-        b[3] * a[3] - a[3] * b[3],
+        0.0,
     ]
 }
 pub(super) fn inverse_length(squared: f32) -> f32 {

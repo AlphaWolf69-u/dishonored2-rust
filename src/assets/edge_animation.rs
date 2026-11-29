@@ -102,6 +102,7 @@ fn sin_poly(a: f32) -> f32 {
 }
 
 /// FUN_1412e8f10's polynomial slerp: lerp above |dot| 0.999, no renormalise.
+#[allow(clippy::approx_constant)]
 pub fn slerp(a: [f32; 4], b: [f32; 4], t: f32) -> [f32; 4] {
     let dot: f32 = a.iter().zip(&b).map(|(x, y)| x * y).sum();
     let sign = if dot < 0.0 { -1.0 } else { 1.0 };

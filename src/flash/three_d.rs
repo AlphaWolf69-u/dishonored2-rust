@@ -88,6 +88,7 @@ pub fn update(vm: &mut Vm, o: &Obj, f: impl FnOnce(&mut Mat4, &mut Option<[f32; 
 
 /// The cached Euler angles in degrees (`FUN_14101c9d0`), decomposing when
 /// the cache is not valid.
+#[allow(clippy::approx_constant)]
 pub fn angles(o: &Obj) -> [f32; 3] {
     let Some(m) = matrix_object(o) else { return [0.0; 3] };
     if let Some(e) = m.host::<Native>().and_then(|n| n.euler) {

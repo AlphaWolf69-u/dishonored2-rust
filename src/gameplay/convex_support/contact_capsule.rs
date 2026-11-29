@@ -80,7 +80,7 @@ impl CapsulePolytope {
             (perpendicular[2] * axis[1] - axis[2] * perpendicular[1]) * inverse_perpendicular,
             (perpendicular[0] * axis[2] - axis[0] * perpendicular[2]) * inverse_perpendicular,
             (perpendicular[1] * axis[0] - axis[1] * perpendicular[0]) * inverse_perpendicular,
-            (axis[3] * 0. - axis[3] * 0.) * inverse_perpendicular,
+            0.0,
         ];
         let center = std::array::from_fn(|i| delta[i] * 0.5 + a[i]);
         let frame = [axis, side, cross, center];

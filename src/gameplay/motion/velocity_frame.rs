@@ -11,7 +11,7 @@ impl Motion {
             (dot * x + factor * vx) + (vz * y - z * vy) * w,
             (dot * y + factor * vy) + (vx * z - x * vz) * w,
             (dot * z + factor * vz) + (vy * x - y * vx) * w,
-            (dot * w + factor * vw) + (vw * w - w * vw) * w,
+            dot * w + factor * vw,
         ]
         .map(|v| v + v)
     }

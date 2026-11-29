@@ -38,7 +38,7 @@ pub(super) fn face_geometry(vertices: [[f32; 4]; 3]) -> ([f32; 4], f32, f32) {
         b[2] * a[1] - a[2] * b[1],
         b[0] * a[2] - a[0] * b[2],
         b[1] * a[0] - a[1] * b[0],
-        b[3] * a[3] - a[3] * b[3],
+        0.0,
     ];
     let squared = (cross[1] * cross[1] + cross[0] * cross[0]) + cross[2] * cross[2];
     let seed = reciprocal_sqrt_estimate(squared);

@@ -4,6 +4,7 @@ use hashbrown::HashMap;
 use std::sync::Arc;
 
 /// The logarithm approximation in conversion-table scaling (1410cb000).
+#[allow(clippy::approx_constant)]
 pub(super) fn ln(value: f32) -> f32 {
     let bits = value.to_bits();
     let mantissa = f32::from_bits((bits & 0x7fffff) + 0x3f800000);
@@ -26,6 +27,7 @@ pub(crate) fn power_from_bits(bits: u32) -> f32 {
 
 /// CAkConversionTable::ApplyCurveScaling, 1410cb000. Positive dB scaling
 /// uses -log(1-v), while negative scaling uses log(1+v).
+#[allow(clippy::approx_constant)]
 fn scale(value: f32, scaling: u8) -> f32 {
     match scaling {
         2 if value >= 1.0 => 4096.0,

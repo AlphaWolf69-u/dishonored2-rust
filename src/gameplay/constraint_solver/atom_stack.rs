@@ -345,7 +345,7 @@ pub fn build(
         let r = rsqrt_estimate(s);
         let sign = if planes { 1. } else { -1. };
         let unit = |v: f32| (3. - r * s * r) * (r * 0.5) * v * sign;
-        let axis = [unit(c[0]), unit(c[1]), unit(c[2]), unit(av[3] * bv[3] - bv[3] * av[3])];
+        let axis = [unit(c[0]), unit(c[1]), unit(c[2]), 0.0];
         let tau = step.tau * limit.tau;
         let memory = limit.memory_offset as usize;
         if memory > 1 {

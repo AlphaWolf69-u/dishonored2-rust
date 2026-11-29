@@ -705,11 +705,13 @@ impl<'a> Parser<'a> {
             self.expect(Token::Open)?;
             let mut layers = Vec::new();
             let mut groups = Vec::new();
-            while kind == "entity" {
-                match self.ahead {
-                    Some(Token::Atom("layers")) => { self.advance()?; self.map_names(capture_metadata.then_some(&mut layers))?; }
-                    Some(Token::Atom("groups")) => { self.advance()?; self.map_names(capture_metadata.then_some(&mut groups))?; }
-                    _ => break,
+            if kind == "entity" {
+                loop {
+                    match self.ahead {
+                        Some(Token::Atom("layers")) => { self.advance()?; self.map_names(capture_metadata.then_some(&mut layers))?; }
+                        Some(Token::Atom("groups")) => { self.advance()?; self.map_names(capture_metadata.then_some(&mut groups))?; }
+                        _ => break,
+                    }
                 }
             }
             let class = self.atom()?.to_string();
@@ -728,11 +730,13 @@ impl<'a> Parser<'a> {
             let definition_end = self.lexer.at;
             self.lexer.map_quotes = map_quotes;
             self.expect(Token::Close)?;
-            while kind == "entity" {
-                match self.ahead {
-                    Some(Token::Atom("layers")) => { self.advance()?; self.map_names(capture_metadata.then_some(&mut layers))?; }
-                    Some(Token::Atom("groups")) => { self.advance()?; self.map_names(capture_metadata.then_some(&mut groups))?; }
-                    _ => break,
+            if kind == "entity" {
+                loop {
+                    match self.ahead {
+                        Some(Token::Atom("layers")) => { self.advance()?; self.map_names(capture_metadata.then_some(&mut layers))?; }
+                        Some(Token::Atom("groups")) => { self.advance()?; self.map_names(capture_metadata.then_some(&mut groups))?; }
+                        _ => break,
+                    }
                 }
             }
             self.expect(Token::Close)?;

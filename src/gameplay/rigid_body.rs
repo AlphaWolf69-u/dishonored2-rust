@@ -69,7 +69,7 @@ impl BodyPose {
             (dot * x + factor * vx) + (z * vy - vz * y) * w,
             (dot * y + factor * vy) + (x * vz - vx * z) * w,
             (dot * z + factor * vz) + (y * vx - vy * x) * w,
-            (dot * w + factor * vw) + (w * vw - vw * w) * w,
+            dot * w + factor * vw,
         ];
         values.map(|v| v + v)
     }
@@ -87,7 +87,7 @@ impl BodyPose {
             (dot * x + (w * w - 0.5) * cx) + (cz * y - z * cy) * w,
             (dot * y + (w * w - 0.5) * cy) + (cx * z - x * cz) * w,
             (dot * z + (w * w - 0.5) * cz) + (cy * x - y * cx) * w,
-            (dot * w + (w * w - 0.5) * cw) + (cw * w - w * cw) * w,
+            dot * w + (w * w - 0.5) * cw,
         ];
         let center = std::array::from_fn(|i| rotated[i] + rotated[i] + translation[i]);
         let [qx, qy, qz, qw] = frame.orientation;

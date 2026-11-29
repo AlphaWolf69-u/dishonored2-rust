@@ -27,8 +27,7 @@ pub fn advance_timers(vm: &mut Vm, ms: f64) -> Result<()> {
     let timers: Vec<Obj> = player::state(vm).borrow().timers.clone();
     for t in timers {
         let v = Value::Object(t.clone());
-        loop {
-            let fire = timer(&v, |s| {
+        let fire = timer(&v, |s| {
                 if !s.running || s.delay <= 0.0 {
                     return None;
                 }
@@ -43,9 +42,8 @@ pub fn advance_timers(vm: &mut Vm, ms: f64) -> Result<()> {
                     s.running = false;
                 }
                 Some(complete)
-            })
-            .flatten();
-            let Some(complete) = fire else { break };
+            }).flatten();
+        if let Some(complete) = fire {
             let e = super::events::new_event(vm, "TimerEvent", &["timer".into()])?;
             let result = super::events::dispatch(vm, &v, e).map(|_| ());
             super::report(vm, result)?;
@@ -53,10 +51,7 @@ pub fn advance_timers(vm: &mut Vm, ms: f64) -> Result<()> {
                 let e = super::events::new_event(vm, "TimerEvent", &["timerComplete".into()])?;
                 let result = super::events::dispatch(vm, &v, e).map(|_| ());
                 super::report(vm, result)?;
-                break;
             }
-            // Only one tick per advance: elapsed time beyond one period is kept.
-            break;
         }
     }
     let shared = player::state(vm);

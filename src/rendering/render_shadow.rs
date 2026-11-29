@@ -1952,7 +1952,7 @@ impl ProjectionFitScratch {
                     if planes.iter().all(|p| {
                         let distance =
                             ((point[1] * p[1] + point[0] * p[0]) + point[2] * p[2]) + p[3];
-                        !(distance <= 0.01 && distance < -0.01)
+                        !(distance < -0.01)
                     }) {
                         self.points.push(point);
                     }

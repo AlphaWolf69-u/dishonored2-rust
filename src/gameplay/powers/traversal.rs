@@ -426,6 +426,7 @@ impl PullSettings {
     }
     /// Target-point offset has already been transformed by the player's
     /// camera owner. The resulting direction points from body to catch point.
+    #[allow(clippy::approx_constant)]
     pub fn impulse(&self, class: PullClass, body_position: Vec3, catch_point: Vec3, angular_axis: Vec3) -> PullImpulse {
         let r = self.ranges[match class { PullClass::Movable => 0, PullClass::Grenade => 1, PullClass::Ragdoll => 2 }];
         let displacement = catch_point - body_position;

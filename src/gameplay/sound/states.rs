@@ -50,6 +50,7 @@ impl Lane {
             value
         }
     }
+    #[allow(clippy::approx_constant)]
     fn convert(value: f32, db: bool) -> f32 {
         if db {
             (super::mix::ln(value) * 0.4342945) * 20.

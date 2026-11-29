@@ -41,6 +41,7 @@ pub fn evaluate_sh<const N: usize>(direction: [f32; 3], sh: &[[f32; 3]; N]) -> [
 
 /// PC sphericalharmonics.decl EvaluateSHIrradiance. Do not normalize directions:
 /// the installed principal-direction constants deliberately use 0.7071, etc.
+#[allow(clippy::approx_constant)]
 pub fn evaluate_sh_irradiance([x, y, z]: [f32; 3], sh: &[[f32; 3]; 9]) -> [f32; 3] {
     let c1 = 0.4290427654048917_f32;
     let c2 = 0.5116633539732442_f32;

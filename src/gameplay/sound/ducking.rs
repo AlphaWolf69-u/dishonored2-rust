@@ -68,6 +68,7 @@ impl Fade {
 fn ticks(milliseconds: u32) -> u32 {
     ((milliseconds as i32).wrapping_add(TICK_MS - 1) / TICK_MS) as u32
 }
+#[allow(clippy::approx_constant)]
 fn directed_curve(start: f32, target: f32, curve: u32) -> u32 {
     if start < target || matches!(curve, 3 | 5) { curve } else { 8u32.wrapping_sub(curve) }
 }
