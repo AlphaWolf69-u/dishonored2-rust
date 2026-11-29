@@ -1,5 +1,5 @@
 //! Point/target feature reductions in141212780's count1/2/3/4 branches.
-use super::super::seed::{cross, dot, subtract};
+use super::seed::{cross, dot, subtract};
 use crate::gameplay::constraint_solver::reciprocal;
 
 fn reciprocal_estimate(value: f32) -> f32 {
@@ -14,7 +14,7 @@ fn reciprocal_estimate(value: f32) -> f32 {
     }
 }
 
-pub(super) fn reduce(
+pub(crate) fn reduce(
     point: [f32; 4],
     vertices: &mut [[f32; 4]; 4],
     count: &mut usize,
@@ -24,7 +24,7 @@ pub(super) fn reduce(
 
 /// Query-feature branches of 141212780: opposite face winding and signed
 /// tetrahedron scores, with the same edge/vertex classification rules.
-pub(super) fn reduce_query(
+pub(crate) fn reduce_query(
     point: [f32; 4],
     vertices: &mut [[f32; 4]; 4],
     count: &mut usize,

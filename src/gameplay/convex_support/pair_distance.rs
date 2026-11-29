@@ -11,8 +11,7 @@ use crate::gameplay::{
     constraint_solver::reciprocal,
     shape_transform::{ShapeMatrix, inverse_rotate_vector},
 };
-#[path = "point_distance/simplex.rs"]
-mod point_simplex;
+use super::simplex as point_simplex;
 
 /// Four vertex IDs followed by query-count/status/target-count, as in hkGskCache.
 #[derive(Clone, Copy, Debug)]

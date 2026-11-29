@@ -45,7 +45,6 @@ pub struct CubeOverrides<'a> {
     pub weights: Vec4,
 }
 struct Cube {
-    texture: Texture,
     view: TextureView,
 }
 pub struct ColourCubePass {
@@ -86,7 +85,7 @@ impl ColourCubePass {
                 &identity,
             );
             let view = texture.create_view(&Default::default());
-            Cube { texture, view }
+            Cube { view }
         });
         let module = device.create_and_validate_shader_module(ShaderModuleDescriptor {
             label: Some("colour-cube blending"),

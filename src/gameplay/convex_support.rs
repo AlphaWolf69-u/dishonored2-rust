@@ -25,6 +25,8 @@ pub mod pair_distance;
 pub mod ray;
 #[path = "convex_support/point_distance.rs"]
 pub mod point_distance;
+#[path = "convex_support/point_distance/simplex.rs"]
+pub(crate) mod simplex;
 #[path = "convex_support/scaling.rs"]
 pub mod scaling;
 pub(crate) mod scaled_bounds;

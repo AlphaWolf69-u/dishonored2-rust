@@ -8,9 +8,6 @@ use super::{
     vertices::support_vertex,
 };
 use crate::gameplay::constraint_solver::reciprocal;
-#[path = "point_distance/simplex.rs"]
-mod simplex;
-
 #[derive(Clone, Copy, Debug)]
 pub struct ConvexRayHit {
     pub fraction: f32,
@@ -97,7 +94,7 @@ pub fn cast(
         }
         // The ray's shape features are the query side of the shared feature
         // reducer:141217880 triangle,141217cf2 segment, signed4x1 tetrahedron.
-        let (reduced, enclosed) = simplex::reduce_query(point, &mut feature, &mut count)?;
+        let (reduced, enclosed) = super::simplex::reduce_query(point, &mut feature, &mut count)?;
         if enclosed {
             break;
         }

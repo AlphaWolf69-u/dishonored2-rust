@@ -9,9 +9,6 @@ use super::{
     vertices::support_pair,
 };
 use crate::gameplay::shape_transform::{inverse_rotate_vector, ShapeMatrix};
-#[path = "point_distance/simplex.rs"]
-mod simplex;
-
 /// Keeps the source's partial-output behavior for status5 (distance limit).
 pub fn solve_point_distance(
     point: [f32; 4],
@@ -39,7 +36,7 @@ pub fn solve_point_distance(
     loop {
         epsilon *= f32::from_bits(0x3fb3_3333);
         let (direction, force) =
-            simplex::reduce(point, &mut features.target, &mut features.target_count)?;
+            super::simplex::reduce(point, &mut features.target, &mut features.target_count)?;
         let squared = dot(direction, direction);
         let factor = inverse_length(squared);
         let normal = direction.map(|v| v * factor);

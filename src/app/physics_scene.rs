@@ -40,7 +40,6 @@ mod publication;
 #[macro_use]
 mod rigid_family;
 mod audio;
-mod blink_queries;
 mod player_queries;
 pub(super) mod breakable;
 pub(super) mod carrying_host;
