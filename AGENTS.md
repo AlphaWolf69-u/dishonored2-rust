@@ -75,7 +75,7 @@ Take the first option that fully works:
 - A result >30% different from the prediction (smaller, larger, or in another place) means a mistake in the change or in the model of the code: find out which before keeping, reverting or moving on. Revert changes that measure no gain.
 - Verify unchanged output after every change (matched-view screenshot, barrier and draw counts in a capture) and state the measured before and after values in the commit.
  Use the full gameplay loadout with all implemented weapons and powers active during the moving benchmark.
- Batch at least 10 optimization test changes per build, to optimize build time. Obviously you still need to test them one at a time, by switching settings.
+ Batch at least 10 FRESH (NOT TESTED BEFORE) optimization test changes per build, to optimize build time. Obviously you still need to test them one at a time, by switching settings.
  Always compare with control run with all changes turned off, to account for differences in load on this PC.
  Work on worst frames first. Be fast and token efficient.
 
