@@ -2,7 +2,7 @@
 //! The central runtime entity factory owns spawned chunks, bodies and models.
 use super::*;
 use crate::{
-    assets::breakable::{self as assets, Definition},
+    assets::breakable::Definition,
     gameplay::{
         breakable::{Effect, Health, Message, Runtime},
         component_state::ComponentInstance,
@@ -123,30 +123,6 @@ impl PhysicsScene {
         }
     }
 
-    pub(super) fn admit_breakable_components(
-        &mut self,
-        catalog: &archive::Catalog,
-        document: &entities::Document,
-        registry: &mut ComponentRegistry,
-    ) -> Result<(), String> {
-        for (source, binding) in assets::bindings(catalog, document)?.into_iter().enumerate() {
-            let Some(index) = self
-                .entities
-                .iter()
-                .position(|entity| entity.name == binding.entity_id)
-            else {
-                continue;
-            };
-            self.admit_breakable(
-                index,
-                binding.definition,
-                binding.scheduling,
-                source,
-                registry,
-            )?;
-        }
-        Ok(())
-    }
     /// Used by the SAME actor factory for actual runtime chunk/projectile props.
     pub(super) fn admit_breakable(
         &mut self,

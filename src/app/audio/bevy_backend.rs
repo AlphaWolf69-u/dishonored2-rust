@@ -251,16 +251,6 @@ impl Engine {
     }
     pub(super) fn playing_ids(&self) -> crate::gameplay::sound::playing::PlayingIds { self.playing_ids.clone() }
 
-    pub fn post_state(&self, action: crate::assets::wwise::StateAction, target_path: ActionTarget, event: u32,
-        emitter: crate::gameplay::sound::Emitter, clock_frozen: bool) -> Result<(), String> {
-        self.post_state_with_ticket(action, target_path, event, emitter, None, clock_frozen)
-    }
-
-    pub fn post_stop(&self, action: crate::assets::wwise::StopAction, target_path: ActionTarget, event: u32,
-        emitter: crate::gameplay::sound::Emitter, clock_frozen: bool) -> Result<(), String> {
-        self.post_stop_with_ticket(action, target_path, event, emitter, None, clock_frozen)
-    }
-
     pub fn post_state_with_ticket(&self, action: crate::assets::wwise::StateAction, target_path: ActionTarget, event: u32,
         emitter: crate::gameplay::sound::Emitter, ticket: Option<crate::gameplay::sound::playing::Ticket>, clock_frozen: bool) -> Result<(), String> {
         self.post_action(Action::State(action), target_path, event, emitter, ticket, clock_frozen)

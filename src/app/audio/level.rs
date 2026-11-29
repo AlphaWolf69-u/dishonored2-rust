@@ -74,7 +74,7 @@ impl LevelAudio {
         if allocated || origin != Admission::Inaudible {
             let path_query = paths::Query {
                 source: position, listener: listener.position, source_zone: object.zone,
-                listener_zone: self.listener_zone, range: query.range, propagation: propagation,
+                listener_zone: self.listener_zone, range: query.range, propagation,
                 reflection_normal: scene.reflection_normal(),
                 source_occlusion_scale: settings.source_occlusion_scale(),
             };

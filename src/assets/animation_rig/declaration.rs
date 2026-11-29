@@ -91,7 +91,6 @@ pub(crate) struct ModelReference {
 }
 
 impl ModelReference {
-    pub(crate) fn identity(&self) -> usize { self.record.identity() }
     pub(crate) fn declaration(&self) -> &Arc<Declaration> { &self.declaration }
 
     /// Use the LOD0 mesh already selected from the installed declaration.
@@ -110,50 +109,10 @@ impl ModelReference {
         }
         None
     }
-
-    /// 1c8cc0 accepts this exact MD6 or an actual descendant declaration.
-    pub(crate) fn is_ancestor_of(&self, candidate: &Self) -> bool {
-        if self.identity() == candidate.identity() { return true; }
-        let mut current = candidate.declaration.as_ref();
-        while let (Some(parent), Some(declaration)) = (&current.parent_record, &current.parent_declaration) {
-            if self.identity() == parent.identity() { return true; }
-            current = declaration;
-        }
-        false
-    }
-
-    /// 1c8720 visits each model's authored AnimSets in reverse, then its
-    /// parent, suppressing duplicate declaration identities.
-    pub(crate) fn animsets(&self) -> Vec<&Arc<animset::AnimSet>> {
-        let mut result: Vec<&Arc<animset::AnimSet>> = Vec::new();
-        let mut current = Some(self.declaration.as_ref());
-        while let Some(declaration) = current {
-            for set in declaration.animsets.iter().rev() {
-                if !result.iter().any(|existing| Arc::ptr_eq(*existing, set)) { result.push(set); }
-            }
-            current = declaration.parent_declaration.as_deref();
-        }
-        result
-    }
 }
 
 impl Lease {
     pub(crate) fn identity(&self) -> usize { Arc::as_ptr(&self.record) as usize }
-    pub(crate) fn path(&self) -> &str { &self.path }
-
-    /// 060630 returns a registered header without loading it. A genuinely
-    /// lazy header has constructor-default fields; a host-evicted parsed
-    /// generation cannot be silently treated as that default state.
-    pub(crate) fn peek_model(&self) -> Result<Option<ModelReference>, String> {
-        let value = self.record.value.lock().map_err(|_| "MD6 declaration record is poisoned")?;
-        if let Some(declaration) = value.value.upgrade() {
-            return Ok(Some(ModelReference { record: self.clone(), declaration }));
-        }
-        if let Some(error) = &value.failure { return Err(error.to_string()); }
-        if value.absent { return Err(format!("MD6 default declaration is not hosted: {}", self.path)); }
-        if value.attempted { return Err(format!("registered MD6 metadata was evicted: {}", self.path)); }
-        Ok(None)
-    }
 
     pub(crate) fn model(&self, catalog: &Catalog, context: LoadContext) -> Result<ModelReference, String> {
         let declaration = self.load(catalog, false, context)?
@@ -350,12 +309,6 @@ pub(crate) fn reference_generation(catalog: &Catalog, declaration: Arc<Declarati
     Ok(ModelReference { record, declaration })
 }
 
-pub(crate) fn registered(catalog: &Catalog) -> Result<Vec<Lease>, String> {
-    let registry = catalog.md6_declarations.lock().map_err(|_| "MD6 declaration owner is poisoned")?;
-    Ok(registry.order.iter().filter_map(|path| registry.records.get(path).map(|record|
-        Lease { path: path.clone(), record: record.clone() })).collect())
-}
-
 /// Resolve a model name at the real 7d7e40 phase. Lookup-only mode does not
 /// create a record; creating mode admits one with the current load context.
 pub(crate) fn resolve_model(catalog: &Catalog, name: &str, create: bool, context: LoadContext)
@@ -395,11 +348,6 @@ pub(crate) fn resolve_binding(catalog: &Catalog, resource: &str, scope: LoadCont
         }
     })?;
     Ok((binding, declarations))
-}
-
-/// 060b60 explicitly promotes a previously registered bootstrap record.
-pub(crate) fn promote(lease: &Lease) {
-    lease.record.scope.store(2, Ordering::Relaxed);
 }
 
 /// 060b60 visits every registered bootstrap record, not only loaded models.

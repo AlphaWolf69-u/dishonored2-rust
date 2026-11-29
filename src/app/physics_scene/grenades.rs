@@ -880,8 +880,10 @@ impl PhysicsScene {
             self.grenades.get_mut(handle.slot).unwrap().flags &= !grenade::DANGER_REGISTERED;
         }
         if self.grenade_resources.contains_key(&key) {
-            let world = world.ok_or("published Grenade Stop requires FX owner")?;
-            self.stop_grenade_fx(world, handle)?;
+            self.stop_grenade_fx(
+                world.ok_or("published Grenade Stop requires FX owner")?,
+                handle,
+            )?;
             self.grenade_resources.get_mut(&key).unwrap().closing = true;
         }
         let _ = live;

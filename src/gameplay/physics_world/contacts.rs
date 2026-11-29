@@ -518,33 +518,6 @@ impl Contacts {
         self.active_keys.retain(|key| !key.bodies.contains(&body));
         self.body_links.retain(|ids| !ids.contains(&body));
     }
-    pub(crate) fn clear(&mut self) {
-        self.geometry.clear();
-        self.triggers.clear();
-        self.validation_commands.clear();
-        self.validation_cursor = 0;
-        self.broadphase_triggers.clear();
-        self.manifolds.clear();
-        self.retired.clear();
-        self.retire_keys.clear();
-        self.retired_cursor = 0;
-        self.retired_event = 0;
-        self.retired_side = 0;
-        self.retired_admission = None;
-        self.pairs.clear();
-        self.overlaps.clear();
-        self.body_links.clear();
-        self.active_keys.clear();
-        self.motion_to_solver.clear();
-        self.projected.clear();
-        self.prepared_callbacks_ready = true;
-        self.callback_admission = None;
-        self.collision_pending = false;
-        self.collision_pair = 0;
-        self.collision_geometry_ready = false;
-        self.activation_link = 0;
-        self.activation_side = 0;
-    }
 }
 
 impl<G: ContactGeometry, E: PublicationEvents + BodyCreationCallbacks> SimulationContacts<G, E>

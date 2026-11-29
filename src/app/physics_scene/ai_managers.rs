@@ -66,16 +66,6 @@ impl PhysicsScene{
         }
         self.timers.get_mut(handle.slot).unwrap().initialized=false;Ok(())
     }
-    ///778f40 is callable by the actual script/AI owner, not a second timer
-    ///service. The native key is the full target generation plus timerID.
-    pub(in crate::app) fn set_ai_timer(&mut self,checked:CheckedComponent,target:Option<EntityId>,timer:i32,duration:f32,clock:i32,
-        registry:&mut ComponentRegistry)->Result<(),String>{
-        if checked.handle.class_id!=self.classes[22]{return Err("timer manager class differs".into());}
-        let component=self.timers.get_mut(checked.handle.slot).ok_or("Timers payload absent")?;
-        if component.owner.generation!=checked.generation{return Err("Timers generation stale".into());}
-        let resumed=component.set(target,timer,duration,Clock::from_source(clock))?;
-        if resumed{registry.resume_update_flags(checked.handle,&mut component.owner.flags)?;}Ok(())
-    }
     pub(in crate::app) fn update_timers(&mut self,world:&World,live:&LiveEntities,events:&mut EntityEvents,handle:ComponentHandle,
         registry:&mut ComponentRegistry)->Result<(),String>{
         let id=self.manager_entity(handle)?;

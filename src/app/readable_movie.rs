@@ -94,7 +94,7 @@ impl Movie {
                     let legends = player.array(legends);
                     player.call_root_method("_C_ShowMap", &[
                         strings.lookup(title).into(), image.as_str().into(),
-                        legends.into(), false.into(), (*map_type).into(),
+                        legends, false.into(), (*map_type).into(),
                     ])?;
                 }
             }

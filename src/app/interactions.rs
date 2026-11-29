@@ -373,16 +373,6 @@ impl Interactions {
         Ok(())
     }
 
-    pub fn stop_box(&mut self, actor: usize, world: &mut navigation::CollisionWorld) {
-        if let Some(handle) = self
-            .actors
-            .get_mut(actor)
-            .and_then(|actor| actor.fake_box.take())
-        {
-            world.remove_interaction_box(handle);
-        }
-    }
-
     /// 77b610/4cd920 detach the same usable collision and animation owners.
     /// The published last pose remains with its render placement until that
     /// placement retires; stopping does not hide or destroy the entity.

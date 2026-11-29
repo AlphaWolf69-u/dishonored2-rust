@@ -68,7 +68,6 @@ impl ActiveFactionManager {
     pub(crate) fn manager_mut(&mut self) -> &mut super::faction_manager::FactionManager { &mut self.manager }
 }
 impl Snapshot {
-    pub(crate) fn definitions(&self) -> &[Arc<Definition>] { &self.definitions }
     pub(crate) fn into_manager(mut self) -> Result<ActiveFactionManager, String> {
         let manager = super::faction_manager::FactionManager::initialize(std::mem::take(&mut self.definitions))?;
         if std::env::var_os("DH2_DEBUG_LOAD_TIMING").is_some_and(|value| value == "1") {

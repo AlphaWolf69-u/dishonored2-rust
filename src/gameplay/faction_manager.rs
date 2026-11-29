@@ -201,10 +201,4 @@ impl FactionManager {
             }
         }
     }
-    /// 6071c0/603a40 release rows, overrides and their declaration leases.
-    pub(crate) fn clear(&mut self) {
-        self.entities.clear();
-        self.rows.clear();
-        self.indices.clear();
-    }
 }

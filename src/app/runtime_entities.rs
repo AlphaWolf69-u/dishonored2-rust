@@ -1375,14 +1375,6 @@ fn spawn_inner(
 ) -> Result<EntityId, String> {
     spawn_named_inner(world, definition, options, projectile, grenade, None, None)
 }
-pub(super) fn spawn_named(
-    world: &mut World,
-    definition: Arc<Definition>,
-    options: SpawnOptions,
-    name: Arc<str>,
-) -> Result<EntityId, String> {
-    spawn_named_inner(world, definition, options, None, None, Some(name), None)
-}
 pub(super) struct AIWorldBirth {
     pub area: usize,
     pub section: Option<(EntityId, [[f32; 3]; 2])>,
@@ -1591,28 +1583,6 @@ pub(super) fn with_ai_cue<R>(
         return Err("Cue source and actual class differ".into());
     }
     callback(actor.cue.as_ref().ok_or("Cue constructor payload absent")?)
-}
-///None means a placed/externally hosted source, whose existing model owner
-///must answer. Some(false) is the actual runtime declaration's null model.
-pub(super) fn runtime_model_declared(
-    world: &World,
-    live: &crate::gameplay::entity_lifetime::LiveEntities,
-    id: EntityId,
-) -> Result<Option<bool>, String> {
-    let (_, class) = live
-        .get(id)
-        .ok_or("runtime model query generation is stale")?;
-    let Some(definition) = world
-        .get_resource::<RuntimeEntities>()
-        .and_then(|owner| owner.actors.get(&id))
-        .and_then(|actor| actor.definition.as_ref())
-    else {
-        return Ok(None);
-    };
-    if definition.class_index != class {
-        return Err("runtime model source and actual class differ".into());
-    }
-    Ok(Some(definition.model.is_some()))
 }
 pub(super) fn with_ai_cue_mut<R>(
     world: &mut World,

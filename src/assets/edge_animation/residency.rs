@@ -36,7 +36,7 @@ impl Record {
 }
 
 // Host: retain the existing common-list reuse policy separately from actual
-// record admission. Membership alone never makes find_existing succeed.
+// record admission. Membership alone never makes an acquisition succeed.
 struct SharedResources {
     lists: [Arc<Vec<Resource>>; 2],
     indices: Vec<(u8, u32)>,
@@ -120,13 +120,6 @@ fn existing(catalog: &Catalog, path: &str) -> Result<Option<Arc<Record>>, String
     Ok(current.as_ref().and_then(|owner| owner.records.get(path)).cloned())
 }
 
-/// 0661e0's header pass creates a lazy record without reading the payload.
-pub(crate) fn register_lazy_in_context(catalog: &Catalog, name: &str, context: CreationContext)
-    -> Result<(), String> {
-    let path = normalize(name);
-    create(catalog, &path, Some(ResourceScope::Level), Some(context)).map(drop)
-}
-
 /// 0661e0 enters heap 1 for selected kinds, then explicitly writes marker
 /// 1 on the returned header, including an already registered identity.
 pub(crate) fn register_lazy_preload(catalog: &Catalog, name: &str, context: CreationContext,
@@ -206,17 +199,6 @@ fn create(catalog: &Catalog, path: &str, scope: Option<ResourceScope>, marker: O
             std::mem::size_of::<(String, Arc<Record>)>());
     }
     Ok(record)
-}
-
-/// 05feb0: absence is a normal result, not permission to create a resource.
-/// A registered lazy header loads through the same owner as ordinary acquire.
-pub(crate) fn find_existing(catalog: &Catalog, name: &str) -> Result<Option<EdgeAnimation>, String> {
-    let path = normalize(name);
-    let Some(record) = existing(catalog, &path)? else {
-        if tracing() { eprintln!("MEMORY animation record lookup: path={path} registered=false"); }
-        return Ok(None);
-    };
-    load(catalog, &path, &record, false, None).map(Some).map_err(LoadFailure::into_string)
 }
 
 /// 0607f0's creating acquisition. Validation against a rig remains caller-owned;

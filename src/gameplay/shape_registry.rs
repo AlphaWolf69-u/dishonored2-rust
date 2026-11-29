@@ -26,7 +26,6 @@ pub(crate) trait ShapeSignalStore {
 struct Registration {
     shape: Option<usize>,
     bodies: Vec<u32>,
-    status: u8,
 }
 /// The query-world owner must release these observers before releasing its
 /// registrations or the corresponding shape-signal resources (cdfcb0).
@@ -35,7 +34,6 @@ pub(crate) struct ShapeRegistry {
     registrations: Vec<Registration>,
     active: Vec<usize>,
     recycled: Vec<usize>,
-    pending: bool,
 }
 impl ShapeRegistry {
     pub(crate) fn owner(&self) -> usize { self.owner }
@@ -57,11 +55,7 @@ impl ShapeRegistry {
             registrations: Vec::new(),
             active: Vec::new(),
             recycled: Vec::new(),
-            pending: false,
         }
-    }
-    pub fn has_pending_changes(&self) -> bool {
-        self.pending
     }
     fn entry_mut(&mut self, observer: ShapeObserver) -> Result<&mut Registration, String> {
         if observer.owner != self.owner {
@@ -97,7 +91,6 @@ impl ShapeRegistry {
             };
             self.active.push(entry);
             self.registrations[entry].shape = Some(shape);
-            self.registrations[entry].status = 0;
             let observer = ShapeObserver {
                 owner: self.owner,
                 entry,
@@ -150,13 +143,6 @@ impl ShapeRegistry {
         }
         Ok(())
     }
-    /// ce0510 ORs the flags, including a zero-valued notification, and marks
-    /// the manager for processing. Flag interpretation belongs to that processor.
-    pub fn mutated(&mut self, observer: ShapeObserver, flags: u8) -> Result<(), String> {
-        self.entry_mut(observer)?.status |= flags;
-        self.pending = true;
-        Ok(())
-    }
     /// ce04a0 detaches both callbacks before clearing the shape reference.
     /// Separate channels permit destruction callbacks to unsubscribe themselves
     /// through the currently emitting signal without borrowing it again.
@@ -176,25 +162,6 @@ impl ShapeRegistry {
         entry.shape = None;
         Ok(())
     }
-    /// ce0530 retains body IDs and flags after detaching; pending processing
-    /// owns their later cleanup. Do not fabricate bounds for a destroyed shape.
-    pub fn destroyed(
-        &mut self,
-        observer: ShapeObserver,
-        shape: usize,
-        mutated: &mut Signal<ShapeObserver, ShapeCallback>,
-        destroyed: &mut Signal<ShapeObserver, ShapeCallback>,
-    ) -> Result<(), String> {
-        self.detach(observer, shape, mutated, destroyed)?;
-        self.pending = true;
-        Ok(())
-    }
-    /// cdfcb0/ce03d0 release active entries, then pooled entries. The resource
-    /// owner supplies each live shape's signal pair before dropping that shape.
-    pub fn release(&mut self, signals: &mut impl ShapeSignalStore) -> Result<(), String> {
-        self.detach_all(signals).map(|_| ())
-    }
-
     pub fn detach_all(&mut self, signals: &mut impl ShapeSignalStore) -> Result<usize, String> {
         let mut released = 0;
         // cdfcb0 visits active entries before pooled entries in source order.
@@ -222,7 +189,6 @@ impl ShapeRegistry {
         self.active = Vec::new();
         self.recycled = Vec::new();
         self.registrations.clear();
-        self.pending = false;
         Ok(released)
     }
 }

@@ -86,23 +86,6 @@ impl PickableComponent {
             item: None, references: None, pickup_parent:None, player: None, loot_owner: None }
     }
 
-    /// 76e750's virtual record callback. The host supplies the live
-    /// 877530/6dd500 owner classification, rather than guessing from a
-    /// placement name or treating an unavailable NPC owner as an empty result.
-    pub(crate) fn interaction_records(&mut self, owner_forbids: bool)
-        -> Option<&super::interaction_definition::InteractionDef> {
-        if self.interaction_flags & 2 != 0 || owner_forbids { return None; }
-        self.interaction = self.definition.pickup_interaction;
-        if let Some(item) = &self.item {
-            if let Some(crate::assets::inventory_item::PickableReadable::Note(note)
-                | crate::assets::inventory_item::PickableReadable::Other(note, _)) = &item.readable {
-                let name = &note.title;
-                self.interaction.name = if name.is_empty() { 0 } else { crate::assets::lang::key_id(name) };
-            }
-        }
-        Some(&self.interaction)
-    }
-
     /// 76e860: initialize the common owner and publish the entity flags.
     pub fn initialize(&mut self, entity_flags: &mut u32, entity_flags_d7: &mut u8) {
         self.owner.mark_initialized();

@@ -314,25 +314,6 @@ impl PhysicsScene {
         if animation.node.is_none(){return Ok(false);}
         animation.pending=Some(command);animation.dirty=true;Ok(true)
     }
-    pub(in crate::app) fn post_runtime_animation(
-        &mut self,
-        id: EntityId,
-        command: AnimBasicCommand,
-    ) -> Result<bool, String> {
-        let Some(handle) = self.animation_handle(id)? else {
-            return Ok(false);
-        };
-        let animation = self
-            .animations
-            .get_mut(handle.slot)
-            .ok_or("AnimBase component absent")?;
-        if animation.node.is_none() {
-            return Ok(false);
-        }
-        animation.pending = Some(command);
-        animation.dirty = true;
-        Ok(true)
-    }
     fn update_runtime_animations(&mut self, clock: &GameClock,
         mut frames:Option<&mut super::super::joint_frames::JointFrames>,
         mut events:Option<&mut crate::gameplay::entity_events::EntityEvents>) -> Result<(), String> {

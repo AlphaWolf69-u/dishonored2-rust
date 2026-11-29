@@ -736,16 +736,4 @@ impl PhysicsScene {
             .get_mut(checked.handle.slot)
             .ok_or("CrewKnowledge payload absent".into())
     }
-    pub(super) fn crew_coordination_mut(
-        &mut self,
-        id: EntityId,
-        checked: CheckedComponent,
-    ) -> Result<&mut crew::Coordination, String> {
-        if self.crew_coordination_for_entity(id)? != Some(checked) {
-            return Err("CrewCoordination generation differs".into());
-        }
-        self.crew_coordination
-            .get_mut(checked.handle.slot)
-            .ok_or("CrewCoordination payload absent".into())
-    }
 }

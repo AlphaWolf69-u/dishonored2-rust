@@ -100,13 +100,6 @@ pub(crate) struct EntityContext {
     pub requested: u32,
     pub previous: u32,
 }
-/// Constructor state before an idEntity receives a managed identity. Once
-/// registered it moves into the one corresponding LiveEntities entry.
-#[derive(Default)]
-pub(crate) struct UnregisteredEntityState {
-    context: EntityContext,
-    update_mask: u32,
-}
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Stage { Allocated, Initialized, Spawned }
 #[derive(Default)]
@@ -371,17 +364,6 @@ impl LiveEntities {
         Ok(())
     }
 
-    /// A source callback on an actual unregistered entity queues the native
-    /// invalid managed ID; its destructor removes that same sentinel.
-    pub(crate) fn set_unregistered_entity_context(&mut self, state: &mut UnregisteredEntityState, requested: u32) -> Result<(), String> {
-        if !self.pending_contexts.contains(&None) {
-            self.pending_contexts.try_reserve(1).map_err(|error| format!("entity context queue: {error}"))?;
-            self.pending_contexts.push(None);
-        }
-        state.context.requested = requested;
-        Ok(())
-    }
-    pub(crate) fn remove_unregistered_entity_context(&mut self) { self.remove_context_target(None); }
     /// 875f50/8a6260 share the game-local entity-update queue with the
     /// destructor and the 8ab380 post-load update-list pass.
     pub(crate) fn add_entity_update_flags(&mut self, id: EntityId, flags: u32) -> Result<(), String> {
@@ -411,32 +393,6 @@ impl LiveEntities {
                 self.pending_update_removals = self.pending_update_removals.wrapping_add(1);
             }
         }
-        Ok(())
-    }
-    pub(crate) fn add_unregistered_entity_update_flags(&mut self, state: &mut UnregisteredEntityState, flags: u32) -> Result<(), String> {
-        let next = state.update_mask | flags;
-        if next != 0 && !self.pending_entity_updates.contains(&None) {
-            self.pending_entity_updates.try_reserve(1).map_err(|error| format!("entity update queue: {error}"))?;
-            self.pending_entity_updates.push(None);
-        }
-        state.update_mask = next;
-        Ok(())
-    }
-    pub(crate) fn clear_unregistered_entity_update_flags(&mut self, state: &mut UnregisteredEntityState, flags: u32) {
-        state.update_mask &= !flags;
-    }
-    pub(crate) fn remove_unregistered_entity_update(&mut self) {
-        if let Some(index) = self.pending_entity_updates.iter().position(Option::is_none) { self.pending_entity_updates.remove(index); }
-    }
-    pub(crate) fn adopt_unregistered_entity_state(&mut self, id: EntityId, state: &UnregisteredEntityState) -> Result<(), String> {
-        let slot = self.slots.get_mut(id.0 as u32 as usize).ok_or("entity slot absent")?;
-        if slot.generation != (id.0 >> 32) as u32 { return Err("stale entity identity".into()); }
-        let entry = slot.entry.as_mut().ok_or("entity already retired")?;
-        if entry.stage != Stage::Allocated || entry.context != EntityContext::default() || entry.update_mask != 0 || entry.update_active {
-            return Err("entity registration state differs from constructor".into());
-        }
-        entry.context = state.context;
-        entry.update_mask = state.update_mask;
         Ok(())
     }
     /// 8ab380 removes inactive active-list entries in reverse, then admits

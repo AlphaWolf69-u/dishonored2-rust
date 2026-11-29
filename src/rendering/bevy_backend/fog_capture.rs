@@ -168,7 +168,7 @@ fn copy_sources_with_water(
         .try_fold(0u32, |a, b| a.checked_add(*b))
         .ok_or("fog numeric capture length overflow")?;
     let bytes = u64::from(total) * 4;
-    if bytes > u64::from(device.limits().max_storage_buffer_binding_size)
+    if bytes > device.limits().max_storage_buffer_binding_size
         || bytes > device.limits().max_buffer_size
     {
         return Err(format!(

@@ -228,18 +228,6 @@ impl PhysicsScene {
         component.updating = false;
         Ok(())
     }
-    pub(super) fn whale_oil_tank_child_retired(
-        &self,
-        live: &LiveEntities,
-        handle: ComponentHandle,
-    ) -> Result<bool, String> {
-        Ok(self
-            .whale_oil_tanks
-            .get(handle.slot)
-            .ok_or("WhaleOilTank retirement payload absent")?
-            .pusher
-            .is_none_or(|child| live.get(child).is_none()))
-    }
     pub(super) fn dispatch_whale_oil_tank(
         &mut self,
         live: &LiveEntities,

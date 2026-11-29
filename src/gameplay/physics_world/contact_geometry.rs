@@ -98,9 +98,6 @@ impl GeometryWorkspace {
     pub(crate) fn invalidate_body(&mut self, id: u32) {
         self.pair.caches.retain(|key, _| !key.bodies.contains(&id));
     }
-    pub(crate) fn clear(&mut self) {
-        self.pair.caches.clear();
-    }
     pub(crate) fn begin(&mut self, world: &WorldStorage) {
         self.serial = self.serial.wrapping_add(1);
         self.pair

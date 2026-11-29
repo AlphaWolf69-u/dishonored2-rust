@@ -49,9 +49,6 @@ impl TriggerEvents {
         self.overlaps.remove(&body);
         Ok(())
     }
-    pub(crate) fn clear(&mut self) {
-        *self = Self::default();
-    }
     pub(crate) fn dispatch(
         &mut self,
         world: &mut WorldStorage,
