@@ -57,6 +57,7 @@ pub fn evaluate_sh_irradiance([x, y, z]: [f32; 3], sh: &[[f32; 3]; 9]) -> [f32; 
     })
 }
 
+#[allow(clippy::approx_constant)]
 const PRINCIPAL_RAYS: [[f32; 3]; 3] = [
     [0.7071, 0.0, 0.7071],
     [-0.35355, -0.61237, 0.7071],

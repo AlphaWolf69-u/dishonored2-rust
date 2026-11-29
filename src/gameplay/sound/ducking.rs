@@ -51,6 +51,7 @@ impl Fade {
         self.begin = tick;
     }
 
+    #[allow(clippy::approx_constant)]
     fn advance(&mut self, tick: u32) -> (f32, bool) {
         let done = tick >= self.begin.wrapping_add(self.duration);
         let gain = if done { self.target } else {
