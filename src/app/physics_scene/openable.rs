@@ -108,8 +108,7 @@ impl PhysicsScene {
         for position in 0..self.openables.allocated_count(){
             let slot=self.openables.roster.indices[position];
             let handle=ComponentHandle{class_id:self.classes[55],slot};
-            loop{
-                let Some(request)=self.openables.get(slot).and_then(|component|component.uses.front()) else{break;};
+            while let Some(request)=self.openables.get(slot).and_then(|component|component.uses.front()) {
                 let instigator=request.instigator;
                 if !request.local_done{
                     self.use_openable(world,live,events,handle,instigator)?;

@@ -1140,7 +1140,7 @@ pub(super) fn focus_and_interact(
         || selected.is_some() != focused.current.is_some()
     {
         let prompt = selected
-            .map(|(kind, index, step)| {
+            .and_then(|(kind, index, step)| {
                 if let SelectionKind::Openable(id)=kind{
                     let (Some(scene),Some(live))=(physics.as_deref(),live.as_deref()) else{return None;};
                     let (_,_,definition,labels)=scene.interaction_openable(live,id).ok().flatten()?;

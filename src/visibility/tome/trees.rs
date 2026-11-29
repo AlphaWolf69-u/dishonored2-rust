@@ -637,7 +637,10 @@ pub fn render_query_job_quad(
 /// Size of a CellTree's rank directory, which follows its node codes:
 /// FUN_140a89550.
 fn rank_directory_bytes(count: usize) -> usize {
-    ((((count >> 8) - (count >> 16)) + 1 >> 1) + (((count >> 4) - (count >> 8)) + 3 >> 2) + (count >> 16)) * 4
+    (((((count >> 8) - (count >> 16)) + 1) >> 1)
+        + ((((count >> 4) - (count >> 8)) + 3) >> 2)
+        + (count >> 16))
+        * 4
 }
 
 /// Inner nodes before node `index & !15`: FUN_140a89580 sums a u32 count
@@ -656,7 +659,7 @@ fn rank_directory(bytes: &[u8], ranks_at: usize, count: usize, index: usize) -> 
     }
     if index & 0xf0 != 0 {
         let at = ranks_at
-            + ((count >> 16) + (((count >> 8) - (count >> 16)) + 1 >> 1)) * 4
+            + ((count >> 16) + ((((count >> 8) - (count >> 16)) + 1) >> 1)) * 4
             + ((index >> 4) - (index >> 8) - 1);
         inner += *bytes.get(at).ok_or_else(truncated)? as usize;
     }

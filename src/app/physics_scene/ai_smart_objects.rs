@@ -285,7 +285,7 @@ impl PhysicsScene {
                 .deadline
                 .ok_or("DynamicSearch Start deadline absent")?
                 .0;
-            if deadline <= now && deadline != now {
+            if deadline < now {
                 let position = self.entities[index].frame.pose.position;
                 let prior = self.smart_object(h)?.position_snapshot;
                 let delta = [

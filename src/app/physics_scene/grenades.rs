@@ -869,7 +869,6 @@ impl PhysicsScene {
         }
         self.grenades.get_mut(handle.slot).unwrap().started = false;
         self.grenades.get_mut(handle.slot).unwrap().start_phase = 0;
-        let world = world;
         if self.grenades.get(handle.slot).unwrap().flags & grenade::DANGER_REGISTERED != 0 {
             let id = self.entities[index].shared;
             super::super::ai_world::remove_grenade_danger(

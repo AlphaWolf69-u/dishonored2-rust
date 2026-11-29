@@ -40,13 +40,10 @@ pub(super) fn update(world: &mut World) -> Result<(), String> {
     //Keep the large Scene in its canonical resource slot. Only the small
     //generational command/status crosses the movie-owner borrow boundary.
     let mut position = 0;
-    loop {
-        let Some(key) = world
+    while let Some(key) = world
             .resource::<super::physics_scene::PhysicsScene>()
             .flash_update_key(position)?
-        else {
-            break;
-        };
+    {
         position += 1;
         if world.resource::<LiveEntities>().get(key.entity).is_none() {
             return Err("world FlashSurface entity generation stale".into());

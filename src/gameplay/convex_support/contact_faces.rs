@@ -308,7 +308,7 @@ pub(crate) fn select_box(
     let max = magnitude[0].max(magnitude[1]).max(magnitude[2]);
     let mask = (0..3).fold(0, |mask, i| mask | (usize::from(max <= magnitude[i]) << i));
     let axis = [0, 0, 1, 1, 2, 2, 2, 2][mask];
-    let index = axis * 2 | usize::from(projected[axis] >= 0.);
+    let index = (axis * 2) | usize::from(projected[axis] >= 0.);
     let mut selected = face(p, index as u32)?;
     selected.minimum_half_angle = 0x8000;
     Ok(selected)

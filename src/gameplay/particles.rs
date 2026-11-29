@@ -247,5 +247,5 @@ impl SpawnInput {
 /// 1d9b70's cycle admission. Zero means unlimited cycles. The final cycle
 /// remains admitted while its elapsed time is strictly below its duration.
 pub fn can_emit(cycles: u32, current: u32, age: f32, end: f32) -> bool {
-    cycles == 0 || current < cycles - 1 || (age <= end && age != end)
+    cycles == 0 || current < cycles - 1 || age < end
 }

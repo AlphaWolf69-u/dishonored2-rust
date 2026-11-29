@@ -386,10 +386,9 @@ impl DiscoveredDocuments {
         mut script_receiver: Option<&mut dyn InventoryScriptReceiver>) -> Result<InventoryPublication, String> {
         use crate::gameplay::entity_events::{Event, Payload};
         let mut result = InventoryPublication::default();
-        loop {
-            let Some(index) = self.changes.iter().position(|change| matches!(change,
+        while let Some(index) = self.changes.iter().position(|change| matches!(change,
                 InventoryChange::QuantityChanged { .. } | InventoryChange::Added { .. } | InventoryChange::Removed { .. }
-                | InventoryChange::Depleted { .. } | InventoryChange::CoinsAdded { .. })) else { break };
+                | InventoryChange::Depleted { .. } | InventoryChange::CoinsAdded { .. })) {
             let script_event = match &self.changes[index] {
                 InventoryChange::Depleted { path } => Some(InventoryScriptEvent::ItemRemoved {
                     item: self.declaration(path).cloned().ok_or_else(|| format!("itemRemoved has no retained declaration: {path}"))?,

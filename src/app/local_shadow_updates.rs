@@ -1054,9 +1054,9 @@ pub(super) fn prepare_local_shadow_cpu(
                 }
             };
             let flags = if let Some(runtime) = runtime { [runtime.base[0], runtime.base[1]] } else { [
-                u8::from(!light.no_shadows) * 2
-                    | u8::from(light.cast_volumetric_shadows) * 0x20
-                    | u8::from(light.dont_alter_volumetric_dynamic_shadow) * 0x40,
+                (u8::from(!light.no_shadows) * 2)
+                    | (u8::from(light.cast_volumetric_shadows) * 0x20)
+                    | (u8::from(light.dont_alter_volumetric_dynamic_shadow) * 0x40),
                 u8::from(light.scatter_only),
             ] };
             sources.insert(key, (entity, light));

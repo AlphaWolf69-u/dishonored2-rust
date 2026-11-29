@@ -65,8 +65,8 @@ impl LevelAudio {
             object.zone = world.zone_at(position.to_array())?;
             object.source = Some(position);
         }
-        let query = AdmissionQuery { source: position, listener: listener.position, range: range,
-            vertical_scale: 1.0, propagation: propagation,
+        let query = AdmissionQuery { source: position, listener: listener.position, range,
+            vertical_scale: 1.0, propagation,
             source_zone: object.zone, listener_zone: self.listener_zone };
         let origin = if unranged { Admission::Admitted } else { propagation::admission(&world.graph, &query, 1.0)? };
         // Retained allocated objects update their listener mask even while

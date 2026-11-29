@@ -196,7 +196,7 @@ impl<E: Clone, V: Clone + PartialEq> EnvironmentEffectRuntime<E, V> {
             let index=usize::from(head);
             visit(self.effects.get(index).and_then(Option::as_ref)
                 .ok_or("observed environment runtime absent")?);
-            head=*pool.next.get(index).ok_or("observed environment pool link absent")?;
+            head = *pool.next.get(index).ok_or("observed environment pool link absent")?;
         }
         Ok(())
     }

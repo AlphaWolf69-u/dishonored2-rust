@@ -72,8 +72,7 @@ pub(super) fn update(world: &mut World) -> Result<(), String> {
                     //7ed000 snapshots actual bound children. Each unbind removes
                     //it from this same roster; a failed callback resumes there.
                     world.resource_scope(|world, mut live: Mut<LiveEntities>| {
-                        loop {
-                            let Some(child) = live.children(id)?.first().copied() else { break; };
+                        while let Some(child) = live.children(id)?.first().copied() {
                             world.resource_scope(|world, mut scene: Mut<super::physics_scene::PhysicsScene>| {
                                 child_instigator(world, &mut scene, &live, child, culprit)?;
                                 let mut events = world.resource_mut::<EntityEvents>();

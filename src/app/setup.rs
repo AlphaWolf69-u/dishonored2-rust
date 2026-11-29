@@ -320,7 +320,7 @@ pub(super) fn prepare(
     }
     let limits = render_device.limits();
     assert!(
-        bytes <= u64::from(limits.max_storage_buffer_binding_size)
+        bytes <= limits.max_storage_buffer_binding_size
             && bytes <= limits.max_buffer_size,
         "PNW vertex lighting requires a {bytes}-byte buffer; device storage limit={}, buffer limit={}",
         limits.max_storage_buffer_binding_size,
@@ -427,10 +427,10 @@ pub(super) fn prepare(
         anisotropic_sampler_image,
         catalog,
         programs: program_guard.as_deref_mut(),
-        probe_materials: probe_materials,
-        sky_materials: sky_materials,
-        decal_materials: decal_materials,
-        probe_sh_buffers: probe_sh_buffers,
+        probe_materials,
+        sky_materials,
+        decal_materials,
+        probe_sh_buffers,
         probe_sh_buffer,
         vertex_probe_buffer,
         shadow_buffer,
