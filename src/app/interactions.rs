@@ -960,7 +960,7 @@ pub(super) fn focus_and_interact(
                 if interactions.actors[index].definition.static_definition.is_some() {
                     let (Some(scene),Some(live))=(physics.as_deref(),live.as_deref()) else {continue;};
                     let Some(id)=live.find(entity) else {continue;};
-                    let Some((reference,definition))=scene.interaction_static(live,id).ok().flatten() else {continue;};
+                    let Some((_reference,definition))=scene.interaction_static(live,id).ok().flatten() else {continue;};
                     let Ok(Some(frame))=scene.entity_frame(live,id) else {continue;};
                     let Ok(bounds)=scene.interaction_bounds(live,id,models.as_deref(),&sources,&placements) else {continue;};
                     let bounds=bounds.unwrap_or([frame.position;2]);

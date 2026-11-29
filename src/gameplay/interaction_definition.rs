@@ -9,7 +9,7 @@ static NEXT_UID: AtomicU32 = AtomicU32::new(0);
 static NEXT_REQUEST_ID: AtomicU32 = AtomicU32::new(0);
 
 pub(crate) fn next_state_request_id() -> u32 {
-    let previous = NEXT_REQUEST_ID.fetch_update(Ordering::Relaxed, Ordering::Relaxed, |value| {
+    let previous = NEXT_REQUEST_ID.try_update(Ordering::Relaxed, Ordering::Relaxed, |value| {
         let next = value.wrapping_add(1) & 0x7fff_ffff;
         Some(if next == 0 { 1 } else { next })
     }).expect("state request counter update cannot fail");
