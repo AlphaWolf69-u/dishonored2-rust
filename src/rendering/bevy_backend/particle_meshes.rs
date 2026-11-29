@@ -72,12 +72,7 @@ pub(super) struct ParticleMeshBuffers {
 pub(super) fn release_level(world: &mut World) {
     let retired = std::mem::take(&mut *world.resource_mut::<ParticleMeshBuffers>());
     if retired.instances.is_some() && crate::env_is!("DH2_DEBUG_LOAD_TIMING", "1") {
-        let gpu_bytes = retired
-            .instances
-            .iter()
-            .chain(&retired.lighting)
-            .map(|buffer| buffer.size())
-            .sum::<u64>();
+        let gpu_bytes = retired.instances.iter().chain(&retired.lighting).map(|buffer| buffer.size()).sum::<u64>();
         let staging_bytes = retired.instance_bytes.capacity() + retired.lighting_bytes.capacity();
         eprintln!("MEMORY particle mesh buffers retired: gpu_bytes={gpu_bytes} staging_bytes={staging_bytes}");
     }
@@ -85,12 +80,7 @@ pub(super) fn release_level(world: &mut World) {
 
 /// The backend's view axes for game space (view_geometry::game_affine_to_view).
 fn game_to_view() -> Mat4 {
-    Mat4::from_cols(
-        Vec4::X,
-        Vec4::new(0.0, 0.0, -1.0, 0.0),
-        Vec4::new(0.0, 1.0, 0.0, 0.0),
-        Vec4::W,
-    )
+    Mat4::from_cols(Vec4::X, Vec4::new(0.0, 0.0, -1.0, 0.0), Vec4::new(0.0, 1.0, 0.0, 0.0), Vec4::W)
 }
 
 /// Upload this frame's world-mesh publication and list every proxy's draw.
@@ -111,9 +101,7 @@ pub(super) fn prepare_particle_meshes(
     // Every proxy is listed before any pass can draw it.
     // Each owner replaces its own entries; decal receiver draws share this
     // service and are published later in the same FX preparation interval.
-    for entity in buffers.previous.drain(..) {
-        draws.entities.remove(&entity);
-    }
+    for entity in buffers.previous.drain(..) { draws.entities.remove(&entity); }
     for (entity, _) in &proxies {
         buffers.previous.push(*entity);
         draws.entities.insert(*entity, (0, 0).into());
@@ -124,24 +112,14 @@ pub(super) fn prepare_particle_meshes(
     if view.into_inner().id() != water.camera {
         return;
     }
-    let Some(published) = publication
-        .0
+    let Some(published) = publication.0
         .as_ref()
-        .filter(|published| {
-            published.camera == water.camera && published.frame == water.matrices.frame
-        })
+        .filter(|published| published.camera == water.camera && published.frame == water.matrices.frame)
         .and_then(|published| published.particles.as_ref())
-        .filter(|particles| !particles.world_meshes.is_empty())
-    else {
-        return;
-    };
-    let mut by_key: HashMap<(&str, &str), Vec<&super::particle_system::WorldMeshDraw>> =
-        HashMap::new();
+        .filter(|particles| !particles.world_meshes.is_empty()) else { return };
+    let mut by_key: HashMap<(&str, &str), Vec<&super::particle_system::WorldMeshDraw>> = HashMap::new();
     for draw in &published.world_meshes {
-        by_key
-            .entry((draw.source.as_str(), draw.material.as_str()))
-            .or_default()
-            .push(draw);
+        by_key.entry((draw.source.as_str(), draw.material.as_str())).or_default().push(draw);
     }
     let axes = game_to_view();
     let inverse = axes.inverse();
@@ -152,20 +130,12 @@ pub(super) fn prepare_particle_meshes(
     for (entity, proxy) in &proxies {
         let first = (buffers.instance_bytes.len() / INSTANCE_BYTES) as u32;
         let mut sample = None;
-        for draw in by_key
-            .remove(&(proxy.source.as_str(), proxy.material.as_str()))
-            .unwrap_or_default()
-        {
+        for draw in by_key.remove(&(proxy.source.as_str(), proxy.material.as_str())).unwrap_or_default() {
             for coefficient in draw.lighting {
-                buffers
-                    .lighting_bytes
-                    .extend(coefficient.into_iter().flat_map(f32::to_le_bytes));
+                buffers.lighting_bytes.extend(coefficient.into_iter().flat_map(f32::to_le_bytes));
             }
             for instance in &draw.instances {
-                sample.get_or_insert((
-                    instance.position,
-                    Vec3::from_array(instance.axes[0]).length(),
-                ));
+                sample.get_or_insert((instance.position, Vec3::from_array(instance.axes[0]).length()));
                 let model = Mat4::from_cols(
                     Vec3::from_array(instance.axes[0]).extend(0.0),
                     Vec3::from_array(instance.axes[1]).extend(0.0),
@@ -174,9 +144,7 @@ pub(super) fn prepare_particle_meshes(
                 );
                 let rows = (axes * model * inverse).transpose();
                 for row in [rows.x_axis, rows.y_axis, rows.z_axis] {
-                    buffers
-                        .instance_bytes
-                        .extend(row.to_array().into_iter().flat_map(f32::to_le_bytes));
+                    buffers.instance_bytes.extend(row.to_array().into_iter().flat_map(f32::to_le_bytes));
                 }
                 for word in [
                     instance.parameters.colour,
@@ -206,21 +174,11 @@ pub(super) fn prepare_particle_meshes(
             *reported = Some(error);
         }
     }
-    if buffers.instance_bytes.is_empty() {
-        return;
-    }
+    if buffers.instance_bytes.is_empty() { return; }
     let mut changed = false;
     for (buffer, bytes, label) in [
-        (
-            &mut buffers.instances,
-            &buffers.instance_bytes,
-            "particle surface instances",
-        ),
-        (
-            &mut buffers.lighting,
-            &buffers.lighting_bytes,
-            "particle surface lighting",
-        ),
+        (&mut buffers.instances, &buffers.instance_bytes, "particle surface instances"),
+        (&mut buffers.lighting, &buffers.lighting_bytes, "particle surface lighting"),
     ] {
         let size = (bytes.len().max(LIGHTING_BYTES) as u64).next_power_of_two();
         if buffer.as_ref().is_none_or(|buffer| buffer.size() < size) {

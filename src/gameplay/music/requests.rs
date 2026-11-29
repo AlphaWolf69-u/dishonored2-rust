@@ -18,11 +18,7 @@ struct Entry {
 
 impl Entry {
     const EMPTY: Self = Self {
-        handle: INVALID_REQUEST,
-        stage: 0,
-        remaining: 0.0,
-        lifetime: 0,
-        flags: 0,
+        handle: INVALID_REQUEST, stage: 0, remaining: 0.0, lifetime: 0, flags: 0,
     };
 }
 
@@ -46,13 +42,8 @@ pub(super) struct Requests {
 
 impl Default for Requests {
     fn default() -> Self {
-        Self {
-            entries: [Entry::EMPTY; CAPACITY],
-            len: 0,
-            expiring: 0,
-            next_handle: INVALID_REQUEST,
-            current: INVALID_REQUEST,
-        }
+        Self { entries: [Entry::EMPTY; CAPACITY], len: 0, expiring: 0,
+            next_handle: INVALID_REQUEST, current: INVALID_REQUEST }
     }
 }
 
@@ -61,30 +52,15 @@ impl Requests {
     /// existing equal stages. Full capacity returns -1 without consuming an ID.
     /// Lifetime 0 persists, 2 survives one update; other nonzero values count
     /// down the supplied duration, preserving the original integer dispatch.
-    pub(super) fn insert(
-        &mut self,
-        stage: i32,
-        duration: f32,
-        lifetime: i32,
-        notify: bool,
-        additional_flag: bool,
-    ) -> i32 {
-        if self.len == CAPACITY {
-            return INVALID_REQUEST;
-        }
+    pub(super) fn insert(&mut self, stage: i32, duration: f32, lifetime: i32,
+        notify: bool, additional_flag: bool) -> i32 {
+        if self.len == CAPACITY { return INVALID_REQUEST; }
         self.next_handle = self.next_handle.wrapping_add(1);
-        let at = self.entries[..self.len]
-            .iter()
-            .position(|entry| entry.stage <= stage)
+        let at = self.entries[..self.len].iter().position(|entry| entry.stage <= stage)
             .unwrap_or(self.len);
         self.entries.copy_within(at..self.len, at + 1);
-        self.entries[at] = Entry {
-            handle: self.next_handle,
-            stage,
-            remaining: duration,
-            lifetime,
-            flags: u8::from(notify) | (u8::from(additional_flag) << 1),
-        };
+        self.entries[at] = Entry { handle: self.next_handle, stage, remaining: duration,
+            lifetime, flags: u8::from(notify) | (u8::from(additional_flag) << 1) };
         self.len += 1;
         self.expiring += usize::from(lifetime != 0);
         self.next_handle
@@ -95,10 +71,7 @@ impl Requests {
     }
 
     pub(super) fn remove(&mut self, handle: i32, notify: &mut impl FnMut(Notification)) {
-        if let Some(at) = self.entries[..self.len]
-            .iter()
-            .position(|entry| entry.handle == handle)
-        {
+        if let Some(at) = self.entries[..self.len].iter().position(|entry| entry.handle == handle) {
             self.remove_at(at, notify);
         }
     }
@@ -106,9 +79,7 @@ impl Requests {
     fn remove_at(&mut self, at: usize, notify: &mut impl FnMut(Notification)) {
         let entry = self.entries[at];
         self.expiring -= usize::from(entry.lifetime != 0);
-        if entry.flags & 1 != 0 {
-            notify(Notification::Removed(entry.handle));
-        }
+        if entry.flags & 1 != 0 { notify(Notification::Removed(entry.handle)); }
         self.entries.copy_within(at + 1..self.len, at);
         self.len -= 1;
     }
@@ -121,9 +92,7 @@ impl Requests {
         if self.expiring != 0 {
             for at in (0..self.len).rev() {
                 let entry = &mut self.entries[at];
-                if entry.lifetime == 0 {
-                    continue;
-                }
+                if entry.lifetime == 0 { continue; }
                 // COMISS zero, remaining / JBE treats unordered as the
                 // non-expired branch too; don't replace this with >= 0.
                 if entry.remaining < 0.0 {
@@ -135,18 +104,12 @@ impl Requests {
                 }
             }
         }
-        let next = if self.len == 0 {
-            INVALID_REQUEST
-        } else {
-            self.entries[0].handle
-        };
+        let next = if self.len == 0 { INVALID_REQUEST } else { self.entries[0].handle };
         let changed = self.current != next;
         if changed {
             if self.current >= 0 {
-                if let Some(previous) = self.entries[..self.len]
-                    .iter()
-                    .find(|entry| entry.handle == self.current && entry.flags & 1 != 0)
-                {
+                if let Some(previous) = self.entries[..self.len].iter()
+                    .find(|entry| entry.handle == self.current && entry.flags & 1 != 0) {
                     notify(Notification::Superseded(previous.handle));
                 }
             }

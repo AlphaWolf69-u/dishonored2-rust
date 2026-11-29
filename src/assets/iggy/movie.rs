@@ -47,16 +47,11 @@ impl IggyFile {
         let mut imports = Vec::new();
         let count = r.u64(root::IMPORT_COUNT)? as usize;
         if count > 0 {
-            let table = r
-                .ptr(root::IMPORTS)?
-                .ok_or(Error::Corrupt("null import table"))?;
+            let table = r.ptr(root::IMPORTS)?.ok_or(Error::Corrupt("null import table"))?;
             for i in 0..count {
                 let entry = table.at(i * root::IMPORT_SIZE);
                 let name = entry.ptr(0)?.ok_or(Error::Corrupt("unnamed import"))?;
-                imports.push(Import {
-                    library: name.wide_str()?,
-                    entries_end: entry.i32(0x10)?,
-                });
+                imports.push(Import { library: name.wide_str()?, entries_end: entry.i32(0x10)? });
             }
         }
         Ok(Movie {
@@ -79,9 +74,7 @@ impl IggyFile {
         if index >= r.u32(root::CHARACTER_COUNT)? as usize {
             return Ok(None);
         }
-        let table = r
-            .ptr(root::CHARACTERS)?
-            .ok_or(Error::Corrupt("null character table"))?;
+        let table = r.ptr(root::CHARACTERS)?.ok_or(Error::Corrupt("null character table"))?;
         table.ptr(8 * index)
     }
 

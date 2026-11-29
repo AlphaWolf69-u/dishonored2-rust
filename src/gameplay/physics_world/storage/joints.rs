@@ -98,111 +98,64 @@ impl JointOwner {
 }
 impl WorldStorage {
     pub(crate) fn driven_bodies(&self, id: JointId) -> Option<[u32; 2]> {
-        self.joint_owner
-            .entries
-            .get(id.slot)?
-            .as_ref()
-            .filter(|entry| entry.generation == id.generation)
-            .map(|entry| entry.bodies)
+        self.joint_owner.entries.get(id.slot)?.as_ref()
+            .filter(|entry| entry.generation == id.generation).map(|entry| entry.bodies)
     }
 
     /// 7149f0 suspends the motor and delegates endpoint freeze/thaw to 808220/808010.
-    pub(crate) fn set_motor_lod<
-        G: BodyCreationGeometry,
-        E: PublicationEvents + BodyCreationCallbacks,
-    >(
-        &mut self,
-        geometry: &mut G,
-        events: &mut E,
-        id: JointId,
-        far: bool,
-        frozen: &mut [u8; 2],
+    pub(crate) fn set_motor_lod<G: BodyCreationGeometry, E: PublicationEvents + BodyCreationCallbacks>(
+        &mut self, geometry: &mut G, events: &mut E, id: JointId, far: bool, frozen: &mut [u8; 2],
     ) -> Result<(), String> {
-        let Some(bodies) = self.driven_bodies(id) else {
-            return Ok(());
-        };
+        let Some(bodies) = self.driven_bodies(id) else { return Ok(()); };
         self.joint_mutation_ready()?;
         let entry = self.joint_owner.entry_mut(id)?;
-        let Kernel::Hinge { joint, .. } = &mut entry.kernel else {
-            return Ok(());
-        };
+        let Kernel::Hinge { joint, .. } = &mut entry.kernel else { return Ok(()); };
         let changed = if far && joint.settings.started {
             joint.motor_suspended = true;
             joint.update_motor(Some(false), None, None, None)
         } else if !far && joint.motor_suspended {
             joint.motor_suspended = false;
             joint.update_motor(Some(true), None, None, None)
-        } else {
-            false
-        };
+        } else { false };
         if changed {
-            for body in bodies {
-                self.activate_body(geometry, events, body)?;
-            }
+            for body in bodies { self.activate_body(geometry, events, body)?; }
         }
-        if !self.info.enable_deactivation {
-            return Ok(());
-        }
+        if !self.info.enable_deactivation { return Ok(()); }
         for (body, saved) in bodies.into_iter().zip(frozen.iter_mut()) {
             let record = self.bodies.get(body).ok_or("constraint LOD body retired")?;
-            if record.flags & 2 == 0 {
-                continue;
-            }
+            if record.flags & 2 == 0 { continue; }
             let active = record.flags & 8 != 0;
             let motion = record.motion_id;
             if far && *saved == 0 {
                 if active {
-                    self.edit_bodies(geometry, events, |creation| {
-                        creation
-                            .world
-                            .set_activation(body, true, creation.callbacks)
-                    })?;
+                    self.edit_bodies(geometry, events, |creation| creation.world.set_activation(body, true, creation.callbacks))?;
                 }
-                self.deactivation
-                    .state_mut(motion)
-                    .ok_or("constraint LOD motion absent")?
+                self.deactivation.state_mut(motion).ok_or("constraint LOD motion absent")?
                     .set_mode(crate::gameplay::deactivation::MODE_KEEP_DEACTIVATED);
                 *saved = if active { 1 } else { 2 };
             } else if !far && *saved != 0 {
-                self.deactivation
-                    .state_mut(motion)
-                    .ok_or("constraint LOD motion absent")?
+                self.deactivation.state_mut(motion).ok_or("constraint LOD motion absent")?
                     .set_mode(crate::gameplay::deactivation::MODE_DEACTIVATE);
-                if *saved == 1 {
-                    self.activate_body(geometry, events, body)?;
-                }
+                if *saved == 1 { self.activate_body(geometry, events, body)?; }
                 *saved = 0;
             }
         }
         Ok(())
     }
 
-    pub(crate) fn motor_parameters(
-        &self,
-        id: JointId,
-    ) -> Result<Option<(bool, f32, f32, f32)>, String> {
+    pub(crate) fn motor_parameters(&self, id: JointId) -> Result<Option<(bool, f32, f32, f32)>, String> {
         match &self.joint_owner.entry(id)?.kernel {
             Kernel::Hinge { joint, .. } => Ok(joint.motor_parameters()),
             Kernel::Atom(_) => Ok(None),
         }
     }
 
-    pub(crate) fn update_motor(
-        &mut self,
-        id: JointId,
-        enabled: Option<bool>,
-        position: Option<f32>,
-        velocity: Option<f32>,
-        acceleration: Option<f32>,
-    ) -> Result<Option<[u32; 2]>, String> {
+    pub(crate) fn update_motor(&mut self, id: JointId, enabled: Option<bool>, position: Option<f32>,
+        velocity: Option<f32>, acceleration: Option<f32>) -> Result<Option<[u32; 2]>, String> {
         self.joint_mutation_ready()?;
         let entry = self.joint_owner.entry_mut(id)?;
-        let Kernel::Hinge { joint, .. } = &mut entry.kernel else {
-            return Ok(None);
-        };
-        Ok(joint
-            .update_motor(enabled, position, velocity, acceleration)
-            .then_some(entry.bodies))
+        let Kernel::Hinge { joint, .. } = &mut entry.kernel else { return Ok(None); };
+        Ok(joint.update_motor(enabled, position, velocity, acceleration).then_some(entry.bodies))
     }
 
     fn joint_mutation_ready(&self) -> Result<(), String> {
@@ -763,10 +716,7 @@ impl WorldStorage {
                 )
             }
             Kernel::Hinge { body_frames, .. } => (
-                [
-                    compose(a.transform, body_frames[0]),
-                    compose(b.transform, body_frames[1]),
-                ],
+                [compose(a.transform, body_frames[0]), compose(b.transform, body_frames[1])],
                 "hinge",
                 None,
                 None,
@@ -970,11 +920,7 @@ impl WorldStorage {
                     joint.b = indices[1];
                     joint.build(a_input, b_input, &atom_step);
                 }
-                Kernel::Hinge {
-                    joint,
-                    motion_ids,
-                    body_frames,
-                } => {
+                Kernel::Hinge { joint, motion_ids, body_frames } => {
                     let current = [a.motion_id, b.motion_id];
                     if *motion_ids != current {
                         // Start can move an initialized rigid body onto the fixed
@@ -983,10 +929,7 @@ impl WorldStorage {
                         use crate::gameplay::shape_transform::compose;
                         joint.rebind_motions(
                             [&ma.pose, &mb.pose],
-                            [
-                                compose(a.transform, body_frames[0]),
-                                compose(b.transform, body_frames[1]),
-                            ],
+                            [compose(a.transform, body_frames[0]), compose(b.transform, body_frames[1])],
                         );
                         *motion_ids = current;
                     }

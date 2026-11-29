@@ -1,6 +1,6 @@
 //! Actual CrewModule declaration families. These startup projections own no
 //! media; behavior execution requires the NPC/role owners, not another cache.
-use crate::entities::{scene_motion::atom, Value};
+use crate::entities::{Value, scene_motion::atom};
 #[derive(Debug)]
 pub enum Definition {
     Chase,

@@ -58,11 +58,8 @@ fn create_pipeline(device: &RenderDevice, format: TextureFormat) -> RenderPipeli
     let module = device.create_and_validate_shader_module(ShaderModuleDescriptor {
         label: Some("arkSSSBlur"),
         source: ShaderSource::Wgsl(
-            include_str!(concat!(
-                env!("CARGO_MANIFEST_DIR"),
-                "/assets/shaders/dh2_sss_blur.wgsl"
-            ))
-            .into(),
+            include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/assets/shaders/dh2_sss_blur.wgsl"))
+                .into(),
         ),
     });
     let add = BlendComponent {
@@ -86,10 +83,7 @@ fn create_pipeline(device: &RenderDevice, format: TextureFormat) -> RenderPipeli
             // hdrBuffer is R11G11B10 in the game: blending touches colour only.
             targets: &[Some(ColorTargetState {
                 format,
-                blend: Some(BlendState {
-                    color: add,
-                    alpha: add,
-                }),
+                blend: Some(BlendState { color: add, alpha: add }),
                 write_mask: ColorWrites::COLOR,
             })],
         }),
@@ -115,9 +109,7 @@ fn render_sss_blur(
 ) {
     let (target, extracted, camera, surface) = view.into_inner();
     let Some(surface) = surface else { return };
-    let Some(size) = camera.physical_target_size else {
-        return;
-    };
+    let Some(size) = camera.physical_target_size else { return };
     let format = target.main_texture_format();
     if gpu.pipeline.as_ref().is_none_or(|(f, _)| *f != format) {
         gpu.pipeline = Some((format, create_pipeline(&device, format)));
@@ -153,10 +145,7 @@ fn render_sss_blur(
                 ..Default::default()
             })
         };
-        (
-            sampler(FilterMode::Nearest, "pointSampler"),
-            sampler(FilterMode::Linear, "bilinearClamp"),
-        )
+        (sampler(FilterMode::Nearest, "pointSampler"), sampler(FilterMode::Linear, "bilinearClamp"))
     });
     let (point, bilinear) = (point.clone(), bilinear.clone());
     let pipeline = &gpu.pipeline.as_ref().unwrap().1;
@@ -174,18 +163,9 @@ fn render_sss_blur(
                     binding: 1,
                     resource: BindingResource::TextureView(&surface.texture.default_view),
                 },
-                BindGroupEntry {
-                    binding: 2,
-                    resource: BindingResource::Sampler(&point),
-                },
-                BindGroupEntry {
-                    binding: 3,
-                    resource: BindingResource::Sampler(&bilinear),
-                },
-                BindGroupEntry {
-                    binding: 4,
-                    resource: parameters.as_entire_binding(),
-                },
+                BindGroupEntry { binding: 2, resource: BindingResource::Sampler(&point) },
+                BindGroupEntry { binding: 3, resource: BindingResource::Sampler(&bilinear) },
+                BindGroupEntry { binding: 4, resource: parameters.as_entire_binding() },
             ],
         })
         .into();
@@ -196,10 +176,7 @@ fn render_sss_blur(
             view: target.main_texture_view(),
             depth_slice: None,
             resolve_target: None,
-            ops: Operations {
-                load: LoadOp::Load,
-                store: StoreOp::Store,
-            },
+            ops: Operations { load: LoadOp::Load, store: StoreOp::Store },
         })],
         depth_stencil_attachment: None,
         timestamp_writes: None,

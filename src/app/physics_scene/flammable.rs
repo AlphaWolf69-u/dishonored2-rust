@@ -99,31 +99,30 @@ impl PhysicsScene {
                 };
                 let death = reference("m_deathDamage");
                 let effect = reference("m_burningFX");
-                let burning_midnights: Vec<Arc<str>> =
-                    entities::scope(entities::field(&configuration, "m_burningMidnights"))
-                        .into_iter()
-                        .flat_map(|fields| fields.iter())
-                        .filter_map(|(key, value)| {
-                            key.strip_prefix("item[")
-                                .and_then(|index| index.strip_suffix(']'))
-                                .and_then(|_| match value {
-                                    entities::Value::Atom(path)
-                                        if !path.trim_matches('"').is_empty() =>
-                                    {
-                                        Some(Arc::<str>::from(path.trim_matches('"')))
-                                    }
-                                    _ => None,
-                                })
+                let burning_midnights: Vec<Arc<str>> = entities::scope(
+                    entities::field(&configuration, "m_burningMidnights"),
+                )
+                .into_iter()
+                .flat_map(|fields| fields.iter())
+                .filter_map(|(key, value)| {
+                    key.strip_prefix("item[")
+                        .and_then(|index| index.strip_suffix(']'))
+                        .and_then(|_| match value {
+                            entities::Value::Atom(path)
+                                if !path.trim_matches('"').is_empty() => {
+                                    Some(Arc::<str>::from(path.trim_matches('"')))
+                                }
+                            _ => None,
                         })
-                        .collect();
-                let definition = match definitions.entry((
-                    death.map(str::to_owned),
-                    effect.map(str::to_owned),
-                    burning_midnights
-                        .iter()
-                        .map(|path| path.to_string())
-                        .collect::<Vec<_>>(),
-                )) {
+                })
+                .collect();
+                let definition = match definitions
+                    .entry((
+                        death.map(str::to_owned),
+                        effect.map(str::to_owned),
+                        burning_midnights.iter().map(|path| path.to_string()).collect::<Vec<_>>(),
+                    ))
+                {
                     hashbrown::hash_map::Entry::Occupied(entry) => Arc::clone(entry.get()),
                     hashbrown::hash_map::Entry::Vacant(entry) => Arc::clone(
                         entry.insert(Arc::new(Definition {
@@ -283,10 +282,7 @@ impl PhysicsScene {
         events: &mut EntityEvents,
     ) -> Result<(), String> {
         for _ in 0..self.ignitions.len() {
-            let handle = *self
-                .ignitions
-                .front()
-                .ok_or("Flammable ignition queue changed")?;
+            let handle = *self.ignitions.front().ok_or("Flammable ignition queue changed")?;
             let component = self
                 .flammables
                 .get(handle.slot)
@@ -319,8 +315,12 @@ impl PhysicsScene {
                             .burning_midnights
                             .iter()
                             .filter_map(|path| {
-                                crate::assets::midnight_scene::acquire_player(&catalog, path, None)
-                                    .ok()
+                                crate::assets::midnight_scene::acquire_player(
+                                    &catalog,
+                                    path,
+                                    None,
+                                )
+                                .ok()
                             })
                             .collect::<Vec<_>>()
                     })
@@ -343,11 +343,7 @@ impl PhysicsScene {
                             crate::assets::wwise::event_resources::acquire_with(
                                 &catalog,
                                 &key.event,
-                                |path| {
-                                    crate::assets::declaration_texts::read_common_or_catalog(
-                                        &catalog, path,
-                                    )
-                                },
+                                |path| crate::assets::declaration_texts::read_common_or_catalog(&catalog, path),
                             )
                             .ok()
                             .map(|event| (key.time_ms, event))
@@ -405,11 +401,8 @@ impl PhysicsScene {
                 }
             }
             if let Some(path) = &definition.effect {
-                world.resource_mut::<EffectRequests>().start_world_once(
-                    Arc::from(format!("flammable:{id:?}")),
-                    path,
-                    frame,
-                );
+                world.resource_mut::<EffectRequests>()
+                    .start_world_once(Arc::from(format!("flammable:{id:?}")), path, frame);
             }
             let component = self.flammables.get_mut(handle.slot).unwrap();
             component.burning = true;
@@ -440,8 +433,7 @@ fn advance_burning_scenes(
             .burning_elapsed_ms
             .saturating_add((delta * 1000.0).max(0.0) as i32);
         while component.burning_sound_cursor < component.burning_sounds.len()
-            && component.burning_sounds[component.burning_sound_cursor].0
-                <= component.burning_elapsed_ms
+            && component.burning_sounds[component.burning_sound_cursor].0 <= component.burning_elapsed_ms
         {
             let (time_ms, event) = &component.burning_sounds[component.burning_sound_cursor];
             if *time_ms >= previous_ms {
@@ -469,12 +461,8 @@ fn advance_burning_scenes(
                 for group in &authored_scene.groups {
                     for key in &group.material_render {
                         let value = match key.curve.as_ref() {
-                            Some(crate::entities::midnight::MaterialCurve::Float(curve)) => {
-                                crate::gameplay::player::midnight::weight_value(
-                                    curve,
-                                    time - key.time_ms,
-                                )
-                            }
+                            Some(crate::entities::midnight::MaterialCurve::Float(curve)) =>
+                                crate::gameplay::player::midnight::weight_value(curve, time - key.time_ms),
                             None => 1.0,
                             Some(crate::entities::midnight::MaterialCurve::Vec2(_)) => continue,
                         };
@@ -487,11 +475,7 @@ fn advance_burning_scenes(
                 }
             }
         }
-        if let Some(id) = component
-            .owner
-            .entity
-            .and_then(|index| shared_ids.get(index).copied())
-        {
+        if let Some(id) = component.owner.entity.and_then(|index| shared_ids.get(index).copied()) {
             if let Some((name, _)) = live.get(id) {
                 let placements = world
                     .get_resource::<super::super::RenderSourcePlacements>()
@@ -530,10 +514,7 @@ pub(in crate::app) fn update(world: &mut World) -> Result<(), String> {
     if world.get_resource::<PhysicsScene>().is_none_or(|scene| {
         scene.retirement.is_some()
             || (scene.ignitions.is_empty()
-                && !scene
-                    .flammables
-                    .iter()
-                    .any(|component| component.burning_remaining.is_some()))
+                && !scene.flammables.iter().any(|component| component.burning_remaining.is_some()))
     }) {
         return Ok(());
     }

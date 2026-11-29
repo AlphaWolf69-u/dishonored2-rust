@@ -1,5 +1,5 @@
 //! arkFXExplosionDesc21a6e0 / reflected m_explosionDecl(+28), group+110.
-use super::{atom, boolean, bounds, scope, Fields};
+use super::{Fields, atom, boolean, bounds, scope};
 use crate::{assets::entities::Value, gameplay::effects::standard_events::StandardEventTimings};
 
 #[derive(Debug)]

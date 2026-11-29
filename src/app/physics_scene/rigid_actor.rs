@@ -6,11 +6,11 @@ use crate::gameplay::{
     entity_lifetime::LiveEntities,
     game_clock::GameClock,
     physics_actor::{
+        ActorMotionBody, ActorUpdatePhase, ResolvedMotion,
         basic_body::BasicBody,
         body_frame::{body_origin_velocities, center_rotation_velocity},
         post_update::{BoundFrame, PostPhysicsWorld},
         pre_update::PrePhysicsWorld,
-        ActorMotionBody, ActorUpdatePhase, ResolvedMotion,
     },
     physics_world::update_queue::{ObjectReference, ObjectUpdateTask},
     reference_frame::{PublishedFrame, ReferenceFrame},
@@ -49,10 +49,7 @@ struct RigidPostHost<'a> {
         &'a mut ComponentPool<crate::app::rigid_body::RigidBodyComponent>,
     ); 2],
     projectiles: (i32, &'a ComponentPool<crate::app::projectiles::Component>),
-    triggers: (
-        i32,
-        &'a ComponentPool<crate::gameplay::trigger_body::TriggerComponent>,
-    ),
+    triggers: (i32, &'a ComponentPool<crate::gameplay::trigger_body::TriggerComponent>),
     placements: &'a HashMap<usize, usize>,
     initial: &'a HashMap<usize, ReferenceFrame>,
     poses: Option<&'a mut ModelPoseUpdates>,
@@ -65,7 +62,7 @@ struct RigidPostHost<'a> {
     pre: &'a ObjectUpdateTask<usize>,
     pre_frame: i32,
     commands: &'a crate::gameplay::physics_world::commands::PhysicsCommands,
-    motion_notifications: Vec<(ComponentHandle, u32)>,
+    motion_notifications: Vec<(ComponentHandle,u32)>,
 }
 impl RigidPostHost<'_> {
     fn basic_body(
@@ -83,18 +80,13 @@ impl RigidPostHost<'_> {
             // callbacks as the embedded actor (7792c0/627110). Select the
             // actual admitted interface, independently of a collision body.
             if handle.class_id == self.triggers.0 {
-                let component = self
-                    .triggers
-                    .1
-                    .get(handle.slot)
+                let component = self.triggers.1.get(handle.slot)
                     .ok_or("trigger movement component absent")?;
                 if component.owner.entity != Some(entity) {
                     return Err("trigger movement owner differs".into());
                 }
                 if component.movement_body == actors.actors[actor].current_body {
-                    return Ok(Some(BasicBody::Trigger {
-                        body: component.movement_body,
-                    }));
+                    return Ok(Some(BasicBody::Trigger { body: component.movement_body }));
                 }
                 continue;
             }
@@ -110,9 +102,7 @@ impl RigidPostHost<'_> {
                 return Err("projectile movement owner differs".into());
             }
             if component.movement_body == Some(actors.actors[actor].current_body) {
-                return Ok(component
-                    .movement_body
-                    .map(|body| BasicBody::Projectile { body }));
+                return Ok(component.movement_body.map(|body| BasicBody::Projectile { body }));
             }
         }
         Ok(None)
@@ -165,35 +155,17 @@ impl RigidPostHost<'_> {
         &'a self,
         actors: &PhysicsActorLinks,
         actor: usize,
-    ) -> Result<
-        (
-            &'a crate::app::rigid_body::RigidBodyComponent,
-            &'a crate::gameplay::collision_body::CollisionBody,
-        ),
-        String,
-    > {
+    ) -> Result<(&'a crate::app::rigid_body::RigidBodyComponent,
+                 &'a crate::gameplay::collision_body::CollisionBody), String> {
         let caller = std::panic::Location::caller();
         self.resolve_body(actors, actor).map_err(|error| {
-            self.context_error(
-                actors,
-                actor,
-                &format!("movement virtual at {caller}"),
-                error,
-            )
+            self.context_error(actors, actor, &format!("movement virtual at {caller}"), error)
         })
     }
 
-    fn context_error(
-        &self,
-        actors: &PhysicsActorLinks,
-        actor: usize,
-        operation: &str,
-        error: String,
-    ) -> String {
+    fn context_error(&self, actors: &PhysicsActorLinks, actor: usize, operation: &str, error: String) -> String {
         let record = actors.actors.get_at(actor);
-        let entity = record
-            .and_then(|value| value.owner.entity)
-            .and_then(|index| self.entities.get(index));
+        let entity = record.and_then(|value| value.owner.entity).and_then(|index| self.entities.get(index));
         let body = record.and_then(|value| actors.bodies.get(value.current_body));
         let collision = body.and_then(|value| self.world.bodies.get(value.body_id));
         format!("{operation}: actor={actor}, entity={:?}, current={:?}, default={:?}, interface_body={:?}, collision_owner={:?}: {error}",
@@ -235,16 +207,10 @@ impl RigidPostHost<'_> {
         // against admitted component interfaces (80a5f0/809ab0/808e30).
         for &packed in self.entities[entity].components.entries.values() {
             let handle = ComponentHandle::from_packed(packed)?;
-            let Some((_, pool)) = self
-                .rigid
-                .iter()
-                .find(|(class, _)| *class == handle.class_id)
-            else {
+            let Some((_, pool)) = self.rigid.iter().find(|(class, _)| *class == handle.class_id) else {
                 continue;
             };
-            let component = pool
-                .get(handle.slot)
-                .ok_or("rigid movement component absent")?;
+            let component = pool.get(handle.slot).ok_or("rigid movement component absent")?;
             if component.movement_body()? != value.current_body {
                 continue;
             }
@@ -265,8 +231,8 @@ impl RigidPostHost<'_> {
         let (component, body) = self.body(actors, actor)?;
         let body_id = body.id;
         let current = component.velocities;
-        let pending = component.has_motion_request();
-        self.publish_motion_data(actors, actor, body_id, current, pending)
+        let pending=component.has_motion_request();
+        self.publish_motion_data(actors, actor, body_id, current,pending)
     }
 
     fn publish_component_motion(
@@ -276,8 +242,8 @@ impl RigidPostHost<'_> {
         family: usize,
         slot: u16,
     ) -> Result<(), String> {
-        let (body_id, current, pending) = self.component_body_data(actors, actor, family, slot)?;
-        self.publish_motion_data(actors, actor, body_id, current, pending)
+        let (body_id, current,pending) = self.component_body_data(actors, actor, family, slot)?;
+        self.publish_motion_data(actors, actor, body_id, current,pending)
     }
 
     fn publish_motion_data(
@@ -289,18 +255,12 @@ impl RigidPostHost<'_> {
         pending: bool,
     ) -> Result<(), String> {
         let entity = self.actor_entity(actors, actor)?;
-        let delta = self
-            .clock
-            .entity_delta(self.entities[entity].timespace)
+        let delta = self.clock.entity_delta(self.entities[entity].timespace)
             .ok_or("rigid timespace absent")?;
         if delta <= 0. {
             return Ok(());
         }
-        let body = self
-            .world
-            .bodies
-            .get(body_id)
-            .ok_or("rigid motion body generation stale")?;
+        let body = self.world.bodies.get(body_id).ok_or("rigid motion body generation stale")?;
         if body.flags & 1 != 0 {
             return Ok(());
         }
@@ -329,9 +289,7 @@ impl RigidPostHost<'_> {
                 angular[..3].try_into().unwrap(),
                 delta,
             );
-            for i in 0..3 {
-                linear[i] = motion.velocities[0][i] + correction[i];
-            }
+            for i in 0..3 { linear[i] = motion.velocities[0][i] + correction[i]; }
         }
         if motion.valid[0] || motion.valid[1] || flags & 4 != 0 {
             if !motion.valid[0] && !motion.valid[1] {
@@ -349,58 +307,27 @@ impl RigidPostHost<'_> {
         }
         //80b9e0 always finishes with80b680, even without desired actor motion.
         //The real149 packet overrides the ordinary desired-velocity command.
-        if !pending {
-            return Ok(());
-        }
-        let handle = CollisionUserData::decode(
-            self.world
-                .bodies
-                .get(id)
-                .ok_or("pending motion body retired")?
-                .user_data,
-        )?
-        .component;
-        let family = self
-            .rigid
-            .iter()
-            .position(|(class, _)| *class == handle.class_id)
+        if !pending{return Ok(());}
+        let handle=CollisionUserData::decode(self.world.bodies.get(id)
+            .ok_or("pending motion body retired")?.user_data)?.component;
+        let family=self.rigid.iter().position(|(class,_)|*class==handle.class_id)
             .ok_or("pending motion body has no rigid component owner")?;
-        let component = self.rigid[family]
-            .1
-            .get(handle.slot)
-            .ok_or("pending motion component absent")?;
-        let identity = (handle, component.owner.generation);
-        let pending = component.pending_motion_request();
-        let notify =
-            component.motion_notification_pending() || pending.is_some_and(|request| request.2);
-        if notify && !self.motion_notifications.contains(&identity) {
-            self.motion_notifications
-                .try_reserve(1)
-                .map_err(|error| format!("motion notification receipt: {error}"))?;
+        let component=self.rigid[family].1.get(handle.slot).ok_or("pending motion component absent")?;
+        let identity=(handle,component.owner.generation);
+        let pending=component.pending_motion_request();
+        let notify=component.motion_notification_pending()||pending.is_some_and(|request|request.2);
+        if notify && !self.motion_notifications.contains(&identity){
+            self.motion_notifications.try_reserve(1).map_err(|error|format!("motion notification receipt: {error}"))?;
             self.motion_notifications.push(identity);
         }
-        if let Some((linear, angular, notify)) = pending {
-            crate::gameplay::collision_user_data::velocity::publish_velocities(
-                self, id, linear, angular, true,
-            )?;
-            static TRACE: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-            if *TRACE.get_or_init(|| {
-                matches!(
-                    std::env::var("DH2_DEBUG_ACTION_SCENARIO").as_deref(),
-                    Ok("carry" | "full")
-                )
-            }) {
+        if let Some((linear,angular,notify))=pending{
+            crate::gameplay::collision_user_data::velocity::publish_velocities(self,id,linear,angular,true)?;
+            static TRACE:std::sync::OnceLock<bool>=std::sync::OnceLock::new();
+            if *TRACE.get_or_init(||matches!(std::env::var("DH2_DEBUG_ACTION_SCENARIO").as_deref(),Ok("carry"|"full"))){
                 eprintln!("ACTION_SMOKE_MOTION149_PUBLISHED frame={} body={id} component={handle:?} linear={linear:?} angular={angular:?} notification={notify} source=80b680 queued90200=true actual_solver_consumption_required=true",self.clock.frame_marker());
             }
-            let component = self.rigid[family]
-                .1
-                .get_mut(handle.slot)
-                .ok_or("published motion component absent")?;
-            if notify {
-                component.mark_motion_published();
-            } else {
-                component.clear_motion_request();
-            }
+            let component=self.rigid[family].1.get_mut(handle.slot).ok_or("published motion component absent")?;
+            if notify{component.mark_motion_published();}else{component.clear_motion_request();}
         }
         Ok(())
     }
@@ -464,12 +391,8 @@ impl RigidPostHost<'_> {
     ) -> Result<(), String> {
         let (component, body) = self.body(actors, actor)?;
         let body_id = body.id;
-        let linear = component.velocities.requested_linear[..3]
-            .try_into()
-            .unwrap();
-        let angular = component.velocities.requested_angular[..3]
-            .try_into()
-            .unwrap();
+        let linear = component.velocities.requested_linear[..3].try_into().unwrap();
+        let angular = component.velocities.requested_angular[..3].try_into().unwrap();
         self.publish_body_data(actors, actor, body_id, linear, angular, notify_entity)
     }
 
@@ -483,7 +406,7 @@ impl RigidPostHost<'_> {
         family: usize,
         slot: u16,
     ) -> Result<(), String> {
-        let (body_id, current, _) = self.component_body_data(actors, actor, family, slot)?;
+        let (body_id, current,_) = self.component_body_data(actors, actor, family, slot)?;
         let linear = current.requested_linear[..3].try_into().unwrap();
         let angular = current.requested_angular[..3].try_into().unwrap();
         self.publish_body_data(actors, actor, body_id, linear, angular, true)
@@ -495,37 +418,20 @@ impl RigidPostHost<'_> {
         actor: usize,
         family: usize,
         slot: u16,
-    ) -> Result<
-        (
-            u32,
-            crate::gameplay::collision_user_data::velocity::CollisionVelocities,
-            bool,
-        ),
-        String,
-    > {
+    ) -> Result<(u32, crate::gameplay::collision_user_data::velocity::CollisionVelocities,bool), String> {
         let entity = self.actor_entity(actors, actor)?;
-        let component = self.rigid[family]
-            .1
-            .get(slot)
+        let component = self.rigid[family].1.get(slot)
             .ok_or("scheduled rigid publication component absent")?;
         if component.owner.entity != Some(entity) {
             return Err("scheduled rigid publication entity differs".into());
         }
-        let body_id = component
-            .body()
-            .ok_or("scheduled rigid publication body absent")?;
-        let link = actors
-            .bodies
-            .get(component.movement_body()?)
+        let body_id = component.body().ok_or("scheduled rigid publication body absent")?;
+        let link = actors.bodies.get(component.movement_body()?)
             .ok_or("scheduled rigid publication interface absent")?;
         if link.actor != Some(actor) || link.body_id != body_id {
             return Err("scheduled rigid publication interface identity differs".into());
         }
-        Ok((
-            body_id,
-            component.velocities,
-            component.has_motion_request(),
-        ))
+        Ok((body_id, component.velocities,component.has_motion_request()))
     }
 
     fn publish_body_data(
@@ -537,10 +443,7 @@ impl RigidPostHost<'_> {
         angular: [f32; 3],
         notify_entity: bool,
     ) -> Result<(), String> {
-        let body = self
-            .world
-            .bodies
-            .get(body_id)
+        let body = self.world.bodies.get(body_id)
             .ok_or("rigid publication body generation stale")?;
         let pose = ReferenceFrame {
             position: body.transform[3][..3].try_into().unwrap(),
@@ -632,13 +535,10 @@ impl ActorMotionBody for RigidPostHost<'_> {
         }
         //8079d0 is the +8 motion predicate. +16 is the component's
         //motion type; -20 is its bound parent physics interface, not Wind.
-        let body = self.body(actors, actor)?.1;
-        if body.flags & 1 != 0 {
-            return Ok(false);
-        }
-        Ok(body.flags & 4 != 0
-            || actors.actors[actor].binding.entity.is_none()
-            || body.next_attached_body_id == body.id)
+        let body=self.body(actors,actor)?.1;
+        if body.flags&1!=0{return Ok(false);}
+        Ok(body.flags&4!=0||actors.actors[actor].binding.entity.is_none()
+            ||body.next_attached_body_id==body.id)
     }
     fn apply(
         &mut self,
@@ -673,12 +573,8 @@ impl ActorMotionBody for RigidPostHost<'_> {
         // the solver, so there may be no 8097f0 wake callback to request its
         // post-physics pose. Publish that accepted motion on the same actor
         // queue even when the component is outside the scheduled prefix.
-        actors.request_phase_update(
-            actor,
-            self.post_frame,
-            ActorUpdatePhase::PostPhysics,
-            |actors, actor| self.enqueue_post(actors, actor),
-        )?;
+        actors.request_phase_update(actor, self.post_frame, ActorUpdatePhase::PostPhysics,
+            |actors, actor| self.enqueue_post(actors, actor))?;
         Ok(1)
     }
 }
@@ -778,7 +674,7 @@ impl PostPhysicsWorld for RigidPostHost<'_> {
             return body.accepts_pose(actors, actor);
         }
         //808e30 is the distinct +10 pose predicate, using body deactivation.
-        Ok(self.body(actors, actor)?.1.flags & 8 != 0)
+        Ok(self.body(actors,actor)?.1.flags&8!=0)
     }
     fn update_body_pose(
         &mut self,
@@ -909,11 +805,7 @@ impl PostPhysicsWorld for RigidPostHost<'_> {
         });
         Ok(())
     }
-    fn defer_render_pose(
-        &mut self,
-        _: &mut PhysicsActorLinks,
-        render: usize,
-    ) -> Result<(), String> {
+    fn defer_render_pose(&mut self, _: &mut PhysicsActorLinks, render: usize) -> Result<(), String> {
         // 753c10 calls render +38 instead of submitting a pose with +28 when
         // either hidden flag is set. The host visibility owner already keeps
         // this placement out of rendering. The physics frame above remains
@@ -955,7 +847,7 @@ impl PhysicsScene {
         angular: [f32; 4],
     ) -> Result<(), String> {
         use crate::gameplay::collision_user_data::velocity::{
-            publish_velocities, BodyVelocityWorld, CollisionVelocities,
+            BodyVelocityWorld, CollisionVelocities, publish_velocities,
         };
         struct Host<'a> {
             world: &'a crate::gameplay::physics_world::storage::WorldStorage,
@@ -1174,33 +1066,20 @@ impl PhysicsScene {
                     .and_then(|body| body.actor)
                     .ok_or("scheduled rigid actor absent")?;
                 host.publish_component_motion(&self.actors, actor, family, slot)
-                    .map_err(|error| {
-                        host.context_error(
-                            &self.actors,
-                            actor,
-                            &format!(
-                                "phase5 scheduled rigid class={} slot={slot}",
-                                host.rigid[family].0
-                            ),
-                            error,
-                        )
-                    })?;
+                    .map_err(|error| host.context_error(&self.actors, actor,
+                        &format!("phase5 scheduled rigid class={} slot={slot}", host.rigid[family].0), error))?;
             }
         }
-        let mut notifications = std::mem::take(&mut host.motion_notifications);
+        let mut notifications=std::mem::take(&mut host.motion_notifications);
         drop(host);
         drop(world);
-        for (handle, generation) in notifications.drain(..) {
-            let component = self.rigid_component(handle)?;
-            if component.owner.generation != generation {
-                return Err("motion notification component generation changed".into());
-            }
-            if !component.motion_notification_pending() {
-                continue;
-            }
+        for (handle,generation) in notifications.drain(..){
+            let component=self.rigid_component(handle)?;
+            if component.owner.generation!=generation{return Err("motion notification component generation changed".into());}
+            if !component.motion_notification_pending(){continue;}
             //853220 -> PhysicsBase virtual1a0; no world-lock reentry while
             //the shared body/constraint notification owner is called.
-            self.set_rigid_instigator_notification(live, handle, true)?;
+            self.set_rigid_instigator_notification(live,handle,true)?;
             self.rigid_component_mut(handle)?.clear_motion_request();
         }
         self.rigid_pre_started = false;
@@ -1293,17 +1172,8 @@ impl PhysicsScene {
                         .and_then(|body| body.actor)
                         .ok_or("scheduled rigid post actor absent")?;
                     host.publish_component_body_frame(&mut self.actors, actor, family, slot)
-                        .map_err(|error| {
-                            host.context_error(
-                                &self.actors,
-                                actor,
-                                &format!(
-                                    "phase6 scheduled rigid class={} slot={slot}",
-                                    host.rigid[family].0
-                                ),
-                                error,
-                            )
-                        })?;
+                        .map_err(|error| host.context_error(&self.actors, actor,
+                            &format!("phase6 scheduled rigid class={} slot={slot}", host.rigid[family].0), error))?;
                 }
                 self.rigid_post_publication_cursor[1] += 1;
             }

@@ -4,8 +4,8 @@ use crate::{
     archive::Catalog,
     entities::{Document, Value},
     gameplay::gameflow::{
-        program::{Program, Runtime},
         State,
+        program::{Program, Runtime},
     },
 };
 use bevy::prelude::*;

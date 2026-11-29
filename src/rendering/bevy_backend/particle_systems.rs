@@ -44,10 +44,7 @@ pub(crate) struct ParticleSystems {
     )>,
     /// The level collision map and its active owners for this frame's
     /// Havok particle collisions; None outside a level.
-    pub collision: Option<(
-        std::sync::Arc<crate::gameplay::navigation::CollisionMap>,
-        std::sync::Arc<[bool]>,
-    )>,
+    pub collision: Option<(std::sync::Arc<crate::gameplay::navigation::CollisionMap>, std::sync::Arc<[bool]>)>,
     /// The dynamic world bodies for the Havok particles' moving-body
     /// collisions this frame.
     pub moving: Option<std::sync::Arc<crate::gameplay::havok_fx::dynamic_collide::MovingWorld>>,
@@ -72,13 +69,10 @@ impl ParticleSystems {
         map: &std::sync::Arc<crate::gameplay::navigation::CollisionMap>,
         owners: &std::sync::Arc<[bool]>,
     ) {
-        let unchanged = self
-            .collision
-            .as_ref()
-            .is_some_and(|(current_map, current_owners)| {
-                std::sync::Arc::ptr_eq(current_map, map)
-                    && std::sync::Arc::ptr_eq(current_owners, owners)
-            });
+        let unchanged = self.collision.as_ref().is_some_and(|(current_map, current_owners)| {
+            std::sync::Arc::ptr_eq(current_map, map)
+                && std::sync::Arc::ptr_eq(current_owners, owners)
+        });
         if !unchanged {
             self.collision = Some((map.clone(), owners.clone()));
         }
@@ -94,7 +88,8 @@ impl ParticleSystems {
         let unchanged = match (&self.collision, &collision) {
             (None, None) => true,
             (Some((map, owners)), Some((next_map, next_owners))) => {
-                std::sync::Arc::ptr_eq(map, next_map) && std::sync::Arc::ptr_eq(owners, next_owners)
+                std::sync::Arc::ptr_eq(map, next_map)
+                    && std::sync::Arc::ptr_eq(owners, next_owners)
             }
             _ => false,
         };
@@ -104,15 +99,10 @@ impl ParticleSystems {
     }
 
     /// F8 borrows the actual slots; no simulation or diagnostic cache.
-    pub(super) fn diagnostic_systems(&self) -> impl Iterator<Item = (usize, &ParticleSystem)> {
-        self.slots
-            .iter()
-            .enumerate()
-            .filter_map(|(slot, system)| system.as_ref().map(|system| (slot, system)))
+    pub(super) fn diagnostic_systems(&self) -> impl Iterator<Item=(usize, &ParticleSystem)> {
+        self.slots.iter().enumerate().filter_map(|(slot, system)| system.as_ref().map(|system| (slot, system)))
     }
-    pub(super) fn allocated_count(&self) -> u16 {
-        self.links.allocated_count
-    }
+    pub(super) fn allocated_count(&self) -> u16 { self.links.allocated_count }
 
     pub fn start(
         &mut self,
@@ -177,10 +167,7 @@ impl ParticleSystems {
         let slots = &mut self.slots;
         let collision_scratch = &mut self.collision_scratch;
         let seed = &mut self.seed;
-        let collision = self
-            .collision
-            .as_ref()
-            .map(|(map, owners)| (&**map, owners));
+        let collision = self.collision.as_ref().map(|(map, owners)| (&**map, owners));
         let spawn_world = &self.collision;
         let moving = &self.moving;
         self.links.update_chain(head, |index| {
@@ -208,15 +195,8 @@ impl ParticleSystems {
     /// The FX every system's m_fxEvents started since the last call.
     pub fn take_fx_starts(
         &mut self,
-    ) -> Vec<(
-        crate::gameplay::particles::fx_event::FxEventStart,
-        crate::gameplay::particles::beam::BeamTarget,
-    )> {
-        self.slots
-            .iter_mut()
-            .flatten()
-            .flat_map(|system| system.fx_starts.drain(..))
-            .collect()
+    ) -> Vec<(crate::gameplay::particles::fx_event::FxEventStart, crate::gameplay::particles::beam::BeamTarget)> {
+        self.slots.iter_mut().flatten().flat_map(|system| system.fx_starts.drain(..)).collect()
     }
     pub fn capacity(&self) -> (usize, usize) {
         let mut instances = 0;
@@ -229,26 +209,13 @@ impl ParticleSystems {
                     .filter(|sprite| sprite.enabled && sprite.material.is_some())
                     .count();
                 // World-material meshes are model surfaces, outside the FX pass.
-                let meshes = stage.declaration.stages[stage.index]
-                    .meshes
-                    .iter()
-                    .filter(|mesh| {
-                        mesh.enabled
-                            && mesh.model.is_some()
-                            && mesh
-                                .material
-                                .as_ref()
-                                .is_some_and(|name| !system.world_mesh_materials.contains(name))
-                    })
-                    .count();
+                let meshes=stage.declaration.stages[stage.index].meshes.iter()
+                    .filter(|mesh|mesh.enabled&&mesh.model.is_some()
+                        &&mesh.material.as_ref().is_some_and(|name|!system.world_mesh_materials.contains(name))).count();
                 // A trail renderer is one draw with one instance record.
-                let trails = stage
-                    .trails
-                    .iter()
-                    .filter(|records| !records.is_empty())
-                    .count();
-                instances += stage.particles.capacity() * (sprites + meshes) + trails;
-                draws += sprites + meshes + trails;
+                let trails = stage.trails.iter().filter(|records| !records.is_empty()).count();
+                instances += stage.particles.capacity() * (sprites+meshes) + trails;
+                draws += sprites+meshes+trails;
             }
             instances += system.trails.len() + system.beams.len() + system.ribbons.len();
             draws += system.trails.len() + system.beams.len() + system.ribbons.len();
@@ -259,13 +226,7 @@ impl ParticleSystems {
         &mut self,
         frame: u32,
         mut context: impl FnMut(ReferenceFrame) -> Result<ParticleDrawContext<'a>, String>,
-    ) -> Result<
-        (
-            Vec<ParticleDraw>,
-            Vec<super::particle_system::WorldMeshDraw>,
-        ),
-        String,
-    > {
+    ) -> Result<(Vec<ParticleDraw>, Vec<super::particle_system::WorldMeshDraw>), String> {
         let mut draws = Vec::new();
         let mut world_meshes = Vec::new();
         for (slot, system) in self.slots.iter_mut().enumerate() {
@@ -273,9 +234,7 @@ impl ParticleSystems {
             if let Some(pose) = system.draw_pose(frame) {
                 let first = world_meshes.len();
                 system.publish_draws(frame, context(pose)?, &mut draws, &mut world_meshes)?;
-                for draw in &mut world_meshes[first..] {
-                    draw.system = slot;
-                }
+                for draw in &mut world_meshes[first..] { draw.system = slot; }
             }
         }
         Ok((draws, world_meshes))
@@ -305,9 +264,7 @@ impl ParticleSystems {
         let mut systems: Vec<&mut ParticleSystem> = self.slots.iter_mut().flatten().collect();
         let pool = bevy::tasks::ComputeTaskPool::get();
         // This thread also runs scope tasks while it waits.
-        let workers = (pool.thread_num() + 1)
-            .min(systems.len().div_ceil(4))
-            .max(1);
+        let workers = (pool.thread_num() + 1).min(systems.len().div_ceil(4)).max(1);
         while self.workers.len() < workers {
             self.workers.push((
                 crate::gameplay::world_point_query::WorldPointQuery::new(u32::MAX)?,
@@ -344,20 +301,16 @@ impl ParticleSystems {
         let errors = if workers == 1 {
             vec![simulate(0, &mut systems, &mut self.workers[0])]
         } else {
-            pool.scope_with_executor(
-                crate::platform::worker_topology::scope_ticks_pool(),
-                None,
-                |scope| {
-                    for (chunk_index, (systems, scratch)) in systems
-                        .chunks_mut(chunk)
-                        .zip(self.workers.iter_mut())
-                        .enumerate()
-                    {
-                        let simulate = &simulate;
-                        scope.spawn(async move { simulate(chunk_index, systems, scratch) });
-                    }
-                },
-            )
+            pool.scope_with_executor(crate::platform::worker_topology::scope_ticks_pool(), None, |scope| {
+                for (chunk_index, (systems, scratch)) in systems
+                    .chunks_mut(chunk)
+                    .zip(self.workers.iter_mut())
+                    .enumerate()
+                {
+                    let simulate = &simulate;
+                    scope.spawn(async move { simulate(chunk_index, systems, scratch) });
+                }
+            })
         };
         errors
             .into_iter()

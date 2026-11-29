@@ -23,11 +23,8 @@ pub const LIGHT_NODE_COUNTER_BYTES: u64 = 4;
 
 /// 2f7260/2fc130's tlf/unprojectZ upload from the logical projection rows.
 /// This is distinct from world-fog unprojection: Depth_to_Z negates X again.
-pub fn depth_unprojection(projection: &[[f32; 4]; 4]) -> [f32; 2] {
-    [
-        f32::from_bits(projection[2][3].to_bits() ^ 0x8000_0000),
-        projection[2][2],
-    ]
+pub fn depth_unprojection(projection: &[[f32;4];4]) -> [f32;2] {
+    [f32::from_bits(projection[2][3].to_bits()^0x8000_0000),projection[2][2]]
 }
 
 /// FUN_1402f7260 admits these records in gathered-light order, before assigning
@@ -98,7 +95,9 @@ pub struct TileGrid {
 impl TileGrid {
     pub fn new(width: u32, height: u32, tile_dimension: u32) -> Result<Self, String> {
         if width == 0 || height == 0 || width > i32::MAX as u32 || height > i32::MAX as u32 {
-            return Err("tiled-lighting view dimensions must be positive signed integers".into());
+            return Err(
+                "tiled-lighting view dimensions must be positive signed integers".into(),
+            );
         }
         if !(2..=32).contains(&tile_dimension) {
             return Err("tlf_TileDim is outside its original 2..32 integer bounds".into());

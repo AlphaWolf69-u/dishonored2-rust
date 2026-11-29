@@ -183,11 +183,7 @@ impl CVar {
         if !self.values.is_empty() {
             // A value list: the index of the matching name (0 when none), and
             // the string takes the list's spelling.
-            self.int = self
-                .values
-                .iter()
-                .position(|v| same(&self.value, v))
-                .unwrap_or(0) as i32;
+            self.int = self.values.iter().position(|v| same(&self.value, v)).unwrap_or(0) as i32;
             self.value = self.values[self.int as usize].to_string();
             self.float = self.int as f32;
             return;
@@ -234,26 +230,12 @@ impl CVars {
         let list = CVARS
             .iter()
             .map(|&(name, reset, flags, min, max, values)| {
-                let mut c = CVar {
-                    name,
-                    reset,
-                    value: reset.to_string(),
-                    int: 0,
-                    float: 0.0,
-                    flags,
-                    min,
-                    max,
-                    values,
-                };
+                let mut c = CVar { name, reset, value: reset.to_string(), int: 0, float: 0.0, flags, min, max, values };
                 c.validate();
                 c
             })
             .collect();
-        CVars {
-            list,
-            modified_flags: 0,
-            changes: 0,
-        }
+        CVars { list, modified_flags: 0, changes: 0 }
     }
 
     /// `FUN_1401013e0`: case-insensitive lookup.
@@ -278,10 +260,7 @@ impl CVars {
     /// Returns whether the value changed.
     pub fn set(&mut self, index: usize, value: Option<&str>, force: bool) -> bool {
         let c = &mut self.list[index];
-        if !force
-            && (c.flags & (flag::COMMAND_LINE_ONLY | flag::READ_ONLY) != 0
-                || c.flags & flag::RETAIL == 0 && !developer())
-        {
+        if !force && (c.flags & (flag::COMMAND_LINE_ONLY | flag::READ_ONLY) != 0 || c.flags & flag::RETAIL == 0 && !developer()) {
             return false;
         }
         let value = value.unwrap_or(c.reset);
@@ -325,9 +304,7 @@ impl CVars {
     /// `FUN_140100f20`: a console command naming a cvar. Returns false when
     /// no cvar has that name; one argument only prints the value.
     pub fn command(&mut self, args: &[String]) -> bool {
-        let Some(index) = args.first().and_then(|n| self.find(n)) else {
-            return false;
-        };
+        let Some(index) = args.first().and_then(|n| self.find(n)) else { return false };
         if args.len() > 1 {
             // `FUN_140132470(args, 1, -1)`: the remaining arguments joined.
             let value = args[1..].join(" ");

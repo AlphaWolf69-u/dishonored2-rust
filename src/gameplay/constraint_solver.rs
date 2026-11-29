@@ -1,12 +1,12 @@
 //! Constraint row construction and angular motor solver arithmetic.
 use super::machinery::{ConstraintMotor, MotorStep};
 pub mod angular;
-pub mod atom_stack;
 pub mod ball_socket;
-pub(crate) mod joint;
-pub(crate) mod joint_atoms;
 pub mod linear;
 pub mod motion;
+pub mod atom_stack;
+pub(crate) mod joint;
+pub(crate) mod joint_atoms;
 pub mod step;
 
 pub fn inverse_length(squared: f32) -> f32 {
@@ -332,5 +332,6 @@ pub fn hinge_motor_row(
         damping: command[5],
     }
 }
+
 
 pub mod contact;

@@ -192,20 +192,17 @@ pub fn constraints(
             let pivot = scope(field(edit, "spawnPosition"))
                 .and_then(|v| vector(v, [0.; 3]))
                 .ok_or_else(|| format!("{}: missing hinge pivot", entity.id))?;
-            result.push(read_constraint_fields(
-                &fields, &entity.id, pivot, rotation,
-            )?);
+            result.push(read_constraint_fields(&fields, &entity.id, pivot, rotation)?);
         }
     }
     Ok(result)
 }
 
+
 /// Shared712640/713850 declaration projection; callers supply the actual
 /// constraint owner world frame, never a replacement body or render camera.
 pub(crate) fn read_constraint_fields(
-    fields: &[(String, super::Value)],
-    identity: &str,
-    pivot: [f32; 3],
+    fields: &[(String, super::Value)], identity: &str, pivot: [f32; 3],
     rotation: [[f32; 3]; 3],
 ) -> Result<ConstraintSettings, String> {
     let mode = match atom(fields, "m_angularMotorType") {

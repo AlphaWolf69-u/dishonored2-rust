@@ -13,8 +13,8 @@ use crate::{
         receiver_inverse_rows, receiver_orthographic_rows, ShadowMatrix,
     },
     tome::shadow_caster::{
-        extrude_receiver_planes, fill_receiver_depth_projection, normalized_frustum_planes,
-        ReceiverDepthProjection,
+        extrude_receiver_planes, fill_receiver_depth_projection,
+        normalized_frustum_planes, ReceiverDepthProjection,
     },
 };
 
@@ -115,7 +115,9 @@ pub fn initialize_auxiliary_receiver(
     }
 }
 
-fn receiver_planes(input: AuxiliaryReceiverInput) -> Result<AuxiliaryReceiverOutput, String> {
+fn receiver_planes(
+    input: AuxiliaryReceiverInput,
+) -> Result<AuxiliaryReceiverOutput, String> {
     if !input.maximum_distance.is_finite() {
         return Err("nonfinite native receiver maximum distance".into());
     }

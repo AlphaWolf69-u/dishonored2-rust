@@ -1,15 +1,15 @@
 //! Feature-pair GSK distance (141212780), with d10960's cold settings.
 //! Vertices remain separate query/target features; penetration uses c0ed40.
 use super::{
-    distance::{finish_distance, ConvexClosestPoint, ConvexDistanceSolution},
-    feature_query::{query_penetration, ConvexFeatures},
+    distance::{ConvexClosestPoint, ConvexDistanceSolution, finish_distance},
+    feature_query::{ConvexFeatures, query_penetration},
     penetration::PenetrationSupport,
     seed::{cross, dot, inverse_length, subtract},
     vertices::support_pair,
 };
 use crate::gameplay::{
     constraint_solver::reciprocal,
-    shape_transform::{inverse_rotate_vector, ShapeMatrix},
+    shape_transform::{ShapeMatrix, inverse_rotate_vector},
 };
 #[path = "point_distance/simplex.rs"]
 mod point_simplex;
@@ -304,18 +304,10 @@ fn lerp(a: [f32; 4], b: [f32; 4], t: f32) -> [f32; 4] {
     std::array::from_fn(|i| (b[i] - a[i]) * t + a[i])
 }
 fn min(a: f32, b: f32) -> f32 {
-    if a < b {
-        a
-    } else {
-        b
-    }
+    if a < b { a } else { b }
 }
 fn max(a: f32, b: f32) -> f32 {
-    if a > b {
-        a
-    } else {
-        b
-    }
+    if a > b { a } else { b }
 }
 fn clamp_unit(a: f32) -> f32 {
     max(0., min(a, 1.))

@@ -2,108 +2,59 @@
 //! The original loader reads the stream through 1402b15e0 / 1403843f0.
 use std::io::{self, Read};
 
-struct Input<R> {
-    source: R,
-    position: usize,
-    limit: usize,
-}
+struct Input<R> { source: R, position: usize, limit: usize }
 impl<R: Read> Input<R> {
     fn read(&mut self, output: &mut [u8]) -> Result<(), String> {
-        let end = self
-            .position
-            .checked_add(output.len())
-            .ok_or("probe-network offset overflow")?;
-        if end > self.limit {
-            return Err("truncated probe-network data".into());
-        }
+        let end = self.position.checked_add(output.len()).ok_or("probe-network offset overflow")?;
+        if end > self.limit { return Err("truncated probe-network data".into()); }
         self.source.read_exact(output).map_err(|e| e.to_string())?;
         self.position = end;
         Ok(())
     }
     fn array<const N: usize>(&mut self) -> Result<[u8; N], String> {
-        let mut out = [0; N];
-        self.read(&mut out)?;
-        Ok(out)
+        let mut out = [0; N]; self.read(&mut out)?; Ok(out)
     }
-    fn u8(&mut self) -> Result<u8, String> {
-        Ok(self.array::<1>()?[0])
-    }
-    fn u32(&mut self) -> Result<u32, String> {
-        Ok(u32::from_le_bytes(self.array()?))
-    }
+    fn u8(&mut self) -> Result<u8, String> { Ok(self.array::<1>()?[0]) }
+    fn u32(&mut self) -> Result<u32, String> { Ok(u32::from_le_bytes(self.array()?)) }
     fn skip(&mut self, mut length: usize) -> Result<(), String> {
         let mut scratch = [0u8; 8192];
-        while length != 0 {
-            let n = length.min(scratch.len());
-            self.read(&mut scratch[..n])?;
-            length -= n;
-        }
+        while length != 0 { let n = length.min(scratch.len()); self.read(&mut scratch[..n])?; length -= n; }
         Ok(())
     }
     fn name(&mut self) -> Result<String, String> {
         let length = self.u32()? as usize;
-        if length > 1 << 20 {
-            return Err(format!("unreasonable probe resource name length {length}"));
-        }
-        if length > self.limit.saturating_sub(self.position) {
-            return Err("truncated probe resource name".into());
-        }
-        let mut bytes = vec![0; length];
-        self.read(&mut bytes)?;
+        if length > 1 << 20 { return Err(format!("unreasonable probe resource name length {length}")); }
+        if length > self.limit.saturating_sub(self.position) { return Err("truncated probe resource name".into()); }
+        let mut bytes = vec![0; length]; self.read(&mut bytes)?;
         let mut value = String::from_utf8(bytes).map_err(|e| e.to_string())?;
         value.truncate(value.trim_end_matches('\0').len());
         Ok(value)
     }
 }
-fn word(bytes: &[u8], at: usize) -> u32 {
-    u32::from_le_bytes(bytes[at..at + 4].try_into().unwrap())
-}
+fn word(bytes: &[u8], at: usize) -> u32 { u32::from_le_bytes(bytes[at..at+4].try_into().unwrap()) }
 
 fn read_names<R: Read>(input: &mut Input<R>) -> Result<(u8, Vec<String>, Vec<String>), String> {
     let header = input.array::<4>()?;
-    if &header[..3] != b"PNW" {
-        return Err("invalid or truncated PNW header".into());
-    }
+    if &header[..3] != b"PNW" { return Err("invalid or truncated PNW header".into()); }
     let version = header[3];
-    if version < 5 {
-        return Err(format!("unsupported probe-network version {version}"));
-    }
+    if version < 5 { return Err(format!("unsupported probe-network version {version}")); }
     let count = input.u32()? as usize;
-    if count > 1_000_000 {
-        return Err(format!("unreasonable probe-network count {count}"));
-    }
+    if count > 1_000_000 { return Err(format!("unreasonable probe-network count {count}")); }
     let mut names = Vec::with_capacity(count);
-    for _ in 0..count {
-        if version < 6 {
-            input.skip(12)?;
-        }
-        names.push(input.name()?);
-    }
+    for _ in 0..count { if version < 6 { input.skip(12)?; } names.push(input.name()?); }
     let count = input.u32()? as usize;
-    if count > 1_000_000 {
-        return Err(format!(
-            "unreasonable secondary probe-network count {count}"
-        ));
-    }
+    if count > 1_000_000 { return Err(format!("unreasonable secondary probe-network count {count}")); }
     let mut secondary = Vec::with_capacity(count);
     for _ in 0..count {
-        if version < 6 {
-            input.skip(12)?;
-        }
+        if version < 6 { input.skip(12)?; }
         secondary.push(input.name()?);
-        if version < 6 {
-            input.skip(4)?;
-        }
+        if version < 6 { input.skip(4)?; }
     }
     Ok((version, names, secondary))
 }
 
 pub fn ordered_probe_names(bytes: &[u8]) -> Result<(u8, Vec<String>, Vec<String>, usize), String> {
-    let mut input = Input {
-        source: io::Cursor::new(bytes),
-        position: 0,
-        limit: bytes.len(),
-    };
+    let mut input = Input { source: io::Cursor::new(bytes), position: 0, limit: bytes.len() };
     let (version, names, secondary) = read_names(&mut input)?;
     Ok((version, names, secondary, input.position))
 }
@@ -139,16 +90,10 @@ impl RuntimeTetrahedron {
         [(0, 1, 3), (1, 0, 2), (2, 3, 1), (3, 2, 0)].map(|(a, b, c)| {
             let u: [f32; 3] = std::array::from_fn(|i| positions[b][i] - positions[a][i]);
             let v: [f32; 3] = std::array::from_fn(|i| positions[c][i] - positions[a][i]);
-            let normal = [
-                u[1] * v[2] - u[2] * v[1],
-                u[2] * v[0] - u[0] * v[2],
-                u[0] * v[1] - u[1] * v[0],
-            ];
+            let normal = [u[1]*v[2]-u[2]*v[1], u[2]*v[0]-u[0]*v[2], u[0]*v[1]-u[1]*v[0]];
             // Installed 141ae3c60 is 00800000: f32::MIN_POSITIVE.
-            let reciprocal = 1.
-                / (normal[0] * normal[0] + normal[1] * normal[1] + normal[2] * normal[2])
-                    .max(f32::MIN_POSITIVE)
-                    .sqrt();
+            let reciprocal = 1. / (normal[0]*normal[0]+normal[1]*normal[1]+normal[2]*normal[2])
+                .max(f32::MIN_POSITIVE).sqrt();
             normal.map(|v| v * reciprocal)
         })
     }
@@ -158,8 +103,7 @@ impl RuntimeTetrahedron {
         let mut distance = -f32::MAX;
         for (position, normal) in self.positions.iter().zip(&self.face_normals) {
             let delta: [f32; 3] = std::array::from_fn(|i| point[i] - position[i]);
-            distance =
-                distance.max(delta[0] * normal[0] + delta[1] * normal[1] + delta[2] * normal[2]);
+            distance = distance.max(delta[0]*normal[0]+delta[1]*normal[1]+delta[2]*normal[2]);
         }
         distance
     }
@@ -192,13 +136,9 @@ pub struct VertexIndices {
 }
 
 impl VertexIndices {
-    pub fn len(&self) -> usize {
-        self.bytes().len() / 4
-    }
+    pub fn len(&self) -> usize { self.bytes().len() / 4 }
 
-    pub fn bytes(&self) -> &[u8] {
-        &self.data[self.prefix..]
-    }
+    pub fn bytes(&self) -> &[u8] { &self.data[self.prefix..] }
 
     #[cfg(feature = "game")]
     pub(crate) fn into_upload(self, prefix: usize, size: usize) -> (Vec<u8>, bool) {
@@ -216,19 +156,14 @@ impl VertexIndices {
     }
 }
 
-fn read_records<R: Read, const N: usize>(
-    input: &mut Input<R>,
-    mut remaining: usize,
-    mut visit: impl FnMut(&[u8]),
-) -> Result<(), String> {
+
+fn read_records<R: Read, const N: usize>(input: &mut Input<R>, mut remaining: usize, mut visit: impl FnMut(&[u8])) -> Result<(), String> {
     let mut buffer = [0u8; 65536];
     while remaining != 0 {
         let count = remaining.min(buffer.len() / N);
         let bytes = count * N;
         input.read(&mut buffer[..bytes])?;
-        for record in buffer[..bytes].chunks_exact(N) {
-            visit(record);
-        }
+        for record in buffer[..bytes].chunks_exact(N) { visit(record); }
         remaining -= count;
     }
     Ok(())
@@ -236,24 +171,15 @@ fn read_records<R: Read, const N: usize>(
 
 fn read_spatial<R: Read>(input: &mut Input<R>) -> Result<SpatialData, String> {
     let voronoi_version = input.u32()?;
-    if voronoi_version < 9 {
-        return Err(format!(
-            "unsupported Voronoi data version {voronoi_version}; reader is verified for v9"
-        ));
-    }
+    if voronoi_version < 9 { return Err(format!("unsupported Voronoi data version {voronoi_version}; reader is verified for v9")); }
     let data_feature = input.u8()?;
     let cell_count = input.u32()? as usize;
-    if cell_count > 1_000_000 {
-        return Err(format!("unreasonable Voronoi cell count {cell_count}"));
-    }
+    if cell_count > 1_000_000 { return Err(format!("unreasonable Voronoi cell count {cell_count}")); }
     let mut cells = Vec::with_capacity(cell_count);
     for cell_index in 0..cell_count {
         let name_len = input.u32()? as usize;
-        if name_len > input.limit.saturating_sub(input.position) {
-            return Err("truncated Voronoi cell name".into());
-        }
-        let mut raw = vec![0u8; name_len];
-        input.read(&mut raw)?;
+        if name_len > input.limit.saturating_sub(input.position) { return Err("truncated Voronoi cell name".into()); }
+        let mut raw = vec![0u8; name_len]; input.read(&mut raw)?;
         let mut probe_name = String::from_utf8(raw).map_err(|e| e.to_string())?;
         probe_name.truncate(probe_name.trim_end_matches('\0').len());
         let fixed = input.array::<29>()?;
@@ -263,11 +189,7 @@ fn read_spatial<R: Read>(input: &mut Input<R>) -> Result<SpatialData, String> {
         let reflection_cell = (reflection_cell != u32::MAX).then_some(reflection_cell as usize);
         let tetrahedron_count = word(&fixed, 13) as usize;
         let neighbor_records = word(&fixed, 25) as usize;
-        if neighbor_records > 1_000_000 {
-            return Err(format!(
-                "unreasonable Voronoi neighbor count {neighbor_records}"
-            ));
-        }
+        if neighbor_records > 1_000_000 { return Err(format!("unreasonable Voronoi neighbor count {neighbor_records}")); }
         let mut planes = Vec::new();
         let mut neighbors = Vec::new();
         for neighbor_index in 0..neighbor_records {
@@ -277,260 +199,122 @@ fn read_spatial<R: Read>(input: &mut Input<R>) -> Result<SpatialData, String> {
             let neighbor = word(&fixed, 0);
             neighbors.push((neighbor != u32::MAX).then_some(neighbor as usize));
             let f = |at| f32::from_bits(word(&fixed, at));
-            planes.push((
-                [f(8), f(12), f(16)],
-                [f(20), f(24), f(28)],
-                voronoi_version >= 7 && fixed[45] != 0,
-            ));
+            planes.push(([f(8), f(12), f(16)], [f(20), f(24), f(28)], voronoi_version >= 7 && fixed[45] != 0));
             let vertex_count = input.u32()? as usize;
-            if vertex_count > 1_000_000 {
-                return Err(format!("unreasonable Voronoi neighbor vertex count {vertex_count} at cell {cell_index}, neighbor {neighbor_index}, offset {:#x}, feature {data_feature}", input.position));
-            }
+            if vertex_count > 1_000_000 { return Err(format!("unreasonable Voronoi neighbor vertex count {vertex_count} at cell {cell_index}, neighbor {neighbor_index}, offset {:#x}, feature {data_feature}", input.position)); }
             let extra = usize::from(voronoi_version < 6) * 4 + usize::from(voronoi_version < 4) * 4;
-            input.skip(
-                vertex_count
-                    .checked_mul(12 + extra)
-                    .ok_or("Voronoi vertex count overflow")?,
-            )?;
+            input.skip(vertex_count.checked_mul(12 + extra).ok_or("Voronoi vertex count overflow")?)?;
         }
         let face_count = input.u32()? as usize;
-        if face_count > 1_000_000 {
-            return Err(format!("unreasonable Voronoi face count {face_count}"));
-        }
+        if face_count > 1_000_000 { return Err(format!("unreasonable Voronoi face count {face_count}")); }
         let mut occluder_samples = Vec::with_capacity(face_count);
-        for _ in 0..face_count {
-            occluder_samples.push(input.u32()? as usize);
-        }
+        for _ in 0..face_count { occluder_samples.push(input.u32()? as usize); }
         input.skip(24)?;
-        cells.push(Cell {
-            probe_name,
-            first_tetrahedron,
-            tetrahedron_count,
-            planes,
-            neighbors,
-            reflection_probe,
-            reflection_cell,
-            occluder_samples,
-        });
+        cells.push(Cell { probe_name, first_tetrahedron, tetrahedron_count, planes, neighbors,
+            reflection_probe, reflection_cell, occluder_samples });
     }
     let tetrahedron_count = input.u32()? as usize;
-    if tetrahedron_count > 10_000_000 {
-        return Err(format!(
-            "unreasonable Voronoi tetrahedron count {tetrahedron_count}"
-        ));
-    }
+    if tetrahedron_count > 10_000_000 { return Err(format!("unreasonable Voronoi tetrahedron count {tetrahedron_count}")); }
     let mut runtime_tetrahedra = Vec::with_capacity(tetrahedron_count);
     read_records::<_, 56>(input, tetrahedron_count, |raw| {
         let mut positions = [[0.; 3]; 4];
-        for i in 0..4 {
-            for c in 0..3 {
-                positions[i][c] = f32::from_bits(word(raw, 8 + (i * 3 + c) * 4));
-            }
-        }
-        runtime_tetrahedra.push(RuntimeTetrahedron {
-            shader_index: word(raw, 0) as usize,
-            cell_index: word(raw, 4),
-            positions,
-            face_normals: RuntimeTetrahedron::face_normals(positions),
-        });
+        for i in 0..4 { for c in 0..3 { positions[i][c] = f32::from_bits(word(raw, 8 + (i * 3 + c) * 4)); } }
+        runtime_tetrahedra.push(RuntimeTetrahedron { shader_index: word(raw, 0) as usize,
+            cell_index: word(raw, 4), positions, face_normals: RuntimeTetrahedron::face_normals(positions) });
     })?;
     let tetrahedron_bytes = input.u32()? as usize;
-    if tetrahedron_bytes % 24 != 0 {
-        return Err(format!(
-            "tetrahedron shader buffer has invalid byte size {tetrahedron_bytes}"
-        ));
-    }
-    if tetrahedron_bytes > input.limit.saturating_sub(input.position) {
-        return Err("truncated tetrahedron shader buffer".into());
-    }
+    if tetrahedron_bytes % 24 != 0 { return Err(format!("tetrahedron shader buffer has invalid byte size {tetrahedron_bytes}")); }
+    if tetrahedron_bytes > input.limit.saturating_sub(input.position) { return Err("truncated tetrahedron shader buffer".into()); }
     let mut tetrahedra = Vec::with_capacity(tetrahedron_bytes / 24);
     read_records::<_, 24>(input, tetrahedron_bytes / 24, |raw| {
-        let first = word(raw, 16);
-        let second = word(raw, 20);
-        tetrahedra.push(Tetrahedron {
-            vertex_indices: [word(raw, 0), word(raw, 4), word(raw, 8), word(raw, 12)],
-            probe_indices: [
-                first as u16,
-                (first >> 16) as u16,
-                second as u16,
-                (second >> 16) as u16,
-            ],
-        });
+        let first = word(raw, 16); let second = word(raw, 20);
+        tetrahedra.push(Tetrahedron { vertex_indices: [word(raw, 0), word(raw, 4), word(raw, 8), word(raw, 12)],
+            probe_indices: [first as u16, (first >> 16) as u16, second as u16, (second >> 16) as u16] });
     })?;
     let vertex_bytes = input.u32()? as usize;
-    if vertex_bytes % 16 != 0 {
-        return Err(format!(
-            "tetrahedron-vertex buffer has invalid byte size {vertex_bytes}"
-        ));
-    }
-    if vertex_bytes > input.limit.saturating_sub(input.position) {
-        return Err("truncated tetrahedron-vertex shader buffer".into());
-    }
+    if vertex_bytes % 16 != 0 { return Err(format!("tetrahedron-vertex buffer has invalid byte size {vertex_bytes}")); }
+    if vertex_bytes > input.limit.saturating_sub(input.position) { return Err("truncated tetrahedron-vertex shader buffer".into()); }
     let mut vertex_positions = Vec::with_capacity(vertex_bytes / 16);
     let mut vertex_probe_weights = Vec::with_capacity(vertex_bytes / 16);
     read_records::<_, 16>(input, vertex_bytes / 16, |raw| {
         vertex_positions.push([0, 4, 8].map(|offset| f32::from_bits(word(raw, offset))));
         vertex_probe_weights.push(raw[12..16].try_into().unwrap());
     })?;
-    if tetrahedra.iter().any(|t| {
-        t.vertex_indices
-            .iter()
-            .any(|&i| i as usize >= vertex_positions.len())
-    }) {
+    if tetrahedra.iter().any(|t| t.vertex_indices.iter().any(|&i| i as usize >= vertex_positions.len())) {
         return Err("tetrahedron references a vertex outside its shader buffer".into());
     }
-    if cells.iter().any(|c| {
-        c.first_tetrahedron
-            .checked_add(c.tetrahedron_count)
-            .is_none_or(|end| end > runtime_tetrahedra.len())
-    }) || runtime_tetrahedra
-        .iter()
-        .any(|t| t.shader_index >= tetrahedra.len())
-    {
+    if cells.iter().any(|c| c.first_tetrahedron.checked_add(c.tetrahedron_count).is_none_or(|end| end > runtime_tetrahedra.len()))
+        || runtime_tetrahedra.iter().any(|t| t.shader_index >= tetrahedra.len()) {
         return Err("Voronoi CPU query references an invalid tetrahedron".into());
     }
-    Ok(SpatialData {
-        voronoi_version,
-        cell_count,
-        cells,
-        runtime_tetrahedra,
-        tetrahedra,
-        vertex_positions,
-        vertex_probe_weights,
-        bytes_consumed: input.position,
-    })
+    Ok(SpatialData { voronoi_version, cell_count, cells, runtime_tetrahedra, tetrahedra, vertex_positions, vertex_probe_weights, bytes_consumed: input.position })
 }
 
 pub fn spatial_data(bytes: &[u8], offset: usize) -> Result<SpatialData, String> {
-    if offset > bytes.len() {
-        return Err("truncated probe-network data".into());
-    }
-    let mut input = Input {
-        source: io::Cursor::new(&bytes[offset..]),
-        position: offset,
-        limit: bytes.len(),
-    };
+    if offset > bytes.len() { return Err("truncated probe-network data".into()); }
+    let mut input = Input { source: io::Cursor::new(&bytes[offset..]), position: offset, limit: bytes.len() };
     read_spatial(&mut input)
 }
 
 fn read_words<R: Read>(input: &mut Input<R>, size: usize) -> Result<Vec<u32>, String> {
-    if size > input.limit.saturating_sub(input.position) {
-        return Err("truncated probe-network word buffer".into());
-    }
+    if size > input.limit.saturating_sub(input.position) { return Err("truncated probe-network word buffer".into()); }
     let mut words = Vec::with_capacity(size / 4);
     let mut scratch = [0u8; 65536];
     let mut left = size;
     while left != 0 {
         let n = left.min(scratch.len());
         input.read(&mut scratch[..n])?;
-        words.extend(
-            scratch[..n]
-                .chunks_exact(4)
-                .map(|v| u32::from_le_bytes(v.try_into().unwrap())),
-        );
+        words.extend(scratch[..n].chunks_exact(4).map(|v| u32::from_le_bytes(v.try_into().unwrap())));
         left -= n;
     }
     Ok(words)
 }
-fn read_references<R: Read>(
-    input: &mut Input<R>,
-    secondary_probe_count: usize,
-    upload: Option<(usize, usize)>,
-) -> Result<VertexReferences, String> {
-    let rows = input.u32()? as usize;
-    let columns = input.u32()? as usize;
-    if rows > 1_000_000 || columns > 4 {
-        return Err(format!(
-            "invalid probe-index table dimensions {rows}x{columns}"
-        ));
-    }
-    let count = rows
-        .checked_mul(columns)
-        .ok_or("probe-index table size overflow")?;
-    let bytes = count
-        .checked_mul(4)
-        .ok_or("probe-index table size overflow")?;
-    if bytes > input.limit.saturating_sub(input.position) {
-        return Err("truncated probe-index table".into());
-    }
+fn read_references<R: Read>(input: &mut Input<R>, secondary_probe_count: usize,
+    upload: Option<(usize, usize)>) -> Result<VertexReferences, String> {
+    let rows = input.u32()? as usize; let columns = input.u32()? as usize;
+    if rows > 1_000_000 || columns > 4 { return Err(format!("invalid probe-index table dimensions {rows}x{columns}")); }
+    let count = rows.checked_mul(columns).ok_or("probe-index table size overflow")?;
+    let bytes = count.checked_mul(4).ok_or("probe-index table size overflow")?;
+    if bytes > input.limit.saturating_sub(input.position) { return Err("truncated probe-index table".into()); }
     let mut cell_probe_indices = vec![[u32::MAX; 4]; rows];
     for i in 0..count {
         let value = input.u32()?;
-        cell_probe_indices[i / columns][i % columns] = if secondary_probe_count != 0
-            && value != u32::MAX
-            && value as usize >= secondary_probe_count
-        {
-            0
-        } else {
-            value
-        };
+        cell_probe_indices[i / columns][i % columns] = if secondary_probe_count != 0 && value != u32::MAX && value as usize >= secondary_probe_count { 0 } else { value };
     }
     let size = ((input.u32()? as usize) >> 2) * 4;
     if size > input.limit.saturating_sub(input.position) {
         return Err("truncated probe-network word buffer".into());
     }
     let (prefix, suffix) = upload.unwrap_or_default();
-    let index_end = prefix
-        .checked_add(size)
-        .ok_or("probe upload size overflow")?;
-    let capacity = index_end
-        .checked_add(suffix)
-        .ok_or("probe upload size overflow")?;
+    let index_end = prefix.checked_add(size).ok_or("probe upload size overflow")?;
+    let capacity = index_end.checked_add(suffix).ok_or("probe upload size overflow")?;
     let mut data = Vec::new();
-    data.try_reserve_exact(capacity)
-        .map_err(|error| error.to_string())?;
+    data.try_reserve_exact(capacity).map_err(|error| error.to_string())?;
     data.resize(index_end, 0);
     input.read(&mut data[prefix..])?;
     let tetrahedron_indices = VertexIndices { data, prefix };
     let status = input.u8()?;
-    if status != 0 {
-        return Err("probe-network vertex lighting unavailable (native load status 9)".into());
-    }
+    if status != 0 { return Err("probe-network vertex lighting unavailable (native load status 9)".into()); }
     let size = ((input.u32()? as usize) >> 2) * 4;
     let instance_offsets = read_words(input, size)?;
-    Ok(VertexReferences {
-        cell_probe_indices,
-        instance_offsets,
-        tetrahedron_indices,
-        bytes_consumed: input.position,
-    })
+    Ok(VertexReferences { cell_probe_indices, instance_offsets, tetrahedron_indices, bytes_consumed: input.position })
 }
 
-pub fn vertex_references(
-    bytes: &[u8],
-    offset: usize,
-    secondary_probe_count: usize,
-) -> Result<VertexReferences, String> {
-    if offset > bytes.len() {
-        return Err("truncated probe-network data".into());
-    }
-    let mut input = Input {
-        source: io::Cursor::new(&bytes[offset..]),
-        position: offset,
-        limit: bytes.len(),
-    };
+pub fn vertex_references(bytes: &[u8], offset: usize, secondary_probe_count: usize) -> Result<VertexReferences, String> {
+    if offset > bytes.len() { return Err("truncated probe-network data".into()); }
+    let mut input = Input { source: io::Cursor::new(&bytes[offset..]), position: offset, limit: bytes.len() };
     read_references(&mut input, secondary_probe_count, None)
 }
 
 /// Parse one uncompressed network in stream order without retaining the input.
-pub(crate) fn read_stream(
-    source: &mut dyn Read,
-    length: usize,
-    instances: Option<usize>,
-) -> Result<(Vec<String>, Vec<String>, SpatialData, VertexReferences), String> {
-    let mut input = Input {
-        source,
-        position: 0,
-        limit: length,
-    };
+pub(crate) fn read_stream(source: &mut dyn Read, length: usize, instances: Option<usize>) -> Result<(Vec<String>, Vec<String>, SpatialData, VertexReferences), String> {
+    let mut input = Input { source, position: 0, limit: length };
     let (_, names, secondary) = read_names(&mut input)?;
     let spatial = read_spatial(&mut input)?;
-    let upload = instances.map(|instances| {
-        (
-            (10 + instances) * 4,
-            spatial.tetrahedra.len() * 24 + spatial.vertex_positions.len() * 16 + names.len() * 8,
-        )
-    });
+    let upload = instances.map(|instances| (
+        (10 + instances) * 4,
+        spatial.tetrahedra.len() * 24 + spatial.vertex_positions.len() * 16 + names.len() * 8,
+    ));
     let references = read_references(&mut input, secondary.len(), upload)?;
     // Match the existing full-member acquisition: validate even unused trailing bytes.
     let tail = length - input.position;

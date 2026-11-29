@@ -18,90 +18,56 @@ pub struct ManagerWork<T> {
 }
 impl<T> Default for ManagerWork<T> {
     fn default() -> Self {
-        Self {
-            startup: Vec::new(),
-            current: Vec::new(),
-            deferred: Vec::new(),
-            started: false,
-            processing: false,
-            draining_startup: false,
-            startup_callback: false,
-        }
+        Self { startup: Vec::new(), current: Vec::new(), deferred: Vec::new(),
+            started: false, processing: false, draining_startup: false, startup_callback: false }
     }
 }
 impl<T> ManagerWork<T> {
     pub fn push(&mut self, item: T) {
-        if self.startup_callback || (self.started && self.processing) {
-            self.current.push(item);
-        } else if self.started {
-            self.deferred.push(item);
-        } else {
-            self.startup.push(item);
-        }
+        if self.startup_callback || (self.started && self.processing) { self.current.push(item); }
+        else if self.started { self.deferred.push(item); }
+        else { self.startup.push(item); }
     }
     /// A callback returning the same action kind is deferred (7c1202).
     pub fn push_deferred(&mut self, item: T) {
-        if self.started {
-            self.deferred.push(item);
-        } else {
-            self.startup.push(item);
-        }
+        if self.started { self.deferred.push(item); } else { self.startup.push(item); }
     }
     /// Used for the already-evaluated LoadingEnd startup callbacks until the
     /// entity manager supplies individual startup-node dispatch.
-    pub fn startup_callback(&mut self, enabled: bool) {
-        self.startup_callback = enabled;
-    }
+    pub fn startup_callback(&mut self, enabled: bool) { self.startup_callback = enabled; }
     /// Called by the manager's startup owner, after its actual readiness gate.
     pub fn start(&mut self) {
-        if self.started {
-            return;
-        }
+        if self.started { return; }
         self.started = true;
         self.processing = true;
         self.draining_startup = true;
     }
     pub fn begin_update(&mut self) {
-        if !self.started {
-            return;
-        }
+        if !self.started { return; }
         // An owner error may have interrupted the previous drain. Resume that
         // same list rather than swapping away its remaining work.
-        if self.processing {
-            return;
-        }
+        if self.processing { return; }
         self.processing = true;
         std::mem::swap(&mut self.current, &mut self.deferred);
     }
     /// Drain startup callbacks without consuming the first ordinary action.
     /// 7bf290 crosses this phase boundary before7c10b0 updates the action list.
     pub fn pop_startup(&mut self) -> Option<T> {
-        if !self.processing || !self.draining_startup {
-            return None;
-        }
-        if let Some(item) = self.startup.pop() {
-            return Some(item);
-        }
-        self.draining_startup = false;
-        self.startup = Vec::new();
-        std::mem::swap(&mut self.current, &mut self.deferred);
+        if !self.processing || !self.draining_startup { return None; }
+        if let Some(item)=self.startup.pop(){return Some(item);}
+        self.draining_startup=false;
+        self.startup=Vec::new();
+        std::mem::swap(&mut self.current,&mut self.deferred);
         None
     }
     pub fn pop(&mut self) -> Option<T> {
-        if !self.processing {
-            return None;
-        }
+        if !self.processing { return None; }
         if self.draining_startup {
-            if let Some(item) = self.pop_startup() {
-                return Some(item);
-            }
+            if let Some(item)=self.pop_startup(){return Some(item);}
         }
         match self.current.pop() {
             Some(item) => Some(item),
-            None => {
-                self.processing = false;
-                None
-            }
+            None => { self.processing = false; None }
         }
     }
     pub fn retain(&mut self, mut keep: impl FnMut(&T) -> bool) {
@@ -112,10 +78,7 @@ impl<T> ManagerWork<T> {
     /// Borrow the retained queues for resource diagnostics. This does not
     /// enter an execution phase or alter the manager's dispatch order.
     pub fn pending(&self) -> impl Iterator<Item = &T> {
-        self.startup
-            .iter()
-            .chain(&self.current)
-            .chain(&self.deferred)
+        self.startup.iter().chain(&self.current).chain(&self.deferred)
     }
 }
 
@@ -163,49 +126,26 @@ pub trait GraphInputs {
     }
     ///7be020 searches incoming variable connections by name when a
     ///mirrored output is read; outgoing notification links are not inputs.
-    fn mirrored_variable_input<'a>(&self, node: &'a Node, point: &Port) -> Option<&'a Port> {
-        if point.kind != "OutputVariable" {
-            return None;
-        }
-        node.ports
-            .iter()
-            .find(|input| input.kind == "InputVariable" && input.name == point.name)
+    fn mirrored_variable_input<'a>(&self,node:&'a Node,point:&Port)->Option<&'a Port>{
+        if point.kind!="OutputVariable"{return None;}
+        node.ports.iter().find(|input|input.kind=="InputVariable"&&input.name==point.name)
     }
     /// Typed vector outputs include BreakableNotification's actual owner location (7986b0).
     fn vector(&self, id: u32, port: u32, depth: usize) -> Result<[f32; 3], String> {
-        if depth > 64 {
-            return Err("cyclic variable graph".into());
-        }
+        if depth > 64 { return Err("cyclic variable graph".into()); }
         let node = self.node(id)?;
-        let point = node
-            .ports
-            .iter()
-            .find(|point| point.id == port)
-            .ok_or("missing vector port")?;
+        let point = node.ports.iter().find(|point| point.id == port).ok_or("missing vector port")?;
         if point.kind == "InputVariable" {
-            if let Some(&(node, port)) = point.links.first() {
-                return self.vector(node, port, depth + 1);
-            }
+            if let Some(&(node, port)) = point.links.first() { return self.vector(node, port, depth + 1); }
             return super::effects::variables::read_vector(&node.params, &point.name);
         }
-        if let Some(value) = self.variable_value(node, port, depth)? {
-            return value.vector();
+        if let Some(value) = self.variable_value(node, port, depth)? { return value.vector(); }
+        if let Some(input)=self.mirrored_variable_input(node,point){
+            if let Some(&(id,port))=input.links.first(){return self.vector(id,port,depth+1);}
+            if node.params.iter().any(|(name,_)|name==&point.name){return super::effects::variables::read_vector(&node.params,&point.name);}
         }
-        if let Some(input) = self.mirrored_variable_input(node, point) {
-            if let Some(&(id, port)) = input.links.first() {
-                return self.vector(id, port, depth + 1);
-            }
-            if node.params.iter().any(|(name, _)| name == &point.name) {
-                return super::effects::variables::read_vector(&node.params, &point.name);
-            }
-        }
-        if node.class == "arkKisculeNodeVec3" {
-            return super::effects::variables::read_vector(&node.params, "m_value");
-        }
-        Err(format!(
-            "unsupported vector output {}.{}",
-            node.class, point.name
-        ))
+        if node.class == "arkKisculeNodeVec3" { return super::effects::variables::read_vector(&node.params, "m_value"); }
+        Err(format!("unsupported vector output {}.{}", node.class, point.name))
     }
     fn number(&self, id: u32, port: u32, depth: usize) -> Result<f32, String> {
         if depth > 64 {
@@ -230,18 +170,10 @@ pub trait GraphInputs {
         if let Some(value) = self.variable_value(n, port, depth)? {
             return value.number();
         }
-        if let Some(input) = self.mirrored_variable_input(n, p) {
-            if let Some(&(id, port)) = input.links.first() {
-                return self.number(id, port, depth + 1);
-            }
-            if let Some(value) = atom(&n.params, &p.name) {
-                return match value {
-                    "true" => Ok(1.),
-                    "false" => Ok(0.),
-                    _ => value
-                        .parse()
-                        .map_err(|_| format!("invalid number {}", p.name)),
-                };
+        if let Some(input)=self.mirrored_variable_input(n,p){
+            if let Some(&(id,port))=input.links.first(){return self.number(id,port,depth+1);}
+            if let Some(value)=atom(&n.params,&p.name){
+                return match value{"true"=>Ok(1.),"false"=>Ok(0.),_=>value.parse().map_err(|_|format!("invalid number {}",p.name))};
             }
         }
         match n.class.as_str() {
@@ -310,22 +242,16 @@ pub trait GraphInputs {
         //528040 ->7be020 resolves the connection by reflected variable NAME,
         //even when a caller requested the node's mirrored output port. Real
         //instance getters above retain priority over ordinary parameter reads.
-        let mirrored = self.mirrored_variable_input(node, input);
-        if let Some(source) = mirrored {
-            if let Some(&(id, port)) = source.links.first() {
-                return self.entity_references_inner(id, port, depth + 1);
-            }
+        let mirrored=self.mirrored_variable_input(node,input);
+        if let Some(source)=mirrored{
+            if let Some(&(id,port))=source.links.first(){return self.entity_references_inner(id,port,depth+1);}
         }
         //524190 returns the actual reflected parameter field. An explicitly
         //serialized null is ONE invalid managed reference, not an empty list.
         //Do not fabricate defaults when an unknown class omitted the field.
-        if input.kind == "InputVariable" || mirrored.is_some() {
-            if let Some(value) = atom(&node.params, &input.name) {
-                return Ok(vec![if value.is_empty() {
-                    EntityReference::Invalid
-                } else {
-                    EntityReference::Named(value.to_owned())
-                }]);
+        if input.kind=="InputVariable"||mirrored.is_some(){
+            if let Some(value)=atom(&node.params,&input.name){
+                return Ok(vec![if value.is_empty(){EntityReference::Invalid}else{EntityReference::Named(value.to_owned())}]);
             }
         }
         if node.class == "arkKisculeNodeListEntityReference" {
@@ -361,13 +287,9 @@ pub trait GraphInputs {
         }
     }
     /// Mutable node values belong to the instance, not its shared definition.
-    fn boolean_override(&self, _node: &Node, _name: &str) -> Option<bool> {
-        None
-    }
+    fn boolean_override(&self, _node: &Node, _name: &str) -> Option<bool> { None }
     fn boolean_parameter(&self, node: &Node, name: &str, default: bool) -> Result<bool, String> {
-        if let Some(value) = self.boolean_override(node, name) {
-            return Ok(value);
-        }
+        if let Some(value) = self.boolean_override(node, name) { return Ok(value); }
         match atom(&node.params, name) {
             None => Ok(default),
             Some("true") => Ok(true),
@@ -396,22 +318,14 @@ pub trait GraphInputs {
         if node.class == "arkKisculeNodeActionBoolControl" && port.name == "m_value" {
             return self.boolean_parameter(node, "m_value", false);
         }
-        if port.kind != "InputVariable" {
-            if let Some(value) = self.variable_value(node, port.id, depth)? {
-                return Ok(value.number()? != 0.);
-            }
+        if port.kind!="InputVariable"{
+            if let Some(value)=self.variable_value(node,port.id,depth)?{return Ok(value.number()?!=0.);}
         }
-        if let Some(input) = self.mirrored_variable_input(node, port) {
-            if let Some(&(id, port)) = input.links.first() {
-                return self.boolean(id, port, depth + 1);
-            }
+        if let Some(input)=self.mirrored_variable_input(node,port){
+            if let Some(&(id,port))=input.links.first(){return self.boolean(id,port,depth+1);}
         }
-        if port.kind == "InputVariable" || self.mirrored_variable_input(node, port).is_some() {
-            match atom(&node.params, &port.name) {
-                Some("true") => return Ok(true),
-                Some("false") => return Ok(false),
-                _ => {}
-            }
+        if port.kind=="InputVariable"||self.mirrored_variable_input(node,port).is_some(){
+            match atom(&node.params,&port.name){Some("true")=>return Ok(true),Some("false")=>return Ok(false),_=>{}}
         }
         Ok(self.number(id, port.id, depth)? != 0.)
     }
@@ -444,15 +358,9 @@ pub trait GraphInputs {
         if let Some(value) = self.variable_value(node, port.id, depth)? {
             return value.integer();
         }
-        if let Some(input) = self.mirrored_variable_input(node, port) {
-            if let Some(&(id, port)) = input.links.first() {
-                return self.integer(id, port, depth + 1);
-            }
-            if let Some(value) = atom(&node.params, &port.name) {
-                return value
-                    .parse()
-                    .map_err(|_| format!("invalid integer {}", port.name));
-            }
+        if let Some(input)=self.mirrored_variable_input(node,port){
+            if let Some(&(id,port))=input.links.first(){return self.integer(id,port,depth+1);}
+            if let Some(value)=atom(&node.params,&port.name){return value.parse().map_err(|_|format!("invalid integer {}",port.name));}
         }
         match node.class.as_str() {
             "arkKisculeNodeInt" | "arkKisculeNodeTime" => atom(&node.params, "m_value")
@@ -469,98 +377,35 @@ pub trait GraphInputs {
         }
     }
     /// Declaration/enum inputs follow the authored connection before defaults.
-    fn declaration_input(&self, node: &Node, name: &str, default: &str) -> Result<String, String> {
-        fn read(
-            inputs: &(impl GraphInputs + ?Sized),
-            id: u32,
-            port: u32,
-            depth: usize,
-        ) -> Result<String, String> {
-            if depth > 64 {
-                return Err("cyclic declaration graph".into());
-            }
-            let node = inputs.node(id)?;
-            let point = node
-                .ports
-                .iter()
-                .find(|point| point.id == port)
-                .ok_or("declaration port absent")?;
-            if point.kind == "InputVariable" {
-                if let Some(&(id, port)) = point.links.first() {
-                    return read(inputs, id, port, depth + 1);
-                }
-            }
-            if let Some(input) = inputs.mirrored_variable_input(node, point) {
-                if let Some(&(id, port)) = input.links.first() {
-                    return read(inputs, id, port, depth + 1);
-                }
-            }
-            atom(&node.params, &point.name)
-                .or_else(|| atom(&node.params, "m_value"))
-                .map(str::to_owned)
-                .ok_or_else(|| {
-                    format!(
-                        "unsupported declaration producer {} {}",
-                        node.class, point.name
-                    )
-                })
+    fn declaration_input(&self, node:&Node, name:&str, default:&str)->Result<String,String>{
+        fn read(inputs:&(impl GraphInputs + ?Sized),id:u32,port:u32,depth:usize)->Result<String,String>{
+            if depth>64{return Err("cyclic declaration graph".into());}
+            let node=inputs.node(id)?;
+            let point=node.ports.iter().find(|point|point.id==port).ok_or("declaration port absent")?;
+            if point.kind=="InputVariable" {if let Some(&(id,port))=point.links.first(){return read(inputs,id,port,depth+1);}}
+            if let Some(input)=inputs.mirrored_variable_input(node,point){if let Some(&(id,port))=input.links.first(){return read(inputs,id,port,depth+1);}}
+            atom(&node.params,&point.name).or_else(||atom(&node.params,"m_value")).map(str::to_owned)
+                .ok_or_else(||format!("unsupported declaration producer {} {}",node.class,point.name))
         }
-        if let Some((id, port)) = self.input(node, name) {
-            read(self, id, port, 0)
-        } else {
-            Ok(atom(&node.params, name).unwrap_or(default).to_owned())
-        }
+        if let Some((id,port))=self.input(node,name){read(self,id,port,0)}else{Ok(atom(&node.params,name).unwrap_or(default).to_owned())}
     }
     /// 523db0 follows connected short-string-id outputs before authored defaults.
-    fn string_id(&self, id: u32, port: u32, depth: usize) -> Result<u32, String> {
-        if depth > 64 {
-            return Err("cyclic string-id graph".into());
+    fn string_id(&self,id:u32,port:u32,depth:usize)->Result<u32,String>{
+        if depth>64{return Err("cyclic string-id graph".into());}
+        let node=self.node(id)?;
+        let point=node.ports.iter().find(|point|point.id==port).ok_or("string-id port absent")?;
+        if point.kind=="InputVariable" {
+            if let Some(&(id,port))=point.links.first(){return self.string_id(id,port,depth+1);}
         }
-        let node = self.node(id)?;
-        let point = node
-            .ports
-            .iter()
-            .find(|point| point.id == port)
-            .ok_or("string-id port absent")?;
-        if point.kind == "InputVariable" {
-            if let Some(&(id, port)) = point.links.first() {
-                return self.string_id(id, port, depth + 1);
-            }
-        }
-        if let Some(input) = self.mirrored_variable_input(node, point) {
-            if let Some(&(id, port)) = input.links.first() {
-                return self.string_id(id, port, depth + 1);
-            }
-        }
-        let value = atom(&node.params, &point.name)
-            .or_else(|| {
-                (node.class.contains("StringId") || node.class.contains("StringID"))
-                    .then(|| atom(&node.params, "m_value"))
-                    .flatten()
-            })
-            .ok_or_else(|| {
-                format!(
-                    "unsupported string-id producer {} {}",
-                    node.class, point.name
-                )
-            })?;
-        Ok(if value.is_empty() {
-            0
-        } else {
-            crate::assets::lang::key_id(value)
-        })
+        if let Some(input)=self.mirrored_variable_input(node,point){if let Some(&(id,port))=input.links.first(){return self.string_id(id,port,depth+1);}}
+        let value=atom(&node.params,&point.name).or_else(||
+            (node.class.contains("StringId")||node.class.contains("StringID")).then(||atom(&node.params,"m_value")).flatten())
+            .ok_or_else(||format!("unsupported string-id producer {} {}",node.class,point.name))?;
+        Ok(if value.is_empty(){0}else{crate::assets::lang::key_id(value)})
     }
-    fn string_id_input(&self, node: &Node, name: &str) -> Result<u32, String> {
-        if let Some((id, port)) = self.input(node, name) {
-            self.string_id(id, port, 0)
-        } else {
-            let value = atom(&node.params, name).unwrap_or("");
-            Ok(if value.is_empty() {
-                0
-            } else {
-                crate::assets::lang::key_id(value)
-            })
-        }
+    fn string_id_input(&self,node:&Node,name:&str)->Result<u32,String>{
+        if let Some((id,port))=self.input(node,name){self.string_id(id,port,0)}
+        else{let value=atom(&node.params,name).unwrap_or("");Ok(if value.is_empty(){0}else{crate::assets::lang::key_id(value)})}
     }
     fn integer_input(&self, node: &Node, name: &str, default: i32) -> Result<i32, String> {
         if let Some((id, port)) = self.input(node, name) {

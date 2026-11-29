@@ -1,5 +1,6 @@
 //! Main-thread consumers of the source FX manager gameplay-event FIFO.
 //! Canonical entity/explosion owners retain preparation and spawned lifetimes.
+use hashbrown::{HashMap};
 use crate::{
     assets::{explosions::Declaration, runtime_entity::Definition},
     gameplay::effects::gameplay::Request,
@@ -9,8 +10,9 @@ use crate::{
     },
 };
 use bevy::prelude::*;
-use hashbrown::HashMap;
-use std::sync::{atomic::Ordering, Arc, Weak};
+use std::{
+    sync::{Arc, Weak, atomic::Ordering},
+};
 enum Source {
     Entity(Weak<WorldEntityDef>),
     Explosion(Weak<WorldExplosion>),
@@ -74,9 +76,7 @@ fn release(world: &mut World, entry: &mut Entry) -> Result<(), String> {
 /// Only a changed immutable FX source snapshot is walked. Weak source records
 /// keep no FX alive; actual instance/sub-FX tails retain the defining groups.
 pub(super) fn prepare(world: &mut World) -> Result<(), String> {
-    if let Some(error) = super::fx_lights::error(world) {
-        return Err(format!("FX light publication: {error}"));
-    }
+    if let Some(error)=super::fx_lights::error(world) { return Err(format!("FX light publication: {error}")); }
     if !work_pending(world) {
         return Ok(());
     }
@@ -117,16 +117,13 @@ pub(super) fn prepare(world: &mut World) -> Result<(), String> {
             //actual source bundles can contain separate equal-named gameplay
             //records, each of which must acquire and acknowledge its own
             //canonical source lease. Entry keys still deduplicate shared Arcs.
-            let additions = super::usable_effects::gameplay_sources(world);
-            for group in std::iter::once(&sources)
-                .chain(additions.iter())
-                .flat_map(|sources| {
-                    sources
-                        .effects
-                        .values()
-                        .filter_map(|effect| effect.as_ref().ok())
-                        .flat_map(|effect| &effect.groups)
-                })
+            let additions=super::usable_effects::gameplay_sources(world);
+            for group in std::iter::once(&sources).chain(additions.iter())
+                .flat_map(|sources| sources
+                .effects
+                .values()
+                .filter_map(|effect| effect.as_ref().ok())
+                .flat_map(|effect| &effect.groups))
             {
                 for source in &group.entity_defs {
                     let key = (0, Arc::as_ptr(source) as usize);
@@ -232,10 +229,9 @@ fn work_pending(world: &World) -> bool {
         .snapshot
         .upgrade()
         .is_some_and(|previous| Arc::ptr_eq(&previous, &snapshot))
-        || owner
-            .entries
-            .values()
-            .any(|entry| entry.lifetime.strong_count() == 0 || !entry.ready)
+        || owner.entries.values().any(|entry| {
+            entry.lifetime.strong_count() == 0 || !entry.ready
+        })
 }
 pub(super) fn startup_pending(world: &World) -> bool {
     world
@@ -244,36 +240,20 @@ pub(super) fn startup_pending(world: &World) -> bool {
 }
 ///Print actual pending graph nodes once, with scope names as edges rather
 ///than recursively expanding them. Cyclic source graphs remain diagnosable.
-pub(super) fn debug_pending(world: &World) -> String {
+pub(super) fn debug_pending(world:&World)->String {
     use std::fmt::Write;
-    let Some(owner) = world.get_resource::<FxGameplay>() else {
-        return "FX gameplay owner=absent".into();
-    };
-    let mut report = format!(
-        "FX gameplay nodes={} closed={} generation={}",
-        owner.entries.len(),
-        owner.closed,
-        owner.generation
-    );
-    for (key, entry) in owner.entries.iter().filter(|(_, entry)| !entry.ready) {
+    let Some(owner)=world.get_resource::<FxGameplay>()else{return "FX gameplay owner=absent".into();};
+    let mut report=format!("FX gameplay nodes={} closed={} generation={}",owner.entries.len(),owner.closed,owner.generation);
+    for (key,entry) in owner.entries.iter().filter(|(_,entry)|!entry.ready) {
         let _=write!(report,"\n    source={key:?} scope={} alive={} entities={}/{} attempted={} explosion_requested={} explosion_attempted={}",
             entry.scope,entry.lifetime.strong_count()!=0,entry.requested,entry.entities.len(),entry.attempted,
             entry.explosion_requested,entry.explosion_attempted);
         for definition in &entry.entities {
-            let _ = write!(
-                report,
-                "\n      entity={} ready={:?}",
-                definition.entity,
-                super::runtime_entities::ready(world, definition)
-            );
+            let _=write!(report,"\n      entity={} ready={:?}",definition.entity,super::runtime_entities::ready(world,definition));
         }
-        if let Some(declaration) = &entry.explosion {
-            let _ = write!(
-                report,
-                "\n      explosion_ready={:?}\n      {}",
-                super::explosions::ready_owned(world, &entry.scope, declaration),
-                super::explosions::debug_owned(world, &entry.scope)
-            );
+        if let Some(declaration)=&entry.explosion {
+            let _=write!(report,"\n      explosion_ready={:?}\n      {}",super::explosions::ready_owned(world,&entry.scope,declaration),
+                super::explosions::debug_owned(world,&entry.scope));
         }
     }
     report

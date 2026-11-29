@@ -3,8 +3,8 @@ use super::{queue_attached_bodies, MotionDeactivation};
 use crate::gameplay::{body_storage::BodyStorage, motion_storage::MotionStorage};
 #[path = "notifications.rs"]
 mod notifications;
-pub(crate) use notifications::ActivationNotifyProgress;
 pub use notifications::BodyActivationCommand;
+pub(crate) use notifications::ActivationNotifyProgress;
 
 #[derive(Clone, Copy, Debug)]
 pub struct IslandCacheLink {

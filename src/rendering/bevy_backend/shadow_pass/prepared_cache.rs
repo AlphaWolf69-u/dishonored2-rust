@@ -7,11 +7,8 @@ use bevy::render::render_resource::{BufferId, TextureViewId};
 type MeshSlices = [Option<(BufferId, core::ops::Range<u32>)>; 2];
 
 fn mesh_slices(allocator: &MeshAllocator, mesh: &AssetId<Mesh>) -> MeshSlices {
-    [
-        allocator.mesh_vertex_slice(mesh),
-        allocator.mesh_index_slice(mesh),
-    ]
-    .map(|slice| slice.map(|slice| (slice.buffer.id(), slice.range)))
+    [allocator.mesh_vertex_slice(mesh), allocator.mesh_index_slice(mesh)]
+        .map(|slice| slice.map(|slice| (slice.buffer.id(), slice.range)))
 }
 
 pub(super) struct PreparedRecordCache {
@@ -79,9 +76,8 @@ impl PreparedRecordCache {
                     Some(matrices.id()),
                     winds.as_ref().map(Handle::id),
                 ],
-                ShadowInstanceConstants::Rigid(_) | ShadowInstanceConstants::Vegetation(_) => {
-                    continue
-                }
+                ShadowInstanceConstants::Rigid(_)
+                | ShadowInstanceConstants::Vegetation(_) => continue,
             };
             if last_buffers != Some(resources) {
                 buffer_ids.extend(resources.into_iter().flatten());
@@ -132,30 +128,29 @@ impl PreparedRecordCache {
     ) -> bool {
         // The per-mesh allocator lookups are the costly test; a moving camera
         // changes the uniforms every frame, so test those first.
-        let missed =
-            if self.ring != ring || self.stride != stride || self.depth_32_bits != depth_32_bits {
-                true
-            } else if self.uniforms != uniforms {
-                true
-            } else if self.layers.len() != layers.len()
-                || !self.layers.iter().zip(layers).all(|(a, b)| {
-                    a.instances.len() == b.instances.len()
-                        && a.instances
-                            .iter()
-                            .zip(&b.instances)
-                            .all(|(a, b)| same_descriptor(a, b))
-                })
-            {
-                true
-            } else if self.geometry_epoch != geometry_epoch
-                && !self.meshes.iter().all(|(id, slices)| {
-                    meshes.get(*id).is_some() && mesh_slices(allocator, id) == *slices
-                })
-            {
-                true
-            } else {
-                false
-            };
+        let missed = if self.ring != ring || self.stride != stride || self.depth_32_bits != depth_32_bits {
+            true
+        } else if self.uniforms != uniforms {
+            true
+        } else if self.layers.len() != layers.len()
+            || !self.layers.iter().zip(layers).all(|(a, b)| {
+                a.instances.len() == b.instances.len()
+                    && a.instances
+                        .iter()
+                        .zip(&b.instances)
+                        .all(|(a, b)| same_descriptor(a, b))
+            })
+        {
+            true
+        } else if self.geometry_epoch != geometry_epoch
+            && !self.meshes.iter().all(|(id, slices)| {
+                meshes.get(*id).is_some() && mesh_slices(allocator, id) == *slices
+            })
+        {
+            true
+        } else {
+            false
+        };
         self.geometry_epoch = geometry_epoch;
         if missed {
             return false;

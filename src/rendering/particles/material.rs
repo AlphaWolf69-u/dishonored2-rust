@@ -164,12 +164,7 @@ impl ParticleMaterial {
         library: &mut ProgramLibrary,
         name: &str,
     ) -> Result<Self, String> {
-        Self::load_shared(
-            catalog,
-            library,
-            name,
-            &mut super::image_resources::ParticleImages::default(),
-        )
+        Self::load_shared(catalog, library, name, &mut super::image_resources::ParticleImages::default())
     }
 
     pub(crate) fn load_shared(
@@ -194,20 +189,10 @@ impl ParticleMaterial {
         let dissolve = program.eq_ignore_ascii_case("particle/dissolve");
         let fire = program.eq_ignore_ascii_case("particle/fire");
         let add_liquid = program.eq_ignore_ascii_case("particle/add_liquid");
-        let water = program.eq_ignore_ascii_case("particle/water")
-            || program.eq_ignore_ascii_case("particle/blood");
-        let masking_uses_main =
-            crate::material::authored_program_override(&bytes, "maskingProgram")
-                .is_none_or(|masking| masking.eq_ignore_ascii_case(&program));
-        if !distortion
-            && !scrolling_water
-            && !liquid
-            && !dissolve
-            && !fire
-            && !add_liquid
-            && !water
-            && !program.eq_ignore_ascii_case("particle/add_default")
-        {
+        let water = program.eq_ignore_ascii_case("particle/water") || program.eq_ignore_ascii_case("particle/blood");
+        let masking_uses_main = crate::material::authored_program_override(&bytes, "maskingProgram")
+            .is_none_or(|masking| masking.eq_ignore_ascii_case(&program));
+        if !distortion && !scrolling_water && !liquid && !dissolve && !fire && !add_liquid && !water && !program.eq_ignore_ascii_case("particle/add_default") {
             return Err(format!("particle program {program} is not connected"));
         }
         let definition = library
@@ -218,23 +203,13 @@ impl ParticleMaterial {
         let state = crate::render_state::material_render_state(&text, definition.render_state())?;
         // A legacy parms block may name its stageSort symbolically
         // (sortCoverage, sortTrans); resolve it as material declarations do.
-        let empty_block = SerializedParameterBlock {
-            flags: 0,
-            parameters: Vec::new(),
-        };
+        let empty_block = SerializedParameterBlock { flags: 0, parameters: Vec::new() };
         let shared = std::cell::RefCell::new(&mut *library);
         let mut parameters = crate::entities::material_float_parameters_with_stage_sort(
             &text,
-            |name| {
-                shared.borrow().parameter_kinds.get(name.as_bytes())
-                    == Some(&RenderParameterKind::Uniform)
-            },
-            |name| {
-                shared
-                    .borrow_mut()
-                    .registered_float_vector(catalog, &empty_block, name.as_bytes(), None)
-                    .map_err(|error| error.to_string())
-            },
+            |name| shared.borrow().parameter_kinds.get(name.as_bytes()) == Some(&RenderParameterKind::Uniform),
+            |name| shared.borrow_mut().registered_float_vector(catalog, &empty_block, name.as_bytes(), None)
+                .map_err(|error| error.to_string()),
         )?
         .into_iter()
         .map(|(name, words)| SerializedParameter {
@@ -280,40 +255,22 @@ impl ParticleMaterial {
             })
             .collect::<Result<BTreeMap<_, _>, _>>()?;
         if distortion {
-            options.insert(
-                "fx/opt/distblur_constant_offset".into(),
-                library.option_value(
-                    program.as_bytes(),
-                    &overrides,
-                    b"fx/opt/distblur_constant_offset",
-                )?,
-            );
+            options.insert("fx/opt/distblur_constant_offset".into(), library.option_value(
+                program.as_bytes(), &overrides, b"fx/opt/distblur_constant_offset")?);
         }
         if scrolling_water {
             for name in ["fx/opt/water_alpha_mask_spec", "fx/opt/use_mesh"] {
-                options.insert(
-                    name.into(),
-                    library.option_value(program.as_bytes(), &overrides, name.as_bytes())?,
-                );
+                options.insert(name.into(), library.option_value(program.as_bytes(), &overrides, name.as_bytes())?);
             }
         }
         if liquid {
-            for name in [
-                "fx/opt/use_flow_map",
-                "fx/opt/use_flow_mask",
-                "fx/opt/use_reflexion",
-            ] {
-                options.insert(
-                    name.into(),
-                    library.option_value(program.as_bytes(), &overrides, name.as_bytes())?,
-                );
+            for name in ["fx/opt/use_flow_map", "fx/opt/use_flow_mask", "fx/opt/use_reflexion"] {
+                options.insert(name.into(), library.option_value(program.as_bytes(), &overrides, name.as_bytes())?);
             }
             // The installed program reads an undeclared diffuseAlbedo under
             // this option, so the original cannot compile it.
             if options["fx/opt/view_dependent_fade"] != 0 {
-                return Err(format!(
-                    "particle/liquid view_dependent_fade does not compile in the original: {name}"
-                ));
+                return Err(format!("particle/liquid view_dependent_fade does not compile in the original: {name}"));
             }
             // add_default's lighting option has no effect on this unlit
             // program; 14 installed liquid materials still author it.
@@ -321,37 +278,25 @@ impl ParticleMaterial {
         }
         if water {
             for name in ["fx/opt/liquid_alpha_fb_animated", "fx/opt/use_mesh"] {
-                options.insert(
-                    name.into(),
-                    library.option_value(program.as_bytes(), &overrides, name.as_bytes())?,
-                );
+                options.insert(name.into(), library.option_value(program.as_bytes(), &overrides, name.as_bytes())?);
             }
         }
         if add_liquid {
             for name in ["fx/opt/fade_threshold", "fx/opt/no_opacity_map"] {
-                options.insert(
-                    name.into(),
-                    library.option_value(program.as_bytes(), &overrides, name.as_bytes())?,
-                );
+                options.insert(name.into(), library.option_value(program.as_bytes(), &overrides, name.as_bytes())?);
             }
             // The program has no lighting; the option belongs to add_default.
             options.insert("fx/opt/use_lighting".into(), 0);
         }
         if fire {
             let name = "fx/opt/use_lookup_light";
-            options.insert(
-                name.into(),
-                library.option_value(program.as_bytes(), &overrides, name.as_bytes())?,
-            );
+            options.insert(name.into(), library.option_value(program.as_bytes(), &overrides, name.as_bytes())?);
             // The fire program has no lighting; the option belongs to add_default.
             options.insert("fx/opt/use_lighting".into(), 0);
         }
         if dissolve {
             for name in ["fx/opt/tile_alpha", "fx/opt/use_mesh"] {
-                options.insert(
-                    name.into(),
-                    library.option_value(program.as_bytes(), &overrides, name.as_bytes())?,
-                );
+                options.insert(name.into(), library.option_value(program.as_bytes(), &overrides, name.as_bytes())?);
             }
             // Vertex lighting level 3 references an undeclared n in the
             // installed program; no installed dissolve material is lit.
@@ -369,9 +314,7 @@ impl ParticleMaterial {
         // water programs (particle/blood) with pixel lighting, and of the
         // unlit particle/liquid.
         if opaque && !(liquid || (water && options["fx/opt/use_lighting"] == 1)) {
-            return Err(format!(
-                "opaque particle program {program} is not connected: {name}"
-            ));
+            return Err(format!("opaque particle program {program} is not connected: {name}"));
         }
         let empty = EnvironmentRenderParameters::default();
         let darkvision_layer =
@@ -394,53 +337,23 @@ impl ParticleMaterial {
             &[]
         };
         let mut extra_uniforms = scroll_uniforms.to_vec();
-        if distortion {
-            extra_uniforms.extend(["fogStart", "fogEnd", "fogScale"]);
-        }
-        if scrolling_water {
-            extra_uniforms.push("liquid_Disto_amount");
-        }
-        if dissolve {
-            extra_uniforms.extend(["distoStrength", "alpha_Adjust"]);
-        }
+        if distortion { extra_uniforms.extend(["fogStart", "fogEnd", "fogScale"]); }
+        if scrolling_water { extra_uniforms.push("liquid_Disto_amount"); }
+        if dissolve { extra_uniforms.extend(["distoStrength", "alpha_Adjust"]); }
         if fire {
-            extra_uniforms.extend([
-                "fire_distortion",
-                "lookup_adjust",
-                "fire_intensity",
-                "fire_light_color",
-                "fire_light_intensity",
-                "fire_smoke_color",
-            ]);
+            extra_uniforms.extend(["fire_distortion", "lookup_adjust", "fire_intensity", "fire_light_color",
+                "fire_light_intensity", "fire_smoke_color"]);
         }
         if water {
-            extra_uniforms.extend([
-                "liquid_Threshold",
-                "liquid_nm_thresholds",
-                "liquid_inner_alpha",
-                "liquid_Disto_amount",
-                "liquid_default_alpha",
-            ]);
+            extra_uniforms.extend(["liquid_Threshold", "liquid_nm_thresholds", "liquid_inner_alpha",
+                "liquid_Disto_amount", "liquid_default_alpha"]);
         }
         if add_liquid {
-            extra_uniforms.extend([
-                "distoStrength",
-                "liquid_Threshold",
-                "fogStart",
-                "fogEnd",
-                "fogScale",
-            ]);
+            extra_uniforms.extend(["distoStrength", "liquid_Threshold", "fogStart", "fogEnd", "fogScale"]);
         }
         if liquid {
-            extra_uniforms.extend([
-                "flowmap_strength",
-                "liquid_outer_alpha",
-                "liquid_inner_alpha",
-                "fresnel_power",
-                "fresnel_intensity",
-                "fresnel_color",
-                "liquid_Disto_amount",
-            ]);
+            extra_uniforms.extend(["flowmap_strength", "liquid_outer_alpha", "liquid_inner_alpha",
+                "fresnel_power", "fresnel_intensity", "fresnel_color", "liquid_Disto_amount"]);
             if options["fx/opt/use_reflexion"] != 0 {
                 extra_uniforms.extend(["liquid_Disto_reflx", "liquid_rflx_intensity"]);
             }
@@ -469,18 +382,8 @@ impl ParticleMaterial {
         // branches) or when add_default/dist_blur build opacity with
         // RadialRamp; installed materials of both kinds point fx/opacity
         // at a flipbook volume, which is not a 2D image.
-        let flipbook_volume = !scrolling_water
-            && !liquid
-            && !dissolve
-            && !fire
-            && !add_liquid
-            && options["fx/opt/use_flipbook"] != 0;
-        let radial_opacity = !scrolling_water
-            && !liquid
-            && !dissolve
-            && !fire
-            && !add_liquid
-            && !water
+        let flipbook_volume = !scrolling_water && !liquid && !dissolve && !fire && !add_liquid && options["fx/opt/use_flipbook"] != 0;
+        let radial_opacity = !scrolling_water && !liquid && !dissolve && !fire && !add_liquid && !water
             && options["fx/opt/radial_ramp"] != 0;
         for (image, option) in [
             ("fx/opacity", None),
@@ -499,8 +402,7 @@ impl ParticleMaterial {
             if (flipbook_volume || radial_opacity) && image == "fx/opacity" {
                 continue;
             }
-            let water_required =
-                scrolling_water && matches!(image, "fx/disto1" | "fx/disto2" | "fx/diffuse");
+            let water_required = scrolling_water && matches!(image, "fx/disto1" | "fx/disto2" | "fx/diffuse");
             // particle/liquid samples only opacity, lookup and diffuse here,
             // whatever add_default's options say.
             if liquid && !matches!(image, "fx/opacity" | "fx/lookup" | "fx/diffuse") {
@@ -511,10 +413,7 @@ impl ParticleMaterial {
                 continue;
             }
             if water && image == "fx/diffuse" {
-                images.insert(
-                    image.into(),
-                    image_resources.image(catalog, &scopes.image_source(image)?)?,
-                );
+                images.insert(image.into(), image_resources.image(catalog, &scopes.image_source(image)?)?);
                 continue;
             }
             // particle/fire samples none of add_default's images.
@@ -527,26 +426,16 @@ impl ParticleMaterial {
             }
             // particle/add_liquid always samples disto1; disto2 and diffuse
             // follow their options.
-            if add_liquid
-                && !matches!(
-                    image,
-                    "fx/opacity" | "fx/disto1" | "fx/disto2" | "fx/diffuse"
-                )
-            {
+            if add_liquid && !matches!(image, "fx/opacity" | "fx/disto1" | "fx/disto2" | "fx/diffuse") {
                 continue;
             }
             if add_liquid && image == "fx/disto1" {
                 let source = scopes.image_source(image)?;
-                images.insert(
-                    image.to_ascii_lowercase(),
-                    image_resources.image(catalog, &source)?,
-                );
+                images.insert(image.to_ascii_lowercase(), image_resources.image(catalog, &source)?);
                 continue;
             }
             let liquid_required = liquid && matches!(image, "fx/lookup" | "fx/diffuse");
-            if (!water_required
-                && !liquid_required
-                && option.is_some_and(|name| options[name] == 0))
+            if (!water_required && !liquid_required && option.is_some_and(|name| options[name] == 0))
                 || (image.starts_with("particleFresnel") && options["fx/opt/fresnel"] == 0)
             {
                 continue;
@@ -554,60 +443,31 @@ impl ParticleMaterial {
             let source = scopes.image_source(image)?;
             images.insert(
                 image.to_ascii_lowercase(),
-                image_resources
-                    .image(catalog, &source)
-                    .map_err(|error| format!("{image} {error}"))?,
+                image_resources.image(catalog, &source).map_err(|error| format!("{image} {error}"))?,
             );
         }
         if dissolve {
-            images.insert(
-                "fx/lookup_fire".into(),
-                image_resources.image(catalog, &scopes.image_source("fx/lookup_fire")?)?,
-            );
+            images.insert("fx/lookup_fire".into(), image_resources.image(catalog, &scopes.image_source("fx/lookup_fire")?)?);
         }
         if fire {
-            for image in [
-                "fx/normals",
-                "fx/fire_ball",
-                "fx/fire_light",
-                "fx/fire_smoke",
-                "fx/lookup_fire",
-            ] {
-                images.insert(
-                    image.into(),
-                    image_resources.image(catalog, &scopes.image_source(image)?)?,
-                );
+            for image in ["fx/normals", "fx/fire_ball", "fx/fire_light", "fx/fire_smoke", "fx/lookup_fire"] {
+                images.insert(image.into(), image_resources.image(catalog, &scopes.image_source(image)?)?);
             }
             if options["fx/opt/use_lookup_light"] != 0 {
-                images.insert(
-                    "fx/lookup_light".into(),
-                    image_resources.image(catalog, &scopes.image_source("fx/lookup_light")?)?,
-                );
+                images.insert("fx/lookup_light".into(), image_resources.image(catalog, &scopes.image_source("fx/lookup_light")?)?);
             }
         }
         if water && options["fx/opt/use_flipbook"] == 0 {
-            images.insert(
-                "fx/normals".into(),
-                image_resources.image(catalog, &scopes.image_source("fx/normals")?)?,
-            );
+            images.insert("fx/normals".into(), image_resources.image(catalog, &scopes.image_source("fx/normals")?)?);
         }
         if scrolling_water || liquid {
-            images.insert(
-                "fx/normals".into(),
-                image_resources.image(catalog, &scopes.image_source("fx/normals")?)?,
-            );
+            images.insert("fx/normals".into(), image_resources.image(catalog, &scopes.image_source("fx/normals")?)?);
         }
         if liquid {
-            for (image, option) in [
-                ("fx/flowmap", "fx/opt/use_flow_map"),
-                ("fx/liquid_mask", "fx/opt/use_flow_mask"),
-                ("fx/reflexion", "fx/opt/use_reflexion"),
-            ] {
+            for (image, option) in [("fx/flowmap", "fx/opt/use_flow_map"), ("fx/liquid_mask", "fx/opt/use_flow_mask"),
+                ("fx/reflexion", "fx/opt/use_reflexion")] {
                 if options[option] != 0 {
-                    images.insert(
-                        image.into(),
-                        image_resources.image(catalog, &scopes.image_source(image)?)?,
-                    );
+                    images.insert(image.into(), image_resources.image(catalog, &scopes.image_source(image)?)?);
                 }
             }
         }
@@ -787,30 +647,20 @@ impl ParticleMaterial {
         } else {
             None
         };
-        let volume = if !scrolling_water
-            && !liquid
-            && !dissolve
-            && !fire
-            && !add_liquid
-            && options["fx/opt/use_flipbook"] != 0
-        {
+        let volume = if !scrolling_water && !liquid && !dissolve && !fire && !add_liquid && options["fx/opt/use_flipbook"] != 0 {
             Some(image_resources.volume(catalog, &scopes.image_source("fx/flipbook")?)?)
         } else {
             None
         };
         let distortion_volume = if (distortion || water) && options["fx/opt/use_flipbook"] != 0 {
             Some(image_resources.volume(catalog, &scopes.image_source("fx/flipbooknormals")?)?)
-        } else {
-            None
-        };
+        } else { None };
         // 1402d4e20 / 1402eab10: all material consumers raise one image's
         // role priority; it is not a separate priority per draw-state variant.
         let alpha_test = crate::material::program_option(&bytes, program.as_bytes(), "alphaTest");
         for (parameter, image) in &images {
-            image.sampling_priority.fetch_max(
-                crate::texture::image_sampling_priority(parameter, alpha_test),
-                std::sync::atomic::Ordering::Relaxed,
-            );
+            image.sampling_priority.fetch_max(crate::texture::image_sampling_priority(parameter, alpha_test),
+                std::sync::atomic::Ordering::Relaxed);
         }
         Ok(Self {
             name: name.to_owned(),

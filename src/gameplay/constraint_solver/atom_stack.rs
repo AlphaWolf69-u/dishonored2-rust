@@ -39,11 +39,7 @@ fn packed_atan(ratio: f32) -> f32 {
     let c = f32::from_bits;
     let invert = 1. < ratio.abs();
     let r = rcp_estimate(ratio);
-    let v = if invert {
-        -((2. - r * ratio) * r)
-    } else {
-        ratio
-    };
+    let v = if invert { -((2. - r * ratio) * r) } else { ratio };
     let offset = if invert {
         f32::from_bits((ratio.to_bits() & 0x8000_0000) | 0x3fc9_0fdb)
     } else {
@@ -62,19 +58,9 @@ fn packed_atan(ratio: f32) -> f32 {
 pub fn packed_atan2(y: f32, x: f32) -> f32 {
     let sign = y.to_bits() & 0x8000_0000;
     let quadrant = if x == 0. {
-        if y == 0. {
-            0.
-        } else {
-            f32::from_bits(0x3fc9_0fdb ^ sign)
-        }
+        if y == 0. { 0. } else { f32::from_bits(0x3fc9_0fdb ^ sign) }
     } else {
-        f32::from_bits(
-            (if x < 0. {
-                std::f32::consts::PI.to_bits()
-            } else {
-                0
-            }) ^ sign,
-        )
+        f32::from_bits((if x < 0. { std::f32::consts::PI.to_bits() } else { 0 }) ^ sign)
     };
     let atan = packed_atan(y / x);
     quadrant + if x == 0. || y == 0. { 0. } else { atan }
@@ -209,8 +195,9 @@ fn limit_row(
 ) -> AngularLimitRow {
     let ja = principal(a, axis);
     let jb = principal(b, axis.map(|v| -v));
-    let lane =
-        |i: usize| ja[i] * ja[i] * a.inverse_inertia[i] + jb[i] * jb[i] * b.inverse_inertia[i];
+    let lane = |i: usize| {
+        ja[i] * ja[i] * a.inverse_inertia[i] + jb[i] * jb[i] * b.inverse_inertia[i]
+    };
     let inverse = (lane(1) + lane(0)) + lane(2) + EPSILON;
     let r = rcp_estimate(inverse);
     let effective_mass = tau * ((2. - inverse * r) * r);
@@ -239,8 +226,7 @@ pub fn build(
 ) -> AtomRows {
     let fa = frame(&a.transform, &atoms.transform_a);
     let fb = frame(&b.transform, &atoms.transform_b);
-    let read =
-        |runtime: &[u8], at: usize| f32::from_le_bytes(runtime[at..at + 4].try_into().unwrap());
+    let read = |runtime: &[u8], at: usize| f32::from_le_bytes(runtime[at..at + 4].try_into().unwrap());
     // 0x17: levers in each motion's principal lanes and the angular cap.
     let (lever_a, lever_b, angular_cap, linear_cap) = match atoms.stabilization {
         Some([maximum_linear, maximum_angular, maximum_angle]) => {
@@ -260,9 +246,7 @@ pub fn build(
                 let inverse = (3. - r * s * r) * (r * 0.5);
                 (if s <= 0. { 0. } else { inverse }) * maximum
             };
-            let lever_scale = scaled(la, inertia_a)
-                .max(scaled(lb, inertia_b))
-                .max(EPSILON);
+            let lever_scale = scaled(la, inertia_a).max(scaled(lb, inertia_b)).max(EPSILON);
             let limit = maximum_angle * step.inverse_step;
             let refined = |v: f32| {
                 let r = rcp_estimate(v);
@@ -311,23 +295,14 @@ pub fn build(
         let sum: [f32; 3] = std::array::from_fn(|i| fa[tw][i] + fb[tw][i]);
         let s = (sum[1] * sum[1] + sum[0] * sum[0]) + sum[2] * sum[2];
         let r = rsqrt_estimate(s);
-        let length = if s <= 0. {
-            0.
-        } else {
-            (3. - r * s * r) * r * 0.5 * s
-        };
+        let length = if s <= 0. { 0. } else { (3. - r * s * r) * r * 0.5 * s };
         let (axis, half) = if length <= 1e-16 {
             (fb[tw], 0.)
         } else {
             let rc = rcp_estimate(length);
             let inverse = (2. - rc * length) * rc;
             (
-                [
-                    sum[0] * inverse,
-                    sum[1] * inverse,
-                    sum[2] * inverse,
-                    (fa[tw][3] + fb[tw][3]) * inverse,
-                ],
+                [sum[0] * inverse, sum[1] * inverse, sum[2] * inverse, (fa[tw][3] + fb[tw][3]) * inverse],
                 length * 0.5,
             )
         };
@@ -366,20 +341,11 @@ pub fn build(
         let dot = (bv[1] * av[1] + bv[0] * av[0]) + bv[2] * av[2];
         let raw = packed_atan2(length, dot);
         let planes = limit.mode != 0;
-        let mut angle = if planes {
-            f32::from_bits(0x3fc9_0fdb) - raw
-        } else {
-            raw
-        };
+        let mut angle = if planes { f32::from_bits(0x3fc9_0fdb) - raw } else { raw };
         let r = rsqrt_estimate(s);
         let sign = if planes { 1. } else { -1. };
         let unit = |v: f32| (3. - r * s * r) * (r * 0.5) * v * sign;
-        let axis = [
-            unit(c[0]),
-            unit(c[1]),
-            unit(c[2]),
-            unit(av[3] * bv[3] - bv[3] * av[3]),
-        ];
+        let axis = [unit(c[0]), unit(c[1]), unit(c[2]), unit(av[3] * bv[3] - bv[3] * av[3])];
         let tau = step.tau * limit.tau;
         let memory = limit.memory_offset as usize;
         if memory > 1 {
@@ -461,18 +427,9 @@ impl AtomRows {
                 for (k, row) in rows.iter().enumerate() {
                     let Some(row) = row else { continue };
                     let fields = [
-                        row.axis_a[0],
-                        row.axis_a[1],
-                        row.axis_a[2],
-                        row.effective_mass,
-                        row.axis_b[0],
-                        row.axis_b[1],
-                        row.axis_b[2],
-                        row.correction,
-                        row.maximum_impulse,
-                        f32::from_bits(k as u32),
-                        0.,
-                        0.,
+                        row.axis_a[0], row.axis_a[1], row.axis_a[2], row.effective_mass,
+                        row.axis_b[0], row.axis_b[1], row.axis_b[2], row.correction,
+                        row.maximum_impulse, f32::from_bits(k as u32), 0., 0.,
                     ];
                     words.extend(fields.map(f32::to_bits));
                 }
@@ -484,18 +441,9 @@ impl AtomRows {
                 LimitRow::Skip => words.extend(skip(1)),
                 LimitRow::Limit(row) => {
                     let fields = [
-                        row.axis_a[0],
-                        row.axis_a[1],
-                        row.axis_a[2],
-                        row.effective_mass,
-                        row.axis_b[0],
-                        row.axis_b[1],
-                        row.axis_b[2],
-                        row.correction,
-                        row.lower,
-                        row.upper,
-                        row.tau,
-                        row.damping,
+                        row.axis_a[0], row.axis_a[1], row.axis_a[2], row.effective_mass,
+                        row.axis_b[0], row.axis_b[1], row.axis_b[2], row.correction,
+                        row.lower, row.upper, row.tau, row.damping,
                     ];
                     words.extend(fields.map(f32::to_bits));
                 }

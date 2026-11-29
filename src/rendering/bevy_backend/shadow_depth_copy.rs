@@ -35,10 +35,7 @@ impl ShadowDepthCopy {
             || raster.multisample
             || !raster.depth_clip
         {
-            return Err(
-                "depthCopy raster state requires unsupported nonstandard fullscreen behavior"
-                    .into(),
-            );
+            return Err("depthCopy raster state requires unsupported nonstandard fullscreen behavior".into());
         }
         let depth = depth_stencil_gpu(&state, format)?;
         let shader = device.create_and_validate_shader_module(ShaderModuleDescriptor {
@@ -124,7 +121,8 @@ impl ShadowDepthCopy {
             || !validate(destination, destination_layer, destination_rect)
         {
             return Err(
-                "depthCopy source/destination region is invalid or aliases its attachment".into(),
+                "depthCopy source/destination region is invalid or aliases its attachment"
+                    .into(),
             );
         }
         let mut bytes = Vec::with_capacity(32);

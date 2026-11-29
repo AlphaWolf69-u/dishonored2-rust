@@ -32,30 +32,16 @@ impl WorldConvexQuery {
     ) -> Result<(), String> {
         hits.clear();
         start_hits.clear();
-        self.for_each_hit(
-            bodies,
-            trees,
-            quantization,
-            request,
-            resolve,
-            &mut |contact, start| {
-                if start {
-                    start_hits.push(contact);
-                } else {
-                    hits.push(contact);
-                }
-            },
-        )
+        self.for_each_hit(bodies, trees, quantization, request, resolve, &mut |contact, start| {
+            if start { start_hits.push(contact); } else { hits.push(contact); }
+        })
     }
 
     /// 096ac0 may connect both collectors to the same result owner. Preserve
     /// callback/FIFO order instead of concatenating two separated hit lists.
     pub fn for_each_hit<'a>(
-        &mut self,
-        bodies: &dyn PointQueryBodies,
-        trees: &[PointQueryTree<'_>],
-        quantization: RayQuantization,
-        request: &WorldConvexRequest<'_>,
+        &mut self, bodies: &dyn PointQueryBodies, trees: &[PointQueryTree<'_>],
+        quantization: RayQuantization, request: &WorldConvexRequest<'_>,
         resolve: impl FnMut(usize) -> Result<WorldQueryShape<'a>, String>,
         submit: &mut dyn FnMut(ConvexContact, bool),
     ) -> Result<(), String> {
@@ -96,9 +82,7 @@ impl WorldConvexQuery {
                 // before leaf dispatch, independently of tree admission.
                 fraction: if f32::from_bits(0x5f7f_fff0) < request.maximum_fraction {
                     f32::from_bits(0x5f7f_fff0)
-                } else {
-                    request.maximum_fraction
-                },
+                } else { request.maximum_fraction },
                 early_out: false,
             },
             &mut visitor,

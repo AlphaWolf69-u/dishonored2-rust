@@ -7,13 +7,11 @@
 //! (`animation.rs`). Arms, footsteps, follow slope and swimming retain their
 //! existing owners; grapple paused leaves and beam requests are in `grapple`.
 pub mod grapple;
-use super::animation::{
-    blend_add, sample, wrap180, AnimBasicCommand, AnimBasicNode, LocoNode, PlayMode, Pose,
-};
-use super::arms::Arm;
+use super::animation::{blend_add, sample, wrap180, AnimBasicCommand, AnimBasicNode, LocoNode, PlayMode, Pose};
 use super::camera::BodyPose;
-use super::footsteps::{Footstep, FootstepSettings, Footsteps};
+use super::arms::Arm;
 use super::midnight::Midnight;
+use super::footsteps::{Footstep, Footsteps, FootstepSettings};
 use super::sensors::LeanSensor;
 use super::states::LocoStances;
 use crate::edge_animation::EdgeAnimation;
@@ -34,9 +32,7 @@ pub struct BodySkeleton {
 
 impl std::ops::Deref for BodySkeleton {
     type Target = edge_skeleton::EdgeSkeleton;
-    fn deref(&self) -> &Self::Target {
-        &self.data
-    }
+    fn deref(&self) -> &Self::Target { &self.data }
 }
 
 /// arkDeclCpntPlayerBody fields the port uses (none are overridden).
@@ -78,51 +74,18 @@ pub struct FollowSlope {
 
 impl Default for FollowSlope {
     fn default() -> Self {
-        Self {
-            requests: 0,
-            midnight_requests: 0,
-            up: Vec3::Z,
-            yaw_offset: 0.0,
-        }
+        Self { requests: 0, midnight_requests: 0, up: Vec3::Z, yaw_offset: 0.0 }
     }
 }
 
 impl FollowSlope {
     /// `midnight` is a midnight playing on the body (FUN_140765f70(proxy, 1)).
-    fn update(
-        &mut self,
-        decl: &BodyDecl,
-        dt: f32,
-        ground_normal: Vec3,
-        supported: bool,
-        midnight: bool,
-    ) {
-        let requests = if midnight {
-            self.midnight_requests
-        } else {
-            self.requests
-        };
-        let target = if requests > 0 && supported {
-            ground_normal
-        } else {
-            Vec3::Z
-        };
+    fn update(&mut self, decl: &BodyDecl, dt: f32, ground_normal: Vec3, supported: bool, midnight: bool) {
+        let requests = if midnight { self.midnight_requests } else { self.requests };
+        let target = if requests > 0 && supported { ground_normal } else { Vec3::Z };
         let c = target.dot(self.up);
-        let angle = if c > -1.0 {
-            if c < 1.0 {
-                c.acos()
-            } else {
-                0.0
-            }
-        } else {
-            std::f32::consts::PI
-        };
-        let rate = 0.017453292
-            * if midnight {
-                decl.follow_slope_rotation_speed_midnight
-            } else {
-                decl.follow_slope_rotation_speed
-            };
+        let angle = if c > -1.0 { if c < 1.0 { c.acos() } else { 0.0 } } else { std::f32::consts::PI };
+        let rate = 0.017453292 * if midnight { decl.follow_slope_rotation_speed_midnight } else { decl.follow_slope_rotation_speed };
         if angle <= rate * dt {
             self.up = target;
         } else {
@@ -141,8 +104,7 @@ impl FollowSlope {
         let left = left / left.length_squared().max(f32::MIN_POSITIVE).sqrt();
         let forward = left.cross(up);
         let forward = forward / forward.length_squared().max(f32::MIN_POSITIVE).sqrt();
-        Mat3::from_quat(Quat::from_axis_angle(up, self.yaw_offset))
-            * Mat3::from_cols(forward, left, up)
+        Mat3::from_quat(Quat::from_axis_angle(up, self.yaw_offset)) * Mat3::from_cols(forward, left, up)
     }
 }
 
@@ -159,14 +121,10 @@ pub struct BodySettings {
 
 impl Default for BodySettings {
     fn default() -> Self {
-        Self {
-            smoothed_loco: true,
-            bob_amount: 1.0,
-            small_fall_cooldown: 0.5,
-            lean_limits: [1.0; 2],
-        }
+        Self { smoothed_loco: true, bob_amount: 1.0, small_fall_cooldown: 0.5, lean_limits: [1.0; 2] }
     }
 }
+
 
 /// arkTimeSmoothedValue<8> (FUN_140770040 / FUN_140770680): a moving
 /// average of 1/30 s buckets.
@@ -183,13 +141,7 @@ const PERIOD: f32 = f32::from_bits(0x3d08_8889);
 
 impl Default for Smooth8 {
     fn default() -> Self {
-        Self {
-            index: 7,
-            ring: [0.0; 8],
-            remaining: PERIOD,
-            accum: 0.0,
-            count: 1,
-        }
+        Self { index: 7, ring: [0.0; 8], remaining: PERIOD, accum: 0.0, count: 1 }
     }
 }
 
@@ -217,8 +169,7 @@ impl Smooth8 {
         let sum: f32 = self.ring.iter().sum();
         let snap = |v: f32| if v.abs() <= 1e-18 { 0.0 } else { v };
         let full = snap(sum / 8.0);
-        let shifted =
-            snap((sum - self.ring[(self.index + 1) % 8] + self.accum / self.count as f32) / 8.0);
+        let shifted = snap((sum - self.ring[(self.index + 1) % 8] + self.accum / self.count as f32) / 8.0);
         let k = self.remaining / PERIOD;
         (1.0 - k) * shifted + k * full
     }
@@ -228,10 +179,7 @@ impl Smooth8 {
 /// (FUN_1406e1fe0 overwrites it): FUN_140772f90 / FUN_1407730c0 map a jump
 /// kind to its item (a missing item stops) and FUN_14053eef0 posts only a
 /// weight above 0.
-fn last_command(
-    posted: &[AdditiveCommand],
-    items: &[Option<usize>; 6],
-) -> Option<AnimBasicCommand> {
+fn last_command(posted: &[AdditiveCommand], items: &[Option<usize>; 6]) -> Option<AnimBasicCommand> {
     let mut command = None;
     for &p in posted {
         match p {
@@ -242,14 +190,7 @@ fn last_command(
                         1 => (PlayMode::Loop, true),
                         _ => (PlayMode::Once, false),
                     };
-                    command = Some(AnimBasicCommand {
-                        idx: idx as i32,
-                        weight,
-                        mode,
-                        rate: 1.0,
-                        start: 0.0,
-                        play_on_end,
-                    });
+                    command = Some(AnimBasicCommand { idx: idx as i32, weight, mode, rate: 1.0, start: 0.0, play_on_end });
                 }
                 Some(_) => {}
                 None => command = Some(AnimBasicCommand::STOP),
@@ -262,24 +203,14 @@ fn last_command(
 
 /// FUN_140775610: a slave's rate toward the master's phase, when their
 /// dominant clip durations match within 0.001 s.
-pub fn sync_rate(
-    decl: &BodyDecl,
-    master_progress: f32,
-    d: f32,
-    slave_progress: f32,
-    slave: f32,
-) -> f32 {
+pub fn sync_rate(decl: &BodyDecl, master_progress: f32, d: f32, slave_progress: f32, slave: f32) -> f32 {
     let mut rate = 1.0;
     if d > 0.0 && (d - slave).abs() < 0.001 {
         let (pm, ps) = (master_progress, slave_progress);
         if (pm * d - ps * d).abs() >= 0.001 {
             let sync = decl.sync_duration;
             let mut x = (sync + pm * d).rem_euclid(d);
-            x = if x < ps * d {
-                (d - ps * d) + x
-            } else {
-                x - ps * d
-            };
+            x = if x < ps * d { (d - ps * d) + x } else { x - ps * d };
             rate = (x / sync).clamp(decl.min_sync_playrate, decl.max_sync_playrate);
         }
     }
@@ -337,10 +268,7 @@ impl Lean {
             self.blend = 1.0;
             self.blend_speed = 1.0 / duration;
         } else {
-            *self = Self {
-                limits: self.limits,
-                ..Self::default()
-            };
+            *self = Self { limits: self.limits, ..Self::default() };
         }
     }
 }
@@ -394,10 +322,7 @@ impl JumpAnim {
             if self.stage & !4 != 0 {
                 self.crouch = crouch;
                 self.stage = 4;
-                self.commands.push(AdditiveCommand::Play {
-                    kind: if crouch { 5 } else { 2 },
-                    weight: self.weight,
-                });
+                self.commands.push(AdditiveCommand::Play { kind: if crouch { 5 } else { 2 }, weight: self.weight });
             }
         } else {
             self.stage = 0;
@@ -410,10 +335,7 @@ impl JumpAnim {
         match self.stage {
             1 => self.stage = 2,
             2 => {
-                self.commands.push(AdditiveCommand::Play {
-                    kind: if self.crouch { 4 } else { 1 },
-                    weight: self.weight,
-                });
+                self.commands.push(AdditiveCommand::Play { kind: if self.crouch { 4 } else { 1 }, weight: self.weight });
                 self.stage = 3;
             }
             3 if self.stop_at_loop => {
@@ -451,9 +373,9 @@ pub struct Body {
     pub sound_listener: Option<crate::gameplay::sound::listener::Binding>,
     pub(super) sound_requests: Vec<crate::gameplay::sound::Request>,
     pub animation_sounds: super::midnight::AnimationSoundBank,
-    sound_previous: [[[Option<super::animation::BasicSoundWitness>; 22]; 3]; 3],
+    sound_previous: [[[Option<super::animation::BasicSoundWitness>;22];3];3],
     pub(super) lower_animation_sounds: Vec<super::midnight::AnimationSoundReceipt>,
-    pub(super) lower_animation_effects: Vec<super::midnight::AnimationEffectReceipt>,
+    pub(super) lower_animation_effects:Vec<super::midnight::AnimationEffectReceipt>,
     pub(super) contact_requests: Vec<crate::gameplay::sound::Contact>,
     ///Native declaration references for THIS loaded player's contact producers.
     ///One immutable lease array; no material syntax/cache or decoded copies.
@@ -495,63 +417,27 @@ pub struct Body {
 }
 
 /// The midnight cast's md6s (CONDMD6): the body's, then the arms'.
-pub fn cast_md6<'a>(
-    body: &'a str,
-    arms: &'a [Arm],
-    equipment: &'a [Option<super::equipment::EquipmentTree>; 2],
-) -> [&'a str; super::midnight::TARGETS] {
+pub fn cast_md6<'a>(body: &'a str, arms: &'a [Arm], equipment: &'a [Option<super::equipment::EquipmentTree>; 2]) -> [&'a str; super::midnight::TARGETS] {
     let arm = |i: usize| arms.get(i).map_or("", |a| a.model.as_str());
-    [
-        body,
-        arm(0),
-        arm(1),
-        equipment[0].as_ref().map_or("", |tree| tree.model.as_str()),
-        equipment[1].as_ref().map_or("", |tree| tree.model.as_str()),
-    ]
+    [body, arm(0), arm(1), equipment[0].as_ref().map_or("", |tree| tree.model.as_str()), equipment[1].as_ref().map_or("", |tree| tree.model.as_str())]
 }
 
 /// The midnight cast's trees: the body and the left and right arms.
-pub fn cast<'a>(
-    body: &'a [EdgeAnimation],
-    arms: &'a [Arm],
-    equipment: &'a [Option<super::equipment::EquipmentTree>; 2],
-) -> super::midnight::Cast<'a> {
+pub fn cast<'a>(body: &'a [EdgeAnimation], arms: &'a [Arm], equipment: &'a [Option<super::equipment::EquipmentTree>; 2]) -> super::midnight::Cast<'a> {
     let arm = |i: usize| arms.get(i).map_or(&[][..], |a| a.animations.as_slice());
-    [
-        body,
-        arm(0),
-        arm(1),
-        equipment[0]
-            .as_ref()
-            .map_or(&[][..], |tree| tree.animations.as_slice()),
-        equipment[1]
-            .as_ref()
-            .map_or(&[][..], |tree| tree.animations.as_slice()),
-    ]
+    [body, arm(0), arm(1), equipment[0].as_ref().map_or(&[][..], |tree| tree.animations.as_slice()), equipment[1].as_ref().map_or(&[][..], |tree| tree.animations.as_slice())]
 }
 
 impl Body {
-    pub fn replace_equipment_tree(
-        &mut self,
-        side: usize,
-        tree: Option<super::equipment::EquipmentTree>,
-    ) -> Option<super::equipment::EquipmentTree> {
-        assert!(
-            side < self.equipment.len(),
-            "equipment side must be left or right"
-        );
+    pub fn replace_equipment_tree(&mut self, side: usize, tree: Option<super::equipment::EquipmentTree>) -> Option<super::equipment::EquipmentTree> {
+        assert!(side < self.equipment.len(), "equipment side must be left or right");
         self.midnight.retire_target(side + 3);
-        self.midnight
-            .set_equipment_entity(side, tree.as_ref().and_then(|tree| tree.managed_entity));
+        self.midnight.set_equipment_entity(side, tree.as_ref().and_then(|tree| tree.managed_entity));
         std::mem::replace(&mut self.equipment[side], tree)
     }
 
-    pub fn take_sound_requests(&mut self) -> Vec<crate::gameplay::sound::Request> {
-        std::mem::take(&mut self.sound_requests)
-    }
-    pub fn take_contact_requests(&mut self) -> Vec<crate::gameplay::sound::Contact> {
-        std::mem::take(&mut self.contact_requests)
-    }
+    pub fn take_sound_requests(&mut self) -> Vec<crate::gameplay::sound::Request> { std::mem::take(&mut self.sound_requests) }
+    pub fn take_contact_requests(&mut self) -> Vec<crate::gameplay::sound::Contact> { std::mem::take(&mut self.contact_requests) }
     ///The host must resolve the actual already-acquired source/ground leases
     ///before acknowledging this packet. Metadata errors cannot lose a burst.
     pub fn next_contact_request(&self) -> Option<&crate::gameplay::sound::Contact> {
@@ -567,92 +453,50 @@ impl Body {
 
     /// 776310 -> 770990 for the ordinary player controller. Physics supplies
     /// the dedicated ground material probe; navigation supplies the source.
-    pub fn update_footsteps(
-        &mut self,
-        world: &dyn super::character_proxy::PlayerWorld,
-        physics: &super::physics::PlayerPhysics,
-        attributes: &super::states::Attributes,
-        dt: f32,
-        now: f64,
-        stimulus_enabled: bool,
-    ) {
-        use super::states::StateId;
+    pub fn update_footsteps(&mut self, world: &dyn super::character_proxy::PlayerWorld, physics: &super::physics::PlayerPhysics,
+        attributes: &super::states::Attributes, dt: f32, now: f64, stimulus_enabled: bool)
+    {
         use crate::gameplay::sound::{Contact, Emitter, Request};
-        let target = physics
-            .ground_material_hit
-            .as_ref()
-            .and_then(|hit| world.material(hit));
+        use super::states::StateId;
+        let target = physics.ground_material_hit.as_ref().and_then(|hit| world.material(hit));
         let source = self.footstep.material.as_deref();
         let buffer = self.footsteps.buffer;
         let mut attempted = false;
-        self.footsteps.update(
-            dt,
-            now,
-            self.speed,
-            self.footstep_settings.min_speed,
-            self.footstep_settings.min_interval,
-            || {
-                attempted = true;
-                target.is_some()
-                    && ((source.is_some() && buffer <= 0.0) || self.footstep.sound.is_some())
-            },
-        );
-        let Some(target) = target.filter(|_| attempted) else {
-            return;
-        };
+        self.footsteps.update(dt, now, self.speed, self.footstep_settings.min_speed, self.footstep_settings.min_interval, || {
+            attempted = true;
+            target.is_some() && ((source.is_some() && buffer <= 0.0) || self.footstep.sound.is_some())
+        });
+        let Some(target) = target.filter(|_| attempted) else { return };
         if let Some(source) = source {
             let silent = match self.footsteps.state {
-                StateId::RUNNING => {
-                    attributes.get("ARK_ATTRIBUTE_PLAYER_RUNNING_FOOTSTEP_SILENT") > f32::EPSILON
-                }
-                StateId::SPRINTING => {
-                    attributes.get("ARK_ATTRIBUTE_PLAYER_SPRINTING_FOOTSTEP_SILENT") > f32::EPSILON
-                }
+                StateId::RUNNING => attributes.get("ARK_ATTRIBUTE_PLAYER_RUNNING_FOOTSTEP_SILENT") > f32::EPSILON,
+                StateId::SPRINTING => attributes.get("ARK_ATTRIBUTE_PLAYER_SPRINTING_FOOTSTEP_SILENT") > f32::EPSILON,
                 _ => false,
             };
             if silent != self.footsteps.silent {
                 if let Some(event) = self.footstep_settings.silent_events[usize::from(silent)] {
-                    self.sound_requests.push(Request::Post {
-                        event,
-                        emitter: Emitter::PlayerBody,
-                    });
+                    self.sound_requests.push(Request::Post { event, emitter: Emitter::PlayerBody });
                 }
                 self.footsteps.silent = silent;
             }
             if buffer <= 0.0 {
                 self.contact_requests.push(Contact {
-                    source: source.to_owned(),
-                    target: target.to_owned(),
-                    position: physics.position(),
-                    target_material_id: physics
-                        .ground_material_hit
-                        .as_ref()
-                        .and_then(|hit| hit.material_id),
-                    normal: Vec3::Z,
-                    direction: Vec3::ZERO,
+                    source: source.to_owned(), target: target.to_owned(), position: physics.position(),
+                    target_material_id: physics.ground_material_hit.as_ref().and_then(|hit|hit.material_id),
+                    normal: Vec3::Z, direction: Vec3::ZERO,
                     speed: self.speed.max(physics.gravity_velocity.z.abs()),
                     // c84ca0's proxy body retains Cinfo's fixed motion 0;
                     // its inverse mass is zero, so 092260 returns zero.
-                    mass: 0.0,
-                    stimulus_enabled,
+                    mass: 0.0, stimulus_enabled,
                 });
             }
         }
         if let Some(event) = self.footstep.sound {
-            self.sound_requests.push(Request::Post {
-                event,
-                emitter: Emitter::PlayerBody,
-            });
+            self.sound_requests.push(Request::Post { event, emitter: Emitter::PlayerBody });
         }
     }
 
-    pub fn new(
-        skeleton: BodySkeleton,
-        animations: Vec<EdgeAnimation>,
-        decl: BodyDecl,
-        body_node: LocoNode,
-        bob_node: LocoNode,
-    ) -> Self {
+    pub fn new(skeleton: BodySkeleton, animations: Vec<EdgeAnimation>, decl: BodyDecl, body_node: LocoNode, bob_node: LocoNode) -> Self {
         Self {
             tags: Default::default(),
             skeleton,
@@ -666,19 +510,16 @@ impl Body {
             move_timer: 0.0,
             speed_interpolation: 0.0,
             speed: 0.0,
-            footstep: Footstep {
-                step_length: 0.0,
-                ..Footstep::default()
-            },
+            footstep: Footstep { step_length: 0.0, ..Footstep::default() },
             footsteps: Footsteps::default(),
             footstep_settings: FootstepSettings::default(),
             sound_settings: Default::default(),
             sound_listener: None,
             sound_requests: Vec::new(),
             animation_sounds: Default::default(),
-            sound_previous: [[[None; 22]; 3]; 3],
+            sound_previous: [[[None;22];3];3],
             lower_animation_sounds: Vec::new(),
-            lower_animation_effects: Vec::new(),
+            lower_animation_effects:Vec::new(),
             contact_requests: Vec::new(),
             contact_materials: Arc::from([]),
             angle: 0.0,
@@ -697,10 +538,7 @@ impl Body {
             hit_items: [None; 4],
             hit_additive: None,
             jump_items: [None; 6],
-            lean: Lean {
-                limits: [1.0; 2],
-                ..Lean::default()
-            },
+            lean: Lean { limits: [1.0; 2], ..Lean::default() },
             lean_clips: [None; 2],
             lean_frames: [0.0; 2],
             grapple: Default::default(),
@@ -717,15 +555,10 @@ impl Body {
     pub fn apply_lean(&mut self, dt: f32, sensor: &mut LeanSensor, axis: Mat3) -> Vec3 {
         let [h, v] = self.lean.limits;
         let lean = &mut self.lean;
-        lean.left = lean
-            .left
-            .clamp(-h, h)
-            .clamp(-sensor.left_limit, sensor.right_limit);
+        lean.left = lean.left.clamp(-h, h).clamp(-sensor.left_limit, sensor.right_limit);
         lean.up = lean.up.clamp(0.0, v);
         let w = lean.rotation_blend * lean.blend;
-        let last_frame = |clip: Option<usize>| {
-            clip.map(|c| (self.animations[c].frame_count as f32 - 1.0).max(0.0))
-        };
+        let last_frame = |clip: Option<usize>| clip.map(|c| (self.animations[c].frame_count as f32 - 1.0).max(0.0));
         if let Some(n) = last_frame(self.lean_clips[0]) {
             // 0.5 (0x141ab3764).
             self.lean_frames[0] = (w * lean.left + 1.0) * n * 0.5;
@@ -750,28 +583,14 @@ impl Body {
 
     /// Transition durations for the states' posture timing (FUN_140771270).
     pub fn stance_transition_durations(&self) -> hashbrown::HashMap<(String, String), f32> {
-        self.body_node
-            .data
-            .transitions
-            .iter()
-            .map(|(key, t)| (key.clone(), self.animations[t.clip].duration()))
-            .collect()
+        self.body_node.data.transitions.iter().map(|(key, t)| (key.clone(), self.animations[t.clip].duration())).collect()
     }
 
     /// DEFAULT stage FUN_140777280 then the tree's node updates.
     /// `velocity` is FUN_1407fdb50 (entity velocity minus physics gravity);
     /// `ground_normal` the physics ground-ray average and `supported` the
     /// controller support state.
-    pub fn update(
-        &mut self,
-        dt: f32,
-        stances: &LocoStances,
-        velocity: Vec3,
-        axis: Mat3,
-        settings: BodySettings,
-        ground_normal: Vec3,
-        supported: bool,
-    ) {
+    pub fn update(&mut self, dt: f32, stances: &LocoStances, velocity: Vec3, axis: Mat3, settings: BodySettings, ground_normal: Vec3, supported: bool) {
         let mut speed = velocity.length();
         if self.jump.stage != 0 {
             speed = 0.0;
@@ -805,16 +624,8 @@ impl Body {
         self.angle = angle;
         // BodyPart.Update (FUN_140777180): held at 0 while a midnight plays.
         let midnight = self.midnight.playing().is_some();
-        self.speed_interpolation = if midnight {
-            0.0
-        } else {
-            (self.speed_interpolation + 4.0 * dt).min(1.0)
-        };
-        self.bob_amount = if stances.bob_enabled {
-            settings.bob_amount.clamp(0.0, 1.0)
-        } else {
-            0.0
-        };
+        self.speed_interpolation = if midnight { 0.0 } else { (self.speed_interpolation + 4.0 * dt).min(1.0) };
+        self.bob_amount = if stances.bob_enabled { settings.bob_amount.clamp(0.0, 1.0) } else { 0.0 };
         self.lean.limits = settings.lean_limits;
 
         self.phase_sync();
@@ -823,37 +634,21 @@ impl Body {
         // update (FUN_1406e1fe0 overwrites it).
         let posted: Vec<AdditiveCommand> = self.jump.commands.drain(..).collect();
         let hit = self.hit_additive.take();
-        let command = last_command(&posted, &self.jump_items)
-            .or(self.additive_command.take())
-            .or(hit);
+        let command = last_command(&posted, &self.jump_items).or(self.additive_command.take()).or(hit);
         self.additives.update(dt, command, &self.animations);
-        self.follow_slope
-            .update(&self.decl, dt, ground_normal, supported, midnight);
+        self.follow_slope.update(&self.decl, dt, ground_normal, supported, midnight);
         self.slope_rotation = self.follow_slope.rotation(axis);
 
         let body_stance = stances.current.clone().unwrap_or_default();
         let bob_stance = stances.bob.clone().unwrap_or_else(|| body_stance.clone());
-        self.body_node.update(
-            dt,
-            &body_stance,
-            speed * self.speed_interpolation,
-            angle,
-            &self.animations,
-        );
-        self.bob_node
-            .update(dt, &bob_stance, speed, angle, &self.animations);
+        self.body_node.update(dt, &body_stance, speed * self.speed_interpolation, angle, &self.animations);
+        self.bob_node.update(dt, &bob_stance, speed, angle, &self.animations);
         // The arm parts (FUN_140777180), phase-synced to the body; their jump
         // additives come from the same stage (FUN_1407730c0).
         let body_duration = self.body_node.dominant_duration(&self.animations);
         let body_progress = self.body_node.progress;
         for arm in &mut self.arms {
-            let rate = sync_rate(
-                &self.decl,
-                body_progress,
-                body_duration,
-                arm.loco.progress,
-                arm.dominant_duration(),
-            );
+            let rate = sync_rate(&self.decl, body_progress, body_duration, arm.loco.progress, arm.dominant_duration());
             let command = last_command(&posted, &arm.jump_items).or(hit);
             arm.update(dt, &body_stance, speed, angle, midnight, rate, command);
         }
@@ -868,11 +663,7 @@ impl Body {
         }
         // Clips are sampled once at load, so this cannot fail; a failure
         // would leave the frame without root motion.
-        if self
-            .midnight
-            .update(dt, &self.animations, &self.skeleton.rest)
-            .is_err()
-        {
+        if self.midnight.update(dt, &self.animations, &self.skeleton.rest).is_err() {
             self.midnight.root = None;
         }
         self.update_legs();
@@ -896,13 +687,7 @@ impl Body {
     fn phase_sync(&mut self) {
         let d = self.body_node.dominant_duration(&self.animations);
         let slave = self.bob_node.dominant_duration(&self.animations);
-        self.bob_node.rate_multiplier = sync_rate(
-            &self.decl,
-            self.body_node.progress,
-            d,
-            self.bob_node.progress,
-            slave,
-        );
+        self.bob_node.rate_multiplier = sync_rate(&self.decl, self.body_node.progress, d, self.bob_node.progress, slave);
     }
 
     /// GetAnimModelSpaceJointTransform (FUN_14053e220 → FUN_14024b280): `joint`
@@ -910,19 +695,11 @@ impl Body {
     /// translation zeroed: (translation, rotation).
     pub fn anchor_transform(&self, clip: usize, frame: f32, joint: usize) -> Option<(Vec3, Mat3)> {
         let animation = &self.animations[clip];
-        let mut joints = animation
-            .sample(&self.skeleton.rest, frame / animation.frame_rate)
-            .ok()?;
+        let mut joints = animation.sample(&self.skeleton.rest, frame / animation.frame_rate).ok()?;
         joints.first_mut()?.translation = [0.0; 3];
-        let matrices =
-            edge_skeleton::pose_matrices(&joints, &self.skeleton.hierarchy, &self.skeleton.root)
-                .ok()?;
+        let matrices = edge_skeleton::pose_matrices(&joints, &self.skeleton.hierarchy, &self.skeleton.root).ok()?;
         let split = |m: &[[f32; 4]; 3]| {
-            let r = Mat3::from_cols(
-                Vec3::new(m[0][0], m[1][0], m[2][0]),
-                Vec3::new(m[0][1], m[1][1], m[2][1]),
-                Vec3::new(m[0][2], m[1][2], m[2][2]),
-            );
+            let r = Mat3::from_cols(Vec3::new(m[0][0], m[1][0], m[2][0]), Vec3::new(m[0][1], m[1][1], m[2][1]), Vec3::new(m[0][2], m[1][2], m[2][2]));
             (Vec3::new(m[0][3], m[1][3], m[2][3]), r)
         };
         let (t0, r0) = split(matrices.first()?);
@@ -934,117 +711,57 @@ impl Body {
     ///6f9a90/6e4a30 dispatch each node's own inputs and predecessors.
     ///Midnight keeps6ff7a0's separate scene callback owner. No leaf clocks
     ///advance here and paused/loading samples never dispatch event keys.
-    pub(super) fn update_animation_events(&mut self, dt: f32) {
-        if dt == 0. {
-            return;
-        }
-        for target in 0..self.arms.len().min(2) + 1 {
-            let (bank, animations, loco, basic, bob) = if target == 0 {
-                (
-                    &self.animation_sounds,
-                    &self.animations,
-                    &mut self.body_node,
-                    &self.additives,
-                    Some(&mut self.bob_node),
-                )
-            } else {
-                let arm = &mut self.arms[target - 1];
-                (
-                    &arm.animation_sounds,
-                    &arm.animations,
-                    &mut arm.loco,
-                    &arm.additives,
-                    None,
-                )
-            };
-            if bank.is_empty() {
-                continue;
-            }
-            let mut nodes = [[None; 22]; 3];
-            let mut transitions = [None; 3];
-            nodes[0] = loco.sound_witnesses(animations);
-            transitions[0] = loco.transition_event_interval(animations);
+    pub(super) fn update_animation_events(&mut self,dt:f32) {
+        if dt==0. {return;}
+        for target in 0..self.arms.len().min(2)+1 {
+            let (bank,animations,loco,basic,bob)=if target==0 {
+                (&self.animation_sounds,&self.animations,&mut self.body_node,&self.additives,Some(&mut self.bob_node))
+            } else {let arm=&mut self.arms[target-1];(&arm.animation_sounds,&arm.animations,&mut arm.loco,&arm.additives,None)};
+            if bank.is_empty() {continue;}
+            let mut nodes=[[None;22];3];
+            let mut transitions=[None;3];
+            nodes[0]=loco.sound_witnesses(animations);
+            transitions[0]=loco.transition_event_interval(animations);
             nodes[1][..4].copy_from_slice(&basic.sound_witnesses(animations));
-            if let Some(bob) = bob {
-                nodes[2] = bob.sound_witnesses(animations);
-                transitions[2] = bob.transition_event_interval(animations);
-            }
-            let emitter = match target {
-                0 => crate::gameplay::sound::Emitter::PlayerBody,
-                1 => crate::gameplay::sound::Emitter::PlayerLeftArm,
-                _ => crate::gameplay::sound::Emitter::PlayerRightArm,
-            };
-            let output = &mut self.lower_animation_sounds;
-            let effects = &mut self.lower_animation_effects;
-            let mut dispatch = |clip, old, new| {
-                bank.visit_clip(0, clip, |sound| {
-                    let key = i32::from(sound.frame);
-                    if if old <= new {
-                        old < key && key <= new
-                    } else {
-                        old < key || key <= new
-                    } {
-                        output.push(super::midnight::AnimationSoundReceipt {
-                            target,
-                            emitter,
-                            sound: sound.clone(),
-                        });
+            if let Some(bob)=bob {nodes[2]=bob.sound_witnesses(animations);transitions[2]=bob.transition_event_interval(animations);}
+            let emitter=match target {0=>crate::gameplay::sound::Emitter::PlayerBody,
+                1=>crate::gameplay::sound::Emitter::PlayerLeftArm,_=>crate::gameplay::sound::Emitter::PlayerRightArm};
+            let output=&mut self.lower_animation_sounds;
+            let effects=&mut self.lower_animation_effects;
+            let mut dispatch=|clip,old,new| {
+                bank.visit_clip(0,clip,|sound| {
+                    let key=i32::from(sound.frame);
+                    if if old<=new {old<key&&key<=new} else {old<key||key<=new} {
+                        output.push(super::midnight::AnimationSoundReceipt{target,emitter,sound:sound.clone()});
                     }
                 });
-                bank.visit_effect_clip(0, clip, |effect| {
-                    let key = i32::from(effect.frame);
-                    if if old <= new {
-                        old < key && key <= new
-                    } else {
-                        old < key || key <= new
-                    } {
-                        effects.push(super::midnight::AnimationEffectReceipt {
-                            target,
-                            emitter,
-                            effect: effect.clone(),
-                        });
+                bank.visit_effect_clip(0,clip,|effect| {
+                    let key=i32::from(effect.frame);
+                    if if old<=new {old<key&&key<=new} else {old<key||key<=new} {
+                        effects.push(super::midnight::AnimationEffectReceipt{target,emitter,effect:effect.clone()});
                     }
                 });
             };
-            for (node, current) in nodes.iter().enumerate() {
-                if let Some((clip, old, new)) = transitions[node] {
-                    dispatch(clip, old, new);
-                }
+            for (node,current) in nodes.iter().enumerate() {
+                if let Some((clip,old,new))=transitions[node] {dispatch(clip,old,new);}
                 //Basic6e4a30 stops at the first missing/nonpositive input;
                 //Loco6f9a90 visits backwards, excluding transition child2.
-                let mut eligible = *current;
-                if node == 1 {
-                    let end = current
-                        .iter()
-                        .position(|leaf| leaf.is_none_or(|leaf| leaf.weight <= 0.))
-                        .unwrap_or(4);
+                let mut eligible=*current;
+                if node==1 {
+                    let end=current.iter().position(|leaf|leaf.is_none_or(|leaf|leaf.weight<=0.)).unwrap_or(4);
                     eligible[end..].fill(None);
                 } else {
-                    eligible[2] = None;
+                    eligible[2]=None;
                     for leaf in eligible.iter_mut().flatten() {
-                        if !(leaf.weight > f32::from_bits(0x358637bd)) {
-                            leaf.weight = 0.;
-                        }
+                        if !(leaf.weight>f32::from_bits(0x358637bd)) {leaf.weight=0.;}
                     }
                 }
-                if node == 1 {
-                    let before = self.sound_previous[target][node][..4]
-                        .try_into()
-                        .expect("four Basic predecessors");
-                    let after = eligible[..4].try_into().expect("four Basic inputs");
-                    super::animation::visit_leaf_event_crossings::<4>(
-                        before,
-                        after,
-                        false,
-                        |_, clip, old, new| dispatch(clip, old, new),
-                    );
+                if node==1 {
+                    let before=self.sound_previous[target][node][..4].try_into().expect("four Basic predecessors");
+                    let after=eligible[..4].try_into().expect("four Basic inputs");
+                    super::animation::visit_leaf_event_crossings::<4>(before,after,false,|_,clip,old,new|dispatch(clip,old,new));
                 } else {
-                    super::animation::visit_leaf_event_crossings(
-                        &self.sound_previous[target][node],
-                        &eligible,
-                        true,
-                        |_, clip, old, new| dispatch(clip, old, new),
-                    );
+                    super::animation::visit_leaf_event_crossings(&self.sound_previous[target][node],&eligible,true,|_,clip,old,new|dispatch(clip,old,new));
                 }
                 self.sound_previous[target][node] = *current;
             }
@@ -1056,10 +773,7 @@ impl Body {
         let skeleton = &self.skeleton;
         let mut pose = match self.body_node.evaluate(&self.animations, &skeleton.rest)? {
             Some(pose) => pose,
-            None => Pose {
-                joints: skeleton.rest.clone(),
-                weights: vec![255; skeleton.rest.len()],
-            },
+            None => Pose { joints: skeleton.rest.clone(), weights: vec![255; skeleton.rest.len()] },
         };
         if self.bob_amount > 1e-4 {
             if let Some(bob) = self.bob_node.evaluate(&self.animations, &skeleton.rest)? {
@@ -1071,11 +785,8 @@ impl Body {
         }
         // The midnight blendarray over locoBobAdditives, then its snapshot
         // blender.
-        let mut pose = self
-            .midnight
-            .evaluate(pose, &self.animations, &skeleton.rest)?;
-        self.grapple
-            .apply(&mut pose, &self.animations, &skeleton.rest)?;
+        let mut pose = self.midnight.evaluate(pose, &self.animations, &skeleton.rest)?;
+        self.grapple.apply(&mut pose, &self.animations, &skeleton.rest)?;
 
         // The tree root's blendarray adds its first children last: leafLeanUp,
         // then leafLeanLeft, both ADD_RIGHT 1.0 at their scrubbed frame.
@@ -1086,12 +797,8 @@ impl Body {
                 blend_add(&mut pose, &layer, 1.0);
             }
         }
-        let matrices =
-            edge_skeleton::pose_matrices(&pose.joints, &skeleton.hierarchy, &skeleton.root)?;
-        let mut positions: Vec<Vec3> = matrices
-            .iter()
-            .map(|m| Vec3::new(m[0][3], m[1][3], m[2][3]))
-            .collect();
+        let matrices = edge_skeleton::pose_matrices(&pose.joints, &skeleton.hierarchy, &skeleton.root)?;
+        let mut positions: Vec<Vec3> = matrices.iter().map(|m| Vec3::new(m[0][3], m[1][3], m[2][3])).collect();
         let mut rotations: Vec<Mat3> = matrices
             .iter()
             .map(|m| {

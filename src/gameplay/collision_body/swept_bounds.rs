@@ -71,14 +71,7 @@ impl CollisionBody {
         calc_bounds: impl FnMut(usize, ShapeMatrix) -> Result<[[f32; 4]; 2], String>,
     ) -> Result<(), String> {
         let shape = self.selected_shape(3)?;
-        let (bounds, _) = self.expanded_bounds(
-            shape,
-            motion,
-            requested_quality_flags,
-            tolerance,
-            step,
-            calc_bounds,
-        )?;
+        let (bounds, _) = self.expanded_bounds(shape, motion, requested_quality_flags, tolerance, step, calc_bounds)?;
         let packed = packing.pack_bounds(bounds, [0.; 4]);
         if packed != self.bounds {
             self.status |= 0x10;

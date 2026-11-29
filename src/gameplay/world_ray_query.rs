@@ -139,29 +139,13 @@ impl WorldRayQuery {
     ) -> Result<Option<ShapeRayContact>, String> {
         crate::gameplay::physics_world::thread_policy::enter();
         let mut selected = None;
-        let mut visitor = Bodies {
-            bodies,
-            shapes: &mut self.shapes,
-            request,
-            resolve,
-            selected: &mut selected,
-            all_hits: None,
-            stop_at_first: true,
-            query_flags,
-            error: None,
-        };
-        self.broadphase.query(
-            trees,
-            quantization,
-            request.origin,
-            request.direction,
+        let mut visitor = Bodies { bodies, shapes: &mut self.shapes, request, resolve,
+            selected: &mut selected, all_hits: None, stop_at_first: true,
+            query_flags, error: None };
+        self.broadphase.query(trees, quantization, request.origin, request.direction,
             request.maximum_fraction,
-            &mut RayQueryControl {
-                fraction: f32::from_bits(0x5f7f_fff0),
-                early_out: false,
-            },
-            &mut visitor,
-        )?;
+            &mut RayQueryControl { fraction: f32::from_bits(0x5f7f_fff0), early_out: false },
+            &mut visitor)?;
         let error = visitor.error.take();
         drop(visitor);
         error.map_or(Ok(selected), Err)

@@ -12,6 +12,7 @@ use crate::{
     },
 };
 
+
 /// Host admission index for the SAME canonical component journals. Native
 /// 7ed000 performs these operations synchronously; the host journal preserves
 /// its existing entity/component dispatch order without idle scene scans.
@@ -22,26 +23,17 @@ pub(super) struct PendingJournals {
 impl PendingJournals {
     fn refresh(&mut self, entity: usize, handle: ComponentHandle, generation: u32, pending: bool) {
         if pending {
-            self.entities
-                .entry(entity)
-                .or_default()
-                .insert(handle.packed(), generation);
+            self.entities.entry(entity).or_default().insert(handle.packed(), generation);
         } else if let Some(components) = self.entities.get_mut(&entity) {
-            if components.get(&handle.packed()) == Some(&generation) {
-                components.remove(&handle.packed());
-            }
-            if components.is_empty() {
-                self.entities.remove(&entity);
-            }
+            if components.get(&handle.packed()) == Some(&generation) { components.remove(&handle.packed()); }
+            if components.is_empty() { self.entities.remove(&entity); }
         }
     }
     /// Final typed pool release also covers rollback before Start. Remove only
     /// this exact generation; a recycled handle can never clear a new journal.
     pub(super) fn forget(&mut self, handle: ComponentHandle, generation: u32) {
         self.entities.retain(|_, components| {
-            if components.get(&handle.packed()) == Some(&generation) {
-                components.remove(&handle.packed());
-            }
+            if components.get(&handle.packed()) == Some(&generation) { components.remove(&handle.packed()); }
             !components.is_empty()
         });
     }
@@ -78,103 +70,47 @@ impl ComponentInstance for BreakableComponent {
 impl PhysicsScene {
     /// Scope-local diagnostics borrow only this actor's real component slots;
     /// no scene sweep, mutable runtime access or resource acquisition.
-    pub(in crate::app) fn visit_breakable_progress(
-        &self,
-        id: EntityId,
-        mut visit: impl FnMut(CheckedComponent, usize, &Arc<Definition>),
-    ) -> Result<(), String> {
-        let Some(&index) = self.shared_indices.get(&id) else {
-            return Ok(());
-        };
-        let entity = self
-            .entities
-            .get(index)
-            .ok_or("Breakable diagnostic entity absent")?;
-        if entity.shared != id {
-            return Err("Breakable diagnostic entity generation stale".into());
-        }
+    pub(in crate::app) fn visit_breakable_progress(&self, id: EntityId,
+        mut visit: impl FnMut(CheckedComponent, usize, &Arc<Definition>)) -> Result<(), String> {
+        let Some(&index) = self.shared_indices.get(&id) else { return Ok(()); };
+        let entity = self.entities.get(index).ok_or("Breakable diagnostic entity absent")?;
+        if entity.shared != id { return Err("Breakable diagnostic entity generation stale".into()); }
         for &packed in entity.components.entries.values() {
             let handle = ComponentHandle::from_packed(packed)?;
-            if handle.class_id != self.classes[11] {
-                continue;
-            }
-            let component = self
-                .breakables
-                .get(handle.slot)
-                .ok_or("Breakable diagnostic payload absent")?;
-            if component.owner.entity != Some(index) {
-                return Err("Breakable diagnostic component owner stale".into());
-            }
-            visit(
-                CheckedComponent {
-                    handle,
-                    generation: component.owner.generation,
-                },
-                component.runtime.current_step,
-                &component.runtime.definition,
-            );
+            if handle.class_id != self.classes[11] { continue; }
+            let component = self.breakables.get(handle.slot).ok_or("Breakable diagnostic payload absent")?;
+            if component.owner.entity != Some(index) { return Err("Breakable diagnostic component owner stale".into()); }
+            visit(CheckedComponent { handle, generation: component.owner.generation },
+                component.runtime.current_step, &component.runtime.definition);
         }
         Ok(())
     }
 
     fn refresh_breakable_journal(&mut self, handle: ComponentHandle) -> Result<(), String> {
-        let component = self
-            .breakables
-            .get(handle.slot)
-            .ok_or("Breakable journal owner absent")?;
-        let entity = component
-            .owner
-            .entity
-            .ok_or("Breakable journal owner unlinked")?;
-        self.pending_breakable_journals.refresh(
-            entity,
-            handle,
-            component.owner.generation,
-            component.runtime.pending().is_some(),
-        );
+        let component = self.breakables.get(handle.slot).ok_or("Breakable journal owner absent")?;
+        let entity = component.owner.entity.ok_or("Breakable journal owner unlinked")?;
+        self.pending_breakable_journals.refresh(entity, handle, component.owner.generation,
+            component.runtime.pending().is_some());
         Ok(())
     }
 
     ///On-demand F8 observation. No per-frame history or resource retention.
-    pub(in crate::app) fn write_breakable_diagnostics(&self, eye: [f32; 3], report: &mut String) {
+    pub(in crate::app) fn write_breakable_diagnostics(&self, eye: [f32;3], report: &mut String) {
         use std::fmt::Write;
         let mut rows = Vec::new();
         for entity in &self.entities {
             for &packed in entity.components.entries.values() {
-                let Ok(handle) = ComponentHandle::from_packed(packed) else {
-                    continue;
-                };
-                if handle.class_id != self.classes[11] {
-                    continue;
-                }
-                let Some(component) = self.breakables.get(handle.slot) else {
-                    continue;
-                };
-                let distance = entity
-                    .frame
-                    .pose
-                    .position
-                    .iter()
-                    .zip(eye)
-                    .map(|(a, b)| (a - b) * (a - b))
-                    .sum::<f32>();
-                rows.push((
-                    component.runtime.pending().is_none(),
-                    distance,
-                    entity,
-                    handle,
-                    component,
-                ));
+                let Ok(handle) = ComponentHandle::from_packed(packed) else { continue };
+                if handle.class_id != self.classes[11] { continue; }
+                let Some(component) = self.breakables.get(handle.slot) else { continue };
+                let distance = entity.frame.pose.position.iter().zip(eye).map(|(a,b)|(a-b)*(a-b)).sum::<f32>();
+                rows.push((component.runtime.pending().is_none(), distance, entity, handle, component));
             }
         }
-        rows.sort_by(|a, b| a.0.cmp(&b.0).then_with(|| a.1.total_cmp(&b.1)));
-        let _ = writeln!(
-            report,
-            "\nBreakable current owners={} (nearest/pending first, at most32):",
-            rows.len()
-        );
+        rows.sort_by(|a,b|a.0.cmp(&b.0).then_with(||a.1.total_cmp(&b.1)));
+        let _=writeln!(report,"\nBreakable current owners={} (nearest/pending first, at most32):",rows.len());
         for (_, distance, entity, handle, component) in rows.into_iter().take(32) {
-            let runtime = &component.runtime;
+            let runtime=&component.runtime;
             let health=component.health.map(|checked| {
                 self.health_payload(checked.handle).map(|health|format!("handle={:?} expected_generation={} actual_generation={} flags={:#x} current={}/{} infinite={}",
                     checked.handle,checked.generation,health.owner.generation,health.owner.flags,health.current,health.maximum,health.receiver.infinite_health))
@@ -183,11 +119,7 @@ impl PhysicsScene {
             let _=writeln!(report,"  name={} entity={:?} position={:?} distance={} retired={} handle={:?} generation={} flags={:#x} health={health:?} initialized={} started={} stopped={} step={}/{} thrown={} broken={} retained_chunks={} pending={:?}",
                 entity.name,entity.shared,entity.frame.pose.position,distance.sqrt(),entity.retired,handle,component.owner.generation,component.owner.flags,
                 runtime.initialized,runtime.started,runtime.stopped(),runtime.current_step,runtime.definition.steps.len(),runtime.thrown,runtime.broken,runtime.retained_chunks().count(),runtime.pending());
-            let _ = writeln!(
-                report,
-                "    authored_fx={:?}",
-                runtime.definition.fx_paths().collect::<Vec<_>>()
-            );
+            let _=writeln!(report,"    authored_fx={:?}",runtime.definition.fx_paths().collect::<Vec<_>>());
         }
     }
 
@@ -348,16 +280,10 @@ impl PhysicsScene {
         let id = self.entities[index].shared;
         //7ed9f0 caches this actual mode1 reference through Stop. A later
         //phase change must not select a different same-class component.
-        let sound_volume = self.entities[index]
-            .components
-            .find_component([self.classes[17]; 2], [0x20, 0], lookup)?
-            .map(|handle| -> Result<CheckedComponent, String> {
-                Ok(CheckedComponent {
-                    handle,
-                    generation: self.owner(handle)?.generation,
-                })
-            })
-            .transpose()?;
+        let sound_volume=self.entities[index].components
+            .find_component([self.classes[17];2],[0x20,0],lookup)?
+            .map(|handle|->Result<CheckedComponent,String>{Ok(CheckedComponent{
+                handle,generation:self.owner(handle)?.generation})}).transpose()?;
         let component = self
             .breakables
             .get_mut(handle.slot)
@@ -484,13 +410,10 @@ impl PhysicsScene {
             (0x1a6, Payload::DamageParameters(params)) => {
                 (Message::DamageAfterDeath, *params, false)
             }
-            (0xa5, Payload::Incapacitation { params, .. }) => {
-                (Message::Incapacitated, *params, true)
-            }
+            (0xa5, Payload::Incapacitation {params,..}) => (Message::Incapacitated, *params, true),
             _ => return Err("breakable callback lacks its actual typed damage payload".into()),
         };
-        let result = self
-            .breakables
+        let result = self.breakables
             .get_mut(handle.slot)
             .ok_or("breakable callback disappeared")?
             .runtime
@@ -499,14 +422,8 @@ impl PhysicsScene {
         // reachable. Never replace, clear or synthesize its actual commands.
         self.refresh_breakable_journal(handle)?;
         if result? {
-            if let Some(trace) = self
-                .throw_observation
-                .as_mut()
-                .filter(|trace| trace.target == id)
-            {
-                trace.shattered |= trace
-                    .impact
-                    .is_some_and(|(other, _, _)| params.inflictor == Some(other));
+            if let Some(trace) = self.throw_observation.as_mut().filter(|trace| trace.target == id) {
+                trace.shattered |= trace.impact.is_some_and(|(other, _, _)| params.inflictor == Some(other));
             }
         }
         if request_update {
@@ -612,9 +529,7 @@ impl PhysicsScene {
             return Ok(false);
         };
         //7edfa0 writes BD only for a nonzero thrown value.
-        if thrown {
-            self.set_whale_oil_tank_thrown(live, id, true)?;
-        }
+        if thrown { self.set_whale_oil_tank_thrown(live,id,true)?; }
         self.breakables
             .get_mut(handle.slot)
             .ok_or("breakable thrown slot absent")?
@@ -651,33 +566,19 @@ impl PhysicsScene {
     }
     #[inline(never)]
     fn pending_breakable_effect_indexed(&self) -> Option<(ComponentHandle, u32, &Effect)> {
-        self.pending_breakable_journals
-            .entities
-            .iter()
-            .find_map(|(&index, pending)| {
-                let entity = self.entities.get(index)?;
-                // Actual list order is authoritative; numeric handle/slot order
-                // is NOT a substitute for same-class source insertion ordering.
-                entity
-                    .components
-                    .entries
-                    .values()
-                    .iter()
-                    .find_map(|&packed| {
-                        let generation = pending.get(&packed)?;
-                        let handle = ComponentHandle::from_packed(packed).ok()?;
-                        if handle.class_id != self.classes[11] {
-                            return None;
-                        }
-                        let component = self.breakables.get(handle.slot)?;
-                        if component.owner.entity != Some(index)
-                            || component.owner.generation != *generation
-                        {
-                            return None;
-                        }
-                        Some((handle, *generation, component.runtime.pending()?))
-                    })
+        self.pending_breakable_journals.entities.iter().find_map(|(&index, pending)| {
+            let entity = self.entities.get(index)?;
+            // Actual list order is authoritative; numeric handle/slot order
+            // is NOT a substitute for same-class source insertion ordering.
+            entity.components.entries.values().iter().find_map(|&packed| {
+                let generation = pending.get(&packed)?;
+                let handle = ComponentHandle::from_packed(packed).ok()?;
+                if handle.class_id != self.classes[11] { return None; }
+                let component = self.breakables.get(handle.slot)?;
+                if component.owner.entity != Some(index) || component.owner.generation != *generation { return None; }
+                Some((handle, *generation, component.runtime.pending()?))
             })
+        })
     }
     pub(in crate::app) fn acknowledge_breakable_effect(
         &mut self,
@@ -844,8 +745,7 @@ impl PhysicsScene {
             .ok_or("Breakable Stop registry absent")?;
         let result = registry.request_stop(
             checked.handle,
-            &mut super::interaction_components::Startup {
-                world: None,
+            &mut super::interaction_components::Startup { world: None,
                 scene: self,
                 live,
                 events,
@@ -881,12 +781,7 @@ impl PhysicsScene {
             .document_rigid(index)?
             .and_then(|handle| self.rigid_component(handle).ok())
             .and_then(|component| component.body())
-            .and_then(|body| {
-                self.world
-                    .read()
-                    .ok()
-                    .and_then(|world| world.storage.bodies.get(body).cloned())
-            })
+            .and_then(|body| self.world.read().ok().and_then(|world| world.storage.bodies.get(body).cloned()))
             .is_some_and(|body| body.flags & 1 == 0);
         let frame = if child_is_dynamic {
             crate::gameplay::reference_frame::ReferenceFrame {
@@ -941,8 +836,7 @@ impl PhysicsScene {
                 if (declaration.scheduling.start_phases >> (requested_context & 31)) & 1 == 0 {
                     registry.request_stop(
                         handle,
-                        &mut super::interaction_components::Startup {
-                            world: None,
+                        &mut super::interaction_components::Startup { world: None,
                             scene: self,
                             live,
                             events,
@@ -964,7 +858,13 @@ impl PhysicsScene {
         self.registry = Some(registry);
         result?;
         if self.document_rigid(index)?.is_some() {
-            self.publish_rigid_motion(live, child, frame, velocities[0], velocities[1])?;
+            self.publish_rigid_motion(
+                live,
+                child,
+                frame,
+                velocities[0],
+                velocities[1],
+            )?;
         }
         Ok(())
     }
@@ -1024,51 +924,20 @@ impl PhysicsScene {
         if self.entities[index].retired {
             return Err("Breakable sound owner retired".into());
         }
-        let lookup = |handle| -> Result<_, String> {
-            Ok(
-                crate::gameplay::component_state::entity_lookup::ComponentLookupState {
-                    flags: self.owner(handle)?.flags,
-                    start_phases: self
-                        .declarations
-                        .get(&handle.packed())
-                        .map(|decl| decl.scheduling.start_phases),
-                },
-            )
-        };
-        let handle = self.entities[index]
-            .components
-            .find_component([self.classes[11]; 2], [0x20, 0], lookup)?
+        let lookup=|handle|->Result<_,String>{Ok(crate::gameplay::component_state::entity_lookup::ComponentLookupState{
+            flags:self.owner(handle)?.flags,start_phases:self.declarations.get(&handle.packed()).map(|decl|decl.scheduling.start_phases)})};
+        let handle=self.entities[index].components.find_component([self.classes[11];2],[0x20,0],lookup)?
             .ok_or("Breakable sound callback has no actual Breakable owner")?;
-        let Some(checked) = self
-            .breakables
-            .get(handle.slot)
-            .ok_or("Breakable sound payload absent")?
-            .sound_volume
-        else {
-            return Ok(());
-        };
-        if checked.handle.class_id != self.classes[17] {
-            return Err("Breakable sound reference class differs".into());
-        }
-        let component = self
-            .sound_volumes
-            .get_mut(checked.handle.slot)
-            .ok_or("Breakable SoundVolumeControl retired")?;
-        if component.owner.generation != checked.generation || component.owner.entity != Some(index)
-        {
+        let Some(checked)=self.breakables.get(handle.slot).ok_or("Breakable sound payload absent")?.sound_volume else{return Ok(())};
+        if checked.handle.class_id!=self.classes[17]{return Err("Breakable sound reference class differs".into());}
+        let component=self.sound_volumes.get_mut(checked.handle.slot).ok_or("Breakable SoundVolumeControl retired")?;
+        if component.owner.generation!=checked.generation || component.owner.entity!=Some(index){
             return Err("Breakable SoundVolumeControl reference generation stale".into());
         }
-        let definition = component
-            .definition
-            .as_ref()
-            .ok_or("Breakable SoundVolumeControl definition absent")?;
-        let acoustic =
-            acoustic.ok_or("Breakable SoundVolumeControl canonical acoustic world absent")?;
-        if component
-            .state
-            .set_strength(definition, acoustic, strength, true)?
-        {
-            self.entity_flags_d4[index] |= 4;
+        let definition=component.definition.as_ref().ok_or("Breakable SoundVolumeControl definition absent")?;
+        let acoustic=acoustic.ok_or("Breakable SoundVolumeControl canonical acoustic world absent")?;
+        if component.state.set_strength(definition,acoustic,strength,true)?{
+            self.entity_flags_d4[index]|=4;
         }
         Ok(())
     }
@@ -1094,9 +963,7 @@ impl PhysicsScene {
         if live.get(id).is_none() {
             return Err("rigid instigator target generation stale".into());
         }
-        let enabled = self
-            .damage_player
-            .is_some_and(|player| player.id == culprit);
+        let enabled=self.damage_player.is_some_and(|player|player.id==culprit);
         let index = *self
             .shared_indices
             .get(&id)
@@ -1110,8 +977,7 @@ impl PhysicsScene {
             component.instigator_time = entity_time;
             component.instigator_clock_delta = entity_delta;
             if component.owner.flags & 3 <= 1 {
-                component.instigator_pending_flags =
-                    (component.instigator_pending_flags & !3) | u8::from(enabled);
+                component.instigator_pending_flags = (component.instigator_pending_flags & !3) | u8::from(enabled);
                 return Ok(());
             }
         }

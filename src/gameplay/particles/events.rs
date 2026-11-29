@@ -94,14 +94,7 @@ impl StageEvents {
         worldspace: bool,
     ) {
         if Self::admitted(&self.birth, seed) {
-            Self::publish(
-                &self.birth,
-                &mut self.pending,
-                &mut self.fx_pending,
-                particle,
-                pose,
-                worldspace,
-            );
+            Self::publish(&self.birth, &mut self.pending, &mut self.fx_pending, particle, pose, worldspace);
         }
     }
     pub fn integrated(
@@ -115,14 +108,7 @@ impl StageEvents {
     ) {
         if !alive {
             if Self::admitted(&self.death, seed) {
-                Self::publish(
-                    &self.death,
-                    &mut self.pending,
-                    &mut self.fx_pending,
-                    particle,
-                    pose,
-                    worldspace,
-                );
+                Self::publish(&self.death, &mut self.pending, &mut self.fx_pending, particle, pose, worldspace);
             }
             return;
         }
@@ -132,14 +118,7 @@ impl StageEvents {
                 .life
                 .is_some_and(|life| previous_age <= life && life <= particle.age)
             {
-                Self::publish(
-                    event,
-                    &mut self.pending,
-                    &mut self.fx_pending,
-                    particle,
-                    pose,
-                    worldspace,
-                );
+                Self::publish(event, &mut self.pending, &mut self.fx_pending, particle, pose, worldspace);
             }
         }
     }
@@ -186,10 +165,7 @@ impl StageEvents {
                 .map(|&receiver| Delivery { receiver, input }),
         );
         fx_pending.extend(
-            event
-                .fx_receivers
-                .iter()
-                .map(|&instance| (instance, [input.position, input.directions[0], [0.; 3]])),
+            event.fx_receivers.iter().map(|&instance| (instance, [input.position, input.directions[0], [0.; 3]])),
         );
     }
 }

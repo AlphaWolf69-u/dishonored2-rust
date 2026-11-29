@@ -387,12 +387,7 @@ thread_local! {
     static FOUND: RefCell<Found> = RefCell::new(Found::default());
 }
 
-fn rows(
-    installed: &[home::ModInfo],
-    enabled: &[String],
-    problems: &[String],
-    updates: &updates::Updates,
-) -> Vec<ModRow> {
+fn rows(installed: &[home::ModInfo], enabled: &[String], problems: &[String], updates: &updates::Updates) -> Vec<ModRow> {
     let row = |name: &str, m: Option<&home::ModInfo>, on: bool| {
         let detail = m.map_or(String::new(), |m| {
             let mut parts = vec![format!("v{}", m.version)];
@@ -402,20 +397,10 @@ fn rows(
             if !m.rewrite.is_empty() {
                 // A commit id is shown short, as git does.
                 let hex = m.rewrite.len() == 40 && m.rewrite.bytes().all(|b| b.is_ascii_hexdigit());
-                parts.push(format!(
-                    "for rewrite {}",
-                    if hex { &m.rewrite[..8] } else { &m.rewrite }
-                ));
+                parts.push(format!("for rewrite {}", if hex { &m.rewrite[..8] } else { &m.rewrite }));
             }
             if !m.requires.is_empty() {
-                parts.push(format!(
-                    "needs {}",
-                    m.requires
-                        .iter()
-                        .map(|(n, _)| n.as_str())
-                        .collect::<Vec<_>>()
-                        .join(", ")
-                ));
+                parts.push(format!("needs {}", m.requires.iter().map(|(n, _)| n.as_str()).collect::<Vec<_>>().join(", ")));
             }
             if !m.description.is_empty() {
                 parts.push(m.description.clone());
@@ -426,32 +411,14 @@ fn rows(
         let skipped = format!("Mod {name} skipped: ");
         let problem = match m {
             None => "Enabled in modlist.toml but not installed".to_string(),
-            Some(m) => m
-                .problem
-                .clone()
-                .or_else(|| {
-                    problems
-                        .iter()
-                        .find_map(|p| p.strip_prefix(&skipped))
-                        .filter(|_| on)
-                        .map(|p| format!("Skipped: {p}"))
-                })
-                .unwrap_or_default(),
+            Some(m) => m.problem.clone().or_else(|| problems.iter().find_map(|p| p.strip_prefix(&skipped)).filter(|_| on).map(|p| format!("Skipped: {p}"))).unwrap_or_default(),
         };
         ModRow {
             name: name.into(),
             detail: detail.into(),
-            badge: m
-                .filter(|m| m.problem.is_none())
-                .map_or("", |m| m.saves.label())
-                .into(),
+            badge: m.filter(|m| m.problem.is_none()).map_or("", |m| m.saves.label()).into(),
             badge_warn: m.is_some_and(|m| m.saves == home::SaveSafety::Permanent),
-            update: updates
-                .mods
-                .iter()
-                .find(|u| u.0 == name)
-                .map_or(String::new(), |u| format!("update {} available", u.1))
-                .into(),
+            update: updates.mods.iter().find(|u| u.0 == name).map_or(String::new(), |u| format!("update {} available", u.1)).into(),
             problem: problem.into(),
             enabled: on,
             can_enable: m.is_some_and(|m| m.problem.is_none()),
@@ -459,18 +426,9 @@ fn rows(
     };
     let mut out: Vec<ModRow> = enabled
         .iter()
-        .map(|name| {
-            row(
-                name,
-                installed.iter().find(|m| m.name.eq_ignore_ascii_case(name)),
-                true,
-            )
-        })
+        .map(|name| row(name, installed.iter().find(|m| m.name.eq_ignore_ascii_case(name)), true))
         .collect();
-    for m in installed
-        .iter()
-        .filter(|m| !enabled.iter().any(|e| e.eq_ignore_ascii_case(&m.name)))
-    {
+    for m in installed.iter().filter(|m| !enabled.iter().any(|e| e.eq_ignore_ascii_case(&m.name))) {
         out.push(row(&m.name, Some(m), false));
     }
     out
@@ -482,38 +440,21 @@ fn refresh(ui: &Launcher, status: Option<(String, bool)>) {
         let local = source::local();
         let repo = source::open();
         let revision = source::revision(repo.as_ref());
-        let target = repo
-            .as_ref()
-            .filter(|_| local.is_none())
-            .and_then(|r| source::resolve(r, &revision).ok());
+        let target = repo.as_ref().filter(|_| local.is_none()).and_then(|r| source::resolve(r, &revision).ok());
         ui.set_source_is_local(local.is_some());
         ui.set_source_ok(target.is_some() || (local.is_some() && repo.is_some()));
         match (&repo, target) {
             _ if local.is_some() => {
                 let path = local.as_ref().unwrap().display();
-                ui.set_source_text(
-                    if repo.is_some() {
-                        format!("Local source {path}")
-                    } else {
-                        format!("Local source {path} is not a git checkout")
-                    }
-                    .into(),
-                );
-                ui.set_source_detail(
-                    repo.as_ref()
-                        .map(source::describe_head)
-                        .unwrap_or_default()
-                        .into(),
-                );
+                ui.set_source_text(if repo.is_some() { format!("Local source {path}") } else { format!("Local source {path} is not a git checkout") }.into());
+                ui.set_source_detail(repo.as_ref().map(source::describe_head).unwrap_or_default().into());
             }
             (Some(r), Some(id)) => {
                 ui.set_source_text(format!("Rewrite {revision}").into());
                 ui.set_source_detail(source::describe(r, id).into());
             }
             (Some(_), None) => {
-                ui.set_source_text(
-                    format!("Rewrite {revision} is not in the downloaded source").into(),
-                );
+                ui.set_source_text(format!("Rewrite {revision} is not in the downloaded source").into());
                 ui.set_source_detail("".into());
             }
             _ => {
@@ -529,32 +470,15 @@ fn refresh(ui: &Launcher, status: Option<(String, bool)>) {
         });
         let t = &found.toolchain;
         ui.set_rust_ok(t.cargo.is_some());
-        ui.set_rust_text(
-            if t.cargo.is_some() {
-                t.cargo_version.clone()
-            } else {
-                "Rust is not installed (needed to build the rewrite)".into()
-            }
-            .into(),
-        );
+        ui.set_rust_text(if t.cargo.is_some() { t.cargo_version.clone() } else { "Rust is not installed (needed to build the rewrite)".into() }.into());
         ui.set_msvc_ok(t.msvc);
         let base = installation::game_base().ok();
         ui.set_game_found(base.is_some());
-        ui.set_game_path(
-            base.as_ref()
-                .map(|b| b.display().to_string())
-                .unwrap_or_default()
-                .into(),
-        );
+        ui.set_game_path(base.as_ref().map(|b| b.display().to_string()).unwrap_or_default().into());
         let installed = home::installed_mods();
         let enabled = home::modlist();
         let layers = home::layers();
-        ui.set_mods(ModelRc::new(VecModel::from(rows(
-            &installed,
-            &enabled,
-            &layers.problems,
-            &found.updates,
-        ))));
+        ui.set_mods(ModelRc::new(VecModel::from(rows(&installed, &enabled, &layers.problems, &found.updates))));
         ui.set_enabled_count(enabled.len() as i32);
         let store = resolutions::Store::home();
         let conflict_rows: Vec<ConflictRow> = found
@@ -566,14 +490,11 @@ fn refresh(ui: &Launcher, status: Option<(String, bool)>) {
                 mods: format!("{} vs {}", c.module, c.earlier).into(),
                 module: c.module.as_str().into(),
                 detail: match c.choice {
-                    Some(choice) => format!(
-                        "resolved: {}",
-                        match choice {
-                            resolutions::Choice::Earlier => "kept the earlier version",
-                            resolutions::Choice::Mod => "took the mod's version",
-                            resolutions::Choice::Edited => "edited",
-                        }
-                    ),
+                    Some(choice) => format!("resolved: {}", match choice {
+                        resolutions::Choice::Earlier => "kept the earlier version",
+                        resolutions::Choice::Mod => "took the mod's version",
+                        resolutions::Choice::Edited => "edited",
+                    }),
                     None => c.detail.clone(),
                 }
                 .into(),
@@ -581,56 +502,24 @@ fn refresh(ui: &Launcher, status: Option<(String, bool)>) {
                 editing: c.choice.is_none() && store.working_file(c).exists(),
             })
             .collect();
-        ui.set_unresolved(
-            found
-                .conflicts
-                .iter()
-                .filter(|c| c.choice.is_none())
-                .count() as i32,
-        );
+        ui.set_unresolved(found.conflicts.iter().filter(|c| c.choice.is_none()).count() as i32);
         ui.set_conflicts(ModelRc::new(VecModel::from(conflict_rows)));
-        ui.set_fingerprint(
-            base.as_deref()
-                .map_or("unavailable (no game folder)".into(), |b| {
-                    home::fingerprint(b, &layers)
-                })
-                .into(),
-        );
-        let open_conflicts = found
-            .conflicts
-            .iter()
-            .filter(|c| c.choice.is_none())
-            .count();
+        ui.set_fingerprint(base.as_deref().map_or("unavailable (no game folder)".into(), |b| home::fingerprint(b, &layers)).into());
+        let open_conflicts = found.conflicts.iter().filter(|c| c.choice.is_none()).count();
         ui.set_build_text(match target {
-            None if local.is_some() => {
-                "Launch builds the local checkout as it is (cargo rebuilds only what changed)"
-                    .into()
-            }
+            None if local.is_some() => "Launch builds the local checkout as it is (cargo rebuilds only what changed)".into(),
             None => "Not built: the source is missing".into(),
-            Some(id)
-                if build::built().as_deref()
-                    == Some(build::fingerprint(&id.to_string(), &layers.mods).as_str()) =>
-            {
+            Some(id) if build::built().as_deref() == Some(build::fingerprint(&id.to_string(), &layers.mods).as_str()) => {
                 "Built and up to date with the enabled mods".into()
             }
-            Some(_) if open_conflicts > 0 => {
-                format!("Resolve {open_conflicts} conflict(s) before building").into()
-            }
+            Some(_) if open_conflicts > 0 => format!("Resolve {open_conflicts} conflict(s) before building").into(),
             Some(_) => "Launch will build the rewrite with the enabled mods first".into(),
         });
         let (text, error) = status.unwrap_or_else(|| {
-            if let Some(p) = layers
-                .problems
-                .first()
-                .or(found.merge_error.as_ref())
-                .or(found.updates.problems.first())
-            {
+            if let Some(p) = layers.problems.first().or(found.merge_error.as_ref()).or(found.updates.problems.first()) {
                 (p.clone(), true)
             } else if let Some(c) = found.conflicts.iter().find(|c| c.choice.is_none()) {
-                (
-                    format!("{}. Resolve the conflicts below to build.", c.describe()),
-                    true,
-                )
+                (format!("{}. Resolve the conflicts below to build.", c.describe()), true)
             } else if repo.is_none() {
                 ("Download the rewrite source to start.".into(), true)
             } else if !t.ready() {
@@ -653,10 +542,7 @@ fn open_folder(path: &Path) {
 
 /// Run `work` off the window thread; its progress lines show as the status
 /// and its result ends it. The window is busy meanwhile.
-fn background(
-    ui: &Launcher,
-    work: impl FnOnce(&mut dyn FnMut(String)) -> Result<String, String> + Send + 'static,
-) {
+fn background(ui: &Launcher, work: impl FnOnce(&mut dyn FnMut(String)) -> Result<String, String> + Send + 'static) {
     ui.set_busy(true);
     let weak = ui.as_weak();
     std::thread::spawn(move || {
@@ -685,28 +571,16 @@ fn discover(ui: &Launcher) {
         let toolchain = toolchain::detect();
         let repo = source::open();
         let revision = source::revision(repo.as_ref());
-        let branch = repo.as_ref().and_then(|r| {
-            r.find_reference(&format!("refs/remotes/origin/{revision}"))
-                .ok()?
-                .target()
-        });
+        let branch = repo.as_ref().and_then(|r| r.find_reference(&format!("refs/remotes/origin/{revision}")).ok()?.target());
         let mut problems = Vec::new();
         let updates = updates::check(&revision, branch, &home::enabled_mods(&mut problems));
         let (conflicts, merge_error) = check_merge();
         let _ = weak.upgrade_in_event_loop(move |ui| {
-            FOUND.with(|f| {
-                *f.borrow_mut() = Found {
-                    toolchain,
-                    updates,
-                    conflicts,
-                    merge_error,
-                }
-            });
+            FOUND.with(|f| *f.borrow_mut() = Found { toolchain, updates, conflicts, merge_error });
             if !ui.get_busy() {
                 // Keep a result the user has not seen replaced (a build error,
                 // "Game started"); only the checking notice gives way.
-                let keep = (ui.get_status() != CHECKING)
-                    .then(|| (ui.get_status().to_string(), ui.get_status_error()));
+                let keep = (ui.get_status() != CHECKING).then(|| (ui.get_status().to_string(), ui.get_status_error()));
                 refresh(&ui, keep);
             }
         });
@@ -762,32 +636,14 @@ fn main() -> Result<(), slint::PlatformError> {
     });
 
     let s = status.clone();
-    ui.on_install_rust(move || {
-        s(Some(
-            FOUND
-                .with(|f| toolchain::install_rust(&f.borrow().toolchain))
-                .map_or_else(|e| (e, true), |m| (m, false)),
-        ))
-    });
+    ui.on_install_rust(move || s(Some(FOUND.with(|f| toolchain::install_rust(&f.borrow().toolchain)).map_or_else(|e| (e, true), |m| (m, false)))));
     let s = status.clone();
-    ui.on_install_build_tools(move || {
-        s(Some(
-            FOUND
-                .with(|f| toolchain::install_build_tools(&f.borrow().toolchain))
-                .map_or_else(|e| (e, true), |m| (m, false)),
-        ))
-    });
+    ui.on_install_build_tools(move || s(Some(FOUND.with(|f| toolchain::install_build_tools(&f.borrow().toolchain)).map_or_else(|e| (e, true), |m| (m, false)))));
 
     let s = status.clone();
     ui.on_browse_game(move || {
-        let Some(picked) = game_folder::pick_folder(
-            "Select your Dishonored 2 installation folder (the one containing \"base\").",
-        ) else {
-            return;
-        };
-        s(Some(
-            ops::set_game_folder(&picked).map_or_else(|e| (e, true), |m| (m, false)),
-        ));
+        let Some(picked) = game_folder::pick_folder("Select your Dishonored 2 installation folder (the one containing \"base\").") else { return };
+        s(Some(ops::set_game_folder(&picked).map_or_else(|e| (e, true), |m| (m, false))));
     });
 
     let weak = ui.as_weak();
@@ -803,13 +659,7 @@ fn main() -> Result<(), slint::PlatformError> {
     let weak = ui.as_weak();
     ui.on_drop_mod(move |name, index| {
         let Some(ui) = weak.upgrade() else { return };
-        recheck(
-            &ui,
-            Some(
-                ops::move_to(&name, index.max(0) as usize)
-                    .map_or_else(|e| (e, true), |m| (m, false)),
-            ),
-        );
+        recheck(&ui, Some(ops::move_to(&name, index.max(0) as usize).map_or_else(|e| (e, true), |m| (m, false))));
     });
 
     let weak = ui.as_weak();
@@ -817,24 +667,14 @@ fn main() -> Result<(), slint::PlatformError> {
         let Some(ui) = weak.upgrade() else { return };
         let opened = FOUND.with(|f| {
             let f = f.borrow();
-            let c = f
-                .conflicts
-                .iter()
-                .find(|c| c.id == id.as_str())
-                .ok_or("The conflict is gone; refresh.".to_string())?;
+            let c = f.conflicts.iter().find(|c| c.id == id.as_str()).ok_or("The conflict is gone; refresh.".to_string())?;
             let repo = source::open().ok_or("Download the rewrite source first.".to_string())?;
             resolutions::Store::home().open(&repo, c)
         });
         let status = match opened {
             Ok(file) => {
                 let _ = std::process::Command::new("explorer").arg(&file).spawn();
-                (
-                    format!(
-                        "Editing {}: remove the conflict markers, save, then press Use edited.",
-                        file.display()
-                    ),
-                    false,
-                )
+                (format!("Editing {}: remove the conflict markers, save, then press Use edited.", file.display()), false)
             }
             Err(e) => (e, true),
         };
@@ -846,16 +686,9 @@ fn main() -> Result<(), slint::PlatformError> {
         let Some(ui) = weak.upgrade() else { return };
         let result = FOUND.with(|f| {
             let f = f.borrow();
-            let c = f
-                .conflicts
-                .iter()
-                .find(|c| c.id == id.as_str())
-                .ok_or("The conflict is gone; refresh.".to_string())?;
-            let choice =
-                resolutions::Choice::parse(&how).ok_or("unknown resolution".to_string())?;
-            resolutions::Store::home()
-                .choose(c, choice)
-                .map(|()| format!("Resolved {}.", c.path))
+            let c = f.conflicts.iter().find(|c| c.id == id.as_str()).ok_or("The conflict is gone; refresh.".to_string())?;
+            let choice = resolutions::Choice::parse(&how).ok_or("unknown resolution".to_string())?;
+            resolutions::Store::home().choose(c, choice).map(|()| format!("Resolved {}.", c.path))
         });
         recheck(&ui, Some(result.map_or_else(|e| (e, true), |m| (m, false))));
     });
@@ -863,13 +696,7 @@ fn main() -> Result<(), slint::PlatformError> {
     let weak = ui.as_weak();
     ui.on_conflict_undo(move |id| {
         let Some(ui) = weak.upgrade() else { return };
-        recheck(
-            &ui,
-            Some(resolutions::Store::home().discard(&id).map_or_else(
-                |e| (e, true),
-                |()| ("The conflict is open again.".into(), false),
-            )),
-        );
+        recheck(&ui, Some(resolutions::Store::home().discard(&id).map_or_else(|e| (e, true), |()| ("The conflict is open again.".into(), false))));
     });
 
     let s = status.clone();
@@ -893,11 +720,7 @@ fn main() -> Result<(), slint::PlatformError> {
 
     ui.on_open(move |which| {
         let h = home::home();
-        open_folder(&if which == "logs" {
-            h.logs_dir()
-        } else {
-            h.mods_dir()
-        });
+        open_folder(&if which == "logs" { h.logs_dir() } else { h.mods_dir() });
     });
 
     let weak = ui.as_weak();
@@ -911,18 +734,10 @@ fn main() -> Result<(), slint::PlatformError> {
     let s = status.clone();
     ui.on_source_local(move || {
         if source::local().is_some() {
-            return s(Some(
-                ops::set_local_source(None).map_or_else(|e| (e, true), |m| (m, false)),
-            ));
+            return s(Some(ops::set_local_source(None).map_or_else(|e| (e, true), |m| (m, false))));
         }
-        let Some(folder) =
-            game_folder::pick_folder("Select your rewrite checkout (the folder with Cargo.toml).")
-        else {
-            return;
-        };
-        s(Some(
-            ops::set_local_source(Some(&folder)).map_or_else(|e| (e, true), |m| (m, false)),
-        ));
+        let Some(folder) = game_folder::pick_folder("Select your rewrite checkout (the folder with Cargo.toml).") else { return };
+        s(Some(ops::set_local_source(Some(&folder)).map_or_else(|e| (e, true), |m| (m, false))));
     });
 
     let weak = ui.as_weak();

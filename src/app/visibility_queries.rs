@@ -1,9 +1,10 @@
 //! Visibility queries.
 use super::{
-    game_pose_from_view_transform, game_settings, reference_fov_from_projection, tome,
-    view_distance_scale, view_to_game, Instant, MaterialHandle, MeshTag, PlacedModelQueries,
-    Projection, RenderSuppressionGroup, SceneRenderQueue, StreamingDiagnostics, TomeWorld,
-    ViewSettings, VisibilityElapsedTiming, DEFAULT_FAR, DEFAULT_NEAR,
+    game_pose_from_view_transform,
+    game_settings, view_distance_scale, reference_fov_from_projection, tome, view_to_game,
+    Instant, MaterialHandle, MeshTag, ViewSettings,
+    PlacedModelQueries, Projection, RenderSuppressionGroup, SceneRenderQueue, StreamingDiagnostics,
+    TomeWorld, VisibilityElapsedTiming, DEFAULT_FAR, DEFAULT_NEAR,
 };
 use bevy::prelude::*;
 
@@ -32,8 +33,9 @@ fn run_tome_jobs(
     input: &tome::OrdinaryDirectQueryInput<'_>,
 ) -> Vec<tome::RenderQueryJob> {
     let dispatch = |count| {
-        let run =
-            |job| tome::ordinary_direct_tome_render_job(tree, bytes, query_data, input, job, count);
+        let run = |job| {
+            tome::ordinary_direct_tome_render_job(tree, bytes, query_data, input, job, count)
+        };
         if count == 1 {
             return vec![run(0)];
         }
@@ -41,16 +43,12 @@ fn run_tome_jobs(
             Some(pool) => pool,
             None => bevy::tasks::ComputeTaskPool::get(),
         };
-        pool.scope_with_executor(
-            crate::platform::worker_topology::scope_ticks_pool(),
-            None,
-            |scope| {
-                for job in 0..count {
-                    let run = &run;
-                    scope.spawn(async move { run(job) });
-                }
-            },
-        )
+        pool.scope_with_executor(crate::platform::worker_topology::scope_ticks_pool(), None, |scope| {
+            for job in 0..count {
+                let run = &run;
+                scope.spawn(async move { run(job) });
+            }
+        })
     };
     dispatch(query_job_count)
 }
@@ -192,10 +190,7 @@ impl TomeQueryParts {
 /// and froze every frame for 0.5-1.5 s while new materials came into view.
 #[derive(Resource, Default)]
 pub(super) struct EarlyTomeQuery {
-    pending: Option<(
-        TomeRenderQueryKey,
-        Vec<bevy::tasks::Task<tome::RenderQueryJob>>,
-    )>,
+    pending: Option<(TomeRenderQueryKey, Vec<bevy::tasks::Task<tome::RenderQueryJob>>)>,
     /// Key of the query cached by stream_visible_models: no early start.
     cached_key: Option<TomeRenderQueryKey>,
 }
@@ -214,13 +209,7 @@ pub(super) fn begin_tome_query(
         return;
     };
     let Ok(parts) = tome_query_rows(transform, projection, viewport).and_then(|rows| {
-        TomeQueryParts::new(
-            rows,
-            transform,
-            projection,
-            viewport,
-            view_settings.as_deref(),
-        )
+        TomeQueryParts::new(rows, transform, projection, viewport, view_settings.as_deref())
     }) else {
         return;
     };
@@ -230,30 +219,14 @@ pub(super) fn begin_tome_query(
     }
     let gate_states: std::sync::Arc<[u32]> = world.gate_states.as_slice().into();
     let count = world.query_job_count;
-    let pool = world
-        .query_pool
-        .as_deref()
-        .unwrap_or_else(|| bevy::tasks::ComputeTaskPool::get());
-    let tasks = (0..count.max(1))
-        .map(|job| {
-            let (tree, bytes, query_data, gate_states) = (
-                world.tree.clone(),
-                world.bytes.clone(),
-                world.query_data.clone(),
-                gate_states.clone(),
-            );
-            pool.spawn(async move {
-                tome::ordinary_direct_tome_render_job(
-                    &tree,
-                    &bytes,
-                    &query_data,
-                    &parts.input(&gate_states),
-                    job,
-                    count,
-                )
-            })
+    let pool = world.query_pool.as_deref().unwrap_or_else(|| bevy::tasks::ComputeTaskPool::get());
+    let tasks = (0..count.max(1)).map(|job| {
+        let (tree, bytes, query_data, gate_states) =
+            (world.tree.clone(), world.bytes.clone(), world.query_data.clone(), gate_states.clone());
+        pool.spawn(async move {
+            tome::ordinary_direct_tome_render_job(&tree, &bytes, &query_data, &parts.input(&gate_states), job, count)
         })
-        .collect();
+    }).collect();
     early.pending = Some((key, tasks));
 }
 
@@ -346,10 +319,7 @@ pub(super) fn stream_visible_models(
 
     let mut early_jobs = early.as_deref_mut().and_then(|early| early.pending.take());
     if let Some(profile) = profile.as_deref() {
-        profile.record_duration(
-            crate::frame_profile::MAIN_TOME_JOBS,
-            std::time::Duration::ZERO,
-        );
+        profile.record_duration(crate::frame_profile::MAIN_TOME_JOBS, std::time::Duration::ZERO);
     }
     if tome_world.as_ref().is_none_or(|world| world.is_changed()) {
         scene.tome_render_instances.query_cache = TomeRenderQueryCache::default();
@@ -377,15 +347,11 @@ pub(super) fn stream_visible_models(
     let reuse_query_scratch = false;
     let mut query_diagnostics = if reuse_query_scratch {
         std::mem::take(&mut scene.tome_render_instances.updates.query_diagnostics)
-    } else {
-        Vec::new()
-    };
+    } else { Vec::new() };
     query_diagnostics.clear();
     let mut job_errors = if reuse_query_scratch {
         std::mem::take(&mut scene.tome_render_instances.updates.job_errors)
-    } else {
-        Vec::new()
-    };
+    } else { Vec::new() };
     job_errors.clear();
     let mut query_rows = None;
     let mut query_viewport = None;
@@ -396,9 +362,7 @@ pub(super) fn stream_visible_models(
     let mut suppressed = 0;
     let mut accepted_sample = if reuse_query_scratch {
         std::mem::take(&mut scene.tome_render_instances.updates.accepted_sample)
-    } else {
-        Vec::new()
-    };
+    } else { Vec::new() };
     accepted_sample.clear();
     let mut shown = 0;
     let mut spawned = 0;
@@ -413,59 +377,58 @@ pub(super) fn stream_visible_models(
             scene.texture_viewport_pixels = viewport.x.saturating_mul(viewport.y);
             let query_started = Instant::now();
             let query_cache = &mut scene.tome_render_instances.query_cache;
-            let query = tome_query_rows(transform, projection, viewport).and_then(|rows| {
-                query_rows = Some(rows);
-                let parts = TomeQueryParts::new(
-                    rows,
-                    transform,
-                    projection,
-                    viewport,
-                    view_settings.as_deref(),
-                )?;
-                let input = parts.input(&tome_world.gate_states);
-                let key = TomeRenderQueryKey::new(&input, tome_world.query_job_count);
-                if query_cache.matches(&key, tome_world.is_changed()) {
-                    query_cached = true;
-                    query_diagnostics = query_cache.diagnostics.clone();
-                    for job in &mut query_diagnostics {
-                        job.elapsed_ns = 0;
-                    }
-                    return Ok(query_cache.output.clone());
-                }
-                query_cache.key = None;
-                let jobs = {
-                    let _span = profile
-                        .as_deref()
-                        .map(|profile| profile.measure(crate::frame_profile::MAIN_TOME_JOBS));
-                    match early_jobs.take() {
-                        Some((early_key, tasks)) if early_key == key => {
-                            tasks.into_iter().map(bevy::tasks::block_on).collect()
+            let query = tome_query_rows(transform, projection, viewport)
+                .and_then(|rows| {
+                    query_rows = Some(rows);
+                    let parts = TomeQueryParts::new(
+                        rows,
+                        transform,
+                        projection,
+                        viewport,
+                        view_settings.as_deref(),
+                    )?;
+                    let input = parts.input(&tome_world.gate_states);
+                    let key = TomeRenderQueryKey::new(&input, tome_world.query_job_count);
+                    if query_cache.matches(&key, tome_world.is_changed()) {
+                        query_cached = true;
+                        query_diagnostics = query_cache.diagnostics.clone();
+                        for job in &mut query_diagnostics {
+                            job.elapsed_ns = 0;
                         }
-                        _ => run_tome_render_jobs(tome_world, &input),
+                        return Ok(query_cache.output.clone());
                     }
-                };
-                let result = tome::merge_render_query_outputs(&jobs);
-                job_errors =
-                    jobs.iter()
+                    query_cache.key = None;
+                    let jobs = {
+                        let _span = profile.as_deref().map(|profile| profile.measure(crate::frame_profile::MAIN_TOME_JOBS));
+                        match early_jobs.take() {
+                            Some((early_key, tasks)) if early_key == key => {
+                                tasks.into_iter().map(bevy::tasks::block_on).collect()
+                            }
+                            _ => run_tome_render_jobs(tome_world, &input),
+                        }
+                    };
+                    let result = tome::merge_render_query_outputs(&jobs);
+                    job_errors = jobs
+                        .iter()
                         .filter_map(|job| {
                             job.result.as_ref().err().map(|error| {
                                 format!("{error} (jobId {})", job.diagnostics.job_index)
                             })
                         })
                         .collect::<Vec<_>>();
-                query_diagnostics = jobs
-                    .into_iter()
-                    .map(|job| job.diagnostics)
-                    .collect::<Vec<_>>();
-                // Only the immutable Tome query is reused. Mapping, moving
-                // models/pickups, light gathering and texture demand still run.
-                // Failed/partial jobs are always retried, never cached.
-                query_cache.store(key, &result, &query_diagnostics);
-                if let Some(early) = early.as_deref_mut() {
-                    early.cached_key.clone_from(&query_cache.key);
-                }
-                result
-            });
+                    query_diagnostics = jobs
+                        .into_iter()
+                        .map(|job| job.diagnostics)
+                        .collect::<Vec<_>>();
+                    // Only the immutable Tome query is reused. Mapping, moving
+                    // models/pickups, light gathering and texture demand still run.
+                    // Failed/partial jobs are always retried, never cached.
+                    query_cache.store(key, &result, &query_diagnostics);
+                    if let Some(early) = early.as_deref_mut() {
+                        early.cached_key.clone_from(&query_cache.key);
+                    }
+                    result
+                });
             query_ns = query_started.elapsed().as_nanos();
             let mapping_started = Instant::now();
             let mut arm_query_state = None;
@@ -493,15 +456,11 @@ pub(super) fn stream_visible_models(
                     // Placed-model area queries (pure) run on a worker beside the
                     // texture-demand fold; their acceptances are applied after the
                     // fold and light outputs, in the original order.
-                    let mut placed_result: Option<
-                        Result<Vec<(std::ops::Range<usize>, f32)>, String>,
-                    > = None;
+                    let mut placed_result: Option<Result<Vec<(std::ops::Range<usize>, f32)>, String>> = None;
                     let instance_count = visible.len();
                     let placed_camera = view_to_game(transform.translation);
                     let placed_viewport = [viewport.x, viewport.y];
-                    let placed_groups = placed_model_queries
-                        .as_deref()
-                        .map(|groups| groups.0.as_slice());
+                    let placed_groups = placed_model_queries.as_deref().map(|groups| groups.0.as_slice());
                     let mapped = marked
                         .and_then(|()| {
                             let _span = profile.as_deref().map(|p| p.measure(46));
@@ -580,7 +539,8 @@ pub(super) fn stream_visible_models(
                                 &scene.visibility_suppression_groups,
                                 visible,
                             );
-                            suppressed = mapped_count - count_true(visible);
+                            suppressed =
+                                mapped_count - count_true(visible);
                             query_mapped = true;
                             if job_errors.is_empty() {
                                 status = "ok".to_owned();
@@ -682,14 +642,9 @@ pub(super) fn stream_visible_models(
             // supported initial BML groups independently of serialized Tome IDs.
             let visible = tome_visibility.as_ref().is_some_and(|result| result[index])
                 && retired.as_ref().is_none_or(|retired| {
-                    if retired.0.is_empty() {
-                        return true;
-                    }
+                    if retired.0.is_empty() { return true; }
                     match scene.instances[index].source.map(|source| source.surface) {
-                        Some(
-                            super::RenderModelSurface::Bmodel { placement, .. }
-                            | super::RenderModelSurface::Bmd6 { placement, .. },
-                        ) => !retired.0.contains(&placement),
+                        Some(super::RenderModelSurface::Bmodel { placement, .. } | super::RenderModelSurface::Bmd6 { placement, .. }) => !retired.0.contains(&placement),
                         _ => true,
                     }
                 });

@@ -1,11 +1,8 @@
 //! Container readers live with the catalogue (14006a680 / 14006a310).
 //! Host: exclusive leased cursors preserve parallel resource acquisition.
+use hashbrown::{HashMap};
 use super::*;
-use hashbrown::HashMap;
-use std::{
-    ops::{Deref, DerefMut},
-    sync::Mutex,
-};
+use std::{ops::{Deref, DerefMut}, sync::Mutex};
 
 type Key = (u8, u16);
 
@@ -34,17 +31,14 @@ pub(super) struct Containers(Mutex<State>);
 
 impl Containers {
     pub fn acquire(&self, base: &Path, group: u8, slot: u16) -> Result<Lease<'_>> {
-        let key = if slot == 8192 && matches!(group, 2 | 3) {
-            (2, slot)
-        } else {
-            (group, slot)
-        };
+        let key = if slot == 8192 && matches!(group, 2 | 3) { (2, slot) } else { (group, slot) };
         let reader = {
             let mut state = self.0.lock().unwrap_or_else(|e| e.into_inner());
             state.requests += 1;
             let reader = state.idle.get_mut(&key).and_then(Vec::pop);
             state.reused += u64::from(reader.is_some());
-            if state.requests % 1024 == 0 && crate::env_is!("DH2_DEBUG_LOAD_TIMING", "1") {
+            if state.requests % 1024 == 0
+                && crate::env_is!("DH2_DEBUG_LOAD_TIMING", "1") {
                 state.report("active");
             }
             reader
@@ -58,11 +52,7 @@ impl Containers {
                 Reader { file, length }
             }
         };
-        Ok(Lease {
-            owner: self,
-            key,
-            reader: Some(reader),
-        })
+        Ok(Lease { owner: self, key, reader: Some(reader) })
     }
 }
 
@@ -74,26 +64,16 @@ pub(super) struct Lease<'a> {
 }
 impl Deref for Lease<'_> {
     type Target = Reader;
-    fn deref(&self) -> &Reader {
-        self.reader.as_ref().unwrap()
-    }
+    fn deref(&self) -> &Reader { self.reader.as_ref().unwrap() }
 }
 impl DerefMut for Lease<'_> {
-    fn deref_mut(&mut self) -> &mut Reader {
-        self.reader.as_mut().unwrap()
-    }
+    fn deref_mut(&mut self) -> &mut Reader { self.reader.as_mut().unwrap() }
 }
 impl Drop for Lease<'_> {
     fn drop(&mut self) {
         let reader = self.reader.take().unwrap();
-        self.owner
-            .0
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .idle
-            .entry(self.key)
-            .or_default()
-            .push(reader);
+        self.owner.0.lock().unwrap_or_else(|e| e.into_inner())
+            .idle.entry(self.key).or_default().push(reader);
     }
 }
 impl Drop for Containers {

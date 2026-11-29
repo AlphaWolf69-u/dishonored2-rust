@@ -1,5 +1,6 @@
 //! Host submission for ordinary decals: preserve their blending and batching,
 //! but draw them in the game's opaque interval, before atmosphere composition.
+use hashbrown::{HashMap, HashSet};
 use super::DecalMaterial;
 use bevy::{
     camera::{MainPassResolutionOverride, Viewport},
@@ -18,7 +19,6 @@ use bevy::{
         Extract, ExtractSchedule, Render, RenderApp, RenderSystems,
     },
 };
-use hashbrown::{HashMap, HashSet};
 
 pub(super) struct DecalPassPlugin;
 impl Plugin for DecalPassPlugin {

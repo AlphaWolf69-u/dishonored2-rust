@@ -1,5 +1,6 @@
 //! Startup execution for autonomous motion scenes. Cinematic/non-motion tracks
 //! and weather-event production remain separate integrations.
+use hashbrown::{HashMap, HashSet};
 use super::event_graph::GraphInputs;
 use super::machinery_world::MachineryWorld;
 use super::motion_curve::angle_basis;
@@ -7,8 +8,7 @@ use crate::entities::{
     scene_motion::{atom, retain_clip, Graph, MotionClip, Node},
     PlacedModel,
 };
-use hashbrown::{HashMap, HashSet};
-use std::{collections::VecDeque, sync::Arc};
+use std::{collections::{VecDeque}, sync::Arc};
 
 use crate::random::MwcRandom;
 
@@ -24,48 +24,40 @@ struct Playback {
 }
 impl Playback {
     fn delta(&self) -> [[f32; 4]; 3] {
-        scene_delta(
-            &self.clip,
-            self.group,
-            self.time_ms,
-            self.position,
-            self.basis,
-        )
+        scene_delta(&self.clip, self.group, self.time_ms, self.position, self.basis)
     }
 }
-fn scene_delta(
-    clip: &MotionClip,
-    group: usize,
-    time_ms: f64,
-    origin: [f32; 3],
-    basis: [[f32; 3]; 3],
-) -> [[f32; 4]; 3] {
-    let (position, angles) = clip.groups[group].curve.sample(time_ms as i32);
-    let local = angle_basis(angles);
-    //817060 captures the owner's reference frame;816710 composes the
-    //unwrapped Euler curve with that frame. Publish a WORLD delta so all
-    //render representations retain their authored scale and shear.
-    let rotation: [[f32; 3]; 3] = std::array::from_fn(|r| {
-        std::array::from_fn(|c| {
-            (0..3)
-                .map(|a| {
-                    (0..3)
-                        .map(|b| basis[a][r] * local[b][a] * basis[b][c])
-                        .sum::<f32>()
-                })
-                .sum()
+fn scene_delta(clip: &MotionClip, group: usize, time_ms: f64, origin: [f32; 3], basis: [[f32; 3]; 3]) -> [[f32; 4]; 3] {
+        let (position, angles) = clip.groups[group]
+            .curve
+            .sample(time_ms as i32);
+        let local = angle_basis(angles);
+        //817060 captures the owner's reference frame;816710 composes the
+        //unwrapped Euler curve with that frame. Publish a WORLD delta so all
+        //render representations retain their authored scale and shear.
+        let rotation: [[f32; 3]; 3] = std::array::from_fn(|r| {
+            std::array::from_fn(|c| {
+                (0..3)
+                    .map(|a| {
+                        (0..3)
+                            .map(|b| basis[a][r] * local[b][a] * basis[b][c])
+                            .sum::<f32>()
+                    })
+                    .sum()
+            })
+        });
+        std::array::from_fn(|r| {
+            std::array::from_fn(|c| {
+                if c < 3 {
+                    rotation[r][c]
+                } else {
+                    origin[r] + (0..3).map(|a| basis[a][r] * position[a]).sum::<f32>()
+                        - (0..3)
+                            .map(|a| rotation[r][a] * origin[a])
+                            .sum::<f32>()
+                }
+            })
         })
-    });
-    std::array::from_fn(|r| {
-        std::array::from_fn(|c| {
-            if c < 3 {
-                rotation[r][c]
-            } else {
-                origin[r] + (0..3).map(|a| basis[a][r] * position[a]).sum::<f32>()
-                    - (0..3).map(|a| rotation[r][a] * origin[a]).sum::<f32>()
-            }
-        })
-    })
 }
 
 struct RunningGraph {
@@ -95,36 +87,22 @@ struct AnimatedPlayback {
 /// Dynamic scenes need on-demand acquisition and release when their instance
 /// starts and ends, so they remain with the general scene runtime.
 fn autonomous_scene_action(graph: &Graph, node: &Node) -> bool {
-    graph
-        .animated_clips
-        .contains_key(atom(&node.params, "m_declMdnt").unwrap_or(""))
+    graph.animated_clips.contains_key(atom(&node.params, "m_declMdnt").unwrap_or(""))
         && crate::entities::scene_motion::autonomous_scene_action(&graph.nodes, node)
 }
 
 pub(crate) trait MotorControls {
     fn get(&self, id: &str) -> Result<Option<(bool, f32, f32, f32)>, String>;
-    fn set(
-        &mut self,
-        id: &str,
-        enabled: Option<bool>,
-        position: Option<f32>,
-        velocity: Option<f32>,
-        acceleration: Option<f32>,
-    ) -> Result<(), String>;
+    fn set(&mut self, id: &str, enabled: Option<bool>, position: Option<f32>,
+        velocity: Option<f32>, acceleration: Option<f32>) -> Result<(), String>;
 }
 
 impl MotorControls for MachineryWorld {
     fn get(&self, id: &str) -> Result<Option<(bool, f32, f32, f32)>, String> {
         Ok(self.motor_parameters(id))
     }
-    fn set(
-        &mut self,
-        id: &str,
-        enabled: Option<bool>,
-        position: Option<f32>,
-        velocity: Option<f32>,
-        acceleration: Option<f32>,
-    ) -> Result<(), String> {
+    fn set(&mut self, id: &str, enabled: Option<bool>, position: Option<f32>,
+        velocity: Option<f32>, acceleration: Option<f32>) -> Result<(), String> {
         self.set_motor_parameters(id, enabled, position, velocity, acceleration);
         Ok(())
     }
@@ -242,11 +220,7 @@ impl RunningGraph {
                 break;
             }
             let result = (|| -> Result<(), String> {
-                let n = self
-                    .graph
-                    .nodes
-                    .iter()
-                    .find(|node| node.id == id)
+                let n = self.graph.nodes.iter().find(|node| node.id == id)
                     .ok_or_else(|| format!("missing node {id}"))?;
                 let p = n
                     .ports
@@ -347,9 +321,7 @@ impl RunningGraph {
                                 {
                                     return Err("nondefault scene playback".into());
                                 }
-                                let clip = retain_clip(
-                                    &self.graph.clips[atom(&n.params, "m_declMdnt").unwrap()],
-                                );
+                                let clip = retain_clip(&self.graph.clips[atom(&n.params, "m_declMdnt").unwrap()]);
                                 let rate = self.number_input(n, "m_playRate", 1., 0)?.max(0.001);
                                 let time = self.number_input(n, "m_startPosition", 0., 0)?;
                                 if time != 0. {
@@ -388,17 +360,8 @@ impl RunningGraph {
                         }
                     }
                     "arkKisculeNodeActionMidnightControl" => {
-                        if !autonomous_scene_action(&self.graph, n) {
-                            return Ok(());
-                        }
-                        let Some(clip) = self
-                            .graph
-                            .animated_clips
-                            .get(atom(&n.params, "m_declMdnt").unwrap_or(""))
-                            .cloned()
-                        else {
-                            return Ok(());
-                        };
+                        if !autonomous_scene_action(&self.graph, n) { return Ok(()); }
+                        let Some(clip) = self.graph.animated_clips.get(atom(&n.params, "m_declMdnt").unwrap_or("")).cloned() else { return Ok(()) };
                         match p.name.as_str() {
                             "Stop" => {
                                 self.playing.retain(|playback| playback.node != id);
@@ -408,29 +371,15 @@ impl RunningGraph {
                             "Play" => {
                                 if self.animated.iter().any(|playback| playback.node == id) {
                                     if atom(&n.params, "m_resetOnPlay") == Some("true") {
-                                        return Err(
-                                            "scene reset on replay is not integrated".into()
-                                        );
+                                        return Err("scene reset on replay is not integrated".into());
                                     }
                                     return Ok(());
                                 }
                                 for (group, entity) in self.bindings(n, &clip.motion)? {
-                                    let (placement, model) = placements
-                                        .iter()
-                                        .enumerate()
-                                        .find(|(_, p)| p.id == entity)
-                                        .ok_or_else(|| {
-                                            format!("scene entity {entity} has no render placement")
-                                        })?;
-                                    self.animated.push(AnimatedPlayback {
-                                        node: id,
-                                        placement,
-                                        group,
-                                        clip: clip.clone(),
-                                        time_ms: 0.,
-                                        position: model.position,
-                                        basis: model.rotation,
-                                    });
+                                    let (placement, model) = placements.iter().enumerate().find(|(_, p)| p.id == entity)
+                                        .ok_or_else(|| format!("scene entity {entity} has no render placement"))?;
+                                    self.animated.push(AnimatedPlayback { node: id, placement, group, clip: clip.clone(),
+                                        time_ms: 0., position: model.position, basis: model.rotation });
                                 }
                                 self.emit(n, "Play", &mut q);
                             }
@@ -533,9 +482,7 @@ impl SceneMotion {
     /// Observe actual initialized owners, without advancing gameplay or
     /// constructing a synthetic scene. Logical payload excludes hash buckets.
     fn report_resources(&self) {
-        if !crate::env_is!("DH2_DEBUG_LOAD_TIMING", "1") {
-            return;
-        }
+        if !crate::env_is!("DH2_DEBUG_LOAD_TIMING", "1") { return; }
         let mut unique = HashSet::new();
         let mut leases = 0;
         let mut payload_bytes = 0;
@@ -546,12 +493,10 @@ impl SceneMotion {
             leases += 1;
             if unique.insert(Arc::as_ptr(clip)) {
                 payload_bytes += std::mem::size_of::<MotionClip>()
-                    + clip.groups.capacity()
-                        * std::mem::size_of::<crate::entities::scene_motion::MotionGroup>();
+                    + clip.groups.capacity() * std::mem::size_of::<crate::entities::scene_motion::MotionGroup>();
                 for group in &clip.groups {
                     payload_bytes += group.name.capacity()
-                        + group.curve.keys.capacity()
-                            * std::mem::size_of::<crate::entities::scene_motion::CurveKey>();
+                        + group.curve.keys.capacity() * std::mem::size_of::<crate::entities::scene_motion::CurveKey>();
                 }
             }
         };
@@ -569,83 +514,40 @@ impl SceneMotion {
                 // scene creation. Report it separately; it is not a source
                 // identity or initial pose, and must not be frozen for a check.
                 rates.push(playback.rate);
-                poses.update(
-                    format!(
-                        "{:?}",
-                        (
-                            playback.node,
-                            playback.placement,
-                            playback.group,
-                            playback.time_ms,
-                            playback.position,
-                            playback.basis,
-                            playback.delta()
-                        )
-                    )
-                    .as_bytes(),
-                );
+                poses.update(format!("{:?}", (playback.node, playback.placement, playback.group,
+                    playback.time_ms, playback.position, playback.basis, playback.delta())).as_bytes());
             }
         }
-        let tag_context_bytes =
-            crate::platform::allocation_tags::live_bytes("Motion scene resources");
+        let tag_context_bytes = crate::platform::allocation_tags::live_bytes("Motion scene resources");
         eprintln!("MOTION_SCENE_STORAGE graphs={} playing={} leases={leases} unique_clips={} logical_payload_bytes={payload_bytes} definition_signature={} initial_pose_signature={} runtime_rates={rates:?} tag_context_bytes={tag_context_bytes:?}",
             self.graphs.len(), self.playing_count(), unique.len(), digest.finalize(), poses.finalize());
     }
     pub fn playing_count(&self) -> usize {
-        self.graphs
-            .iter()
-            .map(|g| g.playing.len() + g.animated.len())
-            .sum()
+        self.graphs.iter().map(|g| g.playing.len() + g.animated.len()).sum()
     }
     pub fn advance_motors(&mut self, seconds: f32, world: &mut MachineryWorld) {
-        self.advance_motor_controls(seconds, world)
-            .expect("ambient motor operations are infallible");
+        self.advance_motor_controls(seconds, world).expect("ambient motor operations are infallible");
     }
-    pub(crate) fn advance_motor_controls(
-        &mut self,
-        seconds: f32,
-        world: &mut impl MotorControls,
-    ) -> Result<(), String> {
+    pub(crate) fn advance_motor_controls(&mut self, seconds: f32, world: &mut impl MotorControls) -> Result<(), String> {
         for graph in &mut self.graphs {
             let mut result = Ok(());
             graph.motor_controls.retain_mut(|control| {
-                if result.is_err() {
-                    return true;
-                }
+                if result.is_err() { return true; }
                 match control.advance(seconds, world) {
                     Ok(done) => !done,
-                    Err(error) => {
-                        result = Err(error);
-                        true
-                    }
+                    Err(error) => { result = Err(error); true }
                 }
             });
             result?;
         }
         Ok(())
     }
-    pub fn animated_groups(
-        &self,
-    ) -> impl Iterator<
-        Item = (
-            usize,
-            &std::sync::Arc<crate::assets::midnight_scene::AnimatedScene>,
-            usize,
-            i32,
-        ),
-    > {
-        self.graphs.iter().flat_map(|graph| {
-            graph.animated.iter().filter_map(move |animated| {
-                let uid = animated.clip.motion.groups[animated.group].uid;
-                animated.clip.animations.get(&uid)?;
-                Some((
-                    animated.placement,
-                    &animated.clip,
-                    animated.group,
-                    animated.time_ms as i32,
-                ))
-            })
-        })
+    pub fn animated_groups(&self) -> impl Iterator<Item = (usize, &std::sync::Arc<crate::assets::midnight_scene::AnimatedScene>, usize, i32)> {
+        self.graphs.iter().flat_map(|graph| graph.animated.iter().filter_map(move |animated| {
+            let uid = animated.clip.motion.groups[animated.group].uid;
+            animated.clip.animations.get(&uid)?;
+            Some((animated.placement, &animated.clip, animated.group, animated.time_ms as i32))
+        }))
     }
     pub fn notify(&mut self, event: &str, placements: &[PlacedModel]) {
         for graph in &mut self.graphs {
@@ -664,16 +566,9 @@ impl SceneMotion {
     pub fn step(&mut self, seconds: f32, mut publish: impl FnMut(usize, [[f32; 4]; 3])) {
         for g in &mut self.graphs {
             for p in &mut g.animated {
-                p.time_ms =
-                    (p.time_ms + seconds as f64 * 1000.).rem_euclid(p.clip.motion.length_ms as f64);
-                if p.clip
-                    .motion_groups
-                    .contains(&p.clip.motion.groups[p.group].uid)
-                {
-                    publish(
-                        p.placement,
-                        scene_delta(&p.clip.motion, p.group, p.time_ms, p.position, p.basis),
-                    );
+                p.time_ms = (p.time_ms + seconds as f64 * 1000.).rem_euclid(p.clip.motion.length_ms as f64);
+                if p.clip.motion_groups.contains(&p.clip.motion.groups[p.group].uid) {
+                    publish(p.placement, scene_delta(&p.clip.motion, p.group, p.time_ms, p.position, p.basis));
                 }
             }
             for p in &mut g.playing {

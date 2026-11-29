@@ -3,11 +3,7 @@
 //! camera and casts to m_maxDistance. Collision resolution here uses the
 //! host triangle index in place of Havok's broad phase.
 use crate::assets::entities::usable::Sensor;
-use crate::gameplay::{
-    collision_filter::{CollisionQueryFilter, QueryFilter},
-    navigation::CollisionWorld,
-    shape_cast,
-};
+use crate::gameplay::{collision_filter::{CollisionQueryFilter, QueryFilter}, navigation::CollisionWorld, shape_cast};
 use bevy_math::Vec3;
 
 /// 3b7b90 writes one 64-bit word at arkCollisionQueryFilter+0x20.

@@ -113,9 +113,7 @@ pub(in crate::app) fn advance_selection(world: &mut World) {
                 //619640/619740 deactivate a quantity-positive owned actor.
                 //The actual Unequipped callback already stopped/rebound it;
                 //retiring it here also destroys a same-frame reselection.
-                if destroy {
-                    actions.removed_equipment.push(path);
-                }
+                if destroy { actions.removed_equipment.push(path); }
             }
             InventoryChange::Equipped { .. } => {} // Produced by the admitted live component transaction.
             _ => unreachable!("filtered equipment message"),
@@ -211,8 +209,7 @@ pub(in crate::app) fn advance_selection(world: &mut World) {
             //7fb350/7f8d60 require a real retained equipment component,
             //not a positive quantity. Empty actors retire on Unequip619740.
             if inventory.quantity(&selection.equipment) == 0
-                && !player.has_equipment_target(&selection.equipment)
-            {
+                && !player.has_equipment_target(&selection.equipment) {
                 continue;
             }
             let Some(metadata) = actions.metadata.get(&selection.equipment).cloned() else {
@@ -227,10 +224,7 @@ pub(in crate::app) fn advance_selection(world: &mut World) {
             // 7f8d60: a SLOT_HEAD item equips directly through the inventory
             // (614b20); only the arm slots enter the equipment states.
             if metadata.equipment.archetype != 5 && slot == 4 {
-                if !inventory
-                    .equipped(slot)
-                    .is_some_and(|equipped| equipped.eq_ignore_ascii_case(&selection.equipment))
-                {
+                if !inventory.equipped(slot).is_some_and(|equipped| equipped.eq_ignore_ascii_case(&selection.equipment)) {
                     inventory.equip(&selection.equipment, slot, true);
                 }
                 continue;
@@ -297,9 +291,7 @@ pub(in crate::app) fn advance_selection(world: &mut World) {
         actions.selection_requests.extend(waiting);
         for mut ready in actions.take_ready_powers() {
             if inventory.quantity(&ready.item.path) == 0 {
-                if let Err(error) = ready.cancel_animation_audio(world) {
-                    actions.startup_error = Some(error);
-                }
+                if let Err(error)=ready.cancel_animation_audio(world){actions.startup_error=Some(error);}
                 continue;
             }
             if !ready.can_apply(player) {
@@ -307,9 +299,7 @@ pub(in crate::app) fn advance_selection(world: &mut World) {
                 continue;
             }
             if !ready.is_current(player) {
-                if let Err(error) = ready.cancel_animation_audio(world) {
-                    actions.startup_error = Some(error);
-                }
+                if let Err(error)=ready.cancel_animation_audio(world){actions.startup_error=Some(error);}
                 let entity = ready.item.equipment.clone();
                 actions.selection_requests.push(ShortcutSelection {
                     equipment: ready.item.path.to_string(),
@@ -326,9 +316,7 @@ pub(in crate::app) fn advance_selection(world: &mut World) {
                 }
                 Err(error) => {
                     let path = ready.item.path.to_string();
-                    if let Err(release) = ready.cancel_animation_audio(world) {
-                        actions.startup_error = Some(release);
-                    }
+                    if let Err(release)=ready.cancel_animation_audio(world){actions.startup_error=Some(release);}
                     eprintln!("Owned power dependencies {path}: {error}");
                     actions
                         .startup_error
@@ -346,10 +334,8 @@ pub(in crate::app) fn advance_selection(world: &mut World) {
                 }
                 Err(error) => eprintln!("Power selection {path}: {error}"),
             }
-            if let Some(id) = super::super::player_lifetime::id(world) {
-                if let Err(error) = actions.animation_audio.prepare(world, id, player) {
-                    actions.startup_error = Some(error);
-                }
+            if let Some(id)=super::super::player_lifetime::id(world){
+                if let Err(error)=actions.animation_audio.prepare(world,id,player){actions.startup_error=Some(error);}
             }
         }
     }
@@ -438,9 +424,7 @@ pub(in crate::app) fn dispatch_shortcuts(
 ) {
     actions.configure_shortcuts(inventory);
     for event in events {
-        if event.flags & 2 != 0 || !matches!(event.action, 23..=34 | 37..=40) {
-            continue;
-        }
+        if event.flags & 2 != 0 || !matches!(event.action, 23..=34 | 37..=40) { continue; }
         if event.flags & 1 != 0 {
             inventory.preview_shortcut(event.action);
         } else if let Some(selection) = inventory.release_shortcut(event.action) {
@@ -496,13 +480,8 @@ pub(in crate::app) fn register_ranged(
     player.register_ranged(identity, settings, &Ammunition(inventory))
 }
 
-pub(in crate::app) fn prepare_animation_frame(
-    player: &mut Player,
-    inventory: &mut DiscoveredDocuments,
-    marker: i32,
-    dt: f32,
-    now: f64,
-) {
+pub(in crate::app) fn prepare_animation_frame(player: &mut Player, inventory: &mut DiscoveredDocuments,
+    marker: i32, dt: f32, now: f64) {
     player.prepare_animation_frame(marker, dt, now, &mut Ammunition(inventory));
 }
 

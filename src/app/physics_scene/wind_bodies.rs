@@ -1,7 +1,7 @@
 //!64ecd0/64ecf0 registrations and807680 ->77f050 rigid-body wind response.
 use super::*;
 use crate::gameplay::{
-    aerodynamics::{wind_velocity_change, MotionMass},
+    aerodynamics::{MotionMass, wind_velocity_change},
     game_clock::GameClock,
     wind::{Wind, WindManager},
 };

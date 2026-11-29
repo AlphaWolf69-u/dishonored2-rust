@@ -188,15 +188,8 @@ impl ScreenQuadMaterial {
             };
             images.insert(name.to_owned(), resources.image(catalog, &source)?);
         }
-        let diffuse_source = if diffuse {
-            scopes.image_source("fx/diffuse")?
-        } else {
-            "_white".to_owned()
-        };
-        images.insert(
-            "fx/diffuse".to_owned(),
-            resources.image(catalog, &diffuse_source)?,
-        );
+        let diffuse_source = if diffuse { scopes.image_source("fx/diffuse")? } else { "_white".to_owned() };
+        images.insert("fx/diffuse".to_owned(), resources.image(catalog, &diffuse_source)?);
         let layers = ["disto1", "disto2", "opacity"]
             .map(|prefix| -> Result<_, String> {
                 let tile = scopes.vector(&format!("{prefix}_tilling"))?;

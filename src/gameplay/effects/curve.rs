@@ -141,21 +141,9 @@ impl EffectFloatCurve {
         };
         let i = index as i64;
         let [p0, p1, p2, p3] = [point(i - 1)?, point(i)?, point(i + 1)?, point(i + 2)?];
-        let a = multiply(
-            p1,
-            add(
-                multiply(multiply(subtract(multiply(t, 3.), 5.), t), half),
-                1.,
-            ),
-        );
-        let b = multiply(
-            multiply(p0, subtract(multiply(subtract(2., t), t), 1.)),
-            half,
-        );
-        let c = multiply(
-            multiply(p2, add(multiply(subtract(4., multiply(t, 3.)), t), 1.)),
-            half,
-        );
+        let a = multiply(p1, add(multiply(multiply(subtract(multiply(t, 3.), 5.), t), half), 1.));
+        let b = multiply(multiply(p0, subtract(multiply(subtract(2., t), t), 1.)), half);
+        let c = multiply(multiply(p2, add(multiply(subtract(4., multiply(t, 3.)), t), 1.)), half);
         let d = multiply(multiply(multiply(p3, subtract(t, 1.)), t), half);
         Ok(add(add(add(a, b), c), d))
     }

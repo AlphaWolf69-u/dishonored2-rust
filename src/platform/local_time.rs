@@ -38,14 +38,7 @@ pub fn local_time(time: i64) -> LocalTime {
     if unsafe { _localtime64_s(&mut tm, &time) } != 0 {
         return LocalTime::default();
     }
-    LocalTime {
-        year: tm.year + 1900,
-        month: tm.mon + 1,
-        day: tm.mday,
-        hour: tm.hour,
-        minute: tm.min,
-        second: tm.sec,
-    }
+    LocalTime { year: tm.year + 1900, month: tm.mon + 1, day: tm.mday, hour: tm.hour, minute: tm.min, second: tm.sec }
 }
 
 #[cfg(not(target_os = "windows"))]
@@ -54,14 +47,7 @@ pub fn local_time(time: i64) -> LocalTime {
     let days = time.div_euclid(86400);
     let secs = time.rem_euclid(86400);
     let (y, m, d) = civil(days);
-    LocalTime {
-        year: y,
-        month: m,
-        day: d,
-        hour: (secs / 3600) as i32,
-        minute: (secs / 60 % 60) as i32,
-        second: (secs % 60) as i32,
-    }
+    LocalTime { year: y, month: m, day: d, hour: (secs / 3600) as i32, minute: (secs / 60 % 60) as i32, second: (secs % 60) as i32 }
 }
 
 #[cfg(not(target_os = "windows"))]
@@ -74,9 +60,5 @@ fn civil(days: i64) -> (i32, i32, i32) {
     let mp = (5 * doy + 2) / 153;
     let d = doy - (153 * mp + 2) / 5 + 1;
     let m = if mp < 10 { mp + 3 } else { mp - 9 };
-    (
-        (yoe + era * 400 + (m <= 2) as i64) as i32,
-        m as i32,
-        d as i32,
-    )
+    ((yoe + era * 400 + (m <= 2) as i64) as i32, m as i32, d as i32)
 }

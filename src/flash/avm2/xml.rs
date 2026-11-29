@@ -20,10 +20,7 @@ impl XmlNode {
     pub fn element(name: &str, attributes: Vec<(&str, String)>) -> Self {
         XmlNode {
             name: name.into(),
-            attributes: attributes
-                .into_iter()
-                .map(|(k, v)| (k.into(), v.into()))
-                .collect(),
+            attributes: attributes.into_iter().map(|(k, v)| (k.into(), v.into())).collect(),
             ..Default::default()
         }
     }
@@ -56,9 +53,7 @@ impl XmlNode {
     fn string_value(&self) -> String {
         match &self.text {
             Some(t) => t.to_string(),
-            None if self.children.iter().all(|c| c.text.is_some()) => {
-                self.children.iter().map(|c| c.string_value()).collect()
-            }
+            None if self.children.iter().all(|c| c.text.is_some()) => self.children.iter().map(|c| c.string_value()).collect(),
             None => {
                 let mut s = String::new();
                 self.to_xml_string(&mut s, 0);
@@ -85,18 +80,10 @@ pub fn escape(s: &str, attribute: bool) -> String {
 pub fn install(vm: &mut Vm) {
     let object = vm.b().object.clone();
     let mut s = Spec::new("", "XML", Some(object.clone()));
-    s.native = NativeClass {
-        allocate: Some(|_, _| Ok(Kind::Xml(Rc::new(XmlNode::default())))),
-        call: None,
-        init: None,
-    };
+    s.native = NativeClass { allocate: Some(|_, _| Ok(Kind::Xml(Rc::new(XmlNode::default())))), call: None, init: None };
     let xml = define(vm, s);
     let mut s = Spec::new("", "XMLList", Some(object));
-    s.native = NativeClass {
-        allocate: Some(|_, _| Ok(Kind::XmlList(Vec::new()))),
-        call: None,
-        init: None,
-    };
+    s.native = NativeClass { allocate: Some(|_, _| Ok(Kind::XmlList(Vec::new()))), call: None, init: None };
     let xml_list = define(vm, s);
     let b = vm.builtins.as_mut().unwrap();
     b.xml = xml;
@@ -189,13 +176,7 @@ pub fn get_property(vm: &mut Vm, o: &Obj, name: &Name) -> Result<Value> {
 }
 
 pub fn set_property(vm: &mut Vm, _o: &Obj, name: &Name, _value: Value) -> Result<()> {
-    Err(vm.type_error(
-        1089,
-        format!(
-            "Assignment to XML property {} is not supported by this read-only XML.",
-            name.local()
-        ),
-    ))
+    Err(vm.type_error(1089, format!("Assignment to XML property {} is not supported by this read-only XML.", name.local())))
 }
 
 /// `x..name`.
@@ -244,69 +225,34 @@ pub fn describe_type(vm: &mut Vm, _: &Value, args: &[Value]) -> Result<Value> {
         other => (vm.class_of(other), false),
     };
     let Some(class) = class else {
-        return Ok(xml_value(
-            vm,
-            Rc::new(XmlNode::element("type", vec![("name", "null".into())])),
-        ));
+        return Ok(xml_value(vm, Rc::new(XmlNode::element("type", vec![("name", "null".into())]))));
     };
     let mut root = XmlNode::element(
         "type",
         vec![
             ("name", class.name.qualified()),
-            (
-                "base",
-                if is_static {
-                    "Class".into()
-                } else {
-                    class
-                        .super_class
-                        .as_ref()
-                        .map_or("Object".into(), |s| s.name.qualified())
-                },
-            ),
+            ("base", if is_static { "Class".into() } else { class.super_class.as_ref().map_or("Object".into(), |s| s.name.qualified()) }),
             ("isDynamic", (is_static || !class.sealed).to_string()),
             ("isFinal", is_static.to_string()),
             ("isStatic", is_static.to_string()),
         ],
     );
-    let traits = if is_static {
-        class.statics.clone()
-    } else {
-        class.instance.clone()
-    };
+    let traits = if is_static { class.statics.clone() } else { class.instance.clone() };
     let mut s = class.super_class.clone();
     while let Some(c) = s {
-        root.children.push(Rc::new(XmlNode::element(
-            "extendsClass",
-            vec![("type", c.name.qualified())],
-        )));
+        root.children.push(Rc::new(XmlNode::element("extendsClass", vec![("type", c.name.qualified())])));
         s = c.super_class.clone();
     }
     for i in &class.interfaces {
-        root.children.push(Rc::new(XmlNode::element(
-            "implementsInterface",
-            vec![("type", i.name.qualified())],
-        )));
+        root.children.push(Rc::new(XmlNode::element("implementsInterface", vec![("type", i.name.qualified())])));
     }
-    let mut members: Vec<_> = traits
-        .bindings
-        .iter()
-        .filter(|(q, _)| q.ns.is_public())
-        .collect();
+    let mut members: Vec<_> = traits.bindings.iter().filter(|(q, _)| q.ns.is_public()).collect();
     members.sort_by(|a, b| a.0.name.cmp(&b.0.name));
     for (q, binding) in members {
         let element = match binding {
             Binding::Slot(i) => {
-                let constant = traits
-                    .slots
-                    .get(*i as usize)
-                    .cloned()
-                    .flatten()
-                    .is_some_and(|s| s.constant);
-                XmlNode::element(
-                    if constant { "constant" } else { "variable" },
-                    vec![("name", q.name.to_string())],
-                )
+                let constant = traits.slots.get(*i as usize).cloned().flatten().is_some_and(|s| s.constant);
+                XmlNode::element(if constant { "constant" } else { "variable" }, vec![("name", q.name.to_string())])
             }
             Binding::Method(_) => XmlNode::element("method", vec![("name", q.name.to_string())]),
             Binding::Accessor { get, set } => {
@@ -315,10 +261,7 @@ pub fn describe_type(vm: &mut Vm, _: &Value, args: &[Value]) -> Result<Value> {
                     (true, false) => "readonly",
                     _ => "writeonly",
                 };
-                XmlNode::element(
-                    "accessor",
-                    vec![("name", q.name.to_string()), ("access", access.into())],
-                )
+                XmlNode::element("accessor", vec![("name", q.name.to_string()), ("access", access.into())])
             }
         };
         root.children.push(Rc::new(element));

@@ -5,9 +5,9 @@
 use super::*;
 use crate::rendering::bevy_backend::water_scene::WaterSceneFrame;
 use bevy::{
-    core_pipeline::prepass::{DeferredPrepass, DepthPrepass, MotionVectorPrepass, NormalPrepass},
-    ecs::query::Has,
     material::key::{ErasedMaterialPipelineKey, ErasedMeshPipelineKey},
+    core_pipeline::prepass::{DepthPrepass, NormalPrepass, MotionVectorPrepass, DeferredPrepass},
+    ecs::query::Has,
     pbr::{MeshPipelineKey, PreparedMaterial, ViewKeyCache, ViewKeyPrepassCache},
     render::{
         erased_render_asset::ErasedRenderAssets,
@@ -15,7 +15,7 @@ use bevy::{
         render_asset::RenderAssets,
         render_resource::*,
         sync_world::MainEntity,
-        view::{ExtractedView, RetainedViewEntity, ViewDepthTexture, ViewTarget},
+        view::{ExtractedView, RetainedViewEntity, ViewTarget, ViewDepthTexture},
     },
 };
 
@@ -58,25 +58,10 @@ impl Failure {
         self.failed.store(true, Ordering::Release);
     }
 }
-type ModelView = (
-    &'static MainEntity,
-    &'static ExtractedView,
-    &'static ViewTarget,
-    &'static ViewDepthTexture,
-    Has<DepthPrepass>,
-    Has<NormalPrepass>,
-    Has<MotionVectorPrepass>,
-    Has<DeferredPrepass>,
-);
+type ModelView = (&'static MainEntity, &'static ExtractedView, &'static ViewTarget, &'static ViewDepthTexture,
+    Has<DepthPrepass>, Has<NormalPrepass>, Has<MotionVectorPrepass>, Has<DeferredPrepass>);
 type PrepassView = Option<(MeshPipelineKey, bool)>;
-type ViewSignature = (
-    RetainedViewEntity,
-    MeshPipelineKey,
-    TextureFormat,
-    TextureFormat,
-    PrepassView,
-    bool,
-);
+type ViewSignature = (RetainedViewEntity, MeshPipelineKey, TextureFormat, TextureFormat, PrepassView, bool);
 
 #[derive(Resource, Default)]
 pub(super) struct Pending {
@@ -102,24 +87,13 @@ pub(super) fn needed(
         views
             .iter()
             .find(|(main, ..)| main.id() == water.camera)
-            .and_then(
-                |(_, view, target, depth_texture, depth, normal, motion, deferred)| {
-                    let key = *keys.get(&view.retained_view_entity)?;
-                    let prepass = if depth || normal || motion || deferred {
-                        Some((*prepass_keys.get(&view.retained_view_entity)?, deferred))
-                    } else {
-                        None
-                    };
-                    Some((
-                        view.retained_view_entity,
-                        key,
-                        target.main_texture_format(),
-                        depth_texture.texture.format(),
-                        prepass,
-                        pending.oit,
-                    ))
-                },
-            )
+            .and_then(|(_, view, target, depth_texture, depth, normal, motion, deferred)| {
+                let key=*keys.get(&view.retained_view_entity)?;
+                let prepass=if depth||normal||motion||deferred {
+                    Some((*prepass_keys.get(&view.retained_view_entity)?,deferred))
+                }else{None};
+                Some((view.retained_view_entity,key,target.main_texture_format(),depth_texture.texture.format(),prepass,pending.oit))
+            })
     });
     pending.console_generation != Some(crate::platform::console::shared().generation())
         || !pending.sources.ptr_eq(&Arc::downgrade(&uploads.0))
@@ -128,13 +102,11 @@ pub(super) fn needed(
 }
 
 pub(super) fn acknowledge(world: &mut World) {
-    let console = crate::platform::console::shared();
-    let console_generation = console.generation();
-    let oit = if world.resource::<Pending>().console_generation == Some(console_generation) {
+    let console=crate::platform::console::shared();
+    let console_generation=console.generation();
+    let oit=if world.resource::<Pending>().console_generation==Some(console_generation) {
         world.resource::<Pending>().oit
-    } else {
-        console.read().cvars.int("r_OIT").unwrap_or(1) != 0
-    };
+    }else{console.read().cvars.int("r_OIT").unwrap_or(1)!=0};
     let camera = world
         .resource::<WaterSceneFrame>()
         .0
@@ -145,36 +117,18 @@ pub(super) fn acknowledge(world: &mut World) {
         views
             .iter(world)
             .find(|(main, ..)| main.id() == camera)
-            .and_then(
-                |(_, view, target, depth_texture, depth, normal, motion, deferred)| {
-                    let key = *world
-                        .resource::<ViewKeyCache>()
-                        .get(&view.retained_view_entity)?;
-                    let prepass = if depth || normal || motion || deferred {
-                        Some((
-                            *world
-                                .resource::<ViewKeyPrepassCache>()
-                                .get(&view.retained_view_entity)?,
-                            deferred,
-                        ))
-                    } else {
-                        None
-                    };
-                    Some((
-                        view.retained_view_entity,
-                        key,
-                        target.main_texture_format(),
-                        depth_texture.texture.format(),
-                        prepass,
-                        oit,
-                    ))
-                },
-            )
+            .and_then(|(_, view, target, depth_texture, depth, normal, motion, deferred)| {
+                let key=*world.resource::<ViewKeyCache>().get(&view.retained_view_entity)?;
+                let prepass=if depth||normal||motion||deferred {
+                    Some((*world.resource::<ViewKeyPrepassCache>().get(&view.retained_view_entity)?,deferred))
+                }else{None};
+                Some((view.retained_view_entity,key,target.main_texture_format(),depth_texture.texture.format(),prepass,oit))
+            })
     });
     let uploads = world.resource::<Uploads>().0.clone();
     world.resource_scope(|world, mut pending: Mut<Pending>| {
-        pending.console_generation = Some(console_generation);
-        pending.oit = oit;
+        pending.console_generation=Some(console_generation);
+        pending.oit=oit;
         let view_changed = pending.view != view;
         let changed = !pending.sources.ptr_eq(&Arc::downgrade(&uploads)) || view_changed;
         if changed {
@@ -216,15 +170,7 @@ pub(super) fn acknowledge(world: &mut World) {
         // changes and removes its pending work before asset handles can recycle.
         let mut index = 0;
         while index < pending.work.len() {
-            let result = prepare(
-                world,
-                &mut pending.work[index],
-                view_key,
-                prepass,
-                colour,
-                depth_format,
-                oit,
-            );
+            let result = prepare(world, &mut pending.work[index], view_key, prepass, colour, depth_format, oit);
             match result {
                 Ok(false) => index += 1,
                 result => {
@@ -260,114 +206,52 @@ fn ready(world: &World, id: CachedRenderPipelineId) -> Result<bool, String> {
         _ => Ok(false),
     }
 }
-fn prepare(
-    world: &mut World,
-    item: &mut Work,
-    view: MeshPipelineKey,
-    prepass: PrepassView,
-    colour: TextureFormat,
-    depth: TextureFormat,
-    oit: bool,
-) -> Result<bool, String> {
+fn prepare(world: &mut World, item: &mut Work, view: MeshPipelineKey, prepass: PrepassView, colour:TextureFormat, depth:TextureFormat, oit:bool) -> Result<bool, String> {
     if item.base.is_empty() {
-        let Some(material) = world
-            .resource::<ErasedRenderAssets<PreparedMaterial>>()
-            .get(item.surface.material)
-        else {
-            return Ok(false);
-        };
-        let properties = material.properties.clone();
-        let Some(mesh) = world
-            .resource::<RenderAssets<RenderMesh>>()
-            .get(item.surface.mesh)
-        else {
-            return Ok(false);
-        };
-        let current = mesh.layout.clone();
-        let mesh_bits = MeshPipelineKey::from_bits_retain(mesh.key_bits.bits());
-        let future = if item.surface.cpu_skin {
-            let output = super::super::shadow_preparation::SkinnedStreams::output_layout(
-                &current.0,
-                &mut world.resource_mut::<bevy::mesh::MeshVertexBufferLayouts>(),
-            );
-            (output != current).then_some(output)
-        } else {
-            None
-        };
-        let layouts = [Some(current), future];
-        let mut ids = Vec::new();
-        for layout in layouts.iter().flatten() {
-            ids.extend(queue_layout_properties(
-                world,
-                &item.surface,
-                view,
-                &properties,
-                layout,
-                mesh_bits,
-            )?);
+        let Some(material)=world.resource::<ErasedRenderAssets<PreparedMaterial>>().get(item.surface.material)else{return Ok(false);};
+        let properties=material.properties.clone();
+        let Some(mesh)=world.resource::<RenderAssets<RenderMesh>>().get(item.surface.mesh)else{return Ok(false);};
+        let current=mesh.layout.clone();
+        let mesh_bits=MeshPipelineKey::from_bits_retain(mesh.key_bits.bits());
+        let future=if item.surface.cpu_skin {
+            let output=super::super::shadow_preparation::SkinnedStreams::output_layout(&current.0,
+                &mut world.resource_mut::<bevy::mesh::MeshVertexBufferLayouts>());
+            (output!=current).then_some(output)
+        }else{None};
+        let layouts=[Some(current),future];
+        let mut ids=Vec::new();
+        for layout in layouts.iter().flatten(){
+            ids.extend(queue_layout_properties(world,&item.surface,view,&properties,layout,mesh_bits)?);
         }
-        item.main_count = ids.len();
+        item.main_count=ids.len();
         //Only these real current/forthcoming interfaces enter the same MAIN,
         //prepass and later Alpha admission. No new mesh or draw is published.
-        if let Some((key, deferred)) = prepass {
-            for layout in layouts.iter().flatten() {
-                ids.extend(queue_model_prepass(
-                    world,
-                    &item.surface,
-                    key,
-                    deferred,
-                    &properties,
-                    layout,
-                    mesh_bits,
-                )?);
+        if let Some((key,deferred))=prepass {
+            for layout in layouts.iter().flatten(){
+                ids.extend(queue_model_prepass(world,&item.surface,key,deferred,&properties,layout,mesh_bits)?);
             }
         }
         item.base = ids;
     }
     for &id in &item.base {
-        if !ready(world, id)? {
-            return Ok(false);
-        }
+        if !ready(world, id)? { return Ok(false); }
     }
     if !item.alpha_queued {
-        let surface = item
-            .surface
-            .alpha
-            .as_ref()
-            .ok_or("placed Alpha admission metadata absent")?;
+        let surface=item.surface.alpha.as_ref().ok_or("placed Alpha admission metadata absent")?;
         //Only MAIN IDs select Alpha derivatives; the ordinary prepass IDs
         //must never be cloned into an Alpha colour/depth descriptor.
-        let mut derived = Vec::new();
+        let mut derived=Vec::new();
         for &id in &item.base[..item.main_count] {
-            let result =
-                world.resource_scope(
-                    |world,
-                     mut alpha: Mut<
-                        crate::rendering::bevy_backend::alpha_depth_scene::AlphaGpu,
-                    >| {
-                        alpha.prepare_surface_pipelines(
-                            world.resource::<PipelineCache>(),
-                            id,
-                            surface,
-                            colour,
-                            depth,
-                            oit,
-                        )
-                    },
-                )?;
-            let Some(ids) = result else {
-                return Ok(false);
-            };
+            let result=world.resource_scope(|world,mut alpha:Mut<crate::rendering::bevy_backend::alpha_depth_scene::AlphaGpu>|{
+                alpha.prepare_surface_pipelines(world.resource::<PipelineCache>(),id,surface,colour,depth,oit)
+            })?;
+            let Some(ids)=result else{return Ok(false);};
             derived.extend(ids);
         }
         item.base.extend(derived);
-        item.alpha_queued = true;
+        item.alpha_queued=true;
         //The SAME canonical IDs now include every actual enabled pass.
-        for &id in &item.base {
-            if !ready(world, id)? {
-                return Ok(false);
-            }
-        }
+        for &id in &item.base {if !ready(world,id)?{return Ok(false);}}
     }
     Ok(true)
 }
@@ -375,38 +259,18 @@ fn prepare(
 ///Same prepared material and mesh as this actual model's normal admission.
 ///Mesh layout encodes skinning; only its real no-previous/previous-skin
 ///lifecycle flags are requested, on the actual prepass view key.
-fn queue_model_prepass(
-    world: &mut World,
-    surface: &Surface,
-    view: MeshPipelineKey,
-    deferred: bool,
-    properties: &Arc<bevy::material::MaterialProperties>,
-    layout: &bevy::mesh::MeshVertexBufferLayoutRef,
-    mesh_bits: MeshPipelineKey,
-) -> Result<Vec<CachedRenderPipelineId>, String> {
-    let previous_skin = surface.skinned && view.contains(MeshPipelineKey::MOTION_VECTOR_PREPASS);
-    let mut ids = Vec::with_capacity(1 + usize::from(previous_skin));
-    for previous in 0..=usize::from(previous_skin) {
-        let mut key = view | mesh_bits;
-        if previous != 0 {
-            key |= MeshPipelineKey::HAS_PREVIOUS_SKIN;
-        }
-        if let Some((id, actual_key)) = bevy::pbr::specialize_prepared_material_prepass(
-            world,
-            surface.material.type_id(),
-            properties,
-            layout,
-            key,
-            deferred,
-            (surface.mesh, surface.material),
-        )
-        .map_err(|error| {
-            format!(
-                "world model prepass mesh={:?} material={:?}: {error}",
-                surface.mesh, surface.material
-            )
-        })? {
-            let _ = actual_key; //Both phases are observed by the canonical owner.
+fn queue_model_prepass(world:&mut World,surface:&Surface,view:MeshPipelineKey,deferred:bool,
+    properties:&Arc<bevy::material::MaterialProperties>,layout:&bevy::mesh::MeshVertexBufferLayoutRef,
+    mesh_bits:MeshPipelineKey)->Result<Vec<CachedRenderPipelineId>,String>{
+    let previous_skin=surface.skinned&&view.contains(MeshPipelineKey::MOTION_VECTOR_PREPASS);
+    let mut ids=Vec::with_capacity(1+usize::from(previous_skin));
+    for previous in 0..=usize::from(previous_skin){
+        let mut key=view|mesh_bits;
+        if previous!=0{key|=MeshPipelineKey::HAS_PREVIOUS_SKIN;}
+        if let Some((id,actual_key))=bevy::pbr::specialize_prepared_material_prepass(world,
+            surface.material.type_id(),properties,layout,key,deferred,(surface.mesh,surface.material))
+            .map_err(|error|format!("world model prepass mesh={:?} material={:?}: {error}",surface.mesh,surface.material))? {
+            let _=actual_key; //Both phases are observed by the canonical owner.
             ids.push(id);
         }
     }
@@ -415,65 +279,53 @@ fn queue_model_prepass(
 
 /// Immutable metadata survives its temporary material binding: layouts,
 /// callback and key are retained, never that material's GPU binding/uniform.
-pub(in crate::app) fn queue_properties(
-    world: &mut World,
-    surface: &Surface,
-    view: MeshPipelineKey,
-    properties: &Arc<bevy::material::MaterialProperties>,
-) -> Result<Option<Vec<CachedRenderPipelineId>>, String> {
-    let Some(mesh) = world
-        .resource::<RenderAssets<RenderMesh>>()
-        .get(surface.mesh)
-    else {
-        return Ok(None);
-    };
-    let layout = mesh.layout.clone();
-    let mesh_bits = MeshPipelineKey::from_bits_retain(mesh.key_bits.bits());
-    queue_layout_properties(world, surface, view, properties, &layout, mesh_bits).map(Some)
+pub(in crate::app) fn queue_properties(world: &mut World, surface: &Surface, view: MeshPipelineKey,
+    properties: &Arc<bevy::material::MaterialProperties>) -> Result<Option<Vec<CachedRenderPipelineId>>, String> {
+        let Some(mesh) = world.resource::<RenderAssets<RenderMesh>>().get(surface.mesh) else { return Ok(None) };
+        let layout = mesh.layout.clone();
+        let mesh_bits = MeshPipelineKey::from_bits_retain(mesh.key_bits.bits());
+        queue_layout_properties(world,surface,view,properties,&layout,mesh_bits).map(Some)
 }
 
 ///One MAIN key/specialization policy for the actual mesh interfaces. Decal
 ///program-only callers still request only their current real layout.
-fn queue_layout_properties(
-    world: &mut World,
-    surface: &Surface,
-    view: MeshPipelineKey,
-    properties: &Arc<bevy::material::MaterialProperties>,
-    layout: &bevy::mesh::MeshVertexBufferLayoutRef,
-    mesh_bits: MeshPipelineKey,
-) -> Result<Vec<CachedRenderPipelineId>, String> {
-    let specialize = properties
-        .base_specialize
-        .ok_or("world model material has no MAIN specializer")?;
-    let mut bits: MeshPipelineKey = properties.mesh_pipeline_key_bits.downcast();
-    bits.insert(bevy::pbr::alpha_mode_pipeline_key(
-        properties.alpha_mode,
-        &Msaa::from_samples(view.msaa_samples()),
-    ));
-    let key = view | mesh_bits | bits;
-    // Real Animated templates first publish current skin, then acquire the
-    // previous-skin flag in set_mesh_motion_vector_flags. These are their
-    // two actual lifecycle keys, not arbitrary shader permutations.
-    let previous_skin = surface.skinned && view.contains(MeshPipelineKey::MOTION_VECTOR_PREPASS);
-    let mut ids = Vec::with_capacity(1 + usize::from(previous_skin));
-    for previous in 0..=usize::from(previous_skin) {
-        let mesh_key = if previous == 0 {
-            key
-        } else {
-            key | MeshPipelineKey::HAS_PREVIOUS_SKIN
-        };
-        let id = specialize(
-            world,
-            ErasedMaterialPipelineKey {
-                type_id: surface.material.type_id(),
-                mesh_key: ErasedMeshPipelineKey::new(mesh_key),
-                material_key: properties.material_key.clone(),
-            },
-            layout,
-            properties,
-        )
-        .map_err(|error| format!("world model specialization: {error}"))?;
-        ids.push(id);
-    }
-    Ok(ids)
+fn queue_layout_properties(world:&mut World,surface:&Surface,view:MeshPipelineKey,
+    properties:&Arc<bevy::material::MaterialProperties>,
+    layout:&bevy::mesh::MeshVertexBufferLayoutRef,mesh_bits:MeshPipelineKey)
+    ->Result<Vec<CachedRenderPipelineId>,String>{
+        let specialize = properties
+            .base_specialize
+            .ok_or("world model material has no MAIN specializer")?;
+        let mut bits: MeshPipelineKey = properties.mesh_pipeline_key_bits.downcast();
+        bits.insert(bevy::pbr::alpha_mode_pipeline_key(
+            properties.alpha_mode,
+            &Msaa::from_samples(view.msaa_samples()),
+        ));
+        let key = view | mesh_bits | bits;
+        // Real Animated templates first publish current skin, then acquire the
+        // previous-skin flag in set_mesh_motion_vector_flags. These are their
+        // two actual lifecycle keys, not arbitrary shader permutations.
+        let previous_skin =
+            surface.skinned && view.contains(MeshPipelineKey::MOTION_VECTOR_PREPASS);
+        let mut ids = Vec::with_capacity(1 + usize::from(previous_skin));
+        for previous in 0..=usize::from(previous_skin) {
+            let mesh_key = if previous == 0 {
+                key
+            } else {
+                key | MeshPipelineKey::HAS_PREVIOUS_SKIN
+            };
+            let id = specialize(
+                world,
+                ErasedMaterialPipelineKey {
+                    type_id: surface.material.type_id(),
+                    mesh_key: ErasedMeshPipelineKey::new(mesh_key),
+                    material_key: properties.material_key.clone(),
+                },
+                layout,
+                properties,
+            )
+            .map_err(|error| format!("world model specialization: {error}"))?;
+            ids.push(id);
+        }
+        Ok(ids)
 }

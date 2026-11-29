@@ -67,10 +67,7 @@ pub fn key_event(vm: &mut Vm, down: bool, vk: u32, location: u32) -> Result<()> 
     let char_code = match vk {
         0x41..=0x5a => vk + 32 - 32 * shift as u32,
         0x20 => vk,
-        _ => CHARACTERS
-            .iter()
-            .find(|c| c[0] as u32 == vk)
-            .map_or(vk, |c| c[1 + shift as usize] as u32),
+        _ => CHARACTERS.iter().find(|c| c[0] as u32 == vk).map_or(vk, |c| c[1 + shift as usize] as u32),
     };
     // 0x0f command, 0x10 shift, 0x11 control, 0x12 alt; keyLocation 2 is right.
     if (0x0f..=0x12).contains(&vk) {
@@ -85,14 +82,7 @@ pub fn key_event(vm: &mut Vm, down: bool, vk: u32, location: u32) -> Result<()> 
     let event = events::new_event(
         vm,
         "KeyboardEvent",
-        &[
-            kind.into(),
-            true.into(),
-            false.into(),
-            (char_code as f64).into(),
-            (vk as f64).into(),
-            (location as f64).into(),
-        ],
+        &[kind.into(), true.into(), false.into(), (char_code as f64).into(), (vk as f64).into(), (location as f64).into()],
     )?;
     let result = events::dispatch(vm, &Value::Object(target), event).map(|_| ());
     super::report(vm, result)

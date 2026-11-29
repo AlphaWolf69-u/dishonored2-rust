@@ -2,8 +2,8 @@
 //! Sensor ownership, audio and Midnight playback stay with their real owners.
 use crate::{
     assets::entities::{
-        scene_motion::{atom, child},
         Value,
+        scene_motion::{atom, child},
     },
     gameplay::{damage::number, entity_lifetime::EntityId},
 };

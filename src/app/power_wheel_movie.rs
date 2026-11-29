@@ -2,8 +2,9 @@
 //!4f6030 caches the wheelData bindings;4f6d50 supplies rows and calls Show.
 use crate::{
     flash::{
-        avm2::value::{to_int32, Value},
-        render, Player,
+        Player,
+        avm2::value::{Value, to_int32},
+        render,
     },
     gameplay::{
         pause_state,
@@ -11,7 +12,7 @@ use crate::{
     },
     rendering::bevy_backend::flash_ui::FlashFrame,
 };
-use std::sync::{mpsc::Sender, Arc};
+use std::sync::{Arc, mpsc::Sender};
 
 pub(super) struct Command {
     pub epoch: u64,

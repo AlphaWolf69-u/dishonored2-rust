@@ -1,21 +1,21 @@
 #[cfg(feature = "game")]
-pub mod ambient_occlusion;
-#[cfg(feature = "game")]
 pub mod asset_preparation;
+#[cfg(feature = "game")]
+pub(crate) mod entity_preparation;
+#[cfg(feature = "game")]
+pub mod ambient_occlusion;
 #[cfg(feature = "game")]
 pub mod auto_exposure;
 #[cfg(feature = "game")]
 pub mod autofocus;
 #[cfg(feature = "game")]
-pub mod camera_alpha_composite;
-#[cfg(feature = "game")]
 pub mod camera_effects;
 #[cfg(feature = "game")]
-pub mod camera_scene;
+pub mod camera_alpha_composite;
 #[cfg(feature = "game")]
 pub mod camera_view;
 #[cfg(feature = "game")]
-pub(crate) mod entity_preparation;
+pub mod camera_scene;
 #[cfg(feature = "game")]
 pub mod environment_images;
 
@@ -30,9 +30,7 @@ pub(crate) fn extract_level_resource<R>(
 {
     use bevy::prelude::DetectChanges;
     match (source.as_ref(), target) {
-        (Some(source), Some(mut target)) if source.is_changed() => {
-            *target = R::extract_resource(source)
-        }
+        (Some(source), Some(mut target)) if source.is_changed() => *target = R::extract_resource(source),
         (Some(source), None) => commands.insert_resource(R::extract_resource(source)),
         (None, Some(_)) => commands.remove_resource::<R>(),
         _ => {}
@@ -62,20 +60,9 @@ pub(crate) fn release_level(world: &mut bevy::prelude::World) {
     draws.bind_groups.clear();
 }
 #[cfg(feature = "game")]
-pub mod alpha_depth;
-#[cfg(feature = "game")]
-pub mod area_light_pool;
-#[cfg(feature = "game")]
-pub(crate) mod area_light_scene;
-#[cfg(feature = "game")]
-pub mod boat_scene;
+pub(crate) mod readback_lifecycle;
 #[cfg(feature = "game")]
 pub mod camera_alpha_colours;
-#[cfg(feature = "game")]
-#[cfg(feature = "game")]
-pub mod camera_blur;
-#[cfg(feature = "game")]
-pub mod camera_colours;
 #[cfg(feature = "game")]
 pub mod camera_fuzziness;
 #[cfg(feature = "game")]
@@ -83,35 +70,122 @@ pub mod camera_mask_blur;
 #[cfg(feature = "game")]
 pub mod camera_masks;
 #[cfg(feature = "game")]
-pub mod camera_projection;
+#[cfg(feature = "game")]
+pub mod camera_blur;
 #[cfg(feature = "game")]
 pub mod camera_stencil;
 #[cfg(feature = "game")]
+pub mod camera_colours;
+#[cfg(feature = "game")]
+pub mod alpha_depth;
+#[cfg(feature = "game")]
+pub mod occlusion_query_pass;
+#[cfg(feature = "game")]
+pub mod water_depth;
+#[cfg(feature = "game")]
+pub mod underwater_stencil;
+#[cfg(feature = "game")]
+pub mod underwater_scattering;
+#[cfg(feature = "game")]
+pub mod ocean_water_line;
+#[cfg(feature = "game")]
+pub mod water_depth_program;
+#[cfg(feature = "game")]
+pub mod water_scene;
+#[cfg(feature = "game")]
+pub mod physics_queries;
+#[cfg(feature = "game")]
+pub mod water_colour_scene;
+#[cfg(feature = "game")]
+pub mod water_hdr;
+#[cfg(feature = "game")]
+pub mod position_meshes;
+#[cfg(feature = "game")]
+pub mod position_depth;
+#[cfg(feature = "game")]
+pub mod camera_projection;
+#[cfg(feature = "game")]
 pub mod coarse_depth;
 #[cfg(feature = "game")]
-pub mod colour_output;
+pub mod area_light_pool;
 #[cfg(feature = "game")]
-pub mod depth_buffer_hack;
+pub(crate) mod area_light_scene;
 #[cfg(feature = "game")]
-pub mod display_capture;
+pub mod shader_buffer_patches;
 #[cfg(feature = "game")]
 pub mod fog;
 #[cfg(feature = "game")]
+pub mod fog_lookup;
+#[cfg(feature = "game")]
 pub mod fog_capture;
+#[cfg(feature = "game")]
+pub mod display_capture;
+#[cfg(feature = "game")]
+pub mod fog_shadow;
+#[cfg(feature = "game")]
+pub mod ocean_waves;
+#[cfg(feature = "game")]
+pub mod ocean_surface;
+#[cfg(feature = "game")]
+pub mod ocean_vertex;
+#[cfg(feature = "game")]
+pub mod ocean_depth;
+#[cfg(feature = "game")]
+pub mod ocean_mesh;
+#[cfg(feature = "game")]
+pub mod ocean_scene;
+#[cfg(feature = "game")]
+pub mod ocean_colour;
+#[cfg(feature = "game")]
+#[cfg(feature = "game")]
+pub mod image_formats;
+#[cfg(feature = "game")]
+pub mod layered_images;
+#[cfg(feature = "game")]
+pub mod water_refraction;
+#[cfg(feature = "game")]
+pub mod water_reflection;
+#[cfg(feature = "game")]
+pub mod water_surface;
+#[cfg(feature = "game")]
+pub mod colour_output;
+#[cfg(feature = "game")]
+#[cfg(feature = "game")]
+pub mod ocean_height_queries;
+#[cfg(feature = "game")]
+pub mod water_foam_depth;
+#[cfg(feature = "game")]
+pub mod water_normals;
+#[cfg(feature = "game")]
+pub mod water_colour;
+#[cfg(feature="game")]
+pub mod water_probes;
+#[cfg(feature="game")]
+pub mod water_world_colour;
+#[cfg(feature="game")]
+pub mod probe_weights;
+#[cfg(feature = "game")]
+pub mod noise_textures;
 #[cfg(feature = "game")]
 pub mod fog_filter;
 #[cfg(feature = "game")]
 pub mod fog_light_scattering;
 #[cfg(feature = "game")]
-pub mod fog_lookup;
+pub mod tiled_lighting_pass;
+#[cfg(feature = "game")]
+pub mod water_depth_scene;
+#[cfg(feature = "game")]
+pub mod water_depth_meshes;
+#[cfg(feature = "game")]
+pub mod boat_scene;
 #[cfg(feature = "game")]
 pub mod fog_material;
+#[cfg(feature = "game")]
+pub mod fog_objects;
 #[cfg(feature = "game")]
 mod fog_material_pass;
 #[cfg(feature = "game")]
 pub mod fog_meshes;
-#[cfg(feature = "game")]
-pub mod fog_objects;
 #[cfg(feature = "game")]
 pub mod fog_pass;
 #[cfg(feature = "game")]
@@ -119,9 +193,9 @@ pub mod fog_pipeline;
 #[cfg(feature = "game")]
 pub mod fog_rays;
 #[cfg(feature = "game")]
-pub(crate) mod fog_scene;
+pub mod sun_rays;
 #[cfg(feature = "game")]
-pub mod fog_shadow;
+pub(crate) mod fog_scene;
 #[cfg(feature = "game")]
 pub mod fog_sun_mask;
 #[cfg(feature = "game")]
@@ -131,53 +205,17 @@ pub mod fog_targets;
 #[cfg(feature = "game")]
 pub mod fog_volumes;
 #[cfg(feature = "game")]
-#[cfg(feature = "game")]
-pub mod image_formats;
-#[cfg(feature = "game")]
-pub mod layered_images;
-#[cfg(feature = "game")]
-pub mod noise_textures;
-#[cfg(feature = "game")]
-pub mod occlusion_query_pass;
-#[cfg(feature = "game")]
-pub mod ocean_colour;
-#[cfg(feature = "game")]
-pub mod ocean_depth;
-#[cfg(feature = "game")]
-#[cfg(feature = "game")]
-pub mod ocean_height_queries;
-#[cfg(feature = "game")]
-pub mod ocean_mesh;
-#[cfg(feature = "game")]
-pub mod ocean_scene;
-#[cfg(feature = "game")]
-pub mod ocean_surface;
-#[cfg(feature = "game")]
-pub mod ocean_vertex;
-#[cfg(feature = "game")]
-pub mod ocean_water_line;
-#[cfg(feature = "game")]
-pub mod ocean_waves;
-#[cfg(feature = "game")]
-pub mod physics_queries;
-#[cfg(feature = "game")]
 pub mod pipeline_state;
 #[cfg(feature = "game")]
-pub mod position_depth;
+pub mod depth_buffer_hack;
 #[cfg(feature = "game")]
-pub mod position_meshes;
-#[cfg(feature = "game")]
-pub mod probe_weights;
-#[cfg(feature = "game")]
-pub(crate) mod readback_lifecycle;
+pub mod sss_blur;
 #[cfg(feature = "game")]
 pub mod screen_shadow_pass;
 #[cfg(feature = "game")]
-pub mod screen_shadow_pipeline;
-#[cfg(feature = "game")]
 mod screen_visibility;
 #[cfg(feature = "game")]
-pub mod shader_buffer_patches;
+pub mod screen_shadow_pipeline;
 #[cfg(feature = "game")]
 pub mod shadow_depth_copy;
 #[cfg(feature = "game")]
@@ -189,119 +227,80 @@ pub mod shadow_sampling;
 #[cfg(feature = "game")]
 pub mod sky_mask;
 #[cfg(feature = "game")]
+pub mod vegetation_wind;
+#[cfg(feature = "game")]
 pub mod sky_pass;
-#[cfg(feature = "game")]
-pub mod sss_blur;
-#[cfg(feature = "game")]
-pub mod sun_rays;
 #[cfg(feature = "game")]
 pub mod surface_gpu;
 #[cfg(feature = "game")]
 pub mod tiled_lighting_gpu;
-#[cfg(feature = "game")]
-pub mod tiled_lighting_pass;
-#[cfg(feature = "game")]
-pub mod underwater_scattering;
-#[cfg(feature = "game")]
-pub mod underwater_stencil;
-#[cfg(feature = "game")]
-pub mod vegetation_wind;
-#[cfg(feature = "game")]
-pub mod water_colour;
-#[cfg(feature = "game")]
-pub mod water_colour_scene;
-#[cfg(feature = "game")]
-pub mod water_depth;
-#[cfg(feature = "game")]
-pub mod water_depth_meshes;
-#[cfg(feature = "game")]
-pub mod water_depth_program;
-#[cfg(feature = "game")]
-pub mod water_depth_scene;
-#[cfg(feature = "game")]
-pub mod water_foam_depth;
-#[cfg(feature = "game")]
-pub mod water_hdr;
-#[cfg(feature = "game")]
-pub mod water_normals;
-#[cfg(feature = "game")]
-pub mod water_probes;
-#[cfg(feature = "game")]
-pub mod water_reflection;
-#[cfg(feature = "game")]
-pub mod water_refraction;
-#[cfg(feature = "game")]
-pub mod water_scene;
-#[cfg(feature = "game")]
-pub mod water_surface;
-#[cfg(feature = "game")]
-pub mod water_world_colour;
 
 #[cfg(feature = "game")]
 pub mod colour_cube;
 #[cfg(feature = "game")]
-pub mod display_scene;
-#[cfg(feature = "game")]
-pub mod flash_ui;
-#[cfg(feature = "game")]
 pub mod tone_mapping;
 #[cfg(feature = "game")]
+pub mod display_scene;
+#[cfg(feature = "game")]
 mod world_movies;
+#[cfg(feature = "game")]
+pub mod flash_ui;
 
 #[cfg(feature = "game")]
 pub mod bloom;
 #[cfg(feature = "game")]
-pub mod colour_downscale;
+pub mod luminance;
 #[cfg(feature = "game")]
 #[cfg(feature = "game")]
 pub mod lens_composite;
 #[cfg(feature = "game")]
 pub mod lens_flare;
 #[cfg(feature = "game")]
-pub mod lens_scene;
+pub mod colour_downscale;
 #[cfg(feature = "game")]
-pub mod luminance;
+pub mod lens_scene;
+
 
 #[cfg(feature = "game")]
 pub mod alpha_depth_scene;
 #[cfg(feature = "game")]
+pub mod screen_effects;
+#[cfg(feature = "game")]
 pub mod dark_vision_layers;
+#[cfg(feature = "game")]
+pub mod particle_pass;
 #[cfg(feature = "game")]
 pub(crate) mod particle_images;
 #[cfg(feature = "game")]
 pub mod particle_meshes;
 #[cfg(feature = "game")]
-pub mod particle_pass;
-#[cfg(feature = "game")]
 pub(crate) mod particle_system;
 #[cfg(feature = "game")]
 pub(crate) mod particle_systems;
 #[cfg(feature = "game")]
-pub mod screen_effects;
-#[cfg(feature = "game")]
-mod screen_quads;
-mod world_camera_shakes;
-#[cfg(feature = "game")]
 pub mod world_effects;
-mod world_fov;
-#[cfg(feature = "game")]
-mod world_gameplay_effects;
-#[cfg(feature = "game")]
-mod world_light_effects;
 #[cfg(feature = "game")]
 pub(crate) mod world_particle_state;
 #[cfg(feature = "game")]
-mod world_rumble;
+mod world_sub_effects;
+#[cfg(feature = "game")]
+mod world_light_effects;
 #[cfg(feature = "game")]
 mod world_screen_distortion;
-mod world_screen_fades;
 #[cfg(feature = "game")]
 mod world_screen_quads;
+mod world_camera_shakes;
+mod world_screen_fades;
 mod world_skin_decals;
 #[cfg(feature = "game")]
-pub(crate) mod world_sounds;
+mod screen_quads;
+mod world_fov;
 #[cfg(feature = "game")]
-mod world_sub_effects;
+mod world_rumble;
+#[cfg(feature = "game")]
+mod world_gameplay_effects;
+#[cfg(feature = "game")]
+pub(crate) mod world_sounds;
 
 #[cfg(feature = "game")]
 mod decal_effects;

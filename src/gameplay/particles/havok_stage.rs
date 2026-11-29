@@ -18,9 +18,7 @@ use super::{
     ParticleState,
 };
 use crate::{
-    assets::fx::{
-        particle_declaration::ParticleDeclaration, particle_havok_stage::ParticleHavokStageAsset,
-    },
+    assets::fx::{particle_declaration::ParticleDeclaration, particle_havok_stage::ParticleHavokStageAsset},
     float::{add, divide, multiply, subtract},
     gameplay::{
         havok_fx::{
@@ -84,31 +82,16 @@ impl ContactSolver {
         &mut self,
     ) -> (
         &mut [BodyState],
-        (
-            Option<(
-                &[crate::gameplay::havok_fx::solve_convex_contacts::ConvexShape],
-                &[i32],
-            )>,
-            [f32; 3],
-        ),
+        (Option<(&[crate::gameplay::havok_fx::solve_convex_contacts::ConvexShape], &[i32])>, [f32; 3]),
     ) {
         match self {
             Self::Sphere(solver) => {
-                let material = [
-                    solver.friction,
-                    solver.restitution,
-                    solver.friction_threshold,
-                ];
+                let material = [solver.friction, solver.restitution, solver.friction_threshold];
                 (&mut solver.bodies, (None, material))
             }
             Self::Convex(solver) => {
-                let material = [
-                    solver.friction,
-                    solver.restitution,
-                    solver.friction_threshold,
-                ];
-                let shapes = (solver.shapes.len() >= 2)
-                    .then_some((&solver.shapes[..], &solver.shape_index[..]));
+                let material = [solver.friction, solver.restitution, solver.friction_threshold];
+                let shapes = (solver.shapes.len() >= 2).then_some((&solver.shapes[..], &solver.shape_index[..]));
                 (&mut solver.bodies, (shapes, material))
             }
         }
@@ -123,10 +106,7 @@ impl ContactSolver {
     }
 
     /// 1401e1d10: +0x28..+0x38.
-    fn set_material(
-        &mut self,
-        [friction, restitution, stickiness, restitution_threshold, friction_threshold]: [f32; 5],
-    ) {
+    fn set_material(&mut self, [friction, restitution, stickiness, restitution_threshold, friction_threshold]: [f32; 5]) {
         macro_rules! set {
             ($solver:expr) => {{
                 $solver.friction = friction;
@@ -261,10 +241,7 @@ struct HavokSubscription {
 }
 
 impl HavokSubscription {
-    fn new(
-        declaration: &ParticleDeclaration,
-        event: &crate::assets::fx::particle_stage::ParticleEvent,
-    ) -> Self {
+    fn new(declaration: &ParticleDeclaration, event: &crate::assets::fx::particle_stage::ParticleEvent) -> Self {
         let stages = if event.name.is_empty() {
             Vec::new()
         } else {
@@ -272,21 +249,14 @@ impl HavokSubscription {
                 .stages
                 .iter()
                 .enumerate()
-                .filter(|(_, stage)| {
-                    stage.enabled
-                        && !stage.burst_event.is_empty()
-                        && stage.burst_event == event.name
-                })
+                .filter(|(_, stage)| stage.enabled && !stage.burst_event.is_empty() && stage.burst_event == event.name)
                 .map(|(index, _)| index)
                 .collect()
         };
         Self {
             stages,
             fx: super::events::fx_receivers(declaration, &event.name),
-            threshold: crate::float::truncate_i32(multiply(
-                event.frequency,
-                f32::from_bits(0x46ff_fe00),
-            )),
+            threshold: crate::float::truncate_i32(multiply(event.frequency, f32::from_bits(0x46ff_fe00))),
             life: event.life.unwrap_or(0.),
         }
     }
@@ -316,18 +286,10 @@ fn deliver(
     record: super::fx_event::FxEventRecord,
 ) {
     let [position, velocity, normal] = record;
-    deliveries.extend(
-        subscription
-            .stages
-            .iter()
-            .map(|&receiver| super::events::Delivery {
-                receiver,
-                input: super::SpawnInput {
-                    position,
-                    directions: [velocity, normal],
-                },
-            }),
-    );
+    deliveries.extend(subscription.stages.iter().map(|&receiver| super::events::Delivery {
+        receiver,
+        input: super::SpawnInput { position, directions: [velocity, normal] },
+    }));
     fx_pending.extend(subscription.fx.iter().map(|&instance| (instance, record)));
 }
 
@@ -345,10 +307,7 @@ impl HavokStageSimulation {
         system_seed: &mut u32,
         world_gravity: [f32; 4],
     ) -> Result<Self, String> {
-        let definition = declaration
-            .havok_stages
-            .get(index)
-            .ok_or("Havok particle stage index absent")?;
+        let definition = declaration.havok_stages.get(index).ok_or("Havok particle stage index absent")?;
         let stage = &definition.stage;
         if !stage.enabled {
             return Err("disabled Havok particle stage cannot be instantiated".into());
@@ -365,34 +324,17 @@ impl HavokStageSimulation {
         let angular = definition.enable_collisions && definition.collisions.mesh.is_some()
             || definition.collisions.enable_angular_motion;
         let mut pipeline = Pipeline::new(capacity, definition.collisions.radius, angular);
-        let shape = definition
-            .collisions
-            .hull
-            .as_ref()
-            .filter(|_| definition.enable_collisions)
-            .map(|hull| hull.shape.clone());
+        let shape = definition.collisions.hull.as_ref().filter(|_| definition.enable_collisions).map(|hull| hull.shape.clone());
         if let Some(shape) = &shape {
             // 140fbdc80 with the stage's single shape record.
             pipeline.inner_radius = shape.inner;
             pipeline.radius = shape.outer;
         }
         let counter = definition.collisions.counter;
-        let counters = if counter[0] != 0 && counter[1] != 0 {
-            vec![0; capacity]
-        } else {
-            Vec::new()
-        };
+        let counters = if counter[0] != 0 && counter[1] != 0 { vec![0; capacity] } else { Vec::new() };
         let emitter = ParticleEmitter::havok(Arc::new(stage.emitter.clone()), spawn_seed, pose)?;
-        let sprites = stage
-            .sprites
-            .iter()
-            .map(|_| (0..capacity).map(|_| None).collect())
-            .collect();
-        let meshes = stage
-            .meshes
-            .iter()
-            .map(|_| (0..capacity).map(|_| None).collect())
-            .collect();
+        let sprites = stage.sprites.iter().map(|_| (0..capacity).map(|_| None).collect()).collect();
+        let meshes = stage.meshes.iter().map(|_| (0..capacity).map(|_| None).collect()).collect();
         let trails = stage
             .trails
             .iter()
@@ -433,12 +375,7 @@ impl HavokStageSimulation {
                 collision: HavokSubscription::new(&declaration, &definition.events.collision),
                 stop: HavokSubscription::new(&declaration, &definition.events.stop),
                 death: HavokSubscription::new(&declaration, &definition.events.death),
-                life: definition
-                    .events
-                    .life
-                    .iter()
-                    .map(|event| HavokSubscription::new(&declaration, event))
-                    .collect(),
+                life: definition.events.life.iter().map(|event| HavokSubscription::new(&declaration, event)).collect(),
                 ocean: HavokSubscription::new(&declaration, &definition.events.ocean_collision),
             },
             ocean: None,
@@ -462,31 +399,19 @@ impl HavokStageSimulation {
                 },
                 tuning: CollideTuning::default(),
                 cache: vec![StaticCache::default(); capacity],
-                filter: crate::gameplay::collision_filter::filter_info(definition.collisions.layer)
-                    & 0xf7df_ffff,
+                filter: crate::gameplay::collision_filter::filter_info(definition.collisions.layer) & 0xf7df_ffff,
                 partition: SpatialPartition::new(capacity),
-                dynamic: DynamicCollide::new(capacity, u32::MAX)
-                    .expect("the closest-point dispatch enables every shape type"),
+                dynamic: DynamicCollide::new(capacity, u32::MAX).expect("the closest-point dispatch enables every shape type"),
             }),
         };
         {
             let stage = &result.declaration.havok_stages[result.index].stage;
             let seed = &mut result.emitter.seed;
-            result.fields = [
-                &stage.spawn_fields,
-                &stage.vector_fields,
-                &stage.acceleration_fields,
-            ]
-            .map(|definitions| {
-                definitions
-                    .iter()
-                    .map(|definition| super::field::FieldState::new(definition, seed))
-                    .collect()
-            });
+            result.fields = [&stage.spawn_fields, &stage.vector_fields, &stage.acceleration_fields]
+                .map(|definitions| definitions.iter().map(|definition| super::field::FieldState::new(definition, seed)).collect());
         }
         // 1401e5c00 (from 140201760, after the event links).
-        if result.definition().collisions.kill_on_ocean_collision || result.events.ocean.listened()
-        {
+        if result.definition().collisions.kill_on_ocean_collision || result.events.ocean.listened() {
             result.ocean = Some(crate::rendering::ocean::OceanMultiQuery::new(capacity));
         }
         result.attractors = result
@@ -508,39 +433,20 @@ impl HavokStageSimulation {
         let mut seed = self.emitter.cycle_seed();
         let gravity = simulation.gravity.sample(fraction, &mut seed)?;
         self.integrate.gravity = world_gravity.map(|lane| multiply(gravity, lane));
-        let unit = |value: f32| {
-            if 0. <= value {
-                if 1. < value {
-                    1.
-                } else {
-                    value
-                }
-            } else {
-                0.
-            }
-        };
+        let unit = |value: f32| if 0. <= value { if 1. < value { 1. } else { value } } else { 0. };
         let clamp = |value: f32| {
             let value = if value <= super::super::havok_fx::integrate::NO_CLAMP {
                 value
             } else {
                 super::super::havok_fx::integrate::NO_CLAMP
             };
-            if value <= 0. {
-                0.
-            } else {
-                value
-            }
+            if value <= 0. { 0. } else { value }
         };
-        self.integrate.linear_damping =
-            unit(simulation.linear_damping.sample(fraction, &mut seed)?);
-        self.integrate.linear_clamping =
-            clamp(simulation.linear_clamping.sample(fraction, &mut seed)?);
-        self.integrate.angular_damping =
-            unit(simulation.angular_damping.sample(fraction, &mut seed)?);
-        self.integrate.angular_clamping = clamp(multiply(
-            simulation.angular_clamping.sample(fraction, &mut seed)?,
-            f32::from_bits(0x3c8e_fa35),
-        ));
+        self.integrate.linear_damping = unit(simulation.linear_damping.sample(fraction, &mut seed)?);
+        self.integrate.linear_clamping = clamp(simulation.linear_clamping.sample(fraction, &mut seed)?);
+        self.integrate.angular_damping = unit(simulation.angular_damping.sample(fraction, &mut seed)?);
+        self.integrate.angular_clamping =
+            clamp(multiply(simulation.angular_clamping.sample(fraction, &mut seed)?, f32::from_bits(0x3c8e_fa35)));
         // 1401e1d10 for the contact solver (convex +0x198, else sphere
         // +0x190), on the same seed: solver +0x28 friction, +0x2c
         // restitution, +0x30 stickiness, +0x38 friction threshold and +0x34
@@ -552,17 +458,9 @@ impl HavokStageSimulation {
             let friction = material.friction.sample(fraction, &mut seed)?;
             let restitution = material.restitution.sample(fraction, &mut seed)?;
             let stickiness = material.stickiness.sample(fraction, &mut seed)?;
-            let friction_threshold =
-                positive(material.friction_threshold.sample(fraction, &mut seed)?);
-            let restitution_threshold =
-                positive(material.restitution_threshold.sample(fraction, &mut seed)?);
-            self.contact_material = [
-                friction,
-                restitution,
-                stickiness,
-                restitution_threshold,
-                friction_threshold,
-            ];
+            let friction_threshold = positive(material.friction_threshold.sample(fraction, &mut seed)?);
+            let restitution_threshold = positive(material.restitution_threshold.sample(fraction, &mut seed)?);
+            self.contact_material = [friction, restitution, stickiness, restitution_threshold, friction_threshold];
             if let Some(collisions) = self.collisions.as_mut() {
                 collisions.solver.set_material(self.contact_material);
             }
@@ -593,12 +491,8 @@ impl HavokStageSimulation {
             self.emitter.pose.set_duration(delta);
             let definition = &self.declaration.havok_stages[self.index];
             // 1401e7cf0.
-            if self.declaration.velocity_inheritance.enabled
-                && definition.stage.enable_velocity_inheritance
-            {
-                let source = source.ok_or(
-                    "particle velocity inheritance awaits the owning entity's published motion",
-                )?;
+            if self.declaration.velocity_inheritance.enabled && definition.stage.enable_velocity_inheritance {
+                let source = source.ok_or("particle velocity inheritance awaits the owning entity's published motion")?;
                 let mut seed = self.emitter.cycle_seed();
                 self.inherited_velocity = super::spawn::SpawnVelocity::sample(
                     source,
@@ -619,39 +513,17 @@ impl HavokStageSimulation {
                 let stage = &self.declaration.havok_stages[self.index].stage;
                 // 140216430: the fields first, on the same cycle-seed copy;
                 // fields aimed at the system target are refused at admission.
-                for (states, definitions) in self.fields.iter_mut().zip([
-                    &stage.spawn_fields,
-                    &stage.vector_fields,
-                    &stage.acceleration_fields,
-                ]) {
+                for (states, definitions) in self.fields.iter_mut().zip([&stage.spawn_fields, &stage.vector_fields, &stage.acceleration_fields]) {
                     for (state, definition) in states.iter_mut().zip(definitions) {
-                        state.prepare(
-                            definition,
-                            self.emitter.elapsed,
-                            fraction,
-                            delta,
-                            frame.pose.position,
-                            &space,
-                            &mut cycle_seed,
-                        )?;
+                        state.prepare(definition, self.emitter.elapsed, fraction, delta, frame.pose.position, &space, &mut cycle_seed)?;
                     }
                 }
                 let attractors = &self.declaration.havok_stages[self.index].stage.attractors;
                 for (state, attractor) in self.attractors.iter_mut().zip(attractors) {
-                    state.prepare(
-                        attractor,
-                        frame.pose.position,
-                        &space,
-                        fraction,
-                        &mut cycle_seed,
-                        &mut self.emitter.seed,
-                        delta,
-                    )?;
+                    state.prepare(attractor, frame.pose.position, &space, fraction, &mut cycle_seed, &mut self.emitter.seed, delta)?;
                 }
             }
-            let room = self.pipeline.allocator.capacity() as i32
-                - self.pending.len() as i32
-                - self.live.len() as i32;
+            let room = self.pipeline.allocator.capacity() as i32 - self.pending.len() as i32 - self.live.len() as i32;
             let multiplier = frame.rate;
             let burst = definition.stage.burst;
             let mut bindings = Spawner {
@@ -668,24 +540,16 @@ impl HavokStageSimulation {
                 emitted: &mut self.pending,
             };
             if burst {
-                self.emitter
-                    .havok_burst(delta, room, frame.lod, multiplier, &mut bindings)?;
+                self.emitter.havok_burst(delta, room, frame.lod, multiplier, &mut bindings)?;
             } else {
-                self.emitter
-                    .havok_continuous(delta, room, frame.lod, multiplier, &mut bindings)?;
+                self.emitter.havok_continuous(delta, room, frame.lod, multiplier, &mut bindings)?;
             }
             // 1401e3df0: a birth event per pending record.
             if self.events.birth.listened() {
                 for record in &self.pending {
-                    let draw =
-                        ((crate::random::lcg_step(&mut self.emitter.seed) >> 10) & 0x7fff) as i32;
+                    let draw = ((crate::random::lcg_step(&mut self.emitter.seed) >> 10) & 0x7fff) as i32;
                     if draw < self.events.birth.threshold {
-                        deliver(
-                            &self.events.birth,
-                            &mut self.deliveries,
-                            &mut self.fx_pending,
-                            [record.position, record.velocity, [0.; 3]],
-                        );
+                        deliver(&self.events.birth, &mut self.deliveries, &mut self.fx_pending, [record.position, record.velocity, [0.; 3]]);
                     }
                 }
             }
@@ -709,11 +573,7 @@ impl HavokStageSimulation {
     /// 1401df200: the collision hull centroid (+0x1d10) the bodies are
     /// drawn around; zero without a hull.
     pub fn centroid_offset(&self) -> [f32; 3] {
-        self.definition()
-            .collisions
-            .hull
-            .as_ref()
-            .map_or([0.; 3], |hull| hull.centroid)
+        self.definition().collisions.hull.as_ref().map_or([0.; 3], |hull| hull.centroid)
     }
 
     /// 1401e83f0: sprite (1401eeea0) and mesh (1401ebc50) updates of every
@@ -722,39 +582,21 @@ impl HavokStageSimulation {
         let definition = &self.declaration.havok_stages[self.index].stage;
         for (descriptor, slots) in definition.sprites.iter().zip(self.sprites.iter_mut()) {
             for &body in &self.live {
-                let age = self
-                    .particles
-                    .get(body as usize)
-                    .map_or(0., |particle| particle.state.age);
+                let age = self.particles.get(body as usize).map_or(0., |particle| particle.state.age);
                 if let Some(state) = slots[body as usize].as_mut() {
                     // approximate_: +0x340 is sized but never written; the
                     // original reads whatever the allocation held.
                     let mut seed = 0;
-                    state.advance(
-                        &descriptor.appearance,
-                        &descriptor.flipbook,
-                        age,
-                        delta,
-                        &mut seed,
-                    )?;
+                    state.advance(&descriptor.appearance, &descriptor.flipbook, age, delta, &mut seed)?;
                 }
             }
         }
         for (descriptor, slots) in definition.meshes.iter().zip(self.meshes.iter_mut()) {
             for &body in &self.live {
-                let age = self
-                    .particles
-                    .get(body as usize)
-                    .map_or(0., |particle| particle.state.age);
+                let age = self.particles.get(body as usize).map_or(0., |particle| particle.state.age);
                 if let Some(state) = slots[body as usize].as_mut() {
                     let mut seed = 0;
-                    state.advance(
-                        &descriptor.appearance,
-                        &descriptor.flipbook,
-                        age,
-                        delta,
-                        &mut seed,
-                    )?;
+                    state.advance(&descriptor.appearance, &descriptor.flipbook, age, delta, &mut seed)?;
                 }
             }
         }
@@ -766,18 +608,9 @@ impl HavokStageSimulation {
                 continue;
             }
             for &body in &self.live {
-                let Some(particle) = self.particles.get(body as usize) else {
-                    continue;
-                };
+                let Some(particle) = self.particles.get(body as usize) else { continue };
                 if let Some(record) = slots[body as usize].as_mut() {
-                    record.advance(
-                        descriptor,
-                        particle.state.age,
-                        fraction,
-                        delta,
-                        particle.state.position,
-                        IDENTITY,
-                    )?;
+                    record.advance(descriptor, particle.state.age, fraction, delta, particle.state.position, IDENTITY)?;
                 }
             }
         }
@@ -787,10 +620,7 @@ impl HavokStageSimulation {
     pub(crate) fn invalidate_retired_placements(&mut self, active: &[bool]) {
         if let Some(collisions) = self.collisions.as_mut() {
             for cached in &mut collisions.cache {
-                if cached
-                    .placed_owner
-                    .is_some_and(|owner| !active[owner.get() as usize - 1])
-                {
+                if cached.placed_owner.is_some_and(|owner| !active[owner.get() as usize - 1]) {
                     // fcd1a6 bypasses reuse and the sleeping early-out when
                     // the previous surface is marked invalid.
                     cached.flags |= 1;
@@ -801,11 +631,7 @@ impl HavokStageSimulation {
 
     /// The physics world's step of this pipeline (140ff4380) for the effects
     /// this port admits, then the post-step callback (1401e63f0).
-    pub fn step(
-        &mut self,
-        dt: f32,
-        world_gravity: [f32; 4],
-        level: Option<CollideWorld<'_>>,
+    pub fn step(&mut self, dt: f32, world_gravity: [f32; 4], level: Option<CollideWorld<'_>>,
         collision_scratch: &mut CollideScratch,
     ) -> Result<(), String> {
         let integrate = &mut self.integrate;
@@ -825,52 +651,22 @@ impl HavokStageSimulation {
         let dt = if 0. <= dt { dt } else { 0. };
         // The collide mode (1401df5a0): LOW -> 2, MEDIUM/HIGH -> 1,
         // GROUND_TRUTH -> 4.
-        let mode = match self.declaration.havok_stages[self.index]
-            .collisions
-            .accuracy
-        {
+        let mode = match self.declaration.havok_stages[self.index].collisions.accuracy {
             0 => 2,
             1 | 2 => 1,
             3 => 4,
-            accuracy => {
-                return Err(format!(
-                    "unknown Havok particle collision accuracy {accuracy}"
-                ))
-            }
+            accuracy => return Err(format!("unknown Havok particle collision accuracy {accuracy}")),
         };
         let empty = MovingWorld::default();
         let moving = self.moving.as_deref().unwrap_or(&empty);
         // The effects' begin passes: PhysicsCollide gathers the dynamic
         // bodies near each body (140fbf850).
         if let Some(collisions) = self.collisions.as_mut() {
-            let Collisions {
-                solver,
-                tuning,
-                filter,
-                partition,
-                dynamic,
-                cache,
-                ..
-            } = collisions;
+            let Collisions { solver, tuning, filter, partition, dynamic, cache, .. } = collisions;
             let (_, convex) = solver.split_convex();
-            let step = Self::dynamic_step(
-                dt,
-                mode,
-                &self.pipeline,
-                *tuning,
-                *filter,
-                convex.1,
-                moving,
-                convex.0,
-            );
+            let step = Self::dynamic_step(dt, mode, &self.pipeline, *tuning, *filter, convex.1, moving, convex.0);
             let allocator = &self.pipeline.allocator;
-            dynamic.begin(
-                &step,
-                partition,
-                &|body| allocator.is_allocated(body),
-                &self.pipeline.linear,
-                cache,
-            );
+            dynamic.begin(&step, partition, &|body| allocator.is_allocated(body), &self.pipeline.linear, cache);
         }
         // arkVectorFieldsHavokEffect (1402165f0): active vector fields set
         // the velocity, active acceleration fields add dt times theirs.
@@ -884,23 +680,11 @@ impl HavokStageSimulation {
                 let mut seed = 0;
                 let p = self.pipeline.linear[index][0];
                 let position = [p[0], p[1], p[2]];
-                if let Some(velocity) = super::field::sample(
-                    &self.fields[1],
-                    &stage.vector_fields,
-                    position,
-                    age,
-                    &mut seed,
-                )? {
+                if let Some(velocity) = super::field::sample(&self.fields[1], &stage.vector_fields, position, age, &mut seed)? {
                     let v = &mut self.pipeline.linear[index][1];
                     *v = [velocity[0], velocity[1], velocity[2], v[3]];
                 }
-                if let Some(acceleration) = super::field::sample(
-                    &self.fields[2],
-                    &stage.acceleration_fields,
-                    position,
-                    age,
-                    &mut seed,
-                )? {
+                if let Some(acceleration) = super::field::sample(&self.fields[2], &stage.acceleration_fields, position, age, &mut seed)? {
                     let v = &mut self.pipeline.linear[index][1];
                     for i in 0..3 {
                         v[i] = add(multiply(dt, acceleration[i]), v[i]);
@@ -920,9 +704,7 @@ impl HavokStageSimulation {
                 for (state, attractor) in self.attractors.iter().zip(attractors) {
                     let [p, v] = self.pipeline.linear[index];
                     if let Some(pull) = state.pull([p[0], p[1], p[2]], [v[0], v[1], v[2]]) {
-                        let strength = attractor
-                            .strength_over_life
-                            .sample_particle_rate(age, &mut seed)?;
+                        let strength = attractor.strength_over_life.sample_particle_rate(age, &mut seed)?;
                         let linear = &mut self.pipeline.linear[index][1];
                         for i in 0..3 {
                             linear[i] = add(multiply(dt, multiply(pull[i], strength)), linear[i]);
@@ -936,17 +718,8 @@ impl HavokStageSimulation {
         // in the emitter's axes unless worldspace, plus the linear
         // acceleration along its velocity.
         let definition = &self.declaration.havok_stages[self.index];
-        if definition
-            .acceleration_over_life
-            .range
-            .iter()
-            .flatten()
-            .any(|&value| value != 0.)
-            || definition
-                .linear_acceleration_over_life
-                .range
-                .iter()
-                .any(|&value| value != 0.)
+        if definition.acceleration_over_life.range.iter().flatten().any(|&value| value != 0.)
+            || definition.linear_acceleration_over_life.range.iter().any(|&value| value != 0.)
         {
             let basis = self.emitter.pose.sampled.basis;
             for &body in &bodies {
@@ -958,22 +731,14 @@ impl HavokStageSimulation {
                 let mut a = definition.acceleration_over_life.sample(age, &mut seed)?;
                 if !definition.acceleration_worldspace {
                     a = std::array::from_fn(|i| {
-                        add(
-                            add(multiply(a[1], basis[1][i]), multiply(a[0], basis[0][i])),
-                            multiply(a[2], basis[2][i]),
-                        )
+                        add(add(multiply(a[1], basis[1][i]), multiply(a[0], basis[0][i])), multiply(a[2], basis[2][i]))
                     });
                 }
                 let v = self.pipeline.linear[index][1];
-                let squared = add(
-                    add(multiply(v[0], v[0]), multiply(v[1], v[1])),
-                    multiply(v[2], v[2]),
-                );
+                let squared = add(add(multiply(v[0], v[0]), multiply(v[1], v[1])), multiply(v[2], v[2]));
                 let floor = f32::from_bits(0x0080_0000);
                 let inverse = divide(1., if squared <= floor { floor } else { squared }.sqrt());
-                let linear = definition
-                    .linear_acceleration_over_life
-                    .sample(age, &mut seed)?;
+                let linear = definition.linear_acceleration_over_life.sample(age, &mut seed)?;
                 let velocity = &mut self.pipeline.linear[index][1];
                 for i in 0..3 {
                     let total = add(a[i], multiply(multiply(v[i], inverse), linear));
@@ -984,41 +749,13 @@ impl HavokStageSimulation {
         // Stage 0 per body: PhysicsCollide's CD pass, then the contact
         // solve, then Integrate.
         if let Some(collisions) = self.collisions.as_mut() {
-            let level = level
-                .as_ref()
-                .ok_or("Havok particle collisions need the level collision map")?;
+            let level = level.as_ref().ok_or("Havok particle collisions need the level collision map")?;
             // "Dynamic CD" before "Static CD" (140fc1370).
             {
-                let Collisions {
-                    solver,
-                    tuning,
-                    filter,
-                    partition,
-                    dynamic,
-                    cache,
-                    world,
-                    ..
-                } = &mut *collisions;
+                let Collisions { solver, tuning, filter, partition, dynamic, cache, world, .. } = &mut *collisions;
                 let (states, convex) = solver.split_convex();
-                let step = Self::dynamic_step(
-                    dt,
-                    mode,
-                    &self.pipeline,
-                    *tuning,
-                    *filter,
-                    convex.1,
-                    moving,
-                    convex.0,
-                );
-                dynamic.collide(
-                    &step,
-                    partition,
-                    &bodies,
-                    &self.pipeline.linear,
-                    states,
-                    cache,
-                    world,
-                )?;
+                let step = Self::dynamic_step(dt, mode, &self.pipeline, *tuning, *filter, convex.1, moving, convex.0);
+                dynamic.collide(&step, partition, &bodies, &self.pipeline.linear, states, cache, world)?;
             }
             if mode == 4 {
                 let states = collisions.solver.bodies();
@@ -1057,27 +794,12 @@ impl HavokStageSimulation {
                 )?;
             }
             match &mut collisions.solver {
-                ContactSolver::Sphere(solver) => solver.solve_spheres(
-                    dt,
-                    self.pipeline.radius,
-                    &bodies,
-                    &collisions.world,
-                    &mut self.pipeline.linear,
-                )?,
+                ContactSolver::Sphere(solver) => {
+                    solver.solve_spheres(dt, self.pipeline.radius, &bodies, &collisions.world, &mut self.pipeline.linear)?
+                }
                 ContactSolver::Convex(solver) => {
-                    let angular = self
-                        .pipeline
-                        .angular
-                        .as_mut()
-                        .ok_or("SolveConvexContacts needs AngularMotion")?;
-                    solver.solve(
-                        dt,
-                        self.pipeline.radius,
-                        &bodies,
-                        &collisions.world,
-                        &mut self.pipeline.linear,
-                        angular,
-                    );
+                    let angular = self.pipeline.angular.as_mut().ok_or("SolveConvexContacts needs AngularMotion")?;
+                    solver.solve(dt, self.pipeline.radius, &bodies, &collisions.world, &mut self.pipeline.linear, angular);
                 }
             }
         }
@@ -1111,9 +833,7 @@ impl HavokStageSimulation {
         // The effects' end passes: the partition's spheres and order
         // (140fd75f0) and PhysicsCollide's "Remove dynamic hits" (140fc01d0).
         if let Some(collisions) = self.collisions.as_mut() {
-            collisions
-                .partition
-                .end(dt, self.pipeline.radius, &bodies, &self.pipeline.linear);
+            collisions.partition.end(dt, self.pipeline.radius, &bodies, &self.pipeline.linear);
             collisions.dynamic.end(&bodies);
         }
         self.pipeline.steps += 1;
@@ -1131,10 +851,7 @@ impl HavokStageSimulation {
         filter: u32,
         [friction, restitution, friction_threshold]: [f32; 3],
         world: &'a MovingWorld,
-        convex: Option<(
-            &'a [crate::gameplay::havok_fx::solve_convex_contacts::ConvexShape],
-            &'a [i32],
-        )>,
+        convex: Option<(&'a [crate::gameplay::havok_fx::solve_convex_contacts::ConvexShape], &'a [i32])>,
     ) -> DynamicStep<'a> {
         DynamicStep {
             dt,
@@ -1167,11 +884,7 @@ impl HavokStageSimulation {
             || self.events.collision.listened()
             || self.events.stop.listened()
             || !self.counters.is_empty();
-        let (kill, stop, sleep) = (
-            reaction.kill_on_collision,
-            reaction.stop_on_collision,
-            reaction.sleep_on_collision,
-        );
+        let (kill, stop, sleep) = (reaction.kill_on_collision, reaction.stop_on_collision, reaction.sleep_on_collision);
         let first_contacts = if kill { 3 } else { 2 };
         let bodies = self.pipeline.allocator.allocated()?.to_vec();
         // 14064e640: this frame's ocean query exchange.
@@ -1248,17 +961,10 @@ impl HavokStageSimulation {
             }
             let position = [p[0], p[1], p[2]];
             for i in 0..3 {
-                if position[i] <= self.bounds[0][i] {
-                    self.bounds[0][i] = position[i];
-                }
-                if self.bounds[1][i] <= position[i] {
-                    self.bounds[1][i] = position[i];
-                }
+                if position[i] <= self.bounds[0][i] { self.bounds[0][i] = position[i]; }
+                if self.bounds[1][i] <= position[i] { self.bounds[1][i] = position[i]; }
             }
-            let previous_age = self
-                .particles
-                .get(index)
-                .map_or(0., |particle| particle.state.age);
+            let previous_age = self.particles.get(index).map_or(0., |particle| particle.state.age);
             self.particles.set(
                 body as usize,
                 Some(Particle {
@@ -1284,16 +990,10 @@ impl HavokStageSimulation {
                     if position[2] < result[0] {
                         let ocean = &self.events.ocean;
                         if ocean.listened() {
-                            let draw = ((crate::random::lcg_step(&mut self.emitter.seed) >> 10)
-                                & 0x7fff) as i32;
+                            let draw = ((crate::random::lcg_step(&mut self.emitter.seed) >> 10) & 0x7fff) as i32;
                             if draw < ocean.threshold {
                                 let normal = [result[1], result[2], result[3]];
-                                deliver(
-                                    ocean,
-                                    &mut self.deliveries,
-                                    &mut self.fx_pending,
-                                    [position, [v[0], v[1], v[2]], normal],
-                                );
+                                deliver(ocean, &mut self.deliveries, &mut self.fx_pending, [position, [v[0], v[1], v[2]], normal]);
                             }
                         }
                         if kill_on_ocean {
@@ -1305,12 +1005,7 @@ impl HavokStageSimulation {
                 // 1401e40c0: life events crossed this step, no draw.
                 for event in &self.events.life {
                     if previous_age <= event.life && event.life <= age {
-                        deliver(
-                            event,
-                            &mut self.deliveries,
-                            &mut self.fx_pending,
-                            [position, [v[0], v[1], v[2]], [0.; 3]],
-                        );
+                        deliver(event, &mut self.deliveries, &mut self.fx_pending, [position, [v[0], v[1], v[2]], [0.; 3]]);
                     }
                 }
                 self.live.push(body);
@@ -1322,15 +1017,7 @@ impl HavokStageSimulation {
         if self.events.death.listened() {
             let world = self.collisions.as_ref().map(|collisions| &collisions.world);
             for &body in &self.dead {
-                Self::publish_event(
-                    &self.events.death,
-                    &mut self.emitter.seed,
-                    &self.particles,
-                    world,
-                    body as usize,
-                    &mut self.deliveries,
-                    &mut self.fx_pending,
-                );
+                Self::publish_event(&self.events.death, &mut self.emitter.seed, &self.particles, world, body as usize, &mut self.deliveries, &mut self.fx_pending);
             }
         }
         for &body in &self.dead {
@@ -1353,15 +1040,7 @@ impl HavokStageSimulation {
         deliveries: &mut Vec<super::events::Delivery>,
         fx_pending: &mut Vec<(usize, super::fx_event::FxEventRecord)>,
     ) {
-        Self::publish_event(
-            subscription,
-            seed,
-            particles,
-            Some(world),
-            body,
-            deliveries,
-            fx_pending,
-        );
+        Self::publish_event(subscription, seed, particles, Some(world), body, deliveries, fx_pending);
     }
 
     /// 1401e3ee0: with listeners, a draw from the spawn seed below the
@@ -1387,30 +1066,18 @@ impl HavokStageSimulation {
             let plane = world.static_contacts[body].plane;
             [plane[0], plane[1], plane[2]]
         });
-        let (position, velocity) = particles.get(body).map_or(([0.; 3], [0.; 3]), |particle| {
-            (particle.state.position, particle.state.velocity)
-        });
-        deliver(
-            subscription,
-            deliveries,
-            fx_pending,
-            [position, velocity, normal],
-        );
+        let (position, velocity) = particles
+            .get(body)
+            .map_or(([0.; 3], [0.; 3]), |particle| (particle.state.position, particle.state.velocity));
+        deliver(subscription, deliveries, fx_pending, [position, velocity, normal]);
     }
 
     /// 1401e3d20: inside the system box and on the kept side of every plane.
     fn inside(&self, p: [f32; 3]) -> bool {
-        let boxed =
-            (0..3).all(|i| p[i] <= self.clip_bounds[1][i] && self.clip_bounds[0][i] <= p[i]);
+        let boxed = (0..3).all(|i| p[i] <= self.clip_bounds[1][i] && self.clip_bounds[0][i] <= p[i]);
         boxed
             && self.clip_planes.iter().all(|plane| {
-                !(add(
-                    add(
-                        add(multiply(p[0], plane[0]), multiply(p[1], plane[1])),
-                        multiply(p[2], plane[2]),
-                    ),
-                    plane[3],
-                ) < 0.)
+                !(add(add(add(multiply(p[0], plane[0]), multiply(p[1], plane[1])), multiply(p[2], plane[2])), plane[3]) < 0.)
             })
     }
 
@@ -1422,60 +1089,38 @@ impl HavokStageSimulation {
         let pending = std::mem::take(&mut self.pending);
         let integrate = &mut self.integrate;
         let mut collisions = self.collisions.as_mut();
-        let bodies = self
-            .pipeline
-            .allocate(pending.len(), true, |bodies, allocated| {
-                if allocated {
-                    integrate.allocate(bodies);
-                    if let Some(collisions) = collisions.as_deref_mut() {
-                        collisions.allocate(bodies);
-                    }
-                } else if let Some(collisions) = collisions.as_deref_mut() {
-                    collisions.release(bodies);
+        let bodies = self.pipeline.allocate(pending.len(), true, |bodies, allocated| {
+            if allocated {
+                integrate.allocate(bodies);
+                if let Some(collisions) = collisions.as_deref_mut() {
+                    collisions.allocate(bodies);
                 }
-            });
+            } else if let Some(collisions) = collisions.as_deref_mut() {
+                collisions.release(bodies);
+            }
+        });
         let definition = &self.declaration.havok_stages[self.index].stage;
-        let counter = self.declaration.havok_stages[self.index]
-            .collisions
-            .counter
-            .map(|bound| bound as i32);
+        let counter = self.declaration.havok_stages[self.index].collisions.counter.map(|bound| bound as i32);
         for (record, &body) in pending.iter().zip(&bodies) {
             let slot = body as usize;
             if !self.counters.is_empty() {
                 let (high, mut low) = (counter[0].max(counter[1]), counter[0].min(counter[1]));
                 if low < high {
-                    let draw =
-                        (crate::random::lcg_step(&mut self.emitter.seed) >> 10 & 0x7fff) as i64;
+                    let draw = (crate::random::lcg_step(&mut self.emitter.seed) >> 10 & 0x7fff) as i64;
                     low += (draw % (high - low + 1) as i64) as i32;
                 }
                 self.counters[slot] = low as i8;
             }
             let linear = &mut self.pipeline.linear[slot];
-            linear[0] = [
-                record.position[0],
-                record.position[1],
-                record.position[2],
-                linear[0][3],
-            ];
-            linear[1] = [
-                record.velocity[0],
-                record.velocity[1],
-                record.velocity[2],
-                linear[1][3],
-            ];
-            if let (Some(angular), Some((orientation, velocity))) =
-                (self.pipeline.angular.as_mut(), record.angular)
-            {
+            linear[0] = [record.position[0], record.position[1], record.position[2], linear[0][3]];
+            linear[1] = [record.velocity[0], record.velocity[1], record.velocity[2], linear[1][3]];
+            if let (Some(angular), Some((orientation, velocity))) = (self.pipeline.angular.as_mut(), record.angular) {
                 angular[slot] = [orientation, [velocity[0], velocity[1], velocity[2], 0.]];
             }
             self.life[slot] = divide(1., record.inverse_life);
             for i in 0..3 {
-                if record.position[i] <= self.bounds[0][i] {
-                    self.bounds[0][i] = record.position[i];
-                }
-                if self.bounds[1][i] <= record.position[i] {
-                    self.bounds[1][i] = record.position[i];
-                }
+                if record.position[i] <= self.bounds[0][i] { self.bounds[0][i] = record.position[i]; }
+                if self.bounds[1][i] <= record.position[i] { self.bounds[1][i] = record.position[i]; }
             }
             let mut seed = record.seed;
             for (descriptor, slots) in definition.sprites.iter().zip(self.sprites.iter_mut()) {
@@ -1491,18 +1136,12 @@ impl HavokStageSimulation {
                     self.lod,
                     record.colour,
                     descriptor.flipbook.flips,
-                    descriptor
-                        .flipbook
-                        .cycle_rate
-                        .then_some(&descriptor.flipbook.initial),
+                    descriptor.flipbook.cycle_rate.then_some(&descriptor.flipbook.initial),
                     &mut seed,
                 )?);
             }
             for (descriptor, slots) in definition.meshes.iter().zip(self.meshes.iter_mut()) {
-                if !descriptor.enabled
-                    || descriptor.material.is_none()
-                    || descriptor.model.is_none()
-                {
+                if !descriptor.enabled || descriptor.material.is_none() || descriptor.model.is_none() {
                     continue;
                 }
                 if definition.constant_seed {
@@ -1514,8 +1153,7 @@ impl HavokStageSimulation {
                     self.lod,
                     record.colour,
                     descriptor.flipbook.flips,
-                    (descriptor.use_flipbook && descriptor.flipbook.cycle_rate)
-                        .then_some(&descriptor.flipbook.initial),
+                    (descriptor.use_flipbook && descriptor.flipbook.cycle_rate).then_some(&descriptor.flipbook.initial),
                     &mut seed,
                 )?);
             }
@@ -1547,8 +1185,7 @@ impl HavokStageSimulation {
     /// the body index as the slot.
     pub fn orientation(&self, body: usize) -> Option<[[f32; 3]; 3]> {
         self.pipeline.angular.as_ref().map(|angular| {
-            crate::assets::physworld::quaternion_basis(angular[body][0])
-                .map(|row| [row[0], row[1], row[2]])
+            crate::assets::physworld::quaternion_basis(angular[body][0]).map(|row| [row[0], row[1], row[2]])
         })
     }
 }
@@ -1588,15 +1225,9 @@ struct Spawner<'a> {
 /// the stage layer (14081a5d0).
 impl Spawner<'_> {
     fn world(&self) -> Result<(&crate::gameplay::navigation::CollisionMap, &[bool], u32), String> {
-        let (map, owners) = self
-            .spawn_world
-            .ok_or("Havok particle spawn queries need the level collision map")?;
+        let (map, owners) = self.spawn_world.ok_or("Havok particle spawn queries need the level collision map")?;
         let layer = self.declaration.havok_stages[self.index].collisions.layer;
-        Ok((
-            map,
-            owners,
-            crate::gameplay::collision_filter::filter_info(layer),
-        ))
+        Ok((map, owners, crate::gameplay::collision_filter::filter_info(layer)))
     }
 
     fn sphere_hit(&self, p: [f32; 3], radius: f32) -> Result<bool, String> {
@@ -1604,14 +1235,7 @@ impl Spawner<'_> {
         let centre = bevy_math::Vec3::new(p[0], p[2], -p[1]);
         let reach = bevy_math::Vec3::splat(radius);
         let (mut found, mut triangles) = (Vec::new(), Vec::new());
-        map.triangles_in(
-            centre - reach,
-            centre + reach,
-            crate::gameplay::collision_filter::QueryFilter::World(filter),
-            owners,
-            &mut found,
-            &mut triangles,
-        );
+        map.triangles_in(centre - reach, centre + reach, crate::gameplay::collision_filter::QueryFilter::World(filter), owners, &mut found, &mut triangles);
         Ok(triangles.iter().any(|(_, vertices, _)| {
             let (point, _) = crate::gameplay::shape_cast::closest_on_triangle(*vertices, centre);
             (point - centre).length() <= radius
@@ -1624,14 +1248,7 @@ impl Spawner<'_> {
         let direction = bevy_math::Vec3::new(ray[0], ray[2], -ray[1]);
         let end = origin + direction;
         let (mut found, mut triangles) = (Vec::new(), Vec::new());
-        map.triangles_in(
-            origin.min(end),
-            origin.max(end),
-            crate::gameplay::collision_filter::QueryFilter::World(filter),
-            owners,
-            &mut found,
-            &mut triangles,
-        );
+        map.triangles_in(origin.min(end), origin.max(end), crate::gameplay::collision_filter::QueryFilter::World(filter), owners, &mut found, &mut triangles);
         Ok(triangles.iter().any(|(_, [a, b, c], _)| {
             // Moller-Trumbore over the segment's parameter range [0, 1].
             let (e1, e2) = (*b - *a, *c - *a);
@@ -1677,20 +1294,10 @@ impl EmitterBindings for Spawner<'_> {
         // 1401deef0: Havok bodies live in world space; authored values are
         // in the emitter axes unless marked worldspace.
         let space = ParticleSpace::new(context.pose.basis, true);
-        let mut position = space.transform(
-            asset.location.value.sample(fraction, seed)?,
-            asset.location.worldspace,
-        );
-        let mut velocity = space.transform(
-            asset.velocity.value.sample(fraction, seed)?,
-            asset.velocity.worldspace,
-        );
+        let mut position = space.transform(asset.location.value.sample(fraction, seed)?, asset.location.worldspace);
+        let mut velocity = space.transform(asset.velocity.value.sample(fraction, seed)?, asset.velocity.worldspace);
         let mut colour = [1.; 4];
-        if let Some(sample) =
-            asset
-                .spawn_mesh
-                .sample(self.mesh_cursor, context.cycle_seed, seed, fraction)?
-        {
+        if let Some(sample) = asset.spawn_mesh.sample(self.mesh_cursor, context.cycle_seed, seed, fraction)? {
             let mesh_position = space.transform(sample.position, asset.spawn_mesh.worldspace);
             let mesh_velocity = space.transform(sample.velocity, asset.spawn_mesh.worldspace);
             position = std::array::from_fn(|i| add(mesh_position[i], position[i]));
@@ -1698,23 +1305,15 @@ impl EmitterBindings for Spawner<'_> {
             colour = sample.colour;
         }
         // 1401deef0: the owner's physics shapes replace the origin.
-        match self
-            .owner_shapes
-            .filter(|_| asset.physics_shapes_spawn.enabled)
-        {
+        match self.owner_shapes.filter(|_| asset.physics_shapes_spawn.enabled) {
             Some(owner) => {
-                let (point, extra) =
-                    super::shape_spawn::spawn(&asset.physics_shapes_spawn, owner, fraction, seed)?;
+                let (point, extra) = super::shape_spawn::spawn(&asset.physics_shapes_spawn, owner, fraction, seed)?;
                 position = std::array::from_fn(|i| add(point[i], position[i]));
                 velocity = std::array::from_fn(|i| add(extra[i], velocity[i]));
             }
             None => position = std::array::from_fn(|i| add(position[i], context.pose.position[i])),
         }
-        if let Some(mesh_velocity) =
-            asset
-                .velocity_mesh
-                .sample(context.cycle_seed, seed, fraction)?
-        {
+        if let Some(mesh_velocity) = asset.velocity_mesh.sample(context.cycle_seed, seed, fraction)? {
             let mesh_velocity = space.transform(mesh_velocity, asset.velocity_mesh.worldspace);
             velocity = std::array::from_fn(|i| add(mesh_velocity[i], velocity[i]));
         }
@@ -1723,44 +1322,27 @@ impl EmitterBindings for Spawner<'_> {
         let inverse_life = divide(1., life);
         // 1401db2c0: a spawn inside the level geometry is dropped.
         let queries = &definition.spawn_collisions;
-        if queries.position_sphere_query
-            && self.sphere_hit(position, f32::from_bits(0x3dcc_cccd))?
-        {
+        if queries.position_sphere_query && self.sphere_hit(position, f32::from_bits(0x3dcc_cccd))? {
             return Ok(0);
         }
         let mut particle_seed = crate::random::lcg_step(seed);
         let inherited = self.inherited_velocity.at_point(position);
         velocity = std::array::from_fn(|i| add(velocity[i], inherited[i]));
         // 140215dc0: the spawn vector fields at age 0 on the body's seed.
-        if let Some(field) = super::field::sample(
-            self.spawn_fields,
-            &asset.spawn_fields,
-            position,
-            0.,
-            &mut particle_seed,
-        )? {
+        if let Some(field) = super::field::sample(self.spawn_fields, &asset.spawn_fields, position, 0., &mut particle_seed)? {
             velocity = std::array::from_fn(|i| add(velocity[i], field[i]));
         }
         // 1401db350: a ray along the velocity (from the system's height when
         // falling, unless the flag is cleared) that hits the level drops it.
         if queries.velocity_ray_cast {
-            let squared = add(
-                add(
-                    multiply(velocity[0], velocity[0]),
-                    multiply(velocity[1], velocity[1]),
-                ),
-                multiply(velocity[2], velocity[2]),
-            );
+            let squared = add(add(multiply(velocity[0], velocity[0]), multiply(velocity[1], velocity[1])), multiply(velocity[2], velocity[2]));
             let floor = f32::from_bits(0x0080_0000);
             let inverse = divide(1., if squared <= floor { floor } else { squared }.sqrt());
             let mut distance = queries.velocity_ray_cast_distance;
             let down = multiply(velocity[2], inverse);
             let mut start = position;
             if queries.from_origin_height && EPSILON < -down {
-                let t = add(
-                    divide(subtract(position[2], self.origin_height), -down),
-                    queries.offset,
-                );
+                let t = add(divide(subtract(position[2], self.origin_height), -down), queries.offset);
                 distance = subtract(distance, t);
                 start = [
                     add(position[0], multiply(multiply(velocity[0], inverse), t)),
@@ -1784,41 +1366,21 @@ impl EmitterBindings for Spawner<'_> {
             return Ok(0);
         }
         let mut gravity_seed = particle_seed;
-        let gravity_scale = definition
-            .simulation
-            .gravity
-            .sample(age, &mut gravity_seed)?;
+        let gravity_scale = definition.simulation.gravity.sample(age, &mut gravity_seed)?;
         let gravity = self.gravity;
-        velocity = std::array::from_fn(|i| {
-            add(
-                multiply(multiply(gravity_scale, gravity[i]), delta),
-                velocity[i],
-            )
-        });
+        velocity = std::array::from_fn(|i| add(multiply(multiply(gravity_scale, gravity[i]), delta), velocity[i]));
         position = std::array::from_fn(|i| add(multiply(velocity[i], delta), position[i]));
         let angular = if self.angular {
             let identity = ParticleSpace::new(IDENTITY, true);
-            let mut basis = definition
-                .initial_angular_orientation
-                .sample(fraction, &identity, seed)?;
+            let mut basis = definition.initial_angular_orientation.sample(fraction, &identity, seed)?;
             if !definition.initial_angular_orientation.worldspace {
                 basis = basis_times(basis, context.pose.basis);
             }
             let orientation = crate::assets::physworld::rotation_quaternion(
                 basis.map(|row| [row[0], row[1], row[2], 0.]),
             );
-            let squared = add(
-                add(
-                    multiply(velocity[1], velocity[1]),
-                    multiply(velocity[0], velocity[0]),
-                ),
-                multiply(velocity[2], velocity[2]),
-            );
-            let squared = if squared <= f32::from_bits(0x0080_0000) {
-                f32::from_bits(0x0080_0000)
-            } else {
-                squared
-            };
+            let squared = add(add(multiply(velocity[1], velocity[1]), multiply(velocity[0], velocity[0])), multiply(velocity[2], velocity[2]));
+            let squared = if squared <= f32::from_bits(0x0080_0000) { f32::from_bits(0x0080_0000) } else { squared };
             let inverse = divide(1., squared.sqrt());
             let direction = velocity.map(|lane| multiply(lane, inverse));
             let turn = angular_velocity(definition, context.pose.basis, direction, fraction, seed)?;
@@ -1844,18 +1406,9 @@ fn basis_times(m: [[f32; 3]; 3], a: [[f32; 3]; 3]) -> [[f32; 3]; 3] {
     let term = |r: usize, c: usize| {
         let row = m[r];
         match (r, c) {
-            (0, 0) | (0, 1) | (1, 0) | (2, 0) => add(
-                add(multiply(row[1], a[1][c]), multiply(row[0], a[0][c])),
-                multiply(row[2], a[2][c]),
-            ),
-            (0, 2) | (1, 1) | (2, 1) => add(
-                add(multiply(row[0], a[0][c]), multiply(row[1], a[1][c])),
-                multiply(row[2], a[2][c]),
-            ),
-            _ => add(
-                add(multiply(row[1], a[1][c]), multiply(row[0], a[0][c])),
-                multiply(row[2], a[2][c]),
-            ),
+            (0, 0) | (0, 1) | (1, 0) | (2, 0) => add(add(multiply(row[1], a[1][c]), multiply(row[0], a[0][c])), multiply(row[2], a[2][c])),
+            (0, 2) | (1, 1) | (2, 1) => add(add(multiply(row[0], a[0][c]), multiply(row[1], a[1][c])), multiply(row[2], a[2][c])),
+            _ => add(add(multiply(row[1], a[1][c]), multiply(row[0], a[0][c])), multiply(row[2], a[2][c])),
         }
     };
     std::array::from_fn(|r| std::array::from_fn(|c| term(r, c)))
@@ -1864,34 +1417,10 @@ fn basis_times(m: [[f32; 3]; 3], a: [[f32; 3]; 3]) -> [[f32; 3]; 3] {
 /// 140110990: q1 q2.
 fn quaternion_product(a: [f32; 4], b: [f32; 4]) -> [f32; 4] {
     [
-        subtract(
-            add(
-                add(multiply(a[0], b[3]), multiply(b[0], a[3])),
-                multiply(a[1], b[2]),
-            ),
-            multiply(a[2], b[1]),
-        ),
-        subtract(
-            add(
-                add(multiply(a[1], b[3]), multiply(b[1], a[3])),
-                multiply(a[2], b[0]),
-            ),
-            multiply(b[2], a[0]),
-        ),
-        subtract(
-            add(
-                add(multiply(a[2], b[3]), multiply(b[2], a[3])),
-                multiply(b[1], a[0]),
-            ),
-            multiply(a[1], b[0]),
-        ),
-        subtract(
-            subtract(
-                subtract(multiply(b[3], a[3]), multiply(a[0], b[0])),
-                multiply(b[1], a[1]),
-            ),
-            multiply(a[2], b[2]),
-        ),
+        subtract(add(add(multiply(a[0], b[3]), multiply(b[0], a[3])), multiply(a[1], b[2])), multiply(a[2], b[1])),
+        subtract(add(add(multiply(a[1], b[3]), multiply(b[1], a[3])), multiply(a[2], b[0])), multiply(b[2], a[0])),
+        subtract(add(add(multiply(a[2], b[3]), multiply(b[2], a[3])), multiply(b[1], a[0])), multiply(a[1], b[0])),
+        subtract(subtract(subtract(multiply(b[3], a[3]), multiply(a[0], b[0])), multiply(b[1], a[1])), multiply(a[2], b[2])),
     ]
 }
 
@@ -1909,37 +1438,21 @@ fn angular_velocity(
     let angles = velocity.value.angles.sample(fraction, seed)?;
     let to_radians = -f32::from_bits(0x3c8e_fa35);
     let angles = angles.map(|angle| multiply(angle, to_radians));
-    let axes = if velocity.value.worldspace {
-        IDENTITY
-    } else {
-        axes
-    };
+    let axes = if velocity.value.worldspace { IDENTITY } else { axes };
     let table = [0usize, 1, 2, 0, 1, 2, 0, 2, 1, 0, 2, 1, 0];
     let order = velocity.value.order;
     let turn = |axis: [f32; 3], angle: f32| {
         let (sin, cos) = (angle.sin(), angle.cos());
-        [
-            multiply(sin, axis[0]),
-            multiply(sin, axis[1]),
-            multiply(sin, axis[2]),
-            cos,
-        ]
+        [multiply(sin, axis[0]), multiply(sin, axis[1]), multiply(sin, axis[2]), cos]
     };
     let mut q = [0.; 4];
     for k in 0..3 {
         let index = table[order * 2 + k];
         let rotation = turn(axes[index], multiply(angles[index], 0.5));
-        q = if k == 0 {
-            rotation
-        } else {
-            quaternion_product(q, rotation)
-        };
+        q = if k == 0 { rotation } else { quaternion_product(q, rotation) };
     }
     let rate = velocity.linear_velocity_rate.sample(fraction, seed)?;
-    if direction
-        .iter()
-        .any(|lane| lane.to_bits() & 0x7fff_ffff != 0)
-    {
+    if direction.iter().any(|lane| lane.to_bits() & 0x7fff_ffff != 0) {
         let angle = multiply(-multiply(f32::from_bits(0x3c8e_fa35), rate), 0.5);
         q = quaternion_product(q, turn(direction, angle));
     }
@@ -1948,25 +1461,10 @@ fn angular_velocity(
 
 /// 140111310 with scale 1: the quaternion's axis times -2 acos(w).
 fn rotation_vector(q: [f32; 4]) -> [f32; 3] {
-    let squared = add(
-        add(multiply(q[1], q[1]), multiply(q[0], q[0])),
-        multiply(q[2], q[2]),
-    );
-    let squared = if squared <= f32::from_bits(0x0080_0000) {
-        f32::from_bits(0x0080_0000)
-    } else {
-        squared
-    };
+    let squared = add(add(multiply(q[1], q[1]), multiply(q[0], q[0])), multiply(q[2], q[2]));
+    let squared = if squared <= f32::from_bits(0x0080_0000) { f32::from_bits(0x0080_0000) } else { squared };
     let inverse = divide(1., squared.sqrt());
-    let angle = if -1. < q[3] {
-        if q[3] < 1. {
-            q[3].acos()
-        } else {
-            0.
-        }
-    } else {
-        std::f32::consts::PI
-    };
+    let angle = if -1. < q[3] { if q[3] < 1. { q[3].acos() } else { 0. } } else { std::f32::consts::PI };
     let scale = multiply(multiply(angle, -2.), 1.);
     [
         multiply(multiply(scale, q[0]), inverse),

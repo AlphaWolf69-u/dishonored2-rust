@@ -74,11 +74,7 @@ fn extreme(
         }
     }
     let choose = |a: usize, b: usize| {
-        if values[a] < values[b] || (later_ties && values[a] == values[b]) {
-            b
-        } else {
-            a
-        }
+        if values[a] < values[b] || (later_ties && values[a] == values[b]) { b } else { a }
     };
     let lane = if later_ties {
         choose(choose(0, 1), choose(2, 3))
@@ -108,10 +104,7 @@ impl ManifoldWorkspace {
         let mut usable = false;
         for attempt in 0..10 {
             denominators = [dot(direction, input.a.plane), dot(direction, input.b.plane)];
-            if denominators
-                .iter()
-                .all(|d| d * d >= f32::from_bits(0x3400_0000))
-            {
+            if denominators.iter().all(|d| d * d >= f32::from_bits(0x3400_0000)) {
                 usable = true;
                 break;
             }
@@ -159,16 +152,11 @@ impl ManifoldWorkspace {
                 let a = self.a[edge];
                 let b = self.a[(edge + 1) % na];
                 let delta = [b[0] - a[0], b[1] - a[1]];
-                let side =
-                    |p: [f32; 2]| area_a * (delta[0] * (p[1] - a[1]) - delta[1] * (p[0] - a[0]));
+                let side = |p: [f32; 2]| area_a * (delta[0] * (p[1] - a[1]) - delta[1] * (p[0] - a[0]));
                 let s0 = side(start);
                 let change = side(end) - s0;
                 // 1412adxxx uses the source's finite zero-denominator sentinel.
-                let inverse = if change == 0. {
-                    f32::from_bits(0x5f7f_fff0)
-                } else {
-                    reciprocal(change)
-                };
+                let inverse = if change == 0. { f32::from_bits(0x5f7f_fff0) } else { reciprocal(change) };
                 let t = -s0 * inverse;
                 if change < 0. {
                     upper = upper.min(t);
@@ -178,12 +166,7 @@ impl ManifoldWorkspace {
             }
             lower = lower.min(f32::from_bits(0x3f80_0054)); // 141f68840: 1+1e-5
             upper = upper.max(f32::from_bits(0xb727_c5ac)); // 141f68830: -1e-5
-            let point = |t| {
-                [
-                    start[0] + (end[0] - start[0]) * t,
-                    start[1] + (end[1] - start[1]) * t,
-                ]
-            };
+            let point = |t| [start[0] + (end[0] - start[0]) * t, start[1] + (end[1] - start[1]) * t];
             self.candidates[pa + i].projected_xy = point(lower);
             self.candidates[pa + pb + i].projected_xy = point(upper);
             // Enter includes zero; exit excludes one. Shared vertices therefore
@@ -205,19 +188,12 @@ impl ManifoldWorkspace {
             candidate.point_on_b = std::array::from_fn(|j| {
                 (base[j] + direction[j] * heights[1]) + input.normal[j] * input.radii[1]
             });
-            candidate.distance =
-                (heights[0] - heights[1]) * projection_dot - (input.radii[0] + input.radii[1]);
-            if self.active[i] {
-                minimum = minimum.min(candidate.distance);
-            }
+            candidate.distance = (heights[0] - heights[1]) * projection_dot - (input.radii[0] + input.radii[1]);
+            if self.active[i] { minimum = minimum.min(candidate.distance); }
         }
         // Geometry admission is manifold-wide; sloped face points remain in the
         // candidate packet even when individually above the contact tolerance.
-        let selected_count = if minimum < input.tolerance {
-            self.reduce(count, input.reduction_tolerance)
-        } else {
-            0
-        };
+        let selected_count = if minimum < input.tolerance { self.reduce(count, input.reduction_tolerance) } else { 0 };
         Ok(ClippedManifold {
             candidates: &self.candidates[..count],
             selected: &self.selected[..selected_count],
@@ -227,24 +203,16 @@ impl ManifoldWorkspace {
 
     fn reduce(&mut self, count: usize, tolerance: f32) -> usize {
         let lowest = -f32::from_bits(0x7f7f_ffee);
-        let Some(first) = extreme(count, &self.active, lowest, false, |i| {
-            -self.candidates[i].distance
-        }) else {
-            return 0;
-        };
+        let Some(first) = extreme(count, &self.active, lowest, false, |i| -self.candidates[i].distance) else { return 0 };
         let a = self.candidates[first];
         let Some(second) = extreme(count, &self.active, lowest, false, |i| {
             let p = self.candidates[i].projected_xy;
             let dy = p[1] - a.projected_xy[1];
             let dx = p[0] - a.projected_xy[0];
             dy * dy + dx * dx
-        }) else {
-            return 0;
-        };
+        }) else { return 0 };
         self.selected[0] = first as u8;
-        if second == first {
-            return 1;
-        }
+        if second == first { return 1; }
         self.selected[1] = second as u8;
         let b = self.candidates[second];
         let area = |i: usize| {
@@ -269,16 +237,10 @@ impl ManifoldWorkspace {
         // Source fills collapsed extrema by ascending source slot, rejecting
         // exact XY duplicates rather than a heuristic spatial threshold.
         for i in 0..count {
-            if n == 4 {
-                break;
-            }
-            if self.active[i]
-                && !self.selected[..n].iter().any(|&old| {
-                    old as usize == i
-                        || self.candidates[old as usize].projected_xy
-                            == self.candidates[i].projected_xy
-                })
-            {
+            if n == 4 { break; }
+            if self.active[i] && !self.selected[..n].iter().any(|&old| {
+                old as usize == i || self.candidates[old as usize].projected_xy == self.candidates[i].projected_xy
+            }) {
                 self.selected[n] = i as u8;
                 n += 1;
             }
@@ -294,9 +256,7 @@ fn reciprocal_estimate(value: f32) -> f32 {
         unsafe { _mm_cvtss_f32(_mm_rcp_ss(_mm_set_ss(value))) }
     }
     #[cfg(not(target_arch = "x86_64"))]
-    {
-        1. / value
-    }
+    { 1. / value }
 }
 
 fn normalization_factor(squared: f32) -> f32 {
@@ -315,11 +275,7 @@ fn winding(vertices: &[[f32; 2]]) -> f32 {
         let q = vertices[(i + 1) % vertices.len()];
         area += p[0] * q[1] - p[1] * q[0];
     }
-    if area < 0. {
-        -1.
-    } else {
-        1.
-    }
+    if area < 0. { -1. } else { 1. }
 }
 fn inside(point: [f32; 2], vertices: &[[f32; 2]], winding: f32) -> bool {
     vertices.iter().enumerate().all(|(i, a)| {
@@ -327,14 +283,9 @@ fn inside(point: [f32; 2], vertices: &[[f32; 2]], winding: f32) -> bool {
         let dx = b[0] - a[0];
         let dy = b[1] - a[1];
         let squared = dy * dy + dx * dx;
-        let inverse = if squared <= 0. {
-            0.
-        } else {
-            super::faces::reciprocal_sqrt_estimate(squared)
-        };
+        let inverse = if squared <= 0. { 0. } else { super::faces::reciprocal_sqrt_estimate(squared) };
         // 1412adxxx uses unrefined RSQRTPS for normalized clip edge tests.
-        let outside =
-            winding * ((point[0] - a[0]) * (dy * inverse) - (point[1] - a[1]) * (dx * inverse));
+        let outside = winding * ((point[0] - a[0]) * (dy * inverse) - (point[1] - a[1]) * (dx * inverse));
         outside < 0.001
     })
 }

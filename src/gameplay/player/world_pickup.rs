@@ -12,7 +12,7 @@ pub(super) struct Runtime {
     pending: Option<EntityId>,
     target: Option<EntityId>,
     offered: bool,
-    pub(super) offered_from_exit: bool,
+    pub(super) offered_from_exit:bool,
     rejected: VecDeque<EntityId>,
     pub action: ActionRuntime,
     pub scene_started: bool,
@@ -35,7 +35,7 @@ impl Runtime {
     pub fn activate(&mut self) {
         self.target = self.pending.take();
         self.offered = false;
-        self.offered_from_exit = false;
+        self.offered_from_exit=false;
         self.scene_started = false;
     }
     pub fn reject(&mut self) {
@@ -52,9 +52,7 @@ impl Runtime {
         }
     }
     pub fn offer_from_exit(&mut self) {
-        if !self.offered {
-            self.offered_from_exit = true;
-        }
+        if !self.offered {self.offered_from_exit=true;}
         self.offer();
     }
     pub fn accepted(&self) -> Option<EntityId> {
@@ -108,24 +106,11 @@ impl super::Player {
         machine.world_pickup_allowed(StateId(state), &self.body_parts, self.entity_event_time)
     }
     ///Actual request47 guards for opt-in frontend receipts, without mutation.
-    pub fn loot_request_snapshot(&self) -> (bool, bool, bool, bool) {
+    pub fn loot_request_snapshot(&self)->(bool,bool,bool,bool){
         use super::states::StateId;
-        (
-            self.machine.world_pickup_busy(),
-            self.swimming_machine.world_pickup_busy(),
-            matches!(
-                self.machine
-                    .state(StateId::LOOT_OBJECT)
-                    .map(|state| &state.decl.kind),
-                Some(Kind::LootObject(_))
-            ),
-            matches!(
-                self.swimming_machine
-                    .state(StateId::LOOT_OBJECT)
-                    .map(|state| &state.decl.kind),
-                Some(Kind::LootObject(_))
-            ),
-        )
+        (self.machine.world_pickup_busy(),self.swimming_machine.world_pickup_busy(),
+            matches!(self.machine.state(StateId::LOOT_OBJECT).map(|state|&state.decl.kind),Some(Kind::LootObject(_))),
+            matches!(self.swimming_machine.state(StateId::LOOT_OBJECT).map(|state|&state.decl.kind),Some(Kind::LootObject(_))))
     }
     pub fn request_loot_object(&mut self, id: EntityId) -> bool {
         if self.machine.world_pickup_busy() || self.swimming_machine.world_pickup_busy() {
@@ -167,10 +152,8 @@ impl super::Player {
         }
         Err("loot physical completion has no accepted target".into())
     }
-    pub(crate) fn loot_offered_from_exit(&self, id: EntityId) -> bool {
-        [&self.machine, &self.swimming_machine]
-            .into_iter()
-            .any(|m| m.world_pickup_target() == Some(id) && m.world_pickup_from_exit())
+    pub(crate) fn loot_offered_from_exit(&self,id:EntityId)->bool {
+        [&self.machine,&self.swimming_machine].into_iter().any(|m|m.world_pickup_target()==Some(id)&&m.world_pickup_from_exit())
     }
     pub fn pending_loot_object(&self) -> Option<EntityId> {
         self.machine

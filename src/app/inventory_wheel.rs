@@ -2,8 +2,8 @@
 use crate::app::interaction_focus::DiscoveredDocuments;
 use crate::gameplay::{
     player::{
-        consumables::{PotionInventory, PotionKind},
         Player,
+        consumables::{PotionInventory, PotionKind},
     },
     power_wheel::{Item, Potions, Snapshot},
 };

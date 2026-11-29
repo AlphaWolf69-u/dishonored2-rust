@@ -1,9 +1,9 @@
 //! Runtime packed motion initialized from actual motion creation data.
 use super::{motion_info::MotionInfo, rigid_body::BodyPose, space_cells::SpaceCells};
-#[path = "motion/body_pose.rs"]
-mod body_pose;
 #[path = "motion/velocity_frame.rs"]
 mod velocity_frame;
+#[path = "motion/body_pose.rs"]
+mod body_pose;
 #[derive(Clone, Copy, Debug, Default)]
 pub struct Motion {
     pub pose: BodyPose,

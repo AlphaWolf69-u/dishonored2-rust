@@ -66,10 +66,7 @@ pub struct OcclusionQueries {
 }
 impl Default for OcclusionQueries {
     fn default() -> Self {
-        Self {
-            slots: Box::new([Slot::default(); SLOTS]),
-            counts: Box::new([0; SLOTS]),
-        }
+        Self { slots: Box::new([Slot::default(); SLOTS]), counts: Box::new([0; SLOTS]) }
     }
 }
 
@@ -94,18 +91,14 @@ impl Drop for QuerySlot {
 
 /// The renderer owns one manager; FX systems and the query pass share it.
 pub fn shared() -> &'static std::sync::Mutex<OcclusionQueries> {
-    static SHARED: std::sync::OnceLock<std::sync::Mutex<OcclusionQueries>> =
-        std::sync::OnceLock::new();
+    static SHARED: std::sync::OnceLock<std::sync::Mutex<OcclusionQueries>> = std::sync::OnceLock::new();
     SHARED.get_or_init(Default::default)
 }
 
 impl OcclusionQueries {
     /// 140292cc0: the first free slot, marked pending.
     pub fn allocate(&mut self) -> Option<usize> {
-        let slot = self
-            .slots
-            .iter()
-            .position(|slot| slot.state == SlotState::Free)?;
+        let slot = self.slots.iter().position(|slot| slot.state == SlotState::Free)?;
         self.slots[slot].state = SlotState::Pending;
         Some(slot)
     }
@@ -113,9 +106,7 @@ impl OcclusionQueries {
     /// 140292f80: disabling frees the slot; enabling a free one marks it
     /// pending and leaves an issued one alone.
     pub fn enable(&mut self, slot: usize, enabled: bool) {
-        let Some(slot) = self.slots.get_mut(slot) else {
-            return;
-        };
+        let Some(slot) = self.slots.get_mut(slot) else { return };
         if !enabled {
             slot.state = SlotState::Free;
         } else if slot.state == SlotState::Free {
@@ -124,18 +115,8 @@ impl OcclusionQueries {
     }
 
     /// 140292fb0: only a positive radius updates the request.
-    pub fn request(
-        &mut self,
-        slot: usize,
-        position: [f32; 3],
-        radius: f32,
-        offset: f32,
-        screen_radius: bool,
-        debug: bool,
-    ) {
-        let Some(slot) = self.slots.get_mut(slot) else {
-            return;
-        };
+    pub fn request(&mut self, slot: usize, position: [f32; 3], radius: f32, offset: f32, screen_radius: bool, debug: bool) {
+        let Some(slot) = self.slots.get_mut(slot) else { return };
         if 0. < radius {
             slot.screen_radius = screen_radius;
             slot.position = position;
@@ -148,10 +129,7 @@ impl OcclusionQueries {
     /// 140292d10: the last result, or with `averaged` the mean of the last
     /// six (140292d80); None until the slot has been drawn once.
     pub fn result(&self, slot: usize, averaged: bool) -> Option<f32> {
-        let slot = self
-            .slots
-            .get(slot)
-            .filter(|slot| slot.state == SlotState::Issued)?;
+        let slot = self.slots.get(slot).filter(|slot| slot.state == SlotState::Issued)?;
         if !averaged {
             return Some(slot.result);
         }
@@ -187,13 +165,7 @@ impl OcclusionQueries {
         let height = viewport.height as f32;
         let aspect = divide(width, height);
         let row = |m: &ShadowMatrix, r: usize, v: [f32; 4]| {
-            add(
-                add(
-                    add(multiply(v[1], m[r][1]), multiply(v[0], m[r][0])),
-                    multiply(v[2], m[r][2]),
-                ),
-                multiply(v[3], m[r][3]),
-            )
+            add(add(add(multiply(v[1], m[r][1]), multiply(v[0], m[r][0])), multiply(v[2], m[r][2])), multiply(v[3], m[r][3]))
         };
         let mut draws = Vec::new();
         for (index, slot) in self.slots.iter_mut().enumerate() {
@@ -212,56 +184,21 @@ impl OcclusionQueries {
                 multiply(slot.radius, f32::from_bits(0x3c23_d70a))
             } else {
                 let r = slot.radius;
-                let w = add(
-                    add(
-                        add(
-                            multiply(r, projection[3][0]),
-                            multiply(projection[3][1], 0.),
-                        ),
-                        multiply(vz, projection[3][2]),
-                    ),
-                    projection[3][3],
-                );
-                let x = add(
-                    add(
-                        add(
-                            multiply(r, projection[0][0]),
-                            multiply(projection[0][1], 0.),
-                        ),
-                        multiply(vz, projection[0][2]),
-                    ),
-                    projection[0][3],
-                );
+                let w = add(add(add(multiply(r, projection[3][0]), multiply(projection[3][1], 0.)), multiply(vz, projection[3][2])), projection[3][3]);
+                let x = add(add(add(multiply(r, projection[0][0]), multiply(projection[0][1], 0.)), multiply(vz, projection[0][2])), projection[0][3]);
                 multiply(divide(1., w), x)
             };
             if slot.state == SlotState::Issued {
                 let count = self.counts[index] as f32;
                 let area = multiply(
                     multiply(
-                        multiply(
-                            multiply(
-                                multiply(multiply(multiply(aspect, height), radius), radius),
-                                width,
-                            ),
-                            f32::from_bits(0x3f78_51ec),
-                        ),
+                        multiply(multiply(multiply(multiply(multiply(aspect, height), radius), radius), width), f32::from_bits(0x3f78_51ec)),
                         viewport.scale[0],
                     ),
                     viewport.scale[1],
                 );
-                let mut fraction = subtract(
-                    multiply(divide(count, area), f32::from_bits(0x3fb3_3333)),
-                    f32::from_bits(0x3ecc_cccd),
-                );
-                fraction = if 0. <= fraction {
-                    if 1. < fraction {
-                        1.
-                    } else {
-                        fraction
-                    }
-                } else {
-                    0.
-                };
+                let mut fraction = subtract(multiply(divide(count, area), f32::from_bits(0x3fb3_3333)), f32::from_bits(0x3ecc_cccd));
+                fraction = if 0. <= fraction { if 1. < fraction { 1. } else { fraction } } else { 0. };
                 slot.result = fraction;
                 slot.cursor += 1;
                 let count = slot.count + 1;
@@ -271,32 +208,8 @@ impl OcclusionQueries {
                 slot.count = if 5 < count { 0 } else { count };
                 slot.history[slot.cursor as usize] = fraction;
             }
-            let x = multiply(
-                add(
-                    add(
-                        add(
-                            multiply(vy, projection[0][1]),
-                            multiply(vx, projection[0][0]),
-                        ),
-                        multiply(vz, projection[0][2]),
-                    ),
-                    multiply(vw, projection[0][3]),
-                ),
-                inverse_w,
-            );
-            let y = multiply(
-                add(
-                    add(
-                        add(
-                            multiply(vy, projection[1][1]),
-                            multiply(vx, projection[1][0]),
-                        ),
-                        multiply(vz, projection[1][2]),
-                    ),
-                    multiply(vw, projection[1][3]),
-                ),
-                inverse_w,
-            );
+            let x = multiply(add(add(add(multiply(vy, projection[0][1]), multiply(vx, projection[0][0])), multiply(vz, projection[0][2])), multiply(vw, projection[0][3])), inverse_w);
+            let y = multiply(add(add(add(multiply(vy, projection[1][1]), multiply(vx, projection[1][0])), multiply(vz, projection[1][2])), multiply(vw, projection[1][3])), inverse_w);
             draws.push(QueryDraw {
                 slot: index,
                 transform1: [radius, 0., 0., multiply(radius, aspect)],

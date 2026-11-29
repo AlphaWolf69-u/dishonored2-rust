@@ -12,15 +12,8 @@ pub struct Toolchain {
 }
 
 fn runs(program: &str, args: &[&str]) -> Option<String> {
-    let out = Command::new(program)
-        .args(args)
-        .stdin(Stdio::null())
-        .stderr(Stdio::null())
-        .output()
-        .ok()?;
-    out.status
-        .success()
-        .then(|| String::from_utf8_lossy(&out.stdout).trim().to_string())
+    let out = Command::new(program).args(args).stdin(Stdio::null()).stderr(Stdio::null()).output().ok()?;
+    out.status.success().then(|| String::from_utf8_lossy(&out.stdout).trim().to_string())
 }
 
 /// cargo on PATH or in rustup's default folder.
@@ -29,39 +22,23 @@ fn find_cargo() -> Option<(PathBuf, String)> {
     if let Some(profile) = std::env::var_os("USERPROFILE") {
         candidates.push(PathBuf::from(profile).join(".cargo/bin/cargo.exe"));
     }
-    candidates
-        .into_iter()
-        .find_map(|c| runs(&c.to_string_lossy(), &["--version"]).map(|v| (c, v)))
+    candidates.into_iter().find_map(|c| runs(&c.to_string_lossy(), &["--version"]).map(|v| (c, v)))
 }
 
 /// The Visual Studio installer's `vswhere` reports a C++ x64 toolset.
 fn find_msvc() -> bool {
-    let Some(root) = std::env::var_os("ProgramFiles(x86)") else {
-        return false;
-    };
+    let Some(root) = std::env::var_os("ProgramFiles(x86)") else { return false };
     let vswhere = PathBuf::from(root).join("Microsoft Visual Studio/Installer/vswhere.exe");
     runs(
         &vswhere.to_string_lossy(),
-        &[
-            "-products",
-            "*",
-            "-requires",
-            "Microsoft.VisualStudio.Component.VC.Tools.x86.x64",
-            "-property",
-            "installationPath",
-        ],
+        &["-products", "*", "-requires", "Microsoft.VisualStudio.Component.VC.Tools.x86.x64", "-property", "installationPath"],
     )
     .is_some_and(|p| !p.is_empty())
 }
 
 pub fn detect() -> Toolchain {
     let (cargo, cargo_version) = find_cargo().map_or((None, String::new()), |(c, v)| (Some(c), v));
-    Toolchain {
-        cargo,
-        cargo_version,
-        msvc: find_msvc(),
-        winget: runs("winget", &["--version"]).is_some(),
-    }
+    Toolchain { cargo, cargo_version, msvc: find_msvc(), winget: runs("winget", &["--version"]).is_some() }
 }
 
 impl Toolchain {
@@ -76,20 +53,13 @@ fn open_url(url: &str) {
 
 /// In a console window, so the installer's prompts and licence are shown.
 fn console(title: &str, command: &str) -> Result<(), String> {
-    Command::new("cmd")
-        .args(["/c", "start", title, "cmd", "/c", command])
-        .spawn()
-        .map(|_| ())
-        .map_err(|e| e.to_string())
+    Command::new("cmd").args(["/c", "start", title, "cmd", "/c", command]).spawn().map(|_| ()).map_err(|e| e.to_string())
 }
 
 /// rustup through winget, else its download page.
 pub fn install_rust(t: &Toolchain) -> Result<String, String> {
     if t.winget {
-        console(
-            "Install Rust",
-            "winget install --id Rustlang.Rustup -e & pause",
-        )?;
+        console("Install Rust", "winget install --id Rustlang.Rustup -e & pause")?;
         Ok("Installing Rust in a separate window. Refresh when it finishes.".into())
     } else {
         open_url("https://rustup.rs");
@@ -107,9 +77,6 @@ pub fn install_build_tools(t: &Toolchain) -> Result<String, String> {
         Ok("Installing the C++ Build Tools in a separate window (several GB). Refresh when it finishes.".into())
     } else {
         open_url("https://visualstudio.microsoft.com/visual-cpp-build-tools/");
-        Ok(
-            "Opened the Build Tools page: install \"Desktop development with C++\", then refresh."
-                .into(),
-        )
+        Ok("Opened the Build Tools page: install \"Desktop development with C++\", then refresh.".into())
     }
 }

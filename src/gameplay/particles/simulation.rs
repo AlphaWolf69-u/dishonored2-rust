@@ -3,9 +3,9 @@
 //! be admitted; this owner never invents replacement spawn geometry.
 use super::{
     emitter::{EmissionContext, EmitterBindings, ParticleEmitter},
-    mesh_appearance::MeshInitialState,
     space::ParticleSpace,
     sprite::SpriteInitialState,
+    mesh_appearance::MeshInitialState,
     stage::{Particle, ParticleStage},
     ParticleState,
 };
@@ -106,13 +106,8 @@ impl EmitterBindings for Bindings<'_> {
         delta: f32,
         seed: &mut u32,
     ) -> Result<(), String> {
-        self.periodic_orientation.advance(
-            &self.definition.velocity_periodic_orientation,
-            fraction,
-            cycle_seed,
-            delta,
-            seed,
-        )
+        self.periodic_orientation.advance(&self.definition.velocity_periodic_orientation,
+            fraction, cycle_seed, delta, seed)
     }
     fn spawn(&mut self, context: EmissionContext, seed: &mut u32) -> Result<usize, String> {
         let definition = self.definition;
@@ -157,11 +152,7 @@ impl EmitterBindings for Bindings<'_> {
             velocity = std::array::from_fn(|i| add(mesh_velocity[i], velocity[i]));
             mesh_colour = sample.colour;
         }
-        if let Some(mesh_velocity) =
-            definition
-                .velocity_mesh
-                .sample(context.cycle_seed, seed, context.cycle_fraction)?
-        {
+        if let Some(mesh_velocity) = definition.velocity_mesh.sample(context.cycle_seed, seed, context.cycle_fraction)? {
             let mesh_velocity = space.transform(mesh_velocity, definition.velocity_mesh.worldspace);
             velocity = std::array::from_fn(|i| add(mesh_velocity[i], velocity[i]));
         }
@@ -195,17 +186,11 @@ impl EmitterBindings for Bindings<'_> {
             let spawn = &definition.spawn_stage;
             let restriction = &spawn.life_restriction;
             let upper = restriction.curve.minimum.times.is_empty();
-            let maximum = restriction
-                .curve
-                .maximum
-                .sample_key_spline(context.cycle_fraction)?;
+            let maximum = restriction.curve.maximum.sample_key_spline(context.cycle_fraction)?;
             let minimum = if upper {
                 maximum
             } else {
-                restriction
-                    .curve
-                    .minimum
-                    .sample_key_spline(context.cycle_fraction)?
+                restriction.curve.minimum.sample_key_spline(context.cycle_fraction)?
             };
             match parent.particles.pick_parent(
                 multiply(maximum, restriction.range[1]),
@@ -214,24 +199,12 @@ impl EmitterBindings for Bindings<'_> {
             ) {
                 None => killed = definition.spawn_only_from_stage,
                 Some(slot) => {
-                    let source = parent
-                        .particles
-                        .get(slot)
-                        .ok_or("parent particle slot is empty")?
-                        .state;
+                    let source = parent.particles.get(slot).ok_or("parent particle slot is empty")?.state;
                     position = std::array::from_fn(|i| add(source.position[i], position[i]));
                     parented = true;
-                    let angle = spawn
-                        .velocity_redirection_angle
-                        .sample(context.cycle_fraction, seed)?;
-                    let scale = spawn
-                        .initial_velocity
-                        .sample(context.cycle_fraction, seed)?;
-                    let redirected = super::spawn::spray(
-                        source.velocity.map(|v| multiply(scale, v)),
-                        angle,
-                        seed,
-                    );
+                    let angle = spawn.velocity_redirection_angle.sample(context.cycle_fraction, seed)?;
+                    let scale = spawn.initial_velocity.sample(context.cycle_fraction, seed)?;
+                    let redirected = super::spawn::spray(source.velocity.map(|v| multiply(scale, v)), angle, seed);
                     velocity = std::array::from_fn(|i| add(velocity[i], redirected[i]));
                 }
             }
@@ -243,15 +216,9 @@ impl EmitterBindings for Bindings<'_> {
         // emitter origin and in the stage's axes unless it is worldspace.
         if definition.physics_shapes_spawn.enabled {
             if let Some(owner) = self.owner_shapes {
-                let (point, normal_velocity) = super::shape_spawn::spawn(
-                    &definition.physics_shapes_spawn,
-                    owner,
-                    context.cycle_fraction,
-                    seed,
-                )?;
-                let mut offset: [f32; 3] = std::array::from_fn(|i| {
-                    crate::float::subtract(point[i], context.pose.position[i])
-                });
+                let (point, normal_velocity) =
+                    super::shape_spawn::spawn(&definition.physics_shapes_spawn, owner, context.cycle_fraction, seed)?;
+                let mut offset: [f32; 3] = std::array::from_fn(|i| crate::float::subtract(point[i], context.pose.position[i]));
                 let mut extra = normal_velocity;
                 if !definition.worldspace {
                     offset = space.transform(offset, true);
@@ -353,39 +320,20 @@ impl EmitterBindings for Bindings<'_> {
             slots[slot] = Some(state);
         }
         for (descriptor, slots) in definition.meshes.iter().zip(self.meshes.iter_mut()) {
-            if !descriptor.enabled || descriptor.material.is_none() || descriptor.model.is_none() {
-                continue;
-            }
-            if self.definition.constant_seed {
-                sprite_seed = particle_seed;
-            }
-            let mut state = MeshInitialState::new(
-                &descriptor.spawn,
-                context.cycle_fraction,
-                self.lod,
-                mesh_colour,
-                descriptor.flipbook.flips,
-                (descriptor.use_flipbook && descriptor.flipbook.cycle_rate)
-                    .then_some(&descriptor.flipbook.initial),
-                &mut sprite_seed,
-            )?;
-            let mut update_seed = particle_seed;
-            state.advance(
-                &descriptor.appearance,
-                &descriptor.flipbook,
-                age,
-                context.remaining_delta,
-                &mut update_seed,
-            )?;
-            slots[slot] = Some(state);
+            if !descriptor.enabled || descriptor.material.is_none() || descriptor.model.is_none() {continue;}
+            if self.definition.constant_seed {sprite_seed=particle_seed;}
+            let mut state=MeshInitialState::new(&descriptor.spawn,context.cycle_fraction,self.lod,
+                mesh_colour,descriptor.flipbook.flips,
+                (descriptor.use_flipbook && descriptor.flipbook.cycle_rate).then_some(&descriptor.flipbook.initial),
+                &mut sprite_seed)?;
+            let mut update_seed=particle_seed;
+            state.advance(&descriptor.appearance,&descriptor.flipbook,age,context.remaining_delta,&mut update_seed)?;
+            slots[slot]=Some(state);
         }
         // 1f4e00: each trail renderer starts its record on the same seed
         // chain (1402117d0) and advances it by the remaining delta
         // (140211bc0), which draws nothing from the particle seed.
-        let owner = ReferenceFrame {
-            position: self.owner_position,
-            basis: self.owner_basis,
-        };
+        let owner = ReferenceFrame { position: self.owner_position, basis: self.owner_basis };
         for (descriptor, slots) in definition.trails.iter().zip(self.trails.iter_mut()) {
             if slots.is_empty() {
                 continue;
@@ -394,33 +342,15 @@ impl EmitterBindings for Bindings<'_> {
                 sprite_seed = particle_seed;
             }
             let (position, basis) = if !definition.worldspace && descriptor.worldspace {
-                super::trail::to_world(
-                    &super::trail::owner_transform(owner),
-                    birth_state.position,
-                    owner.basis,
-                )
+                super::trail::to_world(&super::trail::owner_transform(owner), birth_state.position, owner.basis)
             } else {
                 (birth_state.position, owner.basis)
             };
             let previous_age = slots[slot].as_ref().map_or(0., |record| record.age);
             let mut record = super::trail::TrailRecord::start(
-                previous_age,
-                descriptor,
-                None,
-                true,
-                context.cycle_fraction,
-                position,
-                basis,
-                &mut sprite_seed,
+                previous_age, descriptor, None, true, context.cycle_fraction, position, basis, &mut sprite_seed,
             )?;
-            record.advance(
-                descriptor,
-                age,
-                context.cycle_fraction,
-                context.remaining_delta,
-                position,
-                basis,
-            )?;
+            record.advance(descriptor, age, context.cycle_fraction, context.remaining_delta, position, basis)?;
             slots[slot] = Some(record);
         }
         self.events.birth(
@@ -440,16 +370,8 @@ impl StageSimulation {
     pub fn flush(&mut self) {
         self.particles.flush();
         self.events.pending.clear();
-        for meshes in &mut self.meshes {
-            for mesh in meshes {
-                *mesh = None;
-            }
-        }
-        for trails in &mut self.trails {
-            for trail in trails {
-                *trail = None;
-            }
-        }
+        for meshes in &mut self.meshes { for mesh in meshes { *mesh=None; } }
+        for trails in &mut self.trails { for trail in trails { *trail = None; } }
         for sprites in &mut self.sprites {
             for sprite in sprites {
                 *sprite = None;
@@ -505,21 +427,14 @@ impl StageSimulation {
             .iter()
             .map(|_| (0..capacity).map(|_| None).collect())
             .collect::<Vec<Vec<Option<SpriteInitialState>>>>();
-        let mut meshes = definition
-            .meshes
-            .iter()
-            .map(|_| (0..capacity).map(|_| None).collect())
-            .collect::<Vec<Vec<Option<MeshInitialState>>>>();
+        let mut meshes = definition.meshes.iter()
+            .map(|_| (0..capacity).map(|_| None).collect()).collect::<Vec<Vec<Option<MeshInitialState>>>>();
         // 1efcc0 creates a renderer for each enabled trail with a material.
-        let mut trails = definition
-            .trails
-            .iter()
-            .map(|trail| {
-                if trail.enabled && trail.material.is_some() {
-                    (0..capacity).map(|_| None).collect()
-                } else {
-                    Vec::new()
-                }
+        let mut trails = definition.trails.iter()
+            .map(|trail| if trail.enabled && trail.material.is_some() {
+                (0..capacity).map(|_| None).collect()
+            } else {
+                Vec::new()
             })
             .collect::<Vec<Vec<Option<super::trail::TrailRecord>>>>();
         // 1efcc0 retains the first draw as its cycle seed and the second as
@@ -527,10 +442,7 @@ impl StageSimulation {
         let cycle_seed = crate::random::lcg_step(system_seed);
         let mut spawn_seed = crate::random::lcg_step(system_seed);
         let mut periodic_orientation = super::periodic::PeriodicOrientationState::new(
-            &definition.velocity_periodic_orientation,
-            cycle_seed,
-            &mut spawn_seed,
-        )?;
+            &definition.velocity_periodic_orientation, cycle_seed, &mut spawn_seed)?;
         let mut fields = [
             &definition.spawn_fields,
             &definition.vector_fields,
@@ -883,26 +795,16 @@ impl StageSimulation {
                         )?;
                     }
                 }
-                for (mesh, slots) in definition.meshes.iter().zip(meshes.iter_mut()) {
-                    if let Some(state) = &mut slots[index] {
-                        state.advance(
-                            &mesh.appearance,
-                            &mesh.flipbook,
-                            particle.age,
-                            delta,
-                            seed,
-                        )?;
+                for (mesh,slots) in definition.meshes.iter().zip(meshes.iter_mut()) {
+                    if let Some(state)=&mut slots[index] {
+                        state.advance(&mesh.appearance,&mesh.flipbook,particle.age,delta,seed)?;
                     }
                 }
                 // 1f5620 -> 140211bc0 after the sprite and mesh updates.
                 for (trail, slots) in definition.trails.iter().zip(trails.iter_mut()) {
                     if let Some(record) = slots.get_mut(index).and_then(Option::as_mut) {
                         let (position, basis) = if !definition.worldspace && trail.worldspace {
-                            super::trail::to_world(
-                                &super::trail::owner_transform(frame.pose),
-                                particle.position,
-                                frame.pose.basis,
-                            )
+                            super::trail::to_world(&super::trail::owner_transform(frame.pose), particle.position, frame.pose.basis)
                         } else {
                             (particle.position, frame.pose.basis)
                         };
@@ -925,12 +827,9 @@ impl StageSimulation {
             |particle, seed, step, accumulated| {
                 for (state, attractor) in attractors.iter().zip(&definition.attractors) {
                     if let Some(pull) = state.pull(particle.position, particle.velocity) {
-                        let scale = attractor
-                            .strength_over_life
-                            .sample_particle_rate(particle.age, seed)?;
+                        let scale = attractor.strength_over_life.sample_particle_rate(particle.age, seed)?;
                         for i in 0..3 {
-                            accumulated[i] =
-                                add(multiply(multiply(pull[i], scale), step), accumulated[i]);
+                            accumulated[i] = add(multiply(multiply(pull[i], scale), step), accumulated[i]);
                         }
                     }
                 }

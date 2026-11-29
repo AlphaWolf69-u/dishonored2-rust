@@ -1,11 +1,13 @@
 //! Typed arkDeclParmBlock data (14098cdd0, 14028d0c0).
+use hashbrown::{HashMap};
 use crate::{
     archive::Catalog,
     entities::{self, Value},
     render_program::{NumericStorage, ParameterMetadata, RenderParameterKind},
 };
-use hashbrown::HashMap;
-use std::sync::{Arc, Mutex, Weak};
+use std::{
+    sync::{Arc, Mutex, Weak},
+};
 
 pub(crate) enum ParmValue {
     Words([u32; 4]),
@@ -32,13 +34,8 @@ pub(crate) struct ParmBlock {
 impl Drop for ParmBlock {
     fn drop(&mut self) {
         if self.header.is_some()
-            && std::env::var_os("DH2_DEBUG_LOAD_TIMING").is_some_and(|value| value == "1")
-        {
-            eprintln!(
-                "PBLOCK_RELEASE identity={:p} assignments={}",
-                self,
-                self.assignments.len()
-            );
+            && std::env::var_os("DH2_DEBUG_LOAD_TIMING").is_some_and(|value| value == "1") {
+            eprintln!("PBLOCK_RELEASE identity={:p} assignments={}", self, self.assignments.len());
         }
     }
 }
@@ -47,19 +44,14 @@ impl ParmBlock {
     /// The declaration preserves authored duplicates; the last assignment is
     /// the value retained by 140343670. Return raw lanes without conversion.
     pub(crate) fn numeric_parameter(&self, name: &str) -> Result<Option<[u32; 4]>, String> {
-        let Some(assignment) = self
-            .assignments
-            .iter()
-            .rev()
-            .find(|assignment| assignment.name.eq_ignore_ascii_case(name))
-        else {
-            return Ok(None);
-        };
+        let Some(assignment) = self.assignments.iter().rev()
+            .find(|assignment| assignment.name.eq_ignore_ascii_case(name)) else { return Ok(None) };
         match &assignment.value {
             ParmValue::Words(words) => Ok(Some(*words)),
             ParmValue::Name(_) => Err(format!("render parameter {name} has a resource payload")),
         }
     }
+
 }
 
 type Fields = [(String, Value)];
@@ -272,20 +264,10 @@ struct Entry {
 }
 impl Entry {
     fn new(marker: Option<u8>) -> Self {
-        Self {
-            current: Weak::new(),
-            previous: Vec::new(),
-            resident: None,
-            failure: None,
-            marker,
-            retired: false,
-        }
+        Self { current: Weak::new(), previous: Vec::new(), resident: None, failure: None, marker, retired: false }
     }
     fn retain_acquired(&mut self, block: &Arc<ParmBlock>) {
-        if self.retired {
-            self.marker = None;
-            self.retired = false;
-        }
+        if self.retired { self.marker = None; self.retired = false; }
         self.failure = None;
         self.resident = Some(block.clone());
     }
@@ -300,9 +282,7 @@ pub(crate) struct Registry {
 }
 impl Registry {
     fn record(&mut self, path: &str, marker: Option<u8>) -> Arc<Mutex<Entry>> {
-        if let Some(header) = self.entries.get(path) {
-            return header.clone();
-        }
+        if let Some(header) = self.entries.get(path) { return header.clone(); }
         let header = Arc::new(Mutex::new(Entry::new(marker)));
         self.entries.insert(path.to_owned(), header.clone());
         header
@@ -312,19 +292,11 @@ impl Registry {
         self.entries.retain(|path, header| {
             // Acquisitions take the header before IO; its payload may not yet
             // be published. Never remove that identity/read while in flight.
-            if Arc::strong_count(header) > 1 {
-                return true;
-            }
+            if Arc::strong_count(header) > 1 { return true; }
             let mut entry = header.lock().unwrap_or_else(|error| error.into_inner());
-            entry
-                .previous
-                .retain(|generation| generation.strong_count() != 0);
-            if !entry.retired {
-                return true;
-            }
-            if entry.current.strong_count() != 0 || !entry.previous.is_empty() {
-                return true;
-            }
+            entry.previous.retain(|generation| generation.strong_count() != 0);
+            if !entry.retired { return true; }
+            if entry.current.strong_count() != 0 || !entry.previous.is_empty() { return true; }
             crate::loading::forget(catalog, "pblock", path);
             false
         });
@@ -338,9 +310,7 @@ impl Registry {
         let mut resident = 0usize;
         for header in self.entries.values() {
             let mut entry = header.lock().unwrap_or_else(|error| error.into_inner());
-            if (entry.marker == Some(marker) || marker == 0 && entry.marker.is_none())
-                && !entry.retired
-            {
+            if (entry.marker == Some(marker) || marker == 0 && entry.marker.is_none()) && !entry.retired {
                 matched += 1;
                 resident += usize::from(entry.resident.is_some());
                 entry.retired = true;
@@ -357,23 +327,12 @@ impl Registry {
 
     pub(crate) fn release_session(&mut self) {
         if std::env::var_os("DH2_DEBUG_LOAD_TIMING").is_some_and(|value| value == "1") {
-            let live = self
-                .entries
-                .values()
-                .map(|header| {
-                    let entry = header.lock().unwrap_or_else(|error| error.into_inner());
-                    usize::from(entry.current.strong_count() != 0)
-                        + entry
-                            .previous
-                            .iter()
-                            .filter(|generation| generation.strong_count() != 0)
-                            .count()
-                })
-                .sum::<usize>();
-            eprintln!(
-                "PBLOCK_REGISTRY_RELEASE records={} live_generations={live}",
-                self.entries.len()
-            );
+            let live = self.entries.values().map(|header| {
+                let entry = header.lock().unwrap_or_else(|error| error.into_inner());
+                usize::from(entry.current.strong_count() != 0)
+                    + entry.previous.iter().filter(|generation| generation.strong_count() != 0).count()
+            }).sum::<usize>();
+            eprintln!("PBLOCK_REGISTRY_RELEASE records={} live_generations={live}", self.entries.len());
         }
         drop(std::mem::take(&mut self.entries));
     }
@@ -381,84 +340,53 @@ impl Registry {
 
 fn resource_path(name: &str) -> String {
     let normalized = name.replace('\\', "/").to_ascii_lowercase();
-    let path = normalized
-        .strip_prefix("generated/decls/pblock/")
-        .unwrap_or(&normalized);
+    let path = normalized.strip_prefix("generated/decls/pblock/").unwrap_or(&normalized);
     let path = path.strip_suffix(".decl").unwrap_or(path);
     format!("generated/decls/pblock/{path}.decl")
 }
 
 /// 0661e0 registers without payload IO, and explicitly writes marker 1 for
 /// selected pblocks even if the header already existed.
-pub(crate) fn register_preload(
-    catalog: &Catalog,
-    name: &str,
-    context: crate::edge_animation::CreationContext,
-    persistent_kind: bool,
-) -> Result<(), String> {
+pub(crate) fn register_preload(catalog: &Catalog, name: &str,
+    context: crate::edge_animation::CreationContext, persistent_kind: bool) -> Result<(), String> {
     let registry = catalog.parameter_blocks.get_or_init(Default::default);
     let path = resource_path(name);
-    let mut registry = registry
-        .lock()
-        .map_err(|_| "parameter-block registry is poisoned")?;
+    let mut registry = registry.lock().map_err(|_| "parameter-block registry is poisoned")?;
     let marker = if persistent_kind { 1 } else { context as u8 };
     let trace = std::env::var_os("DH2_DEBUG_LOAD_TIMING").is_some_and(|value| value == "1");
     let reused = trace && registry.entries.contains_key(&path);
     let header = registry.record(&path, Some(marker));
-    let mut entry = header
-        .lock()
-        .map_err(|_| "parameter-block record is poisoned")?;
+    let mut entry = header.lock().map_err(|_| "parameter-block record is poisoned")?;
     if entry.retired {
         entry.retired = false;
         entry.marker = Some(marker);
         entry.resident = entry.current.upgrade();
     }
-    if persistent_kind {
-        entry.marker = Some(1);
-    }
+    if persistent_kind { entry.marker = Some(1); }
     if trace {
-        eprintln!(
-            "PBLOCK_HEADER catalog={} path={path} marker={:?} reused={reused}",
-            catalog.identity(),
-            entry.marker
-        );
+        eprintln!("PBLOCK_HEADER catalog={} path={path} marker={:?} reused={reused}", catalog.identity(), entry.marker);
     }
     Ok(())
 }
 
 pub(crate) fn promote_bootstrap(catalog: &Catalog) -> Result<(), String> {
-    let Some(registry) = catalog.parameter_blocks.get() else {
-        return Ok(());
-    };
-    let registry = registry
-        .lock()
-        .map_err(|_| "parameter-block registry is poisoned")?;
+    let Some(registry) = catalog.parameter_blocks.get() else { return Ok(()) };
+    let registry = registry.lock().map_err(|_| "parameter-block registry is poisoned")?;
     for header in registry.entries.values() {
-        let mut entry = header
-            .lock()
-            .map_err(|_| "parameter-block record is poisoned")?;
+        let mut entry = header.lock().map_err(|_| "parameter-block record is poisoned")?;
         entry.marker = Some(2);
         entry.retired = false;
-        if entry.resident.is_none() {
-            entry.resident = entry.current.upgrade();
-        }
+        if entry.resident.is_none() { entry.resident = entry.current.upgrade(); }
     }
     if std::env::var_os("DH2_DEBUG_LOAD_TIMING").is_some_and(|value| value == "1") {
-        eprintln!(
-            "PBLOCK_BOOTSTRAP catalog={} headers={}",
-            catalog.identity(),
-            registry.entries.len()
-        );
+        eprintln!("PBLOCK_BOOTSTRAP catalog={} headers={}", catalog.identity(), registry.entries.len());
     }
     Ok(())
 }
 
 pub(crate) fn release_marker(catalog: &Catalog, marker: u8) {
     if let Some(registry) = catalog.parameter_blocks.get() {
-        registry
-            .lock()
-            .unwrap_or_else(|error| error.into_inner())
-            .release_marker(catalog.identity(), marker);
+        registry.lock().unwrap_or_else(|error| error.into_inner()).release_marker(catalog.identity(), marker);
     }
 }
 
@@ -473,10 +401,7 @@ impl ParmBlockSources {
     pub(crate) fn new(catalog: &Catalog) -> Self {
         Self {
             catalog: catalog.identity(),
-            registry: catalog
-                .parameter_blocks
-                .get_or_init(Default::default)
-                .clone(),
+            registry: catalog.parameter_blocks.get_or_init(Default::default).clone(),
             entries: HashMap::new(),
         }
     }
@@ -491,27 +416,16 @@ impl ParmBlockSources {
         if self.catalog != catalog.identity() {
             self.entries.clear();
             self.catalog = catalog.identity();
-            self.registry = catalog
-                .parameter_blocks
-                .get_or_init(Default::default)
-                .clone();
+            self.registry = catalog.parameter_blocks.get_or_init(Default::default).clone();
         }
         let resource = resource_path(name);
         let shared = !catalog.has_overlays();
         if shared {
             if let Some(block) = self.entries.get(&resource).and_then(Weak::upgrade) {
-                let header = block
-                    .header
-                    .as_ref()
-                    .and_then(Weak::upgrade)
-                    .ok_or("parameter-block record is absent")?;
-                header
-                    .lock()
-                    .map_err(|_| "parameter-block record is poisoned")?
-                    .retain_acquired(&block);
+                let header = block.header.as_ref().and_then(Weak::upgrade).ok_or("parameter-block record is absent")?;
+                header.lock().map_err(|_| "parameter-block record is poisoned")?.retain_acquired(&block);
                 if trace {
-                    let cycles = started
-                        .zip(crate::loading::thread_cycles())
+                    let cycles = started.zip(crate::loading::thread_cycles())
                         .map_or(0, |(start, end)| end.saturating_sub(start));
                     eprintln!("MEMORY particle parameter block: reused=1 source_bytes=0 assignments={} cycles={cycles}", block.assignments.len());
                     eprintln!("PBLOCK_LEASE catalog={} path={resource} identity={:p} reused=true shared_class=false", self.catalog, Arc::as_ptr(&block));
@@ -519,29 +433,21 @@ impl ParmBlockSources {
                 return Ok(block);
             }
         }
-        let header = self
-            .registry
-            .lock()
-            .map_err(|_| "parameter-block registry is poisoned")?
+        let header = self.registry.lock().map_err(|_| "parameter-block registry is poisoned")?
             .record(&resource, None);
         // Metadata lookup may acquire renderParm declarations, but never
         // another pblock. Only this resource is locked across its read/parse.
-        let mut entry = header
-            .lock()
-            .map_err(|_| "parameter-block record is poisoned")?;
+        let mut entry = header.lock().map_err(|_| "parameter-block record is poisoned")?;
         if shared {
             // 05feb0/05ede0 retain a failed immutable load on its actual
             // admitted header. Editable generations deliberately retry.
-            if let Some(error) = &entry.failure {
-                return Err(error.to_string());
-            }
+            if let Some(error) = &entry.failure { return Err(error.to_string()); }
         }
         if shared {
             if let Some(block) = entry.current.upgrade() {
                 entry.retain_acquired(&block);
                 if trace {
-                    let cycles = started
-                        .zip(crate::loading::thread_cycles())
+                    let cycles = started.zip(crate::loading::thread_cycles())
                         .map_or(0, |(start, end)| end.saturating_sub(start));
                     eprintln!("MEMORY particle parameter block: reused=1 source_bytes=0 assignments={} cycles={cycles} shared_class=1", block.assignments.len());
                     eprintln!("PBLOCK_LEASE catalog={} path={resource} identity={:p} reused=true shared_class=true", self.catalog, Arc::as_ptr(&block));
@@ -551,40 +457,29 @@ impl ParmBlockSources {
             }
         }
         let loaded = (|| {
-            let bytes = catalog
-                .read(&resource)
-                .map_err(|error| error.to_string())?
+            let bytes = catalog.read(&resource).map_err(|error| error.to_string())?
                 .ok_or_else(|| format!("parameter block absent: {resource}"))?;
             Ok::<_, String>((parse(&bytes, metadata)?, bytes.len()))
         })();
         let (mut block, source_bytes) = match loaded {
             Ok(value) => value,
             Err(error) => {
-                if shared {
-                    entry.failure = Some(Arc::from(error.as_str()));
-                }
+                if shared { entry.failure = Some(Arc::from(error.as_str())); }
                 return Err(error);
             }
         };
         if trace {
-            let cycles = started
-                .zip(crate::loading::thread_cycles())
+            let cycles = started.zip(crate::loading::thread_cycles())
                 .map_or(0, |(start, end)| end.saturating_sub(start));
             eprintln!("MEMORY particle parameter block: reused=0 source_bytes={source_bytes} assignments={} cycles={cycles}", block.assignments.len());
         }
         block.header = Some(Arc::downgrade(&header));
         let block = Arc::new(block);
-        if trace {
-            eprintln!("PBLOCK_LEASE catalog={} path={resource} identity={:p} reused=false shared_class=true", self.catalog, Arc::as_ptr(&block));
-        }
+        if trace { eprintln!("PBLOCK_LEASE catalog={} path={resource} identity={:p} reused=false shared_class=true", self.catalog, Arc::as_ptr(&block)); }
         let previous = std::mem::replace(&mut entry.current, Arc::downgrade(&block));
         entry.retain_acquired(&block);
-        entry
-            .previous
-            .retain(|generation| generation.strong_count() != 0);
-        if previous.strong_count() != 0 {
-            entry.previous.push(previous);
-        }
+        entry.previous.retain(|generation| generation.strong_count() != 0);
+        if previous.strong_count() != 0 { entry.previous.push(previous); }
         if shared {
             self.entries.insert(resource, Arc::downgrade(&block));
         }
@@ -594,19 +489,13 @@ impl ParmBlockSources {
     /// blocks are never entered here; their live Arcs carry their own lease.
     pub(crate) fn retire_unused(&mut self) -> bool {
         self.entries.retain(|_, value| value.strong_count() != 0);
-        self.registry
-            .lock()
-            .unwrap_or_else(|error| error.into_inner())
-            .retire_unused(self.catalog);
+        self.registry.lock().unwrap_or_else(|error| error.into_inner()).retire_unused(self.catalog);
         self.entries.is_empty()
     }
 }
 
 impl Drop for ParmBlockSources {
     fn drop(&mut self) {
-        self.registry
-            .lock()
-            .unwrap_or_else(|error| error.into_inner())
-            .retire_unused(self.catalog);
+        self.registry.lock().unwrap_or_else(|error| error.into_inner()).retire_unused(self.catalog);
     }
 }

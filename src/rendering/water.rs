@@ -6,10 +6,7 @@ pub mod parameters;
 pub mod program;
 pub mod rays;
 mod settings;
-pub use settings::{
-    CausticSettings, WaterReflectionSettings, WaterSettings, WaterWaveSettings,
-    FLOAT_PARAMETER_NAMES, IMAGE_PARAMETER_NAMES,
-};
+pub use settings::{FLOAT_PARAMETER_NAMES, IMAGE_PARAMETER_NAMES, CausticSettings, WaterReflectionSettings, WaterSettings, WaterWaveSettings};
 
 /// 3045a0's per-view water/wsRefractedLightDir update. Inputs are the actual
 /// parallel-light direction. Preserve the source's separate rounded constants

@@ -101,25 +101,13 @@ impl PulseSettings {
             propagation: seconds(f, "m_propagationDuration", d.propagation)?,
             greater_propagation: seconds(f, "m_greaterPropagationDuration", d.greater_propagation)?,
             inner_propagation: seconds(f, "m_innerPropagationDuration", d.inner_propagation)?,
-            inner_greater_propagation: seconds(
-                f,
-                "m_innerGreaterPropagationDuration",
-                d.inner_greater_propagation,
-            )?,
+            inner_greater_propagation: seconds(f, "m_innerGreaterPropagationDuration", d.inner_greater_propagation)?,
             lifetime_at_maximum: seconds(f, "m_lifetimeAtRadiusMax", d.lifetime_at_maximum)?,
             fade_out: seconds(f, "m_fadeOutDuration", d.fade_out)?,
             maximum_radius: number(f, "m_maximumRadius", d.maximum_radius)?,
-            extended_maximum_radius: number(
-                f,
-                "m_extendedMaximumRadius",
-                d.extended_maximum_radius,
-            )?,
+            extended_maximum_radius: number(f, "m_extendedMaximumRadius", d.extended_maximum_radius)?,
             inner_maximum_radius: number(f, "m_innerMaximumRadius", d.inner_maximum_radius)?,
-            inner_extended_maximum_radius: number(
-                f,
-                "m_innerExtendedMaximumRadius",
-                d.inner_extended_maximum_radius,
-            )?,
+            inner_extended_maximum_radius: number(f, "m_innerExtendedMaximumRadius", d.inner_extended_maximum_radius)?,
         })
     }
 }
@@ -129,11 +117,7 @@ impl DarkVisionSettings {
         let mut culling_distance = [30.; 4];
         if let Some(inner) = scope(fields, "m_cullingDistancePerLayer") {
             for (layer, value) in culling_distance.iter_mut().enumerate() {
-                *value = number(
-                    inner,
-                    &format!("m_cullingDistancePerLayer[{layer}]"),
-                    *value,
-                )?;
+                *value = number(inner, &format!("m_cullingDistancePerLayer[{layer}]"), *value)?;
             }
         }
         Ok(Self {
@@ -169,19 +153,11 @@ impl Pulse {
     /// 14049fe70.
     fn start(&mut self, settings: &PulseSettings, greater: bool, centre: [f32; 3]) {
         let (limit, inner_limit, propagation, inner_propagation) = if greater {
-            (
-                settings.extended_maximum_radius,
-                settings.inner_extended_maximum_radius,
-                settings.greater_propagation,
-                settings.inner_greater_propagation,
-            )
+            (settings.extended_maximum_radius, settings.inner_extended_maximum_radius,
+                settings.greater_propagation, settings.inner_greater_propagation)
         } else {
-            (
-                settings.maximum_radius,
-                settings.inner_maximum_radius,
-                settings.propagation,
-                settings.inner_propagation,
-            )
+            (settings.maximum_radius, settings.inner_maximum_radius,
+                settings.propagation, settings.inner_propagation)
         };
         *self = Self {
             centre,
@@ -229,11 +205,7 @@ impl Pulse {
 
     /// 1 - fade / fadeOut, clamped to [0, 1] (0 fade-out reads 1).
     fn power(&self) -> f32 {
-        let fraction = if self.fade_out <= 0. {
-            0.
-        } else {
-            self.fade / self.fade_out
-        };
+        let fraction = if self.fade_out <= 0. { 0. } else { self.fade / self.fade_out };
         (1. - fraction).clamp(0., 1.)
     }
 }
@@ -263,11 +235,7 @@ impl DarkVisionRecord {
     pub fn radii(pair: [f32; 2]) -> [f32; 2] {
         let epsilon = f32::from_bits(0x3400_0000);
         let inner = if pair[1] <= epsilon { epsilon } else { pair[1] };
-        let outer = if pair[0] <= inner {
-            inner + epsilon
-        } else {
-            pair[0]
-        };
+        let outer = if pair[0] <= inner { inner + epsilon } else { pair[0] };
         [inner, outer]
     }
 }
@@ -358,26 +326,15 @@ impl DarkVisionEffect {
 
     /// 14049f450: a pulse starts only while the player is still, unless the
     /// sonar works while moving.
-    fn admit(
-        pulse: &mut Pulse,
-        settings: &PulseSettings,
-        player: &DarkVisionPlayer,
-        attributes: &DarkVisionAttributes,
-    ) {
+    fn admit(pulse: &mut Pulse, settings: &PulseSettings, player: &DarkVisionPlayer, attributes: &DarkVisionAttributes) {
         let [x, y, z] = player.velocity;
-        if x * x + y * y + z * z <= f32::from_bits(0x3c23_d70a) || 0. < attributes.sonar_when_moving
-        {
+        if x * x + y * y + z * z <= f32::from_bits(0x3c23_d70a) || 0. < attributes.sonar_when_moving {
             pulse.start(settings, 0. < attributes.greater_distance, player.position);
         }
     }
 
     /// 14049ff50 for one frame.
-    pub fn update(
-        &mut self,
-        dt: f32,
-        player: Option<&DarkVisionPlayer>,
-        attributes: &DarkVisionAttributes,
-    ) -> (DarkVisionRecord, DarkVisionStep) {
+    pub fn update(&mut self, dt: f32, player: Option<&DarkVisionPlayer>, attributes: &DarkVisionAttributes) -> (DarkVisionRecord, DarkVisionStep) {
         let mut record = DarkVisionRecord {
             mask: 0,
             reveal_radius: [0.; 2],
@@ -433,12 +390,10 @@ impl DarkVisionEffect {
         record.mask = mask;
         step.stop = match player {
             None => true,
-            Some(player) => {
-                !player.playing
-                    || attributes.magic_suppressed[0] != attributes.magic_suppressed[1]
-                    || self.settings.duration <= self.elapsed
-                    || player.veto
-            }
+            Some(player) => !player.playing
+                || attributes.magic_suppressed[0] != attributes.magic_suppressed[1]
+                || self.settings.duration <= self.elapsed
+                || player.veto,
         };
         (record, step)
     }

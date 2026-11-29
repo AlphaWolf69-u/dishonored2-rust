@@ -28,9 +28,7 @@ pub struct ArmSkeleton {
 
 impl std::ops::Deref for ArmSkeleton {
     type Target = edge_skeleton::EdgeSkeleton;
-    fn deref(&self) -> &Self::Target {
-        &self.data
-    }
+    fn deref(&self) -> &Self::Target { &self.data }
 }
 
 pub struct Arm {
@@ -78,72 +76,21 @@ impl Arm {
         additives: AnimBasicNode,
         jump_items: [Option<usize>; 6],
     ) -> Self {
-        let stances = loco
-            .data
-            .stances
-            .keys()
-            .map(|stance| (stance.clone(), stance.clone()))
-            .collect();
-        Self {
-            managed_entity: None,
-            entity_declaration: String::new(),
-            entity_class: String::new(),
-            bind_tag: String::new(),
-            ai_tampering_declared: false,
-            rig: None,
-            sound_settings: None,
-            animation_sounds: Default::default(),
-            model,
-            visible,
-            bind_joint,
-            bind,
-            skeleton,
-            animations,
-            animation_aliases: Default::default(),
-            loco,
-            additives,
-            grapple: Default::default(),
-            jump_items,
-            speed_interpolation: 0.0,
-            equipment: "Empty".into(),
-            equipment_stances: [("Empty".into(), stances)].into(),
-            equipment_jump_items: [("Empty".into(), jump_items)].into(),
-        }
+        let stances = loco.data.stances.keys().map(|stance| (stance.clone(), stance.clone())).collect();
+        Self { managed_entity: None, entity_declaration: String::new(), entity_class: String::new(), bind_tag: String::new(), ai_tampering_declared: false, rig: None, sound_settings: None, animation_sounds: Default::default(), model, visible, bind_joint, bind, skeleton, animations, animation_aliases: Default::default(), loco, additives, grapple: Default::default(), jump_items, speed_interpolation: 0.0,
+            equipment: "Empty".into(), equipment_stances: [("Empty".into(), stances)].into(),
+            equipment_jump_items: [("Empty".into(), jump_items)].into() }
     }
 
     /// FUN_140777180 / FUN_140776f40 for this part (`midnight`: a full-body
     /// midnight holds the ramp), then the tree's node updates with the
     /// frame's additive command and the phase `rate`.
-    pub fn update(
-        &mut self,
-        dt: f32,
-        stance: &str,
-        speed: f32,
-        angle: f32,
-        midnight: bool,
-        rate: f32,
-        command: Option<AnimBasicCommand>,
-    ) {
+    pub fn update(&mut self, dt: f32, stance: &str, speed: f32, angle: f32, midnight: bool, rate: f32, command: Option<AnimBasicCommand>) {
         // 4.0 (DAT_141ac8fdc).
-        self.speed_interpolation = if midnight {
-            0.0
-        } else {
-            (self.speed_interpolation + 4.0 * dt).min(1.0)
-        };
+        self.speed_interpolation = if midnight { 0.0 } else { (self.speed_interpolation + 4.0 * dt).min(1.0) };
         self.loco.rate_multiplier = rate;
-        let key = self
-            .equipment_stances
-            .get(&self.equipment)
-            .and_then(|stances| stances.get(stance))
-            .map(String::as_str)
-            .unwrap_or(stance);
-        self.loco.update(
-            dt,
-            key,
-            speed * self.speed_interpolation,
-            angle,
-            &self.animations,
-        );
+        let key = self.equipment_stances.get(&self.equipment).and_then(|stances| stances.get(stance)).map(String::as_str).unwrap_or(stance);
+        self.loco.update(dt, key, speed * self.speed_interpolation, angle, &self.animations);
         self.additives.update(dt, command, &self.animations);
     }
 
@@ -155,50 +102,29 @@ impl Arm {
         self.loco.data.stances.extend(prepared.data.stances);
         self.loco.data.transitions.extend(prepared.data.transitions);
         self.loco.data.idle_clips.extend(prepared.data.idle_clips);
-        self.equipment_stances
-            .insert(prepared.name.clone(), prepared.stances);
-        self.equipment_jump_items
-            .insert(prepared.name, prepared.jump_items);
+        self.equipment_stances.insert(prepared.name.clone(), prepared.stances);
+        self.equipment_jump_items.insert(prepared.name, prepared.jump_items);
     }
 
     /// Commit a worker result only against the bank it captured. A concurrent
     /// scene preparation can append clips while this demand is in flight;
     /// refusing that stale result protects every live scene's indices.
-    pub fn append_equipment(
-        &mut self,
-        base: usize,
-        prepared: PreparedEquipment,
-        animations: Vec<EdgeAnimation>,
-        aliases: hashbrown::HashMap<String, usize>,
-    ) -> Result<(), String> {
-        if self.animations.len() != base {
-            return Err("arm clip bank changed during equipment preparation".into());
-        }
-        if aliases.values().any(|index| *index >= animations.len()) {
-            return Err("equipment worker returned an invalid clip index".into());
-        }
+    pub fn append_equipment(&mut self, base: usize, prepared: PreparedEquipment,
+        animations: Vec<EdgeAnimation>, aliases: hashbrown::HashMap<String, usize>) -> Result<(), String> {
+        if self.animations.len() != base { return Err("arm clip bank changed during equipment preparation".into()); }
+        if aliases.values().any(|index| *index >= animations.len()) { return Err("equipment worker returned an invalid clip index".into()); }
         self.animations.extend(animations);
-        self.animation_aliases.extend(
-            aliases
-                .into_iter()
-                .map(|(alias, index)| (alias, base + index)),
-        );
+        self.animation_aliases.extend(aliases.into_iter().map(|(alias, index)| (alias, base + index)));
         self.install_equipment(prepared);
         Ok(())
     }
 
-    pub fn equipment(&self) -> &str {
-        &self.equipment
-    }
-    pub fn has_equipment(&self, name: &str) -> bool {
-        self.equipment_stances.contains_key(name)
-    }
+    pub fn equipment(&self) -> &str { &self.equipment }
+    pub fn has_equipment(&self, name: &str) -> bool { self.equipment_stances.contains_key(name) }
 
     /// Admission follows preparation: never show an unprepared/rest-pose hand.
     pub fn request_equipment(&mut self, name: &str) -> bool {
-        if !self.equipment_stances.contains_key(name) {
-            return false;
-        }
+        if !self.equipment_stances.contains_key(name) { return false; }
         self.equipment.clear();
         self.equipment.push_str(name);
         self.jump_items = self.equipment_jump_items[name];
@@ -212,18 +138,11 @@ impl Arm {
     /// The tree's pose (loco ⊕ additives, then the midnight node of cast
     /// `target`) as model-space joint transforms of the arm skeleton (its
     /// origin is the bind frame).
-    pub fn pose(
-        &self,
-        midnight: &mut Midnight,
-        target: usize,
-    ) -> Result<Vec<(Vec3, Mat3)>, String> {
+    pub fn pose(&self, midnight: &mut Midnight, target: usize) -> Result<Vec<(Vec3, Mat3)>, String> {
         let s = &self.skeleton;
         let mut pose = match self.loco.evaluate(&self.animations, &s.rest)? {
             Some(pose) => pose,
-            None => Pose {
-                joints: s.rest.clone(),
-                weights: vec![255; s.rest.len()],
-            },
+            None => Pose { joints: s.rest.clone(), weights: vec![255; s.rest.len()] },
         };
         if let Some(additives) = self.additives.evaluate(&self.animations, &s.rest)? {
             blend_add(&mut pose, &additives, 1.0);
@@ -236,11 +155,7 @@ impl Arm {
             .map(|m| {
                 (
                     Vec3::new(m[0][3], m[1][3], m[2][3]),
-                    Mat3::from_cols(
-                        Vec3::new(m[0][0], m[1][0], m[2][0]),
-                        Vec3::new(m[0][1], m[1][1], m[2][1]),
-                        Vec3::new(m[0][2], m[1][2], m[2][2]),
-                    ),
+                    Mat3::from_cols(Vec3::new(m[0][0], m[1][0], m[2][0]), Vec3::new(m[0][1], m[1][1], m[2][1]), Vec3::new(m[0][2], m[1][2], m[2][2])),
                 )
             })
             .collect())
@@ -271,28 +186,17 @@ pub struct PreparedEquipment {
     jump_items: [Option<usize>; 6],
 }
 impl PreparedEquipment {
-    pub fn visit_lower_animation_sounds(
-        &self,
-        mut visit: impl FnMut(&super::midnight::AnimationSound),
-    ) {
-        self.animation_sounds.visit(|_, sound| visit(sound));
+    pub fn visit_lower_animation_sounds(&self,mut visit:impl FnMut(&super::midnight::AnimationSound)) {
+        self.animation_sounds.visit(|_,sound|visit(sound));
     }
-    pub fn visit_animation_effects(
-        &self,
-        mut visit: impl FnMut(&crate::assets::animation_rig::animset_effects::Effect),
-    ) {
-        self.animation_sounds
-            .visit_effects(|_, effect| visit(effect));
+    pub fn visit_animation_effects(&self,mut visit:impl FnMut(&crate::assets::animation_rig::animset_effects::Effect)) {
+        self.animation_sounds.visit_effects(|_,effect|visit(effect));
     }
 }
 
 fn equip_key(stance: &str, equipment: &str) -> String {
     // Host key for the original manager's (stance index, equip index) pair.
-    if equipment == "Empty" {
-        stance.to_owned()
-    } else {
-        format!("{stance}\0{equipment}")
-    }
+    if equipment == "Empty" { stance.to_owned() } else { format!("{stance}\0{equipment}") }
 }
 
 /// Compact immutable demand metadata extracted while player declarations are
@@ -316,49 +220,18 @@ pub struct EquipmentStance {
 }
 
 impl EquipmentDefinition {
-    pub fn read(
-        locomotion: &[(String, crate::entities::Value)],
-        body: &[(String, crate::entities::Value)],
-        side: usize,
-        name: &str,
-    ) -> Result<Self, String> {
+    pub fn read(locomotion: &[(String, crate::entities::Value)], body: &[(String, crate::entities::Value)], side: usize, name: &str) -> Result<Self, String> {
         use super::decls;
-        if side > 1
-            || !decls::arm_equipment_names(locomotion, side)
-                .iter()
-                .any(|value| value == name)
-        {
-            return Err(format!("arm {side} has no equipment state {name}"));
-        }
-        let stances = decls::loco_stances(locomotion, [name; 2])?
-            .into_iter()
-            .map(|(stance, speeds)| {
-                let idle = decls::loco_arm_idle(locomotion, &stance, side, name);
-                EquipmentStance {
-                    name: stance,
-                    idle,
-                    speeds: speeds
-                        .into_iter()
-                        .filter_map(|entry| {
-                            entry.arms[side]
-                                .clone()
-                                .map(|names| (entry.speed, names, entry.speeds))
-                        })
-                        .collect(),
-                }
-            })
-            .collect();
-        Ok(Self {
-            name: name.to_owned(),
-            stances,
+        if side > 1 || !decls::arm_equipment_names(locomotion, side).iter().any(|value| value == name) { return Err(format!("arm {side} has no equipment state {name}")); }
+        let stances = decls::loco_stances(locomotion, [name; 2])?.into_iter().map(|(stance, speeds)| {
+            let idle = decls::loco_arm_idle(locomotion, &stance, side, name);
+            EquipmentStance { name: stance, idle, speeds: speeds.into_iter().filter_map(|entry|
+                entry.arms[side].clone().map(|names| (entry.speed, names, entry.speeds))).collect() }
+        }).collect();
+        Ok(Self { name: name.to_owned(), stances,
             stance_transitions: decls::loco_arm_transitions(locomotion, side, name)?,
-            equip_transitions: decls::arm_equip_transitions(locomotion, side)?
-                .into_iter()
-                .filter(|entry| entry.from == name || entry.to == name)
-                .collect(),
-            jump_aliases: decls::arm_jump_aliases(body, side, name),
-            idle_blend: decls::loco_idle_blend(locomotion)?,
-        })
+            equip_transitions: decls::arm_equip_transitions(locomotion, side)?.into_iter().filter(|entry| entry.from == name || entry.to == name).collect(),
+            jump_aliases: decls::arm_jump_aliases(body, side, name), idle_blend: decls::loco_idle_blend(locomotion)? })
     }
 }
 
@@ -374,21 +247,13 @@ pub fn prepare_equipment(
     cancelled: Option<&dyn Fn() -> bool>,
 ) -> Result<PreparedEquipment, String> {
     use super::animation::{LocoData, SpeedSet, Transition};
-    let check = || {
-        if cancelled.is_some_and(|cancelled| cancelled()) {
-            Err("arm equipment preparation cancelled".to_owned())
-        } else {
-            Ok(())
-        }
-    };
+    let check = || if cancelled.is_some_and(|cancelled| cancelled()) { Err("arm equipment preparation cancelled".to_owned()) } else { Ok(()) };
     let first_new_clip = clips.animations.len();
     let result = (|| {
         let rig = clips.rig;
         let mut clip = |name: &str| -> Result<usize, String> {
             check()?;
-            if let Some(&index) = existing.get(name) {
-                return Ok(index);
-            }
+            if let Some(&index) = existing.get(name) { return Ok(index); }
             Ok(base + clips.clip_cancellable(name, cancelled)?)
         };
         let mut data = LocoData::default();
@@ -399,72 +264,26 @@ pub fn prepare_equipment(
             let key = equip_key(&stance.name, &definition.name);
             let mut sets: [Option<SpeedSet>; 4] = Default::default();
             for (speed, names, speeds) in &stance.speeds {
-                if *speed >= sets.len() {
-                    continue;
-                }
-                for name in names {
-                    check()?;
-                    rig.movement(name)?;
-                }
-                sets[*speed] = Some(SpeedSet {
-                    clips: [
-                        clip(&names[0])?,
-                        clip(&names[1])?,
-                        clip(&names[2])?,
-                        clip(&names[3])?,
-                    ],
-                    speeds: *speeds,
-                });
+                if *speed >= sets.len() { continue; }
+                for name in names { check()?; rig.movement(name)?; }
+                sets[*speed] = Some(SpeedSet { clips: [clip(&names[0])?, clip(&names[1])?, clip(&names[2])?, clip(&names[3])?], speeds: *speeds });
             }
-            if let Some(alias) = &stance.idle {
-                data.idle_clips.insert(key.clone(), clip(alias)?);
-            }
+            if let Some(alias) = &stance.idle { data.idle_clips.insert(key.clone(), clip(alias)?); }
             data.stances.insert(key.clone(), sets);
             stances.insert(stance.name.clone(), key);
         }
         for (from, to, alias, blend_in, blend_out) in &definition.stance_transitions {
-            data.transitions.insert(
-                (
-                    equip_key(from, &definition.name),
-                    equip_key(to, &definition.name),
-                ),
-                Transition {
-                    clip: clip(alias)?,
-                    blend_in: *blend_in,
-                    blend_out: *blend_out,
-                },
-            );
+            data.transitions.insert((equip_key(from, &definition.name), equip_key(to, &definition.name)), Transition { clip: clip(alias)?, blend_in: *blend_in, blend_out: *blend_out });
         }
         for transition in &definition.equip_transitions {
-            data.transitions.insert(
-                (
-                    equip_key(&transition.stance, &transition.from),
-                    equip_key(&transition.stance, &transition.to),
-                ),
-                Transition {
-                    clip: clip(&transition.alias)?,
-                    blend_in: transition.blend_in,
-                    blend_out: transition.blend_out,
-                },
-            );
+            data.transitions.insert((equip_key(&transition.stance, &transition.from), equip_key(&transition.stance, &transition.to)),
+                Transition { clip: clip(&transition.alias)?, blend_in: transition.blend_in, blend_out: transition.blend_out });
         }
-        let jump_items = definition.jump_aliases.each_ref().map(|alias| {
-            alias
-                .as_ref()
-                .and_then(|alias| additive_items.iter().position(|item| &item.alias == alias))
-        });
+        let jump_items = definition.jump_aliases.each_ref().map(|alias| alias.as_ref().and_then(|alias| additive_items.iter().position(|item| &item.alias == alias)));
         check()?;
-        let mut animation_sounds = super::midnight::AnimationSoundBank::default();
-        for (alias, &index) in &clips.loaded {
-            animation_sounds.prepare(0, base + index, rig, alias)?;
-        }
-        Ok(PreparedEquipment {
-            name: definition.name.clone(),
-            data,
-            stances,
-            jump_items,
-            animation_sounds,
-        })
+        let mut animation_sounds=super::midnight::AnimationSoundBank::default();
+        for (alias,&index) in &clips.loaded {animation_sounds.prepare(0,base+index,rig,alias)?;}
+        Ok(PreparedEquipment { name: definition.name.clone(), data, stances, jump_items, animation_sounds })
     })();
     if result.is_err() {
         clips.animations.truncate(first_new_clip);

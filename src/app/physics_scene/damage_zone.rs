@@ -1,6 +1,10 @@
 //! Concrete DamageZone lifecycle and actual FX/query consumers.
 use super::*;
-use crate::gameplay::{damage::Parameters, damage_zone::Target, entity_lifetime::LiveEntities};
+use crate::gameplay::{
+    damage::Parameters,
+    damage_zone::Target,
+    entity_lifetime::LiveEntities,
+};
 use bevy::prelude::World;
 #[derive(Clone)]
 pub(super) struct FxState {
@@ -383,9 +387,7 @@ impl PhysicsScene {
                             return Err("DamageZone Player damage target differs".into());
                         }
                         player.receive_declared_damage(&params, declaration);
-                        super::super::player_damage::flush_events(
-                            player, live, events, target, self,
-                        )?;
+                        super::super::player_damage::flush_events(player, live, events, target,self)?;
                     } else {
                         self.damage_entity(live, events, target, &params)?;
                     }

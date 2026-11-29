@@ -50,10 +50,7 @@ impl QueryFilter {
     pub const ALL: Self = Self::World(0);
 
     pub fn layers(layers: u32, required_flags: u32) -> Self {
-        Self::Layers(CollisionQueryFilter {
-            layers,
-            required_flags,
-        })
+        Self::Layers(CollisionQueryFilter { layers, required_flags })
     }
 
     pub fn accepts(self, target: u32) -> bool {
@@ -124,10 +121,7 @@ const LAYER_MASKS: [u32; 27] = [
 ];
 
 pub fn layer_index(name: &str) -> Option<u32> {
-    COLLISION_LAYERS
-        .iter()
-        .position(|l| *l == name)
-        .map(|i| i as u32)
+    COLLISION_LAYERS.iter().position(|l| *l == name).map(|i| i as u32)
 }
 
 /// 14081a5d0: a body's filter info, accepted layers above the layer.
@@ -149,6 +143,5 @@ pub(crate) fn body_pair_collides(first: u32, second: u32) -> bool {
 
 /// Whether any layer's bodies can collide with this layer's.
 pub fn layer_collides(layer: u32) -> bool {
-    (0..COLLISION_LAYERS.len() as u32)
-        .any(|other| pair_collides(filter_info(layer), filter_info(other)))
+    (0..COLLISION_LAYERS.len() as u32).any(|other| pair_collides(filter_info(layer), filter_info(other)))
 }

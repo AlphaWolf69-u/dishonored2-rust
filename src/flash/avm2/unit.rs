@@ -2,8 +2,8 @@
 use super::name::{Pools, QName};
 use super::object::{Binding, Class, Method, MethodKind, Slot, Traits};
 use super::value::Value;
-use hashbrown::HashMap;
 use std::cell::RefCell;
+use hashbrown::HashMap;
 use std::rc::Rc;
 use swf::avm2::read::Reader;
 use swf::avm2::types::{AbcFile, DefaultValue, Op, Trait, TraitKind};
@@ -107,18 +107,10 @@ impl Unit {
         let mut labels = self.labels.borrow_mut();
         let map = labels.get_or_insert_with(|| {
             let mut map = HashMap::new();
-            let name = |i: u32| {
-                self.pools
-                    .qname(i)
-                    .map(|q| q.name.to_string())
-                    .unwrap_or_default()
-            };
+            let name = |i: u32| self.pools.qname(i).map(|q| q.name.to_string()).unwrap_or_default();
             let add = |map: &mut HashMap<u32, Rc<str>>, owner: &str, traits: &[Trait]| {
                 for t in traits {
-                    if let TraitKind::Method { method, .. }
-                    | TraitKind::Getter { method, .. }
-                    | TraitKind::Setter { method, .. } = &t.kind
-                    {
+                    if let TraitKind::Method { method, .. } | TraitKind::Getter { method, .. } | TraitKind::Setter { method, .. } = &t.kind {
                         map.insert(method.0, format!("{owner}.{}", name(t.name.0)).into());
                     }
                 }
@@ -128,16 +120,11 @@ impl Unit {
                 add(&mut map, &owner, &inst.traits);
                 add(&mut map, &format!("{owner}$"), &self.abc.classes[i].traits);
                 map.insert(inst.init_method.0, format!("{owner}()").into());
-                map.insert(
-                    self.abc.classes[i].init_method.0,
-                    format!("{owner}$cinit").into(),
-                );
+                map.insert(self.abc.classes[i].init_method.0, format!("{owner}$cinit").into());
             }
             map
         });
-        map.get(&index)
-            .cloned()
-            .unwrap_or_else(|| format!("method#{index}").into())
+        map.get(&index).cloned().unwrap_or_else(|| format!("method#{index}").into())
     }
 
     pub fn method(self: &Rc<Self>, index: u32) -> Rc<Method> {
@@ -150,14 +137,7 @@ impl Unit {
             .get(index as usize)
             .map(|m| self.pools.string(m.name.0))
             .unwrap_or_default();
-        let method = Rc::new(Method {
-            name,
-            kind: MethodKind::Bytecode {
-                unit: self.clone(),
-                index,
-            },
-            owner: RefCell::default(),
-        });
+        let method = Rc::new(Method { name, kind: MethodKind::Bytecode { unit: self.clone(), index }, owner: RefCell::default() });
         self.methods.borrow_mut().insert(index, method.clone());
         method
     }
@@ -180,11 +160,7 @@ impl Unit {
         let mut ends = Vec::new();
         while reader.pos(code) < code.len() {
             starts.push(reader.pos(code));
-            ops.push(
-                reader
-                    .read_op()
-                    .map_err(|e| format!("method {method}: {e}"))?,
-            );
+            ops.push(reader.read_op().map_err(|e| format!("method {method}: {e}"))?);
             ends.push(reader.pos(code));
         }
         let index_at = |byte: i64| -> Result<usize, String> {
@@ -222,9 +198,7 @@ impl Unit {
                 // Lookupswitch offsets are relative to the op itself.
                 Op::LookupSwitch(table) => {
                     let base = starts[i] as i64;
-                    let mut t = vec![
-                        index_at(base + table.default_offset as i64).unwrap_or(INVALID_TARGET)
-                    ];
+                    let mut t = vec![index_at(base + table.default_offset as i64).unwrap_or(INVALID_TARGET)];
                     for c in table.case_offsets.iter() {
                         t.push(index_at(base + *c as i64).unwrap_or(INVALID_TARGET));
                     }
@@ -274,18 +248,9 @@ impl Unit {
     pub fn constant(&self, v: &DefaultValue) -> Value {
         let pool = &self.abc.constant_pool;
         match v {
-            DefaultValue::Int(i) => {
-                Value::Number(pool.ints.get(i.0 as usize - 1).copied().unwrap_or(0) as f64)
-            }
-            DefaultValue::Uint(i) => {
-                Value::Number(pool.uints.get(i.0 as usize - 1).copied().unwrap_or(0) as f64)
-            }
-            DefaultValue::Double(i) => Value::Number(
-                pool.doubles
-                    .get(i.0 as usize - 1)
-                    .copied()
-                    .unwrap_or(f64::NAN),
-            ),
+            DefaultValue::Int(i) => Value::Number(pool.ints.get(i.0 as usize - 1).copied().unwrap_or(0) as f64),
+            DefaultValue::Uint(i) => Value::Number(pool.uints.get(i.0 as usize - 1).copied().unwrap_or(0) as f64),
+            DefaultValue::Double(i) => Value::Number(pool.doubles.get(i.0 as usize - 1).copied().unwrap_or(f64::NAN)),
             DefaultValue::String(i) => Value::String(self.pools.string(i.0)),
             DefaultValue::True => Value::Bool(true),
             DefaultValue::False => Value::Bool(false),
@@ -331,11 +296,7 @@ impl Unit {
 
 /// Lay out `traits` after `base` (instance traits of a superclass). Explicit
 /// slot ids of a derived class follow the base class's slots, as in Tamarin.
-pub fn build_traits(
-    unit: &Rc<Unit>,
-    traits: &[Trait],
-    base: Option<&Traits>,
-) -> Result<Traits, String> {
+pub fn build_traits(unit: &Rc<Unit>, traits: &[Trait], base: Option<&Traits>) -> Result<Traits, String> {
     let mut out = Traits::default();
     let offset = base.map_or(0, |b| b.slots.len().saturating_sub(1));
     if let Some(b) = base {
@@ -351,11 +312,7 @@ pub fn build_traits(
             .qname(t.name.0)
             .ok_or_else(|| format!("trait name {} is not a QName", t.name.0))?;
         let slot = |out: &mut Traits, id: u32, slot: Slot| -> u32 {
-            let id = if id == 0 {
-                out.slots.len() as u32
-            } else {
-                id + offset as u32
-            };
+            let id = if id == 0 { out.slots.len() as u32 } else { id + offset as u32 };
             if out.slots.len() <= id as usize {
                 out.slots.resize(id as usize + 1, None);
             }
@@ -363,16 +320,7 @@ pub fn build_traits(
             id
         };
         match &t.kind {
-            TraitKind::Slot {
-                slot_id,
-                type_name,
-                value,
-            }
-            | TraitKind::Const {
-                slot_id,
-                type_name,
-                value,
-            } => {
+            TraitKind::Slot { slot_id, type_name, value } | TraitKind::Const { slot_id, type_name, value } => {
                 let constant = matches!(t.kind, TraitKind::Const { .. });
                 let s = Slot {
                     name: name.clone(),
@@ -396,15 +344,11 @@ pub fn build_traits(
                 out.bindings.insert(name, Binding::Slot(id));
             }
             TraitKind::Method { method, .. } => {
-                out.bindings
-                    .insert(name, Binding::Method(unit.method(method.0)));
+                out.bindings.insert(name, Binding::Method(unit.method(method.0)));
             }
             TraitKind::Getter { method, .. } => {
                 let get = Some(unit.method(method.0));
-                let entry = out.bindings.entry(name).or_insert(Binding::Accessor {
-                    get: None,
-                    set: None,
-                });
+                let entry = out.bindings.entry(name).or_insert(Binding::Accessor { get: None, set: None });
                 match entry {
                     Binding::Accessor { get: g, .. } => *g = get,
                     other => *other = Binding::Accessor { get, set: None },
@@ -412,10 +356,7 @@ pub fn build_traits(
             }
             TraitKind::Setter { method, .. } => {
                 let set = Some(unit.method(method.0));
-                let entry = out.bindings.entry(name).or_insert(Binding::Accessor {
-                    get: None,
-                    set: None,
-                });
+                let entry = out.bindings.entry(name).or_insert(Binding::Accessor { get: None, set: None });
                 match entry {
                     Binding::Accessor { set: s, .. } => *s = set,
                     other => *other = Binding::Accessor { get: None, set },
@@ -435,27 +376,18 @@ fn alias_protected(out: &mut Traits, name: &QName) {
     if !matches!(name.ns, crate::flash::avm2::name::Namespace::Protected(_)) {
         return;
     }
-    let Some(binding) = out.bindings.get(name).cloned() else {
-        return;
-    };
+    let Some(binding) = out.bindings.get(name).cloned() else { return };
     let inherited: Vec<QName> = out
         .bindings
         .keys()
-        .filter(|k| {
-            k.name == name.name
-                && *k != name
-                && matches!(k.ns, crate::flash::avm2::name::Namespace::Protected(_))
-        })
+        .filter(|k| k.name == name.name && *k != name && matches!(k.ns, crate::flash::avm2::name::Namespace::Protected(_)))
         .cloned()
         .collect();
     for k in inherited {
         let merged = match (&binding, out.bindings.get(&k)) {
             // A derived getter or setter alone keeps the inherited partner.
             (Binding::Accessor { get, set }, Some(Binding::Accessor { get: g0, set: s0 })) => {
-                Binding::Accessor {
-                    get: get.clone().or_else(|| g0.clone()),
-                    set: set.clone().or_else(|| s0.clone()),
-                }
+                Binding::Accessor { get: get.clone().or_else(|| g0.clone()), set: set.clone().or_else(|| s0.clone()) }
             }
             _ => binding.clone(),
         };

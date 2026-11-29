@@ -171,18 +171,18 @@ impl<T: ComponentInstance> ComponentFactory<'_, T> {
                 return Err("component handle exceeds host pointer width".into());
             }
         };
-        let inserted = match entity.entries.insert_preserving(
-            position as u32,
-            handle.packed(),
-            self.grow_one_at_a_time,
-        ) {
-            Ok(inserted) => inserted,
-            Err(error) => {
-                entity.cancel_class_insertion(position);
-                self.pool.release(slot)?;
-                return Err(error);
-            }
-        };
+        let inserted =
+            match entity
+                .entries
+                .insert_preserving(position as u32, handle.packed(), self.grow_one_at_a_time)
+            {
+                Ok(inserted) => inserted,
+                Err(error) => {
+                    entity.cancel_class_insertion(position);
+                    self.pool.release(slot)?;
+                    return Err(error);
+                }
+            };
         let value = self
             .pool
             .get_mut(slot)

@@ -1,10 +1,10 @@
 //! Pickable_Simple hold-and-throw projection (14076e0e0/141738440).
 //! The level owns these compact declarations; no inventory item, model, rigid
 //! body or converted asset is acquired by this reader.
-use super::{components, field, scope, Definition, Document, Value};
+use hashbrown::{HashMap};
+use super::{Definition, Document, Value, components, field, scope};
 use crate::gameplay::interaction_definition::InteractionDef;
-use hashbrown::HashMap;
-use std::sync::Arc;
+use std::{sync::Arc};
 
 type Fields = [(String, Value)];
 
@@ -91,11 +91,7 @@ pub(crate) fn bindings(
             };
             let Some(fields) = components::entry_fields(
                 entry,
-                if derived {
-                    "cpntpickable_bonecharm"
-                } else {
-                    "cpntpickable_simple"
-                },
+                if derived { "cpntpickable_bonecharm" } else { "cpntpickable_simple" },
                 &declarations,
                 &mut sources,
                 &mut read,
@@ -111,9 +107,7 @@ pub(crate) fn bindings(
                 // The read frontend already prepares its Pickable component.
                 // All other inventory pickups need the same component as a
                 // holdable to enter LootObject and acknowledge the collection.
-                if item.is_none()
-                    || atom(interaction, "m_playerState") == Some("PLAYER_STATE_READ_NOTE")
-                {
+                if item.is_none() || atom(interaction, "m_playerState") == Some("PLAYER_STATE_READ_NOTE") {
                     continue;
                 }
             }
@@ -136,11 +130,7 @@ pub(crate) fn bindings(
                 if let Some(shared) = identity.as_ref().and_then(|key| definitions.get(key)) {
                     shared.clone()
                 } else {
-                    let definition = if derived {
-                        charm_definition(catalog, &fields)?
-                    } else {
-                        definition(catalog, &fields)?
-                    };
+                    let definition = if derived { charm_definition(catalog, &fields)? } else { definition(catalog, &fields)? };
                     if !catalog.has_overlays() {
                         if let Some(key) = identity {
                             definitions.insert(key, definition.clone());
@@ -150,36 +140,16 @@ pub(crate) fn bindings(
                 };
             let mut loot = None;
             for (slot, value) in child(child(&entity.fields, "edit"), "m_componentDecls") {
-                if !slot.starts_with("item_add[") {
-                    continue;
-                }
-                let Some(entry) = scope(Some(value)) else {
-                    continue;
-                };
+                if !slot.starts_with("item_add[") { continue; }
+                let Some(entry) = scope(Some(value)) else { continue; };
                 let Some(definition) = super::usable::placed_loot_definition(
-                    catalog,
-                    &entity.id,
-                    entry,
-                    &declarations,
-                    &mut sources,
-                    &mut loot_definitions,
-                    &mut read,
-                )?
-                else {
-                    continue;
-                };
+                    catalog, &entity.id, entry, &declarations, &mut sources, &mut loot_definitions, &mut read,
+                )? else { continue; };
                 if loot.replace(definition).is_some() {
-                    return Err(format!(
-                        "{}: multiple Loot components are unsupported",
-                        entity.id
-                    ));
+                    return Err(format!("{}: multiple Loot components are unsupported", entity.id));
                 }
             }
-            result.push(Binding {
-                entity: entity.id.clone(),
-                definition,
-                loot,
-            });
+            result.push(Binding { entity: entity.id.clone(), definition, loot });
         }
     }
     Ok(result)
@@ -210,12 +180,9 @@ pub(crate) fn hold_properties(fields: &Fields) -> Result<Option<HoldProperties>,
         both_hands: flag(props, "m_needBothHands", true)?,
         //76e0e0 copies DAT14398e1f0; startup14138b300 interns
         //the installed "camera_tag" string at141c5a518.
-        attach_tag: match atom(props, "m_attachTag") {
-            None => "camera_tag",
-            Some(tag) if tag.eq_ignore_ascii_case("NULL") => "",
-            Some(tag) => tag,
-        }
-        .to_owned(),
+        attach_tag: match atom(props,"m_attachTag"){
+            None=>"camera_tag",Some(tag) if tag.eq_ignore_ascii_case("NULL")=>"",Some(tag)=>tag,
+        }.to_owned(),
         collide_with_sword: flag(props, "m_collideWithSword", false)?,
         throw_factor: number(props, "m_throwFactor", 1.)?,
     }))
@@ -231,22 +198,12 @@ pub(crate) fn definition(
     pickup_definition(catalog, fields, None)
 }
 
-pub(crate) fn charm_definition(
-    catalog: &crate::archive::Catalog,
-    fields: &Fields,
-) -> Result<Arc<PickableDefinition>, String> {
-    pickup_definition(
-        catalog,
-        fields,
-        Some(crate::assets::bone_charms::Placement::read(fields)?),
-    )
+pub(crate) fn charm_definition(catalog: &crate::archive::Catalog, fields: &Fields) -> Result<Arc<PickableDefinition>, String> {
+    pickup_definition(catalog, fields, Some(crate::assets::bone_charms::Placement::read(fields)?))
 }
 
-fn pickup_definition(
-    catalog: &crate::archive::Catalog,
-    fields: &Fields,
-    charm: Option<crate::assets::bone_charms::Placement>,
-) -> Result<Arc<PickableDefinition>, String> {
+fn pickup_definition(catalog: &crate::archive::Catalog, fields: &Fields,
+    charm: Option<crate::assets::bone_charms::Placement>) -> Result<Arc<PickableDefinition>, String> {
     let mut interaction = InteractionDef::from_fields(child(fields, "m_pickupInteraction"))?;
     if field(child(fields, "m_pickupInteraction"), "m_playerState").is_none() {
         interaction.player_state = 47;
@@ -277,17 +234,9 @@ fn pickup_definition(
         usable_by_player: flag(fields, "m_usableByPlayer", true)?,
         invisible_npc_loot: flag(fields, "m_invisibleNpcLoot", false)?,
         pickup_interaction: interaction,
-        interaction_labels: [
-            atom(child(fields, "m_pickupInteraction"), "m_name")
-                .unwrap_or("")
-                .to_owned(),
-            atom(child(fields, "m_pickupInteraction"), "m_usageText")
-                .unwrap_or("")
-                .to_owned(),
-        ],
-        interaction_state: atom(child(fields, "m_pickupInteraction"), "m_playerState")
-            .unwrap_or("")
-            .to_owned(),
+        interaction_labels: [atom(child(fields,"m_pickupInteraction"),"m_name").unwrap_or("").to_owned(),
+            atom(child(fields,"m_pickupInteraction"),"m_usageText").unwrap_or("").to_owned()],
+        interaction_state: atom(child(fields,"m_pickupInteraction"),"m_playerState").unwrap_or("").to_owned(),
         scheduling: components::scheduling(
             fields,
             crate::gameplay::component_state::declaration::DeclarationScheduling::from_base_flags(

@@ -1,6 +1,7 @@
 //! bevy_backend: demanded player equipment preparation on the existing IO
 //! pool. The live clip banks keep animating; workers acquire only missing
 //! compressed resources and publish stable indices after source completion.
+use hashbrown::{HashMap, HashSet};
 use super::interaction_focus::{DiscoveredDocuments, ShortcutSelection, ShortcutSettings};
 use crate::{
     assets::{
@@ -11,24 +12,22 @@ use crate::{
         wwise::SoundEventDeclaration,
     },
     gameplay::player::{
-        self,
+        self, Player,
         arms::{EquipmentDefinition, PreparedEquipment},
         equipment::EquipmentTree,
         midnight::PreparedScene,
         states::Scenes,
-        Player,
     },
 };
 use bevy::{
     prelude::*,
-    tasks::{block_on, futures_lite::future::poll_once, IoTaskPool, Task},
+    tasks::{IoTaskPool, Task, block_on, futures_lite::future::poll_once},
 };
-use hashbrown::{HashMap, HashSet};
 use std::{
-    collections::VecDeque,
+    collections::{VecDeque},
     sync::{
-        atomic::{AtomicBool, Ordering},
         Arc, Mutex,
+        atomic::{AtomicBool, Ordering},
     },
 };
 
@@ -46,22 +45,14 @@ struct Bank {
     base: usize,
     animations: Vec<crate::edge_animation::EdgeAnimation>,
     aliases: HashMap<String, usize>,
-    animation_sounds: player::midnight::AnimationSoundBank,
+    animation_sounds:player::midnight::AnimationSoundBank,
 }
 impl Bank {
-    fn prepare(clips: Clips<'_>, snapshot: Snapshot) -> Result<Self, String> {
-        let mut animation_sounds = player::midnight::AnimationSoundBank::default();
-        for (alias, &clip) in &clips.loaded {
-            animation_sounds.prepare(0, snapshot.base + clip, clips.rig, alias)?;
-        }
-        Ok(Self {
-            managed_entity: snapshot.managed_entity,
-            model: snapshot.model,
-            base: snapshot.base,
-            animations: clips.animations,
-            aliases: clips.loaded,
-            animation_sounds,
-        })
+    fn prepare(clips:Clips<'_>,snapshot:Snapshot)->Result<Self,String> {
+        let mut animation_sounds=player::midnight::AnimationSoundBank::default();
+        for (alias,&clip) in &clips.loaded {animation_sounds.prepare(0,snapshot.base+clip,clips.rig,alias)?;}
+        Ok(Self{managed_entity:snapshot.managed_entity,model:snapshot.model,base:snapshot.base,
+            animations:clips.animations,aliases:clips.loaded,animation_sounds})
     }
 }
 
@@ -88,8 +79,8 @@ struct PendingOwned {
 }
 
 pub(super) struct ReadyPower {
-    audio_scope: Option<Arc<str>>,
-    audio_prepared: bool,
+    audio_scope:Option<Arc<str>>,
+    audio_prepared:bool,
     pub item: Arc<PickableItem>,
     pub equipment: player::weapons::Equipment,
     pub id: i32,
@@ -148,38 +139,20 @@ type BlinkOwner = OwnedFamily<super::blink::Runtime>;
 type FarReachOwner = OwnedFamily<super::far_reach::Runtime>;
 
 impl ReadyPower {
-    fn prepare_animation_audio(&mut self, world: &mut World) -> Result<bool, String> {
-        if let Some(scope) = &self.audio_scope {
-            return super::audio::events_ready(world, scope);
-        }
-        if self.audio_prepared {
-            return Ok(true);
-        }
-        let mut events = Vec::new();
-        if let Some(arm) = &self.arm {
-            arm.animation_sounds
-                .visit(|_, sound| events.push(sound.event.clone()));
-        }
-        for bank in self.banks.iter().take(3).flatten() {
-            bank.animation_sounds
-                .visit(|_, sound| events.push(sound.event.clone()));
-        }
-        let ready = super::audio::player_animation::prepare_dependency(
-            world,
-            &self.reservation_key,
-            &mut self.audio_scope,
-            events,
-        )?;
-        self.audio_prepared = true;
-        Ok(ready)
+    fn prepare_animation_audio(&mut self,world:&mut World)->Result<bool,String>{
+        if let Some(scope)=&self.audio_scope{return super::audio::events_ready(world,scope)}
+        if self.audio_prepared{return Ok(true)}
+        let mut events=Vec::new();
+        if let Some(arm)=&self.arm{arm.animation_sounds.visit(|_,sound|events.push(sound.event.clone()));}
+        for bank in self.banks.iter().take(3).flatten(){bank.animation_sounds.visit(|_,sound|events.push(sound.event.clone()));}
+        let ready=super::audio::player_animation::prepare_dependency(world,&self.reservation_key,&mut self.audio_scope,events)?;
+        self.audio_prepared=true;Ok(ready)
     }
-    fn cancel_animation_audio(&mut self, world: &mut World) -> Result<(), String> {
-        super::audio::player_animation::cancel_dependency(world, &mut self.audio_scope)
+    fn cancel_animation_audio(&mut self,world:&mut World)->Result<(),String>{
+        super::audio::player_animation::cancel_dependency(world,&mut self.audio_scope)
     }
     fn publish_dependencies(&mut self, world: &mut World) -> Result<bool, String> {
-        if !self.prepare_animation_audio(world)? {
-            return Ok(false);
-        }
+        if !self.prepare_animation_audio(world)?{return Ok(false)}
         if let Some(family) = self.family.take() {
             match family {
                 PreparedFamily::BendTime(sources) => world
@@ -325,8 +298,8 @@ impl ReadyPower {
 /// CPU preparation is complete, but the material/image and render owners
 /// must admit the actual selected model before apply changes the live hand.
 pub(super) struct ReadyEquipment {
-    audio_scope: Option<Arc<str>>,
-    audio_prepared: bool,
+    audio_scope:Option<Arc<str>>,
+    audio_prepared:bool,
     pub item: Arc<PickableItem>,
     pub descriptor: Arc<Descriptor>,
     pub tree: Option<EquipmentTree>,
@@ -337,41 +310,19 @@ pub(super) struct ReadyEquipment {
 }
 
 impl ReadyEquipment {
-    pub(super) fn prepare_animation_audio(
-        &mut self,
-        world: &mut World,
-        entity: crate::gameplay::entity_lifetime::EntityId,
-    ) -> Result<bool, String> {
-        if let Some(scope) = &self.audio_scope {
-            return super::audio::events_ready(world, scope);
-        }
-        if self.audio_prepared {
-            return Ok(true);
-        }
-        let mut events = Vec::new();
-        if let Some(arm) = &self.arm {
-            arm.animation_sounds
-                .visit(|_, sound| events.push(sound.event.clone()));
-        }
-        for bank in self.banks.iter().take(3).flatten() {
-            bank.animation_sounds
-                .visit(|_, sound| events.push(sound.event.clone()));
-        }
-        let ready = super::audio::player_animation::prepare_dependency(
-            world,
-            &format!("player-equipment:{entity:?}"),
-            &mut self.audio_scope,
-            events,
-        )?;
-        self.audio_prepared = true;
-        Ok(ready)
+    pub(super) fn prepare_animation_audio(&mut self,world:&mut World,entity:crate::gameplay::entity_lifetime::EntityId)->Result<bool,String>{
+        if let Some(scope)=&self.audio_scope{return super::audio::events_ready(world,scope)}
+        if self.audio_prepared{return Ok(true)}
+        let mut events=Vec::new();
+        if let Some(arm)=&self.arm{arm.animation_sounds.visit(|_,sound|events.push(sound.event.clone()));}
+        for bank in self.banks.iter().take(3).flatten(){bank.animation_sounds.visit(|_,sound|events.push(sound.event.clone()));}
+        let ready=super::audio::player_animation::prepare_dependency(world,&format!("player-equipment:{entity:?}"),&mut self.audio_scope,events)?;
+        self.audio_prepared=true;Ok(ready)
     }
-    pub(super) fn cancel_animation_audio(&mut self, world: &mut World) -> Result<(), String> {
-        super::audio::player_animation::cancel_dependency(world, &mut self.audio_scope)
+    pub(super) fn cancel_animation_audio(&mut self,world:&mut World)->Result<(),String>{
+        super::audio::player_animation::cancel_dependency(world,&mut self.audio_scope)
     }
-    pub(super) fn take_animation_audio(&mut self) -> Option<Arc<str>> {
-        self.audio_scope.take()
-    }
+    pub(super) fn take_animation_audio(&mut self)->Option<Arc<str>>{self.audio_scope.take()}
     pub fn side(&self) -> usize {
         self.side
     }
@@ -388,10 +339,7 @@ impl ReadyEquipment {
                 1 | 2 => player.body.arms.get(target - 1).is_some_and(|arm| {
                     arm.model == bank.model && arm.animations.len() == bank.base
                 }),
-                3 | 4 if target == self.side + 3 => self
-                    .tree
-                    .as_ref()
-                    .is_some_and(|tree| tree.animations.len() == bank.base),
+                3 | 4 if target == self.side + 3 => self.tree.as_ref().is_some_and(|tree| tree.animations.len() == bank.base),
                 3 | 4 => player.body.equipment[target - 3]
                     .as_ref()
                     .is_some_and(|tree| {
@@ -458,9 +406,7 @@ impl ReadyEquipment {
         //magazine-dependent alias, including callbacks accepted while loading.
         if let (Some(tree), Some(alias)) = (
             self.tree.as_mut(),
-            player
-                .registered_ranged(&self.item.path)
-                .and_then(player::weapons::Runtime::default_animation),
+            player.registered_ranged(&self.item.path).and_then(player::weapons::Runtime::default_animation),
         ) {
             tree.set_default_alias(alias)?;
         }
@@ -608,30 +554,14 @@ impl PlayerActions {
             &declarations.mana,
         )?;
         let grapple_body = Arc::new(player::body::grapple::Definition::read(&declarations.body));
-        let mut loot_full_sounds = [None, None];
-        for (mode, states) in [&declarations.states, &declarations.swimming_states]
-            .into_iter()
-            .enumerate()
-        {
-            if let Some(path) = states
-                .iter()
-                .filter(|(kind, fields)| {
-                    kind == "playerstatelootobject"
-                        && crate::entities::scene_motion::atom(fields, "m_id")
-                            .and_then(player::decls::state_id)
-                            .unwrap_or(player::states::StateId::LOOT_OBJECT)
-                            == player::states::StateId::LOOT_OBJECT
-                })
-                .find_map(|(_, fields)| {
-                    crate::entities::scene_motion::atom(fields, "m_inventoryFullSoundEvent")
-                })
-                .filter(|name| !name.is_empty() && !name.eq_ignore_ascii_case("NULL"))
-            {
-                loot_full_sounds[mode] = Some(crate::assets::wwise::event_resources::acquire_with(
-                    &catalog,
-                    path,
-                    |path| crate::assets::declaration_texts::read_common_or_catalog(&catalog, path),
-                )?);
+        let mut loot_full_sounds=[None,None];
+        for (mode,states) in [&declarations.states,&declarations.swimming_states].into_iter().enumerate(){
+            if let Some(path)=states.iter().filter(|(kind,fields)|kind=="playerstatelootobject"
+                &&crate::entities::scene_motion::atom(fields,"m_id").and_then(player::decls::state_id).unwrap_or(player::states::StateId::LOOT_OBJECT)==player::states::StateId::LOOT_OBJECT)
+                .find_map(|(_,fields)|crate::entities::scene_motion::atom(fields,"m_inventoryFullSoundEvent"))
+                .filter(|name|!name.is_empty()&&!name.eq_ignore_ascii_case("NULL")) {
+                loot_full_sounds[mode]=Some(crate::assets::wwise::event_resources::acquire_with(&catalog,path,
+                    |path|crate::assets::declaration_texts::read_common_or_catalog(&catalog,path))?);
             }
         }
         let shortcuts = Arc::new(ShortcutSettings::read(&declarations.controller)?);
@@ -652,28 +582,21 @@ impl PlayerActions {
         let slash_scene_paths = Arc::from(slash_scene_paths);
         //844750's use scene and UseHeart's beat cast the actual owned Heart
         //model. Startup's empty equipment cast cannot prepare those tracks.
-        let mut heart_scene_paths = Vec::new();
-        for (kind, fields) in declarations
-            .states
-            .iter()
-            .chain(&declarations.swimming_states)
-        {
-            let names: &[&str] = match kind.as_str() {
-                "playerstateuseheart" => &["m_beat"],
-                "playerstateplayheartbark" => &["m_midnight", "m_useMidnight"],
-                _ => continue,
+        let mut heart_scene_paths=Vec::new();
+        for (kind,fields) in declarations.states.iter().chain(&declarations.swimming_states) {
+            let names:&[&str]=match kind.as_str() {
+                "playerstateuseheart"=>&["m_beat"],
+                "playerstateplayheartbark"=>&["m_midnight","m_useMidnight"],
+                _=>continue,
             };
             for name in names {
-                if let Some(path) = crate::entities::scene_motion::atom(fields, name)
-                    .filter(|path| !path.is_empty() && !path.eq_ignore_ascii_case("NULL"))
-                {
-                    if !heart_scene_paths.iter().any(|existing| existing == path) {
-                        heart_scene_paths.push(path.to_owned());
-                    }
+                if let Some(path)=crate::entities::scene_motion::atom(fields,name)
+                    .filter(|path|!path.is_empty()&&!path.eq_ignore_ascii_case("NULL")) {
+                    if !heart_scene_paths.iter().any(|existing|existing==path) {heart_scene_paths.push(path.to_owned());}
                 }
             }
         }
-        let heart_scene_paths = Arc::from(heart_scene_paths);
+        let heart_scene_paths=Arc::from(heart_scene_paths);
         let blink_player = declarations
             .states
             .iter()
@@ -718,15 +641,8 @@ impl PlayerActions {
             prepared_owned_metadata: Vec::new(),
             equipment_admissions: Default::default(),
             startup_error: None,
-            motion_blur: player::combat_fx::motion_blur_source(&declarations.fx).map(|path| {
-                MotionBlur {
-                    path,
-                    scope: None,
-                    started: false,
-                    ready: false,
-                    closed: false,
-                }
-            }),
+            motion_blur: player::combat_fx::motion_blur_source(&declarations.fx).map(|path|
+                MotionBlur { path, scope: None, started: false, ready: false, closed: false }),
             fx: fx::Runtime::new(&declarations.fx)?,
             animation_audio: Default::default(),
             metadata: Default::default(),
@@ -801,10 +717,7 @@ impl PlayerActions {
     pub fn startup_pending(&self) -> bool {
         !self.rehydrated
             || !self.fx.ready
-            || self
-                .motion_blur
-                .as_ref()
-                .is_some_and(|fx| !fx.ready && !fx.closed)
+            || self.motion_blur.as_ref().is_some_and(|fx| !fx.ready && !fx.closed)
             || !self.loading.is_empty()
             || !self.power_loading.is_empty()
             || !self.metadata_loading.is_empty()
@@ -839,10 +752,8 @@ impl PlayerActions {
             || !self.metadata_order.is_empty()
             || !self.shortcut_items.is_empty()
     }
-    pub(super) fn world_screen_fx_ready(&self) -> bool {
-        self.fx.ready
-    }
-    pub(in crate::app) fn debug_ready_targets(&self, player: &Player) -> String {
+    pub(super) fn world_screen_fx_ready(&self) -> bool { self.fx.ready }
+    pub(in crate::app) fn debug_ready_targets(&self,player:&Player)->String {
         self.ready.iter().map(|ready|format!("ready[{}] side={} can_apply={} current={} visual={} Heart={} melee={} throwable={} wanted={}",
             ready.item.path,ready.side(),ready.can_apply(player),ready.is_current(player),ready.descriptor.visual.is_some(),
             ready.descriptor.heart.is_some(),ready.descriptor.melee.is_some(),ready.descriptor.throwable.is_some(),
@@ -856,12 +767,8 @@ impl PlayerActions {
         // This path can run before gameplay Stop during failed loading. Keep
         // accepted event leases in the same admission owner until its Audio
         // retirement, rather than losing a reservation key with a Ready task.
-        for ready in &mut self.ready {
-            self.animation_audio.transfer(ready.audio_scope.take());
-        }
-        for ready in &mut self.power_ready {
-            self.animation_audio.transfer(ready.audio_scope.take());
-        }
+        for ready in &mut self.ready {self.animation_audio.transfer(ready.audio_scope.take());}
+        for ready in &mut self.power_ready {self.animation_audio.transfer(ready.audio_scope.take());}
         self.ready.clear();
         self.power_ready.clear();
         self.prepared_owned_equipment.clear();
@@ -952,10 +859,7 @@ impl PlayerActions {
         if player.shortcut_already_equipped(&selection.equipment, selection.ammunition.as_deref()) {
             return;
         }
-        self.source_flags.insert(
-            selection.equipment.clone(),
-            player.shortcut_equipment_flags(),
-        );
+        self.source_flags.insert(selection.equipment.clone(), player.shortcut_equipment_flags());
         self.selection_requests.push(selection);
     }
     pub fn remove_active(&mut self, side: usize) -> Option<Arc<Descriptor>> {
@@ -1117,22 +1021,11 @@ impl PlayerActions {
             || !self.retiring_far_reaches.is_empty()
     }
     pub fn family_service_pending(&self) -> bool {
-        self.blink
-            .as_ref()
-            .is_some_and(|owner| owner.has_activity())
-            || self
-                .active_blink
-                .as_ref()
-                .is_some_and(|owner| owner.has_activity())
+        self.blink.as_ref().is_some_and(|owner| owner.has_activity())
+            || self.active_blink.as_ref().is_some_and(|owner| owner.has_activity())
             || !self.retiring_blinks.is_empty()
-            || self
-                .far_reach
-                .as_ref()
-                .is_some_and(|owner| owner.has_activity())
-            || self
-                .active_far_reach
-                .as_ref()
-                .is_some_and(|owner| owner.has_activity())
+            || self.far_reach.as_ref().is_some_and(|owner| owner.has_activity())
+            || self.active_far_reach.as_ref().is_some_and(|owner| owner.has_activity())
             || !self.retiring_far_reaches.is_empty()
     }
     pub(super) fn power_callbacks_pending(&self) -> bool {
@@ -1194,19 +1087,10 @@ impl PlayerActions {
         }
         Ok(())
     }
-    fn retire_far_reach_queries(
-        &mut self,
-        scene: &mut super::physics_scene::PhysicsScene,
-        live: &crate::gameplay::entity_lifetime::LiveEntities,
-        player: &Player,
-    ) -> Result<(), String> {
-        for owner in self
-            .far_reach
-            .iter_mut()
-            .chain(self.active_far_reach.iter_mut())
-            .chain(self.retiring_far_reaches.iter_mut())
-            .chain(self.cached_far_reaches.values_mut())
-        {
+    fn retire_far_reach_queries(&mut self, scene: &mut super::physics_scene::PhysicsScene,
+        live: &crate::gameplay::entity_lifetime::LiveEntities, player: &Player) -> Result<(), String> {
+        for owner in self.far_reach.iter_mut().chain(self.active_far_reach.iter_mut())
+            .chain(self.retiring_far_reaches.iter_mut()).chain(self.cached_far_reaches.values_mut()) {
             owner.cancel_acquisition(scene, live, player)?;
         }
         Ok(())
@@ -1223,10 +1107,7 @@ impl PlayerActions {
 
     ///HUD and wheel borrow the actual admitted item's immutable component
     ///metadata; presentation never reparses or acquires its declaration.
-    pub(super) fn equipment_metadata(
-        &self,
-        item: &str,
-    ) -> Option<&crate::assets::equipment::Metadata> {
+    pub(super) fn equipment_metadata(&self, item: &str) -> Option<&crate::assets::equipment::Metadata> {
         self.metadata.get(item).map(Arc::as_ref)
     }
 
@@ -1623,9 +1504,7 @@ impl PlayerActions {
         };
         let task = IoTaskPool::get().spawn(async move {
             // Retain the canonical metadata owner while acquiring its paths.
-            if let Some(blink) = blink.as_mut() {
-                blink.acquire_damage(&catalog)?;
-            }
+            if let Some(blink) = blink.as_mut() { blink.acquire_damage(&catalog)?; }
             let power = definitions
                 .0
                 .get(index)
@@ -1782,16 +1661,11 @@ impl PlayerActions {
             let banks = clips
                 .into_iter()
                 .zip(snapshots)
-                .map(|(clips, snapshot)| {
-                    clips
-                        .zip(snapshot)
-                        .map(|(clips, snapshot)| Bank::prepare(clips, snapshot))
-                        .transpose()
-                })
-                .collect::<Result<Vec<_>, String>>()?;
+                .map(|(clips,snapshot)|clips.zip(snapshot).map(|(clips,snapshot)|Bank::prepare(clips,snapshot)).transpose())
+                .collect::<Result<Vec<_>,String>>()?;
             Ok(ReadyPower {
-                audio_scope: None,
-                audio_prepared: false,
+                audio_scope:None,
+                audio_prepared:false,
                 item,
                 equipment,
                 id,
@@ -1952,14 +1826,7 @@ impl PlayerActions {
                 )?)
             };
             let mut paths: Vec<_> = descriptor.equipment.scenes.values().cloned().collect();
-            paths.extend(
-                descriptor
-                    .equipment
-                    .slash_midnights
-                    .iter()
-                    .flatten()
-                    .cloned(),
-            );
+            paths.extend(descriptor.equipment.slash_midnights.iter().flatten().cloned());
             if descriptor.equipment.archetype == 1 {
                 paths.extend(slash_scene_paths.iter().cloned());
             }
@@ -1975,16 +1842,11 @@ impl PlayerActions {
             let banks = clips
                 .into_iter()
                 .zip(snapshots)
-                .map(|(clips, snapshot)| {
-                    clips
-                        .zip(snapshot)
-                        .map(|(clips, snapshot)| Bank::prepare(clips, snapshot))
-                        .transpose()
-                })
-                .collect::<Result<Vec<_>, String>>()?;
+                .map(|(clips,snapshot)|clips.zip(snapshot).map(|(clips,snapshot)|Bank::prepare(clips,snapshot)).transpose())
+                .collect::<Result<Vec<_>,String>>()?;
             Ok(ReadyEquipment {
-                audio_scope: None,
-                audio_prepared: false,
+                audio_scope:None,
+                audio_prepared:false,
                 item,
                 descriptor,
                 tree,
@@ -2118,8 +1980,7 @@ pub(super) fn scene_indices(
                 } else if let Some(node) = scene.decl.loops.iter().find(|node| node.uid == uid) {
                     pending.push_back(node.looping);
                     pending.push_back(node.end);
-                } else if let Some(node) = scene.decl.int_nodes.iter().find(|node| node.uid == uid)
-                {
+                } else if let Some(node) = scene.decl.int_nodes.iter().find(|node| node.uid == uid) {
                     pending.extend(node.outputs.iter().copied());
                     pending.push_back(node.default);
                 } else {
@@ -2214,9 +2075,7 @@ fn prepare_scenes(
                     })
                     .collect::<Result<Vec<_>, String>>()?;
                 for (key, &clip) in keys.iter().zip(&indices) {
-                    scene
-                        .animation_sounds
-                        .prepare(target, clip, &snapshot.rig, &key.anim)?;
+                    scene.animation_sounds.prepare(target, clip, &snapshot.rig, &key.anim)?;
                 }
                 match target {
                     0 => scene.clips[index] = indices,
@@ -2243,24 +2102,15 @@ pub(super) fn retire_acquisitions(world: &mut World) -> bool {
 ///the same requested/playing source owner as other Player effects. This runs
 ///during loading so its real resource admission participates in that barrier.
 impl PlayerActions {
-    pub(in crate::app) fn cancel_pending_animation_audio(
-        &mut self,
-        world: &mut World,
-    ) -> Result<(), String> {
-        for ready in &mut self.ready {
-            ready.cancel_animation_audio(world)?;
-        }
-        for ready in &mut self.power_ready {
-            ready.cancel_animation_audio(world)?;
-        }
+    pub(in crate::app) fn cancel_pending_animation_audio(&mut self,world:&mut World)->Result<(),String>{
+        for ready in &mut self.ready{ready.cancel_animation_audio(world)?;}
+        for ready in &mut self.power_ready{ready.cancel_animation_audio(world)?;}
         Ok(())
     }
 }
 pub(super) fn prepare_fx(world: &mut World) {
-    if let Err(error) = super::audio::prepare_player_animations(world) {
-        if let Some(mut actions) = world.get_resource_mut::<PlayerActions>() {
-            actions.startup_error = Some(format!("Player animation Audio: {error}"));
-        }
+    if let Err(error)=super::audio::prepare_player_animations(world){
+        if let Some(mut actions)=world.get_resource_mut::<PlayerActions>(){actions.startup_error=Some(format!("Player animation Audio: {error}"));}
         return;
     }
     if let Err(error) = super::audio::prepare_player_breath(world) {
@@ -2269,9 +2119,7 @@ pub(super) fn prepare_fx(world: &mut World) {
         }
         return;
     }
-    let Some(player) = super::player_lifetime::id(world) else {
-        return;
-    };
+    let Some(player) = super::player_lifetime::id(world) else { return };
     let fx_pending = world
         .get_resource::<PlayerActions>()
         .is_some_and(|actions| {
@@ -2281,51 +2129,31 @@ pub(super) fn prepare_fx(world: &mut World) {
         });
     if fx_pending && world.contains_resource::<super::usable_effects::EffectRequests>() {
         let result = world.resource_scope(|world, mut actions: Mut<PlayerActions>| {
-            if actions.cancelled.load(Ordering::Acquire) || actions.startup_error.is_some() {
-                return Ok(());
-            }
+            if actions.cancelled.load(Ordering::Acquire) || actions.startup_error.is_some() { return Ok(()); }
             actions.fx.prepare(world, player)
         });
         if let Err(error) = result {
-            world.resource_mut::<PlayerActions>().startup_error =
-                Some(format!("Player FX manager: {error}"));
+            world.resource_mut::<PlayerActions>().startup_error = Some(format!("Player FX manager: {error}"));
         }
     }
-    let Some(actions) = world.get_resource::<PlayerActions>() else {
-        return;
-    };
-    if actions.cancelled.load(Ordering::Acquire)
-        || actions.startup_error.is_some()
-        || !actions
-            .motion_blur
-            .as_ref()
-            .is_some_and(|fx| !fx.ready && !fx.closed)
-    {
-        return;
-    }
-    let Some(player) = super::player_lifetime::id(world) else {
-        return;
-    };
-    if !world.contains_resource::<super::usable_effects::EffectRequests>() {
-        return;
-    }
+    let Some(actions) = world.get_resource::<PlayerActions>() else { return };
+    if actions.cancelled.load(Ordering::Acquire) || actions.startup_error.is_some()
+        || !actions.motion_blur.as_ref().is_some_and(|fx| !fx.ready && !fx.closed) { return; }
+    let Some(player) = super::player_lifetime::id(world) else { return };
+    if !world.contains_resource::<super::usable_effects::EffectRequests>() { return; }
     let result = world.resource_scope(|world, mut actions: Mut<PlayerActions>| {
         let fx = actions.motion_blur.as_mut().expect("pending PlayerFX");
         if fx.scope.is_none() {
             let scope: Arc<str> = Arc::from(format!("player-motion-blur:{player:?}"));
-            world
-                .resource_mut::<super::usable_effects::EffectRequests>()
+            world.resource_mut::<super::usable_effects::EffectRequests>()
                 .reserve(scope.clone(), vec![fx.path.to_string()]);
             fx.scope = Some(scope);
             return Ok::<(), String>(());
         }
         let scope = fx.scope.as_ref().expect("reserved PlayerFX");
-        if !super::usable_effects::reservation_ready(world, scope)? {
-            return Ok(());
-        }
+        if !super::usable_effects::reservation_ready(world, scope)? { return Ok(()); }
         if !fx.started {
-            world
-                .resource_mut::<super::usable_effects::EffectRequests>()
+            world.resource_mut::<super::usable_effects::EffectRequests>()
                 .start_player(scope, &fx.path);
             fx.started = true;
             return Ok(());
@@ -2334,8 +2162,7 @@ pub(super) fn prepare_fx(world: &mut World) {
         Ok(())
     });
     if let Err(error) = result {
-        world.resource_mut::<PlayerActions>().startup_error =
-            Some(format!("Player motion blur: {error}"));
+        world.resource_mut::<PlayerActions>().startup_error = Some(format!("Player motion blur: {error}"));
     }
 }
 
@@ -2345,13 +2172,9 @@ pub(super) fn prepare_fx(world: &mut World) {
 pub(super) fn retire_effects(world: &mut World) -> Result<(), String> {
     super::audio::retire_player_animations(world)?;
     super::audio::retire_player_breath(world)?;
-    if world.contains_resource::<PlayerActions>()
-        && world.contains_resource::<super::usable_effects::EffectRequests>()
-    {
+    if world.contains_resource::<PlayerActions>() && world.contains_resource::<super::usable_effects::EffectRequests>() {
         world.resource_scope(|world, mut actions: Mut<PlayerActions>| {
-            actions
-                .fx
-                .retire(&mut world.resource_mut::<super::usable_effects::EffectRequests>());
+            actions.fx.retire(&mut world.resource_mut::<super::usable_effects::EffectRequests>());
         });
     }
     let Some(actions) = world.get_resource::<PlayerActions>() else {
@@ -2360,10 +2183,7 @@ pub(super) fn retire_effects(world: &mut World) -> Result<(), String> {
     let has_blinks = actions.has_family_work();
     let has_reservations =
         !actions.power_reservations.is_empty() || !actions.retiring_power_dependencies.is_empty();
-    let has_motion_blur = actions
-        .motion_blur
-        .as_ref()
-        .is_some_and(|fx| fx.scope.is_some() && !fx.closed);
+    let has_motion_blur = actions.motion_blur.as_ref().is_some_and(|fx| fx.scope.is_some() && !fx.closed);
     if !has_blinks && !has_reservations && !has_motion_blur {
         return Ok(());
     }
@@ -2386,17 +2206,10 @@ pub(super) fn retire_effects(world: &mut World) -> Result<(), String> {
                 world.resource_scope(
                     |world, mut clock: Mut<crate::gameplay::game_clock_runtime::ClockRuntime>| {
                         let player = state.player.as_mut().expect("player retirement admission");
-                        world.resource_scope(
-                            |world, mut scene: Mut<super::physics_scene::PhysicsScene>| {
-                                actions.retire_far_reach_queries(
-                                    &mut scene,
-                                    world
-                                        .resource::<crate::gameplay::entity_lifetime::LiveEntities>(
-                                        ),
-                                    player,
-                                )
-                            },
-                        )?;
+                        world.resource_scope(|world, mut scene: Mut<super::physics_scene::PhysicsScene>| {
+                            actions.retire_far_reach_queries(&mut scene,
+                                world.resource::<crate::gameplay::entity_lifetime::LiveEntities>(), player)
+                        })?;
                         let mut effects =
                             world.resource_mut::<super::usable_effects::EffectRequests>();
                         if let Some(blink) = actions.blink.as_mut() {
@@ -2435,9 +2248,7 @@ pub(super) fn retire_effects(world: &mut World) -> Result<(), String> {
         //release only this producer's reservation. Shared FX tails drain later.
         if let Some(fx) = actions.motion_blur.as_mut().filter(|fx| !fx.closed) {
             if let Some(scope) = fx.scope.take() {
-                if fx.started {
-                    effects.stop_player(&scope);
-                }
+                if fx.started { effects.stop_player(&scope); }
                 effects.release_reservation(scope);
             }
             fx.closed = true;
@@ -2455,8 +2266,8 @@ pub(super) fn retire_effects(world: &mut World) -> Result<(), String> {
     Ok(())
 }
 
-mod fx;
 mod input;
+mod fx;
 pub(super) use fx::update as update_player_fx;
 pub(super) use input::{
     advance_selection, dispatch_automatic_potion, dispatch_potions, dispatch_shortcuts,

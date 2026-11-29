@@ -4,7 +4,7 @@
 use crate::rendering::bevy_backend::flash_ui::FlashFrame;
 use crate::{
     assets::lang,
-    flash::{avm2::value::Value, render, Player},
+    flash::{Player, avm2::value::Value, render},
     gameplay::options::decl::{atom, boolean, int, list_items, scope},
 };
 use std::sync::Arc;
@@ -118,9 +118,7 @@ impl Movie {
         })();
         configure.map_err(|e| player.describe(&e))?;
         let images = Arc::new(super::pause_menu::library_images(
-            &catalog,
-            &player,
-            &resources,
+            &catalog, &player, &resources,
             crate::flash::bitmap_resources::PackLifetime::Movie,
         )?);
         let mut cache = render::Cache::default();

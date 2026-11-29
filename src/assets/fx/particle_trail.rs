@@ -18,11 +18,7 @@ pub struct StripMapping {
 }
 impl Default for StripMapping {
     fn default() -> Self {
-        Self {
-            by_length: false,
-            scale: 1.,
-            along_v: false,
-        }
+        Self { by_length: false, scale: 1., along_v: false }
     }
 }
 
@@ -137,16 +133,9 @@ impl Default for ParticleTrailAsset {
                 interpolation_distance: 0.,
             },
             offset_over_life: SpawnVector::new([0.; 3]),
-            trail_life: TrailLifeCurves::new(
-                [f32::from_bits(0x3e4c_cccd), f32::from_bits(0x3f4c_cccd)],
-                0.,
-            ),
+            trail_life: TrailLifeCurves::new([f32::from_bits(0x3e4c_cccd), f32::from_bits(0x3f4c_cccd)], 0.),
             segment_life: TrailLifeCurves::new([f32::from_bits(0x3dcc_cccd), 0.5], 1.),
-            tessellation: StripTessellation {
-                segments: 10.,
-                length_scaled: true,
-                maximum_segments: 256,
-            },
+            tessellation: StripTessellation { segments: 10., length_scaled: true, maximum_segments: 256 },
             vector_oriented: false,
             orientation_vector,
         }
@@ -156,23 +145,17 @@ impl Default for ParticleTrailAsset {
 pub(super) fn life_curves(result: &mut TrailLifeCurves, fields: &Fields) -> Result<(), String> {
     for (name, value) in fields {
         match name.as_str() {
-            "m_velocityOverLife" => {
-                particles::vector_parameter(&mut result.velocity_over_life, scope(value)?)?
-            }
+            "m_velocityOverLife" => particles::vector_parameter(&mut result.velocity_over_life, scope(value)?)?,
             "m_acceleration" => {
                 for (name, value) in scope(value)? {
                     let acceleration = &mut result.acceleration;
                     match name.as_str() {
-                        "m_value" => {
-                            particles::vector_parameter(&mut acceleration.value, scope(value)?)?
-                        }
+                        "m_value" => particles::vector_parameter(&mut acceleration.value, scope(value)?)?,
                         "m_worldspace" => acceleration.worldspace = boolean(value)?,
                         "m_linearAcceleration" => {
                             particles::scalar_parameter(&mut acceleration.linear, scope(value)?)?
                         }
-                        "m_gravity" => {
-                            particles::scalar_parameter(&mut acceleration.gravity, scope(value)?)?
-                        }
+                        "m_gravity" => particles::scalar_parameter(&mut acceleration.gravity, scope(value)?)?,
                         _ => return Err(format!("unknown trail acceleration field {name}")),
                     }
                 }
@@ -214,8 +197,7 @@ pub fn trail(fields: &Fields) -> Result<ParticleTrailAsset, String> {
             "m_trailLife" => particles::scalar_parameter(&mut result.life, scope(value)?)?,
             "m_material" => {
                 let name = atom(value)?;
-                result.material = (!name.is_empty() && !name.eq_ignore_ascii_case("NULL"))
-                    .then(|| name.to_owned());
+                result.material = (!name.is_empty() && !name.eq_ignore_ascii_case("NULL")).then(|| name.to_owned());
             }
             "m_flipBook" => super::particle_sprite::flipbook(&mut result.flipbook, scope(value)?)?,
             "m_mapping" => {
@@ -247,19 +229,11 @@ pub fn trail(fields: &Fields) -> Result<ParticleTrailAsset, String> {
                         "m_initialLocation" => spawn.location.edit(scope(value)?)?,
                         "m_initialVelocity" => spawn.velocity.edit(scope(value)?)?,
                         "m_baseColor" => colour(&mut spawn.base_colour, scope(value)?)?,
-                        "m_initialColor" => {
-                            particles::vector_parameter(&mut spawn.colour, scope(value)?)?
-                        }
-                        "m_initialAlpha" => {
-                            particles::scalar_parameter(&mut spawn.alpha, scope(value)?)?
-                        }
-                        "m_initialWidth" => {
-                            particles::scalar_parameter(&mut spawn.width, scope(value)?)?
-                        }
+                        "m_initialColor" => particles::vector_parameter(&mut spawn.colour, scope(value)?)?,
+                        "m_initialAlpha" => particles::scalar_parameter(&mut spawn.alpha, scope(value)?)?,
+                        "m_initialWidth" => particles::scalar_parameter(&mut spawn.width, scope(value)?)?,
                         "m_minimalEmitterMove" => spawn.minimal_emitter_move = number(value)?,
-                        "m_minimalParticleDistance" => {
-                            spawn.minimal_particle_distance = number(value)?
-                        }
+                        "m_minimalParticleDistance" => spawn.minimal_particle_distance = number(value)?,
                         "m_interpolationDistance" => spawn.interpolation_distance = number(value)?,
                         _ => return Err(format!("unknown trail spawn field {name}")),
                     }
@@ -287,10 +261,9 @@ pub fn trail(fields: &Fields) -> Result<ParticleTrailAsset, String> {
                 for (name, value) in scope(value)? {
                     match name.as_str() {
                         "m_isVectorOriented" => result.vector_oriented = boolean(value)?,
-                        "m_orientationVector" => particles::vector_parameter(
-                            &mut result.orientation_vector,
-                            scope(value)?,
-                        )?,
+                        "m_orientationVector" => {
+                            particles::vector_parameter(&mut result.orientation_vector, scope(value)?)?
+                        }
                         _ => return Err(format!("unknown trail orientation field {name}")),
                     }
                 }
@@ -315,10 +288,7 @@ pub struct StandardCycles {
 }
 impl Default for StandardCycles {
     fn default() -> Self {
-        use crate::gameplay::particles::{
-            emitter::EmitterDefinition,
-            parameters::{EmissionRate, RateParameter},
-        };
+        use crate::gameplay::particles::{emitter::EmitterDefinition, parameters::{EmissionRate, RateParameter}};
         Self {
             emitter: EmitterDefinition {
                 cycles: 0,
@@ -326,10 +296,7 @@ impl Default for StandardCycles {
                 delay: [0.; 2],
                 simulation_precision: 1.,
                 rate: EmissionRate {
-                    range: RateParameter {
-                        range: [1.; 2],
-                        lods: Vec::new(),
-                    },
+                    range: RateParameter { range: [1.; 2], lods: Vec::new() },
                     curve: EffectFloatCurvePair::constant(1.),
                 },
             },
@@ -346,20 +313,11 @@ impl StandardCycles {
     /// 1f82c0's estimate.
     pub fn capacity(&self) -> Result<u64, String> {
         super::particle_stage::standard_cycles_capacity(
-            &self.emitter,
-            &self.life,
-            self.infinite_life,
-            self.burst,
-            &self.burst_event,
-            self.maximum_burst_events,
+            &self.emitter, &self.life, self.infinite_life, self.burst, &self.burst_event, self.maximum_burst_events,
         )
     }
     pub fn edit(&mut self, fields: &Fields) -> Result<(), String> {
-        let unsigned = |value: &Value| {
-            atom(value)?
-                .parse::<u32>()
-                .map_err(|e| format!("invalid timing integer: {e}"))
-        };
+        let unsigned = |value: &Value| atom(value)?.parse::<u32>().map_err(|e| format!("invalid timing integer: {e}"));
         for (name, value) in fields {
             match name.as_str() {
                 "m_cycles" => self.emitter.cycles = unsigned(value)?,
@@ -375,12 +333,8 @@ impl StandardCycles {
                     self.emitter.rate.range.range = rate.range;
                     self.emitter.rate.curve = rate.curve;
                 }
-                "m_rate_lod" => edit_list(
-                    &mut self.emitter.rate.range.lods,
-                    scope(value)?,
-                    [20.; 2],
-                    |slot, value| bounds(slot, scope(value)?),
-                )?,
+                "m_rate_lod" => edit_list(&mut self.emitter.rate.range.lods, scope(value)?, [20.; 2],
+                    |slot, value| bounds(slot, scope(value)?))?,
                 "m_life" => particles::scalar_parameter(&mut self.life, scope(value)?)?,
                 "m_infiniteLife" => self.infinite_life = boolean(value)?,
                 "m_warmup" => bounds(&mut self.warmup, scope(value)?)?,

@@ -36,10 +36,7 @@ pub(super) struct LevelLifetime {
 }
 
 impl LevelLifetime {
-    pub fn begin(
-        world: &mut World,
-        catalog: std::sync::Arc<crate::assets::archive::Catalog>,
-    ) -> (Self, HashSet<ComponentId>) {
+    pub fn begin(world: &mut World, catalog: std::sync::Arc<crate::assets::archive::Catalog>) -> (Self, HashSet<ComponentId>) {
         let host_entities = world.query::<Entity>().iter(world).collect();
         let resources = world.iter_resources().map(|(info, _)| info.id()).collect();
         (
@@ -60,17 +57,13 @@ impl LevelLifetime {
             .collect();
     }
 
-    pub(super) fn retirement_phase(&self) -> &'static str {
-        self.retirement_phase
-    }
+    pub(super) fn retirement_phase(&self) -> &'static str { self.retirement_phase }
 
     /// Complete accepted component operations while the actual camera and
     /// GPU preparation still exist.1408a4830 destroys their resource scopes
     /// only after the component operations have returned.
     pub(super) fn finish_producers(&mut self, world: &mut World) -> Result<bool, String> {
-        if self.cleared {
-            return Ok(true);
-        }
+        if self.cleared { return Ok(true); }
         //Scene publication stays alive until this fence. Its ordinary resource
         //preparation and render schedules run once per frame; do not duplicate
         //them here or advance another gameplay/physics/animation tick.
@@ -99,65 +92,39 @@ impl LevelLifetime {
         // have withdrawn their requests and acknowledged actual render/audio.
         self.retirement_phase = "component producers";
         if !self.producers_retired {
-            if !super::ai_world::creation::close_admission(world)? {
-                return Ok(false);
-            }
-            if !super::power_wheel::retire(world, self.catalog.as_ref())? {
-                return Ok(false);
-            }
+            if !super::ai_world::creation::close_admission(world)? { return Ok(false); }
+            if !super::power_wheel::retire(world, self.catalog.as_ref())? { return Ok(false); }
             super::physics_scene::simulation::finish_accepted(world)?;
             super::physics_scene::carrying_host::finish_accepted_loot_pull(world)?;
             super::pickups::finish_accepted(world)?;
             super::physics_scene::water_publication::update(world)?;
             super::water_impacts::update(world)?;
-            if super::water_impacts::accepted_pending(world) {
-                return Ok(false);
-            }
+            if super::water_impacts::accepted_pending(world) { return Ok(false); }
             super::physics_scene::water_publication::release_queries(world)?;
             super::physics_scene::carrying_host::retire(world)?;
             self.retirement_phase = "accepted throwable births";
-            if !super::grenade_cooking::shutdown(world)? {
-                return Ok(false);
-            }
+            if !super::grenade_cooking::shutdown(world)? { return Ok(false); }
             if !self.throwing_retired {
-                if !super::weapon_throwing::shutdown(world)? {
-                    return Ok(false);
-                }
+                if !super::weapon_throwing::shutdown(world)? { return Ok(false); }
                 self.throwing_retired = true;
             }
             self.retirement_phase = "Heart speech and sensor";
             if !self.heart_retired {
-                if !super::heart::shutdown(world)? {
-                    return Ok(false);
-                }
+                if !super::heart::shutdown(world)? { return Ok(false); }
                 self.heart_retired = true;
             }
             self.retirement_phase = "accepted weapon and impact callbacks";
-            if !super::weapon_firing::finish_accepted(world)? {
-                return Ok(false);
-            }
-            if !super::melee::finish_accepted(world)? {
-                return Ok(false);
-            }
-            if !super::projectiles::finish_accepted(world)? {
-                return Ok(false);
-            }
+            if !super::weapon_firing::finish_accepted(world)? { return Ok(false); }
+            if !super::melee::finish_accepted(world)? { return Ok(false); }
+            if !super::projectiles::finish_accepted(world)? { return Ok(false); }
             super::audio::finish_contact_effects(world)?;
-            if !super::explosions::finish_accepted(world)? {
-                return Ok(false);
-            }
-            if !super::script_spawner::finish_accepted(world)? {
-                return Ok(false);
-            }
-            if !super::animation_effects::finish_accepted(world)? {
-                return Ok(false);
-            }
+            if !super::explosions::finish_accepted(world)? { return Ok(false); }
+            if !super::script_spawner::finish_accepted(world)? { return Ok(false); }
+            if !super::animation_effects::finish_accepted(world)? { return Ok(false); }
             super::physics_scene::fx_component::update(world)?;
             super::entity_messages::finish_accepted(world)?;
             super::entity_functions::update(world)?;
-            if !super::breakables::finish_accepted(world)? {
-                return Ok(false);
-            }
+            if !super::breakables::finish_accepted(world)? { return Ok(false); }
             super::breakables::begin_retirement(world);
             super::water_impacts::begin_retirement(world);
             super::water_impacts::retire(world)?;
@@ -173,21 +140,15 @@ impl LevelLifetime {
         self.retirement_phase = "level acquisition owners";
         if !self.acquisitions_retired {
             close_level_acquisitions(world);
-            if !retire_level_acquisitions(world) {
-                return Ok(false);
-            }
+            if !retire_level_acquisitions(world) { return Ok(false); }
             self.acquisitions_retired = true;
         }
         Ok(true)
     }
 
     pub fn clear(&mut self, world: &mut World) -> Result<bool, String> {
-        if self.cleared {
-            return Ok(true);
-        }
-        if !self.finish_producers(world)? {
-            return Ok(false);
-        }
+        if self.cleared { return Ok(true); }
+        if !self.finish_producers(world)? { return Ok(false); }
         // The FX manager acknowledges producer tickets before the equipment
         // and entity resource scopes which prepared those effects can close.
         // Keep physics, player and audio callback owners throughout this drain.
@@ -204,43 +165,30 @@ impl LevelLifetime {
         // begin_retirement closes late producers; observe real canceled IO
         // completion before any map-scoped source lease can be purged.
         self.retirement_phase = "FX acquisition";
-        if world
-            .get_resource_mut::<super::usable_effects::UsableEffects>()
-            .is_some_and(|mut effects| !effects.retire_acquisitions())
-        {
-            return Ok(false);
-        }
+        if world.get_resource_mut::<super::usable_effects::UsableEffects>()
+            .is_some_and(|mut effects| !effects.retire_acquisitions()) { return Ok(false); }
         // Keep accepted FX/audio tickets and their resource owners alive
         // through the real consumer's acknowledgement. Successful shutdown is
         // never replayed if a later phase suspends or fails.
         self.retirement_phase = "FX instances";
         if !self.effects_retired {
-            world
-                .get_resource_mut::<crate::rendering::bevy_backend::camera_scene::FxSimulation>()
+            world.get_resource_mut::<crate::rendering::bevy_backend::camera_scene::FxSimulation>()
                 .map_or(Ok(()), |mut effects| effects.shutdown())?;
             self.effects_retired = true;
         }
         self.retirement_phase = "environment view and image receipts";
-        if !super::environment_effects::retire(world)? {
-            return Ok(false);
-        }
-        if !super::script_spawner::shutdown(world)? {
-            return Ok(false);
-        }
+        if !super::environment_effects::retire(world)? { return Ok(false); }
+        if !super::script_spawner::shutdown(world)? { return Ok(false); }
         // Real FX shutdown fulfills the tickets; consume those receipts before
         // the component registry attempts Stop/Deinit or releases source IDs.
         super::physics_scene::fx_component::update(world)?;
         if !self.animation_effects_retired {
-            if !super::animation_effects::shutdown(world)? {
-                return Ok(false);
-            }
+            if !super::animation_effects::shutdown(world)? { return Ok(false); }
             self.animation_effects_retired = true;
         }
         // GameLocal teardown releases the real bare FX children before their
         // arm/equipment parents. During gameplay their completed headers remain.
-        if !super::runtime_entities::retire_effect_actors(world)? {
-            return Ok(false);
-        }
+        if !super::runtime_entities::retire_effect_actors(world)? { return Ok(false); }
         //226060 retains renderer allocations across flash reuse. The actual
         //FX pool has now drained; free those allocations only at pool teardown.
         self.retirement_phase = "FX light renderer allocations";
@@ -260,26 +208,14 @@ impl LevelLifetime {
         // waiting for it above would prevent that acknowledgement forever.
         // finish_accepted never admits another ordinary removal snapshot.
         self.retirement_phase = "accepted entity removals";
-        if !super::projectiles::finish_retirement(world)? {
-            return Ok(false);
-        }
-        if !super::entity_removal::finish_accepted(world)? {
-            return Ok(false);
-        }
+        if !super::projectiles::finish_retirement(world)? { return Ok(false); }
+        if !super::entity_removal::finish_accepted(world)? { return Ok(false); }
         self.retirement_phase = "equipment and weapon scopes";
         if !self.equipment_retired {
-            if !super::melee::shutdown(world)? {
-                return Ok(false);
-            }
-            if !super::weapon_firing::shutdown(world)? {
-                return Ok(false);
-            }
-            if !super::explosions::retirement_complete(world)? {
-                return Ok(false);
-            }
-            if !super::runtime_materials::equipment_admission::shutdown(world)? {
-                return Ok(false);
-            }
+            if !super::melee::shutdown(world)? { return Ok(false); }
+            if !super::weapon_firing::shutdown(world)? { return Ok(false); }
+            if !super::explosions::retirement_complete(world)? { return Ok(false); }
+            if !super::runtime_materials::equipment_admission::shutdown(world)? { return Ok(false); }
             self.equipment_retired = true;
         }
         if !self.animation_events_retired {
@@ -288,12 +224,8 @@ impl LevelLifetime {
         }
         self.retirement_phase = "runtime actor render and component receipts";
         if !self.actors_retired {
-            if !super::projectiles::shutdown(world) {
-                return Ok(false);
-            }
-            if !super::runtime_entities::begin_retirement(world)? {
-                return Ok(false);
-            }
+            if !super::projectiles::shutdown(world) { return Ok(false); }
+            if !super::runtime_entities::begin_retirement(world)? { return Ok(false); }
             self.actors_retired = true;
         }
         // Pending/errors preserve the sole registry, pools and body world.
@@ -302,36 +234,24 @@ impl LevelLifetime {
         //before its actual managed worldspawn can leave the shared scene.
         world.remove_resource::<crate::gameplay::entity_lifetime::WorldspawnEntity>();
         if !self.physics_retired {
-            if !super::breakables::finish_accepted(world)? {
-                return Ok(false);
-            }
-            if !super::physics_scene::lifetime::poll(world)? {
-                return Ok(false);
-            }
+            if !super::breakables::finish_accepted(world)? { return Ok(false); }
+            if !super::physics_scene::lifetime::poll(world)? { return Ok(false); }
             self.physics_retired = true;
         }
-        if !super::flash_surface_movie::shutdown(world)? {
-            return Ok(false);
-        }
+        if !super::flash_surface_movie::shutdown(world)? { return Ok(false); }
         self.retirement_phase = "AIWorld identities and shared model scopes";
         if !self.ai_worlds_retired {
             // Constructor-owned managers retain actual child generations until
             // their shared component Stop/Deinit callbacks have completed.
             self.retirement_phase = "late runtime actor render and component receipts";
-            if !super::runtime_entities::retire_ai_worlds(world)? {
-                return Ok(false);
-            }
+            if !super::runtime_entities::retire_ai_worlds(world)? { return Ok(false); }
             self.retirement_phase = "AIWorld creation identity receipts";
-            if !super::ai_world::creation::shutdown(world)? {
-                return Ok(false);
-            }
+            if !super::ai_world::creation::shutdown(world)? { return Ok(false); }
             // FX have stopped; retire shader-preparation metadata before its
             // real source and receiver geometry owners leave the level.
             super::projected_decals::retire_pipeline_inputs(world);
             self.retirement_phase = "shared runtime model render receipts";
-            if !super::world_models::shutdown(world)? {
-                return Ok(false);
-            }
+            if !super::world_models::shutdown(world)? { return Ok(false); }
             super::entity_functions::begin_retirement(world);
             self.ai_worlds_retired = true;
         }
@@ -347,30 +267,23 @@ impl LevelLifetime {
             self.audio_retirement_started = true;
         }
         self.retirement_phase = "audio output";
-        if !super::audio::poll_level_retirement(world)? {
-            return Ok(false);
-        }
+        if !super::audio::poll_level_retirement(world)? { return Ok(false); }
         // Windblast's real tickets include old render snapshots and audio
         // tails. Their weak leases must expire before its managed identity,
         // clock overrides or source declarations can leave the world.
         self.retirement_phase = "wind effects";
         if !self.wind_retired {
-            if !super::power_execution::poll_wind_retirement(world)? {
-                return Ok(false);
-            }
+            if !super::power_execution::poll_wind_retirement(world)? { return Ok(false); }
             self.wind_retired = true;
         }
         // Resource removal order is arbitrary; hold the model scope until all
         // level consumers have been dropped after the render acknowledgement.
         self.retirement_phase = "level resource purge";
         let model_history = world.remove_resource::<super::level_prepare::ModelHistoryScope>();
-        let material_history =
-            world.remove_resource::<super::level_prepare::MaterialHistoryScope>();
-        let skeletal_history =
-            world.remove_resource::<super::level_prepare::SkeletalHistoryScope>();
+        let material_history = world.remove_resource::<super::level_prepare::MaterialHistoryScope>();
+        let skeletal_history = world.remove_resource::<super::level_prepare::SkeletalHistoryScope>();
         let shape_history = world.remove_resource::<super::level_prepare::ShapeHistoryScope>();
-        let blueprint_history =
-            world.remove_resource::<super::level_prepare::BlueprintHistoryScope>();
+        let blueprint_history = world.remove_resource::<super::level_prepare::BlueprintHistoryScope>();
         let level_reads = world.remove_resource::<super::level_prepare::LevelSourceReads>();
         if let Some(mut patches) = world.get_resource_mut::<crate::rendering::bevy_backend::shader_buffer_patches::ShaderBufferPatches>() {
             patches.release_level();
@@ -403,30 +316,16 @@ impl LevelLifetime {
             }
         }
         if let Some(started) = entities_started {
-            eprintln!(
-                "LOAD teardown entities: {:.3} ms",
-                started.elapsed().as_secs_f64() * 1000.0
-            );
+            eprintln!("LOAD teardown entities: {:.3} ms", started.elapsed().as_secs_f64() * 1000.0);
         }
         for id in self.resources.drain(..) {
-            let resource_timing = timing.then(|| {
-                (
-                    std::time::Instant::now(),
-                    world
-                        .components()
-                        .get_info(id)
-                        .map(|info| info.name().to_string())
-                        .unwrap_or_default(),
-                )
-            });
+            let resource_timing = timing.then(|| (std::time::Instant::now(),
+                world.components().get_info(id).map(|info| info.name().to_string()).unwrap_or_default()));
             world.remove_resource_by_id(id);
             if let Some((started, name)) = resource_timing {
                 let elapsed = started.elapsed();
                 if elapsed.as_millis() >= 10 {
-                    eprintln!(
-                        "LOAD teardown resource {name}: {:.3} ms",
-                        elapsed.as_secs_f64() * 1000.0
-                    );
+                    eprintln!("LOAD teardown resource {name}: {:.3} ms", elapsed.as_secs_f64() * 1000.0);
                 }
             }
         }
@@ -442,11 +341,7 @@ impl LevelLifetime {
             world.get_resource::<super::resident_images::UiImages>(),
             world.get_resource::<super::texture_streaming::SharedImages>(),
         ) {
-            images.release_read_history(
-                catalog.identity(),
-                shared,
-                world.get_resource::<Assets<Image>>(),
-            );
+            images.release_read_history(catalog.identity(), shared, world.get_resource::<Assets<Image>>());
         }
         drop(model_history);
         drop(material_history);
@@ -466,9 +361,7 @@ impl LevelLifetime {
     /// schedule. Advance the actual retirement FIFO synchronously only when
     /// each pass demonstrably finishes another finite owner transition.
     pub(super) fn clear_without_output(&mut self, world: &mut World) -> Result<(), String> {
-        if super::audio::has_output(world) {
-            return Err("windowless retirement cannot drive an active output stream".into());
-        }
+        if super::audio::has_output(world) { return Err("windowless retirement cannot drive an active output stream".into()); }
         let mut previous = None;
         let mut passes = 0usize;
         loop {
@@ -477,23 +370,12 @@ impl LevelLifetime {
                 eprintln!("RESOURCE_SCENE_RETIREMENT phase=complete passes={passes} output=false");
                 return Ok(());
             }
-            let progress = (
-                self.producers_retired,
-                self.equipment_retired,
-                self.actors_retired,
-                self.physics_retired,
-                self.player_retired,
-                self.effect_requests_retired,
-                self.effects_retired,
-                self.fx_gameplay_retired,
-                self.audio_retirement_started,
-                self.wind_retired,
-                super::physics_scene::lifetime::retirement_progress(world),
-            );
+            let progress = (self.producers_retired, self.equipment_retired, self.actors_retired,
+                self.physics_retired, self.player_retired, self.effect_requests_retired,
+                self.effects_retired, self.fx_gameplay_retired, self.audio_retirement_started, self.wind_retired,
+                super::physics_scene::lifetime::retirement_progress(world));
             if previous.is_some_and(|previous| progress <= previous) {
-                return Err(format!(
-                    "windowless retirement made no synchronous owner progress: {progress:?}"
-                ));
+                return Err(format!("windowless retirement made no synchronous owner progress: {progress:?}"));
             }
             previous = Some(progress);
             // Same production consumer/cursor as gameplay. With no output
@@ -514,9 +396,7 @@ pub(super) fn close_level_acquisitions(world: &mut World) {
     if let Some(interactions) = world.get_resource::<super::interactions::Interactions>() {
         interactions.close_acquisitions();
     }
-    if let Some(mut textures) =
-        world.get_resource_mut::<super::texture_streaming::TextureReadWorker>()
-    {
+    if let Some(mut textures) = world.get_resource_mut::<super::texture_streaming::TextureReadWorker>() {
         textures.close_acquisitions();
     }
     if let Some(mailbox) = world.get_resource::<super::PreparedImageMailbox>() {
@@ -535,28 +415,20 @@ pub(super) fn close_map_preparation(world: &mut World) {
 /// Outgoing decoders can still own source data or write catalog entries after
 /// their results are no longer wanted. Observe their retirement before purge.
 pub(super) fn retire_level_acquisitions(world: &mut World) -> bool {
-    let equipment = world
-        .get_resource_mut::<super::player_actions::PlayerActions>()
+    let equipment = world.get_resource_mut::<super::player_actions::PlayerActions>()
         .is_none_or(|mut actions| actions.retire_acquisitions());
-    let sources = world
-        .get_resource_mut::<super::usable_effects::UsableEffects>()
+    let sources = world.get_resource_mut::<super::usable_effects::UsableEffects>()
         .is_none_or(|mut effects| effects.retire_acquisitions());
-    let materials = world
-        .get_resource_mut::<super::runtime_materials::RuntimeMaterialCoordinator>()
+    let materials = world.get_resource_mut::<super::runtime_materials::RuntimeMaterialCoordinator>()
         .is_none_or(|mut materials| materials.retire_acquisition());
-    let readable = world
-        .get_resource_mut::<super::interactions::Interactions>()
+    let readable = world.get_resource_mut::<super::interactions::Interactions>()
         .is_none_or(|mut interactions| interactions.retire_acquisition());
-    let usable_animations = world
-        .get_resource_mut::<super::usable_animation::UsableAnimations>()
+    let usable_animations = world.get_resource_mut::<super::usable_animation::UsableAnimations>()
         .is_none_or(|mut animations| animations.retire_acquisitions());
-    let textures = world
-        .get_resource_mut::<super::texture_streaming::TextureReadWorker>()
+    let textures = world.get_resource_mut::<super::texture_streaming::TextureReadWorker>()
         .is_none_or(|mut textures| textures.retire_acquisitions());
     let retired = sources && materials && readable && usable_animations && textures && equipment;
-    if retired {
-        crate::rendering::bevy_backend::entity_preparation::drain(world);
-    }
+    if retired { crate::rendering::bevy_backend::entity_preparation::drain(world); }
     retired
 }
 
@@ -566,12 +438,9 @@ fn reset_scene_publications(world: &mut World) {
     use crate::rendering::bevy_backend as backend;
     if crate::env_is!("DH2_DEBUG_LOAD_TIMING", "1") {
         if let Some(inputs) = world.get_resource::<super::scene_preparation::SceneGpuInputs>() {
-            let bytes = inputs.images.capacity()
-                * std::mem::size_of::<bevy::asset::AssetId<Image>>()
+            let bytes = inputs.images.capacity() * std::mem::size_of::<bevy::asset::AssetId<Image>>()
                 + inputs.meshes.capacity() * std::mem::size_of::<bevy::asset::AssetId<Mesh>>()
-                + inputs.buffers.capacity()
-                    * std::mem::size_of::<bevy::asset::AssetId<bevy::render::storage::ShaderBuffer>>(
-                    );
+                + inputs.buffers.capacity() * std::mem::size_of::<bevy::asset::AssetId<bevy::render::storage::ShaderBuffer>>();
             eprintln!("MEMORY scene GPU IDs retired: images={} meshes={} buffers={} capacity_bytes={} owners={}/{}/{}",
                 inputs.images.len(), inputs.meshes.len(), inputs.buffers.len(), bytes,
                 std::sync::Arc::strong_count(&inputs.images), std::sync::Arc::strong_count(&inputs.meshes),

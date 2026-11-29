@@ -24,25 +24,13 @@ impl SwimmingStateDecl {
     /// passes negative pitch to idRotation, whose matrix uses the opposite
     /// sign convention from glam's axis-angle rotation.
     /// A retained dive impulse takes precedence over ordinary input.
-    pub fn velocity(
-        &self,
-        navigation: Vec3,
-        left: Vec3,
-        pitch: f32,
-        up: bool,
-        down: bool,
-        dive: Option<Vec3>,
-    ) -> Vec3 {
+    pub fn velocity(&self, navigation: Vec3, left: Vec3, pitch: f32, up: bool, down: bool, dive: Option<Vec3>) -> Vec3 {
         if let Some(dive) = dive {
             return dive;
         }
         let mut velocity = Quat::from_axis_angle(left, pitch) * navigation;
-        if up {
-            velocity.z += self.up_speed;
-        }
-        if down {
-            velocity.z -= self.down_speed;
-        }
+        if up { velocity.z += self.up_speed; }
+        if down { velocity.z -= self.down_speed; }
         velocity
     }
 }
@@ -74,17 +62,8 @@ pub struct WaveFilters {
 impl Default for WaveFilters {
     fn default() -> Self {
         let interval = f32::from_bits(0x3d088889);
-        Self {
-            heights: [0.0; 4],
-            normals: [Vec3::Z; 16],
-            height_index: 3,
-            normal_index: 15,
-            height_timer: interval,
-            normal_timer: interval,
-            height_sum: 0.0,
-            normal_sum: Vec3::Z,
-            height_count: 1,
-        }
+        Self { heights: [0.0; 4], normals: [Vec3::Z; 16], height_index: 3, normal_index: 15,
+            height_timer: interval, normal_timer: interval, height_sum: 0.0, normal_sum: Vec3::Z, height_count: 1 }
     }
 }
 impl WaveFilters {
@@ -109,8 +88,7 @@ impl WaveFilters {
         let next = (self.height_index + 1) & 3;
         let before = sum * 0.25;
         let after = (sum - self.heights[next] + self.height_sum / self.height_count as f32) * 0.25;
-        let height =
-            before * (self.height_timer / interval) + after * (1.0 - self.height_timer / interval);
+        let height = before * (self.height_timer / interval) + after * (1.0 - self.height_timer / interval);
 
         self.normal_sum += normal;
         self.normal_timer -= dt;
@@ -128,11 +106,8 @@ impl WaveFilters {
         let sum: Vec3 = self.normals.iter().copied().sum();
         let next = (self.normal_index + 1) & 15;
         let before = sum.normalize_or_zero();
-        let after =
-            (sum - self.normals[next] + self.normal_sum.normalize_or_zero()).normalize_or_zero();
-        let normal = (before * (self.normal_timer / interval)
-            + after * (1.0 - self.normal_timer / interval))
-            .normalize_or_zero();
+        let after = (sum - self.normals[next] + self.normal_sum.normalize_or_zero()).normalize_or_zero();
+        let normal = (before * (self.normal_timer / interval) + after * (1.0 - self.normal_timer / interval)).normalize_or_zero();
         (height, normal)
     }
 }
@@ -149,17 +124,9 @@ pub struct Breath {
 }
 impl Breath {
     pub fn new(regen: f32, regen_delay: f32) -> Self {
-        Self {
-            remaining: 100.0,
-            regen_timer: 0.0,
-            regen,
-            regen_delay,
-            audio: None,
-        }
+        Self { remaining: 100.0, regen_timer: 0.0, regen, regen_delay, audio: None }
     }
-    pub fn reset_for_water_entry(&mut self) {
-        self.remaining = 100.0;
-    }
+    pub fn reset_for_water_entry(&mut self) { self.remaining = 100.0; }
     pub fn consume(&mut self, amount: f32) {
         self.remaining = (self.remaining - amount).max(0.0);
         self.regen_timer = 0.0;
@@ -187,23 +154,18 @@ impl WaterCurrent {
             self.speed = 0.0;
             self.direction = direction;
         }
-        if target_speed <= f32::EPSILON {
-            direction = self.direction;
-        }
+        if target_speed <= f32::EPSILON { direction = self.direction; }
         if self.speed > f32::EPSILON || target_speed > f32::EPSILON {
             let limit = dt * settings.currents_speed_blend;
             self.speed += (target_speed - self.speed).clamp(-limit, limit);
             let angle = self.direction.dot(direction).clamp(-1.0, 1.0).acos();
             let step = dt * settings.currents_rotation_blend.to_radians();
-            if angle <= step
-                || self.direction.distance_squared(direction) <= f32::EPSILON * f32::EPSILON
-            {
+            if angle <= step || self.direction.distance_squared(direction) <= f32::EPSILON * f32::EPSILON {
                 self.direction = direction;
             } else {
                 let axis = self.direction.cross(direction).normalize_or_zero();
                 if axis != Vec3::ZERO {
-                    self.direction =
-                        (Quat::from_axis_angle(axis, step) * self.direction).normalize_or_zero();
+                    self.direction = (Quat::from_axis_angle(axis, step) * self.direction).normalize_or_zero();
                 }
             }
         }
@@ -281,13 +243,7 @@ impl SwimmingSettings {
     /// 14088b360: derive the unsmoothed body wave displacement and normal
     /// from the same five completed samples used for the head water line.
     /// `reference_height` is the player's authored body water reference.
-    pub fn wave_target(
-        &self,
-        plane: f32,
-        ocean_level: f32,
-        reference_height: f32,
-        samples: Option<&[[f32; 4]; 5]>,
-    ) -> (f32, Vec3) {
+    pub fn wave_target(&self, plane: f32, ocean_level: f32, reference_height: f32, samples: Option<&[[f32; 4]; 5]>) -> (f32, Vec3) {
         let mut offset = 0.0;
         let mut normal = Vec3::Z;
         if let Some(samples) = samples {
@@ -295,11 +251,7 @@ impl SwimmingSettings {
             let first = Vec3::new(samples[0][1], samples[0][2], samples[0][3]);
             let mut sum = if first == Vec3::ZERO { Vec3::Z } else { first };
             for sample in &samples[1..] {
-                maximum = if maximum > sample[0] {
-                    maximum
-                } else {
-                    sample[0]
-                };
+                maximum = if maximum > sample[0] { maximum } else { sample[0] };
                 sum += Vec3::new(sample[1], sample[2], sample[3]);
             }
             if !maximum.is_nan() && !sum.is_nan() {
@@ -308,17 +260,9 @@ impl SwimmingSettings {
             }
         }
         let raw_depth = (plane - reference_height) / self.maximum_wave_depth;
-        let depth = if raw_depth < 0.0 || raw_depth.is_nan() {
-            0.0
-        } else {
-            raw_depth.min(1.0)
-        };
+        let depth = if raw_depth < 0.0 || raw_depth.is_nan() { 0.0 } else { raw_depth.min(1.0) };
         let strength = 1.0 - depth;
-        let scaled = Vec3::new(
-            normal.x * strength * self.normal_weight,
-            normal.y * strength * self.normal_weight,
-            normal.z,
-        );
+        let scaled = Vec3::new(normal.x * strength * self.normal_weight, normal.y * strength * self.normal_weight, normal.z);
         let normal = scaled / scaled.length_squared().max(f32::MIN_POSITIVE).sqrt();
         (offset * strength, normal)
     }

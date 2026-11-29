@@ -28,9 +28,7 @@ pub(super) fn publish(
             .iter()
             .filter(|(_, _, _, visibility, _, _)| **visibility != Visibility::Hidden)
             .collect();
-        ordered.sort_by_key(|(_, source, _, _, _, _)| {
-            source.key(scene.placed_lights.len()).unwrap_or(usize::MAX)
-        });
+        ordered.sort_by_key(|(_, source, _, _, _, _)| source.key(scene.placed_lights.len()).unwrap_or(usize::MAX));
         let receiver = shadows
             .0
             .as_ref()
@@ -45,31 +43,19 @@ pub(super) fn publish(
             let key = source.key(scene.placed_lights.len())?;
             if let LocalLightSource::Fx(_) = *source {
                 let runtime = runtime.ok_or("FXLight fog source lost its retained record")?;
-                if runtime.base[0] & 1 == 0 {
-                    continue;
-                }
+                if runtime.base[0] & 1 == 0 { continue; }
                 let kind = u32::from_le_bytes(runtime.base[0x5c..0x60].try_into().unwrap());
-                if kind > 3 {
-                    continue;
-                }
+                if kind > 3 { continue; }
                 let shadow = receiver.and_then(|r| r.lights.iter().find(|l| l.entity == entity));
                 let mut first = shadow.map_or(0, |s| s.first);
                 let mut packet = [0; 28];
-                render_light::prepare_tlf_lighting_packet(
-                    &runtime.base,
-                    shadow.map_or(0, |s| s.count),
-                    false,
-                    &mut first,
-                    &mut packet,
-                );
+                render_light::prepare_tlf_lighting_packet(&runtime.base, shadow.map_or(0, |s| s.count), false, &mut first, &mut packet);
                 packets.push(packet);
                 source_indices.push(key as u32);
                 area_images.push(None);
                 continue;
             }
-            let LocalLightSource::Placed(index) = *source else {
-                unreachable!()
-            };
+            let LocalLightSource::Placed(index) = *source else { unreachable!() };
             let light = &scene.placed_lights[index];
             let kind = match light.kind {
                 entities::LightType::Point => 0,

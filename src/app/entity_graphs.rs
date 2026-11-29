@@ -26,56 +26,36 @@ pub(super) fn grappled(
     if receipt.target.is_some_and(|previous| previous != target) {
         return Err("grappled receipt target changed".into());
     }
-    if receipt.complete {
-        return Ok(());
-    }
-    let (_, class) = live
-        .get(target)
-        .ok_or("grappled target generation is stale")?;
+    if receipt.complete { return Ok(()); }
+    let (_, class) = live.get(target).ok_or("grappled target generation is stale")?;
     receipt.target = Some(target);
     if !receipt.builtin {
-        let catalog = world
-            .get_resource::<super::SceneData>()
+        let catalog = world.get_resource::<super::SceneData>()
             .and_then(|scene| scene.catalog.as_ref())
             .ok_or("grappled canonical class metadata owner is absent")?;
-        let types = catalog
-            .component_types
-            .lock()
+        let types = catalog.component_types.lock()
             .map_err(|_| "grappled class metadata owner is poisoned")?
-            .clone()
-            .ok_or("grappled executable class metadata is not resident")?;
-        let metadata = types
-            .classes()
-            .metadata(class)
+            .clone().ok_or("grappled executable class metadata is not resident")?;
+        let metadata = types.classes().metadata(class)
             .ok_or("grappled actual class metadata is absent")?;
-        let name = types
-            .classes()
-            .name_text(metadata.name)
+        let name = types.classes().name_text(metadata.name)
             .ok_or("grappled actual class name is absent")?;
         match name {
             //Movable8e7870, Pickup8b6890 and Grenade8e79e0 delegate11b
             //to8cf620 ->9154b0's literal void branch. Dynamic8f2260
             //explicitly consumes11b with the same void result. Their
             //concrete virtual30 is399620(false), not a script override.
-            b"idEntity" | b"idDynamicEntity" | b"arkMovable" | b"arkPickup" | b"arkGrenade" => {}
-            _ => {
-                return Err(format!(
-                    "grappled builtin dispatch is not implemented for {}",
-                    String::from_utf8_lossy(name)
-                ))
-            }
+            b"idEntity" | b"idDynamicEntity" | b"arkMovable" |
+            b"arkPickup" | b"arkGrenade" => {},
+            _ => return Err(format!("grappled builtin dispatch is not implemented for {}",
+                String::from_utf8_lossy(name))),
         }
         receipt.builtin = true;
     }
     if receipt.observers.is_none() {
         receipt.observers = Some(live.event_observer_snapshot(target)?);
     }
-    while let Some(observer) = receipt
-        .observers
-        .as_ref()
-        .and_then(|observers| observers.get(receipt.next))
-        .copied()
-    {
+    while let Some(observer) = receipt.observers.as_ref().and_then(|observers| observers.get(receipt.next)).copied() {
         if live.grappled_observer_matches(observer)? {
             return Err("grappled notice callback is not implemented".into());
         }
@@ -112,9 +92,7 @@ pub(super) fn player_equipment_exploded(
     if receipt.target.is_some_and(|previous| previous != target) {
         return Err("playerEquipmentExploded receipt target changed".into());
     }
-    if receipt.complete {
-        return Ok(());
-    }
+    if receipt.complete { return Ok(()); }
     if super::player_lifetime::id_with_live(world, live) != Some(target) {
         return Err("playerEquipmentExploded requires the actual live player".into());
     }
@@ -126,12 +104,7 @@ pub(super) fn player_equipment_exploded(
     if receipt.observers.is_none() {
         receipt.observers = Some(live.event_observer_snapshot(target)?);
     }
-    while let Some(observer) = receipt
-        .observers
-        .as_ref()
-        .and_then(|observers| observers.get(receipt.next))
-        .copied()
-    {
+    while let Some(observer) = receipt.observers.as_ref().and_then(|observers| observers.get(receipt.next)).copied() {
         if live.equipment_exploded_observer_matches(observer)? {
             return Err("playerEquipmentExploded notice callback is not implemented".into());
         }

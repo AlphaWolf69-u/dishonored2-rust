@@ -196,8 +196,7 @@ impl PhysicsScene {
         let Some(handle) = handle else {
             return Ok(None);
         };
-        let component = self
-            .pickable(handle)
+        let component = self.pickable(handle)
             .ok_or("interaction Pickable slot absent")?;
         if !component.interaction_enabled
             || component.interaction_flags & 0xa != 0
@@ -214,60 +213,30 @@ impl PhysicsScene {
         )))
     }
     ///624540 tests the checked Throwable's requested state before7e7b10.
-    pub(in crate::app) fn projectile_throwable_started(
-        &self,
-        handle: ComponentHandle,
-    ) -> Result<bool, String> {
-        let checked = self
-            .projectiles
-            .get(handle.slot)
-            .and_then(|component| component.throwable)
+    pub(in crate::app) fn projectile_throwable_started(&self, handle: ComponentHandle) -> Result<bool, String> {
+        let checked = self.projectiles.get(handle.slot).and_then(|component| component.throwable)
             .ok_or("projectile checked Throwable absent")?;
         let owner = self.owner(checked.handle)?;
-        if owner.generation != checked.generation {
-            return Err("projectile Throwable generation stale".into());
-        }
+        if owner.generation != checked.generation { return Err("projectile Throwable generation stale".into()); }
         Ok(owner.flags >> 2 & 3 == 2)
     }
     ///628df0 snapshots children in reverse binding-list order using the
     ///parent's explicit impact/pickup matrix and their actual local offsets.
-    pub(in crate::app) fn projectile_child_frames(
-        &self,
-        live: &LiveEntities,
-        id: EntityId,
-        frame: ReferenceFrame,
-    ) -> Result<super::super::projectiles::Pickup, String> {
-        let &index = self
-            .shared_indices
-            .get(&id)
-            .ok_or("projectile child frame owner absent")?;
+    pub(in crate::app) fn projectile_child_frames(&self, live: &LiveEntities, id: EntityId,
+        frame: ReferenceFrame) -> Result<super::super::projectiles::Pickup, String> {
+        let &index = self.shared_indices.get(&id).ok_or("projectile child frame owner absent")?;
         let mut children = Vec::new();
-        children
-            .try_reserve(live.children(id)?.len())
-            .map_err(|error| format!("projectile children: {error}"))?;
+        children.try_reserve(live.children(id)?.len()).map_err(|error| format!("projectile children: {error}"))?;
         for &child in live.children(id)?.iter().rev() {
-            let &child_index = self
-                .shared_indices
-                .get(&child)
-                .ok_or("projectile child header absent")?;
-            let actor = self.entities[child_index]
-                .components
-                .reference_actor
+            let &child_index = self.shared_indices.get(&child).ok_or("projectile child header absent")?;
+            let actor = self.entities[child_index].components.reference_actor
                 .and_then(|handle| self.actors.actors.get(handle.slot))
                 .ok_or("projectile child reference actor absent")?;
-            if actor.binding.entity != Some(index) {
-                return Err("projectile child binding differs from live parent".into());
-            }
+            if actor.binding.entity != Some(index) { return Err("projectile child binding differs from live parent".into()); }
             let local = crate::gameplay::reference_frame::joints::bind_local_frame(
-                ReferenceFrame::default(),
-                [1.; 3],
-                actor.binding.offset,
-                actor.binding.orientation,
-            );
+                ReferenceFrame::default(), [1.; 3], actor.binding.offset, actor.binding.orientation);
             children.push(super::super::projectiles::PickupChild {
-                entity: child,
-                frame: crate::gameplay::reference_frame::compose(frame, local),
-                unbound: false,
+                entity: child, frame: crate::gameplay::reference_frame::compose(frame, local), unbound: false,
             });
         }
         Ok(super::super::projectiles::Pickup { children, next: 0 })
@@ -275,36 +244,20 @@ impl PhysicsScene {
     ///628df0 uses the same child publication for pickup(detach=true) and
     ///the newly started stuck body(detach=false). The caller retains this
     ///cursor across a fallible callback, so delivered children are not replayed.
-    pub(in crate::app) fn publish_projectile_children(
-        &mut self,
-        live: &mut LiveEntities,
-        events: &mut EntityEvents,
-        pending: &mut super::super::projectiles::Pickup,
-        detach: bool,
-    ) -> Result<(), String> {
+    pub(in crate::app) fn publish_projectile_children(&mut self, live: &mut LiveEntities,
+        events: &mut EntityEvents, pending: &mut super::super::projectiles::Pickup,
+        detach: bool) -> Result<(), String> {
         while let Some(child) = pending.children.get_mut(pending.next) {
             if detach && !child.unbound {
                 self.unbind_entity(live, child.entity, events)?;
                 child.unbound = true;
             }
-            let index = *self
-                .shared_indices
-                .get(&child.entity)
-                .ok_or("projectile child publication owner absent")?;
+            let index = *self.shared_indices.get(&child.entity).ok_or("projectile child publication owner absent")?;
             if self.document_rigid(index)?.is_some() {
                 let current = self.published_entity_frame(live, child.entity)?;
-                self.publish_rigid_motion(
-                    live,
-                    child.entity,
-                    child.frame,
-                    current.velocities[0],
-                    current.velocities[1],
-                )?;
+                self.publish_rigid_motion(live, child.entity, child.frame, current.velocities[0], current.velocities[1])?;
             } else {
-                let actor = self.entities[index]
-                    .components
-                    .reference_actor
-                    .ok_or("projectile child actor absent")?;
+                let actor = self.entities[index].components.reference_actor.ok_or("projectile child actor absent")?;
                 self.actors.actors[usize::from(actor.slot)].set_transform(child.frame, false);
                 self.entities[index].frame.pose = child.frame;
                 let generation = self.actors.actors[usize::from(actor.slot)].owner.generation;
@@ -370,12 +323,7 @@ impl PhysicsScene {
             component.runtime.as_mut().unwrap().picked_up = true;
             component.pickup = Some(pending);
         }
-        let mut pending = self
-            .projectiles
-            .get_mut(handle.slot)
-            .unwrap()
-            .pickup
-            .take()
+        let mut pending = self.projectiles.get_mut(handle.slot).unwrap().pickup.take()
             .ok_or("projectile pickup child cursor absent")?;
         let result = self.publish_projectile_children(live, events, &mut pending, true);
         self.projectiles.get_mut(handle.slot).unwrap().pickup = Some(pending);
@@ -428,8 +376,7 @@ impl PhysicsScene {
             entity
                 .components
                 .find_component(self.pickable_range(), [0x28, 0], |handle| {
-                    let component = self
-                        .pickable(handle)
+                    let component = self.pickable(handle)
                         .ok_or("projectile Pickable header absent")?;
                     Ok(
                         crate::gameplay::component_state::entity_lookup::ComponentLookupState {
@@ -523,10 +470,7 @@ impl PhysicsScene {
     fn projectile_hit_region(&self, hit: ShapeRayContact) -> Result<u32, String> {
         self.collision_hit_region(hit.target)
     }
-    pub(super) fn collision_hit_region(
-        &self,
-        hit: crate::gameplay::collision_hit::ShapeHitInfo,
-    ) -> Result<u32, String> {
+    pub(super) fn collision_hit_region(&self, hit: crate::gameplay::collision_hit::ShapeHitInfo) -> Result<u32, String> {
         let handle = CollisionUserData::decode(hit.user_data)?.component;
         //Collision-data virtual+30 is06d040 (returns NONE0) for all
         //admitted payloads: Rigid141c74578, Trigger141c5ba98,
@@ -873,35 +817,18 @@ impl PhysicsScene {
     ///Opt-in action diagnostics must retain real stopped projectiles too.
     ///The production update batch intentionally contains only Started actors.
     ///No state is recorded and no component is started by this observation.
-    pub(in crate::app) fn diagnostic_projectile_batch(
-        &self,
-        out: &mut Vec<(ComponentHandle, EntityId)>,
-    ) -> Result<(), String> {
+    pub(in crate::app) fn diagnostic_projectile_batch(&self,out:&mut Vec<(ComponentHandle,EntityId)>)->Result<(),String>{
         out.clear();
-        for component in self.projectiles.iter() {
-            let Some(runtime) = &component.runtime else {
-                continue;
-            };
-            let index = component
-                .owner
-                .entity
-                .ok_or("observed projectile actor absent")?;
-            let entity = self
-                .entities
-                .get(index)
-                .ok_or("observed projectile slot absent")?;
-            if entity.retired {
-                continue;
-            }
-            let handle = entity
-                .components
-                .entries
-                .values()
-                .iter()
-                .filter_map(|value| ComponentHandle::from_packed(*value).ok())
-                .find(|handle| handle.class_id == self.classes[13])
+        for component in self.projectiles.iter(){
+            let Some(runtime)=&component.runtime else{continue;};
+            let index=component.owner.entity.ok_or("observed projectile actor absent")?;
+            let entity=self.entities.get(index).ok_or("observed projectile slot absent")?;
+            if entity.retired{continue;}
+            let handle=entity.components.entries.values().iter()
+                .filter_map(|value|ComponentHandle::from_packed(*value).ok())
+                .find(|handle|handle.class_id==self.classes[13])
                 .ok_or("observed projectile component identity absent")?;
-            out.push((handle, runtime.identity));
+            out.push((handle,runtime.identity));
         }
         Ok(())
     }
@@ -1348,11 +1275,9 @@ impl PhysicsScene {
                         class = base;
                     }
                 };
-                let (player, npc) = if crate::env_is!("DH2_OPT_PROJECTILE_TARGET_CLASS_CACHE", "1")
-                {
+                let (player, npc) = if crate::env_is!("DH2_OPT_PROJECTILE_TARGET_CLASS_CACHE", "1") {
                     if let Some(id) = target_id {
-                        let (_, mut class) =
-                            live.get(id).ok_or("projectile target identity stale")?;
+                        let (_, mut class) = live.get(id).ok_or("projectile target identity stale")?;
                         let mut player = false;
                         let mut npc = false;
                         loop {
@@ -1434,17 +1359,13 @@ impl PhysicsScene {
                     target_allows_stick: if let Some(target) = target_id {
                         match self.grapple_pickable(live, target)? {
                             Some((_, pickable)) if pickable.definition.hold.is_none() => {
-                                let index = *self
-                                    .shared_indices
-                                    .get(&target)
+                                let index = *self.shared_indices.get(&target)
                                     .ok_or("projectile stick target scene owner absent")?;
                                 self.loot_component_lookup(index, 7, [0x28, 0])?.is_some()
                             }
                             _ => true,
                         }
-                    } else {
-                        true
-                    },
+                    } else { true },
                     can_break,
                     angle: projectiles::incidence_angle(hit.normal, runtime.velocity),
                     active_water_trigger: if let Some(state) = water_state {
@@ -1490,24 +1411,22 @@ impl PhysicsScene {
                 }
                 if response != projectiles::Response::Bounce {
                     if let Some(body_id) = witness.target.body_id {
-                        let body_flags =
-                            if crate::env_is!("DH2_OPT_PROJECTILE_IMPULSE_BODY_CACHE", "1") {
-                                let (cached_id, flags) = selected_body_flags
-                                    .ok_or("projectile hit body cache absent")?;
-                                if cached_id != body_id {
-                                    return Err("projectile hit body cache identity differs".into());
-                                }
-                                flags.ok_or("projectile hit body generation stale")?
-                            } else {
-                                let world =
-                                    self.world.read().map_err(|_| "projectile world poisoned")?;
-                                world
-                                    .storage
-                                    .bodies
-                                    .get(body_id)
-                                    .ok_or("projectile hit body generation stale")?
-                                    .flags
-                            };
+                        let body_flags = if crate::env_is!("DH2_OPT_PROJECTILE_IMPULSE_BODY_CACHE", "1") {
+                            let (cached_id, flags) = selected_body_flags
+                                .ok_or("projectile hit body cache absent")?;
+                            if cached_id != body_id {
+                                return Err("projectile hit body cache identity differs".into());
+                            }
+                            flags.ok_or("projectile hit body generation stale")?
+                        } else {
+                            let world = self.world.read().map_err(|_| "projectile world poisoned")?;
+                            world
+                                .storage
+                                .bodies
+                                .get(body_id)
+                                .ok_or("projectile hit body generation stale")?
+                                .flags
+                        };
                         if body_flags & 5 == 0 {
                             let damage = runtime.declaration.damage.as_ref().ok_or(
                                 "projectile contact impulse has no required damage declaration",

@@ -62,27 +62,15 @@ impl EquipmentTree {
         let Some(&clip) = self.animation_aliases.get(alias) else {
             //53f4f0:1cb780 returns the invalid alias ID and1c7030 returns
             //no typed clip. The caller leaves its current input unchanged.
-            if self.rig.alias(alias).is_none() {
-                return Ok(false);
-            }
-            return Err(format!(
-                "equipment default animation is not prepared: {alias}"
-            ));
+            if self.rig.alias(alias).is_none() { return Ok(false); }
+            return Err(format!("equipment default animation is not prepared: {alias}"));
         };
         match &mut self.input {
-            EquipmentInput::DefaultAnimation {
-                clip: current,
-                time,
-            } => {
-                if *current != Some(clip) {
-                    *current = Some(clip);
-                    *time = 0.0;
-                }
+            EquipmentInput::DefaultAnimation { clip: current, time } => {
+                if *current != Some(clip) { *current = Some(clip); *time = 0.0; }
                 Ok(true)
             }
-            EquipmentInput::Basic(_) => {
-                Err("equipment defaultAnim alias was routed to an AnimBasic input".into())
-            }
+            EquipmentInput::Basic(_) => Err("equipment defaultAnim alias was routed to an AnimBasic input".into()),
         }
     }
     /// 61aed0 binds to the actual arm tag; 61b010 rebinds the retained owned
@@ -105,10 +93,7 @@ impl EquipmentTree {
         match &mut self.input {
             EquipmentInput::Basic(input) => input.update(dt, command, &self.animations),
             EquipmentInput::DefaultAnimation { clip: None, time } => *time = 0.0,
-            EquipmentInput::DefaultAnimation {
-                clip: Some(clip),
-                time,
-            } => {
+            EquipmentInput::DefaultAnimation { clip: Some(clip), time } => {
                 let duration = self.animations[*clip].duration();
                 *time = if duration > 0.0 {
                     (*time + dt).rem_euclid(duration)
@@ -140,10 +125,9 @@ impl EquipmentTree {
     fn input_pose(&self) -> Result<Pose, String> {
         let skeleton = &self.rig.skeleton;
         Ok(match &self.input {
-            EquipmentInput::DefaultAnimation {
-                clip: Some(clip),
-                time,
-            } => super::animation::sample(&self.animations[*clip], &skeleton.rest, *time)?,
+            EquipmentInput::DefaultAnimation { clip: Some(clip), time } => {
+                super::animation::sample(&self.animations[*clip], &skeleton.rest, *time)?
+            }
             EquipmentInput::DefaultAnimation { clip: None, .. } => Pose {
                 joints: skeleton.rest.clone(),
                 weights: vec![255; skeleton.rest.len()],

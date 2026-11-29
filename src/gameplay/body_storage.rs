@@ -85,13 +85,8 @@ impl BodyStorage {
     pub(crate) fn cancel_uninitialized_reservation(&mut self, id: u32) -> Result<(), String> {
         let index = (id & 0x00ff_ffff) as usize;
         let body = self.get(id).ok_or("reserved body is missing")?;
-        if body.status & 1 != 0 {
-            return Err("body reservation was already initialized".into());
-        }
-        let count = self
-            .active_count
-            .checked_sub(1)
-            .ok_or("body count underflow")?;
+        if body.status & 1 != 0 { return Err("body reservation was already initialized".into()); }
+        let count = self.active_count.checked_sub(1).ok_or("body count underflow")?;
         let body = &mut self.bodies[index];
         body.id |= 0x00ff_ffff;
         body.motion_id = 0x7fff_ffff;
@@ -103,31 +98,17 @@ impl BodyStorage {
 
     pub(crate) fn verify_detached(&self, id: u32) -> Result<(), String> {
         let index = (id & 0x00ff_ffff) as usize;
-        if index == 0 {
-            return Err("cannot release the static anchor body".into());
-        }
+        if index == 0 { return Err("cannot release the static anchor body".into()); }
         let body = self.get(id).ok_or("released body ID is stale")?;
         // c8f080 clears pending-addition flags but keeps the change record and
         // its index for the normal change-list owner to retire later.
-        let change = *self
-            .change_indices
-            .get(index)
-            .ok_or("released body change index is missing")?;
-        let pending = if change == u32::MAX {
-            false
-        } else {
-            self.changes
-                .get(change as usize)
-                .ok_or("released body change is missing")?
-                .flags
-                & 3
-                != 0
+        let change = *self.change_indices.get(index).ok_or("released body change index is missing")?;
+        let pending = if change == u32::MAX { false } else {
+            self.changes.get(change as usize).ok_or("released body change is missing")?.flags & 3 != 0
         };
-        if body.broadphase_id != u32::MAX
-            || body.active_list_index != u32::MAX
+        if body.broadphase_id != u32::MAX || body.active_list_index != u32::MAX
             || (body.motion_id != 0 && body.motion_id != 0x7fff_ffff)
-            || pending
-        {
+            || pending {
             return Err("body must be removed from its world and motion before release".into());
         }
         Ok(())
@@ -137,16 +118,9 @@ impl BodyStorage {
     pub(crate) fn release_detached(&mut self, id: u32) -> Result<(), String> {
         self.verify_detached(id)?;
         let index = (id & 0x00ff_ffff) as usize;
-        let next_count = self
-            .active_count
-            .checked_sub(1)
-            .ok_or("body count underflow")?;
-        if let Some(name) = self.names.get_mut(index) {
-            *name = None;
-        }
-        if let Some(properties) = self.mass_properties.get_mut(index) {
-            *properties = BodyMassProperties::default();
-        }
+        let next_count = self.active_count.checked_sub(1).ok_or("body count underflow")?;
+        if let Some(name) = self.names.get_mut(index) { *name = None; }
+        if let Some(properties) = self.mass_properties.get_mut(index) { *properties = BodyMassProperties::default(); }
         self.mass_distributions.remove(&index);
         let body = &mut self.bodies[index];
         body.flags &= !0xf;
@@ -250,13 +224,12 @@ impl BodyStorage {
     /// Source body-array reads use the ID's low24 slot; hits publish the
     /// generation-tagged ID from the current body record (1288af0).
     pub fn get_by_index(&self, index: u32) -> Option<&CollisionBody> {
-        self.bodies
-            .get(index as usize)
-            .filter(|body| body.id != 0x00ff_ffff && body.id & 0x00ff_ffff == index)
+        self.bodies.get(index as usize).filter(|body| {
+            body.id != 0x00ff_ffff && body.id & 0x00ff_ffff == index
+        })
     }
     pub fn get_by_index_mut(&mut self, index: u32) -> Option<&mut CollisionBody> {
-        self.bodies
-            .get_mut(index as usize)
+        self.bodies.get_mut(index as usize)
             .filter(|body| body.id != 0x00ff_ffff && body.id & 0x00ff_ffff == index)
     }
     pub fn get_mut(&mut self, id: u32) -> Option<&mut CollisionBody> {
@@ -312,8 +285,7 @@ impl BodyStorage {
         assets: BodyCreationAssets<'_>,
     ) -> Result<(), String> {
         if (info.name != 0) != assets.name.is_some()
-            || (info.mass_distribution != 0 || info.mass_distribution_lease.is_some())
-                != assets.mass_distribution.is_some()
+            || (info.mass_distribution != 0 || info.mass_distribution_lease.is_some()) != assets.mass_distribution.is_some()
         {
             return Err("body creation references have not been resolved consistently".into());
         }

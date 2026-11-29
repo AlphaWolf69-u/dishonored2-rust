@@ -17,6 +17,7 @@ use bevy::{
     },
 };
 
+
 pub struct WaterDepthScene {
     pub water: WaterDepthPass,
     pub alpha: AlphaDepthPass,
@@ -26,7 +27,7 @@ pub struct WaterDepthScene {
     pub boats: super::boat_scene::BoatDepthScene,
     water_requested: bool,
     volume_stencil: Option<super::underwater_stencil::UnderwaterStencilPass>,
-    volume_geometry: [super::water_depth_meshes::WaterDepthMeshes; 2],
+    volume_geometry: [super::water_depth_meshes::WaterDepthMeshes;2],
 }
 impl WaterDepthScene {
     /// Host diagnostic: borrowed inventory only; creates no GPU resources.
@@ -66,7 +67,7 @@ impl WaterDepthScene {
             boats: default(),
             water_requested: false,
             volume_stencil: None,
-            volume_geometry: std::array::from_fn(|_| default()),
+            volume_geometry: std::array::from_fn(|_|default()),
         })
     }
 
@@ -82,30 +83,21 @@ impl WaterDepthScene {
         buffers: &RenderAssets<GpuShaderBuffer>,
         frame: crate::rendering::view_history::ViewMatrixFrame,
     ) -> Result<(), String> {
-        self.prepare_with_stencil(
-            device, queue, instances, materials, world, meshes, allocator, buffers, frame, None,
-        )
+        self.prepare_with_stencil(device,queue,instances,materials,world,meshes,allocator,buffers,frame,None)
     }
 
     pub fn prepare_with_stencil<'a>(
         &mut self,
-        device: &RenderDevice,
-        queue: &RenderQueue,
+        device: &RenderDevice, queue: &RenderQueue,
         instances: impl IntoIterator<Item = &'a WaterInstance>,
-        materials: &WaterMaterials,
-        world: &WaterWorldMeshes,
-        meshes: &RenderAssets<RenderMesh>,
-        allocator: &MeshAllocator,
+        materials: &WaterMaterials, world: &WaterWorldMeshes,
+        meshes: &RenderAssets<RenderMesh>, allocator: &MeshAllocator,
         buffers: &RenderAssets<GpuShaderBuffer>,
         frame: crate::rendering::view_history::ViewMatrixFrame,
-        stencil: Option<(
-            &super::water_scene::WaterStencilMaterials,
-            crate::render_state::RenderState,
-            TextureFormat,
-        )>,
+        stencil: Option<(&super::water_scene::WaterStencilMaterials,crate::render_state::RenderState,TextureFormat)>,
     ) -> Result<(), String> {
         let mut surfaces = Vec::new();
-        let mut volume_surfaces = Vec::new();
+        let mut volume_surfaces=Vec::new();
         self.water_requested = false;
         for instance in instances {
             self.water_requested = true;
@@ -135,35 +127,18 @@ impl WaterDepthScene {
                 None => return Err("water depth geometry association unavailable".into()),
             };
             let world_draw = matrix.is_some();
-            if let Some((stencils, state, _)) = stencil {
-                let selection = stencils
-                    .0
-                    .get(&instance.material)
+            if let Some((stencils,state,_))=stencil {
+                let selection=stencils.0.get(&instance.material)
                     .ok_or("water boundary stencil selection unavailable")?;
-                if let Some(source) = selection[usize::from(world_draw)]
-                    .as_ref()
-                    .map_err(Clone::clone)?
-                {
-                    let expected = if world_draw {
-                        crate::shader_cache::CachedWaterDepthClass::World
-                    } else {
-                        crate::shader_cache::CachedWaterDepthClass::Rigid
-                    };
-                    if source.class != expected {
-                        return Err("water boundary stencil ABI differs from geometry".into());
-                    }
+                if let Some(source)=selection[usize::from(world_draw)].as_ref().map_err(Clone::clone)? {
+                    let expected=if world_draw {crate::shader_cache::CachedWaterDepthClass::World}
+                        else {crate::shader_cache::CachedWaterDepthClass::Rigid};
+                    if source.class!=expected {return Err("water boundary stencil ABI differs from geometry".into());}
                     volume_surfaces.push(super::water_depth_meshes::DepthSurface {
-                        mesh: mesh_id,
-                        matrix,
-                        world_from_local: instance.world_from_local,
-                        order: instance.order,
-                        state: crate::render_state::underwater_stencil_state(
-                            crate::render_state::prepared_surface_state(state, surface),
-                        ),
-                        reversed,
-                        motion: false,
-                        reference: 0x42,
-                        host_space: !world_draw,
+                        mesh:mesh_id,matrix,world_from_local:instance.world_from_local,order:instance.order,
+                        state:crate::render_state::underwater_stencil_state(
+                            crate::render_state::prepared_surface_state(state,surface)),
+                        reversed,motion:false,reference:0x42,host_space:!world_draw,
                     });
                 }
             }
@@ -209,21 +184,10 @@ impl WaterDepthScene {
             frame,
             self.water.texture.format(),
         )?;
-        for (geometry, format) in self.volume_geometry.iter_mut().zip([
-            stencil.map_or(self.alpha.full.format(), |v| v.2),
-            self.alpha.reduced.format(),
+        for (geometry,format) in self.volume_geometry.iter_mut().zip([
+            stencil.map_or(self.alpha.full.format(),|v|v.2),self.alpha.reduced.format(),
         ]) {
-            geometry.prepare(
-                device,
-                queue,
-                volume_surfaces.iter().cloned(),
-                world,
-                meshes,
-                allocator,
-                buffers,
-                frame,
-                format,
-            )?;
+            geometry.prepare(device,queue,volume_surfaces.iter().cloned(),world,meshes,allocator,buffers,frame,format)?;
         }
         Ok(())
     }
@@ -253,21 +217,17 @@ impl WaterDepthScene {
         }
         if self.volume_stencil.is_none() {
             self.volume_stencil = Some(UnderwaterStencilPass::with_target_formats(
-                device,
-                [main.texture.format(), self.alpha.reduced.format()],
-                state,
+                device, [main.texture.format(),self.alpha.reduced.format()], state,
             )?);
         }
-        let world_from_clip = Mat4::from_cols_array_2d(&frame.matrices.current.view_projection)
-            .transpose()
-            .inverse();
+        let world_from_clip = Mat4::from_cols_array_2d(
+            &frame.matrices.current.view_projection,
+        ).transpose().inverse();
         // The installed waterMatrix places a horizontal plane at the surface
         // parameter, with camera XY and a 7000-unit XY scale. This shader only
         // reads its Z row, and our fullscreen vertices all have local Z=0.
         let water_matrix = Mat4::from_translation(Vec3::new(
-            0.,
-            0.,
-            frame.ocean_environment.view.surface_water_level,
+            0., 0., frame.ocean_environment.view.surface_water_level,
         ));
         let target = |texture: &Texture, attachment| {
             let size = Vec2::new(texture.width() as f32, texture.height() as f32);
@@ -282,29 +242,15 @@ impl WaterDepthScene {
             }
         };
         self.volume_stencil.as_mut().unwrap().record(
-            device,
-            queue,
-            encoder,
-            UnderwaterStencilSource::Volume,
-            [
-                target(&main.texture, main.view()),
-                target(&self.alpha.reduced, &self.alpha.reduced_attachment),
-            ],
-            &self.water.vertices,
-            0..3,
+            device, queue, encoder, UnderwaterStencilSource::Volume,
+            [target(&main.texture, main.view()),
+             target(&self.alpha.reduced, &self.alpha.reduced_attachment)],
+            &self.water.vertices, 0..3,
         )?;
-        self.volume_geometry[0].record(
-            encoder,
-            main.view(),
-            None,
-            [main.texture.width(), main.texture.height()],
-        )?;
-        self.volume_geometry[1].record(
-            encoder,
-            &self.alpha.reduced_attachment,
-            None,
-            [self.alpha.reduced.width(), self.alpha.reduced.height()],
-        )
+        self.volume_geometry[0].record(encoder,main.view(),None,
+            [main.texture.width(),main.texture.height()])?;
+        self.volume_geometry[1].record(encoder,&self.alpha.reduced_attachment,None,
+            [self.alpha.reduced.width(),self.alpha.reduced.height()])
     }
 
     pub fn record(
@@ -388,8 +334,12 @@ impl WaterDepthScene {
         encoder: &mut CommandEncoder,
         extent: [u32; 2],
     ) -> Result<(), String> {
-        self.geometry
-            .record(encoder, &self.water.attachment, Some(&self.motion), extent)?;
+        self.geometry.record(
+            encoder,
+            &self.water.attachment,
+            Some(&self.motion),
+            extent,
+        )?;
         self.water.restore_boat_depth(encoder)?;
         Ok(())
     }

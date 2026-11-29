@@ -126,12 +126,8 @@ pub struct Font {
 impl Drop for Font {
     fn drop(&mut self) {
         if crate::env_is!("DH2_DEBUG_LOAD_TIMING", "1") {
-            eprintln!(
-                "FONT_RECORD_RELEASE identity={:p} glyphs={} decoded_outlines={}",
-                self,
-                self.glyphs.len(),
-                self.glyphs.decoded_count()
-            );
+            eprintln!("FONT_RECORD_RELEASE identity={:p} glyphs={} decoded_outlines={}",
+                self, self.glyphs.len(), self.glyphs.decoded_count());
         }
     }
 }
@@ -178,23 +174,14 @@ impl IggyFile {
     pub fn shared_font(self: &Rc<Self>, id: usize) -> Result<Option<Rc<Font>>> {
         // Libraries ask about every character. Reject other record kinds
         // before cache controls/tag bookkeeping; only fonts need that work.
-        let Some(record) = self.character(id)? else {
-            return Ok(None);
-        };
-        if record.u8(0)? != kind::FONT {
-            return Ok(None);
-        }
+        let Some(record) = self.character(id)? else { return Ok(None) };
+        if record.u8(0)? != kind::FONT { return Ok(None); }
         // Acquisition A/B uses the same player and immutable source bytes.
         if std::env::var("DH2_DEBUG_EAGER_FONT_OUTLINES").as_deref() == Ok("1") {
             return self.read_font(id, None).map(|font| font.map(Rc::new));
         }
         let trace = crate::env_is!("DH2_DEBUG_LOAD_TIMING", "1");
-        if let Some(font) = self
-            .shared_fonts
-            .borrow()
-            .get(&id)
-            .and_then(std::rc::Weak::upgrade)
-        {
+        if let Some(font) = self.shared_fonts.borrow().get(&id).and_then(std::rc::Weak::upgrade) {
             if trace {
                 eprintln!("FONT_RECORD_ACQUIRE file={:p} id={id} identity={:p} reused=true record_bytes={:?} outline_bytes={:?}",
                     Rc::as_ptr(self), Rc::as_ptr(&font),
@@ -204,13 +191,9 @@ impl IggyFile {
             return Ok(Some(font));
         }
         let _tag = crate::platform::allocation_tags::tag("font records");
-        let Some(font) = self.read_font(id, Some(self.clone()))? else {
-            return Ok(None);
-        };
+        let Some(font) = self.read_font(id, Some(self.clone()))? else { return Ok(None); };
         let font = Rc::new(font);
-        self.shared_fonts
-            .borrow_mut()
-            .insert(id, Rc::downgrade(&font));
+        self.shared_fonts.borrow_mut().insert(id, Rc::downgrade(&font));
         if trace {
             eprintln!("FONT_RECORD_ACQUIRE file={:p} id={id} identity={:p} reused=false record_bytes={:?} outline_bytes={:?}",
                 Rc::as_ptr(self), Rc::as_ptr(&font),

@@ -4,8 +4,8 @@
 use crate::{
     archive::Catalog,
     entities::{
-        scene_motion::{atom, child},
         Value,
+        scene_motion::{atom, child},
     },
     gameplay::damage::number,
 };

@@ -1,7 +1,5 @@
 //! ScreenDisto vector accumulation and 326930's two colour resolves.
-use super::{
-    fullscreen::FullscreenDistortion, sources::ScreenEffectSources, FullscreenInputs, QuadDraw,
-};
+use super::{sources::ScreenEffectSources, QuadDraw, FullscreenInputs, fullscreen::FullscreenDistortion};
 use bevy::{
     prelude::default,
     render::{
@@ -14,10 +12,10 @@ use hashbrown::HashMap;
 ///Present only for the view's real WorldFX quad publication. Particle-only
 ///vector accumulation has no screen-quad owner, exposure binding or clock.
 pub(in crate::rendering::bevy_backend) struct QuadInputs<'a> {
-    pub gpu: &'a mut super::super::screen_quads::ScreenQuads,
-    pub frame: &'a crate::gameplay::effects::screen_quad::Frame,
-    pub exposure: &'a Buffer,
-    pub shader_time: f32,
+    pub gpu:&'a mut super::super::screen_quads::ScreenQuads,
+    pub frame:&'a crate::gameplay::effects::screen_quad::Frame,
+    pub exposure:&'a Buffer,
+    pub shader_time:f32,
 }
 
 struct MaterialGpu {
@@ -412,72 +410,31 @@ impl DistortionPasses {
         let draw_fullscreen = fullscreen.is_some_and(FullscreenInputs::active);
         if draw_fullscreen {
             if self.fullscreen.is_none() {
-                self.fullscreen = Some(FullscreenDistortion::new(
-                    device,
-                    &sources.fullscreen_state,
-                )?);
+                self.fullscreen = Some(FullscreenDistortion::new(device, &sources.fullscreen_state)?);
             }
-            self.fullscreen.as_mut().unwrap().prepare(
-                device,
-                queue,
-                fullscreen.unwrap(),
-                self.vector_extent,
-                depth,
-                &self.clamp,
-                unproject,
-            )?;
+            self.fullscreen.as_mut().unwrap().prepare(device, queue, fullscreen.unwrap(),
+                self.vector_extent, depth, &self.clamp, unproject)?;
         }
-        if let Some(quads) = quads.as_mut() {
-            for stage in [
-                crate::assets::fx::screen_quad::ScreenQuadStage::MotionVectorBegin,
-                crate::assets::fx::screen_quad::ScreenQuadStage::MotionVectorEnd,
-            ] {
-                quads.gpu.prepare_frame(
-                    device,
-                    queue,
-                    quads.frame,
-                    stage,
-                    depth,
-                    quads.exposure,
-                    self.vector_extent,
-                    quads.shader_time,
-                    time,
-                    unproject,
-                )?;
+        if let Some(quads)=quads.as_mut() {
+            for stage in [crate::assets::fx::screen_quad::ScreenQuadStage::MotionVectorBegin,
+                crate::assets::fx::screen_quad::ScreenQuadStage::MotionVectorEnd] {
+                quads.gpu.prepare_frame(device,queue,quads.frame,stage,depth,quads.exposure,self.vector_extent,quads.shader_time,time,unproject)?;
             }
         }
-        let mut pass = encoder.begin_render_pass(&RenderPassDescriptor {
-            label: Some("screen distortion vectors"),
-            color_attachments: &[Some(RenderPassColorAttachment {
-                view: &self.vector_view,
-                depth_slice: None,
-                resolve_target: None,
-                ops: Operations {
-                    load: LoadOp::Clear(default()),
-                    store: StoreOp::Store,
-                },
-            })],
-            ..default()
-        });
-        for stage in [
-            crate::assets::fx::screen_quad::ScreenQuadStage::MotionVectorBegin,
-            crate::assets::fx::screen_quad::ScreenQuadStage::MotionVectorEnd,
-        ] {
+        let mut pass=encoder.begin_render_pass(&RenderPassDescriptor{label:Some("screen distortion vectors"),
+            color_attachments:&[Some(RenderPassColorAttachment{view:&self.vector_view,depth_slice:None,resolve_target:None,
+                ops:Operations{load:LoadOp::Clear(default()),store:StoreOp::Store}})],..default()});
+        for stage in [crate::assets::fx::screen_quad::ScreenQuadStage::MotionVectorBegin,
+            crate::assets::fx::screen_quad::ScreenQuadStage::MotionVectorEnd] {
             // 3222f0 draws stage1 quads, scene perturbers, the view's
             // UberMV program, then stage2 quads into the same attachment.
-            if stage == crate::assets::fx::screen_quad::ScreenQuadStage::MotionVectorEnd
-                && draw_fullscreen
-            {
+            if stage == crate::assets::fx::screen_quad::ScreenQuadStage::MotionVectorEnd && draw_fullscreen {
                 let fullscreen = self.fullscreen.as_ref().unwrap();
                 pass.set_pipeline(&fullscreen.pipeline);
                 pass.set_bind_group(0, &fullscreen.binding.as_ref().unwrap().1, &[]);
                 pass.draw(0..3, 0..1);
             }
-            for (index, draw) in draws
-                .iter()
-                .enumerate()
-                .filter(|(_, draw)| draw.stage == stage)
-            {
+            for (index, draw) in draws.iter().enumerate().filter(|(_, draw)| draw.stage == stage) {
                 let material = &self.materials[draw.material];
                 pass.set_pipeline(&self.pipelines[material.pipeline]);
                 pass.set_bind_group(
@@ -487,38 +444,22 @@ impl DistortionPasses {
                 );
                 pass.draw(0..3, 0..1);
             }
-            if let Some(quads) = quads.as_ref() {
-                quads.gpu.visit_draws(
-                    quads.frame,
-                    stage,
-                    TextureFormat::Rgba16Float,
-                    |pipeline, binding, offset| {
-                        pass.set_pipeline(pipeline);
-                        pass.set_bind_group(0, binding, &[offset]);
-                        pass.draw(0..3, 0..1);
-                    },
-                )?;
+            if let Some(quads)=quads.as_ref() {
+                quads.gpu.visit_draws(quads.frame,stage,TextureFormat::Rgba16Float, |pipeline,binding,offset| {
+                    pass.set_pipeline(pipeline);
+                    pass.set_bind_group(0,binding,&[offset]);
+                    pass.draw(0..3,0..1);
+                })?;
             }
         }
         // 1403222f0 draws the sonar wave after the view's UberMV program and
         // the second-stage quads.
         if let Some(wave) = wave {
             if self.dark_vision.is_none() {
-                self.dark_vision = Some(super::dark_vision_wave::DarkVisionWave::new(
-                    device,
-                    &sources.dark_vision,
-                )?);
+                self.dark_vision = Some(super::dark_vision_wave::DarkVisionWave::new(device, &sources.dark_vision)?);
             }
-            let wave = super::dark_vision_wave::WaveFrame {
-                target_extent: self.vector_extent,
-                ..*wave
-            };
-            let (pipeline, binding) = self.dark_vision.as_mut().unwrap().distortion(
-                device,
-                queue,
-                &sources.dark_vision,
-                &wave,
-            )?;
+            let wave = super::dark_vision_wave::WaveFrame { target_extent: self.vector_extent, ..*wave };
+            let (pipeline, binding) = self.dark_vision.as_mut().unwrap().distortion(device, queue, &sources.dark_vision, &wave)?;
             pass.set_pipeline(pipeline);
             pass.set_bind_group(0, binding, &[]);
             pass.draw(0..3, 0..1);

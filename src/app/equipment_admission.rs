@@ -2,8 +2,8 @@
 //! Acquisition/mesh construction runs in MaterialWork, with its AssetBatch,
 //! material snapshot, image leases and ordinary publication/retirement.
 use super::*;
-use crate::assets::equipment::attachment::Descriptor as AttachmentDescriptor;
 use crate::assets::equipment::Descriptor;
+use crate::assets::equipment::attachment::Descriptor as AttachmentDescriptor;
 use crate::gameplay::entity_lifetime::EntityId;
 
 pub(in crate::app) struct EquipmentRequest {
@@ -82,7 +82,7 @@ pub(in crate::app) fn request_attachment(
 }
 
 pub(in crate::app) fn withdraw_attachment(world: &mut World, id: EntityId) {
-    super::super::world_models::release_pipelines(world, id);
+    super::super::world_models::release_pipelines(world,id);
     if let Some(mut state) = world.get_resource_mut::<RuntimeMaterialCoordinator>() {
         state.equipment.attachments.remove(&id);
         state.equipment.attachment_failed.remove(&id);
@@ -96,7 +96,7 @@ pub(in crate::app) fn attachment_failure(world: &World, id: EntityId) -> Option<
         .get_resource::<RuntimeMaterialCoordinator>()
         .and_then(|state| state.equipment.attachment_failed.get(&id))
         .cloned()
-        .or_else(|| super::super::world_models::pipelines_ready(world, id).err())
+        .or_else(||super::super::world_models::pipelines_ready(world,id).err())
 }
 
 fn attachment_published(world: &World, id: EntityId) -> bool {
@@ -105,11 +105,7 @@ fn attachment_published(world: &World, id: EntityId) -> bool {
         .is_some_and(|arms| arms.attachments.has(id))
 }
 fn attachment_admitted(world: &World, id: EntityId) -> bool {
-    attachment_published(world, id)
-        && matches!(
-            super::super::world_models::pipelines_ready(world, id),
-            Ok(true)
-        )
+    attachment_published(world,id) && matches!(super::super::world_models::pipelines_ready(world,id),Ok(true))
 }
 
 pub(super) fn requested_attachments(
@@ -192,11 +188,7 @@ fn model_published(world: &World, entity: EntityId) -> bool {
         .is_some_and(|arms| arms.has_equipment_model(entity))
 }
 pub(in crate::app) fn admitted(world: &World, entity: EntityId) -> bool {
-    model_published(world, entity)
-        && matches!(
-            super::super::world_models::pipelines_ready(world, entity),
-            Ok(true)
-        )
+    model_published(world,entity) && matches!(super::super::world_models::pipelines_ready(world,entity),Ok(true))
 }
 
 pub(in crate::app) fn failure(world: &World, entity: EntityId) -> Option<String> {
@@ -204,14 +196,14 @@ pub(in crate::app) fn failure(world: &World, entity: EntityId) -> Option<String>
         .get_resource::<RuntimeMaterialCoordinator>()
         .and_then(|owner| owner.equipment.failed.get(&entity))
         .cloned()
-        .or_else(|| super::super::world_models::pipelines_ready(world, entity).err())
+        .or_else(||super::super::world_models::pipelines_ready(world,entity).err())
 }
 
 fn withdraw_model(
     world: &mut World,
     entity: EntityId,
 ) -> Option<super::super::player_arms::RetiredModel> {
-    super::super::world_models::release_pipelines(world, entity);
+    super::super::world_models::release_pipelines(world,entity);
     if let Some(mut owner) = world.get_resource_mut::<RuntimeMaterialCoordinator>() {
         owner.equipment.requested.remove(&entity);
         owner.equipment.failed.remove(&entity);
@@ -244,23 +236,13 @@ fn retire_owned(world: &mut World, identity: &str) -> Result<bool, String> {
     if let Some(id) = id {
         if super::super::player_animation_events::blocks_retirement(world, id)
             || super::super::animation_effects::blocks_retirement(world, id)
-            || super::super::script_spawner::blocks_retirement(world, id)
-        {
-            return Ok(false);
-        }
-        if !super::super::weapon_firing::retired(world, identity) {
-            return Ok(false);
-        }
+            || super::super::script_spawner::blocks_retirement(world,id) { return Ok(false); }
+        if !super::super::weapon_firing::retired(world, identity) { return Ok(false); }
         super::super::weapon_throwing::remove_owned(world, identity);
         super::super::melee::remove_owned(world, identity);
         if !super::super::weapon_throwing::retired(world, identity)
-            || !super::super::melee::retired(world, identity)
-        {
-            return Ok(false);
-        }
-        if !super::super::heart::retire(world, id)? {
-            return Ok(false);
-        }
+            || !super::super::melee::retired(world, identity) { return Ok(false); }
+        if !super::super::heart::retire(world, id)? { return Ok(false); }
         super::super::equipment_attachment_admission::remove(world, id)?;
     }
     let receipt = id.and_then(|entity| withdraw_model(world, entity));
@@ -331,9 +313,7 @@ pub(in crate::app) fn shutdown(world: &mut World) -> Result<bool, String> {
                 player.retire_equipment(&identity);
             }
         }
-        if !retire_owned(world, &identity)? {
-            return Ok(false);
-        }
+        if !retire_owned(world, &identity)? { return Ok(false); }
     }
     if let Some(mut owner) = world.get_resource_mut::<RuntimeMaterialCoordinator>() {
         owner.equipment.ammo_starts.clear();
@@ -390,9 +370,7 @@ pub(super) fn requested(
         .equipment
         .requested
         .iter()
-        .filter(|(key, _)| {
-            !state.equipment.failed.contains_key(*key) && !model_published(world, **key)
-        })
+        .filter(|(key, _)| !state.equipment.failed.contains_key(*key) && !model_published(world, **key))
         .filter_map(|(entity, lease)| {
             lease.upgrade().map(|descriptor| EquipmentRequest {
                 entity: *entity,
@@ -499,44 +477,23 @@ pub(in crate::app) fn startup_pending(world: &World) -> bool {
 ///does not format owner state or retain a second readiness certificate.
 pub(in crate::app) fn debug_startup_pending(world: &World) -> String {
     let coordinator = world.get_resource::<RuntimeMaterialCoordinator>();
-    let models = coordinator.map_or(0, |owner| {
-        owner
-            .equipment
-            .requested
-            .iter()
-            .filter(|(id, lease)| lease.strong_count() != 0 && !admitted(world, **id))
-            .count()
-    });
-    let attachments = coordinator.map_or(0, |owner| {
-        owner
-            .equipment
-            .attachments
-            .iter()
-            .filter(|(id, lease)| lease.strong_count() != 0 && !attachment_admitted(world, **id))
-            .count()
-    });
+    let models = coordinator.map_or(0, |owner|owner.equipment.requested.iter().filter(|(id,lease)|
+        lease.strong_count()!=0&&!admitted(world,**id)).count());
+    let attachments = coordinator.map_or(0, |owner|owner.equipment.attachments.iter().filter(|(id,lease)|
+        lease.strong_count()!=0&&!attachment_admitted(world,**id)).count());
     let mut report=format!("attachments={} throwable={} melee={} Heart={} models_pending={} attachment_models_pending={}",
         super::super::equipment_attachment_admission::startup_pending(world),
         super::super::weapon_throwing::startup_pending(world),
         super::super::melee::startup_pending(world),
         super::super::heart::startup_pending(world),models,attachments);
-    if let (Some(actions), Some(player)) = (
-        world.get_resource::<super::super::player_actions::PlayerActions>(),
-        world
-            .get_resource::<super::super::player::PlayerState>()
-            .and_then(|state| state.player.as_ref()),
-    ) {
-        report.push_str("\n  ");
-        report.push_str(&actions.debug_ready_targets(player));
+    if let (Some(actions),Some(player))=(world.get_resource::<super::super::player_actions::PlayerActions>(),
+        world.get_resource::<super::super::player::PlayerState>().and_then(|state|state.player.as_ref())) {
+        report.push_str("\n  ");report.push_str(&actions.debug_ready_targets(player));
     }
-    for details in [
-        super::super::equipment_attachment_admission::debug_startup_pending(world),
-        super::super::weapon_throwing::debug_startup_pending(world),
-        super::super::melee::debug_startup_pending(world),
-        super::super::fx_gameplay::debug_pending(world),
-    ] {
-        report.push('\n');
-        report.push_str(&details);
+    for details in [super::super::equipment_attachment_admission::debug_startup_pending(world),
+        super::super::weapon_throwing::debug_startup_pending(world),super::super::melee::debug_startup_pending(world),
+        super::super::fx_gameplay::debug_pending(world)] {
+        report.push('\n');report.push_str(&details);
     }
     report
 }
@@ -552,7 +509,7 @@ pub(in crate::app) fn startup_error(world: &World) -> Option<String> {
                 .or_else(|| owner.equipment.failed.values().next())
         })
         .cloned()
-        .or_else(|| super::super::world_models::pipelines_error(world))
+        .or_else(||super::super::world_models::pipelines_error(world))
         .or_else(|| super::super::equipment_attachment_admission::startup_error(world))
         .or_else(|| super::super::weapon_throwing::startup_error(world).map(str::to_owned))
         .or_else(|| super::super::melee::startup_error(world).map(str::to_owned))
@@ -646,11 +603,7 @@ fn retain_owned(
                 inventory.bind_ammunition(identity, &ammunition.item);
             }
             player.register_throwable(identity, entity, definition.clone(), inventory)?;
-            super::super::weapon_throwing::request_owned(
-                world,
-                Arc::from(identity),
-                descriptor.clone(),
-            )?;
+            super::super::weapon_throwing::request_owned(world, Arc::from(identity), descriptor.clone())?;
         }
         world
             .resource_mut::<RuntimeMaterialCoordinator>()
@@ -665,11 +618,7 @@ fn retain_owned(
                 inventory,
             )?;
             player.bind_ranged_entity(identity, entity)?;
-            super::super::weapon_firing::request_owned(
-                world,
-                Arc::from(identity),
-                descriptor.clone(),
-            )?;
+            super::super::weapon_firing::request_owned(world, Arc::from(identity), descriptor.clone())?;
             let component = player
                 .registered_ranged(identity)
                 .ok_or("owned ranged Start did not retain its runtime")?;
@@ -774,37 +723,24 @@ pub(in crate::app) fn advance(world: &mut World) {
         }
 
         let mut removals = std::mem::take(&mut actions.removed_equipment);
-        for identity in world
-            .resource::<RuntimeMaterialCoordinator>()
-            .equipment
-            .stopping
-            .keys()
-        {
-            if !removals.contains(identity) {
-                removals.push(identity.clone());
-            }
+        for identity in world.resource::<RuntimeMaterialCoordinator>().equipment.stopping.keys() {
+            if !removals.contains(identity) { removals.push(identity.clone()); }
         }
         for path in removals {
             // Keep both the real rig and its managed ID until accepted
             // animation FX have completed their actual factory handoff.
             if let Some(id) = super::super::equipment_identity::id(world, &path) {
                 if super::super::animation_effects::blocks_retirement(world, id)
-                    || super::super::script_spawner::blocks_retirement(world, id)
-                {
+                    || super::super::script_spawner::blocks_retirement(world,id) {
                     actions.removed_equipment.push(path);
                     continue;
                 }
             }
             //Collect already accepted runtime messages before removing the
             //runtime. Normalpublish drains them after PlayerState is restored.
-            if let Err(error) = super::super::weapon_firing::begin_retirement(world, player, &path)
-            {
+            if let Err(error) = super::super::weapon_firing::begin_retirement(world, player, &path) {
                 actions.removed_equipment.push(path);
-                world
-                    .resource_mut::<RuntimeMaterialCoordinator>()
-                    .equipment
-                    .load_error
-                    .get_or_insert(error);
+                world.resource_mut::<RuntimeMaterialCoordinator>().equipment.load_error.get_or_insert(error);
                 continue;
             }
             //Remove the player's presentation immediately, as before. The
@@ -905,9 +841,7 @@ pub(in crate::app) fn advance(world: &mut World) {
                         .load_error
                         .get_or_insert(error.clone());
                     bevy::log::warn!("Owned equipment {} Start failed: {error}", ready.item.path);
-                    if let Err(error) = ready.cancel_animation_audio(world) {
-                        record_error(world, error);
-                    }
+                    if let Err(error)=ready.cancel_animation_audio(world){record_error(world,error);}
                     continue;
                 }
             }
@@ -916,9 +850,7 @@ pub(in crate::app) fn advance(world: &mut World) {
                 continue;
             }
             if !ready.is_current(player) {
-                if let Err(error) = ready.cancel_animation_audio(world) {
-                    record_error(world, error);
-                }
+                if let Err(error)=ready.cancel_animation_audio(world){record_error(world,error);}
                 if !actions
                     .active(ready.side())
                     .is_some_and(|active| Arc::ptr_eq(active, &ready.descriptor))
@@ -939,9 +871,7 @@ pub(in crate::app) fn advance(world: &mut World) {
             }
             let identity = ready.item.path.to_string();
             if inventory.quantity(&identity) == 0 {
-                if let Err(error) = ready.cancel_animation_audio(world) {
-                    record_error(world, error);
-                }
+                if let Err(error)=ready.cancel_animation_audio(world){record_error(world,error);}
                 withdraw(world, &ready.item.path);
                 continue;
             }
@@ -950,10 +880,8 @@ pub(in crate::app) fn advance(world: &mut World) {
                 continue;
             };
             if let Some(error) = failure(world, entity) {
-                record_error(world, error.clone());
-                if let Err(error) = ready.cancel_animation_audio(world) {
-                    record_error(world, error);
-                }
+                record_error(world,error.clone());
+                if let Err(error)=ready.cancel_animation_audio(world){record_error(world,error);}
                 bevy::log::warn!("Equipment {identity} material admission failed: {error}");
                 withdraw(world, &ready.item.path);
                 continue;
@@ -968,60 +896,34 @@ pub(in crate::app) fn advance(world: &mut World) {
                             .load_error
                             .get_or_insert(error.clone());
                         bevy::log::warn!("Equipment {identity} admission failed: {error}");
-                        if let Err(error) = ready.cancel_animation_audio(world) {
-                            record_error(world, error);
-                        }
+                        if let Err(error)=ready.cancel_animation_audio(world){record_error(world,error);}
                     }
                 }
                 continue;
             }
             let descriptor = ready.descriptor.clone();
             let dependencies_ready = (|| {
-                if !ready.prepare_animation_audio(world, entity)? {
-                    return Ok(false);
-                }
+                if !ready.prepare_animation_audio(world,entity)?{return Ok(false)}
                 if descriptor.throwable.is_some() {
-                    if let Some(item) = actions
-                        .selected_ammunition
-                        .get(&identity)
-                        .and_then(Option::as_deref)
-                    {
+                    if let Some(item) = actions.selected_ammunition.get(&identity).and_then(Option::as_deref) {
                         super::super::weapon_throwing::request_ammunition(world, &identity, item)?;
                     }
                 }
-                if descriptor.heart.is_some() && !super::super::heart::ready(world, entity)? {
-                    return Ok(false);
-                }
-                if descriptor.melee.is_some()
-                    && !super::super::melee::ready_owned(world, &identity)?
-                {
-                    return Ok(false);
-                }
-                if descriptor.throwable.is_some()
-                    && !super::super::weapon_throwing::ready_owned(world, &identity)?
-                {
-                    return Ok(false);
-                }
+                if descriptor.heart.is_some() && !super::super::heart::ready(world, entity)? { return Ok(false); }
+                if descriptor.melee.is_some() && !super::super::melee::ready_owned(world, &identity)? { return Ok(false); }
+                if descriptor.throwable.is_some() && !super::super::weapon_throwing::ready_owned(world, &identity)? { return Ok(false); }
                 Ok::<_, String>(true)
             })();
             match dependencies_ready {
-                Ok(true) => {}
-                Ok(false) => {
-                    actions.requeue(ready);
-                    continue;
-                }
+                Ok(true) => {},
+                Ok(false) => { actions.requeue(ready); continue; },
                 Err(error) => {
-                    if let Err(release) = ready.cancel_animation_audio(world) {
-                        record_error(world, release);
-                    }
-                    record_error(world, error);
-                    continue;
-                }
+                    if let Err(release)=ready.cancel_animation_audio(world){record_error(world,release);}
+                    record_error(world, error); continue;
+                },
             }
             let slot = descriptor.equipment.slot;
-            actions
-                .animation_audio
-                .transfer(ready.take_animation_audio());
+            actions.animation_audio.transfer(ready.take_animation_audio());
             match ready.stage(player) {
                 Ok(mut target) => {
                     if let Some(tree) = target.tree.as_mut() {
@@ -1072,10 +974,8 @@ pub(in crate::app) fn advance(world: &mut World) {
                     bevy::log::warn!("Equipment {identity} bank publication failed: {error}")
                 }
             }
-            if let Some(id) = super::super::player_lifetime::id(world) {
-                if let Err(error) = actions.animation_audio.prepare(world, id, player) {
-                    record_error(world, error);
-                }
+            if let Some(id)=super::super::player_lifetime::id(world){
+                if let Err(error)=actions.animation_audio.prepare(world,id,player){record_error(world,error);}
             }
         }
     }
@@ -1148,11 +1048,11 @@ pub(in crate::app) fn advance(world: &mut World) {
 
 fn sync_selected_ammunition(world: &mut World) {
     use super::super::{
-        interaction_focus::DiscoveredDocuments, player::PlayerState, player_actions::PlayerActions,
+        interaction_focus::DiscoveredDocuments,
+        player::PlayerState,
+        player_actions::PlayerActions,
     };
-    let Some(actions) = world.remove_resource::<PlayerActions>() else {
-        return;
-    };
+    let Some(actions) = world.remove_resource::<PlayerActions>() else { return; };
     let Some(mut state) = world.remove_resource::<PlayerState>() else {
         world.insert_resource(actions);
         return;
@@ -1166,19 +1066,11 @@ fn sync_selected_ammunition(world: &mut World) {
         let selections = actions
             .selected_ammunition
             .iter()
-            .filter_map(|(identity, item)| {
-                item.as_deref()
-                    .map(|item| (identity.clone(), item.to_owned()))
-            })
+            .filter_map(|(identity, item)| item.as_deref().map(|item| (identity.clone(), item.to_owned())))
             .collect::<Vec<_>>();
         for (identity, item) in selections {
-            let Some(weapon) = super::super::equipment_identity::id(world, &identity) else {
-                continue;
-            };
-            let active = player
-                .throwable
-                .as_ref()
-                .is_some_and(|runtime| runtime.entity == weapon);
+            let Some(weapon) = super::super::equipment_identity::id(world, &identity) else { continue; };
+            let active = player.throwable.as_ref().is_some_and(|runtime| runtime.entity == weapon);
             let current = player
                 .throwable
                 .as_ref()
@@ -1186,15 +1078,10 @@ fn sync_selected_ammunition(world: &mut World) {
                 == Some(item.as_str());
             if active
                 && !current
-                && super::super::equipment_attachment_admission::selected_ready(
-                    world, weapon, &item,
-                )
+                && super::super::equipment_attachment_admission::selected_ready(world, weapon, &item)
             {
-                if let Err(error) = player.select_throwable_ammunition(&identity, &item, &inventory)
-                {
-                    bevy::log::error!(
-                        "Deferred equipment {identity} ammunition selection failed: {error}"
-                    );
+                if let Err(error) = player.select_throwable_ammunition(&identity, &item, &inventory) {
+                    bevy::log::error!("Deferred equipment {identity} ammunition selection failed: {error}");
                 }
             }
         }
@@ -1264,38 +1151,25 @@ pub(in crate::app) fn publish_callbacks(world: &mut World) {
                                 player.unequip_ranged();
                             }
                             if descriptor.throwable.is_some() {
-                                if let Some(item) = actions
-                                    .selected_ammunition
-                                    .get(&identity)
-                                    .and_then(Option::as_deref)
-                                {
+                                if let Some(item) = actions.selected_ammunition.get(&identity).and_then(Option::as_deref) {
                                     let ready = super::super::equipment_identity::id(world, &identity)
                                         .is_some_and(|weapon| super::super::equipment_attachment_admission::selected_ready(world, weapon, item));
                                     if ready {
-                                        if let Err(error) = player.select_throwable_ammunition(
-                                            &identity, item, &inventory,
-                                        ) {
+                                        if let Err(error) = player.select_throwable_ammunition(&identity, item, &inventory) {
                                             bevy::log::error!("Equipment {identity} ammunition selection failed: {error}");
                                         }
                                     }
                                 }
                                 if let Err(error) = player.equip_throwable(&identity) {
-                                    bevy::log::error!(
-                                        "Equipment {identity} throwable activation failed: {error}"
-                                    );
+                                    bevy::log::error!("Equipment {identity} throwable activation failed: {error}");
                                 }
-                            } else {
-                                player.unequip_throwable();
-                            }
+                            } else { player.unequip_throwable(); }
                         }
                         if descriptor.heart.is_some() {
-                            if let Some(id) = super::super::equipment_identity::id(world, &identity)
-                            {
+                            if let Some(id) = super::super::equipment_identity::id(world, &identity) {
                                 player.bind_heart_entity(Some(id));
                                 if let Err(error) = super::super::heart::equip(world, id) {
-                                    bevy::log::error!(
-                                        "Heart {identity} activation failed: {error}"
-                                    );
+                                    bevy::log::error!("Heart {identity} activation failed: {error}");
                                 }
                             }
                             player.equip_heart_state(true);
@@ -1338,17 +1212,12 @@ pub(in crate::app) fn publish_callbacks(world: &mut World) {
                     if let Some(descriptor) =
                         selected.then(|| actions.remove_active(side)).flatten()
                     {
-                        if descriptor.throwable.is_some() {
-                            player.unequip_throwable();
-                        }
+                        if descriptor.throwable.is_some() { player.unequip_throwable(); }
                         if descriptor.heart.is_some() {
                             player.bind_heart_entity(None);
-                            if let Some(id) = super::super::equipment_identity::id(world, &identity)
-                            {
+                            if let Some(id) = super::super::equipment_identity::id(world, &identity) {
                                 if let Err(error) = super::super::heart::unequip(world, id) {
-                                    bevy::log::error!(
-                                        "Heart {identity} deactivation failed: {error}"
-                                    );
+                                    bevy::log::error!("Heart {identity} deactivation failed: {error}");
                                 }
                             }
                             player.equip_heart_state(false);

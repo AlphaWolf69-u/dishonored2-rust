@@ -30,9 +30,7 @@ impl SpawnVelocity {
             linear,
             center: source.center,
             angular,
-            angular_enabled: angular.iter().fold(0, |bits, value| bits | value.to_bits())
-                & 0x7fff_ffff
-                != 0,
+            angular_enabled: angular.iter().fold(0, |bits, value| bits | value.to_bits()) & 0x7fff_ffff != 0,
         })
     }
 
@@ -145,12 +143,11 @@ pub fn rotation_basis(
             _ => [[c, s, 0.], [n, c, 0.], [0., 0., 1.]],
         }
     };
-    let product = |left: [[f32; 3]; 3], right: [[f32; 3]; 3]| basis_product(left, right);
+    let product = |left: [[f32; 3]; 3], right: [[f32; 3]; 3]| {
+        basis_product(left, right)
+    };
     Ok(product(
-        product(
-            product(rotation(order[0]), rotation(order[1])),
-            rotation(order[2]),
-        ),
+        product(product(rotation(order[0]), rotation(order[1])), rotation(order[2])),
         basis,
     ))
 }

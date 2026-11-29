@@ -462,11 +462,8 @@ pub(super) fn publish_fog_frame(
     }
     let advanced = clock.advanced();
     // Loading can hold the simulation at time zero before any view exists.
-    if !advanced
-        && !settings_changed
-        && output.0.is_some()
-        && *published_environment == environment.revision
-    {
+    if !advanced && !settings_changed && output.0.is_some()
+        && *published_environment == environment.revision {
         return;
     }
     *published_environment = environment.revision;
@@ -550,11 +547,8 @@ pub(super) fn publish_fog_frame(
             .image_overrides("atm/worlddistancefog/colorlut", |env, _| {
                 environment.image(env, "atm/worlddistancefog/colorlut")
             })?;
-        let curve_overrides =
-            crate::rendering::bevy_backend::fog::FogLookupOverrideFrame::from_environment(
-                overrides,
-                &fog.image("_default")?,
-            );
+        let curve_overrides = crate::rendering::bevy_backend::fog::FogLookupOverrideFrame::from_environment(
+            overrides, &fog.image("_default")?);
         let frame = FogFrame {
             shadow: fog.shadow_frame(&settings.shadow)?,
             areas: fog.volume_frames(

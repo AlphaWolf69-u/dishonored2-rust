@@ -77,18 +77,10 @@ impl Combine {
         match self {
             Self::GeometricMean => multiply(surface, own).sqrt(),
             Self::Minimum => {
-                if own <= surface {
-                    own
-                } else {
-                    surface
-                }
+                if own <= surface { own } else { surface }
             }
             Self::Maximum => {
-                if surface <= own {
-                    own
-                } else {
-                    surface
-                }
+                if surface <= own { own } else { surface }
             }
             Self::ArithmeticMean => multiply(add(surface, own), 0.5),
         }
@@ -116,9 +108,7 @@ fn truncate16(value: f32) -> f32 {
 }
 
 impl SurfaceMaterial {
-    pub fn from_physics(
-        material: &crate::assets::entities::physics_material::PhysicsMaterial,
-    ) -> Self {
+    pub fn from_physics(material: &crate::assets::entities::physics_material::PhysicsMaterial) -> Self {
         // 140c9c210's defaults: 0.5 frictions, restitution 0, policies 1/2.
         let mut result = Self {
             dynamic_friction: f32::from_bits(0x3f00_0000),
@@ -142,14 +132,8 @@ impl SurfaceMaterial {
 /// 140fc1370:3588-3660: the contact's (friction, restitution) from the
 /// particle solver's own values and the hit surface's material. A resting
 /// body (solver state >= 3) uses the static friction when it is larger.
-pub fn contact_material(
-    surface: Option<SurfaceMaterial>,
-    own: [f32; 2],
-    resting: bool,
-) -> Result<[f32; 2], String> {
-    let Some(surface) =
-        surface.filter(|surface| !(surface.maximum_impulse <= 0. && surface.maximum_impulse != 0.))
-    else {
+pub fn contact_material(surface: Option<SurfaceMaterial>, own: [f32; 2], resting: bool) -> Result<[f32; 2], String> {
+    let Some(surface) = surface.filter(|surface| !(surface.maximum_impulse <= 0. && surface.maximum_impulse != 0.)) else {
         return Ok(own);
     };
     let friction = if !resting || surface.static_friction <= surface.dynamic_friction {

@@ -1,18 +1,19 @@
 //! Trees.
 use super::shadow_caster;
 use super::{
-    crop_query_rows, direct_spatial_link_target, expand_object_bounds_for_camera_imprecision,
-    first_depth_quad, float, global_node_overlaps_query_planes, object_bounds,
-    object_distance_bounds, object_distance_rejection_mask, ordinary_spatial_query_volume,
-    project_clipped_query_aabb, quad_intersects_aabb, quantized_cell_query_bounds,
-    query_accepts_tome_root, query_bounds_accepts_aabb, query_planes_from_rows,
-    ready_same_spatial_cell_target, render_query_job_tile, word, write_u32,
     CellObjectVisibilityQuery, CellSelection, CellTraversalWorklist, CellTree, CellWorkItem,
     CellWorkNodePool, DirectLinkDestination, DirectTomeQueryData, InitialCameraCellSeed,
-    LinkQueryDirection, OrdinaryGlobalCameraQuery, OrdinarySpatialQueryVolume, PortalTileMask,
-    ReadyCellTarget, SpatialCellWorklists, SpatialQueryBranchCandidate, SpatialQueryBranchStack,
-    SpatialQueryVolume, SpatialTree, TraversalCellId, VisibleCellIndexOutput,
-    VisibleObjectIndexOutput, VisitedCellCoverage, OBJECT_QUERY_BATCH_SIZE, QUERY_CELL_STATE_COUNT,
+    LinkQueryDirection, OBJECT_QUERY_BATCH_SIZE, QUERY_CELL_STATE_COUNT,
+    OrdinaryGlobalCameraQuery, OrdinarySpatialQueryVolume, SpatialQueryVolume,
+    PortalTileMask, ReadyCellTarget, SpatialCellWorklists, SpatialQueryBranchCandidate,
+    SpatialQueryBranchStack, SpatialTree, TraversalCellId, VisibleCellIndexOutput,
+    VisibleObjectIndexOutput, VisitedCellCoverage, crop_query_rows, direct_spatial_link_target,
+    expand_object_bounds_for_camera_imprecision, first_depth_quad, float,
+    global_node_overlaps_query_planes, object_bounds, object_distance_bounds,
+    object_distance_rejection_mask, ordinary_spatial_query_volume,
+    query_accepts_tome_root, project_clipped_query_aabb, quad_intersects_aabb,
+    quantized_cell_query_bounds, query_bounds_accepts_aabb, query_planes_from_rows,
+    ready_same_spatial_cell_target, render_query_job_tile, word, write_u32,
 };
 
 pub(super) fn recorded_bounds(bytes: &[u8], at: usize) -> Result<[[f32; 3]; 2], String> {
@@ -541,7 +542,10 @@ impl SpatialTree {
                 {
                     return Err("invalid ordinary Tome query prefilter input".into());
                 }
-                if !query_accepts_tome_root(self, SpatialQueryVolume::Bounds(query))? {
+                if !query_accepts_tome_root(
+                    self,
+                    SpatialQueryVolume::Bounds(query),
+                )? {
                     return Ok(Vec::new());
                 }
                 let mut result = Vec::new();
@@ -633,21 +637,13 @@ pub fn render_query_job_quad(
 /// Size of a CellTree's rank directory, which follows its node codes:
 /// FUN_140a89550.
 fn rank_directory_bytes(count: usize) -> usize {
-    ((((count >> 8) - (count >> 16)) + 1 >> 1)
-        + (((count >> 4) - (count >> 8)) + 3 >> 2)
-        + (count >> 16))
-        * 4
+    ((((count >> 8) - (count >> 16)) + 1 >> 1) + (((count >> 4) - (count >> 8)) + 3 >> 2) + (count >> 16)) * 4
 }
 
 /// Inner nodes before node `index & !15`: FUN_140a89580 sums a u32 count
 /// per 65,536 nodes, a u16 count per 256 nodes within it and a u8 count per
 /// 16 nodes within that, stored in that order after the node codes.
-fn rank_directory(
-    bytes: &[u8],
-    ranks_at: usize,
-    count: usize,
-    index: usize,
-) -> Result<usize, String> {
+fn rank_directory(bytes: &[u8], ranks_at: usize, count: usize, index: usize) -> Result<usize, String> {
     let truncated = || "truncated Tome cell rank directory".to_string();
     let mut inner = 0usize;
     if index >> 16 != 0 {
@@ -872,10 +868,7 @@ impl CellTree {
         let mut bounds = vec![[[0.0; 3]; 2]; count];
         let mut visited = vec![false; count];
         let ranks_at = codes_at + (count * 2).div_ceil(32) * 4;
-        if bytes
-            .get(ranks_at..ranks_at + rank_directory_bytes(count))
-            .is_none()
-        {
+        if bytes.get(ranks_at..ranks_at + rank_directory_bytes(count)).is_none() {
             return Err("truncated Tome cell rank directory".into());
         }
         if count != 0 {
@@ -885,9 +878,7 @@ impl CellTree {
         let mut internal_rank = 0usize;
         for index in 0..count {
             if index % 16 == 0 && rank_directory(bytes, ranks_at, count, index)? != internal_rank {
-                return Err(format!(
-                    "Tome cell rank directory disagrees at node {index}"
-                ));
+                return Err(format!("Tome cell rank directory disagrees at node {index}"));
             }
             if !visited[index] {
                 return Err(format!("unreachable Tome cell node {index}"));
@@ -975,9 +966,7 @@ impl CellTree {
     }
 
     fn axis(&self, bytes: &[u8], index: usize) -> Result<usize, String> {
-        let byte = *bytes
-            .get(self.codes_at + index / 4)
-            .ok_or("truncated Tome cell node codes")?;
+        let byte = *bytes.get(self.codes_at + index / 4).ok_or("truncated Tome cell node codes")?;
         Ok(((byte >> ((index % 4) * 2)) & 3) as usize)
     }
 
@@ -990,20 +979,13 @@ impl CellTree {
         let leaves = if within == 0 {
             0
         } else {
-            let codes =
-                word(bytes, self.codes_at + (index >> 4) * 4)? & ((1u32 << (within * 2)) - 1);
+            let codes = word(bytes, self.codes_at + (index >> 4) * 4)? & ((1u32 << (within * 2)) - 1);
             (codes & (codes >> 1) & 0x5555_5555).count_ones() as usize
         };
         Ok(rank_directory(bytes, ranks_at, self.node_count, index)? + within - leaves)
     }
 
-    fn split(
-        &self,
-        bytes: &[u8],
-        index: usize,
-        axis: usize,
-        node: [[f32; 3]; 2],
-    ) -> Result<f32, String> {
+    fn split(&self, bytes: &[u8], index: usize, axis: usize, node: [[f32; 3]; 2]) -> Result<f32, String> {
         if index < self.plane_count {
             float(bytes, self.planes_at + index * 4)
         } else {
@@ -1401,10 +1383,7 @@ impl CellTree {
                 self.cell_link_ranges.len()
             )
         })?;
-        Ok(start
-            ..start
-                .checked_add(count)
-                .ok_or("Tome traversal index overflow")?)
+        Ok(start..start.checked_add(count).ok_or("Tome traversal index overflow")?)
     }
 
     pub(super) fn traversal_record(&self, index: u32) -> Result<[u32; 4], String> {
@@ -1507,15 +1486,11 @@ impl CellTree {
                 inner += 1;
                 continue;
             }
-            let Some(&code) = self.cell_codes.get(node - inner) else {
-                continue;
-            };
+            let Some(&code) = self.cell_codes.get(node - inner) else { continue };
             if code == all_ones || code & high_bit == 0 {
                 continue;
             }
-            centers.push(std::array::from_fn(|axis| {
-                (bounds[0][axis] + bounds[1][axis]) * 0.5
-            }));
+            centers.push(std::array::from_fn(|axis| (bounds[0][axis] + bounds[1][axis]) * 0.5));
         }
         Ok(centers)
     }

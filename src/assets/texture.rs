@@ -263,20 +263,15 @@ pub struct BimageInfo {
     pub format: ImageFormat,
 }
 fn block_aligned_extent(width: u32, height: u32, block: u32) -> Result<(u32, u32), String> {
-    let align = |value: u32| {
-        value
-            .checked_add(block - 1)
-            .map(|value| value / block * block)
-            .ok_or_else(|| "BIM storage extent overflow".to_string())
-    };
+    let align = |value: u32| value.checked_add(block - 1).map(|value| value / block * block)
+        .ok_or_else(|| "BIM storage extent overflow".to_string());
     Ok((align(width)?, align(height)?))
 }
 
 impl BimageInfo {
     ///1402f4060 keeps logical metadata but creates block-aligned GPU storage.
     pub fn storage_info(mut self) -> Result<Self, String> {
-        (self.width, self.height) =
-            block_aligned_extent(self.width, self.height, self.format.block_width())?;
+        (self.width, self.height) = block_aligned_extent(self.width, self.height, self.format.block_width())?;
         Ok(self)
     }
     pub fn parse(bytes: &[u8]) -> Result<Self, String> {
@@ -341,27 +336,12 @@ pub fn read_separate_mip(
 }
 
 pub(crate) fn read_separate_mip_cancellable(
-    catalog: &super::archive::Catalog,
-    path: &str,
-    level: u32,
-    format: ImageFormat,
+    catalog: &super::archive::Catalog, path: &str, level: u32, format: ImageFormat,
     cancelled: Option<&dyn Fn() -> bool>,
 ) -> Result<Option<OwnedCompressedMip>, String> {
     let mut payload = Vec::new();
-    Ok(append_separate_mip(
-        catalog,
-        path,
-        level,
-        format,
-        &mut payload,
-        |_, _| 0,
-        cancelled,
-    )?
-    .map(|(width, height)| OwnedCompressedMip {
-        width,
-        height,
-        payload,
-    }))
+    Ok(append_separate_mip(catalog, path, level, format, &mut payload, |_, _| 0, cancelled)?
+        .map(|(width, height)| OwnedCompressedMip { width, height, payload }))
 }
 
 /// Append to the final upload chain so initial views need no temporary
@@ -378,47 +358,31 @@ pub(crate) fn append_separate_mip(
     let streamed = !catalog.has_overlays();
     let offset = payload.len();
     let reserve = |output: &mut Vec<u8>, width, height, bytes| {
-        let needed = if offset == 0 {
-            chain_capacity(width, height).max(bytes)
-        } else {
-            bytes
-        };
-        output
-            .try_reserve_exact(needed)
-            .map_err(|error| error.to_string())
+        let needed = if offset == 0 { chain_capacity(width, height).max(bytes) } else { bytes };
+        output.try_reserve_exact(needed).map_err(|error| error.to_string())
     };
     let result = if streamed {
         catalog.with_stream_cancellable(path, cancelled, |input, size| {
             let mut words = [0; 20];
-            input
-                .read_exact(&mut words)
-                .map_err(|error| error.to_string())?;
+            input.read_exact(&mut words).map_err(|error| error.to_string())?;
             let header = BimageMipHeader::parse(&words, size)?;
             header.validate_format(level, format)?;
             reserve(payload, header.width, header.height, header.payload_size)?;
             payload.resize(offset + header.payload_size, 0);
-            input
-                .read_exact(&mut payload[offset..])
-                .map_err(|error| error.to_string())?;
+            input.read_exact(&mut payload[offset..]).map_err(|error| error.to_string())?;
             Ok((header.width, header.height))
         })
     } else {
-        let Some(bytes) = catalog
-            .read_cancellable(path, cancelled)
-            .map_err(|error| error.to_string())?
-        else {
-            return Ok(None);
-        };
+        let Some(bytes) = catalog.read_cancellable(path, cancelled).map_err(|error| error.to_string())? else { return Ok(None) };
         let mip = compressed_mip(&bytes, level, format)?;
         reserve(payload, mip.width, mip.height, mip.payload.len())?;
         payload.extend_from_slice(mip.payload);
         Ok(Some((mip.width, mip.height)))
     };
-    if result.is_err() {
-        payload.truncate(offset);
-    }
+    if result.is_err() { payload.truncate(offset); }
     result
 }
+
 
 pub struct InlineCompressedChain {
     pub info: BimageInfo,
@@ -443,41 +407,22 @@ pub struct InlineArrayChain {
 // The installed 1402d2740 reader validates mip/layer records in order.
 // Ranges borrow the existing archive allocation; owned callers can compact it
 // in place instead of keeping another complete payload during preparation.
-fn layered_records(
-    bytes: &[u8],
-    cube: bool,
-) -> Result<(BimageInfo, u32, Vec<std::ops::Range<usize>>), String> {
+fn layered_records(bytes: &[u8], cube: bool) -> Result<(BimageInfo, u32, Vec<std::ops::Range<usize>>), String> {
     let info = BimageInfo::parse(bytes)?;
     let stored_layers = word(bytes, 52)?;
     // 1402d2740 and1402f4060: a single cube descriptor owns six faces.
-    let layers = if cube && stored_layers == 1 {
-        6
-    } else {
-        stored_layers
-    };
+    let layers = if cube && stored_layers == 1 { 6 } else { stored_layers };
     if cube {
-        if word(bytes, 8)? != 2
-            || layers != 6
-            || info.width == 0
-            || info.width != info.height
-            || info.mip_count == 0
-            || info.mip_count > 16
-        {
+        if word(bytes, 8)? != 2 || layers != 6 || info.width == 0 || info.width != info.height
+            || info.mip_count == 0 || info.mip_count > 16 {
             return Err("invalid BIM cubemap descriptor".into());
         }
     } else {
-        if word(bytes, 8)? != 0
-            || layers == 0
-            || info.width == 0
-            || info.height == 0
-            || info.mip_count == 0
-            || info.mip_count > 16
-        {
+        if word(bytes, 8)? != 0 || layers == 0 || info.width == 0 || info.height == 0
+            || info.mip_count == 0 || info.mip_count > 16 {
             return Err("invalid BIM texture-array descriptor".into());
         }
-        if u64::from(layers) * u64::from(info.mip_count)
-            > bytes.len().saturating_sub(62) as u64 / 20
-        {
+        if u64::from(layers) * u64::from(info.mip_count) > bytes.len().saturating_sub(62) as u64 / 20 {
             return Err("truncated texture-array records".into());
         }
     }
@@ -487,56 +432,30 @@ fn layered_records(
         let width = (info.width >> level).max(1);
         let height = (info.height >> level).max(1);
         for layer in 0..layers {
-            let size = if cube {
-                info.format.mip_bytes(width, width)
-            } else {
-                let header = bytes
-                    .get(at..at + 20)
-                    .ok_or("truncated texture-array header")?;
+            let size = if cube { info.format.mip_bytes(width, width) } else {
+                let header = bytes.get(at..at + 20).ok_or("truncated texture-array header")?;
                 word(header, 16)? as usize
             };
-            let end = at
-                .checked_add(20)
-                .and_then(|n| n.checked_add(size))
-                .ok_or(if cube {
-                    "cube mip overflow"
-                } else {
-                    "texture-array record size overflow"
-                })?;
-            let record = bytes.get(at..end).ok_or(if cube {
-                "truncated cube mip"
-            } else {
-                "truncated texture-array payload"
-            })?;
+            let end = at.checked_add(20).and_then(|n| n.checked_add(size))
+                .ok_or(if cube { "cube mip overflow" } else { "texture-array record size overflow" })?;
+            let record = bytes.get(at..end).ok_or(if cube { "truncated cube mip" } else { "truncated texture-array payload" })?;
             let mip = compressed_mip(record, level, info.format)?;
             if word(record, 4)? != layer || (mip.width, mip.height) != (width, height) {
-                return Err(if cube {
-                    "cube face/mip descriptor mismatch"
-                } else {
-                    "texture-array layer/mip descriptor mismatch"
-                }
-                .into());
+                return Err(if cube { "cube face/mip descriptor mismatch" } else { "texture-array layer/mip descriptor mismatch" }.into());
             }
             ranges.push(at + 20..end);
             at = end;
         }
     }
     if at != bytes.len() {
-        return Err(if cube {
-            "cube mip chain size mismatch"
-        } else {
-            "texture-array mip chain size mismatch"
-        }
-        .into());
+        return Err(if cube { "cube mip chain size mismatch" } else { "texture-array mip chain size mismatch" }.into());
     }
     Ok((info, layers, ranges))
 }
 
 fn copy_layered(bytes: &[u8], ranges: &[std::ops::Range<usize>]) -> Vec<u8> {
     let mut payload = Vec::with_capacity(ranges.iter().map(|range| range.len()).sum());
-    for range in ranges {
-        payload.extend_from_slice(&bytes[range.clone()]);
-    }
+    for range in ranges { payload.extend_from_slice(&bytes[range.clone()]); }
     payload
 }
 
@@ -552,45 +471,32 @@ fn compact_payload_ranges(mut bytes: Vec<u8>, ranges: &[std::ops::Range<usize>])
 
 pub fn compressed_inline_array(bytes: &[u8]) -> Result<InlineArrayChain, String> {
     let (info, layers, ranges) = layered_records(bytes, false)?;
-    Ok(InlineArrayChain {
-        info,
-        layers,
-        payload: copy_layered(bytes, &ranges),
-    })
+    Ok(InlineArrayChain { info, layers, payload: copy_layered(bytes, &ranges) })
 }
 
 pub fn compressed_inline_array_owned(bytes: Vec<u8>) -> Result<InlineArrayChain, String> {
     let (info, layers, ranges) = layered_records(&bytes, false)?;
-    Ok(InlineArrayChain {
-        info,
-        layers,
-        payload: compact_payload_ranges(bytes, &ranges),
-    })
+    Ok(InlineArrayChain { info, layers, payload: compact_payload_ranges(bytes, &ranges) })
 }
 
+
+
 /// Validated mip-major cube payload ranges over an installed archive member.
-pub(crate) fn compressed_cube_records(
-    bytes: &[u8],
-) -> Result<(BimageInfo, Vec<std::ops::Range<usize>>), String> {
+pub(crate) fn compressed_cube_records(bytes: &[u8]) -> Result<(BimageInfo, Vec<std::ops::Range<usize>>), String> {
     let (info, _, ranges) = layered_records(bytes, true)?;
     Ok((info, ranges))
 }
 
 pub fn compressed_inline_cube(bytes: &[u8]) -> Result<InlineCubeChain, String> {
     let (info, _, ranges) = layered_records(bytes, true)?;
-    Ok(InlineCubeChain {
-        info,
-        payload: copy_layered(bytes, &ranges),
-    })
+    Ok(InlineCubeChain { info, payload: copy_layered(bytes, &ranges) })
 }
 
 pub fn compressed_inline_cube_owned(bytes: Vec<u8>) -> Result<InlineCubeChain, String> {
     let (info, _, ranges) = layered_records(&bytes, true)?;
-    Ok(InlineCubeChain {
-        info,
-        payload: compact_payload_ranges(bytes, &ranges),
-    })
+    Ok(InlineCubeChain { info, payload: compact_payload_ranges(bytes, &ranges) })
 }
+
 
 pub fn compressed_inline_chain(bytes: &[u8]) -> Result<InlineCompressedChain, String> {
     let mut payload = Vec::new();
@@ -600,26 +506,15 @@ pub fn compressed_inline_chain(bytes: &[u8]) -> Result<InlineCompressedChain, St
 
 /// Validate installed inline records while borrowing their compiled payloads.
 /// 1402e9ff0 hands each record to 1402f5500; no intermediate packed copy is needed.
-pub fn visit_inline_mips<'a>(
-    bytes: &'a [u8],
-    mut visit: impl FnMut(u32, CompressedMip<'a>),
-) -> Result<BimageInfo, String> {
+pub fn visit_inline_mips<'a>(bytes: &'a [u8], mut visit: impl FnMut(u32, CompressedMip<'a>))
+    -> Result<BimageInfo, String> {
     visit_inline_ranges(bytes, |level, width, height, range| {
-        visit(
-            level,
-            CompressedMip {
-                width,
-                height,
-                payload: &bytes[range],
-            },
-        );
+        visit(level, CompressedMip { width, height, payload: &bytes[range] });
     })
 }
 
-pub(crate) fn visit_inline_ranges(
-    bytes: &[u8],
-    mut visit: impl FnMut(u32, u32, u32, std::ops::Range<usize>),
-) -> Result<BimageInfo, String> {
+pub(crate) fn visit_inline_ranges(bytes: &[u8], mut visit: impl FnMut(u32, u32, u32, std::ops::Range<usize>))
+    -> Result<BimageInfo, String> {
     let info = BimageInfo::parse(bytes)?.storage_info()?;
     if info.width == 0 || info.height == 0 || info.mip_count == 0 || info.mip_count > 16 {
         return Err("invalid BIM dimensions/mip count".into());
@@ -640,8 +535,7 @@ pub(crate) fn visit_inline_ranges(
         let mip = compressed_mip(record, level, info.format)?;
         let block = info.format.block_width();
         if mip.width.div_ceil(block) != width.div_ceil(block)
-            || mip.height.div_ceil(block) != height.div_ceil(block)
-        {
+            || mip.height.div_ceil(block) != height.div_ceil(block) {
             return Err("inline mip block coverage disagrees with BIM storage".into());
         }
         visit(level, width, height, start..end);
@@ -653,9 +547,7 @@ pub(crate) fn visit_inline_ranges(
     Ok(info)
 }
 
-pub(crate) fn compressed_inline_chain_owned(
-    bytes: Vec<u8>,
-) -> Result<InlineCompressedChain, String> {
+pub(crate) fn compressed_inline_chain_owned(bytes: Vec<u8>) -> Result<InlineCompressedChain, String> {
     let mut ranges = [const { 0..0 }; 16];
     let info = visit_inline_ranges(&bytes, |level, _, _, range| ranges[level as usize] = range)?;
     let payload = compact_payload_ranges(bytes, &ranges[..info.mip_count as usize]);
@@ -756,13 +648,7 @@ impl BimageMipHeader {
         if end != resource_size {
             return Err("bimage mip payload size mismatch".into());
         }
-        Ok(Self {
-            mip_level,
-            header_flags,
-            width,
-            height,
-            payload_size,
-        })
+        Ok(Self { mip_level, header_flags, width, height, payload_size })
     }
 
     fn validate_format(&self, level: u32, format: ImageFormat) -> Result<(), String> {
@@ -771,15 +657,11 @@ impl BimageMipHeader {
         }
         let blocks_wide = self.width.div_ceil(format.block_width()) as usize;
         let blocks_high = self.height.div_ceil(format.block_width()) as usize;
-        let expected = blocks_wide
-            .checked_mul(blocks_high)
+        let expected = blocks_wide.checked_mul(blocks_high)
             .and_then(|blocks| blocks.checked_mul(format.block_bytes()))
             .ok_or("bimage mip payload size overflow")?;
         if self.payload_size != expected {
-            return Err(format!(
-                "invalid {format:?} mip payload: expected {expected}, got {}",
-                self.payload_size
-            ));
+            return Err(format!("invalid {format:?} mip payload: expected {expected}, got {}", self.payload_size));
         }
         Ok(())
     }
@@ -805,39 +687,15 @@ pub fn image_sampling_priority(parameter: &str, alpha_test: bool) -> u8 {
         return if alpha_test { 4 } else { 16 };
     }
     const FOUR: &[&str] = &[
-        "Layer1_Maskmap",
-        "Layer2_bumpMap",
-        "detailBumpmap",
-        "selfShadowedBumpMap",
-        "hairFresnelLUT",
-        "hairAlphaMap",
-        "hairSpecularMask",
-        "hairFlowMap",
-        "SSS/SkinFresnelLookup",
-        "translucencyMap",
-        "emissiveMap",
-        "Layer0_Maskmap",
-        "textureMap",
-        "Layer2_Maskmap",
-        "Layer1_diffuseMap",
-        "Layer2_diffuseMap",
-        "metallicMap",
-        "Layer1_metallicMap",
-        "Layer2_metallicMap",
-        "Layer1_specularMap",
-        "bumpMap",
-        "Layer2_specularMap",
-        "emissiveNoise1Map",
-        "emissiveNoise2Map",
-        "emissiveMaskMap",
-        "emissiveGradientMap",
-        "arkDefault",
+        "Layer1_Maskmap", "Layer2_bumpMap", "detailBumpmap", "selfShadowedBumpMap",
+        "hairFresnelLUT", "hairAlphaMap", "hairSpecularMask", "hairFlowMap",
+        "SSS/SkinFresnelLookup", "translucencyMap", "emissiveMap", "Layer0_Maskmap",
+        "textureMap", "Layer2_Maskmap", "Layer1_diffuseMap", "Layer2_diffuseMap",
+        "metallicMap", "Layer1_metallicMap", "Layer2_metallicMap", "Layer1_specularMap",
+        "bumpMap", "Layer2_specularMap", "emissiveNoise1Map", "emissiveNoise2Map",
+        "emissiveMaskMap", "emissiveGradientMap", "arkDefault",
     ];
-    if FOUR.iter().any(|name| parameter.eq_ignore_ascii_case(name)) {
-        4
-    } else {
-        1
-    }
+    if FOUR.iter().any(|name| parameter.eq_ignore_ascii_case(name)) { 4 } else { 1 }
 }
 
 /// Coherent material area, mode and sampling-role publication (14031a410).
@@ -850,18 +708,12 @@ pub struct ProjectedAreaDemand {
 }
 
 impl Default for ProjectedAreaDemand {
-    fn default() -> Self {
-        Self::with_priority(1)
-    }
+    fn default() -> Self { Self::with_priority(1) }
 }
 
 impl ProjectedAreaDemand {
     pub fn with_priority(image_priority: u8) -> Self {
-        Self {
-            demand: Default::default(),
-            image_priority,
-            path_priority: 128,
-        }
+        Self { demand: Default::default(), image_priority, path_priority: 128 }
     }
 
     pub(crate) fn with_path_priority(mut self, path_priority: u16) -> Self {
@@ -869,9 +721,7 @@ impl ProjectedAreaDemand {
         self
     }
 
-    pub(crate) fn path_priority(&self) -> u16 {
-        self.path_priority
-    }
+    pub(crate) fn path_priority(&self) -> u16 { self.path_priority }
 
     pub fn raise_priority(&mut self, priority: u8) {
         raise_image_priority(&mut self.image_priority, priority);
@@ -907,16 +757,10 @@ impl ProjectedAreaDemand {
         self.demand.area()
     }
 
-    pub fn metadata(&self) -> u16 {
-        self.demand.metadata()
-    }
+    pub fn metadata(&self) -> u16 { self.demand.metadata() }
 
     pub fn projected_pixels(&self, viewport_pixels: u32, priority_multiplier: bool) -> f32 {
-        let priority = if priority_multiplier {
-            (self.metadata() >> 1 & 31) as f32
-        } else {
-            1.0
-        };
+        let priority = if priority_multiplier { (self.metadata() >> 1 & 31) as f32 } else { 1.0 };
         self.area() * priority * viewport_pixels as f32
     }
 }
@@ -948,11 +792,10 @@ pub fn projected_area_request_order_into(
     // One growth at most for the full request domain; filter_map's zero
     // lower size hint must not cause repeated growth during first fill.
     slots.reserve(requested.len());
-    slots.extend(
-        requested
-            .iter()
-            .enumerate()
-            .filter_map(|(slot, &needed)| needed.then_some(slot)),
+    slots.extend(requested
+        .iter()
+        .enumerate()
+        .filter_map(|(slot, &needed)| needed.then_some(slot))
     );
     slots.sort_unstable_by(|&left, &right| {
         demands[right]
@@ -1540,6 +1383,8 @@ pub fn decode_inline_bc3_mip(bytes: &[u8], mip: usize) -> Result<RgbaImage, Stri
     decode_blocks(&bytes[start..start + size], width, height, false)
 }
 
+
+
 /// Compare supported installed 2D inline storage with the serialized records.
 /// Expected extents follow1402f4060's block rounding; expected bytes are the
 /// actual member payloads, not a regenerated image or expanded colour data.
@@ -1550,17 +1395,10 @@ pub(crate) fn observe_inline_storage(base: &std::path::Path) -> Result<(), Strin
     let mut padded = 0;
     let mut total_bytes = 0;
     for path in catalog.paths_with_suffix(".bimage7") {
-        let prefix = catalog
-            .read_prefix(&path, 62)
-            .map_err(|error| error.to_string())?
+        let prefix = catalog.read_prefix(&path, 62).map_err(|error| error.to_string())?
             .ok_or_else(|| format!("missing BIM header {path}"))?;
-        if word(&prefix, 8)? != 0 || word(&prefix, 52)? != 1 {
-            continue;
-        }
-        let bytes = catalog
-            .read(&path)
-            .map_err(|error| error.to_string())?
-            .ok_or("installed image missing")?;
+        if word(&prefix, 8)? != 0 || word(&prefix, 52)? != 1 { continue; }
+        let bytes = catalog.read(&path).map_err(|error| error.to_string())?.ok_or("installed image missing")?;
         let header = BimageInfo::parse(&bytes)?;
         let block = header.format.block_width();
         let expected_width = header.width.div_ceil(block) * block;
@@ -1570,37 +1408,21 @@ pub(crate) fn observe_inline_storage(base: &std::path::Path) -> Result<(), Strin
         let mut payload_bytes = 0;
         for level in 0..header.mip_count {
             let size = word(&bytes, at + 16)? as usize;
-            let end = at
-                .checked_add(20)
-                .and_then(|start| start.checked_add(size))
-                .ok_or("inline source extent overflow")?;
-            let payload = bytes
-                .get(at + 20..end)
-                .ok_or("truncated installed mip payload")?;
-            if word(&bytes, at)? != level {
-                return Err(format!("installed mip ordering differs: {path}"));
-            }
+            let end = at.checked_add(20).and_then(|start| start.checked_add(size)).ok_or("inline source extent overflow")?;
+            let payload = bytes.get(at + 20..end).ok_or("truncated installed mip payload")?;
+            if word(&bytes, at)? != level { return Err(format!("installed mip ordering differs: {path}")); }
             expected.update(payload);
             payload_bytes += size;
             at = end;
         }
-        if at != bytes.len() {
-            return Err(format!("installed 2D mip records leave a tail: {path}"));
-        }
+        if at != bytes.len() { return Err(format!("installed 2D mip records leave a tail: {path}")); }
         let mut actual = blake3::Hasher::new();
-        let storage = visit_inline_mips(&bytes, |_, mip| {
-            actual.update(mip.payload);
-        })
-        .map_err(|error| format!("{path}: {error}"))?;
-        if storage.width != expected_width
-            || storage.height != expected_height
-            || storage.format != header.format
-            || storage.mip_count != header.mip_count
-            || actual.finalize() != expected.finalize()
-        {
-            return Err(format!(
-                "inline storage differs from installed records: {path}"
-            ));
+        let storage = visit_inline_mips(&bytes, |_, mip| { actual.update(mip.payload); })
+            .map_err(|error| format!("{path}: {error}"))?;
+        if storage.width != expected_width || storage.height != expected_height
+            || storage.format != header.format || storage.mip_count != header.mip_count
+            || actual.finalize() != expected.finalize() {
+            return Err(format!("inline storage differs from installed records: {path}"));
         }
         if (storage.width, storage.height) != (header.width, header.height) {
             padded += 1;
@@ -1611,12 +1433,8 @@ pub(crate) fn observe_inline_storage(base: &std::path::Path) -> Result<(), Strin
         total_bytes += payload_bytes;
         count += 1;
     }
-    eprintln!(
-        "INLINE_STORAGE_INVENTORY images={count} padded={padded} payload_bytes={total_bytes}"
-    );
-    if count == 0 {
-        return Err("no installed 2D inline images were observed".into());
-    }
+    eprintln!("INLINE_STORAGE_INVENTORY images={count} padded={padded} payload_bytes={total_bytes}");
+    if count == 0 { return Err("no installed 2D inline images were observed".into()); }
     Ok(())
 }
 
@@ -1629,22 +1447,13 @@ pub(crate) fn observe_layered_storage(base: &std::path::Path) -> Result<(), Stri
     let mut single_cubes = 0;
     let mut total_bytes = 0usize;
     for path in catalog.paths_with_suffix(".bimage7") {
-        let prefix = catalog
-            .read_prefix(&path, 62)
-            .map_err(|error| error.to_string())?
+        let prefix = catalog.read_prefix(&path, 62).map_err(|error| error.to_string())?
             .ok_or_else(|| format!("missing BIM header {path}"))?;
         let kind = word(&prefix, 8)?;
         let layers = word(&prefix, 52)?;
-        if kind == 0 && layers == 1 {
-            continue;
-        }
-        if kind > 2 {
-            return Err(format!("unrecognized installed BIM kind {kind}: {path}"));
-        }
-        let bytes = catalog
-            .read(&path)
-            .map_err(|error| error.to_string())?
-            .ok_or("installed image missing")?;
+        if kind == 0 && layers == 1 { continue; }
+        if kind > 2 { return Err(format!("unrecognized installed BIM kind {kind}: {path}")); }
+        let bytes = catalog.read(&path).map_err(|error| error.to_string())?.ok_or("installed image missing")?;
         let header = BimageInfo::parse(&bytes)?;
         let depth = word(&bytes, 40)?;
         let faces = if kind == 2 && layers == 1 { 6 } else { layers };
@@ -1652,20 +1461,11 @@ pub(crate) fn observe_layered_storage(base: &std::path::Path) -> Result<(), Stri
         let mut expected = blake3::Hasher::new();
         let mut payload_bytes = 0;
         for level in 0..header.mip_count {
-            let slices = if kind == 1 {
-                (depth >> level).max(1)
-            } else {
-                faces
-            };
+            let slices = if kind == 1 { (depth >> level).max(1) } else { faces };
             for slice in 0..slices {
                 let size = word(&bytes, at + 16)? as usize;
-                let end = at
-                    .checked_add(20)
-                    .and_then(|start| start.checked_add(size))
-                    .ok_or("layered source extent overflow")?;
-                let payload = bytes
-                    .get(at + 20..end)
-                    .ok_or("truncated installed layered payload")?;
+                let end = at.checked_add(20).and_then(|start| start.checked_add(size)).ok_or("layered source extent overflow")?;
+                let payload = bytes.get(at + 20..end).ok_or("truncated installed layered payload")?;
                 if word(&bytes, at)? != level || word(&bytes, at + 4)? != slice {
                     return Err(format!("installed layered record ordering differs: {path}"));
                 }
@@ -1674,37 +1474,20 @@ pub(crate) fn observe_layered_storage(base: &std::path::Path) -> Result<(), Stri
                 at = end;
             }
         }
-        if at != bytes.len() {
-            return Err(format!("installed layered records leave a tail: {path}"));
-        }
+        if at != bytes.len() { return Err(format!("installed layered records leave a tail: {path}")); }
         let expected = expected.finalize();
         let (info, payload) = match kind {
-            0 => {
-                let chain = compressed_inline_array_owned(bytes)
-                    .map_err(|error| format!("{path}: {error}"))?;
-                if chain.layers != layers {
-                    return Err(format!("array layer count changed: {path}"));
-                }
-                (chain.info, chain.payload)
-            }
-            1 => {
-                let chain = compressed_inline_volume_owned(bytes)
-                    .map_err(|error| format!("{path}: {error}"))?;
-                if chain.depth != depth {
-                    return Err(format!("volume depth changed: {path}"));
-                }
-                (chain.info, chain.payload)
-            }
-            _ => {
-                let chain = compressed_inline_cube_owned(bytes)
-                    .map_err(|error| format!("{path}: {error}"))?;
-                (chain.info, chain.payload)
-            }
+            0 => { let chain = compressed_inline_array_owned(bytes).map_err(|error| format!("{path}: {error}"))?;
+                if chain.layers != layers { return Err(format!("array layer count changed: {path}")); }
+                (chain.info, chain.payload) }
+            1 => { let chain = compressed_inline_volume_owned(bytes).map_err(|error| format!("{path}: {error}"))?;
+                if chain.depth != depth { return Err(format!("volume depth changed: {path}")); }
+                (chain.info, chain.payload) }
+            _ => { let chain = compressed_inline_cube_owned(bytes).map_err(|error| format!("{path}: {error}"))?;
+                (chain.info, chain.payload) }
         };
         if info != header || payload.len() != payload_bytes || blake3::hash(&payload) != expected {
-            return Err(format!(
-                "layered storage differs from installed records: {path}"
-            ));
+            return Err(format!("layered storage differs from installed records: {path}"));
         }
         if kind == 2 && layers == 1 {
             single_cubes += 1;
@@ -1714,8 +1497,6 @@ pub(crate) fn observe_layered_storage(base: &std::path::Path) -> Result<(), Stri
         total_bytes += payload_bytes;
     }
     eprintln!("LAYERED_STORAGE_INVENTORY arrays={} volumes={} cubes={} single_cubes={single_cubes} payload_bytes={total_bytes}", counts[0], counts[1], counts[2]);
-    if counts.iter().any(|count| *count == 0) {
-        return Err("installed layered image inventory incomplete".into());
-    }
+    if counts.iter().any(|count| *count == 0) { return Err("installed layered image inventory incomplete".into()); }
     Ok(())
 }

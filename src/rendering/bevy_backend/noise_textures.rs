@@ -21,14 +21,9 @@ impl NoiseTextures {
     pub fn new(device: &RenderDevice, queue: &RenderQueue) -> Self {
         let pixels = crate::rendering::noise_textures::generate_noise_textures();
         if crate::env_is!("DH2_DEBUG_LOAD_TIMING", "1") {
-            let mut crc = flate2::Crc::new();
-            crc.update(&pixels.permutation);
-            crc.update(&pixels.gradients);
-            eprintln!(
-                "MEMORY procedural image creation: textures=2 bytes={} signature={:08x}",
-                pixels.permutation.len() + pixels.gradients.len(),
-                crc.sum()
-            );
+            let mut crc = flate2::Crc::new(); crc.update(&pixels.permutation); crc.update(&pixels.gradients);
+            eprintln!("MEMORY procedural image creation: textures=2 bytes={} signature={:08x}",
+                pixels.permutation.len() + pixels.gradients.len(), crc.sum());
         }
         let upload = |label, height, format, bytes: &[u8]| {
             let size = Extent3d {
@@ -116,13 +111,7 @@ pub struct NoiseTextureSource {
     image: std::sync::OnceLock<std::sync::Arc<NoiseTextures>>,
 }
 impl NoiseTextureSource {
-    pub fn acquire(
-        &self,
-        device: &RenderDevice,
-        queue: &RenderQueue,
-    ) -> std::sync::Arc<NoiseTextures> {
-        self.image
-            .get_or_init(|| std::sync::Arc::new(NoiseTextures::new(device, queue)))
-            .clone()
+    pub fn acquire(&self, device: &RenderDevice, queue: &RenderQueue) -> std::sync::Arc<NoiseTextures> {
+        self.image.get_or_init(|| std::sync::Arc::new(NoiseTextures::new(device, queue))).clone()
     }
 }

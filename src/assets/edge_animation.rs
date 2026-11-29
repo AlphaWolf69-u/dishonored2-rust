@@ -12,22 +12,18 @@ use crate::edge_skeleton::JointRestPose;
 pub(crate) mod residency;
 pub use residency::acquire;
 pub(crate) use residency::acquire_cancellable;
+pub(crate) use residency::{force_load, ResourceScope};
+pub(crate) use residency::{register_lazy_preload, force_load_in_context, promote_existing_bootstrap,
+    release_marker, CreationContext, PurgeMarker};
 pub(crate) use residency::release_level;
 pub(crate) use residency::retire_catalog;
-pub(crate) use residency::{force_load, ResourceScope};
-pub(crate) use residency::{
-    force_load_in_context, promote_existing_bootstrap, register_lazy_preload, release_marker,
-    CreationContext, PurgeMarker,
-};
 
 /// An immutable compressed resource; poses and playback time belong to actors.
 #[derive(Clone, Debug)]
 pub struct EdgeAnimation(std::sync::Arc<AnimationData>);
 impl std::ops::Deref for EdgeAnimation {
     type Target = AnimationData;
-    fn deref(&self) -> &Self::Target {
-        &self.0
-    }
+    fn deref(&self) -> &Self::Target { &self.0 }
 }
 
 /// sqrt(2)/32767 (DAT_141f69970) and -sqrt(1/2) (DAT_141f69aa0).
@@ -54,15 +50,11 @@ pub struct AnimationData {
 }
 
 fn u16_at(d: &[u8], o: usize) -> Result<u16, String> {
-    d.get(o..o + 2)
-        .map(|b| u16::from_le_bytes([b[0], b[1]]))
-        .ok_or_else(|| "truncated Edge animation".to_owned())
+    d.get(o..o + 2).map(|b| u16::from_le_bytes([b[0], b[1]])).ok_or_else(|| "truncated Edge animation".to_owned())
 }
 
 fn u32_at(d: &[u8], o: usize) -> Result<u32, String> {
-    let bytes = d
-        .get(o..o + 4)
-        .ok_or_else(|| "truncated Edge animation".to_owned())?;
+    let bytes = d.get(o..o + 4).ok_or_else(|| "truncated Edge animation".to_owned())?;
     Ok(u32::from_le_bytes([bytes[0], bytes[1], bytes[2], bytes[3]]))
 }
 
@@ -117,8 +109,7 @@ pub fn slerp(a: [f32; 4], b: [f32; 4], t: f32) -> [f32; 4] {
     let (mut wa, wb) = if x > 0.999 {
         (1.0 - t, t)
     } else {
-        let theta = (1.0 - x).sqrt()
-            * (1.570_796_3 - (0.214_598_8 - (0.088_978_99 - x * 0.050_174_303 * x) * x) * x);
+        let theta = (1.0 - x).sqrt() * (1.570_796_3 - (0.214_598_8 - (0.088_978_99 - x * 0.050_174_303 * x) * x) * x);
         let s = sin_poly(theta);
         (sin_poly((1.0 - t) * theta) / s, sin_poly(t * theta) / s)
     };
@@ -150,14 +141,9 @@ impl EdgeAnimation {
     }
 
     fn retained_bytes(&self) -> usize {
-        2 * std::mem::size_of::<usize>()
-            + std::mem::size_of::<AnimationData>()
+        2 * std::mem::size_of::<usize>() + std::mem::size_of::<AnimationData>()
             + self.data.capacity()
-            + self
-                .tables
-                .iter()
-                .map(|table| table.capacity() * 2)
-                .sum::<usize>()
+            + self.tables.iter().map(|table| table.capacity() * 2).sum::<usize>()
     }
 
     fn parse_header(bytes: &[u8]) -> Result<(AnimationData, usize), String> {
@@ -165,14 +151,10 @@ impl EdgeAnimation {
             return Err("not an Edge animation".into());
         }
         let size = u32_at(bytes, 0x54)? as usize + 0x54;
-        let data = bytes
-            .get(..size)
-            .ok_or("Edge animation shorter than its header size")?;
+        let data = bytes.get(..size).ok_or("Edge animation shorter than its header size")?;
         let flags = u32_at(&data, 0x2c)?;
         if flags & 0x1b != 0 {
-            return Err(format!(
-                "Edge animation compression flags {flags:#x} are not decoded"
-            ));
+            return Err(format!("Edge animation compression flags {flags:#x} are not decoded"));
         }
         let mut counts = [0u16; 8];
         for (i, count) in counts.iter_mut().enumerate() {
@@ -188,8 +170,7 @@ impl EdgeAnimation {
         for (i, table) in tables.iter_mut().enumerate() {
             let count = counts[i] as usize;
             let pad = if i == 0 { 8 } else { 4 };
-            table
-                .try_reserve_exact(count)
+            table.try_reserve_exact(count)
                 .map_err(|error| format!("Edge animation joint table: {error}"))?;
             for k in 0..count {
                 table.push(u16_at(&data, at + 2 * k)?);
@@ -197,11 +178,8 @@ impl EdgeAnimation {
             at += ((count + pad - 1) & !(pad - 1)) * 2;
         }
         // Trailer after the blob: u32 9, length-prefixed md6skl path, u16 m_flags.
-        let trailer = |o: usize| {
-            bytes
-                .get(o..o + 4)
-                .map(|b| u32::from_le_bytes([b[0], b[1], b[2], b[3]]) as usize)
-        };
+        let trailer = |o: usize| bytes.get(o..o + 4)
+            .map(|b| u32::from_le_bytes([b[0], b[1], b[2], b[3]]) as usize);
         let flags = trailer(size + 4)
             .and_then(|length| bytes.get(size + 8 + length..size + 10 + length))
             .map_or(0, |b| u16::from_le_bytes([b[0], b[1]]));
@@ -211,28 +189,23 @@ impl EdgeAnimation {
         let weight_count = u16_at(&data, 0x28)? as usize;
         let joint_weights = if weight_count > 0 {
             let at = u32_at(data, 0x30)? as usize;
-            let end = at
-                .checked_add(weight_count)
-                .ok_or("truncated Edge joint weights")?;
+            let end = at.checked_add(weight_count).ok_or("truncated Edge joint weights")?;
             data.get(at..end).ok_or("truncated Edge joint weights")?;
             at..end
         } else {
             0..0
         };
-        Ok((
-            AnimationData {
-                joint_weights,
-                flags,
-                properties,
-                frame_rate: f32_at(&data, 0x08)?,
-                frame_count: u16_at(&data, 0x10)?,
-                frame_set_count: u16_at(&data, 0x12)?,
-                counts,
-                tables,
-                data: Vec::new(),
-            },
-            size,
-        ))
+        Ok((AnimationData {
+            joint_weights,
+            flags,
+            properties,
+            frame_rate: f32_at(&data, 0x08)?,
+            frame_count: u16_at(&data, 0x10)?,
+            frame_set_count: u16_at(&data, 0x12)?,
+            counts,
+            tables,
+            data: Vec::new(),
+        }, size))
     }
 
     /// FUN_140240150: `(frames - 1) / ceil(rate)`, 0 for a still pose.
@@ -251,21 +224,14 @@ impl EdgeAnimation {
         self.sample_inner(rest, frame_time)
     }
 
-    fn sample_inner(
-        &self,
-        rest: &[JointRestPose],
-        frame_time: f32,
-    ) -> Result<Vec<JointRestPose>, String> {
+    fn sample_inner(&self, rest: &[JointRestPose], frame_time: f32)
+        -> Result<Vec<JointRestPose>, String> {
         let h = &self.data;
         let mut pose = rest.to_vec();
         let joints = pose.len();
         let joint = |index: u16| -> Result<usize, String> {
             let index = index as usize;
-            if index < joints {
-                Ok(index)
-            } else {
-                Err("Edge animation joint outside the skeleton".into())
-            }
+            if index < joints { Ok(index) } else { Err("Edge animation joint outside the skeleton".into()) }
         };
         let starts = relative(h, 0x3c)?.ok_or("Edge animation has no frame-set starts")?;
         let (mut lo, mut hi) = (0usize, self.frame_set_count.saturating_sub(1) as usize);
@@ -308,8 +274,7 @@ impl EdgeAnimation {
         }
         let sets = relative(h, 0x38)?.ok_or("Edge animation has no frame sets")?;
         let p = u32_at(h, sets + set * 8 + 4)? as usize;
-        let size =
-            |o: usize, i: usize| -> Result<usize, String> { Ok(u32_at(h, o + 4 * i)? as usize) };
+        let size = |o: usize, i: usize| -> Result<usize, String> { Ok(u32_at(h, o + 4 * i)? as usize) };
         let initial_r = p + 0x20;
         let initial_t = initial_r + size(p, 0)?;
         let initial_s = initial_t + size(p, 1)?;
@@ -347,22 +312,12 @@ impl EdgeAnimation {
             }
             Ok((before, count, previous, next))
         };
-        let alpha = |previous: usize, next: usize| {
-            (frame as f32 + fraction - previous as f32) / (next - previous) as f32
-        };
+        let alpha = |previous: usize, next: usize| (frame as f32 + fraction - previous as f32) / (next - previous) as f32;
         let mut running = 0;
         for (i, &j) in self.tables[4].iter().enumerate() {
             let (before, count, previous, next) = keys(i)?;
-            let a = if before == 0 {
-                quat48(h, initial_r + 6 * i)?
-            } else {
-                quat48(h, key_r + 6 * (running + before - 1))?
-            };
-            let b = if before == count {
-                quat48(h, final_r + 6 * i)?
-            } else {
-                quat48(h, key_r + 6 * (running + before))?
-            };
+            let a = if before == 0 { quat48(h, initial_r + 6 * i)? } else { quat48(h, key_r + 6 * (running + before - 1))? };
+            let b = if before == count { quat48(h, final_r + 6 * i)? } else { quat48(h, key_r + 6 * (running + before))? };
             pose[joint(j)?].rotation = slerp(a, b, alpha(previous, next));
             running += count;
         }
@@ -370,16 +325,8 @@ impl EdgeAnimation {
         let base = self.counts[4] as usize;
         for (i, &j) in self.tables[5].iter().enumerate() {
             let (before, count, previous, next) = keys(base + i)?;
-            let a = if before == 0 {
-                vec3(h, initial_t + 12 * i)?
-            } else {
-                vec3(h, key_t + 12 * (running + before - 1))?
-            };
-            let b = if before == count {
-                vec3(h, final_t + 12 * i)?
-            } else {
-                vec3(h, key_t + 12 * (running + before))?
-            };
+            let a = if before == 0 { vec3(h, initial_t + 12 * i)? } else { vec3(h, key_t + 12 * (running + before - 1))? };
+            let b = if before == count { vec3(h, final_t + 12 * i)? } else { vec3(h, key_t + 12 * (running + before))? };
             pose[joint(j)?].translation = lerp3(a, b, alpha(previous, next));
             running += count;
         }
@@ -387,16 +334,8 @@ impl EdgeAnimation {
         let base = base + self.counts[5] as usize;
         for (i, &j) in self.tables[6].iter().enumerate() {
             let (before, count, previous, next) = keys(base + i)?;
-            let a = if before == 0 {
-                vec3(h, initial_s + 12 * i)?
-            } else {
-                vec3(h, key_s + 12 * (running + before - 1))?
-            };
-            let b = if before == count {
-                vec3(h, final_s + 12 * i)?
-            } else {
-                vec3(h, key_s + 12 * (running + before))?
-            };
+            let a = if before == 0 { vec3(h, initial_s + 12 * i)? } else { vec3(h, key_s + 12 * (running + before - 1))? };
+            let b = if before == count { vec3(h, final_s + 12 * i)? } else { vec3(h, key_s + 12 * (running + before))? };
             pose[joint(j)?].scale = lerp3(a, b, alpha(previous, next));
             running += count;
         }
@@ -434,31 +373,19 @@ pub(crate) struct AnimMovement {
 /// An `ae_marker` in an AnimSet's animation-event list. The enum values are
 /// initialized by 141a08120; time is the authored animation frame.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) struct AnimMarker {
-    pub kind: u8,
-    pub frame: i16,
-}
+pub(crate) struct AnimMarker { pub kind: u8, pub frame: i16 }
 
 /// Read marker events from the already-tokenized AnimSet declaration. Other
 /// event types remain owned by their respective event consumers.
-pub(crate) fn visit_animset_markers(
-    tokens: &[&str],
-    mut visit: impl FnMut(&str, Vec<AnimMarker>) -> Result<(), String>,
-) -> Result<(), String> {
+pub(crate) fn visit_animset_markers(tokens: &[&str],
+    mut visit: impl FnMut(&str, Vec<AnimMarker>) -> Result<(), String>) -> Result<(), String> {
     fn block_end(tokens: &[&str], open: usize) -> Result<usize, String> {
-        if tokens.get(open) != Some(&"{") {
-            return Err("animation event block is absent".into());
-        }
+        if tokens.get(open) != Some(&"{") { return Err("animation event block is absent".into()); }
         let mut depth = 1usize;
         for (index, token) in tokens.iter().enumerate().skip(open + 1) {
             match *token {
                 "{" => depth += 1,
-                "}" => {
-                    depth -= 1;
-                    if depth == 0 {
-                        return Ok(index);
-                    }
-                }
+                "}" => { depth -= 1; if depth == 0 { return Ok(index); } },
                 _ => {}
             }
         }
@@ -471,11 +398,7 @@ pub(crate) fn visit_animset_markers(
             start = Some(index);
             break;
         }
-        match *token {
-            "{" => depth += 1,
-            "}" => depth = depth.saturating_sub(1),
-            _ => {}
-        }
+        match *token { "{" => depth += 1, "}" => depth = depth.saturating_sub(1), _ => {} }
     }
     let Some(start) = start else { return Ok(()) };
     let end = block_end(tokens, start + 1)?;
@@ -495,36 +418,19 @@ pub(crate) fn visit_animset_markers(
             let event_end = block_end(tokens, event + 2)?;
             if tokens[event + 1].trim_matches('"') == "ae_marker" {
                 let body = &tokens[event + 3..event_end];
-                let frame = body
-                    .iter()
-                    .position(|token| *token == "frame")
-                    .and_then(|index| body.get(index + 1))
-                    .ok_or("animation marker frame is absent")?
-                    .parse::<i16>()
-                    .map_err(|_| "animation marker frame is invalid")?;
-                let name = body
-                    .iter()
-                    .position(|token| *token == "arkMidnightAnimMarker::Name_t")
-                    .and_then(|index| body.get(index + 1))
-                    .ok_or("animation marker kind is absent")?
-                    .trim_matches('"');
-                let kind = match name {
-                    "EMAM_IN" => 0,
-                    "EMAM_APEX" => 1,
-                    "EMAM_ACCENT" => 2,
-                    "EMAM_LOOP" => 3,
-                    "EMAM_LOOPEND" => 4,
-                    "EMAM_OUT" => 5,
-                    "EMAM_INVALID" | "EMAM_MAX" => 6,
-                    _ => return Err(format!("unknown animation marker {name}")),
-                };
+                let frame = body.iter().position(|token| *token == "frame")
+                    .and_then(|index| body.get(index + 1)).ok_or("animation marker frame is absent")?
+                    .parse::<i16>().map_err(|_| "animation marker frame is invalid")?;
+                let name = body.iter().position(|token| *token == "arkMidnightAnimMarker::Name_t")
+                    .and_then(|index| body.get(index + 1)).ok_or("animation marker kind is absent")?.trim_matches('"');
+                let kind = match name { "EMAM_IN" => 0, "EMAM_APEX" => 1, "EMAM_ACCENT" => 2,
+                    "EMAM_LOOP" => 3, "EMAM_LOOPEND" => 4, "EMAM_OUT" => 5,
+                    "EMAM_INVALID" | "EMAM_MAX" => 6, _ => return Err(format!("unknown animation marker {name}")) };
                 markers.push(AnimMarker { kind, frame });
             }
             event = event_end + 1;
         }
-        if !markers.is_empty() {
-            visit(animation, markers)?;
-        }
+        if !markers.is_empty() { visit(animation, markers)?; }
         at = animation_end + 1;
     }
     Ok(())
@@ -554,46 +460,19 @@ pub(crate) fn visit_animset_alias_tokens(
             let mut flags_depth = None;
             while k < tokens.len() && !(depth == 0 && tokens[k] == "}") {
                 match tokens[k] {
-                    "flags" if depth == 0 && tokens.get(k + 1) == Some(&"{") => {
-                        flags_depth = Some(depth + 1)
-                    }
+                    "flags" if depth == 0 && tokens.get(k + 1) == Some(&"{") => flags_depth = Some(depth + 1),
                     "{" => depth += 1,
-                    "}" => {
-                        if flags_depth == Some(depth) {
-                            flags_depth = None;
-                        }
-                        depth -= 1;
-                    }
-                    "name" if depth == 0 => {
-                        name = tokens.get(k + 1).map(|t| t.trim_matches('"').to_owned())
-                    }
-                    "anim" if depth == 0 => {
-                        anim = tokens.get(k + 1).map(|t| t.trim_matches('"').to_owned())
-                    }
-                    flag if flags_depth == Some(depth)
-                        && flag.eq_ignore_ascii_case("forceLoad") =>
-                    {
-                        force_load = true
-                    }
-                    flag if flags_depth == Some(depth)
-                        && flag.eq_ignore_ascii_case("forceZeroSpeed") =>
-                    {
-                        force_zero_speed = true
-                    }
+                    "}" => { if flags_depth == Some(depth) { flags_depth = None; } depth -= 1; },
+                    "name" if depth == 0 => name = tokens.get(k + 1).map(|t| t.trim_matches('"').to_owned()),
+                    "anim" if depth == 0 => anim = tokens.get(k + 1).map(|t| t.trim_matches('"').to_owned()),
+                    flag if flags_depth == Some(depth) && flag.eq_ignore_ascii_case("forceLoad") => force_load = true,
+                    flag if flags_depth == Some(depth) && flag.eq_ignore_ascii_case("forceZeroSpeed") => force_zero_speed = true,
                     _ => {}
                 }
                 k += 1;
             }
             if let (Some(name), Some(animation)) = (name, anim) {
-                visit(
-                    name,
-                    AnimSetAlias {
-                        animation,
-                        force_load,
-                        force_zero_speed,
-                        movement: None,
-                    },
-                )?;
+                visit(name, AnimSetAlias { animation, force_load, force_zero_speed, movement: None })?;
             }
             i = k;
         }
@@ -608,90 +487,53 @@ pub(crate) fn visit_animset_movement(
     tokens: &[&str],
     mut visit: impl FnMut(&str, AnimMovement) -> Result<(), String>,
 ) -> Result<(), String> {
-    let Some(start) = tokens
-        .windows(2)
-        .position(|pair| pair == ["animGeneratedData", "{"])
-    else {
-        return Ok(());
-    };
+    let Some(start) = tokens.windows(2).position(|pair| pair == ["animGeneratedData", "{"]) else { return Ok(()); };
     let mut at = start + 2;
     while at < tokens.len() && tokens[at] != "}" {
         if tokens[at] != "aliasRef" || tokens.get(at + 2) != Some(&"{") {
             return Err("invalid animGeneratedData alias reference".into());
         }
-        let name = tokens
-            .get(at + 1)
-            .ok_or("missing generated alias name")?
-            .trim_matches('"');
+        let name = tokens.get(at + 1).ok_or("missing generated alias name")?.trim_matches('"');
         let mut end = at + 3;
         let mut depth = 1usize;
         while end < tokens.len() && depth != 0 {
-            match tokens[end] {
-                "{" => depth += 1,
-                "}" => depth -= 1,
-                _ => {}
-            }
+            match tokens[end] { "{" => depth += 1, "}" => depth -= 1, _ => {} }
             end += 1;
         }
-        if depth != 0 {
-            return Err(format!("unterminated generated alias {name}"));
-        }
+        if depth != 0 { return Err(format!("unterminated generated alias {name}")); }
         let body = &tokens[at + 3..end - 1];
-        let marker = body
-            .windows(2)
-            .position(|pair| pair == ["animMovementProp", "{"])
+        let marker = body.windows(2).position(|pair| pair == ["animMovementProp", "{"])
             .ok_or_else(|| format!("generated alias {name} has no movement record"))?;
         let rest = &body[marker + 2..];
-        let close = rest
-            .iter()
-            .position(|token| *token == "}")
+        let close = rest.iter().position(|token| *token == "}")
             .ok_or_else(|| format!("unterminated movement record for {name}"))?;
         let fields = &rest[..close];
         let value = |key: &str, required: bool| -> Result<f32, String> {
             match fields.iter().position(|field| *field == key) {
-                Some(index) => fields
-                    .get(index + 1)
-                    .ok_or_else(|| format!("missing {key} for {name}"))?
-                    .parse()
-                    .map_err(|_| format!("invalid {key} for {name}")),
+                Some(index) => fields.get(index + 1).ok_or_else(|| format!("missing {key} for {name}"))?
+                    .parse().map_err(|_| format!("invalid {key} for {name}")),
                 None if !required => Ok(0.0),
                 None => Err(format!("missing {key} for {name}")),
             }
         };
-        visit(
-            name,
-            AnimMovement {
-                start_speed: value("startSpeed", true)?,
-                end_speed: value("endSpeed", true)?,
-                average_speed: value("averageSpeed", true)?,
-                start_yaw: value("startYaw", true)?,
-                end_yaw: value("endYaw", true)?,
-                average_turn_speed: value("averageTurnSpeed", true)?,
-                strafe_yaw: value("strafeYaw", false)?,
-                slope_angle: value("slopeAngle", true)?,
-                vertical_move_length: value("verticalMoveLength", false)?,
-            },
-        )?;
+        visit(name, AnimMovement {
+            start_speed: value("startSpeed", true)?, end_speed: value("endSpeed", true)?,
+            average_speed: value("averageSpeed", true)?, start_yaw: value("startYaw", true)?,
+            end_yaw: value("endYaw", true)?, average_turn_speed: value("averageTurnSpeed", true)?,
+            strafe_yaw: value("strafeYaw", false)?, slope_angle: value("slopeAngle", true)?,
+            vertical_move_length: value("verticalMoveLength", false)?,
+        })?;
         at = end;
     }
-    if at == tokens.len() {
-        return Err("unterminated animGeneratedData".into());
-    }
+    if at == tokens.len() { return Err("unterminated animGeneratedData".into()); }
     Ok(())
 }
 
-pub fn animset_aliases(
-    source: &str,
-    aliases: &mut hashbrown::HashMap<String, String>,
-) -> Result<(), String> {
-    visit_animset_aliases(source, |name, alias| {
-        aliases.insert(name, alias.animation);
-        Ok(())
-    })
+pub fn animset_aliases(source: &str, aliases: &mut hashbrown::HashMap<String, String>) -> Result<(), String> {
+    visit_animset_aliases(source, |name, alias| { aliases.insert(name, alias.animation); Ok(()) })
 }
 
 /// The compiled resource of an md6anim path.
 pub fn resource_path(anim: &str) -> Option<String> {
-    anim.strip_suffix(".md6anim")
-        .map(|stem| format!("generated/anim/{stem}.edgeanim"))
+    anim.strip_suffix(".md6anim").map(|stem| format!("generated/anim/{stem}.edgeanim"))
 }

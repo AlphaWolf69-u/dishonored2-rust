@@ -2,11 +2,8 @@
 //! down its VM (including 1410629a0/141086460), then frees its allocator.
 //! Rust reference counts alone cannot release AS3's cyclic object graph.
 use super::object::{Kind, Obj, ObjectData};
+use std::{cell::RefCell, rc::{Rc, Weak}};
 use std::cell::Cell;
-use std::{
-    cell::RefCell,
-    rc::{Rc, Weak},
-};
 mod tracing;
 
 #[derive(Default)]
@@ -27,8 +24,7 @@ impl Heap {
             objects.retain(|object| object.strong_count() != 0);
         }
         objects.push(object.downgrade());
-        self.allocations
-            .set(self.allocations.get().saturating_add(1));
+        self.allocations.set(self.allocations.get().saturating_add(1));
         object
     }
 
@@ -38,16 +34,10 @@ impl Heap {
     /// Growth-relative scheduling replaces Iggy's allocation-budget machinery;
     /// it adds no collector work to ordinary gameplay while no movie is ticking.
     pub fn collect(&self, force: bool) {
-        if force {
-            self.forced.set(true);
-        }
-        if !self.forced.get() && self.allocations.get() < self.threshold.get() {
-            return;
-        }
+        if force { self.forced.set(true); }
+        if !self.forced.get() && self.allocations.get() < self.threshold.get() { return; }
         let started = std::time::Instant::now();
-        let Some((visited, collected)) = tracing::collect(&self.objects.borrow()) else {
-            return;
-        };
+        let Some((visited, collected)) = tracing::collect(&self.objects.borrow()) else { return };
         self.forced.set(false);
         let mut objects = self.objects.borrow_mut();
         objects.retain(|object| object.strong_count() != 0);
@@ -67,12 +57,8 @@ impl Heap {
         // this avoids recursive destruction of a deeply nested display tree.
         for object in &live {
             let mut data = object.borrow_mut();
-            if let Some(class) = &data.class {
-                clear_class(class);
-            }
-            if let Kind::Class(class) = &data.kind {
-                clear_class(class);
-            }
+            if let Some(class) = &data.class { clear_class(class); }
+            if let Kind::Class(class) = &data.kind { clear_class(class); }
             *data = ObjectData::plain(None);
         }
         let count = live.len();
@@ -88,7 +74,5 @@ impl Heap {
 fn clear_class(class: &Rc<super::object::Class>) {
     class.object.borrow_mut().take();
     class.prototype.borrow_mut().take();
-    if !class.scope.borrow().is_empty() {
-        *class.scope.borrow_mut() = Rc::new([]);
-    }
+    if !class.scope.borrow().is_empty() { *class.scope.borrow_mut() = Rc::new([]); }
 }

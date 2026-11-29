@@ -2,8 +2,8 @@
 
 pub mod canvas;
 pub mod lookup;
-pub mod scattering;
 pub mod settings;
+pub mod scattering;
 pub mod world;
 
 /// Signed linear-depth contribution to the separate interior fog-volume target.
@@ -17,9 +17,10 @@ pub fn interior_volume_depth(scene_depth: f32, volume_depth: f32, front_face: bo
     }
 }
 
+
 pub mod alpha;
 pub mod filter;
 pub mod rays;
-pub mod selection;
 pub mod sun_sprite;
 pub mod volume;
+pub mod selection;

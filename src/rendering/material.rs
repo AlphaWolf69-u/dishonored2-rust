@@ -55,6 +55,7 @@ pub fn draw_bucket(
     0x41
 }
 
+
 /// Ordinary material constructor's three banks (1402d66a0..1402d66f0).
 /// GetInteger reads the unmodified material block/registered defaults here,
 /// not the later pass-specialized dictionary. Bank2 is the world +0x250 bank.
@@ -221,38 +222,25 @@ pub fn is_null_material(path: &str) -> bool {
 /// `.material` extension and, except for `fonts/` names, fills the installed
 /// `default.material` template (1402d4710) with that name as its diffusemap.
 pub fn declaration(catalog: &crate::archive::Catalog, name: &str) -> Result<Vec<u8>, String> {
-    let path = format!(
-        "generated/decls/material/{}.decl",
-        name.to_ascii_lowercase()
-    );
+    let path = format!("generated/decls/material/{}.decl", name.to_ascii_lowercase());
     if let Some(bytes) = catalog.read(&path).map_err(|error| error.to_string())? {
         return Ok(bytes);
     }
-    let stripped = name
-        .len()
-        .checked_sub(".material".len())
+    let stripped = name.len().checked_sub(".material".len())
         .filter(|&at| name.is_char_boundary(at) && name[at..].eq_ignore_ascii_case(".material"))
         .map_or(name, |at| &name[..at]);
     let valid = |c: char| c.is_ascii_alphanumeric() || matches!(c, '.' | '/' | '\\' | '_');
-    if name
-        .get(..6)
-        .is_some_and(|prefix| prefix.eq_ignore_ascii_case("fonts/"))
-        && name.chars().all(valid)
-    {
+    if name.get(..6).is_some_and(|prefix| prefix.eq_ignore_ascii_case("fonts/")) && name.chars().all(valid) {
         return Err(format!("implicit font material is not ported: {name}"));
     }
-    let template = catalog
-        .read("generated/decls/material/default.material.decl")
+    let template = catalog.read("generated/decls/material/default.material.decl")
         .map_err(|error| error.to_string())?
         .ok_or("default.material declaration is not installed")?;
-    let text =
-        String::from_utf8(template).map_err(|_| "default.material is not UTF-8".to_owned())?;
+    let text = String::from_utf8(template).map_err(|_| "default.material is not UTF-8".to_owned())?;
     if !text.contains("##PLACEHOLDERNAME##") {
         return Err("default.material has no texture placeholder".into());
     }
-    Ok(text
-        .replacen("##PLACEHOLDERNAME##", stripped, 1)
-        .into_bytes())
+    Ok(text.replacen("##PLACEHOLDERNAME##", stripped, 1).into_bytes())
 }
 
 /// Screen gates are distant-view impostors. Their material's black diffusemap
@@ -700,13 +688,10 @@ pub fn constant_color_pixels(color: [f32; 4]) -> Option<[u8; 64]> {
 
 // Host scope for the 140060180 material purge. Session material metadata is
 // retained by its own owner and reported separately at level release.
-static MATERIAL_HISTORY_SCOPES: crate::loading::CatalogHistoryScopes =
-    crate::loading::CatalogHistoryScopes::new();
+static MATERIAL_HISTORY_SCOPES: crate::loading::CatalogHistoryScopes = crate::loading::CatalogHistoryScopes::new();
 pub(crate) struct MaterialHistoryLease(std::sync::Arc<crate::archive::Catalog>);
 impl MaterialHistoryLease {
-    pub(crate) fn acquire(
-        catalog: &std::sync::Arc<crate::archive::Catalog>,
-    ) -> std::sync::Arc<Self> {
+    pub(crate) fn acquire(catalog: &std::sync::Arc<crate::archive::Catalog>) -> std::sync::Arc<Self> {
         MATERIAL_HISTORY_SCOPES.acquire(catalog.identity());
         std::sync::Arc::new(Self(catalog.clone()))
     }
@@ -781,11 +766,7 @@ fn canonical_image_key(path: &str) -> String {
 /// remain unresolved, and malformed existing BIMs still report their errors.
 pub fn image_load_resource(catalog: &crate::archive::Catalog, name: &str) -> Option<String> {
     let resource = if catalog.contains(name) {
-        if name.eq_ignore_ascii_case("_defaultCube") {
-            "_defaultCube".into()
-        } else {
-            canonical_image_key(name)
-        }
+        if name.eq_ignore_ascii_case("_defaultCube") { "_defaultCube".into() } else { canonical_image_key(name) }
     } else {
         compiled_image_stem(catalog, name)?
     };
@@ -803,32 +784,18 @@ pub fn image_load_resource(catalog: &crate::archive::Catalog, name: &str) -> Opt
 /// constant RGBA face. Preserve those actual blocks; recompressing the colours
 /// or using six fallback checkers would produce a different image.
 pub fn intrinsic_cube_image(name: &str) -> Option<crate::texture::InlineCubeChain> {
-    if intrinsic_image_kind(name) != Some(IntrinsicImageKind::DefaultCube) {
-        return None;
-    }
+    if intrinsic_image_kind(name) != Some(IntrinsicImageKind::DefaultCube) {return None;}
     let mut payload = Vec::with_capacity(48);
     for face in 1..=6u8 {
-        let pixel = [
-            (face & 1) * 255,
-            ((face >> 1) & 1) * 255,
-            ((face >> 2) & 1) * 255,
-            255,
-        ];
+        let pixel = [(face & 1) * 255, ((face >> 1) & 1) * 255, ((face >> 2) & 1) * 255, 255];
         payload.extend(pixel);
         payload.extend(pixel);
     }
     let mut packed_format = 0x54e;
-    crate::texture::normalize_image_format(&mut packed_format)
-        .expect("verified BC1 intrinsic descriptor");
+    crate::texture::normalize_image_format(&mut packed_format).expect("verified BC1 intrinsic descriptor");
     Some(crate::texture::InlineCubeChain {
-        info: crate::texture::BimageInfo {
-            width: 4,
-            height: 4,
-            mip_count: 1,
-            packed_format,
-            format: crate::texture::ImageFormat::Bc1,
-        },
-        payload,
+        info: crate::texture::BimageInfo {width: 4, height: 4, mip_count: 1,
+            packed_format, format: crate::texture::ImageFormat::Bc1}, payload,
     })
 }
 
@@ -841,76 +808,43 @@ pub struct CubeImage {
 /// Direct cube resources retain their dimensional fallback. The named
 /// _defaultCube intrinsic differs from 2f5fc0's failed-image checker cube.
 pub fn load_cube_image(catalog: &crate::archive::Catalog, name: &str) -> Result<CubeImage, String> {
-    let resource = if catalog.contains(name) {
-        if name.eq_ignore_ascii_case("_defaultCube") {
-            "_defaultCube".into()
-        } else {
-            canonical_image_key(name)
-        }
-    } else {
-        compiled_image_stem(catalog, name)
-            .ok_or_else(|| format!("unresolved cube image source {name}"))?
+    let resource = if catalog.contains(name) {if name.eq_ignore_ascii_case("_defaultCube") {"_defaultCube".into()} else {canonical_image_key(name)}} else {
+        compiled_image_stem(catalog, name).ok_or_else(||format!("unresolved cube image source {name}"))?
     };
     if let Some(image) = intrinsic_cube_image(&resource) {
-        return Ok(CubeImage {
-            resource,
-            image,
-            defaulted: false,
-        });
+        return Ok(CubeImage {resource, image, defaulted: false});
     }
     if intrinsic_image_kind(&resource).is_some() {
         return Err(format!("2D intrinsic {resource} requested as cube"));
     }
-    if let Some(bytes) = catalog.read(&resource).map_err(|error| error.to_string())? {
+    if let Some(bytes) = catalog.read(&resource).map_err(|error|error.to_string())? {
         let input_bytes = bytes.len();
         let image = crate::texture::compressed_inline_cube_owned(bytes)?;
         if crate::env_is!("DH2_DEBUG_LOAD_TIMING", "1") {
             eprintln!("MEMORY layered preparation: path={resource} input_bytes={input_bytes} payload_bytes={}", image.payload.len());
         }
-        return Ok(CubeImage {
-            resource,
-            image,
-            defaulted: false,
-        });
+        return Ok(CubeImage {resource, image, defaulted: false});
     }
     let mut packed_format = 0x54a;
-    crate::texture::normalize_image_format(&mut packed_format)
-        .expect("verified RGBA8 fallback descriptor");
+    crate::texture::normalize_image_format(&mut packed_format).expect("verified RGBA8 fallback descriptor");
     let image = crate::texture::InlineCubeChain {
-        info: crate::texture::BimageInfo {
-            width: 16,
-            height: 16,
-            mip_count: 1,
-            packed_format,
-            format: crate::texture::ImageFormat::Rgba8,
-        },
+        info: crate::texture::BimageInfo {width: 16, height: 16, mip_count: 1,
+            packed_format, format: crate::texture::ImageFormat::Rgba8},
         payload: intrinsic_image_pixels("_default").unwrap().repeat(6),
     };
-    Ok(CubeImage {
-        resource,
-        image,
-        defaulted: true,
-    })
+    Ok(CubeImage {resource, image, defaulted: true})
 }
+
+
 
 /// Builtin resource kinds registered as class 2 by 14005fde0. Keep the
 /// supported generator set explicit; arbitrary underscore names are not builtins.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum IntrinsicImageKind {
-    Default,
-    Black,
-    White,
-    DefaultCube,
-}
+pub enum IntrinsicImageKind { Default, Black, White, DefaultCube }
 pub fn intrinsic_image_kind(name: &str) -> Option<IntrinsicImageKind> {
-    [
-        ("_default", IntrinsicImageKind::Default),
-        ("_black", IntrinsicImageKind::Black),
-        ("_white", IntrinsicImageKind::White),
-        ("_defaultCube", IntrinsicImageKind::DefaultCube),
-    ]
-    .into_iter()
-    .find_map(|(key, kind)| name.eq_ignore_ascii_case(key).then_some(kind))
+    [("_default", IntrinsicImageKind::Default), ("_black", IntrinsicImageKind::Black),
+        ("_white", IntrinsicImageKind::White), ("_defaultCube", IntrinsicImageKind::DefaultCube)]
+        .into_iter().find_map(|(key, kind)| name.eq_ignore_ascii_case(key).then_some(kind))
 }
 
 /// Image_intrinsic.cpp: FUN_1402f5fc0, 1402f5630 and 1402f6a60.
@@ -918,9 +852,7 @@ pub fn intrinsic_image_kind(name: &str) -> Option<IntrinsicImageKind> {
 /// unbound-texture placeholder. The default is a16x16 grey image/white border.
 pub fn intrinsic_image_pixels(name: &str) -> Option<Vec<u8>> {
     let kind = intrinsic_image_kind(name)?;
-    if kind == IntrinsicImageKind::DefaultCube {
-        return None;
-    }
+    if kind == IntrinsicImageKind::DefaultCube { return None; }
     Some(
         (0..16 * 16)
             .flat_map(|i| {
@@ -943,10 +875,8 @@ pub fn intrinsic_image_pixels(name: &str) -> Option<Vec<u8>> {
 
 /// Resolve an authored image expression to its installed compiled 2D chain.
 /// This includes archived image-program results and the registered intrinsics.
-pub fn load_2d_image(
-    catalog: &crate::archive::Catalog,
-    source: &str,
-) -> Result<crate::texture::InlineCompressedChain, String> {
+pub fn load_2d_image(catalog: &crate::archive::Catalog, source: &str)
+    -> Result<crate::texture::InlineCompressedChain, String> {
     let path = image_load_resource(catalog, source)
         .ok_or_else(|| format!("material image unresolved: {source}"))?;
     if let Some(payload) = intrinsic_image_pixels(&path) {
@@ -954,44 +884,33 @@ pub fn load_2d_image(
         crate::texture::normalize_image_format(&mut packed_format)?;
         return Ok(crate::texture::InlineCompressedChain {
             info: crate::texture::BimageInfo {
-                width: 16,
-                height: 16,
-                mip_count: 1,
-                packed_format,
+                width: 16, height: 16, mip_count: 1, packed_format,
                 format: crate::texture::ImageFormat::Rgba8,
-            },
-            payload,
+            }, payload,
         });
     }
-    let bytes = catalog
-        .read(&path)
-        .map_err(|e| e.to_string())?
+    let bytes = catalog.read(&path).map_err(|e| e.to_string())?
         .ok_or_else(|| format!("material image absent: {path}"))?;
     crate::texture::compressed_inline_chain_owned(bytes)
 }
 
 /// Volume counterpart of the shared2D loader. Installed intrinsic volumes use
 /// sixteen identical16x16 slices (the same2f5fc0 generator as other intrinsics).
-pub fn load_3d_image(
-    catalog: &crate::archive::Catalog,
-    source: &str,
-) -> Result<crate::texture::InlineVolumeChain, String> {
+pub fn load_3d_image(catalog: &crate::archive::Catalog, source: &str)
+    -> Result<crate::texture::InlineVolumeChain, String> {
     let path = image_load_resource(catalog, source)
         .ok_or_else(|| format!("material volume unresolved: {source}"))?;
     if intrinsic_image_kind(&path).is_some_and(|kind| kind != IntrinsicImageKind::DefaultCube) {
         let image = load_2d_image(catalog, source)?;
         return Ok(crate::texture::InlineVolumeChain {
-            info: image.info,
-            depth: 16,
-            payload: image.payload.repeat(16),
+            info: image.info, depth: 16, payload: image.payload.repeat(16),
         });
     }
-    let bytes = catalog
-        .read(&path)
-        .map_err(|error| error.to_string())?
+    let bytes = catalog.read(&path).map_err(|error| error.to_string())?
         .ok_or_else(|| format!("material volume absent: {path}"))?;
     crate::texture::compressed_inline_volume_owned(bytes)
 }
+
 
 pub fn diffuse_image(bytes: &[u8]) -> Option<String> {
     let text = crate::entities::declaration_text(bytes);

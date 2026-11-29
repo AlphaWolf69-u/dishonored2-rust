@@ -15,10 +15,7 @@ fn same(a: &str, b: &str) -> bool {
 /// Returns what changed.
 pub fn set_enabled(name: &str, on: bool) -> Result<String, String> {
     let installed = home::installed_mods();
-    let m = installed
-        .iter()
-        .find(|m| same(&m.name, name))
-        .ok_or_else(|| format!("No mod named {name} is installed."))?;
+    let m = installed.iter().find(|m| same(&m.name, name)).ok_or_else(|| format!("No mod named {name} is installed."))?;
     let mut list = home::modlist();
     list.retain(|n| !same(n, &m.name));
     let mut notes = Vec::new();
@@ -32,10 +29,7 @@ pub fn set_enabled(name: &str, on: bool) -> Result<String, String> {
                 }
                 if let Some(r) = installed.iter().find(|i| same(&i.name, req)) {
                     list.push(r.name.clone());
-                    notes.push(format!(
-                        "also enabled {} (required by {})",
-                        r.name, next.name
-                    ));
+                    notes.push(format!("also enabled {} (required by {})", r.name, next.name));
                     queue.push(r.clone());
                 }
             }
@@ -44,54 +38,32 @@ pub fn set_enabled(name: &str, on: bool) -> Result<String, String> {
     } else {
         let needed_by: Vec<&str> = installed
             .iter()
-            .filter(|i| {
-                list.iter().any(|n| same(n, &i.name))
-                    && i.requires.iter().any(|(r, _)| same(r, &m.name))
-            })
+            .filter(|i| list.iter().any(|n| same(n, &i.name)) && i.requires.iter().any(|(r, _)| same(r, &m.name)))
             .map(|i| i.name.as_str())
             .collect();
         if !needed_by.is_empty() {
-            notes.push(format!(
-                "{} need it and will be skipped",
-                needed_by.join(", ")
-            ));
+            notes.push(format!("{} need it and will be skipped", needed_by.join(", ")));
         }
     }
     home::save_modlist(&list)?;
     if on {
         let mut problems = Vec::new();
         home::enabled_mods(&mut problems);
-        notes.extend(
-            problems
-                .iter()
-                .filter(|p| p.starts_with("Mod ") && p.contains(" skipped: "))
-                .cloned(),
-        );
+        notes.extend(problems.iter().filter(|p| p.starts_with("Mod ") && p.contains(" skipped: ")).cloned());
     }
     let done = format!("{} {}", if on { "Enabled" } else { "Disabled" }, m.name);
-    Ok(if notes.is_empty() {
-        format!("{done}.")
-    } else {
-        format!("{done}; {}.", notes.join("; "))
-    })
+    Ok(if notes.is_empty() { format!("{done}.") } else { format!("{done}; {}.", notes.join("; ")) })
 }
 
 /// Move an enabled mod to `index` in the load order, then restore the order
 /// its relationships require (the rest of the order stays as placed).
 pub fn move_to(name: &str, index: usize) -> Result<String, String> {
     let mut list = home::modlist();
-    let from = list
-        .iter()
-        .position(|n| same(n, name))
-        .ok_or_else(|| format!("{name} is not enabled."))?;
+    let from = list.iter().position(|n| same(n, name)).ok_or_else(|| format!("{name} is not enabled."))?;
     let moved = list.remove(from);
     list.insert(index.min(list.len()), moved.clone());
     let sorted = home::sort_by_relationships(&list, &home::installed_mods());
-    let note = if sorted != list {
-        " Its relationships keep some mods in their required order."
-    } else {
-        ""
-    };
+    let note = if sorted != list { " Its relationships keep some mods in their required order." } else { "" };
     home::save_modlist(&sorted)?;
     let at = sorted.iter().position(|n| *n == moved).unwrap_or(0) + 1;
     Ok(format!("{moved} now loads {at} of {}.{note}", sorted.len()))
@@ -130,11 +102,7 @@ pub fn build(cargo: Option<PathBuf>, progress: &mut dyn FnMut(String)) -> Result
     let repo = source::open().ok_or("Download the rewrite source first.")?;
     installation::game_base().map_err(|_| "Choose the game folder first.".to_string())?;
     let mods = usable_mods()?;
-    let cargo = || {
-        cargo
-            .clone()
-            .ok_or("Install Rust and the C++ Build Tools to build the rewrite.")
-    };
+    let cargo = || cargo.clone().ok_or("Install Rust and the C++ Build Tools to build the rewrite.");
     if let Some(checkout) = source::local() {
         // The checkout is the developer's work: merging mods into it would
         // replace that, so only resource mods apply.
@@ -188,12 +156,7 @@ pub fn download(newer: Option<String>, progress: &mut dyn FnMut(String)) -> Resu
 
 /// Use `picked` (the game folder or its `base`) as the installed game.
 pub fn set_game_folder(picked: &std::path::Path) -> Result<String, String> {
-    let base = installation::base_of(picked).ok_or_else(|| {
-        format!(
-            "{} has no Dishonored 2 game files (base\\game1_patch.index).",
-            picked.display()
-        )
-    })?;
+    let base = installation::base_of(picked).ok_or_else(|| format!("{} has no Dishonored 2 game files (base\\game1_patch.index).", picked.display()))?;
     home::save_game_path(&base)?;
     Ok(format!("Game folder set: {}", base.display()))
 }
@@ -205,9 +168,7 @@ pub fn set_local_source(folder: Option<&std::path::Path>) -> Result<String, Stri
             source::set_local(None)?;
             Ok("Launch builds the downloaded source again.".into())
         }
-        Some(f) if !f.join("Cargo.toml").is_file() => {
-            Err(format!("{} has no Cargo.toml.", f.display()))
-        }
+        Some(f) if !f.join("Cargo.toml").is_file() => Err(format!("{} has no Cargo.toml.", f.display())),
         Some(f) => {
             source::set_local(Some(f))?;
             Ok(format!("Launch now builds {} as it is.", f.display()))

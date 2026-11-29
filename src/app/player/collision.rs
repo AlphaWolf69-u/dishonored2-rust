@@ -10,7 +10,7 @@ use crate::gameplay::{
     shape_convex_query::{ConvexCast, ConvexContact, ConvexQueryGeometry},
     shape_ray_query::ShapeRayContact,
     world_convex_query::{WorldConvexQuery, WorldConvexRequest},
-    world_point_query::{level::LevelPointQueries, PointQueryBodies, WorldQueryShape},
+    world_point_query::{PointQueryBodies, WorldQueryShape, level::LevelPointQueries},
     world_ray_query::{WorldRayQuery, WorldRayRequest},
 };
 use std::cell::{Cell, RefCell};
@@ -134,9 +134,7 @@ impl PlayerWorld for Collision<'_> {
         // broadphase membership before reading its actual motion. Static
         // navigation hits never reach this lookup (their IDs are not Havok IDs).
         let body = self.world.storage.bodies.get(hit.body)?;
-        if body.flags & 3 == 0 || body.broadphase_id == u32::MAX {
-            return None;
-        }
+        if body.flags & 3 == 0 || body.broadphase_id == u32::MAX { return None; }
         let Some(motion) = self.world.storage.motions.get(body.motion_id) else {
             self.error("Player moving contact motion is absent".into());
             return None;
@@ -145,10 +143,7 @@ impl PlayerWorld for Collision<'_> {
         let (linear, angular) = if previous_for_dynamic && body.flags & 5 == 0 {
             // c8aae0 directly reads the completed integration's world-space
             // velocities. These angular lanes are already in world space.
-            (
-                motion.previous_step_linear_velocity,
-                motion.previous_step_angular_velocity,
-            )
+            (motion.previous_step_linear_velocity, motion.previous_step_angular_velocity)
         } else {
             // ca7240 rotates principal-axis angular velocity through the
             // actual motion orientation before taking omega cross radius.
@@ -282,9 +277,7 @@ impl PlayerWorld for Collision<'_> {
                     continue;
                 }
                 let Some(record) = self.world.storage.bodies.get(body) else {
-                    error.get_or_insert_with(|| {
-                        "player query returned a stale body generation".into()
-                    });
+                    error.get_or_insert_with(|| "player query returned a stale body generation".into());
                     continue;
                 };
                 let value = if initial { hit.distance } else { hit.fraction };

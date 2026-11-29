@@ -41,10 +41,7 @@ fn layer_contains(layer: &Layer, x: f64, y: f64) -> bool {
                 for i in 1..=CURVE_STEPS {
                     let t = i as f64 / CURVE_STEPS as f64;
                     let u = 1.0 - t;
-                    let q = (
-                        u * u * pen.0 + 2.0 * u * t * c.0 + t * t * end.0,
-                        u * u * pen.1 + 2.0 * u * t * c.1 + t * t * end.1,
-                    );
+                    let q = (u * u * pen.0 + 2.0 * u * t * c.0 + t * t * end.0, u * u * pen.1 + 2.0 * u * t * c.1 + t * t * end.1);
                     cross(prev, q, p.fill0, p.fill1, &mut inside);
                     prev = q;
                 }
@@ -80,10 +77,7 @@ fn content_hit(vm: &Vm, o: &Obj, x: f64, y: f64, shape_flag: bool) -> bool {
     match (kind, character) {
         (DisplayKind::Shape, Some(c)) => {
             let file = player::state(vm).borrow().file(c.library);
-            file.shape(c.id as usize)
-                .ok()
-                .flatten()
-                .is_some_and(|s| shape_contains(&s, x, y))
+            file.shape(c.id as usize).ok().flatten().is_some_and(|s| shape_contains(&s, x, y))
         }
         (DisplayKind::Shape, None) => false,
         _ => true,
@@ -98,9 +92,7 @@ fn hit_tree(vm: &Vm, o: &Obj, sx: f64, sy: f64, shape_flag: bool) -> bool {
     if content_hit(vm, o, x, y, shape_flag) {
         return true;
     }
-    children(o)
-        .iter()
-        .any(|c| hit_tree(vm, c, sx, sy, shape_flag))
+    children(o).iter().any(|c| hit_tree(vm, c, sx, sy, shape_flag))
 }
 
 /// `DisplayObject.hitTestPoint` with a stage-space point.
@@ -136,9 +128,7 @@ pub fn objects_under_point_masked(vm: &Vm, container: &Obj, x: f64, y: f64, mask
 /// The topmost interactive object under a stage point (mouse targeting).
 pub fn mouse_target(vm: &Vm, root: &Obj, x: f64, y: f64) -> Option<Obj> {
     fn walk(vm: &Vm, o: &Obj, x: f64, y: f64) -> Option<Obj> {
-        let (visible, mouse_children) = display_ref(o)
-            .map(|d| (d.visible, d.mouse_children))
-            .unwrap_or((false, false));
+        let (visible, mouse_children) = display_ref(o).map(|d| (d.visible, d.mouse_children)).unwrap_or((false, false));
         if !visible {
             return None;
         }
@@ -146,14 +136,8 @@ pub fn mouse_target(vm: &Vm, root: &Obj, x: f64, y: f64) -> Option<Obj> {
             for c in children(o).iter().rev() {
                 if let Some(hit) = walk(vm, c, x, y) {
                     let enabled = display_ref(&hit).is_some_and(|d| d.mouse_enabled);
-                    let interactive = display_ref(&hit).is_some_and(|d| {
-                        d.kind != DisplayKind::Shape && d.kind != DisplayKind::Bitmap
-                    });
-                    return Some(if enabled && interactive {
-                        hit
-                    } else {
-                        o.clone()
-                    });
+                    let interactive = display_ref(&hit).is_some_and(|d| d.kind != DisplayKind::Shape && d.kind != DisplayKind::Bitmap);
+                    return Some(if enabled && interactive { hit } else { o.clone() });
                 }
             }
         } else if children(o).iter().any(|c| hit_tree(vm, c, x, y, true)) {
@@ -166,9 +150,7 @@ pub fn mouse_target(vm: &Vm, root: &Obj, x: f64, y: f64) -> Option<Obj> {
 }
 
 pub fn start_drag(vm: &mut Vm, this: &Value, a: &[Value]) -> Result<Value> {
-    let Some(o) = this.as_object().cloned() else {
-        return Ok(Value::Undefined);
-    };
+    let Some(o) = this.as_object().cloned() else { return Ok(Value::Undefined) };
     let lock_center = arg(a, 0).to_boolean();
     let bounds = match arg(a, 1) {
         Value::Object(_) => {
@@ -185,21 +167,11 @@ pub fn start_drag(vm: &mut Vm, this: &Value, a: &[Value]) -> Result<Value> {
     let mut p = shared.borrow_mut();
     let (mx, my) = p.mouse.position;
     let parent = super::display::parent(&o);
-    let (px, py) = parent
-        .as_ref()
-        .map_or((mx, my), |pa| concatenated(pa).invert().apply(mx, my));
+    let (px, py) = parent.as_ref().map_or((mx, my), |pa| concatenated(pa).invert().apply(mx, my));
     let d = display_ref(&o).unwrap();
-    let offset = if lock_center {
-        (0.0, 0.0)
-    } else {
-        (d.matrix.tx - px, d.matrix.ty - py)
-    };
+    let offset = if lock_center { (0.0, 0.0) } else { (d.matrix.tx - px, d.matrix.ty - py) };
     drop(d);
-    p.drag = Some(super::player::Drag {
-        object: o,
-        offset,
-        bounds,
-    });
+    p.drag = Some(super::player::Drag { object: o, offset, bounds });
     Ok(Value::Undefined)
 }
 
@@ -215,9 +187,7 @@ pub fn update_drag(vm: &Vm) {
     let Some(drag) = &p.drag else { return };
     let (mx, my) = p.mouse.position;
     let parent = super::display::parent(&drag.object);
-    let (px, py) = parent
-        .as_ref()
-        .map_or((mx, my), |pa| concatenated(pa).invert().apply(mx, my));
+    let (px, py) = parent.as_ref().map_or((mx, my), |pa| concatenated(pa).invert().apply(mx, my));
     let (mut x, mut y) = (px + drag.offset.0, py + drag.offset.1);
     if let Some(b) = drag.bounds {
         x = x.clamp(b[0], b[2]);

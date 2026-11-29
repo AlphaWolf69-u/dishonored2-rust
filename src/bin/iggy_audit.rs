@@ -5,8 +5,8 @@ use dishonored2_rust::assets::{archive::Catalog, iggy::IggyFile, installation};
 use std::collections::BTreeMap;
 use std::env;
 use swf::avm2::read::Reader;
-use swf::avm2::types::{AbcFile, Index, Multiname, Namespace, Op};
 use swf::extensions::ReadSwfExt;
+use swf::avm2::types::{AbcFile, Index, Multiname, Namespace, Op};
 
 fn string(abc: &AbcFile, index: &Index<String>) -> String {
     match index.0 {
@@ -43,23 +43,13 @@ fn multiname(abc: &AbcFile, index: &Index<Multiname>) -> String {
         return "*".into();
     }
     match abc.constant_pool.multinames.get(index.0 as usize - 1) {
-        Some(Multiname::QName {
-            namespace: ns,
-            name,
-        }) => {
+        Some(Multiname::QName { namespace: ns, name }) => {
             let ns = namespace(abc, ns);
             let name = string(abc, name);
-            if ns.is_empty() {
-                name
-            } else {
-                format!("{ns}:{name}")
-            }
+            if ns.is_empty() { name } else { format!("{ns}:{name}") }
         }
         Some(Multiname::Multiname { name, .. } | Multiname::RTQName { name }) => string(abc, name),
-        Some(Multiname::TypeName {
-            base_type,
-            parameters,
-        }) => {
+        Some(Multiname::TypeName { base_type, parameters }) => {
             let params: Vec<_> = parameters.iter().map(|p| multiname(abc, p)).collect();
             format!("{}.<{}>", multiname(abc, base_type), params.join(","))
         }
@@ -70,17 +60,12 @@ fn multiname(abc: &AbcFile, index: &Index<Multiname>) -> String {
 
 fn op_name(op: &Op) -> String {
     let text = format!("{op:?}");
-    text.split([' ', '{', '('])
-        .next()
-        .unwrap_or_default()
-        .to_owned()
+    text.split([' ', '{', '(']).next().unwrap_or_default().to_owned()
 }
 
 fn main() -> Result<(), String> {
     let args: Vec<String> = env::args().skip(1).collect();
-    let resource = args
-        .first()
-        .ok_or("usage: iggy-audit <resource> [--classes] [--ops] [--disassemble <class>]")?;
+    let resource = args.first().ok_or("usage: iggy-audit <resource> [--classes] [--ops] [--disassemble <class>]")?;
     let catalog = Catalog::open(&installation::game_base().map_err(|e| e.to_string())?)
         .map_err(|e| e.to_string())?;
     if resource == "--all-sounds" {
@@ -88,35 +73,24 @@ fn main() -> Result<(), String> {
         let mut movies = 0usize;
         let mut sounds = 0usize;
         for path in catalog.paths_with_suffix(".iggy") {
-            let Some(bytes) = catalog.read(&path).map_err(|e| e.to_string())? else {
-                continue;
-            };
-            let Ok(file) = IggyFile::parse(bytes) else {
-                continue;
-            };
+            let Some(bytes) = catalog.read(&path).map_err(|e| e.to_string())? else { continue };
+            let Ok(file) = IggyFile::parse(bytes) else { continue };
             let Ok(movie) = file.movie() else { continue };
             let mut timelines = vec![file.main_timeline().map_err(|e| e.to_string())?];
             for id in 0..movie.character_count as usize {
-                if let Ok(Some(timeline)) = file.sprite(id) {
-                    timelines.push(timeline);
-                }
+                if let Ok(Some(timeline)) = file.sprite(id) { timelines.push(timeline); }
             }
             let mut found = BTreeMap::<(u16, bool), usize>::new();
             for timeline in &timelines {
                 for commands in timeline.frames() {
                     for command in commands {
-                        if let Command::StartSound {
-                            character, stop, ..
-                        } = command
-                        {
+                        if let Command::StartSound { character, stop, .. } = command {
                             *found.entry((*character, *stop)).or_default() += 1;
                         }
                     }
                 }
             }
-            if found.is_empty() {
-                continue;
-            }
+            if found.is_empty() { continue; }
             movies += 1;
             sounds += found.values().sum::<usize>();
             println!("{path}: {found:?}");
@@ -133,9 +107,7 @@ fn main() -> Result<(), String> {
     println!("{movie:#?}");
     let mut kinds = BTreeMap::<Option<u8>, usize>::new();
     for i in 0..movie.character_count as usize {
-        let kind = file
-            .character(i)
-            .map_err(|e| e.to_string())?
+        let kind = file.character(i).map_err(|e| e.to_string())?
             .map(|c| c.u8(0).map_err(|e| e.to_string()))
             .transpose()?;
         *kinds.entry(kind).or_default() += 1;
@@ -172,21 +144,11 @@ fn main() -> Result<(), String> {
                     if let Command::Place(p) = c {
                         *blends.entry(p.blend).or_default() += 1;
                         if !p.filters.is_empty() {
-                            println!(
-                                "filters: depth {} character {:?} name {:?} {:?}",
-                                p.depth, p.character, p.name, p.filters
-                            );
+                            println!("filters: depth {} character {:?} name {:?} {:?}", p.depth, p.character, p.name, p.filters);
                         }
                         for f in &p.filters {
                             let name = format!("{f:?}");
-                            *filters
-                                .entry(
-                                    name.split([' ', '{'])
-                                        .next()
-                                        .unwrap_or_default()
-                                        .to_string(),
-                                )
-                                .or_default() += 1;
+                            *filters.entry(name.split([' ', '{']).next().unwrap_or_default().to_string()).or_default() += 1;
                         }
                     }
                 }
@@ -199,22 +161,13 @@ fn main() -> Result<(), String> {
         use dishonored2_rust::assets::iggy::timeline::Command;
         let mut timelines = vec![(None, file.main_timeline().map_err(|e| e.to_string())?)];
         for i in 0..movie.character_count as usize {
-            if let Ok(Some(t)) = file.sprite(i) {
-                timelines.push((Some(i), t));
-            }
+            if let Ok(Some(t)) = file.sprite(i) { timelines.push((Some(i), t)); }
         }
         for (sprite, timeline) in &timelines {
             for (frame, commands) in timeline.frames().iter().enumerate() {
                 for command in commands.iter() {
-                    if let Command::StartSound {
-                        character,
-                        stop,
-                        no_multiple,
-                    } = command
-                    {
-                        let kind = file
-                            .character_kind(*character as usize)
-                            .map_err(|error| error.to_string())?;
+                    if let Command::StartSound { character, stop, no_multiple } = command {
+                        let kind = file.character_kind(*character as usize).map_err(|error| error.to_string())?;
                         println!("sprite={sprite:?} frame={frame} character={character} kind={kind:?} stop={stop} no_multiple={no_multiple}");
                     }
                 }
@@ -245,11 +198,7 @@ fn main() -> Result<(), String> {
         // Package-qualified names outside the movie's own code: the host API it needs.
         let mut names = std::collections::BTreeSet::new();
         for m in &abc.constant_pool.multinames {
-            if let Multiname::QName {
-                namespace: ns,
-                name,
-            } = m
-            {
+            if let Multiname::QName { namespace: ns, name } = m {
                 let ns = namespace(&abc, ns);
                 if ns.starts_with("flash.") || ns.starts_with("iggy") || ns == "__AS3__.vec" {
                     names.insert(format!("{ns}:{}", string(&abc, name)));
@@ -266,9 +215,7 @@ fn main() -> Result<(), String> {
         let mut declared = hashbrown::HashSet::new();
         let mut add = |traits: &[Trait]| {
             for t in traits {
-                if let Some(Multiname::QName { name, .. }) =
-                    abc.constant_pool.multinames.get(t.name.0 as usize - 1)
-                {
+                if let Some(Multiname::QName { name, .. }) = abc.constant_pool.multinames.get(t.name.0 as usize - 1) {
                     declared.insert(string(&abc, name));
                 }
             }
@@ -303,9 +250,7 @@ fn main() -> Result<(), String> {
                     _ => continue,
                 };
                 let name = match abc.constant_pool.multinames.get(index.0 as usize - 1) {
-                    Some(Multiname::QName { name, .. } | Multiname::Multiname { name, .. }) => {
-                        string(&abc, name)
-                    }
+                    Some(Multiname::QName { name, .. } | Multiname::Multiname { name, .. }) => string(&abc, name),
                     _ => continue,
                 };
                 if !declared.contains(&name) {
@@ -356,10 +301,7 @@ fn main() -> Result<(), String> {
                 let Some(body) = abc.method_bodies.iter().find(|b| b.method.0 == method) else {
                     continue;
                 };
-                println!(
-                    "-- {method_name} (locals {}, stack {})",
-                    body.num_locals, body.max_stack
-                );
+                println!("-- {method_name} (locals {}, stack {})", body.num_locals, body.max_stack);
                 let mut reader = Reader::new(&body.code);
                 while reader.pos(&body.code) < body.code.len() {
                     let at = reader.pos(&body.code);
@@ -372,9 +314,7 @@ fn main() -> Result<(), String> {
                         | Op::FindProperty { index }
                         | Op::GetLex { index }
                         | Op::GetSuper { index }
-                        | Op::SetSuper { index } => {
-                            format!("{} {}", op_name(&op), multiname(&abc, index))
-                        }
+                        | Op::SetSuper { index } => format!("{} {}", op_name(&op), multiname(&abc, index)),
                         Op::CallProperty { index, num_args }
                         | Op::CallPropVoid { index, num_args }
                         | Op::ConstructProp { index, num_args }
@@ -383,14 +323,7 @@ fn main() -> Result<(), String> {
                             format!("{} {} ({num_args})", op_name(&op), multiname(&abc, index))
                         }
                         Op::PushString { value } => format!("PushString {:?}", string(&abc, value)),
-                        Op::PushDouble { value } => format!(
-                            "PushDouble {}",
-                            abc.constant_pool
-                                .doubles
-                                .get(value.0 as usize - 1)
-                                .copied()
-                                .unwrap_or(f64::NAN)
-                        ),
+                        Op::PushDouble { value } => format!("PushDouble {}", abc.constant_pool.doubles.get(value.0 as usize - 1).copied().unwrap_or(f64::NAN)),
                         other => format!("{other:?}"),
                     };
                     println!("{at:6} {text}");

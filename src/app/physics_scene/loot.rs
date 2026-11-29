@@ -16,27 +16,16 @@ impl PhysicsScene {
         registry: &mut ComponentRegistry,
     ) -> Result<(), String> {
         let declaration = self.types.declaration(
-            self.factories[7],
-            Arc::as_ptr(definition) as usize,
-            definition.scheduling.clone(),
+            self.factories[7], Arc::as_ptr(definition) as usize, definition.scheduling.clone(),
         )?;
         let handle = ComponentFactory {
-            declaration: &declaration,
-            pool: &mut self.loots,
-            registry,
-            grow_one_at_a_time: false,
-        }
-        .create(
+            declaration: &declaration, pool: &mut self.loots, registry, grow_one_at_a_time: false,
+        }.create(
             &mut self.entities[index].components,
             declaration.scheduling.starts_on_spawn(),
-            |_, _, _| {
-                Ok(crate::gameplay::loot_component::LootComponent::new(
-                    definition.clone(),
-                ))
-            },
+            |_, _, _| Ok(crate::gameplay::loot_component::LootComponent::new(definition.clone())),
             |_, _, _| Ok(()),
-        )?
-        .ok_or("Loot component creation disabled")?;
+        )?.ok_or("Loot component creation disabled")?;
         self.declarations.insert(handle.packed(), declaration);
         Ok(())
     }
@@ -45,51 +34,22 @@ impl PhysicsScene {
     /// The normal unbind restores the current body's mode and queues 0x125;
     /// the Throwable callback clears the same checked Loot membership.
     pub(super) fn release_collected_loot(
-        &mut self,
-        live: &mut LiveEntities,
-        owner: EntityId,
-        events: &mut EntityEvents,
+        &mut self, live: &mut LiveEntities, owner: EntityId, events: &mut EntityEvents,
     ) -> Result<(), String> {
-        let index = *self
-            .shared_indices
-            .get(&owner)
-            .ok_or("collected Loot owner absent")?;
-        let Some(handle) = self.loot_component_lookup(index, 7, [0x28, 0])? else {
-            return Ok(());
-        };
+        let index = *self.shared_indices.get(&owner).ok_or("collected Loot owner absent")?;
+        let Some(handle) = self.loot_component_lookup(index, 7, [0x28, 0])? else { return Ok(()); };
         loop {
-            let loot = self
-                .loots
-                .get(handle.slot)
-                .ok_or("collected Loot component absent")?;
-            let child = live
-                .children(owner)?
-                .iter()
-                .rev()
-                .copied()
-                .find(|&child| is_recoverable(loot, child));
-            let Some(child) = child else {
-                return Ok(());
-            };
+            let loot = self.loots.get(handle.slot).ok_or("collected Loot component absent")?;
+            let child = live.children(owner)?.iter().rev().copied().find(|&child| is_recoverable(loot, child));
+            let Some(child) = child else { return Ok(()); };
             self.unbind_entity(live, child, events)?;
-            if live.parent(child)? == Some(owner) {
-                return Err("collected Loot child is still bound after release".into());
-            }
+            if live.parent(child)? == Some(owner) { return Err("collected Loot child is still bound after release".into()); }
         }
     }
 
-    pub(super) fn loot_contains_only_recoverable_attachments(
-        &self,
-        index: usize,
-        attached: &[EntityId],
-    ) -> Result<bool, String> {
-        let Some(handle) = self.loot_component_lookup(index, 7, [0x28, 0])? else {
-            return Ok(false);
-        };
-        let loot = self
-            .loots
-            .get(handle.slot)
-            .ok_or("portable Loot component absent")?;
+    pub(super) fn loot_contains_only_recoverable_attachments(&self, index: usize, attached: &[EntityId]) -> Result<bool, String> {
+        let Some(handle) = self.loot_component_lookup(index, 7, [0x28, 0])? else { return Ok(false) };
+        let loot = self.loots.get(handle.slot).ok_or("portable Loot component absent")?;
         Ok(attached.iter().all(|&id| is_recoverable(loot, id)))
     }
 
@@ -166,13 +126,8 @@ impl PhysicsScene {
         };
         //76ee70 checked-pointer publication; its e8 virtual is76f020 for
         //Pickable_Simple. A nonnull Loot always disables the interaction.
-        let pool = if pickable.class_id == self.classes[61] {
-            &mut self.charm_pickables
-        } else {
-            &mut self.pickables
-        };
-        let pickup = pool
-            .get_mut(pickable.slot)
+        let pool = if pickable.class_id == self.classes[61] { &mut self.charm_pickables } else { &mut self.pickables };
+        let pickup = pool.get_mut(pickable.slot)
             .ok_or("Loot Pickable payload absent")?;
         pickup.loot_owner = Some(reference);
         if pickup.owner.flags & 0xc >= 8 {
@@ -188,58 +143,30 @@ impl PhysicsScene {
     }
     ///4c7570 ->7443f0: detach from the actual checked Loot owner. The
     ///ordinary item path uses76ee70(NULL)/76f020 to restore interaction.
-    pub(super) fn detach_stuck_loot_member(&mut self, index: usize) -> Result<(), String> {
-        let Some(pickable) = self.loot_component_lookup(index, 6, [0x28, 0])? else {
-            return Ok(());
-        };
-        let pickup = self
-            .pickable(pickable)
-            .ok_or("detached Loot Pickable absent")?;
-        let Some(reference) = pickup.loot_owner else {
-            return Ok(());
-        };
-        if reference.handle.class_id != self.classes[7] {
-            return Err("detached checked Loot class differs".into());
-        }
-        let Some(loot) = self
-            .loots
-            .get(reference.handle.slot)
-            .filter(|loot| loot.owner.generation == reference.generation)
-        else {
-            return Ok(());
-        };
-        let id = self.entities[index].shared;
-        let Some(member) = loot.members.iter().position(|member| member.entity == id) else {
+    pub(super) fn detach_stuck_loot_member(&mut self,index:usize)->Result<(),String>{
+        let Some(pickable)=self.loot_component_lookup(index,6,[0x28,0])? else{return Ok(());};
+        let pickup=self.pickable(pickable).ok_or("detached Loot Pickable absent")?;
+        let Some(reference)=pickup.loot_owner else{return Ok(());};
+        if reference.handle.class_id!=self.classes[7]{return Err("detached checked Loot class differs".into());}
+        let Some(loot)=self.loots.get(reference.handle.slot)
+            .filter(|loot|loot.owner.generation==reference.generation)else{return Ok(());};
+        let id=self.entities[index].shared;
+        let Some(member)=loot.members.iter().position(|member|member.entity==id)else{
             //7443f0 diagnoses missing membership;166830 returns in this build.
-            eprintln!("Failed to detach loot item {:?}", id);
-            return Ok(());
+            eprintln!("Failed to detach loot item {:?}",id);return Ok(());
         };
         //76f020's item26 branch requires the actual bound power predicate
         //4c1f20; it is outside currently admitted projectile pickup families.
         //Never silently turn that special item into an ordinary enabled item.
-        if pickup.owner.flags & 0xc >= 8
-            && pickup
-                .item
-                .as_ref()
-                .map(|item| crate::assets::inventory_item::item_type_number(item.item_type()))
-                .transpose()?
-                == Some(26)
-        {
-            return Err(
-                "Loot detachment for item26 requires actual4c1f20 bound power eligibility".into(),
-            );
+        if pickup.owner.flags&0xc>=8
+            &&pickup.item.as_ref().map(|item|crate::assets::inventory_item::item_type_number(item.item_type())).transpose()?==Some(26){
+            return Err("Loot detachment for item26 requires actual4c1f20 bound power eligibility".into());
         }
-        self.entity_flags_d4[index] |= 4;
-        let pickup = self.pickable_mut(pickable).unwrap();
-        pickup.loot_owner = None;
-        if pickup.owner.flags & 0xc >= 8 {
-            pickup.interaction_enabled = true;
-        }
-        self.loots
-            .get_mut(reference.handle.slot)
-            .unwrap()
-            .members
-            .remove(member);
+        self.entity_flags_d4[index]|=4;
+        let pickup=self.pickable_mut(pickable).unwrap();
+        pickup.loot_owner=None;
+        if pickup.owner.flags&0xc>=8{pickup.interaction_enabled=true;}
+        self.loots.get_mut(reference.handle.slot).unwrap().members.remove(member);
         Ok(())
     }
 
@@ -353,7 +280,5 @@ impl PhysicsScene {
 }
 
 fn is_recoverable(loot: &crate::gameplay::loot_component::LootComponent, id: EntityId) -> bool {
-    loot.members.iter().any(|member| {
-        member.entity == id && member.requires_incapacitated_owner && !member.collected
-    })
+    loot.members.iter().any(|member| member.entity == id && member.requires_incapacitated_owner && !member.collected)
 }

@@ -1,15 +1,15 @@
 //! Mutable DEVICE_BARK rule instances:8958c0/896510 and action lists
 //!8921d0/892280. Definitions stay shared; only cursors/permutations vary.
+use hashbrown::{HashMap};
 use crate::assets::slash_rules::barks::{Expected, Lease, Outcome};
 use crate::{
     archive::Catalog,
     entities::{
-        scene_motion::{atom, child},
         Value,
+        scene_motion::{atom, child},
     },
 };
-use hashbrown::HashMap;
-use std::sync::Arc;
+use std::{sync::Arc};
 
 pub struct Definition {
     pub handlers: Vec<(Arc<str>, Vec<Lease>)>,

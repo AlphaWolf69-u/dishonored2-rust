@@ -1,5 +1,6 @@
 //! Instanced particle colour submission. The scene owner supplies effective
 //! draw state, clipping, selected volume fog and current view resources.
+use hashbrown::{HashMap};
 use super::fog_objects::FogObjectParameters;
 use crate::rendering::particles::{
     geometry::SpriteGrid, material::ParticleMaterial, ParticleInstance,
@@ -12,8 +13,7 @@ use bevy::{
         storage::ShaderBuffer,
     },
 };
-use hashbrown::HashMap;
-use std::sync::Arc;
+use std::{sync::Arc};
 mod transparency;
 
 /// The existing installed-material sampler image, shared with ordinary surfaces.
@@ -159,107 +159,51 @@ impl MaterialParameters {
             [0.; 4]
         };
         let fresnel = source.option("fx/opt/fresnel")? != 0;
-        let pixel = source
-            .lighting
-            .as_ref()
-            .and_then(|lighting| lighting.pixel.as_ref());
+        let pixel = source.lighting.as_ref().and_then(|lighting| lighting.pixel.as_ref());
         let (liquid, liquid_options) = if source.liquid {
             let reflexion = option("fx/opt/use_reflexion")?;
             let (reflx, rflx) = if reflexion != 0 {
-                (
-                    scalar("liquid_Disto_reflx")?,
-                    scalar("liquid_rflx_intensity")?,
-                )
+                (scalar("liquid_Disto_reflx")?, scalar("liquid_rflx_intensity")?)
             } else {
                 (0., 0.)
             };
-            (
-                [
-                    Vec4::new(
-                        scalar("flowmap_strength")?,
-                        scalar("liquid_outer_alpha")?,
-                        scalar("liquid_inner_alpha")?,
-                        scalar("fresnel_power")?,
-                    ),
-                    Vec4::new(
-                        scalar("fresnel_intensity")?,
-                        scalar("liquid_Disto_amount")?,
-                        reflx,
-                        rflx,
-                    ),
-                    Vec4::from_array(source.uniform("fresnel_color")?),
-                ],
-                UVec4::new(
-                    option("fx/opt/use_flow_map")?,
-                    option("fx/opt/use_flow_mask")?,
-                    reflexion,
-                    0,
-                ),
-            )
+            ([
+                Vec4::new(scalar("flowmap_strength")?, scalar("liquid_outer_alpha")?,
+                    scalar("liquid_inner_alpha")?, scalar("fresnel_power")?),
+                Vec4::new(scalar("fresnel_intensity")?, scalar("liquid_Disto_amount")?, reflx, rflx),
+                Vec4::from_array(source.uniform("fresnel_color")?),
+            ], UVec4::new(option("fx/opt/use_flow_map")?, option("fx/opt/use_flow_mask")?, reflexion, 0))
         } else {
             ([Vec4::ZERO; 3], UVec4::ZERO)
         };
         let (dissolve, dissolve_options) = if source.dissolve {
             let adjust = source.uniform("alpha_Adjust")?;
-            (
-                Vec4::new(scalar("distoStrength")?, adjust[0], adjust[1], adjust[2]),
-                UVec4::new(
-                    option("fx/opt/tile_alpha")?,
-                    option("fx/opt/use_mesh")?,
-                    0,
-                    0,
-                ),
-            )
+            (Vec4::new(scalar("distoStrength")?, adjust[0], adjust[1], adjust[2]),
+                UVec4::new(option("fx/opt/tile_alpha")?, option("fx/opt/use_mesh")?, 0, 0))
         } else {
             (Vec4::ZERO, UVec4::ZERO)
         };
         let (fire, fire_options) = if source.fire {
             let smoke = source.uniform("fire_smoke_color")?;
-            (
-                [
-                    Vec4::new(
-                        scalar("fire_distortion")?,
-                        scalar("lookup_adjust")?,
-                        scalar("fire_intensity")?,
-                        scalar("fire_light_intensity")?,
-                    ),
-                    Vec4::new(smoke[0], smoke[1], smoke[2], scalar("fire_light_color")?),
-                ],
-                UVec4::new(option("fx/opt/use_lookup_light")?, 0, 0, 0),
-            )
+            ([Vec4::new(scalar("fire_distortion")?, scalar("lookup_adjust")?, scalar("fire_intensity")?,
+                    scalar("fire_light_intensity")?),
+                Vec4::new(smoke[0], smoke[1], smoke[2], scalar("fire_light_color")?)],
+                UVec4::new(option("fx/opt/use_lookup_light")?, 0, 0, 0))
         } else {
             ([Vec4::ZERO; 2], UVec4::ZERO)
         };
         let (add_liquid, add_liquid_options) = if source.add_liquid {
             let strength = source.uniform("distoStrength")?;
-            (
-                Vec4::new(strength[0], strength[1], scalar("liquid_Threshold")?, 0.),
-                UVec4::new(
-                    option("fx/opt/fade_threshold")?,
-                    option("fx/opt/no_opacity_map")?,
-                    0,
-                    0,
-                ),
-            )
+            (Vec4::new(strength[0], strength[1], scalar("liquid_Threshold")?, 0.),
+                UVec4::new(option("fx/opt/fade_threshold")?, option("fx/opt/no_opacity_map")?, 0, 0))
         } else {
             (Vec4::ZERO, UVec4::ZERO)
         };
         let (water, water_thresholds, water_options) = if source.water {
-            (
-                Vec4::new(
-                    scalar("liquid_Threshold")?,
-                    scalar("liquid_inner_alpha")?,
-                    scalar("liquid_Disto_amount")?,
-                    scalar("liquid_default_alpha")?,
-                ),
+            (Vec4::new(scalar("liquid_Threshold")?, scalar("liquid_inner_alpha")?,
+                scalar("liquid_Disto_amount")?, scalar("liquid_default_alpha")?),
                 Vec4::from_array(source.uniform("liquid_nm_thresholds")?),
-                UVec4::new(
-                    option("fx/opt/liquid_alpha_fb_animated")?,
-                    option("fx/opt/use_mesh")?,
-                    0,
-                    0,
-                ),
-            )
+                UVec4::new(option("fx/opt/liquid_alpha_fb_animated")?, option("fx/opt/use_mesh")?, 0, 0))
         } else {
             (Vec4::ZERO, Vec4::ZERO, UVec4::ZERO)
         };
@@ -275,69 +219,24 @@ impl MaterialParameters {
             fire_options,
             add_liquid,
             add_liquid_options,
-            distortion_fog: if source.distortion || source.add_liquid {
-                Vec4::new(
-                    scalar("fogStart")?,
-                    scalar("fogEnd")?,
-                    scalar("fogScale")?,
-                    0.,
-                )
-            } else if source.scrolling_water {
-                Vec4::new(0., 0., 0., scalar("liquid_Disto_amount")?)
-            } else {
-                Vec4::ZERO
-            },
-            pixel_effects: pixel.map_or(UVec4::ZERO, |p| {
-                UVec4::new(
-                    u32::from(p.fuzz.is_some()),
-                    u32::from(p.fuzz_mask),
-                    u32::from(p.translucency.is_some()),
-                    u32::from(p.translucency.as_ref().is_some_and(|t| t.vertex_alpha)),
-                )
-            }),
-            fuzz: pixel
-                .and_then(|p| p.fuzz)
-                .map_or(Vec4::ZERO, |f| Vec4::new(f[0], f[1], 0., 0.)),
-            translucency_phase: pixel
-                .and_then(|p| p.translucency.as_ref())
-                .map_or(Vec4::ZERO, |t| Vec4::from_array(t.phase)),
-            translucency_ramp: pixel
-                .and_then(|p| p.translucency.as_ref())
-                .map_or([Vec4::ZERO; 3], |t| t.ramp.map(Vec4::from_array)),
+            distortion_fog: if source.distortion || source.add_liquid {Vec4::new(scalar("fogStart")?,scalar("fogEnd")?,scalar("fogScale")?,0.)}
+                else if source.scrolling_water {Vec4::new(0.,0.,0.,scalar("liquid_Disto_amount")?)} else {Vec4::ZERO},
+            pixel_effects: pixel.map_or(UVec4::ZERO, |p| UVec4::new(
+                u32::from(p.fuzz.is_some()), u32::from(p.fuzz_mask), u32::from(p.translucency.is_some()),
+                u32::from(p.translucency.as_ref().is_some_and(|t| t.vertex_alpha)))),
+            fuzz: pixel.and_then(|p| p.fuzz).map_or(Vec4::ZERO, |f| Vec4::new(f[0], f[1], 0., 0.)),
+            translucency_phase: pixel.and_then(|p| p.translucency.as_ref()).map_or(Vec4::ZERO, |t| Vec4::from_array(t.phase)),
+            translucency_ramp: pixel.and_then(|p| p.translucency.as_ref()).map_or([Vec4::ZERO; 3], |t| t.ramp.map(Vec4::from_array)),
             pixel_options: pixel.map_or(UVec4::ZERO, |p| UVec4::from_array(p.maps.map(u32::from))),
-            pixel_parameters: pixel.map_or(Vec4::ZERO, |p| {
-                Vec4::new(
-                    p.sheen[0],
-                    p.sheen[1],
-                    u32::from(p.self_shadowed_bump) as f32,
-                    0.,
-                )
-            }),
+            pixel_parameters: pixel.map_or(Vec4::ZERO, |p| Vec4::new(p.sheen[0], p.sheen[1], u32::from(p.self_shadowed_bump) as f32, 0.)),
             emissive: pixel.map_or(Vec4::ZERO, |p| Vec4::from_array(p.emissive)),
-            emissive_clip: pixel.map_or(Vec4::ZERO, |p| {
-                Vec4::new(
-                    p.emissive_clip[0],
-                    p.emissive_clip[1],
-                    u32::from(p.exposure_emissive) as f32,
-                    0.,
-                )
-            }),
+            emissive_clip: pixel.map_or(Vec4::ZERO, |p| Vec4::new(p.emissive_clip[0], p.emissive_clip[1], u32::from(p.exposure_emissive) as f32, 0.)),
             alpha_test: scalar("particleAlphaTest")?,
             normal_options: UVec4::new(
                 u32::from(source.lighting.as_ref().is_some_and(|light| light.bump)),
-                u32::from(
-                    source
-                        .lighting
-                        .as_ref()
-                        .is_some_and(|light| light.detail_bump.is_some()),
-                ),
-                u32::from(source.option("twoSidedLighting")? != 0),
-                0,
-            ),
-            detail_normal: source
-                .lighting
-                .as_ref()
-                .and_then(|light| light.detail_bump)
+                u32::from(source.lighting.as_ref().is_some_and(|light| light.detail_bump.is_some())),
+                u32::from(source.option("twoSidedLighting")? != 0), 0),
+            detail_normal: source.lighting.as_ref().and_then(|light| light.detail_bump)
                 .map_or(Vec4::ZERO, |detail| Vec4::new(detail[0], detail[1], 0., 0.)),
             surface_map_options: source.lighting.as_ref().map_or(UVec4::ZERO, |light| {
                 UVec4::new(
@@ -360,16 +259,9 @@ impl MaterialParameters {
                 // with neutral AO; an opaque particle surface reads the screen
                 // shadow mask built from its zPrePass (route 0, 2d5210 /
                 // lightContext), as the capture's ro_texscreenshadows shows.
-                let clouds = light
-                    .pixel
-                    .as_ref()
-                    .is_none_or(|p| p.translucency.is_none());
-                UVec4::new(
-                    light.shadow_flags | (u32::from(clouds) << 4),
-                    light.shadow_filtering as u32,
-                    u32::from(!source.opaque),
-                    0,
-                )
+                let clouds = light.pixel.as_ref().is_none_or(|p| p.translucency.is_none());
+                UVec4::new(light.shadow_flags | (u32::from(clouds) << 4), light.shadow_filtering as u32,
+                    u32::from(!source.opaque), 0)
             }),
             lighting_parameters: source.lighting.as_ref().map_or(Vec4::ZERO, |light| {
                 Vec4::new(
@@ -424,11 +316,7 @@ impl MaterialParameters {
                 scalar("radial_RampPow")?,
                 scalar("fx/auto_exposure_amount")?,
                 scalar("particleFogScatterPower")?,
-                if source.distortion {
-                    option("fx/opt/distblur_constant_offset")? as f32
-                } else {
-                    0.
-                },
+                if source.distortion { option("fx/opt/distblur_constant_offset")? as f32 } else { 0. },
             ),
             distort_options: UVec4::new(
                 option("fx/opt/uv_disto1")?,
@@ -475,17 +363,13 @@ pub enum ParticlePhase {
 /// 1402fcff0's per-model zPrePass partition for a particle surface. The FX
 /// render model has no model depth hack (the capture's prepass draw keeps
 /// stencil disabled), so only the source state's depth fields apply.
-pub fn opaque_depth_state(
-    state: crate::render_state::RenderState,
-) -> crate::render_state::RenderState {
+pub fn opaque_depth_state(state: crate::render_state::RenderState) -> crate::render_state::RenderState {
     crate::render_state::main_depth_surface_state(state, 0.0).0
 }
 
 /// The opaque colour pass after the zPrePass: EQUAL depth, no depth writes
 /// (capture events 67930 and 69112 for model and particle surfaces alike).
-pub fn opaque_colour_state(
-    mut state: crate::render_state::RenderState,
-) -> crate::render_state::RenderState {
+pub fn opaque_colour_state(mut state: crate::render_state::RenderState) -> crate::render_state::RenderState {
     state[5] = (state[5] & !0x1f) | 0x8 | 2;
     state
 }
@@ -624,20 +508,7 @@ pub(super) struct ParticlePrograms {
     shader: ShaderModule,
     /// The zPrePass programs use only the view and material groups.
     depth_layout: PipelineLayout,
-    pipelines: HashMap<
-        (
-            crate::render_state::RenderState,
-            bool,
-            bool,
-            bool,
-            bool,
-            i32,
-            u8,
-            ParticlePhase,
-            bool,
-        ),
-        RenderPipeline,
-    >,
+    pipelines: HashMap<(crate::render_state::RenderState, bool, bool, bool, bool, i32, u8, ParticlePhase, bool), RenderPipeline>,
 }
 impl ParticlePrograms {
     fn new(device: &RenderDevice, formats: (TextureFormat, TextureFormat)) -> Self {
@@ -674,11 +545,7 @@ impl ParticlePrograms {
                         .map(|b| texture_entry(b, TextureViewDimension::D2, false)),
                 )
                 .chain((6..=8).chain([14, 18]).map(sampler_entry))
-                .chain(std::iter::once(texture_entry(
-                    28,
-                    TextureViewDimension::D3,
-                    false,
-                )))
+                .chain(std::iter::once(texture_entry(28, TextureViewDimension::D3, false)))
                 .chain(std::iter::once(texture_entry(
                     9,
                     TextureViewDimension::D3,
@@ -752,18 +619,8 @@ impl ParticlePrograms {
             label: Some("particle colour"),
             source: ShaderSource::Wgsl(source.into()),
         });
-        Self {
-            formats,
-            view_layout,
-            material_layout,
-            fog_layout,
-            lighting_layout,
-            unused_lighting,
-            pipeline_layout,
-            depth_layout,
-            shader,
-            pipelines: HashMap::new(),
-        }
+        Self {formats, view_layout, material_layout, fog_layout, lighting_layout, unused_lighting,
+            pipeline_layout, depth_layout, shader, pipelines: HashMap::new()}
     }
 }
 
@@ -836,12 +693,7 @@ pub struct ParticlePass {
     transparency_parameters: Buffer,
     root_lighting: Buffer,
     transparency: Option<transparency::TransparencyPass>,
-    distortion: Option<(
-        [u32; 2],
-        bool,
-        super::screen_effects::passes::DistortionPasses,
-        super::water_hdr::WaterHdr,
-    )>,
+    distortion: Option<([u32; 2], bool, super::screen_effects::passes::DistortionPasses, super::water_hdr::WaterHdr)>,
     reported_mesh_submission: bool,
     max_instances: usize,
     max_draws: usize,
@@ -878,10 +730,7 @@ pub struct ParticlePass {
     material_sampler: Option<SamplerId>,
     view_bindings: Option<(BufferId, Vec<BindGroup>)>,
     fog_binding: Option<((BufferId, [TextureViewId; 4]), BindGroup)>,
-    lighting_binding: Option<(
-        ([BufferId; 9], [TextureViewId; 6], [SamplerId; 2]),
-        BindGroup,
-    )>,
+    lighting_binding: Option<(([BufferId; 9], [TextureViewId; 6], [SamplerId; 2]), BindGroup)>,
     colour_format: TextureFormat,
     depth_format: TextureFormat,
     instance_bytes: Vec<u8>,
@@ -952,28 +801,11 @@ impl ParticlePass {
         }
         let mut created = 0;
         for source in materials.filter(|material| material.opaque) {
-            for (phase, state) in [
-                (ParticlePhase::OpaqueDepth, opaque_depth_state(source.state)),
-                (
-                    ParticlePhase::OpaqueColour,
-                    opaque_colour_state(source.state),
-                ),
-            ] {
+            for (phase, state) in [(ParticlePhase::OpaqueDepth, opaque_depth_state(source.state)),
+                (ParticlePhase::OpaqueColour, opaque_colour_state(source.state))] {
                 let key = (source.name.clone(), state, phase, false);
-                if self.materials.contains_key(&key) {
-                    continue;
-                }
-                let material = self.material(
-                    images,
-                    device,
-                    queue,
-                    source.clone(),
-                    state,
-                    false,
-                    surface_sampler,
-                    phase,
-                    false,
-                )?;
+                if self.materials.contains_key(&key) { continue; }
+                let material = self.material(images, device, queue, source.clone(), state, false, surface_sampler, phase, false)?;
                 self.materials.insert(key, material);
                 created += 1;
             }
@@ -986,12 +818,7 @@ impl ParticlePass {
     pub fn set_opaque_alpha_tests(&mut self, values: [f32; 2]) {
         if values != self.opaque_alpha_tests {
             self.opaque_alpha_tests = values;
-            self.materials.retain(|key, _| {
-                !matches!(
-                    key.2,
-                    ParticlePhase::OpaqueDepth | ParticlePhase::OpaqueColour
-                )
-            });
+            self.materials.retain(|key, _| !matches!(key.2, ParticlePhase::OpaqueDepth | ParticlePhase::OpaqueColour));
         }
     }
 
@@ -999,22 +826,15 @@ impl ParticlePass {
     /// retirement after definitions and live instances have released their
     /// references; active sources keep their existing bindings and pipelines.
     /// The prepared material of one draw (prepared before recording).
-    fn material_gpu(
-        &self,
-        name: &str,
-        state: crate::render_state::RenderState,
-        phase: ParticlePhase,
-        strip: bool,
-    ) -> &MaterialGpu {
+    fn material_gpu(&self, name: &str, state: crate::render_state::RenderState,
+        phase: ParticlePhase, strip: bool) -> &MaterialGpu {
         prepared_material(&self.materials, name, state, phase, strip)
     }
 
     pub(super) fn retire_unused_materials(&mut self) {
         let mut cached = HashMap::<usize, usize>::new();
         for material in self.materials.values() {
-            *cached
-                .entry(Arc::as_ptr(&material.source) as usize)
-                .or_default() += 1;
+            *cached.entry(Arc::as_ptr(&material.source) as usize).or_default() += 1;
         }
         self.materials.retain(|_, material| {
             Arc::strong_count(&material.source) > cached[&(Arc::as_ptr(&material.source) as usize)]
@@ -1039,17 +859,12 @@ impl ParticlePass {
             })
         };
         self.instances = storage("particle instances", (max_instances * 96) as u64);
-        self.objects = storage(
-            "particle volume fog",
-            (max_draws * FogObjectParameters::SIZE) as u64,
-        );
-        self.transparency_parameters =
-            storage("particle transparency parameters", (max_draws * 48) as u64);
+        self.objects = storage("particle volume fog", (max_draws * FogObjectParameters::SIZE) as u64);
+        self.transparency_parameters = storage("particle transparency parameters", (max_draws * 48) as u64);
         self.root_lighting = storage("particle root probe records", (max_draws * 9 * 16) as u64);
         self.max_instances = max_instances;
         self.max_draws = max_draws;
-        self.instance_bytes
-            .reserve((max_instances * 96).saturating_sub(self.instance_bytes.len()));
+        self.instance_bytes.reserve((max_instances * 96).saturating_sub(self.instance_bytes.len()));
         self.view_bindings = None;
         self.fog_binding = None;
         self.lighting_binding = None;
@@ -1057,46 +872,16 @@ impl ParticlePass {
             *binding = None;
         }
     }
-    fn geometry_binding(
-        &self,
-        device: &RenderDevice,
-        vertices: &Buffer,
-        adaptation: &Buffer,
-    ) -> BindGroup {
-        device.create_bind_group(
-            Some("particle geometry view"),
-            &self.programs.view_layout,
-            &[
-                BindGroupEntry {
-                    binding: 0,
-                    resource: self.view.binding().unwrap(),
-                },
-                BindGroupEntry {
-                    binding: 1,
-                    resource: self.instances.as_entire_binding(),
-                },
-                BindGroupEntry {
-                    binding: 2,
-                    resource: vertices.as_entire_binding(),
-                },
-                BindGroupEntry {
-                    binding: 3,
-                    resource: adaptation.as_entire_binding(),
-                },
-                BindGroupEntry {
-                    binding: 4,
-                    resource: self.fog_view.binding().unwrap(),
-                },
-                BindGroupEntry {
-                    binding: 5,
-                    resource: self.transparency_parameters.as_entire_binding(),
-                },
-                BindGroupEntry {
-                    binding: 6,
-                    resource: self.root_lighting.as_entire_binding(),
-                },
-            ],
-        )
+    fn geometry_binding(&self,device:&RenderDevice,vertices:&Buffer,adaptation:&Buffer)->BindGroup {
+        device.create_bind_group(Some("particle geometry view"),&self.programs.view_layout,&[
+            BindGroupEntry{binding:0,resource:self.view.binding().unwrap()},
+            BindGroupEntry{binding:1,resource:self.instances.as_entire_binding()},
+            BindGroupEntry{binding:2,resource:vertices.as_entire_binding()},
+            BindGroupEntry{binding:3,resource:adaptation.as_entire_binding()},
+            BindGroupEntry{binding:4,resource:self.fog_view.binding().unwrap()},
+            BindGroupEntry{binding:5,resource:self.transparency_parameters.as_entire_binding()},
+            BindGroupEntry{binding:6,resource:self.root_lighting.as_entire_binding()},
+        ])
     }
     pub fn new(
         device: &RenderDevice,
@@ -1106,64 +891,29 @@ impl ParticlePass {
         colour_format: TextureFormat,
         depth_format: TextureFormat,
     ) -> Result<Self, String> {
-        Self::new_with_programs(
-            device,
-            queue,
-            max_instances,
-            max_draws,
-            colour_format,
-            depth_format,
-            None,
-        )
+        Self::new_with_programs(device, queue, max_instances, max_draws, colour_format, depth_format, None)
     }
-    pub(super) fn reusable_programs(&self) -> Arc<ParticlePrograms> {
-        self.programs.clone()
-    }
+    pub(super) fn reusable_programs(&self) -> Arc<ParticlePrograms> { self.programs.clone() }
     /// The sprite grids, shared with another pass instance of the same device.
-    pub(super) fn shared_grids(&self) -> Arc<Vec<GeometryGpu>> {
-        self.grids.clone()
-    }
+    pub(super) fn shared_grids(&self) -> Arc<Vec<GeometryGpu>> { self.grids.clone() }
     pub(super) fn new_with_programs(
-        device: &RenderDevice,
-        queue: &RenderQueue,
-        max_instances: usize,
-        max_draws: usize,
-        colour_format: TextureFormat,
-        depth_format: TextureFormat,
-        cached: Option<Arc<ParticlePrograms>>,
+        device: &RenderDevice, queue: &RenderQueue, max_instances: usize, max_draws: usize,
+        colour_format: TextureFormat, depth_format: TextureFormat, cached: Option<Arc<ParticlePrograms>>,
     ) -> Result<Self, String> {
-        Self::new_with_shared(
-            device,
-            queue,
-            max_instances,
-            max_draws,
-            colour_format,
-            depth_format,
-            cached,
-            None,
-        )
+        Self::new_with_shared(device, queue, max_instances, max_draws, colour_format, depth_format, cached, None)
     }
     pub(super) fn new_with_shared(
-        device: &RenderDevice,
-        queue: &RenderQueue,
-        max_instances: usize,
-        max_draws: usize,
-        colour_format: TextureFormat,
-        depth_format: TextureFormat,
-        cached: Option<Arc<ParticlePrograms>>,
+        device: &RenderDevice, queue: &RenderQueue, max_instances: usize, max_draws: usize,
+        colour_format: TextureFormat, depth_format: TextureFormat, cached: Option<Arc<ParticlePrograms>>,
         grids: Option<Arc<Vec<GeometryGpu>>>,
     ) -> Result<Self, String> {
         if max_instances == 0 || max_draws == 0 {
             return Err("particle GPU capacity must be nonzero".into());
         }
-        let reused = cached
-            .as_ref()
-            .is_some_and(|programs| programs.formats == (colour_format, depth_format));
+        let reused = cached.as_ref().is_some_and(|programs| programs.formats == (colour_format, depth_format));
         let programs = cached
             .filter(|programs| programs.formats == (colour_format, depth_format))
-            .unwrap_or_else(|| {
-                Arc::new(ParticlePrograms::new(device, (colour_format, depth_format)))
-            });
+            .unwrap_or_else(|| Arc::new(ParticlePrograms::new(device, (colour_format, depth_format))));
         if crate::env_is!("DH2_DEBUG_LOAD_TIMING", "1") {
             eprintln!("MEMORY particle program acquisition: reused={reused} cached_pipelines={} formats={colour_format:?}/{depth_format:?}", programs.pipelines.len());
         }
@@ -1237,11 +987,7 @@ impl ParticlePass {
             queue,
             &TextureDescriptor {
                 label: Some("unused particle image binding"),
-                size: Extent3d {
-                    width: 1,
-                    height: 1,
-                    depth_or_array_layers: 1,
-                },
+                size: Extent3d { width: 1, height: 1, depth_or_array_layers: 1 },
                 mip_level_count: 1,
                 sample_count: 1,
                 dimension: TextureDimension::D2,
@@ -1450,60 +1196,33 @@ impl ParticlePass {
                 // (2), fire_smoke (3), lookup_light (4), lookup_fire (5).
                 BindGroupEntry {
                     binding: 1,
-                    resource: BindingResource::TextureView(if source.fire {
-                        views.get("fx/fire_ball").unwrap_or(opacity)
-                    } else {
-                        opacity
-                    }),
+                    resource: BindingResource::TextureView(
+                        if source.fire { views.get("fx/fire_ball").unwrap_or(opacity) } else { opacity },
+                    ),
                 },
                 BindGroupEntry {
                     binding: 2,
                     resource: BindingResource::TextureView(
-                        views
-                            .get(if source.fire {
-                                "fx/fire_light"
-                            } else if source.liquid {
-                                "fx/flowmap"
-                            } else {
-                                "fx/disto1"
-                            })
+                        views.get(if source.fire { "fx/fire_light" } else if source.liquid { "fx/flowmap" } else { "fx/disto1" })
                             .unwrap_or(opacity),
                     ),
                 },
                 BindGroupEntry {
                     binding: 3,
                     resource: BindingResource::TextureView(
-                        views
-                            .get(if source.fire {
-                                "fx/fire_smoke"
-                            } else {
-                                "fx/disto2"
-                            })
-                            .unwrap_or(opacity),
+                        views.get(if source.fire { "fx/fire_smoke" } else { "fx/disto2" }).unwrap_or(opacity),
                     ),
                 },
                 BindGroupEntry {
                     binding: 4,
                     resource: BindingResource::TextureView(
-                        views
-                            .get(if source.fire {
-                                "fx/lookup_light"
-                            } else {
-                                "fx/diffuse"
-                            })
-                            .unwrap_or(opacity),
+                        views.get(if source.fire { "fx/lookup_light" } else { "fx/diffuse" }).unwrap_or(opacity),
                     ),
                 },
                 BindGroupEntry {
                     binding: 5,
                     resource: BindingResource::TextureView(
-                        views
-                            .get(if source.dissolve || source.fire {
-                                "fx/lookup_fire"
-                            } else {
-                                "fx/lookup"
-                            })
-                            .unwrap_or(opacity),
+                        views.get(if source.dissolve || source.fire { "fx/lookup_fire" } else { "fx/lookup" }).unwrap_or(opacity),
                     ),
                 },
                 BindGroupEntry {
@@ -1543,69 +1262,19 @@ impl ParticlePass {
                 BindGroupEntry {
                     binding: 19,
                     resource: BindingResource::TextureView(
-                        views
-                            .get(
-                                if source.scrolling_water
-                                    || source.liquid
-                                    || source.water
-                                    || source.fire
-                                {
-                                    "fx/normals"
-                                } else {
-                                    "bumpmap"
-                                },
-                            )
-                            .unwrap_or(opacity),
-                    ),
+                        views.get(if source.scrolling_water || source.liquid || source.water || source.fire { "fx/normals" } else { "bumpmap" }).unwrap_or(opacity)),
                 },
                 BindGroupEntry {
                     binding: 20,
-                    resource: BindingResource::TextureView(
-                        views.get("detailbumpmap").unwrap_or(opacity),
-                    ),
+                    resource: BindingResource::TextureView(views.get("detailbumpmap").unwrap_or(opacity)),
                 },
-                BindGroupEntry {
-                    binding: 21,
-                    resource: BindingResource::TextureView(
-                        views.get("diffuselookup").unwrap_or(opacity),
-                    ),
-                },
-                BindGroupEntry {
-                    binding: 22,
-                    resource: BindingResource::TextureView(
-                        views.get("sheenmap").unwrap_or(opacity),
-                    ),
-                },
-                BindGroupEntry {
-                    binding: 23,
-                    resource: BindingResource::TextureView(
-                        views.get("emissivemap").unwrap_or(opacity),
-                    ),
-                },
-                BindGroupEntry {
-                    binding: 24,
-                    resource: BindingResource::TextureView(
-                        views.get("emissivemaskmap").unwrap_or(opacity),
-                    ),
-                },
-                BindGroupEntry {
-                    binding: 25,
-                    resource: BindingResource::TextureView(
-                        views.get("fuzz/mask").unwrap_or(opacity),
-                    ),
-                },
-                BindGroupEntry {
-                    binding: 26,
-                    resource: BindingResource::TextureView(
-                        views.get("translucencymap").unwrap_or(opacity),
-                    ),
-                },
-                BindGroupEntry {
-                    binding: 27,
-                    resource: BindingResource::TextureView(
-                        views.get("selfshadowedbumpmap").unwrap_or(opacity),
-                    ),
-                },
+                BindGroupEntry { binding: 21, resource: BindingResource::TextureView(views.get("diffuselookup").unwrap_or(opacity)) },
+                BindGroupEntry { binding: 22, resource: BindingResource::TextureView(views.get("sheenmap").unwrap_or(opacity)) },
+                BindGroupEntry { binding: 23, resource: BindingResource::TextureView(views.get("emissivemap").unwrap_or(opacity)) },
+                BindGroupEntry { binding: 24, resource: BindingResource::TextureView(views.get("emissivemaskmap").unwrap_or(opacity)) },
+                BindGroupEntry { binding: 25, resource: BindingResource::TextureView(views.get("fuzz/mask").unwrap_or(opacity)) },
+                BindGroupEntry { binding: 26, resource: BindingResource::TextureView(views.get("translucencymap").unwrap_or(opacity)) },
+                BindGroupEntry { binding: 27, resource: BindingResource::TextureView(views.get("selfshadowedbumpmap").unwrap_or(opacity)) },
                 BindGroupEntry {
                     binding: 14,
                     resource: BindingResource::Sampler(&self.bilinear),
@@ -1613,13 +1282,7 @@ impl ParticlePass {
                 BindGroupEntry {
                     binding: 11,
                     resource: BindingResource::TextureView(
-                        views
-                            .get(if source.liquid {
-                                "fx/reflexion"
-                            } else {
-                                "fx/macrouvmap"
-                            })
-                            .unwrap_or(opacity),
+                        views.get(if source.liquid { "fx/reflexion" } else { "fx/macrouvmap" }).unwrap_or(opacity),
                     ),
                 },
                 BindGroupEntry {
@@ -1637,23 +1300,11 @@ impl ParticlePass {
                 BindGroupEntry {
                     binding: 10,
                     resource: BindingResource::TextureView(
-                        views
-                            .get(if source.liquid {
-                                "fx/liquid_mask"
-                            } else {
-                                "fx/opacity_scroll_mask"
-                            })
-                            .unwrap_or(opacity),
+                        views.get(if source.liquid { "fx/liquid_mask" } else { "fx/opacity_scroll_mask" }).unwrap_or(opacity),
                     ),
                 },
-                BindGroupEntry {
-                    binding: 28,
-                    resource: BindingResource::TextureView(
-                        distortion_volume_view
-                            .as_ref()
-                            .unwrap_or(&self.unused_volume_view),
-                    ),
-                },
+                BindGroupEntry { binding: 28, resource: BindingResource::TextureView(
+                    distortion_volume_view.as_ref().unwrap_or(&self.unused_volume_view)) },
                 BindGroupEntry {
                     binding: 9,
                     resource: BindingResource::TextureView(
@@ -1677,14 +1328,8 @@ impl ParticlePass {
         let mut materials = std::mem::take(&mut self.materials);
         let result = (|| {
             for material in materials.values_mut() {
-                material.binding = self.material_binding(
-                    images,
-                    device,
-                    queue,
-                    &material.source,
-                    &material.parameters,
-                    sampler,
-                )?;
+                material.binding = self.material_binding(images, device, queue,
+                    &material.source, &material.parameters, sampler)?;
                 self.binding_refreshes += 1;
             }
             Ok(())
@@ -1693,30 +1338,14 @@ impl ParticlePass {
         result
     }
 
-    pub(super) fn refresh_scene_bindings(
-        &mut self,
-        images: &mut super::particle_images::ParticleImagesGpu,
-        device: &RenderDevice,
-        queue: &RenderQueue,
-        sampler: &Sampler,
-    ) -> Result<(), String> {
+    pub(super) fn refresh_scene_bindings(&mut self, images: &mut super::particle_images::ParticleImagesGpu,
+        device: &RenderDevice, queue: &RenderQueue, sampler: &Sampler) -> Result<(), String> {
         let mut materials = std::mem::take(&mut self.materials);
         let result = (|| {
             for material in materials.values_mut() {
-                if material
-                    .source
-                    .images
-                    .values()
-                    .any(|image| images.changed_paths.contains(&image.path))
-                {
-                    material.binding = self.material_binding(
-                        images,
-                        device,
-                        queue,
-                        &material.source,
-                        &material.parameters,
-                        sampler,
-                    )?;
+                if material.source.images.values().any(|image| images.changed_paths.contains(&image.path)) {
+                    material.binding = self.material_binding(images, device, queue,
+                        &material.source, &material.parameters, sampler)?;
                     self.binding_refreshes += 1;
                 }
             }
@@ -1739,28 +1368,16 @@ impl ParticlePass {
         strip: bool,
     ) -> Result<MaterialGpu, String> {
         let masking = phase == ParticlePhase::Masking;
-        let opaque = matches!(
-            phase,
-            ParticlePhase::OpaqueDepth | ParticlePhase::OpaqueColour
-        );
+        let opaque = matches!(phase, ParticlePhase::OpaqueDepth | ParticlePhase::OpaqueColour);
         if opaque != source.opaque {
-            return Err(format!(
-                "particle {} program does not match the material's isAlpha class: {}",
-                if opaque { "opaque" } else { "alpha" },
-                source.name
-            ));
+            return Err(format!("particle {} program does not match the material's isAlpha class: {}",
+                if opaque { "opaque" } else { "alpha" }, source.name));
         }
         if opaque && !(source.water || source.liquid) {
-            return Err(format!(
-                "opaque particle zPrePass is connected for the water and liquid programs only: {}",
-                source.name
-            ));
+            return Err(format!("opaque particle zPrePass is connected for the water and liquid programs only: {}", source.name));
         }
         if masking && (!source.masking_uses_main || source.distortion) {
-            return Err(format!(
-                "particle masking program requires separate preparation: {}",
-                source.name
-            ));
+            return Err(format!("particle masking program requires separate preparation: {}", source.name));
         }
         let accumulation = accumulation && !source.distortion;
         let mut resolved = MaterialParameters::resolve(&source)?;
@@ -1771,41 +1388,13 @@ impl ParticlePass {
         }
         let mut parameters = UniformBuffer::from(resolved);
         parameters.write_buffer(device, queue);
-        let binding = self.material_binding(
-            images,
-            device,
-            queue,
-            &source,
-            &parameters,
-            anisotropic_sampler,
-        )?;
-        let lighting_mode =
-            if source.distortion || source.liquid || source.dissolve || source.add_liquid {
-                0
-            } else {
-                source.option("fx/opt/use_lighting")?
-            };
+        let binding = self.material_binding(images, device, queue, &source, &parameters, anisotropic_sampler)?;
+        let lighting_mode = if source.distortion || source.liquid || source.dissolve || source.add_liquid { 0 } else { source.option("fx/opt/use_lighting")? };
         let water_options = if source.scrolling_water {
             u8::from(source.option("fx/opt/water_alpha_mask_spec")? != 0)
                 | (u8::from(source.option("fx/opt/use_mesh")? != 0) << 1)
-        } else {
-            0
-        };
-        let pipeline_key = (
-            state,
-            accumulation,
-            source.distortion,
-            source.scrolling_water,
-            source.liquid,
-            lighting_mode,
-            water_options
-                | (u8::from(source.dissolve) << 2)
-                | (u8::from(source.add_liquid) << 3)
-                | (u8::from(source.water) << 4)
-                | (u8::from(source.fire) << 5),
-            phase,
-            strip,
-        );
+        } else { 0 };
+        let pipeline_key = (state, accumulation, source.distortion, source.scrolling_water, source.liquid, lighting_mode, water_options | (u8::from(source.dissolve) << 2) | (u8::from(source.add_liquid) << 3) | (u8::from(source.water) << 4) | (u8::from(source.fire) << 5), phase, strip);
         self.pipeline_requests += 1;
         let pipeline = if let Some(pipeline) = self.programs.pipelines.get(&pipeline_key) {
             pipeline.clone()
@@ -1821,13 +1410,7 @@ impl ParticlePass {
                 },
                 TextureFormat::Rg16Float,
             ];
-            let targets = (0..if phase == ParticlePhase::OpaqueDepth {
-                0
-            } else if accumulation {
-                2
-            } else {
-                1
-            })
+            let targets = (0..if phase == ParticlePhase::OpaqueDepth { 0 } else if accumulation { 2 } else { 1 })
                 .map(|index| {
                     let blend = blends.targets[index].ok_or("particle colour target absent")?;
                     Ok(Some(ColorTargetState {
@@ -1839,10 +1422,7 @@ impl ParticlePass {
                 .collect::<Result<Vec<_>, String>>()?;
             let depth = crate::render_state::depth_stencil_state(&state);
             if depth.depth_write != (phase == ParticlePhase::OpaqueDepth) {
-                return Err(
-                    "particle colour state must disable depth writes; the zPrePass must write"
-                        .into(),
-                );
+                return Err("particle colour state must disable depth writes; the zPrePass must write".into());
             }
             if depth.stencil_enabled && !self.depth_format.has_stencil_aspect() {
                 return Err(
@@ -1850,67 +1430,26 @@ impl ParticlePass {
                 );
             }
             let (front_face, cull_mode) = super::shadow_pipeline::shadow_mesh_raster(&state, false);
-            let constants = [
-                ("particle_lighting_mode", f64::from(lighting_mode)),
-                (
-                    "particle_distortion_mode",
-                    f64::from(u32::from(source.distortion)),
-                ),
-                (
-                    "particle_scrolling_water",
-                    f64::from(u32::from(source.scrolling_water)),
-                ),
+            let constants = [("particle_lighting_mode", f64::from(lighting_mode)),
+                ("particle_distortion_mode", f64::from(u32::from(source.distortion))),
+                ("particle_scrolling_water", f64::from(u32::from(source.scrolling_water))),
                 ("particle_liquid", f64::from(u32::from(source.liquid))),
                 ("particle_dissolve", f64::from(u32::from(source.dissolve))),
-                (
-                    "particle_add_liquid",
-                    f64::from(u32::from(source.add_liquid)),
-                ),
+                ("particle_add_liquid", f64::from(u32::from(source.add_liquid))),
                 ("particle_fire", f64::from(u32::from(source.fire))),
                 ("particle_water", f64::from(u32::from(source.water))),
-                (
-                    "particle_water_alpha_mask_spec",
-                    f64::from(u32::from(water_options & 1 != 0)),
-                ),
-                (
-                    "particle_water_mesh",
-                    f64::from(u32::from(water_options & 2 != 0)),
-                ),
+                ("particle_water_alpha_mask_spec", f64::from(u32::from(water_options & 1 != 0))),
+                ("particle_water_mesh", f64::from(u32::from(water_options & 2 != 0))),
                 ("particle_masking", f64::from(u32::from(masking))),
-                ("particle_opaque", f64::from(u32::from(opaque))),
-            ];
+                ("particle_opaque", f64::from(u32::from(opaque)))];
             // Vertex format 4 (1402d0dc0 list +0x178).
             let strip_attributes = [
-                VertexAttribute {
-                    format: VertexFormat::Float32x3,
-                    offset: 0,
-                    shader_location: 0,
-                },
-                VertexAttribute {
-                    format: VertexFormat::Float16x4,
-                    offset: 0xc,
-                    shader_location: 1,
-                },
-                VertexAttribute {
-                    format: VertexFormat::Snorm8x4,
-                    offset: 0x14,
-                    shader_location: 2,
-                },
-                VertexAttribute {
-                    format: VertexFormat::Snorm8x4,
-                    offset: 0x18,
-                    shader_location: 3,
-                },
-                VertexAttribute {
-                    format: VertexFormat::Unorm8x4,
-                    offset: 0x1c,
-                    shader_location: 4,
-                },
-                VertexAttribute {
-                    format: VertexFormat::Float16x4,
-                    offset: 0x20,
-                    shader_location: 5,
-                },
+                VertexAttribute { format: VertexFormat::Float32x3, offset: 0, shader_location: 0 },
+                VertexAttribute { format: VertexFormat::Float16x4, offset: 0xc, shader_location: 1 },
+                VertexAttribute { format: VertexFormat::Snorm8x4, offset: 0x14, shader_location: 2 },
+                VertexAttribute { format: VertexFormat::Snorm8x4, offset: 0x18, shader_location: 3 },
+                VertexAttribute { format: VertexFormat::Unorm8x4, offset: 0x1c, shader_location: 4 },
+                VertexAttribute { format: VertexFormat::Float16x4, offset: 0x20, shader_location: 5 },
             ];
             let strip_layout = [RawVertexBufferLayout {
                 array_stride: 40,
@@ -1924,11 +1463,7 @@ impl ParticlePass {
                     (false, true) => "particle sprite depth",
                     (false, false) => "particle sprite colour",
                 }),
-                layout: Some(if phase == ParticlePhase::OpaqueDepth {
-                    &self.programs.depth_layout
-                } else {
-                    &self.programs.pipeline_layout
-                }),
+                layout: Some(if phase == ParticlePhase::OpaqueDepth { &self.programs.depth_layout } else { &self.programs.pipeline_layout }),
                 vertex: RawVertexState {
                     module: &self.programs.shader,
                     entry_point: Some(match (strip, phase == ParticlePhase::OpaqueDepth) {
@@ -1937,10 +1472,7 @@ impl ParticlePass {
                         (false, true) => "particle_depth_vertex",
                         (false, false) => "particle_vertex",
                     }),
-                    compilation_options: PipelineCompilationOptions {
-                        constants: &constants,
-                        ..default()
-                    },
+                    compilation_options: PipelineCompilationOptions { constants: &constants, ..default() },
                     buffers: if strip { &strip_layout } else { &[] },
                 },
                 fragment: Some(RawFragmentState {
@@ -1954,21 +1486,14 @@ impl ParticlePass {
                     } else {
                         "particle_fragment"
                     }),
-                    compilation_options: PipelineCompilationOptions {
-                        constants: &constants,
-                        ..default()
-                    },
+                    compilation_options: PipelineCompilationOptions { constants: &constants, ..default() },
                     targets: &targets,
                 }),
                 // bevy_backend: the original draws trail strips through the
                 // shared index buffer 1402d1ae0(registry, 2); a triangle
                 // strip gives the same triangles without the index buffer.
                 primitive: PrimitiveState {
-                    topology: if strip {
-                        PrimitiveTopology::TriangleStrip
-                    } else {
-                        PrimitiveTopology::TriangleList
-                    },
+                    topology: if strip { PrimitiveTopology::TriangleStrip } else { PrimitiveTopology::TriangleList },
                     front_face,
                     cull_mode,
                     ..default()
@@ -1982,9 +1507,7 @@ impl ParticlePass {
                 cache: None,
             });
             self.pipeline_creations += 1;
-            Arc::make_mut(&mut self.programs)
-                .pipelines
-                .insert(pipeline_key, pipeline.clone());
+            Arc::make_mut(&mut self.programs).pipelines.insert(pipeline_key, pipeline.clone());
             pipeline
         };
         Ok(MaterialGpu {
@@ -2013,17 +1536,8 @@ impl ParticlePass {
         cvars: &crate::platform::cvars::CVars,
         surface_sampler: &Sampler,
     ) -> Result<usize, String> {
-        self.prepare_materials_bounded(
-            images,
-            device,
-            queue,
-            materials,
-            &Default::default(),
-            cvars,
-            surface_sampler,
-            None,
-        )
-        .map(|(created, _)| created)
+        self.prepare_materials_bounded(images, device, queue, materials, &Default::default(), cvars, surface_sampler, None)
+            .map(|(created, _)| created)
     }
 
     /// Host loading scheduling: acquire at most the requested number of new
@@ -2046,49 +1560,21 @@ impl ParticlePass {
             self.material_sampler = Some(surface_sampler.id());
         }
         let mut created = 0;
-        let transparencies =
-            crate::rendering::particles::transparency::ParticleTransparency::new(cvars);
+        let transparencies = crate::rendering::particles::transparency::ParticleTransparency::new(cvars);
         for material in materials {
-            if material.opaque {
-                continue;
-            }
+            if material.opaque { continue; }
             let mut transparency = transparencies.get(material.state)?;
-            if material.distortion {
-                transparency.mode = 0;
-            }
+            if material.distortion { transparency.mode = 0; }
             // Trail materials also get their strip pipelines before play.
-            let strip_variants: &[bool] = if strips.contains(&material.name) {
-                &[false, true]
-            } else {
-                &[false]
-            };
-            for (water, &strip) in [false, true]
-                .into_iter()
-                .flat_map(|water| strip_variants.iter().map(move |strip| (water, strip)))
-            {
-                let (state, _) = crate::render_state::alpha_surface_draw_state(
-                    material.state,
-                    transparency.mode != 0,
-                    water,
-                );
+            let strip_variants: &[bool] = if strips.contains(&material.name) { &[false, true] } else { &[false] };
+            for (water, &strip) in [false, true].into_iter().flat_map(|water| strip_variants.iter().map(move |strip| (water, strip))) {
+                let (state, _) = crate::render_state::alpha_surface_draw_state(material.state, transparency.mode != 0, water);
                 let key = (material.name.clone(), state, ParticlePhase::Colour, strip);
-                if self.materials.contains_key(&key) {
-                    continue;
-                }
+                if self.materials.contains_key(&key) { continue; }
                 if max_created.is_some_and(|limit| created >= limit) {
                     return Ok((created, false));
                 }
-                let gpu = self.material(
-                    images,
-                    device,
-                    queue,
-                    material.clone(),
-                    state,
-                    transparency.mode != 0,
-                    surface_sampler,
-                    ParticlePhase::Colour,
-                    strip,
-                )?;
+                let gpu = self.material(images, device, queue, material.clone(), state, transparency.mode != 0, surface_sampler, ParticlePhase::Colour, strip)?;
                 self.materials.insert(key, gpu);
                 created += 1;
             }
@@ -2115,23 +1601,9 @@ impl ParticlePass {
         for source in materials {
             let state = crate::render_state::masking_surface_draw_state(source.state);
             let key = (source.name.clone(), state, ParticlePhase::Masking, false);
-            if self.materials.contains_key(&key) {
-                continue;
-            }
-            if max_created.is_some_and(|limit| created >= limit) {
-                return Ok((created, false));
-            }
-            let material = self.material(
-                images,
-                device,
-                queue,
-                source.clone(),
-                state,
-                false,
-                surface_sampler,
-                ParticlePhase::Masking,
-                false,
-            )?;
+            if self.materials.contains_key(&key) { continue; }
+            if max_created.is_some_and(|limit| created >= limit) { return Ok((created, false)); }
+            let material = self.material(images, device, queue, source.clone(), state, false, surface_sampler, ParticlePhase::Masking, false)?;
             self.materials.insert(key, material);
             created += 1;
         }
@@ -2152,24 +1624,13 @@ impl ParticlePass {
             // without particles.
             if let Some(targets) = input.alpha_list.as_ref().filter(|t| t.drawn) {
                 self.ensure_transparency(device, queue, &input)?;
-                self.transparency
-                    .as_mut()
-                    .unwrap()
-                    .record_resolve(device, queue, encoder, &input, targets)?;
+                self.transparency.as_mut().unwrap().record_resolve(device, queue, encoder, &input, targets)?;
             }
             if draws.is_empty() {
                 return Ok(());
             }
         }
-        self.record_mode(
-            images,
-            device,
-            queue,
-            encoder,
-            input,
-            draws,
-            ParticlePhase::Colour,
-        )
+        self.record_mode(images, device, queue, encoder, input, draws, ParticlePhase::Colour)
     }
 
     fn ensure_transparency(
@@ -2210,15 +1671,7 @@ impl ParticlePass {
         input: ParticleViewInputs<'_>,
         draws: &[ParticleDraw],
     ) -> Result<(), String> {
-        self.record_mode(
-            images,
-            device,
-            queue,
-            encoder,
-            input,
-            draws,
-            ParticlePhase::OpaqueColour,
-        )
+        self.record_mode(images, device, queue, encoder, input, draws, ParticlePhase::OpaqueColour)
     }
 
     /// FORWARD_DYNAMIC's underWaterAlphaLit and underWaterPredicated lists:
@@ -2233,21 +1686,10 @@ impl ParticlePass {
         input: ParticleViewInputs<'_>,
         draws: &[ParticleDraw],
     ) -> Result<(), String> {
-        if draws
-            .iter()
-            .any(|draw| draw.list == ParticleList::DynamicAlpha || draw.transparency.mode != 0)
-        {
+        if draws.iter().any(|draw| draw.list == ParticleList::DynamicAlpha || draw.transparency.mode != 0) {
             return Err("underwater particle list holds an ALPHA_LIT surface".into());
         }
-        self.record_mode(
-            images,
-            device,
-            queue,
-            encoder,
-            input,
-            draws,
-            ParticlePhase::Colour,
-        )
+        self.record_mode(images, device, queue, encoder, input, draws, ParticlePhase::Colour)
     }
 
     /// One record per instance (1eaa40's layout of the rewrite's particle
@@ -2255,44 +1697,20 @@ impl ParticlePass {
     fn upload_instances(&mut self, queue: &RenderQueue, draws: &[ParticleDraw]) {
         self.instance_bytes.clear();
         for (tag, draw) in draws.iter().enumerate() {
-            let fade = [
-                draw.clip_fade_distance,
-                if draw.mesh.is_some() { 1. } else { 0. },
-                draw.masking_factor,
-                0.,
-            ];
+            let fade = [draw.clip_fade_distance, if draw.mesh.is_some() {1.} else {0.}, draw.masking_factor, 0.];
             let clip = draw.clip_plane.to_array();
             for instance in &draw.instances {
                 let f = f32::to_bits;
                 let words: [u32; 24] = [
-                    f(instance.position[0]),
-                    f(instance.position[1]),
-                    f(instance.position[2]),
-                    f(instance.axes[0][0]),
-                    f(instance.axes[1][0]),
-                    f(instance.axes[1][1]),
-                    f(instance.axes[1][2]),
-                    f(instance.axes[0][1]),
-                    f(instance.axes[2][0]),
-                    f(instance.axes[2][1]),
-                    f(instance.axes[2][2]),
-                    f(instance.axes[0][2]),
-                    instance.parameters.colour,
-                    instance.parameters.flipbook_seed_uv,
-                    instance.parameters.size,
-                    tag as u32,
-                    f(clip[0]),
-                    f(clip[1]),
-                    f(clip[2]),
-                    f(clip[3]),
-                    f(fade[0]),
-                    f(fade[1]),
-                    f(fade[2]),
-                    f(fade[3]),
+                    f(instance.position[0]), f(instance.position[1]), f(instance.position[2]), f(instance.axes[0][0]),
+                    f(instance.axes[1][0]), f(instance.axes[1][1]), f(instance.axes[1][2]), f(instance.axes[0][1]),
+                    f(instance.axes[2][0]), f(instance.axes[2][1]), f(instance.axes[2][2]), f(instance.axes[0][2]),
+                    instance.parameters.colour, instance.parameters.flipbook_seed_uv, instance.parameters.size, tag as u32,
+                    f(clip[0]), f(clip[1]), f(clip[2]), f(clip[3]),
+                    f(fade[0]), f(fade[1]), f(fade[2]), f(fade[3]),
                 ];
                 // One 96-byte record per instance; little-endian words as before.
-                self.instance_bytes
-                    .extend_from_slice(&words_le_bytes(words));
+                self.instance_bytes.extend_from_slice(&words_le_bytes(words));
             }
         }
         if !self.instance_bytes.is_empty() {
@@ -2301,24 +1719,14 @@ impl ParticlePass {
     }
 
     /// The frame's strip vertices (vertex format 4) in one buffer.
-    fn upload_strips(
-        &mut self,
-        device: &RenderDevice,
-        queue: &RenderQueue,
-        draws: &[ParticleDraw],
-    ) {
+    fn upload_strips(&mut self, device: &RenderDevice, queue: &RenderQueue, draws: &[ParticleDraw]) {
         self.strip_bytes.clear();
         for draw in draws {
-            self.strip_bytes
-                .extend_from_slice(trail_vertex_bytes(&draw.strip));
+            self.strip_bytes.extend_from_slice(trail_vertex_bytes(&draw.strip));
         }
         if !self.strip_bytes.is_empty() {
             let needed = self.strip_bytes.len() as u64;
-            if self
-                .strip_vertices
-                .as_ref()
-                .is_none_or(|buffer| buffer.size() < needed)
-            {
+            if self.strip_vertices.as_ref().is_none_or(|buffer| buffer.size() < needed) {
                 self.strip_vertices = Some(device.create_buffer(&BufferDescriptor {
                     label: Some("particle strip vertices"),
                     size: needed.next_power_of_two(),
@@ -2360,24 +1768,10 @@ impl ParticlePass {
         }
         for draw in draws {
             let strip = !draw.strip.is_empty();
-            let key = (
-                draw.material.name.clone(),
-                opaque_depth_state(draw.material.state),
-                ParticlePhase::OpaqueDepth,
-                strip,
-            );
+            let key = (draw.material.name.clone(), opaque_depth_state(draw.material.state), ParticlePhase::OpaqueDepth, strip);
             if !self.materials.contains_key(&key) {
-                let material = self.material(
-                    images,
-                    device,
-                    queue,
-                    draw.material.clone(),
-                    key.1,
-                    false,
-                    &sampler,
-                    ParticlePhase::OpaqueDepth,
-                    strip,
-                )?;
+                let material = self.material(images, device, queue, draw.material.clone(), key.1, false,
+                    &sampler, ParticlePhase::OpaqueDepth, strip)?;
                 self.materials.insert(key, material);
             }
         }
@@ -2388,8 +1782,7 @@ impl ParticlePass {
             scene_grid: UVec4::ZERO,
             sun_direction: Vec4::ZERO,
             sun_colour: Vec4::ZERO,
-            clip_from_game_world: Mat4::from_cols_array_2d(&input.matrices.view_projection)
-                .transpose(),
+            clip_from_game_world: Mat4::from_cols_array_2d(&input.matrices.view_projection).transpose(),
             camera_time: Vec3::from_array(input.matrices.position).extend(input.local_time),
             inverse_z: Vec3::from_array(input.inverse_z).extend(0.),
             exposure_extent: Vec4::new(0., 0., input.extent[0] as f32, input.extent[1] as f32),
@@ -2400,36 +1793,18 @@ impl ParticlePass {
             return Ok(());
         }
         self.upload_strips(device, queue, draws);
-        if self
-            .view_bindings
-            .as_ref()
-            .is_none_or(|v| v.0 != input.adaptation.id())
-        {
-            let bindings = self
-                .grids
-                .iter()
-                .map(|grid| self.geometry_binding(device, &grid.vertices, input.adaptation))
-                .collect();
+        if self.view_bindings.as_ref().is_none_or(|v| v.0 != input.adaptation.id()) {
+            let bindings = self.grids.iter()
+                .map(|grid| self.geometry_binding(device, &grid.vertices, input.adaptation)).collect();
             self.view_bindings = Some((input.adaptation.id(), bindings));
         }
         for draw in draws {
-            let Some((source, model)) = &draw.mesh else {
-                continue;
-            };
+            let Some((source, model)) = &draw.mesh else { continue };
             if !self.meshes.contains_key(source) {
-                self.meshes
-                    .insert(source.clone(), (mesh_geometry(device, model)?, None));
+                self.meshes.insert(source.clone(), (mesh_geometry(device, model)?, None));
             }
-            if self.meshes[source]
-                .1
-                .as_ref()
-                .is_none_or(|entry| entry.0 != input.adaptation.id())
-            {
-                let binding = self.geometry_binding(
-                    device,
-                    &self.meshes[source].0.vertices,
-                    input.adaptation,
-                );
+            if self.meshes[source].1.as_ref().is_none_or(|entry| entry.0 != input.adaptation.id()) {
+                let binding = self.geometry_binding(device, &self.meshes[source].0.vertices, input.adaptation);
                 self.meshes.get_mut(source).unwrap().1 = Some((input.adaptation.id(), binding));
             }
         }
@@ -2438,17 +1813,9 @@ impl ParticlePass {
             color_attachments: &[],
             depth_stencil_attachment: Some(RenderPassDepthStencilAttachment {
                 view: input.depth,
-                depth_ops: Some(Operations {
-                    load: LoadOp::Load,
-                    store: StoreOp::Store,
-                }),
-                stencil_ops: self
-                    .depth_format
-                    .has_stencil_aspect()
-                    .then_some(Operations {
-                        load: LoadOp::Load,
-                        store: StoreOp::Store,
-                    }),
+                depth_ops: Some(Operations { load: LoadOp::Load, store: StoreOp::Store }),
+                stencil_ops: self.depth_format.has_stencil_aspect()
+                    .then_some(Operations { load: LoadOp::Load, store: StoreOp::Store }),
             }),
             timestamp_writes: None,
             occlusion_query_set: None,
@@ -2460,38 +1827,20 @@ impl ParticlePass {
         for draw in draws {
             let level = draw.grid_level.min(5) as usize;
             let strip = draw.strip.len() as u32;
-            let material = self.material_gpu(
-                &draw.material.name,
-                opaque_depth_state(draw.material.state),
-                ParticlePhase::OpaqueDepth,
-                strip != 0,
-            );
+            let material = self.material_gpu(&draw.material.name, opaque_depth_state(draw.material.state), ParticlePhase::OpaqueDepth, strip != 0);
             pass.set_pipeline(&material.pipeline);
             if strip != 0 {
                 pass.set_bind_group(0, &self.view_bindings.as_ref().unwrap().1[0], &[]);
                 pass.set_bind_group(1, &material.binding, &[]);
-                pass.set_vertex_buffer(
-                    0,
-                    *self
-                        .strip_vertices
-                        .as_ref()
-                        .unwrap()
-                        .slice(u64::from(strip_first) * 40..),
-                );
+                pass.set_vertex_buffer(0, *self.strip_vertices.as_ref().unwrap().slice(u64::from(strip_first) * 40..));
                 pass.draw(0..strip, first..first + 1);
                 first += draw.instances.len() as u32;
                 strip_first += strip;
                 continue;
             }
             let (geometry, binding) = if let Some((source, _)) = &draw.mesh {
-                let cached = &self.meshes[source];
-                (&cached.0, &cached.1.as_ref().unwrap().1)
-            } else {
-                (
-                    &self.grids[level],
-                    &self.view_bindings.as_ref().unwrap().1[level],
-                )
-            };
+                let cached = &self.meshes[source]; (&cached.0, &cached.1.as_ref().unwrap().1)
+            } else { (&self.grids[level], &self.view_bindings.as_ref().unwrap().1[level]) };
             pass.set_bind_group(0, binding, &[]);
             pass.set_bind_group(1, &material.binding, &[]);
             if !previous_indices.is_some_and(|indices| std::ptr::eq(indices, &geometry.indices)) {
@@ -2517,24 +1866,11 @@ impl ParticlePass {
         input: ParticleViewInputs<'_>,
         draws: &[ParticleDraw],
     ) -> Result<(), String> {
-        if !draws.iter().any(|draw| draw.masking_factor > 0.0) {
-            return Ok(());
-        }
-        if draws
-            .iter()
-            .any(|draw| draw.masking_factor > 0.0 && draw.material.distortion)
-        {
+        if !draws.iter().any(|draw| draw.masking_factor > 0.0) { return Ok(()); }
+        if draws.iter().any(|draw| draw.masking_factor > 0.0 && draw.material.distortion) {
             return Err("distortion particle masking specialization is not connected".into());
         }
-        self.record_mode(
-            images,
-            device,
-            queue,
-            encoder,
-            input,
-            draws,
-            ParticlePhase::Masking,
-        )
+        self.record_mode(images, device, queue, encoder, input, draws, ParticlePhase::Masking)
     }
 
     fn record_mode(
@@ -2556,26 +1892,19 @@ impl ParticlePass {
             return Err("particle draws of both isAlpha classes share one pass".into());
         }
         let draw_state = |draw: &ParticleDraw| match phase {
-            ParticlePhase::Masking => {
-                crate::render_state::masking_surface_draw_state(draw.material.state)
-            }
+            ParticlePhase::Masking => crate::render_state::masking_surface_draw_state(draw.material.state),
             ParticlePhase::OpaqueColour => opaque_colour_state(draw.material.state),
             _ => draw.state,
         };
-        let accumulation = phase == ParticlePhase::Colour
-            && draws
-                .iter()
-                .find(|draw| !draw.material.distortion)
-                .is_some_and(|draw| draw.transparency.mode != 0);
-        let models_drawn =
-            phase == ParticlePhase::Colour && input.alpha_list.as_ref().is_some_and(|t| t.drawn);
+        let accumulation = phase == ParticlePhase::Colour && draws.iter().find(|draw| !draw.material.distortion)
+            .is_some_and(|draw| draw.transparency.mode != 0);
+        let models_drawn = phase == ParticlePhase::Colour && input.alpha_list.as_ref().is_some_and(|t| t.drawn);
         if models_drawn && !accumulation && draws.iter().any(|draw| !draw.material.distortion) {
             return Err("particle and model alpha lists disagree on r_OIT".into());
         }
-        if phase == ParticlePhase::Colour
-            && draws.iter().any(|draw| {
-                !draw.material.distortion && (draw.transparency.mode != 0) != accumulation
-            })
+        if phase == ParticlePhase::Colour && draws
+            .iter()
+            .any(|draw| !draw.material.distortion && (draw.transparency.mode != 0) != accumulation)
         {
             return Err("particle transparency mode changed within a frame".into());
         }
@@ -2588,17 +1917,12 @@ impl ParticlePass {
         }
         if input.surface_sampler.is_none()
             && draws.iter().any(|draw| {
-                draw.material.lighting.as_ref().is_some_and(|light| {
-                    light.bump
-                        || light.maps[1]
-                        || light.maps[2]
-                        || light.pixel.as_ref().is_some_and(|p| {
-                            p.self_shadowed_bump
-                                || p.maps[2]
-                                || p.maps[3]
-                                || p.translucency.as_ref().is_some_and(|t| !t.vertex_alpha)
-                        })
-                })
+                draw.material
+                    .lighting
+                    .as_ref()
+                    .is_some_and(|light| light.bump || light.maps[1] || light.maps[2]
+                        || light.pixel.as_ref().is_some_and(|p| p.self_shadowed_bump || p.maps[2] || p.maps[3]
+                            || p.translucency.as_ref().is_some_and(|t| !t.vertex_alpha)))
             })
         {
             return Err("particle surface maps await the canonical anisotropic sampler".into());
@@ -2610,29 +1934,22 @@ impl ParticlePass {
             self.material_sampler = Some(sampler_id);
         }
         for draw in draws {
-            if masking && !(draw.masking_factor > 0.0) {
-                continue;
-            }
+            if masking && !(draw.masking_factor > 0.0) { continue; }
             let state = draw_state(draw);
-            let key = (
-                draw.material.name.clone(),
-                state,
-                phase,
-                !draw.strip.is_empty(),
-            );
+            let key = (draw.material.name.clone(), state, phase, !draw.strip.is_empty());
             if !self.materials.contains_key(&key) {
                 let surface_sampler = input.surface_sampler.unwrap_or(&self.wrap).clone();
                 let material = self.material(
-                    images,
-                    device,
-                    queue,
-                    draw.material.clone(),
-                    state,
-                    accumulation,
-                    &surface_sampler,
-                    phase,
-                    !draw.strip.is_empty(),
-                )?;
+                        images,
+                        device,
+                        queue,
+                        draw.material.clone(),
+                        state,
+                        accumulation,
+                        &surface_sampler,
+                        phase,
+                        !draw.strip.is_empty(),
+                    )?;
                 self.materials.insert(key, material);
             }
         }
@@ -2643,17 +1960,8 @@ impl ParticlePass {
             .and_then(|v| v.sun)
             .unwrap_or(([0.; 3], [0.; 3]));
         let mut inverse_game = Mat4::IDENTITY.to_cols_array_2d();
-        if draws.iter().any(|draw| {
-            draw.material.distortion
-                || draw
-                    .material
-                    .lighting
-                    .as_ref()
-                    .is_some_and(|light| light.pixel.is_some())
-        }) && !crate::render_shadow::invert_rows(
-            &input.matrices.view_projection,
-            &mut inverse_game,
-        ) {
+        if draws.iter().any(|draw| draw.material.distortion || draw.material.lighting.as_ref().is_some_and(|light| light.pixel.is_some()))
+            && !crate::render_shadow::invert_rows(&input.matrices.view_projection, &mut inverse_game) {
             return Err("particle pixel lighting requires an invertible view projection".into());
         }
         self.view.set(ViewParameters {
@@ -2743,7 +2051,9 @@ impl ParticlePass {
         }
         let directional = direct.map_or(unused, |d| d.parallel);
         let directional_depth = direct.map_or(&self.unused_shadow_view, |d| d.parallel_depth);
-        let local = direct.and_then(|d| d.local).map_or(unused, |d| d.0);
+        let local = direct
+            .and_then(|d| d.local)
+            .map_or(unused, |d| d.0);
         let local_depth = direct
             .and_then(|d| d.local)
             .map_or(&self.unused_shadow_view, |d| d.1);
@@ -2752,13 +2062,8 @@ impl ParticlePass {
         let heads = direct.map_or(unused, |d| d.heads);
         let shadows = direct.map_or(unused, |d| d.shadows);
         let pixel = direct.and_then(|d| d.pixel.as_ref());
-        if draws.iter().any(|draw| {
-            draw.material
-                .lighting
-                .as_ref()
-                .is_some_and(|light| light.pixel.is_some())
-        }) && pixel.is_none()
-        {
+        if draws.iter().any(|draw| draw.material.lighting.as_ref().is_some_and(|light| light.pixel.is_some()))
+            && pixel.is_none() {
             return Err("particle pixel-lighting scene inputs unavailable".into());
         }
         let screen = pixel.map_or(input.fog.world, |p| p.screen);
@@ -2779,14 +2084,7 @@ impl ParticlePass {
                 heads.id(),
                 shadows.id(),
             ],
-            [
-                cubes.id(),
-                directional_depth.id(),
-                local_depth.id(),
-                screen.id(),
-                cloud.id(),
-                area.id(),
-            ],
+            [cubes.id(), directional_depth.id(), local_depth.id(), screen.id(), cloud.id(), area.id()],
             [reflection_sampler.id(), cloud_sampler.id()],
         );
         if self
@@ -2828,22 +2126,10 @@ impl ParticlePass {
                             binding: 122,
                             resource: BindingResource::Sampler(&self.comparison),
                         },
-                        BindGroupEntry {
-                            binding: 123,
-                            resource: BindingResource::TextureView(screen),
-                        },
-                        BindGroupEntry {
-                            binding: 124,
-                            resource: BindingResource::TextureView(cloud),
-                        },
-                        BindGroupEntry {
-                            binding: 125,
-                            resource: BindingResource::Sampler(cloud_sampler),
-                        },
-                        BindGroupEntry {
-                            binding: 133,
-                            resource: BindingResource::TextureView(area),
-                        },
+                        BindGroupEntry { binding: 123, resource: BindingResource::TextureView(screen) },
+                        BindGroupEntry { binding: 124, resource: BindingResource::TextureView(cloud) },
+                        BindGroupEntry { binding: 125, resource: BindingResource::Sampler(cloud_sampler) },
+                        BindGroupEntry { binding: 133, resource: BindingResource::TextureView(area) },
                         BindGroupEntry {
                             binding: 126,
                             resource: local.as_entire_binding(),
@@ -2894,29 +2180,20 @@ impl ParticlePass {
             let bindings = self
                 .grids
                 .iter()
-                .map(|grid| self.geometry_binding(device, &grid.vertices, input.adaptation))
+                .map(|grid| {
+                    self.geometry_binding(device, &grid.vertices, input.adaptation)
+                })
                 .collect();
             self.view_bindings = Some((input.adaptation.id(), bindings));
         }
         for draw in draws {
-            let Some((source, model)) = &draw.mesh else {
-                continue;
-            };
+            let Some((source,model))=&draw.mesh else {continue};
             if !self.meshes.contains_key(source) {
-                self.meshes
-                    .insert(source.clone(), (mesh_geometry(device, model)?, None));
+                self.meshes.insert(source.clone(),(mesh_geometry(device,model)?,None));
             }
-            if self.meshes[source]
-                .1
-                .as_ref()
-                .is_none_or(|entry| entry.0 != input.adaptation.id())
-            {
-                let binding = self.geometry_binding(
-                    device,
-                    &self.meshes[source].0.vertices,
-                    input.adaptation,
-                );
-                self.meshes.get_mut(source).unwrap().1 = Some((input.adaptation.id(), binding));
+            if self.meshes[source].1.as_ref().is_none_or(|entry|entry.0!=input.adaptation.id()) {
+                let binding=self.geometry_binding(device,&self.meshes[source].0.vertices,input.adaptation);
+                self.meshes.get_mut(source).unwrap().1=Some((input.adaptation.id(),binding));
             }
         }
         let fog_key = (
@@ -2968,21 +2245,14 @@ impl ParticlePass {
             ));
         }
         let colour_attachments = if accumulation {
-            let targets = input
-                .alpha_list
-                .as_ref()
-                .ok_or("alpha list targets unavailable")?;
+            let targets = input.alpha_list.as_ref().ok_or("alpha list targets unavailable")?;
             vec![
                 Some(RenderPassColorAttachment {
                     view: targets.accumulation,
                     depth_slice: None,
                     resolve_target: None,
                     ops: Operations {
-                        load: if targets.drawn {
-                            LoadOp::Load
-                        } else {
-                            LoadOp::Clear(Default::default())
-                        },
+                        load: if targets.drawn { LoadOp::Load } else { LoadOp::Clear(Default::default()) },
                         store: StoreOp::Store,
                     },
                 }),
@@ -3012,13 +2282,7 @@ impl ParticlePass {
             })]
         };
         let mut pass = encoder.begin_render_pass(&RenderPassDescriptor {
-            label: Some(if masking {
-                "particle masking"
-            } else if opaque {
-                "particle opaque colour"
-            } else {
-                "particle colour"
-            }),
+            label: Some(if masking { "particle masking" } else if opaque { "particle opaque colour" } else { "particle colour" }),
             color_attachments: &colour_attachments,
             depth_stencil_attachment: Some(RenderPassDepthStencilAttachment {
                 view: input.depth,
@@ -3044,19 +2308,12 @@ impl ParticlePass {
         for draw in draws {
             let strip = draw.strip.len() as u32;
             if draw.material.distortion || (masking && !(draw.masking_factor > 0.0)) {
-                first += draw.instances.len() as u32;
-                strip_first += strip;
-                continue;
+                first += draw.instances.len() as u32; strip_first += strip; continue;
             }
             let level = draw.grid_level.min(5) as usize;
-            let material =
-                self.material_gpu(&draw.material.name, draw_state(draw), phase, strip != 0);
+            let material = self.material_gpu(&draw.material.name, draw_state(draw), phase, strip != 0);
             pass.set_pipeline(&material.pipeline);
-            let stencil = if masking || opaque {
-                0
-            } else {
-                draw.stencil_reference
-            };
+            let stencil = if masking || opaque { 0 } else { draw.stencil_reference };
             if previous_stencil != Some(stencil) {
                 pass.set_stencil_reference(stencil);
                 previous_stencil = Some(stencil);
@@ -3064,28 +2321,15 @@ impl ParticlePass {
             if strip != 0 {
                 pass.set_bind_group(0, &self.view_bindings.as_ref().unwrap().1[0], &[]);
                 pass.set_bind_group(1, &material.binding, &[]);
-                pass.set_vertex_buffer(
-                    0,
-                    *self
-                        .strip_vertices
-                        .as_ref()
-                        .unwrap()
-                        .slice(u64::from(strip_first) * 40..),
-                );
+                pass.set_vertex_buffer(0, *self.strip_vertices.as_ref().unwrap().slice(u64::from(strip_first) * 40..));
                 pass.draw(0..strip, first..first + 1);
                 first += draw.instances.len() as u32;
                 strip_first += strip;
                 continue;
             }
-            let (geometry, binding) = if let Some((source, _)) = &draw.mesh {
-                let cached = &self.meshes[source];
-                (&cached.0, &cached.1.as_ref().unwrap().1)
-            } else {
-                (
-                    &self.grids[level],
-                    &self.view_bindings.as_ref().unwrap().1[level],
-                )
-            };
+            let (geometry,binding)=if let Some((source,_))=&draw.mesh {
+                let cached=&self.meshes[source]; (&cached.0,&cached.1.as_ref().unwrap().1)
+            } else {(&self.grids[level],&self.view_bindings.as_ref().unwrap().1[level])};
             pass.set_bind_group(0, binding, &[]);
             pass.set_bind_group(1, &material.binding, &[]);
             // wgpu replays every index-buffer bind at finish; bind on change only.
@@ -3099,104 +2343,41 @@ impl ParticlePass {
         }
         drop(pass);
         if phase == ParticlePhase::Colour && !self.reported_mesh_submission {
-            let meshes = draws
-                .iter()
-                .filter(|draw| draw.mesh.is_some() && !draw.material.distortion)
-                .collect::<Vec<_>>();
+            let meshes=draws.iter().filter(|draw|draw.mesh.is_some()&&!draw.material.distortion).collect::<Vec<_>>();
             if !meshes.is_empty() {
-                bevy::log::info!(
-                    draws = meshes.len(),
-                    instances = meshes
-                        .iter()
-                        .map(|draw| draw.instances.len())
-                        .sum::<usize>(),
-                    "Particle mesh colour submission active"
-                );
-                self.reported_mesh_submission = true;
+                bevy::log::info!(draws=meshes.len(),instances=meshes.iter().map(|draw|draw.instances.len()).sum::<usize>(),
+                    "Particle mesh colour submission active");
+                self.reported_mesh_submission=true;
             }
         }
         if accumulation {
-            let targets = input
-                .alpha_list
-                .as_ref()
-                .ok_or("alpha list targets unavailable")?;
+            let targets = input.alpha_list.as_ref().ok_or("alpha list targets unavailable")?;
             self.transparency
                 .as_mut()
                 .unwrap()
                 .record_resolve(device, queue, encoder, &input, targets)?;
         }
         if phase == ParticlePhase::Colour && draws.iter().any(|draw| draw.material.distortion) {
-            if self
-                .distortion
-                .as_ref()
-                .is_none_or(|(extent, compressed, _, _)| {
-                    *extent != input.extent || *compressed != input.compressed_hdr
-                })
-            {
-                let format = if input.compressed_hdr {
-                    TextureFormat::Rg11b10Ufloat
-                } else {
-                    TextureFormat::Rgba16Float
-                };
-                self.distortion = Some((
-                    input.extent,
-                    input.compressed_hdr,
-                    super::screen_effects::passes::DistortionPasses::new(
-                        device,
-                        queue,
-                        input.distortion_sources,
-                        input.extent,
-                        0,
-                        format,
-                    )?,
-                    super::water_hdr::WaterHdr::new(
-                        device,
-                        queue,
-                        input.extent,
-                        input.compressed_hdr,
-                        self.colour_format,
-                    )?,
-                ));
+            if self.distortion.as_ref().is_none_or(|(extent, compressed, _, _)|
+                *extent != input.extent || *compressed != input.compressed_hdr) {
+                let format = if input.compressed_hdr { TextureFormat::Rg11b10Ufloat } else { TextureFormat::Rgba16Float };
+                self.distortion = Some((input.extent, input.compressed_hdr,
+                    super::screen_effects::passes::DistortionPasses::new(device, queue, input.distortion_sources, input.extent, 0, format)?,
+                    super::water_hdr::WaterHdr::new(device, queue, input.extent, input.compressed_hdr, self.colour_format)?));
             }
             let (_, _, vectors, hdr) = self.distortion.as_mut().unwrap();
-            vectors.record_vectors(
-                device,
-                queue,
-                encoder,
-                input.distortion_sources,
-                &[],
-                None,
-                input.local_time,
-                input.depth,
-                input.inverse_z,
-                None,
-                None,
-            )?;
+            vectors.record_vectors(device, queue, encoder, input.distortion_sources, &[], None, input.local_time, input.depth, input.inverse_z, None, None)?;
             let mut pass = encoder.begin_render_pass(&RenderPassDescriptor {
                 label: Some("particle distortion vectors"),
                 color_attachments: &[Some(RenderPassColorAttachment {
-                    view: &vectors.vector_view,
-                    depth_slice: None,
-                    resolve_target: None,
-                    ops: Operations {
-                        load: LoadOp::Load,
-                        store: StoreOp::Store,
-                    },
+                    view: &vectors.vector_view, depth_slice: None, resolve_target: None,
+                    ops: Operations { load: LoadOp::Load, store: StoreOp::Store },
                 })],
                 depth_stencil_attachment: Some(RenderPassDepthStencilAttachment {
-                    view: input.depth,
-                    depth_ops: None,
-                    stencil_ops: self
-                        .depth_format
-                        .has_stencil_aspect()
-                        .then_some(Operations {
-                            load: LoadOp::Load,
-                            store: StoreOp::Store,
-                        }),
+                    view: input.depth, depth_ops: None,
+                    stencil_ops: self.depth_format.has_stencil_aspect().then_some(Operations {load: LoadOp::Load, store: StoreOp::Store}),
                 }),
-                timestamp_writes: None,
-                occlusion_query_set: None,
-                multiview_mask: None,
+                timestamp_writes: None, occlusion_query_set: None, multiview_mask: None,
             });
             pass.set_bind_group(2, &self.fog_binding.as_ref().unwrap().1, &[]);
             pass.set_bind_group(3, &self.lighting_binding.as_ref().unwrap().1, &[]);
@@ -3206,65 +2387,32 @@ impl ParticlePass {
                 let count = draw.instances.len() as u32;
                 let strip = draw.strip.len() as u32;
                 if draw.material.distortion && strip != 0 {
-                    let material = prepared_material(
-                        &self.materials,
-                        &draw.material.name,
-                        draw.state,
-                        ParticlePhase::Colour,
-                        true,
-                    );
+                    let material = prepared_material(&self.materials, &draw.material.name, draw.state, ParticlePhase::Colour, true);
                     pass.set_pipeline(&material.pipeline);
                     pass.set_stencil_reference(draw.stencil_reference);
                     pass.set_bind_group(0, &self.view_bindings.as_ref().unwrap().1[0], &[]);
                     pass.set_bind_group(1, &material.binding, &[]);
-                    pass.set_vertex_buffer(
-                        0,
-                        *self
-                            .strip_vertices
-                            .as_ref()
-                            .unwrap()
-                            .slice(u64::from(strip_first) * 40..),
-                    );
+                    pass.set_vertex_buffer(0, *self.strip_vertices.as_ref().unwrap().slice(u64::from(strip_first) * 40..));
                     pass.draw(0..strip, first..first + 1);
                 } else if draw.material.distortion {
                     let level = draw.grid_level.min(5) as usize;
-                    let material = prepared_material(
-                        &self.materials,
-                        &draw.material.name,
-                        draw.state,
-                        ParticlePhase::Colour,
-                        false,
-                    );
+                    let material = prepared_material(&self.materials, &draw.material.name, draw.state, ParticlePhase::Colour, false);
                     pass.set_pipeline(&material.pipeline);
                     pass.set_stencil_reference(draw.stencil_reference);
-                    let (geometry, binding) = if let Some((source, _)) = &draw.mesh {
-                        let cached = &self.meshes[source];
-                        (&cached.0, &cached.1.as_ref().unwrap().1)
-                    } else {
-                        (
-                            &self.grids[level],
-                            &self.view_bindings.as_ref().unwrap().1[level],
-                        )
-                    };
+                    let (geometry,binding)=if let Some((source,_))=&draw.mesh {
+                        let cached=&self.meshes[source]; (&cached.0,&cached.1.as_ref().unwrap().1)
+                    } else {(&self.grids[level],&self.view_bindings.as_ref().unwrap().1[level])};
                     pass.set_bind_group(0, binding, &[]);
                     pass.set_bind_group(1, &material.binding, &[]);
                     pass.set_index_buffer(*geometry.indices.slice(..), IndexFormat::Uint16);
-                    pass.draw_indexed(0..geometry.count, 0, first..first + count);
+                    pass.draw_indexed(0..geometry.count, 0, first..first+count);
                 }
                 first += count;
                 strip_first += strip;
             }
             drop(pass);
-            let prepared = hdr.prepare(
-                device,
-                queue,
-                encoder,
-                input.colour,
-                input.extent,
-                input.camera_exposure,
-                input.white_level,
-                input.adaptation,
-            )?;
+            let prepared = hdr.prepare(device, queue, encoder, input.colour, input.extent,
+                input.camera_exposure, input.white_level, input.adaptation)?;
             vectors.record_resolve(device, encoder, prepared.source(), prepared.colour());
             prepared.finish_source(encoder);
         }
@@ -3318,68 +2466,34 @@ fn sprite_grids(device: &RenderDevice) -> Vec<GeometryGpu> {
 }
 
 /// 232480 uploads PMODEL draw vertices; 2320b0 supplies its shared quad indices.
-fn mesh_geometry(
-    device: &RenderDevice,
-    model: &crate::assets::particle_model::ParticleModel,
-) -> Result<GeometryGpu, String> {
-    if model.vertices.len() > 65536 || model.vertices.len() % 4 != 0 || model.vertices.is_empty() {
+fn mesh_geometry(device:&RenderDevice,model:&crate::assets::particle_model::ParticleModel)->Result<GeometryGpu,String> {
+    if model.vertices.len()>65536 || model.vertices.len()%4!=0 || model.vertices.is_empty() {
         return Err("particle render mesh must contain complete u16-indexed quads".into());
     }
-    let mut bytes = Vec::with_capacity(model.vertices.len() * 96);
+    let mut bytes=Vec::with_capacity(model.vertices.len()*96);
     for vertex in &model.vertices {
-        let half = |at| {
-            half::f16::from_bits(u16::from_le_bytes([
-                vertex.attributes[at],
-                vertex.attributes[at + 1],
-            ]))
-            .to_f32()
-        };
-        let snorm = |at| ((vertex.attributes[at] as i8 as f32) / 127.).max(-1.);
-        let normal = Vec3::new(snorm(8), snorm(9), snorm(10));
-        let tangent = Vec3::new(snorm(12), snorm(13), snorm(14));
-        let bitangent = normal.cross(tangent) * snorm(15);
-        bytes.extend(
-            vertex
-                .position
-                .into_iter()
-                .chain([0.])
-                .chain([half(0), half(2), half(4), half(6)])
-                .chain(normal.to_array())
-                .chain([snorm(11)])
-                .chain(tangent.to_array())
-                .chain([snorm(15)])
-                .chain(bitangent.to_array())
-                .chain([0.])
-                .chain(vertex.colour().map(|v| f32::from(v) / 255.))
-                .flat_map(f32::to_le_bytes),
-        );
+        let half=|at| half::f16::from_bits(u16::from_le_bytes([vertex.attributes[at],vertex.attributes[at+1]])).to_f32();
+        let snorm=|at| ((vertex.attributes[at] as i8 as f32)/127.).max(-1.);
+        let normal=Vec3::new(snorm(8),snorm(9),snorm(10));
+        let tangent=Vec3::new(snorm(12),snorm(13),snorm(14));
+        let bitangent=normal.cross(tangent)*snorm(15);
+        bytes.extend(vertex.position.into_iter().chain([0.]).chain([half(0),half(2),half(4),half(6)])
+            .chain(normal.to_array()).chain([snorm(11)]).chain(tangent.to_array()).chain([snorm(15)])
+            .chain(bitangent.to_array()).chain([0.]).chain(vertex.colour().map(|v|f32::from(v)/255.))
+            .flat_map(f32::to_le_bytes));
     }
-    let vertices = device.create_buffer_with_data(&BufferInitDescriptor {
-        label: Some("particle mesh vertices"),
-        contents: &bytes,
-        usage: BufferUsages::STORAGE,
-    });
-    let indices = (0..model.vertices.len())
-        .step_by(4)
-        .flat_map(|base| [0, 2, 3, 0, 3, 1].map(|i| (base + i) as u16))
-        .flat_map(u16::to_le_bytes)
-        .collect::<Vec<_>>();
-    let count = indices.len() as u32 / 2;
-    let indices = device.create_buffer_with_data(&BufferInitDescriptor {
-        label: Some("particle mesh indices"),
-        contents: &indices,
-        usage: BufferUsages::INDEX,
-    });
-    Ok(GeometryGpu {
-        vertices,
-        indices,
-        count,
-    })
+    let vertices=device.create_buffer_with_data(&BufferInitDescriptor{label:Some("particle mesh vertices"),contents:&bytes,usage:BufferUsages::STORAGE});
+    let indices=(0..model.vertices.len()).step_by(4).flat_map(|base|[0,2,3,0,3,1].map(|i|(base+i) as u16))
+        .flat_map(u16::to_le_bytes).collect::<Vec<_>>();
+    let count=indices.len() as u32/2;
+    let indices=device.create_buffer_with_data(&BufferInitDescriptor{label:Some("particle mesh indices"),contents:&indices,usage:BufferUsages::INDEX});
+    Ok(GeometryGpu{vertices,indices,count})
 }
 
 impl Drop for ParticlePass {
     fn drop(&mut self) {
-        if self.pipeline_requests != 0 && crate::env_is!("DH2_DEBUG_LOAD_TIMING", "1") {
+        if self.pipeline_requests != 0
+            && crate::env_is!("DH2_DEBUG_LOAD_TIMING", "1") {
             eprintln!("MEMORY particle pipeline release: requests={} unique={} reused={} binding_refreshes={} created={}",
                 self.pipeline_requests, self.programs.pipelines.len(),
                 self.pipeline_requests.saturating_sub(self.pipeline_creations), self.binding_refreshes, self.pipeline_creations);
@@ -3401,45 +2515,23 @@ fn words_le_bytes(words: [u32; 24]) -> [u8; 96] {
 /// without padding, so its memory is the little-endian vertex layout.
 #[cfg(target_endian = "little")]
 fn trail_vertex_bytes(vertices: &[crate::gameplay::particles::trail::TrailVertex]) -> &[u8] {
-    const _: () =
-        assert!(std::mem::size_of::<crate::gameplay::particles::trail::TrailVertex>() == 40);
+    const _: () = assert!(std::mem::size_of::<crate::gameplay::particles::trail::TrailVertex>() == 40);
     // SAFETY: plain-old-data fields (f32/u16/u32) with no padding bytes.
-    unsafe {
-        std::slice::from_raw_parts(
-            vertices.as_ptr().cast::<u8>(),
-            std::mem::size_of_val(vertices),
-        )
-    }
+    unsafe { std::slice::from_raw_parts(vertices.as_ptr().cast::<u8>(), std::mem::size_of_val(vertices)) }
 }
 
-fn prepared_material<'a>(
-    materials: &'a bevy::platform::collections::HashMap<MaterialKey, MaterialGpu>,
-    name: &str,
-    state: crate::render_state::RenderState,
-    phase: ParticlePhase,
-    strip: bool,
-) -> &'a MaterialGpu {
-    materials
-        .get(&MaterialKeyRef(name, state, phase, strip))
+fn prepared_material<'a>(materials: &'a bevy::platform::collections::HashMap<MaterialKey, MaterialGpu>,
+    name: &str, state: crate::render_state::RenderState, phase: ParticlePhase, strip: bool) -> &'a MaterialGpu {
+    materials.get(&MaterialKeyRef(name, state, phase, strip))
         .expect("particle material prepared before recording")
 }
 
-type MaterialKey = (
-    String,
-    crate::render_state::RenderState,
-    ParticlePhase,
-    bool,
-);
+type MaterialKey = (String, crate::render_state::RenderState, ParticlePhase, bool);
 
 /// Borrowed form of `MaterialKey`: per-draw lookups hash the material name in
 /// place instead of cloning it. Hashes exactly like the owned tuple.
 #[derive(Clone, Copy)]
-struct MaterialKeyRef<'a>(
-    &'a str,
-    crate::render_state::RenderState,
-    ParticlePhase,
-    bool,
-);
+struct MaterialKeyRef<'a>(&'a str, crate::render_state::RenderState, ParticlePhase, bool);
 impl std::hash::Hash for MaterialKeyRef<'_> {
     fn hash<H: std::hash::Hasher>(&self, state: &mut H) {
         (self.0, &self.1, &self.2, &self.3).hash(state);

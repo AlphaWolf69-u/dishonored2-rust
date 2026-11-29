@@ -3,19 +3,19 @@
 //! `arkGameLogicStateInGame::OnFlashLoaded` (14078b550) binds the HUD
 //! elements before the root state supplies the input bindings.  The movie is
 //! kept alive for the in-game state, unlike the per-open journal movie.
-mod damage;
-mod equipment;
-mod markers;
 mod objectives;
+mod markers;
+mod equipment;
 pub(super) mod shortcuts;
 mod status;
+mod damage;
 pub(super) use damage::Hit as DamageHit;
 pub(in crate::app) mod notifications;
+pub(super) use equipment::{Snapshot as Equipment, snapshot as equipment_snapshot};
 use crate::assets::archive::Catalog;
-use crate::flash::{bitmap_resources::MovieBitmaps, render, Player};
+use crate::flash::{Player, bitmap_resources::MovieBitmaps, render};
 use crate::gameplay::pause_state;
 use crate::rendering::bevy_backend::flash_ui::FlashFrame;
-pub(super) use equipment::{snapshot as equipment_snapshot, Snapshot as Equipment};
 use std::sync::Arc;
 
 pub(super) struct HudMovie {
@@ -91,66 +91,36 @@ pub(super) struct Mana {
 
 fn mana_config(catalog: &Catalog) -> Result<(f32, f64, notifications::CurrencyLabels), String> {
     use crate::gameplay::options::decl::{atom, scope};
-    let state = crate::assets::entities::player::resolved_decl(
-        "gamelogicstateingame",
-        "ui/gamelogic/state_ingame.gamelogicstateingame",
-        |path| {
-            Ok(catalog
-                .read(path)
-                .map_err(|error| error.to_string())?
-                .map(crate::assets::entities::owned_declaration_text))
-        },
-    )?;
+    let state = crate::assets::entities::player::resolved_decl("gamelogicstateingame", "ui/gamelogic/state_ingame.gamelogicstateingame", |path| {
+        Ok(catalog.read(path).map_err(|error| error.to_string())?
+            .map(crate::assets::entities::owned_declaration_text))
+    })?;
     // arkDeclGameLogicStateInGame constructor 14078abd0 initializes the
     // duration at +0x130 to zero before the declaration is applied.
     let inactivity = match scope(&state, "m_masterHUDInactivityDelay")
-        .and_then(|duration| atom(duration, "m_seconds"))
-    {
-        Some(value) => value
-            .parse::<f64>()
-            .map_err(|e| format!("invalid HUD inactivity delay: {e}"))?,
+        .and_then(|duration| atom(duration, "m_seconds")) {
+        Some(value) => value.parse::<f64>().map_err(|e| format!("invalid HUD inactivity delay: {e}"))?,
         None => 0.0,
     };
     let hud_elements = scope(&state, "m_hudElements").ok_or("in-game state has no HUD elements")?;
-    let equipment_name = atom(hud_elements, "enumItem[ARK_HUD_ELEMENT_EQUIPMENT]")
+    let equipment_name=atom(hud_elements,"enumItem[ARK_HUD_ELEMENT_EQUIPMENT]")
         .ok_or("in-game state has no equipment HUD")?;
-    let equipment = crate::assets::entities::player::resolved_decl(
-        "ui_hudelementequipment",
-        equipment_name,
-        |path| {
-            Ok(catalog
-                .read(path)
-                .map_err(|error| error.to_string())?
-                .map(crate::assets::entities::owned_declaration_text))
-        },
-    )?;
-    let currency_labels = notifications::CurrencyLabels {
-        single: atom(&equipment, "m_pickuplogCoinName")
-            .unwrap_or("")
-            .to_owned(),
-        plural: atom(&equipment, "m_pickuplogCoinsName")
-            .unwrap_or("")
-            .to_owned(),
-        image: atom(&equipment, "m_pickuplogCoinImage")
-            .filter(|image| !image.is_empty() && !image.eq_ignore_ascii_case("NULL"))
-            .ok_or("currency pickup HUD declaration has no actual image")?
-            .to_owned(),
+    let equipment=crate::assets::entities::player::resolved_decl("ui_hudelementequipment",equipment_name,|path|{
+        Ok(catalog.read(path).map_err(|error|error.to_string())?.map(crate::assets::entities::owned_declaration_text))
+    })?;
+    let currency_labels=notifications::CurrencyLabels {
+        single:atom(&equipment,"m_pickuplogCoinName").unwrap_or("").to_owned(),
+        plural:atom(&equipment,"m_pickuplogCoinsName").unwrap_or("").to_owned(),
+        image:atom(&equipment,"m_pickuplogCoinImage").filter(|image|!image.is_empty()&&!image.eq_ignore_ascii_case("NULL"))
+            .ok_or("currency pickup HUD declaration has no actual image")?.to_owned(),
     };
-    let mana_name = atom(hud_elements, "enumItem[ARK_HUD_ELEMENT_MANA]")
-        .ok_or("in-game state has no mana HUD")?;
-    let mana =
-        crate::assets::entities::player::resolved_decl("ui_hudelementmana", mana_name, |path| {
-            Ok(catalog
-                .read(path)
-                .map_err(|e| e.to_string())?
-                .map(crate::assets::entities::owned_declaration_text))
-        })?;
+    let mana_name = atom(hud_elements, "enumItem[ARK_HUD_ELEMENT_MANA]").ok_or("in-game state has no mana HUD")?;
+    let mana = crate::assets::entities::player::resolved_decl("ui_hudelementmana", mana_name, |path| {
+        Ok(catalog.read(path).map_err(|e| e.to_string())?.map(crate::assets::entities::owned_declaration_text))
+    })?;
     // 140674be0 initializes this to 0.5; the live declaration agrees.
     let low = match atom(&mana, "m_lowLevel") {
-        Some(value) => value
-            .trim_end_matches('f')
-            .parse::<f32>()
-            .map_err(|e| format!("invalid mana HUD threshold: {e}"))?,
+        Some(value) => value.trim_end_matches('f').parse::<f32>().map_err(|e| format!("invalid mana HUD threshold: {e}"))?,
         None => 0.5,
     };
     Ok((low, inactivity, currency_labels))
@@ -220,12 +190,9 @@ impl HudMovie {
         screen: (i32, i32),
         generation: u64,
     ) -> Result<Self, String> {
-        let (mana_low_level, inactivity_delay, currency_labels) = match mana_config(catalog) {
-            Ok((low, inactivity, currency)) => (Some(low), Some(inactivity), Some(currency)),
-            Err(e) => {
-                bevy::log::warn!("HUD declaration configuration unavailable: {e}");
-                (None, None, None)
-            }
+        let (mana_low_level, inactivity_delay,currency_labels) = match mana_config(catalog) {
+            Ok((low, inactivity,currency)) => (Some(low), Some(inactivity),Some(currency)),
+            Err(e) => { bevy::log::warn!("HUD declaration configuration unavailable: {e}"); (None, None,None) }
         };
         let path = super::pause_menu::state_movie(
             catalog,
@@ -252,12 +219,7 @@ impl HudMovie {
         let settings_generation = crate::platform::console::shared().generation();
         // The first gauge values come from the live player/component owner.
         // The movie retains its authored initial state until that data exists.
-        let image_map = super::pause_menu::library_images(
-            catalog,
-            &player,
-            &resources,
-            crate::flash::bitmap_resources::PackLifetime::Session,
-        )?;
+        let image_map = super::pause_menu::library_images(catalog, &player, &resources, crate::flash::bitmap_resources::PackLifetime::Session)?;
         let residency =
             super::pause_menu::MovieResidency::new("hud", catalog, &resources, &image_map);
         let images = Arc::new(image_map);
@@ -270,7 +232,7 @@ impl HudMovie {
             stage,
             (screen.0 as u32, screen.1 as u32),
         ));
-        let (objectives, markers) = objectives::State::load(catalog, language)?;
+        let (objectives,markers)=objectives::State::load(catalog,language)?;
         Ok(Self {
             shortcuts_shown: false,
             status: status::State::load(catalog)?,
@@ -409,26 +371,11 @@ impl HudMovie {
     pub(super) fn health(&mut self, health: Health) -> Result<(), String> {
         self.hud_activity = true;
         let (current, projected, low) = if health.maximum > 0.0 {
-            (
-                health.current / health.maximum,
-                health.projected / health.maximum,
-                health.low,
-            )
-        } else {
-            (0.0, 0.0, false)
-        };
-        self.player
-            .call_path_method(
-                "_masterHUD",
-                "_C_FillHealthGauge",
-                &[
-                    (current as f64).into(),
-                    health.extensions.into(),
-                    low.into(),
-                    (projected as f64).into(),
-                ],
-            )
-            .map_err(|e| self.player.describe(&e))?;
+            (health.current / health.maximum, health.projected / health.maximum, health.low)
+        } else { (0.0, 0.0, false) };
+        self.player.call_path_method("_masterHUD", "_C_FillHealthGauge", &[
+            (current as f64).into(), health.extensions.into(), low.into(), (projected as f64).into(),
+        ]).map_err(|e| self.player.describe(&e))?;
         self.last = None;
         Ok(())
     }
@@ -439,32 +386,16 @@ impl HudMovie {
 
     pub(super) fn mana(&mut self, mana: Mana) -> Result<(), String> {
         self.hud_activity = true;
-        let Some(low_level) = self.mana_low_level else {
-            return Ok(());
-        };
+        let Some(low_level) = self.mana_low_level else { return Ok(()) };
         let current = mana.current / mana.maximum;
         let target = mana.regen_target / mana.maximum;
         let status = if mana.suppressed || ((mana.lock_flags & 3) != 0 && mana.current == 0.0) {
             1
-        } else if mana.has_mark {
-            0
-        } else {
-            2
-        };
-        self.player
-            .call_path_method(
-                "_masterHUD",
-                "_C_FillManaGauge",
-                &[
-                    (current as f64).into(),
-                    (mana.extension as i32).into(),
-                    (current < low_level).into(),
-                    (target as f64).into(),
-                    (-1.0).into(),
-                    status.into(),
-                ],
-            )
-            .map_err(|e| self.player.describe(&e))?;
+        } else if mana.has_mark { 0 } else { 2 };
+        self.player.call_path_method("_masterHUD", "_C_FillManaGauge", &[
+            (current as f64).into(), (mana.extension as i32).into(), (current < low_level).into(),
+            (target as f64).into(), (-1.0).into(), status.into(),
+        ]).map_err(|e| self.player.describe(&e))?;
         self.last = None;
         Ok(())
     }
@@ -483,9 +414,7 @@ impl HudMovie {
         let settings_generation = crate::platform::console::shared().generation();
         if self.settings_generation != settings_generation {
             Self::settings(&mut self.player)?;
-            if let Some(input) = self.equipment_input {
-                self.apply_equipment(input)?;
-            }
+            if let Some(input) = self.equipment_input { self.apply_equipment(input)?; }
             self.settings_generation = settings_generation;
             self.master_visible = None;
             self.interaction(self.current_interaction.clone())?;
@@ -504,23 +433,11 @@ impl HudMovie {
         self.hud_activity = false;
         let mode = {
             let console = crate::platform::console::shared().read();
-            console
-                .cvars
-                .find("ark_ui_show_master_hud")
-                .map_or(2, |i| console.cvars.list[i].int)
+            console.cvars.find("ark_ui_show_master_hud").map_or(2, |i| console.cvars.list[i].int)
         };
-        let visible = mode != 0
-            && (mode != 1
-                || self
-                    .inactivity_delay
-                    .is_none_or(|delay| self.inactivity_elapsed <= delay));
+        let visible = mode != 0 && (mode != 1 || self.inactivity_delay.is_none_or(|delay| self.inactivity_elapsed <= delay));
         if self.master_visible != Some(visible) {
-            self.player
-                .call_path_method(
-                    "_masterHUD",
-                    if visible { "_C_Show" } else { "_C_Hide" },
-                    &[],
-                )
+            self.player.call_path_method("_masterHUD", if visible { "_C_Show" } else { "_C_Hide" }, &[])
                 .map_err(|e| self.player.describe(&e))?;
             self.master_visible = Some(visible);
             self.last = None;

@@ -2,10 +2,7 @@
 use super::*;
 
 #[derive(Default)]
-pub struct OverlapWorkspace {
-    pending: Vec<usize>,
-    leaves: Vec<usize>,
-}
+pub struct OverlapWorkspace { pending:Vec<usize>,leaves:Vec<usize> }
 
 fn intersects(a: QuantizedBounds, b: QuantizedBounds) -> bool {
     let low_a = u32::from(a.min[0]) | u32::from(a.min[1]) << 16;
@@ -40,26 +37,15 @@ impl HybridBroadphase {
         accept_body: impl FnMut(usize, u32) -> bool,
         output: &mut Vec<u32>,
     ) -> Result<(), String> {
-        self.filtered_overlaps_with_workspace(
-            bounds,
-            packing,
-            &mut OverlapWorkspace::default(),
-            accept_tree,
-            accept_body,
-            output,
-        )
+        self.filtered_overlaps_with_workspace(bounds,packing,&mut OverlapWorkspace::default(),accept_tree,accept_body,output)
     }
 
     /// Same12871a0 traversal with scratch retained by a repeating consumer.
     pub fn filtered_overlaps_with_workspace(
-        &self,
-        bounds: PackedBodyBounds,
-        packing: &PackedQuantization,
-        workspace: &mut OverlapWorkspace,
-        mut accept_tree: impl FnMut(usize) -> bool,
-        mut accept_body: impl FnMut(usize, u32) -> bool,
-        output: &mut Vec<u32>,
-    ) -> Result<(), String> {
+        &self,bounds:PackedBodyBounds,packing:&PackedQuantization,workspace:&mut OverlapWorkspace,
+        mut accept_tree:impl FnMut(usize)->bool,mut accept_body:impl FnMut(usize,u32)->bool,
+        output:&mut Vec<u32>,
+    )->Result<(),String> {
         let query = packing.query_bounds(bounds);
         let start = output.len();
         let result = (|| {

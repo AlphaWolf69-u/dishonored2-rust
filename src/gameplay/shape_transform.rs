@@ -5,16 +5,11 @@ pub type ShapeMatrix = [[f32; 4]; 4];
 /// for equal/unordered values. Body-cache W lanes do not affect pose equality.
 pub fn matches_transform(first: ShapeMatrix, second: ShapeMatrix, tolerance: f32) -> bool {
     fn max(first: f32, second: f32) -> f32 {
-        if first > second {
-            first
-        } else {
-            second
-        }
+        if first > second { first } else { second }
     }
     (0..3).all(|lane| {
-        let delta: [f32; 4] = std::array::from_fn(|column| {
-            crate::float::subtract(second[column][lane], first[column][lane]).abs()
-        });
+        let delta: [f32; 4] = std::array::from_fn(|column|
+            crate::float::subtract(second[column][lane], first[column][lane]).abs());
         max(max(delta[0], delta[1]), max(delta[2], delta[3])) <= tolerance
     })
 }

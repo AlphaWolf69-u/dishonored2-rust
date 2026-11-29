@@ -1,8 +1,8 @@
 //! Authored camera-blur sample banks, read directly from the installed include.
+use hashbrown::{HashMap};
 use super::archive::Catalog;
 use crate::rendering::depth_of_field::{BlurKernel, DofMaterialVariant, DofPass};
-use hashbrown::HashMap;
-use std::sync::Arc;
+use std::{sync::Arc};
 
 /// Immutable inputs prepared during level loading and shared with render views.
 #[derive(Clone, Debug, PartialEq)]
@@ -12,19 +12,9 @@ pub struct BlurResources {
 }
 /// Names whose parsed material metadata is still owned by this catalog.
 pub(crate) fn retained_material_paths(catalog: &Catalog) -> hashbrown::HashSet<String> {
-    let resident = catalog
-        .camera_blur
-        .lock()
-        .unwrap_or_else(|error| error.into_inner());
-    resident
-        .iter()
-        .flat_map(|resources| resources.materials.materials.keys())
-        .map(|variant| {
-            format!(
-                "generated/decls/material/{}.decl",
-                variant.material_name().to_ascii_lowercase()
-            )
-        })
+    let resident = catalog.camera_blur.lock().unwrap_or_else(|error| error.into_inner());
+    resident.iter().flat_map(|resources| resources.materials.materials.keys())
+        .map(|variant| format!("generated/decls/material/{}.decl", variant.material_name().to_ascii_lowercase()))
         .collect()
 }
 
@@ -35,10 +25,7 @@ impl BlurResources {
         if catalog.has_overlays() {
             return Self::load(catalog).map(Arc::new);
         }
-        let mut resident = catalog
-            .camera_blur
-            .lock()
-            .unwrap_or_else(|error| error.into_inner());
+        let mut resident = catalog.camera_blur.lock().unwrap_or_else(|error| error.into_inner());
         if let Some(value) = resident.as_ref() {
             return Ok(value.clone());
         }

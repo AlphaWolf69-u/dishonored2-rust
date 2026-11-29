@@ -5,22 +5,12 @@ use std::collections::VecDeque;
 
 #[derive(Clone)]
 pub(in crate::app) enum Pickup {
-    Item {
-        item: Arc<crate::assets::inventory_item::PickableItem>,
-        count: u32,
-        label: Option<Arc<str>>,
-    },
-    Currency {
-        count: i32,
-    },
+    Item { item: Arc<crate::assets::inventory_item::PickableItem>, count: u32, label: Option<Arc<str>> },
+    Currency { count: i32 },
 }
 ///6733c0 reads these three members of the actual HUD-equipment declaration.
 ///They belong to the HUD movie lifetime, not to a synthesized inventory item.
-pub(super) struct CurrencyLabels {
-    pub single: String,
-    pub plural: String,
-    pub image: String,
-}
+pub(super) struct CurrencyLabels { pub single:String, pub plural:String, pub image:String }
 #[derive(Default)]
 pub(in crate::app) struct Mailbox {
     pub generation: u64,
@@ -45,23 +35,12 @@ impl HudMovie {
             .strings
             .clone()
             .ok_or("HUD string table absent")?;
-        let (label, image, count) = match &pickup {
-            Pickup::Currency { count } => {
-                let labels = self
-                    .currency_labels
-                    .as_ref()
-                    .ok_or("currency pickup HUD declaration absent")?;
-                (
-                    if *count < 2 {
-                        labels.single.as_str()
-                    } else {
-                        labels.plural.as_str()
-                    },
-                    labels.image.as_str(),
-                    *count,
-                )
-            }
-            Pickup::Item { item, count, label } => {
+        let (label,image,count)=match &pickup {
+            Pickup::Currency {count}=>{
+                let labels=self.currency_labels.as_ref().ok_or("currency pickup HUD declaration absent")?;
+                (if *count<2 {labels.single.as_str()}else{labels.plural.as_str()},labels.image.as_str(),*count)
+            },
+            Pickup::Item {item,count,label}=>{
                 let label = if let Some(label) = label {
                     label.as_ref()
                 } else if *count < 2 {
@@ -76,14 +55,18 @@ impl HudMovie {
                 let Some(image) = item.pickup_log_image() else {
                     return Ok(());
                 };
-                (label, image, *count as i32)
-            }
+                (label,image,*count as i32)
+            },
         };
         self.player
             .call_path_method(
                 "_pickUpLog",
                 "_C_AddItem",
-                &[strings.lookup(label).into(), image.into(), count.into()],
+                &[
+                    strings.lookup(label).into(),
+                    image.into(),
+                    count.into(),
+                ],
             )
             .map_err(|error| self.player.describe(&error))?;
         self.hud_activity = true;

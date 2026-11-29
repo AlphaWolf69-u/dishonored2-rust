@@ -1,8 +1,8 @@
 //! Bounded transform-update tasks, including both world enqueue sites
 //! (8a60e0/8a6030). Stable handles replace queued process addresses.
 use std::sync::{
-    atomic::{AtomicU32, Ordering},
     Mutex,
+    atomic::{AtomicU32, Ordering},
 };
 
 pub const UPDATE_CAPACITY: usize = 0x2000;

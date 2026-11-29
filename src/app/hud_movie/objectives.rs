@@ -290,7 +290,7 @@ impl HudMovie {
     pub(super) fn objective_notifications(&mut self) -> Vec<u32> {
         use crate::flash::avm2::{
             object::Kind,
-            value::{to_uint32, Value},
+            value::{Value, to_uint32},
         };
         let mut sounds = Vec::new();
         for (name, args) in self.player.take_notifications() {

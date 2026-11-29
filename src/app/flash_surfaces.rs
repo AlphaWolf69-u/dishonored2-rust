@@ -13,10 +13,7 @@ pub(super) struct Key {
     pub generation: u32,
 }
 #[derive(Clone, Copy)]
-pub(super) enum CookingCommand {
-    Initialize { value: f32, kind: i32 },
-    Update(f32),
-}
+pub(super) enum CookingCommand { Initialize { value: f32, kind: i32 }, Update(f32) }
 impl std::hash::Hash for Key {
     fn hash<H: std::hash::Hasher>(&self, state: &mut H) {
         std::hash::Hash::hash(&self.entity, state);
@@ -56,16 +53,10 @@ pub(super) fn update(world: &mut World) -> Result<(), String> {
         }
         //0310c0 releases playback on ordinary Stop, not only on eventual
         //component destruction. Re-enable must await this exact real ACK.
-        if world
-            .resource::<super::physics_scene::PhysicsScene>()
-            .flash_stopped_pending(key)?
-        {
-            if super::flash_surface_movie::status(world, key)?.is_some_and(|status| status.retired)
-            {
-                super::flash_surface_movie::forget(world, key)?;
-                world
-                    .resource_mut::<super::physics_scene::PhysicsScene>()
-                    .flash_stopped_acknowledged(key)?;
+        if world.resource::<super::physics_scene::PhysicsScene>().flash_stopped_pending(key)? {
+            if super::flash_surface_movie::status(world,key)?.is_some_and(|status|status.retired) {
+                super::flash_surface_movie::forget(world,key)?;
+                world.resource_mut::<super::physics_scene::PhysicsScene>().flash_stopped_acknowledged(key)?;
             }
             continue;
         }
@@ -126,14 +117,10 @@ pub(super) fn finish(world: &mut World) -> Result<(), String> {
                 .resource_mut::<super::physics_scene::PhysicsScene>()
                 .flash_map_submitted(key)?;
         }
-        let command = world
-            .resource::<super::physics_scene::PhysicsScene>()
-            .flash_pending_cooking(key)?;
+        let command = world.resource::<super::physics_scene::PhysicsScene>().flash_pending_cooking(key)?;
         if let Some(command) = command {
             if super::flash_surface_movie::cooking_command(world, key, command)? {
-                world
-                    .resource_mut::<super::physics_scene::PhysicsScene>()
-                    .flash_cooking_submitted(key)?;
+                world.resource_mut::<super::physics_scene::PhysicsScene>().flash_cooking_submitted(key)?;
             }
         }
     }

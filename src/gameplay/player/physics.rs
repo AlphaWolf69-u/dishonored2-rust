@@ -9,10 +9,10 @@
 //! are not ported: the rewrite's collision world is static.
 use super::character_proxy::{CharacterProxy, PlayerWorld, ProxySettings, SupportState, WorldHit};
 use super::shape::{
-    PostureShape, ShapeSettings, POSTURE_AUTOCROUCHING, POSTURE_COUNT, POSTURE_KEEP_PREVIOUS,
-    POSTURE_SWIMMING,
+    POSTURE_AUTOCROUCHING, POSTURE_COUNT, POSTURE_KEEP_PREVIOUS, POSTURE_SWIMMING, PostureShape,
+    ShapeSettings,
 };
-use crate::gameplay::collision_filter::{filter_info, layer, QueryFilter};
+use crate::gameplay::collision_filter::{QueryFilter, filter_info, layer};
 use bevy_math::{Mat3, Vec3};
 #[path = "impulses.rs"]
 mod impulses;
@@ -136,9 +136,7 @@ pub const RAY_CENTER: usize = 0;
 pub struct ReleasePairOwner(std::sync::Mutex<super::character_proxy::ReleasePairs>);
 impl ReleasePairOwner {
     fn get_mut(&mut self) -> &mut super::character_proxy::ReleasePairs {
-        self.0
-            .get_mut()
-            .expect("player release-pair owner poisoned")
+        self.0.get_mut().expect("player release-pair owner poisoned")
     }
     pub fn mark_released(&self, body: u32) -> Result<(), String> {
         let mut pairs = self
@@ -153,10 +151,7 @@ impl ReleasePairOwner {
 impl Clone for ReleasePairOwner {
     fn clone(&self) -> Self {
         Self(std::sync::Mutex::new(
-            self.0
-                .lock()
-                .expect("player release-pair owner poisoned")
-                .clone(),
+            self.0.lock().expect("player release-pair owner poisoned").clone(),
         ))
     }
 }
@@ -730,10 +725,7 @@ impl PlayerPhysics {
             self.ground_material_hit = if self.penetrating {
                 world
                     .cast_ray(material_filter, start, -Vec3::Z, ground_length)
-                    .map(|hit| WorldHit {
-                        user_data: hit.user_data,
-                        body_flags: hit.body_flags,
-                        material_id: hit.material_id,
+                    .map(|hit| WorldHit { user_data: hit.user_data, body_flags: hit.body_flags, material_id: hit.material_id,
                         position: hit.position,
                         normal: hit.normal,
                         value: hit.distance / ground_length,

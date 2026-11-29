@@ -2,8 +2,8 @@
 use super::{
     archive, camera_projection, entities, game_settings, physworld, render_light, render_model,
     render_shadow, shadow_pass, tome, world_mesh, Aabb, FocusTarget, HashMap, Indices,
-    PlacedModelQueryGroup, PrimitiveTopology, Projection, RenderAssetUsages, ViewSettings,
-    DEFAULT_HORIZONTAL_FOV_DEGREES, DH2_BITANGENT, DH2_NORMAL_W,
+    ViewSettings, PlacedModelQueryGroup, PrimitiveTopology, Projection, RenderAssetUsages,
+    DH2_BITANGENT, DH2_NORMAL_W, DEFAULT_HORIZONTAL_FOV_DEGREES,
 };
 use bevy::prelude::*;
 
@@ -114,7 +114,9 @@ pub(super) fn f8_reference_fov(report: &str) -> Option<f32> {
             text.trim().parse::<f32>().ok()
         })?;
     (value > 0.0).then_some(())?;
-    tome::render_vertical_fov_radians(value).ok().map(|_| value)
+    tome::render_vertical_fov_radians(value)
+        .ok()
+        .map(|_| value)
 }
 
 pub(super) fn reference_fov_from_projection(projection: &Projection) -> Result<f32, String> {
@@ -288,7 +290,11 @@ pub(super) fn local_light_clip_to_world(
     } else {
         0
     };
-    let cosine = if kind == 2 { cutoff_cosine? } else { 0.0 };
+    let cosine = if kind == 2 {
+        cutoff_cosine?
+    } else {
+        0.0
+    };
     let (_, inverse) = render_shadow::local_light_volume_projection(
         view_to_game(position),
         rotation,
@@ -447,17 +453,10 @@ pub(super) fn apply_placed_model_queries(
     camera: [f32; 3],
     viewport: [u32; 2],
 ) -> Result<usize, String> {
-    query_placed_models(
-        visible.len(),
-        groups,
-        state,
-        camera,
-        viewport,
-        |indices, _| {
-            visible[indices].fill(true);
-            Ok(())
-        },
-    )
+    query_placed_models(visible.len(), groups, state, camera, viewport, |indices, _| {
+        visible[indices].fill(true);
+        Ok(())
+    })
 }
 
 /// Keep visibility and image demand on the same accepted model query, so
@@ -479,8 +478,7 @@ pub(super) fn query_placed_models(
     let query = tome::RenderAabbQuery::from_state(state)?;
     let mut accepted = 0;
     for group in groups {
-        if let Some(area) = render_model::model_visible_area(&query, camera, viewport, group.input)?
-        {
+        if let Some(area) = render_model::model_visible_area(&query, camera, viewport, group.input)? {
             accept(group.indices.clone(), area)?;
             accepted += 1;
         }
@@ -512,10 +510,7 @@ pub(super) fn expand_model_placements(
                 match sources.expand(placement) {
                     Ok(Some(children)) => expanded.extend(children),
                     Ok(None) => eprintln!("Blueprint not indexed: {}", placement.resource_path),
-                    Err(error) => eprintln!(
-                        "Blueprint expansion failed {}: {error}",
-                        placement.resource_path
-                    ),
+                    Err(error) => eprintln!("Blueprint expansion failed {}: {error}", placement.resource_path),
                 }
             }
         }
@@ -581,6 +576,7 @@ pub(super) fn placed_collision_vertex(placement: &entities::PlacedModel, vertex:
     }))
 }
 
+
 fn collision_material_slot(
     catalog: &archive::Catalog,
     name: &str,
@@ -590,11 +586,7 @@ fn collision_material_slot(
 ) -> Option<u32> {
     *slots.entry(name.to_owned()).or_insert_with(|| {
         match entities::physics_material::resources::acquire_with(catalog, name, |path| {
-            texts.read(
-                catalog,
-                path,
-                crate::assets::declaration_texts::PhysicsUse::Model,
-            )
+            texts.read(catalog, path, crate::assets::declaration_texts::PhysicsUse::Model)
         }) {
             Ok(material) => {
                 let slot = materials.len() as u32;
@@ -707,9 +699,7 @@ pub(super) fn acquire_static_model_collision_with_texts(
             rotation: body_basis.map(|[x, y, z, _]| [x, y, z]),
             ..placement.clone()
         };
-        let hd_material = body
-            .extra_hd_material
-            .as_deref()
+        let hd_material = body.extra_hd_material.as_deref()
             .filter(|name| !name.is_empty() && *name != "NULL");
         // Combining the children creates a material table even when the
         // primary resource had none (140808ea0). 140807c80 fills its primary
@@ -719,27 +709,16 @@ pub(super) fn acquire_static_model_collision_with_texts(
             body.material.as_deref().and_then(|name| {
                 collision_material_slot(catalog, name, &mut material_slots, &mut materials, texts)
             })
-        } else {
-            None
-        };
+        } else { None };
         let primary_filter = primary_slot.map_or(filter, |slot| {
-            crate::gameplay::shape_tags::material_filter(
-                filter,
-                materials[slot as usize].collision.flags,
-            )
+            crate::gameplay::shape_tags::material_filter(filter, materials[slot as usize].collision.flags)
         });
-        triangles.extend(local.iter().map(|triangle| {
-            (
-                triangle.map(|vertex| placed_collision_vertex(&body_pose, vertex)),
-                owner,
-                primary_slot.unwrap_or(super::navigation::NO_MATERIAL),
-                primary_filter,
-            )
-        }));
+        triangles.extend(local.iter().map(|triangle| (
+            triangle.map(|vertex| placed_collision_vertex(&body_pose, vertex)),
+            owner, primary_slot.unwrap_or(super::navigation::NO_MATERIAL), primary_filter,
+        )));
 
-        let Some(material_name) = hd_material else {
-            continue;
-        };
+        let Some(material_name) = hd_material else { continue };
         // 140808ea0 always acquires the HD child as HKT (kind 0), even if
         // the primary shape uses convex/mesh/box geometry. Both children
         // retain the same body pose and owner; HD is not a second body.
@@ -761,13 +740,7 @@ pub(super) fn acquire_static_model_collision_with_texts(
             extra_hd_failed += 1;
             continue;
         };
-        let slot = collision_material_slot(
-            catalog,
-            material_name,
-            &mut material_slots,
-            &mut materials,
-            texts,
-        );
+        let slot = collision_material_slot(catalog, material_name, &mut material_slots, &mut materials, texts);
         let Some(slot) = slot else {
             extra_hd_failed += 1;
             continue;
@@ -776,29 +749,17 @@ pub(super) fn acquire_static_model_collision_with_texts(
         // Flattening that child into triangles therefore has one material
         // and the same 14081a5f0 filter for every leaf, including aliases.
         let hd_filter = crate::gameplay::shape_tags::material_filter(
-            filter,
-            materials[slot as usize].collision.flags,
+            filter, materials[slot as usize].collision.flags,
         );
-        triangles.extend(hd.iter().map(|triangle| {
-            (
-                triangle.map(|vertex| placed_collision_vertex(&body_pose, vertex)),
-                owner,
-                slot,
-                hd_filter,
-            )
-        }));
+        triangles.extend(hd.iter().map(|triangle| (
+            triangle.map(|vertex| placed_collision_vertex(&body_pose, vertex)),
+            owner, slot, hd_filter,
+        )));
         extra_hd += 1;
     }
-    Ok(ModelCollision {
-        triangles,
-        owners,
-        materials,
-        matched,
-        failed,
-        extra_hd,
-        extra_hd_failed,
-    })
+    Ok(ModelCollision { triangles, owners, materials, matched, failed, extra_hd, extra_hd_failed })
 }
+
 
 pub(super) fn render_indices(indices: &[u16]) -> Indices {
     // FUN_1402c53e0 uses clockwise fronts (D3D FrontCounterClockwise=0).
@@ -879,6 +840,7 @@ impl MeshUvs<'_> {
     }
 }
 
+
 pub(super) fn authored_mesh_from_uvs<const N: usize>(
     points: &[Vec3],
     uvs: MeshUvs<'_>,
@@ -940,43 +902,21 @@ pub(super) fn authored_mesh_from_uvs<const N: usize>(
 /// formats (SNORM8x4, UNORM8x4). Same ids, so every pipeline that requests
 /// them reads them; vertex fetch gives the floats the CPU used to compute.
 pub(super) const PACKED_NORMAL: bevy::mesh::MeshVertexAttribute = bevy::mesh::MeshVertexAttribute {
-    name: "Vertex_Normal",
-    id: Mesh::ATTRIBUTE_NORMAL.id,
-    format: bevy::render::render_resource::VertexFormat::Snorm8x4,
-};
-pub(super) const PACKED_TANGENT: bevy::mesh::MeshVertexAttribute =
-    bevy::mesh::MeshVertexAttribute {
-        name: "Vertex_Tangent",
-        id: Mesh::ATTRIBUTE_TANGENT.id,
-        format: bevy::render::render_resource::VertexFormat::Snorm8x4,
-    };
+    name: "Vertex_Normal", id: Mesh::ATTRIBUTE_NORMAL.id, format: bevy::render::render_resource::VertexFormat::Snorm8x4 };
+pub(super) const PACKED_TANGENT: bevy::mesh::MeshVertexAttribute = bevy::mesh::MeshVertexAttribute {
+    name: "Vertex_Tangent", id: Mesh::ATTRIBUTE_TANGENT.id, format: bevy::render::render_resource::VertexFormat::Snorm8x4 };
 pub(super) const PACKED_UV_0: bevy::mesh::MeshVertexAttribute = bevy::mesh::MeshVertexAttribute {
-    name: "Vertex_Uv",
-    id: Mesh::ATTRIBUTE_UV_0.id,
-    format: bevy::render::render_resource::VertexFormat::Float16x2,
-};
+    name: "Vertex_Uv", id: Mesh::ATTRIBUTE_UV_0.id, format: bevy::render::render_resource::VertexFormat::Float16x2 };
 pub(super) const PACKED_UV_1: bevy::mesh::MeshVertexAttribute = bevy::mesh::MeshVertexAttribute {
-    name: "Vertex_Uv_1",
-    id: Mesh::ATTRIBUTE_UV_1.id,
-    format: bevy::render::render_resource::VertexFormat::Float16x2,
-};
+    name: "Vertex_Uv_1", id: Mesh::ATTRIBUTE_UV_1.id, format: bevy::render::render_resource::VertexFormat::Float16x2 };
 pub(super) const PACKED_COLOR: bevy::mesh::MeshVertexAttribute = bevy::mesh::MeshVertexAttribute {
-    name: "Vertex_Color",
-    id: Mesh::ATTRIBUTE_COLOR.id,
-    format: bevy::render::render_resource::VertexFormat::Unorm8x4,
-};
+    name: "Vertex_Color", id: Mesh::ATTRIBUTE_COLOR.id, format: bevy::render::render_resource::VertexFormat::Unorm8x4 };
 
 /// An installed SNORM8 direction in view axes: `game_to_view` (x, z, -y)
 /// reorders the bytes and negates one, which is exact (-128 and 127 both
 /// decode to the ends of [-1, 1]).
 fn packed_view_direction(x: u8, y: u8, z: u8, w: u8) -> [i8; 4] {
-    let negated = |b: u8| {
-        if b as i8 == i8::MIN {
-            i8::MAX
-        } else {
-            -(b as i8)
-        }
-    };
+    let negated = |b: u8| if b as i8 == i8::MIN { i8::MAX } else { -(b as i8) };
     [x as i8, z as i8, negated(y), w as i8]
 }
 
@@ -990,69 +930,23 @@ fn packed_authored_mesh<const N: usize>(
     indices: &[u16],
     packed: &[[u8; N]],
 ) -> Mesh {
-    assert_eq!(
-        positions.len(),
-        packed.len(),
-        "authored vertex channel count"
-    );
+    assert_eq!(positions.len(), packed.len(), "authored vertex channel count");
     assert!(N == 12 || N == 16);
     let snorm = |b: u8| ((b as i8 as f32) / 127.0).max(-1.0);
-    let mut mesh = Mesh::new(
-        PrimitiveTopology::TriangleList,
-        RenderAssetUsages::RENDER_WORLD,
-    )
-    .with_inserted_attribute(Mesh::ATTRIBUTE_POSITION, positions)
-    .with_inserted_attribute(
-        PACKED_UV_0,
-        bevy::mesh::VertexAttributeValues::Float16x2(uvs.packed()),
-    )
-    .with_inserted_attribute(
-        PACKED_UV_1,
-        bevy::mesh::VertexAttributeValues::Float16x2(
-            packed
-                .iter()
-                .map(|p| {
-                    [
-                        half::f16::from_le_bytes([p[0], p[1]]),
-                        half::f16::from_le_bytes([p[2], p[3]]),
-                    ]
-                })
-                .collect(),
-        ),
-    )
-    .with_inserted_attribute(
-        PACKED_NORMAL,
-        bevy::mesh::VertexAttributeValues::Snorm8x4(
-            packed
-                .iter()
-                .map(|p| packed_view_direction(p[4], p[5], p[6], p[7]))
-                .collect(),
-        ),
-    )
-    .with_inserted_attribute(
-        PACKED_TANGENT,
-        bevy::mesh::VertexAttributeValues::Snorm8x4(
-            packed
-                .iter()
-                .map(|p| packed_view_direction(p[8], p[9], p[10], p[11]))
-                .collect(),
-        ),
-    )
-    .with_inserted_attribute(
-        DH2_NORMAL_W,
-        packed.iter().map(|p| snorm(p[7])).collect::<Vec<_>>(),
-    )
-    .with_inserted_indices(render_indices(indices));
+    let mut mesh = Mesh::new(PrimitiveTopology::TriangleList, RenderAssetUsages::RENDER_WORLD)
+        .with_inserted_attribute(Mesh::ATTRIBUTE_POSITION, positions)
+        .with_inserted_attribute(PACKED_UV_0, bevy::mesh::VertexAttributeValues::Float16x2(uvs.packed()))
+        .with_inserted_attribute(PACKED_UV_1, bevy::mesh::VertexAttributeValues::Float16x2(
+            packed.iter().map(|p| [half::f16::from_le_bytes([p[0], p[1]]), half::f16::from_le_bytes([p[2], p[3]])]).collect()))
+        .with_inserted_attribute(PACKED_NORMAL, bevy::mesh::VertexAttributeValues::Snorm8x4(
+            packed.iter().map(|p| packed_view_direction(p[4], p[5], p[6], p[7])).collect()))
+        .with_inserted_attribute(PACKED_TANGENT, bevy::mesh::VertexAttributeValues::Snorm8x4(
+            packed.iter().map(|p| packed_view_direction(p[8], p[9], p[10], p[11])).collect()))
+        .with_inserted_attribute(DH2_NORMAL_W, packed.iter().map(|p| snorm(p[7])).collect::<Vec<_>>())
+        .with_inserted_indices(render_indices(indices));
     if N == 16 {
-        mesh.insert_attribute(
-            PACKED_COLOR,
-            bevy::mesh::VertexAttributeValues::Unorm8x4(
-                packed
-                    .iter()
-                    .map(|p| [p[12], p[13], p[14], p[15]])
-                    .collect(),
-            ),
-        );
+        mesh.insert_attribute(PACKED_COLOR, bevy::mesh::VertexAttributeValues::Unorm8x4(
+            packed.iter().map(|p| [p[12], p[13], p[14], p[15]]).collect()));
     }
     mesh
 }
@@ -1075,16 +969,8 @@ pub(super) fn source_mesh_from_uvs<const N: usize>(
     flipped: bool,
 ) -> Mesh {
     // Transfer the converted positions straight into the packed mesh asset.
-    let view_positions = positions
-        .iter()
-        .copied()
-        .map(|p| game_to_view(p).to_array())
-        .collect();
-    mirrored_render_mesh(
-        packed_authored_mesh(view_positions, uvs, indices, packed),
-        indices,
-        flipped,
-    )
+    let view_positions = positions.iter().copied().map(|p| game_to_view(p).to_array()).collect();
+    mirrored_render_mesh(packed_authored_mesh(view_positions, uvs, indices, packed), indices, flipped)
 }
 
 /// VS14200 consumes original game-local POSITION, SNORM NORMAL.xy and UNORM

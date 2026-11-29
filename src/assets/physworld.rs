@@ -2,17 +2,17 @@
 //! Format observations come from local game resources; tag section conventions
 //! were cross-checked against MIT-licensed TagTools by Skyth.
 use std::collections::BTreeMap;
-pub mod body;
-pub mod compound;
-pub mod compressed_mesh;
 pub mod mass;
-pub(crate) mod navmesh;
 pub mod physics_system;
+pub mod compound;
+pub mod body;
 pub mod polytope;
-pub mod properties;
-pub mod query_geometry;
 pub mod shape;
+pub mod query_geometry;
+pub mod compressed_mesh;
+pub mod properties;
 pub mod source;
+pub(crate) mod navmesh;
 
 #[derive(Debug)]
 pub struct PhysWorld {
@@ -161,9 +161,7 @@ pub fn shape_tag_filter(
         match material {
             None => return (filter, false),
             Some(CodecMaterial::Map(index)) if tag != NO_SHAPE_TAG && tag & 0x8000 == 0 => {
-                let Some(&entry) = material_map.get(index as usize) else {
-                    return (filter, false);
-                };
+                let Some(&entry) = material_map.get(index as usize) else { return (filter, false) };
                 filter = crate::gameplay::shape_tags::material_filter(filter, block_flags(entry));
             }
             Some(_) => {}
@@ -195,10 +193,7 @@ pub struct CollisionExtraction {
 enum ShapeDetails {
     #[default]
     Records,
-    Counts {
-        convex: usize,
-        compressed: usize,
-    },
+    Counts { convex: usize, compressed: usize },
 }
 
 impl CollisionExtraction {
@@ -217,12 +212,10 @@ impl CollisionExtraction {
         }
     }
 
+
     fn record_convex(&mut self, vertices: Vec<[f32; 3]>, source_shape_item: usize) {
         match &mut self.details {
-            ShapeDetails::Records => self.convex.push(ConvexCollider {
-                vertices,
-                source_shape_item,
-            }),
+            ShapeDetails::Records => self.convex.push(ConvexCollider { vertices, source_shape_item }),
             ShapeDetails::Counts { convex, .. } => *convex += 1,
         }
     }
@@ -1045,27 +1038,14 @@ impl PhysWorld {
 
     #[cfg(feature = "game")]
     pub(crate) fn collision_for_navigation(
-        &self,
-        bytes: &[u8],
-        keep_details: bool,
-        cancelled: &impl Fn() -> bool,
+        &self, bytes: &[u8], keep_details: bool, cancelled: &impl Fn() -> bool,
     ) -> Result<CollisionExtraction, String> {
-        let details = if keep_details {
-            ShapeDetails::Records
-        } else {
-            ShapeDetails::Counts {
-                convex: 0,
-                compressed: 0,
-            }
-        };
+        let details = if keep_details { ShapeDetails::Records } else { ShapeDetails::Counts { convex: 0, compressed: 0 } };
         self.extract_collision(bytes, details, cancelled)
     }
 
     fn extract_collision(
-        &self,
-        bytes: &[u8],
-        details: ShapeDetails,
-        cancelled: &impl Fn() -> bool,
+        &self, bytes: &[u8], details: ShapeDetails, cancelled: &impl Fn() -> bool,
     ) -> Result<CollisionExtraction, String> {
         let root = self.item_at(bytes, 1, 0)?;
         let bodies = le32(root, 0x38)? as usize;
@@ -1079,14 +1059,9 @@ impl PhysWorld {
                 .items
                 .get(system_materials)
                 .is_none_or(|item| item.count == 0);
-        let mut output = CollisionExtraction {
-            details,
-            ..Default::default()
-        };
+        let mut output = CollisionExtraction { details, ..Default::default() };
         for body in 0..body_item.count {
-            if cancelled() {
-                return Err("collision acquisition cancelled".into());
-            }
+            if cancelled() { return Err("collision acquisition cancelled".into()); }
             let info = self.item_at(bytes, bodies, body)?;
             let shape = le32(info, 0)? as usize;
             if shape == 0 {
@@ -1325,11 +1300,7 @@ impl PhysWorld {
                         let mut bounds_max = [f32::NEG_INFINITY; 3];
                         for corner in 0..8 {
                             let local = std::array::from_fn(|axis| {
-                                if corner & (1 << axis) == 0 {
-                                    min[axis]
-                                } else {
-                                    max[axis]
-                                }
+                                if corner & (1 << axis) == 0 { min[axis] } else { max[axis] }
                             });
                             let world = transform.apply(local);
                             for axis in 0..3 {
@@ -1338,9 +1309,7 @@ impl PhysWorld {
                             }
                         }
                         output.compressed.push(CompressedCollider {
-                            bounds_min,
-                            bounds_max,
-                            source_shape_item: index,
+                            bounds_min, bounds_max, source_shape_item: index,
                         });
                     }
                     ShapeDetails::Counts { compressed, .. } => *compressed += 1,
@@ -1350,9 +1319,7 @@ impl PhysWorld {
                 if let Err(error) = self.decode_compressed_mesh(
                     bytes, tree, tree_type, index, transform, depth, shape_tags, output, cancelled,
                 ) {
-                    if cancelled() {
-                        return Err(error);
-                    }
+                    if cancelled() { return Err(error); }
                     output.triangles.truncate(previous_triangles);
                     output.truncate_convex(previous_convex);
                     output.compressed_decode_failures.push(error);
@@ -1424,9 +1391,7 @@ impl PhysWorld {
             .count;
         let (domain_min, domain_max) = self.compressed_domain(tree, tree_type)?;
         for section_number in 0..section_count {
-            if cancelled() {
-                return Err("collision acquisition cancelled".into());
-            }
+            if cancelled() { return Err("collision acquisition cancelled".into()); }
             let section = self.item_at(bytes, sections_ref, section_number)?;
             let base = [
                 float(section, 0x30)?,
@@ -1889,9 +1854,7 @@ fn triangulate_convex_vertices(
         orient([second, fourth, third]),
     ];
     for point in 0..vertices.len() {
-        if cancelled() {
-            return Err("collision acquisition cancelled".into());
-        }
+        if cancelled() { return Err("collision acquisition cancelled".into()); }
         if seed.contains(&point) {
             continue;
         }
@@ -1943,10 +1906,7 @@ fn update_convex_horizon(
     if let Some(positions) = positions {
         // Repeated directed edges are possible. Match the first reversed
         // entry by vector position, then mirror Vec::swap_remove exactly.
-        let reversed = positions
-            .range((b, a, 0)..=(b, a, usize::MAX))
-            .next()
-            .copied();
+        let reversed = positions.range((b, a, 0)..=(b, a, usize::MAX)).next().copied();
         if let Some(reversed @ (_, _, index)) = reversed {
             positions.remove(&reversed);
             let last = edges.len() - 1;
@@ -1965,13 +1925,7 @@ fn update_convex_horizon(
     } else {
         edges.push((a, b));
         if edges.len() == INDEX_THRESHOLD {
-            *positions = Some(
-                edges
-                    .iter()
-                    .enumerate()
-                    .map(|(index, &(x, y))| (x, y, index))
-                    .collect(),
-            );
+            *positions = Some(edges.iter().enumerate().map(|(index, &(x, y))| (x, y, index)).collect());
         }
     }
 }

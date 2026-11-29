@@ -43,9 +43,7 @@ pub(super) fn vector_curve<const N: usize>(
 /// Reflected colour/size LOD lists contain only MinMax ranges. New colour
 /// and mesh-size entries are one (1ecbb0); sprite size is .25 (1ecc00).
 pub(super) fn vector_lods(
-    values: &mut Vec<[[f32; 3]; 2]>,
-    fields: &Fields,
-    initial: [f32; 3],
+    values: &mut Vec<[[f32; 3]; 2]>, fields: &Fields, initial: [f32; 3],
 ) -> Result<(), String> {
     edit_list(values, fields, [initial; 2], |slot, value| {
         for (name, value) in scope(value)? {
@@ -61,9 +59,7 @@ pub(super) fn vector_lods(
 }
 /// 1ec230 initializes both extrema of sprite/mesh alpha LOD entries to one.
 pub(super) fn alpha_lods(values: &mut Vec<[f32; 2]>, fields: &Fields) -> Result<(), String> {
-    edit_list(values, fields, [1.; 2], |slot, value| {
-        bounds(slot, scope(value)?)
-    })
+    edit_list(values, fields, [1.; 2], |slot, value| bounds(slot, scope(value)?))
 }
 
 pub fn scalar_parameter(parameter: &mut ScalarParameter, fields: &Fields) -> Result<(), String> {

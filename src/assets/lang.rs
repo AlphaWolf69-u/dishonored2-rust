@@ -52,16 +52,11 @@ impl Sku {
                 let id = LANGUAGES
                     .iter()
                     .position(|(_, e)| e.eq_ignore_ascii_case(line))
-                    .ok_or_else(|| format!("Malformed SKU Config file: {line}"))?
-                    as u32;
+                    .ok_or_else(|| format!("Malformed SKU Config file: {line}"))? as u32;
                 match section {
                     Some(0) => text.push(id),
                     Some(_) => audio.push(id),
-                    None => {
-                        return Err(format!(
-                            "Malformed SKU Config file: {line} outside a section"
-                        ))
-                    }
+                    None => return Err(format!("Malformed SKU Config file: {line} outside a section")),
                 }
             }
         }
@@ -118,35 +113,14 @@ pub fn steam_language_id(steam: Option<&str>) -> u32 {
 /// Spain's when the audio language is Spanish and Mexican otherwise; a
 /// language the SKU does not ship falls back to the SKU default
 /// (`FUN_1400a38e0`).
-pub fn text_language(
-    sku: &Sku,
-    steam: Option<&str>,
-    saved_text: u32,
-    saved_audio: u32,
-) -> &'static str {
-    let steam = steam_language_id(if sku.ignores_steam() {
-        Some("english")
-    } else {
-        steam
-    });
-    let audio = if saved_audio != NOT_SET {
-        saved_audio
-    } else {
-        steam
-    };
-    let mut text = if saved_text != NOT_SET {
-        saved_text
-    } else {
-        steam
-    };
+pub fn text_language(sku: &Sku, steam: Option<&str>, saved_text: u32, saved_audio: u32) -> &'static str {
+    let steam = steam_language_id(if sku.ignores_steam() { Some("english") } else { steam });
+    let audio = if saved_audio != NOT_SET { saved_audio } else { steam };
+    let mut text = if saved_text != NOT_SET { saved_text } else { steam };
     if steam == MEXICAN {
         text = if audio == SPANISH { SPANISH } else { MEXICAN };
     }
-    let text = if sku.text.contains(&text) {
-        text
-    } else {
-        sku.text[0]
-    };
+    let text = if sku.text.contains(&text) { text } else { sku.text[0] };
     LANGUAGES[text as usize].0
 }
 
@@ -163,23 +137,10 @@ pub fn read_text_language(base: &Path) -> Result<&'static str, String> {
 /// only a saved English override survives; other saved values revert to
 /// Steam. Mexican Spanish permits the saved Spain/Mexico choice.
 pub fn audio_language(sku: &Sku, steam: Option<&str>, saved_audio: u32) -> &'static str {
-    let steam = steam_language_id(if sku.ignores_steam() {
-        Some("english")
-    } else {
-        steam
-    });
-    let audio = if steam == MEXICAN && saved_audio != NOT_SET {
-        saved_audio
-    } else if saved_audio == 0 {
-        0
-    } else {
-        steam
-    };
-    let audio = if sku.audio.contains(&audio) {
-        audio
-    } else {
-        sku.audio[0]
-    };
+    let steam = steam_language_id(if sku.ignores_steam() { Some("english") } else { steam });
+    let audio = if steam == MEXICAN && saved_audio != NOT_SET { saved_audio }
+        else if saved_audio == 0 { 0 } else { steam };
+    let audio = if sku.audio.contains(&audio) { audio } else { sku.audio[0] };
     LANGUAGES[audio as usize].0
 }
 
@@ -245,14 +206,8 @@ pub fn key_id(key: &str) -> u32 {
 
 /// `FUN_1401652c0`: FNV-1a over the lower-cased, sign-extended bytes; 0 is 1.
 fn key_hash(lower: &str) -> u32 {
-    let hash = lower.bytes().fold(0x811c9dc5u32, |h, b| {
-        (h ^ (b as i8 as i32 as u32)).wrapping_mul(0x0100_0193)
-    });
-    if hash == 0 {
-        1
-    } else {
-        hash
-    }
+    let hash = lower.bytes().fold(0x811c9dc5u32, |h, b| (h ^ (b as i8 as i32 as u32)).wrapping_mul(0x0100_0193));
+    if hash == 0 { 1 } else { hash }
 }
 
 impl StringTable {
@@ -316,11 +271,7 @@ impl StringTable {
                             0x0d => continue,
                             0x5c => {
                                 // An escape at the end of the file reads a NUL.
-                                ch = if pos < len {
-                                    read_char(bytes, &mut pos, utf8, line)?
-                                } else {
-                                    0
-                                };
+                                ch = if pos < len { read_char(bytes, &mut pos, utf8, line)? } else { 0 };
                                 ch = match ch {
                                     0x6e => 0x0a,
                                     0x74 => 0x09,
@@ -335,11 +286,7 @@ impl StringTable {
                         if !closed {
                             // `FUN_140140d00` encodes up to 0x1fffff; Rust strings cannot
                             // hold surrogates or values above U+10FFFF.
-                            value.push(if ch >= 0x20_0000 {
-                                '?'
-                            } else {
-                                char::from_u32(ch).unwrap_or('\u{fffd}')
-                            });
+                            value.push(if ch >= 0x20_0000 { '?' } else { char::from_u32(ch).unwrap_or('\u{fffd}') });
                         }
                     }
                     if !closed {
@@ -350,8 +297,7 @@ impl StringTable {
                     match hashes.entry(id) {
                         hashbrown::hash_map::Entry::Occupied(previous) => {
                             return Err(format!(
-                                "Computed a duplicate ID for strings {} and {key}",
-                                previous.get()
+                                "Computed a duplicate ID for strings {} and {key}", previous.get()
                             ));
                         }
                         hashbrown::hash_map::Entry::Vacant(entry) => {
@@ -372,17 +318,12 @@ impl StringTable {
     pub fn load(catalog: &Catalog, language: &str) -> Result<Self, String> {
         // 1400a3ed0 replaces the installed dictionary on language change;
         // movie instances may retain their previous immutable table until close.
-        let mut active = catalog
-            .language_table
-            .lock()
-            .unwrap_or_else(|error| error.into_inner());
+        let mut active = catalog.language_table.lock().unwrap_or_else(|error| error.into_inner());
         if let Some(loaded) = active.as_ref().filter(|loaded| loaded.language == language) {
             return Ok(loaded.table.clone());
         }
         let path = format!("strings/{language}_m.lang");
-        let bytes = catalog
-            .read(&path)
-            .map_err(|e| e.to_string())?
+        let bytes = catalog.read(&path).map_err(|e| e.to_string())?
             .ok_or_else(|| format!("Unable to load language file {path}!"))?;
         let table = Self::parse(&bytes)?;
         let next = (!catalog.has_overlay_file(&path)).then(|| LoadedTable {
@@ -407,10 +348,7 @@ impl StringTable {
     }
 
     pub fn get(&self, key: &str) -> Option<&str> {
-        self.0
-            .entries
-            .get(&key.to_ascii_lowercase())
-            .map(|value| value.as_ref())
+        self.0.entries.get(&key.to_ascii_lowercase()).map(|value| value.as_ref())
     }
 
     /// `FUN_140165420`: the entry for `key`, or `key` itself.
@@ -428,11 +366,9 @@ impl StringTable {
 }
 
 #[cfg(feature = "game")]
-pub(crate) fn observe_catalog_scopes(
-    base: &Path,
-    language: &str,
-    next: &str,
-) -> std::result::Result<(), Box<dyn std::error::Error>> {
+pub(crate) fn observe_catalog_scopes(base: &Path, language: &str, next: &str)
+    -> std::result::Result<(), Box<dyn std::error::Error>>
+{
     let a = Catalog::open(base)?;
     let b = Catalog::open(base)?;
     let first = StringTable::load(&a, language)?;
@@ -443,20 +379,13 @@ pub(crate) fn observe_catalog_scopes(
     let mut keys: Vec<_> = first.0.entries.keys().collect();
     keys.sort_unstable();
     let mut fingerprint = blake3::Hasher::new();
-    let lookups_match = keys.len() == other.len()
-        && keys.iter().all(|key| {
-            let id = key_id(key);
-            let text = first.lookup(key);
-            fingerprint
-                .update(&(key.len() as u64).to_le_bytes())
-                .update(key.as_bytes())
-                .update(&id.to_le_bytes())
-                .update(&(text.len() as u64).to_le_bytes())
-                .update(text.as_bytes());
-            other.lookup(key) == text
-                && first.by_id(id) == Some(text)
-                && other.by_id(id) == Some(text)
-        });
+    let lookups_match = keys.len() == other.len() && keys.iter().all(|key| {
+        let id = key_id(key);
+        let text = first.lookup(key);
+        fingerprint.update(&(key.len() as u64).to_le_bytes()).update(key.as_bytes())
+            .update(&id.to_le_bytes()).update(&(text.len() as u64).to_le_bytes()).update(text.as_bytes());
+        other.lookup(key) == text && first.by_id(id) == Some(text) && other.by_id(id) == Some(text)
+    });
     let old = Arc::downgrade(&first.0);
     let entries = keys.len();
     drop(keys);

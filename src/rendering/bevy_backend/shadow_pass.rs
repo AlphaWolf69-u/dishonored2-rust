@@ -6,8 +6,9 @@
 //! infer cascade/cache policy, or enable Bevy light shadows.
 
 use crate::shadow_pipeline::{
-    shadow_alpha_sampler, shadow_vista_sampler, ShadowDepthArray, ShadowDepthDraw,
-    ShadowDepthPipeline, ShadowDepthProgram, ShadowScissor,
+    shadow_alpha_sampler, shadow_vista_sampler, ShadowDepthDraw,
+    ShadowDepthPipeline, ShadowDepthArray, ShadowDepthProgram,
+    ShadowScissor,
 };
 use bevy::platform::collections::HashMap;
 mod directional;
@@ -44,8 +45,9 @@ mod local;
 #[path = "shadow_pass/prepared_cache.rs"]
 mod prepared_cache;
 pub use local::{
-    LocalShadowCompletion, LocalShadowReceiver, LocalShadowReceiverLight, LocalShadowRegion,
-    LocalShadowSceneFrame, LocalShadowSubmission, ShadowCaptureReadiness,
+    LocalShadowCompletion, LocalShadowReceiver, LocalShadowReceiverLight,
+    LocalShadowRegion, LocalShadowSceneFrame, LocalShadowSubmission,
+    ShadowCaptureReadiness,
 };
 
 /// A resolved original shader *class*, not a transient RenderDoc resource ID.
@@ -547,6 +549,7 @@ pub struct ShadowSceneFrame {
     pub state: ShadowSceneState,
 }
 
+
 impl Default for ShadowSceneFrame {
     fn default() -> Self {
         Self {
@@ -613,22 +616,16 @@ impl ShadowSceneGpu {
         // must not keep an unloaded source atlas alive until the next map.
         let before = self.targets.len();
         self.targets.retain(|id, _| images.get(*id).is_some());
-        if before != self.targets.len() && crate::env_is!("DH2_DEBUG_LOAD_TIMING", "1") {
-            eprintln!(
-                "MEMORY shadow target retirement: released={} retained={}",
-                before - self.targets.len(),
-                self.targets.len()
-            );
+        if before != self.targets.len()
+            && crate::env_is!("DH2_DEBUG_LOAD_TIMING", "1") {
+            eprintln!("MEMORY shadow target retirement: released={} retained={}",
+                before - self.targets.len(), self.targets.len());
         }
     }
 
     fn release_level(&mut self) {
         if crate::env_is!("DH2_DEBUG_LOAD_TIMING", "1") {
-            eprintln!(
-                "LOAD shadow world release: targets={} pipelines_retained={}",
-                self.targets.len(),
-                self.pipelines.len()
-            );
+            eprintln!("LOAD shadow world release: targets={} pipelines_retained={}", self.targets.len(), self.pipelines.len());
         }
         self.last_revision = None;
         self.targets.clear();
@@ -641,9 +638,7 @@ impl ShadowSceneGpu {
         self.receiver_pending = false;
         self.sampling_buffer = None;
         self.sampling_bytes.clear();
-        for pipeline in self.pipelines.values_mut() {
-            pipeline.alpha_materials.clear();
-        }
+        for pipeline in self.pipelines.values_mut() { pipeline.alpha_materials.clear(); }
     }
 
     pub(crate) fn completed_revision(&self, revision: u64) -> bool {
@@ -679,8 +674,9 @@ impl CachedTarget {
             height: dimensions.height,
             depth_or_array_layers: 1,
         };
-        let allocate =
-            |label| ShadowDepthArray::new_with_format(device, size, array.texture.format(), label);
+        let allocate = |label| {
+            ShadowDepthArray::new_with_format(device, size, array.texture.format(), label)
+        };
         let cache_count = dimensions.layers.saturating_sub(2) as usize;
         let static_cache = (0..cache_count)
             .map(|_| allocate("directional static cache"))
@@ -770,10 +766,8 @@ impl Plugin for ShadowScenePlugin {
         };
         render_app
             .init_resource::<ShadowSceneGpu>()
-            .add_systems(
-                bevy::render::ExtractSchedule,
-                super::extract_level_resource::<crate::shadow_sampling::ParallelSamplingBuffer>,
-            )
+            .add_systems(bevy::render::ExtractSchedule,
+                super::extract_level_resource::<crate::shadow_sampling::ParallelSamplingBuffer>)
             .add_systems(
                 Render,
                 prepare_shadow_uniform_ring.in_set(RenderSystems::PrepareResources),
@@ -1021,7 +1015,9 @@ fn render_shadow_scene(
         depth_or_array_layers: dimensions.layers,
     };
     if image.texture.format() != expected_format || image.texture.size() != expected_size {
-        bevy::log::error!("shadow Image allocation disagrees with its owner dimensions/format");
+        bevy::log::error!(
+            "shadow Image allocation disagrees with its owner dimensions/format"
+        );
         return;
     }
     let replace = gpu
@@ -1039,7 +1035,9 @@ fn render_shadow_scene(
                     match CachedTarget::new(&device, *dimensions, array) {
                         Ok(target) => target,
                         Err(error) => {
-                            bevy::log::error!("directional cache allocation failed: {error}");
+                            bevy::log::error!(
+                                "directional cache allocation failed: {error}"
+                            );
                             return;
                         }
                     },
@@ -1071,7 +1069,9 @@ fn render_shadow_scene(
         .usage()
         .contains(bevy::render::render_resource::TextureUsages::COPY_DST)
     {
-        bevy::log::error!("shadow atlas owner did not allocate final-copy destination usage");
+        bevy::log::error!(
+            "shadow atlas owner did not allocate final-copy destination usage"
+        );
         return;
     }
 
@@ -1112,10 +1112,8 @@ fn render_shadow_scene(
     let diagnostics = context.diagnostic_recorder();
     let diagnostics = diagnostics.as_deref();
     let span = diagnostics.time_span(context.command_encoder(), "directional_shadows");
-    let counted = (
-        super::shadow_pipeline::DRAWS.load(std::sync::atomic::Ordering::Relaxed),
-        super::shadow_pipeline::TRIANGLES.load(std::sync::atomic::Ordering::Relaxed),
-    );
+    let counted = (super::shadow_pipeline::DRAWS.load(std::sync::atomic::Ordering::Relaxed),
+        super::shadow_pipeline::TRIANGLES.load(std::sync::atomic::Ordering::Relaxed));
     let mut complete = true;
     let encoded = directional::record_layers(
         &device,
@@ -1145,14 +1143,8 @@ fn render_shadow_scene(
     span.end(context.command_encoder());
     {
         use std::sync::atomic::Ordering::Relaxed;
-        DIRECTIONAL_DRAWS.fetch_add(
-            super::shadow_pipeline::DRAWS.load(Relaxed) - counted.0,
-            Relaxed,
-        );
-        DIRECTIONAL_TRIANGLES.fetch_add(
-            super::shadow_pipeline::TRIANGLES.load(Relaxed) - counted.1,
-            Relaxed,
-        );
+        DIRECTIONAL_DRAWS.fetch_add(super::shadow_pipeline::DRAWS.load(Relaxed) - counted.0, Relaxed);
+        DIRECTIONAL_TRIANGLES.fetch_add(super::shadow_pipeline::TRIANGLES.load(Relaxed) - counted.1, Relaxed);
         DIRECTIONAL_LAYERS.fetch_add(layers.len() as u64, Relaxed);
         DIRECTIONAL_FRAMES.fetch_add(1, Relaxed);
     }
@@ -1179,8 +1171,7 @@ fn render_shadow_scene(
 
 /// Diagnostic: directional shadow work submitted, for the benchmark report.
 pub static DIRECTIONAL_DRAWS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
-pub static DIRECTIONAL_TRIANGLES: std::sync::atomic::AtomicU64 =
-    std::sync::atomic::AtomicU64::new(0);
+pub static DIRECTIONAL_TRIANGLES: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
 pub static DIRECTIONAL_LAYERS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
 pub static DIRECTIONAL_FRAMES: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
 
@@ -1267,8 +1258,7 @@ fn prepare_shadow_records(
     // A moving camera changes the uniforms every frame, so a record cache
     // built then misses on the next frame; build it once they repeat.
     let uniforms_repeat = gpu.previous_uniform_records == gpu.uniform_records;
-    gpu.previous_uniform_records
-        .clone_from(&gpu.uniform_records);
+    gpu.previous_uniform_records.clone_from(&gpu.uniform_records);
     let uniforms = &gpu.uniform_records;
     let cached = if enabled {
         gpu.prepared_records.as_mut().and_then(|cached| {
@@ -1298,9 +1288,7 @@ fn prepare_shadow_records(
         } else {
             gpu.prepared_misses += 1;
         }
-        if gpu
-            .last_revision
-            .is_some_and(|revision| revision % 300 == 0)
+        if gpu.last_revision.is_some_and(|revision| revision % 300 == 0)
             && gpu.prepared_reported != gpu.last_revision
         {
             gpu.prepared_reported = gpu.last_revision;
@@ -1909,23 +1897,23 @@ fn validate_frame(
     let cascade_count = dimensions.layers.saturating_sub(1) as usize;
     if !(1..=4).contains(&cascade_count) {
         return Err(
-            "directional target requires 1..=4 cascades plus its auxiliary shadow layer".into(),
+            "directional target requires 1..=4 cascades plus its auxiliary shadow layer"
+                .into(),
         );
     }
     if layers.len() != dimensions.layers as usize
         || receiver.world_to_shadow.len() != dimensions.layers as usize
     {
-        return Err(
-            "shadow frame requires draw and receiver records for cascades AND the auxiliary layer"
-                .into(),
-        );
+        return Err("shadow frame requires draw and receiver records for cascades AND the auxiliary layer".into());
     }
     receiver.receiver_maximum_distance()?;
     if receiver.cascade_fars[cascade_count..]
         .iter()
         .any(|&far| far != f32::MAX)
     {
-        return Err("unused cascade splits must retain their initialized FLT_MAX values".into());
+        return Err(
+            "unused cascade splits must retain their initialized FLT_MAX values".into(),
+        );
     }
     if receiver.shadow_size != [dimensions.width as f32, dimensions.height as f32] {
         return Err("directional receiver size does not match target dimensions".into());
@@ -1939,7 +1927,8 @@ fn validate_frame(
         || !receiver.cascade_fars.iter().all(|v| v.is_finite())
     {
         return Err(
-            "directional receiver variables must be finite and have positive shadow size".into(),
+            "directional receiver variables must be finite and have positive shadow size"
+                .into(),
         );
     }
     for (index, layer) in layers.iter().enumerate() {
@@ -1956,7 +1945,9 @@ fn validate_frame(
                 if !matches!(layer.ops.depth, ShadowLoad::Load)
                     || !matches!(layer.ops.stencil, StencilLoad::Load)
                 {
-                    return Err("cache restore must precede a preserve-depth dynamic pass".into());
+                    return Err(
+                        "cache restore must precede a preserve-depth dynamic pass".into(),
+                    );
                 }
             }
             ShadowCacheOp::Store { static_instances }
@@ -1967,7 +1958,8 @@ fn validate_frame(
                     || !matches!(layer.ops.depth, ShadowLoad::Clear(_))
                 {
                     return Err(
-                        "cache refresh needs a clear and a valid static/dynamic boundary".into(),
+                        "cache refresh needs a clear and a valid static/dynamic boundary"
+                            .into(),
                     );
                 }
             }
@@ -2015,10 +2007,7 @@ fn validate_instances(
                 ) => {
                     if material.uv_set > 1 || !material.uv_scale_bias.iter().all(|v| v.is_finite())
                     {
-                        return Err(
-                            "alpha shadow needs a resolved UV0/UV1 stream and finite scale/bias"
-                                .into(),
-                        );
+                        return Err("alpha shadow needs a resolved UV0/UV1 stream and finite scale/bias".into());
                     }
                 }
                 _ => {
@@ -2055,9 +2044,11 @@ fn validate_instances(
                         winds,
                         ..
                     },
-                    ShadowProgram::WorldVegetation | ShadowProgram::WorldVegetationFixed,
+                    ShadowProgram::WorldVegetation
+                    | ShadowProgram::WorldVegetationFixed,
                 ) => {
-                    if winds.is_some() != (instance.program == ShadowProgram::WorldVegetation) {
+                    if winds.is_some() != (instance.program == ShadowProgram::WorldVegetation)
+                    {
                         return Err(
                             "world vegetation program and wind-buffer ownership differ".into()
                         );
@@ -2103,7 +2094,10 @@ fn validate_instances(
                     | ShadowProgram::RigidAlphaTested
                     | ShadowProgram::RigidVistaAlpha,
                 ) => {}
-                (ShadowInstanceConstants::Vegetation(bytes), ShadowProgram::Vegetation) => {
+                (
+                    ShadowInstanceConstants::Vegetation(bytes),
+                    ShadowProgram::Vegetation,
+                ) => {
                     let material = instance
                         .alpha_material
                         .as_ref()
@@ -2113,14 +2107,13 @@ fn validate_instances(
                         .zip(material.uv_scale_bias)
                         .any(|(bytes, value)| bytes != value.to_le_bytes())
                     {
-                        return Err(
-                            "vegetation UV variables disagree with its 208-byte instance record"
-                                .into(),
-                        );
+                        return Err("vegetation UV variables disagree with its 208-byte instance record".into());
                     }
                 }
                 _ => {
-                    return Err("shadow program and instance constant layout disagree".into());
+                    return Err(
+                        "shadow program and instance constant layout disagree".into(),
+                    );
                 }
             }
             let scissor = instance.scissor;
@@ -2224,10 +2217,9 @@ fn ensure_pipeline(
             SKIN_WEIGHTS_1.at_shader_location(5),
         ]);
     }
-    let position_layout = layout
-        .0
-        .get_layout(&attributes)
-        .map_err(|error| format!("caster mesh lacks position/selected UV stream: {error}"))?;
+    let position_layout = layout.0.get_layout(&attributes).map_err(|error| {
+        format!("caster mesh lacks position/selected UV stream: {error}")
+    })?;
     let raw = RawVertexBufferLayout {
         array_stride: position_layout.array_stride,
         step_mode: if position_layout.step_mode == VertexStepMode::Vertex {
@@ -2465,8 +2457,11 @@ fn clear_empty_layer(
     });
 }
 
+
+
 #[path = "shadow_pass/mesh_allocations.rs"]
 mod mesh_allocations;
+
 
 /// A record input not prepared yet: the whole submission retries next frame.
 /// Each new reason is logged once so a submission that never completes says why.

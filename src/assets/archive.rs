@@ -1,6 +1,6 @@
 //! Read-only access to the installed game's resource indices and archives.
-mod containers;
 pub mod index;
+mod containers;
 use flate2::read::ZlibDecoder;
 use std::error::Error;
 use std::fs::File;
@@ -65,22 +65,14 @@ impl Names {
 
     fn search(&self, key: &str) -> std::result::Result<usize, usize> {
         let index = self.partition_point(|name| name < key);
-        if index < self.len() && self.get(index) == key {
-            Ok(index)
-        } else {
-            Err(index)
-        }
+        if index < self.len() && self.get(index) == key { Ok(index) } else { Err(index) }
     }
 
     fn partition_point(&self, before: impl Fn(&str) -> bool) -> usize {
         let (mut low, mut high) = (0, self.len());
         while low < high {
             let middle = (low + high) / 2;
-            if before(self.get(middle)) {
-                low = middle + 1
-            } else {
-                high = middle
-            }
+            if before(self.get(middle)) { low = middle + 1 } else { high = middle }
         }
         low
     }
@@ -90,168 +82,58 @@ pub struct Catalog {
     /// Distinguish independently opened catalogs for session metadata caches.
     identity: u64,
     /// One session owner for live AnimSet declaration identities.
-    pub(crate) animset_declarations:
-        std::sync::Mutex<crate::assets::animation_rig::animset::Registry>,
+    pub(crate) animset_declarations: std::sync::Mutex<crate::assets::animation_rig::animset::Registry>,
     /// Shared registered MD6 declaration headers and immutable metadata.
-    pub(crate) md6_declarations:
-        std::sync::Mutex<crate::assets::animation_rig::declaration::Registry>,
+    pub(crate) md6_declarations: std::sync::Mutex<crate::assets::animation_rig::declaration::Registry>,
     pub(crate) md6_loading: std::sync::Mutex<()>,
     /// One resource-list identity owner for this catalog's animation clips.
-    pub(crate) animation_resources:
-        std::sync::Mutex<Option<crate::assets::edge_animation::residency::Registry>>,
+    pub(crate) animation_resources: std::sync::Mutex<Option<crate::assets::edge_animation::residency::Registry>>,
     /// Weak live skeleton identities for this archive namespace.
-    pub(crate) skeleton_resources:
-        std::sync::OnceLock<std::sync::Arc<crate::assets::edge_skeleton::Registry>>,
+    pub(crate) skeleton_resources: std::sync::OnceLock<std::sync::Arc<crate::assets::edge_skeleton::Registry>>,
     /// One lazy class owner shared by particle and material parameter blocks.
-    pub(crate) parameter_blocks:
-        std::sync::OnceLock<std::sync::Arc<std::sync::Mutex<crate::assets::parm_block::Registry>>>,
-    pub(crate) faction_registry:
-        std::sync::OnceLock<crate::gameplay::faction_registry::SessionFactionRegistry>,
-    pub(crate) component_types: std::sync::Mutex<
-        Option<std::sync::Arc<crate::gameplay::component_state::types::ComponentTypes>>,
-    >,
-    pub(crate) material_constants: std::sync::Mutex<
-        Option<std::sync::Arc<crate::assets::physics_material::MaterialConstants>>,
-    >,
-    pub(crate) environment_resources: std::sync::OnceLock<
-        std::sync::Mutex<
-            crate::assets::resource_registry::Registry<
-                crate::rendering::environment_resources::PreparedEnvironment,
-            >,
-        >,
-    >,
-    pub(crate) fx_resources: std::sync::OnceLock<
-        std::sync::Mutex<
-            crate::assets::resource_registry::Registry<crate::assets::fx::definition::Definition>,
-        >,
-    >,
-    pub(crate) midnight_scenes: std::sync::OnceLock<
-        std::sync::Mutex<
-            crate::assets::resource_registry::Registry<crate::assets::midnight_scene::Definition>,
-        >,
-    >,
-    pub(crate) fade_resources: std::sync::OnceLock<
-        std::sync::Mutex<crate::assets::resource_registry::Registry<crate::assets::fx::fade::Fade>>,
-    >,
-    pub(crate) decal_resources: std::sync::OnceLock<
-        std::sync::Mutex<
-            crate::assets::resource_registry::Registry<
-                crate::assets::decal::DecalMaterials<String>,
-                crate::assets::decal::ResourceError,
-            >,
-        >,
-    >,
-    pub(crate) physics_material_resources: std::sync::OnceLock<
-        std::sync::Mutex<
-            crate::assets::resource_registry::Registry<
-                crate::assets::entities::physics_material::resources::Definition,
-            >,
-        >,
-    >,
+    pub(crate) parameter_blocks: std::sync::OnceLock<std::sync::Arc<std::sync::Mutex<crate::assets::parm_block::Registry>>>,
+    pub(crate) faction_registry: std::sync::OnceLock<crate::gameplay::faction_registry::SessionFactionRegistry>,
+    pub(crate) component_types: std::sync::Mutex<Option<std::sync::Arc<crate::gameplay::component_state::types::ComponentTypes>>>,
+    pub(crate) material_constants: std::sync::Mutex<Option<std::sync::Arc<crate::assets::physics_material::MaterialConstants>>>,
+    pub(crate) environment_resources: std::sync::OnceLock<std::sync::Mutex<crate::assets::resource_registry::Registry<crate::rendering::environment_resources::PreparedEnvironment>>>,
+    pub(crate) fx_resources: std::sync::OnceLock<std::sync::Mutex<crate::assets::resource_registry::Registry<crate::assets::fx::definition::Definition>>>,
+    pub(crate) midnight_scenes: std::sync::OnceLock<std::sync::Mutex<crate::assets::resource_registry::Registry<crate::assets::midnight_scene::Definition>>>,
+    pub(crate) fade_resources: std::sync::OnceLock<std::sync::Mutex<crate::assets::resource_registry::Registry<crate::assets::fx::fade::Fade>>>,
+    pub(crate) decal_resources: std::sync::OnceLock<std::sync::Mutex<crate::assets::resource_registry::Registry<crate::assets::decal::DecalMaterials<String>, crate::assets::decal::ResourceError>>>,
+    pub(crate) physics_material_resources: std::sync::OnceLock<std::sync::Mutex<crate::assets::resource_registry::Registry<crate::assets::entities::physics_material::resources::Definition>>>,
     pub(crate) cloth_headers: std::sync::OnceLock<crate::assets::bmd6::cloth::Owner>,
-    pub(crate) physics_system_resources:
-        std::sync::OnceLock<crate::assets::physworld::physics_system::Resources>,
+    pub(crate) physics_system_resources: std::sync::OnceLock<crate::assets::physworld::physics_system::Resources>,
     pub(crate) navmesh_resources: std::sync::OnceLock<crate::assets::physworld::navmesh::Resources>,
-    pub(crate) mass_resources: std::sync::OnceLock<
-        std::sync::Mutex<
-            crate::assets::resource_registry::Registry<
-                Option<crate::assets::physworld::mass::PrincipalMassProperties>,
-            >,
-        >,
-    >,
+    pub(crate) mass_resources: std::sync::OnceLock<std::sync::Mutex<crate::assets::resource_registry::Registry<Option<crate::assets::physworld::mass::PrincipalMassProperties>>>>,
     pub(crate) shape_sources: std::sync::OnceLock<crate::assets::physworld::source::Owner>,
-    pub(crate) common_models:
-        std::sync::OnceLock<std::result::Result<crate::assets::bmodel::CommonModels, String>>,
+    pub(crate) common_models: std::sync::OnceLock<std::result::Result<crate::assets::bmodel::CommonModels, String>>,
     /// The beam noise permutation window, read from the executable once per
     /// session on the first beam definition with noise.
-    pub(crate) beam_noise: std::sync::OnceLock<
-        std::result::Result<
-            std::sync::Arc<crate::gameplay::particles::beam_noise::SimplexTable>,
-            String,
-        >,
-    >,
-    pub(crate) difficulty_definitions: std::sync::OnceLock<
-        std::sync::Mutex<
-            crate::assets::resource_registry::Registry<crate::assets::difficulty::Definition>,
-        >,
-    >,
-    pub(crate) difficulty_presets: std::sync::OnceLock<
-        std::sync::Mutex<
-            crate::assets::resource_registry::Registry<crate::assets::difficulty::Preset>,
-        >,
-    >,
-    pub(crate) runtime_entity_definitions: std::sync::OnceLock<
-        std::sync::Mutex<
-            crate::assets::resource_registry::Registry<crate::assets::runtime_entity::Definition>,
-        >,
-    >,
-    pub(crate) damage_declarations: std::sync::OnceLock<
-        std::sync::Mutex<
-            crate::assets::resource_registry::Registry<crate::assets::damage::Declaration>,
-        >,
-    >,
-    pub(crate) explosion_declarations: std::sync::OnceLock<
-        std::sync::Mutex<
-            crate::assets::resource_registry::Registry<crate::assets::explosions::Declaration>,
-        >,
-    >,
-    pub(crate) rule_handlers: std::sync::OnceLock<
-        std::sync::Mutex<
-            crate::assets::resource_registry::Registry<crate::assets::slash_rules::Definition>,
-        >,
-    >,
-    pub(crate) sound_rtpcs: std::sync::OnceLock<
-        std::sync::Mutex<
-            crate::assets::resource_registry::Registry<crate::assets::wwise::RtpcDeclaration>,
-        >,
-    >,
-    pub(crate) sound_auxiliary_buses:
-        std::sync::OnceLock<std::sync::Mutex<crate::assets::resource_registry::Registry<u32>>>,
-    pub(crate) gameflow_programs:
-        std::sync::OnceLock<std::sync::Mutex<crate::gameplay::gameflow::program::ProgramRegistry>>,
-    pub(crate) speech_resources:
-        std::sync::OnceLock<std::sync::Mutex<crate::assets::speech::Resources>>,
-    pub(crate) sound_events: std::sync::OnceLock<
-        std::sync::Mutex<
-            crate::assets::resource_registry::Registry<crate::assets::wwise::SoundEventDeclaration>,
-        >,
-    >,
-    pub(crate) game_sound_properties: std::sync::OnceLock<
-        std::sync::Mutex<
-            crate::assets::resource_registry::Registry<
-                crate::assets::wwise::game_properties::GameSoundProperties,
-            >,
-        >,
-    >,
-    pub(crate) kiscule_resources: std::sync::OnceLock<
-        std::sync::Mutex<
-            crate::assets::resource_registry::Registry<crate::assets::entities::effects::FxGraph>,
-        >,
-    >,
-    pub(crate) particle_resources:
-        std::sync::OnceLock<crate::assets::fx::particle_resources::Owner>,
+    pub(crate) beam_noise: std::sync::OnceLock<std::result::Result<std::sync::Arc<crate::gameplay::particles::beam_noise::SimplexTable>, String>>,
+    pub(crate) difficulty_definitions: std::sync::OnceLock<std::sync::Mutex<crate::assets::resource_registry::Registry<crate::assets::difficulty::Definition>>>,
+    pub(crate) difficulty_presets: std::sync::OnceLock<std::sync::Mutex<crate::assets::resource_registry::Registry<crate::assets::difficulty::Preset>>>,
+    pub(crate) runtime_entity_definitions: std::sync::OnceLock<std::sync::Mutex<crate::assets::resource_registry::Registry<crate::assets::runtime_entity::Definition>>>,
+    pub(crate) damage_declarations: std::sync::OnceLock<std::sync::Mutex<crate::assets::resource_registry::Registry<crate::assets::damage::Declaration>>>,
+    pub(crate) explosion_declarations: std::sync::OnceLock<std::sync::Mutex<crate::assets::resource_registry::Registry<crate::assets::explosions::Declaration>>>,
+    pub(crate) rule_handlers: std::sync::OnceLock<std::sync::Mutex<crate::assets::resource_registry::Registry<crate::assets::slash_rules::Definition>>>,
+    pub(crate) sound_rtpcs: std::sync::OnceLock<std::sync::Mutex<crate::assets::resource_registry::Registry<crate::assets::wwise::RtpcDeclaration>>>,
+    pub(crate) sound_auxiliary_buses: std::sync::OnceLock<std::sync::Mutex<crate::assets::resource_registry::Registry<u32>>>,
+    pub(crate) gameflow_programs: std::sync::OnceLock<std::sync::Mutex<crate::gameplay::gameflow::program::ProgramRegistry>>,
+    pub(crate) speech_resources: std::sync::OnceLock<std::sync::Mutex<crate::assets::speech::Resources>>,
+    pub(crate) sound_events: std::sync::OnceLock<std::sync::Mutex<crate::assets::resource_registry::Registry<crate::assets::wwise::SoundEventDeclaration>>>,
+    pub(crate) game_sound_properties: std::sync::OnceLock<std::sync::Mutex<crate::assets::resource_registry::Registry<crate::assets::wwise::game_properties::GameSoundProperties>>>,
+    pub(crate) kiscule_resources: std::sync::OnceLock<std::sync::Mutex<crate::assets::resource_registry::Registry<crate::assets::entities::effects::FxGraph>>>,
+    pub(crate) particle_resources: std::sync::OnceLock<crate::assets::fx::particle_resources::Owner>,
     pub(crate) render_parameters: std::sync::OnceLock<crate::assets::render_parameter::Owner>,
-    pub(crate) shader_indices: std::sync::OnceLock<
-        std::sync::Mutex<
-            hashbrown::HashMap<
-                crate::assets::shader_cache::ShaderCacheBackend,
-                std::sync::Arc<crate::assets::shader_cache::ShaderIndex>,
-            >,
-        >,
-    >,
+    pub(crate) shader_indices: std::sync::OnceLock<std::sync::Mutex<hashbrown::HashMap<
+        crate::assets::shader_cache::ShaderCacheBackend, std::sync::Arc<crate::assets::shader_cache::ShaderIndex>>>>,
     /// Inventory/history leases can outlive a map's item acquisition table.
-    pub(crate) pickable_sources: std::sync::OnceLock<
-        std::sync::Arc<std::sync::Mutex<crate::assets::inventory_item::PickableSources>>,
-    >,
+    pub(crate) pickable_sources: std::sync::OnceLock<std::sync::Arc<std::sync::Mutex<crate::assets::inventory_item::PickableSources>>>,
     /// Prepared session resources resolved from installed declarations.
-    pub(crate) camera_blur:
-        std::sync::Mutex<Option<std::sync::Arc<crate::assets::camera_blur::BlurResources>>>,
-    pub(crate) contact_database: std::sync::Mutex<
-        Option<std::sync::Arc<crate::assets::entities::contacts::ContactDatabase>>,
-    >,
+    pub(crate) camera_blur: std::sync::Mutex<Option<std::sync::Arc<crate::assets::camera_blur::BlurResources>>>,
+    pub(crate) contact_database: std::sync::Mutex<Option<std::sync::Arc<crate::assets::entities::contacts::ContactDatabase>>>,
     /// Installed init/common declaration texts for the current session language.
-    pub(crate) common_declaration_texts:
-        std::sync::Mutex<Option<crate::assets::declaration_texts::SharedTexts>>,
+    pub(crate) common_declaration_texts: std::sync::Mutex<Option<crate::assets::declaration_texts::SharedTexts>>,
     /// The index kinds (`image`, `material`, ...) of the entries.
     kinds: Vec<String>,
     base: PathBuf,
@@ -279,21 +161,12 @@ impl Drop for Catalog {
     fn drop(&mut self) {
         self.faction_registry.take();
         if let Some(owner) = self.pickable_sources.get() {
-            owner
-                .lock()
-                .unwrap_or_else(|error| error.into_inner())
-                .release_session(self);
+            owner.lock().unwrap_or_else(|error| error.into_inner()).release_session(self);
         }
         if let Some(owner) = self.parameter_blocks.get() {
-            owner
-                .lock()
-                .unwrap_or_else(|error| error.into_inner())
-                .release_session();
+            owner.lock().unwrap_or_else(|error| error.into_inner()).release_session();
         }
-        self.animset_declarations
-            .get_mut()
-            .unwrap_or_else(|error| error.into_inner())
-            .release_session();
+        self.animset_declarations.get_mut().unwrap_or_else(|error| error.into_inner()).release_session();
         self.environment_resources.take();
         self.fx_resources.take();
         crate::assets::fx::fade::report_retirement(self);
@@ -339,61 +212,22 @@ impl Drop for Catalog {
         self.particle_resources.take();
         crate::assets::render_parameter::report(self, "catalog-retiring");
         let parameters = usize::from(self.render_parameters.take().is_some_and(|mut owner| {
-            owner
-                .shader_metadata
-                .get_mut()
-                .unwrap_or_else(|error| error.into_inner())
-                .take()
-                .is_some()
+            owner.shader_metadata.get_mut().unwrap_or_else(|error| error.into_inner()).take().is_some()
         }));
         self.shader_indices.take();
         // Host read accounting belongs to this immutable archive namespace;
         // releasing it must not leave credits for a later Catalog identity.
         let animations = crate::assets::edge_animation::retire_catalog(
-            self.animation_resources
-                .get_mut()
-                .unwrap_or_else(|error| error.into_inner())
-                .take(),
-        );
-        let declarations = usize::from(
-            self.common_declaration_texts
-                .get_mut()
-                .unwrap_or_else(|error| error.into_inner())
-                .take()
-                .is_some(),
-        );
-        let blur = usize::from(
-            self.camera_blur
-                .get_mut()
-                .unwrap_or_else(|error| error.into_inner())
-                .take()
-                .is_some(),
-        );
-        let contacts = usize::from(
-            self.contact_database
-                .get_mut()
-                .unwrap_or_else(|error| error.into_inner())
-                .take()
-                .is_some(),
-        );
-        let manifests = self
-            .manifests
-            .take()
-            .map_or(0, |mut owner| owner.entry_count());
-        let map_info = self
-            .map_info
-            .take()
-            .map_or(0, |mut owner| owner.entry_count());
-        crate::loading::retire_catalog(
-            self.identity,
-            animations,
-            declarations,
-            blur,
-            contacts,
-            parameters,
-            manifests,
-            map_info,
-        );
+            self.animation_resources.get_mut().unwrap_or_else(|error| error.into_inner()).take());
+        let declarations = usize::from(self.common_declaration_texts.get_mut()
+            .unwrap_or_else(|error| error.into_inner()).take().is_some());
+        let blur = usize::from(self.camera_blur.get_mut()
+            .unwrap_or_else(|error| error.into_inner()).take().is_some());
+        let contacts = usize::from(self.contact_database.get_mut()
+            .unwrap_or_else(|error| error.into_inner()).take().is_some());
+        let manifests = self.manifests.take().map_or(0, |mut owner| owner.entry_count());
+        let map_info = self.map_info.take().map_or(0, |mut owner| owner.entry_count());
+        crate::loading::retire_catalog(self.identity, animations, declarations, blur, contacts, parameters, manifests, map_info);
     }
 }
 
@@ -434,10 +268,7 @@ impl Catalog {
 
     pub(crate) fn release_pickable_level(&self) {
         if let Some(owner) = self.pickable_sources.get() {
-            owner
-                .lock()
-                .unwrap_or_else(|error| error.into_inner())
-                .release_level(self);
+            owner.lock().unwrap_or_else(|error| error.into_inner()).release_level(self);
         }
     }
     /// CPU resource purge after outgoing consumers have released their leases.
@@ -501,26 +332,15 @@ impl Catalog {
         crate::assets::physworld::navmesh::release_marker(self, 1);
         crate::assets::entities::effects::declarations::release_marker(self, 1);
         crate::assets::inventory_item::configuration::release_persistent(self);
-        crate::edge_animation::release_marker(
-            self,
-            crate::edge_animation::PurgeMarker::PersistentHeap,
-        );
-        crate::assets::animation_rig::animset::release_scoped(
-            self,
-            crate::edge_animation::PurgeMarker::PersistentHeap,
-        );
-        crate::assets::animation_rig::declaration::release_marker(
-            self,
-            crate::assets::animation_rig::declaration::PurgeMarker::PersistentHeap,
-        );
+        crate::edge_animation::release_marker(self, crate::edge_animation::PurgeMarker::PersistentHeap);
+        crate::assets::animation_rig::animset::release_scoped(self, crate::edge_animation::PurgeMarker::PersistentHeap);
+        crate::assets::animation_rig::declaration::release_marker(self,
+            crate::assets::animation_rig::declaration::PurgeMarker::PersistentHeap);
     }
 
     #[cfg(feature = "game")]
     pub(crate) fn discard_unpublished_level(&self) {
-        let mut map = self
-            .preload_map
-            .lock()
-            .unwrap_or_else(|error| error.into_inner());
+        let mut map = self.preload_map.lock().unwrap_or_else(|error| error.into_inner());
         self.release_level_resources();
         self.release_persistent_level_resources();
         let discarded = map.take();
@@ -536,42 +356,26 @@ impl Catalog {
     }
 
     pub(crate) fn release_animset_level(&self) {
-        self.animset_declarations
-            .lock()
-            .unwrap_or_else(|error| error.into_inner())
-            .release_level(self);
+        self.animset_declarations.lock().unwrap_or_else(|error| error.into_inner()).release_level(self);
     }
 
     /// 140066ac0..140066b8c classifies these as streamed rather than map
     /// preload requests. The load-list reader already normalizes this path.
     pub(crate) fn preloads(&self, path: &str) -> bool {
-        let streamed = self
-            .paths
-            .search(path)
-            .ok()
-            .is_some_and(|index| self.entries[index].is_streamed());
-        !streamed
-            && ![".sbcm", ".tbcm", ".bwm"]
-                .iter()
-                .any(|suffix| path.contains(suffix))
+        let streamed = self.paths.search(path).ok().is_some_and(|index| self.entries[index].is_streamed());
+        !streamed && ![".sbcm", ".tbcm", ".bwm"].iter().any(|suffix| path.contains(suffix))
     }
 
     fn entry(&self, path: &str) -> Option<&Entry> {
         use std::borrow::Cow;
-        let normalized: Cow<'_, str> = if path
-            .bytes()
-            .all(|byte| byte != b'\\' && !byte.is_ascii_uppercase())
-        {
+        let normalized: Cow<'_, str> = if path.bytes().all(|byte| byte != b'\\' && !byte.is_ascii_uppercase()) {
             Cow::Borrowed(path)
         } else {
             let mut normalized = path.replace('\\', "/");
             normalized.make_ascii_lowercase();
             Cow::Owned(normalized)
         };
-        self.paths
-            .search(&normalized)
-            .ok()
-            .map(|index| &self.entries[index])
+        self.paths.search(&normalized).ok().map(|index| &self.entries[index])
     }
 }
 
@@ -598,9 +402,7 @@ impl Catalog {
     /// End the desktop session's shared root lease. Outstanding workers and
     /// consumers still own their Arcs; final retirement follows their release.
     pub(crate) fn release_shared(identity: u64) {
-        let retired = SHARED
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
+        let retired = SHARED.lock().unwrap_or_else(|e| e.into_inner())
             .take_if(|entry| entry.catalog.identity() == identity);
         if crate::env_is!("DH2_DEBUG_LOAD_TIMING", "1") {
             if let Some(entry) = &retired {
@@ -619,36 +421,22 @@ impl Catalog {
         if let Some(entry) = shared.as_ref().filter(|entry| entry.requested == base) {
             return Ok(entry.catalog.clone());
         }
-        if let Some(entry) = shared
-            .as_ref()
-            .filter(|entry| entry.alias.as_deref() == Some(base))
-        {
+        if let Some(entry) = shared.as_ref().filter(|entry| entry.alias.as_deref() == Some(base)) {
             return Ok(entry.catalog.clone());
         }
         let canonical = std::fs::canonicalize(base)?;
         if let Some(entry) = shared.as_mut().filter(|entry| entry.canonical == canonical) {
             entry.alias = Some(base.to_path_buf());
             if crate::env_is!("DH2_DEBUG_LOAD_TIMING", "1") {
-                eprintln!(
-                    "CATALOG_ALIAS_REUSE catalog={} path={base:?} canonical={canonical:?}",
-                    entry.catalog.identity()
-                );
+                eprintln!("CATALOG_ALIAS_REUSE catalog={} path={base:?} canonical={canonical:?}", entry.catalog.identity());
             }
             return Ok(entry.catalog.clone());
         }
         let catalog = std::sync::Arc::new(Self::open(base)?);
         if crate::env_is!("DH2_DEBUG_LOAD_TIMING", "1") {
-            eprintln!(
-                "CATALOG_SHARED_CREATE catalog={} path={base:?} canonical={canonical:?}",
-                catalog.identity()
-            );
+            eprintln!("CATALOG_SHARED_CREATE catalog={} path={base:?} canonical={canonical:?}", catalog.identity());
         }
-        let retired = shared.replace(SharedCatalog {
-            requested: base.to_path_buf(),
-            catalog: catalog.clone(),
-            canonical,
-            alias: None,
-        });
+        let retired = shared.replace(SharedCatalog { requested: base.to_path_buf(), catalog: catalog.clone(), canonical, alias: None });
         drop(shared);
         drop(retired);
         Ok(catalog)
@@ -802,9 +590,7 @@ impl Catalog {
 
     /// The overlay file replacing `path`, if any.
     fn overlay_file(&self, path: &str) -> Option<&Path> {
-        if self.overlay.is_empty() {
-            return None;
-        }
+        if self.overlay.is_empty() { return None; }
         let normalized = path.replace('\\', "/").to_ascii_lowercase();
         self.overlay
             .binary_search_by(|(key, _)| key.as_str().cmp(&normalized))
@@ -813,9 +599,7 @@ impl Catalog {
     }
 
     /// An active overlay can change while a level is loading.
-    pub(crate) fn has_overlays(&self) -> bool {
-        !self.overlay.is_empty()
-    }
+    pub(crate) fn has_overlays(&self) -> bool { !self.overlay.is_empty() }
 
     /// An overlay can change independently of the installed archive index.
     pub(crate) fn has_overlay_file(&self, path: &str) -> bool {
@@ -824,35 +608,22 @@ impl Catalog {
 
     /// Whether an editable layer can replace a declaration in this namespace.
     pub(crate) fn has_overlay_declaration(&self, prefix: &str) -> bool {
-        self.overlay
-            .iter()
-            .any(|(path, _)| path.starts_with(prefix) && path.ends_with(".decl"))
+        self.overlay.iter().any(|(path, _)| path.starts_with(prefix) && path.ends_with(".decl"))
     }
 
     /// A compiled image and its separate mip members form one cached identity.
     /// Layer names are normalized and sorted when the catalog is opened.
     pub(crate) fn image_has_overlay(&self, path: &str) -> bool {
-        if self.overlay.is_empty() {
-            return false;
-        }
+        if self.overlay.is_empty() { return false; }
         let normalized = path.replace('\\', "/").to_ascii_lowercase();
-        let path = normalized
-            .rsplit_once("_mip")
-            .filter(|(_, mip)| !mip.is_empty() && mip.bytes().all(|byte| byte.is_ascii_digit()))
+        let path = normalized.rsplit_once("_mip").filter(|(_, mip)|
+            !mip.is_empty() && mip.bytes().all(|byte| byte.is_ascii_digit()))
             .map_or(normalized.as_str(), |(base, _)| base);
         let start = self.overlay.partition_point(|(key, _)| key.as_str() < path);
-        self.overlay[start..]
-            .iter()
-            .take_while(|(key, _)| key.starts_with(path))
-            .any(|(key, _)| {
-                key.as_str() == path
-                    || key
-                        .strip_prefix(path)
-                        .and_then(|tail| tail.strip_prefix("_mip"))
-                        .is_some_and(|mip| {
-                            !mip.is_empty() && mip.bytes().all(|byte| byte.is_ascii_digit())
-                        })
-            })
+        self.overlay[start..].iter().take_while(|(key, _)| key.starts_with(path)).any(|(key, _)| {
+            key.as_str() == path || key.strip_prefix(path).and_then(|tail| tail.strip_prefix("_mip"))
+                .is_some_and(|mip| !mip.is_empty() && mip.bytes().all(|byte| byte.is_ascii_digit()))
+        })
     }
 
     /// Resource paths of the archives and the overlay, sorted and unique.
@@ -895,27 +666,12 @@ impl Catalog {
     /// 140064590 returns the first header table containing the path, in the
     /// order mounted by 1400658b0. Preserve all memberships even when a later
     /// table supplies the payload selected by the host catalog.
-    pub(crate) fn resource_header_container(
-        &self,
-        path: &str,
-    ) -> std::result::Result<Option<u16>, String> {
-        let Some(entry) = self.entry(path) else {
-            return Ok(None);
-        };
-        let order = self
-            .header_order
-            .get_or_init(|| {
-                index::primary_header_groups(&self.base).map_err(|error| error.to_string())
-            })
-            .as_ref()
-            .map_err(Clone::clone)?;
-        order
-            .iter()
-            .position(|group| entry.header_groups & (1 << (group - 1)) != 0)
-            .map(|index| {
-                u16::try_from(index)
-                    .map_err(|_| "primary header container ID exceeds 16 bits".into())
-            })
+    pub(crate) fn resource_header_container(&self, path: &str) -> std::result::Result<Option<u16>, String> {
+        let Some(entry) = self.entry(path) else { return Ok(None) };
+        let order = self.header_order.get_or_init(|| index::primary_header_groups(&self.base)
+            .map_err(|error| error.to_string())).as_ref().map_err(Clone::clone)?;
+        order.iter().position(|group| entry.header_groups & (1 << (group - 1)) != 0)
+            .map(|index| u16::try_from(index).map_err(|_| "primary header container ID exceeds 16 bits".into()))
             .transpose()
     }
 
@@ -934,10 +690,7 @@ impl Catalog {
         let key = image_program_key(source);
         let (names, indices) = &self.image_programs;
         let i = names.partition_point(|s| s < key.as_str());
-        if i >= names.len()
-            || names.get(i) != key
-            || (i + 1 < names.len() && names.get(i + 1) == key)
-        {
+        if i >= names.len() || names.get(i) != key || (i + 1 < names.len() && names.get(i + 1) == key) {
             return None;
         }
         Some(self.paths.get(indices[i] as usize))
@@ -954,9 +707,7 @@ impl Catalog {
     }
 
     /// A newly opened catalog may have a different overlay even for the same installation.
-    pub(crate) fn identity(&self) -> u64 {
-        self.identity
-    }
+    pub(crate) fn identity(&self) -> u64 { self.identity }
 
     /// The installed `base` folder the catalog reads.
     pub fn base(&self) -> &Path {
@@ -965,38 +716,21 @@ impl Catalog {
 
     /// The index kind of `path`.
     pub fn kind(&self, path: &str) -> Option<&str> {
-        self.entry(path)
-            .map(|e| self.kinds[e.kind as usize].as_str())
+        self.entry(path).map(|e| self.kinds[e.kind as usize].as_str())
     }
 
     /// Component declaration extensions omit underscores retained by their
     /// registered type names (cpntpickablesimple / cpntPickable_Simple).
     /// Resolve that spelling against the existing authoritative index kinds,
     /// without a second source-path index or an inferred generated directory.
-    pub(crate) fn component_declaration_kind(
-        &self,
-        suffix: &str,
-    ) -> std::result::Result<&str, String> {
-        let matches = |kind: &&String| {
-            kind.get(..4)
-                .is_some_and(|prefix| prefix.eq_ignore_ascii_case("cpnt"))
-                && kind
-                    .bytes()
-                    .filter(|byte| *byte != b'_')
-                    .map(|byte| byte.to_ascii_lowercase())
-                    .eq(suffix
-                        .bytes()
-                        .filter(|byte| *byte != b'_')
-                        .map(|byte| byte.to_ascii_lowercase()))
-        };
+    pub(crate) fn component_declaration_kind(&self, suffix: &str) -> std::result::Result<&str, String> {
+        let matches = |kind: &&String| kind.get(..4).is_some_and(|prefix| prefix.eq_ignore_ascii_case("cpnt"))
+            && kind.bytes().filter(|byte| *byte != b'_').map(|byte| byte.to_ascii_lowercase())
+                .eq(suffix.bytes().filter(|byte| *byte != b'_').map(|byte| byte.to_ascii_lowercase()));
         let mut candidates = self.kinds.iter().filter(matches);
-        let kind = candidates
-            .next()
-            .ok_or_else(|| format!("component declaration type is absent: {suffix}"))?;
+        let kind = candidates.next().ok_or_else(|| format!("component declaration type is absent: {suffix}"))?;
         if candidates.next().is_some() {
-            return Err(format!(
-                "component declaration type spelling is ambiguous: {suffix}"
-            ));
+            return Err(format!("component declaration type spelling is ambiguous: {suffix}"));
         }
         Ok(kind)
     }
@@ -1005,15 +739,9 @@ impl Catalog {
         self.read_cancellable(path, None)
     }
 
-    pub(crate) fn read_cancellable(
-        &self,
-        path: &str,
-        cancelled: Option<&dyn Fn() -> bool>,
-    ) -> Result<Option<Vec<u8>>> {
+    pub(crate) fn read_cancellable(&self, path: &str, cancelled: Option<&dyn Fn() -> bool>) -> Result<Option<Vec<u8>>> {
         let mut output = Vec::new();
-        Ok(self
-            .read_member(path, &mut output, cancelled)?
-            .then_some(output))
+        Ok(self.read_member(path, &mut output, cancelled)?.then_some(output))
     }
 
     /// Reuse the caller's decoded storage across independent member reads.
@@ -1022,12 +750,7 @@ impl Catalog {
         self.read_member(path, output, None)
     }
 
-    fn read_member(
-        &self,
-        path: &str,
-        output: &mut Vec<u8>,
-        cancelled: Option<&dyn Fn() -> bool>,
-    ) -> Result<bool> {
+    fn read_member(&self, path: &str, output: &mut Vec<u8>, cancelled: Option<&dyn Fn() -> bool>) -> Result<bool> {
         output.clear();
         check_read_cancelled(cancelled)?;
         let entry = self.entry(path);
@@ -1036,14 +759,10 @@ impl Catalog {
                 *output = std::fs::read(file)?;
                 Ok(true)
             } else {
-                read_member_bytes(&mut File::open(file)?, output, cancelled)
-                    .map(|()| true)
-                    .map_err(Into::into)
+                read_member_bytes(&mut File::open(file)?, output, cancelled).map(|()| true).map_err(Into::into)
             }
         } else if let Some(entry) = entry {
-            let mut reader = self
-                .containers
-                .acquire(&self.base, entry.group, entry.slot)?;
+            let mut reader = self.containers.acquire(&self.base, entry.group, entry.slot)?;
             let length = reader.length;
             read_file_into(&mut reader.file, length, path, entry, output, cancelled).map(|()| true)
         } else {
@@ -1069,11 +788,8 @@ impl Catalog {
         // The map preloader (140066ac0) excludes these mips. Their texture
         // owner accounts for publication and eviction independently.
         const MIP_EXTENSION: &str = "bimage7_mip";
-        if entry.is_streamed()
-            && kind == "image"
-            && path
-                .rsplit_once('.')
-                .and_then(|(_, extension)| extension.get(..MIP_EXTENSION.len()))
+        if entry.is_streamed() && kind == "image"
+            && path.rsplit_once('.').and_then(|(_, extension)| extension.get(..MIP_EXTENSION.len()))
                 .is_some_and(|prefix| prefix.eq_ignore_ascii_case(MIP_EXTENSION))
         {
             return;
@@ -1084,18 +800,11 @@ impl Catalog {
     /// Borrow a bounded, buffered stream over an installed member. The
     /// container lease remains owned here until the consumer returns, so a
     /// compressed member need not be expanded into a whole-file allocation.
-    pub(crate) fn with_stream<T>(
-        &self,
-        path: &str,
-        consume: impl FnOnce(&mut dyn Read, usize) -> std::result::Result<T, String>,
-    ) -> std::result::Result<Option<T>, String> {
+    pub(crate) fn with_stream<T>(&self, path: &str, consume: impl FnOnce(&mut dyn Read, usize) -> std::result::Result<T, String>) -> std::result::Result<Option<T>, String> {
         self.with_stream_cancellable(path, None, consume)
     }
 
-    pub(crate) fn with_stream_cancellable<T>(
-        &self,
-        path: &str,
-        cancelled: Option<&dyn Fn() -> bool>,
+    pub(crate) fn with_stream_cancellable<T>(&self, path: &str, cancelled: Option<&dyn Fn() -> bool>,
         consume: impl FnOnce(&mut dyn Read, usize) -> std::result::Result<T, String>,
     ) -> std::result::Result<Option<T>, String> {
         check_read_cancelled(cancelled).map_err(|error| error.to_string())?;
@@ -1113,18 +822,10 @@ impl Catalog {
             let mut input = std::io::BufReader::with_capacity(65536, input);
             consume(&mut input, size)?
         } else {
-            let Some(entry) = entry else {
-                return Ok(None);
-            };
-            let mut reader = self
-                .containers
-                .acquire(&self.base, entry.group, entry.slot)
-                .map_err(|e| e.to_string())?;
+            let Some(entry) = entry else { return Ok(None); };
+            let mut reader = self.containers.acquire(&self.base, entry.group, entry.slot).map_err(|e| e.to_string())?;
             validate_extent(path, entry, reader.length).map_err(|e| e.to_string())?;
-            reader
-                .file
-                .seek(SeekFrom::Start(entry.offset))
-                .map_err(|e| e.to_string())?;
+            reader.file.seek(SeekFrom::Start(entry.offset)).map_err(|e| e.to_string())?;
             let input = (&mut reader.file).take(u64::from(entry.stored_size));
             if entry.size == entry.stored_size {
                 let mut input = std::io::BufReader::with_capacity(65536, input);
@@ -1137,10 +838,7 @@ impl Catalog {
                 // trailer validation and detecting oversized output.
                 let mut extra = [0u8; 1];
                 if input.read(&mut extra).map_err(|e| e.to_string())? != 0 {
-                    return Err(format!(
-                        "{path}: decoded data exceeds indexed size {}",
-                        entry.size
-                    ));
+                    return Err(format!("{path}: decoded data exceeds indexed size {}", entry.size));
                 }
                 value
             }
@@ -1155,17 +853,13 @@ impl Catalog {
     pub fn read_prefix(&self, path: &str, limit: usize) -> Result<Option<Vec<u8>>> {
         if let Some(file) = self.overlay_file(path) {
             let mut output = Vec::new();
-            File::open(file)?
-                .take(limit as u64)
-                .read_to_end(&mut output)?;
+            File::open(file)?.take(limit as u64).read_to_end(&mut output)?;
             return Ok(Some(output));
         }
         let Some(entry) = self.entry(path) else {
             return Ok(None);
         };
-        let mut reader = self
-            .containers
-            .acquire(&self.base, entry.group, entry.slot)?;
+        let mut reader = self.containers.acquire(&self.base, entry.group, entry.slot)?;
         validate_extent(path, entry, reader.length)?;
         let file = &mut reader.file;
         file.seek(SeekFrom::Start(entry.offset))?;
@@ -1206,12 +900,7 @@ fn read_file(file: &mut File, archive_size: u64, path: &str, entry: &Entry) -> R
     Ok(output)
 }
 
-fn read_file_into(
-    file: &mut File,
-    archive_size: u64,
-    path: &str,
-    entry: &Entry,
-    output: &mut Vec<u8>,
+fn read_file_into(file: &mut File, archive_size: u64, path: &str, entry: &Entry, output: &mut Vec<u8>,
     cancelled: Option<&dyn Fn() -> bool>,
 ) -> Result<()> {
     validate_extent(path, entry, archive_size)?;
@@ -1225,17 +914,9 @@ fn read_file_into(
     // stream, so read_to_end never regrows and copies the buffer.
     output.try_reserve_exact(entry.size as usize + 1)?;
     if entry.size == entry.stored_size {
-        read_member_bytes(
-            &mut input.take(u64::from(entry.size) + 1),
-            output,
-            cancelled,
-        )?;
+        read_member_bytes(&mut input.take(u64::from(entry.size) + 1), output, cancelled)?;
     } else {
-        read_member_bytes(
-            &mut ZlibDecoder::new(input).take(u64::from(entry.size) + 1),
-            output,
-            cancelled,
-        )?;
+        read_member_bytes(&mut ZlibDecoder::new(input).take(u64::from(entry.size) + 1), output, cancelled)?;
     }
     if output.len() != entry.size as usize {
         return Err(invalid(format!(
@@ -1270,11 +951,7 @@ impl<R: Read + ?Sized> Read for CancellableMember<'_, R> {
     }
 }
 
-fn read_member_bytes(
-    input: &mut impl Read,
-    output: &mut Vec<u8>,
-    cancelled: Option<&dyn Fn() -> bool>,
-) -> io::Result<()> {
+fn read_member_bytes(input: &mut impl Read, output: &mut Vec<u8>, cancelled: Option<&dyn Fn() -> bool>) -> io::Result<()> {
     if let Some(cancelled) = cancelled {
         CancellableMember { input, cancelled }.read_to_end(output)?;
     } else {
@@ -1297,17 +974,12 @@ pub(crate) fn observe_member_cancellation(base: &Path, path: &str) -> Result<()>
     let credited = || crate::loading::catalog_read_recorded(catalog.identity(), kind, path);
     let checks = Cell::new(0);
     let mut buffer = Vec::new();
-    let cancelled = catalog.read_member(
-        path,
-        &mut buffer,
-        Some(&|| {
-            let next = checks.get() + 1;
-            checks.set(next);
-            next == 4
-        }),
-    );
-    let member_cancelled =
-        cancelled.is_err_and(|error| error.to_string() == "archive acquisition cancelled");
+    let cancelled = catalog.read_member(path, &mut buffer, Some(&|| {
+        let next = checks.get() + 1;
+        checks.set(next);
+        next == 4
+    }));
+    let member_cancelled = cancelled.is_err_and(|error| error.to_string() == "archive acquisition cancelled");
     let partial_discarded = buffer.is_empty();
     let cancelled_before_credit = !credited();
 
@@ -1315,31 +987,21 @@ pub(crate) fn observe_member_cancellation(base: &Path, path: &str) -> Result<()>
     let prefix_bytes = 32 * 1024;
     let streamed = catalog.with_stream_cancellable(path, Some(&|| closed.get()), |input, _| {
         let mut prefix = vec![0; prefix_bytes];
-        input
-            .read_exact(&mut prefix)
-            .map_err(|error| error.to_string())?;
+        input.read_exact(&mut prefix).map_err(|error| error.to_string())?;
         closed.set(true);
         let mut next = [0; 1];
-        input
-            .read_exact(&mut next)
-            .map_err(|error| error.to_string())
+        input.read_exact(&mut next).map_err(|error| error.to_string())
     });
     let stream_cancelled = streamed.is_err_and(|error| error == "archive acquisition cancelled");
     let stream_uncredited = !credited();
     let control = catalog.read(path)?.ok_or("installed member disappeared")?;
-    let retry = catalog
-        .read_cancellable(path, Some(&|| false))?
-        .ok_or("retry lost member")?;
-    let streamed_retry =
-        catalog.with_stream_cancellable(path, Some(&|| false), |input, size| {
-            let mut bytes = vec![0; size];
-            input
-                .read_exact(&mut bytes)
-                .map_err(|error| error.to_string())?;
-            Ok(bytes)
-        })?;
-    let exact = retry == control
-        && retry.len() == entry.size as usize
+    let retry = catalog.read_cancellable(path, Some(&|| false))?.ok_or("retry lost member")?;
+    let streamed_retry = catalog.with_stream_cancellable(path, Some(&|| false), |input, size| {
+        let mut bytes = vec![0; size];
+        input.read_exact(&mut bytes).map_err(|error| error.to_string())?;
+        Ok(bytes)
+    })?;
+    let exact = retry == control && retry.len() == entry.size as usize
         && streamed_retry.as_deref() == Some(retry.as_slice());
     let retry_credited = credited();
     let checksum = blake3::hash(&retry);

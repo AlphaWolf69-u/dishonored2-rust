@@ -53,28 +53,12 @@ pub struct CollisionHull {
 
 impl CollisionHull {
     /// 1401df6a0 over the model's vertices, then 140fbdea0.
-    pub fn build(
-        model: &crate::assets::particle_model::ParticleModel,
-        bounding_box: bool,
-    ) -> Result<Self, String> {
-        let points: Vec<[f32; 4]> = model
-            .vertices
-            .iter()
-            .map(|v| [v.position[0], v.position[1], v.position[2], 0.])
-            .collect();
+    pub fn build(model: &crate::assets::particle_model::ParticleModel, bounding_box: bool) -> Result<Self, String> {
+        let points: Vec<[f32; 4]> = model.vertices.iter().map(|v| [v.position[0], v.position[1], v.position[2], 0.]).collect();
         let (vertices, centroid) = crate::gameplay::havok_fx::convex_hull::collision_shape(&points)
-            .map_err(|error| {
-                format!("arkHavokParticleStageDesc::UpdateCollisionShape() failed: {error}")
-            })?;
-        let shape = crate::gameplay::havok_fx::solve_convex_contacts::ConvexShape::from_hull(
-            &vertices,
-            bounding_box,
-        )?;
-        Ok(Self {
-            vertices,
-            centroid,
-            shape,
-        })
+            .map_err(|error| format!("arkHavokParticleStageDesc::UpdateCollisionShape() failed: {error}"))?;
+        let shape = crate::gameplay::havok_fx::solve_convex_contacts::ConvexShape::from_hull(&vertices, bounding_box)?;
+        Ok(Self { vertices, centroid, shape })
     }
 }
 
@@ -217,11 +201,7 @@ impl HavokCollisions {
                         match name.as_str() {
                             "m_max" => self.counter[0] = unsigned(value)?,
                             "m_min" => self.counter[1] = unsigned(value)?,
-                            _ => {
-                                return Err(format!(
-                                    "unknown Havok particle collision counter field {name}"
-                                ))
-                            }
+                            _ => return Err(format!("unknown Havok particle collision counter field {name}")),
                         }
                     }
                 }
@@ -230,9 +210,7 @@ impl HavokCollisions {
                 "m_sleepOnCollision" => self.sleep_on_collision = boolean(value)?,
                 "m_killOnOceanCollision" => self.kill_on_ocean_collision = boolean(value)?,
                 "m_selfCollisions" => self.self_collisions = boolean(value)?,
-                "m_mesh" => {
-                    self.mesh = Some(atom(value)?.to_owned()).filter(|mesh| !mesh.is_empty())
-                }
+                "m_mesh" => self.mesh = Some(atom(value)?.to_owned()).filter(|mesh| !mesh.is_empty()),
                 "m_boundingBox" => self.bounding_box = boolean(value)?,
                 "m_radius" => self.radius = number(value)?,
                 "m_enableAngularMotion" => self.enable_angular_motion = boolean(value)?,
@@ -243,17 +221,9 @@ impl HavokCollisions {
                             "m_friction" => curve(&mut material.friction, value)?,
                             "m_restitution" => curve(&mut material.restitution, value)?,
                             "m_stickiness" => curve(&mut material.stickiness, value)?,
-                            "m_restitutionThreshold" => {
-                                curve(&mut material.restitution_threshold, value)?
-                            }
-                            "m_frictionThreshold" => {
-                                curve(&mut material.friction_threshold, value)?
-                            }
-                            _ => {
-                                return Err(format!(
-                                    "unknown Havok particle collision material field {name}"
-                                ))
-                            }
+                            "m_restitutionThreshold" => curve(&mut material.restitution_threshold, value)?,
+                            "m_frictionThreshold" => curve(&mut material.friction_threshold, value)?,
+                            _ => return Err(format!("unknown Havok particle collision material field {name}")),
                         }
                     }
                 }
@@ -264,11 +234,7 @@ impl HavokCollisions {
                         "MEDIUM" => 1,
                         "HIGH" => 2,
                         "GROUND_TRUTH" => 3,
-                        accuracy => {
-                            return Err(format!(
-                                "unknown Havok particle collision accuracy {accuracy}"
-                            ))
-                        }
+                        accuracy => return Err(format!("unknown Havok particle collision accuracy {accuracy}")),
                     }
                 }
                 "m_layer" => {
@@ -295,18 +261,15 @@ impl HavokEvents {
                 "m_life" => {
                     for (name, value) in scope(value)? {
                         if name == "num" {
-                            self.life
-                                .resize_with(unsigned(value)? as usize, || ParticleEvent {
-                                    life: Some(0.),
-                                    ..Default::default()
-                                });
+                            self.life.resize_with(unsigned(value)? as usize, || ParticleEvent {
+                                life: Some(0.),
+                                ..Default::default()
+                            });
                         } else {
                             let index = name
                                 .strip_prefix("item[")
                                 .and_then(|s| s.strip_suffix(']'))
-                                .ok_or_else(|| {
-                                    format!("unknown Havok particle life-event field {name}")
-                                })?
+                                .ok_or_else(|| format!("unknown Havok particle life-event field {name}"))?
                                 .parse::<usize>()
                                 .map_err(|e| format!("Havok particle life-event index: {e}"))?;
                             self.life
@@ -327,9 +290,7 @@ pub fn havok_stage(fields: &Fields) -> Result<ParticleHavokStageAsset, String> {
     let mut result = ParticleHavokStageAsset::default();
     // A disabled stage gets no simulator (1401dfc20 is built only for
     // enabled stages), so its other fields are not admitted.
-    if fields.iter().any(|(name, value)| {
-        name == "m_enabled" && matches!(value, Value::Atom(value) if value == "false")
-    }) {
+    if fields.iter().any(|(name, value)| name == "m_enabled" && matches!(value, Value::Atom(value) if value == "false")) {
         result.stage.enabled = false;
         return Ok(result);
     }
@@ -341,9 +302,7 @@ pub fn havok_stage(fields: &Fields) -> Result<ParticleHavokStageAsset, String> {
                 for (name, value) in scope(value)? {
                     match name.as_str() {
                         "m_name" => result.stage.name = atom(value)?.to_owned(),
-                        "m_boundsMargins" => {
-                            particles::vector(&mut result.bounds_margins, scope(value)?)?
-                        }
+                        "m_boundsMargins" => particles::vector(&mut result.bounds_margins, scope(value)?)?,
                         _ => return Err(format!("unknown Havok particle main field {name}")),
                     }
                 }
@@ -367,10 +326,9 @@ pub fn havok_stage(fields: &Fields) -> Result<ParticleHavokStageAsset, String> {
                 let mut ordinary: Vec<(String, Value)> = Vec::new();
                 for (name, value) in scope(value)? {
                     match name.as_str() {
-                        "m_initialAngularOrientation" => spawn_orientation(
-                            &mut result.initial_angular_orientation,
-                            scope(value)?,
-                        )?,
+                        "m_initialAngularOrientation" => {
+                            spawn_orientation(&mut result.initial_angular_orientation, scope(value)?)?
+                        }
                         "m_initialAngularVelocity" => {
                             let velocity = &mut result.initial_angular_velocity;
                             let mut orientation: Vec<(String, Value)> = Vec::new();
@@ -391,20 +349,12 @@ pub fn havok_stage(fields: &Fields) -> Result<ParticleHavokStageAsset, String> {
             "m_spawnCollisions" => {
                 for (name, value) in scope(value)? {
                     match name.as_str() {
-                        "m_positionSphereQuery" => {
-                            result.spawn_collisions.position_sphere_query = boolean(value)?
-                        }
-                        "m_velocityRayCast" => {
-                            result.spawn_collisions.velocity_ray_cast = boolean(value)?
-                        }
+                        "m_positionSphereQuery" => result.spawn_collisions.position_sphere_query = boolean(value)?,
+                        "m_velocityRayCast" => result.spawn_collisions.velocity_ray_cast = boolean(value)?,
                         "m_velocityRayCastDistance" => {
                             result.spawn_collisions.velocity_ray_cast_distance = number(value)?
                         }
-                        _ => {
-                            return Err(format!(
-                                "unknown Havok particle spawn collisions field {name}"
-                            ))
-                        }
+                        _ => return Err(format!("unknown Havok particle spawn collisions field {name}")),
                     }
                 }
             }
@@ -420,33 +370,19 @@ pub fn havok_stage(fields: &Fields) -> Result<ParticleHavokStageAsset, String> {
             "m_accelerationOverLife" => {
                 for (name, value) in scope(value)? {
                     match name.as_str() {
-                        "m_value" => particles::vector_parameter(
-                            &mut result.acceleration_over_life,
-                            scope(value)?,
-                        )?,
+                        "m_value" => particles::vector_parameter(&mut result.acceleration_over_life, scope(value)?)?,
                         "m_worldspace" => result.acceleration_worldspace = boolean(value)?,
-                        _ => {
-                            return Err(format!("unknown Havok particle acceleration field {name}"))
-                        }
+                        _ => return Err(format!("unknown Havok particle acceleration field {name}")),
                     }
                 }
             }
-            "m_linearAccelerationOverLife" => particles::scalar_parameter(
-                &mut result.linear_acceleration_over_life,
-                scope(value)?,
-            )?,
+            "m_linearAccelerationOverLife" => {
+                particles::scalar_parameter(&mut result.linear_acceleration_over_life, scope(value)?)?
+            }
             "m_events" => result.events.edit(scope(value)?)?,
-            "m_enabled"
-            | "m_enableWind"
-            | "m_enableVelocityInheritance"
-            | "m_vectorFields"
-            | "m_accelerationVectorFields"
-            | "m_attractors"
-            | "m_sorting"
-            | "m_constantSeed"
-            | "m_sprites"
-            | "m_meshes"
-            | "m_trails" => shared.push((name.clone(), value.clone())),
+            "m_enabled" | "m_enableWind" | "m_enableVelocityInheritance" | "m_vectorFields"
+            | "m_accelerationVectorFields" | "m_attractors" | "m_sorting" | "m_constantSeed"
+            | "m_sprites" | "m_meshes" | "m_trails" => shared.push((name.clone(), value.clone())),
             _ => return Err(format!("unresolved Havok particle stage producer {name}")),
         }
     }

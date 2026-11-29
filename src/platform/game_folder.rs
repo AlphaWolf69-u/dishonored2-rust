@@ -20,9 +20,7 @@ pub fn game_base_or_ask() -> Result<Option<PathBuf>, String> {
     }
     let mut prompt = "Select your Dishonored 2 installation folder (the one containing \"base\").";
     loop {
-        let Some(chosen) = os::pick_folder(prompt) else {
-            return Ok(None);
-        };
+        let Some(chosen) = os::pick_folder(prompt) else { return Ok(None) };
         match installation::base_of(&chosen) {
             Some(base) => {
                 crate::platform::home::save_game_path(&base)?;
@@ -106,26 +104,12 @@ mod os {
     }
 
     pub fn message(text: &str) {
-        unsafe {
-            MessageBoxW(
-                0,
-                wide(text).as_ptr(),
-                wide("Dishonored 2 rewrite").as_ptr(),
-                0,
-            )
-        };
+        unsafe { MessageBoxW(0, wide(text).as_ptr(), wide("Dishonored 2 rewrite").as_ptr(), 0) };
     }
 
     /// MB_YESNO | MB_ICONWARNING; IDYES is 6.
     pub fn confirm(text: &str) -> bool {
-        unsafe {
-            MessageBoxW(
-                0,
-                wide(text).as_ptr(),
-                wide("Dishonored 2 rewrite").as_ptr(),
-                0x4 | 0x30,
-            ) == 6
-        }
+        unsafe { MessageBoxW(0, wide(text).as_ptr(), wide("Dishonored 2 rewrite").as_ptr(), 0x4 | 0x30) == 6 }
     }
 
     /// The shell folder browser (`SHBrowseForFolderW`).

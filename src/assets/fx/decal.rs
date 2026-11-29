@@ -192,17 +192,10 @@ impl DecalDefinition {
         catalog: &crate::archive::Catalog,
         resources: &mut crate::assets::decal::DecalResources,
     ) -> Result<Self, String> {
-        Self::from_asset(
-            Arc::new(crate::assets::fx::decal::decal(fields)?),
-            catalog,
-            resources,
-        )
+        Self::from_asset(Arc::new(crate::assets::fx::decal::decal(fields)?), catalog, resources)
     }
-    pub(crate) fn from_asset(
-        asset: Arc<DecalAsset>,
-        catalog: &crate::archive::Catalog,
-        resources: &mut crate::assets::decal::DecalResources,
-    ) -> Result<Self, String> {
+    pub(crate) fn from_asset(asset: Arc<DecalAsset>, catalog: &crate::archive::Catalog,
+        resources: &mut crate::assets::decal::DecalResources) -> Result<Self, String> {
         let declarations = asset
             .declarations
             .iter()

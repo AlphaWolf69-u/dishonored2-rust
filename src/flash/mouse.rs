@@ -76,19 +76,14 @@ impl Picker<'_> {
                 // (p - c)·(Z + f·W) = f·(X - c·W) for both axes, linear in (x, y).
                 let row = |r: usize| [w[r * 4], w[r * 4 + 1], w[r * 4 + 3]];
                 let (xr, yr, zr, wr) = (row(0), row(1), row(2), row(3));
-                let eq = |p: f64, c: f64, ar: [f64; 3]| -> [f64; 3] {
-                    std::array::from_fn(|k| (p - c) * (zr[k] + f * wr[k]) - f * (ar[k] - c * wr[k]))
-                };
+                let eq = |p: f64, c: f64, ar: [f64; 3]| -> [f64; 3] { std::array::from_fn(|k| (p - c) * (zr[k] + f * wr[k]) - f * (ar[k] - c * wr[k])) };
                 let e1 = eq(px, cx, xr);
                 let e2 = eq(py, cy, yr);
                 let det = e1[0] * e2[1] - e1[1] * e2[0];
                 if det == 0.0 {
                     return None;
                 }
-                Some((
-                    (-e1[2] * e2[1] + e1[1] * e2[2]) / det,
-                    (-e1[0] * e2[2] + e1[2] * e2[0]) / det,
-                ))
+                Some(((-e1[2] * e2[1] + e1[1] * e2[2]) / det, (-e1[0] * e2[2] + e1[2] * e2[0]) / det))
             }
         }
     }
@@ -96,13 +91,9 @@ impl Picker<'_> {
     fn child_xform(&self, parent: &Xform, child: &Obj) -> Xform {
         let own = display_ref(child).map(|d| d.matrix).unwrap_or_default();
         match (three_d::matrix(child), parent) {
-            (Some(m3), Xform::Flat(m)) => {
-                Xform::Deep(three_d::multiply(&three_d::from_affine(m), &m3))
-            }
+            (Some(m3), Xform::Flat(m)) => Xform::Deep(three_d::multiply(&three_d::from_affine(m), &m3)),
             (Some(m3), Xform::Deep(w)) => Xform::Deep(three_d::multiply(w, &m3)),
-            (None, Xform::Deep(w)) => {
-                Xform::Deep(three_d::multiply(w, &three_d::from_affine(&own)))
-            }
+            (None, Xform::Deep(w)) => Xform::Deep(three_d::multiply(w, &three_d::from_affine(&own))),
             (None, Xform::Flat(m)) => Xform::Flat(own.then(m)),
         }
     }
@@ -114,18 +105,11 @@ impl Picker<'_> {
     fn in_bounds(&self, o: &Obj, x: &Xform) -> bool {
         let b = super::bounds::content(self.vm, o);
         match x {
-            Xform::Deep(_) => self
-                .local(x)
-                .is_some_and(|(lx, ly)| b[0] <= lx && lx <= b[2] && b[1] <= ly && ly <= b[3]),
+            Xform::Deep(_) => self.local(x).is_some_and(|(lx, ly)| b[0] <= lx && lx <= b[2] && b[1] <= ly && ly <= b[3]),
             Xform::Flat(m) => {
-                let corners = [(b[0], b[1]), (b[2], b[1]), (b[2], b[3]), (b[0], b[3])]
-                    .map(|(x, y)| m.apply(x, y));
-                let (minx, maxx) = corners
-                    .iter()
-                    .fold((f64::MAX, f64::MIN), |a, c| (a.0.min(c.0), a.1.max(c.0)));
-                let (miny, maxy) = corners
-                    .iter()
-                    .fold((f64::MAX, f64::MIN), |a, c| (a.0.min(c.1), a.1.max(c.1)));
+                let corners = [(b[0], b[1]), (b[2], b[1]), (b[2], b[3]), (b[0], b[3])].map(|(x, y)| m.apply(x, y));
+                let (minx, maxx) = corners.iter().fold((f64::MAX, f64::MIN), |a, c| (a.0.min(c.0), a.1.max(c.0)));
+                let (miny, maxy) = corners.iter().fold((f64::MAX, f64::MIN), |a, c| (a.0.min(c.1), a.1.max(c.1)));
                 let (px, py) = self.point;
                 minx <= px && px <= maxx && miny <= py && py <= maxy
             }
@@ -137,20 +121,15 @@ impl Picker<'_> {
         if !self.in_bounds(o, x) {
             return false;
         }
-        let Some(d) = display_ref(o) else {
-            return false;
-        };
+        let Some(d) = display_ref(o) else { return false };
         let (kind, character) = (d.kind, d.character);
         drop(d);
         match kind {
             DisplayKind::Shape => {
                 let Some(c) = character else { return false };
                 let file = player::state(self.vm).borrow().file(c.library);
-                let Ok(Some(shape)) = file.shape(c.id as usize) else {
-                    return false;
-                };
-                self.local(x)
-                    .is_some_and(|(lx, ly)| shape_hit(&shape, lx, ly))
+                let Ok(Some(shape)) = file.shape(c.id as usize) else { return false };
+                self.local(x).is_some_and(|(lx, ly)| shape_hit(&shape, lx, ly))
             }
             DisplayKind::Text => true,
             DisplayKind::Bitmap => true,
@@ -159,20 +138,13 @@ impl Picker<'_> {
     }
 
     fn graphics_hit(&self, o: &Obj, x: &Xform) -> bool {
-        let Some(g) = display_ref(o).and_then(|d| d.graphics.clone()) else {
-            return false;
-        };
-        self.in_bounds(o, x)
-            && self
-                .local(x)
-                .is_some_and(|(lx, ly)| super::graphics::contains(&g, lx, ly))
+        let Some(g) = display_ref(o).and_then(|d| d.graphics.clone()) else { return false };
+        self.in_bounds(o, x) && self.local(x).is_some_and(|(lx, ly)| super::graphics::contains(&g, lx, ly))
     }
 
     /// `FUN_141025940`: masks and hit areas (mode 1 ignores visibility).
     fn shape_tree(&self, o: &Obj, x: &Xform, mode: u8) -> bool {
-        let Some(d) = display_ref(o) else {
-            return false;
-        };
+        let Some(d) = display_ref(o) else { return false };
         if !d.visible && mode == 0 {
             return false;
         }
@@ -180,60 +152,29 @@ impl Picker<'_> {
         if self.content(o, x) || self.graphics_hit(o, x) {
             return true;
         }
-        children(o)
-            .iter()
-            .any(|c| self.shape_tree(c, &self.child_xform(x, c), mode))
+        children(o).iter().any(|c| self.shape_tree(c, &self.child_xform(x, c), mode))
     }
 
     /// `FUN_141021290`.
-    fn hit(
-        &mut self,
-        o: &Obj,
-        x: Xform,
-        cand: Option<Obj>,
-        no_children: bool,
-        parent_hit_area: bool,
-    ) -> bool {
-        let Some(d) = display_ref(o) else {
-            return false;
-        };
+    fn hit(&mut self, o: &Obj, x: Xform, cand: Option<Obj>, no_children: bool, parent_hit_area: bool) -> bool {
+        let Some(d) = display_ref(o) else { return false };
         if d.hittest & 1 != 0 || !d.visible || self.script_masks.contains(o) {
             return false;
         }
-        let interactive = matches!(
-            d.kind,
-            DisplayKind::Sprite | DisplayKind::MovieClip | DisplayKind::Text | DisplayKind::Button
-        );
+        let interactive = matches!(d.kind, DisplayKind::Sprite | DisplayKind::MovieClip | DisplayKind::Text | DisplayKind::Button);
         let is_stage = self.stage.as_ref() == Some(o) || self.root.as_ref() == Some(o);
-        let cand = if interactive && !no_children && d.mouse_enabled && !is_stage {
-            Some(o.clone())
-        } else {
-            cand
-        };
-        let (mouse_enabled, mouse_children, hit_area) =
-            (d.mouse_enabled, d.mouse_children, d.hit_area.clone());
+        let cand = if interactive && !no_children && d.mouse_enabled && !is_stage { Some(o.clone()) } else { cand };
+        let (mouse_enabled, mouse_children, hit_area) = (d.mouse_enabled, d.mouse_children, d.hit_area.clone());
         let scroll = d.scroll_rect;
-        let container = matches!(
-            d.kind,
-            DisplayKind::Sprite | DisplayKind::MovieClip | DisplayKind::Stage
-        );
+        let container = matches!(d.kind, DisplayKind::Sprite | DisplayKind::MovieClip | DisplayKind::Stage);
         drop(d);
         let mut x = x;
         if let Some(r) = scroll {
-            let Some((lx, ly)) = self.local(&x) else {
-                return false;
-            };
+            let Some((lx, ly)) = self.local(&x) else { return false };
             if !(0.0 <= lx && lx <= r[2] && 0.0 <= ly && ly <= r[3]) {
                 return false;
             }
-            let shift = Affine {
-                a: 1.0,
-                b: 0.0,
-                c: 0.0,
-                d: 1.0,
-                tx: -r[0],
-                ty: -r[1],
-            };
+            let shift = Affine { a: 1.0, b: 0.0, c: 0.0, d: 1.0, tx: -r[0], ty: -r[1] };
             x = match x {
                 Xform::Flat(m) => Xform::Flat(shift.then(&m)),
                 Xform::Deep(w) => Xform::Deep(three_d::multiply(&w, &three_d::from_affine(&shift))),
@@ -246,9 +187,7 @@ impl Picker<'_> {
             while i > 0 {
                 i -= 1;
                 let child = &kids[i];
-                let Some(cd) = display_ref(child) else {
-                    continue;
-                };
+                let Some(cd) = display_ref(child) else { continue };
                 if cd.clip_depth > 0 || !cd.visible {
                     continue;
                 }
@@ -258,23 +197,13 @@ impl Picker<'_> {
                 let saved = (self.over.clone(), self.inner.clone());
                 let cx = self.child_xform(&x, child);
                 let child_area = hit_area.is_some() && mouse_enabled;
-                if !self.hit(
-                    child,
-                    cx,
-                    cand.clone(),
-                    no_children || !mouse_children,
-                    child_area,
-                ) {
+                if !self.hit(child, cx, cand.clone(), no_children || !mouse_children, child_area) {
                     continue;
                 }
                 // Timeline masks covering the child.
                 if let Some(depth) = depth {
                     let mask = kids.iter().enumerate().find(|(_, m)| {
-                        display_ref(m).is_some_and(|md| {
-                            md.clip_depth > 0
-                                && md.depth.is_some_and(|d| d < depth)
-                                && md.clip_depth as i32 >= depth
-                        })
+                        display_ref(m).is_some_and(|md| md.clip_depth > 0 && md.depth.is_some_and(|d| d < depth) && md.clip_depth as i32 >= depth)
                     });
                     if let Some((mi, m)) = mask {
                         if !self.shape_tree(m, &self.child_xform(&x, m), 0) {
@@ -301,17 +230,7 @@ impl Picker<'_> {
             }
         }
         if let Some(area) = &hit_area {
-            if mouse_enabled
-                && matches!(
-                    kind(o),
-                    Some(
-                        DisplayKind::Sprite
-                            | DisplayKind::MovieClip
-                            | DisplayKind::Text
-                            | DisplayKind::Button
-                    )
-                )
-            {
+            if mouse_enabled && matches!(kind(o), Some(DisplayKind::Sprite | DisplayKind::MovieClip | DisplayKind::Text | DisplayKind::Button)) {
                 let ax = Xform::Flat(super::display::concatenated(area));
                 if self.shape_tree(area, &ax, 1) {
                     self.over = Some(o.clone());
@@ -365,19 +284,13 @@ pub fn shape_hit(shape: &Shape, x: f64, y: f64) -> bool {
                 Segment::CurveTo => {
                     if edge {
                         let c = (p.cx as f64, p.cy as f64);
-                        let chord = ((end.0 - pen.0).hypot(end.1 - pen.1)
-                            + (c.0 - pen.0).hypot(c.1 - pen.1)
-                            + (end.0 - c.0).hypot(end.1 - c.1))
-                            * 0.5;
+                        let chord = ((end.0 - pen.0).hypot(end.1 - pen.1) + (c.0 - pen.0).hypot(c.1 - pen.1) + (end.0 - c.0).hypot(end.1 - c.1)) * 0.5;
                         let steps = (chord.sqrt().ceil() as usize).clamp(1, 64);
                         let mut prev = pen;
                         for i in 1..=steps {
                             let t = i as f64 / steps as f64;
                             let u = 1.0 - t;
-                            let q = (
-                                u * u * pen.0 + 2.0 * u * t * c.0 + t * t * end.0,
-                                u * u * pen.1 + 2.0 * u * t * c.1 + t * t * end.1,
-                            );
+                            let q = (u * u * pen.0 + 2.0 * u * t * c.0 + t * t * end.0, u * u * pen.1 + 2.0 * u * t * c.1 + t * t * end.1);
                             cross(prev, q);
                             prev = q;
                         }
@@ -395,17 +308,9 @@ fn pick(vm: &Vm) -> (Option<Obj>, Option<Obj>) {
     let shared = player::state(vm);
     let (stage, root, position, size, projection) = {
         let p = shared.borrow();
-        (
-            p.stage.clone(),
-            p.root.clone(),
-            p.mouse.position,
-            p.stage_size,
-            p.stage_projection,
-        )
+        (p.stage.clone(), p.root.clone(), p.mouse.position, p.stage_size, p.stage_projection)
     };
-    let Some(stage) = stage else {
-        return (None, None);
-    };
+    let Some(stage) = stage else { return (None, None) };
     let mut script_masks = Vec::new();
     fn masks(o: &Obj, out: &mut Vec<Obj>) {
         for c in children(o) {
@@ -432,31 +337,18 @@ fn pick(vm: &Vm) -> (Option<Obj>, Option<Obj>) {
 }
 
 fn event_target(vm: &Vm, o: &Option<Obj>) -> Value {
-    o.clone()
-        .or_else(|| player::state(vm).borrow().stage.clone())
-        .map_or(Value::Null, Value::Object)
+    o.clone().or_else(|| player::state(vm).borrow().stage.clone()).map_or(Value::Null, Value::Object)
 }
 
 /// `FUN_141086cc0`: a MouseEvent (cancelable 0) at the stage position.
-fn dispatch(
-    vm: &mut Vm,
-    target: &Value,
-    kind: &str,
-    bubbles: bool,
-    related: Option<Obj>,
-    delta: i32,
-) -> Result<()> {
+fn dispatch(vm: &mut Vm, target: &Value, kind: &str, bubbles: bool, related: Option<Obj>, delta: i32) -> Result<()> {
     let (position, down, modifiers) = {
         let shared = player::state(vm);
         let p = shared.borrow();
         (p.mouse.position, p.mouse.button_down, p.modifiers)
     };
     let local = match target.as_object() {
-        Some(o) if display_ref(o).is_some_and(|d| d.parent.is_some()) => {
-            super::display::concatenated(o)
-                .invert()
-                .apply(position.0, position.1)
-        }
+        Some(o) if display_ref(o).is_some_and(|d| d.parent.is_some()) => super::display::concatenated(o).invert().apply(position.0, position.1),
         _ => position,
     };
     let related = related.map_or(Value::Null, Value::Object);
@@ -515,19 +407,8 @@ pub fn moved(vm: &mut Vm, position: Option<(f64, f64)>) -> Result<()> {
     }
     let enabled = |o: &Obj| display_ref(o).is_some_and(|d| d.mouse_enabled);
     let new_chain = chain_of(&new, &stage);
-    let roll_over: Vec<Obj> = new_chain
-        .iter()
-        .filter(|o| enabled(o) && !old_chain.contains(o))
-        .cloned()
-        .collect();
-    let old_live = old_chain
-        .iter()
-        .find(|o| {
-            stage
-                .as_ref()
-                .is_some_and(|s| super::display::root_of(o) == *s)
-        })
-        .cloned();
+    let roll_over: Vec<Obj> = new_chain.iter().filter(|o| enabled(o) && !old_chain.contains(o)).cloned().collect();
+    let old_live = old_chain.iter().find(|o| stage.as_ref().is_some_and(|s| super::display::root_of(o) == *s)).cloned();
     let mut roll_out = Vec::new();
     let mut cur = old_live;
     while let Some(c) = cur {
@@ -567,11 +448,7 @@ fn change_focus(vm: &mut Vm, new: Option<Obj>) -> Result<()> {
     let target = event_target(vm, &old);
     let related = new.clone().map_or(Value::Null, Value::Object);
     let focus_event = |vm: &mut Vm, kind: &str, cancelable: bool| -> Result<Value> {
-        let e = events::new_event(
-            vm,
-            "FocusEvent",
-            &[kind.into(), true.into(), cancelable.into()],
-        )?;
+        let e = events::new_event(vm, "FocusEvent", &[kind.into(), true.into(), cancelable.into()])?;
         events::set_field(&e, "relatedObject", related.clone());
         Ok(e)
     };
@@ -611,10 +488,7 @@ pub fn button(vm: &mut Vm, button: u8, down: bool, now: f64) -> Result<()> {
     if button == 0 && down && shared.borrow().mouse.press == 0 {
         let is_stage = over.is_none();
         let focusable = is_stage
-            || over.as_ref().is_some_and(|o| {
-                display_ref(o)
-                    .is_some_and(|d| d.tab_enabled.unwrap_or(false) || d.kind == DisplayKind::Text)
-            });
+            || over.as_ref().is_some_and(|o| display_ref(o).is_some_and(|d| d.tab_enabled.unwrap_or(false) || d.kind == DisplayKind::Text));
         if focusable {
             change_focus(vm, if is_stage { None } else { over.clone() })?;
         }
@@ -640,12 +514,7 @@ pub fn button(vm: &mut Vm, button: u8, down: bool, now: f64) -> Result<()> {
         // The click / double-click state machine.
         let (state, same, within, press) = {
             let p = shared.borrow();
-            (
-                p.mouse.double_state,
-                p.mouse.double_target == target_obj,
-                now < p.mouse.double_time + DOUBLE_CLICK_SECONDS,
-                p.mouse.press,
-            )
+            (p.mouse.double_state, p.mouse.double_target == target_obj, now < p.mouse.double_time + DOUBLE_CLICK_SECONDS, p.mouse.press)
         };
         let mut click_check = !down;
         let set = |s: u8, reset_target: bool| {
@@ -672,9 +541,7 @@ pub fn button(vm: &mut Vm, button: u8, down: bool, now: f64) -> Result<()> {
             }
             (3, false) if same && within => {
                 let pressed = shared.borrow().mouse.pressed.clone();
-                if let Some(pressed) =
-                    pressed.filter(|o| display_ref(o).is_some_and(|d| d.double_click))
-                {
+                if let Some(pressed) = pressed.filter(|o| display_ref(o).is_some_and(|d| d.double_click)) {
                     shared.borrow_mut().mouse.press = 0;
                     dispatch(vm, &Value::Object(pressed), "doubleClick", true, None, 0)?;
                 }
@@ -701,18 +568,7 @@ pub fn button(vm: &mut Vm, button: u8, down: bool, now: f64) -> Result<()> {
             (p.mouse.press, p.mouse.pressed.clone())
         };
         if press == button + 1 && pressed == target_obj {
-            dispatch(
-                vm,
-                &target,
-                if button == 1 {
-                    "rightClick"
-                } else {
-                    "middleClick"
-                },
-                true,
-                None,
-                0,
-            )?;
+            dispatch(vm, &target, if button == 1 { "rightClick" } else { "middleClick" }, true, None, 0)?;
         }
     }
     if !down {

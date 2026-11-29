@@ -1,8 +1,9 @@
 //! Performance.
 use super::{
     frame_profile, local_light_kind_index, view_to_game, AppExit, BenchmarkSeconds,
-    FrameRateOverlay, LocalLightCull, LocalLightCullStats, MeshTag, SceneRenderQueue,
-    StreamingDiagnostics, VisibilityElapsedTiming, LOCAL_LIGHT_MIN_AREA_PIXELS,
+    FrameRateOverlay, MeshTag, LocalLightCull, LocalLightCullStats,
+    SceneRenderQueue, StreamingDiagnostics, VisibilityElapsedTiming,
+    LOCAL_LIGHT_MIN_AREA_PIXELS,
 };
 use bevy::prelude::*;
 
@@ -58,7 +59,12 @@ pub(super) fn finish_streaming_diagnostics(
     mut light_culling: ResMut<LocalLightCullStats>,
     scene: Res<SceneRenderQueue>,
     meshes: Query<&ViewVisibility, With<MeshTag>>,
-    local_lights: Query<(Entity, &ViewVisibility, &LocalLightCull, &Visibility)>,
+    local_lights: Query<(
+        Entity,
+        &ViewVisibility,
+        &LocalLightCull,
+        &Visibility,
+    )>,
     _frame: Res<bevy::diagnostic::FrameCount>,
     keys: Res<ButtonInput<KeyCode>>,
 ) {
@@ -211,11 +217,7 @@ pub(super) fn benchmark_frames(
     ),
     mut readiness: Local<(f32, bool, Option<bevy::math::UVec2>, bool)>,
     mut cpu_metrics: Local<CpuBenchmarkMetrics>,
-    (mut exit, mut commands, offscreen): (
-        MessageWriter<AppExit>,
-        Commands,
-        Option<Res<super::offscreen_runtime::Target>>,
-    ),
+    (mut exit, mut commands, offscreen): (MessageWriter<AppExit>, Commands, Option<Res<super::offscreen_runtime::Target>>),
 ) {
     let Some(target) = target else {
         return;
@@ -277,11 +279,7 @@ pub(super) fn benchmark_frames(
         (warmup as f32, (warmup + measured) as f32)
     });
     let previous_elapsed = *elapsed;
-    *elapsed += if frames.is_some() {
-        1.0
-    } else {
-        time.delta_secs()
-    };
+    *elapsed += if frames.is_some() { 1.0 } else { time.delta_secs() };
     // DH2_BENCHMARK_SCREENSHOT=<png>: the first measured frame, for
     // comparing rendering before and after a change at a fixed view.
     if previous_elapsed < warmup_end && *elapsed >= warmup_end {
@@ -294,17 +292,10 @@ pub(super) fn benchmark_frames(
         if let Ok(mut uploads) = bevy::render::storage::SHADER_BUFFER_UPLOADS.lock() {
             *uploads = None;
         }
-        if let Some(path) =
-            std::env::var_os("DH2_BENCHMARK_SCREENSHOT").filter(|_| screenshot_delay() == 0.)
-        {
+        if let Some(path) = std::env::var_os("DH2_BENCHMARK_SCREENSHOT").filter(|_| screenshot_delay() == 0.) {
             commands
-                .spawn(offscreen.as_deref().map_or_else(
-                    bevy::render::view::screenshot::Screenshot::primary_window,
-                    |target| target.screenshot(),
-                ))
-                .observe(bevy::render::view::screenshot::save_to_disk(
-                    std::path::PathBuf::from(path),
-                ));
+                .spawn(offscreen.as_deref().map_or_else(bevy::render::view::screenshot::Screenshot::primary_window, |target| target.screenshot()))
+                .observe(bevy::render::view::screenshot::save_to_disk(std::path::PathBuf::from(path)));
         }
     }
     // debug_: DH2_BENCHMARK_SCREENSHOT_DELAY=<seconds> into the measured frames.
@@ -312,22 +303,14 @@ pub(super) fn benchmark_frames(
     if delay > 0. && previous_elapsed < warmup_end + delay && *elapsed >= warmup_end + delay {
         if let Some(path) = std::env::var_os("DH2_BENCHMARK_SCREENSHOT") {
             commands
-                .spawn(offscreen.as_deref().map_or_else(
-                    bevy::render::view::screenshot::Screenshot::primary_window,
-                    |target| target.screenshot(),
-                ))
-                .observe(bevy::render::view::screenshot::save_to_disk(
-                    std::path::PathBuf::from(path),
-                ));
+                .spawn(offscreen.as_deref().map_or_else(bevy::render::view::screenshot::Screenshot::primary_window, |target| target.screenshot()))
+                .observe(bevy::render::view::screenshot::save_to_disk(std::path::PathBuf::from(path)));
         }
     }
     if previous_elapsed >= warmup_end {
         // A minimized or resized window renders a different pixel count;
         // its GPU times are not comparable with the requested view.
-        let viewport = camera
-            .iter()
-            .next()
-            .and_then(|(view, _)| view.physical_viewport_size());
+        let viewport = camera.iter().next().and_then(|(view, _)| view.physical_viewport_size());
         if let Some(viewport) = viewport {
             if *readiness.2.get_or_insert(viewport) != viewport {
                 eprintln!(
@@ -361,9 +344,7 @@ pub(super) fn benchmark_frames(
             for diagnostic in store.iter() {
                 let path = diagnostic.path().as_str();
                 if path.starts_with("render/")
-                    && (path.ends_with("elapsed_gpu")
-                        || path.ends_with("elapsed_cpu")
-                        || path.ends_with("shader_invocations"))
+                    && (path.ends_with("elapsed_gpu") || path.ends_with("elapsed_cpu") || path.ends_with("shader_invocations"))
                 {
                     if let Some(value) = diagnostic.value().filter(|value| value.is_finite()) {
                         let metric = render_metrics
@@ -387,13 +368,9 @@ pub(super) fn benchmark_frames(
             );
         }
         for (frame, ms, top) in &cpu_metrics.slow {
-            println!(
-                "BENCHMARK_SLOW_FRAME frame={frame} ms={ms:.1} top={}",
-                top.iter()
-                    .map(|(i, ns)| format!("{}:{:.2}", frame_profile::LABELS[*i], *ns as f64 / 1e6))
-                    .collect::<Vec<_>>()
-                    .join(",")
-            );
+            println!("BENCHMARK_SLOW_FRAME frame={frame} ms={ms:.1} top={}", top.iter()
+                .map(|(i, ns)| format!("{}:{:.2}", frame_profile::LABELS[*i], *ns as f64 / 1e6))
+                .collect::<Vec<_>>().join(","));
         }
         for (i, label) in frame_profile::LABELS
             .iter()
@@ -490,25 +467,16 @@ pub(super) fn benchmark_frames(
                 *buckets.entry((*time / 2.0) as u32 * 2).or_insert(0u32) += 1;
             }
             let slow = quantile(0.5) * 1.5;
-            let alternations = ordered_frame_times
-                .windows(2)
-                .filter(|pair| (pair[0] > slow) != (pair[1] > slow))
-                .count();
+            let alternations = ordered_frame_times.windows(2)
+                .filter(|pair| (pair[0] > slow) != (pair[1] > slow)).count();
             println!("BENCHMARK frame_ms_histogram={buckets:?} slow_threshold_ms={slow:.1} slow_frames={} slow_fast_transitions={alternations}",
                 ordered_frame_times.iter().filter(|time| **time > slow).count());
         }
         // DH2_GPU_TIMELINE=1: GPU time after each render system, in submission order.
         if let Some((frames, rows)) = bevy::render::renderer::gpu_timeline_report() {
             let total: f64 = rows.iter().map(|row| row.1).sum();
-            let gaps: f64 = rows
-                .iter()
-                .filter(|row| row.0.starts_with("(gap)"))
-                .map(|row| row.1)
-                .sum();
-            println!(
-                "BENCHMARK_GPU_TIMELINE busy_ms={:.3} gap_ms={gaps:.3}",
-                total - gaps
-            );
+            let gaps: f64 = rows.iter().filter(|row| row.0.starts_with("(gap)")).map(|row| row.1).sum();
+            println!("BENCHMARK_GPU_TIMELINE busy_ms={:.3} gap_ms={gaps:.3}", total - gaps);
             let counts = &bevy::render::renderer::GPU_TIMELINE_COUNTS;
             println!("BENCHMARK_GPU_TIMELINE frames={frames} total_ms={total:.3} timestamps={} resolved={} collected={}",
                 counts[0].load(std::sync::atomic::Ordering::Relaxed),
@@ -529,10 +497,7 @@ pub(super) fn benchmark_frames(
             rows.sort_by(|a, b| b.1 .1.cmp(&a.1 .1));
             let frames = measured.0.max(1) as f64;
             let total: u64 = rows.iter().map(|row| row.1 .1).sum();
-            println!(
-                "BENCHMARK_SHADER_BUFFERS bytes_per_frame={:.0}",
-                total as f64 / frames
-            );
+            println!("BENCHMARK_SHADER_BUFFERS bytes_per_frame={:.0}", total as f64 / frames);
             for ((size, reallocated), (count, bytes)) in rows.into_iter().take(20) {
                 println!(
                     "BENCHMARK_SHADER_BUFFER size={size} reallocated={reallocated} uploads_per_frame={:.2} bytes_per_frame={:.0}",
@@ -605,10 +570,5 @@ pub(super) fn show_frame_rate(
 
 fn screenshot_delay() -> f32 {
     static VALUE: std::sync::OnceLock<f32> = std::sync::OnceLock::new();
-    *VALUE.get_or_init(|| {
-        std::env::var("DH2_BENCHMARK_SCREENSHOT_DELAY")
-            .ok()
-            .and_then(|v| v.parse().ok())
-            .unwrap_or(0.)
-    })
+    *VALUE.get_or_init(|| std::env::var("DH2_BENCHMARK_SCREENSHOT_DELAY").ok().and_then(|v| v.parse().ok()).unwrap_or(0.))
 }

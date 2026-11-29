@@ -60,12 +60,8 @@ impl HeadQueries {
         };
         if frame.head_water_surface.is_some() {
             let mut samples = [[0.; 4]; 5];
-            let mut shared = crate::rendering::ocean::ocean_query_manager()
-                .lock()
-                .map_err(|_| "ocean query manager poisoned")?;
-            let crate::rendering::ocean::SharedOceanQueries {
-                queue, completed, ..
-            } = &mut *shared;
+            let mut shared = crate::rendering::ocean::ocean_query_manager().lock().map_err(|_| "ocean query manager poisoned")?;
+            let crate::rendering::ocean::SharedOceanQueries { queue, completed, .. } = &mut *shared;
             if let Some(count) = queue.take(
                 &mut self.handles[self.cursor],
                 completed.each_ref().map(Vec::as_slice),
@@ -82,10 +78,7 @@ impl HeadQueries {
                 snapshot.samples = Some(samples);
                 snapshot.points = self.points[self.cursor].take();
             }
-            if let Some(points) = frame
-                .head_wave_points
-                .filter(|_| self.handles[self.cursor].is_invalid())
-            {
+            if let Some(points) = frame.head_wave_points.filter(|_| self.handles[self.cursor].is_invalid()) {
                 // Gameplay registration sees the preceding renderer ring.
                 // 3032b0 assigns that ring+1, the ring submitted below.
                 let handle = queue.register((self.ring + 3) & 3, &points)?;
@@ -96,12 +89,8 @@ impl HeadQueries {
                 }
             }
         } else {
-            let mut shared = crate::rendering::ocean::ocean_query_manager()
-                .lock()
-                .map_err(|_| "ocean query manager poisoned")?;
-            for handle in &mut self.handles {
-                shared.queue.release(handle)?;
-            }
+            let mut shared = crate::rendering::ocean::ocean_query_manager().lock().map_err(|_| "ocean query manager poisoned")?;
+            for handle in &mut self.handles { shared.queue.release(handle)?; }
             self.points.fill(None);
         }
         self.snapshot = Some(snapshot);
@@ -121,9 +110,7 @@ impl HeadQueries {
             return Ok(());
         }
         self.take_snapshot(frame)?;
-        let mut shared = crate::rendering::ocean::ocean_query_manager()
-            .lock()
-            .map_err(|_| "ocean query manager poisoned")?;
+        let mut shared = crate::rendering::ocean::ocean_query_manager().lock().map_err(|_| "ocean query manager poisoned")?;
         self.queries.record_pending(
             queue,
             encoder,
@@ -137,19 +124,11 @@ impl HeadQueries {
         self.ring = (self.ring + 1) & 3;
         self.recorded = Some(frame.matrices.frame);
         // Publish only after the frame's CPU simulation has consumed its ring.
-        let crate::rendering::ocean::SharedOceanQueries {
-            queue,
-            completed,
-            register_ring,
-            ..
-        } = &mut *shared;
+        let crate::rendering::ocean::SharedOceanQueries { queue, completed, register_ring, .. } = &mut *shared;
         // 304c40 writes the selected CPU ring once. Both the renderer and
         // gameplay clients read those words under the existing queue owner.
         let destination = Some(&mut completed[self.ring]);
-        if self
-            .readbacks
-            .read_current_mapped(device, self.ring, queue, destination)?
-        {
+        if self.readbacks.read_current_mapped(device, self.ring, queue, destination)? {
             queue.mark_completed(self.ring)?;
         }
         *register_ring = (self.ring + 3) & 3;
@@ -160,10 +139,8 @@ impl OceanScene {
     /// Preview completed CPU-ring data for the next gameplay update. The
     /// frame marker is the publication frame, not the GPU sample's age.
     /// The query queue retains the handle until its normal consumption.
-    pub(crate) fn next_swimming_surface(
-        &self,
-        frame: &WaterFrame,
-    ) -> Result<super::super::water_scene::SwimmingSurface, String> {
+    pub(crate) fn next_swimming_surface(&self, frame: &WaterFrame)
+        -> Result<super::super::water_scene::SwimmingSurface, String> {
         let mut result = super::super::water_scene::SwimmingSurface {
             frame: frame.matrices.frame,
             plane: frame.head_water_surface,
@@ -172,23 +149,15 @@ impl OceanScene {
             body: frame.head_water_surface,
             samples: None,
         };
-        if frame.head_water_surface.is_some()
-            && self.last_frame == Some(frame.matrices.frame)
-            && result.ocean_level.is_some()
-        {
+        if frame.head_water_surface.is_some() && self.last_frame == Some(frame.matrices.frame)
+            && result.ocean_level.is_some() {
             if let Some(queries) = self.head_queries.as_ref() {
                 let mut samples = [[0.; 4]; 5];
-                let shared = crate::rendering::ocean::ocean_query_manager()
-                    .lock()
-                    .map_err(|_| "ocean query manager poisoned")?;
+                let shared = crate::rendering::ocean::ocean_query_manager().lock().map_err(|_| "ocean query manager poisoned")?;
                 if let Some(count) = shared.queue.peek(
-                    queries.handles[queries.cursor],
-                    shared.completed.each_ref().map(Vec::as_slice),
-                    &mut samples,
+                    queries.handles[queries.cursor], shared.completed.each_ref().map(Vec::as_slice), &mut samples,
                 )? {
-                    if count != 5 {
-                        return Err("swimming wave query did not return five points".into());
-                    }
+                    if count != 5 { return Err("swimming wave query did not return five points".into()); }
                     result.head = Some(samples[0][0]);
                     result.body = Some(crate::gameplay::player::swimming::highest_wave(&samples));
                     result.samples = Some(samples);
@@ -241,8 +210,7 @@ impl OceanScene {
                 // that ring, rather than independently restarting at zero.
                 let first_ring = {
                     let shared = crate::rendering::ocean::ocean_query_manager()
-                        .lock()
-                        .map_err(|_| "ocean query manager poisoned")?;
+                        .lock().map_err(|_| "ocean query manager poisoned")?;
                     (shared.register_ring + 1) & 3
                 };
                 self.head_queries = Some(HeadQueries::new(device, textures, first_ring));
@@ -291,8 +259,7 @@ impl Drop for OceanScene {
         // observe withdrawal instead of waiting for a renderer that is gone.
         // The single manager owns all handles/results, not the child clients.
         let mut shared = crate::rendering::ocean::ocean_query_manager()
-            .lock()
-            .unwrap_or_else(|error| error.into_inner());
+            .lock().unwrap_or_else(|error| error.into_inner());
         *shared = Default::default();
     }
 }

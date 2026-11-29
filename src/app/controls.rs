@@ -1,8 +1,8 @@
 //! Controls.
 use super::player::{PlayerInput, PlayerState};
 use super::{
-    view_of, view_to_game, AccumulatedMouseMotion, BenchmarkSeconds, CoordinateOverlay,
-    CursorGrabMode, CursorOptions, FocusTargets,
+    view_of, view_to_game, AccumulatedMouseMotion, BenchmarkSeconds,
+    CoordinateOverlay, CursorGrabMode, CursorOptions, FocusTargets,
 };
 use crate::gameplay::player::controller;
 use bevy::prelude::*;
@@ -31,40 +31,20 @@ impl Default for BenchmarkCameraSweep {
         if let Some(degrees) = degrees {
             println!("BENCHMARK camera_sweep_degrees={degrees}");
         }
-        let placement = std::env::var("DH2_BENCHMARK_CAMERA")
-            .ok()
-            .and_then(|value| {
-                let v: Vec<f32> = value
-                    .split(',')
-                    .filter_map(|x| x.trim().parse().ok())
-                    .collect();
+        let placement = std::env::var("DH2_BENCHMARK_CAMERA").ok().and_then(|value| {
+            let v: Vec<f32> = value.split(',').filter_map(|x| x.trim().parse().ok()).collect();
+            (v.len() == 6).then(|| ([v[0], v[1], v[2]], [v[3], v[4], v[5]]))
+        });
+        let path: Vec<([f32; 3], [f32; 3])> = std::env::var("DH2_BENCHMARK_PATH").ok().map_or_else(Vec::new, |value| {
+            value.split(';').filter_map(|point| {
+                let v: Vec<f32> = point.split(',').filter_map(|x| x.trim().parse().ok()).collect();
                 (v.len() == 6).then(|| ([v[0], v[1], v[2]], [v[3], v[4], v[5]]))
-            });
-        let path: Vec<([f32; 3], [f32; 3])> =
-            std::env::var("DH2_BENCHMARK_PATH")
-                .ok()
-                .map_or_else(Vec::new, |value| {
-                    value
-                        .split(';')
-                        .filter_map(|point| {
-                            let v: Vec<f32> = point
-                                .split(',')
-                                .filter_map(|x| x.trim().parse().ok())
-                                .collect();
-                            (v.len() == 6).then(|| ([v[0], v[1], v[2]], [v[3], v[4], v[5]]))
-                        })
-                        .collect()
-                });
-        let path_speed = std::env::var("DH2_BENCHMARK_PATH_SPEED")
-            .ok()
-            .and_then(|value| value.parse::<f32>().ok())
-            .filter(|value| value.is_finite() && *value > 0.0)
-            .unwrap_or(DEBUG_FREE_FLY_SPEED);
+            }).collect()
+        });
+        let path_speed = std::env::var("DH2_BENCHMARK_PATH_SPEED").ok().and_then(|value| value.parse::<f32>().ok())
+            .filter(|value| value.is_finite() && *value > 0.0).unwrap_or(DEBUG_FREE_FLY_SPEED);
         if path.len() >= 2 {
-            println!(
-                "BENCHMARK camera_path points={} speed={path_speed}",
-                path.len()
-            );
+            println!("BENCHMARK camera_path points={} speed={path_speed}", path.len());
         }
         Self {
             degrees,
@@ -78,7 +58,7 @@ impl Default for BenchmarkCameraSweep {
 }
 
 /// Host free-camera feet probe, shared with water contact admission.
-pub(super) const DEBUG_CAMERA_EYE_HEIGHT: f32 = 1.7;
+pub(super) const DEBUG_CAMERA_EYE_HEIGHT:f32=1.7;
 
 /// Debug free-camera speeds (m/s); the player's own movement comes from its
 /// state decls.
@@ -121,40 +101,23 @@ pub(super) fn camera_controls(
         if sweep.path.len() >= 2 && !super::player::debug_benchmark_walk_enabled() {
             if let Ok(mut camera) = cameras.single_mut() {
                 sweep.elapsed += time.delta_secs();
-                let segments: Vec<f32> = sweep
-                    .path
-                    .windows(2)
-                    .map(|pair| Vec3::from(pair[0].0).distance(Vec3::from(pair[1].0)))
-                    .collect();
+                let segments: Vec<f32> = sweep.path.windows(2)
+                    .map(|pair| Vec3::from(pair[0].0).distance(Vec3::from(pair[1].0))).collect();
                 let length: f32 = segments.iter().sum();
                 if length > 0.0 {
                     // There and back: distance folds into [0, length].
                     let travelled = (sweep.elapsed * sweep.path_speed) % (2.0 * length);
-                    let mut distance = if travelled > length {
-                        2.0 * length - travelled
-                    } else {
-                        travelled
-                    };
+                    let mut distance = if travelled > length { 2.0 * length - travelled } else { travelled };
                     let mut segment = 0;
                     while segment + 1 < segments.len() && distance > segments[segment] {
                         distance -= segments[segment];
                         segment += 1;
                     }
-                    let fraction = if segments[segment] > 0.0 {
-                        (distance / segments[segment]).min(1.0)
-                    } else {
-                        0.0
-                    };
+                    let fraction = if segments[segment] > 0.0 { (distance / segments[segment]).min(1.0) } else { 0.0 };
                     let (from, to) = (sweep.path[segment], sweep.path[segment + 1]);
                     let eye = Vec3::from(from.0).lerp(Vec3::from(to.0), fraction);
-                    let forward = Vec3::from(from.1)
-                        .normalize_or_zero()
-                        .lerp(Vec3::from(to.1).normalize_or_zero(), fraction);
-                    let forward = if forward.length_squared() > 1e-6 {
-                        forward
-                    } else {
-                        Vec3::from(to.1)
-                    };
+                    let forward = Vec3::from(from.1).normalize_or_zero().lerp(Vec3::from(to.1).normalize_or_zero(), fraction);
+                    let forward = if forward.length_squared() > 1e-6 { forward } else { Vec3::from(to.1) };
                     *camera = Transform::from_translation(super::game_to_view(eye.to_array()))
                         .looking_to(super::game_to_view(forward.to_array()), Vec3::Y);
                 }
@@ -207,10 +170,7 @@ pub(super) fn camera_controls(
         *camera = view_of(&target);
         match (target.spawn, player.player.as_mut()) {
             (Some(start), Some(walker)) => {
-                walker.teleport(
-                    Vec3::from(start.position),
-                    start.forward_xy[1].atan2(start.forward_xy[0]),
-                );
+                walker.teleport(Vec3::from(start.position), start.forward_xy[1].atan2(start.forward_xy[0]));
                 player.debug_free_fly = false;
             }
             _ => player.debug_free_fly = true,
@@ -221,9 +181,7 @@ pub(super) fn camera_controls(
         player.debug_free_fly = !player.debug_free_fly;
         if !player.debug_free_fly {
             // Place the feet so the rest-pose eye is at the free camera.
-            let Some(walker) = player.player.as_mut() else {
-                return;
-            };
+            let Some(walker) = player.player.as_mut() else { return; };
             let eye = walker.pose.positions[walker.pose.camera];
             let (yaw, _, _) = camera.rotation.to_euler(EulerRot::YXZ);
             let feet = Vec3::from(view_to_game(camera.translation)) - Vec3::Z * eye.z;
@@ -232,11 +190,7 @@ pub(super) fn camera_controls(
         }
         println!(
             "Camera mode: {}",
-            if player.debug_free_fly {
-                "debug free camera"
-            } else {
-                "player"
-            }
+            if player.debug_free_fly { "debug free camera" } else { "player" }
         );
     }
     if !player.debug_free_fly {
@@ -244,11 +198,7 @@ pub(super) fn camera_controls(
     }
     let dt = time.delta_secs();
     let held = |action: i32| input.held.contains(&action);
-    let speed = if held(controller::ACTION_SPRINT) {
-        DEBUG_FREE_FLY_FAST_SPEED
-    } else {
-        DEBUG_FREE_FLY_SPEED
-    };
+    let speed = if held(controller::ACTION_SPRINT) { DEBUG_FREE_FLY_FAST_SPEED } else { DEBUG_FREE_FLY_SPEED };
     let forward = camera.forward().as_vec3();
     let right = camera.right().as_vec3();
     let mut movement = Vec3::ZERO;

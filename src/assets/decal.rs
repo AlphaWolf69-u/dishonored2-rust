@@ -15,34 +15,17 @@ pub struct DecalResources;
 #[cfg(feature = "game")]
 pub(crate) fn preloaded_materials(catalog: &Catalog) -> Result<Vec<(String, bool)>, String> {
     let paths = if let Some(owner) = catalog.decal_resources.get() {
-        owner
-            .lock()
-            .map_err(|_| "decal resource registry is poisoned")?
-            .preload_paths()
-            .into_iter()
-            .map(str::to_owned)
-            .collect::<Vec<_>>()
-    } else {
-        Vec::new()
-    };
+        owner.lock().map_err(|_| "decal resource registry is poisoned")?
+            .preload_paths().into_iter().map(str::to_owned).collect::<Vec<_>>()
+    } else { Vec::new() };
     let mut materials = std::collections::BTreeSet::new();
     for path in paths {
-        let name = path
-            .strip_prefix("generated/decls/decal/")
-            .and_then(|path| path.strip_suffix(".decl"))
+        let name = path.strip_prefix("generated/decls/decal/").and_then(|path| path.strip_suffix(".decl"))
             .ok_or("selected decal header has an invalid resource path")?;
-        let value = DecalResources
-            .resolve(catalog, name)?
-            .ok_or_else(|| format!("selected decal is absent: {name}"))?;
-        for (name, world) in [
-            (&value.opaque, false),
-            (&value.alpha, false),
-            (&value.opaque_instanced, true),
-            (&value.alpha_instanced, true),
-        ] {
-            if let Some(name) = name {
-                materials.insert((name.clone(), world));
-            }
+        let value = DecalResources.resolve(catalog, name)?.ok_or_else(|| format!("selected decal is absent: {name}"))?;
+        for (name, world) in [(&value.opaque, false), (&value.alpha, false),
+            (&value.opaque_instanced, true), (&value.alpha_instanced, true)] {
+            if let Some(name) = name { materials.insert((name.clone(), world)); }
         }
     }
     Ok(materials.into_iter().collect())
@@ -54,27 +37,17 @@ pub(crate) enum ResourceError {
     Invalid(String),
 }
 impl DecalResources {
-    pub fn resolve(
-        &mut self,
-        catalog: &Catalog,
-        name: &str,
-    ) -> Result<Option<Arc<DecalMaterials<String>>>, String> {
+    pub fn resolve(&mut self, catalog: &Catalog, name: &str)
+        -> Result<Option<Arc<DecalMaterials<String>>>, String> {
         let name = name.replace(char::from(92), "/").to_ascii_lowercase();
         let path = format!("generated/decls/decal/{name}.decl");
         let shared = !catalog.has_overlays();
-        let value = catalog
-            .decal_resources
-            .get_or_init(Default::default)
-            .lock()
+        let value = catalog.decal_resources.get_or_init(Default::default).lock()
             .map_err(|_| "decal resource registry is poisoned")?
             .acquire_with_sharing(&path, 0, shared, |_| {
                 let material = DecalMaterials::read(catalog, &name)
-                    .map_err(ResourceError::Invalid)?
-                    .ok_or(ResourceError::Missing)?;
-                material
-                    .resolve(catalog)
-                    .map(Arc::new)
-                    .map_err(ResourceError::Invalid)
+                    .map_err(ResourceError::Invalid)?.ok_or(ResourceError::Missing)?;
+                material.resolve(catalog).map(Arc::new).map_err(ResourceError::Invalid)
             });
         match value {
             Ok(material) => Ok(Some(material)),
@@ -84,26 +57,14 @@ impl DecalResources {
     }
 }
 
-pub(crate) fn register_preload(
-    catalog: &Catalog,
-    path: &str,
-    marker: u8,
-    persistent: bool,
-) -> Result<(), String> {
-    catalog
-        .decal_resources
-        .get_or_init(Default::default)
-        .lock()
-        .map_err(|_| "decal resource registry is poisoned")?
-        .register(path, marker, persistent);
+pub(crate) fn register_preload(catalog: &Catalog, path: &str, marker: u8, persistent: bool) -> Result<(), String> {
+    catalog.decal_resources.get_or_init(Default::default).lock()
+        .map_err(|_| "decal resource registry is poisoned")?.register(path, marker, persistent);
     Ok(())
 }
 pub(crate) fn promote_bootstrap(catalog: &Catalog) -> Result<(), String> {
     if let Some(owner) = catalog.decal_resources.get() {
-        owner
-            .lock()
-            .map_err(|_| "decal resource registry is poisoned")?
-            .promote_bootstrap();
+        owner.lock().map_err(|_| "decal resource registry is poisoned")?.promote_bootstrap();
     }
     Ok(())
 }
@@ -116,39 +77,15 @@ pub(crate) fn release_marker(catalog: &Catalog, marker: u8) {
 }
 pub(crate) fn report_retirement(catalog: &Catalog) {
     if let Some(owner) = catalog.decal_resources.get() {
-        report(
-            &owner.lock().unwrap_or_else(|error| error.into_inner()),
-            catalog,
-            "catalog-retiring",
-        );
+        report(&owner.lock().unwrap_or_else(|error| error.into_inner()), catalog, "catalog-retiring");
     }
 }
-fn report(
-    owner: &crate::assets::resource_registry::Registry<DecalMaterials<String>, ResourceError>,
-    catalog: &Catalog,
-    phase: &str,
-) {
-    owner.report_with(
-        catalog.identity(),
-        "decal",
-        phase,
-        |material| {
-            [
-                &material.opaque,
-                &material.opaque_instanced,
-                &material.alpha,
-                &material.alpha_instanced,
-            ]
-            .into_iter()
-            .flatten()
-            .map(String::capacity)
-            .sum()
-        },
-        |error| match error {
-            ResourceError::Missing => 0,
-            ResourceError::Invalid(error) => error.capacity(),
-        },
-    );
+fn report(owner: &crate::assets::resource_registry::Registry<DecalMaterials<String>, ResourceError>,
+    catalog: &Catalog, phase: &str) {
+    owner.report_with(catalog.identity(), "decal", phase, |material|
+        [&material.opaque, &material.opaque_instanced, &material.alpha, &material.alpha_instanced]
+            .into_iter().flatten().map(String::capacity).sum(),
+        |error| match error { ResourceError::Missing => 0, ResourceError::Invalid(error) => error.capacity() });
 }
 
 /// The fields at 1414fc470. A missing variant is not replaced by another
@@ -161,9 +98,7 @@ pub struct DecalMaterials<M> {
     pub alpha_instanced: Option<M>,
 }
 impl<M> AsRef<DecalMaterials<M>> for DecalMaterials<M> {
-    fn as_ref(&self) -> &Self {
-        self
-    }
+    fn as_ref(&self) -> &Self { self }
 }
 impl<M> DecalMaterials<M> {
     pub fn select(&self, opaque: bool, instanced: bool) -> Option<&M> {
@@ -233,57 +168,32 @@ impl DecalMaterials<String> {
     }
 }
 
+
 /// Observe the installed declarations through independent acquisition facades.
 #[cfg(feature = "game")]
 pub(crate) fn observe_resources(base: &std::path::Path) -> Result<(), String> {
     let a = Catalog::open(base).map_err(|error| error.to_string())?;
     let b = Catalog::open(base).map_err(|error| error.to_string())?;
-    let paths = a
-        .paths_with_suffix(".decl")
-        .into_iter()
-        .filter(|path| a.kind(path) == Some("decal"))
-        .collect::<Vec<_>>();
-    if paths.is_empty() {
-        return Err("installed decal declarations are absent".into());
-    }
+    let paths = a.paths_with_suffix(".decl").into_iter()
+        .filter(|path| a.kind(path) == Some("decal")).collect::<Vec<_>>();
+    if paths.is_empty() { return Err("installed decal declarations are absent".into()); }
     let mut one = DecalResources;
     let mut two = DecalResources;
     let mut references = 0;
     for path in &paths {
-        let name = path
-            .strip_prefix("generated/decls/decal/")
-            .and_then(|name| name.strip_suffix(".decl"))
+        let name = path.strip_prefix("generated/decls/decal/").and_then(|name| name.strip_suffix(".decl"))
             .ok_or("invalid installed decal path")?;
-        let reference = DecalMaterials::read(&a, name)?
-            .ok_or("installed decal missing")?
-            .resolve(&a)?;
-        let first = one
-            .resolve(&a, name)?
-            .ok_or("first decal acquisition missing")?;
-        let again = two
-            .resolve(&a, name)?
-            .ok_or("shared decal acquisition missing")?;
-        let other = two
-            .resolve(&b, name)?
-            .ok_or("independent decal acquisition missing")?;
-        let signature =
-            |value: &DecalMaterials<String>| blake3::hash(format!("{value:?}").as_bytes());
-        if !Arc::ptr_eq(&first, &again)
-            || Arc::ptr_eq(&first, &other)
-            || signature(&first) != signature(&reference)
-            || signature(&other) != signature(&reference)
-        {
+        let reference = DecalMaterials::read(&a, name)?.ok_or("installed decal missing")?.resolve(&a)?;
+        let first = one.resolve(&a, name)?.ok_or("first decal acquisition missing")?;
+        let again = two.resolve(&a, name)?.ok_or("shared decal acquisition missing")?;
+        let other = two.resolve(&b, name)?.ok_or("independent decal acquisition missing")?;
+        let signature = |value: &DecalMaterials<String>| blake3::hash(format!("{value:?}").as_bytes());
+        if !Arc::ptr_eq(&first, &again) || Arc::ptr_eq(&first, &other)
+            || signature(&first) != signature(&reference) || signature(&other) != signature(&reference) {
             return Err(format!("decal values or identities differ: {path}"));
         }
-        references += [
-            &reference.opaque,
-            &reference.opaque_instanced,
-            &reference.alpha,
-            &reference.alpha_instanced,
-        ]
-        .into_iter()
-        .flatten()
-        .count();
+        references += [&reference.opaque, &reference.opaque_instanced, &reference.alpha, &reference.alpha_instanced]
+            .into_iter().flatten().count();
         let weak = Arc::downgrade(&first);
         a.release_level_resources();
         if !crate::loading::catalog_read_recorded(a.identity(), "decal", path) {
@@ -292,10 +202,8 @@ pub(crate) fn observe_resources(base: &std::path::Path) -> Result<(), String> {
         drop(first);
         drop(again);
         a.release_level_resources();
-        if weak.strong_count() != 0
-            || crate::loading::catalog_read_recorded(a.identity(), "decal", path)
-            || !crate::loading::catalog_read_recorded(b.identity(), "decal", path)
-        {
+        if weak.strong_count() != 0 || crate::loading::catalog_read_recorded(a.identity(), "decal", path)
+            || !crate::loading::catalog_read_recorded(b.identity(), "decal", path) {
             return Err("decal retirement crossed catalog or consumer boundary".into());
         }
         drop(other);
@@ -303,15 +211,10 @@ pub(crate) fn observe_resources(base: &std::path::Path) -> Result<(), String> {
         if crate::loading::catalog_read_recorded(b.identity(), "decal", path) {
             return Err("second catalog retained a dead decal".into());
         }
-        eprintln!(
-            "DECAL_RESOURCE_CONTENT path={path} signature={} independent=true retired=true",
-            signature(&reference)
-        );
+        eprintln!("DECAL_RESOURCE_CONTENT path={path} signature={} independent=true retired=true", signature(&reference));
     }
     let path = &paths[0];
-    let name = path
-        .strip_prefix("generated/decls/decal/")
-        .and_then(|name| name.strip_suffix(".decl"))
+    let name = path.strip_prefix("generated/decls/decal/").and_then(|name| name.strip_suffix(".decl"))
         .ok_or("invalid bootstrap decal path")?;
     register_preload(&a, path, 0, false)?;
     promote_bootstrap(&a)?;
@@ -320,36 +223,24 @@ pub(crate) fn observe_resources(base: &std::path::Path) -> Result<(), String> {
     drop(value);
     a.release_level_resources();
     a.release_persistent_level_resources();
-    let again = two
-        .resolve(&a, name)?
-        .ok_or("bootstrap decal missing after purge")?;
+    let again = two.resolve(&a, name)?.ok_or("bootstrap decal missing after purge")?;
     if !std::ptr::addr_eq(weak.as_ptr(), Arc::as_ptr(&again)) {
         return Err("ordinary purges replaced a bootstrap decal".into());
     }
     register_preload(&a, path, 0, true)?;
     drop(again);
     a.release_level_resources();
-    if weak.strong_count() == 0 {
-        return Err("map purge released a heap-1 decal".into());
-    }
+    if weak.strong_count() == 0 { return Err("map purge released a heap-1 decal".into()); }
     a.release_persistent_level_resources();
-    if weak.strong_count() != 0
-        || crate::loading::catalog_read_recorded(a.identity(), "decal", path)
-    {
+    if weak.strong_count() != 0 || crate::loading::catalog_read_recorded(a.identity(), "decal", path) {
         return Err("persistent purge retained the decal".into());
     }
-    let final_value = one
-        .resolve(&a, name)?
-        .ok_or("final decal acquisition missing")?;
+    let final_value = one.resolve(&a, name)?.ok_or("final decal acquisition missing")?;
     let weak = Arc::downgrade(&final_value);
     drop(a);
-    if weak.strong_count() != 1 {
-        return Err("catalog retained or invalidated the final decal consumer".into());
-    }
+    if weak.strong_count() != 1 { return Err("catalog retained or invalidated the final decal consumer".into()); }
     drop(final_value);
-    if weak.strong_count() != 0 {
-        return Err("final decal consumer did not retire".into());
-    }
+    if weak.strong_count() != 0 { return Err("final decal consumer did not retire".into()); }
     eprintln!("DECAL_RESOURCE_SCOPES definitions={} references={references} bootstrap=true persistent=true independent=true final_release=true", paths.len());
     Ok(())
 }

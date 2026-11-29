@@ -2,7 +2,7 @@
 //! same body-interface table used by reference-frame actors.
 use crate::gameplay::{
     collision_user_data::velocity::CollisionVelocities,
-    component_state::{entity::ComponentHandle, ComponentInstance, ComponentOwner},
+    component_state::{ComponentInstance, ComponentOwner, entity::ComponentHandle},
     physics_actor::ActorBody,
 };
 

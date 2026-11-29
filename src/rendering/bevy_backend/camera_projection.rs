@@ -39,14 +39,21 @@ impl GameProjection {
         .expect("valid native gameplay camera field of view and extent");
         let right = self.near * (horizontal * 0.5).tan();
         let top = self.near * (vertical * 0.5).tan();
-        crate::tome::render_perspective_rows([-right, right], [-top, top], self.near, self.far)
-            .expect("valid native gameplay camera projection bounds")
+        crate::tome::render_perspective_rows(
+            [-right, right],
+            [-top, top],
+            self.near,
+            self.far,
+        )
+        .expect("valid native gameplay camera projection bounds")
     }
 
     fn host_perspective(&self) -> PerspectiveProjection {
         PerspectiveProjection {
-            fov: crate::tome::render_vertical_fov_radians(self.reference_horizontal_degrees)
-                .expect("valid native gameplay camera field of view"),
+            fov: crate::tome::render_vertical_fov_radians(
+                self.reference_horizontal_degrees,
+            )
+            .expect("valid native gameplay camera field of view"),
             aspect_ratio: self.width as f32 / self.height as f32,
             near: self.near,
             far: self.far,

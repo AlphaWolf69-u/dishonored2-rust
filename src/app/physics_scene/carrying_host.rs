@@ -3,13 +3,13 @@ use super::*;
 use crate::gameplay::{
     collision_filter::CollisionQueryFilter,
     collision_hit::ShapeHitInfo,
-    compound_query::instance::{prepare_instance, CompoundChildGeometry, CompoundShapeState},
+    compound_query::instance::{CompoundChildGeometry, CompoundShapeState, prepare_instance},
     entity_events::{EntityEvents, Event, Payload},
     entity_lifetime::{EntityId, LiveEntities, Stage},
     pickable_component::CheckedComponent,
     player::{
-        carrying::{GrabDecl, HoldDecl, Target},
         Player,
+        carrying::{GrabDecl, HoldDecl, Target},
     },
     reference_frame::ReferenceFrame,
     shape_convex_query::{ConvexCast, ConvexContact, ConvexQueryGeometry},
@@ -35,8 +35,8 @@ pub(in crate::app) struct CarryPhysics {
     pub(super) resources: super::carrying_resources::Resources,
     progress: HashMap<EntityId, Progress>,
     convex: WorldConvexQuery,
-    pub(super) catch_ray: crate::gameplay::world_ray_query::WorldRayQuery,
-    pub(super) catch_notices: [super::super::entity_graphs::GrappledReceipt; 2],
+    pub(super) catch_ray:crate::gameplay::world_ray_query::WorldRayQuery,
+    pub(super) catch_notices:[super::super::entity_graphs::GrappledReceipt;2],
     mesh: crate::gameplay::compressed_mesh_query::CompressedMeshQuery,
     support: crate::gameplay::convex_support::ConvexSupportWorkspace,
     hits: Vec<ConvexContact>,
@@ -47,190 +47,75 @@ pub(in crate::app) struct CarryPhysics {
     next_effect: u64,
     error: Option<String>,
 }
-pub(in crate::app) fn describe_fixture_progress(
-    world: &bevy::prelude::World,
-    id: EntityId,
-) -> String {
-    world.get_resource::<CarryPhysics>().map_or_else(
-        || "carry owner absent".into(),
-        |owner| {
-            format!(
-                "progress={:?} last_error={:?}",
-                owner.progress.get(&id),
-                owner.error
-            )
-        },
-    )
+pub(in crate::app) fn describe_fixture_progress(world:&bevy::prelude::World,id:EntityId)->String {
+    world.get_resource::<CarryPhysics>().map_or_else(||"carry owner absent".into(),|owner|
+        format!("progress={:?} last_error={:?}",owner.progress.get(&id),owner.error))
 }
 ///Diagnostic only: apply the real body delta to the render owner's own
 ///baseline, preserving authored model/body offsets and comparing game space.
-fn placement_alignment(
-    scene: &PhysicsScene,
-    index: usize,
-    body: ReferenceFrame,
-    placements: &super::super::RenderSourcePlacements,
-    bindings: Option<&super::super::model_motion::ModelMotionBindings>,
-) -> Result<Option<([f32; 3], [f32; 3], [f32; 3], f32)>, String> {
-    let Some(&placement) = scene.rigid_placements.get(&index) else {
-        return Ok(None);
-    };
-    let Some(initial_render) = bindings.and_then(|bindings| bindings.initial_pose(placement))
-    else {
-        return Ok(None);
-    };
-    let initial_body = *scene
-        .initial_rigid_frames
-        .get(&index)
-        .ok_or("carry alignment original body absent")?;
-    let actual = placements
-        .0
-        .get(placement)
-        .ok_or("carry alignment current render placement absent")?;
-    let delta = super::rigid_actor::render_delta(initial_body, body)?;
-    let axis = Mat3::from_cols(
-        Vec3::new(delta[0][0], delta[1][0], delta[2][0]),
-        Vec3::new(delta[0][1], delta[1][1], delta[2][1]),
-        Vec3::new(delta[0][2], delta[1][2], delta[2][2]),
-    );
-    let expected = axis * Vec3::from_array(initial_render.position)
-        + Vec3::new(delta[0][3], delta[1][3], delta[2][3]);
-    let expected_basis =
-        (axis * Mat3::from_cols_array_2d(&initial_render.basis)).to_cols_array_2d();
-    let basis_error = expected_basis
-        .iter()
-        .flatten()
-        .zip(actual.rotation.iter().flatten())
-        .map(|(a, b)| (a - b).abs())
-        .fold(0., f32::max);
-    Ok(Some((
-        expected.to_array(),
-        actual.position,
-        (Vec3::from_array(actual.position) - expected).to_array(),
-        basis_error,
-    )))
+fn placement_alignment(scene:&PhysicsScene,index:usize,body:ReferenceFrame,
+    placements:&super::super::RenderSourcePlacements,
+    bindings:Option<&super::super::model_motion::ModelMotionBindings>)
+    ->Result<Option<([f32;3],[f32;3],[f32;3],f32)>,String>{
+    let Some(&placement)=scene.rigid_placements.get(&index)else{return Ok(None)};
+    let Some(initial_render)=bindings.and_then(|bindings|bindings.initial_pose(placement))else{return Ok(None)};
+    let initial_body=*scene.initial_rigid_frames.get(&index).ok_or("carry alignment original body absent")?;
+    let actual=placements.0.get(placement).ok_or("carry alignment current render placement absent")?;
+    let delta=super::rigid_actor::render_delta(initial_body,body)?;
+    let axis=Mat3::from_cols(Vec3::new(delta[0][0],delta[1][0],delta[2][0]),
+        Vec3::new(delta[0][1],delta[1][1],delta[2][1]),Vec3::new(delta[0][2],delta[1][2],delta[2][2]));
+    let expected=axis*Vec3::from_array(initial_render.position)+Vec3::new(delta[0][3],delta[1][3],delta[2][3]);
+    let expected_basis=(axis*Mat3::from_cols_array_2d(&initial_render.basis)).to_cols_array_2d();
+    let basis_error=expected_basis.iter().flatten().zip(actual.rotation.iter().flatten()).map(|(a,b)|(a-b).abs()).fold(0.,f32::max);
+    Ok(Some((expected.to_array(),actual.position,(Vec3::from_array(actual.position)-expected).to_array(),basis_error)))
 }
 /// On-demand carry observation; reads the same physical/render/tag owners.
 /// It retains no model, material, entity lease or normal-frame history.
-pub(in crate::app) fn describe_pose(
-    world: &bevy::prelude::World,
-    id: EntityId,
-) -> Result<String, String> {
+pub(in crate::app) fn describe_pose(world:&bevy::prelude::World,id:EntityId)->Result<String,String>{
     use std::fmt::Write;
-    let scene = world
-        .get_resource::<PhysicsScene>()
-        .ok_or("carry pose Scene absent")?;
-    let live = world
-        .get_resource::<LiveEntities>()
-        .ok_or("carry pose LiveEntities absent")?;
-    let mut out = String::new();
-    let Some(&index) = scene.shared_indices.get(&id) else {
-        return Ok(format!("carry target={id:?} actual_scene_absent=true"));
-    };
-    let entity = &scene.entities[index];
+    let scene=world.get_resource::<PhysicsScene>().ok_or("carry pose Scene absent")?;
+    let live=world.get_resource::<LiveEntities>().ok_or("carry pose LiveEntities absent")?;
+    let mut out=String::new();
+    let Some(&index)=scene.shared_indices.get(&id) else{return Ok(format!("carry target={id:?} actual_scene_absent=true"))};
+    let entity=&scene.entities[index];
     let _=writeln!(out,"carry_pose target={id:?} name={} live={:?} parent={:?} entity_frame={:?} initial_rigid_frame={:?}",entity.name,live.stage(id),live.parent(id),entity.frame,scene.initial_rigid_frames.get(&index));
-    if let Some(actor) = entity
-        .components
-        .reference_actor
-        .and_then(|handle| scene.actors.actors.get(handle.slot))
-    {
-        let _ = writeln!(
-            out,
-            "  reference_actor frame={:?} binding={:?} current={} default={}",
-            actor.frame.published(),
-            (
-                actor.binding.entity,
-                actor.binding.joint,
-                actor.binding.offset,
-                actor.binding.orientation,
-                actor.binding.phase
-            ),
-            actor.current_body,
-            actor.default_body
-        );
+    if let Some(actor)=entity.components.reference_actor.and_then(|handle|scene.actors.actors.get(handle.slot)){
+        let _=writeln!(out,"  reference_actor frame={:?} binding={:?} current={} default={}",actor.frame.published(),(actor.binding.entity,actor.binding.joint,actor.binding.offset,actor.binding.orientation,actor.binding.phase),actor.current_body,actor.default_body);
     }
-    if let Some(handle) = scene.document_rigid(index)? {
-        let component = scene.rigid_component(handle)?;
+    if let Some(handle)=scene.document_rigid(index)?{
+        let component=scene.rigid_component(handle)?;
         let pool = scene.rigid_pool(handle.class_id)?;
-        let scheduled = pool
-            .roster
-            .indices
-            .get(..pool.roster.sorted_start as usize)
+        let scheduled = pool.roster.indices.get(..pool.roster.sorted_start as usize)
             .is_some_and(|members| members.contains(&handle.slot));
-        let _ = writeln!(
-            out,
-            "  rigid_component flags={:#x} behavior={:?} scheduled={scheduled}",
-            component.owner.flags, component.start_behavior
-        );
-        let shared = scene.point_queries()?;
-        let queries = shared
-            .read()
-            .map_err(|_| "carry pose physics world poisoned")?;
-        if let Some(body) = component
-            .body()
-            .and_then(|body| queries.storage.bodies.get(body))
-        {
+        let _=writeln!(out,"  rigid_component flags={:#x} behavior={:?} scheduled={scheduled}",component.owner.flags,component.start_behavior);
+        let shared=scene.point_queries()?;let queries=shared.read().map_err(|_|"carry pose physics world poisoned")?;
+        if let Some(body)=component.body().and_then(|body|queries.storage.bodies.get(body)){
             let _=writeln!(out,"  actual_body id={} flags={:#x} transform={:?} motion={:?} requested_velocities={:?}",body.id,body.flags,body.transform,queries.storage.motions.get(body.motion_id),component.velocities);
-            if let Some(placements) = world.get_resource::<super::super::RenderSourcePlacements>() {
-                let pose = ReferenceFrame {
-                    position: body.transform[3][..3].try_into().unwrap(),
-                    basis: std::array::from_fn(|i| body.transform[i][..3].try_into().unwrap()),
-                };
+            if let Some(placements)=world.get_resource::<super::super::RenderSourcePlacements>(){
+                let pose=ReferenceFrame{position:body.transform[3][..3].try_into().unwrap(),basis:std::array::from_fn(|i|body.transform[i][..3].try_into().unwrap())};
                 let _=writeln!(out,"  registered_body_vs_render_game(expected_origin,actual_origin,residual_m,max_basis_error)={:?}",placement_alignment(scene,index,pose,placements,world.get_resource::<super::super::model_motion::ModelMotionBindings>())?);
             }
         }
     }
-    if let Some(&placement) = scene.rigid_placements.get(&index) {
-        if let Some(model) = world
-            .get_resource::<super::super::RenderSourcePlacements>()
-            .and_then(|owner| owner.0.get(placement))
-        {
-            let _ = writeln!(
-                out,
-                "  placed index={placement} resource={} position={:?} basis={:?} scale={:?}",
-                model.resource_path, model.position, model.rotation, model.scale
-            );
+    if let Some(&placement)=scene.rigid_placements.get(&index){
+        if let Some(model)=world.get_resource::<super::super::RenderSourcePlacements>().and_then(|owner|owner.0.get(placement)){
+            let _=writeln!(out,"  placed index={placement} resource={} position={:?} basis={:?} scale={:?}",model.resource_path,model.position,model.rotation,model.scale);
         }
-        if let Some(queue) = world.get_resource::<super::super::SceneRenderQueue>() {
-            for instance in queue
-                .instances
-                .iter()
-                .filter(|instance| {
-                    instance.source.is_some_and(|source| match source.surface {
-                        super::super::RenderModelSurface::Bmodel { placement: p, .. }
-                        | super::super::RenderModelSurface::Bmd6 { placement: p, .. } => {
-                            p == placement
-                        }
-                        _ => false,
-                    })
-                })
-                .take(4)
-            {
-                let _ = writeln!(
-                    out,
-                    "  actual_draw transform={:?} bounds={:?} visible={}",
-                    instance.transform, instance.bounds, instance.visible
-                );
-            }
+        if let Some(queue)=world.get_resource::<super::super::SceneRenderQueue>(){
+            for instance in queue.instances.iter().filter(|instance|instance.source.is_some_and(|source|match source.surface{
+                super::super::RenderModelSurface::Bmodel{placement:p,..}|super::super::RenderModelSurface::Bmd6{placement:p,..}=>p==placement,_=>false,
+            })).take(4){let _=writeln!(out,"  actual_draw transform={:?} bounds={:?} visible={}",instance.transform,instance.bounds,instance.visible);}
         }
     }
-    if let Some(player) = world
-        .get_resource::<super::super::player::PlayerState>()
-        .and_then(|state| state.player.as_ref())
-    {
-        let _ = writeln!(
-            out,
-            "  player feet={:?} axis={:?} camera={:?}",
-            player.feet(),
-            player.physics.axis(),
-            player.published_camera_frame()
-        );
-        if let Some((_, pickable)) = scene.grapple_pickable(live, id)? {
-            if let Some(props) = pickable.definition.hold.as_ref() {
+    if let Some(player)=world.get_resource::<super::super::player::PlayerState>().and_then(|state|state.player.as_ref()){
+        let _=writeln!(out,"  player feet={:?} axis={:?} camera={:?}",player.feet(),player.physics.axis(),player.published_camera_frame());
+        if let Some((_,pickable))=scene.grapple_pickable(live,id)?{
+            if let Some(props)=pickable.definition.hold.as_ref(){
                 let _=writeln!(out,"  actual_hand_tag name={} world={:?} authored_offset={:?} authored_angles={:?}",props.attach_tag,CarryHost::tag_frame(player,&props.attach_tag),props.center_offset,props.angle_offset);
             }
         }
     }
-    let _ = writeln!(out, "  {}", describe_fixture_progress(world, id));
+    let _=writeln!(out,"  {}",describe_fixture_progress(world,id));
     Ok(out)
 }
 pub(in crate::app) struct CarryHost<'a> {
@@ -324,9 +209,7 @@ impl CarryHost<'_> {
     ) -> Result<bool, String> {
         let (_, reference) =
             self.pickable_reference(target.entity, target.definition, Some(target.reference))?;
-        let pickable = self
-            .scene
-            .pickable(reference.handle)
+        let pickable = self.scene.pickable(reference.handle)
             .ok_or("Loot pull Pickable absent")?;
         if pickable.interaction_flags & 4 != 0
             && (decl.instant_loot || pickable.definition.charm.is_some())
@@ -368,10 +251,10 @@ impl CarryHost<'_> {
         let (index, _) = self.reference(target)?;
         let mut pose = self.frame(target)?;
         pose.position = position.to_array();
-        let scene = &mut *self.scene;
-        let mut registry = scene.registry.take().ok_or("carry move registry absent")?;
-        let result = scene.publish_entity_pose_in_registry(index, pose, &mut registry);
-        scene.registry = Some(registry);
+        let scene=&mut *self.scene;
+        let mut registry=scene.registry.take().ok_or("carry move registry absent")?;
+        let result=scene.publish_entity_pose_in_registry(index,pose,&mut registry);
+        scene.registry=Some(registry);
         result
     }
     fn release_body(
@@ -381,21 +264,12 @@ impl CarryHost<'_> {
         thrown: bool,
     ) -> Result<(), String> {
         let (index, reference) = self.reference(target)?;
-        if player.carrying.tracing_enabled() {
-            let body = self
-                .scene
-                .document_rigid(index)?
-                .and_then(|handle| self.scene.rigid_component(handle).ok())
-                .and_then(|component| component.body());
-            let shared = self.scene.point_queries()?;
-            let world = shared
-                .read()
-                .map_err(|_| "carry detach observation world poisoned")?;
-            if let Some(body) = body.and_then(|id| world.storage.bodies.get(id)) {
-                let pose = ReferenceFrame {
-                    position: body.transform[3][..3].try_into().unwrap(),
-                    basis: std::array::from_fn(|i| body.transform[i][..3].try_into().unwrap()),
-                };
+        if player.carrying.tracing_enabled(){
+            let body=self.scene.document_rigid(index)?.and_then(|handle|self.scene.rigid_component(handle).ok()).and_then(|component|component.body());
+            let shared=self.scene.point_queries()?;
+            let world=shared.read().map_err(|_|"carry detach observation world poisoned")?;
+            if let Some(body)=body.and_then(|id|world.storage.bodies.get(id)){
+                let pose=ReferenceFrame{position:body.transform[3][..3].try_into().unwrap(),basis:std::array::from_fn(|i|body.transform[i][..3].try_into().unwrap())};
                 eprintln!("ACTION_CARRY_DETACH entity={:?} thrown={thrown} body={} registered_pose={pose:?} actual_actor_pose={:?} planned_position={:?} registered_motion(linear,world_angular)={:?} game_alignment(expected_render_origin,actual_render_origin,residual_m,max_basis_error)={:?}",target.entity,body.id,self.scene.entities[index].frame.pose,self.state.progress.get(&target.entity).and_then(|progress|progress.position),world.storage.motions.get(body.motion_id).map(|motion|(motion.linear_velocity,motion.world_angular_velocity())),placement_alignment(self.scene,index,pose,self.placements,self.render_bindings)?);
             }
         }
@@ -427,9 +301,7 @@ impl CarryHost<'_> {
                     )?;
                 }
             }
-            let component = self
-                .scene
-                .pickable_mut(reference.handle)
+            let component = self.scene.pickable_mut(reference.handle)
                 .ok_or("released Pickable absent")?;
             component.interaction_flags &= !3;
             self.scene.entity_flags_d4[index] |= 4;
@@ -475,9 +347,7 @@ impl CarryHost<'_> {
                 )
             })?
             .ok_or("carry Pickable component is unavailable")?;
-        let component = self
-            .scene
-            .pickable(handle)
+        let component = self.scene.pickable(handle)
             .ok_or("carry Pickable slot is absent")?;
         if !std::ptr::eq(&*component.definition, definition) {
             return Err("carry declaration owner changed".into());
@@ -645,7 +515,7 @@ impl CarryHost<'_> {
                 }
                 crate::assets::physworld::query_geometry::QueryGeometry::CompressedMesh(mesh) => {
                     use crate::gameplay::{
-                        compressed_mesh_query::{support_input, support_leaves, MeshSweep},
+                        compressed_mesh_query::{MeshSweep, support_input, support_leaves},
                         ray_query::RayQueryControl,
                     };
                     // A moving composite casts each real leaf, just as its compound
@@ -787,11 +657,11 @@ impl CarryHost<'_> {
                 }
             }
         }
-        let position = fraction.map(|fraction| {
+        let position=fraction.map(|fraction| {
             Vec3::from_array(frame.position)
                 - unit * (length - displacement.length() * fraction + f32::from_bits(0x3da3d70a))
         });
-        if player.carrying.tracing_enabled() {
+        if player.carrying.tracing_enabled(){
             eprintln!("ACTION_CARRY_RELEASE_CAST entity={:?} frame={} actor_origin={:?} render_center={center:?} camera_start={start:?} displacement={displacement:?} fraction={fraction:?} release_position={position:?}",target.entity,self.clock.frame_marker(),frame.position);
         }
         Ok(position)
@@ -843,14 +713,8 @@ impl super::super::carrying::Host for CarryHost<'_> {
         let rotation = Mat3::from_cols_array_2d(&props.angle_offset);
         //83d770 ->731470 corrects only an actual PhysicsSystemEvolved
         //center. An ordinary RigidBody COM is a different source owner.
-        if self
-            .scene
-            .grapple_dependency(index, 4, [0x28, 0])?
-            .is_some()
-        {
-            return Err(
-                "held PhysicsSystemEvolved requires its actual731470 center provider".into(),
-            );
+        if self.scene.grapple_dependency(index,4,[0x28,0])?.is_some() {
+            return Err("held PhysicsSystemEvolved requires its actual731470 center provider".into());
         }
         self.scene.bind_to_player(
             self.live,
@@ -861,8 +725,7 @@ impl super::super::carrying::Host for CarryHost<'_> {
             Quat::from_mat3(&rotation).to_array(),
             self.events,
         )?;
-        self.scene
-            .pickable_mut(reference.handle)
+        self.scene.pickable_mut(reference.handle)
             .ok_or("attached Pickable absent")?
             .interaction_flags &= !2;
         self.scene.entity_flags_d4[index] |= 4;
@@ -914,11 +777,7 @@ impl super::super::carrying::Host for CarryHost<'_> {
             //83de90/8c3cb0 uses731470 only for a real PhysicsSystem subtype.
             //Ordinary rigid props launch from the entity origin, not render
             //bounds or the Havok motion center.
-            if self
-                .scene
-                .grapple_dependency(index, 4, [0x28, 0])?
-                .is_some()
-            {
+            if self.scene.grapple_dependency(index,4,[0x28,0])?.is_some() {
                 return Err("throw PhysicsSystem requires its actual731470 origin provider".into());
             }
             let mut origin = Vec3::from_array(frame.position);
@@ -933,11 +792,7 @@ impl super::super::carrying::Host for CarryHost<'_> {
             //rather than the player's unconstrained pitch field in radians.
             let horizontal = axis.x_axis.truncate().length();
             let pitch = if horizontal <= f32::from_bits(0x34000000) {
-                if axis.x_axis.z < 0. {
-                    90.
-                } else {
-                    -90.
-                }
+                if axis.x_axis.z < 0. { 90. } else { -90. }
             } else {
                 -axis.x_axis.z.atan2(horizontal) * f32::from_bits(0x42652ee0)
             };
@@ -964,18 +819,12 @@ impl super::super::carrying::Host for CarryHost<'_> {
                 .velocity(origin, destination, gravity, player.physics.velocity)
                 .ok_or("invalid authored throw speed or target")?;
             //83de90's spin axis is cross(normalized launch,-camera up).
-            let direction = velocity / velocity.length_squared().max(f32::MIN_POSITIVE).sqrt();
-            let spin_axis = direction.cross(-axis.z_axis);
-            let remove_spin = crate::platform::console::shared()
-                .read()
-                .cvars
-                .int("ark_throw_shifting_removeAngularVelocity")
-                .unwrap_or(0)
-                != 0;
-            let angular = if safe.is_none() && remove_spin {
-                Vec3::ZERO
-            } else {
-                spin_axis / spin_axis.length_squared().max(f32::MIN_POSITIVE).sqrt() * 10.
+            let direction=velocity/velocity.length_squared().max(f32::MIN_POSITIVE).sqrt();
+            let spin_axis=direction.cross(-axis.z_axis);
+            let remove_spin=crate::platform::console::shared().read().cvars
+                .int("ark_throw_shifting_removeAngularVelocity").unwrap_or(0)!=0;
+            let angular=if safe.is_none()&&remove_spin {Vec3::ZERO} else {
+                spin_axis/spin_axis.length_squared().max(f32::MIN_POSITIVE).sqrt()*10.
             };
             //8086a0 returns the COM-offset displacement caused by this angular
             //step divided by the actual entity delta. It does not read the
@@ -996,18 +845,11 @@ impl super::super::carrying::Host for CarryHost<'_> {
                     .motions
                     .get(body.motion_id)
                     .ok_or("thrown motion absent")?;
-                let delta = self
-                    .clock
-                    .entity_delta(self.scene.entities[index].timespace)
+                let delta=self.clock.entity_delta(self.scene.entities[index].timespace)
                     .ok_or("throw entity timespace absent")?;
-                velocity -= Vec3::from_array(
-                    crate::gameplay::physics_actor::body_frame::center_rotation_velocity(
-                        body.transform[3][..3].try_into().unwrap(),
-                        motion.pose.center[..3].try_into().unwrap(),
-                        angular.to_array(),
-                        delta,
-                    ),
-                );
+                velocity-=Vec3::from_array(crate::gameplay::physics_actor::body_frame::center_rotation_velocity(
+                    body.transform[3][..3].try_into().unwrap(),
+                    motion.pose.center[..3].try_into().unwrap(),angular.to_array(),delta));
             }
             drop(queries);
             if safe.is_some() {
@@ -1039,12 +881,8 @@ impl super::super::carrying::Host for CarryHost<'_> {
                 .ok_or("throw velocity was not planned")?;
             // Native149 has six floats, flagbyte then source-defined padding.
             let mut payload = Vec::with_capacity(28);
-            let angular = self.state.progress[&target.entity]
-                .angular
-                .ok_or("throw angular velocity was not planned")?;
-            for value in [
-                velocity.x, velocity.y, velocity.z, angular.x, angular.y, angular.z,
-            ] {
+            let angular=self.state.progress[&target.entity].angular.ok_or("throw angular velocity was not planned")?;
+            for value in [velocity.x, velocity.y, velocity.z, angular.x, angular.y, angular.z] {
                 payload.extend_from_slice(&value.to_le_bytes());
             }
             payload.extend_from_slice(&[0; 4]);
@@ -1062,10 +900,9 @@ impl super::super::carrying::Host for CarryHost<'_> {
         self.release_body(target, player, true)?;
         //83de90 finishes a throw by arming the released actor's Breakable
         //through 7edfa0. A normal drop never enters this branch.
-        self.scene
-            .set_breakable_thrown(self.live, target.entity, true)?;
+        self.scene.set_breakable_thrown(self.live, target.entity, true)?;
         if player.carrying.tracing_enabled() {
-            let progress = &self.state.progress[&target.entity];
+            let progress=&self.state.progress[&target.entity];
             eprintln!("ACTION_SMOKE_THROW_NATIVE entity={:?} frame={} release_position={:?} requested_linear={:?} requested_angular={:?} message149_posted={} release_complete={} source=83de90 actual_solver_consumption_required=true",
                 target.entity,self.clock.frame_marker(),progress.position,progress.velocity,
                 progress.angular,progress.impulse_posted,progress.release==3);
@@ -1113,10 +950,7 @@ fn run(world: &mut bevy::prelude::World, retiring: bool) -> Result<(), String> {
         if !world.resource::<Carrying>().has_work(player) && !player.grapple_catch_has_work() {
             return Ok(());
         }
-        if !retiring
-            && !world.resource::<Carrying>().has_transactions(player)
-            && !player.grapple_catch_has_work()
-        {
+        if !retiring && !world.resource::<Carrying>().has_transactions(player) && !player.grapple_catch_has_work() {
             if player.carrying.held.as_ref().is_some_and(|target| {
                 world
                     .get_resource::<LiveEntities>()
@@ -1146,22 +980,11 @@ fn run(world: &mut bevy::prelude::World, retiring: bool) -> Result<(), String> {
         let Some(player) = player.player.as_mut() else {
             return Ok(());
         };
-        if !retiring
-            && !world
-                .get_resource::<crate::gameplay::game_clock_runtime::ClockRuntime>()
-                .ok_or("carry game clock owner absent")?
-                .advanced()
-        {
-            return Ok(());
-        }
-        super::grapple_catch::advance_borrowed(
-            world, &mut scene, &live, player, &mut state, retiring,
-        )?;
-        let clock = world
-            .get_resource::<crate::gameplay::game_clock_runtime::ClockRuntime>()
-            .ok_or("carry game clock owner absent")?
-            .clock()
-            .map_err(str::to_owned)?;
+        if !retiring && !world.get_resource::<crate::gameplay::game_clock_runtime::ClockRuntime>()
+            .ok_or("carry game clock owner absent")?.advanced() {return Ok(());}
+        super::grapple_catch::advance_borrowed(world,&mut scene,&live,player,&mut state,retiring)?;
+        let clock=world.get_resource::<crate::gameplay::game_clock_runtime::ClockRuntime>()
+            .ok_or("carry game clock owner absent")?.clock().map_err(str::to_owned)?;
         let bounds = world
             .get_resource::<super::super::shadow_updates::ModelShadowSources>()
             .ok_or("carry model bounds owner absent")?;
@@ -1176,8 +999,7 @@ fn run(world: &mut bevy::prelude::World, retiring: bool) -> Result<(), String> {
             clock,
             bounds,
             placements,
-            render_bindings: world
-                .get_resource::<super::super::model_motion::ModelMotionBindings>(),
+            render_bindings:world.get_resource::<super::super::model_motion::ModelMotionBindings>(),
             effects: &mut effects,
         };
         if retiring {
@@ -1332,8 +1154,7 @@ fn run_loot_pull(world: &mut bevy::prelude::World, closing: bool) -> Result<(), 
             .ok_or("accepted Loot47 lease absent")?;
         let valid = live.get(id).is_some()
             && scene.shared_indices.contains_key(&id)
-            && scene
-                .pickable(pending.reference.handle)
+            && scene.pickable(pending.reference.handle)
                 .is_some_and(|component| {
                     component.owner.generation == pending.reference.generation
                         && crate::gameplay::component_state::matches_reference_state(
@@ -1343,7 +1164,7 @@ fn run_loot_pull(world: &mut bevy::prelude::World, closing: bool) -> Result<(), 
                 });
         if !valid {
             player.lose_loot_object(id)?;
-            super::super::time_sync::detach_entity_time_with_owners(world, &scene, &live, id)?;
+            super::super::time_sync::detach_entity_time_with_owners(world,&scene,&live,id)?;
             state.progress.remove(&id);
             return Ok(());
         }
@@ -1359,14 +1180,10 @@ fn run_loot_pull(world: &mut bevy::prelude::World, closing: bool) -> Result<(), 
                 state.progress.remove(&id);
                 return Ok(());
             }
-            scene.entities[*scene
-                .shared_indices
-                .get(&id)
-                .ok_or("Loot47 source entity absent")?]
-            .entity_flags &= !(1 << 15);
-            let player_entity = super::super::player_lifetime::id_with_live(world, &live)
+            scene.entities[*scene.shared_indices.get(&id).ok_or("Loot47 source entity absent")?].entity_flags &= !(1<<15);
+            let player_entity=super::super::player_lifetime::id_with_live(world,&live)
                 .ok_or("Loot47 time attachment Player generation absent")?;
-            super::super::time_sync::attach_entity_time(world, &scene, &live, player_entity, id)?;
+            super::super::time_sync::attach_entity_time(world,&scene,&live,player_entity,id)?;
             state.progress.get_mut(&id).unwrap().loot_eligible = true;
         }
         let clock = world
@@ -1385,8 +1202,7 @@ fn run_loot_pull(world: &mut bevy::prelude::World, closing: bool) -> Result<(), 
             placements: world
                 .get_resource::<super::super::RenderSourcePlacements>()
                 .ok_or("Loot47 placed render owner absent")?,
-            render_bindings: world
-                .get_resource::<super::super::model_motion::ModelMotionBindings>(),
+            render_bindings:world.get_resource::<super::super::model_motion::ModelMotionBindings>(),
             effects: &mut effects,
         };
         let target = LootTarget {
@@ -1396,11 +1212,7 @@ fn run_loot_pull(world: &mut bevy::prelude::World, closing: bool) -> Result<(), 
             from_grapple: pending.from_grapple,
         };
         //Source24 map uses its own immediate callback and skips76e2b0.
-        if pending
-            .item
-            .as_ref()
-            .is_none_or(|item| item.type_number != 24)
-        {
+        if pending.item.as_ref().is_none_or(|item|item.type_number!=24) {
             host.begin_loot_pull(&target)?;
         }
         if closing || offered {

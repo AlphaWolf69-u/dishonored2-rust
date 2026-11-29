@@ -57,19 +57,11 @@ pub fn apply(env: &mut Env, section: &mut Section) -> Result<bool> {
 
 /// `FUN_1405051a0`.
 pub fn restore(env: &mut Env) -> Result<()> {
-    for name in [
-        "s_useHeadphoneMode",
-        "s_MasterBus_Gain",
-        "s_Music_Gain",
-        "s_SFX_Gain",
-        "s_Voices_Gain",
-        "s_Video_Gain",
-    ] {
+    for name in ["s_useHeadphoneMode", "s_MasterBus_Gain", "s_Music_Gain", "s_SFX_Gain", "s_Voices_Gain", "s_Video_Gain"] {
         let i = env.cvar(name);
         env.console.cvars.reset(i);
     }
-    let default =
-        env.console.cvars.list[env.cvar("s_arkIggySubtitleInitialDisplayLevelDefault")].int;
+    let default = env.console.cvars.list[env.cvar("s_arkIggySubtitleInitialDisplayLevelDefault")].int;
     let i = env.cvar("s_arkIggySubtitleInitialDisplayLevel");
     env.console.cvars.set_int(i, default, true);
     for name in ["ark_savedAudioLanguage", "ark_savedTextLanguage"] {

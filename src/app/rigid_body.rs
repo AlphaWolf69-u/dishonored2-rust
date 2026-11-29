@@ -11,9 +11,9 @@ use crate::{
     gameplay::{
         body_storage::BodyActivation,
         collision_user_data::CollisionUserData,
-        component_state::{entity::ComponentHandle, ComponentInstance, ComponentOwner},
+        component_state::{ComponentInstance, ComponentOwner, entity::ComponentHandle},
         physics_world::{
-            body_creation::BodyCreationCallbacks, storage::WorldStorage, PublicationEvents,
+            PublicationEvents, body_creation::BodyCreationCallbacks, storage::WorldStorage,
         },
     },
 };
@@ -699,9 +699,7 @@ impl RigidBodyComponent {
     pub(super) fn motion_notification_pending(&self) -> bool {
         self.requested_motion_pending && self.requested_motion_published
     }
-    pub(super) fn has_motion_request(&self) -> bool {
-        self.requested_motion_pending
-    }
+    pub(super) fn has_motion_request(&self) -> bool { self.requested_motion_pending }
     pub(super) fn mark_motion_published(&mut self) {
         self.requested_motion_published = true;
     }
@@ -1049,11 +1047,8 @@ impl RigidBodyComponent {
         };
         info.mass = match settings.descriptor_mass_override {
             Some(mass) => mass,
-            None => {
-                properties.expect("shape density mass was resolved").volume
-                    * density
-                        .ok_or("rigid density mass requires its actual material declaration")?
-            }
+            None => properties.expect("shape density mass was resolved").volume
+                * density.ok_or("rigid density mass requires its actual material declaration")?,
         };
         if locked.into_iter().any(|value| value) {
             info.mass_distribution_lease = Some(std::sync::Arc::new(

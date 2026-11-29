@@ -77,14 +77,8 @@ pub(crate) fn stop_trigger<'a, G: BodyCreationGeometry, F>(
     detach_actor: impl FnOnce(&mut TriggerComponentStore<'a>, ComponentHandle) -> Result<(), String>,
 ) -> Result<(), String>
 where
-    F: FnMut(
-        &mut Signal<usize, usize>,
-        usize,
-        usize,
-        ActivationOwners<'_>,
-        PublicationEvent<'_>,
-        &mut TriggerComponentStore<'a>,
-    ) -> Result<(), String>,
+    F: FnMut(&mut Signal<usize, usize>, usize, usize, ActivationOwners<'_>, PublicationEvent<'_>,
+        &mut TriggerComponentStore<'a>) -> Result<(), String>,
 {
     if keyframed && !events.components.trigger(reference)?.actor_detached {
         detach_actor(&mut events.components, reference)?;
@@ -93,9 +87,7 @@ where
     let body = events.components.referenced_body(reference)?;
     world.unpublish_bodies(geometry, events, &[body], 1)?;
     let body = events.components.referenced_body(reference)?;
-    world
-        .body_events
-        .get_or_create(world.bodies.capacity(), body, 0)?
+    world.body_events.get_or_create(world.bodies.capacity(), body, 0)?
         .unsubscribe(reference, BodyEventCallback::TriggerContact);
     Ok(())
 }
@@ -108,14 +100,8 @@ pub(crate) fn deinitialize_trigger<'a, G: BodyCreationGeometry, F>(
     reference: ComponentHandle,
 ) -> Result<(), String>
 where
-    F: FnMut(
-        &mut Signal<usize, usize>,
-        usize,
-        usize,
-        ActivationOwners<'_>,
-        PublicationEvent<'_>,
-        &mut TriggerComponentStore<'a>,
-    ) -> Result<(), String>,
+    F: FnMut(&mut Signal<usize, usize>, usize, usize, ActivationOwners<'_>, PublicationEvent<'_>,
+        &mut TriggerComponentStore<'a>) -> Result<(), String>,
 {
     let movement = {
         let trigger = events.components.trigger_mut(reference)?;
@@ -126,13 +112,7 @@ where
     let body = events.components.referenced_body(reference)?;
     if body & 0x00ff_ffff != 0x00ff_ffff {
         world.destroy_bodies(geometry, events, &[body], 1)?;
-        events
-            .components
-            .actors
-            .bodies
-            .get_mut(movement)
-            .ok_or("trigger movement body absent")?
-            .body_id = 0x00ff_ffff;
+        events.components.actors.bodies.get_mut(movement).ok_or("trigger movement body absent")?.body_id = 0x00ff_ffff;
     }
     Ok(())
 }

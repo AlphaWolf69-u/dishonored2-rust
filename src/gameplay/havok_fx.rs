@@ -18,13 +18,13 @@ pub mod integrate;
 pub mod packed;
 #[path = "havok_fx/physics_collide.rs"]
 pub mod physics_collide;
+#[path = "havok_fx/spatial_partition.rs"]
+pub mod spatial_partition;
+#[path = "havok_fx/solve_self_contacts.rs"]
+pub mod solve_self_contacts;
 #[path = "havok_fx/solve_contacts.rs"]
 pub mod solve_contacts;
 pub mod solve_convex_contacts;
-#[path = "havok_fx/solve_self_contacts.rs"]
-pub mod solve_self_contacts;
-#[path = "havok_fx/spatial_partition.rs"]
-pub mod spatial_partition;
 #[path = "havok_fx/world_collide.rs"]
 pub mod world_collide;
 
@@ -132,16 +132,12 @@ impl Pipeline {
             return;
         }
         let trash = std::mem::take(&mut self.trash);
-        let live: Vec<i32> = trash
-            .into_iter()
-            .filter(|&body| self.allocator.is_allocated(body))
-            .collect();
+        let live: Vec<i32> = trash.into_iter().filter(|&body| self.allocator.is_allocated(body)).collect();
         for batch in live.chunks(128) {
             self.clear(batch);
             extra(batch, false);
             for &body in batch {
-                if let Some(position) = self.allocated_since.iter().position(|&other| other == body)
-                {
+                if let Some(position) = self.allocated_since.iter().position(|&other| other == body) {
                     self.allocated_since.swap_remove(position);
                 }
             }

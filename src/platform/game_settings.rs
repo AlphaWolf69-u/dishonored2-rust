@@ -2,9 +2,7 @@
 use std::path::PathBuf;
 #[path = "camera_settings.rs"]
 mod camera_settings;
-pub use camera_settings::{
-    camera_render_settings, read_camera_render_settings, CameraRenderSettings,
-};
+pub use camera_settings::{camera_render_settings, read_camera_render_settings, CameraRenderSettings};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct PresentationSettings {
@@ -19,16 +17,10 @@ pub fn read_presentation_settings() -> Result<PresentationSettings, String> {
     let (_, source) = read_configuration()?;
     // 141374700 registers this CVar with "0". 368b80 uses 2+flag
     // swapchain buffers and 1+flag as the DXGI device frame latency.
-    let value = quoted_setting(
-        source.as_deref().unwrap_or(""),
-        "r_swapChainTripleBufferEnable",
-    )?
-    .unwrap_or("0")
-    .parse::<i32>()
-    .map_err(|error| format!("r_swapChainTripleBufferEnable: {error}"))?;
-    Ok(PresentationSettings {
-        triple_buffer: value != 0,
-    })
+    let value = quoted_setting(source.as_deref().unwrap_or(""), "r_swapChainTripleBufferEnable")?
+        .unwrap_or("0").parse::<i32>()
+        .map_err(|error| format!("r_swapChainTripleBufferEnable: {error}"))?;
+    Ok(PresentationSettings { triple_buffer: value != 0 })
 }
 
 /// Read the existing original's canonical quoted-token configuration format.
@@ -111,11 +103,7 @@ pub fn saved_languages(source: &str) -> Result<(u32, u32), String> {
         Ok(match quoted_setting(source, name)? {
             // idCVar integers use the numeric prefix (atoi).
             Some(value) => {
-                let digits: String = value
-                    .trim_start()
-                    .chars()
-                    .take_while(char::is_ascii_digit)
-                    .collect();
+                let digits: String = value.trim_start().chars().take_while(char::is_ascii_digit).collect();
                 digits.parse().unwrap_or(0)
             }
             None => 0xffff,

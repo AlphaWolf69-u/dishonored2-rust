@@ -1,5 +1,6 @@
 //! Generic19f710/31da70 screen-quad material submission. Images are borrowed
 //! from the same ParticleImagesGpu residency owner as other FX programs.
+use hashbrown::{HashMap};
 use crate::{
     assets::fx::screen_quad::ScreenQuadStage,
     rendering::screen_quad::{Program, ScreenQuadMaterial},
@@ -11,8 +12,9 @@ use bevy::{
         renderer::{RenderDevice, RenderQueue},
     },
 };
-use hashbrown::HashMap;
-use std::sync::{Arc, Weak};
+use std::{
+    sync::{Arc, Weak},
+};
 type Frame = crate::gameplay::effects::screen_quad::Frame;
 struct Material {
     source: Weak<ScreenQuadMaterial>,
@@ -46,31 +48,15 @@ pub(super) struct ScreenQuads {
 impl ScreenQuads {
     /// Whether an after-tone-map quad of `frame` samples `_frameCapture`.
     pub fn samples_capture(&self, frame: &Frame) -> bool {
-        let Some(pass) = self.pass.as_ref() else {
-            return false;
-        };
-        frame.iter().any(|draw| {
-            draw.asset.stage == ScreenQuadStage::AfterToneMap
-                && draw
-                    .asset
-                    .material
-                    .as_ref()
-                    .and_then(|name| pass.materials.get(name))
-                    .is_some_and(|material| material.captured)
-        })
+        let Some(pass) = self.pass.as_ref() else { return false };
+        frame.iter().any(|draw| draw.asset.stage == ScreenQuadStage::AfterToneMap
+            && draw.asset.material.as_ref().and_then(|name| pass.materials.get(name)).is_some_and(|material| material.captured))
     }
     /// RENDER_FRAME_CAPTURE: copy the tone-mapped scene. The copy feeds only
     /// these quads, so it runs on frames where one samples it (same output).
-    pub fn capture(
-        &mut self,
-        device: &RenderDevice,
-        encoder: &mut CommandEncoder,
-        source: &Texture,
-    ) {
+    pub fn capture(&mut self, device: &RenderDevice, encoder: &mut CommandEncoder, source: &Texture) {
         let size = source.size();
-        if self.capture.as_ref().is_none_or(|(texture, _)| {
-            texture.size() != size || texture.format() != source.format()
-        }) {
+        if self.capture.as_ref().is_none_or(|(texture, _)| texture.size() != size || texture.format() != source.format()) {
             let texture = device.create_texture(&TextureDescriptor {
                 label: Some("_frameCapture"),
                 size,
@@ -84,11 +70,7 @@ impl ScreenQuads {
             let view = texture.create_view(&Default::default());
             self.capture = Some((texture, view));
         }
-        encoder.copy_texture_to_texture(
-            source.as_image_copy(),
-            self.capture.as_ref().unwrap().0.as_image_copy(),
-            size,
-        );
+        encoder.copy_texture_to_texture(source.as_image_copy(), self.capture.as_ref().unwrap().0.as_image_copy(), size);
     }
 }
 fn draw_state(
@@ -195,10 +177,7 @@ impl ScreenQuads {
                     Material {
                         source: Arc::downgrade(source),
                         views,
-                        captured: source
-                            .images
-                            .get("fx/diffuse")
-                            .is_some_and(|image| &*image.path == "_frameCapture"),
+                        captured: source.images.get("fx/diffuse").is_some_and(|image| &*image.path == "_frameCapture"),
                         binding: None,
                         state: source.state,
                         program: source.program,
@@ -325,11 +304,7 @@ impl ScreenQuads {
             // 140323e70's RENDER_FRAME_CAPTURE copy stands in for
             // `_frameCapture` (see ScreenQuads::capture).
             let diffuse = if gpu.captured {
-                &self
-                    .capture
-                    .as_ref()
-                    .ok_or("screen quad samples _frameCapture before a capture")?
-                    .1
+                &self.capture.as_ref().ok_or("screen quad samples _frameCapture before a capture")?.1
             } else {
                 &gpu.views[3]
             };

@@ -1,7 +1,7 @@
 //! Authored player screen quads, after camera effects and before exposure.
+pub(super) mod passes;
 pub(super) mod dark_vision_wave;
 mod fullscreen;
-pub(super) mod passes;
 mod sources;
 mod state;
 pub(super) use super::particle_system::ParticleDrawContext;
@@ -72,9 +72,7 @@ impl ScreenEffects {
         self.fullscreen_recorded = false;
     }
     /// Command recording only: device execution and pixels need a capture.
-    pub(super) fn fullscreen_recorded(&self) -> bool {
-        self.fullscreen_recorded
-    }
+    pub(super) fn fullscreen_recorded(&self) -> bool { self.fullscreen_recorded }
     pub(super) fn release_level(&mut self) {
         // 1400410f0 ends ownership of the world's effect materials. These
         // passes contain their uploaded images, not just viewport scratch;
@@ -111,27 +109,14 @@ impl ScreenEffects {
         self.completed = false;
         self.fullscreen_recorded = false;
         let wave_record = dark_vision_wave::DarkVisionWave::active(fullscreen.dark_vision);
-        if draws.is_empty()
-            && !fullscreen.active()
-            && wave_record.is_none()
-            && !quad_frame.iter().any(|draw| {
-                matches!(
-                    draw.asset.stage,
-                    ScreenQuadStage::MotionVectorBegin | ScreenQuadStage::MotionVectorEnd
-                )
-            })
-        {
+        if draws.is_empty() && !fullscreen.active() && wave_record.is_none()
+            && !quad_frame.iter().any(|draw| matches!(draw.asset.stage,ScreenQuadStage::MotionVectorBegin|ScreenQuadStage::MotionVectorEnd)) {
             return Ok(());
         }
         // 3222f0 tests DAT14397a8f8, registered at 14397a8d0 as
         // r_skipDistortionSurfaces. Its scope includes quads and UberMV.
-        if crate::platform::console::shared()
-            .read()
-            .cvars
-            .int("r_skipDistortionSurfaces")
-            .unwrap_or(0)
-            != 0
-        {
+        if crate::platform::console::shared().read().cvars
+            .int("r_skipDistortionSurfaces").unwrap_or(0) != 0 {
             return Ok(());
         }
         let config = ScreenConfig {
@@ -174,39 +159,15 @@ impl ScreenEffects {
             adaptation,
         });
         passes.record_vectors(
-            device,
-            queue,
-            encoder,
-            sources,
-            draws,
-            Some(fullscreen),
-            local_time,
-            depth,
-            inverse_z,
-            Some(passes::QuadInputs {
-                gpu: quads,
-                frame: quad_frame,
-                exposure: adaptation,
-                shader_time: fullscreen.shader_time,
-            }),
+            device, queue, encoder, sources, draws, Some(fullscreen), local_time, depth, inverse_z,
+            Some(passes::QuadInputs{gpu:quads,frame:quad_frame,exposure:adaptation,shader_time:fullscreen.shader_time}),
             wave.as_ref(),
         )?;
         // 140327270 adds the sonar wave colour to the scene before its
         // distortion resolves.
         if let Some(wave) = &wave {
-            passes
-                .dark_vision
-                .as_mut()
-                .ok_or("dark vision wave pipelines absent")?
-                .record_colour(
-                    device,
-                    queue,
-                    encoder,
-                    &sources.dark_vision,
-                    wave,
-                    colour,
-                    format,
-                )?;
+            passes.dark_vision.as_mut().ok_or("dark vision wave pipelines absent")?
+                .record_colour(device, queue, encoder, &sources.dark_vision, wave, colour, format)?;
         }
         let hdr = hdr.prepare(
             device,

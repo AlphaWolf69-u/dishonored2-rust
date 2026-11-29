@@ -2,15 +2,14 @@
 //! (`entities::player::player_declarations`). Absent fields keep the decl
 //! class constructor defaults.
 use super::camera::CameraDecl;
-use super::controller::SlippingThresholds;
 use super::controller::{ButtonUsage, StateMapping};
 use super::physics::{PhysicsDecl, PhysicsSettings};
-use super::sensors::{AutoCrouchDecl, LeanDecl, MantleDecl, VaultLimits};
 use super::shape::{self, ShapeSettings};
+use super::controller::SlippingThresholds;
+use super::sensors::{AutoCrouchDecl, LeanDecl, MantleDecl, VaultLimits};
 use super::states::{
-    Attributes, CatFallDecl, FallingDecl, JumpingDecl, Kind, LeaningDecl, MantleStateDecl,
-    NavigationDecl, RuleDecl, SlidingDecl, SlippingDecl, SprintingDecl, StateDecl, StateId,
-    VaultDecl,
+    Attributes, CatFallDecl, FallingDecl, JumpingDecl, Kind, LeaningDecl, MantleStateDecl, NavigationDecl, RuleDecl, SlidingDecl,
+    SlippingDecl, SprintingDecl, StateDecl, StateId, VaultDecl,
 };
 
 use crate::entities::player::PlayerDeclarations;
@@ -66,9 +65,7 @@ fn boolean(fields: &Fields, key: &str, default: bool) -> Result<bool, String> {
 
 /// `item[i]` scopes of a list in index order.
 fn items<'a>(fields: &'a Fields, key: &str) -> Vec<&'a Fields> {
-    let Some(list) = scope(fields, key) else {
-        return Vec::new();
-    };
+    let Some(list) = scope(fields, key) else { return Vec::new() };
     let mut entries: Vec<(usize, &Fields)> = list
         .iter()
         .filter_map(|(k, v)| {
@@ -86,9 +83,7 @@ fn items<'a>(fields: &'a Fields, key: &str) -> Vec<&'a Fields> {
 /// A bodyParts_t scope: m_body 1, m_left_arm 2, m_right_arm 4, m_third_arm 8,
 /// m_legs 0x10 (reflection order); unset fields keep the class bits.
 fn body_parts(fields: &Fields, key: &str, mut bits: u8) -> Result<u8, String> {
-    let Some(parts) = scope(fields, key) else {
-        return Ok(bits);
-    };
+    let Some(parts) = scope(fields, key) else { return Ok(bits) };
     for (name, value) in parts {
         let bit = match name.as_str() {
             "m_body" => 1,
@@ -112,10 +107,7 @@ fn items_atoms(list: &Fields) -> Vec<String> {
     let mut entries: Vec<(usize, String)> = list
         .iter()
         .filter_map(|(k, v)| match v {
-            Value::Atom(text) => Some((
-                k.strip_prefix("item[")?.strip_suffix(']')?.parse().ok()?,
-                text.trim_matches('"').to_owned(),
-            )),
+            Value::Atom(text) => Some((k.strip_prefix("item[")?.strip_suffix(']')?.parse().ok()?, text.trim_matches('"').to_owned())),
             Value::Scope(_) => None,
         })
         .collect();
@@ -125,18 +117,11 @@ fn items_atoms(list: &Fields) -> Vec<String> {
 
 /// An arkCollisionLayerMask_t scope: each `m_<LAYER>` member sets or
 /// clears its bit of the constructor default.
-pub(crate) fn layer_mask(
-    fields: &[(String, Value)],
-    key: &str,
-    default: u32,
-) -> Result<u32, String> {
-    let Some(members) = scope(fields, key) else {
-        return Ok(default);
-    };
+pub(crate) fn layer_mask(fields: &[(String, Value)], key: &str, default: u32) -> Result<u32, String> {
+    let Some(members) = scope(fields, key) else { return Ok(default) };
     let mut mask = default;
     for (member, value) in members {
-        let bit = crate::gameplay::collision_filter::layer_member(member)
-            .ok_or_else(|| format!("unknown {key} member {member}"))?;
+        let bit = crate::gameplay::collision_filter::layer_member(member).ok_or_else(|| format!("unknown {key} member {member}"))?;
         match value {
             Value::Atom(v) if v == "true" => mask |= 1 << bit,
             Value::Atom(v) if v == "false" => mask &= !(1 << bit),
@@ -150,19 +135,15 @@ pub(crate) fn layer_mask(
 fn collision_layer(fields: &Fields, key: &str, default: u32) -> Result<u32, String> {
     match atom(fields, key) {
         None => Ok(default),
-        Some(name) => crate::gameplay::collision_filter::layer_index(name)
-            .ok_or_else(|| format!("unknown {key} {name}")),
+        Some(name) => crate::gameplay::collision_filter::layer_index(name).ok_or_else(|| format!("unknown {key} {name}")),
     }
 }
 
 /// The health component's m_health (installed for the player).
 pub fn health(fields: &Fields) -> Result<super::health::Settings, String> {
     let maximum = number(fields, "m_health", f32::NAN)?;
-    if maximum.is_nan() {
-        return Err("player health decl has no m_health".into());
-    }
-    Ok(super::health::Settings {
-        maximum,
+    if maximum.is_nan() { return Err("player health decl has no m_health".into()); }
+    Ok(super::health::Settings { maximum,
         regen_amount: number(fields, "m_regenAmount", 0.0)?,
         regen_delay: number(fields, "m_regenDelay", 0.0)?,
         regen_rate: number(fields, "m_regenRate", 0.0)?,
@@ -172,11 +153,8 @@ pub fn health(fields: &Fields) -> Result<super::health::Settings, String> {
 
 pub fn mana(fields: &Fields) -> Result<super::mana::Settings, String> {
     let maximum = number(fields, "m_mana", f32::NAN)?;
-    if maximum.is_nan() {
-        return Err("player mana decl has no m_mana".into());
-    }
-    Ok(super::mana::Settings {
-        maximum,
+    if maximum.is_nan() { return Err("player mana decl has no m_mana".into()); }
+    Ok(super::mana::Settings { maximum,
         regen_amount: number(fields, "m_regenAmount", 0.0)?,
         regen_delay: number(fields, "m_regenDelay", 0.0)?,
         regen_rate: number(fields, "m_regenRate", 0.0)?,
@@ -198,16 +176,8 @@ pub fn mantle_sensor(fields: &Fields) -> Result<MantleDecl, String> {
     let d = MantleDecl::default();
     Ok(MantleDecl {
         max_distance_from_wall: number(fields, "m_maxDistanceFromWall", d.max_distance_from_wall)?,
-        forward_cast_height_min: number(
-            fields,
-            "m_forwardCastHeightMin",
-            d.forward_cast_height_min,
-        )?,
-        forward_cast_height_max: number(
-            fields,
-            "m_forwardCastHeightMax",
-            d.forward_cast_height_max,
-        )?,
+        forward_cast_height_min: number(fields, "m_forwardCastHeightMin", d.forward_cast_height_min)?,
+        forward_cast_height_max: number(fields, "m_forwardCastHeightMax", d.forward_cast_height_max)?,
         mid_mantle_height: number(fields, "m_midMantleHeight", d.mid_mantle_height)?,
         high_mantle_height: number(fields, "m_highMantleHeight", d.high_mantle_height)?,
         max_player_angle: number(fields, "m_maxPlayerAngle", d.max_player_angle)?,
@@ -235,60 +205,30 @@ fn action(fields: &Fields, key: &str, default: i32) -> Result<i32, String> {
 
 /// A `durationTime_t` field (`{ m_seconds = ... }`).
 fn seconds(fields: &Fields, key: &str, default: f32) -> Result<f32, String> {
-    scope(fields, key).map_or(Ok(default), |duration| {
-        number(duration, "m_seconds", default)
-    })
+    scope(fields, key).map_or(Ok(default), |duration| number(duration, "m_seconds", default))
 }
 
 /// A vector field (`{ x = ...; y = ...; z = ... }`).
 fn vector(fields: &Fields, key: &str, default: Vec3) -> Result<Vec3, String> {
-    let Some(v) = scope(fields, key) else {
-        return Ok(default);
-    };
-    Ok(Vec3::new(
-        number(v, "x", default.x)?,
-        number(v, "y", default.y)?,
-        number(v, "z", default.z)?,
-    ))
+    let Some(v) = scope(fields, key) else { return Ok(default) };
+    Ok(Vec3::new(number(v, "x", default.x)?, number(v, "y", default.y)?, number(v, "z", default.z)?))
 }
 
 /// arkCpntPlayerCamera::mode_t names (table 0x14239dad0; KEEP_PREVIOUS
 /// follows MAX).
 pub fn camera_mode(name: &str) -> Option<i32> {
     const MODES: [&str; 19] = [
-        "AND_ARMS",
-        "WITHOUT_ARMS",
-        "ANIMATED",
-        "CONSTRAINED",
-        "LOOKAT",
-        "NO_CONTROL",
-        "CONSTRAINED_WITH_ARMS",
-        "SHADOW_WALK",
-        "SHADOW_GRAPPLE",
-        "CINEMATIC_WITH_ARMS",
-        "CINEMATIC_WITHOUT_ARMS",
-        "CINEMATIC_ANIMATED",
-        "ENTER_POSSESSED_HOST",
-        "CORPSE",
-        "CATFALL",
-        "DROWNING",
-        "BLACKMARKET",
-        "MAX",
-        "KEEP_PREVIOUS",
+        "AND_ARMS", "WITHOUT_ARMS", "ANIMATED", "CONSTRAINED", "LOOKAT", "NO_CONTROL", "CONSTRAINED_WITH_ARMS", "SHADOW_WALK",
+        "SHADOW_GRAPPLE", "CINEMATIC_WITH_ARMS", "CINEMATIC_WITHOUT_ARMS", "CINEMATIC_ANIMATED", "ENTER_POSSESSED_HOST", "CORPSE",
+        "CATFALL", "DROWNING", "BLACKMARKET", "MAX", "KEEP_PREVIOUS",
     ];
     let name = name.strip_prefix("MODE_CAMERA_")?;
     MODES.iter().position(|m| *m == name).map(|i| i as i32)
 }
 
 /// A constraintParams_t field in degrees: pitch up, down, yaw left, right.
-pub fn constraint_params(
-    fields: &Fields,
-    key: &str,
-    default: [f32; 4],
-) -> Result<[f32; 4], String> {
-    let Some(c) = scope(fields, key) else {
-        return Ok(default);
-    };
+pub fn constraint_params(fields: &Fields, key: &str, default: [f32; 4]) -> Result<[f32; 4], String> {
+    let Some(c) = scope(fields, key) else { return Ok(default) };
     Ok([
         number(c, "m_maxPitchUp", default[0])?,
         number(c, "m_maxPitchDown", default[1])?,
@@ -301,9 +241,7 @@ pub fn constraint_params(
 /// Partial local lists silently changed carrying state48 into fallback47 and
 /// two-hand hold50 into fallback49 when decoding their authored m_id.
 pub fn state_id(name: &str) -> Option<StateId> {
-    crate::gameplay::interaction_definition::player_state_id(name)
-        .ok()
-        .map(StateId)
+    crate::gameplay::interaction_definition::player_state_id(name).ok().map(StateId)
 }
 
 fn shape_settings(fields: &Fields) -> Result<ShapeSettings, String> {
@@ -328,58 +266,27 @@ pub fn physics(fields: &Fields) -> Result<PhysicsDecl, String> {
             None => shape::POSTURE_STANDING,
             Some(name) => shape::posture(name).ok_or_else(|| format!("unknown posture {name}"))?,
         };
-        shapes.push((
-            posture,
-            shape_settings(scope(item, "m_shape").unwrap_or(&[]))?,
-        ));
+        shapes.push((posture, shape_settings(scope(item, "m_shape").unwrap_or(&[]))?));
     }
     Ok(PhysicsDecl {
         ground_query_length: number(fields, "m_groundQueryLength", d.ground_query_length)?,
-        ground_ray_query_length: number(
-            fields,
-            "m_groundRayQueryLength",
-            d.ground_ray_query_length,
-        )?,
+        ground_ray_query_length: number(fields, "m_groundRayQueryLength", d.ground_ray_query_length)?,
         ceil_query_length: number(fields, "m_ceilQueryLength", d.ceil_query_length)?,
         collision_layer: collision_layer(fields, "m_collisionLayer", d.collision_layer)?,
-        ground_collision_mask: layer_mask(
-            fields,
-            "m_groundCollisionMask",
-            d.ground_collision_mask,
-        )?,
+        ground_collision_mask: layer_mask(fields, "m_groundCollisionMask", d.ground_collision_mask)?,
         ceil_collision_mask: layer_mask(fields, "m_ceilCollisionMask", d.ceil_collision_mask)?,
         physics: PhysicsSettings {
             dynamic_friction: number(physics, "m_dynamicFriction", s.dynamic_friction)?,
             static_friction: number(physics, "m_staticFriction", s.static_friction)?,
-            contact_angle_sensitivity: number(
-                physics,
-                "m_contactAngleSensitivity",
-                s.contact_angle_sensitivity,
-            )?,
+            contact_angle_sensitivity: number(physics, "m_contactAngleSensitivity", s.contact_angle_sensitivity)?,
             user_planes: number(physics, "m_userPlanes", s.user_planes as f32)? as i32,
-            max_character_speed_for_solver: number(
-                physics,
-                "m_maxCharacterSpeedForSolver",
-                s.max_character_speed_for_solver,
-            )?,
+            max_character_speed_for_solver: number(physics, "m_maxCharacterSpeedForSolver", s.max_character_speed_for_solver)?,
             character_strength: number(physics, "m_characterStrength", s.character_strength)?,
             character_mass: number(physics, "m_characterMass", s.character_mass)?,
             max_slope: number(physics, "m_maxSlope", s.max_slope)?,
-            penetration_recovery_speed: number(
-                physics,
-                "m_penetrationRecoverySpeed",
-                s.penetration_recovery_speed,
-            )?,
-            max_cast_iterations: number(
-                physics,
-                "m_maxCastIterations",
-                s.max_cast_iterations as f32,
-            )? as i32,
-            refresh_manifold_in_check_support: boolean(
-                physics,
-                "m_refreshManifoldInCheckSupport",
-                s.refresh_manifold_in_check_support,
-            )?,
+            penetration_recovery_speed: number(physics, "m_penetrationRecoverySpeed", s.penetration_recovery_speed)?,
+            max_cast_iterations: number(physics, "m_maxCastIterations", s.max_cast_iterations as f32)? as i32,
+            refresh_manifold_in_check_support: boolean(physics, "m_refreshManifoldInCheckSupport", s.refresh_manifold_in_check_support)?,
         },
         shapes,
     })
@@ -391,18 +298,10 @@ pub fn camera(fields: &Fields) -> Result<CameraDecl, String> {
         max_pitch_up: number(fields, "m_maxPitchUp", d.max_pitch_up)?,
         max_pitch_down: number(fields, "m_maxPitchDown", d.max_pitch_down)?,
         pitch_speed_ratio: number(fields, "m_pitchSpeedRatio", d.pitch_speed_ratio)?,
-        camera_joint: atom(fields, "m_cameraJointName")
-            .unwrap_or(&d.camera_joint)
-            .to_owned(),
-        head_joint: atom(fields, "m_headControlJointName")
-            .unwrap_or(&d.head_joint)
-            .to_owned(),
-        neck_joint: atom(fields, "m_neckControlJointName")
-            .unwrap_or(&d.neck_joint)
-            .to_owned(),
-        arms_joint: atom(fields, "m_armsControlJointName")
-            .unwrap_or(&d.arms_joint)
-            .to_owned(),
+        camera_joint: atom(fields, "m_cameraJointName").unwrap_or(&d.camera_joint).to_owned(),
+        head_joint: atom(fields, "m_headControlJointName").unwrap_or(&d.head_joint).to_owned(),
+        neck_joint: atom(fields, "m_neckControlJointName").unwrap_or(&d.neck_joint).to_owned(),
+        arms_joint: atom(fields, "m_armsControlJointName").unwrap_or(&d.arms_joint).to_owned(),
         forward_ratios: [
             number(fields, "m_headControlForwardRatio", d.forward_ratios[0])?,
             number(fields, "m_neckControlForwardRatio", d.forward_ratios[1])?,
@@ -413,58 +312,22 @@ pub fn camera(fields: &Fields) -> Result<CameraDecl, String> {
             number(fields, "m_neckControlBackwardRatio", d.backward_ratios[1])?,
             number(fields, "m_armsControlBackwardRatio", d.backward_ratios[2])?,
         ],
-        speed_fov_additional_value: number(
-            fields,
-            "m_speedFovAdditionalValue",
-            d.speed_fov_additional_value,
-        )?,
-        speed_fov_max_increase_speed: number(
-            fields,
-            "m_speedFovMaxIncreaseSpeed",
-            d.speed_fov_max_increase_speed,
-        )?,
-        speed_fov_max_decrease_speed: number(
-            fields,
-            "m_speedFovMaxDecreaseSpeed",
-            d.speed_fov_max_decrease_speed,
-        )?,
+        speed_fov_additional_value: number(fields, "m_speedFovAdditionalValue", d.speed_fov_additional_value)?,
+        speed_fov_max_increase_speed: number(fields, "m_speedFovMaxIncreaseSpeed", d.speed_fov_max_increase_speed)?,
+        speed_fov_max_decrease_speed: number(fields, "m_speedFovMaxDecreaseSpeed", d.speed_fov_max_decrease_speed)?,
         arm_joints: [
-            atom(fields, "m_leftArmControlJointName")
-                .unwrap_or(&d.arm_joints[0])
-                .to_owned(),
-            atom(fields, "m_rightArmControlJointName")
-                .unwrap_or(&d.arm_joints[1])
-                .to_owned(),
+            atom(fields, "m_leftArmControlJointName").unwrap_or(&d.arm_joints[0]).to_owned(),
+            atom(fields, "m_rightArmControlJointName").unwrap_or(&d.arm_joints[1]).to_owned(),
         ],
-        arms_inertia_min_angular_speed: number(
-            fields,
-            "m_armsInertiaMinAngularSpeed",
-            d.arms_inertia_min_angular_speed,
-        )?,
-        arms_inertia_max_angular_speed: number(
-            fields,
-            "m_armsInertiaMaxAngularSpeed",
-            d.arms_inertia_max_angular_speed,
-        )?,
+        arms_inertia_min_angular_speed: number(fields, "m_armsInertiaMinAngularSpeed", d.arms_inertia_min_angular_speed)?,
+        arms_inertia_max_angular_speed: number(fields, "m_armsInertiaMaxAngularSpeed", d.arms_inertia_max_angular_speed)?,
         arms_inertia_max_angle: number(fields, "m_armsInertiaMaxAngle", d.arms_inertia_max_angle)?,
         arm_pitch_shift_ratios: [
-            number(
-                fields,
-                "m_leftArmPitchShiftRatio",
-                d.arm_pitch_shift_ratios[0],
-            )?,
-            number(
-                fields,
-                "m_rightArmPitchShiftRatio",
-                d.arm_pitch_shift_ratios[1],
-            )?,
+            number(fields, "m_leftArmPitchShiftRatio", d.arm_pitch_shift_ratios[0])?,
+            number(fields, "m_rightArmPitchShiftRatio", d.arm_pitch_shift_ratios[1])?,
         ],
 
-        constraints_blend_speed: number(
-            fields,
-            "m_constraintsBlendSpeed",
-            d.constraints_blend_speed,
-        )?,
+        constraints_blend_speed: number(fields, "m_constraintsBlendSpeed", d.constraints_blend_speed)?,
         mode_blend_duration: seconds(fields, "m_modeBlendDuration", d.mode_blend_duration)?,
     })
 }
@@ -490,16 +353,9 @@ pub fn states_mapping(fields: &Fields) -> Result<Vec<StateMapping>, String> {
                 .ok_or_else(|| format!("unknown action ACTION_{name}"))?,
         };
         // A state outside the port's enum subset can never be available.
-        let state = atom(item, "m_state")
-            .and_then(state_id)
-            .unwrap_or(StateId(-1));
+        let state = atom(item, "m_state").and_then(state_id).unwrap_or(StateId(-1));
         let priority_when_available = number(item, "m_priorityWhenAvailable", -1.0)? as i32;
-        mapping.push(StateMapping {
-            usage,
-            action,
-            state,
-            priority_when_available,
-        });
+        mapping.push(StateMapping { usage, action, state, priority_when_available });
     }
     Ok(mapping)
 }
@@ -507,47 +363,27 @@ pub fn states_mapping(fields: &Fields) -> Result<Vec<StateMapping>, String> {
 pub fn rules(mode: &Fields) -> Result<Vec<RuleDecl>, String> {
     let mut rules = Vec::new();
     for item in items(mode, "m_rules") {
-        let (Some(from), Some(to)) = (
-            atom(item, "m_from").and_then(state_id),
-            atom(item, "m_to").and_then(state_id),
-        ) else {
+        let (Some(from), Some(to)) = (atom(item, "m_from").and_then(state_id), atom(item, "m_to").and_then(state_id)) else {
             continue;
         };
-        rules.push(RuleDecl {
-            from,
-            to,
-            allow: boolean(item, "m_allow", true)?,
-            quit: boolean(item, "m_quit", false)?,
-        });
+        rules.push(RuleDecl { from, to, allow: boolean(item, "m_allow", true)?, quit: boolean(item, "m_quit", false)? });
     }
     Ok(rules)
 }
 
 pub fn default_state(mode: &Fields) -> StateId {
-    atom(mode, "m_defaultStateId")
-        .and_then(state_id)
-        .unwrap_or(StateId::RUNNING)
+    atom(mode, "m_defaultStateId").and_then(state_id).unwrap_or(StateId::RUNNING)
 }
 
-fn footstep(
-    fields: &Fields,
-    key: &str,
-    default: super::footsteps::Footstep,
-) -> Result<super::footsteps::Footstep, String> {
-    let Some(fields) = scope(fields, key) else {
-        return Ok(default);
-    };
+fn footstep(fields: &Fields, key: &str, default: super::footsteps::Footstep) -> Result<super::footsteps::Footstep, String> {
+    let Some(fields) = scope(fields, key) else { return Ok(default) };
     Ok(super::footsteps::Footstep {
         material: match atom(fields, "m_physMat") {
             Some("") => None,
             Some(name) => Some(name.to_owned()),
             None => default.material,
         },
-        sound: if atom(fields, "m_soundEvent").is_some() {
-            sound_event_id(fields, "m_soundEvent")
-        } else {
-            default.sound
-        },
+        sound: if atom(fields, "m_soundEvent").is_some() { sound_event_id(fields, "m_soundEvent") } else { default.sound },
         step_length: number(fields, "m_stepLength", default.step_length)?,
     })
 }
@@ -556,15 +392,8 @@ pub fn footstep_settings(fields: &Fields) -> Result<super::footsteps::FootstepSe
     let defaults = super::footsteps::FootstepSettings::default();
     Ok(super::footsteps::FootstepSettings {
         min_speed: number(fields, "m_minSpeedforFootSteps", defaults.min_speed)?,
-        min_interval: number(
-            fields,
-            "m_minIntervalBetweenFootSteps",
-            defaults.min_interval,
-        )?,
-        silent_events: [
-            sound_event_id(fields, "m_silentFootStepOffSoundEvent"),
-            sound_event_id(fields, "m_silentFootStepOnSoundEvent"),
-        ],
+        min_interval: number(fields, "m_minIntervalBetweenFootSteps", defaults.min_interval)?,
+        silent_events: [sound_event_id(fields, "m_silentFootStepOffSoundEvent"), sound_event_id(fields, "m_silentFootStepOnSoundEvent")],
     })
 }
 
@@ -578,92 +407,42 @@ fn navigation(fields: &Fields, mut d: NavigationDecl) -> Result<NavigationDecl, 
     Ok(NavigationDecl {
         footstep: footstep(fields, "m_footStep", d.footstep.clone())?,
         footstep_upstairs: footstep(fields, "m_footStepUpstairs", d.footstep_upstairs.clone())?,
-        footstep_downstairs: footstep(
-            fields,
-            "m_footStepDownstairs",
-            d.footstep_downstairs.clone(),
-        )?,
-        progressive_footstep_ratio: number(
-            fields,
-            "m_progressiveFootStepRatio",
-            d.progressive_footstep_ratio,
-        )?,
+        footstep_downstairs: footstep(fields, "m_footStepDownstairs", d.footstep_downstairs.clone())?,
+        progressive_footstep_ratio: number(fields, "m_progressiveFootStepRatio", d.progressive_footstep_ratio)?,
         max_forward_speed: number(fields, "m_maxForwardSpeed", d.max_forward_speed)?,
-        unequipped_speed_increase: number(
-            fields,
-            "m_unequippedSpeedIncrease",
-            d.unequipped_speed_increase,
-        )?,
+        unequipped_speed_increase: number(fields, "m_unequippedSpeedIncrease", d.unequipped_speed_increase)?,
         max_backward_speed: number(fields, "m_maxBackwardSpeed", d.max_backward_speed)?,
         max_strafe_speed: number(fields, "m_maxStrafeSpeed", d.max_strafe_speed)?,
-        max_turn_speed_joystick: number(
-            fields,
-            "m_maxTurnSpeedJoystick",
-            d.max_turn_speed_joystick,
-        )?,
+        max_turn_speed_joystick: number(fields, "m_maxTurnSpeedJoystick", d.max_turn_speed_joystick)?,
         max_turn_speed_mouse: number(fields, "m_maxTurnSpeedMouse", d.max_turn_speed_mouse)?,
-        max_linear_acceleration: number(
-            fields,
-            "m_maxLinearAcceleration",
-            d.max_linear_acceleration,
-        )?,
-        max_linear_deceleration: number(
-            fields,
-            "m_maxLinearDeceleration",
-            d.max_linear_deceleration,
-        )?,
-        max_angular_acceleration_joystick: number(
-            fields,
-            "m_maxAngularAccelerationJoystick",
-            d.max_angular_acceleration_joystick,
-        )?,
-        max_angular_deceleration_joystick: number(
-            fields,
-            "m_maxAngularDecelerationJoystick",
-            d.max_angular_deceleration_joystick,
-        )?,
+        max_linear_acceleration: number(fields, "m_maxLinearAcceleration", d.max_linear_acceleration)?,
+        max_linear_deceleration: number(fields, "m_maxLinearDeceleration", d.max_linear_deceleration)?,
+        max_angular_acceleration_joystick: number(fields, "m_maxAngularAccelerationJoystick", d.max_angular_acceleration_joystick)?,
+        max_angular_deceleration_joystick: number(fields, "m_maxAngularDecelerationJoystick", d.max_angular_deceleration_joystick)?,
         forward_angle_snap: number(fields, "m_forwardAngleSnap", d.forward_angle_snap)?,
         strafe_angle_snap: number(fields, "m_strafeAngleSnap", d.strafe_angle_snap)?,
         max_ground_distance: number(fields, "m_maxGroundDistance", d.max_ground_distance)?,
-        loco_stance_name: atom(fields, "m_locoStanceName")
-            .map(str::to_owned)
-            .unwrap_or(d.loco_stance_name.clone()),
-        head_bob_stance_name: atom(fields, "m_headBobStanceName")
-            .map(str::to_owned)
-            .unwrap_or(d.head_bob_stance_name.clone()),
-        physics_shape_transition_speed_factor: number(
-            fields,
-            "m_physicsShapeTransitionSpeedFactor",
-            d.physics_shape_transition_speed_factor,
-        )?,
+        loco_stance_name: atom(fields, "m_locoStanceName").map(str::to_owned).unwrap_or(d.loco_stance_name.clone()),
+        head_bob_stance_name: atom(fields, "m_headBobStanceName").map(str::to_owned).unwrap_or(d.head_bob_stance_name.clone()),
+        physics_shape_transition_speed_factor: number(fields, "m_physicsShapeTransitionSpeedFactor", d.physics_shape_transition_speed_factor)?,
         small_fall_min_height: number(fields, "m_smallFallMinHeight", d.small_fall_min_height)?,
         small_fall_anim_weight: number(fields, "m_smallFallAnimWeight", d.small_fall_anim_weight)?,
         camera_mode: match atom(fields, "m_cameraMode") {
             Some(name) => camera_mode(name).ok_or_else(|| format!("unknown camera mode {name}"))?,
             None => d.camera_mode,
         },
-        camera_mode_blend_duration: seconds(
-            fields,
-            "m_cameraModeBlendDuration",
-            d.camera_mode_blend_duration,
-        )?,
+        camera_mode_blend_duration: seconds(fields, "m_cameraModeBlendDuration", d.camera_mode_blend_duration)?,
         ..d
     })
 }
 
 /// Swimming state declarations (constructor 140845e50; field table
 /// 14178b540). Preserve the distinct running and sprinting settings.
-pub fn swimming_states(
-    declarations: &PlayerDeclarations,
-) -> Result<Vec<super::swimming::SwimmingStateDecl>, String> {
+pub fn swimming_states(declarations: &PlayerDeclarations) -> Result<Vec<super::swimming::SwimmingStateDecl>, String> {
     let mut result = Vec::new();
     for (kind, fields) in &declarations.swimming_states {
-        if kind != "playerstateswimming" {
-            continue;
-        }
-        let id = atom(fields, "m_id")
-            .and_then(state_id)
-            .unwrap_or(StateId::RUNNING);
+        if kind != "playerstateswimming" { continue; }
+        let id = atom(fields, "m_id").and_then(state_id).unwrap_or(StateId::RUNNING);
         result.push(super::swimming::SwimmingStateDecl {
             id,
             navigation: navigation(fields, NavigationDecl::default())?,
@@ -680,16 +459,8 @@ pub fn swimming_states(
     Ok(result)
 }
 
-pub fn swimming_death(
-    declarations: &PlayerDeclarations,
-) -> Result<Option<super::states::DrowningDeathDecl>, String> {
-    let Some((_, fields)) = declarations
-        .swimming_states
-        .iter()
-        .find(|(kind, _)| kind == "playerstatedead")
-    else {
-        return Ok(None);
-    };
+pub fn swimming_death(declarations: &PlayerDeclarations) -> Result<Option<super::states::DrowningDeathDecl>, String> {
+    let Some((_, fields)) = declarations.swimming_states.iter().find(|(kind, _)| kind == "playerstatedead") else { return Ok(None) };
     Ok(Some(drowning_death(fields)?))
 }
 
@@ -700,9 +471,7 @@ fn drowning_death(fields: &Fields) -> Result<super::states::DrowningDeathDecl, S
         yaw_speed: number(fields, "m_drowningYawSpeed", 15.0)?,
         look_duration: seconds(fields, "m_drowningLookDuration", 4.0)?,
         fx_delay: seconds(fields, "m_drowningScreenFXDelay", 3.0)?,
-        fx: atom(fields, "m_drowningScreenFX")
-            .filter(|value| !value.is_empty())
-            .map(str::to_owned),
+        fx: atom(fields, "m_drowningScreenFX").filter(|value| !value.is_empty()).map(str::to_owned),
     })
 }
 
@@ -717,10 +486,7 @@ pub fn drowning_damage_decl(fields: &Fields) -> Option<&str> {
     atom(fields, "m_drowningDamage").filter(|value| !value.is_empty())
 }
 pub fn fall_damage_decl(declarations: &PlayerDeclarations) -> Option<&str> {
-    declarations
-        .states
-        .iter()
-        .find(|(kind, _)| kind == "playerstatefalling")
+    declarations.states.iter().find(|(kind, _)| kind == "playerstatefalling")
         .and_then(|(_, fields)| atom(fields, "m_fallDamageDecl"))
         .filter(|name| !name.is_empty() && !name.eq_ignore_ascii_case("NULL"))
 }
@@ -731,22 +497,16 @@ pub fn accepts_water_damage(health: &Fields, damage: &Fields) -> Result<bool, St
     if atom(damage, "m_damageType") != Some("DAMAGETYPE_WATER") {
         return Err("drowning damage uses an unsupported damage type".into());
     }
-    let contains_water = |value: &str| {
-        value
-            .split(|c: char| c.is_ascii_whitespace() || c == '|' || c == ',')
-            .any(|name| name == "DAMAGETYPE_WATER")
-    };
-    let allowed =
-        atom(health, "m_allowedDamageTypes").filter(|value| !value.is_empty() && *value != "0");
+    let contains_water = |value: &str| value.split(|c: char| c.is_ascii_whitespace() || c == '|' || c == ',')
+        .any(|name| name == "DAMAGETYPE_WATER");
+    let allowed = atom(health, "m_allowedDamageTypes").filter(|value| !value.is_empty() && *value != "0");
     let accepted = match allowed {
         Some(mask) => contains_water(mask),
         None => !atom(health, "m_ignoredDamageTypes").is_some_and(contains_water),
     };
     let direction = atom(health, "m_allowDamageDirection").unwrap_or("");
     if !direction.is_empty() && direction != "0" {
-        return Err(format!(
-            "health damage-direction enum is not decoded: {direction}"
-        ));
+        return Err(format!("health damage-direction enum is not decoded: {direction}"));
     }
     Ok(accepted)
 }
@@ -757,52 +517,22 @@ enum SupportedDefaultState {
     Stun,
     UseHeart,
     PlayHeartBark,
-    Dead,
-    ReadNote,
-    PowerWheel,
-    UsePower,
-    UseWindblast,
-    Blinking,
-    Grapple,
-    Running,
-    Sneaking,
-    Sprinting,
-    Jumping,
-    Falling,
-    Sliding,
-    Slipping,
-    AutoCrouch,
-    CatFall,
-    Mantle,
-    Vault,
-    Leaning,
-    FireWeapon,
-    ThrowWeapon,
-    CancelFireWeapon,
-    RequestReloadWeapon,
-    ReloadWeapon,
-    Slash,
-    Recoil,
-    Block,
-    EquipChange,
-    DrawEquipment,
-    Undraw,
-    GrabObject,
-    HoldObject,
-    ReleaseObject,
-    GrappleCatch,
+    Dead, ReadNote, PowerWheel, UsePower, UseWindblast, Blinking, Grapple, Running, Sneaking, Sprinting, Jumping, Falling, Sliding,
+    Slipping, AutoCrouch, CatFall, Mantle, Vault, Leaning,
+    FireWeapon, ThrowWeapon, CancelFireWeapon, RequestReloadWeapon, ReloadWeapon, Slash, Recoil, Block,
+    EquipChange, DrawEquipment, Undraw, GrabObject, HoldObject, ReleaseObject, GrappleCatch,
 }
 
 fn supported_default_state(kind: &str) -> Option<SupportedDefaultState> {
     Some(match kind {
-        "playerstatecancel" => SupportedDefaultState::CancelAction,
+        "playerstatecancel"=>SupportedDefaultState::CancelAction,
         "playerstatedead" => SupportedDefaultState::Dead,
         "playerstatestun" => SupportedDefaultState::Stun,
         "playerstatereadnote" => SupportedDefaultState::ReadNote,
         "playerstatepowerwheel" => SupportedDefaultState::PowerWheel,
         "playerstateuseheart" => SupportedDefaultState::UseHeart,
         "playerstateplayheartbark" => SupportedDefaultState::PlayHeartBark,
-        "playerstategrabgrappledentity" => SupportedDefaultState::GrappleCatch,
+        "playerstategrabgrappledentity"=>SupportedDefaultState::GrappleCatch,
         "playerstatelootobject" => SupportedDefaultState::GrabObject,
         "playerstateholdobject" => SupportedDefaultState::HoldObject,
         "playerstatereleaseobject" => SupportedDefaultState::ReleaseObject,
@@ -849,330 +579,110 @@ pub fn states(declarations: &PlayerDeclarations) -> Result<Vec<StateDecl>, Strin
 
 /// Shared states retain the same authored class/slot rules in each mode.
 /// Never synthesize default-mode states that are absent from the swim mode.
-pub fn swimming_equipment_states(
-    declarations: &PlayerDeclarations,
-) -> Result<Vec<StateDecl>, String> {
-    Ok(states_in(&declarations.swimming_states)?
-        .into_iter()
-        .filter(|state| {
-            !matches!(
-                state.kind,
-                Kind::Swimming(_) | Kind::SwimMantle | Kind::Dead(_) | Kind::ReadNote
-            )
-        })
-        .collect())
+pub fn swimming_equipment_states(declarations: &PlayerDeclarations) -> Result<Vec<StateDecl>, String> {
+    Ok(states_in(&declarations.swimming_states)?.into_iter().filter(|state|
+        !matches!(state.kind, Kind::Swimming(_) | Kind::SwimMantle | Kind::Dead(_) | Kind::ReadNote)).collect())
 }
 
 fn states_in(entries: &[(String, Vec<(String, Value)>)]) -> Result<Vec<StateDecl>, String> {
     let mut result = Vec::new();
     for (kind, fields) in entries {
-        let Some(supported) = supported_default_state(kind) else {
-            continue;
-        };
+        let Some(supported) = supported_default_state(kind) else { continue };
         let kind = match supported {
-            SupportedDefaultState::CancelAction => Kind::CancelAction(std::sync::Arc::new(
-                super::combat::ActionDecl::read(fields)?,
-            )),
+            SupportedDefaultState::CancelAction=>Kind::CancelAction(std::sync::Arc::new(super::combat::ActionDecl::read(fields)?)),
             SupportedDefaultState::Stun => Kind::Stun,
-            SupportedDefaultState::Dead
-                if !result
-                    .iter()
-                    .any(|s: &StateDecl| matches!(s.kind, Kind::Dead(_))) =>
-            {
-                Kind::Dead(drowning_death(fields)?)
-            }
-            SupportedDefaultState::ReadNote
-                if !result
-                    .iter()
-                    .any(|s: &StateDecl| matches!(s.kind, Kind::ReadNote)) =>
-            {
-                Kind::ReadNote
-            }
-            SupportedDefaultState::PowerWheel
-                if !result
-                    .iter()
-                    .any(|s: &StateDecl| matches!(s.kind, Kind::PowerWheel)) =>
-            {
-                Kind::PowerWheel
-            }
-            SupportedDefaultState::UseHeart
-                if !result
-                    .iter()
-                    .any(|s: &StateDecl| matches!(s.kind, Kind::UseHeart(_))) =>
-            {
-                Kind::UseHeart(std::sync::Arc::new(
-                    super::states::use_heart::Declaration::read(fields)?,
-                ))
-            }
-            SupportedDefaultState::PlayHeartBark
-                if !result
-                    .iter()
-                    .any(|s: &StateDecl| matches!(s.kind, Kind::PlayHeartBark(_))) =>
-            {
-                Kind::PlayHeartBark(std::sync::Arc::new(
-                    super::states::play_heart_bark::Declaration::read(fields)?,
-                ))
-            }
-            SupportedDefaultState::GrappleCatch => {
-                Kind::GrappleCatch(super::grapple_catch::Declaration {
-                    action: action(fields, "m_action", 22)?,
-                    ragdoll_distance: number(fields, "m_ragdollMaxDistance", 3.)?,
-                    movable_distance: number(fields, "m_movableMaxDistance", 1.)?,
-                    maximum_angle: number(fields, "m_maxAngle", 45.)?,
-                    no_collision_duration: seconds(
-                        fields,
-                        "m_noCollisionDuration",
-                        f32::from_bits(0x3d888889),
-                    )?,
-                    occlusion_layers: layer_mask(fields, "m_occlusionLayers", 0x802b)?,
-                })
-            }
+            SupportedDefaultState::Dead if !result.iter().any(|s: &StateDecl| matches!(s.kind, Kind::Dead(_))) => Kind::Dead(drowning_death(fields)?),
+            SupportedDefaultState::ReadNote if !result.iter().any(|s: &StateDecl| matches!(s.kind, Kind::ReadNote)) => Kind::ReadNote,
+            SupportedDefaultState::PowerWheel if !result.iter().any(|s: &StateDecl| matches!(s.kind, Kind::PowerWheel)) => Kind::PowerWheel,
+            SupportedDefaultState::UseHeart if !result.iter().any(|s:&StateDecl|matches!(s.kind,Kind::UseHeart(_))) => Kind::UseHeart(std::sync::Arc::new(super::states::use_heart::Declaration::read(fields)?)),
+            SupportedDefaultState::PlayHeartBark if !result.iter().any(|s:&StateDecl|matches!(s.kind,Kind::PlayHeartBark(_))) => Kind::PlayHeartBark(std::sync::Arc::new(super::states::play_heart_bark::Declaration::read(fields)?)),
+            SupportedDefaultState::GrappleCatch => Kind::GrappleCatch(super::grapple_catch::Declaration{
+                action:action(fields,"m_action",22)?,ragdoll_distance:number(fields,"m_ragdollMaxDistance",3.)?,
+                movable_distance:number(fields,"m_movableMaxDistance",1.)?,maximum_angle:number(fields,"m_maxAngle",45.)?,
+                no_collision_duration:seconds(fields,"m_noCollisionDuration",f32::from_bits(0x3d888889))?,
+                occlusion_layers:layer_mask(fields,"m_occlusionLayers",0x802b)?,
+            }),
             SupportedDefaultState::GrabObject => {
-                if !matches!(
-                    atom(fields, "m_id")
-                        .and_then(state_id)
-                        .unwrap_or(StateId(47)),
-                    StateId(47) | StateId::GRAB_OBJECT
-                ) {
-                    continue;
-                }
-                let declaration = std::sync::Arc::new(super::carrying::GrabDecl::read(fields)?);
-                if declaration.id == StateId::LOOT_OBJECT {
-                    Kind::LootObject(declaration)
-                } else {
-                    Kind::GrabObject(declaration)
-                }
+                if !matches!(atom(fields,"m_id").and_then(state_id).unwrap_or(StateId(47)),StateId(47)|StateId::GRAB_OBJECT){continue;}
+                let declaration=std::sync::Arc::new(super::carrying::GrabDecl::read(fields)?);
+                if declaration.id==StateId::LOOT_OBJECT {Kind::LootObject(declaration)} else {Kind::GrabObject(declaration)}
             }
-            SupportedDefaultState::HoldObject => Kind::HoldObject(std::sync::Arc::new(
-                super::carrying::HoldDecl::read(fields)?,
-            )),
-            SupportedDefaultState::ReleaseObject => Kind::ReleaseObject(std::sync::Arc::new(
-                super::combat::ActionDecl::read(fields)?,
-            )),
+            SupportedDefaultState::HoldObject => Kind::HoldObject(std::sync::Arc::new(super::carrying::HoldDecl::read(fields)?)),
+            SupportedDefaultState::ReleaseObject => Kind::ReleaseObject(std::sync::Arc::new(super::combat::ActionDecl::read(fields)?)),
             SupportedDefaultState::EquipChange => {
                 let definition = super::equipment_states::Declaration::read(fields)?;
-                if result
-                    .iter()
-                    .any(|state: &StateDecl| state.id == definition.state())
-                {
-                    continue;
-                }
+                if result.iter().any(|state: &StateDecl| state.id == definition.state()) { continue; }
                 Kind::EquipChange(std::sync::Arc::new(definition))
             }
             SupportedDefaultState::DrawEquipment => {
-                let id = atom(fields, "m_id")
-                    .and_then(state_id)
-                    .unwrap_or(StateId::DRAW_LEFT);
-                if result.iter().any(|state: &StateDecl| state.id == id) {
-                    continue;
-                }
+                let id = atom(fields, "m_id").and_then(state_id).unwrap_or(StateId::DRAW_LEFT);
+                if result.iter().any(|state: &StateDecl| state.id == id) { continue; }
                 Kind::DrawEquipment(id == StateId::DRAW_LEFT)
             }
             SupportedDefaultState::Undraw => Kind::Undraw(number(fields, "m_holdDuration", 1.0)?),
-            SupportedDefaultState::ThrowWeapon
-                if !result
-                    .iter()
-                    .any(|s: &StateDecl| matches!(s.kind, Kind::ThrowWeapon)) =>
-            {
-                Kind::ThrowWeapon
+            SupportedDefaultState::ThrowWeapon if !result.iter().any(|s: &StateDecl| matches!(s.kind, Kind::ThrowWeapon)) => Kind::ThrowWeapon,
+            SupportedDefaultState::FireWeapon if !result.iter().any(|s: &StateDecl| matches!(s.kind, Kind::FireWeapon(_))) =>
+                Kind::FireWeapon(std::sync::Arc::new(super::combat::FireDecl::read(fields)?)),
+            SupportedDefaultState::Slash if !result.iter().any(|s: &StateDecl| matches!(s.kind, Kind::Slash(_))) =>
+                Kind::Slash(std::sync::Arc::new(super::combat::SlashDecl::read(fields)?)),
+            SupportedDefaultState::Recoil if !result.iter().any(|s: &StateDecl| matches!(s.kind, Kind::Recoil(_))) =>
+                Kind::Recoil(std::sync::Arc::new(super::combat::ActionDecl::read(fields)?)),
+            SupportedDefaultState::Block if !result.iter().any(|s: &StateDecl| matches!(s.kind, Kind::Block(_))) =>
+                Kind::Block(std::sync::Arc::new(super::combat::BlockDecl::read(fields)?)),
+            SupportedDefaultState::CancelFireWeapon if !result.iter().any(|s: &StateDecl| matches!(s.kind, Kind::CancelFireWeapon)) => Kind::CancelFireWeapon,
+            SupportedDefaultState::RequestReloadWeapon if !result.iter().any(|s: &StateDecl| matches!(s.kind, Kind::RequestReloadWeapon)) => Kind::RequestReloadWeapon,
+            SupportedDefaultState::ReloadWeapon if !result.iter().any(|s: &StateDecl| matches!(s.kind, Kind::ReloadWeapon)) => Kind::ReloadWeapon,
+            SupportedDefaultState::UsePower if !result.iter().any(|s: &StateDecl| matches!(&s.kind, Kind::UsePower(decl) if !decl.windblast)) => Kind::UsePower(std::sync::Arc::new(super::power_states::UsePowerDecl::read(fields)?)),
+            SupportedDefaultState::UseWindblast if !result.iter().any(|s: &StateDecl| matches!(&s.kind, Kind::UsePower(decl) if decl.windblast)) => {
+                let mut decl = super::power_states::UsePowerDecl::read(fields)?; decl.windblast = true; Kind::UsePower(std::sync::Arc::new(decl))
             }
-            SupportedDefaultState::FireWeapon
-                if !result
-                    .iter()
-                    .any(|s: &StateDecl| matches!(s.kind, Kind::FireWeapon(_))) =>
-            {
-                Kind::FireWeapon(std::sync::Arc::new(super::combat::FireDecl::read(fields)?))
-            }
-            SupportedDefaultState::Slash
-                if !result
-                    .iter()
-                    .any(|s: &StateDecl| matches!(s.kind, Kind::Slash(_))) =>
-            {
-                Kind::Slash(std::sync::Arc::new(super::combat::SlashDecl::read(fields)?))
-            }
-            SupportedDefaultState::Recoil
-                if !result
-                    .iter()
-                    .any(|s: &StateDecl| matches!(s.kind, Kind::Recoil(_))) =>
-            {
-                Kind::Recoil(std::sync::Arc::new(super::combat::ActionDecl::read(
-                    fields,
-                )?))
-            }
-            SupportedDefaultState::Block
-                if !result
-                    .iter()
-                    .any(|s: &StateDecl| matches!(s.kind, Kind::Block(_))) =>
-            {
-                Kind::Block(std::sync::Arc::new(super::combat::BlockDecl::read(fields)?))
-            }
-            SupportedDefaultState::CancelFireWeapon
-                if !result
-                    .iter()
-                    .any(|s: &StateDecl| matches!(s.kind, Kind::CancelFireWeapon)) =>
-            {
-                Kind::CancelFireWeapon
-            }
-            SupportedDefaultState::RequestReloadWeapon
-                if !result
-                    .iter()
-                    .any(|s: &StateDecl| matches!(s.kind, Kind::RequestReloadWeapon)) =>
-            {
-                Kind::RequestReloadWeapon
-            }
-            SupportedDefaultState::ReloadWeapon
-                if !result
-                    .iter()
-                    .any(|s: &StateDecl| matches!(s.kind, Kind::ReloadWeapon)) =>
-            {
-                Kind::ReloadWeapon
-            }
-            SupportedDefaultState::UsePower
-                if !result.iter().any(
-                    |s: &StateDecl| matches!(&s.kind, Kind::UsePower(decl) if !decl.windblast),
-                ) =>
-            {
-                Kind::UsePower(std::sync::Arc::new(
-                    super::power_states::UsePowerDecl::read(fields)?,
-                ))
-            }
-            SupportedDefaultState::UseWindblast
-                if !result.iter().any(
-                    |s: &StateDecl| matches!(&s.kind, Kind::UsePower(decl) if decl.windblast),
-                ) =>
-            {
-                let mut decl = super::power_states::UsePowerDecl::read(fields)?;
-                decl.windblast = true;
-                Kind::UsePower(std::sync::Arc::new(decl))
-            }
-            SupportedDefaultState::Grapple
-                if !result
-                    .iter()
-                    .any(|s: &StateDecl| matches!(s.kind, Kind::Grapple(_))) =>
-            {
-                Kind::Grapple(std::sync::Arc::new(super::grapple::Decl::read(fields)?))
-            }
-            SupportedDefaultState::Blinking
-                if !result
-                    .iter()
-                    .any(|s: &StateDecl| matches!(s.kind, Kind::Blinking)) =>
-            {
-                Kind::Blinking
-            }
-            SupportedDefaultState::Running
-                if !result
-                    .iter()
-                    .any(|s: &StateDecl| matches!(s.kind, Kind::Running)) =>
-            {
-                Kind::Running
-            }
-            SupportedDefaultState::Sneaking
-                if !result
-                    .iter()
-                    .any(|s: &StateDecl| matches!(s.kind, Kind::Sneaking)) =>
-            {
-                Kind::Sneaking
-            }
-            SupportedDefaultState::Sprinting
-                if !result
-                    .iter()
-                    .any(|s: &StateDecl| matches!(s.kind, Kind::Sprinting(_))) =>
-            {
+            SupportedDefaultState::Grapple if !result.iter().any(|s: &StateDecl| matches!(s.kind, Kind::Grapple(_))) => Kind::Grapple(std::sync::Arc::new(super::grapple::Decl::read(fields)?)),
+            SupportedDefaultState::Blinking if !result.iter().any(|s: &StateDecl| matches!(s.kind, Kind::Blinking)) => Kind::Blinking,
+            SupportedDefaultState::Running if !result.iter().any(|s: &StateDecl| matches!(s.kind, Kind::Running)) => Kind::Running,
+            SupportedDefaultState::Sneaking if !result.iter().any(|s: &StateDecl| matches!(s.kind, Kind::Sneaking)) => Kind::Sneaking,
+            SupportedDefaultState::Sprinting if !result.iter().any(|s: &StateDecl| matches!(s.kind, Kind::Sprinting(_))) => {
                 let d = SprintingDecl::default();
                 Kind::Sprinting(SprintingDecl {
                     minimum_stick: number(fields, "m_minimumStick", d.minimum_stick)?,
                     minimum_speed: number(fields, "m_minimumSpeed", d.minimum_speed)?,
                 })
             }
-            SupportedDefaultState::Jumping
-                if !result
-                    .iter()
-                    .any(|s: &StateDecl| matches!(s.kind, Kind::Jumping(_))) =>
-            {
+            SupportedDefaultState::Jumping if !result.iter().any(|s: &StateDecl| matches!(s.kind, Kind::Jumping(_))) => {
                 let d = JumpingDecl::default();
                 Kind::Jumping(JumpingDecl {
-                    min_clear_distance_above: number(
-                        fields,
-                        "m_minClearDistanceAbove",
-                        d.min_clear_distance_above,
-                    )?,
+                    min_clear_distance_above: number(fields, "m_minClearDistanceAbove", d.min_clear_distance_above)?,
                     jump_height: number(fields, "m_jumpHeight", d.jump_height)?,
-                    jump_height_sprinting: number(
-                        fields,
-                        "m_jumpHeightSprinting",
-                        d.jump_height_sprinting,
-                    )?,
-                    jump_height_crouching: number(
-                        fields,
-                        "m_jumpHeightCrouching",
-                        d.jump_height_crouching,
-                    )?,
+                    jump_height_sprinting: number(fields, "m_jumpHeightSprinting", d.jump_height_sprinting)?,
+                    jump_height_crouching: number(fields, "m_jumpHeightCrouching", d.jump_height_crouching)?,
                     maximum_velocity: number(fields, "m_maximumVelocity", d.maximum_velocity)?,
                     steepness: number(fields, "m_steepness", d.steepness)?,
-                    ceil_collision_factor: number(
-                        fields,
-                        "m_ceilCollisionFactor",
-                        d.ceil_collision_factor,
-                    )?,
+                    ceil_collision_factor: number(fields, "m_ceilCollisionFactor", d.ceil_collision_factor)?,
                     jump_sound_event: sound_event_id(fields, "m_jumpSoundEvent"),
                     double_jump_sound_event: sound_event_id(fields, "m_doubleJumpSoundEvent"),
                     super_jump_sound_event: sound_event_id(fields, "m_superJumpSoundEvent"),
                 })
             }
-            SupportedDefaultState::Falling
-                if !result
-                    .iter()
-                    .any(|s: &StateDecl| matches!(s.kind, Kind::Falling(_))) =>
-            {
+            SupportedDefaultState::Falling if !result.iter().any(|s: &StateDecl| matches!(s.kind, Kind::Falling(_))) => {
                 let d = FallingDecl::default();
                 Kind::Falling(FallingDecl {
-                    landing_material: atom(fields, "m_landingFootStep")
-                        .filter(|v| !v.is_empty())
-                        .map(Into::into),
-                    dead_landing_material: atom(fields, "m_landingDeadFootStep")
-                        .filter(|v| !v.is_empty())
-                        .map(Into::into),
-                    smooth_gravity_adjustment: number(
-                        fields,
-                        "m_smoothGravityAdjustment",
-                        d.smooth_gravity_adjustment,
-                    )?,
-                    resume_sliding_max_height: number(
-                        fields,
-                        "m_resumeSlidingMaxHeight",
-                        d.resume_sliding_max_height,
-                    )?,
-                    full_fall_anim_height: number(
-                        fields,
-                        "m_fullFallAnimHeight",
-                        d.full_fall_anim_height,
-                    )?,
+                    landing_material: atom(fields, "m_landingFootStep").filter(|v| !v.is_empty()).map(Into::into),
+                    dead_landing_material: atom(fields, "m_landingDeadFootStep").filter(|v| !v.is_empty()).map(Into::into),
+                    smooth_gravity_adjustment: number(fields, "m_smoothGravityAdjustment", d.smooth_gravity_adjustment)?,
+                    resume_sliding_max_height: number(fields, "m_resumeSlidingMaxHeight", d.resume_sliding_max_height)?,
+                    full_fall_anim_height: number(fields, "m_fullFallAnimHeight", d.full_fall_anim_height)?,
                     cat_fall_height: number(fields, "m_catFallHeight", d.cat_fall_height)?,
                     damage_height: number(fields, "m_damageHeight", d.damage_height)?,
                     death_height: number(fields, "m_deathHeight", d.death_height)?,
-                    enhanced_damage_height: number(
-                        fields,
-                        "m_enhancedDamageHeight",
-                        d.enhanced_damage_height,
-                    )?,
-                    enhanced_death_height: number(
-                        fields,
-                        "m_enhancedDeathHeight",
-                        d.enhanced_death_height,
-                    )?,
+                    enhanced_damage_height: number(fields, "m_enhancedDamageHeight", d.enhanced_damage_height)?,
+                    enhanced_death_height: number(fields, "m_enhancedDeathHeight", d.enhanced_death_height)?,
                     fall_damage: atom(fields, "m_fallDamageDecl").is_some_and(|v| !v.is_empty()),
+
                 })
             }
-            SupportedDefaultState::Sliding
-                if !result
-                    .iter()
-                    .any(|s: &StateDecl| matches!(s.kind, Kind::Sliding(_))) =>
-            {
+            SupportedDefaultState::Sliding if !result.iter().any(|s: &StateDecl| matches!(s.kind, Kind::Sliding(_))) => {
                 let d = SlidingDecl::default();
                 Kind::Sliding(SlidingDecl {
-                    contact_material: atom(fields, "m_slideFootStep")
-                        .filter(|v| !v.is_empty())
-                        .map(Into::into),
+                    contact_material: atom(fields, "m_slideFootStep").filter(|v| !v.is_empty()).map(Into::into),
                     in_speed: number(fields, "m_inSpeed", d.in_speed)?,
                     out_speed: number(fields, "m_outSpeed", d.out_speed)?,
                     distance: number(fields, "m_distance", d.distance)?,
@@ -1181,109 +691,49 @@ fn states_in(entries: &[(String, Vec<(String, Value)>)]) -> Result<Vec<StateDecl
                     min_slope_angle: number(fields, "m_minSlopeAngle", d.min_slope_angle)?,
                     max_slope_angle: number(fields, "m_maxSlopeAngle", d.max_slope_angle)?,
                     slope_influence: number(fields, "m_slopeInfluence", d.slope_influence)?,
-                    constraint_params: constraint_params(
-                        fields,
-                        "m_constraintParams",
-                        d.constraint_params,
-                    )?,
+                    constraint_params: constraint_params(fields, "m_constraintParams", d.constraint_params)?,
+
                 })
             }
-            SupportedDefaultState::Slipping
-                if !result
-                    .iter()
-                    .any(|s: &StateDecl| matches!(s.kind, Kind::Slipping(_))) =>
-            {
+            SupportedDefaultState::Slipping if !result.iter().any(|s: &StateDecl| matches!(s.kind, Kind::Slipping(_))) => {
                 let d = SlippingDecl::default();
-                Kind::Slipping(SlippingDecl {
-                    gravity_strength: number(fields, "m_gravityStrength", d.gravity_strength)?,
-                })
+                Kind::Slipping(SlippingDecl { gravity_strength: number(fields, "m_gravityStrength", d.gravity_strength)? })
             }
-            SupportedDefaultState::AutoCrouch
-                if !result
-                    .iter()
-                    .any(|s: &StateDecl| matches!(s.kind, Kind::AutoCrouch)) =>
-            {
-                Kind::AutoCrouch
-            }
-            SupportedDefaultState::CatFall
-                if !result
-                    .iter()
-                    .any(|s: &StateDecl| matches!(s.kind, Kind::CatFall(_))) =>
-            {
+            SupportedDefaultState::AutoCrouch if !result.iter().any(|s: &StateDecl| matches!(s.kind, Kind::AutoCrouch)) => Kind::AutoCrouch,
+            SupportedDefaultState::CatFall if !result.iter().any(|s: &StateDecl| matches!(s.kind, Kind::CatFall(_))) => {
                 let d = CatFallDecl::default();
                 Kind::CatFall(CatFallDecl {
-                    low_damage_midnight: atom(fields, "m_lowDamageMidnight")
-                        .filter(|v| !v.is_empty())
-                        .map(str::to_owned),
-                    high_damage_midnight: atom(fields, "m_highDamageMidnight")
-                        .filter(|v| !v.is_empty())
-                        .map(str::to_owned),
-                    low_damage_arm_midnights: [
-                        "m_lowDamageMidnightLeftArm",
-                        "m_lowDamageMidnightRightArm",
-                    ]
-                    .map(|k| atom(fields, k).filter(|v| !v.is_empty()).map(str::to_owned)),
-                    low_damage_sword_midnights: [
-                        "m_lowDamageMidnightRightArmWithSword",
-                        "m_lowDamageMidnightRightArmWithSwordSneaking",
-                    ]
-                    .map(|key| {
-                        atom(fields, key)
-                            .filter(|value| !value.is_empty())
-                            .map(str::to_owned)
-                    }),
-                    high_damage_arm_midnights: [
-                        "m_highDamageMidnightLeftArm",
-                        "m_highDamageMidnightRightArm",
-                    ]
-                    .map(|k| atom(fields, k).filter(|v| !v.is_empty()).map(str::to_owned)),
+                    low_damage_midnight: atom(fields, "m_lowDamageMidnight").filter(|v| !v.is_empty()).map(str::to_owned),
+                    high_damage_midnight: atom(fields, "m_highDamageMidnight").filter(|v| !v.is_empty()).map(str::to_owned),
+                    low_damage_arm_midnights: ["m_lowDamageMidnightLeftArm", "m_lowDamageMidnightRightArm"]
+                        .map(|k| atom(fields, k).filter(|v| !v.is_empty()).map(str::to_owned)),
+                    low_damage_sword_midnights: ["m_lowDamageMidnightRightArmWithSword", "m_lowDamageMidnightRightArmWithSwordSneaking"]
+                        .map(|key| atom(fields, key).filter(|value| !value.is_empty()).map(str::to_owned)),
+                    high_damage_arm_midnights: ["m_highDamageMidnightLeftArm", "m_highDamageMidnightRightArm"]
+                        .map(|k| atom(fields, k).filter(|v| !v.is_empty()).map(str::to_owned)),
                     damage_threshold: number(fields, "m_damageThreshold", d.damage_threshold)?,
                     look_at_params: constraint_params(fields, "m_lookAtParams", d.look_at_params)?,
                 })
             }
-            SupportedDefaultState::Mantle
-                if !result
-                    .iter()
-                    .any(|s: &StateDecl| matches!(s.kind, Kind::Mantle(_))) =>
-            {
+            SupportedDefaultState::Mantle if !result.iter().any(|s: &StateDecl| matches!(s.kind, Kind::Mantle(_))) => {
                 let d = MantleStateDecl::default();
                 let three = |key: &str| -> [Option<String>; 3] {
-                    let list = scope(fields, key)
-                        .and_then(|s| scope(s, "m_elems"))
-                        .unwrap_or(&[]);
-                    std::array::from_fn(|i| {
-                        atom(list, &format!("m_elems[{i}]"))
-                            .filter(|v| !v.is_empty())
-                            .map(str::to_owned)
-                    })
+                    let list = scope(fields, key).and_then(|s| scope(s, "m_elems")).unwrap_or(&[]);
+                    std::array::from_fn(|i| atom(list, &format!("m_elems[{i}]")).filter(|v| !v.is_empty()).map(str::to_owned))
                 };
                 Kind::Mantle(MantleStateDecl {
                     low_midnights: three("m_lowMantleMidnights"),
                     mid_midnights: three("m_midMantleMidnights"),
                     high_midnights: three("m_highMantleMidnights"),
-                    constraint_params: constraint_params(
-                        fields,
-                        "m_constraintParams",
-                        d.constraint_params,
-                    )?,
-                    low_mantle_duration: number(
-                        fields,
-                        "m_lowMantleDuration",
-                        d.low_mantle_duration,
-                    )?,
+                    constraint_params: constraint_params(fields, "m_constraintParams", d.constraint_params)?,
+                    low_mantle_duration: number(fields, "m_lowMantleDuration", d.low_mantle_duration)?,
                 })
             }
-            SupportedDefaultState::Vault
-                if !result
-                    .iter()
-                    .any(|s: &StateDecl| matches!(s.kind, Kind::Vault(_))) =>
-            {
+            SupportedDefaultState::Vault if !result.iter().any(|s: &StateDecl| matches!(s.kind, Kind::Vault(_))) => {
                 let d = VaultDecl::default();
                 let l = d.limits;
                 let list = |key: &str| -> Vec<String> {
-                    scope(fields, key)
-                        .map(|s| items_atoms(s))
-                        .unwrap_or_default()
+                    scope(fields, key).map(|s| items_atoms(s)).unwrap_or_default()
                 };
                 Kind::Vault(VaultDecl {
                     min_speed: number(fields, "m_minSpeed", d.min_speed)?,
@@ -1304,66 +754,22 @@ fn states_in(entries: &[(String, Vec<(String, Value)>)]) -> Result<Vec<StateDecl
                     high_midnights: list("m_highVaultMidnights"),
                     high_distance: number(fields, "m_highVaultDistance", d.high_distance)?,
                     exit_offset: d.exit_offset,
-                    constraint_params: constraint_params(
-                        fields,
-                        "m_constraintParams",
-                        d.constraint_params,
-                    )?,
+                    constraint_params: constraint_params(fields, "m_constraintParams", d.constraint_params)?,
                 })
             }
-            SupportedDefaultState::Leaning
-                if !result
-                    .iter()
-                    .any(|s: &StateDecl| matches!(s.kind, Kind::Leaning(_))) =>
-            {
+            SupportedDefaultState::Leaning if !result.iter().any(|s: &StateDecl| matches!(s.kind, Kind::Leaning(_))) => {
                 let d = LeaningDecl::default();
                 Kind::Leaning(LeaningDecl {
                     lean_speed_gamepad: number(fields, "m_leanSpeedGamepad", d.lean_speed_gamepad)?,
-                    lean_speed_keyboard: number(
-                        fields,
-                        "m_leanSpeedKeyboard",
-                        d.lean_speed_keyboard,
-                    )?,
-                    lean_up_speed_gamepad: number(
-                        fields,
-                        "m_leanUpSpeedGamepad",
-                        d.lean_up_speed_gamepad,
-                    )?,
-                    lean_up_speed_keyboard: number(
-                        fields,
-                        "m_leanUpSpeedKeyboard",
-                        d.lean_up_speed_keyboard,
-                    )?,
-                    maximum_linear_speed: number(
-                        fields,
-                        "m_maximumLinearSpeed",
-                        d.maximum_linear_speed,
-                    )?,
-                    minimum_rotation_angle: number(
-                        fields,
-                        "m_minimumRotationAngle",
-                        d.minimum_rotation_angle,
-                    )?,
-                    maximum_rotation_angle: number(
-                        fields,
-                        "m_maximumRotationAngle",
-                        d.maximum_rotation_angle,
-                    )?,
-                    recenter_threshold: number(
-                        fields,
-                        "m_recenterThreshold",
-                        d.recenter_threshold,
-                    )?,
-                    dead_zone_inner_radius: number(
-                        fields,
-                        "m_deadZoneInnerRadius",
-                        d.dead_zone_inner_radius,
-                    )?,
-                    dead_zone_outer_radius: number(
-                        fields,
-                        "m_deadZoneOuterRadius",
-                        d.dead_zone_outer_radius,
-                    )?,
+                    lean_speed_keyboard: number(fields, "m_leanSpeedKeyboard", d.lean_speed_keyboard)?,
+                    lean_up_speed_gamepad: number(fields, "m_leanUpSpeedGamepad", d.lean_up_speed_gamepad)?,
+                    lean_up_speed_keyboard: number(fields, "m_leanUpSpeedKeyboard", d.lean_up_speed_keyboard)?,
+                    maximum_linear_speed: number(fields, "m_maximumLinearSpeed", d.maximum_linear_speed)?,
+                    minimum_rotation_angle: number(fields, "m_minimumRotationAngle", d.minimum_rotation_angle)?,
+                    maximum_rotation_angle: number(fields, "m_maximumRotationAngle", d.maximum_rotation_angle)?,
+                    recenter_threshold: number(fields, "m_recenterThreshold", d.recenter_threshold)?,
+                    dead_zone_inner_radius: number(fields, "m_deadZoneInnerRadius", d.dead_zone_inner_radius)?,
+                    dead_zone_outer_radius: number(fields, "m_deadZoneOuterRadius", d.dead_zone_outer_radius)?,
                     recenter_delay: seconds(fields, "m_recenterDelay", d.recenter_delay)?,
                     exit_delay: seconds(fields, "m_exitDelay", d.exit_delay)?,
                     blend_duration: seconds(fields, "m_blendDuration", d.blend_duration)?,
@@ -1381,18 +787,15 @@ fn states_in(entries: &[(String, Vec<(String, Value)>)]) -> Result<Vec<StateDecl
         //853c90/decl69 flags are common to every concrete PlayerState.
         //Restricting these to carry classes discarded authored UsePower
         //cancellation before the shared74 priority/admission path ran.
-        decl.flags.allow_self = boolean(fields, "m_allowSelf", decl.flags.allow_self)?;
-        decl.flags.quit_self = boolean(fields, "m_quitSelf", decl.flags.quit_self)?;
-        decl.flags.cancelable = boolean(fields, "m_cancelable", decl.flags.cancelable)?;
-        decl.flags.cancelable_by_ui =
-            boolean(fields, "m_cancelableByUI", decl.flags.cancelable_by_ui)?;
-        decl.flags.canceling = boolean(fields, "m_canceling", decl.flags.canceling)?;
-        decl.flags.breakable = boolean(fields, "m_breakable", decl.flags.breakable)?;
+        decl.flags.allow_self=boolean(fields,"m_allowSelf",decl.flags.allow_self)?;
+        decl.flags.quit_self=boolean(fields,"m_quitSelf",decl.flags.quit_self)?;
+        decl.flags.cancelable=boolean(fields,"m_cancelable",decl.flags.cancelable)?;
+        decl.flags.cancelable_by_ui=boolean(fields,"m_cancelableByUI",decl.flags.cancelable_by_ui)?;
+        decl.flags.canceling=boolean(fields,"m_canceling",decl.flags.canceling)?;
+        decl.flags.breakable=boolean(fields,"m_breakable",decl.flags.breakable)?;
         if matches!(decl.kind, Kind::HoldObject(_)) {
-            decl.id = atom(fields, "m_id")
-                .and_then(state_id)
-                .unwrap_or(StateId::HOLD_ONE_HAND);
-            if !matches!(decl.id, StateId::HOLD_ONE_HAND | StateId::HOLD_TWO_HAND) {
+            decl.id = atom(fields,"m_id").and_then(state_id).unwrap_or(StateId::HOLD_ONE_HAND);
+            if !matches!(decl.id,StateId::HOLD_ONE_HAND|StateId::HOLD_TWO_HAND) {
                 return Err("HoldObject has an unsupported state identity".into());
             }
         }
@@ -1400,23 +803,10 @@ fn states_in(entries: &[(String, Vec<(String, Value)>)]) -> Result<Vec<StateDecl
             decl.flags.primary = primary == "true";
         }
         decl.flags.body_parts = body_parts(fields, "m_bodyParts", decl.flags.body_parts)?;
-        decl.flags.locked_body_parts =
-            body_parts(fields, "m_lockedBodyParts", decl.flags.locked_body_parts)?;
-        decl.flags.exclusive_body_parts = body_parts(
-            fields,
-            "m_exclusiveBodyParts",
-            decl.flags.exclusive_body_parts,
-        )?;
-        decl.flags.unlocks_code_locked_body_parts = boolean(
-            fields,
-            "m_unlocksCodeLockedBodyParts",
-            decl.flags.unlocks_code_locked_body_parts,
-        )?;
-        decl.flags.allow_camera_out_of_shape = boolean(
-            fields,
-            "m_allowCameraOutOfShape",
-            decl.flags.allow_camera_out_of_shape,
-        )?;
+        decl.flags.locked_body_parts = body_parts(fields, "m_lockedBodyParts", decl.flags.locked_body_parts)?;
+        decl.flags.exclusive_body_parts = body_parts(fields, "m_exclusiveBodyParts", decl.flags.exclusive_body_parts)?;
+        decl.flags.unlocks_code_locked_body_parts = boolean(fields, "m_unlocksCodeLockedBodyParts", decl.flags.unlocks_code_locked_body_parts)?;
+        decl.flags.allow_camera_out_of_shape = boolean(fields, "m_allowCameraOutOfShape", decl.flags.allow_camera_out_of_shape)?;
         decl.navigation = navigation(fields, decl.navigation.clone())?;
         decl.air_friction = number(fields, "m_airFriction", decl.air_friction)?;
         result.push(decl);
@@ -1434,31 +824,16 @@ fn sound_event_id(fields: &Fields, key: &str) -> Option<u32> {
 pub fn attributes(fields: &Fields) -> Result<Attributes, String> {
     let mut values = HashMap::new();
     let mut records = HashMap::new();
-    let Some(list) = scope(fields, "m_attributes") else {
-        return Ok(Attributes(values, records));
-    };
+    let Some(list) = scope(fields, "m_attributes") else { return Ok(Attributes(values, records)) };
     for (_, value) in list {
         let Value::Scope(item) = value else { continue };
         if let Some(tag) = atom(item, "m_tag") {
             let base = number(item, "m_baseValue", 0.0)?;
             let limits = if boolean(item, "m_hasLimits", false)? {
-                Some((
-                    number(item, "m_minValue", 0.0)?,
-                    number(item, "m_maxValue", 0.0)?,
-                ))
-            } else {
-                None
-            };
+                Some((number(item, "m_minValue", 0.0)?, number(item, "m_maxValue", 0.0)?))
+            } else { None };
             values.insert(tag.to_owned(), base);
-            records.insert(
-                tag.to_owned(),
-                super::states::AttributeValue {
-                    base,
-                    increase: 0.0,
-                    percentage: 0.0,
-                    limits,
-                },
-            );
+            records.insert(tag.to_owned(), super::states::AttributeValue { base, increase: 0.0, percentage: 0.0, limits });
         }
     }
     Ok(Attributes(values, records))
@@ -1484,9 +859,7 @@ pub fn stance_idle_animations(locomotion: &Fields) -> Vec<(String, String)> {
         .into_iter()
         .filter_map(|stance| {
             let name = atom(stance, "m_stance")?;
-            let idle = items(stance, "m_speeds")
-                .into_iter()
-                .find(|speed| atom(speed, "m_speed") == Some("Idle"))?;
+            let idle = items(stance, "m_speeds").into_iter().find(|speed| atom(speed, "m_speed") == Some("Idle"))?;
             let front = atom(scope(idle, "m_body")?, "m_front")?;
             Some((name.to_owned(), front.to_owned()))
         })
@@ -1512,11 +885,7 @@ pub fn autocrouch_sensor(fields: &Fields) -> Result<AutoCrouchDecl, String> {
         shape_radius: number(fields, "m_shapeRadius", d.shape_radius)?,
         min_hole_depth: number(fields, "m_minHoleDepth", d.min_hole_depth)?,
         push_duration: number(fields, "m_pushDuration", d.push_duration)?,
-        uncrouch_if_not_pushing: boolean(
-            fields,
-            "m_uncrouchIfNotPushing",
-            d.uncrouch_if_not_pushing,
-        )?,
+        uncrouch_if_not_pushing: boolean(fields, "m_uncrouchIfNotPushing", d.uncrouch_if_not_pushing)?,
     })
 }
 
@@ -1564,28 +933,18 @@ pub fn camera_jump_aliases(body: &Fields) -> [Option<String>; 6] {
         "m_cameraJumpSneakLoopAnimAlias",
         "m_cameraJumpSneakOutAnimAlias",
     ]
-    .map(|key| {
-        atom(additives, key)
-            .filter(|a| !a.is_empty())
-            .map(str::to_owned)
-    })
+    .map(|key| atom(additives, key).filter(|a| !a.is_empty()).map(str::to_owned))
 }
 
 pub(crate) fn hit_reaction_aliases(body: &Fields) -> [Option<&str>; 4] {
     let additives = scope(body, "m_additives").unwrap_or_default();
-    [
-        "m_hitReactFrontAnimAlias",
-        "m_hitReactBackAnimAlias",
-        "m_hitReactLeftAnimAlias",
-        "m_hitReactRightAnimAlias",
-    ]
-    .map(|key| atom(additives, key).filter(|alias| !alias.is_empty()))
+    ["m_hitReactFrontAnimAlias", "m_hitReactBackAnimAlias", "m_hitReactLeftAnimAlias", "m_hitReactRightAnimAlias"]
+        .map(|key| atom(additives, key).filter(|alias| !alias.is_empty()))
 }
 
 /// The body decl's `m_leanLeftAnimAlias` / `m_leanUpAnimAlias`.
 pub fn lean_aliases(body: &Fields) -> [Option<String>; 2] {
-    ["m_leanLeftAnimAlias", "m_leanUpAnimAlias"]
-        .map(|key| atom(body, key).filter(|a| !a.is_empty()).map(str::to_owned))
+    ["m_leanLeftAnimAlias", "m_leanUpAnimAlias"].map(|key| atom(body, key).filter(|a| !a.is_empty()).map(str::to_owned))
 }
 
 /// One `m_stances[].m_speeds[]` entry: speed-set index (by `m_speedList`),
@@ -1604,70 +963,42 @@ pub struct LocoSpeedDecl {
 
 /// The `m_equipState == equip` item of an equip-state list.
 fn equip_item<'a>(fields: &'a Fields, key: &str, equip: &str) -> Option<&'a Fields> {
-    items(fields, key)
-        .into_iter()
-        .find(|item| atom(item, "m_equipState") == Some(equip))
+    items(fields, key).into_iter().find(|item| atom(item, "m_equipState") == Some(equip))
 }
 
 fn moves(fields: Option<&Fields>) -> Option<[String; 4]> {
     let fields = fields?;
     let front = atom(fields, "m_front").unwrap_or("").to_owned();
-    let pick = |key: &str| {
-        atom(fields, key)
-            .filter(|v| !v.is_empty())
-            .map(str::to_owned)
-            .unwrap_or_else(|| front.clone())
-    };
-    let all = [
-        pick("m_back"),
-        pick("m_right"),
-        front.clone(),
-        pick("m_left"),
-    ];
+    let pick = |key: &str| atom(fields, key).filter(|v| !v.is_empty()).map(str::to_owned).unwrap_or_else(|| front.clone());
+    let all = [pick("m_back"), pick("m_right"), front.clone(), pick("m_left")];
     all.iter().any(|name| !name.is_empty()).then_some(all)
 }
 
 /// The authored idle animation for an arm's selected equip state.
-pub fn loco_arm_idle(
-    locomotion: &Fields,
-    stance_name: &str,
-    side: usize,
-    equip: &str,
-) -> Option<String> {
-    let stance = items(locomotion, "m_stances")
-        .into_iter()
+pub fn loco_arm_idle(locomotion: &Fields, stance_name: &str, side: usize, equip: &str) -> Option<String> {
+    let stance = items(locomotion, "m_stances").into_iter()
         .find(|stance| atom(stance, "m_stance") == Some(stance_name))?;
     let idle = scope(stance, "m_idle")?;
     let side = if side == 0 { "m_leftArm" } else { "m_rightArm" };
-    equip_item(idle, side, equip)
-        .and_then(|item| atom(item, "m_anim"))
-        .filter(|alias| !alias.is_empty())
-        .map(str::to_owned)
+    equip_item(idle, side, equip).and_then(|item| atom(item, "m_anim"))
+        .filter(|alias| !alias.is_empty()).map(str::to_owned)
 }
 
 /// Locomotion data constructor 2406b0 and the authored overrides.
 pub fn loco_idle_blend(locomotion: &Fields) -> Result<[f32; 2], String> {
-    Ok([
-        number(locomotion, "m_idleBlendIn", f32::from_bits(0x38d1_b717))?,
-        number(locomotion, "m_idleBlendOut", f32::from_bits(0x3e99_999a))?,
-    ])
+    Ok([number(locomotion, "m_idleBlendIn", f32::from_bits(0x38d1_b717))?,
+        number(locomotion, "m_idleBlendOut", f32::from_bits(0x3e99_999a))?])
 }
 
 /// `m_stances` with their speed sets (FUN_1407030a0 РІвЂ вЂ™ FUN_140249400) and
 /// the arms' clips for their equip states `arm_equip` (left, right).
-pub fn loco_stances(
-    locomotion: &Fields,
-    arm_equip: [&str; 2],
-) -> Result<Vec<(String, Vec<LocoSpeedDecl>)>, String> {
+pub fn loco_stances(locomotion: &Fields, arm_equip: [&str; 2]) -> Result<Vec<(String, Vec<LocoSpeedDecl>)>, String> {
     let speed_list: Vec<String> = scope(locomotion, "m_speedList")
         .map(|list| {
             let mut entries: Vec<(usize, String)> = list
                 .iter()
                 .filter_map(|(k, v)| match v {
-                    Value::Atom(text) => Some((
-                        k.strip_prefix("item[")?.strip_suffix(']')?.parse().ok()?,
-                        text.trim_matches('"').to_owned(),
-                    )),
+                    Value::Atom(text) => Some((k.strip_prefix("item[")?.strip_suffix(']')?.parse().ok()?, text.trim_matches('"').to_owned())),
                     Value::Scope(_) => None,
                 })
                 .collect();
@@ -1677,17 +1008,11 @@ pub fn loco_stances(
         .unwrap_or_default();
     let mut result = Vec::new();
     for stance in items(locomotion, "m_stances") {
-        let Some(name) = atom(stance, "m_stance") else {
-            continue;
-        };
+        let Some(name) = atom(stance, "m_stance") else { continue };
         let mut speeds = Vec::new();
         for entry in items(stance, "m_speeds") {
-            let Some(speed_name) = atom(entry, "m_speed") else {
-                continue;
-            };
-            let Some(speed) = speed_list.iter().position(|s| s == speed_name) else {
-                continue;
-            };
+            let Some(speed_name) = atom(entry, "m_speed") else { continue };
+            let Some(speed) = speed_list.iter().position(|s| s == speed_name) else { continue };
             let front = number(entry, "m_frontSpeed", 0.0)?;
             let back = number(entry, "m_backSpeed", 0.0)?;
             let strafe = number(entry, "m_strafeSpeed", 0.0)?;
@@ -1709,27 +1034,12 @@ pub fn loco_stances(
 
 /// An arm's `m_stanceTransitions` (side 0 left, 1 right) for its equip
 /// state: (from, to, anim, blend in, blend out; ctor 0.25 / 0.25).
-pub fn loco_arm_transitions(
-    locomotion: &Fields,
-    side: usize,
-    equip: &str,
-) -> Result<Vec<(String, String, String, f32, f32)>, String> {
-    let (key, blend) = if side == 0 {
-        ("m_leftArm", "m_leftArm")
-    } else {
-        ("m_rightArm", "m_rightArm")
-    };
+pub fn loco_arm_transitions(locomotion: &Fields, side: usize, equip: &str) -> Result<Vec<(String, String, String, f32, f32)>, String> {
+    let (key, blend) = if side == 0 { ("m_leftArm", "m_leftArm") } else { ("m_rightArm", "m_rightArm") };
     let mut result = Vec::new();
     for item in items(locomotion, "m_stanceTransitions") {
-        let (Some(from), Some(to)) = (atom(item, "m_fromStance"), atom(item, "m_toStance")) else {
-            continue;
-        };
-        let Some(anim) = equip_item(item, key, equip)
-            .and_then(|e| atom(e, "m_anim"))
-            .filter(|a| !a.is_empty())
-        else {
-            continue;
-        };
+        let (Some(from), Some(to)) = (atom(item, "m_fromStance"), atom(item, "m_toStance")) else { continue };
+        let Some(anim) = equip_item(item, key, equip).and_then(|e| atom(e, "m_anim")).filter(|a| !a.is_empty()) else { continue };
         result.push((
             from.to_owned(),
             to.to_owned(),
@@ -1743,22 +1053,12 @@ pub fn loco_arm_transitions(
 
 /// Equipment indices belong to this arm's authored declaration list.
 pub fn arm_equipment_names(locomotion: &Fields, side: usize) -> Vec<String> {
-    let key = if side == 0 {
-        "m_leftArmEquipStateList"
-    } else {
-        "m_rightArmEquipStateList"
-    };
-    let mut entries: Vec<_> = scope(locomotion, key)
-        .unwrap_or(&[])
-        .iter()
-        .filter_map(|(key, value)| {
-            let index: usize = key.strip_prefix("item[")?.strip_suffix(']')?.parse().ok()?;
-            let Value::Atom(value) = value else {
-                return None;
-            };
-            Some((index, value.trim_matches('"').to_owned()))
-        })
-        .collect();
+    let key = if side == 0 { "m_leftArmEquipStateList" } else { "m_rightArmEquipStateList" };
+    let mut entries: Vec<_> = scope(locomotion, key).unwrap_or(&[]).iter().filter_map(|(key, value)| {
+        let index: usize = key.strip_prefix("item[")?.strip_suffix(']')?.parse().ok()?;
+        let Value::Atom(value) = value else { return None };
+        Some((index, value.trim_matches('"').to_owned()))
+    }).collect();
     entries.sort_by_key(|(index, _)| *index);
     entries.into_iter().map(|(_, name)| name).collect()
 }
@@ -1775,36 +1075,15 @@ pub struct ArmEquipTransition {
     pub blend_out: f32,
 }
 
-pub fn arm_equip_transitions(
-    locomotion: &Fields,
-    side: usize,
-) -> Result<Vec<ArmEquipTransition>, String> {
-    let key = if side == 0 {
-        "m_leftArmEquipStatesTransitions"
-    } else {
-        "m_rightArmEquipStatesTransitions"
-    };
+pub fn arm_equip_transitions(locomotion: &Fields, side: usize) -> Result<Vec<ArmEquipTransition>, String> {
+    let key = if side == 0 { "m_leftArmEquipStatesTransitions" } else { "m_rightArmEquipStatesTransitions" };
     let mut result = Vec::new();
     for item in items(locomotion, key) {
-        let (Some(from), Some(to)) = (atom(item, "m_fromEquipState"), atom(item, "m_toEquipState"))
-        else {
-            continue;
-        };
+        let (Some(from), Some(to)) = (atom(item, "m_fromEquipState"), atom(item, "m_toEquipState")) else { continue };
         for stance in items(item, "m_stances") {
-            let (Some(name), Some(alias)) = (
-                atom(stance, "m_stance"),
-                atom(stance, "m_anim").filter(|a| !a.is_empty()),
-            ) else {
-                continue;
-            };
-            result.push(ArmEquipTransition {
-                from: from.to_owned(),
-                to: to.to_owned(),
-                stance: name.to_owned(),
-                alias: alias.to_owned(),
-                blend_in: number(item, "m_blendIn", 0.25)?,
-                blend_out: number(item, "m_blendOut", 0.25)?,
-            });
+            let (Some(name), Some(alias)) = (atom(stance, "m_stance"), atom(stance, "m_anim").filter(|a| !a.is_empty())) else { continue };
+            result.push(ArmEquipTransition { from: from.to_owned(), to: to.to_owned(), stance: name.to_owned(), alias: alias.to_owned(),
+                blend_in: number(item, "m_blendIn", 0.25)?, blend_out: number(item, "m_blendOut", 0.25)? });
         }
     }
     Ok(result)
@@ -1813,14 +1092,8 @@ pub fn arm_equip_transitions(
 /// The body decl's `m_leftArmAnims` / `m_rightArmAnims` jump additive
 /// aliases of an equip state, in FUN_1407730c0's kind order.
 pub fn arm_jump_aliases(body: &Fields, side: usize, equip: &str) -> [Option<String>; 6] {
-    let key = if side == 0 {
-        "m_leftArmAnims"
-    } else {
-        "m_rightArmAnims"
-    };
-    let entry = items(body, key)
-        .into_iter()
-        .find(|item| atom(item, "m_equipStateName") == Some(equip));
+    let key = if side == 0 { "m_leftArmAnims" } else { "m_rightArmAnims" };
+    let entry = items(body, key).into_iter().find(|item| atom(item, "m_equipStateName") == Some(equip));
     [
         "m_jumpInAnimAlias",
         "m_jumpLoopAnimAlias",
@@ -1829,12 +1102,7 @@ pub fn arm_jump_aliases(body: &Fields, side: usize, equip: &str) -> [Option<Stri
         "m_jumpSneakLoopAnimAlias",
         "m_jumpSneakOutAnimAlias",
     ]
-    .map(|k| {
-        entry
-            .and_then(|e| atom(e, k))
-            .filter(|a| !a.is_empty())
-            .map(str::to_owned)
-    })
+    .map(|k| entry.and_then(|e| atom(e, k)).filter(|a| !a.is_empty()).map(str::to_owned))
 }
 
 /// arkDeclCpntPlayerBody::arkBodyPart m_leftArm / m_rightArm: (m_entity,
@@ -1843,9 +1111,7 @@ pub fn arm_parts(body: &Fields) -> Result<[(Option<String>, String, bool); 2], S
     let part = |key: &str| -> Result<(Option<String>, String, bool), String> {
         let p = scope(body, key).unwrap_or(&[]);
         Ok((
-            atom(p, "m_entity")
-                .filter(|v| !v.is_empty())
-                .map(str::to_owned),
+            atom(p, "m_entity").filter(|v| !v.is_empty()).map(str::to_owned),
             atom(p, "m_bindTag").unwrap_or("").to_owned(),
             boolean(p, "m_visible", true)?,
         ))
@@ -1855,14 +1121,10 @@ pub fn arm_parts(body: &Fields) -> Result<[(Option<String>, String, bool); 2], S
 
 /// `m_stanceTransitions` with their body blend times (ctor FUN_140701770:
 /// 0.25 / 0.25).
-pub fn loco_transitions(
-    locomotion: &Fields,
-) -> Result<Vec<(String, String, String, f32, f32)>, String> {
+pub fn loco_transitions(locomotion: &Fields) -> Result<Vec<(String, String, String, f32, f32)>, String> {
     let mut result = Vec::new();
     for item in items(locomotion, "m_stanceTransitions") {
-        let (Some(from), Some(to)) = (atom(item, "m_fromStance"), atom(item, "m_toStance")) else {
-            continue;
-        };
+        let (Some(from), Some(to)) = (atom(item, "m_fromStance"), atom(item, "m_toStance")) else { continue };
         result.push((
             from.to_owned(),
             to.to_owned(),
@@ -1874,29 +1136,15 @@ pub fn loco_transitions(
     Ok(result)
 }
 
+
 /// READ_NOTE is an empty base-state decl in the installed swimming mode.
 pub fn swimming_read_note(declarations: &PlayerDeclarations) -> Result<Option<StateDecl>, String> {
-    let Some((_, fields)) = declarations
-        .swimming_states
-        .iter()
-        .find(|(kind, _)| kind == "playerstatereadnote")
-    else {
-        return Ok(None);
-    };
+    let Some((_, fields)) = declarations.swimming_states.iter().find(|(kind, _)| kind == "playerstatereadnote") else { return Ok(None) };
     let mut decl = StateDecl::class_default(Kind::ReadNote);
     decl.flags.primary = boolean(fields, "m_primary", decl.flags.primary)?;
     decl.flags.body_parts = body_parts(fields, "m_bodyParts", decl.flags.body_parts)?;
-    decl.flags.locked_body_parts =
-        body_parts(fields, "m_lockedBodyParts", decl.flags.locked_body_parts)?;
-    decl.flags.exclusive_body_parts = body_parts(
-        fields,
-        "m_exclusiveBodyParts",
-        decl.flags.exclusive_body_parts,
-    )?;
-    decl.flags.unlocks_code_locked_body_parts = boolean(
-        fields,
-        "m_unlocksCodeLockedBodyParts",
-        decl.flags.unlocks_code_locked_body_parts,
-    )?;
+    decl.flags.locked_body_parts = body_parts(fields, "m_lockedBodyParts", decl.flags.locked_body_parts)?;
+    decl.flags.exclusive_body_parts = body_parts(fields, "m_exclusiveBodyParts", decl.flags.exclusive_body_parts)?;
+    decl.flags.unlocks_code_locked_body_parts = boolean(fields, "m_unlocksCodeLockedBodyParts", decl.flags.unlocks_code_locked_body_parts)?;
     Ok(Some(decl))
 }

@@ -2,7 +2,7 @@
 //!
 //! Keep token ranges until inheritance has been processed: the ordinary
 //! `Value` projection deliberately discards header and scalar token spacing.
-use hashbrown::HashMap;
+use hashbrown::{HashMap};
 use std::{borrow::Cow, ops::Range, sync::Arc};
 
 #[derive(Clone, Debug)]
@@ -280,26 +280,18 @@ impl Node {
                     return Ok(Cow::Owned(normalized));
                 }
             } else if base == "enumItem"
-                && index
-                    .bytes()
-                    .next()
-                    .is_some_and(|byte| byte.is_ascii_alphabetic() || byte == b'_')
+                && index.bytes().next().is_some_and(|byte| byte.is_ascii_alphabetic() || byte == b'_')
             {
                 // Enum-array keys are symbolic until the reflected field's
                 // enum table resolves them. Preserve the header, as for the
                 // installed PLAYER_CORVO/PLAYER_EMILY character-name array.
-                if !index
-                    .bytes()
-                    .all(|byte| byte.is_ascii_alphanumeric() || byte == b'_')
-                {
-                    return Err(format!(
-                        "unsupported enum field index {index:?} in {name:?}"
-                    ));
+                if !index.bytes().all(|byte| byte.is_ascii_alphanumeric() || byte == b'_') {
+                    return Err(format!("unsupported enum field index {index:?} in {name:?}"));
                 }
             } else {
-                let value = index.parse::<i32>().map_err(|_| {
-                    format!("unsupported numeric field index {index:?} in {name:?}")
-                })?;
+                let value = index
+                    .parse::<i32>()
+                    .map_err(|_| format!("unsupported numeric field index {index:?} in {name:?}"))?;
                 if value.to_string() != index {
                     return Ok(Cow::Owned(format!("{base}[{value}]")));
                 }
@@ -589,9 +581,7 @@ pub(super) fn project_scope(nodes: &[Node]) -> Result<Vec<(String, super::Value)
     for node in nodes {
         let name = node.field_name()?.into_owned();
         let value = match &node.value {
-            NodeValue::RawScope(span) => {
-                super::Value::Atom(node.value_source.slice(span).to_owned())
-            }
+            NodeValue::RawScope(span) => super::Value::Atom(node.value_source.slice(span).to_owned()),
             NodeValue::Scope(children) => super::Value::Scope(project_scope(children)?),
             NodeValue::Scalar(tokens) => {
                 for token in tokens.iter().filter(|token| token.kind == Kind::Quoted) {
@@ -634,12 +624,8 @@ impl Resolver {
 
     /// Declaration resource owners can register referenced resources as each
     /// real inherited layer is admitted, before later overrides replace it.
-    pub(super) fn resolve_with_layer<F, V>(
-        &mut self,
-        fields: &[Node],
-        mut load: F,
-        mut visit: V,
-    ) -> Result<Vec<Node>, String>
+    pub(super) fn resolve_with_layer<F, V>(&mut self, fields: &[Node], mut load: F,
+        mut visit: V) -> Result<Vec<Node>, String>
     where
         F: FnMut(&str) -> Result<Arc<str>, String>,
         V: FnMut(&[Node]) -> Result<(), String>,
@@ -652,9 +638,7 @@ impl Resolver {
                     // expansion is disabled. The parent remains available to
                     // the declaration owner for metadata, but its edit tree
                     // is not merged into this text.
-                    let Some(edit) = find_node(fields, "edit")? else {
-                        return Ok(Vec::new());
-                    };
+                    let Some(edit) = find_node(fields, "edit")? else { return Ok(Vec::new()) };
                     let NodeValue::Scope(nodes) = &edit.value else {
                         return Err("entity edit is not a scope".into());
                     };
@@ -736,8 +720,7 @@ impl Resolver {
         let result = (|| {
             let source = load(name)?;
             let fields = parse(Source::new(source))?;
-            self.resolve_fields(&fields, path, load, visit)
-                .map(Arc::new)
+            self.resolve_fields(&fields, path, load, visit).map(Arc::new)
         })();
         path.pop();
         self.parents.insert(name.to_owned(), result.clone());
@@ -896,28 +879,20 @@ impl Parser {
                 .get(self.at)
                 .is_some_and(|token| token.kind == Kind::Open)
             {
-                let raw = depth == 0
-                    && header.len() == 1
-                    && matches!(
-                        self.source.slice(&header[0].span),
-                        "primitives" | "kisculeDiff"
-                    );
+                let raw = depth == 0 && header.len() == 1
+                    && matches!(self.source.slice(&header[0].span), "primitives" | "kisculeDiff");
                 if raw {
                     let start = self.tokens[self.at].span.start;
                     let mut nesting = 0usize;
                     let end = loop {
-                        let token = self
-                            .tokens
-                            .get(self.at)
+                        let token = self.tokens.get(self.at)
                             .ok_or("unterminated raw entity-definition property")?;
                         self.at += 1;
                         match token.kind {
                             Kind::Open => nesting += 1,
                             Kind::Close => {
                                 nesting -= 1;
-                                if nesting == 0 {
-                                    break token.span.end;
-                                }
+                                if nesting == 0 { break token.span.end; }
                             }
                             _ => {}
                         }
@@ -977,6 +952,7 @@ pub(super) fn parse(source: Source) -> Result<Vec<Node>, String> {
     }
     Ok(result)
 }
+
 
 /// Fields projection of the existing00fe1f0 rules, shared by runtime admission
 /// and compact class metadata. No text serialization or second parse occurs.
@@ -1134,11 +1110,9 @@ impl ComponentList {
 /// Normalize nested typed-owner edit lists through the same parsed-Fields
 /// rules as ComponentList. Call after inheritance/inline overlay, then drop
 /// the temporary tree after projecting the typed payload.
-pub(crate) fn normalize_edit_fields(
-    fields: &mut Vec<(String, super::Value)>,
-) -> Result<(), String> {
+pub(crate) fn normalize_edit_fields(fields:&mut Vec<(String,super::Value)>)->Result<(),String> {
     value_prune(fields)?;
-    value_edits(fields, false)
+    value_edits(fields,false)
 }
 fn value_merge(target: &mut Vec<(String, super::Value)>, incoming: &[(String, super::Value)]) {
     use super::Value;

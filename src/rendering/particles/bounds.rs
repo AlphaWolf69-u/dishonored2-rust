@@ -143,10 +143,8 @@ pub fn system_bounds(
             }
         }
         for mesh in &definition.meshes {
-            let candidate = mesh.bounding_radius()?;
-            if radius <= candidate {
-                radius = candidate;
-            }
+            let candidate=mesh.bounding_radius()?;
+            if radius<=candidate {radius=candidate;}
         }
         let radius = multiply(radius, scale);
         let world = transform(
@@ -177,10 +175,7 @@ pub fn system_bounds(
         }
         let definition = &stage.definition().stage;
         let mut radius = 0.;
-        for candidate in definition
-            .sprites
-            .iter()
-            .map(|sprite| sprite.bounding_radius())
+        for candidate in definition.sprites.iter().map(|sprite| sprite.bounding_radius())
             .chain(definition.meshes.iter().map(|mesh| mesh.bounding_radius()))
         {
             let candidate = candidate?;
@@ -191,10 +186,7 @@ pub fn system_bounds(
         let margin = multiply(radius, scale);
         include(
             &mut result,
-            [
-                bounds[0].map(|value| subtract(value, margin)),
-                bounds[1].map(|value| add(value, margin)),
-            ],
+            [bounds[0].map(|value| subtract(value, margin)), bounds[1].map(|value| add(value, margin))],
         );
     }
     if let Some(trails) = trails {

@@ -1,13 +1,8 @@
 //! Prepared music definitions share the loaded actor namespace and encoded
 //! source leases (141150a90, 141159840). Mutable timelines live in the player.
-use super::{
-    CurvePoint, DestinationTransition, MediaProperties, MediaVariant, SourceTransition,
-    TransitionSegment,
-};
-use crate::gameplay::sound::{
-    music::timing::{Meter, Segment},
-    music_clip::Clip,
-};
+use super::{MediaProperties, MediaVariant, SourceTransition, DestinationTransition, TransitionSegment,
+    CurvePoint};
+use crate::gameplay::sound::{music_clip::Clip, music::timing::{Meter, Segment}};
 use hashbrown::HashMap;
 
 #[derive(Clone, Debug)]
@@ -20,49 +15,20 @@ pub struct MusicRule {
 }
 impl MusicRule {
     pub(super) fn read(rule: super::MusicTransitionRule<'_>) -> Self {
-        Self {
-            sources: rule.sources().collect(),
-            destinations: rule.destinations().collect(),
-            source: rule.source,
-            destination: rule.destination,
-            bridge: rule.bridge,
-        }
+        Self { sources: rule.sources().collect(), destinations: rule.destinations().collect(),
+            source: rule.source, destination: rule.destination, bridge: rule.bridge }
     }
 }
 #[derive(Clone, Debug)]
-pub struct MusicAutomation {
-    pub clip: u32,
-    pub kind: u32,
-    pub points: Vec<CurvePoint>,
-}
+pub struct MusicAutomation { pub clip: u32, pub kind: u32, pub points: Vec<CurvePoint> }
 #[derive(Clone, Debug)]
-pub struct MusicMedia {
-    pub track: u32,
-    pub source: u32,
-    pub variant: MediaVariant,
-}
+pub struct MusicMedia { pub track: u32, pub source: u32, pub variant: MediaVariant }
 #[derive(Clone, Debug)]
 pub enum MusicKind {
-    Track {
-        clips: Vec<Clip>,
-        automation: Vec<MusicAutomation>,
-        lookahead: i32,
-    },
-    Segment {
-        timing: Segment,
-        tracks: Vec<u32>,
-    },
-    Playlist {
-        playlist: std::sync::Arc<crate::gameplay::sound::music::playlist::Playlist>,
-        rules: Vec<MusicRule>,
-    },
-    Switch {
-        groups: Vec<(u32, u8)>,
-        tree: Vec<u8>,
-        mode: u8,
-        continue_playback: bool,
-        rules: Vec<MusicRule>,
-    },
+    Track { clips: Vec<Clip>, automation: Vec<MusicAutomation>, lookahead: i32 },
+    Segment { timing: Segment, tracks: Vec<u32> },
+    Playlist { playlist: std::sync::Arc<crate::gameplay::sound::music::playlist::Playlist>, rules: Vec<MusicRule> },
+    Switch { groups: Vec<(u32, u8)>, tree: Vec<u8>, mode: u8, continue_playback: bool, rules: Vec<MusicRule> },
 }
 #[derive(Clone, Debug)]
 pub struct MusicActor {

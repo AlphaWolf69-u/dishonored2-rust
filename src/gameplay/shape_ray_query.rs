@@ -174,12 +174,7 @@ impl ShapeRayQuery {
                     let candidate = if target.shapes.get(item)?.header.shape_type == 2 {
                         super::compressed_mesh_query::convex_ray::sphere(
                             *shape.vertices.first().ok_or("sphere ray centre absent")?,
-                            origin,
-                            direction,
-                            shape.radius,
-                            control.fraction,
-                            self.query_flags,
-                        )
+                            origin, direction, shape.radius, control.fraction, self.query_flags)
                     } else {
                         //The base ConvexShape has no authored planes. Its ray
                         //virtual uses the existing1412151a0 support GSK kernel.
@@ -226,27 +221,15 @@ impl ShapeRayQuery {
                     let candidate = if let Some(endpoints) = shape.capsule_endpoints.as_deref() {
                         // cb3ce0 uses the capsule endpoints and A.w, which
                         // differs from the inherited polytope radius.
-                        super::compressed_mesh_query::capsule_ray::capsule(
-                            endpoints,
-                            origin,
-                            direction,
-                            endpoints[0][3],
-                            control.fraction,
-                            self.query_flags,
-                        )?
-                        .map(|hit| {
-                            let [x, y, z, _] = hit.normal;
-                            (hit.fraction, [x, y, z], hit.flags)
-                        })
+                        super::compressed_mesh_query::capsule_ray::capsule(endpoints, origin, direction,
+                            endpoints[0][3], control.fraction, self.query_flags)?
+                            .map(|hit| {
+                                let [x, y, z, _] = hit.normal;
+                                (hit.fraction, [x, y, z], hit.flags)
+                            })
                     } else {
-                        super::polytope_query::ray::cast(
-                            shape,
-                            origin,
-                            direction,
-                            control.fraction,
-                            self.query_flags,
-                        )?
-                        .map(|hit| (hit.fraction, hit.normal, hit.flags))
+                        super::polytope_query::ray::cast(shape, origin, direction, control.fraction, self.query_flags)?
+                            .map(|hit| (hit.fraction, hit.normal, hit.flags))
                     };
                     if let Some((fraction, normal, flags)) = candidate {
                         submit(
@@ -254,12 +237,26 @@ impl ShapeRayQuery {
                                 target: hit,
                                 fraction,
                                 position: [
-                                    crate::float::add(origin[0], multiply(direction[0], fraction)),
-                                    crate::float::add(origin[1], multiply(direction[1], fraction)),
-                                    crate::float::add(origin[2], multiply(direction[2], fraction)),
+                                    crate::float::add(
+                                        origin[0],
+                                        multiply(direction[0], fraction),
+                                    ),
+                                    crate::float::add(
+                                        origin[1],
+                                        multiply(direction[1], fraction),
+                                    ),
+                                    crate::float::add(
+                                        origin[2],
+                                        multiply(direction[2], fraction),
+                                    ),
                                     0.0,
                                 ],
-                                normal: [normal[0], normal[1], normal[2], 0.0],
+                                normal: [
+                                    normal[0],
+                                    normal[1],
+                                    normal[2],
+                                    0.0,
+                                ],
                                 flags,
                             },
                             control,

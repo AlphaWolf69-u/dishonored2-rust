@@ -2,7 +2,7 @@
 //! References share the ordinary catalog declaration lifecycle; no media lives here.
 use crate::{
     archive::Catalog,
-    assets::entities::{player::resolved_decl, scene_motion::atom, Value},
+    assets::entities::{Value, player::resolved_decl, scene_motion::atom},
 };
 use std::sync::Arc;
 

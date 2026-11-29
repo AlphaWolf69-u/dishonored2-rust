@@ -178,53 +178,35 @@ impl ShapePointQuery {
         let depth = self.active.len();
         self.active.push(item);
         let result: Result<(), String> = (|| match (&shape.geometry, handler) {
-            (
-                QueryGeometry::Polytope(_) | QueryGeometry::Convex(_),
-                ClosestPointHandler::ConvexConvex,
-            ) => {
-                let polytope = match &shape.geometry {
-                    QueryGeometry::Polytope(p) => Some(p),
-                    _ => None,
-                };
+            (QueryGeometry::Polytope(_) | QueryGeometry::Convex(_), ClosestPointHandler::ConvexConvex) => {
+                let polytope = match &shape.geometry { QueryGeometry::Polytope(p) => Some(p), _ => None };
                 //Preserve d11cb0/12b7aa0's actual inside-face tie/witness.
                 //Host strategy: rounded outside-core cases use the existing
                 //full d10960 GSK owner on the SAME authored vertices/radius.
                 //None from the inside-only helper selects GSK, never no-hit.
-                let specialized = if !state.scaled
-                    && polytope.is_some_and(|p| p.connectivity.is_some() && p.radius == 0.)
-                {
+                let specialized = if !state.scaled && polytope.is_some_and(|p| p.connectivity.is_some() && p.radius == 0.) {
                     let polytope = polytope.ok_or("polytope point connectivity absent")?;
                     let local = transform_point(relative, sphere.vertex);
                     if !local.iter().all(|v| v.is_finite())
                         || !polytope.planes.iter().flatten().all(|v| v.is_finite())
                     {
                         return Err(
-                            "specialized nonfinite polytope point query is not implemented".into(),
+                            "specialized nonfinite polytope point query is not implemented"
+                                .into(),
                         );
                     }
                     Some(zero_distance_point_geometry(polytope, local)?)
                 } else if !state.scaled && polytope.is_some_and(|p| p.connectivity.is_some()) {
-                    inside_point_geometry(
-                        polytope.expect("connected polytope checked"),
-                        transform_point(relative, sphere.vertex),
-                    )?
-                    .map(Some)
-                } else {
-                    None
-                };
+                    inside_point_geometry(polytope.expect("connected polytope checked"),
+                        transform_point(relative, sphere.vertex))?.map(Some)
+                } else { None };
                 let geometry = if let Some(geometry) = specialized {
                     geometry
                 } else {
                     let prepared = self.support.prepare(ConvexSupportInput {
                         shape_type: shape.header.shape_type,
-                        vertices: shape
-                            .geometry
-                            .convex_vertices()
-                            .ok_or("convex point vertices absent")?,
-                        radius: shape
-                            .geometry
-                            .convex_radius()
-                            .ok_or("convex point radius absent")?,
+                        vertices: shape.geometry.convex_vertices().ok_or("convex point vertices absent")?,
+                        radius: shape.geometry.convex_radius().ok_or("convex point radius absent")?,
                         scaled: state.scaled.then_some(ConvexSupportScale {
                             scale: [
                                 state.transform.scale[0],
@@ -505,14 +487,8 @@ impl ShapePointQuery {
             QueryGeometry::Polytope(_) | QueryGeometry::Convex(_) => {
                 let prepared = self.support.prepare(ConvexSupportInput {
                     shape_type: shape.header.shape_type,
-                    vertices: shape
-                        .geometry
-                        .convex_vertices()
-                        .ok_or("convex point vertices absent")?,
-                    radius: shape
-                        .geometry
-                        .convex_radius()
-                        .ok_or("convex point radius absent")?,
+                    vertices: shape.geometry.convex_vertices().ok_or("convex point vertices absent")?,
+                    radius: shape.geometry.convex_radius().ok_or("convex point radius absent")?,
                     scaled: state.scaled.then_some(ConvexSupportScale {
                         scale: [
                             state.transform.scale[0],

@@ -34,9 +34,7 @@ impl<S, C> Default for Signal<S, C> {
     }
 }
 impl<S: Copy + Eq, C: Copy + Eq> Signal<S, C> {
-    pub(crate) fn is_empty(&self) -> bool {
-        self.head.target.is_none() && self.pending_emission.is_none()
-    }
+    pub(crate) fn is_empty(&self) -> bool { self.head.target.is_none() && self.pending_emission.is_none() }
 
     /// ae9d00 destroys the chain immediately outside emission. While emitting,
     /// mark every slot and let the traversal release it after callbacks return.
@@ -44,9 +42,7 @@ impl<S: Copy + Eq, C: Copy + Eq> Signal<S, C> {
         // A suspended host-error traversal has no callback on the stack.
         // Destruction cancels it; otherwise a recycled body property would
         // retain the old cursor and marked observer slots indefinitely.
-        if self.pending_emission.take().is_some() {
-            self.head.flags = 0;
-        }
+        if self.pending_emission.take().is_some() { self.head.flags = 0; }
         let mut current = self.head.target;
         while let Some(index) = current {
             let slot = self.slots[index].as_mut().expect("missing signal slot");
@@ -129,10 +125,7 @@ impl<S: Copy + Eq, C: Copy + Eq> Signal<S, C> {
     pub fn emit<A>(&mut self, args: &A, mut invoke: impl FnMut(&mut Self, S, C, &A)) {
         // Original in-flight/nested emission still follows its flags. A host
         // error suspension is distinct and belongs to its retained request.
-        assert!(
-            self.pending_emission.is_none(),
-            "interrupted signal must resume before another emission"
-        );
+        assert!(self.pending_emission.is_none(), "interrupted signal must resume before another emission");
         self.head.flags = (self.head.flags & !2) | 1;
         let mut previous = None;
         let mut current = self.head.target;
@@ -154,41 +147,28 @@ impl<S: Copy + Eq, C: Copy + Eq> Signal<S, C> {
     /// Retain the traversal at a failed observer so earlier successful
     /// observers are not invoked twice. The failing callback must itself
     /// either fail before side effects or retain its own progress.
-    pub(crate) fn emit_resumable<A>(
-        &mut self,
-        args: &A,
-        mut invoke: impl FnMut(&mut Self, S, C, &A) -> Result<(), String>,
-    ) -> Result<(), String> {
+    pub(crate) fn emit_resumable<A>(&mut self, args: &A,
+        mut invoke: impl FnMut(&mut Self, S, C, &A) -> Result<(), String>) -> Result<(), String> {
         let mut retained = self.pending_emission.take();
         let mut cursor = match retained.as_deref().copied() {
             Some(cursor) => cursor,
             None => {
-                if self.head.flags != 0 {
-                    return Err("signal already has an active emission".into());
-                }
+                if self.head.flags != 0 { return Err("signal already has an active emission".into()); }
                 self.head.flags = (self.head.flags & !2) | 1;
-                EmissionCursor {
-                    previous: None,
-                    current: self.head.target,
-                }
+                EmissionCursor { previous: None, current: self.head.target }
             }
         };
         while let Some(index) = cursor.current {
             let Some(slot) = self.slots.get(index).and_then(Option::as_ref).copied() else {
-                if let Some(pending) = retained.as_deref_mut() {
-                    *pending = cursor;
-                }
+                if let Some(pending) = retained.as_deref_mut() { *pending = cursor; }
                 self.pending_emission = Some(retained.unwrap_or_else(|| Box::new(cursor)));
                 return Err("pending signal slot is absent".into());
             };
             let next = slot.next.target;
             if slot.next.flags == 0 {
                 if let Err(error) = invoke(self, slot.subscriber, slot.callback, args) {
-                    if let Some(pending) = retained.as_deref_mut() {
-                        *pending = cursor;
-                    } else {
-                        retained = Some(Box::new(cursor));
-                    }
+                    if let Some(pending) = retained.as_deref_mut() { *pending = cursor; }
+                    else { retained = Some(Box::new(cursor)); }
                     self.pending_emission = retained;
                     return Err(error);
                 }

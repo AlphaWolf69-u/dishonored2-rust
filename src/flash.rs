@@ -5,8 +5,8 @@ pub mod bitmap_resources;
 pub mod bounds;
 pub mod display;
 pub mod events;
-pub mod filter_passes;
 pub mod filters;
+pub mod filter_passes;
 pub mod geom;
 pub mod glyph_cache;
 pub mod graphics;
@@ -22,16 +22,16 @@ pub mod render;
 pub mod tessellate;
 pub mod text;
 pub mod text_engine;
-mod text_record;
 pub mod three_d;
+mod text_record;
 pub mod timeline;
 pub mod transform;
 pub mod utils;
 
-use crate::assets::iggy::IggyFile;
 use avm2::object::Obj;
 use avm2::value::Value;
 use avm2::{Error, Result, Vm};
+use crate::assets::iggy::IggyFile;
 use player::{PlayerState, Shared};
 use std::cell::RefCell;
 use std::rc::Rc;
@@ -126,22 +126,13 @@ impl Drop for Player {
 impl Player {
     pub fn new(stage_size: (f64, f64), frame_rate: f64) -> Result<Self> {
         let mut vm = Vm::new();
-        let state: Shared = Rc::new(RefCell::new(PlayerState {
-            stage_size,
-            frame_rate,
-            stage_projection: (55.0, None),
-            ..PlayerState::default()
-        }));
+        let state: Shared = Rc::new(RefCell::new(PlayerState { stage_size, frame_rate, stage_projection: (55.0, None), ..PlayerState::default() }));
         vm.host = Box::new(state.clone());
         install(&mut vm);
         let stage_class = avm2::builtins::native_class(&vm, "flash.display", "Stage");
         let stage = vm.construct_class(&stage_class, &[])?;
         state.borrow_mut().stage = stage.as_object().cloned();
-        Ok(Player {
-            vm,
-            state,
-            _file_scope: None,
-        })
+        Ok(Player { vm, state, _file_scope: None })
     }
 
     /// Register a library (`IggyLibraryCreateFromMemory`): its SymbolClass
@@ -151,18 +142,12 @@ impl Player {
     }
 
     fn load_shared_library(&mut self, file: Rc<IggyFile>) -> Result<usize> {
-        let name = file
-            .library_name()
-            .map_err(|e| Error::Internal(e.to_string()))?
-            .unwrap_or_default();
+        let name = file.library_name().map_err(|e| Error::Internal(e.to_string()))?.unwrap_or_default();
         let unit = match file.parsed_abc().map_err(Error::Internal)? {
             Some(abc) => Some(self.vm.load_shared_abc(abc)?),
             None => None,
         };
-        let index = self
-            .state
-            .borrow_mut()
-            .add_library(file, unit.clone(), name)?;
+        let index = self.state.borrow_mut().add_library(file, unit.clone(), name)?;
         if let Some(unit) = unit {
             self.vm.run_entry_script(&unit)?;
         }
@@ -176,18 +161,13 @@ impl Player {
     }
 
     fn load_shared_movie(&mut self, file: Rc<IggyFile>) -> Result<Obj> {
-        let document = file
-            .document_class()
-            .map_err(|e| Error::Internal(e.to_string()))?;
+        let document = file.document_class().map_err(|e| Error::Internal(e.to_string()))?;
         let library = self.load_shared_library(file)?;
         // `FUN_14100a6e0`: the document class (else MovieClip) is bound to
         // the root, which is already the Stage's child, before its
         // constructor runs; `super()` builds and constructs frame 1.
         let class = match document {
-            Some(name) => self
-                .vm
-                .class_by_name(&name)?
-                .and_then(|v| v.as_object().and_then(Obj::as_class)),
+            Some(name) => self.vm.class_by_name(&name)?.and_then(|v| v.as_object().and_then(Obj::as_class)),
             None => None,
         };
         let class = match class {
@@ -198,25 +178,16 @@ impl Player {
         {
             let c = player::CharRef { library, id: 0 };
             let t = self.state.borrow().timeline(c);
-            let mut d = display::display(&root)
-                .ok_or_else(|| Error::Internal("document class is not a display object".into()))?;
+            let mut d = display::display(&root).ok_or_else(|| Error::Internal("document class is not a display object".into()))?;
             d.character = Some(c);
             if let Some(t) = t {
-                d.timeline = Some(display::TimelineState {
-                    timeline: t,
-                    source: c,
-                    current: 0,
-                    playing: true,
-                    scripts: Vec::new(),
-                    script_pending: false,
-                });
+                d.timeline = Some(display::TimelineState { timeline: t, source: c, current: 0, playing: true, scripts: Vec::new(), script_pending: false });
             }
         }
         self.state.borrow_mut().root = Some(root.clone());
         let stage = self.state.borrow().stage.clone().unwrap();
         display::link(&stage, &root, 0);
-        self.vm
-            .run_constructor(&class, &Value::Object(root.clone()), &[])?;
+        self.vm.run_constructor(&class, &Value::Object(root.clone()), &[])?;
         // `FUN_141028160` after the constructor.
         let added = display::dispatch_added(&mut self.vm, &root);
         report(&mut self.vm, added)?;
@@ -240,19 +211,11 @@ impl Player {
         let read = |p: &str| file_scope.acquire(catalog, p);
         let movie = read(movie_path)?;
         let info = movie.movie().map_err(|e| e.to_string())?;
-        let size = (
-            (info.stage[2] - info.stage[0]) as f64,
-            (info.stage[3] - info.stage[1]) as f64,
-        );
+        let size = ((info.stage[2] - info.stage[0]) as f64, (info.stage[3] - info.stage[1]) as f64);
         let mut player = Player::new(size, info.frame_rate as f64).map_err(|e| format!("{e:?}"))?;
-        player.state.borrow_mut().strings =
-            Some(Rc::new(lang::StringTable::load(catalog, language)?));
-        let library_language = lang::LANGUAGES
-            .iter()
-            .position(|(n, _)| *n == lang::library_language(language))
-            .unwrap_or(0);
-        player.state.borrow_mut().font_aliases =
-            text_engine::Fonts::language_aliases(library_language as u32);
+        player.state.borrow_mut().strings = Some(Rc::new(lang::StringTable::load(catalog, language)?));
+        let library_language = lang::LANGUAGES.iter().position(|(n, _)| *n == lang::library_language(language)).unwrap_or(0);
+        player.state.borrow_mut().font_aliases = text_engine::Fonts::language_aliases(library_language as u32);
         // Iggy resolves imported SymbolClass names from registered libraries
         // (141023b00); dependencies must exist before a library's entry script
         // or the movie constructor executes. Walk each authored import list in
@@ -268,17 +231,14 @@ impl Player {
         }
         while let Some((path, ready)) = pending.pop() {
             if let Some(file) = ready {
-                let index = player
-                    .load_shared_library(file)
+                let index = player.load_shared_library(file)
                     .map_err(|e| format!("{path}: {}", player.describe(&e)))?;
                 active.remove(&path);
                 loaded.insert(path.clone());
                 resources.push((index, path));
                 continue;
             }
-            if loaded.contains(&path) {
-                continue;
-            }
+            if loaded.contains(&path) { continue; }
             if !active.insert(path.clone()) {
                 return Err(format!("{movie_path}: cyclic Iggy library import {path}"));
             }
@@ -289,16 +249,9 @@ impl Player {
                 pending.push((lang::library_resource(&import.library, language), None));
             }
         }
-        player
-            .load_shared_movie(movie)
-            .map_err(|e| format!("{movie_path}: {}", player.describe(&e)))?;
-        player
-            .initialize_sound_events()
-            .map_err(|e| format!("{movie_path} sound events: {}", player.describe(&e)))?;
-        resources.push((
-            player.state.borrow().libraries.len() - 1,
-            movie_path.to_string(),
-        ));
+        player.load_shared_movie(movie).map_err(|e| format!("{movie_path}: {}", player.describe(&e)))?;
+        player.initialize_sound_events().map_err(|e| format!("{movie_path} sound events: {}", player.describe(&e)))?;
+        resources.push((player.state.borrow().libraries.len() - 1, movie_path.to_string()));
         player._file_scope = Some(file_scope);
         Ok((player, resources))
     }
@@ -370,15 +323,8 @@ impl Player {
     /// `IggyPlayerCallMethodRS` on the root (document instance), followed
     /// by deferred gotos.
     pub fn call_root_method(&mut self, name: &str, args: &[Value]) -> Result<Value> {
-        let root = self
-            .state
-            .borrow()
-            .root
-            .clone()
-            .ok_or_else(|| Error::Internal("no root".into()))?;
-        let r =
-            self.vm
-                .call_property(&Value::Object(root), &avm2::name::Name::public(name), args)?;
+        let root = self.state.borrow().root.clone().ok_or_else(|| Error::Internal("no root".into()))?;
+        let r = self.vm.call_property(&Value::Object(root), &avm2::name::Name::public(name), args)?;
         timeline::run_deferred_gotos(&mut self.vm)?;
         Ok(r)
     }
@@ -386,12 +332,7 @@ impl Player {
     /// Resolve a root-relative Iggy value path (`a.b`, `a.data[3].c`) up to
     /// its last member: the object holding it and the member name.
     fn value_path(&mut self, path: &str) -> Result<(Value, avm2::name::Name)> {
-        let root = self
-            .state
-            .borrow()
-            .root
-            .clone()
-            .ok_or_else(|| Error::Internal("no root".into()))?;
+        let root = self.state.borrow().root.clone().ok_or_else(|| Error::Internal("no root".into()))?;
         let mut names = Vec::new();
         for segment in path.split('.') {
             match segment.split_once('[') {
@@ -402,14 +343,10 @@ impl Player {
                 None => names.push(segment.to_string()),
             }
         }
-        let last = names
-            .pop()
-            .ok_or_else(|| Error::Internal("empty value path".into()))?;
+        let last = names.pop().ok_or_else(|| Error::Internal("empty value path".into()))?;
         let mut target = Value::Object(root);
         for name in names {
-            target = self
-                .vm
-                .get_property(&target, &avm2::name::Name::public(&name))?;
+            target = self.vm.get_property(&target, &avm2::name::Name::public(&name))?;
         }
         Ok((target, avm2::name::Name::public(&last)))
     }
@@ -429,14 +366,12 @@ impl Player {
     /// A property of a value the movie passed out (`IggyValueGet*RS` with a
     /// member name on a callback argument).
     pub fn member(&mut self, target: &Value, name: &str) -> Result<Value> {
-        self.vm
-            .get_property(target, &avm2::name::Name::public(name))
+        self.vm.get_property(target, &avm2::name::Name::public(name))
     }
 
     /// Set a property of a value the movie passed out.
     pub fn set_member(&mut self, target: &Value, name: &str, value: Value) -> Result<()> {
-        self.vm
-            .set_property(target, &avm2::name::Name::public(name), value)
+        self.vm.set_property(target, &avm2::name::Name::public(name), value)
     }
 
     /// `IggyPlayerCallMethodRS` on a root-relative property chain
@@ -444,9 +379,7 @@ impl Player {
     pub fn call_path_method(&mut self, path: &str, name: &str, args: &[Value]) -> Result<Value> {
         let (holder, member) = self.value_path(path)?;
         let target = self.vm.get_property(&holder, &member)?;
-        let r = self
-            .vm
-            .call_property(&target, &avm2::name::Name::public(name), args)?;
+        let r = self.vm.call_property(&target, &avm2::name::Name::public(name), args)?;
         timeline::run_deferred_gotos(&mut self.vm)?;
         Ok(r)
     }

@@ -9,61 +9,26 @@ use std::sync::Arc;
 ///Borrowed main-world adapter; rendering never owns another entity/pose
 ///cache or depends on the application's concrete Scene implementation.
 pub(crate) trait ManagedFrames {
-    fn entity(
-        &self,
-        reference: &crate::gameplay::event_graph::EntityReference,
-    ) -> Result<Option<crate::gameplay::entity_lifetime::EntityId>, String>;
-    fn name(&self, id: crate::gameplay::entity_lifetime::EntityId) -> Option<&str>;
+    fn entity(&self,reference:&crate::gameplay::event_graph::EntityReference)->Result<Option<crate::gameplay::entity_lifetime::EntityId>,String>;
+    fn name(&self,id:crate::gameplay::entity_lifetime::EntityId)->Option<&str>;
     fn graph_clock(&self, owner: &str) -> Result<f64, String>;
-    fn spawn_tag(&self, id: crate::gameplay::entity_lifetime::EntityId) -> Result<String, String>;
-    fn frame(
-        &self,
-        id: crate::gameplay::entity_lifetime::EntityId,
-        tag: &str,
-    ) -> Result<Option<ReferenceFrame>, String>;
+    fn spawn_tag(&self,id:crate::gameplay::entity_lifetime::EntityId)->Result<String,String>;
+    fn frame(&self,id:crate::gameplay::entity_lifetime::EntityId,tag:&str)->Result<Option<ReferenceFrame>,String>;
     /// 140878470: whether the entity's render model is the animated kind.
-    fn animated_model(
-        &self,
-        id: crate::gameplay::entity_lifetime::EntityId,
-    ) -> Result<bool, String>;
+    fn animated_model(&self,id:crate::gameplay::entity_lifetime::EntityId)->Result<bool,String>;
 }
-pub(crate) struct FrameReferences<'a> {
-    pub frames: &'a WorldEffectFrames,
-    pub managed: Option<&'a dyn ManagedFrames>,
-}
-impl std::ops::Deref for FrameReferences<'_> {
-    type Target = WorldEffectFrames;
-    fn deref(&self) -> &Self::Target {
-        self.frames
-    }
-}
-impl FrameReferences<'_> {
-    pub fn resolve(
-        &self,
-        reference: &crate::gameplay::event_graph::EntityReference,
-        tag: &str,
-    ) -> Result<Option<ReferenceFrame>, String> {
-        if let crate::gameplay::event_graph::EntityReference::Managed(id) = reference {
-            return self
-                .managed
-                .ok_or("managed FX frame resolver is unavailable")?
-                .frame(*id, tag);
+pub(crate) struct FrameReferences<'a>{pub frames:&'a WorldEffectFrames,pub managed:Option<&'a dyn ManagedFrames>}
+impl std::ops::Deref for FrameReferences<'_>{type Target=WorldEffectFrames;fn deref(&self)->&Self::Target{self.frames}}
+impl FrameReferences<'_>{
+    pub fn resolve(&self,reference:&crate::gameplay::event_graph::EntityReference,tag:&str)->Result<Option<ReferenceFrame>,String>{
+        if let crate::gameplay::event_graph::EntityReference::Managed(id)=reference{
+            return self.managed.ok_or("managed FX frame resolver is unavailable")?.frame(*id,tag);
         }
-        self.frames.resolve(reference, tag)
+        self.frames.resolve(reference,tag)
     }
-    pub fn entity_name<'a>(
-        &'a self,
-        reference: &'a crate::gameplay::event_graph::EntityReference,
-    ) -> Result<Option<&'a str>, String> {
+    pub fn entity_name<'a>(&'a self,reference:&'a crate::gameplay::event_graph::EntityReference)->Result<Option<&'a str>,String>{
         use crate::gameplay::event_graph::EntityReference;
-        match reference {
-            EntityReference::Named(name) => Ok(Some(name)),
-            EntityReference::Managed(id) => Ok(self
-                .managed
-                .ok_or("managed FX name resolver is unavailable")?
-                .name(*id)),
-            _ => Ok(None),
-        }
+        match reference{EntityReference::Named(name)=>Ok(Some(name)),EntityReference::Managed(id)=>Ok(self.managed.ok_or("managed FX name resolver is unavailable")?.name(*id)),_=>Ok(None)}
     }
 }
 
@@ -71,8 +36,7 @@ impl FrameReferences<'_> {
 pub struct WorldEffectDefinitions {
     // An admitted timer owner keeps its host program's execution scope. A clock
     // demand alone must not start unrelated gameplay or component programs.
-    pub(crate) clock_only_owners:
-        Arc<hashbrown::HashSet<crate::gameplay::entity_lifetime::EntityId>>,
+    pub(crate) clock_only_owners: Arc<hashbrown::HashSet<crate::gameplay::entity_lifetime::EntityId>>,
     pub graphs: Arc<Vec<Arc<crate::assets::entities::effects::FxGraph>>>,
     pub declarations: Arc<crate::assets::entities::effects::declarations::FxDeclarations>,
     pub actors: Arc<Vec<crate::assets::entities::effects::actors::ActorDefinition>>,
@@ -103,11 +67,11 @@ pub struct EntityEffectContext {
     pub velocities: [[f32; 3]; 2],
     ///60a480/60a8b0 request+f0/f4 -> FXparams+b8/bc.22fd00 uses
     ///speed squared times mass for the existing physics-energy sound RTPC.
-    pub contact_speed: f32,
-    pub contact_mass: f32,
+    pub contact_speed:f32,
+    pub contact_mass:f32,
     ///60a480 receives8520d0's SOURCE body flag19 to install the
     ///439480 contact-stimulus completion callback; it is not a clock.
-    pub contact_stimulus_enabled: Option<bool>,
+    pub contact_stimulus_enabled:Option<bool>,
 }
 #[derive(Clone, PartialEq, Eq)]
 pub(crate) struct ComponentParameters {
@@ -133,7 +97,7 @@ pub struct DynamicEffect {
     ///4b1880/4b20b0 retain a target entity/tag separately from the bound
     ///origin. The target continues moving even when updatePosition is false.
     pub(crate) component_parameters: Option<ComponentParameters>,
-    pub reference_event: Option<(u64, bool, bool)>,
+    pub reference_event: Option<(u64,bool,bool)>,
     /// Keeps sub-effect dependencies alive through stopped particle tails.
     pub sources: Arc<WorldFxSources>,
     /// The component's acknowledgement remains live through real render,
@@ -150,13 +114,7 @@ pub struct DynamicEffectLifetime {
     pub detached: Option<Arc<std::sync::atomic::AtomicBool>>,
 }
 impl DynamicEffectLifetime {
-    pub fn new(once: bool) -> Self {
-        Self {
-            once,
-            completed: std::sync::atomic::AtomicBool::new(false),
-            detached: None,
-        }
-    }
+    pub fn new(once: bool) -> Self { Self { once, completed: std::sync::atomic::AtomicBool::new(false), detached: None } }
 }
 
 /// Request-scoped GPU material preparation. A completion acknowledges only
@@ -172,14 +130,8 @@ pub struct DynamicMaterialPrewarm {
 }
 impl Default for DynamicMaterialPrewarm {
     fn default() -> Self {
-        Self {
-            generation: 0,
-            retirement: 0,
-            sources: Arc::default(),
-            completed: Arc::default(),
-            failed: Arc::default(),
-            retired_signal: Arc::default(),
-        }
+        Self { generation: 0, retirement: 0, sources: Arc::default(),
+            completed: Arc::default(), failed: Arc::default(), retired_signal: Arc::default() }
     }
 }
 
@@ -275,20 +227,14 @@ impl WorldEffectFrames {
         })
     }
 
-    pub fn publish_player(
-        &mut self,
-        frame: Option<(ReferenceFrame, HashMap<String, ReferenceFrame>)>,
-    ) {
-        self.player = frame.map(|(root, tags)| (root, Arc::new(tags)));
+    pub fn publish_player(&mut self, frame: Option<(ReferenceFrame, HashMap<String, ReferenceFrame>)>) {
+        self.player = frame.map(|(root,tags)|(root,Arc::new(tags)));
     }
 
     /// Component-owned temporary entities publish their actual live poses.
     /// Reuse names and storage while active; the component's retirement
     /// removes its publication without altering installed entity frames.
-    pub fn publish_ephemeral<'a>(
-        &mut self,
-        frames: impl Clone + Iterator<Item = (&'a str, ReferenceFrame)>,
-    ) {
+    pub fn publish_ephemeral<'a>(&mut self, frames: impl Clone + Iterator<Item = (&'a str, ReferenceFrame)>) {
         self.begin_ephemeral();
         for (name, frame) in frames {
             self.publish_ephemeral_frame(name, "", frame);
@@ -296,100 +242,55 @@ impl WorldEffectFrames {
         self.finish_ephemeral();
     }
 
-    pub fn begin_ephemeral(&mut self) {
-        self.ephemeral_revision = self.ephemeral_revision.wrapping_add(1);
-    }
+    pub fn begin_ephemeral(&mut self) { self.ephemeral_revision = self.ephemeral_revision.wrapping_add(1); }
 
     /// Publish only actual demanded entity/tag poses into the existing host
     /// snapshot. Rigs, palettes, definitions and component identities stay with
     /// their canonical owners; unchanged names/tag keys allocate nothing.
     pub fn publish_ephemeral_frame(&mut self, name: &str, tag: &str, frame: ReferenceFrame) {
-        if !self.ephemeral.contains_key(name) {
-            self.ephemeral
-                .insert(name.to_owned(), EphemeralFrame::default());
-        }
+        if !self.ephemeral.contains_key(name) { self.ephemeral.insert(name.to_owned(), EphemeralFrame::default()); }
         let entry = self.ephemeral.get_mut(name).expect("inserted FX frame");
         entry.revision = self.ephemeral_revision;
-        if tag.is_empty() {
-            entry.root = Some((frame, self.ephemeral_revision));
-        } else if let Some(value) = entry.tags.get_mut(tag) {
-            *value = (frame, self.ephemeral_revision);
-        } else {
-            entry
-                .tags
-                .insert(tag.to_owned(), (frame, self.ephemeral_revision));
-        }
+        if tag.is_empty() { entry.root = Some((frame, self.ephemeral_revision)); }
+        else if let Some(value) = entry.tags.get_mut(tag) { *value = (frame, self.ephemeral_revision); }
+        else { entry.tags.insert(tag.to_owned(), (frame, self.ephemeral_revision)); }
     }
 
     pub fn finish_ephemeral(&mut self) {
         let revision = self.ephemeral_revision;
         self.ephemeral.retain(|_, entry| {
-            if entry.revision != revision {
-                return false;
-            }
-            if entry.root.is_some_and(|(_, previous)| previous != revision) {
-                entry.root = None;
-            }
+            if entry.revision != revision { return false; }
+            if entry.root.is_some_and(|(_, previous)| previous != revision) { entry.root = None; }
             entry.tags.retain(|_, (_, previous)| *previous == revision);
             true
         });
     }
 
-    pub fn has_authored_entity(&self, name: &str) -> bool {
-        self.entities.contains_key(name)
-    }
+    pub fn has_authored_entity(&self, name: &str) -> bool { self.entities.contains_key(name) }
 
     pub fn ephemeral_current(&self, name: &str, tag: &str) -> bool {
-        let Some(entry) = self.ephemeral.get(name) else {
-            return false;
-        };
-        if tag.is_empty() {
-            entry
-                .root
-                .is_some_and(|(_, revision)| revision == self.ephemeral_revision)
-        } else {
-            entry
-                .tags
-                .get(tag)
-                .is_some_and(|(_, revision)| *revision == self.ephemeral_revision)
-        }
+        let Some(entry) = self.ephemeral.get(name) else { return false; };
+        if tag.is_empty() { entry.root.is_some_and(|(_, revision)| revision == self.ephemeral_revision) }
+        else { entry.tags.get(tag).is_some_and(|(_, revision)| *revision == self.ephemeral_revision) }
     }
 
-    pub fn resolve(
-        &self,
-        entity: &crate::gameplay::event_graph::EntityReference,
-        tag: &str,
-    ) -> Result<Option<ReferenceFrame>, String> {
+    pub fn resolve(&self, entity: &crate::gameplay::event_graph::EntityReference, tag: &str) -> Result<Option<ReferenceFrame>, String> {
         use crate::gameplay::event_graph::EntityReference;
         match entity {
             EntityReference::Invalid => Ok(None),
-            EntityReference::Managed(_) => {
-                Err("managed FX reference requires its actual live-frame resolver".into())
-            }
+            EntityReference::Managed(_) => Err("managed FX reference requires its actual live-frame resolver".into()),
             EntityReference::Player => match &self.player {
                 None => Ok(None),
                 Some((root, _)) if tag.is_empty() => Ok(Some(*root)),
-                Some((_, tags)) => tags
-                    .get(tag)
-                    .copied()
-                    .map(Some)
+                Some((_, tags)) => tags.get(tag).copied().map(Some)
                     .ok_or_else(|| format!("player FX tag/joint {tag} is absent")),
             },
             EntityReference::Named(name) if tag.is_empty() => self.frame(name),
             EntityReference::Named(name) => match self.ephemeral.get(name) {
-                Some(entry) => entry
-                    .tags
-                    .get(tag)
-                    .map(|(frame, _)| Some(*frame))
-                    .ok_or_else(|| {
-                        format!(
-                            "FX tag/joint {name}/{tag} is absent from its actual published model"
-                        )
-                    }),
+                Some(entry) => entry.tags.get(tag).map(|(frame, _)| Some(*frame))
+                    .ok_or_else(|| format!("FX tag/joint {name}/{tag} is absent from its actual published model")),
                 None if !self.entities.contains_key(name) => Ok(None),
-                None => Err(format!(
-                    "FX tag/joint {name}/{tag} awaits its animated model pose"
-                )),
+                None => Err(format!("FX tag/joint {name}/{tag} awaits its animated model pose")),
             },
         }
     }
@@ -414,28 +315,15 @@ impl WorldEffectFrames {
 
     /// Borrow the ordinary unbound/published pose without allocating a bind
     /// traversal. Bound entities still use the one existing resolver below.
-    pub fn published_frame(&self, entity: &str) -> Result<Option<ReferenceFrame>, String> {
-        if let Some(frame) = self.published.get(entity) {
-            return Ok(Some(*frame));
-        }
-        if let Some(frame) = self.ephemeral.get(entity).and_then(|entry| entry.root) {
-            return Ok(Some(frame.0));
-        }
-        let Some(entry) = self.entities.get(entity) else {
-            return Ok(None);
-        };
-        if entry.parent.is_none() {
-            return Ok(Some(entry.spawn));
-        }
+    pub fn published_frame(&self, entity:&str)->Result<Option<ReferenceFrame>,String>{
+        if let Some(frame)=self.published.get(entity){return Ok(Some(*frame));}
+        if let Some(frame)=self.ephemeral.get(entity).and_then(|entry| entry.root){return Ok(Some(frame.0));}
+        let Some(entry)=self.entities.get(entity) else{return Ok(None);};
+        if entry.parent.is_none(){return Ok(Some(entry.spawn));}
         self.frame(entity)
     }
     pub fn frame(&self, entity: &str) -> Result<Option<ReferenceFrame>, String> {
-        if !self.entities.contains_key(entity) {
-            return Ok(self
-                .ephemeral
-                .get(entity)
-                .and_then(|entry| entry.root.map(|value| value.0)));
-        }
+        if !self.entities.contains_key(entity) { return Ok(self.ephemeral.get(entity).and_then(|entry| entry.root.map(|value| value.0))); }
         let mut current = entity;
         let mut visited = HashSet::new();
         let mut chain = Vec::new();

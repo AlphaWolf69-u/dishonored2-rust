@@ -1,4 +1,5 @@
 //! Underwater radiance into the fog source, before its filtering and upscale.
+use hashbrown::{HashMap};
 use super::{
     coarse_depth::DepthPyramid,
     layered_images::LayeredImage,
@@ -14,8 +15,7 @@ use bevy::{
         view::ViewTarget,
     },
 };
-use hashbrown::HashMap;
-use std::sync::Arc;
+use std::{sync::Arc};
 
 pub struct UnderwaterProgram {
     pub state: crate::render_state::RenderState,
@@ -131,13 +131,7 @@ pub struct UnderwaterScatteringPass {
     depth: Option<(TextureId, DepthPyramid, TextureView)>,
     opaque: Option<(TextureId, TextureView)>,
     stencil: Option<(TextureId, TextureView)>,
-    caustics: HashMap<
-        usize,
-        (
-            Arc<super::layered_images::LayeredImageSource>,
-            Arc<LayeredImage>,
-        ),
-    >,
+    caustics: HashMap<usize, (Arc<super::layered_images::LayeredImageSource>, Arc<LayeredImage>)>,
     binding: Option<([TextureViewId; 6], BufferId, BindGroup)>,
     clamp: Sampler,
     wrap: Sampler,
@@ -147,14 +141,9 @@ impl UnderwaterScatteringPass {
     /// Host diagnostic: borrowed inventory only; creates no GPU resources.
     pub(super) fn visit_owned_targets(&self, visit: &mut impl FnMut(&'static str, &Texture)) {
         let [(_, source), (_, colour)] = self.hdr.capture_planes();
-        visit("underwater-source", source);
-        visit("underwater-hdr", colour);
-        if let Some(visibility) = &self.visibility {
-            visit("underwater-ray-visibility", &visibility.texture);
-        }
-        if let Some((_, depth, _)) = &self.depth {
-            visit("underwater-depth-pyramid", depth.texture());
-        }
+        visit("underwater-source", source); visit("underwater-hdr", colour);
+        if let Some(visibility) = &self.visibility { visit("underwater-ray-visibility", &visibility.texture); }
+        if let Some((_, depth, _)) = &self.depth { visit("underwater-depth-pyramid", depth.texture()); }
         // opaque/stencil are borrowed view leases; caustics are source images.
     }
     pub fn new(
@@ -470,8 +459,10 @@ impl UnderwaterScatteringPass {
             .ok_or("underwater caustics not prepared")?;
         let id = Arc::as_ptr(chain) as usize;
         if !self.caustics.contains_key(&id) {
-            self.caustics
-                .insert(id, (chain.clone(), chain.acquire(device, queue)?));
+            self.caustics.insert(
+                id,
+                (chain.clone(), chain.acquire(device, queue)?),
+            );
         }
         let snapshot = self.hdr.prepare(
             device,

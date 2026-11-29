@@ -161,10 +161,6 @@ impl WaterTracks {
                 .clone()
         });
         self.initialized = true;
-        WaterViewParameters {
-            floats,
-            images,
-            rays: Default::default(),
-        }
+        WaterViewParameters { floats, images, rays: Default::default() }
     }
 }

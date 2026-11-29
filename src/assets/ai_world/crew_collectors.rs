@@ -42,10 +42,7 @@ impl Definition {
                     far_behavior: atom(far, "m_behaviorTag")
                         .unwrap_or("ST_COMBAT_FAR_TARGET")
                         .to_owned(),
-                    request_distance: [
-                        float(distance, "m_min", 3.),
-                        float(distance, "m_max", 100.),
-                    ],
+                    request_distance: [float(distance, "m_min", 3.), float(distance, "m_max", 100.)],
                     request_interval: float(far, "m_requestInterval", 1.),
                     drifting_tolerance: float(far, "m_requestDriftingTolerance", 1.),
                     path_distance_ratio: float(far, "m_pathDistanceRatio", 2.),

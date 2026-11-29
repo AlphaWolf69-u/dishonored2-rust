@@ -163,9 +163,9 @@ impl LocalWorldQuery {
         volume: &crate::rendering::bounds::OrientedBox,
         mask: &mut [u8],
     ) {
-        if !(0..3).all(|i| {
-            bounds[0][i] - 0.0 <= node.bounds[1][i] && node.bounds[0][i] <= bounds[1][i] + 0.0
-        }) {
+        if !(0..3).all(|i| bounds[0][i] - 0.0 <= node.bounds[1][i]
+            && node.bounds[0][i] <= bounds[1][i] + 0.0)
+        {
             return;
         }
         for &id in &self.ids[node.range.clone()] {
