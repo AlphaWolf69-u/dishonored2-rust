@@ -644,7 +644,6 @@ fn select(world: &mut World, item: &crate::gameplay::power_wheel::Item) -> Resul
                 ShortcutSelection {
                     equipment: item.equipment.path.to_string(),
                     ammunition: item.ammunition.as_ref().map(|ammo| ammo.path.to_string()),
-                    equipment_entity: item.equipment.equipment.clone(),
                 },
             );
             Ok(())

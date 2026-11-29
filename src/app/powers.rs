@@ -46,7 +46,6 @@ impl Powers {
         // Player::equip_power admits the actual outgoing cast lifecycle.
         self.selected = Some(index); true
     }
-    pub fn selected(&self) -> Option<&Power> { self.selected.map(|index| &self.definitions.0[index]) }
     pub fn clear_selected(&mut self) { self.selected = None; }
     ///51c5c0 ->455660: acquire the authored enhancement item and remove
     ///its rune cost through the same inventory/modifier transaction.

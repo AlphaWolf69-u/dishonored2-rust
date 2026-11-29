@@ -38,12 +38,6 @@ pub(super) struct InitialInventory {
     pub declarations: Option<Vec<(std::sync::Arc<crate::assets::inventory_item::PickableItem>, u32)>>,
     pub loadout: Option<crate::assets::inventory_item::InventoryLoadout>,
 }
-impl InitialInventory {
-    pub fn paths(&self) -> impl Iterator<Item = &str> {
-        self.declarations.iter().flatten().map(|(item, _)| item.path.as_ref())
-    }
-}
-
 pub(super) struct InitialItem {
     pub path: String,
     pub quantity: u32,

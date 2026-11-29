@@ -39,13 +39,6 @@ impl PreparedSources {
         }
         Ok(Self { catalog:catalog.identity(),settings,sounds })
     }
-    /// The inventory predicate runs before any family sound acquisition.
-    pub fn acquire_owned<'a>(catalog:&Catalog,powers:impl IntoIterator<Item=&'a Power>,
-        mut owns_item:impl FnMut(&str)->bool)->Result<Option<Self>,String> {
-        let Some(power)=powers.into_iter().find(|power|
-            crate::assets::power_journal::power_id(&power.power_id)==Some(1)&&owns_item(&power.item)) else { return Ok(None) };
-        Self::acquire_power(catalog,power).map(Some)
-    }
     pub fn effect_paths(&self)->impl Iterator<Item=&str> { std::iter::empty() }
 }
 struct State {
@@ -76,17 +69,6 @@ impl PowerWorld {
         }
         Ok(())
     }
-    /// Quantity loss does not invent an effect cancellation. The caller may
-    /// release these idle sources only after the canonical audio consumer has
-    /// acknowledged the actual requests/tails (never after a frame timeout).
-    pub fn release_unowned(&mut self,actual_quantity:u32,audio_retired:bool)->bool {
-        if actual_quantity!=0||!audio_retired||self.state.active||self.state.timer.is_some()
-            ||!self.state.pending_sounds.is_empty()||self.bend_time.as_ref().is_some_and(BendTime::active) { return false; }
-        self.bend_time=None;
-        self.state.sounds.clear();
-        self.state.retired_sounds.clear();
-        true
-    }
     /// Actual inventory-driven component destruction: virtual110 at
     ///141b9b748 dispatches61c4a0, which deactivates61cd60 before61bcc0's
     ///cast cancellation. This is not an ordinary equip-selection callback.
@@ -109,11 +91,6 @@ impl PowerWorld {
         }
         Ok(())
     }
-    /// Only a real canonical audio completion may release these tails. Map
-    /// teardown already retains the whole resource until that same drain.
-    pub fn retire_released_sounds(&mut self,audio_retired:bool) {
-        if audio_retired&&self.state.pending_sounds.is_empty() { self.state.retired_sounds.clear(); }
-    }
     /// Compatibility for an already ownership-filtered subset. Ordinary map
     /// setup uses empty(); the owned source worker supplies absorb() later.
     pub fn prepare(catalog: &Catalog, powers: &[Power]) -> Result<Self, String> {
@@ -127,20 +104,11 @@ impl PowerWorld {
     pub fn bind_player(&mut self, entity: EntityId) {
         if !self.retired { self.state.player = Some(entity); }
     }
-    pub fn register_npc(&mut self, entity: EntityId, clock: &mut ClockRuntime) -> Result<(), String> {
-        if self.state.npcs.contains(&entity) { return Ok(()); }
-        clock.register_entity_time(entity, 0)?;
-        self.state.npcs.push(entity); Ok(())
-    }
-    pub fn unregister_npc(&mut self, entity: EntityId, clock: &mut ClockRuntime) {
-        self.state.npcs.retain(|id| *id != entity); clock.unregister_entity_time(entity);
-    }
     pub fn bend_time_available(&self, clock: &ClockRuntime) -> bool {
         !self.retired && self.bend_time.is_some() && self.state.player.is_some() && clock.clock().is_ok()
     }
     pub fn bend_time_active(&self) -> bool { self.state.active }
     pub fn bend_time_must_cancel(&self) -> bool { self.bend_time.as_ref().is_some_and(BendTime::must_cancel) }
-    pub fn bend_time_cost(&self, normal: f32) -> f32 { self.bend_time.as_ref().map_or(normal, |power| power.mana_cost(normal)) }
     pub fn begin_bend_time_cast(&mut self) { if let Some(power) = &mut self.bend_time { power.begin_cast(); } }
     pub fn cast_bend_time(&mut self, attributes: BendTimeAttributes, held: bool, pay: impl FnMut(),
         clock: &mut ClockRuntime, events: &mut EntityEvents, position: Vec3) -> bool {

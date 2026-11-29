@@ -243,22 +243,6 @@ impl Drop for MovieResidency {
     }
 }
 
-/// 14002ca20 receives numeric sound IDs from a movie's ExternalInterface.
-pub(super) fn movie_notifications(player: &mut Player, closing: &str) -> (bool, Vec<u32>) {
-    use crate::flash::avm2::value::{to_uint32, Value};
-    let mut closed = false;
-    let mut sounds = Vec::new();
-    for (name, args) in player.take_notifications() {
-        if name == closing { closed = true; continue; }
-        if name == "PostSoundEvent" {
-            if let Some(Value::Number(id)) = args.first() { sounds.push(to_uint32(*id)); }
-            continue;
-        }
-        if !closing.is_empty() { report_unknown_callback("Readable", &name); }
-    }
-    (closed, sounds)
-}
-
 impl Loaded {
     /// The movie of the top focus entry.
     fn target(&mut self) -> &mut Player {
@@ -429,9 +413,6 @@ impl PauseMenu {
     }
     pub(super) fn surface_command(&self, command: super::flash_surface_movie::Command) -> Result<(), String> {
         self.commands.send(Command::Surface(command)).map_err(|error| error.to_string())
-    }
-    pub(super) fn hud_ready_for_wheel(&self) -> bool {
-        self.hud_started && !self.hud_failed && self.hud_interval > 0.0 && !self.open && self.modal.active.is_none()
     }
     pub(super) fn ui_worker_failed(&self) -> bool {
         self.worker.as_ref().is_none_or(std::thread::JoinHandle::is_finished)

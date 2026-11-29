@@ -32,8 +32,6 @@ pub(super) struct ScreenFx {
     _source: Arc<crate::assets::fx::definition::Definition>,
     timings: EffectTimingRanges,
     effect: Arc<EnvironmentEffectDefinition>,
-    /// The override environment (`env/fx/ui_pause`).
-    pub environment: String,
 }
 
 /// The pause state's screen FX: its first enabled group's first enabled
@@ -72,7 +70,6 @@ pub(super) fn load(catalog: &Catalog) -> Result<ScreenFx, String> {
                 prepared,
                 timings: group.timings,
                 effect: env.blend.clone(),
-                environment: env.environment.as_ref().unwrap().clone(),
                 _source: source.clone(),
             });
         }
@@ -119,10 +116,6 @@ impl PauseScreenFx {
             closed: false,
             error: None,
         }
-    }
-
-    pub(super) fn environment(&self) -> Option<&str> {
-        self.fx.as_ref().map(|f| f.environment.as_str())
     }
 
     /// `FUN_1407912e0` / `FUN_140791240`: a new FX instance at time zero.

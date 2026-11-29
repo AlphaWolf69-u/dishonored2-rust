@@ -51,7 +51,7 @@ struct Delivery {
 ///Borrow current production receipts for F8/action diagnostics. No history,
 ///counter or resource query is maintained on the normal gameplay path.
 #[derive(Debug)]
-pub(super) struct ActionStatus<'a> {
+pub(super) struct ActionStatus {
     pub entity: EntityId,
     pub ready: bool,
     pub retiring: bool,
@@ -59,10 +59,9 @@ pub(super) struct ActionStatus<'a> {
     pub pending_fire: usize,
     pub front_phase: Option<u8>,
     pub effect_tails: usize,
-    pub error: Option<&'a str>,
 }
 impl Firing {
-    fn action_status(&self, identity: &str) -> Option<ActionStatus<'_>> {
+    fn action_status(&self, identity: &str) -> Option<ActionStatus> {
         let entry = self.owned.values().find(|entry|entry.identity.as_ref() == identity)?;
         let mut pending_callbacks = 0;
         let mut pending_fire = 0;
@@ -73,7 +72,7 @@ impl Firing {
             front_phase.get_or_insert(delivery.phase);
         }
         Some(ActionStatus { entity:entry.entity, ready:entry.ready, retiring:entry.is_retiring(),
-            pending_callbacks, pending_fire, front_phase, effect_tails:entry.effects.len(), error:self.error.as_deref() })
+            pending_callbacks, pending_fire, front_phase, effect_tails:entry.effects.len() })
     }
     pub(super) fn write_diagnostics(&self, report: &mut String) {
         use std::fmt::Write;
@@ -84,9 +83,6 @@ impl Firing {
             }
         }
     }
-}
-pub(super) fn action_status<'a>(world: &'a World, identity: &str) -> Option<ActionStatus<'a>> {
-    world.get_resource::<Firing>()?.action_status(identity)
 }
 /// On-demand formatting of the existing callback journal, with no new history.
 pub(super) fn write_diagnostics(world: &World, report: &mut String) {

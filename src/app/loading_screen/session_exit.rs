@@ -62,14 +62,6 @@ pub(super) fn progress(world: &World) -> Option<ExitProgress> {
         gpu_phase: acquisition.gpu.0.load(std::sync::atomic::Ordering::Acquire) })
 }
 
-pub(super) fn observe_drain(world: &mut World) -> Result<(), String> {
-    if !world.contains_resource::<ExitState>() || !world.contains_resource::<Acquisition>() {
-        return Err("session exit observer requires the installed loading/session owners".into());
-    }
-    drain(world);
-    Ok(())
-}
-
 fn request(exit: &mut ExitState, next: AppExit) {
     // Match App::should_exit: the first error takes precedence over success.
     if exit.request.is_none() || (next.is_error() && exit.request.as_ref().is_some_and(AppExit::is_success)) {

@@ -23,21 +23,6 @@ pub(super) fn observe_exit_progress(world: &World) -> Option<ExitProgress> {
     session_exit::progress(world)
 }
 
-/// Run only the installed acquisition owner. The diagnostic caller drives
-/// actual asset/render epochs separately, never a gameplay update or fake ack.
-pub(super) fn observe_acquisition_step(world: &mut World) -> Result<(), String> {
-    if !world.contains_resource::<Acquisition>() {
-        return Err("acquisition observer requires the installed loading owner".into());
-    }
-    acquire(world);
-    Ok(())
-}
-
-/// Consumes actual AppExit/window-close requests through the same exit drain.
-pub(super) fn observe_exit_drain(world: &mut World) -> Result<(), String> {
-    session_exit::observe_drain(world)
-}
-
 static REQUESTS: Mutex<VecDeque<String>> = Mutex::new(VecDeque::new());
 static REQUEST_PENDING: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
@@ -53,14 +38,8 @@ pub(super) struct PreparedLevel {
     resources: Vec<PreparedResource>,
     publications: Vec<Box<dyn FnOnce(&mut World) + Send + Sync>>,
     unpublished_catalog: Option<Arc<Catalog>>,
-    diagnostic_exit: bool,
 }
 impl PreparedLevel {
-    pub(super) fn diagnostic_exit() -> Self {
-        let mut prepared = Self::default();
-        prepared.diagnostic_exit = true;
-        prepared
-    }
     pub(super) fn own_preload(&mut self, catalog: Arc<Catalog>) {
         self.unpublished_catalog = Some(catalog);
     }
@@ -789,9 +768,7 @@ fn acquire(world: &mut World) {
                         .map_err(|e| e.to_string())
                         .and_then(|mut prepared| {
                             if cancelled() { return Err("map acquisition is closing".into()); }
-                            let reader = if prepared.diagnostic_exit { None } else {
-                                preparation.prepare(&mut prepared, base_image_batch_bytes, cancelled)?
-                            };
+                            let reader = preparation.prepare(&mut prepared, base_image_batch_bytes, cancelled)?;
                             Ok((prepared, reader))
                         });
                     match result {
@@ -831,10 +808,6 @@ fn acquire(world: &mut World) {
                 error!("Level load failed: {error}");
                 crate::platform::client_diagnostics::record(&format!("Level load failed: {error}"));
                 world.write_message(AppExit::error());
-            }
-            Ok(prepared) if prepared.diagnostic_exit => {
-                state.finished = true;
-                world.write_message(AppExit::Success);
             }
             Ok(prepared) => {
                 // The setup creates the gameplay camera. Keep the loading

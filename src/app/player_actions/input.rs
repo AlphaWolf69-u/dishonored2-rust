@@ -38,13 +38,9 @@ pub(in crate::app) fn advance_selection(world: &mut World) {
                         .source_flags
                         .insert(path.to_owned(), player.shortcut_equipment_flags());
                 }
-                let entity = inventory
-                    .declaration(path)
-                    .and_then(|item| item.equipment.clone());
                 actions.selection_requests.push(ShortcutSelection {
                     equipment: path.to_owned(),
                     ammunition: None,
-                    equipment_entity: entity,
                 });
             }
         }
@@ -95,9 +91,6 @@ pub(in crate::app) fn advance_selection(world: &mut World) {
                 actions.removed_equipment.push(path);
             }
             InventoryChange::AutoEquipRequested { path, instant } => {
-                let entity = inventory
-                    .declaration(&path)
-                    .and_then(|item| item.equipment.clone());
                 // 619760's message9d carries bit2; 7f8d60 maps it to
                 // switch bit100, with instant selecting30 instead of20.
                 actions
@@ -106,7 +99,6 @@ pub(in crate::app) fn advance_selection(world: &mut World) {
                 actions.selection_requests.push(ShortcutSelection {
                     equipment: path,
                     ammunition: None,
-                    equipment_entity: entity,
                 });
             }
             InventoryChange::Unequipped { path, destroy, .. } => {
@@ -300,11 +292,9 @@ pub(in crate::app) fn advance_selection(world: &mut World) {
             }
             if !ready.is_current(player) {
                 if let Err(error)=ready.cancel_animation_audio(world){actions.startup_error=Some(error);}
-                let entity = ready.item.equipment.clone();
                 actions.selection_requests.push(ShortcutSelection {
                     equipment: ready.item.path.to_string(),
                     ammunition: None,
-                    equipment_entity: entity,
                 });
                 continue;
             }

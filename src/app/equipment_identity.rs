@@ -201,16 +201,6 @@ pub(super) fn admit_equipment(
     )
 }
 
-/// The actual weapon generation is the parent; never bind a bolt to a stand-in
-/// player or use model readiness as a fabricated child identity.
-pub(super) fn admit_ammunition(
-    world: &mut World,
-    descriptor: &crate::assets::equipment::attachment::Descriptor,
-    weapon: EntityId,
-) -> Result<EntityId, String> {
-    admit_attachment(world, &descriptor.entity, descriptor, weapon)
-}
-
 pub(super) fn admit_attachment(
     world: &mut World,
     identity: &str,
@@ -716,12 +706,6 @@ fn retire_graph(world: &mut World, id: EntityId) -> Result<(), String> {
             .graph_retired = true;
     }
     Ok(())
-}
-
-pub(super) fn retirement_pending(world: &World, id: EntityId) -> bool {
-    world
-        .get_resource::<Identities>()
-        .is_some_and(|owner| owner.pending.iter().any(|pending| pending.id == id))
 }
 
 /// No submitted receipt is required only when this actor never published a

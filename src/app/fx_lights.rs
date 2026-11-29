@@ -11,7 +11,6 @@ use bevy::prelude::*;
 #[derive(Component)]
 pub(super) struct FxLightRecord {
     pub(super) base: [u8; 0xe8],
-    pub(super) renders_in_fog: bool,
     pub(super) descriptor: entities::PlacedLight,
 }
 
@@ -201,7 +200,6 @@ impl Light {
             source,
             FxLightRecord {
                 base,
-                renders_in_fog: sample.renders_in_fog,
                 descriptor,
             },
         ));

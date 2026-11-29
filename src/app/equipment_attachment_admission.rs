@@ -597,40 +597,6 @@ pub(super) fn startup_error(world: &World) -> Option<String> {
         })
 }
 
-/// The caller passes the current player animation owner's actual tag frame.
-/// This is also used before the Fire callback; a previous render frame or a
-/// camera/weapon-origin fallback is never used as the loaded bolt's position.
-pub(super) fn current_frame(
-    world: &World,
-    weapon: EntityId,
-    tag_frame: Option<(Vec3, Mat3)>,
-) -> Option<ReferenceFrame> {
-    if !visible(world, weapon) {
-        return None;
-    }
-    if let Some(player) = world
-        .get_resource::<super::player::PlayerState>()
-        .and_then(|state| state.player.as_ref())
-    {
-        return current_frame_for_player(world, weapon, player);
-    }
-    let entry = world
-        .get_resource::<Attachments>()?
-        .live
-        .get(&Key::ammo(weapon))?;
-    match entry.selection? {
-        // The caller already resolved this authored model tag this frame.
-        Selection::Tag { .. } => tag_frame.map(frame),
-        Selection::Entity => {
-            let (parent, _) = super::equipment_identity::frame(world, weapon)?;
-            entry.binding?.world(parent, None)
-        }
-        // A scoped caller must supply its actual Player to the explicit API
-        // for bone-only bindings. Previous-frame render poses are not used.
-        Selection::Bone { .. } => None,
-    }
-}
-
 fn withdraw(
     world: &mut World,
     entry: &mut Entry,

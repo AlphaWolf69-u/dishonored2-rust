@@ -385,12 +385,6 @@ impl PlayerArms {
             .any(|model| model.managed_entity == Some(entity))
     }
 
-    pub(super) fn equipment_entities(&self) -> impl Iterator<Item = Entity> + '_ {
-        self.arms
-            .iter()
-            .skip(self.body_models)
-            .flat_map(|model| model.surfaces.iter().map(|part| part.entity))
-    }
     /// Remove draw/joint entities immediately; retain the resource leases
     /// until the render queue acknowledges their final submitted work.
     pub(super) fn remove_equipment_model(

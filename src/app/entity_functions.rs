@@ -10,7 +10,6 @@ use crate::gameplay::{
 use bevy::prelude::*;
 #[derive(Clone, Copy)]
 enum Function {
-    Activate,
     Remove,
     GraphRemove,
     RemoveOrGhost,
@@ -102,11 +101,6 @@ pub(super) fn enqueue_removal_with_live(
 ) -> Result<(), String> {
     enqueue_with_live(world, live, target, delay, Function::Remove)
 }
-///Reflected activate uses the same deferred function manager as removal;
-///875290 dispatches the concrete class hook and its normal C5 notification.
-pub(super) fn enqueue_activation(world: &mut World, target: EntityId, delay: f32) -> Result<(), String> {
-    enqueue(world, target, delay, Function::Activate)
-}
 ///883f60 -> idEntity8cf620 caseB2 ->876ff0. Keep this source event
 ///distinct from Remove; actual declared AITampering changes its result.
 pub(super) fn enqueue_remove_or_ghost(world: &mut World, target: EntityId, delay: f32) -> Result<(), String> {
@@ -160,7 +154,6 @@ pub(super) fn update(world: &mut World) -> Result<(), String> {
             // source already removed this target; never resolve by recycled name.
             if world.resource::<LiveEntities>().get(entry.target).is_some() {
                 match entry.function {
-                    Function::Activate => super::runtime_entities::activate(world, entry.target)?,
                     Function::Remove | Function::GraphRemove => {
                         if matches!(entry.function, Function::GraphRemove) {
                             world.resource_mut::<EntityEvents>().post(crate::gameplay::entity_events::Event {

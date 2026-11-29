@@ -33,7 +33,6 @@ pub(crate) struct ShortcutSlot { equipment: Option<String>, ammo: Option<String>
 pub(crate) struct ShortcutSelection {
     pub equipment: String,
     pub ammunition: Option<String>,
-    pub equipment_entity: Option<String>,
 }
 
 impl DiscoveredDocuments {
@@ -166,7 +165,6 @@ impl DiscoveredDocuments {
         let slot = &self.shortcuts[index];
         let path = slot.equipment.as_ref()?;
         if self.quantity(path) == 0 { return None; }
-        Some(ShortcutSelection { equipment: path.clone(), ammunition: slot.ammo.clone(),
-            equipment_entity: self.declaration(path).and_then(|item| item.equipment.clone()) })
+        Some(ShortcutSelection { equipment: path.clone(), ammunition: slot.ammo.clone() })
     }
 }

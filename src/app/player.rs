@@ -380,10 +380,6 @@ fn load_body(
     Ok((body, scenes))
 }
 
-pub(super) fn load_player_setup(catalog: &Catalog, character: Character) -> Result<PlayerSetup, String> {
-    load_player_setup_with_source(catalog, character, &mut Default::default())
-}
-
 pub(super) fn load_player_setup_with_source(catalog: &Catalog, character: Character,
     source: &mut crate::entities::player::DeclarationSource) -> Result<PlayerSetup, String> {
     load_player_setup_with_source_cancellable(catalog, character, source, None)
@@ -773,7 +769,6 @@ struct DebugEquipmentCycle {
 
 impl DebugEquipmentCycle {
     /// Wheel shortcuts 0-9 and 10-13 (`shortcut_index`'s 25..=34, 37..=40).
-    const SLOTS: usize = 14;
     const USE: i32 = 20;
     const STRIKE: i32 = 19;
 

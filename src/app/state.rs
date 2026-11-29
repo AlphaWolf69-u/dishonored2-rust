@@ -159,8 +159,6 @@ pub(super) struct LocalLightSphereBatch {
 // The non-Umbra branch uses 128 / viewport area (32 physical pixels).
 // The world-query branch instead consumes the native normalized area metric.
 pub(super) const LOCAL_LIGHT_MIN_AREA_PIXELS: f32 = 32.0;
-pub(super) const LIGHT_MIN_RANGE: f32 = 0.1;
-pub(super) const LIGHT_FALLBACK_CULL_RADIUS: f32 = 32_768.0;
 
 #[derive(Resource, Default)]
 pub(super) struct VisibilityElapsedTiming {

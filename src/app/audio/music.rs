@@ -56,12 +56,6 @@ impl Music {
             .chain(self.definition.stop_ambiance.iter()).chain(self.definition.stingers.iter().filter_map(|stinger| stinger.event.as_ref()))
             .map(|event| event.id)
     }
-    /// Synchronous request handles remain synchronous (140662fe0); callers
-    /// must not substitute delayed event responses for the returned handle.
-    pub fn add_request(&mut self, stage: i32, duration: f32, lifetime: i32, notify: bool) -> i32 {
-        if !self.receiving_requests { return -1; }
-        self.manager.as_mut().map_or(-1, |manager| manager.add_request(stage, duration, lifetime, notify))
-    }
 }
 struct Host<'a, 'w> {
     emitter: Emitter,

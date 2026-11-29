@@ -185,9 +185,6 @@ impl ReadyPower {
                 .expect("power reservation identity"),
         )
     }
-    pub fn side(&self) -> usize {
-        self.side
-    }
     pub fn can_apply(&self, player: &Player) -> bool {
         // Resource staging does not activate the target. The native switch
         // state owns admission, cancellation and the actual tree replacement.
@@ -2090,13 +2087,6 @@ fn prepare_scenes(
     Ok(scenes)
 }
 
-/// Called before level marker retirement, while the actual player/model
-/// owners still exist. Completion discards cancelled worker results.
-pub(super) fn retire_acquisitions(world: &mut World) -> bool {
-    world
-        .get_resource_mut::<PlayerActions>()
-        .is_none_or(|mut actions| actions.retire_acquisitions())
-}
 
 ///6846b0 ->8120b0: start the authored persistent, attached PlayerFX through
 ///the same requested/playing source owner as other Player effects. This runs
