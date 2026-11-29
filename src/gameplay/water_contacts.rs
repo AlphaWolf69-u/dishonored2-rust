@@ -396,3 +396,4 @@ impl WaterContactManager {
         Ok(())
     }
 }
+

@@ -145,3 +145,4 @@ pub(crate) fn body_pair_collides(first: u32, second: u32) -> bool {
 pub fn layer_collides(layer: u32) -> bool {
     (0..COLLISION_LAYERS.len() as u32).any(|other| pair_collides(filter_info(layer), filter_info(other)))
 }
+

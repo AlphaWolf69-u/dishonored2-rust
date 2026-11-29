@@ -368,3 +368,4 @@ impl<T> Drop for ObjectUpdateTask<T> {
             .expect("task owns its valid sentinel index");
     }
 }
+

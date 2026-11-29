@@ -115,3 +115,4 @@ impl NoiseTextureSource {
         self.image.get_or_init(|| std::sync::Arc::new(NoiseTextures::new(device, queue))).clone()
     }
 }
+

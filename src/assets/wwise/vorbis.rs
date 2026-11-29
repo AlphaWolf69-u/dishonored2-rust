@@ -459,3 +459,4 @@ impl VorbisCursor {
         self.window.get((frame - self.start) * channels + channel).copied()
     }
 }
+

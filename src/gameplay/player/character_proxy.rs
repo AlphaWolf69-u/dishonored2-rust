@@ -657,3 +657,4 @@ impl CharacterProxy {
         }
     }
 }
+

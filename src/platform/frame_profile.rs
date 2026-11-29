@@ -333,3 +333,4 @@ pub fn install(app: &mut App) {
         wrap_extract(extract, profile, 2);
     }
 }
+

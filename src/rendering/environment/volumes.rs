@@ -81,3 +81,4 @@ pub fn load_environment_volumes(
         .map(|volume| resolve_with_cache(volume, catalog, shared.then_some(&mut cache)))
         .collect()
 }
+

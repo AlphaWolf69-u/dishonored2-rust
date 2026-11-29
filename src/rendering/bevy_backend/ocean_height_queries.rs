@@ -288,3 +288,4 @@ fn height_query_bindings(
     });
     bindings
 }
+

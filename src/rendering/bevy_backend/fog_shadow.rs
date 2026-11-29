@@ -37,3 +37,4 @@ impl FogShadowParameters {
         bytes
     }
 }
+

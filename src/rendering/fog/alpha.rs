@@ -143,3 +143,4 @@ pub fn mixed(
 pub fn composite(color: Vec3, fog: Vec4) -> Vec3 {
     fog.truncate() + color * (1. - fog.w)
 }
+

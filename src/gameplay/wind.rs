@@ -346,3 +346,4 @@ fn simplex_noise(mut position: f32) -> f32 {
         + gradient(lattice) * position * weight * weight)
         * f32::from_bits(0x3eca3d71)
 }
+

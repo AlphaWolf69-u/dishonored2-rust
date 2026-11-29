@@ -369,3 +369,4 @@ pub fn solve_angular(
         spin[ia][1] = std::array::from_fn(|k| add(wa[k], multiply(coefficient_a, torque_a[k])));
     }
 }
+

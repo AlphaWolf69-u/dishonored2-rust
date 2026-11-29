@@ -246,3 +246,4 @@ pub fn ocean_draw_state(mut state: RenderState, input: OceanDrawInputs) -> (Rend
     };
     (state, reference)
 }
+

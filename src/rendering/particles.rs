@@ -239,3 +239,4 @@ pub fn distortion_motion_vector(distortion: Vec2, blur: f32) -> Vec4 {
 pub fn animation_crossfade(first: Vec4, second: Vec4, fraction: f32) -> Vec4 {
     first * (1.0 - fraction) + second * fraction
 }
+

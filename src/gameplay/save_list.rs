@@ -356,3 +356,4 @@ impl Saves {
         read_profile(&self.folder).and_then(|p| p.get(key).map(|v| strtol(v))).unwrap_or(0)
     }
 }
+

@@ -1736,3 +1736,10 @@ fn validate_vegetation_vertex_layout(layout: &RawVertexBufferLayout<'_>) -> Resu
     }
     Ok(())
 }
+
+
+
+
+
+
+

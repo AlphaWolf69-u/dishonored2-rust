@@ -593,3 +593,4 @@ impl PlayerCamera {
         View { origin, axis: axis * local_rotation }
     }
 }
+

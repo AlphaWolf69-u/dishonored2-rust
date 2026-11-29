@@ -1169,3 +1169,4 @@ pub(super) fn publish_drowning_fx(
         effects.start_player("drowning", &path);
     }
 }
+

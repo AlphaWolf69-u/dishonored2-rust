@@ -64,3 +64,4 @@ pub(super) fn coverage_4x4_scalar(
     }
     result
 }
+

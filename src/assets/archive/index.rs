@@ -234,3 +234,4 @@ pub fn read_entry(base: &Path, entry: &IndexEntry) -> Result<Vec<u8>> {
         },
     )
 }
+

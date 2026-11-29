@@ -208,3 +208,5 @@ pub fn intersects_depth_bins(a: f32, b: f32, mask: u32, light_near_far: [f32; 2]
     let light_mask = (bits[1].wrapping_sub(1) | bits[1]) & !bits[0].wrapping_sub(1);
     mask & light_mask != 0
 }
+
+

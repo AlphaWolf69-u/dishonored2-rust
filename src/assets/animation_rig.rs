@@ -528,3 +528,4 @@ impl BasicRig {
         Ok(Self { rig, animations, template,sounds:sounds.into_boxed_slice(),sound_joints:sound_joints.into_boxed_slice(),has_sounds })
     }
 }
+

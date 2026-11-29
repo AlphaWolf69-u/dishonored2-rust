@@ -1472,3 +1472,4 @@ fn rotation_vector(q: [f32; 4]) -> [f32; 3] {
         multiply(multiply(scale, q[2]), inverse),
     ]
 }
+

@@ -179,3 +179,4 @@ pub(super) fn inertia_tensor(hull: &Topology, domain: &Domain) -> Result<([f32; 
     }
     Ok((centre, published_volume, tensor))
 }
+

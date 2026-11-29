@@ -256,3 +256,4 @@ impl MaterialCache {
             .map(move |material| (name.as_str(), material)))
     }
 }
+

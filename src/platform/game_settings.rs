@@ -792,3 +792,4 @@ pub fn read_view_settings_with_visuals(visuals: &str) -> Result<(PathBuf, ViewSe
         view_settings_with_visuals(source.as_deref().unwrap_or(""), visuals)?,
     ))
 }
+

@@ -122,3 +122,4 @@ pub fn relative_scaled(
     }
     (compose(inverse, query_matrix), reciprocal)
 }
+

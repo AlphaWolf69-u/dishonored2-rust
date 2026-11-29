@@ -64,3 +64,4 @@ pub fn start_water(
     ]);
     world.notify_contacts(reference)
 }
+

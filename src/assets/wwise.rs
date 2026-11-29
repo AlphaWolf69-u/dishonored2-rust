@@ -1247,3 +1247,4 @@ fn read_u64<R: Read>(reader: &mut R) -> io::Result<u64> {
 fn invalid(message: &'static str) -> io::Error {
     io::Error::new(io::ErrorKind::InvalidData, message)
 }
+

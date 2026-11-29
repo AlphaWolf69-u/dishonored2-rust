@@ -216,3 +216,4 @@ impl<T: ComponentInstance> ComponentFactory<'_, T> {
         Ok(Some(handle))
     }
 }
+

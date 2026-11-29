@@ -146,3 +146,4 @@ fn image_initializer(declaration: &str) -> Result<String, String> {
         _ => Err(format!("unresolved texture initializer {declaration}")),
     }
 }
+

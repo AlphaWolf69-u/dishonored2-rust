@@ -179,3 +179,4 @@ impl DepthBufferHack {
         pass.draw(0..3, 0..1);
     }
 }
+

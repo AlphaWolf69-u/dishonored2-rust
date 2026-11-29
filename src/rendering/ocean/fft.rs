@@ -54,3 +54,4 @@ pub fn ocean_fft_passes(size: u32, channels: u32) -> [FftPass; 6] {
         pass
     })
 }
+

@@ -321,3 +321,4 @@ impl ImageRole {
         Self(15)
     }
 }
+

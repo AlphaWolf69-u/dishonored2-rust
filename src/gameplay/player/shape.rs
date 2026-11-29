@@ -134,3 +134,4 @@ impl PostureShape {
         Self { settings, body, ceil_floor }
     }
 }
+

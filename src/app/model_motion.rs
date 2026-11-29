@@ -677,3 +677,4 @@ fn publish(publication: ModelPosePublication<'_, '_>) {
         }
     }
 }
+

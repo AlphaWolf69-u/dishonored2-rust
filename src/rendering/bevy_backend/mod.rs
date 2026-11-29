@@ -307,3 +307,4 @@ mod decal_effects;
 
 #[cfg(feature = "game")]
 pub mod projected_decals;
+

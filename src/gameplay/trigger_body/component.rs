@@ -57,3 +57,4 @@ impl ComponentInstance for TriggerComponent {
         &mut self.owner
     }
 }
+

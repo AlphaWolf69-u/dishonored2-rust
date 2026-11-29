@@ -184,3 +184,4 @@ impl<S: Copy + Eq, C: Copy + Eq> Signal<S, C> {
         Ok(())
     }
 }
+

@@ -43,3 +43,4 @@ pub fn build_wave_collision_mesh(resolution: u32) -> Result<WaveCollisionMesh, S
     }
     Ok(WaveCollisionMesh { vertices, indices })
 }
+

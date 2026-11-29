@@ -88,3 +88,4 @@ impl EnvironmentContactSelection {
         !self.touches_water_trigger
     }
 }
+

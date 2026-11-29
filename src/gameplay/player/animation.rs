@@ -829,3 +829,4 @@ fn advance(c: &mut BasicClip, item: &AnimBasicItem, dt: f32, animations: &[EdgeA
     }
     false
 }
+

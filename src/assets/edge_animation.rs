@@ -537,3 +537,4 @@ pub fn animset_aliases(source: &str, aliases: &mut hashbrown::HashMap<String, St
 pub fn resource_path(anim: &str) -> Option<String> {
     anim.strip_suffix(".md6anim").map(|stem| format!("generated/anim/{stem}.edgeanim"))
 }
+

@@ -231,3 +231,4 @@ pub(crate) fn collision_settings_fields(
     result.upgrade();
     Ok(result)
 }
+

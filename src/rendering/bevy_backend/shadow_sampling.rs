@@ -236,3 +236,4 @@ pub struct LocalSamplingBuffer {
 pub fn local_sampling_word_count(light_capacity: u32) -> usize {
     16 + light_capacity as usize * 16 + crate::tiled_lighting::SHADOW_BUFFER_CAPACITY * 36
 }
+

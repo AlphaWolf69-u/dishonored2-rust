@@ -41,3 +41,4 @@ pub(super) fn upload_world_matrices(
         bank.get_or_upload(&scene.world.matrices, &mut buffers);
     }
 }
+

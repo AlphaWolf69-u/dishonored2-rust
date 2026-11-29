@@ -321,3 +321,4 @@ pub(crate) fn read_stream(source: &mut dyn Read, length: usize, instances: Optio
     input.skip(tail)?;
     Ok((names, secondary, spatial, references))
 }
+

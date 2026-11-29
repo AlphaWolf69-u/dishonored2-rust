@@ -16,3 +16,4 @@ pub fn pyramid_extents(full: [u32; 2], quality: i32) -> Result<Vec<[u32; 2]>, St
     crate::texture::initialize_image_mip_counts(11, [width as i32, height as i32, 1], &mut counts);
     Ok((0..counts[0]).map(|i| [width >> i, height >> i]).collect())
 }
+

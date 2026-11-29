@@ -208,3 +208,4 @@ fn higher_compatible<'a>(a: &'a str, b: &'a str) -> Option<&'a str> {
     }
     Some(if pad(&pa) >= pad(&pb) { a } else { b })
 }
+

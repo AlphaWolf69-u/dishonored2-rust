@@ -754,3 +754,4 @@ pub(crate) fn control_scalar(values: &[f32], k: i64) -> f32 {
         }
     }
 }
+

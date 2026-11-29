@@ -431,3 +431,4 @@ impl Player {
         avm2::builtins::describe_error(&mut self.vm, e)
     }
 }
+

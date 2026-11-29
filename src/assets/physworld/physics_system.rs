@@ -474,3 +474,4 @@ pub fn ragdoll_path(skeleton: &str, physics_system: &str) -> String {
     let directory = skeleton.rsplit_once('/').map_or("", |(d, _)| d);
     format!("generated/{directory}/{hash:08x}.ragdoll")
 }
+

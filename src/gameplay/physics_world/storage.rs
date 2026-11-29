@@ -991,3 +991,4 @@ impl WorldStorage {
         self.registry.detach_all(geometry)
     }
 }
+

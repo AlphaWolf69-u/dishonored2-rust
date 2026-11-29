@@ -83,3 +83,4 @@ impl BodyQualityLibrary {
         &self.qualities
     }
 }
+

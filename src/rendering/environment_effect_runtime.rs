@@ -262,3 +262,4 @@ impl<E: Clone, V: Clone + PartialEq> EnvironmentEffectRuntime<E, V> {
         self.registry.flush_retirements(live_views, retire)
     }
 }
+

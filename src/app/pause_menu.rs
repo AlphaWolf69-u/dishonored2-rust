@@ -1407,3 +1407,4 @@ pub fn update_pause_menu(
 pub fn game_not_paused(paused: Res<GamePaused>) -> bool {
     !paused.0
 }
+

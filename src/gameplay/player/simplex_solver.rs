@@ -355,3 +355,4 @@ impl Solver<'_> {
         self.solve2(b, c, velocity)
     }
 }
+

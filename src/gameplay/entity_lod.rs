@@ -137,3 +137,4 @@ impl EntityLod {
         (old != self.level).then_some((old, self.level))
     }
 }
+

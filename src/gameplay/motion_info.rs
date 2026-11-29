@@ -127,3 +127,4 @@ pub(crate) fn calculate_compound_mass(
         config, bounds,
     ))
 }
+

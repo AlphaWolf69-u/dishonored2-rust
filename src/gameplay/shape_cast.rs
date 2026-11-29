@@ -363,3 +363,4 @@ pub fn cast_from_contact(points: &[Vec3], displacement: Vec3, triangle: &[Vec3; 
     }
     None
 }
+

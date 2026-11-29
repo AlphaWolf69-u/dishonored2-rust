@@ -1089,3 +1089,4 @@ fn mat4_to_shadow_rows(matrix: bevy::math::Mat4) -> crate::render_shadow::Shadow
     let columns = matrix.to_cols_array_2d();
     std::array::from_fn(|row| std::array::from_fn(|column| columns[column][row]))
 }
+

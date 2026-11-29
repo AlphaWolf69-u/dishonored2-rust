@@ -217,3 +217,4 @@ pub(super) struct AreaFogView {
     pub fov_radians: f32,
     pub lod_scale: f32,
 }
+

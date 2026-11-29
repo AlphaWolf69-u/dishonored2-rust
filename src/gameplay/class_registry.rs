@@ -140,3 +140,4 @@ impl ClassRegistry {
         Ok(index)
     }
 }
+

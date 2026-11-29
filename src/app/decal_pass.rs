@@ -156,3 +156,4 @@ fn draw(
         error!("Decal submission failed: {error:?}");
     }
 }
+

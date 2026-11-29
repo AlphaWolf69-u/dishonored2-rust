@@ -989,3 +989,4 @@ pub fn layer0_vertex_mask_channel(bytes: &[u8]) -> Option<usize> {
     }
     None
 }
+

@@ -187,3 +187,4 @@ fn render_sss_blur(
     pass.set_bind_group(0, &binding, &[]);
     pass.draw(0..3, 0..1);
 }
+

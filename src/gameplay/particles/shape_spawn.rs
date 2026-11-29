@@ -123,3 +123,4 @@ pub fn compare_face_point_fixture(text: &str) -> (usize, Vec<String>) {
     }
     (cases, failures)
 }
+

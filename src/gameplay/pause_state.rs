@@ -581,3 +581,4 @@ pub fn font_caching_fields(edit: &crate::gameplay::options::decl::Fields, movie:
     let field = |n: &str| int(buffer, n, 0).max(0) as u32;
     crate::flash::glyph_cache::FontCaching::for_movie(field("m_maxNumGlyph"), field("m_maxGlyphWidth"), field("m_maxGlyphHeight"), (stage.0 as u32, stage.1 as u32), movie, display)
 }
+

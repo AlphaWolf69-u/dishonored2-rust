@@ -1009,3 +1009,4 @@ pub(crate) fn observe_member_cancellation(base: &Path, path: &str) -> Result<()>
         entry.stored_size, entry.size, checks.get());
     Ok(())
 }
+

@@ -427,3 +427,4 @@ pub fn library_resource(name: &str, language: &str) -> String {
     };
     format!("ui/{}.iggy", stem.to_ascii_lowercase())
 }
+

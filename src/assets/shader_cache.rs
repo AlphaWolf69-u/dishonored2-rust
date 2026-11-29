@@ -1131,3 +1131,4 @@ fn inflate(bytes: &[u8], unpacked: u32) -> Result<Vec<u8>> {
     }
     Ok(result)
 }
+

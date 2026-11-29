@@ -272,3 +272,6 @@ fn compressed_payload(bytes: &[u8]) -> Result<&[u8], String> {
     let root = tagged.item_at(bytes, 1, 0)?;
     slice(root, offset, 32)
 }
+
+
+

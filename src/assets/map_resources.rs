@@ -735,3 +735,4 @@ pub(crate) fn observe_catalog_manifests(base: &Path, requested: &str) -> Result<
         direct_init.len(), direct_common.len());
     Ok(())
 }
+

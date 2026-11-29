@@ -59,3 +59,4 @@ pub fn world_contact_unbent_duration(document: &Document) -> Result<Option<f32>,
     let Value::Atom(value)=value else {return Err("worldspawn contact unbent seconds is not numeric".into());};
     Ok(Some(value.parse().map_err(|_|"invalid worldspawn contact unbent duration")?))
 }
+

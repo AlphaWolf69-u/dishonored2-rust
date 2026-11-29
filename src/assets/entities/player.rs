@@ -437,3 +437,4 @@ fn md6_decl(model: &str, key: &str, read: &mut impl FnMut(&str) -> Result<Option
         path = format!("generated/decls/md6def/{}.md6.decl", parent.trim_matches('"').trim_end_matches(".md6"));
     }
 }
+

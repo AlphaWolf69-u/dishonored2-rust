@@ -213,3 +213,4 @@ pub fn prepare(repo: &Repository, target: Oid, mods: &[ModInfo]) -> Result<Oid, 
     repo.set_head_detached(merged.commit).map_err(git)?;
     Ok(merged.commit)
 }
+

@@ -261,3 +261,4 @@ impl Manager {
 fn call(player: &mut Player, method: &str, args: &[Value]) -> Result<(), String> {
     player.call_path_method(HANDLER, method, args).map(|_| ()).map_err(|e| format!("{method}: {}", player.describe(&e)))
 }
+
