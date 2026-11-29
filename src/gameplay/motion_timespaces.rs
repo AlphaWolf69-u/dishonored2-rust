@@ -37,32 +37,6 @@ impl MotionTimespaces {
         self.spaces.get(space).map(|value| value.factor).ok_or_else(|| "physics timespace is absent".into())
     }
 
-    /// 1400944f0 is the game world's motion-property-removed listener. It
-    /// removes both directions of each pair and clears both derived bits.
-    pub(crate) fn forget_profile(&mut self, id: u16) -> Result<(), String> {
-        if self.pending.is_some() || self.step.is_some() {
-            return Err("motion profile removal overlaps an unfinished timespace operation".into());
-        }
-        for space in &self.spaces {
-            let index = usize::from(id);
-            if index >= space.mapping.len() { continue; }
-            let other = usize::from(space.mapping[index]);
-            if other >= space.mapping.len() || other >= space.derived.len() || index >= space.derived.len() {
-                return Err("motion profile removal has no reciprocal mapping".into());
-            }
-        }
-        for space in &mut self.spaces {
-            let index = usize::from(id);
-            if index >= space.mapping.len() { continue; }
-            let other = usize::from(space.mapping[index]);
-            space.mapping[index] = u16::MAX;
-            space.mapping[other] = u16::MAX;
-            space.derived[index] = false;
-            space.derived[other] = false;
-        }
-        Ok(())
-    }
-
     /// 140097bc0 selects the largest positive group delta and compares each
     /// normalized factor with the live factor using its 2^-23 threshold.
     /// No positive delta means the native world does not advance.

@@ -133,15 +133,6 @@ impl LevelPointQueries {
         self.storage.convex_query_each(executor, request, |index| self.shape(index), submit)
     }
 
-    /// Append the actual closest witnesses for an already admitted body pair.
-    pub(crate) fn convex_body_closest(
-        &self, executor: &mut crate::gameplay::shape_convex_query::ShapeConvexQuery,
-        request: &crate::gameplay::shape_convex_query::ConvexClosestQuery<'_>, target_id: u32,
-        contacts: &mut Vec<crate::gameplay::shape_convex_query::ConvexContact>,
-    ) -> Result<(), String> {
-        self.storage.convex_body_closest(executor,request,target_id,|index|self.shape(index),contacts)
-    }
-
     pub(crate) fn point_hits(
         &self,executor:&mut WorldPointQuery,request:&WorldPointRequest,
         contacts:&mut Vec<crate::gameplay::shape_convex_query::ConvexContact>,

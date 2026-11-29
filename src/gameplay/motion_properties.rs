@@ -57,26 +57,6 @@ impl<S, C> MotionPropertiesLibrary<S, C> {
 }
 
 impl<S: Copy + Eq, C: Copy + Eq> MotionPropertiesLibrary<S, C> {
-    /// 140ca5840 emits removal before returning the record to the free list.
-    /// The signal cursor retains the same ID if a real observer fails.
-    pub(crate) fn remove(&mut self, id: u16,
-        mut dispatch: impl FnMut(&mut Signal<S, C>, S, C, u16) -> Result<(), String>) -> Result<(), String> {
-        if self.pending_removal.is_some_and(|pending| pending != id) {
-            return Err("another motion-property removal is incomplete".into());
-        }
-        let slot = self.records.get(usize::from(id)).ok_or("motion-property slot is missing")?;
-        if slot.words[14] & 0xff == 0xff { return Err("motion-property slot is already free".into()); }
-        self.pending_removal = Some(id);
-        self.removed.emit_resumable(&id, |signal, subscriber, callback, &id| dispatch(signal, subscriber, callback, id))?;
-        let mut free = MotionProfile::from_words([0; 16]);
-        free.configure(1, f32::from_bits(0x411c_f5c3));
-        free.words[0] = self.free_head as u32;
-        free.words[14] = (free.words[14] & 0xffff_ff00) | 0xff;
-        self.records[usize::from(id)] = free;
-        self.free_head = i32::from(id);
-        self.pending_removal = None;
-        Ok(())
-    }
     /// 140ca5750 replaces the complete record only on a bitwise change and
     /// emits the library's existing changed-signal domain afterward.
     pub(crate) fn replace(&mut self, id: u16, profile: MotionProfile,

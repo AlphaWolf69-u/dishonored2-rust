@@ -312,13 +312,6 @@ impl WaterContactManager {
         }
     }
 
-    ///Borrow the real source bucket/list order without a per-frame body-ID
-    ///snapshot, allocation, or another residency map.
-    pub(crate) fn bodies(&self) -> impl Iterator<Item = (u32, &WaterContacts)> {
-        self.buckets
-            .iter()
-            .flat_map(|bucket| bucket.iter().map(|body| (body.id, &body.contacts)))
-    }
     pub(crate) fn simulation_bodies(
         &mut self,
     ) -> impl Iterator<

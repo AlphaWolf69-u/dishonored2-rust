@@ -946,27 +946,6 @@ impl WorldStorage {
             }, request, resolve, submit)
     }
 
-    /// Resolve a broadphase-admitted body pair against its retained geometry.
-    /// Keep the generation in `target_id`; a recycled body slot is not a hit.
-    pub fn convex_body_closest<'a>(
-        &self, executor: &mut crate::gameplay::shape_convex_query::ShapeConvexQuery,
-        request: &crate::gameplay::shape_convex_query::ConvexClosestQuery<'_>,
-        target_id: u32,
-        mut resolve: impl FnMut(usize) -> Result<WorldQueryShape<'a>, String>,
-        contacts: &mut Vec<crate::gameplay::shape_convex_query::ConvexContact>,
-    ) -> Result<(), String> {
-        crate::gameplay::physics_world::thread_policy::enter();
-        let body=self.bodies.get(target_id).ok_or("closest target body generation absent")?;
-        let resource=resolve(body.shape)?;
-        executor.closest_hits(crate::gameplay::shape_convex_query::ConvexQueryTarget {
-            shapes:resource.shapes,transform:body.transform,
-            hit:crate::gameplay::collision_hit::ShapeHitInfo {
-                body_id:Some(body.id),material_id:body.material_id,shape_key:u32::MAX,
-                filter_info:body.filter_info,user_data:body.user_data,
-            },materials:resource.materials,
-        },request,&mut |contact|contacts.push(contact))
-    }
-
     /// Resolve queued requests against these actual published bodies/trees.
     /// The resource callback resolves shape handles, never supplies contacts.
     pub fn resolve_point_queries<'a>(

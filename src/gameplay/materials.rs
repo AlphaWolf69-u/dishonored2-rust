@@ -24,15 +24,6 @@ impl<S: Copy + Eq, C: Copy + Eq> MaterialOwner<S, C> {
             names: Default::default(),
         })
     }
-    pub fn declaration(
-        &mut self,
-        catalog: &crate::assets::archive::Catalog,
-        name: &str,
-    ) -> Result<usize, String> {
-        self.declaration_using(name, || crate::assets::entities::physics_material::resources::acquire_with(
-            catalog, name, |path| crate::assets::declaration_texts::read_common_or_catalog(catalog, path),
-        ))
-    }
     pub(crate) fn declaration_with_texts(
         &mut self,
         catalog: &crate::assets::archive::Catalog,
@@ -263,14 +254,8 @@ impl<S: Copy + Eq, C: Copy + Eq> MaterialLibrary<S, C> {
     pub fn get(&self, id: u16) -> Option<&MaterialRecord> {
         self.records.get(usize::from(id))
     }
-    pub fn records(&self) -> &[MaterialRecord] {
-        &self.records
-    }
     pub(crate) fn contact_face_cosines(&self) -> &[f32;256] {
         &self.constants.face_half_angle_cosines
-    }
-    pub fn free_head(&self) -> i32 {
-        self.free_head
     }
     fn grow(&mut self, increment: usize) -> Result<(), String> {
         let old = self.records.len();
