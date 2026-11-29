@@ -61,7 +61,7 @@ impl PhysicsScene {
         if owner!=self.owner_id||component.owner.generation!=generation||handler!=0x96||event.id!=handler||event.target!=Some(id)||live.get(id).is_none(){return Err("static Usable callback generation differs".into());}
         let Payload::Use{instigator}=&event.payload else{return Err("static Usable96 payload differs".into());};
         let state=component.static_state.as_mut().ok_or("static Usable state absent")?;
-        state.last_instigator=*instigator;
+        state.last_instigator = *instigator;
         state.uses=state.uses.wrapping_add(1);
         self.entity_flags_d4[index]|=4;
         let maximum_uses=state.config().maximum_uses;

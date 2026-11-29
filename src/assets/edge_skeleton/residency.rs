@@ -141,7 +141,13 @@ pub(crate) fn acquire(catalog: &Catalog, path: &str) -> Result<Arc<EdgeSkeleton>
             },
             State::Loading { waiters } => { if !waited { *waiters += 1; } waited = true; state = entry.ready.wait(state).unwrap_or_else(|e| e.into_inner()); continue; }
             State::Failed { error, pending } => {
-                let error = error.clone(); if waited && *pending > 0 { *pending -= 1; } if *pending == 0 { *state = State::Empty; }
+                let error = error.clone();
+                if waited && *pending > 0 {
+                    *pending -= 1;
+                }
+                if *pending == 0 {
+                    *state = State::Empty;
+                }
                 drop(state); discard_empty(registry, &key, &entry); return Err(error);
             }
             State::Empty => {}

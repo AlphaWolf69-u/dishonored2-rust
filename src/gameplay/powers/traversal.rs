@@ -266,8 +266,14 @@ impl Blink {
         else {
             let available = crouch + ground + ceiling;
             if available < height {
-                if shape == 0 { if available < height { shape = 1; } if available < input.shapes[1].height { shape = 2; } }
-                else if shape == 1 && available < height { shape = 2; }
+                match shape {
+                    0 => {
+                        if available < height { shape = 1; }
+                        if available < input.shapes[1].height { shape = 2; }
+                    }
+                    1 => shape = 2,
+                    _ => {}
+                }
             }
             candidate.z -= ground;
         }

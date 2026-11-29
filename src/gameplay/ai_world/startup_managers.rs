@@ -273,14 +273,14 @@ impl Coordination {
     pub fn add_search_spot(&mut self,component:crate::gameplay::pickable_component::CheckedComponent) {
         if !self.search_spots_written {self.search_spots.clear();}
         self.search_spots.push(SearchSpot{component,last_used:-1.,state:0,tag:0x3fff0010});
-        self.search_spots_written=!self.search_spots.is_empty();
+        self.search_spots_written = !self.search_spots.is_empty();
     }
     ///4e5d70/4e5e70 remove the first matching managed component, in order.
     pub fn remove_search_spot(&mut self,component:crate::gameplay::pickable_component::CheckedComponent) {
         if !self.search_spots_written {self.search_spots.clear();}
         if let Some(index)=self.search_spots.iter().position(|row|row.component==component) {
             self.search_spots.remove(index);
-            self.search_spots_written=!self.search_spots.is_empty();
+            self.search_spots_written = !self.search_spots.is_empty();
         }
     }
     pub fn reset(&mut self) {

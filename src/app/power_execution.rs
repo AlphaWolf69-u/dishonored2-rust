@@ -199,19 +199,31 @@ fn wind_retirement(world: &mut World, poll: bool) -> Result<bool, String> {
     let result = if poll {
         match (world.remove_resource::<LiveEntities>(), world.remove_resource::<ClockRuntime>()) {
             (Some(mut live), Some(mut clock)) => {
-                let host_requests = world.remove_resource::<super::usable_effects::EffectRequests>().unwrap_or_default();
-                let mut requests = host_requests;
+                let mut requests = world.remove_resource::<super::usable_effects::EffectRequests>().unwrap_or_default();
                 let host = WindEffectHost { handles: &mut handles, requests: &mut requests, player: None };
                 let result = blasts.poll_retirement(&mut live, &mut clock, &host);
-                world.insert_resource(requests); world.insert_resource(live); world.insert_resource(clock); result
+                world.insert_resource(requests);
+                world.insert_resource(live);
+                world.insert_resource(clock);
+                result
             }
-            (live, clock) => { if let Some(live) = live { world.insert_resource(live); } if let Some(clock) = clock { world.insert_resource(clock); }
-                Err("Windblast retirement lost live identity or clock owner".into()) }
+            (live, clock) => {
+                if let Some(live) = live { world.insert_resource(live); }
+                if let Some(clock) = clock { world.insert_resource(clock); }
+                Err("Windblast retirement lost live identity or clock owner".into())
+            }
         }
-    } else if let Some(mut requests) = world.remove_resource::<super::usable_effects::EffectRequests>() {
-        let mut host = WindEffectHost { handles: &mut handles, requests: &mut requests, player: None };
-        let result = blasts.begin_retirement(&mut host).map(|_| false); world.insert_resource(requests); result
-    } else { Err("Windblast retirement lost FX request owner".into()) };
+    } else {
+        match world.remove_resource::<super::usable_effects::EffectRequests>() {
+            Some(mut requests) => {
+                let mut host = WindEffectHost { handles: &mut handles, requests: &mut requests, player: None };
+                let result = blasts.begin_retirement(&mut host).map(|_| false);
+                world.insert_resource(requests);
+                result
+            }
+            None => Err("Windblast retirement lost FX request owner".into()),
+        }
+    };
     if poll && matches!(&result, Ok(true)) {
         // These lazy producer resources were created after the level's
         // baseline capture. Actual FX tickets have acknowledged retirement;

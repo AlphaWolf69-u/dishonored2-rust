@@ -81,7 +81,7 @@ impl PhysicsScene {
             //blocker's Interactable96 or BreakableA1 notification is dispatched.
             let position=component.blockers.iter().position(|&id|id==blocker).ok_or("Openable blocker callback target differs")?;
             component.blockers.swap_remove(position);
-            component.blocked=!component.blockers.is_empty();
+            component.blocked = !component.blockers.is_empty();
             component.blocker_listeners.retain(|&(target,handler)|{
                 if target!=blocker{return true;}
                 commands.unregister(handler,Some(target),Listener::Component{owner,handle,generation,handler});false
