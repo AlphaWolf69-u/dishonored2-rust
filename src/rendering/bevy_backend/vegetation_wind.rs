@@ -94,4 +94,3 @@ pub fn specialize(
         .push("DH2_VEGETATION_WIND".into());
     Ok(())
 }
-

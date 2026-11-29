@@ -60,4 +60,3 @@ pub fn subtract_parallel_axis(tensor: &mut [[f32; 4]; 3], offset: [f32; 4], mass
 pub fn add_parallel_axis(tensor: &mut [[f32; 4]; 3], offset: [f32; 4], mass: [f32; 4]) {
     subtract_parallel_axis(tensor, offset, mass.map(|v| 0. - v));
 }
-

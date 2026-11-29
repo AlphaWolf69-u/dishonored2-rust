@@ -38,4 +38,3 @@ impl EnvironmentViewQuery {
         Ok(())
     }
 }
-

@@ -230,4 +230,3 @@ pub fn motor_history_value(
         - velocity * seconds)
         * saturation
 }
-

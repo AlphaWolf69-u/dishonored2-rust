@@ -218,4 +218,3 @@ impl<T: Clone + PartialEq> LensProfileTrack<T> {
         }
     }
 }
-

@@ -594,4 +594,3 @@ fn truncate_i32(value: f32) -> i32 {
         value as i32
     }
 }
-

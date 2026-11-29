@@ -315,4 +315,3 @@ pub(super) fn update_pause_screen_fx(
         fx.error = Some(error);
     }
 }
-

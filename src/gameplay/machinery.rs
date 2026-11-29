@@ -165,4 +165,3 @@ impl ConstraintMotor {
         [impulse, velocity, self.force, -self.force, 1.0, 1.0]
     }
 }
-

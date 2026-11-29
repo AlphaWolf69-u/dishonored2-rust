@@ -43,4 +43,3 @@ pub fn publish_transform(
     world.update_water_plane(frame)?;
     Ok(())
 }
-

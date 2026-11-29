@@ -114,4 +114,3 @@ pub(super) fn accumulate(probe: &ProbeLighting, p: &ProbeLightingParameters) -> 
     }
     result
 }
-

@@ -201,4 +201,3 @@ impl ClassHierarchy {
         Ok([first,self.nodes[index].last_type_id])
     }
 }
-

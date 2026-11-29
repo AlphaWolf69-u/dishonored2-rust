@@ -187,4 +187,3 @@ pub fn asin(values: [f32; 4]) -> [f32; 4] {
 pub fn asin(_values: [f32; 4]) -> [f32; 4] {
     unimplemented!("physics arcsine requires x86-64 SSE")
 }
-

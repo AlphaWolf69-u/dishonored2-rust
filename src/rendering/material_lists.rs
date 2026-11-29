@@ -96,4 +96,3 @@ pub fn world_draw_list(
         + (u32::from(material.main_blend_state & 1 == 0) << 1);
     select_world_draw_list(key, decal_front, layer)
 }
-

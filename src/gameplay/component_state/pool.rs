@@ -182,4 +182,3 @@ impl<T> std::ops::IndexMut<usize> for ComponentPool<T> {
             .expect("component pool slot is unallocated")
     }
 }
-

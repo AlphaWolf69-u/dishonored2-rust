@@ -273,4 +273,3 @@ impl OceanMultiQuery {
         Ok(())
     }
 }
-

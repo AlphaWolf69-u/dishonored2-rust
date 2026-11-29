@@ -34,4 +34,3 @@ pub fn insertion_slot(
         Ok(components.values().len())
     }
 }
-

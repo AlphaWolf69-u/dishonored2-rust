@@ -39,4 +39,3 @@ impl WaterSurfaceParameters {
         bytes
     }
 }
-

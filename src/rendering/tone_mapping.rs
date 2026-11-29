@@ -121,4 +121,3 @@ impl ToneCurve {
         (c[0] * value + c[2]) / (c[1] * value + c[3])
     }
 }
-

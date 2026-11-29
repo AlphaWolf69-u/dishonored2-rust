@@ -93,4 +93,3 @@ pub fn resolve_contacts<'a>(
     }
     result
 }
-

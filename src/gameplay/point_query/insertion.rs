@@ -91,4 +91,3 @@ pub fn refresh_branch_bounds(
     };
     Ok(count)
 }
-

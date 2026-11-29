@@ -89,4 +89,3 @@ impl EntityComponents {
         Ok(fallback)
     }
 }
-

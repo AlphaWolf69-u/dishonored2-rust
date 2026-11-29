@@ -30,4 +30,3 @@ pub fn copy_constant_buffer(
     }
     Ok(())
 }
-

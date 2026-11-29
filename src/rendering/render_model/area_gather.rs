@@ -89,4 +89,3 @@ pub fn area_model_visible(
     let flat = std::array::from_fn(|i| clip_rows[i / 4][i % 4]);
     !transformed_aabb_clip_cull(&flat, model.bounds[0], model.bounds[1]).culled
 }
-

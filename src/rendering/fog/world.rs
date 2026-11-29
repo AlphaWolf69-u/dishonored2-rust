@@ -274,4 +274,3 @@ impl WorldFog {
 pub fn monochrome_color(color: Vec4, weights: Vec3) -> Vec4 {
     Vec3::splat(color.truncate().dot(weights)).extend(1.)
 }
-

@@ -140,4 +140,3 @@ pub fn prepare_trigger_body(input: TriggerBodyInput) -> BodyInfo {
         ..BodyInfo::default()
     }
 }
-

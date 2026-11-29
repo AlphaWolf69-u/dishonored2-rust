@@ -166,4 +166,3 @@ impl NamePool {
         None
     }
 }
-
