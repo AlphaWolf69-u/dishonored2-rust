@@ -37,6 +37,16 @@ struct Trail {
     stopped: bool,
     suspended: bool,
 }
+struct AdvanceRuntimeSnapshot {
+    declaration: Arc<crate::assets::projectiles::Declaration>,
+    disable_trail: bool,
+    impact_stopped: bool,
+    attacker: Option<EntityId>,
+    position: bevy_math::Vec3,
+    homing_target: Option<crate::gameplay::projectiles::HomingTarget>,
+    damage_type: u64,
+    sleep_dart: bool,
+}
 #[derive(Resource, Default)]
 pub(super) struct Projectiles {
     batch: Vec<(
@@ -172,18 +182,31 @@ fn update_trail(
     handle: crate::gameplay::component_state::entity::ComponentHandle,
     id: EntityId,
     dt: f32,
+    snapshot: Option<&AdvanceRuntimeSnapshot>,
 ) -> Result<(), String> {
     use super::usable_effects::{EffectRequests, EntityPlacement};
-    let runtime = world
-        .resource::<super::physics_scene::PhysicsScene>()
-        .projectile_runtime(handle)?;
-    if runtime.flags.disable_trail
-        || runtime.impact_stopped
+    let (disable_trail, impact_stopped, declaration) = if let Some(snapshot) = snapshot {
+        (
+            snapshot.disable_trail,
+            snapshot.impact_stopped,
+            snapshot.declaration.clone(),
+        )
+    } else {
+        let runtime = world
+            .resource::<super::physics_scene::PhysicsScene>()
+            .projectile_runtime(handle)?;
+        (
+            runtime.flags.disable_trail,
+            runtime.impact_stopped,
+            runtime.declaration.clone(),
+        )
+    };
+    if disable_trail
+        || impact_stopped
         || owner.trails.get(&id).is_some_and(|trail| trail.stopped)
     {
         return Ok(());
     }
-    let declaration = runtime.declaration.clone();
     let (timespace, remaining) = world
         .resource::<crate::gameplay::game_clock_runtime::ClockRuntime>()
         .entity_time_state(id)
@@ -353,6 +376,7 @@ fn advance(world: &mut World, simulate: bool) -> Result<(), String> {
         if owner.batch.is_empty() && owner.deliveries.is_empty() {
             return Ok(());
         }
+        let mut cached_gravity = None;
         // Host adapter: borrow one posture hull snapshot for this batch;
         //the source shape itself is already constructed by PlayerPhysics.
         owner.hull.clear();
@@ -388,24 +412,64 @@ fn advance(world: &mut World, simulate: bool) -> Result<(), String> {
                     .resource::<ClockRuntime>()
                     .entity_delta(id)
                     .map_err(str::to_owned)?;
-                update_trail(world, &mut owner, handle, id, dt)?;
-                let gravity = world.resource::<PhysicsScene>().projectile_gravity()?;
-                let (attacker, position, target, damage_type, sleep_dart) = {
+                let runtime_snapshot = if crate::env_is!("DH2_OPT_PROJECTILE_RUNTIME_SNAPSHOT", "1") {
                     let runtime = world
                         .resource::<PhysicsScene>()
                         .projectile_runtime(handle)?;
-                    (
-                        runtime.attacker,
-                        runtime.position,
-                        runtime.homing_target.clone(),
-                        runtime
+                    Some(AdvanceRuntimeSnapshot {
+                        declaration: runtime.declaration.clone(),
+                        disable_trail: runtime.flags.disable_trail,
+                        impact_stopped: runtime.impact_stopped,
+                        attacker: runtime.attacker,
+                        position: runtime.position,
+                        homing_target: runtime.homing_target.clone(),
+                        damage_type: runtime
                             .declaration
                             .damage
                             .as_ref()
                             .map_or(0, |damage| damage.damage_type.0),
-                        runtime.declaration.sleep_damage.is_some(),
-                    )
+                        sleep_dart: runtime.declaration.sleep_damage.is_some(),
+                    })
+                } else {
+                    None
                 };
+                update_trail(world, &mut owner, handle, id, dt, runtime_snapshot.as_ref())?;
+                let gravity = if crate::env_is!("DH2_OPT_PROJECTILE_GRAVITY_CACHE", "1") {
+                    if let Some(gravity) = cached_gravity {
+                        gravity
+                    } else {
+                        let gravity = world.resource::<PhysicsScene>().projectile_gravity()?;
+                        cached_gravity = Some(gravity);
+                        gravity
+                    }
+                } else {
+                    world.resource::<PhysicsScene>().projectile_gravity()?
+                };
+                let (attacker, position, target, damage_type, sleep_dart) =
+                    if let Some(snapshot) = runtime_snapshot.as_ref() {
+                        (
+                            snapshot.attacker,
+                            snapshot.position,
+                            snapshot.homing_target.clone(),
+                            snapshot.damage_type,
+                            snapshot.sleep_dart,
+                        )
+                    } else {
+                        let runtime = world
+                            .resource::<PhysicsScene>()
+                            .projectile_runtime(handle)?;
+                        (
+                            runtime.attacker,
+                            runtime.position,
+                            runtime.homing_target.clone(),
+                            runtime
+                                .declaration
+                                .damage
+                                .as_ref()
+                                .map_or(0, |damage| damage.damage_type.0),
+                            runtime.declaration.sleep_damage.is_some(),
+                        )
+                    };
                 let target = target
                     .filter(|target| {
                         world

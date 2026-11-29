@@ -1128,6 +1128,7 @@ impl PhysicsScene {
                 overlapping_spawner,
             )?;
             let mut selected = None;
+            let mut selected_body_flags = None;
             for hit in &self
                 .projectiles
                 .get(handle.slot)
@@ -1152,30 +1153,59 @@ impl PhysicsScene {
                 {
                     continue;
                 }
-                //625ab0 rejects an inactive water trigger before effects,
-                //damage or surface response; it is not a solid obstacle.
-                if self.projectile_water_state(*hit)? == Some(false) {
-                    continue;
-                }
-                //6259b0: active water passes through when authored. Keep
-                //its real contact for626800/material FX, then continue the
-                //same sorted hit collector rather than bouncing at the plane.
-                if self.projectile_water_state(*hit)? == Some(true)
-                    && runtime.declaration.pass_through_water
-                {
-                    output.contact_effects.push(*hit);
-                    if let Some(target) = target {
-                        runtime.pass_through_entities.push(target);
+                let water_state = if crate::env_is!("DH2_OPT_PROJECTILE_WATER_STATE_CACHE", "1") {
+                    let state = self.projectile_water_state(*hit)?;
+                    //625ab0 rejects an inactive water trigger before effects,
+                    //damage or surface response; it is not a solid obstacle.
+                    if state == Some(false) {
+                        continue;
                     }
-                    continue;
-                }
+                    //6259b0: active water passes through when authored. Keep
+                    //its real contact for626800/material FX, then continue the
+                    //same sorted hit collector rather than bouncing at the plane.
+                    if state == Some(true) && runtime.declaration.pass_through_water {
+                        output.contact_effects.push(*hit);
+                        if let Some(target) = target {
+                            runtime.pass_through_entities.push(target);
+                        }
+                        continue;
+                    }
+                    Some(state)
+                } else {
+                    //625ab0 rejects an inactive water trigger before effects,
+                    //damage or surface response; it is not a solid obstacle.
+                    if self.projectile_water_state(*hit)? == Some(false) {
+                        continue;
+                    }
+                    //6259b0: active water passes through when authored. Keep
+                    //its real contact for626800/material FX, then continue the
+                    //same sorted hit collector rather than bouncing at the plane.
+                    if self.projectile_water_state(*hit)? == Some(true)
+                        && runtime.declaration.pass_through_water
+                    {
+                        output.contact_effects.push(*hit);
+                        if let Some(target) = target {
+                            runtime.pass_through_entities.push(target);
+                        }
+                        continue;
+                    }
+                    None
+                };
                 // The source's shooter overlap collector is owned by the
                 //source adapter; unignored actor contacts remain real hits.
-                selected = Some((*hit, target));
+                if crate::env_is!("DH2_OPT_PROJECTILE_IMPULSE_BODY_CACHE", "1") {
+                    selected_body_flags = hit.target.body_id.map(|body_id| {
+                        (
+                            body_id,
+                            world.storage.bodies.get(body_id).map(|body| body.flags),
+                        )
+                    });
+                }
+                selected = Some((*hit, target, water_state));
                 break;
             }
             let surface = selected
-                .map(|(hit, _)| {
+                .map(|(hit, _, _)| {
                     if hit.target.material_id == u16::MAX {
                         Ok::<_, String>((true, true))
                     } else {
@@ -1214,7 +1244,7 @@ impl PhysicsScene {
                 }
             }
             output.hit_direction = direction;
-            if let Some((witness, target_id)) = selected {
+            if let Some((witness, target_id, water_state)) = selected {
                 output.contact_entity = target_id;
                 output.contact_effects.push(witness);
                 let hit = Hit {
@@ -1245,14 +1275,44 @@ impl PhysicsScene {
                         class = base;
                     }
                 };
-                let player = target_id
-                    .map(|id| class_matches(id, b"arkPlayer"))
-                    .transpose()?
-                    .unwrap_or(false);
-                let npc = target_id
-                    .map(|id| class_matches(id, b"arkNPC"))
-                    .transpose()?
-                    .unwrap_or(false);
+                let (player, npc) = if crate::env_is!("DH2_OPT_PROJECTILE_TARGET_CLASS_CACHE", "1") {
+                    if let Some(id) = target_id {
+                        let (_, mut class) = live.get(id).ok_or("projectile target identity stale")?;
+                        let mut player = false;
+                        let mut npc = false;
+                        loop {
+                            let classes = self.types.classes();
+                            let metadata = classes
+                                .metadata(class)
+                                .ok_or("target class metadata absent")?;
+                            if classes.name_text(metadata.name) == Some(b"arkPlayer") {
+                                player = true;
+                            }
+                            if classes.name_text(metadata.name) == Some(b"arkNPC") {
+                                npc = true;
+                            }
+                            let Some(base) = classes.hierarchy().node(class).and_then(|n| n.base)
+                            else {
+                                break;
+                            };
+                            class = base;
+                        }
+                        (player, npc)
+                    } else {
+                        (false, false)
+                    }
+                } else {
+                    (
+                        target_id
+                            .map(|id| class_matches(id, b"arkPlayer"))
+                            .transpose()?
+                            .unwrap_or(false),
+                        target_id
+                            .map(|id| class_matches(id, b"arkNPC"))
+                            .transpose()?
+                            .unwrap_or(false),
+                    )
+                };
                 if npc {
                     return Err(
                         "projectile NPC contact requires actual NPC armor/deflection/sleep owner"
@@ -1308,7 +1368,11 @@ impl PhysicsScene {
                     } else { true },
                     can_break,
                     angle: projectiles::incidence_angle(hit.normal, runtime.velocity),
-                    active_water_trigger: self.projectile_water_state(witness)? == Some(true),
+                    active_water_trigger: if let Some(state) = water_state {
+                        state
+                    } else {
+                        self.projectile_water_state(witness)?
+                    } == Some(true),
                     absorbed_by_armor: false,
                     desired_deflection: 0,
                     npc_break_probability: None,
@@ -1347,13 +1411,23 @@ impl PhysicsScene {
                 }
                 if response != projectiles::Response::Bounce {
                     if let Some(body_id) = witness.target.body_id {
-                        let world = self.world.read().map_err(|_| "projectile world poisoned")?;
-                        let body = world
-                            .storage
-                            .bodies
-                            .get(body_id)
-                            .ok_or("projectile hit body generation stale")?;
-                        if body.flags & 5 == 0 {
+                        let body_flags = if crate::env_is!("DH2_OPT_PROJECTILE_IMPULSE_BODY_CACHE", "1") {
+                            let (cached_id, flags) = selected_body_flags
+                                .ok_or("projectile hit body cache absent")?;
+                            if cached_id != body_id {
+                                return Err("projectile hit body cache identity differs".into());
+                            }
+                            flags.ok_or("projectile hit body generation stale")?
+                        } else {
+                            let world = self.world.read().map_err(|_| "projectile world poisoned")?;
+                            world
+                                .storage
+                                .bodies
+                                .get(body_id)
+                                .ok_or("projectile hit body generation stale")?
+                                .flags
+                        };
+                        if body_flags & 5 == 0 {
                             let damage = runtime.declaration.damage.as_ref().ok_or(
                                 "projectile contact impulse has no required damage declaration",
                             )?;

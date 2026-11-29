@@ -5571,3 +5571,12 @@ treated as a model mistake and investigated before any retention.
 The three Blink reservation candidates use the existing predictions recorded
 in the Blink audit above and are measured with the same control protocol.
 
+## 2026-11-29 benchmark validity correction
+
+Prediction before the source change: `controls::camera_controls` was forcing
+`PlayerState::debug_free_fly` whenever `DH2_DEBUG_BENCHMARK_AUDIO=1`, including
+the moving-loadout route. That prevented `player::update_player` from entering
+the walking and equipment-cycle path. The correction keeps free camera only for
+fixed-view audio diagnostics. The moving route should then emit nonzero
+`player_update`, `BENCHMARK walking`, and at least twelve equipment markers,
+while preserving the fixed-view listener behavior.
