@@ -6,6 +6,16 @@ use super::interaction_enums as enums;
 // Construction can run on preparation workers, so the one host counter uses
 // relaxed atomic ordering; copying a value does not allocate another UID.
 static NEXT_UID: AtomicU32 = AtomicU32::new(0);
+static NEXT_REQUEST_ID: AtomicU32 = AtomicU32::new(0);
+
+pub(crate) fn next_state_request_id() -> u32 {
+    let previous = NEXT_REQUEST_ID.fetch_update(Ordering::Relaxed, Ordering::Relaxed, |value| {
+        let next = value.wrapping_add(1) & 0x7fff_ffff;
+        Some(if next == 0 { 1 } else { next })
+    }).expect("state request counter update cannot fail");
+    let next = previous.wrapping_add(1) & 0x7fff_ffff;
+    if next == 0 { 1 } else { next }
+}
 pub(crate) const ALLOW_SWIMMING: u8 = 1 << 0;
 pub(crate) const ALLOW_SHADOW_WALKING: u8 = 1 << 1;
 pub(crate) const ALLOW_POSSESSION: u8 = 1 << 2;
@@ -84,6 +94,28 @@ impl InteractionDef {
             icon: -1, uid: NEXT_UID.fetch_add(1, Ordering::Relaxed) }
     }
     pub(crate) fn has(&self, flag: u8) -> bool { self.flags & flag != 0 }
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct StateRequestRecord {
+    pub serial: u32,
+    pub state: i32,
+    pub result: i32,
+    pub words: [u32; 2],
+    pub interaction: InteractionDef,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct StateRequestPair {
+    pub records: [StateRequestRecord; 2],
+}
+impl StateRequestPair {
+    pub(crate) fn new() -> Self {
+        Self { records: std::array::from_fn(|_| StateRequestRecord {
+            serial: next_state_request_id(), state: 0x5b, result: -1,
+            words: [0; 2], interaction: InteractionDef::new(),
+        }) }
+    }
 }
 
 fn decode_enum(table: &[(&str, i32)], value: &str) -> Result<i32, String> {
