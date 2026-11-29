@@ -42,7 +42,6 @@ pub(crate) struct ParticleDrawContext<'a> {
     pub view_z: [f32; 4],
     pub probes: Option<&'a crate::probe_lighting::ProbeLightingSet>,
     pub alpha_scale: f32,
-    pub cvars: &'a crate::platform::cvars::CVars,
     pub transparency: &'a crate::rendering::particles::transparency::ParticleTransparency,
     pub areas: &'a [super::fog::AreaFogFrame],
     pub world_images: &'a HashMap<String, Vec<Arc<crate::rendering::particles::image_resources::ParticleImage>>>,

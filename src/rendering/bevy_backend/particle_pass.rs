@@ -1523,23 +1523,6 @@ impl ParticlePass {
         self.material_sampler != Some(sampler.id())
     }
 
-    /// Create the GPU material of every (material, draw state) the level's
-    /// particles can use, as the draw path derives the state: the transparency
-    /// mode from the cvars and both water stencil variants. Returns how many
-    /// were created.
-    pub(super) fn prepare_materials<'a>(
-        &mut self,
-        images: &mut super::particle_images::ParticleImagesGpu,
-        device: &RenderDevice,
-        queue: &RenderQueue,
-        materials: impl Iterator<Item = &'a Arc<ParticleMaterial>>,
-        cvars: &crate::platform::cvars::CVars,
-        surface_sampler: &Sampler,
-    ) -> Result<usize, String> {
-        self.prepare_materials_bounded(images, device, queue, materials, &Default::default(), cvars, surface_sampler, None)
-            .map(|(created, _)| created)
-    }
-
     /// Host loading scheduling: acquire at most the requested number of new
     /// variants before returning to the UI. Cached variants consume no quota.
     /// The loading gate stays closed until both water states of every authored
@@ -1578,34 +1561,6 @@ impl ParticlePass {
                 self.materials.insert(key, gpu);
                 created += 1;
             }
-        }
-        Ok((created, true))
-    }
-
-    /// Prewarm only material identities requested by the mask owner. Colour
-    /// and mask variants share source/image leases but have distinct states.
-    pub(super) fn prepare_mask_materials<'a>(
-        &mut self,
-        images: &mut super::particle_images::ParticleImagesGpu,
-        device: &RenderDevice,
-        queue: &RenderQueue,
-        materials: impl Iterator<Item = &'a Arc<ParticleMaterial>>,
-        surface_sampler: &Sampler,
-        max_created: Option<usize>,
-    ) -> Result<(usize, bool), String> {
-        if self.material_sampler != Some(surface_sampler.id()) {
-            self.rebind_materials(images, device, queue, surface_sampler)?;
-            self.material_sampler = Some(surface_sampler.id());
-        }
-        let mut created = 0;
-        for source in materials {
-            let state = crate::render_state::masking_surface_draw_state(source.state);
-            let key = (source.name.clone(), state, ParticlePhase::Masking, false);
-            if self.materials.contains_key(&key) { continue; }
-            if max_created.is_some_and(|limit| created >= limit) { return Ok((created, false)); }
-            let material = self.material(images, device, queue, source.clone(), state, false, surface_sampler, ParticlePhase::Masking, false)?;
-            self.materials.insert(key, material);
-            created += 1;
         }
         Ok((created, true))
     }
@@ -1852,25 +1807,6 @@ impl ParticlePass {
             first += instances;
         }
         Ok(())
-    }
-
-    /// 1403222f0's mask submission shares the ordinary particle buffers and
-    /// image bindings. The caller supplies the cleared R8 target and scene
-    /// depth; source material state is preserved except for depth writes.
-    pub(super) fn record_mask(
-        &mut self,
-        images: &mut super::particle_images::ParticleImagesGpu,
-        device: &RenderDevice,
-        queue: &RenderQueue,
-        encoder: &mut CommandEncoder,
-        input: ParticleViewInputs<'_>,
-        draws: &[ParticleDraw],
-    ) -> Result<(), String> {
-        if !draws.iter().any(|draw| draw.masking_factor > 0.0) { return Ok(()); }
-        if draws.iter().any(|draw| draw.masking_factor > 0.0 && draw.material.distortion) {
-            return Err("distortion particle masking specialization is not connected".into());
-        }
-        self.record_mode(images, device, queue, encoder, input, draws, ParticlePhase::Masking)
     }
 
     fn record_mode(

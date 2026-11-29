@@ -26,7 +26,6 @@ pub(crate) struct WaveFrame<'a> {
     /// Native-to-host colour units (139.26 x camera exposure).
     pub host_units: f32,
     pub depth: &'a TextureView,
-    pub sampler: &'a Sampler,
     pub adaptation: &'a Buffer,
 }
 

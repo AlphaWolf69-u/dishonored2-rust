@@ -129,9 +129,6 @@ pub(super) struct FogGpu {
 }
 impl FogGpu {
     pub(super) fn release_level(world: &mut World) { world.insert_resource(Self::default()); }
-    pub(super) fn head_water_surface(&self,camera:Entity,frame:u32,baseline:Option<f32>)->Option<f32> {
-        self.ocean_capture(camera,frame).and_then(|o|o.head_water_snapshot(frame)).map_or(baseline,|s|s.surface)
-    }
     /// FX reads the retained ocean view and the completed head-query ring.
     /// Without a retained ocean these are absent and the extracted baseline.
     pub(super) fn simulation_ocean_inputs(
@@ -154,13 +151,6 @@ impl FogGpu {
     pub(super) fn alpha_depth(&self, camera: Entity, frame:u32) -> Option<&super::water_depth_scene::WaterDepthScene> {
         if self.depth_completed!=Some((camera,frame)) {return None;}
         self.current.as_ref()?.water_depth.as_ref()
-    }
-    /// Borrow the completed same-frame depth producers. The post-process owner
-    /// cannot retain an old view after atmosphere preparation fails or resizes.
-    /// Borrow the single completed scene-light list for this gameplay view.
-    pub(super) fn tiled_lighting(&self, camera: Entity, frame: u32) -> Option<&super::tiled_lighting_pass::TiledLightingPass> {
-        if self.completed != Some((camera, frame)) { return None; }
-        self.current.as_ref()?.tiled.as_ref()
     }
     /// The same lists once the scene-light stage has built them, for opaque
     /// consumers drawn between the opaque pass and atmosphere.

@@ -72,12 +72,6 @@ impl FxSimulation {
     ///21da80 applies registered FOV samples before the view projection is
     ///formed. Advance the ordinary manager once in that phase; particle
     ///geometry still simulates after the current view query is published.
-    /// The level collision map and active owners the Havok particle stages
-    /// collide with. The original's physics world exists before any FX ticks.
-    pub(crate) fn set_particle_collision(&mut self,
-        collision: Option<(std::sync::Arc<crate::gameplay::navigation::CollisionMap>, std::sync::Arc<[bool]>)>) {
-        self.particle_systems.set_collision_if_changed(collision);
-    }
     pub(crate) fn set_particle_collision_refs(
         &mut self,
         map: &std::sync::Arc<crate::gameplay::navigation::CollisionMap>,
@@ -103,10 +97,6 @@ impl FxSimulation {
     }
     pub(crate) fn publish_environment(&mut self,order:u64,view:u64,mask:u8,slots:&mut crate::rendering::environment_overrides::EnvironmentOverrides<std::sync::Arc<crate::rendering::environment_resources::PreparedEnvironment>>)->Result<(),String>{
         self.world_particles.publish_environment(order,view,mask,slots)
-    }
-    pub(crate) fn publish_environments(&mut self,view:u64,mask:u8,
-        slots:&mut crate::rendering::environment_overrides::EnvironmentOverrides<std::sync::Arc<crate::rendering::environment_resources::PreparedEnvironment>>)->Result<(),String>{
-        self.world_particles.publish_environments(view,mask,slots)
     }
     pub(crate) fn apply_fov(&self,base:f32)->f32{self.world_particles.apply_fov(base)}
     /// The camera shakes of the last FX update (14022dac0's accumulator).
@@ -147,14 +137,6 @@ impl FxSimulation {
         sources: &crate::rendering::particles::world_sources::WorldFxSources,
         live: Option<&crate::gameplay::entity_lifetime::LiveEntities>) -> Result<(), String> {
         self.world_particles.prepare_graphs(definitions, &sources.declarations, live)
-    }
-    /// Admit an actual dynamically spawned owner using already acquired
-    /// declarations; graph construction never does archive IO on this thread.
-    pub(crate) fn admit_entity_graph(&mut self, entity: crate::gameplay::entity_lifetime::EntityId,
-        graph: std::sync::Arc<crate::assets::entities::effects::FxGraph>,
-        declarations: &crate::assets::entities::effects::declarations::FxDeclarations,
-        live: &crate::gameplay::entity_lifetime::LiveEntities) -> Result<u64, String> {
-        self.world_particles.admit_entity_graph(entity, graph, declarations, live, false)
     }
     pub(crate) fn retire_entity_graph(&mut self, entity: crate::gameplay::entity_lifetime::EntityId) -> Result<(), String> {
         self.world_particles.retire_entity_graph(entity)
@@ -248,7 +230,6 @@ pub(super) struct CameraGpu {
     particle_programs: hashbrown::HashMap<(bevy::render::render_resource::TextureFormat, bevy::render::render_resource::TextureFormat), std::sync::Arc<super::particle_pass::ParticlePrograms>>,
 }
 pub(super) struct ParticlePublicationFrame {
-    pub camera: Entity,
     pub frame: u32,
     /// isAlpha renderers for the FX colour pass, in publication order.
     pub draws: Vec<super::particle_pass::ParticleDraw>,
@@ -344,7 +325,6 @@ fn publish_particles(
                     ),
                     view_z: std::array::from_fn(|i| -matrices.view[2][i]),
                     alpha_scale: 1.,
-                    cvars: &console.cvars,
                     transparency: &transparency,
                     areas: &frame.areas,
                     world_images: &image_sources.world_materials,
@@ -366,7 +346,6 @@ fn publish_particles(
     }
     underwater_draws.sort_by_key(|draw| draw.list != ParticleList::UnderwaterLit);
     Ok(ParticlePublicationFrame {
-        camera: water.camera,
         frame: water.matrices.frame,
         draws,
         opaque_draws,

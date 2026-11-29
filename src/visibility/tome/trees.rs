@@ -952,7 +952,6 @@ impl CellTree {
             cell_link_ranges,
             cell_candidate_ranges,
             links,
-            links_at,
             candidates_at,
             candidate_index_bits,
             candidate_run_bits,

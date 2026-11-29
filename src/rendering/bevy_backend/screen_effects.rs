@@ -146,7 +146,6 @@ impl ScreenEffects {
             ));
         }
         let (_, passes, hdr) = self.gpu.as_mut().unwrap();
-        let sampler = passes.clamp_sampler().clone();
         let wave = wave_record.map(|record| dark_vision_wave::WaveFrame {
             record,
             view_projection: fullscreen.matrices.current.view_projection,
@@ -155,7 +154,6 @@ impl ScreenEffects {
             full_height: extent[1],
             host_units: 139.26 * camera_exposure,
             depth,
-            sampler: &sampler,
             adaptation,
         });
         passes.record_vectors(

@@ -1233,8 +1233,7 @@ pub(super) fn focus_and_interact(
                     locked,
                     player_state: state.unwrap_or("").to_owned(),
                 })
-            })
-            .flatten();
+            });
         if focused.current != prompt {
             focused.current = prompt;
         }

@@ -487,7 +487,7 @@ impl Sources {
             tag,
             animation,
             ammunition: entities::scene_motion::items(entities::scene_motion::child(&fields, "m_ammoUpgradeInfo"))
-                .iter().map(AmmoUpgrade::read).collect::<Result<_, _>>()?,
+                .map(AmmoUpgrade::read).collect::<Result<_, _>>()?,
         });
         if !catalog.has_overlays() {
             self.upgrades.insert(key, Arc::downgrade(&value));

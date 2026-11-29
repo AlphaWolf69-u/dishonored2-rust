@@ -535,7 +535,6 @@ pub struct CellTree {
     cell_table_at: usize,
     cell_link_ranges: Vec<(u32, u32)>,
     cell_candidate_ranges: Vec<(u32, u32)>,
-    links_at: usize,
     /// Traversal records decoded once at parse, indexed like the file table.
     links: Vec<[u32; 4]>,
     candidates_at: usize,

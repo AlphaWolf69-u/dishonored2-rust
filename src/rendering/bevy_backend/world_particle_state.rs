@@ -676,11 +676,6 @@ impl WorldParticleState {
     pub(crate) fn publish_environment(&mut self,order:u64,view:u64,mask:u8,slots:&mut crate::rendering::environment_overrides::EnvironmentOverrides<Arc<crate::rendering::environment_resources::PreparedEnvironment>>)->Result<(),String>{
         self.environments.publish_order(order,view,mask,slots)
     }
-    pub(crate) fn publish_environments(&mut self, view:u64, mask:u8,
-        slots:&mut crate::rendering::environment_overrides::EnvironmentOverrides<Arc<crate::rendering::environment_resources::PreparedEnvironment>>)->Result<(),String>{
-        self.environments.flush_retirements(&[view], |_, slot| slots.retire(slot))?;
-        self.environments.publish(view,mask,slots)
-    }
     pub(crate) fn apply_fov(&self,base:f32)->f32 {
         //21da80 does not call the view FOV reducer for an empty registered
         //list. Preserve the user's base value without applying its clamp.
