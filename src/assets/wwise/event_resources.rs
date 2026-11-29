@@ -15,7 +15,7 @@ pub fn acquire_with(catalog: &Catalog, name: &str,
     let shared = !catalog.has_overlays();
     let mut decoded = false;
     let mut cycles = 0;
-    let mut load = |_| {
+    let load = |_| {
         decoded = true;
         let start = if trace { crate::loading::thread_cycles() } else { None };
         let _tag = crate::platform::allocation_tags::tag("Sound event declarations");

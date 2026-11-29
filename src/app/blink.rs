@@ -120,7 +120,7 @@ impl Runtime {
             ShapeInfo { radius: shape.radius, height: shape.height, margin: shape.z_offset }
         });
         let hits = Vec::new();
-        let mut blink = Blink::new(prepared.settings);
+        let blink = Blink::new(prepared.settings);
         Self { blink, motion: prepared.motion,
             mantle: Some(MantleSensor::new(prepared.mantle, physics)), hits, shapes, profile: BlinkProfile::new(), contacts: Vec::new(),
             query_shapes: Box::new(std::array::from_fn(|slot| {

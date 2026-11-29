@@ -102,7 +102,7 @@ impl State {
 
 fn command(world: &World, epoch: u64, operation: Operation) -> Result<(), String> {
     world
-        .get_non_send_resource::<super::pause_menu::PauseMenu>()
+        .get_non_send::<super::pause_menu::PauseMenu>()
         .ok_or("wheel UI worker absent")?
         .power_wheel_command(Command { epoch, operation })
 }
@@ -167,7 +167,7 @@ fn finish(world: &mut World, state: &mut State) -> Result<(), String> {
             logic.commit_finish();
         }
     }
-    if let Some(mut menu) = world.get_non_send_resource_mut::<super::pause_menu::PauseMenu>() {
+    if let Some(mut menu) = world.get_non_send_mut::<super::pause_menu::PauseMenu>() {
         menu.set_power_wheel_open(false);
     }
     state.open = false;
@@ -236,7 +236,7 @@ pub(super) fn retire(world: &mut World, catalog: Option<&Arc<crate::archive::Cat
         }
         if !acknowledged {
             if world
-                .get_non_send_resource::<super::pause_menu::PauseMenu>()
+                .get_non_send::<super::pause_menu::PauseMenu>()
                 .is_none_or(|menu| menu.ui_worker_failed())
             {
                 return Err("wheel UI worker exited before its clear acknowledgement".into());
@@ -322,7 +322,7 @@ fn update_state(world: &mut World, state: &mut State, after_player: bool) -> Res
     if !after_player {
         state.input_owned = state.open;
     }
-    let Some(menu) = world.get_non_send_resource::<super::pause_menu::PauseMenu>() else {
+    let Some(menu) = world.get_non_send::<super::pause_menu::PauseMenu>() else {
         return Ok(());
     };
     let epoch = menu.hud_epoch();
@@ -438,7 +438,7 @@ fn update_state(world: &mut World, state: &mut State, after_player: bool) -> Res
             state.closing = false;
             state.pending_pause = false;
             world
-                .non_send_resource_mut::<super::pause_menu::PauseMenu>()
+                .non_send_mut::<super::pause_menu::PauseMenu>()
                 .set_power_wheel_open(true);
             if let Some(player) = world
                 .resource_mut::<super::player::PlayerState>()
@@ -488,7 +488,7 @@ fn drain_events(world: &mut World, state: &mut State, wait: bool) -> Result<(), 
                 .run_system_once(super::resident_images::service_ui_images)
                 .map_err(|error| error.to_string())?;
             if world
-                .get_non_send_resource::<super::pause_menu::PauseMenu>()
+                .get_non_send::<super::pause_menu::PauseMenu>()
                 .is_none_or(|menu| menu.ui_worker_failed())
             {
                 return Err(
@@ -569,7 +569,7 @@ fn drain_events(world: &mut World, state: &mut State, wait: bool) -> Result<(), 
                         drop(logic);
                         let size = screen(world);
                         world
-                            .non_send_resource_mut::<super::pause_menu::PauseMenu>()
+                            .non_send_mut::<super::pause_menu::PauseMenu>()
                             .open_pause((size.0 as u32, size.1 as u32));
                     }
                 }

@@ -540,7 +540,9 @@ pub(super) fn focus_and_interact(
             press||release
         });
     if trace_input {
-        let actual=player.as_deref().and_then(|state|state.player.as_ref()).unwrap();
+        let Some(actual) = player.as_deref().and_then(|state|state.player.as_ref()) else {
+            return;
+        };
         eprintln!("ACTION_INTERACT_INPUT source=7f9ea0+7f8040 advanced={} raw=(allowed,pressed,released,held,enable_count){:?} debug_free_fly={} states={:?} previous_focus={:?} previous_selected={:?} catch_hint={:?} owners=(interactions,nav,physics,models,live){:?} camera_count={} clock=(marker,time0,time1,time3){:?} camera={:?} equipment_side0={:?} equipment_side1={:?} selected_power={:?} pending_read={} pending_read_activation={} pending_pickup={:?} request47=(land_busy,swim_busy,land_typed,swim_typed){:?} player_id={:?} dead={}",
             clock.advanced(),actual.controller.action_input_snapshot(22),
             player.as_deref().is_some_and(|state|state.debug_free_fly),actual.active_player_states(),focused.current,

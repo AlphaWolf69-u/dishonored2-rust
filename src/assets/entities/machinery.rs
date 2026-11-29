@@ -147,7 +147,7 @@ pub fn constraints(
         let Some(components) = scope(field(edit, "m_componentDecls")) else {
             continue;
         };
-        for (key, entry) in components
+        for (_key, entry) in components
             .iter()
             .filter(|(key, _)| key.starts_with("item_add["))
         {

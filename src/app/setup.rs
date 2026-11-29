@@ -9,9 +9,9 @@ use super::{
     needs_exact_world_mesh, placed_direction, placed_transform, placed_vertex,
     preserved_half_point_angular_scale, render_bounds, render_light, render_model,
     rest_skinning, retain_model_shadow_position, retain_skin_inputs, shadow_pipeline,
-    shadow_sampling, shadow_updates, surface_sampler_image, texture, tome,
+    shadow_sampling, shadow_updates, surface_sampler_image, tome,
     transformed, transformed_direction, view_of, view_to_game, Arc, BTreeMap, Bounds,
-    CascadeShadowConfigBuilder, DecalMaterial, DepthPrepass, DiffuseMipState,
+    CascadeShadowConfigBuilder, DecalMaterial, DiffuseMipState,
     FocusTarget, FocusTargets, HashMap, HashSet, LocalLightCull,
     MaterialResolver, NavigationWorld, PathBuf,
     PlacedModelQueries, PlacedModelQueryGroup, ProbeMaterial, ProgramCacheSource, Projection,
@@ -133,7 +133,7 @@ fn report_placement_storage(
 }
 
 pub(super) fn setup(
-    mut commands: Commands,
+    commands: Commands,
     mut scene: ResMut<SceneData>,
     programs: (Option<ResMut<ProgramCacheSource>>, Option<Res<super::scene_preparation::SetupPrepared>>),
     navigation: Option<Res<NavigationWorld>>,

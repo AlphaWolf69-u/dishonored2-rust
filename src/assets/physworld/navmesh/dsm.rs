@@ -13,10 +13,8 @@ pub(crate) struct Cell {
 #[derive(Debug)]
 pub(crate) struct Graph {
     source: Arc<Metadata>,
-    range: Range<usize>,
     pub(crate) cells: Box<[Cell]>,
     pub(crate) grid_origin: [f32; 3],
-    pub(crate) nav_mesh_id: u32,
     neighbor_offsets: Box<[u32]>,
     neighbors: Box<[u16]>,
 }
@@ -25,9 +23,6 @@ impl Graph {
         let end = *self.neighbor_offsets.get(cell + 1).ok_or("DSM neighbor cell is out of range")? as usize;
         let start = self.neighbor_offsets[cell] as usize;
         Ok(self.neighbors[start..end].iter().copied())
-    }
-    pub(crate) fn source_text(&self) -> Result<&str, String> {
-        std::str::from_utf8(self.source.bytes(&self.range)).map_err(|error| error.to_string())
     }
     pub(crate) fn area_volume(&self, cell: &Cell) -> Result<Option<&str>, String> {
         let Some((start, end)) = cell.area_volume else { return Ok(None) };
@@ -168,8 +163,7 @@ impl Metadata {
         if neighbor_offsets.len() != count + 1 { return Err("DSM connectivity record count differs".into()); }
         let origin = value.required("m_gridOrigin")?;
         let grid_origin = [origin.required("x")?.number()?, origin.required("y")?.number()?, origin.required("z")?.number()?];
-        let graph = Arc::new(Graph { source: self.clone(), range: value.start..value.start + value.text.len(),
-            cells: cells.into(), grid_origin, nav_mesh_id: (u32::from(layer.world) << 16) | u32::from(layer.instance),
+        let graph = Arc::new(Graph { source: self.clone(), cells: cells.into(), grid_origin,
             neighbor_offsets: neighbor_offsets.into(), neighbors: neighbors.into() });
         graphs.insert((layer_index, layout), Arc::downgrade(&graph));
         Ok(graph)

@@ -986,7 +986,7 @@ pub(super) fn update_player(
             let mut events = std::mem::take(&mut input.events);
             if walking && walk_started {
                 events.extend(walk.steer(player, dt));
-                if let Some(mut inventory) = inventory.as_deref_mut() {
+                if let Some(inventory) = inventory.as_deref_mut() {
                     let walk = &mut *walk;
                     events.extend(walk.equipment.events(&mut *inventory, dt));
                 }

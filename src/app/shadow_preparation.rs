@@ -1,7 +1,7 @@
 //! Shadow preparation.
 use super::{
     archive, bmd6, edge_skeleton, entities, game_clock, game_clock_runtime, game_settings,
-    game_to_view, local_shadow_updates, material, placed_direction, placed_vertex, render_model,
+    game_to_view, local_shadow_updates, material, placed_direction, placed_vertex,
     render_program, render_shadow, render_state, retain_vegetation_channels,
     screen_shadow_pass, shader_cache, shadow_pass,
     shadow_pipeline, shadow_sampling, shadow_updates, surface_gpu, world_mesh, Arc,
@@ -42,16 +42,6 @@ pub(super) struct ShadowMaterialInputs {
 }
 
 impl ShadowMaterialInputs {
-    pub(super) fn cutout_image_slot(&self) -> Option<usize> {
-        let model_cutout = self.rigid_base_source.as_ref().ok()
-            .and_then(Option::as_ref)
-            .is_some_and(|source| source.class != shader_cache::CachedRigidShadowClass::Opaque);
-        let world_cutout = self.world_source.as_ref().ok()
-            .and_then(Option::as_ref)
-            .is_some_and(|source| source.class != shader_cache::CachedWorldShadowClass::Opaque);
-        (model_cutout || world_cutout).then_some(self.diffuse_image_slot).flatten()
-    }
-
     /// Only the two original material flags consumed by FUN_1402996f0.
     /// Slot presence comes from +0xf0; needsWind uses the MAIN fallback
     /// (1402d565a..1402d567e), not the specialized shadow shader's defaults.
@@ -140,34 +130,6 @@ impl ShadowMaterialParameters {
         })
     }
 
-    /// Resolve the real material vectors and original model-selected gameplay
-    /// clock into VS14200's exact 208-byte record. The draw owner still supplies
-    /// fallback, native model flags/offset, MVP and depth multiplier explicitly.
-    pub(super) fn vegetation_instance_cb(
-        &self,
-        fallback: Option<&render_program::SerializedParameterBlock>,
-        clocks: &game_clock::GameplayViewClocks,
-        model_offset: f32,
-        model_flags_1c31: u8,
-        mvp_rows: &[[f32; 4]; 4],
-        model_depth_multiplier: f32,
-    ) -> Result<[u8; shadow_pass::VEGETATION_SHADOW_INSTANCE_BYTES], String> {
-        let local_time = clocks
-            .model_local_time(model_offset, model_flags_1c31)
-            .ok_or_else(|| {
-                format!(
-                    "unavailable native vegetation clock group {}",
-                    render_model::model_shader_time_group(model_flags_1c31)
-                )
-            })?;
-        Ok(shadow_pass::vegetation_shadow_instance_cb(
-            self.vector(b"layer0_scalebias", fallback)?,
-            &self.vegetation(fallback)?,
-            mvp_rows,
-            local_time,
-            model_depth_multiplier,
-        ))
-    }
 }
 
 #[derive(Resource, Default)]
@@ -358,7 +320,7 @@ impl WorldShadowMeshSources {
         let mut layouts = HashMap::<AssetId<Mesh>, Option<WorldShadowSourceLayout>>::new();
         for source in &mut self.objects {
             source.layout = *layouts.entry(source.mesh.id()).or_insert_with(|| {
-                let mut mesh = meshes.get_mut(&source.mesh)?;
+                let mesh = meshes.get_mut(&source.mesh)?;
                 let layout = WorldShadowSourceLayout::of(&mesh);
                 mesh.asset_usage = RenderAssetUsages::RENDER_WORLD;
                 Some(layout)

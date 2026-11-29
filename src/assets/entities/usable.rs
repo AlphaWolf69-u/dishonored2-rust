@@ -107,8 +107,8 @@ pub struct ReadableBinding {
     pub locked: bool,
     pub allowed_swimming: bool,
     pub component: Arc<crate::gameplay::pickable_component::PickableDefinition>,
-    pub loot: Option<Arc<crate::gameplay::loot_component::LootDefinition>>,
-    pub rigid: Option<Arc<super::rigid_body::Definition>>,
+    pub(crate) loot: Option<Arc<crate::gameplay::loot_component::LootDefinition>>,
+    pub(crate) rigid: Option<Arc<super::rigid_body::Definition>>,
     pub faction: Option<(String, crate::gameplay::component_state::declaration::DeclarationScheduling)>,
     pub unsupported_pickup_components: Vec<String>,
 }
@@ -222,8 +222,9 @@ pub fn readable_bindings(catalog: &crate::archive::Catalog, document: &Document)
                 if !slot.starts_with("item_add[") { continue; }
                 let Some(entry) = scope(Some(value)) else { continue; };
                 let kind = components::entry_class(entry, &declarations)?;
-                if matches!(kind.as_deref(), Some("cpntprojectile" | "cpntgrenade" | "cpntmine" | "cpntstunmine")) {
-                    unsupported_pickup_components.push(kind.clone().unwrap());
+                if let Some(kind) = kind.as_ref().filter(|kind| matches!(kind.as_str(),
+                    "cpntprojectile" | "cpntgrenade" | "cpntmine" | "cpntstunmine")) {
+                    unsupported_pickup_components.push(kind.clone());
                 }
                 if kind.as_deref() == Some("cpntrigidbody") {
                     if rigid.is_some() { return Err(format!("{}: multiple RigidBody components are unsupported", entity.id)); }

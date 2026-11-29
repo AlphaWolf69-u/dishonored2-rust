@@ -1726,13 +1726,13 @@ pub fn query_bounds_accepts_aabb(
 // Host optimization: the global gather has already validated its immutable
 // active-index lists. Preserve a71b90 arithmetic and unordered MINPS order.
 // SAFETY: every active index must be less than planes.len().
-unsafe fn query_bounds_accepts_aabb_prevalidated(
+fn query_bounds_accepts_aabb_prevalidated(
     query_bounds: [[f32; 4]; 2], input: [[f32; 4]; 2],
     planes: &[[f32; 4]], active: &[usize],
 ) -> bool {
     if active.is_empty() { return true; }
     #[cfg(target_arch = "x86_64")]
-    let minimum = unsafe { simd_predicates::plane_minimum(planes,input,active,true,0.) };
+    let minimum = simd_predicates::plane_minimum(planes,input,active,true,0.);
     #[cfg(not(target_arch = "x86_64"))]
     let minimum = query_plane_minimum_scalar(planes,input,active,true,0.);
     !(minimum < 0. || (0..4).any(|axis|
@@ -2089,9 +2089,7 @@ fn query_plane_minimum(
     }
     #[cfg(target_arch = "x86_64")]
     // SAFETY: all selected indices were checked above; x86_64 guarantees SSE.
-    return Ok(unsafe {
-        simd_predicates::plane_minimum(planes, input, active, maximum_corner, minimum)
-    });
+    return Ok(simd_predicates::plane_minimum(planes, input, active, maximum_corner, minimum));
     #[cfg(not(target_arch = "x86_64"))]
     Ok(query_plane_minimum_scalar(
         planes,

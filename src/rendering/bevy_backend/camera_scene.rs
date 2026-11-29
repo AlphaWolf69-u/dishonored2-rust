@@ -1392,7 +1392,7 @@ fn prepare_ocean_queries(
         else { frame.retired != 0 }
     });
     if retired {
-        let CameraGpu { particles, particle_images, screen_quads, .. } = &mut *gpu;
+        let CameraGpu { particles, particle_images, .. } = &mut *gpu;
         if let Some(particles) = particles.as_mut() { particles.pass.retire_unused_materials(); }
         particle_images.retire_unused();
         prewarm.retired_signal.fetch_add(1, std::sync::atomic::Ordering::Release);

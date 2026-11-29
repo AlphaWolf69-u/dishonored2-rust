@@ -787,7 +787,7 @@ fn sampler_entry(binding: u32) -> BindGroupLayoutEntry {
 }
 impl ParticlePass {
     /// Both opaque programs of every non-isAlpha material, before play.
-    pub fn prepare_opaque_materials<'a>(
+    pub(super) fn prepare_opaque_materials<'a>(
         &mut self,
         images: &mut super::particle_images::ParticleImagesGpu,
         device: &RenderDevice,
@@ -1338,7 +1338,7 @@ impl ParticlePass {
         result
     }
 
-    pub fn refresh_scene_bindings(&mut self, images: &mut super::particle_images::ParticleImagesGpu,
+    pub(super) fn refresh_scene_bindings(&mut self, images: &mut super::particle_images::ParticleImagesGpu,
         device: &RenderDevice, queue: &RenderQueue, sampler: &Sampler) -> Result<(), String> {
         let mut materials = std::mem::take(&mut self.materials);
         let result = (|| {
@@ -1527,7 +1527,7 @@ impl ParticlePass {
     /// particles can use, as the draw path derives the state: the transparency
     /// mode from the cvars and both water stencil variants. Returns how many
     /// were created.
-    pub fn prepare_materials<'a>(
+    pub(super) fn prepare_materials<'a>(
         &mut self,
         images: &mut super::particle_images::ParticleImagesGpu,
         device: &RenderDevice,
@@ -1544,7 +1544,7 @@ impl ParticlePass {
     /// variants before returning to the UI. Cached variants consume no quota.
     /// The loading gate stays closed until both water states of every authored
     /// material exist. Ordinary gameplay retains the unbounded path.
-    pub fn prepare_materials_bounded<'a>(
+    pub(super) fn prepare_materials_bounded<'a>(
         &mut self,
         images: &mut super::particle_images::ParticleImagesGpu,
         device: &RenderDevice,
@@ -1584,7 +1584,7 @@ impl ParticlePass {
 
     /// Prewarm only material identities requested by the mask owner. Colour
     /// and mask variants share source/image leases but have distinct states.
-    pub fn prepare_mask_materials<'a>(
+    pub(super) fn prepare_mask_materials<'a>(
         &mut self,
         images: &mut super::particle_images::ParticleImagesGpu,
         device: &RenderDevice,
@@ -1610,7 +1610,7 @@ impl ParticlePass {
         Ok((created, true))
     }
 
-    pub fn record(
+    pub(super) fn record(
         &mut self,
         images: &mut super::particle_images::ParticleImagesGpu,
         device: &RenderDevice,
@@ -1662,7 +1662,7 @@ impl ParticlePass {
     /// their zPrePass wrote. `input.colour`/`input.depth` are the view's
     /// lit target and its depth. Runs on its own pass instance so its
     /// uploads never share buffers with the alpha pass of the same frame.
-    pub fn record_opaque(
+    pub(super) fn record_opaque(
         &mut self,
         images: &mut super::particle_images::ParticleImagesGpu,
         device: &RenderDevice,
@@ -1677,7 +1677,7 @@ impl ParticlePass {
     /// FORWARD_DYNAMIC's underWaterAlphaLit and underWaterPredicated lists:
     /// the isAlpha colour program without writePixel accumulation, blended
     /// into `input.colour` with each draw's list state and stencil reference.
-    pub fn record_underwater(
+    pub(super) fn record_underwater(
         &mut self,
         images: &mut super::particle_images::ParticleImagesGpu,
         device: &RenderDevice,
@@ -1742,7 +1742,7 @@ impl ParticlePass {
     /// partition): depth only, before the screen shadows and the opaque
     /// fog-depth snapshot consume the prepass depth. `depth` is the view's
     /// depth attachment.
-    pub fn record_opaque_depth(
+    pub(super) fn record_opaque_depth(
         &mut self,
         images: &mut super::particle_images::ParticleImagesGpu,
         device: &RenderDevice,
@@ -1857,7 +1857,7 @@ impl ParticlePass {
     /// 1403222f0's mask submission shares the ordinary particle buffers and
     /// image bindings. The caller supplies the cleared R8 target and scene
     /// depth; source material state is preserved except for depth writes.
-    pub fn record_mask(
+    pub(super) fn record_mask(
         &mut self,
         images: &mut super::particle_images::ParticleImagesGpu,
         device: &RenderDevice,
@@ -2504,8 +2504,11 @@ impl Drop for ParticlePass {
 /// Little-endian bytes of one instance record (the target is little-endian).
 #[cfg(target_endian = "little")]
 fn words_le_bytes(words: [u32; 24]) -> [u8; 96] {
-    // SAFETY: [u32; 24] and [u8; 96] have the same size; every bit pattern is valid.
-    unsafe { std::mem::transmute(words) }
+    let mut bytes = [0; 96];
+    for (index, word) in words.into_iter().enumerate() {
+        bytes[index * 4..index * 4 + 4].copy_from_slice(&word.to_le_bytes());
+    }
+    bytes
 }
 
 /// Vertex format 4 bytes of a strip: `TrailVertex` is `repr(C)`, 40 bytes,

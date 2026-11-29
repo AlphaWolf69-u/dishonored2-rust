@@ -116,6 +116,41 @@ impl SimulationScratch {
         self.parents.clear();
         self.sleep_groups.clear();
     }
+
+    fn phase(&self) -> Result<Phase, String> {
+        self.pending
+            .as_ref()
+            .map(|pending| pending.phase)
+            .ok_or_else(|| "simulation cursor is absent".into())
+    }
+
+    fn set_phase(&mut self, phase: Phase) -> Result<(), String> {
+        self.pending
+            .as_mut()
+            .map(|pending| pending.phase = phase)
+            .ok_or_else(|| "simulation cursor is absent".into())
+    }
+
+    fn cursor(&self) -> Result<usize, String> {
+        self.pending
+            .as_ref()
+            .map(|pending| pending.cursor)
+            .ok_or_else(|| "simulation cursor is absent".into())
+    }
+
+    fn reset_cursor(&mut self) -> Result<(), String> {
+        self.pending
+            .as_mut()
+            .map(|pending| pending.cursor = 0)
+            .ok_or_else(|| "simulation cursor is absent".into())
+    }
+
+    fn advance_cursor(&mut self) -> Result<(), String> {
+        self.pending
+            .as_mut()
+            .map(|pending| pending.cursor += 1)
+            .ok_or_else(|| "simulation cursor is absent".into())
+    }
 }
 
 fn vector(value: [f32; 3]) -> [f32; 4] {
@@ -198,7 +233,7 @@ impl WorldStorage {
             .as_ref()
             .ok_or("simulation cursor is absent")?
             .step;
-        if scratch.pending.as_ref().unwrap().phase == Phase::Collide {
+        if scratch.phase()? == Phase::Collide {
             self.step.duration = [step.seconds; 4];
             // The selected-shape swept bounds consume this physics step, not
             // the constructor's16ms backing value or the render frame delta.
@@ -311,21 +346,21 @@ impl WorldStorage {
                     maximum_linear_change: f32::from_bits(u32::from(motion.limits[0]) << 16),
                 });
             }
-            scratch.pending.as_mut().unwrap().phase = Phase::Prepare;
+            scratch.set_phase(Phase::Prepare)?;
         }
-        if scratch.pending.as_ref().unwrap().phase == Phase::Prepare {
+        if scratch.phase()? == Phase::Prepare {
             contacts.prepare(self, geometry, &step, &scratch.motions, &scratch.velocities)?;
             self.prepare_joints(&step, &scratch.motion_to_solver, &mut scratch.velocities)?;
-            scratch.pending.as_mut().unwrap().phase = Phase::ContactCallbacks;
+            scratch.set_phase(Phase::ContactCallbacks)?;
         }
-        if scratch.pending.as_ref().unwrap().phase == Phase::ContactCallbacks {
+        if scratch.phase()? == Phase::ContactCallbacks {
             // The component host may need the same world's body mutators.
             // Yield its lock with all numeric rows/velocities retained; the
             // driver dispatches the actual 81b... callbacks before retrying.
             if !contacts.prepared_callbacks_ready() { return Ok(false); }
-            scratch.pending.as_mut().unwrap().phase = Phase::Solve;
+            scratch.set_phase(Phase::Solve)?;
         }
-        if scratch.pending.as_ref().unwrap().phase == Phase::Solve {
+        if scratch.phase()? == Phase::Solve {
             // d0f5c0's source order: all iterations, optional post-step solve,
             // intermediate velocity integration, then final publication.
             for substep in 0..step.substeps {
@@ -373,11 +408,11 @@ impl WorldStorage {
                         velocity.finish_motion(*properties, &step, *history)
                     }),
             );
-            scratch.pending.as_mut().unwrap().phase = Phase::Integrate;
+            scratch.set_phase(Phase::Integrate)?;
         }
-        if scratch.pending.as_ref().unwrap().phase == Phase::Integrate {
-            while scratch.pending.as_ref().unwrap().cursor < scratch.motions.len() {
-                let index = scratch.pending.as_ref().unwrap().cursor;
+        if scratch.phase()? == Phase::Integrate {
+            while scratch.cursor()? < scratch.motions.len() {
+                let index = scratch.cursor()?;
                 let id = scratch.motions[index];
                 let result = scratch.publications[index];
                 let mut motion = *self.motions.get(id).ok_or("solved motion disappeared")?;
@@ -415,15 +450,15 @@ impl WorldStorage {
                 // All fallible inputs above precede the motion write. No
                 // callback can observe a half-integrated motion on retry.
                 *self.motions.get_mut(id).expect("validated solved motion") = motion;
-                scratch.pending.as_mut().unwrap().cursor += 1;
+                scratch.advance_cursor()?;
             }
-            scratch.pending.as_mut().unwrap().cursor = 0;
-            scratch.pending.as_mut().unwrap().phase = Phase::Publish;
+            scratch.reset_cursor()?;
+            scratch.set_phase(Phase::Publish)?;
         }
-        if scratch.pending.as_ref().unwrap().phase == Phase::Publish {
+        if scratch.phase()? == Phase::Publish {
             self.step.duration = [step.seconds; 4];
-            while scratch.pending.as_ref().unwrap().cursor < scratch.bodies.len() {
-                let id = scratch.bodies[scratch.pending.as_ref().unwrap().cursor];
+            while scratch.cursor()? < scratch.bodies.len() {
+                let id = scratch.bodies[scratch.cursor()?];
                 // Host dispatch of12816e0 through its existing selected-shape,
                 // quality, bounds and motion-cache owner; no render proxy pose.
                 self.edit_bodies(geometry, events, |creation| {
@@ -446,7 +481,7 @@ impl WorldStorage {
                 {
                     self.broadphase.mark_bodies([id]);
                 }
-                scratch.pending.as_mut().unwrap().cursor += 1;
+                scratch.advance_cursor()?;
             }
             scratch.parents.extend(0..scratch.motions.len());
             for [a, b] in contacts.body_links().iter().copied().chain(self.enabled_joint_pairs()) {
@@ -486,12 +521,12 @@ impl WorldStorage {
                 scratch.sleep_groups[group] &= scratch.candidates[index]
                     && state.mode() != crate::gameplay::deactivation::MODE_ALWAYS_ACTIVE;
             }
-            scratch.pending.as_mut().unwrap().cursor = 0;
-            scratch.pending.as_mut().unwrap().phase = Phase::Sleep;
+            scratch.reset_cursor()?;
+            scratch.set_phase(Phase::Sleep)?;
         }
-        if scratch.pending.as_ref().unwrap().phase == Phase::Sleep {
-            while scratch.pending.as_ref().unwrap().cursor < scratch.motions.len() {
-                let index = scratch.pending.as_ref().unwrap().cursor;
+        if scratch.phase()? == Phase::Sleep {
+            while scratch.cursor()? < scratch.motions.len() {
+                let index = scratch.cursor()?;
                 let group = root(&mut scratch.parents, index);
                 if scratch.sleep_groups[group] {
                     let first = self
@@ -506,17 +541,17 @@ impl WorldStorage {
                             .map(|_| ())
                     })?;
                 }
-                scratch.pending.as_mut().unwrap().cursor += 1;
+                scratch.advance_cursor()?;
             }
-            scratch.pending.as_mut().unwrap().cursor = 0;
-            scratch.pending.as_mut().unwrap().phase = Phase::LinkSleep;
+            scratch.reset_cursor()?;
+            scratch.set_phase(Phase::LinkSleep)?;
         }
-        if scratch.pending.as_ref().unwrap().phase == Phase::LinkSleep {
-            while scratch.pending.as_ref().unwrap().cursor < contacts.body_links().len()+self.joint_slot_count() {
-                let cursor=scratch.pending.as_ref().unwrap().cursor;
+        if scratch.phase()? == Phase::LinkSleep {
+            while scratch.cursor()? < contacts.body_links().len()+self.joint_slot_count() {
+                let cursor=scratch.cursor()?;
                 let pair=if cursor<contacts.body_links().len(){Some(contacts.body_links()[cursor])}
                     else{self.enabled_joint_pair_at(cursor-contacts.body_links().len())};
-                let Some([first,second])=pair else{scratch.pending.as_mut().unwrap().cursor+=1;continue};
+                let Some([first,second])=pair else{scratch.advance_cursor()?;continue};
                 // cd8310 creates/merges the real sleeping islands after solver
                 // deactivation, retaining the actual body pair and step stamp.
                 self.deactivation.link_bodies(
@@ -526,11 +561,11 @@ impl WorldStorage {
                     second,
                     self.step_index,
                 )?;
-                scratch.pending.as_mut().unwrap().cursor += 1;
+                scratch.advance_cursor()?;
             }
-            scratch.pending.as_mut().unwrap().phase = Phase::Export;
+            scratch.set_phase(Phase::Export)?;
         }
-        if scratch.pending.as_ref().unwrap().phase == Phase::Export {
+        if scratch.phase()? == Phase::Export {
             self.broadphase
                 .update_marked_bodies(&mut self.bodies, &self.quantization.packed)?;
             contacts.finish(self, geometry, events, &step)?;

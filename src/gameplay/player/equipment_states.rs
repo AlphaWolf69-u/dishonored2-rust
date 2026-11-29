@@ -2,7 +2,7 @@
 //! request and its two animation phases. Decoding stays in asset owners;
 //! accepted state callbacks alone change the equipped tree and inventory.
 use hashbrown::{HashMap};
-use super::{equipment::EquipmentTree, states::{Frame, StateId, StateMachine}, weapons::Equipment, Player};
+use super::{equipment::EquipmentTree, states::{Frame, StateId}, weapons::Equipment, Player};
 use crate::entities::{scene_motion::atom, Value};
 use std::{collections::{VecDeque}, sync::{Arc, atomic::{AtomicU32, Ordering}}};
 mod default_animation;
@@ -174,7 +174,7 @@ impl Runtime {
             else if let Some(index) = slot.restrictions.iter().position(|owner| *owner == source) { slot.restrictions.swap_remove(index); }
         }
         slot.flags = flags;
-        slot.uid = NEXT_REQUEST.fetch_update(Ordering::Relaxed, Ordering::Relaxed,
+        slot.uid = NEXT_REQUEST.try_update(Ordering::Relaxed, Ordering::Relaxed,
             |value| Some((value.wrapping_add(1) & 0x7fff_ffff).max(1))).unwrap_or(1);
         slot.requested = true;
     }
@@ -474,7 +474,7 @@ impl Player {
             if slot.phase == Phase::Attach {
                 if let Some(incoming) = slot.incoming.take() {
                     if let Some(previous) = slot.current.replace(incoming) {
-                        if previous.identity != slot.current.as_ref().unwrap().identity {
+                        if slot.current.as_ref().is_some_and(|current| previous.identity != current.identity) {
                             self.equipment_changes.callbacks.push_back(Callback::Cancelled { identity: previous.identity.clone(), side });
                             self.equipment_changes.owned.insert(previous.identity.clone(), previous);
                         }

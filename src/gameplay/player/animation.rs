@@ -273,7 +273,7 @@ impl LocoNode {
                     m.transition_duration = animations[t.clip].duration();
                     m.transition = Some(t.clip);
                     m.transition_time = 0.0;
-                    m.transition_event_frame=-1.;
+                    m.transition_event_frame = -1.;
                 }
                 // m_defaultTransBlendDuration 0.
                 None => {

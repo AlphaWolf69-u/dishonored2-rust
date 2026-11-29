@@ -350,12 +350,8 @@ pub fn quad_intersects_aabb(bounds: [[f32; 3]; 2], quad: [[f32; 3]; 4]) -> bool 
     if codes.contains(&0) {
         return true;
     }
-    if codes
-        .into_iter()
-        .reduce(|left, right| left & right)
-        .unwrap()
-        != 0
-    {
+    let common_outcode = codes.into_iter().fold(u8::MAX, |mask, code| mask & code);
+    if common_outcode != 0 {
         return false;
     }
     for edge in 0..4 {

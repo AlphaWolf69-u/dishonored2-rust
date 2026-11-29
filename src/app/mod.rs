@@ -13,7 +13,6 @@ use bevy::asset::{AssetId, RenderAssetUsages};
 use bevy::camera::primitives::Aabb;
 use bevy::camera::visibility::VisibilitySystems;
 use bevy::camera::Projection;
-use bevy::core_pipeline::prepass::DepthPrepass;
 use bevy::image::{ImageAddressMode, ImageSampler, ImageSamplerDescriptor};
 use bevy::input::mouse::AccumulatedMouseMotion;
 use bevy::light::{
@@ -135,15 +134,15 @@ use scene_queue::{
 };
 mod texture_streaming;
 use texture_streaming::{
-    surface_sampler_image, read_streamed_diffuse_at_target, report_prepared_diffuse_images,
-    stream_visible_textures, DiffuseMipState, PreparedImageMailbox, TextureReadTarget,
+    surface_sampler_image, report_prepared_diffuse_images, stream_visible_textures,
+    DiffuseMipState, PreparedImageMailbox,
     TextureReadWorker,
 };
 mod visibility_instances;
 use visibility_instances::TomeRenderInstanceMap;
 mod view_geometry;
 use view_geometry::{
-    apply_placed_model_queries, authored_area_light_transform, authored_light_cosines,
+    authored_area_light_transform, authored_light_cosines,
     authored_world_bounds, environment_sun_ray, expanded_model_placements,
     f8_camera_pose, f8_reference_fov, game_affine_to_view, game_to_view,
     initial_placed_model_query, light_backend_intensity, mean_game_position,
@@ -151,7 +150,7 @@ use view_geometry::{
     light_preset, light_volume_intersects_camera,
     local_light_clip_to_world, placed_direction, placed_transform, placed_vertex,
     preserved_half_point_angular_scale, reference_fov_from_projection, render_bounds,
-    retain_vegetation_channels, retain_world_shadow_channels,
+    retain_vegetation_channels,
     transformed, transformed_direction, view_of, view_to_game, Bounds,
 };
 mod material_loading;

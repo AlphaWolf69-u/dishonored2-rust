@@ -228,7 +228,7 @@ pub(super) fn update(world: &mut World) -> Result<(), String> {
     Ok(())
 }
 pub(super) fn begin_retirement(world: &mut World) -> Result<(), String> {
-    if let Some(mut owner) = world.get_resource_mut::<ScriptEntitySpawner>() {
+    if let Some(owner) = world.get_resource_mut::<ScriptEntitySpawner>() {
         owner.mailbox.close()?;
     }
     Ok(())

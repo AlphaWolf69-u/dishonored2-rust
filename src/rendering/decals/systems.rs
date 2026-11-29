@@ -145,7 +145,10 @@ impl<M, R> DecalSystems<M, R> {
                         || {
                             let index = reference_index(&playing.definition.declarations, seed)
                                 .ok_or("admitted decal has no declaration")?;
-                            resolve(playing.definition.declarations[index].as_ref().unwrap())
+                            let declaration = playing.definition.declarations[index]
+                                .as_ref()
+                                .ok_or("admitted decal declaration is missing")?;
+                            resolve(declaration)
                         },
                         |owner| evicted = Some(owner),
                     )?;

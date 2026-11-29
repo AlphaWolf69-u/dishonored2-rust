@@ -538,10 +538,10 @@ fn render_frame(
         let uploaded = match key {
             TextureKey::White => upload(&device, &queue, 1, 1, &[255; 4]),
             TextureKey::Ramp(bytes) => upload(&device, &queue, 64, 1, bytes),
-            TextureKey::Bitmap(identity) => match (match &batch.texture {
+            TextureKey::Bitmap(identity) => match match &batch.texture {
                 FillTexture::Bitmap(character) => frame.images.get(character),
                 _ => None,
-            }) {
+            } {
                 Some(image) => {
                     if gpu.textures.tracing() {
                         eprintln!("MEMORY UI bitmap upload: image={identity:x} bytes={}", image.bytes.len());

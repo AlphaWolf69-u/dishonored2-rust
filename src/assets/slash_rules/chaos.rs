@@ -16,11 +16,11 @@ impl Morality {
 }
 
 #[derive(Debug,PartialEq)]
-pub enum Condition { Morality(Operator,Morality), Armed(Operator,bool) }
+pub(crate) enum Condition { Morality(Operator,Morality), Armed(Operator,bool) }
 #[derive(Debug,PartialEq)]
-pub struct Rule { pub conditions:Vec<Condition>,pub outcomes:Vec<i32>,pub once:bool }
+pub(crate) struct Rule { pub(crate) conditions:Vec<Condition>,pub(crate) outcomes:Vec<i32>,pub(crate) once:bool }
 #[derive(Debug,PartialEq)]
-pub struct Definition { pub rules:Vec<Rule> }
+pub struct Definition { pub(crate) rules:Vec<Rule> }
 #[derive(Clone,Debug,PartialEq)]
 pub struct Lease(Arc<super::Definition>);
 impl std::ops::Deref for Lease {

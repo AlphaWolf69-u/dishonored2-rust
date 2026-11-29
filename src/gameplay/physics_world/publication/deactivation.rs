@@ -53,7 +53,14 @@ impl BodyPublication<'_> {
         validate_ring(self.bodies, first)?;
         let mut pairs = Vec::new();
         let prepared = self.prepare_deactivation_contacts(&[], &mut pairs)?;
-        if self.bodies.get(first).unwrap().flags & 9 == 0 {
+        if self
+            .bodies
+            .get(first)
+            .ok_or("attached-transform first body disappeared")?
+            .flags
+            & 9
+            == 0
+        {
             validate_ring(self.bodies, first)?;
             if !prepared {
                 self.activate(first, callbacks)?;

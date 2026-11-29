@@ -339,7 +339,7 @@ impl PlayerCamera {
             self.free(dt, look.x, look_is_analog, physics);
         }
         self.poses.clear();
-        let mut pose = |camera: &mut Self, mode: i32, w: f32| {
+        let pose = |camera: &mut Self, mode: i32, w: f32| {
             // Modes 0, 1 and 2 sample the arms lag once each.
             let lag = if matches!(mode, 0..=2) { camera.arms_lag(yaw_rate, dt) } else { 0.0 };
             camera.poses.push((mode, w, lag));

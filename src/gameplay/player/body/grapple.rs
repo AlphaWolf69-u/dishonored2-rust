@@ -107,7 +107,7 @@ impl Player {
     pub fn retarget_grapple_beam(&mut self, destination: Vec3) -> Result<Option<f32>, String> {
         if self.body.grapple_beam.is_none() { return Ok(None); }
         let origin = self.grapple_beam_origin()?;
-        let beam = self.body.grapple_beam.as_mut().unwrap();
+        let Some(beam) = self.body.grapple_beam.as_mut() else { return Ok(None) };
         let remaining = beam.destination.distance(beam.position);
         let delta = origin - destination;
         beam.destination = destination;
@@ -119,7 +119,7 @@ impl Player {
     pub(in crate::gameplay::player) fn update_grapple_beam(&mut self, dt: f32) {
         if self.body.grapple_beam.is_none() { return; }
         let Ok(origin) = self.grapple_beam_origin() else { return };
-        let beam = self.body.grapple_beam.as_mut().unwrap();
+        let Some(beam) = self.body.grapple_beam.as_mut() else { return };
         let remaining = (beam.destination.distance(beam.position) - beam.speed * dt).max(0.0);
         let delta = origin - beam.destination;
         beam.position = beam.destination + delta * (remaining / delta.length_squared().max(f32::MIN_POSITIVE).sqrt());

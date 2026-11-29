@@ -2,7 +2,6 @@
 use super::*;
 use crate::gameplay::{
     collision_user_data::CollisionUserData,
-    component_state::ComponentInstance,
     entity_events::EntityEvents,
     entity_lifetime::{EntityId, LiveEntities, Stage},
     pickable_component::CheckedComponent,

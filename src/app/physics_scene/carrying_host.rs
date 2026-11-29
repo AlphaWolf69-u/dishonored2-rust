@@ -13,7 +13,7 @@ use crate::gameplay::{
     },
     reference_frame::ReferenceFrame,
     shape_convex_query::{ConvexCast, ConvexContact, ConvexQueryGeometry},
-    shape_transform::{ScaledShapeTransform, ShapeMatrix},
+    shape_transform::ScaledShapeTransform,
     world_convex_query::{WorldConvexQuery, WorldConvexRequest},
 };
 use bevy::prelude::{Mat3, Mat4, Quat, Vec3};

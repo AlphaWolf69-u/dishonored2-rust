@@ -142,3 +142,13 @@ debug = "line-tables-only"
 [[bin]]
 name = "probe-audit"
 path = "src/bin/probe_audit.rs"
+
+[[example]]
+name = "beam_smoke"
+path = "examples/beam_smoke.rs"
+required-features = ["game"]
+
+[[example]]
+name = "occlusion_query_check"
+path = "examples/occlusion_query_check.rs"
+required-features = ["game"]

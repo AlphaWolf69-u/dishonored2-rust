@@ -56,12 +56,14 @@ fn load_entries(catalog: &Catalog, resource: &str, entries: Vec<TextureEntry>) -
         }
         let direct = candidate.format == 0 || (candidate.format == 13
             && candidate.width % 4 == 0 && candidate.height % 4 == 0);
-        let range = candidate.byte_len().and_then(|len| (candidate.offset as usize).checked_add(len)
-            .map(|end| candidate.offset as usize..end));
-        if !direct || range.as_ref().is_none_or(|range| range.end > source_bytes) {
+        let Some(range) = candidate.byte_len().and_then(|len| (candidate.offset as usize).checked_add(len)
+            .map(|end| candidate.offset as usize..end)) else {
+            eligible = false; break;
+        };
+        if !direct || range.end > source_bytes {
             eligible = false; break;
         }
-        ranges.push(range.unwrap());
+        ranges.push(range);
     }
     ranges.sort_unstable_by_key(|range| range.start);
     let mut end = 0;

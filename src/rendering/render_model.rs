@@ -1532,7 +1532,7 @@ fn transformed_aabb_clip_cull_bounds(
         // SSE is part of the x86-64 baseline. Each lane is one original
         // corner; preserve 109e40/10a0d0's multiply/add order and ordered
         // comparisons, including NaNs and exact plane boundaries.
-        unsafe { aabb_clip_cull_sse(matrix, minimum, maximum, near_depth, unit_xy) }
+        aabb_clip_cull_sse(matrix, minimum, maximum, near_depth, unit_xy)
     }
     #[cfg(not(target_arch = "x86_64"))]
     {
@@ -1542,7 +1542,7 @@ fn transformed_aabb_clip_cull_bounds(
 
 #[cfg(target_arch = "x86_64")]
 #[inline]
-unsafe fn aabb_clip_cull_sse(
+fn aabb_clip_cull_sse(
     matrix: &[f32; 16],
     minimum: [f32; 3],
     maximum: [f32; 3],
@@ -1552,6 +1552,7 @@ unsafe fn aabb_clip_cull_sse(
     use core::arch::x86_64::*;
     // All array accesses have fixed, in-range indices; these operations use
     // registers, with no alignment assumptions or changes to the FP mode.
+    // SAFETY: x86_64 guarantees the register-only SSE operations below.
     unsafe {
         let x = _mm_setr_ps(minimum[0], maximum[0], minimum[0], maximum[0]);
         let y = _mm_setr_ps(minimum[1], minimum[1], maximum[1], maximum[1]);

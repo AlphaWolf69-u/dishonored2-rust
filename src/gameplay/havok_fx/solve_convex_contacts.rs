@@ -97,10 +97,6 @@ fn lanes(f: impl FnMut(usize) -> f32) -> V {
     std::array::from_fn(f)
 }
 
-fn splat(x: f32) -> V {
-    [x; 4]
-}
-
 /// MAXPS a, b: a when a > b, else b.
 fn maxps(a: f32, b: f32) -> f32 {
     if a > b { a } else { b }

@@ -485,7 +485,7 @@ fn fill_active(scanline: &mut [f32], fill: &mut [f32], len: usize, e: &Active, y
         return;
     }
     let mut x0 = e.fx;
-    let mut dx = e.fdx;
+    let dx = e.fdx;
     let mut xb = x0 + dx;
     let mut dy = e.fdy;
     let (mut x_top, mut sy0) = if e.sy > y_top { (x0 + dx * (e.sy - y_top), e.sy) } else { (x0, y_top) };
@@ -503,7 +503,6 @@ fn fill_active(scanline: &mut [f32], fill: &mut [f32], len: usize, e: &Active, y
                 sy1 = y_bottom - (sy1 - y_top);
                 std::mem::swap(&mut sy0, &mut sy1);
                 std::mem::swap(&mut x_bottom, &mut x_top);
-                dx = -dx;
                 dy = -dy;
                 std::mem::swap(&mut x0, &mut xb);
             }

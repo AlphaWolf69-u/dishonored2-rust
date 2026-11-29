@@ -1,6 +1,6 @@
 //! Scene queue.
 use super::{
-    env, render_model, surface_gpu, texture, tome, DiffuseMipState, HashMap,
+    render_model, surface_gpu, texture, tome, DiffuseMipState, HashMap,
     MaterialHandle, RenderInstance, RenderModelSurface, TomeRenderInstanceMap,
     TomeWorld,
 };

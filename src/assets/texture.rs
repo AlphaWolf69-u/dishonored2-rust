@@ -523,7 +523,6 @@ pub(crate) fn visit_inline_ranges(bytes: &[u8], mut visit: impl FnMut(u32, u32, 
     // (installed 256x2 lookups carry 256x4 BC payloads), and D3D requires
     // the top level of a BC texture in whole blocks: the texture takes the
     // padded size.
-    let block = info.format.block_width();
     let mut at = 62usize;
     for level in 0..info.mip_count {
         let width = (info.width >> level).max(1);
@@ -1217,13 +1216,8 @@ pub fn enqueue_next_mip_update(
 }
 
 fn word(bytes: &[u8], at: usize) -> Result<u32, String> {
-    Ok(u32::from_le_bytes(
-        bytes
-            .get(at..at + 4)
-            .ok_or("short bimage7 header")?
-            .try_into()
-            .unwrap(),
-    ))
+    let value = bytes.get(at..at + 4).ok_or("short bimage7 header")?;
+    Ok(u32::from_le_bytes([value[0], value[1], value[2], value[3]]))
 }
 
 fn decode_blocks(bytes: &[u8], width: u32, height: u32, bc7: bool) -> Result<RgbaImage, String> {

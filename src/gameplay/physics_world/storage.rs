@@ -3,7 +3,7 @@
 //! borrowed from the level, never duplicated in a query-only world.
 use super::{
     body_creation::{BodyCreation, BodyCreationCallbacks, BodyCreationGeometry, BodyInfoModifier, DisabledCreationProgress},
-    BodyAddition, BodyPublication, PublicationCallbacks, PublicationContext, PublicationEvents, TransformCallbacks, WorldInfo,
+    BodyAddition, BodyPublication, PublicationContext, PublicationEvents, TransformCallbacks, WorldInfo,
 };
 use crate::assets::physworld::body::BodyInfo;
 use crate::gameplay::{
@@ -33,7 +33,7 @@ pub(crate) mod material_sources;
 pub(crate) mod collision_pairs;
 pub(crate) mod simulation;
 mod joints;
-pub(crate) use joints::{JointId,JointObservation};
+pub(crate) use joints::JointId;
 
 pub(crate) struct WorldStorage {
     pub info: WorldInfo,

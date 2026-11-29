@@ -2,7 +2,7 @@
 //!This borrowed host never drains other classes or creates another registry.
 use super::*;
 use crate::gameplay::{
-    component_state::{ComponentInstance, lifecycle::{ComponentReleaseWorld, ComponentLifecycleWorld},
+    component_state::{lifecycle::{ComponentReleaseWorld, ComponentLifecycleWorld},
         updates::ComponentUpdateWorld, types::ComponentTypes},
     constraint::Component,
     entity_events::{EntityEvents, Listener},

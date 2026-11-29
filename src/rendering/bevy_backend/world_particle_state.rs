@@ -5,7 +5,6 @@ use super::{
     world_effects::{WorldEffectDefinitions, WorldEffectFrames, WorldFxClock, FrameReferences, ManagedFrames},
 };
 use crate::{
-    assets::entities::event_graph::atom,
     gameplay::effects::{
         graph::{FxGraphWorld, FxRuntimeParameters, GraphStep, EntityAction},
         instances::{FxGraphInstances, GraphEvent},

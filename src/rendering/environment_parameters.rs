@@ -96,12 +96,17 @@ impl EnvironmentParameters {
             }
         }
         for (name, value) in overlays.finish() {
-            match self.values.get_mut(name).expect("prepared override schema") {
+            let Some(target) = self.values.get_mut(name) else {
+                return Err(format!("prepared override schema is missing {name}"));
+            };
+            match target {
                 EnvironmentValue::Float(target) => {
                     *target = Vec4::from_array(value.map(f32::from_bits))
                 }
                 EnvironmentValue::Boolean(target) => *target = value[0] != 0,
-                EnvironmentValue::Image(_) => unreachable!("image overrides use separate grouping"),
+                EnvironmentValue::Image(_) => {
+                    return Err(format!("image parameter {name} reached numeric overrides"));
+                }
             }
         }
         Ok(())

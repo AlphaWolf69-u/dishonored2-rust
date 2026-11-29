@@ -267,7 +267,7 @@ pub(super) fn prepare(
 /// retains the corresponding effect or tail.
 pub(super) fn publish_runtime(
     request: Option<Res<super::usable_effects::DynamicDecalMaterials>>,
-    mut state: Option<ResMut<RuntimeDecalProxies>>,
+    state: Option<ResMut<RuntimeDecalProxies>>,
     mut readiness: ResMut<crate::rendering::bevy_backend::projected_decals::DynamicProxyReadiness>,
     scene_data: Option<Res<super::SceneData>>,
     queue: Option<Res<SceneRenderQueue>>,

@@ -231,10 +231,9 @@ impl CameraSettings {
         ] {
             self.set(out, v[source]);
         }
-        if debug {
+        if let Some(console) = input.console {
             self.set(10, v[9]);
             self.set(11, v[10]);
-            let console = input.console.unwrap();
             self.set_flag(0x15, console.physical_focus);
             for i in 0..3 {
                 self.set(13 + i, console.physical_lens[i]);

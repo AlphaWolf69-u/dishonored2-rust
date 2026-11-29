@@ -943,7 +943,6 @@ pub(crate) fn hit_reaction_aliases(body: &Fields) -> [Option<&str>; 4] {
 }
 
 /// The body decl's `m_leanLeftAnimAlias` / `m_leanUpAnimAlias`.
-
 pub fn lean_aliases(body: &Fields) -> [Option<String>; 2] {
     ["m_leanLeftAnimAlias", "m_leanUpAnimAlias"].map(|key| atom(body, key).filter(|a| !a.is_empty()).map(str::to_owned))
 }

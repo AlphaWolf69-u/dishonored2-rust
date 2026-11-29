@@ -400,7 +400,7 @@ fn finish(world: &mut World, pending: &mut Pending) -> Result<(), String> {
         if !pending.hud_notified {
             if let Some(item) = &pending.item {
                 if pending.currency_notice.is_some() || matches!(item.type_number, 1 | 15) || (pending.admitted > 0 && item.type_number != 6) {
-                    if let Some(hud) = world.get_non_send_resource::<super::pause_menu::PauseMenu>() {
+                    if let Some(hud) = world.get_non_send::<super::pause_menu::PauseMenu>() {
                         let result = if let Some(value) = pending.currency_notice {
                             hud.queue_currency(value)
                         } else if matches!(item.type_number, 1 | 15) {

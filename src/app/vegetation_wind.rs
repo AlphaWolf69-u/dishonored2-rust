@@ -214,10 +214,10 @@ pub(super) fn initialize_vegetation_wind(
         centers.len(),
         manager.ambiguous_centers
     );
-    if let Some(mut buffer) = buffers.get_mut(&materials.slots) {
+    if let Some(buffer) = buffers.get_mut(&materials.slots) {
         buffer.set_data(slots);
     }
-    if let Some(mut buffer) = buffers.get_mut(&materials.instances) {
+    if let Some(buffer) = buffers.get_mut(&materials.instances) {
         buffer.set_data(vec![0u32; sources.len().max(1) * INSTANCE_WORDS]);
     }
     // A new instance table starts without uploaded words.
@@ -344,13 +344,13 @@ pub(super) struct VegetationWindWords {
 
 pub(super) fn upload_vegetation_wind(
     wind: Option<Res<VegetationWind>>,
-    mut output: ResMut<VegetationWindWords>,
+    output: ResMut<VegetationWindWords>,
     mut buffers: ResMut<Assets<ShaderBuffer>>,
 ) {
     let (Some(wind), Some(words)) = (wind, output.words.as_ref()) else {
         return;
     };
-    if let Some(mut buffer) = buffers.get_mut(&wind.instances) {
+    if let Some(buffer) = buffers.get_mut(&wind.instances) {
         buffer.set_data(words.as_slice());
     }
 }

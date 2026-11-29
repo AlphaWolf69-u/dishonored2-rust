@@ -117,7 +117,7 @@ fn publish(world: &mut World) {
         sync_policy(world, &mut owner);
         let pad = owner.pad.filter(|_| owner.enabled);
         if owner.published.is_some_and(|(previous, _)| Some(previous) != pad) {
-            let (previous, _) = owner.published.take().unwrap();
+            let Some((previous, _)) = owner.published.take() else { return; };
             send(world, &owner, previous, None);
         }
         let Some(pad) = pad else { return; };

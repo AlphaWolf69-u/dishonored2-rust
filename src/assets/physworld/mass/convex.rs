@@ -91,7 +91,7 @@ impl Spatial {
     }
 }
 
-pub(super) fn contains_candidate(
+fn contains_candidate(
     hull: &Topology,
     domain: &Domain,
     planes: Option<&[[f32; 4]]>,

@@ -22,11 +22,10 @@ use super::view_geometry::{MeshUvs, source_mesh_from_uvs};
 use super::{
     MaterialHandle, MaterialResolver, MeshTag, SceneData, ShaderBuffer, archive, bmd6,
     edge_skeleton, entities, material, model_motion, player::PlayerState, render_model,
-    shadow_preparation, view_to_game,
+    shadow_preparation,
 };
 use crate::gameplay::player::ArmRender;
 use crate::rendering::bevy_backend::asset_preparation::AssetWrite;
-use bevy::camera::CameraProjection;
 use bevy::prelude::*;
 use std::borrow::Cow;
 #[path = "equipment_attachment.rs"]

@@ -24,11 +24,14 @@ pub(super) fn truncate_i32x4(values: [f32; 4]) -> [i32; 4] {
     result
 }
 
-unsafe fn sum_yxzw(value: __m128) -> __m128 {
-    let first = _mm_add_ss(_mm_shuffle_ps::<0x55>(value, value), value);
-    let second = _mm_add_ss(first, _mm_shuffle_ps::<0xaa>(value, value));
-    let total = _mm_add_ss(second, _mm_shuffle_ps::<0xff>(value, value));
-    _mm_shuffle_ps::<0>(total, total)
+fn sum_yxzw(value: __m128) -> __m128 {
+    // SAFETY: x86_64 guarantees these register-only SSE operations.
+    unsafe {
+        let first = _mm_add_ss(_mm_shuffle_ps::<0x55>(value, value), value);
+        let second = _mm_add_ss(first, _mm_shuffle_ps::<0xaa>(value, value));
+        let total = _mm_add_ss(second, _mm_shuffle_ps::<0xff>(value, value));
+        _mm_shuffle_ps::<0>(total, total)
+    }
 }
 
 // Per-object predicates: forced inline (opt-level 1 otherwise keeps calls).
@@ -60,36 +63,40 @@ pub(super) fn object_distance_rejection_mask(
 }
 
 /// Caller validates all active indices before entering this loop.
-pub(super) unsafe fn plane_minimum(
+pub(super) fn plane_minimum(
     planes: &[[f32; 4]],
     input: [[f32; 4]; 2],
     active: &[usize],
     maximum_corner: bool,
     minimum: f32,
 ) -> f32 {
-    let lower = _mm_loadu_ps(input[0].as_ptr());
-    let upper = _mm_loadu_ps(input[1].as_ptr());
-    let zero = _mm_setzero_ps();
-    let all = _mm_castsi128_ps(_mm_set1_epi32(-1));
-    let distance = |index: usize| {
-        let plane = _mm_loadu_ps(planes.as_ptr().add(index).cast());
-        let mut mask = _mm_cmpgt_ps(plane, zero);
-        if !maximum_corner {
-            mask = _mm_xor_ps(mask, all);
+    // SAFETY: x86_64 guarantees these register-only SSE operations. Plane
+    // records are loaded through bounds-checked slice indexing.
+    unsafe {
+        let lower = _mm_loadu_ps(input[0].as_ptr());
+        let upper = _mm_loadu_ps(input[1].as_ptr());
+        let zero = _mm_setzero_ps();
+        let all = _mm_castsi128_ps(_mm_set1_epi32(-1));
+        let distance = |index: usize| {
+            let plane = _mm_loadu_ps(planes[index].as_ptr());
+            let mut mask = _mm_cmpgt_ps(plane, zero);
+            if !maximum_corner {
+                mask = _mm_xor_ps(mask, all);
+            }
+            let corner = _mm_or_ps(_mm_and_ps(mask, upper), _mm_andnot_ps(mask, lower));
+            sum_yxzw(_mm_mul_ps(corner, plane))
+        };
+        let mut result = _mm_set1_ps(minimum);
+        let mut groups = active.chunks_exact(4);
+        for group in &mut groups {
+            let first = _mm_min_ps(distance(group[0]), distance(group[1]));
+            let second = _mm_min_ps(distance(group[2]), distance(group[3]));
+            result = _mm_min_ps(result, _mm_min_ps(first, second));
         }
-        let corner = _mm_or_ps(_mm_and_ps(mask, upper), _mm_andnot_ps(mask, lower));
-        sum_yxzw(_mm_mul_ps(corner, plane))
-    };
-    let mut result = _mm_set1_ps(minimum);
-    let mut groups = active.chunks_exact(4);
-    for group in &mut groups {
-        let first = _mm_min_ps(distance(group[0]), distance(group[1]));
-        let second = _mm_min_ps(distance(group[2]), distance(group[3]));
-        result = _mm_min_ps(result, _mm_min_ps(first, second));
+        for &index in groups.remainder() {
+            result = _mm_min_ps(result, distance(index));
+        }
+        _mm_cvtss_f32(result)
     }
-    for &index in groups.remainder() {
-        result = _mm_min_ps(result, distance(index));
-    }
-    _mm_cvtss_f32(result)
 }
 

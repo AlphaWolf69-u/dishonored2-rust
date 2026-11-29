@@ -12,7 +12,7 @@ static NEXT_REQUEST_ID: AtomicU32 = AtomicU32::new(0);
 /// Process-wide DAT_143994a30, shared by interaction requests and state
 /// request records. Both 3b7aa0 and 681f00 advance this same counter.
 pub(crate) fn next_state_request_id() -> u32 {
-    let previous = NEXT_REQUEST_ID.fetch_update(Ordering::Relaxed, Ordering::Relaxed, |value| {
+    let previous = NEXT_REQUEST_ID.try_update(Ordering::Relaxed, Ordering::Relaxed, |value| {
         let next = value.wrapping_add(1) & 0x7fff_ffff;
         Some(if next == 0 { 1 } else { next })
     }).expect("state request counter update cannot fail");

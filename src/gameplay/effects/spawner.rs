@@ -131,8 +131,8 @@ impl EntitySpawner {
             .requests
             .iter()
             .any(|request| {
-                (request.graph_entity == Some(id)
-                    || request.target == Some(EntityReference::Managed(id)))
+                request.graph_entity == Some(id)
+                    || request.target == Some(EntityReference::Managed(id))
             }))
     }
 }

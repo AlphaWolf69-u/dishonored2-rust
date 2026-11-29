@@ -96,7 +96,7 @@ pub struct DynamicEffect {
     pub explicit_target: Option<crate::gameplay::particles::beam::BeamTarget>,
     ///4b1880/4b20b0 retain a target entity/tag separately from the bound
     ///origin. The target continues moving even when updatePosition is false.
-    pub component_parameters: Option<ComponentParameters>,
+    pub(crate) component_parameters: Option<ComponentParameters>,
     pub reference_event: Option<(u64,bool,bool)>,
     /// Keeps sub-effect dependencies alive through stopped particle tails.
     pub sources: Arc<WorldFxSources>,

@@ -1,7 +1,6 @@
 //! Shared ordinary model draws, with authored ammo/upgrade tag bindings
 //! (44dd00/62b240 ->875e80). WorldModels owns runtime world actor lifetimes;
 //! equipment owns its attachments. Both use the existing material/mesh owners.
-use hashbrown::{HashMap};
 use super::*;
 use crate::{
     assets::equipment::{
@@ -79,12 +78,6 @@ impl PreparedModel {
             PreparedGeometry::Animated(model) => &mut model.surfaces,
         };
         super::assign_probe_slots(surfaces, records, world, commands)
-    }
-    pub(in crate::app) fn uploads(&self) -> Vec<(bevy::asset::AssetId<Mesh>, bevy::asset::UntypedAssetId)> {
-        self.surfaces().iter().map(|surface| {
-            let material = match &surface.material { MaterialHandle::Probe(handle)=>handle.id().untyped(), _=>unreachable!("model preparation admits ordinary probe materials") };
-            (surface._mesh.id(),material)
-        }).collect()
     }
     fn surfaces(&self) -> &[ArmSurface] {
         match &self.geometry {
@@ -322,18 +315,10 @@ impl Models {
     pub(in crate::app) fn shadow_casting(&self,id:EntityId)->Option<bool>{
         self.live.get(&id).map(|model|model.cast_shadows)
     }
-    pub(in crate::app) fn draw_entities(&self)->impl Iterator<Item=Entity>+'_ {
-        self.live.values().flat_map(|model|model.prepared.surfaces().iter().map(|surface|surface.entity))
-    }
     pub(in crate::app) fn view_visible(&self,id:EntityId,views:&Query<&ViewVisibility>)->bool{
         // A model not shown keeps every surface Hidden (Models::update), so
         // none can be view-visible; skip its per-surface queries.
         self.live.get(&id).is_some_and(|model|model.shown&&model.prepared.surfaces().iter().any(|surface|views.get(surface.entity).is_ok_and(|visibility| visibility.get())))
-    }
-    pub(in crate::app) fn submit_area(&self,id:EntityId,area:f32,bindings:&bevy::platform::collections::HashMap<MaterialHandle,Vec<usize>>,demands:&[crate::texture::ProjectedAreaDemand])->Result<(),String>{
-        let Some(model)=self.live.get(&id).filter(|model|model.shown)else{return Ok(())};
-        for surface in model.prepared.surfaces(){for &slot in bindings.get(&surface.material).into_iter().flatten(){demands.get(slot).ok_or("world model material references an unknown image")?.submit_dynamic(area);}}
-        Ok(())
     }
     /// The caller supplies visibility from the actual magazine callback. There
     /// is no inferred loaded round or fallback bind joint.

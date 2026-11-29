@@ -637,10 +637,9 @@ impl Package {
         use std::sync::Arc;
 
         let size = self.seek_entry(reader, entry)?;
-        let bytes = Arc::<[u8]>::new_zeroed_slice(size);
-        // SAFETY: new_zeroed_slice initializes every byte, and zero is valid for u8.
-        let mut bytes = unsafe { bytes.assume_init() };
-        let buffer = Arc::get_mut(&mut bytes).expect("new package allocation is exclusive");
+        let mut bytes: Arc<[u8]> = vec![0; size].into();
+        let buffer = Arc::get_mut(&mut bytes)
+            .ok_or_else(|| invalid("new package allocation is not exclusive"))?;
         reader.read_exact(buffer)?;
         Ok(bytes.into())
     }

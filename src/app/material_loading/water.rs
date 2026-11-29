@@ -14,26 +14,6 @@ pub(super) struct ColourSources {
 
 /// 29f890's world-bank colour selection, after 2d5210 bank construction and
 /// finalization. Keep serialized stages separate from GPU ABI admission.
-pub(super) fn world_colour_source(
-    library: &mut shader_cache::ProgramLibrary,
-    bytes: &[u8],
-    main: &str,
-    reference: &render_program::SerializedParameterBlock,
-    state: crate::render_state::RenderState,
-) -> Result<Option<Arc<crate::rendering::water::program::WorldWaterColourSource>>, String> {
-    colour_source(library, bytes, main, reference, state, 2, &mut ParameterCache::new(""))
-}
-
-pub(super) fn model_colour_source(
-    library: &mut shader_cache::ProgramLibrary,
-    bytes: &[u8],
-    main: &str,
-    reference: &render_program::SerializedParameterBlock,
-    state: crate::render_state::RenderState,
-) -> Result<Option<Arc<crate::rendering::water::program::WorldWaterColourSource>>, String> {
-    colour_source(library, bytes, main, reference, state, 0, &mut ParameterCache::new(""))
-}
-
 fn colour_source(
     library: &mut shader_cache::ProgramLibrary,
     bytes: &[u8],

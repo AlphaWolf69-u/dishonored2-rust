@@ -92,7 +92,7 @@ fn begin(world: &mut World, exit: &mut ExitState) {
         state.debug_sequence_active = false;
     }
     if let Some(mut paused) = world.get_resource_mut::<crate::gameplay::game_clock_runtime::GamePaused>() { paused.0 = true; }
-    if let Some(mut menu) = world.get_non_send_resource_mut::<super::super::pause_menu::PauseMenu>() { menu.begin_level(); }
+    if let Some(mut menu) = world.get_non_send_mut::<super::super::pause_menu::PauseMenu>() { menu.begin_level(); }
     //The actual view still acknowledges pending component material uploads.
     //Hide the user's window now; withdraw cameras only after that fence.
     // A real quit closes the user's view immediately without destroying the
@@ -166,7 +166,9 @@ fn drain(world: &mut World) {
             Ok(true) => {
                 crate::platform::client_diagnostics::record("Session exit: level retirement completed");
                 exit.emitted = true;
-                world.write_message(exit.request.as_ref().expect("exit request retained").clone());
+                if let Some(request) = exit.request.clone() {
+                    world.write_message(request);
+                }
             }
             Err(error) => {
                 let message = format!("Session exit cleanup failed during {}: {error}; remaining owners will drop without a clean retirement acknowledgement", exit.phase);
@@ -174,7 +176,9 @@ fn drain(world: &mut World) {
                 crate::platform::client_diagnostics::record(&message);
                 request(&mut exit, AppExit::error());
                 exit.emitted = true;
-                world.write_message(exit.request.as_ref().expect("error exit retained").clone());
+                if let Some(request) = exit.request.clone() {
+                    world.write_message(request);
+                }
             }
         }
     });

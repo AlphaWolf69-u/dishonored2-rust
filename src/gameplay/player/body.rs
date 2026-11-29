@@ -763,7 +763,7 @@ impl Body {
                 } else {
                     super::animation::visit_leaf_event_crossings(&self.sound_previous[target][node],&eligible,true,|_,clip,old,new|dispatch(clip,old,new));
                 }
-                self.sound_previous[target][node]=*current;
+                self.sound_previous[target][node] = *current;
             }
         }
     }

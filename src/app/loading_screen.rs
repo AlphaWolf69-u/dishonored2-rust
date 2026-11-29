@@ -378,11 +378,16 @@ fn show_bootstrap(
     ));
     commands.spawn((Node { position_type: PositionType::Absolute, width: percent(100), height: percent(100), ..default() },
         BackgroundColor(Color::BLACK), GlobalZIndex(i32::MAX - 1), super::loading_fade::FadeLayer));
-    let catalog = &state.input.as_ref().unwrap().0;
-    let image = cache.registry.load(
+    let Some((catalog, _, _)) = state.input.as_ref() else {
+        error!("loading screen started without catalog input");
+        return;
+    };
+    let Ok(image) = cache.registry.load(
         catalog, "models/guis/loading_screens/loading_mainmenu_is.png", &mut images,
-    )
-    .unwrap_or_else(|error| panic!("startup loading background: {error}"));
+    ) else {
+        error!("startup loading background is unavailable");
+        return;
+    };
     commands.spawn((
         Node {
             position_type: PositionType::Absolute,
@@ -429,7 +434,7 @@ fn acquire(world: &mut World) {
     {
         return;
     }
-    let mut state = world.remove_resource::<Acquisition>().unwrap();
+    let Some(mut state) = world.remove_resource::<Acquisition>() else { return; };
     if state.finished {
         if state.debug_sequence_active {
             state.played_seconds += world.resource::<Time<Real>>().delta_secs_f64();
@@ -557,7 +562,10 @@ fn acquire(world: &mut World) {
                 }
             }
         }
-        let level = state.next.take().unwrap();
+        let Some(level) = state.next.take() else {
+            world.insert_resource(state);
+            return;
+        };
         state.map = level.entities.trim_end_matches(".entities").to_owned() + ".map";
         crate::gameplay::map_info::set_current_map(&state.map);
         crate::loading::restart_level();

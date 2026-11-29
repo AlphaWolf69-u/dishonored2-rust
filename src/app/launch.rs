@@ -113,14 +113,13 @@ pub(super) fn build(base: PathBuf, requested: String, mode: HostMode)
     super::load_timing::mark("start");
     crate::platform::client_diagnostics::record_setup(&base);
     let base_for_loading = base.clone();
-    let game_base = Some(base);
-    let catalog = Some(archive::Catalog::shared(game_base.as_deref().unwrap())?);
-    let _catalog_session = CatalogSession(catalog.as_ref().unwrap().identity());
+    let catalog = archive::Catalog::shared(&base)?;
+    let _catalog_session = CatalogSession(catalog.identity());
     // Drop App and its worker owners before audio caches, then the catalog.
     let _audio_session = super::audio::AudioSession::begin()?;
     super::load_timing::mark("catalog");
     let level =
-        crate::assets::level::LevelResources::resolve(catalog.as_ref().unwrap(), &requested)?;
+        crate::assets::level::LevelResources::resolve(&catalog, &requested)?;
     // The map beside the level's entities (`gameLocal.m_mapInfo` is the decl
     // naming it).
     if let Some(map) = level.entities.strip_suffix(".entities") {
@@ -879,7 +878,7 @@ pub(super) fn build(base: PathBuf, requested: String, mode: HostMode)
                 .run_if(super::pause_menu::game_not_paused)
                 .run_if(super::loading_screen::is_playing),
         )
-        .insert_non_send_resource(super::pause_menu::PauseMenu::default())
+        .insert_non_send(super::pause_menu::PauseMenu::default())
         .add_systems(
             Update,
             super::pause_menu::update_pause_menu.before(camera_controls),
@@ -988,7 +987,7 @@ pub(super) fn build(base: PathBuf, requested: String, mode: HostMode)
     super::loading_screen::install(
         &mut app,
         loading_schedules,
-        catalog.unwrap(),
+        catalog,
         level,
         base_for_loading,
     )?;

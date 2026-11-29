@@ -42,8 +42,11 @@ pub fn trigger_placements(
     trigger_bindings(document, read)?
         .into_iter()
         .map(|binding| {
-            let entity = entities[binding.entity_id.as_str()];
-            let edit = scope(field(&entity.fields, "edit")).unwrap();
+            let entity = entities
+                .get(binding.entity_id.as_str())
+                .ok_or_else(|| format!("trigger entity {} is absent", binding.entity_id))?;
+            let edit = scope(field(&entity.fields, "edit"))
+                .ok_or_else(|| format!("trigger entity {} has no edit scope", entity.id))?;
             let frame = super::spawn_frame(entity)?;
             // The scale is absent from 779530's shape recipe.
             let model = scope(field(edit, "renderModelInfo"))

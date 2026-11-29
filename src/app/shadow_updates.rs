@@ -2,7 +2,7 @@
 //! Rendering consumes these masks, never the color-visible instance list.
 use super::{
     camera_projection, coarse_depth, frame_profile, game_clock, game_clock_runtime,
-    game_pose_from_view_transform, material, material_option_overrides,
+    game_pose_from_view_transform, material_option_overrides,
     view_distance_scale, placed_direction, render_model,
     render_program, render_shadow, screen_shadow_pass, screen_shadow_pipeline, shader_cache,
     shadow_pass, shadow_pipeline, shadow_receiver, shadow_sampling, tome, view_to_game, Arc,
@@ -47,7 +47,6 @@ pub(super) struct RestSkinning {
 pub(super) struct ModelShadowCaster {
     pub source: usize,
     pub instances: Vec<usize>,
-    pub flags: u8,
     pub sort_distance: f32,
     pub camera_clip_mask: u8,
     pub dynamic: bool,
@@ -87,7 +86,6 @@ pub(super) struct RuntimeSurfaceSkin {
 #[derive(Clone)]
 pub(super) struct RuntimeSurfaceCaster {
     pub bounds: [[f32; 3]; 2],
-    pub flags: u8,
     pub sort_distance: f32,
     /// The system bounds' camera clip byte, as model casters publish it.
     pub camera_clip_mask: u8,
@@ -211,7 +209,7 @@ pub(super) fn collect_particle_casters(
             let Some(sort_distance) = render_model::model_caster_sort_distance(info.flags, sphere, &inverse_view, cull_distance)
                 else { continue };
             let camera_clip_mask = render_model::transformed_aabb_clip_cull(&camera_clip, bounds[0], bounds[1]).output_byte;
-            casters.push(RuntimeSurfaceCaster { bounds, flags: info.flags, sort_distance, camera_clip_mask, surfaces, dynamic: false });
+            casters.push(RuntimeSurfaceCaster { bounds, sort_distance, camera_clip_mask, surfaces, dynamic: false });
         }
         if let Some(models) = world_models.as_deref() {
             models.collect_shadow_casters(&materials, &model_shader_data, &inverse_view, &camera_clip, cull_distance, &mut casters)?;
@@ -470,7 +468,6 @@ pub(super) fn collect_model_casters(
                 collected.push(ModelShadowCaster {
                     source: source_index,
                     instances,
-                    flags: info.flags,
                     sort_distance,
                     camera_clip_mask: render_model::transformed_aabb_clip_cull(
                         &clip,
@@ -546,7 +543,6 @@ pub(super) struct AdaptiveShadowInput {
 pub(super) struct ParallelCasterFrame {
     pub frame: u32,
     pub masks: Vec<Vec<u8>>,
-    pub receiver: shadow_receiver::ReceiverOutput,
     pub slice_plans: Vec<render_shadow::ParallelShadowSlicePlan>,
     pub camera_view: render_shadow::ShadowMatrix,
     pub initialized: [bool; 4],
@@ -904,7 +900,7 @@ pub(super) fn prepare_screen_shadow_frame(
 
 pub(super) fn initialize_parallel_receiver_source(
     mut commands: Commands,
-    mut programs: ResMut<ProgramCacheSource>,
+    programs: ResMut<ProgramCacheSource>,
 ) {
     let result = (|| -> Result<ParallelReceiverCompile, String> {
         let mut source = programs.0.try_lock().map_err(|_| "program cache is busy".to_owned())?;
@@ -2217,7 +2213,6 @@ pub(super) fn prepare_parallel_shadow_cpu(
         Ok(ParallelCasterFrame {
             frame: frame_count.0,
             masks,
-            receiver,
             slice_plans,
             camera_view,
             initialized: cpu.initialized,

@@ -8,7 +8,6 @@ use crate::{
     assets::entities::{
         effects::{FxGraph, FxNodeParameters},
         event_graph::{atom, Node},
-        Value,
     },
     gameplay::{
         event_gate::{GateContext, GateOutput, GateState},

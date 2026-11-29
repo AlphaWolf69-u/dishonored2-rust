@@ -2,7 +2,6 @@
 //! Special environment image-track publication remains the scene owner's job.
 use crate::rendering::fog::lookup::{FogLookupHistory, FogLookupPlan};
 use bevy::{
-    color::LinearRgba,
     math::Vec4,
     prelude::default,
     render::{
@@ -18,7 +17,6 @@ pub struct FogLookupOverrides<'a> {
 struct Curve {
     texture: Texture,
     view: TextureView,
-    layer: u32,
 }
 pub struct FogLookupPass {
     curves: [Curve; 3],
@@ -101,7 +99,6 @@ impl FogLookupPass {
             Curve {
                 texture: texture.clone(),
                 view,
-                layer: index as u32,
             }
         });
         let module = device.create_and_validate_shader_module(ShaderModuleDescriptor {

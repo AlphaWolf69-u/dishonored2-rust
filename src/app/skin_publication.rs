@@ -1,6 +1,6 @@
 //! Publish an independently evaluated MD6 pose to the scene and shadow paths.
 use super::{
-    apply_rest_pose, render_bounds, shadow_updates::{ModelShadowSource, ModelShadowSources, RestSkinning},
+    apply_rest_pose, shadow_updates::{ModelShadowSource, ModelShadowSources, RestSkinning},
     view_geometry::Bounds, Aabb,
     RenderModelSurface, RenderSourcePlacements, SceneRenderQueue, ShaderBuffer,
 };

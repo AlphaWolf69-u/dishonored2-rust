@@ -499,7 +499,6 @@ fn request_inner(
     owner.queue.push_back(identity);
     admitted.push((identity, scope.clone()));
     let contact_key = owner.prototypes[&identity].contact_key.clone();
-    drop(owner);
     if let Some(material) = definition
         .projectile
         .as_ref()
@@ -1674,7 +1673,6 @@ fn finish_retirement(world: &mut World, id: EntityId, mode: RetireMode) -> Resul
     let mut owner = world.resource_mut::<RuntimeEntities>();
     let actor = owner.actors.remove(&id);
     owner.active_retirement = None;
-    drop(owner);
     placed::release(world, id)?;
     if let Some(actor) = actor {
         if let (Some(definition), Some(scope)) =
@@ -1711,7 +1709,6 @@ pub(super) fn begin_retirement(world: &mut World) -> Result<bool, String> {
     };
     owner.cancelled.store(true, Ordering::Release);
     owner.queue.clear();
-    drop(owner);
     //A failed AIWorld constructor can own the current Init cursor even though
     //its actual actor/children intentionally retire after the global drain.
     //Withdraw that failed cursor before any independent component teardown.
@@ -1723,7 +1720,6 @@ pub(super) fn begin_retirement(world: &mut World) -> Result<bool, String> {
     let mut ids = owner.actors.iter().filter_map(|(&id, actor)|
         (actor.startup_parent.is_none() && actor.definition.as_ref().is_none_or(|definition|definition.class != "arkAIWorld"))
             .then_some(id)).collect::<Vec<_>>();
-    drop(owner);
     if let Some(entered) = world
         .resource::<super::physics_scene::PhysicsScene>()
         .runtime_startup_owner()?
@@ -1761,7 +1757,6 @@ fn finish_preparation_retirement(world: &mut World) -> Result<bool, String> {
         return Ok(false);
     }
     let identities = owner.prototypes.keys().copied().collect::<Vec<_>>();
-    drop(owner);
     for identity in identities {
         let scope = world.resource::<RuntimeEntities>().prototypes[&identity]
             .fx_key

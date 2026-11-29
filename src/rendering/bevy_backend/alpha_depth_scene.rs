@@ -654,7 +654,7 @@ fn draw_alpha_lit(
     world: &World,
     view: ViewQuery<(&MainEntity, &ExtractedView, &ViewTarget, &ViewDepthTexture)>,
     gpu: Res<AlphaGpu>,
-    fog: Res<FogGpu>,
+    _fog: Res<FogGpu>,
     water: Res<WaterSceneFrame>,
     device: Res<RenderDevice>,
     mut context: RenderContext,

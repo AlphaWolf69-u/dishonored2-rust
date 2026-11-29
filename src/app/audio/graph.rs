@@ -1284,8 +1284,8 @@ impl Runtime {
                     if meter.as_ref().is_some_and(|meter|meter.reported()){*meter=None;}
                     resampler.advance();
                     *frame += 1;
-                    return (sound.sample(resampler, 0, *looping, silence.as_ref(), stream.as_mut()).is_some()
-                    || stream.as_ref().is_some_and(Stream::waiting));
+                    return sound.sample(resampler, 0, *looping, silence.as_ref(), stream.as_mut()).is_some()
+                    || stream.as_ref().is_some_and(Stream::waiting);
                 }
                 if sound.spatial.is_some() {
                     let output_channels = output.len();
@@ -1307,8 +1307,8 @@ impl Runtime {
                 }
                 resampler.advance();
                 *frame += 1;
-                (sound.sample(resampler, 0, *looping, silence.as_ref(), stream.as_mut()).is_some()
-                    || stream.as_ref().is_some_and(Stream::waiting))
+                sound.sample(resampler, 0, *looping, silence.as_ref(), stream.as_mut()).is_some()
+                    || stream.as_ref().is_some_and(Stream::waiting)
             },
             (State::Layer(children), _) => {
                 let mut failed = false;

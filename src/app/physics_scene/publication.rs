@@ -25,7 +25,7 @@ macro_rules! scene_publication_events {
             });
     };
     (@dispatch, $scene:ident, $registry:expr, $events:ident, $removed:expr) => {
-        let mut on_constraint_removed = $removed;
+        let on_constraint_removed = &mut $removed;
         let d4 = &mut $scene.entity_flags_d4;
         let post_task = &$scene.post_updates;
         let post_frame = $scene.post_frame;

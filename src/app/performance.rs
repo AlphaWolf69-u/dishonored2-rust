@@ -65,7 +65,7 @@ pub(super) fn finish_streaming_diagnostics(
         &LocalLightCull,
         &Visibility,
     )>,
-    frame: Res<bevy::diagnostic::FrameCount>,
+    _frame: Res<bevy::diagnostic::FrameCount>,
     keys: Res<ButtonInput<KeyCode>>,
 ) {
     let mut render_metrics = render_diagnostics
@@ -224,7 +224,7 @@ pub(super) fn benchmark_frames(
     };
     // Async compilation must not produce an apparent speedup by omitting the
     // forward depth or either native shadow owner. Warm up complete rendering.
-    let (forward, directional, sun, local, local_done, view_settings, physics) = render_ready;
+    let (forward, directional, sun, local, local_done, view_settings, _physics) = render_ready;
     if let Err(error) = &view_settings.0 {
         eprintln!("BENCHMARK INVALID: view settings unavailable: {error}; no FPS result");
         exit.write(AppExit::error());

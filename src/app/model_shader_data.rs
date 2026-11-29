@@ -5,7 +5,6 @@ use crate::gameplay::{
     entity_lifetime::{EntityId, LiveEntities},
     game_clock_runtime::GameplayViewClock,
 };
-use bevy::prelude::*;
 #[derive(Clone, Copy, Default)]
 struct State {
     clock: Option<(u8, f32)>,
@@ -49,9 +48,6 @@ impl ModelShaderData {
     }
     pub(in crate::app) fn remove(&mut self, key: ModelKey) {
         self.models.remove(&key);
-    }
-    pub(in crate::app) fn flags(&self, key: ModelKey) -> u32 {
-        self.models.get(&key).map_or(0, |state| state.flags)
     }
     pub(in crate::app) fn clock(&self, key: ModelKey) -> (u8, f32) {
         self.models

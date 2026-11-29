@@ -515,11 +515,11 @@ pub fn inspect_audiograph_resources(base: &std::path::Path, args: &[String]) -> 
             path.starts_with("generated/decls/inventoryitem/") && path.ends_with(".decl")
         })
     {
-        let name = path
+        let Some(name) = path
             .strip_prefix("generated/decls/inventoryitem/")
-            .unwrap()
-            .strip_suffix(".decl")
-            .unwrap();
+            .and_then(|path| path.strip_suffix(".decl")) else {
+            continue;
+        };
         let declaration = sources
             .0
             .lock()

@@ -518,7 +518,8 @@ impl BasicRig {
                     if let Some(existing)=sound_joints.iter_mut().find(|entry|entry.0==joint){existing.2=existing.2.max(sound.event.max_distance);}
                     else {
                         if initial.is_none(){initial=Some(crate::edge_skeleton::pose_matrices(&rig.skeleton.rest,&rig.skeleton.hierarchy,&rig.root)?);}
-                        let matrix=*initial.as_ref().unwrap().get(joint as usize).ok_or("animation sound initial joint absent")?;
+                        let matrices = initial.as_ref().ok_or("animation sound initial pose absent")?;
+                        let matrix=*matrices.get(joint as usize).ok_or("animation sound initial joint absent")?;
                         sound_joints.push((joint,matrix,sound.event.max_distance.max(0.)));
                     }
                 }

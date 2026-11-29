@@ -138,11 +138,11 @@ fn main() -> Result<(), Box<dyn Error>> {
             if !text.to_ascii_lowercase().contains("texture") {
                 continue;
             }
-            let name = path
+            let Some(name) = path
                 .strip_prefix("generated/decls/renderparm/")
-                .unwrap()
-                .strip_suffix(".decl")
-                .unwrap();
+                .and_then(|path| path.strip_suffix(".decl")) else {
+                continue;
+            };
             rows.insert(
                 name.into(),
                 (

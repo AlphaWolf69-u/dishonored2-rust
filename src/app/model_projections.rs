@@ -8,7 +8,6 @@ use crate::{
     gameplay::entity_lifetime::{EntityId, LiveEntities},
     rendering::decals::{MODEL_PROJECTION_LIMIT, ModelProjection},
 };
-use bevy::prelude::*;
 use std::{
     sync::Arc,
 };

@@ -249,10 +249,6 @@ impl GameLogic {
         }
         Ok(entered)
     }
-    /// 1407886c0 checks the target and any pending request, not the stack top.
-    pub(crate) fn registered(&self, target: StateId) -> bool {
-        self.registered.get(target.0 as usize).copied().unwrap_or(false)
-    }
     pub fn available(&self, target: StateId) -> bool {
         let index = target.0 as usize;
         self.shutdown_cursor.is_none() && index > 0 && index < COUNT && self.registered[index]

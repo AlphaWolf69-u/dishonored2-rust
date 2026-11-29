@@ -107,7 +107,9 @@ fn main() -> Result<(), String> {
     println!("{movie:#?}");
     let mut kinds = BTreeMap::<Option<u8>, usize>::new();
     for i in 0..movie.character_count as usize {
-        let kind = file.character(i).map_err(|e| e.to_string())?.map(|c| c.u8(0).unwrap());
+        let kind = file.character(i).map_err(|e| e.to_string())?
+            .map(|c| c.u8(0).map_err(|e| e.to_string()))
+            .transpose()?;
         *kinds.entry(kind).or_default() += 1;
     }
     println!("character kinds (None = imported): {kinds:?}");

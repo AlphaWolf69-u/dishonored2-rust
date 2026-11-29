@@ -9,7 +9,7 @@ use super::{
     Arc, AssetId, DecalMaterial, Extent3d, GpuImage, ImageAddressMode, ImageSampler,
     ImageSamplerDescriptor, MaterialHandle, Mutex, ProbeMaterial, Receiver, RenderAssetUsages,
     RenderAssets, RenderDevice, RenderQueue, SceneRenderQueue,
-    TexelCopyBufferLayout, TextureDimension, TextureFormat, VecDeque, archive, entities, material,
+    TexelCopyBufferLayout, TextureDimension, TextureFormat, VecDeque, archive, material,
     mpsc, render_state, surface_gpu, texture,
 };
 use bevy::prelude::*;
@@ -891,7 +891,7 @@ impl TextureReadWorker {
     /// these snapshots never drain results or supply worker/GPU completion.
     pub(super) fn observe(&self) -> TextureReadObservation {
         let queue = self.requests.jobs.queue.lock().unwrap_or_else(|error| error.into_inner());
-        let mut snapshot = TextureReadObservation {
+        let snapshot = TextureReadObservation {
             queued: queue.pending.len(), task_running: queue.reading, closing: self.closing,
             inflight: self.inflight_count, ready: self.ready.len(),
             ready_bytes: self.ready.iter().filter_map(|(_,_,result)| result.as_ref().ok()?.as_ref())
@@ -1025,18 +1025,6 @@ pub(super) fn observe_level_acquisition(world: &World) -> bool {
     let Some((slot, path)) = scene.diffuse_image_paths.iter().enumerate()
         .find(|(_, path)| path.ends_with(".bimage7")) else { return false };
     worker.requests.request((slot, path.clone(), TextureReadTarget::Initial(None))).is_ok()
-}
-
-pub(super) fn read_streamed_diffuse_image(
-    catalog: &archive::Catalog,
-    stem: &str,
-    preferred_mip: u8,
-) -> Result<Option<StreamedDiffuse>, String> {
-    read_streamed_diffuse_at_target(
-        catalog,
-        stem,
-        TextureReadTarget::Initial(Some(preferred_mip)),
-    )
 }
 
 pub(super) fn read_streamed_diffuse_at_target(

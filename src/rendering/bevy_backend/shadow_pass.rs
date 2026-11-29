@@ -722,7 +722,6 @@ struct PipelineKey {
 }
 
 struct CachedPipeline {
-    layout: MeshVertexBufferLayoutRef,
     pipeline: ShadowDepthPipeline,
     // One descriptor selects this program's records by dynamic ring offset.
     binding: Option<BindGroup>,
@@ -2268,7 +2267,6 @@ fn ensure_pipeline(
     let id = gpu.pipelines.insert(
         key,
         CachedPipeline {
-            layout,
             pipeline,
             binding: None,
             alpha_materials: HashMap::new(),

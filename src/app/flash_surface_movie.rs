@@ -59,7 +59,10 @@ pub(super) fn shutdown(world:&mut World)->Result<bool,String>{
     }
     with_movies(world,|world,movies|{
         while let Some(id)=movies.models.keys().next().copied(){
-            movies.models.get_mut(&id).unwrap().restore(world)?;movies.models.remove(&id);
+            if let Some(bindings) = movies.models.get_mut(&id) {
+                bindings.restore(world)?;
+            }
+            movies.models.remove(&id);
         }Ok(())
     })?;
     world.remove_resource::<Movies>();Ok(true)
@@ -81,7 +84,7 @@ pub(super) fn model_retirement_pending(world:&World,id:crate::gameplay::entity_l
 }
 fn render_key(key:Key)->FlashWorldKey{FlashWorldKey{entity:key.entity,handle:key.handle.packed(),generation:key.generation}}
 fn send(world:&World,key:Key,operation:Operation,errors:&Sender<Event>)->Result<(),String>{
-    world.get_non_send_resource::<super::pause_menu::PauseMenu>().ok_or("world movie Iggy worker absent")?
+    world.get_non_send::<super::pause_menu::PauseMenu>().ok_or("world movie Iggy worker absent")?
         .surface_command(Command{key,operation,errors:errors.clone()})
 }
 fn with_movies<T>(world:&mut World,run:impl FnOnce(&mut World,&mut Movies)->Result<T,String>)->Result<T,String>{
@@ -146,7 +149,10 @@ pub(super) fn forget(world:&mut World,key:Key)->Result<(),String>{
     let Some(mut movies)=world.get_resource_mut::<Movies>() else{return Err("world movie retirement owner absent".into())};
     if !movies.entries.get(&key).is_some_and(|entry|entry.status.retired){return Err("world movie generation forgotten before target retirement".into())}
     if movies.models.contains_key(&key.entity){return Err("model already owns a stopped FlashSurface parameter scope".into())}
-    let entry=movies.entries.remove(&key).unwrap();movies.models.insert(key.entity,entry.bindings);Ok(())
+    let Some(entry) = movies.entries.remove(&key) else {
+        return Err("world movie generation disappeared during retirement".into());
+    };
+    movies.models.insert(key.entity,entry.bindings);Ok(())
 }
 pub(super) fn tick(world:&mut World,dt:f32)->Result<(),String>{
     if !dt.is_finite()||dt<0.{return Err("invalid world movie clock delta".into())}
@@ -238,7 +244,7 @@ pub(super) fn poll(world:&mut World)->Result<(),String>{
                 }
             }
         }
-        if !movies.entries.is_empty()&&world.get_non_send_resource::<super::pause_menu::PauseMenu>().is_none_or(|menu|menu.ui_worker_failed()){
+        if !movies.entries.is_empty()&&world.get_non_send::<super::pause_menu::PauseMenu>().is_none_or(|menu|menu.ui_worker_failed()){
             return Err("Iggy worker exited with world movie generations still admitted".into())
         }
         Ok(())

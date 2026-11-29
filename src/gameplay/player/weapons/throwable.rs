@@ -246,7 +246,7 @@ pub struct WeaponRuntime {
 ///through the actual spawn/transfer acknowledgement.
 #[derive(Clone)]
 pub struct Source {
-    pub definition: Option<Arc<crate::assets::runtime_entity::Definition>>,
+    pub(crate) definition: Option<Arc<crate::assets::runtime_entity::Definition>>,
     pub attacker: EntityId,
     pub origin: Vec3,
     pub eye: Vec3,

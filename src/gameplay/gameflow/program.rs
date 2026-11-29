@@ -335,7 +335,7 @@ impl GameflowDefinition {
         &mut self,
         catalog: &Catalog,
         fields: &Fields,
-        parent: Option<usize>,
+        _parent: Option<usize>,
         visiting: &mut HashSet<String>,
     ) -> Result<usize, String> {
         let (class, data) = settings(fields);

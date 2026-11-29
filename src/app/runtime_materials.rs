@@ -875,7 +875,7 @@ impl MaterialBinding {
         match &handle {
             super::MaterialHandle::Probe(handle) => {
                 let mut assets = world.resource_mut::<Assets<super::ProbeMaterial>>();
-                let mut material = assets
+                let material = assets
                     .get_mut(handle)
                     .expect("validated runtime probe material");
                 for (_, role, image) in &resident {
@@ -891,7 +891,7 @@ impl MaterialBinding {
             }
             super::MaterialHandle::Decal(handle) => {
                 let mut assets = world.resource_mut::<Assets<super::DecalMaterial>>();
-                let mut material = assets
+                let material = assets
                     .get_mut(handle)
                     .expect("validated runtime decal material");
                 for (_, role, image) in &resident {

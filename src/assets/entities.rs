@@ -9,7 +9,6 @@ pub mod spawn;
 pub mod character_selection;
 pub(crate) mod carrying;
 pub use components::scheduling_bindings as component_scheduling;
-pub(crate) use components::scheduling as scheduling_from_fields;
 pub(crate) use components::overlay_owned;
 pub mod wind;
 pub mod machinery;

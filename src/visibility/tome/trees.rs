@@ -1360,7 +1360,7 @@ impl CellTree {
 
     pub(super) fn for_each_traversal_record_while(
         &self,
-        bytes: &[u8],
+        _bytes: &[u8],
         cell_index: usize,
         visit: &mut dyn FnMut([u32; 4]) -> Result<bool, String>,
     ) -> Result<(), String> {

@@ -1,7 +1,7 @@
 //! Material loading.
 use crate::rendering::bevy_backend::asset_preparation::AssetWrite;
 use super::{
-    archive, entities, env, material, material_surface, probe_lighting, render_program,
+    archive, entities, material, material_surface, probe_lighting, render_program,
     render_state, shader_cache, surface_gpu, CachedMaterial, DecalExtension, DecalMaterial,
     HashMap, HashSet, MaterialHandle, ProbeExtension, ProbeMaterial, ResolvedMaterial, ShaderBuffer,
     ShadowMaterialInputs, ShadowMaterialParameters, ShadowMaterials,

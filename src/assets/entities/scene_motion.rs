@@ -1,6 +1,6 @@
 //! Authored motion-only scene loops and the entity graphs that start them.
 use hashbrown::{HashMap};
-use super::{field, float, parse_declaration, scope, vector, Document, Value};
+use super::{float, parse_declaration, vector, Document, Value};
 use crate::archive::Catalog;
 use std::{sync::Arc};
 

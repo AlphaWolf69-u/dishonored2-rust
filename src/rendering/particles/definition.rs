@@ -408,7 +408,7 @@ impl ParticleDefinition {
             if beam.start.spawn_mesh.source.is_some() || beam.end.spawn_mesh.source.is_some() {
                 return Err("particle beam spawn meshes are not loaded".into());
             }
-            let name = beam.material.as_ref().unwrap();
+            let Some(name) = beam.material.as_ref() else { continue };
             let key = name.replace('\\', "/").to_ascii_lowercase();
             let cached = resources.materials.get(&key).and_then(Weak::upgrade);
             let material = if let Some(material) = cached {
@@ -441,7 +441,7 @@ impl ParticleDefinition {
             if ribbon.spawn.spawn_mesh.source.is_some() || ribbon.spawn.velocity_mesh.source.is_some() {
                 return Err("particle ribbon spawn meshes are not loaded".into());
             }
-            let name = ribbon.material.as_ref().unwrap();
+            let Some(name) = ribbon.material.as_ref() else { continue };
             let key = name.replace('\\', "/").to_ascii_lowercase();
             let cached = resources.materials.get(&key).and_then(Weak::upgrade);
             let material = if let Some(material) = cached {

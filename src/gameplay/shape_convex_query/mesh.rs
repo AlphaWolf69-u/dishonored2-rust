@@ -2,7 +2,7 @@
 use super::*;
 use crate::{
     assets::physworld::compressed_mesh::{CompressedMesh, PrimitiveKind},
-    gameplay::compressed_mesh_query::{MeshLeaf, MeshSweep},
+    gameplay::compressed_mesh_query::MeshSweep,
 };
 
 impl ShapeConvexQuery {

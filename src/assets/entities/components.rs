@@ -125,7 +125,13 @@ pub(crate) fn entry_fields(
         );
         fields
     } else {
-        component_fields(kind, atom(entry, "inheritedDecl").unwrap(), 0, cache, read)?
+        component_fields(
+            kind,
+            atom(entry, "inheritedDecl").ok_or("component declaration has no inheritedDecl")?,
+            0,
+            cache,
+            read,
+        )?
     };
     // 14000c710 normalizes mapComponentDecl entries by removing sibling
     // inherited/inline fields before declaration lookup. Those fields are

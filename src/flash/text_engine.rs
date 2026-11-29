@@ -128,7 +128,6 @@ fn glyph_index(font: &Font, c: u16) -> i32 {
 struct GlyphMetrics {
     xmin: f32,
     xmax: f32,
-    ymax: f32,
     advance: f32,
     empty: bool,
 }
@@ -138,7 +137,7 @@ fn glyph_metrics(font: &Font, g: i32) -> GlyphMetrics {
     let first = font.glyphs.first_bounds(g as usize);
     let bounds = first.unwrap_or([0.; 4]);
     let advance = font.advances.get(g as usize).copied().unwrap_or(bounds[2]);
-    GlyphMetrics { xmin: bounds[0], xmax: bounds[2], ymax: bounds[3], advance, empty: first.is_none() }
+    GlyphMetrics { xmin: bounds[0], xmax: bounds[2], advance, empty: first.is_none() }
 }
 
 /// `FUN_141031af0`.

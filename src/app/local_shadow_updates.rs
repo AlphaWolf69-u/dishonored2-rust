@@ -2,7 +2,7 @@
 //! from GPU validity: this module never labels an undrawn atlas ready.
 use super::{
     authored_light_cosines, build_world_layer, camera_projection, coarse_depth, entities,
-    env, frame_profile, game_clock, game_clock_runtime, game_pose_from_view_transform,
+    frame_profile, game_clock, game_clock_runtime, game_pose_from_view_transform,
     game_settings, local_caster_query, local_shadow_cache, light_preset, render_light,
     render_model, render_shadow, shadow_pass, shadow_pipeline, shadow_updates, tiled_lighting,
     tome, view_to_game, worker_topology, HashMap, ProgramCacheSource, ShadowMaterials,

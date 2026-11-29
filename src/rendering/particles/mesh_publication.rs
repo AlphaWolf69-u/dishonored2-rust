@@ -5,7 +5,7 @@ use crate::{
     float::{add, divide, multiply, subtract},
     gameplay::{
         particles::{
-            mesh_appearance::MeshInitialState, orientation::normalize, simulation::StageSimulation,
+            mesh_appearance::MeshInitialState, orientation::normalize,
             ParticleState,
         },
         reference_frame::{basis_product, ReferenceFrame},

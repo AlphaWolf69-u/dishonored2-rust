@@ -4,9 +4,8 @@ use super::{
     BenchmarkSeconds, DirectionalLightShadowMap, Instant, NavigationWorld, PathBuf,
     PointLightShadowMap, ProgramCacheSource, SceneData, ShadowCasterWorld, SnapshotPath,
     StreamingDiagnostics, TomeWorld, ViewSettings, archive,
-    entities, env, expanded_model_placements, game_affine_to_view, game_settings, game_to_view,
-    navigation, physworld, placed_transform, placed_vertex, probe_lighting, render_light,
-    shader_cache, shadow_target_dimensions, tome, transformed, view_to_game,
+    entities, env, expanded_model_placements, game_settings, game_to_view, navigation, physworld,
+    probe_lighting, render_light, shader_cache, shadow_target_dimensions, tome,
 };
 use bevy::prelude::*;
 use std::sync::Arc;
@@ -107,55 +106,52 @@ pub(super) fn prepare_level(
     };
     let check_cancelled = || check_at(CancellationPoint::General);
     check_cancelled()?;
-    let startup = Instant::now();
     let level_reads = LevelSourceReads { catalog: catalog.clone(), level };
     let level = &level_reads.level;
     let path = PathBuf::from(&level.world);
-    let game_base = Some(base);
     let mut app = super::loading_screen::PreparedLevel::default();
     let mut level_bodies = None;
     app.insert_resource(ModelHistoryScope(crate::bmodel::ModelHistoryLease::acquire(&catalog)));
     app.insert_resource(MaterialHistoryScope(crate::material::MaterialHistoryLease::acquire(&catalog)));
     app.insert_resource(SkeletalHistoryScope::new(&catalog));
     app.insert_resource(BlueprintHistoryScope(entities::blueprint::HistoryLease::acquire(catalog.identity())));
-    let catalog = Some(catalog);
     let map = level
         .entities
         .trim_start_matches("maps/")
         .trim_end_matches(".entities");
-    let language = crate::assets::lang::read_text_language(game_base.as_deref().unwrap())
+    let language = crate::assets::lang::read_text_language(base.as_path())
         .map_err(std::io::Error::other)?;
     let list = crate::assets::map_resources::acquire_level_list(
-        game_base.as_deref().unwrap(),
-        catalog.as_ref().unwrap(),
+        base.as_path(),
+        &catalog,
         map,
         language,
     )
     .map_err(std::io::Error::other)?;
-    crate::loading::begin_level(list.clone(), catalog.as_ref().unwrap());
-    app.own_preload(catalog.as_ref().unwrap().clone());
+    crate::loading::begin_level(list.clone(), &catalog);
+    app.own_preload(catalog.clone());
     let persistent_heap = crate::platform::console::shared().read().cvars
         .int("com_usePersistentHeap").ok_or("com_usePersistentHeap is not registered")? != 0;
-    list.register_preload_headers(catalog.as_ref().unwrap(), map, persistent_heap)
+    list.register_preload_headers(&catalog, map, persistent_heap)
         .map_err(std::io::Error::other)?;
-    let faction_session = crate::gameplay::faction_registry::SessionFactionRegistry::acquire(catalog.as_ref().unwrap())
+    let faction_session = crate::gameplay::faction_registry::SessionFactionRegistry::acquire(&catalog)
         .map_err(std::io::Error::other)?;
-    faction_session.begin_preparation(catalog.as_ref().unwrap()).map_err(std::io::Error::other)?;
+    faction_session.begin_preparation(&catalog).map_err(std::io::Error::other)?;
     let mut physics_texts = crate::assets::declaration_texts::PhysicsSeed::new(
-        catalog.as_ref().unwrap(), language,
+        &catalog, language,
     );
-    let world = level.load_world(catalog.as_ref().unwrap(), || cancelled(CancellationPoint::General))
+    let world = level.load_world(&catalog, || cancelled(CancellationPoint::General))
         .map_err(|error| format!("{}: {error}", path.display()))?;
     super::load_timing::mark("world mesh");
     check_cancelled()?;
     let character = super::player::character_name(super::pause_menu::debug_character());
     let (player_start, placed_models, entity_document) =
-        match level.read_entities(catalog.as_ref().unwrap())? {
+        match level.read_entities(&catalog)? {
             Some(bytes) => {
                 let text = String::from_utf8_lossy(&bytes);
                 let mut document =
                     entities::parse(&text).map_err(|error| format!("entity parse: {error}"))?;
-                let removed = entities::character_selection::prune(catalog.as_ref().unwrap(), &mut document, character)?;
+                let removed = entities::character_selection::prune(&catalog, &mut document, character)?;
                 if !removed.is_empty() {
                     println!("Character startup selection: character={character} removed={} entities={removed:?}", removed.len());
                 }
@@ -168,12 +164,12 @@ pub(super) fn prepare_level(
             None => (None, Vec::new(), None),
         };
     let loadout = if !needs_initial_inventory { None } else {
-        crate::assets::inventory_item::default_loadout_definition(catalog.as_ref().unwrap(), character)?
+        crate::assets::inventory_item::default_loadout_definition(&catalog, character)?
     };
     // The existing UI worker owns these concrete game-logic state backends;
     // register only those implementations, then use the authored transition matrix.
     if let Some(document) = entity_document.as_ref() {
-        let declaration = crate::gameplay::game_logic::Declaration::load(catalog.as_ref().unwrap(), document)
+        let declaration = crate::gameplay::game_logic::Declaration::load(&catalog, document)
             .map_err(std::io::Error::other)?;
         let mut logic = crate::gameplay::game_logic::GameLogic::new(declaration);
         use crate::gameplay::game_logic::StateId;
@@ -184,18 +180,18 @@ pub(super) fn prepare_level(
         app.insert_resource(logic);
     }
     app.insert_resource(super::readable_movie::ReadableRequests::default());
-    app.insert_resource(crate::assets::inventory_item::PickableSourceLease::for_catalog(catalog.as_ref().unwrap())
+    app.insert_resource(crate::assets::inventory_item::PickableSourceLease::for_catalog(&catalog)
         .map_err(std::io::Error::other)?);
     let mut interactions = match entity_document.as_ref() {
         Some(document) => Some(super::interactions::Interactions::load(
-            catalog.as_ref().unwrap().clone(), document, character,
+            catalog.clone(), document, character,
         ).map_err(|error| std::io::Error::other(format!("level interaction resources: {error}")))?),
         None => None,
     };
     let limits = if let Some(interactions) = interactions.as_ref() {
         Some(interactions.limits())
     } else {
-        match crate::assets::inventory_item::ReadableLimits::load(catalog.as_ref().unwrap(), character) {
+        match crate::assets::inventory_item::ReadableLimits::load(&catalog, character) {
             Ok(limits) => Some(std::sync::Arc::new(limits)),
             Err(error) => { eprintln!("Inventory collection unavailable: {error}"); None }
         }
@@ -207,7 +203,7 @@ pub(super) fn prepare_level(
         eprintln!("BENCHMARK prepare_level inventory_limits={} loadout_present={}", limits.is_some(), loadout.is_some());
     }
     let initial_inventory = if let Some(limits) = limits.as_ref().filter(|_| needs_initial_inventory) {
-        let catalog = catalog.as_ref().unwrap();
+        let catalog = catalog.as_ref();
         let mut declarations = limits.acquire_items(catalog)?;
         let sources = crate::assets::inventory_item::PickableSourceLease::for_catalog(catalog)?;
         for (path, _) in loadout.iter().flat_map(|loadout| loadout.assignments()) {
@@ -246,21 +242,18 @@ pub(super) fn prepare_level(
     if let Some(start) = player_start {
         println!("Player start: {:?}", start.position);
     }
-    if let (Some(base), Some(catalog)) = (game_base.as_ref(), catalog.as_ref()) {
-        println!(
-            "Opened {} indexed assets from {}",
-            catalog.len(),
-            base.display()
-        );
-    }
+    println!(
+        "Opened {} indexed assets from {}",
+        catalog.len(),
+        base.display()
+    );
     // The original compiled programs live beside the archives in shaderCache,
     // not necessarily in generated/renderprogs2/*.vbin archive entries.
-    let program_cache = match (game_base.as_deref(), catalog.as_ref()) {
-        (Some(base), Some(catalog)) => {
-            shader_cache::ProgramLibrary::open(base, shader_cache::ShaderCacheBackend::Pc, catalog)
-        }
-        _ => Err("original game base/catalog missing".to_owned()),
-    };
+    let program_cache = shader_cache::ProgramLibrary::open(
+        base.as_path(),
+        shader_cache::ShaderCacheBackend::Pc,
+        &catalog,
+    );
     match &program_cache {
         Ok(library) => println!(
             "Installed program cache: {} programs, {} stage records, {} shared names, {} parameter declarations (data streams/definitions lazy)",
@@ -298,23 +291,17 @@ pub(super) fn prepare_level(
         .as_ref()
         .ok()
         .and_then(|(_, settings)| settings.cascade_fars);
-    let (shadow_quality_preset, shadow_quality, shadow_target_dimensions) = match (
-        shadow_settings,
-        catalog.as_ref(),
-    ) {
-        (
-            Ok((
-                config_path,
-                game_settings::ShadowSettings {
-                    quality_preset: Some(preset),
-                    parallel_slice_size,
-                    depth_bias_clamp,
-                    ..
-                },
-            )),
-            Some(catalog),
-        ) => {
-            let mut settings = super::launch::load_installed_shadow_quality(catalog, preset)
+    let (shadow_quality_preset, shadow_quality, shadow_target_dimensions) = match shadow_settings {
+        Ok((
+            config_path,
+            game_settings::ShadowSettings {
+                quality_preset: Some(preset),
+                parallel_slice_size,
+                depth_bias_clamp,
+                ..
+            },
+        )) => {
+            let mut settings = super::launch::load_installed_shadow_quality(&catalog, preset)
                 .map_err(std::io::Error::other)?;
             if let Some(quality) = settings.as_mut() {
                 game_settings::shadow_quality_settings(&crate::platform::console::shared().cvar_text(), quality)
@@ -331,13 +318,13 @@ pub(super) fn prepare_level(
             );
             (Some(preset), settings, target)
         }
-        (Err(error), _) => {
+        Err(error) => {
             eprintln!("Shadow quality unavailable: {error}");
             (None, None, None)
         }
-        _ => {
+        Ok(_) => {
             eprintln!(
-                "Shadow quality unavailable: original config setting or asset catalog missing"
+                "Shadow quality unavailable: original config has no quality preset"
             );
             (None, None, None)
         }
@@ -351,12 +338,9 @@ pub(super) fn prepare_level(
         }
         shadow_cascade_fars.get_or_insert(quality.cascade_fars);
     }
-    let view_settings = match catalog.as_ref() {
-        Some(catalog) => super::launch::read_installed_visuals(catalog).and_then(|visuals| {
-            game_settings::read_view_settings_with_visuals(&visuals).map(|(_, settings)| settings)
-        }),
-        None => game_settings::read_view_settings().map(|(_, settings)| settings),
-    };
+    let view_settings = super::launch::read_installed_visuals(&catalog).and_then(|visuals| {
+        game_settings::read_view_settings_with_visuals(&visuals).map(|(_, settings)| settings)
+    });
     println!("View distance settings: {view_settings:?}");
     let far_shadow_bounds = entity_document
         .as_ref()
@@ -366,14 +350,11 @@ pub(super) fn prepare_level(
         .flatten();
     let mut light_source_reads = 0usize;
     let mut light_source_bytes = 0usize;
-    let reuse_light_sources = catalog.as_ref().is_some_and(|catalog| !catalog.has_overlays());
+    let reuse_light_sources = !catalog.has_overlays();
     let placed_lights = entity_document
         .as_ref()
         .map(|document| {
             entities::placed_lights_from_sources(document, |resource| {
-                let Some(catalog) = catalog.as_ref() else {
-                    return Ok(None);
-                };
                 let bytes = catalog.read(resource).map_err(|error| error.to_string())?;
                 light_source_reads += 1;
                 light_source_bytes += bytes.as_ref().map_or(0, Vec::len);
@@ -389,34 +370,35 @@ pub(super) fn prepare_level(
     let world_environment = entity_document
         .as_ref()
         .and_then(entities::world_environment);
-    let environment_data = match (world_environment.as_deref(), catalog.as_ref()) {
-        (Some(environment), Some(catalog)) => entities::load_world_environment(catalog, environment)?,
-        _ => None,
-    };
+    let environment_data = world_environment
+        .as_deref()
+        .map(|environment| entities::load_world_environment(&catalog, environment))
+        .transpose()?
+        .flatten();
     let (environment_lighting, environment_render_parameters, environment_blend_duration) =
         environment_data
             .map(|(lighting, parameters, duration)| (Some(lighting), Some(parameters), duration))
             .unwrap_or((None, None, 1.0));
-    let mut shape_sources = crate::physworld::source::ShapeSources::new(catalog.as_ref().unwrap());
+    let mut shape_sources = crate::physworld::source::ShapeSources::new(&catalog);
     app.insert_resource(ShapeHistoryScope(shape_sources.history_lease()));
-    let (area_environments, environment_volumes) = match (entity_document.as_ref(), catalog.as_ref()) {
-        (Some(document), Some(catalog)) => {
+    let (area_environments, environment_volumes) = match entity_document.as_ref() {
+        Some(document) => {
             let separate = catalog.has_overlays();
             if separate {
-                let areas = crate::rendering::environment::load_area_environments_with_sources(document, catalog, &mut shape_sources)
+                let areas = crate::rendering::environment::load_area_environments_with_sources(document, &catalog, &mut shape_sources)
                     .map_err(std::io::Error::other)?;
-                let volumes = crate::rendering::environment::load_environment_volumes(document, catalog)
+                let volumes = crate::rendering::environment::load_environment_volumes(document, &catalog)
                     .map_err(std::io::Error::other)?;
-                crate::rendering::environment::prepare_volume_owners(volumes, catalog, Some(areas), &mut shape_sources)
+                crate::rendering::environment::prepare_volume_owners(volumes, &catalog, Some(areas), &mut shape_sources)
                     .map_err(std::io::Error::other)?
             } else {
-                let volumes = crate::rendering::environment::load_environment_volumes(document, catalog)
+                let volumes = crate::rendering::environment::load_environment_volumes(document, &catalog)
                     .map_err(std::io::Error::other)?;
-                crate::rendering::environment::prepare_volume_owners(volumes, catalog, None, &mut shape_sources)
+                crate::rendering::environment::prepare_volume_owners(volumes, &catalog, None, &mut shape_sources)
                     .map_err(std::io::Error::other)?
             }
         }
-        _ => (Vec::new(), Vec::new()),
+        None => (Vec::new(), Vec::new()),
     };
     shape_sources.finish_areas();
     println!(
@@ -424,19 +406,16 @@ pub(super) fn prepare_level(
         area_environments.len()
     );
     let probe_start = Instant::now();
-    let area_fog = match (catalog.as_ref(), entity_document.as_ref()) {
-        (Some(catalog), Some(document)) => {
-            super::fog_volumes::load(catalog, document).map_err(std::io::Error::other)?
-        }
-        _ => Vec::new(),
+    let area_fog = match entity_document.as_ref() {
+        Some(document) => super::fog_volumes::load(&catalog, document).map_err(std::io::Error::other)?,
+        None => Vec::new(),
     };
-    let mut environment_probes = match (catalog.as_ref(), path.file_stem().and_then(|s| s.to_str()))
-    {
-        (Some(catalog), Some(_)) => {
-            probe_lighting::load_for_rendered_world(catalog, &path.to_string_lossy(), world.matrices.len())
+    let mut environment_probes = match path.file_stem().and_then(|s| s.to_str()) {
+        Some(_) => {
+            probe_lighting::load_for_rendered_world(&catalog, &path.to_string_lossy(), world.matrices.len())
                 .map_err(std::io::Error::other)?
         }
-        _ => None,
+        None => None,
     };
     if let (Some(probes), Some(environment)) = (&mut environment_probes, environment_lighting) {
         let parameters = probe_lighting::ProbeLightingParameters {
@@ -505,7 +484,7 @@ pub(super) fn prepare_level(
     }
     println!("Authored light entities resolved: {}", placed_lights.len());
     let tome_path = PathBuf::from(&level.tome);
-    if let Some(tome_bytes) = level.read_tome(catalog.as_ref().unwrap())? {
+    if let Some(tome_bytes) = level.read_tome(&catalog)? {
         let tome_started = Instant::now();
         let tome_tree = {
             let _tag = crate::platform::allocation_tags::tag("tome spatial tree");
@@ -570,7 +549,7 @@ pub(super) fn prepare_level(
     }
     super::load_timing::mark("tome");
     check_cancelled()?;
-    if let Some(physics_bytes) = level.read_physics(catalog.as_ref().unwrap())? {
+    if let Some(physics_bytes) = level.read_physics(&catalog)? {
         check_cancelled()?;
         let physics = physworld::parse(&physics_bytes)?;
         let world_triangles = {
@@ -586,27 +565,22 @@ pub(super) fn prepare_level(
             geometry.triangles
         };
         check_cancelled()?;
-        let model_collision = if let Some(catalog) = catalog.as_ref() {
-            let bodies = entity_document
-                .as_ref()
-                .map(entities::rigid_body_settings)
-                .unwrap_or_default();
-            let collision = super::view_geometry::acquire_static_model_collision_with_texts(
-                catalog, &placed_models, &bodies, &mut physics_texts,
-                || check_at(CancellationPoint::PlacedCollision),
-            )?;
-            println!(
-                "Placed static-model collision: {} matched authored root HKX bodies, {} triangles, {} failures/unsupported recipes; ExtraHD: {} acquired, {} unresolved",
-                collision.matched,
-                collision.triangles.len(),
-                collision.failed,
-                collision.extra_hd,
-                collision.extra_hd_failed,
-            );
-            collision
-        } else {
-            super::view_geometry::ModelCollision::default()
-        };
+        let bodies = entity_document
+            .as_ref()
+            .map(entities::rigid_body_settings)
+            .unwrap_or_default();
+        let model_collision = super::view_geometry::acquire_static_model_collision_with_texts(
+            &catalog, &placed_models, &bodies, &mut physics_texts,
+            || check_at(CancellationPoint::PlacedCollision),
+        )?;
+        println!(
+            "Placed static-model collision: {} matched authored root HKX bodies, {} triangles, {} failures/unsupported recipes; ExtraHD: {} acquired, {} unresolved",
+            model_collision.matched,
+            model_collision.triangles.len(),
+            model_collision.failed,
+            model_collision.extra_hd,
+            model_collision.extra_hd_failed,
+        );
         // FUN_1406798b0 loads each listed arkPhysicsMaterial declaration.
         let mut missing_materials = Vec::new();
         let materials: Vec<_> = physics
@@ -614,10 +588,10 @@ pub(super) fn prepare_level(
             .iter()
             .map(|name| {
                 let read = |path: &str| physics_texts.read(
-                    catalog.as_ref().unwrap(), path,
+                    &catalog, path,
                     crate::assets::declaration_texts::PhysicsUse::World,
                 );
-                entities::physics_material::resources::acquire_with(catalog.as_ref().unwrap(), name, read).map_err(|error| {
+                entities::physics_material::resources::acquire_with(&catalog, name, read).map_err(|error| {
                     missing_materials.push(error);
                 })
             })
@@ -694,7 +668,7 @@ pub(super) fn prepare_level(
             .map_err(|()| "level physics material declaration unresolved")?;
         let path = level.physics.clone().ok_or("loaded physics resource has no path")?;
         let source = physworld::source::ShapeSource::from_world_read(
-            catalog.as_ref().unwrap().identity(), path.clone(), physics_bytes, physics);
+            catalog.identity(), path.clone(), physics_bytes, physics);
         level_bodies = Some(super::physics_scene::level_bodies::PreparedLevelBodies {
             path, source, materials: world_materials,
         });
@@ -746,7 +720,7 @@ pub(super) fn prepare_level(
         app.insert_resource(bevy::winit::WinitSettings::continuous());
     }
     let mut placed_models = placed_models;
-    let catalog_for_machinery = catalog.as_ref().unwrap();
+    let catalog_for_machinery = catalog.as_ref();
     let separate_placements = catalog_for_machinery.has_overlays();
     let expanded_placement_roots = (!separate_placements).then_some(placed_models.len());
     if !separate_placements {
@@ -788,10 +762,10 @@ pub(super) fn prepare_level(
             .unwrap_or_default(),
     );
     app.insert_resource(
-        super::fog_scene::WorldWind::load(catalog.as_ref().unwrap(), entity_document.as_ref())
+        super::fog_scene::WorldWind::load(&catalog, entity_document.as_ref())
             .map_err(std::io::Error::other)?,
     );
-    if let (Some(catalog), Some(document)) = (catalog.as_ref(), entity_document.as_ref()) {
+    if let Some(document) = entity_document.as_ref() {
         let map = level
             .entities
             .strip_prefix("maps/")
@@ -800,20 +774,20 @@ pub(super) fn prepare_level(
             .ok_or("physics entity resource has no map name")?;
         let mut live = crate::gameplay::entity_lifetime::LiveEntities::default();
         let mut entity_events = crate::gameplay::entity_events::EntityEvents::default();
-        let mut physics = super::physics_scene::PhysicsScene::load(catalog, document, map, &environment_volumes, &mut physics_texts, &mut shape_sources, &mut live, interactions.as_ref(), &mut entity_events, &placed_models, &joint_frames, level_bodies.as_ref(), &constraint_admission)
+        let mut physics = super::physics_scene::PhysicsScene::load(&catalog, document, map, &environment_volumes, &mut physics_texts, &mut shape_sources, &mut live, interactions.as_ref(), &mut entity_events, &placed_models, &joint_frames, level_bodies.as_ref(), &constraint_admission)
             .map_err(std::io::Error::other)?;
         constraint_admission.finish(&mut machinery, &mut physics, &live, &mut entity_events)
             .map_err(std::io::Error::other)?;
         physics.admit_bound_rigid_motions(&live, &mut entity_events).map_err(std::io::Error::other)?;
-        physics.admit_ai_section_owners(catalog, document, &mut live)
+        physics.admit_ai_section_owners(&catalog, document, &mut live)
             .map_err(std::io::Error::other)?;
-        app.insert_resource(super::ai_world::creation::CreationPlan::prepare(catalog, document, &level)
+        app.insert_resource(super::ai_world::creation::CreationPlan::prepare(&catalog, document, &level)
             .map_err(std::io::Error::other)?);
         bound_models.exclude_canonical_bindings(physics.bound_render_entities());
         let marker_targets = std::mem::take(&mut marker_positions.targets);
         physics.admit_base_targets(document, &marker_targets, &mut live).map_err(std::io::Error::other)?;
         if !marker_targets.is_empty() {
-            physics.capture_removal_components(catalog, document).map_err(std::io::Error::other)?;
+            physics.capture_removal_components(&catalog, document).map_err(std::io::Error::other)?;
         }
         drop(marker_targets);
         if let Some(mut navigation)=app.take_resource::<NavigationWorld>(){
@@ -831,12 +805,12 @@ pub(super) fn prepare_level(
             app.insert_resource(objectives);
             app.insert_resource(crate::gameplay::gameflow::State::default());
         }
-        if let Some(music) = super::audio::music::Music::load(catalog, document).map_err(std::io::Error::other)? {
+        if let Some(music) = super::audio::music::Music::load(&catalog, document).map_err(std::io::Error::other)? {
             app.insert_resource(music);
         }
         app.insert_resource(
             super::audio::level::LevelAudio::load(
-                catalog,
+                &catalog,
                 &level.entities,
             )
             .map_err(std::io::Error::other)?,
@@ -864,7 +838,7 @@ pub(super) fn prepare_level(
     app.insert_resource(super::runtime_fx_images::RuntimeFxImages::default());
     app.insert_resource(super::runtime_materials::RuntimeMaterialCoordinator::default());
     app.insert_resource(super::vegetation_wind::LevelTriggerWinds::load(
-        catalog.as_ref().unwrap(),
+        &catalog,
         entity_document.as_ref(),
         &mut shape_sources,
     ));
@@ -878,13 +852,13 @@ pub(super) fn prepare_level(
         .transpose().map_err(std::io::Error::other)?.unwrap_or_default();
     let mut graph_declarations=crate::assets::entities::effects::declarations::FxDeclarations::default();
     let mut clock_only_owners = hashbrown::HashSet::new();
-    if let (Some(document),Some(catalog))=(entity_document.as_ref(),catalog.as_ref()){
+    if let Some(document) = entity_document.as_ref() {
         let mut known:hashbrown::HashSet<_>=graph_definitions.iter().map(|graph|graph.owner.to_ascii_lowercase()).collect();
         let mut visited=hashbrown::HashSet::new();
         loop {
             // One canonical declaration index grows with actual demanded
             // programs, including references in nested source declarations.
-            graph_declarations.extend_roots(&graph_definitions,catalog);
+            graph_declarations.extend_roots(&graph_definitions,&catalog);
             let mut targets=crate::assets::entities::effects::named_actor_targets(
                 graph_definitions.iter().map(AsRef::as_ref).chain(graph_declarations.declarations.iter().filter_map(|graph|graph.as_ref().ok().map(AsRef::as_ref))));
             let live = app.get_resource::<crate::gameplay::entity_lifetime::LiveEntities>();
@@ -905,7 +879,7 @@ pub(super) fn prepare_level(
             let before=live.spawned_entities().len();
             let admission=physics.admit_base_targets(document,&targets,&mut live).and_then(|()|{
                 clock_only_owners.extend(clock_demands.iter().filter_map(|name| live.find(name)));
-                if live.spawned_entities().len()!=before{physics.capture_removal_components(catalog,document)?;}
+                if live.spawned_entities().len()!=before{physics.capture_removal_components(&catalog,document)?;}
                 Ok(())
             });
             let mut added=Vec::new();
@@ -955,10 +929,7 @@ pub(super) fn prepare_level(
                     entity_document
                         .as_ref()
                         .map(|document| {
-                            crate::assets::entities::effects::actors::load(
-                                document,
-                                catalog.as_ref().unwrap(),
-                            )
+                            crate::assets::entities::effects::actors::load(document, &catalog)
                         })
                         .unwrap_or_default(),
                 ),
@@ -966,7 +937,7 @@ pub(super) fn prepare_level(
                     .map_err(std::io::Error::other)? as u64,
             },
         )
-        .insert_resource(super::loading_fade::LoadingFade::load(catalog.as_ref().unwrap(), entity_document.as_ref(), initial_load)
+        .insert_resource(super::loading_fade::LoadingFade::load(&catalog, entity_document.as_ref(), initial_load)
             .map_err(std::io::Error::other)?)
         .insert_resource(SceneData {
             source_path: path.clone(),
@@ -990,7 +961,7 @@ pub(super) fn prepare_level(
             shadow_cascade_controls,
             shadow_cascade_fars,
             far_shadow_bounds,
-            catalog,
+            catalog: Some(catalog),
         })
         .insert_resource(super::state::EnvironmentVolumes(environment_volumes));
     app.insert_resource(PreparedPhysicsTexts(physics_texts));

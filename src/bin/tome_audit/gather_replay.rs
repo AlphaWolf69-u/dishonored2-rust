@@ -191,7 +191,7 @@ pub fn run(args: &[String]) -> Result<()> {
             let kept = reference.gather_direction_reference(&tome,&input)?;
             if unchanged != kept || kept != candidate.gather(&tome,&input)? {return Err("three-variant ordered output mismatch".into())}
             let a = if direction_header { reference.gather_direction_reference(&tome,&input)? } else { reference.gather_reference(&tome,&input)? };
-            let b = (if direction_header {candidate.gather(&tome,&input)?} else {candidate.gather_direction_reference(&tome,&input)?});
+            let b = if direction_header {candidate.gather(&tome,&input)?} else {candidate.gather_direction_reference(&tome,&input)?};
             if a != b {
                 return Err(format!("ordered output mismatch {path} job{job}").into());
             }

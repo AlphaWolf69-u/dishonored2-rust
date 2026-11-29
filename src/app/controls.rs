@@ -181,7 +181,7 @@ pub(super) fn camera_controls(
         player.debug_free_fly = !player.debug_free_fly;
         if !player.debug_free_fly {
             // Place the feet so the rest-pose eye is at the free camera.
-            let walker = player.player.as_mut().unwrap();
+            let Some(walker) = player.player.as_mut() else { return; };
             let eye = walker.pose.positions[walker.pose.camera];
             let (yaw, _, _) = camera.rotation.to_euler(EulerRot::YXZ);
             let feet = Vec3::from(view_to_game(camera.translation)) - Vec3::Z * eye.z;

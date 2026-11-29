@@ -4,7 +4,7 @@
 use super::*;
 use crate::gameplay::{
     entity_events::EntityEvents,
-    entity_lifetime::{EntityId, LiveEntities, Stage},
+    entity_lifetime::{LiveEntities, Stage},
     player::Player,
     reference_frame::ReferenceFrame,
 };

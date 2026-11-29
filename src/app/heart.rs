@@ -11,7 +11,7 @@ use crate::{
         sound::{Emitter, Request},
     },
 };
-use bevy::{camera::CameraProjection, prelude::*};
+use bevy::prelude::*;
 use std::{sync::Arc};
 mod barks;
 

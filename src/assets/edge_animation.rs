@@ -12,10 +12,9 @@ use crate::edge_skeleton::JointRestPose;
 pub(crate) mod residency;
 pub use residency::acquire;
 pub(crate) use residency::acquire_cancellable;
-pub(crate) use residency::{find_existing, force_load, ResourceScope};
-pub(crate) use residency::{acquire_record, acquire_record_in_context, find_record, register_lazy_in_context, register_lazy_preload,
-    force_load_in_context, mark_preload_persistent, promote_bootstrap, promote_existing_bootstrap,
-    release_marker, CreationContext, PurgeMarker, ResourceLease};
+pub(crate) use residency::{force_load, ResourceScope};
+pub(crate) use residency::{register_lazy_preload, force_load_in_context, promote_existing_bootstrap,
+    release_marker, CreationContext, PurgeMarker};
 pub(crate) use residency::release_level;
 pub(crate) use residency::retire_catalog;
 
@@ -55,7 +54,8 @@ fn u16_at(d: &[u8], o: usize) -> Result<u16, String> {
 }
 
 fn u32_at(d: &[u8], o: usize) -> Result<u32, String> {
-    d.get(o..o + 4).map(|b| u32::from_le_bytes(b.try_into().unwrap())).ok_or_else(|| "truncated Edge animation".to_owned())
+    let bytes = d.get(o..o + 4).ok_or_else(|| "truncated Edge animation".to_owned())?;
+    Ok(u32::from_le_bytes([bytes[0], bytes[1], bytes[2], bytes[3]]))
 }
 
 fn f32_at(d: &[u8], o: usize) -> Result<f32, String> {
@@ -166,15 +166,20 @@ impl EdgeAnimation {
         // Joint index tables from +0x60: constant R (padded to 8), then the
         // others padded to 4.
         let mut at = 0x60;
-        let tables = std::array::from_fn(|i| {
+        let mut tables = std::array::from_fn(|_| Vec::new());
+        for (i, table) in tables.iter_mut().enumerate() {
             let count = counts[i] as usize;
             let pad = if i == 0 { 8 } else { 4 };
-            let table: Vec<u16> = (0..count).map(|k| u16_at(&data, at + 2 * k).unwrap_or(0)).collect();
+            table.try_reserve_exact(count)
+                .map_err(|error| format!("Edge animation joint table: {error}"))?;
+            for k in 0..count {
+                table.push(u16_at(&data, at + 2 * k)?);
+            }
             at += ((count + pad - 1) & !(pad - 1)) * 2;
-            table
-        });
+        }
         // Trailer after the blob: u32 9, length-prefixed md6skl path, u16 m_flags.
-        let trailer = |o: usize| bytes.get(o..o + 4).map(|b| u32::from_le_bytes(b.try_into().unwrap()) as usize);
+        let trailer = |o: usize| bytes.get(o..o + 4)
+            .map(|b| u32::from_le_bytes([b[0], b[1], b[2], b[3]]) as usize);
         let flags = trailer(size + 4)
             .and_then(|length| bytes.get(size + 8 + length..size + 10 + length))
             .map_or(0, |b| u16::from_le_bytes([b[0], b[1]]));

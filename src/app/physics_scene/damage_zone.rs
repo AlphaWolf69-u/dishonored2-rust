@@ -2,8 +2,8 @@
 use super::*;
 use crate::gameplay::{
     damage::Parameters,
-    damage_zone::{self, Target},
-    entity_lifetime::{EntityId, LiveEntities},
+    damage_zone::Target,
+    entity_lifetime::LiveEntities,
 };
 use bevy::prelude::World;
 #[derive(Clone)]

@@ -204,7 +204,7 @@ impl FogMaterialResources {
             if image.size() == size {
                 continue;
             }
-            let mut image = images
+            let image = images
                 .get_mut(handle)
                 .ok_or("shared fog attachment asset missing")?;
             image.resize(bevy::render::render_resource::Extent3d {
@@ -232,7 +232,7 @@ impl FogMaterialResources {
             .get(&self.objects)
             .ok_or("alpha fog object asset unavailable")?;
         if buffer.buffer_description.size < size {
-            let mut buffer = buffers.get_mut(&self.objects).unwrap();
+            let buffer = buffers.get_mut(&self.objects).unwrap();
             buffer.resize(size);
             buffer.copy_on_resize = false;
             self.bindings_dirty = true;

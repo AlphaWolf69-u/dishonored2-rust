@@ -42,7 +42,8 @@ impl ReadLease {
     /// None means IO pending, never EOF. The consumer retains this request
     /// until ready or cancelled; ready block leases retain their own storage.
     pub(crate) fn ready(&self) -> io::Result<Option<Arc<Block>>> {
-        match self.request.as_ref().unwrap().result.lock().unwrap_or_else(|e| e.into_inner()).as_ref() {
+        let Some(request) = self.request.as_ref() else { return Ok(None) };
+        match request.result.lock().unwrap_or_else(|e| e.into_inner()).as_ref() {
             None => Ok(None),
             Some(Ok(block)) => Ok(Some(block.clone())),
             Some(Err(error)) => Err(io::Error::new(error.kind(), error.to_string())),
@@ -210,7 +211,9 @@ impl Window {
         let mut index = self.blocks.iter().position(|(index, _)| *index == block);
         if index.is_none() {
             self.request(block)?;
-            let pending = self.pending.iter().position(|(index, _)| *index == block).unwrap();
+            let Some(pending) = self.pending.iter().position(|(index, _)| *index == block) else {
+                return Err(io::Error::other("sound block request was not queued"));
+            };
             let Some(bytes) = self.pending[pending].1.ready()? else {
                 // 141161240 releases consumed input before waiting for more.
                 // Historical/read-ahead leases must not exhaust the shared
@@ -224,7 +227,10 @@ impl Window {
             self.blocks.push((block, bytes));
             index = Some(self.blocks.len() - 1);
         }
-        if index.unwrap() + 1 != self.blocks.len() { self.blocks.swap(0, 1); }
+        let Some(index) = index else {
+            return Err(io::Error::other("sound block was not cached after resolution"));
+        };
+        if index + 1 != self.blocks.len() { self.blocks.swap(0, 1); }
         self.request(block + 1)?;
         Ok(Some(self.blocks.len() - 1))
     }
@@ -235,7 +241,11 @@ impl Window {
         let prefix = self.prefix_bytes();
         if offset < prefix {
             self.request(0)?; // Native prefetch starts continuation alongside prefix playback.
-            return self.prefix.as_ref().unwrap().get(offset..offset + length).map(Some)
+            let end = offset.checked_add(length).ok_or_else(|| io::Error::other("sound packet range overflow"))?;
+            let Some(prefix) = self.prefix.as_ref() else {
+                return Err(io::Error::other("sound prefix disappeared during read"));
+            };
+            return prefix.get(offset..end).map(Some)
                 .ok_or_else(|| io::Error::other("sound packet crosses prefetch boundary"));
         }
         let within = (offset - prefix) % BLOCK_BYTES;
@@ -253,14 +263,18 @@ impl Window {
         if offset < prefix {
             self.request(0)?;
             let count = output.len().min(prefix - offset);
-            output[..count].copy_from_slice(&self.prefix.as_ref().unwrap()[offset..offset + count]);
+            let Some(prefix) = self.prefix.as_ref() else {
+                return Err(io::Error::other("sound prefix disappeared during read"));
+            };
+            output[..count].copy_from_slice(&prefix[offset..offset + count]);
             return Ok(count);
         }
         let Some(index) = self.resolve(offset)? else { return Ok(0) };
         let bytes = &self.blocks[index].1;
         let within = (offset - prefix) % BLOCK_BYTES;
-        let count = output.len().min(bytes.len() - within);
-        output[..count].copy_from_slice(&bytes[within..within + count]);
+        let bytes = bytes.get(within..).ok_or_else(|| io::Error::from(io::ErrorKind::UnexpectedEof))?;
+        let count = output.len().min(bytes.len());
+        output[..count].copy_from_slice(&bytes[..count]);
         Ok(count)
     }
 

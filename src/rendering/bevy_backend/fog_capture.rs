@@ -113,21 +113,6 @@ impl FogCaptureGpu {
         Ok(())
     }
 }
-fn copy_sources(
-    device: &RenderDevice,
-    encoder: &mut CommandEncoder,
-    full: UVec2,
-    shadow: UVec2,
-    size: Extent3d,
-    depth: &TextureView,
-    atlas: &TextureView,
-    fog_shadow: &TextureView,
-    parallel: &Buffer,
-) -> Result<(Buffer, Vec<u32>), String> {
-    copy_sources_with_water(
-        device, encoder, full, shadow, size, depth, atlas, fog_shadow, parallel, None, None,
-    )
-}
 fn copy_sources_with_water(
     device: &RenderDevice,
     encoder: &mut CommandEncoder,

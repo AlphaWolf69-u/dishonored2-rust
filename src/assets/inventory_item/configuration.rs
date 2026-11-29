@@ -150,7 +150,7 @@ impl Registry {
             let mut first = HashMap::new();
             for (index, item) in items.iter().enumerate() { if let Some(name) = &item.declaration { first.entry(name.clone()).or_insert(index); } }
             let value = Arc::new(Definition { _path: path.clone(), all_registered, clear, allow_auto_equip, items, first, _parent: parent });
-            let record = self.records.get_mut(&path).expect("configuration header remains registered");
+            let record = self.records.get_mut(&path).ok_or("inventory configuration header disappeared")?;
             if record.current.strong_count() != 0 { record.previous.push(record.current.clone()); }
             record.current = Arc::downgrade(&value);
             record.resident = Some(value.clone());
@@ -166,7 +166,7 @@ impl Registry {
     pub(super) fn loadout(&mut self, catalog: &Catalog, name: &str) -> Result<Arc<Definition>, String> {
         self.acquire(catalog, Kind::Loadout, name, Scope::Level, &mut Vec::new())
     }
-    pub(super) fn release_session(&mut self, catalog: &Catalog) {
+    pub(super) fn release_session(&mut self, _catalog: &Catalog) {
         self.records.clear();
     }
     pub(super) fn release(&mut self, catalog: &Catalog, scope: Scope) {

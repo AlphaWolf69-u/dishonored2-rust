@@ -1010,7 +1010,7 @@ fn gather_bounds_accepts<const VALIDATED:bool>(query:[[f32;4];2],bounds:[[f32;4]
     if VALIDATED {
         // gather_impl proves original lists are 0..len; reduced lists come
         // exclusively from active_query_planes_into's 0..len iterator.
-        Ok(unsafe {super::query_bounds_accepts_aabb_prevalidated(query,bounds,planes,active)})
+        Ok(super::query_bounds_accepts_aabb_prevalidated(query,bounds,planes,active))
     } else {query_bounds_accepts_aabb(query,bounds,planes,active)}
 }
 

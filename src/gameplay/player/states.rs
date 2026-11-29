@@ -14,7 +14,6 @@ use super::camera::{self, PlayerCamera, MODE_ANIMATED, MODE_CATFALL, MODE_CONSTR
 use super::midnight::{Midnight, PreparedScene};
 use super::sensors::{MantleHeight, MantleSensor, VaultLimits, VaultSensor};
 use super::shape::{POSTURE_LEAN_FORWARD, POSTURE_VAULTING};
-use crate::edge_animation::EdgeAnimation;
 use std::sync::Arc;
 use super::character_proxy::{PlayerWorld, SupportState};
 use super::diagnostics::TraversalEvent;
@@ -2120,10 +2119,9 @@ impl StateMachine {
     /// (FUN_140802e10).
     pub fn handle_message(&mut self, event: &str, handle: u32) {
         if event == "ARK_MDNT_MSG_RECOIL_CAN_BE_INTERRUPTED" {
-            if self.recoil_interrupt_diagnostic.is_some() {
-                let current=self.state(StateId::RECOIL).map(|state|(state.midnight,state.active)).unwrap_or_default();
-                let receipt=self.recoil_interrupt_diagnostic.as_mut().unwrap();
-                *receipt=(receipt.0.wrapping_add(1),handle,current.0,current.1);
+            let current = self.state(StateId::RECOIL).map(|state|(state.midnight,state.active)).unwrap_or_default();
+            if let Some(receipt) = self.recoil_interrupt_diagnostic.as_mut() {
+                *receipt = (receipt.0.wrapping_add(1), handle, current.0, current.1);
             }
             //7fbe80 (controller C0 subscriber) forwards directly to854190
             //on its actual Recoil owner. The authored key releases the state
@@ -3657,11 +3655,11 @@ impl StateMachine {
         let equipment_restore = [sensor.use_left_hand, sensor.use_right_hand].map(|used| used && height != MantleHeight::Low);
         let equipment_restore = std::array::from_fn(|side| equipment_restore[side] && frame.equipment_changes.equipped(side));
         self.states[index].mantle = MantleRun { final_posture, final_state: final_state.0, destination, destination_yaw, height: height as u8, destination_body, equipment_restore };
-        if scenes[slot].is_some() {
+        if let Some(scene) = scenes[slot].as_ref() {
             let rate = frame.attributes.0.get("ARK_ATTRIBUTE_MANTLE_SPEED_FACTOR").copied().unwrap_or(1.0);
             // Mantle casting 140860030 uses the sensor's hand flags.
             let parts = 1 | if sensor.use_left_hand { 2 } else { 0 } | if sensor.use_right_hand { 4 } else { 0 };
-            self.states[index].midnight = Self::play(scenes[slot].as_ref(), rate, parts, frame);
+            self.states[index].midnight = Self::play(Some(scene), rate, parts, frame);
             // FUN_140860680: retarget the player onto the dummy at the destination.
             let low = height == MantleHeight::Low;
             *frame.retargeting = Some(Retargeting {

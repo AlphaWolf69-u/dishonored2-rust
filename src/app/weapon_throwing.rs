@@ -206,7 +206,6 @@ pub(in crate::app) fn prepare(world:&mut World){
         if !entry.ready || entry.retired{return Ok(());}
         runtime.target_flags=entry.flags[entry.selected];
         if let Some(ammo)=runtime.ammunition(){
-            use crate::gameplay::player::weapons::AmmunitionInventory;
             runtime.total_ammo=world.resource::<super::interaction_focus::DiscoveredDocuments>().quantity(&ammo.item);
         }
         let definition=entry.prepared.get(entry.selected).and_then(Clone::clone);
@@ -275,7 +274,6 @@ fn dispatch(world:&mut World,entry:&Owned,delivery:&mut Delivery)->Result<bool,S
         Effect::Disarm=>super::runtime_entities::with_scene(world,|world,scene,live,events|scene.grenade_disarm(world,live,events,entry.id)).map(|_|true),
         Effect::Reset=>super::runtime_entities::with_scene(world,|world,scene,live,events|scene.grenade_reset(world,live,events,entry.id)).map(|_|true),
         Effect::ConsumeAmmo(item)=>{
-            use crate::gameplay::player::weapons::AmmunitionInventory;
             world.resource_mut::<super::interaction_focus::DiscoveredDocuments>().consume(item,1);Ok(true)
         }
         Effect::FiredNotice{attacker,position}=>{

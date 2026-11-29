@@ -93,13 +93,15 @@ impl DeclarationSource {
                 return Ok(std::borrow::Cow::Owned(value));
             }
         }
-        Ok(std::borrow::Cow::Borrowed(&self.cached.as_ref().unwrap().3))
+        let cached = self.cached.as_ref().ok_or("player declaration cache missing")?;
+        Ok(std::borrow::Cow::Borrowed(&cached.3))
     }
     pub(crate) fn screen<'a>(&'a mut self, catalog: &crate::archive::Catalog, character: &str)
         -> Result<std::borrow::Cow<'a, PlayerDeclarations>, String>
     {
         if !self.matches(catalog, character, false) { return self.full(catalog, character); }
-        Ok(std::borrow::Cow::Borrowed(&self.cached.as_ref().unwrap().3))
+        let cached = self.cached.as_ref().ok_or("player declaration cache missing")?;
+        Ok(std::borrow::Cow::Borrowed(&cached.3))
     }
     /// After the player/arms consumers finish, the later screen effect only
     /// needs FX and controller fields. Drop every other generic subtree.

@@ -22,7 +22,7 @@ use crate::{
         world_ray_query::{WorldRayQuery, WorldRayRequest},
     },
 };
-use bevy::{camera::CameraProjection, prelude::*};
+use bevy::prelude::*;
 use std::{
     collections::{VecDeque},
     sync::Arc,

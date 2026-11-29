@@ -218,7 +218,6 @@ impl crate::gameplay::shape_tags::ShapeTagSource for LevelPointQueries {
     }
     fn mapped_material_for_hit(&self, hit: &crate::gameplay::collision_hit::ShapeHitInfo, index: usize) -> Result<u16, String> {
         use crate::gameplay::physics_world::storage::material_sources::MaterialSourceView;
-        use crate::gameplay::shape_tags::ShapeTagSource;
         MaterialSourceView { sources: &self.storage.material_sources, materials: &self.storage.materials }
             .mapped_material_for_hit(hit, index)
     }

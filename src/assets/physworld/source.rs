@@ -27,7 +27,10 @@ struct SourceReadLease { history: Arc<ReadHistory>, path: Arc<str> }
 impl Drop for SourceReadLease {
     fn drop(&mut self) {
         let mut state = self.history.state.lock().unwrap_or_else(|error| error.into_inner());
-        let count = state.sources.get_mut(self.path.as_ref()).expect("shape source credit missing");
+        let Some(count) = state.sources.get_mut(self.path.as_ref()) else {
+            debug_assert!(false, "shape source credit missing");
+            return;
+        };
         *count -= 1;
         if *count == 0 {
             state.sources.remove(self.path.as_ref());

@@ -32,7 +32,7 @@ impl MaterialResolver<'_> {
             }
             let (surfaces, glass) = self.alpha_surfaces(&name);
             if let super::MaterialHandle::Probe(handle) = &handle {
-                if let Some(mut material) = self.probe_materials.get_mut(handle) {
+                if let Some(material) = self.probe_materials.get_mut(handle) {
                     material.extension.surface.glass = glass;
                 }
             }

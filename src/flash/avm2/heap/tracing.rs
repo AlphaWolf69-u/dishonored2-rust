@@ -17,7 +17,7 @@ struct Graph {
 }
 
 impl Graph {
-    fn edge(&mut self, from: usize, to: usize) {
+    fn edge(&mut self, _from: usize, to: usize) {
         self.edges.push(to);
         self.incoming[to] += 1;
     }

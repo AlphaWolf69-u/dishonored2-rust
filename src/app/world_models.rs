@@ -191,7 +191,7 @@ impl WorldModels {
             let Some(sort_distance) = crate::render_model::model_caster_sort_distance(info.flags,
                 sphere, inverse_view, cull_distance) else { continue };
             output.push(super::shadow_updates::RuntimeSurfaceCaster {
-                bounds, flags: info.flags, sort_distance,
+                bounds, sort_distance,
                 camera_clip_mask: crate::render_model::transformed_aabb_clip_cull(clip, bounds[0], bounds[1]).output_byte,
                 surfaces,
                 // bevy_backend: runtime actor poses are not kept in the baked
@@ -199,21 +199,6 @@ impl WorldModels {
                 // both buckets otherwise use identical source draw programs.
                 dynamic: true,
             });
-        }
-        Ok(())
-    }
-    pub(super) fn shown_materials(&self) -> impl Iterator<Item = &super::MaterialHandle> {
-        self.models.shown_materials()
-    }
-    pub(super) fn submit_texture_demands(
-        &self,
-        _state: Option<&crate::visibility::tome::RenderQueryState>,
-        bindings: &bevy::platform::collections::HashMap<super::MaterialHandle, Vec<usize>>,
-        demands: &[crate::texture::ProjectedAreaDemand],
-    ) -> Result<(), String> {
-        for (&id, entry) in &self.entries {
-            self.models
-                .submit_area(id, entry.area.unwrap_or(1.0), bindings, demands)?;
         }
         Ok(())
     }
@@ -351,22 +336,6 @@ pub(super) fn prototype_ready(world: &World, descriptor: &Arc<Descriptor>) -> Re
     }
     Ok(prototype.model.is_some() && prototype.uploaded.load(Ordering::Acquire))
 }
-pub(super) fn request(
-    world: &mut World,
-    id: EntityId,
-    descriptor: Arc<Descriptor>,
-    frame: ReferenceFrame,
-) -> Result<(), String> {
-    if world
-        .get_resource::<LiveEntities>()
-        .and_then(|live| live.get(id))
-        .is_none()
-    {
-        return Err("world model request has no live managed generation".into());
-    }
-    request_validated(world, id, descriptor, frame)
-}
-
 /// The normal entity constructor can already hold the canonical live owner.
 /// Validate that generation directly instead of moving it back into World.
 pub(super) fn request_with_live(
@@ -459,15 +428,6 @@ pub(super) fn replace(world:&mut World,id:EntityId,descriptor:Arc<Descriptor>,fr
     if result.is_ok(){commands.publish(world);}
     world.insert_resource(owner);
     result
-}
-pub(super) fn ready(world: &World, id: EntityId) -> Result<bool, String> {
-    let Some(owner) = world.get_resource::<WorldModels>() else {
-        return Ok(false);
-    };
-    let Some(entry) = owner.entries.get(&id) else {
-        return Ok(false);
-    };
-    Ok(prototype_ready(world, &entry.descriptor)? && owner.models.has(id))
 }
 pub(super) fn update(
     world: &mut World,
@@ -1166,7 +1126,6 @@ fn register_placed_pipelines(world:&mut World)->Result<(),String>{
         //its actual retained vertex layout owns direct source skin inputs.
         surfaces.push(pipelines::Surface{mesh:instance.mesh.id(),material,skinned:false,cpu_skin,alpha:route});
     }
-    let source_instances = queue.instances.len();
     let mut particle_surfaces = world.query::<(&Mesh3d, &MeshMaterial3d<super::ProbeMaterial>, &super::particle_surface::ParticleSurfaceAlpha)>();
     for (mesh, material, alpha) in particle_surfaces.iter(world) {
         if alpha.0.depth.is_err() || alpha.0.lit.is_err() { continue; }

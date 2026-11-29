@@ -18,7 +18,7 @@ fn quit_during_pending_ui(world: &mut World) {
         return;
     }
     let waiting = world
-        .get_non_send_resource::<super::pause_menu::PauseMenu>()
+        .get_non_send::<super::pause_menu::PauseMenu>()
         .is_some_and(|menu| menu.texture_reply_pending());
     let Some(request) = super::ui_lifecycle_diagnostics::pending_request()
         .filter(|request| !request.reply_sent && waiting)
@@ -290,10 +290,10 @@ pub fn inspect_runtime_lifecycles(
                     "paused-exit" if playing => {
                         let elapsed = playing_since.map_or(0.0, |time| time.elapsed().as_secs_f64());
                         if elapsed >= 3.0 {
-                            let mut menu = runtime.app.world_mut().get_non_send_resource_mut::<super::pause_menu::PauseMenu>().ok_or("pause movie owner absent")?;
+                            let mut menu = runtime.app.world_mut().get_non_send_mut::<super::pause_menu::PauseMenu>().ok_or("pause movie owner absent")?;
                             menu.open_pause((1920, 1080));
                         }
-                        complete = elapsed >= 5.0 && runtime.app.world().get_non_send_resource::<super::pause_menu::PauseMenu>().is_some_and(|menu| menu.pause_ready())
+                        complete = elapsed >= 5.0 && runtime.app.world().get_non_send::<super::pause_menu::PauseMenu>().is_some_and(|menu| menu.pause_ready())
                             && runtime.app.world().resource::<crate::gameplay::game_clock_runtime::GamePaused>().0;
                         if complete { eprintln!("PAUSED_AUDIO_EXIT actual_menu_ready=true"); }
                     }
@@ -331,7 +331,7 @@ pub fn inspect_runtime_lifecycles(
                         complete = runtime
                             .app
                             .world()
-                            .get_non_send_resource::<super::pause_menu::PauseMenu>()
+                            .get_non_send::<super::pause_menu::PauseMenu>()
                             .is_some_and(|menu| menu.readable_ready());
                         if complete {
                             eprintln!("RUNTIME_READABLE_LIFETIME phase=ready target={readable:?} action={progress:?} pickups={:?}",

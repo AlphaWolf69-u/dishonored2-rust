@@ -64,20 +64,14 @@ impl<T> EnvironmentOverrides<T> {
     /// A retirement flag on an empty slot survives until it has an environment.
     pub fn visit_frame(&mut self, mut visit: impl FnMut(&T, f32, f32)) {
         for slot in &mut self.slots {
-            if slot.environment.is_none() {
-                continue;
-            }
             if slot.retiring {
-                let environment = slot.environment.take().unwrap();
-                slot.weight = 0.;
-                slot.retiring = false;
-                visit(&environment, slot.weight, slot.influence);
-            } else {
-                visit(
-                    slot.environment.as_ref().unwrap(),
-                    slot.weight,
-                    slot.influence,
-                );
+                if let Some(environment) = slot.environment.take() {
+                    slot.weight = 0.;
+                    slot.retiring = false;
+                    visit(&environment, slot.weight, slot.influence);
+                }
+            } else if let Some(environment) = slot.environment.as_ref() {
+                visit(environment, slot.weight, slot.influence);
             }
         }
     }

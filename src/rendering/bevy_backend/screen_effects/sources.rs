@@ -78,7 +78,7 @@ impl ScreenEffectSources {
         catalog: &Catalog,
         library: &mut ProgramLibrary,
         character: &str,
-        resources: &mut crate::rendering::particles::definition::ParticleResources,
+        _resources: &mut crate::rendering::particles::definition::ParticleResources,
         declarations_source: &mut crate::entities::player::DeclarationSource,
     ) -> Result<Self, String> {
         let declarations = declarations_source.screen(catalog, character)?;

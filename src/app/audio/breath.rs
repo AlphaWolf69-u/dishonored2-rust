@@ -37,7 +37,10 @@ pub(in crate::app) fn prepare_player_breath(world: &mut World) -> Result<(), Str
             audio.host_scope = Some(scope);
             return Ok(());
         }
-        audio.host_ready = super::events_ready(world, audio.host_scope.as_ref().unwrap())?;
+        let Some(scope) = audio.host_scope.as_ref() else {
+            return Ok(());
+        };
+        audio.host_ready = super::events_ready(world, scope)?;
         Ok(())
     })
 }

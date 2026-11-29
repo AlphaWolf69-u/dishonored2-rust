@@ -222,7 +222,10 @@ pub(in crate::app) fn observe_resources(base: &std::path::Path) -> Result<(), St
         drop(bytes);
         let Some(music) = music else { eprintln!("MUSIC_RESOURCES map={map} manager=absent"); continue; };
         let events = music.events().collect::<Vec<_>>();
-        let start = music.definition.start_music.as_ref().unwrap().id;
+        let Some(start) = music.definition.start_music.as_ref().map(|start| start.id) else {
+            eprintln!("MUSIC_RESOURCES map={map} start=absent");
+            continue;
+        };
         let source = catalog.clone();
         let name = map.clone();
         app.world_mut().run_system_once(move |mut registry: ResMut<WwiseRegistry>, mut mix: ResMut<AudioMix>,

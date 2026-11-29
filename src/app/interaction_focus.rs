@@ -2,8 +2,7 @@
 use bevy::prelude::Resource;
 #[path = "inventory.rs"]
 mod inventory;
-pub(super) use inventory::{InventoryChange, InventoryRecord, InventoryPickupEffects, PickupAttributes, PlayerPickupEffects, ShortcutSettings, ShortcutSelection,
-    InventoryScriptEvent, InventoryScriptReceiver, InventoryPublication};
+pub(super) use inventory::{InventoryChange, InventoryRecord, PickupAttributes, PlayerPickupEffects, ShortcutSettings, ShortcutSelection};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(super) struct InteractionPrompt {

@@ -5,7 +5,6 @@ use super::{
         ball_socket::{rotate_direction,SolverVelocities},
         motion::{MotionHistory, MotionProperties},
         step::{ConstraintParameters, SolverParameters},
-        Basis,
     },
     deactivation::{
         DeactivationProfile, MotionDeactivation, MODE_ALWAYS_ACTIVE, MODE_DEACTIVATE,
@@ -27,22 +26,6 @@ fn vector(v: [f32; 3]) -> [f32; 4] {
 fn xyz(v: [f32; 4]) -> [f32; 3] {
     [v[0], v[1], v[2]]
 }
-fn inverse(q: [f32; 4]) -> [f32; 4] {
-    [-q[0], -q[1], -q[2], q[3]]
-}
-fn transform(q: [f32; 4], basis: Basis) -> Basis {
-    let rotation = physworld::quaternion_basis(q);
-    basis.map(|axis| {
-        std::array::from_fn(|i| {
-            if i < 3 {
-                (axis[1] * rotation[1][i] + axis[0] * rotation[0][i]) + axis[2] * rotation[2][i]
-            } else {
-                0.
-            }
-        })
-    })
-}
-
 pub struct MachineryBody {
     pub placement: Option<usize>,
     pub motion: BodyMotion,

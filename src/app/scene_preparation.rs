@@ -41,7 +41,7 @@ impl SceneGpuInputs {
                 seal_bootstrap_slabs
                     .in_set(RenderSystems::PrepareAssets)
                     .before(allocate_and_free_meshes)
-                    .run_if(scene_has_meshes.and(run_once)),
+                    .run_if(scene_has_meshes.and_then(run_once)),
             );
         }
     }

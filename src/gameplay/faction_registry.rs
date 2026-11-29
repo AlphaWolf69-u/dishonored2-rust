@@ -136,7 +136,7 @@ impl SessionFactionRegistry {
     /// The serial map preparation owns acquisition; gameplay callbacks only
     /// borrow these prepared leases and never read archives.
     pub(crate) fn acquire_definition(&self, catalog: &Catalog, name: &str) -> Result<Arc<Definition>, String> {
-        use crate::assets::entities::{self, Value, event_graph::atom};
+        use crate::assets::entities::{Value, event_graph::atom};
         let (identity, _) = self.begin(catalog, name)?;
         let marker = self.inner.lock().map_err(|_| "faction registry is poisoned")?.resources.producer_scope(&resource_path(identity.as_str()));
         let mut decoded = false;

@@ -23,7 +23,6 @@ struct Stage {
 }
 pub struct HbaoPass {
     extent: [u32; 2],
-    quarter: [u32; 2],
     _linear: Texture,
     linear_view: TextureView,
     _normals: Texture,
@@ -308,7 +307,6 @@ impl HbaoPass {
         );
         Ok(Self {
             extent,
-            quarter,
             _linear: linear,
             linear_view,
             _normals: normals,

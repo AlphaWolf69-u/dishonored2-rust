@@ -60,6 +60,7 @@ impl<K: PartialEq> ParameterOverrides<K> {
         let entry = if let Some(index) = self.entries.iter().position(|e| e.key == key) {
             &mut self.entries[index]
         } else {
+            let index = self.entries.len();
             self.entries.push(Entry {
                 key,
                 kind,
@@ -68,7 +69,7 @@ impl<K: PartialEq> ParameterOverrides<K> {
                 influence: 0.,
                 weight: 0.,
             });
-            self.entries.last_mut().unwrap()
+            &mut self.entries[index]
         };
         accumulate(entry, kind, value, weight, influence);
     }

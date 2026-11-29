@@ -176,7 +176,9 @@ impl SoundCompletions {
                     }
                     // Keep the declaration lease through End, consume the actual
                     //8000 callback once even if Duration follows EventPlaying.
-                    self.component_cookies.get_mut(&note.id).unwrap().stimulus_sent = true;
+                    if let Some(cookie) = self.component_cookies.get_mut(&note.id) {
+                        cookie.stimulus_sent = true;
+                    }
                 }
             }
             if matches!(note.kind, NotificationKind::End) { self.component_cookies.remove(&note.id); }
@@ -599,7 +601,7 @@ pub(in crate::app) fn poll_object_retirements(world: &mut World) -> Result<(), S
 /// Keep the exact sound object and its histories until its accepted posts,
 /// output voices and event tickets have all retired.
 fn reap_retiring_objects(engine: Res<bevy_backend::Engine>, mut retiring: ResMut<RetiringSounds>,
-    mut registry: ResMut<WwiseRegistry>, mut completions: ResMut<SoundCompletions>,
+    registry: ResMut<WwiseRegistry>, mut completions: ResMut<SoundCompletions>,
     level: Option<ResMut<level::LevelAudio>>, mut scene: ResMut<spatial::Scene>,
     sounds: Option<Res<crate::rendering::bevy_backend::world_sounds::WorldSounds>>) {
     if retiring.0.is_empty() { return; }
@@ -1290,7 +1292,12 @@ fn play_events(
                 },
             }
         }
-        if completions.component_cookies.get(&queued.ticket.as_ref().expect("admitted post").id())
+        let Some(ticket_id) = queued.ticket.as_ref().map(|ticket| ticket.id()) else {
+            warn!("Wwise event {event:#010x} lost its admission ticket");
+            completions.failed_watch(event, emitter, queued.watched);
+            continue;
+        };
+        if completions.component_cookies.get(&ticket_id)
             .is_some_and(|cookie| cookie.event.game_defined) { continue; }
         if waiting.contains(&emitter) { pending.0.push(queued); continue; }
         //709110 diagnoses a zero component rate, then still performs Post.
@@ -1318,11 +1325,17 @@ fn play_events(
         if let Some(actions) = registry.sources.get(&event).cloned() {
             let holds = Vec::new();
             drop(queued.media);
-            let tracked = queued.ticket.take();
-            let playing_id = tracked.as_ref().expect("admitted ordinary post").id().value();
+            let Some(tracked) = queued.ticket.take() else {
+                warn!("Wwise event {event:#010x} lost its ordinary-post ticket");
+                completions.failed_watch(event, emitter, queued.watched);
+                continue;
+            };
+            let tracked_id = tracked.id();
+            let playing_id = tracked_id.value();
+            let tracked = Some(tracked);
             if queued.watched.is_some() {
                 completions.waiting.remove(&(event, emitter));
-                completions.active.insert((event, emitter), tracked.as_ref().unwrap().id());
+                completions.active.insert((event, emitter), tracked_id);
             }
             for action in actions.iter().cloned() {
                 match action {

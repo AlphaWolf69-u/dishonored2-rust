@@ -1163,7 +1163,7 @@ impl Observation {
                     let eye=Vec3::from(super::view_to_game(transform.translation));
                     let forward=Vec3::from(super::view_to_game(transform.forward().as_vec3()));
                     let to=center-eye;
-                    let yaw=(to.y.atan2(to.x)-forward.y.atan2(forward.x));
+                    let yaw=to.y.atan2(to.x)-forward.y.atan2(forward.x);
                     let yaw=yaw.sin().atan2(yaw.cos());
                     let pitch=-to.z.atan2(to.truncate().length())+forward.z.atan2(forward.truncate().length());
                     let gate=(focused,close,yaw.abs()<0.05,pitch.abs()<0.05);
@@ -1199,7 +1199,6 @@ impl Observation {
             Stage::ContactAim|Stage::ContactPokeAim => {
                 let id=self.object.unwrap().0;
                 let live=world.resource::<crate::gameplay::entity_lifetime::LiveEntities>();
-                let scene=world.resource::<super::physics_scene::PhysicsScene>();
                 let bounds=super::world_models::entity_bounds(world,live,id)?.ok_or("contact target has no actual model bounds")?;
                 let center=(Vec3::from(bounds[0])+Vec3::from(bounds[1]))*0.5;
                 let transform=*world.query_filtered::<&Transform,With<Camera3d>>().single(world).map_err(|error|error.to_string())?;

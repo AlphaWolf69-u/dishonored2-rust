@@ -12,7 +12,7 @@ pub(super) fn acquire(catalog: &Catalog, path: &str) -> Result<Arc<Option<Princi
     let key = path.replace('\\', "/").to_ascii_lowercase();
     let shared = !catalog.has_overlays();
     let mut decoded = false;
-    let mut load = |_| {
+    let load = |_| {
         crate::gameplay::physics_world::thread_policy::enter();
         decoded = true;
         let _tag = crate::platform::allocation_tags::tag("Mass property resources");

@@ -55,7 +55,7 @@ pub(super) fn grappled(
     if receipt.observers.is_none() {
         receipt.observers = Some(live.event_observer_snapshot(target)?);
     }
-    while let Some(&observer) = receipt.observers.as_ref().unwrap().get(receipt.next) {
+    while let Some(observer) = receipt.observers.as_ref().and_then(|observers| observers.get(receipt.next)).copied() {
         if live.grappled_observer_matches(observer)? {
             return Err("grappled notice callback is not implemented".into());
         }
@@ -104,8 +104,7 @@ pub(super) fn player_equipment_exploded(
     if receipt.observers.is_none() {
         receipt.observers = Some(live.event_observer_snapshot(target)?);
     }
-    let observers = receipt.observers.as_ref().unwrap();
-    while let Some(&observer) = observers.get(receipt.next) {
+    while let Some(observer) = receipt.observers.as_ref().and_then(|observers| observers.get(receipt.next)).copied() {
         if live.equipment_exploded_observer_matches(observer)? {
             return Err("playerEquipmentExploded notice callback is not implemented".into());
         }

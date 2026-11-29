@@ -438,8 +438,10 @@ impl Player {
         PowerInputs { held, pressure: if self.powers.input_analog { self.powers.input_pressure } else if held { 1.0 } else { 0.0 }, analog: self.powers.input_analog }
     }
     pub fn request_power_use(&mut self) -> bool {
-        if self.powers.selected.is_none() || self.powers.active { return false; }
-        self.machine.request(power_state(self.powers.selected.as_ref().unwrap().settings.id)); true
+        if self.powers.active { return false; }
+        let Some(selected) = self.powers.selected.as_ref() else { return false };
+        self.machine.request(power_state(selected.settings.id));
+        true
     }
     pub fn power_release_ready(&self) -> bool {
         self.powers.active && self.powers.selected.as_ref().is_some_and(|cast| cast.phase() == Phase::Aiming)

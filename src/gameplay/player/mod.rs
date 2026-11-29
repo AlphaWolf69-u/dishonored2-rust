@@ -1432,7 +1432,6 @@ impl Player {
     }
 
     /// PRE_RENDER view placement.
-
     pub fn view(&mut self) -> View {
         // A pose that fails to sample keeps the previous one (sampling of
         // every clip is validated when the body loads).

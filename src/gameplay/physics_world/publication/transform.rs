@@ -46,7 +46,10 @@ impl BodyPublication<'_> {
         }
         let orientation =
             crate::assets::physworld::basis_quaternion([frame[0], frame[1], frame[2]]);
-        self.bodies.get_mut(id).unwrap().set_transform(frame);
+        self.bodies
+            .get_mut(id)
+            .ok_or("transformed body disappeared")?
+            .set_transform(frame);
         self.update_motion_transform(id, Some(orientation), false, mode, cells, callbacks)?;
         if self
             .bodies
@@ -101,15 +104,21 @@ impl BodyPublication<'_> {
             if body.broadphase_id != u32::MAX {
                 self.bodies.mark_bounds_changed(id)?;
             }
-            let body = self.bodies.get(id).unwrap();
+            let body = self.bodies.get(id).ok_or("transformed static body disappeared")?;
             let previous = body.bounds;
             let bounds = callbacks.bounds(body.selected_shape(3)?, body.transform)?;
             let bounds = self.packing.pack_bounds(bounds, self.tolerance);
-            if bounds.words != self.bodies.get(id).unwrap().bounds.words {
-                self.bodies.get_mut(id).unwrap().bounds = bounds;
-                if self.bodies.get(id).unwrap().broadphase_id != u32::MAX {
+            if bounds.words != self.bodies.get(id).ok_or("transformed static body disappeared")?.bounds.words {
+                self.bodies
+                    .get_mut(id)
+                    .ok_or("transformed static body disappeared")?
+                    .bounds = bounds;
+                if self.bodies.get(id).ok_or("transformed static body disappeared")?.broadphase_id != u32::MAX {
                     self.broadphase.mark_bodies([id]);
-                    self.bodies.get_mut(id).unwrap().status |= 0x10;
+                    self.bodies
+                        .get_mut(id)
+                        .ok_or("transformed static body disappeared")?
+                        .status |= 0x10;
                     if mode == 0 {
                         self.wake_overlaps_except(previous, None, callbacks)?;
                         let bounds = self
@@ -122,7 +131,7 @@ impl BodyPublication<'_> {
                 }
             }
         } else {
-            let body = self.bodies.get(id).unwrap();
+            let body = self.bodies.get(id).ok_or("transformed motion body disappeared")?;
             let motion = self
                 .motions
                 .get_mut(motion_id)
@@ -134,11 +143,18 @@ impl BodyPublication<'_> {
                 if active {
                     self.motions.remove_from_solver(motion_id)?;
                 }
-                self.motions.get_mut(motion_id).unwrap().cell = cell;
+                self.motions
+                    .get_mut(motion_id)
+                    .ok_or("transformed motion disappeared")?
+                    .cell = cell;
                 if active {
                     self.motions.add_to_solver(motion_id)?;
                 }
-                let first = self.motions.get(motion_id).unwrap().first_body_id;
+                let first = self
+                    .motions
+                    .get(motion_id)
+                    .ok_or("transformed motion disappeared")?
+                    .first_body_id;
                 self.bodies.update_attachment_cell(first, cell)?;
             }
             let motions = &mut *self.motions;

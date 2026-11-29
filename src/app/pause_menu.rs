@@ -1310,7 +1310,7 @@ pub fn update_pause_menu(
                 menu.hud_interval = interval;
                 menu.hud_force = true;
             }
-            Event::HudReady(epoch, interval) => {
+            Event::HudReady(_epoch, _interval) => {
             },
             Event::HudFailed(epoch, error) if epoch == menu.hud_epoch => {
                 menu.hud_in_flight = false;

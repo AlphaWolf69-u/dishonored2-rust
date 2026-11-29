@@ -231,7 +231,7 @@ impl Runtime {
     }
     pub(crate) fn write_trace(&self,out:&mut String){
         use std::fmt::Write;
-        writeln!(out,"carry_runtime pending={:?} held={:?} pulling_started={} queued_changes={} trace={:?}",self.pending.as_ref().map(|t|t.entity),self.held.as_ref().map(|t|t.entity),self.pulling_started,self.changes.len(),self.debug_trace).unwrap();
+        let _ = writeln!(out,"carry_runtime pending={:?} held={:?} pulling_started={} queued_changes={} trace={:?}",self.pending.as_ref().map(|t|t.entity),self.held.as_ref().map(|t|t.entity),self.pulling_started,self.changes.len(),self.debug_trace);
     }
     pub(crate) fn has_work(&self) -> bool {
         self.pending.is_some() || self.held.is_some() || !self.changes.is_empty()

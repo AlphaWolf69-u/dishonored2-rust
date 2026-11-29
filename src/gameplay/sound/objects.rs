@@ -9,7 +9,7 @@ pub struct EffectObjects(Arc<AtomicU64>);
 
 impl EffectObjects {
     pub fn allocate(&self) -> Result<Emitter, String> {
-        self.0.fetch_update(Ordering::Relaxed, Ordering::Relaxed, |id| id.checked_add(1))
+        self.0.try_update(Ordering::Relaxed, Ordering::Relaxed, |id| id.checked_add(1))
             .map(|id| Emitter::Effect(id + 1))
             .map_err(|_| "transient sound object identities exhausted".into())
     }

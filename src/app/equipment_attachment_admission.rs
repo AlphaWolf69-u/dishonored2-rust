@@ -840,7 +840,7 @@ pub(super) fn default_upgrades(
     world.insert_resource(owner);
     result
 }
-fn advance_upgrades(world: &mut World, owner: &mut Attachments) -> Result<(), String> {
+fn advance_upgrades(_world: &mut World, owner: &mut Attachments) -> Result<(), String> {
     poll_cancelled_upgrades(&mut owner.cancelled_upgrades)?;
     for (&weapon, upgrades) in &mut owner.upgrades {
         if let Some(error) = &upgrades.failed {

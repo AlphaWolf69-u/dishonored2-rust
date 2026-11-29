@@ -1052,12 +1052,12 @@ fn sync_selected_ammunition(world: &mut World) {
         player::PlayerState,
         player_actions::PlayerActions,
     };
-    let Some(mut actions) = world.remove_resource::<PlayerActions>() else { return; };
+    let Some(actions) = world.remove_resource::<PlayerActions>() else { return; };
     let Some(mut state) = world.remove_resource::<PlayerState>() else {
         world.insert_resource(actions);
         return;
     };
-    let Some(mut inventory) = world.remove_resource::<DiscoveredDocuments>() else {
+    let Some(inventory) = world.remove_resource::<DiscoveredDocuments>() else {
         world.insert_resource(state);
         world.insert_resource(actions);
         return;

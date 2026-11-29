@@ -9,7 +9,7 @@ struct Step {
     any_old_zero: bool, profile: usize, space: usize, profiles_done: bool, bodies_done: bool,
 }
 
-pub(crate) struct MotionTimespaces { spaces: Vec<Space>, pending: Option<Pending>, preset_next: u8, step: Option<Step> }
+pub struct MotionTimespaces { spaces: Vec<Space>, pending: Option<Pending>, preset_next: u8, step: Option<Step> }
 impl MotionTimespaces {
     /// 1400932d0 sizes the four arrays from its supplied timespace count and
     /// initializes each current/previous factor to 1.0.
