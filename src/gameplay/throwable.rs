@@ -34,13 +34,11 @@ pub(crate) enum StickPhase {
     Frame,
     Bind,
     Notify,
-    Complete,
 }
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct PendingStick {
     pub request: Binding,
     pub phase: StickPhase,
-    pub dynamic_target: bool,
 }
 
 /// Typed projection of the source 0x90-byte contact4 record. Resource IDs and
@@ -50,14 +48,12 @@ pub(crate) struct ContactBody {
     pub body: u32,
     pub component: ComponentHandle,
     pub entity: EntityId,
-    pub material: u16,
 }
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct Contact {
     pub bodies: [ContactBody; 2],
     pub position: [f32; 3],
     pub normal: [f32; 3],
-    pub velocity: [f32; 3],
     pub distance_squared: f32,
     pub other_frame: ReferenceFrame,
     pub damage: f32,
@@ -173,9 +169,6 @@ impl State {
     pub fn mark_npc_hit(&mut self) {
         self.flags |= 0x20;
     }
-    pub fn thrown(&self) -> bool {
-        self.flags & 8 != 0
-    }
     pub fn dropped(&self) -> bool {
         self.flags & 4 != 0
     }
@@ -233,9 +226,6 @@ impl State {
     pub fn set_listener(&mut self, value: Option<(usize, ComponentHandle, u32, EntityId)>) {
         self.listener = value;
     }
-    pub fn request_collision_update(&mut self) {
-        self.collision_update_pending = true;
-    }
     pub fn collision_update_pending(&self) -> bool {
         self.collision_update_pending
     }
@@ -254,14 +244,5 @@ impl State {
     /// not an acknowledgement for pending actor or physics publication work.
     pub fn can_release(&self) -> bool {
         self.listener.is_none() && self.pending_stick.is_none()
-    }
-    pub fn retire(&mut self) -> Result<(), String> {
-        if !self.can_release() {
-            return Err("Throwable retains listener or body binding during retirement".into());
-        }
-        self.instigator = None;
-        self.damping_profile = None;
-        self.binding = None;
-        Ok(())
     }
 }

@@ -134,7 +134,7 @@ impl Carrying {
                 }
                 // The state machine owns source equipment requests and shown
                 // flags. The physics host must not emit them a second time.
-                Change::RestoreEquipment { left: _ } => {}
+                Change::RestoreEquipment => {}
             }
             // A transaction leaves the journal only after its canonical owner
             // acknowledges success; errors retain it and all later work.

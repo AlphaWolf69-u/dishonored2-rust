@@ -881,10 +881,10 @@ pub(super) fn focus_and_interact(
                 let frame=match scene.entity_frame(live,id){Ok(Some(frame))=>frame,_=>continue};
                 let bounds=match scene.interaction_bounds(live,id,models.as_deref(),&sources,&placements){
                     Ok(bounds)=>bounds.unwrap_or([frame.position;2]),Err(error)=>{warn!("Openable bounds: {error}");continue;}};
-                let context=CandidateContext{interactable:reference,player_mode:i32::from(swimming),is_possessing:false,
+                let context=CandidateContext{player_mode:i32::from(swimming),is_possessing:false,
                     camera:super::view_to_game(eye),point:super::view_to_game(hit.position),target_forward:frame.basis[0],
                     target_min_z:bounds[0][2],target_max_z:bounds[1][2]};
-                match admits_candidate(definition,&context,|mode,state,_|Err(format!("Openable interaction requires hosted player mode{mode}/state{state}"))){
+                match admits_candidate(definition,&context,|mode,state|Err(format!("Openable interaction requires hosted player mode{mode}/state{state}"))){
                     Ok(true)=>{},Ok(false)=>continue,Err(error)=>{warn!("Openable candidate: {error}");continue;}}
                 let Ok(shape)=usize::try_from(definition.occlusion_shape) else{continue;};
                 (SelectionKind::Openable(id),usize::from(reference.handle.slot),usage,definition.maximum_distance,shape,definition.has(ALLOW_SWIMMING))
@@ -918,7 +918,7 @@ pub(super) fn focus_and_interact(
                         continue;
                     }
                 };
-                match admits_candidate(definition, &context, |mode, state, _request| {
+                match admits_candidate(definition, &context, |mode, state| {
                     Ok((if state==47 {player.loot_interaction_allowed(mode,state)} else {player.carry_interaction_allowed(mode,state)}) == Some(true))
                 }) {
                     Ok(true) => {}
@@ -965,10 +965,10 @@ pub(super) fn focus_and_interact(
                     let Ok(Some(frame))=scene.entity_frame(live,id) else {continue;};
                     let Ok(bounds)=scene.interaction_bounds(live,id,models.as_deref(),&sources,&placements) else {continue;};
                     let bounds=bounds.unwrap_or([frame.position;2]);
-                    let context=crate::gameplay::interaction_definition::CandidateContext {interactable:reference,
+                    let context=crate::gameplay::interaction_definition::CandidateContext {
                         player_mode:i32::from(swimming),is_possessing:false,camera:super::view_to_game(eye),
                         point:super::view_to_game(hit.position),target_forward:frame.basis[0],target_min_z:bounds[0][2],target_max_z:bounds[1][2]};
-                    if !crate::gameplay::interaction_definition::admits_candidate(definition,&context,|mode,state,_|
+                    if !crate::gameplay::interaction_definition::admits_candidate(definition,&context,|mode,state|
                         Err(format!("static usable interaction requires hosted mode{mode}/state{state}"))).unwrap_or(false){continue;}
                     let Ok(shape)=usize::try_from(definition.occlusion_shape) else {continue;};
                     (SelectionKind::Usable,index,0,definition.maximum_distance,shape,
@@ -1039,7 +1039,6 @@ pub(super) fn focus_and_interact(
                 }
                 let definition = &pickable.definition.pickup_interaction;
                 let context = CandidateContext {
-                    interactable: reference,
                     player_mode: if swimming { 1 } else { 0 },
                     is_possessing: false,
                     camera: super::view_to_game(eye),
@@ -1048,7 +1047,7 @@ pub(super) fn focus_and_interact(
                     target_min_z: bounds[0][2],
                     target_max_z: bounds[1][2],
                 };
-                let admission=admits_candidate(definition, &context, |mode, state, _| {
+                let admission=admits_candidate(definition, &context, |mode, state| {
                     Ok(if carrying && state!=47 { player.carry_interaction_allowed(mode, state) }
                         else { player.loot_interaction_allowed(mode, state) } == Some(true))
                 });

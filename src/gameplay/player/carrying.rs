@@ -191,7 +191,7 @@ pub(crate) enum Change {
     Grab(Target),
     Attach(Target),
     Release { target: Target, kind: Release },
-    RestoreEquipment { left: bool },
+    RestoreEquipment,
 }
 
 /// Only accepted state callbacks change ownership. The host drains these
@@ -327,13 +327,7 @@ impl Runtime {
                     kind: Release::Drop,
                 });
             }
-            self.changes.push(Change::RestoreEquipment {
-                left: target
-                    .definition
-                    .hold
-                    .as_ref()
-                    .is_some_and(|props| props.both_hands),
-            });
+            self.changes.push(Change::RestoreEquipment);
         }
         self.released = false;
     }

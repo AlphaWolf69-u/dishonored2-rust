@@ -604,10 +604,8 @@ impl PhysicsScene {
             .motions
             .get(own.motion_id)
             .ok_or("Throwable contact motion absent")?;
-        let angular = motion.world_angular_velocity();
         let normal = contact.normal.map(|v| if side == 0 { v } else { -v });
         let mut position = [0.; 3];
-        let mut velocity = [0.; 3];
         let mut selected = 0.;
         for point in &contact.points[..count] {
             if point.distance > cutoff {
@@ -621,16 +619,7 @@ impl PhysicsScene {
                         contact.normal[i] * point.distance
                     }
             });
-            let r = std::array::from_fn::<_, 3, _>(|i| p[i] - motion.pose.center[i]);
-            let v = [
-                (angular[1] * r[2] - angular[2] * r[1]) + motion.linear_velocity[0],
-                (angular[2] * r[0] - angular[0] * r[2]) + motion.linear_velocity[1],
-                (angular[0] * r[1] - angular[1] * r[0]) + motion.linear_velocity[2],
-            ];
-            for i in 0..3 {
-                position[i] += p[i];
-                velocity[i] += v[i];
-            }
+            for i in 0..3 { position[i] += p[i]; }
             selected += 1.;
         }
         if selected == 0. {
@@ -639,7 +628,6 @@ impl PhysicsScene {
         let inverse = crate::gameplay::constraint_solver::reciprocal(selected);
         for i in 0..3 {
             position[i] *= inverse;
-            velocity[i] *= inverse;
         }
         let origin = self.entities[index].frame.pose.position;
         let difference = std::array::from_fn::<_, 3, _>(|i| position[i] - origin[i]);
@@ -654,13 +642,11 @@ impl PhysicsScene {
                 body: own.id,
                 component: handle,
                 entity: id,
-                material: contact.material_ids[side],
             },
             ContactBody {
                 body: other.id,
                 component: other_handle,
                 entity: other_id,
-                material: contact.material_ids[1 - side],
             },
         ];
         let state = own_component.throwable()?;
@@ -695,7 +681,6 @@ impl PhysicsScene {
                     bodies,
                     position,
                     normal,
-                    velocity,
                     distance_squared,
                     other_frame,
                     damage,
@@ -1479,7 +1464,6 @@ impl PhysicsScene {
             state.pending_stick = Some(PendingStick {
                 request,
                 phase: StickPhase::Quality,
-                dynamic_target,
             });
         }
         let mut registry = self.registry.take().ok_or("stick registry absent")?;
