@@ -6,7 +6,7 @@ use crate::{
     gameplay::component_state::{declaration::DeclarationScheduling, types::ComponentTypes},
 };
 use entities::scene_motion::{atom, child};
-use hashbrown::{HashMap, HashSet};
+use hashbrown::HashMap;
 use std::sync::Arc;
 pub(crate) mod component;
 mod stick;
@@ -53,8 +53,6 @@ pub(crate) enum Kind {
     AttentionSource(Arc<super::ai_cues::AttentionDefinition>),
     Audio(Arc<super::entities::audio::AudioBinding>),
     Pickable(Arc<crate::gameplay::pickable_component::PickableDefinition>),
-    /// Payload-free reference-frame actor is the real factory32 component.
-    ReferenceFrame,
     /// Actual AnimBasic metadata and Clips live with the model's BasicRig.
     AnimBasic {
         default_alias: Option<String>,
@@ -84,7 +82,6 @@ pub(crate) struct Definition {
     pub components: Vec<Component>,
     pub projectile: Option<Arc<super::projectiles::Declaration>>,
     pub throwable: Option<Arc<super::throwable::Definition>>,
-    pub breakable: Option<Arc<super::breakable::Definition>>,
     pub chunks: Vec<Chunk>,
     ///Actual Cues/Crew child prototypes, constructed by their real Init.
     pub startup_children: Vec<Arc<Definition>>,
@@ -222,7 +219,6 @@ impl Definition {
             components: vec![component],
             projectile: None,
             throwable: None,
-            breakable: None,
             chunks: Vec::new(),
             startup_children: Vec::new(),
             stick_components: Vec::new(),
@@ -299,7 +295,7 @@ impl Definition {
                     format!("runtime entity class {class} is absent from installed metadata")
                 })?;
             let mut components = Vec::new();
-            let (mut projectile, mut throwable, mut breakable) = (None, None, None);
+            let (mut projectile, mut throwable) = (None, None);
             let mut animation = None;
             let declarations = HashMap::new();
             let mut cache = HashMap::new();
@@ -338,7 +334,6 @@ impl Definition {
                 match &decoded.component.kind {
                     Kind::Projectile(value) => projectile = Some(value.clone()),
                     Kind::Throwable(value) => throwable = Some(value.clone()),
-                    Kind::Breakable(value) => breakable = Some(value.clone()),
                     _ => {}
                 }
                 if matches!(&decoded.component.kind, Kind::AnimBasic { .. }) {
@@ -448,7 +443,6 @@ impl Definition {
                 components,
                 projectile,
                 throwable,
-                breakable,
                 chunks,
                 startup_children,
                 stick_components: stick.components,
@@ -513,16 +507,6 @@ pub(crate) fn report_retirement(catalog: &Catalog) {
                 |value| value.source_paths.iter().map(String::capacity).sum(),
             );
     }
-}
-pub(crate) fn source_history(
-    registry: &super::resource_registry::Registry<Definition>,
-) -> HashSet<String> {
-    registry
-        .live_values()
-        .fold(HashSet::new(), |mut paths, value| {
-            paths.extend(value.source_paths.iter().cloned());
-            paths
-        })
 }
 impl std::fmt::Debug for Definition {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {

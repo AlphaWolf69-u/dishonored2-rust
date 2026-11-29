@@ -813,7 +813,6 @@ impl PhysicsScene {
                         },
                         |_, _, _| Ok(()),
                     )?,
-                    Kind::ReferenceFrame => Some(self.reference_actor(index, &mut registry)?),
                     Kind::AnimBasic { default_alias } => {
                         let rig =
                             definition

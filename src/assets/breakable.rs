@@ -42,7 +42,6 @@ pub struct Definition {
 }
 pub struct Binding {
     pub entity_id: String,
-    pub slot: String,
     pub definition: Arc<Definition>,
     pub scheduling: DeclarationScheduling,
 }
@@ -245,7 +244,6 @@ pub fn bindings(catalog: &Catalog, document: &entities::Document) -> Result<Vec<
             };
             result.push(Binding {
                 entity_id: entity.id.clone(),
-                slot: slot.clone(),
                 definition,
                 scheduling: entities::components::scheduling(
                     &fields,

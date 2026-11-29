@@ -9,10 +9,7 @@ use std::sync::Arc;
 pub(crate) struct Definition {
     pub maximum_energy: i32,
     pub starting_energy: i32,
-    pub clip_smooth: f32,
     pub pusher: Option<Arc<str>>,
-    pub maximum_offset: f32,
-    pub low_offset: f32,
     pub delayed_types: DamageType,
     pub delayed_seconds: f32,
     pub window_tag: Arc<str>,
@@ -115,12 +112,9 @@ impl Definition {
         Ok(Self {
             maximum_energy: integer("m_maximumEnergy", 100)?,
             starting_energy: integer("m_startingEnergy", 100)?,
-            clip_smooth: number(fields, "m_renderParamClipSmoothValue", 0.05)?,
             pusher: atom(fields, "m_pusherDef")
                 .filter(|value| !value.is_empty() && *value != "NULL")
                 .map(Arc::from),
-            maximum_offset: number(fields, "m_maxEnergyOffset", 0.)?,
-            low_offset: number(fields, "m_lowEnergyOffset", -0.3)?,
             delayed_types: DamageType::read(
                 atom(fields, "m_delayedExplosionDamagesTypes").unwrap_or("0"),
             )?,

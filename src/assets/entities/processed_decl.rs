@@ -16,9 +16,6 @@ impl Source {
         let range = 0..text.len();
         Self { text, range }
     }
-    pub(super) fn range(text: Arc<str>, range: Range<usize>) -> Self {
-        Self { text, range }
-    }
     fn text(&self) -> &str {
         &self.text[self.range.clone()]
     }

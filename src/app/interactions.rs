@@ -902,8 +902,7 @@ pub(super) fn focus_and_interact(
                     continue;
                 };
                 let context = match scene.carry_context(entity, live, &sources) {
-                    Ok(Some((interactable, frame, bounds))) => CandidateContext {
-                        interactable,
+                    Ok(Some((_, frame, bounds))) => CandidateContext {
                         player_mode: if swimming { 1 } else { 0 },
                         is_possessing: false,
                         camera: super::view_to_game(eye),
