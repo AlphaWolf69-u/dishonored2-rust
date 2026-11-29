@@ -89,20 +89,6 @@ impl PhysicsScene {
         let &index = self.shared_indices.get(&id).ok_or("runtime visibility header is absent")?;
         Ok(self.entities[index].entity_flags & 1 == 0)
     }
-    pub(in crate::app) fn activate_runtime_actor(&mut self, world: &mut bevy::prelude::World,
-        live: &mut LiveEntities, events: &mut EntityEvents, id: EntityId) -> Result<(), String> {
-        live.get(id).ok_or("activation entity generation is stale")?;
-        let &index = self.shared_indices.get(&id).ok_or("activation header is absent")?;
-        if self.entities[index].entity_flags & 8 == 0 { return Ok(()) }
-        if super::super::runtime_entities::activate_class(world, id)? {
-            let visible = self.entities[index].entity_flags & 1 != 0;
-            super::super::model_motion::set_entity_visible(world, live, id, visible)?;
-            self.entities[index].entity_flags ^= 1;
-        }
-        events.post(crate::gameplay::entity_events::Event { id: 0xc5, target: Some(id),
-            payload: crate::gameplay::entity_events::Payload::None });
-        Ok(())
-    }
     ///738740/738a20 require the published audio world and actual model bounds.
     ///Retain only resolved immutable data on the CPU preparation worker.
     pub(in crate::app) fn prepare_placed_sound_volumes(

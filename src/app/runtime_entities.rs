@@ -199,15 +199,6 @@ fn key(definition: &Definition) -> PrototypeKey {
 pub(in crate::app) fn spawn_class(world: &mut World, id: EntityId) -> Result<bool, String> {
     actor_class::spawn(world, id)
 }
-///875290 calls the concrete +128 slot, then posts normal ARK_MSG_ACTIVATED C5.
-pub(super) fn activate(world: &mut World, id: EntityId) -> Result<(), String> {
-    with_scene(world, |world, scene, live, events| {
-        scene.activate_runtime_actor(world, live, events, id)
-    })
-}
-pub(in crate::app) fn activate_class(world: &mut World, id: EntityId) -> Result<bool, String> {
-    actor_class::activate(world, id)
-}
 /// The idEntity/arkProjectile/idDynamicEntity/arkBreakable event tables have no
 /// pickedUp handler (8cf620/914fb0). arkPickup's 8b6890 handler calls the no-op
 /// at 7ac710 for event 0x12d. Both cases still dispatch the named graph event.
