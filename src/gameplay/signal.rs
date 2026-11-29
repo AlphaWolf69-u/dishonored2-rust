@@ -35,7 +35,6 @@ impl<S, C> Default for Signal<S, C> {
 }
 impl<S: Copy + Eq, C: Copy + Eq> Signal<S, C> {
     pub(crate) fn is_empty(&self) -> bool { self.head.target.is_none() && self.pending_emission.is_none() }
-    pub(crate) fn has_pending_emission(&self) -> bool { self.pending_emission.is_some() }
 
     /// ae9d00 destroys the chain immediately outside emission. While emitting,
     /// mark every slot and let the traversal release it after callbacks return.

@@ -78,9 +78,6 @@ impl<S: Copy + Eq, C: Copy + Eq> MaterialOwner<S, C> {
         preset.words[15] = (identity >> 32) as u32;
         Ok(())
     }
-    /// Admission appends canonical definitions even when physical records can
-    /// share values. Contact dependency consumers observe this owner revision.
-    pub(crate) fn declaration_revision(&self) -> usize { self.declarations.len() }
     pub(crate) fn contact_definitions(&self) -> &[Arc<Definition>] { &self.declarations }
     ///A real static ground witness already supplies its resolved declaration
     ///name. Borrow the same admitted resource; never reacquire it on a frame.
@@ -180,7 +177,7 @@ impl MaterialRecord {
         handle: usize,
     ) -> Result<Self, String> {
         let mut value = Self::new(constants);
-        value.name = Some(Arc::from(material.name.split('\0').next().unwrap()));
+        value.name = Some(Arc::from(material.name.split('\0').next().unwrap_or_default()));
         if material.flags & 0x20 != 0 {
             value.set_byte(8, (material.flags | 0xbf) >> 6);
             value.set_byte(9, constants.pack_distance(constants.trigger_distance));

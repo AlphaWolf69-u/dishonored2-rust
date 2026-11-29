@@ -1,5 +1,5 @@
 //! `flash.filters`: filter value classes (rendered by the display backend).
-use super::avm2::builtins::{argument as arg, define, native_class, Spec};
+use super::avm2::builtins::{define, Spec};
 use super::avm2::name::Name;
 use super::avm2::object::{NativeClass, NativeFn};
 use super::avm2::value::Value;
@@ -140,6 +140,5 @@ fn init_fields(vm: &mut Vm, this: &Value, a: &[Value]) -> Result<Value> {
             }
         }
     }
-    let _ = (arg, native_class);
     Ok(Value::Undefined)
 }

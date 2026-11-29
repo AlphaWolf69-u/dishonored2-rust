@@ -421,8 +421,8 @@ pub fn moved(vm: &mut Vm, position: Option<(f64, f64)>) -> Result<()> {
         cur = super::display::parent(&c);
     }
     shared.borrow_mut().mouse.chain = new_chain;
-    if old.is_some() && old != new {
-        let target = Value::Object(old.clone().unwrap());
+    if let Some(old) = old.as_ref().filter(|_| old != new) {
+        let target = Value::Object(old.clone());
         dispatch(vm, &target, "mouseOut", true, new.clone(), 0)?;
     }
     for o in roll_out.iter().rev() {
@@ -431,8 +431,8 @@ pub fn moved(vm: &mut Vm, position: Option<(f64, f64)>) -> Result<()> {
     for o in &roll_over {
         dispatch(vm, &Value::Object(o.clone()), "rollOver", false, None, 0)?;
     }
-    if new.is_some() && old != new {
-        let target = Value::Object(new.clone().unwrap());
+    if let Some(new) = new.as_ref().filter(|_| old != new) {
+        let target = Value::Object(new.clone());
         dispatch(vm, &target, "mouseOver", true, old, 0)?;
     }
     Ok(())
@@ -541,9 +541,9 @@ pub fn button(vm: &mut Vm, button: u8, down: bool, now: f64) -> Result<()> {
             }
             (3, false) if same && within => {
                 let pressed = shared.borrow().mouse.pressed.clone();
-                if pressed.as_ref().is_some_and(|o| display_ref(o).is_some_and(|d| d.double_click)) {
+                if let Some(pressed) = pressed.filter(|o| display_ref(o).is_some_and(|d| d.double_click)) {
                     shared.borrow_mut().mouse.press = 0;
-                    dispatch(vm, &Value::Object(pressed.unwrap()), "doubleClick", true, None, 0)?;
+                    dispatch(vm, &Value::Object(pressed), "doubleClick", true, None, 0)?;
                 }
                 set(0, false);
             }

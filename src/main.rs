@@ -73,7 +73,9 @@ fn decode_game_text(bytes: &[u8]) -> String {
             }
             Err(error) => {
                 let valid_len = error.valid_up_to();
-                output.push_str(std::str::from_utf8(&remaining[..valid_len]).unwrap());
+                if let Ok(valid) = std::str::from_utf8(&remaining[..valid_len]) {
+                    output.push_str(valid);
+                }
                 remaining = &remaining[valid_len..];
                 let bad_len = error.error_len().unwrap_or(remaining.len());
                 for &byte in &remaining[..bad_len] {

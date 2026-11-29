@@ -221,18 +221,11 @@ impl EdgeAnimation {
     /// Local joint poses at `time` seconds over the skeleton's rest pose.
     pub fn sample(&self, rest: &[JointRestPose], time: f32) -> Result<Vec<JointRestPose>, String> {
         let frame_time = (time * self.frame_rate).max(0.0);
-        self.sample_inner(rest, frame_time, None)
+        self.sample_inner(rest, frame_time)
     }
 
-    /// Sample a separately resolved frame and interpolation fraction, as
-    /// supplied by 6e0ba0 after applying the graph node's wrap policy.
-    pub(crate) fn sample_frame(&self, rest: &[JointRestPose], frame: u16, fraction: f32)
+    fn sample_inner(&self, rest: &[JointRestPose], frame_time: f32)
         -> Result<Vec<JointRestPose>, String> {
-        self.sample_inner(rest, f32::from(frame), Some((frame, fraction)))
-    }
-
-    fn sample_inner(&self, rest: &[JointRestPose], frame_time: f32,
-        explicit: Option<(u16, f32)>) -> Result<Vec<JointRestPose>, String> {
         let h = &self.data;
         let mut pose = rest.to_vec();
         let joints = pose.len();
@@ -254,12 +247,8 @@ impl EdgeAnimation {
         let n = u16_at(h, starts + set * 4 + 2)? as usize;
         let first = u16_at(h, starts + set * 4)?;
         let local = frame_time - f32::from(first);
-        let (mut frame, mut fraction) = if let Some((global, fraction)) = explicit {
-            (usize::from(global.saturating_sub(first)), fraction)
-        } else {
-            let frame = local as usize;
-            (frame, local - frame as f32)
-        };
+        let mut frame = local as usize;
+        let mut fraction = local - frame as f32;
         if n < frame {
             frame = n;
             fraction = 1.0;

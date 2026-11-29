@@ -134,9 +134,11 @@ impl Mailbox {
         match operation {
             "Add Target" => list.push(target),
             "Remove Target" => {
-                list.remove(at.unwrap());
+                if let Some(index) = at { list.remove(index); }
             }
-            "Replace Target" => list[at.unwrap()] = replacement,
+            "Replace Target" => {
+                if let Some(index) = at { list[index] = replacement; }
+            }
             _ => unreachable!(),
         };
         Ok(true)

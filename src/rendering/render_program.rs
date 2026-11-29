@@ -153,15 +153,16 @@ impl<'a> VariantReader<'a> {
     }
     fn bindings(&mut self) -> Result<VariantBindings, String> {
         let count = self.u32()?;
-        let shared_names = if count == 0 {
-            None
+        let (shared_names, use_shared_names) = if count == 0 {
+            (None, false)
         } else {
-            Some(self.byte()? != 0)
+            let shared = self.byte()? != 0;
+            (Some(shared), shared)
         };
         let mut parameters = Vec::new();
         for _ in 0..count {
             let checksum = self.u32()?;
-            let name = self.name(shared_names.unwrap())?;
+            let name = self.name(use_shared_names)?;
             parameters.push(VariantIdentity { name, checksum });
         }
         Ok(VariantBindings {

@@ -212,17 +212,6 @@ impl CollisionExtraction {
         }
     }
 
-    #[cfg(feature = "game")]
-    pub(crate) fn detail_capacity_bytes(&self) -> usize {
-        self.convex.capacity() * std::mem::size_of::<ConvexCollider>()
-            + self.convex.iter().map(|shape| {
-                shape.vertices.capacity() * std::mem::size_of::<[f32; 3]>()
-            }).sum::<usize>()
-            + self.compressed.capacity() * std::mem::size_of::<CompressedCollider>()
-            + self.shape_bodies.values().map(|bodies| {
-                bodies.capacity() * std::mem::size_of::<usize>()
-            }).sum::<usize>()
-    }
 
     fn record_convex(&mut self, vertices: Vec<[f32; 3]>, source_shape_item: usize) {
         match &mut self.details {

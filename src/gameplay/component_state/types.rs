@@ -32,8 +32,12 @@ impl ComponentTypes {
         };
         let mut owner = catalog.component_types.lock()
             .map_err(|_| "component metadata owner is poisoned")?;
-        if owner.is_none() { *owner = Some(load()?); }
-        Ok(owner.as_ref().unwrap().clone())
+        if let Some(value) = owner.as_ref() {
+            return Ok(Arc::clone(value));
+        }
+        let value = load()?;
+        let _ = owner.insert(Arc::clone(&value));
+        Ok(value)
     }
 
     pub(crate) fn factories(&self) -> &[ComponentPoolDeclaration] { &self.factories }

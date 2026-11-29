@@ -95,7 +95,6 @@ impl crate::gameplay::physics_world::body_creation::BodyCreationGeometry for Tri
 }
 
 impl TriggerShapeAsset {
-    pub(crate) fn root_index(&self) -> usize { self.query_shapes.root() }
     pub(crate) fn prepare_physics_property(&mut self, mesh:bool)->Result<(),String>{
         //A later mesh admission cannot erase key1 already installed on the
         //same actual shared shape; a later nonmesh admission may create it.

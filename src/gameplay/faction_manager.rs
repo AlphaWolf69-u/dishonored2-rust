@@ -25,7 +25,6 @@ pub(crate) struct Definition {
 }
 struct Row {
     declaration: Arc<Definition>,
-    baseline: Vec<u32>,
     current: Vec<u32>,
     members: Vec<EntityId>,
 }
@@ -33,13 +32,6 @@ struct EntityRecord {
     faction: usize,
     /// 605990/6060a0 preserve insertion order and shift on removal.
     overrides: Vec<(EntityId, u32)>,
-}
-
-/// Actual 606d10 sends an entity event and a reflected graph notification.
-/// The live dispatcher supplies this host; it may not be replaced by a no-op.
-pub(crate) trait Notifications {
-    fn relationship_changed(&mut self, source: EntityId, target: EntityId, value: u32)
-        -> Result<(), String>;
 }
 
 #[cfg_attr(feature = "game", derive(bevy::prelude::Resource))]
@@ -142,7 +134,7 @@ impl FactionManager {
         }
         let mut rows = Vec::with_capacity(registered.len());
         for source in 0..registered.len() {
-            let mut baseline = Vec::with_capacity(registered.len());
+            let mut current = Vec::with_capacity(registered.len());
             for target in 0..registered.len() {
                 let value = if source == target || inherits(&registered, &indices, source, target)
                     || inherits(&registered, &indices, target, source) { ALLY }
@@ -150,9 +142,9 @@ impl FactionManager {
                     let value = inherited_relation(&registered, &indices, source, target, &mut HashSet::new())?;
                     if value == UNKNOWN { registered[source].default_relationship } else { value }
                 };
-                baseline.push(value);
+                current.push(value);
             }
-            rows.push(Row { declaration: registered[source].clone(), current: baseline.clone(), baseline, members: Vec::new() });
+            rows.push(Row { declaration: registered[source].clone(), current, members: Vec::new() });
         }
         Ok(Self { rows, indices, entities: HashMap::new() })
     }
@@ -200,86 +192,6 @@ impl FactionManager {
         self.rows[source.faction].current[target.faction]
     }
 
-    /// 605770 propagates to other members of each participating faction
-    /// before applying the requested pair. The inner 605990 operation owns
-    /// each ordered notification; the same entity is an original no-op.
-    pub(crate) fn set_entity_relationship(&mut self, source: EntityId, target: EntityId, value: u32,
-        notifications: &mut impl Notifications) -> Result<(), String> {
-        if source == target { return Ok(()); }
-        let Some(source_row) = self.entities.get(&source).map(|entry| entry.faction) else { return Ok(()) };
-        let Some(target_row) = self.entities.get(&target).map(|entry| entry.faction) else { return Ok(()) };
-        if self.rows[source_row].declaration.propagate_overrides {
-            for index in 0..self.rows[source_row].members.len() {
-                let member = self.rows[source_row].members[index];
-                if member != source { self.set_entity_override(member, target, value, notifications)?; }
-            }
-        }
-        if self.rows[target_row].declaration.propagate_overrides {
-            for index in 0..self.rows[target_row].members.len() {
-                let member = self.rows[target_row].members[index];
-                if member != target { self.set_entity_override(source, member, value, notifications)?; }
-            }
-        }
-        self.set_entity_override(source, target, value, notifications)
-    }
-
-    /// 605990 mutates the source entity's ordered override then notifies the
-    /// real entity/event-graph owner. A missing source is the original no-op.
-    pub(crate) fn set_entity_override(&mut self, source: EntityId, target: EntityId, value: u32,
-        notifications: &mut impl Notifications) -> Result<(), String> {
-        if value > UNKNOWN { return Err("invalid entity relationship".into()); }
-        let Some(record) = self.entities.get_mut(&source) else { return Ok(()) };
-        if let Some((_, old)) = record.overrides.iter_mut().find(|(entity, _)| *entity == target) { *old = value; }
-        else {
-            record.overrides.try_reserve(1).map_err(|e| format!("faction override allocation: {e}"))?;
-            record.overrides.push((target, value));
-        }
-        notifications.relationship_changed(source, target, value)
-    }
-
-    /// 6060a0 removes with shifting, then emits the newly resolved relation.
-    pub(crate) fn remove_entity_override(&mut self, source: EntityId, target: EntityId,
-        notifications: &mut impl Notifications) -> Result<(), String> {
-        let Some(record) = self.entities.get_mut(&source) else { return Ok(()) };
-        if let Some(index) = record.overrides.iter().position(|(entity, _)| *entity == target) {
-            record.overrides.remove(index);
-        }
-        let value = self.relationship(source, target);
-        notifications.relationship_changed(source, target, value)
-    }
-
-    /// 605ac0 changes one directional matrix cell then notifies its actual
-    /// source/target members in the native nested list order.
-    pub(crate) fn set_faction_relationship(&mut self, source: &ResourceName, target: &ResourceName, value: u32,
-        notifications: &mut impl Notifications) -> Result<(), String> {
-        if value > UNKNOWN { return Err("invalid faction relationship".into()); }
-        let (source_id, &a) = self.indices.get_key_value(source).ok_or("source faction is not registered")?;
-        let (target_id, &b) = self.indices.get_key_value(target).ok_or("target faction is not registered")?;
-        if !source_id.same_identity(source) || !target_id.same_identity(target) {
-            return Err("faction identity belongs to another session".into());
-        }
-        self.rows[a].current[b] = value;
-        for &source in &self.rows[a].members {
-            for &target in &self.rows[b].members { notifications.relationship_changed(source, target, value)?; }
-        }
-        Ok(())
-    }
-    /// 606230 restores the startup matrix value and publishes the same
-    /// member-pair notifications as an explicit faction change.
-    pub(crate) fn reset_faction_relationship(&mut self, source: &ResourceName, target: &ResourceName,
-        notifications: &mut impl Notifications) -> Result<(), String> {
-        let value = self.baseline_relationship(source, target)?;
-        self.set_faction_relationship(source, target, value, notifications)
-    }
-
-    pub(crate) fn baseline_relationship(&self, source: &ResourceName, target: &ResourceName) -> Result<u32, String> {
-        let (source_id, &a) = self.indices.get_key_value(source).ok_or("source faction is not registered")?;
-        let (target_id, &b) = self.indices.get_key_value(target).ok_or("target faction is not registered")?;
-        if !source_id.same_identity(source) || !target_id.same_identity(target) {
-            return Err("faction identity belongs to another session".into());
-        }
-        Ok(self.rows[a].baseline[b])
-    }
     /// 6073e0 removes the row member and its own override list; references in
     /// other lists remain generation-bearing until their owners clear them.
     pub(crate) fn retire(&mut self, entity: EntityId) {

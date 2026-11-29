@@ -116,12 +116,6 @@ impl DeclarationSource {
     }
 }
 
-/// Narrow setup diagnostic: only the exact sources shared by body and listener.
-pub(crate) fn player_listener_trace_path(path: &str) -> bool {
-    path.starts_with("generated/decls/entitydef/models/characters/player/") && path.ends_with("/body.def.decl")
-        || path.starts_with("generated/decls/cpntaudiolistener/")
-}
-
 pub(crate) fn component_entries(chain: &[Fields]) -> Result<Vec<(String, Fields)>, String> {
     let mut list = super::processed_decl::ComponentList::default();
     for (index,fields) in chain.iter().enumerate() {

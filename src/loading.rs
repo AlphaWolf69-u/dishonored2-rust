@@ -214,7 +214,7 @@ pub(crate) fn retire_catalog(
         eprintln!("MEMORY catalog cache retirement: catalog={catalog} animations={animations} blur={blur} contacts={contacts} declarations={declarations} parameters={parameters} bitmap_libraries={bitmaps} manifests={manifests} map_info={map_info}");
     }
     let (retired, remaining) = {
-        let mut current = STATE.lock().unwrap();
+        let mut current = STATE.lock().unwrap_or_else(|error| error.into_inner());
         let Some(state) = current.as_mut() else { return; };
         let mut retired = state.other_histories.remove(&catalog);
         if state.catalog == Some(catalog) {
@@ -241,7 +241,7 @@ pub(crate) fn retire_catalog(
 }
 
 fn with<R>(f: impl FnOnce(&mut State) -> R) -> R {
-    f(STATE.lock().unwrap().get_or_insert_with(State::default))
+    f(STATE.lock().unwrap_or_else(|error| error.into_inner()).get_or_insert_with(State::default))
 }
 
 /// `Catalog::read` read `path`, a resource of index kind `kind`.
@@ -326,8 +326,14 @@ impl CatalogHistoryScopes {
 
     pub(crate) fn release(&self, catalog: u64, retire: impl FnOnce()) {
         let mut scopes = self.0.lock().unwrap_or_else(|error| error.into_inner());
-        let owners = scopes.as_mut().expect("history scopes missing");
-        let count = owners.get_mut(&catalog).expect("history lease catalog missing");
+        let Some(owners) = scopes.as_mut() else {
+            debug_assert!(false, "history scopes missing");
+            return;
+        };
+        let Some(count) = owners.get_mut(&catalog) else {
+            debug_assert!(false, "history lease catalog missing");
+            return;
+        };
         *count -= 1;
         if *count != 0 { return; }
         owners.remove(&catalog);
@@ -442,7 +448,7 @@ pub fn begin_level(list: std::sync::Arc<crate::assets::map_resources::LevelList>
             if s.contains(&resource.kind, &resource.path) { s.acquired += 1; }
         }
         if crate::env_is!("DH2_DEBUG_LOAD_TIMING", "1") {
-            let history = s.active_history().unwrap();
+            let Some(history) = s.active_history() else { return; };
             let mut by_kind: Vec<_> = history.loaded.iter().map(|(kind, paths)| {
                 let bytes = paths.iter().map(|path| path.len()).sum::<usize>();
                 (kind.as_str(), paths.len(), bytes)

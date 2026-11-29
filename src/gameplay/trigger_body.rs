@@ -34,7 +34,7 @@ pub fn trigger_shape_request(
     basis: [[f32; 3]; 3],
 ) -> TriggerShapeRequest {
     use crate::assets::physworld::{shape_extension, strip_shape_extension};
-    let cstr = |s: &str| s.split('\0').next().unwrap().to_owned();
+    let cstr = |s: &str| s.split('\0').next().unwrap_or_default().to_owned();
     let model = cstr(model);
     if shape_extension(&model) == "lwo" {
         return TriggerShapeRequest { name: model, basis };

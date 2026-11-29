@@ -193,25 +193,6 @@ impl StandaloneShape {
         Ok(shapes)
     }
 
-    /// Derive the legacy movement surface from this same acquired source.
-    /// Alias scales are applied from innermost to outermost, as in 14008c9a0;
-    /// the resulting triangles are not the owner of the original shape.
-    pub(crate) fn movement_triangles(&self) -> Result<Vec<[[f32; 3]; 3]>, String> {
-        let geometry = self.source.physics.standalone_shapes(&self.source.bytes)?;
-        if !geometry.compressed_decode_failures.is_empty() || !geometry.unknown_shapes.is_empty() {
-            return Err(format!("incomplete HKX geometry: {:?}, {:?}",
-                geometry.compressed_decode_failures, geometry.unknown_shapes));
-        }
-        let mut triangles: Vec<_> = geometry.triangles.into_iter().map(|triangle| triangle.vertices).collect();
-        for wrapper in self.wrappers.iter().rev() {
-            for triangle in &mut triangles {
-                for vertex in triangle {
-                    for coordinate in vertex { *coordinate *= wrapper.scale; }
-                }
-            }
-        }
-        Ok(triangles)
-    }
 }
 
 impl ShapeSource {

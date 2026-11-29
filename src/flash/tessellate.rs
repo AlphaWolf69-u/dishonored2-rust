@@ -68,7 +68,7 @@ pub fn flatten(a: [f32; 2], c: [f32; 2], b: [f32; 2], tolerance: f32, out: &mut 
 /// endpoints, paired crossings per band, two triangles per trapezoid.
 pub fn triangulate(edges: &[Edge]) -> Vec<[f32; 2]> {
     let mut ys: Vec<f32> = edges.iter().flat_map(|e| [e.a[1], e.b[1]]).collect();
-    ys.sort_by(|a, b| a.partial_cmp(b).unwrap());
+    ys.sort_by(f32::total_cmp);
     ys.dedup_by(|a, b| (*a - *b).abs() < 1e-6);
     let mut out = Vec::new();
     for band in ys.windows(2) {
@@ -86,7 +86,7 @@ pub fn triangulate(edges: &[Edge]) -> Vec<[f32; 2]> {
                 (at(ym), at(y0), at(y1))
             })
             .collect();
-        spans.sort_by(|a, b| a.0.partial_cmp(&b.0).unwrap());
+        spans.sort_by(|a, b| a.0.total_cmp(&b.0));
         for pair in spans.chunks_exact(2) {
             let (l, r) = (pair[0], pair[1]);
             let (tl, tr, bl, br) = ([l.1, y0], [r.1, y0], [l.2, y1], [r.2, y1]);

@@ -722,8 +722,9 @@ frame index follows the source sampler's nearest/even rounding and layer clamp.
 
 `water_refraction.rs` provides the active water refraction equations, including
 depth-validated distortion, exposure decoding, animated chromatic caustics,
-parallel shadow visibility and vertical extinction. `screen_ray.rs` implements
-the source's hierarchical depth traversal, used by screen-space reflection.
+parallel shadow visibility and vertical extinction. `dh2_screen_ray.wgsl`, included
+directly by the active water passes, implements the source's hierarchical depth
+traversal used by screen-space reflection.
 `water_reflection.rs` combines that traversal with the authored sky/probe
 fallback, fog and HDR decoding. `water_surface.rs` supplies complete default
 above-water and underwater colour composition, including Fresnel, sun reflection
@@ -1294,8 +1295,9 @@ retirement release the corresponding targets.
 `rendering::viewport` supplies the executable's pixel-to-view and viewport
 constants; 128 native calls match word for word. Bloom's complete-target
 constructor uses these constants and is exercised by the chained GPU test.
-`bevy_backend::lens_streak` supplies the authored angular streak calculation.
-Its shader preserves the compiled angle polynomial and fused phase arithmetic:
+`dh2_lens_streak.wgsl`, included directly by `bevy_backend::lens_composite`,
+supplies the authored angular streak calculation. Its shader preserves the
+compiled angle polynomial and fused phase arithmetic:
 substituting a backend's ordinary angle approximation changes the 4,096-slice
 noise. Numerical checks cover 256 installed-HLSL cases on both graphics backends.
 `bevy_backend::lens_composite` combines these inputs in a variant of the existing

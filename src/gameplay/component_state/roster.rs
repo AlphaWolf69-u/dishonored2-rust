@@ -45,17 +45,6 @@ impl ComponentRoster {
         Ok(at)
     }
 
-    /// 490280 moves an allocated slot from the sorted inactive suffix into
-    /// the sorted update prefix. The source count at +28 and pointer at +18
-    /// describe the same boundary, represented here by sorted_start.
-    pub(crate) fn validate_schedule(&self, slot: u16) -> Result<(), String> {
-        let boundary = usize::try_from(self.sorted_start).map_err(|_| "negative component update boundary")?;
-        let used = usize::try_from(self.used).map_err(|_| "negative component count")?;
-        self.indices.get(boundary..used).ok_or("component update boundary exceeds allocated roster")?
-            .binary_search(&slot).map_err(|_| "component is not in the inactive roster")?;
-        Ok(())
-    }
-
     pub fn schedule(&mut self, slot: u16) -> Result<(), String> {
         let boundary =
             usize::try_from(self.sorted_start).map_err(|_| "negative component update boundary")?;

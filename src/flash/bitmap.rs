@@ -108,5 +108,4 @@ pub fn install(vm: &mut Vm) {
         ("pixelSnapping", |_, _, _| Ok(Value::Undefined)),
     ];
     define(vm, s);
-    let _ = display_ref;
 }

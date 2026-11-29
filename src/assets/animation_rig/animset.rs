@@ -53,9 +53,6 @@ impl AnimSet {
         let index = self.aliases.get(name).and_then(|alias| alias.markers).map(|index| index.get() as usize - 1);
         Ok(index.and_then(|index| self.marker_groups.get(index)).map_or(&[][..], |markers| markers.as_ref()))
     }
-    pub(super) fn entries(&self) -> impl Iterator<Item = (&str, &str)> {
-        self.aliases.iter().map(|(name, animation)| (name.as_ref(), animation.animation.as_ref()))
-    }
     pub(super) fn source_bytes(&self) -> usize { self.source_bytes }
     pub(super) fn source_crc(&self) -> Option<&flate2::Crc> { self.source_crc.as_ref() }
 }
@@ -116,17 +113,6 @@ impl Registry {
     }
 }
 
-/// 060b60's explicit bootstrap promotion, applied only to an existing header.
-pub(crate) fn promote_bootstrap(catalog: &Catalog, path: &str) -> Result<bool, String> {
-    let path = path.replace('\\', "/").to_ascii_lowercase();
-    let registry = catalog.animset_declarations.lock().map_err(|_| "AnimSet declaration owner is poisoned")?;
-    let Some(header) = registry.entries.get(&path) else { return Ok(false); };
-    let mut entry = header.lock().map_err(|_| "AnimSet resource record is poisoned")?;
-    entry.marker = Some(2);
-    entry.bootstrap_phase = true;
-    Ok(true)
-}
-
 /// The caller supplies the marker from the actual resource purge boundary.
 pub(crate) fn release_scoped(catalog: &Catalog, marker: crate::edge_animation::PurgeMarker) {
     catalog.animset_declarations.lock().unwrap_or_else(|error| error.into_inner())
@@ -159,12 +145,6 @@ pub(crate) fn promote_bootstrap_records(catalog: &Catalog) -> Result<(), String>
         entry.bootstrap_phase = true;
     }
     Ok(())
-}
-
-/// A mutable overlay is acquired afresh; existing owners keep their exact
-/// generation. The immutable catalog shares one live parsed declaration.
-pub(crate) fn acquire(catalog: &Catalog, path: &str) -> Result<Arc<AnimSet>, String> {
-    acquire_inner(catalog, path, None)
 }
 
 /// The source declaration loader supplies the actual allocator context for

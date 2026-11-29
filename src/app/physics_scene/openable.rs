@@ -71,7 +71,8 @@ impl PhysicsScene {
             return Err("Openable Use subscription differs".into());
         }
         let component=self.openables.get_mut(handle.slot).ok_or("Openable Use component absent")?;
-        let id=self.entities[component.owner.entity.ok_or("Openable Use entity absent")?].shared;
+        let entity_index = component.owner.entity.ok_or("Openable Use entity absent")?;
+        let id=self.entities[entity_index].shared;
         if component.owner.generation!=generation||!component.started||live.get(id).is_none(){
             return Err("Openable Use actual generation/target is stale".into());
         }
@@ -85,7 +86,7 @@ impl PhysicsScene {
                 if target!=blocker{return true;}
                 commands.unregister(handler,Some(target),Listener::Component{owner,handle,generation,handler});false
             });
-            self.entity_flags_d4[component.owner.entity.unwrap()]|=4;
+            self.entity_flags_d4[entity_index] |= 4;
             return Ok(());
         }
         if event.target!=Some(id){return Err("Openable Use target differs".into());}
@@ -112,26 +113,31 @@ impl PhysicsScene {
                 let instigator=request.instigator;
                 if !request.local_done{
                     self.use_openable(world,live,events,handle,instigator)?;
-                    self.openables.get_mut(slot).unwrap().uses.front_mut().unwrap().local_done=true;
+                    let component = self.openables.get_mut(slot).ok_or("Openable use component retired")?;
+                    component.uses.front_mut().ok_or("Openable use request retired")?.local_done = true;
                 }
-                if !self.openables.get(slot).unwrap().uses.front().unwrap().local_occlusion_done{
+                if !self.openables.get(slot).ok_or("Openable use component retired")?.uses.front().ok_or("Openable use request retired")?.local_occlusion_done{
                     self.update_openable_occlusion(world,live,handle)?;
-                    self.openables.get_mut(slot).unwrap().uses.front_mut().unwrap().local_occlusion_done=true;
+                    let component = self.openables.get_mut(slot).ok_or("Openable use component retired")?;
+                    component.uses.front_mut().ok_or("Openable use request retired")?.local_occlusion_done = true;
                 }
-                let component=self.openables.get(slot).unwrap();
-                if !component.uses.front().unwrap().linked_done{
+                let component = self.openables.get(slot).ok_or("Openable use component retired")?;
+                if !component.uses.front().ok_or("Openable use request retired")?.linked_done{
                     if let Some(linked)=component.linked{
                         if self.checked_openable(linked)?.started{self.use_openable(world,live,events,linked.handle,instigator)?;}
                     }
-                    self.openables.get_mut(slot).unwrap().uses.front_mut().unwrap().linked_done=true;
+                    let component = self.openables.get_mut(slot).ok_or("Openable use component retired")?;
+                    component.uses.front_mut().ok_or("Openable use request retired")?.linked_done = true;
                 }
-                if !self.openables.get(slot).unwrap().uses.front().unwrap().linked_occlusion_done{
-                    if let Some(linked)=self.openables.get(slot).unwrap().linked{
+                if !self.openables.get(slot).ok_or("Openable use component retired")?.uses.front().ok_or("Openable use request retired")?.linked_occlusion_done{
+                    if let Some(linked)=self.openables.get(slot).ok_or("Openable use component retired")?.linked{
                         if self.checked_openable(linked)?.started{self.update_openable_occlusion(world,live,linked.handle)?;}
                     }
-                    self.openables.get_mut(slot).unwrap().uses.front_mut().unwrap().linked_occlusion_done=true;
+                    let component = self.openables.get_mut(slot).ok_or("Openable use component retired")?;
+                    component.uses.front_mut().ok_or("Openable use request retired")?.linked_occlusion_done = true;
                 }
-                self.openables.get_mut(slot).unwrap().uses.pop_front();
+                let component = self.openables.get_mut(slot).ok_or("Openable use component retired")?;
+                component.uses.pop_front().ok_or("Openable use request retired")?;
             }
         }
         self.openable_uses_pending=false;Ok(())

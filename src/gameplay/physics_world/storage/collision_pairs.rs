@@ -65,13 +65,6 @@ impl CollisionPairs {
         let count = self.ignored.entry(key(bodies[0], bodies[1])).or_insert(0);
         *count = count.wrapping_add(1);
     }
-    pub(crate) fn retire_ignore(&mut self, bodies: [u32; 2]) {
-        let pair = key(bodies[0], bodies[1]);
-        if let Some(count) = self.ignored.get_mut(&pair) {
-            if *count == 0 { return; }
-            if *count > 1 { *count -= 1; } else { self.ignored.remove(&pair); }
-        }
-    }
     pub(crate) fn retire_body(&mut self, body: u32) {
         if !self.ignored.is_empty() {
             self.ignored.retain(|pair, _| !pair.contains(&body));

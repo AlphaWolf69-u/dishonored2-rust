@@ -11,9 +11,6 @@ fn owned_text(bytes: Vec<u8>) -> String {
     // Shrinking it moves the allocation on the measured Windows heap.
     crate::entities::owned_declaration_text(bytes)
 }
-/// No handoff statistics are collected any more; kept for its existing caller.
-pub(crate) fn report_text_handoff(_phase: &str) {}
-
 /// Preserve the text-only readers' UTF-8 behavior without running the
 /// signed-byte declaration lexer normalization on their archive buffers.
 pub(crate) fn adopt_utf8(bytes: Vec<u8>, _owner: &str) -> String {

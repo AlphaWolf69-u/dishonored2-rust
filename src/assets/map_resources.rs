@@ -402,11 +402,6 @@ impl LevelList {
     pub(crate) fn sections(&self) -> impl Iterator<Item = &[Resource]> {
         self.sections.iter().map(|section| section.resources.as_slice())
     }
-    /// Each section is still processed at its own source load phase. Header
-    /// selections refer to that section's retained resource identities.
-    pub(crate) fn selected_headers(&self, section: usize) -> Option<(&[Resource], &[HeaderSelection])> {
-        self.sections.get(section).map(|source| (source.resources.as_slice(), source.headers.as_slice()))
-    }
     /// The caller owns the actual 0661e0 section phase and layer selection.
     /// Register only selected, non-streamed headers, in container order;
     /// creation never reads the referenced animation or declaration payload.

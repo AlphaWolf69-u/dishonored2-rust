@@ -305,12 +305,6 @@ impl Contacts {
         self.triggers
             .dispatch(world, geometry, resolve_trigger, deliver)
     }
-    pub(crate) fn prepared_callbacks_pending(&self) -> bool {
-        !self.prepared_callbacks_ready
-    }
-    pub(crate) fn callbacks_ready(&self) -> bool {
-        self.prepared_callbacks_ready
-    }
     pub(crate) fn retired_callbacks_pending(&self) -> bool {
         self.retired_cursor < self.retired.len()
     }

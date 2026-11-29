@@ -69,7 +69,7 @@ fn run(cargo: &Path, source: &Path, target_dir: Option<&Path>, target: &Path, st
         .stderr(Stdio::piped())
         .spawn()
         .map_err(|e| format!("Could not start cargo: {e}"))?;
-    let stderr = child.stderr.take().expect("piped stderr");
+    let stderr = child.stderr.take().ok_or("cargo stderr pipe unavailable")?;
     let mut compiled = 0;
     let mut last_error = None;
     for line in BufReader::new(stderr).lines().map_while(Result::ok) {
@@ -86,7 +86,8 @@ fn run(cargo: &Path, source: &Path, target_dir: Option<&Path>, target: &Path, st
     if !status.success() {
         return Err(format!("The build failed: {} (full log: {})", last_error.unwrap_or_else(|| status.to_string()), log_path.display()));
     }
-    let built = target.join("release").join(game_exe().file_name().unwrap());
+    let executable = game_exe().file_name().ok_or("game executable has no file name")?;
+    let built = target.join("release").join(executable);
     std::fs::copy(&built, game_exe()).map_err(|e| format!("Could not replace {} (is the game running?): {e}", game_exe().display()))?;
     std::fs::write(h.cache_dir().join(STAMP), stamp).map_err(|e| e.to_string())
 }

@@ -4,8 +4,8 @@ pub use crate::entities::scene_motion::{CurveKey, Interpolation, MotionCurve};
 impl MotionCurve {
     pub fn sample(&self, time_ms: i32) -> ([f32; 3], [f32; 3]) {
         let keys = &self.keys;
-        let first = &keys[0];
-        let last = keys.last().unwrap();
+        let Some(first) = keys.first() else { return ([0.; 3], [0.; 3]) };
+        let Some(last) = keys.last() else { return ([0.; 3], [0.; 3]) };
         if time_ms <= first.time_ms {
             return (first.position, first.orientation);
         }

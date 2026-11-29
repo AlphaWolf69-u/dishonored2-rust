@@ -6,15 +6,19 @@ use dishonored2_rust::gameplay::{
     reference_frame::ReferenceFrame,
 };
 
-fn main() {
-    let base = dishonored2_rust::assets::installation::game_base().unwrap();
-    let catalog = dishonored2_rust::archive::Catalog::open(&base).unwrap();
-    let noise = SimplexTable::load(&base).unwrap();
+fn main() -> Result<(), Box<dyn std::error::Error>> {
+    let base = dishonored2_rust::assets::installation::game_base()
+        .map_err(|error| std::io::Error::other(error.to_string()))?;
+    let catalog = dishonored2_rust::archive::Catalog::open(&base)
+        .map_err(|error| std::io::Error::other(error.to_string()))?;
+    let noise = SimplexTable::load(&base)
+        .map_err(|error| std::io::Error::other(error.to_string()))?;
     let names: Vec<String> = catalog.paths_with_suffix(".decl").into_iter()
         .filter_map(|p| p.strip_prefix("generated/decls/fx/").and_then(|p| p.strip_suffix(".decl")).map(str::to_owned))
         .collect();
     let mut programs = dishonored2_rust::shader_cache::ProgramLibrary::open(
-        &base, dishonored2_rust::shader_cache::ShaderCacheBackend::Pc, &catalog).unwrap();
+        &base, dishonored2_rust::shader_cache::ShaderCacheBackend::Pc, &catalog)
+        .map_err(|error| std::io::Error::other(error.to_string()))?;
     let mut resources = dishonored2_rust::rendering::particles::definition::ParticleResources::default();
     let sources = dishonored2_rust::rendering::particles::world_sources::WorldFxSources::load_named_shared(
         names, &catalog, &mut programs, &mut resources);
@@ -109,4 +113,5 @@ fn main() {
         }
     }
     println!("ribbons={ribbons} failures={failures} drawn={drawn} non_finite={bad}");
+    Ok(())
 }

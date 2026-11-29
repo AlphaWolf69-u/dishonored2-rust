@@ -316,23 +316,6 @@ impl Node {
     }
 }
 
-/// 14000c460 visits later siblings and children first, then swaps an
-/// `item`-prefixed node followed by `num`. Work backwards for longer runs.
-fn reorder_array_counts(nodes: &mut Vec<Node>) -> Result<(), String> {
-    for node in nodes.iter_mut().rev() {
-        if let NodeValue::Scope(children) = &mut node.value {
-            reorder_array_counts(children)?;
-        }
-    }
-    for index in (0..nodes.len().saturating_sub(1)).rev() {
-        if nodes[index].field_name()?.starts_with("item") && nodes[index + 1].field_name()? == "num"
-        {
-            nodes.swap(index, index + 1);
-        }
-    }
-    Ok(())
-}
-
 /// 140153be0 prunes array entries after every inherited declaration layer.
 /// A non-simple count or index cannot be interpreted by this partial port.
 fn prune_arrays(nodes: &mut Vec<Node>) -> Result<(), String> {
@@ -581,65 +564,6 @@ fn write_scalar(node: &Node, tokens: &[Token], output: &mut Vec<u8>) -> Result<(
     Ok(())
 }
 
-/// Restricted 140154100 writer for ordinary headers and scalar tokens. The
-/// complete writer must additionally handle native indexed headers,
-/// escapes and edit-list transformations before this can be used as a key.
-fn write_simple_nodes(nodes: &[Node], depth: usize, output: &mut Vec<u8>) -> Result<(), String> {
-    for node in nodes {
-        let groups = node.header_groups()?;
-        let name = node.field_name()?;
-        output.push(b'\n');
-        output.extend(std::iter::repeat_n(b'\t', depth));
-        for prefix in &groups[..groups.len() - 1] {
-            let prefix = if prefix.starts_with('"') || prefix.starts_with('\'') {
-                Cow::Owned(decode_token(prefix, prefix.as_bytes()[0])?)
-            } else {
-                Cow::Borrowed(prefix.as_bytes())
-            };
-            if prefix.is_empty()
-                || !prefix
-                    .iter()
-                    .all(|byte| byte.is_ascii_alphanumeric() || *byte == b'_')
-            {
-                return Err("unsupported typed writer prefix".into());
-            }
-            output.push(b'"');
-            output.extend_from_slice(&prefix);
-            output.extend_from_slice(b"\" ");
-        }
-        if name
-            .as_bytes()
-            .first()
-            .is_some_and(|byte| byte.is_ascii_alphabetic() || *byte == b'_')
-        {
-            output.extend_from_slice(name.as_bytes());
-        } else {
-            output.extend(quote_decoded(name.as_bytes()));
-        }
-        output.extend_from_slice(b" = ");
-        if node.modified {
-            output.extend_from_slice(b"! ");
-        }
-        match &node.value {
-            NodeValue::RawScope(span) => {
-                output.extend_from_slice(node.value_source.slice(span).as_bytes());
-            }
-            NodeValue::Scope(children) => {
-                output.push(b'{');
-                write_simple_nodes(children, depth + 1, output)?;
-                output.push(b'\n');
-                output.extend(std::iter::repeat_n(b'\t', depth));
-                output.push(b'}');
-            }
-            NodeValue::Scalar(tokens) => {
-                write_scalar(node, tokens, output)?;
-                output.push(b';');
-            }
-        }
-    }
-    Ok(())
-}
-
 /// Form the inline body seen by 1407040f0 after the processed slot is written.
 /// This is not yet an admission API: the parser and writer still reject native
 /// forms whose normalization has not been ported.
@@ -650,31 +574,6 @@ fn find_node<'a>(nodes: &'a [Node], name: &str) -> Result<Option<&'a Node>, Stri
         }
     }
     Ok(None)
-}
-
-/// Project a single reflected scope without retaining or projecting unrelated
-/// source fields. The same processed tree and edit-list operations own it.
-pub(super) fn project_named_scope(nodes: &[Node], name: &str)
-    -> Result<Option<Vec<(String, super::Value)>>, String> {
-    let Some(node) = find_node(nodes, name)? else { return Ok(None) };
-    match &node.value {
-        NodeValue::Scope(children) => project_scope(children).map(Some),
-        _ => Err(format!("{name} is not a scope")),
-    }
-}
-
-/// Project selected fields in authored order without decoding unrelated
-/// fields in the same declaration layer.
-pub(super) fn project_named_fields(nodes: &[Node], names: &[&str])
-    -> Result<Vec<(String, super::Value)>, String> {
-    let mut result = Vec::new();
-    for node in nodes {
-        let name = node.field_name()?;
-        if names.iter().any(|candidate| *candidate == name.as_ref()) {
-            result.extend(project_scope(std::slice::from_ref(node))?);
-        }
-    }
-    Ok(result)
 }
 
 pub(super) fn project_scope(nodes: &[Node]) -> Result<Vec<(String, super::Value)>, String> {
@@ -705,109 +604,6 @@ pub(super) fn project_scope(nodes: &[Node]) -> Result<Vec<(String, super::Value)
         fields.push((name, value));
     }
     Ok(fields)
-}
-
-/// 1400fdc20 enumerates slot nodes in their processed sibling order. The
-/// canonical slot helper maps numeric indices to the same native edit ID.
-pub(super) fn component_entries(
-    nodes: &[Node],
-    expanded_inheritance: bool,
-) -> Result<Vec<(String, Vec<(String, super::Value)>)>, String> {
-    let Some(components) = find_node(nodes, "m_componentDecls")? else {
-        return Ok(Vec::new());
-    };
-    let NodeValue::Scope(entries) = &components.value else {
-        return Err("component list is not a scope".into());
-    };
-    let mut result = Vec::new();
-    for node in entries {
-        let name = node.field_name()?;
-        if !expanded_inheritance {
-            if name == "item_begin" {
-                if !result.is_empty() || !matches!(node.scalar(), Some("true" | "1")) {
-                    return Err("direct component list requires native item_begin handling".into());
-                }
-                continue;
-            }
-            if !matches!(edit_entry(&name)?, Some(EditEntry::Add(_))) {
-                return Err(format!("direct component list requires native operation handling: {name}"));
-            }
-        }
-        let Some(slot) = super::spawn::component_slot_identity(&name)? else {
-            continue;
-        };
-        if !expanded_inheritance && result.iter().any(|(existing, _)| existing == &slot) {
-            return Err(format!("duplicate direct component slot {slot}"));
-        }
-        let NodeValue::Scope(fields) = &node.value else {
-            return Err(format!("component slot {name} is not a scope"));
-        };
-        let mut fields = project_scope(fields)?;
-        // 00c710: a mapComponentDecl entry discards every sibling field
-        // except mapComponentDecl. 1401e0 is inequality, and +b8 is the
-        // parent link (153b10). Inherited inline edits do not survive this
-        // branch and must not produce a second inline declaration identity.
-        if super::field(&fields, "mapComponentDecl").is_some() {
-            fields.retain(|(name, _)| name == "mapComponentDecl");
-        }
-        result.push((slot, fields));
-    }
-    Ok(result)
-}
-
-pub(super) fn inline_key(nodes: &[Node], slot: &str) -> Result<Option<Vec<u8>>, String> {
-    let components = find_node(nodes, "m_componentDecls")?
-        .ok_or_else(|| "processed component list is missing".to_owned())?;
-    let NodeValue::Scope(entries) = &components.value else {
-        return Err("component list is not a scope".into());
-    };
-    let mut entry = None;
-    for node in entries {
-        let name = node.field_name()?;
-        let authored_slot = name
-            .strip_prefix("item_add[")
-            .or_else(|| name.strip_prefix("item_override["))
-            .or_else(|| name.strip_prefix("item["))
-            .and_then(|value| value.strip_suffix(']'))
-            .map(|value| value.trim_matches('"'));
-        let numeric_matches = if let Some(EditEntry::Item(id)) = edit_entry(&name)? {
-            encode_edit_id(id) == slot
-        } else {
-            false
-        };
-        if name == slot || authored_slot == Some(slot) || numeric_matches {
-            entry = Some(node);
-            break;
-        }
-    }
-    let entry = entry.ok_or_else(|| format!("processed component slot {slot} is missing"))?;
-    let NodeValue::Scope(fields) = &entry.value else {
-        return Err("component entry is not a scope".into());
-    };
-    // 00c710's map-declaration normalization precedes 703ca0 pointer parsing.
-    if find_node(fields, "mapComponentDecl")?.is_some() { return Ok(None); }
-    let Some(inline) = find_node(fields, "inlineDecl")? else {
-        return Ok(None);
-    };
-    let NodeValue::Scope(fields) = &inline.value else {
-        return Err("inline declaration is not a scope".into());
-    };
-    if fields.is_empty() {
-        return Ok(None);
-    }
-    let mut fields = fields.clone();
-    reorder_array_counts(&mut fields)?;
-    if let Some(Node {
-        value: NodeValue::Scope(children),
-        ..
-    }) = fields.first_mut()
-    {
-        prune_arrays(children)?;
-    }
-    let mut output = Vec::new();
-    write_simple_nodes(&fields, 2, &mut output)?;
-    output.extend_from_slice(b"\n\t");
-    Ok(Some(output))
 }
 
 /// One preparation batch owns both the inherited tree cache and its source

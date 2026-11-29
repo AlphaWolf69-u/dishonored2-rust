@@ -52,44 +52,6 @@ impl ParmBlock {
         }
     }
 
-    /// Prepare an immutable block for the existing ordered parameter scopes.
-    /// The image owner resolves authored references and the registered default
-    /// for null or missing images, as in 14098cdd0. Resolving them here would
-    /// create a second image owner and could keep an image alive after the FX.
-    pub(crate) fn draw_parameters(
-        &self,
-        mut resolve_image: impl FnMut(&str, Option<&str>) -> Result<String, String>,
-    ) -> Result<crate::render_program::SerializedParameterBlock, String> {
-        use crate::render_program::{
-            SerializedParameter, SerializedParameterBlock, SerializedParameterValue,
-        };
-        let mut parameters = Vec::with_capacity(self.assignments.len());
-        for assignment in &self.assignments {
-            let value = match (&assignment.value, assignment.kind) {
-                (ParmValue::Words(words), _) => SerializedParameterValue::Words(*words),
-                (
-                    ParmValue::Name(name),
-                    RenderParameterKind::Texture | RenderParameterKind::MultisampleTexture,
-                ) => SerializedParameterValue::Name(
-                    resolve_image(&assignment.name, name.as_deref())?.into_bytes(),
-                ),
-                // Other reference kinds need their respective resource owners;
-                // a string in a draw block is not an acquired resource lease.
-                (ParmValue::Name(_), kind) => {
-                    return Err(format!("parameter-block {kind:?} binding is not connected"))
-                }
-            };
-            parameters.push(SerializedParameter {
-                name: assignment.name.as_bytes().to_vec(),
-                kind: assignment.kind,
-                value,
-            });
-        }
-        Ok(SerializedParameterBlock {
-            flags: 0,
-            parameters,
-        })
-    }
 }
 
 type Fields = [(String, Value)];

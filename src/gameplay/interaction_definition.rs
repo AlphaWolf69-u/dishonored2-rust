@@ -26,29 +26,6 @@ pub(crate) const ALLOW_POSSESSION: u8 = 1 << 2;
 pub(crate) const SEND_USE_NOTIFICATION: u8 = 1 << 3;
 pub(crate) const FRONT_ONLY: u8 = 1 << 4;
 pub(crate) const LOCKED: u8 = 1 << 5;
-const SOURCE_FLAGS: u8 = 0x3f;
-
-/// A sensor retains the identity of the original owned record, not a second
-/// InteractionDef. The state index stays fixed through the phase-2 barrier.
-#[derive(Clone, Copy)]
-pub(crate) enum RecordKind { Pickable, Usable, UsableLocked, UsableState(usize) }
-#[derive(Clone, Copy)]
-pub(crate) struct RecordReference {
-    pub component: crate::gameplay::pickable_component::CheckedComponent,
-    pub kind: RecordKind,
-}
-
-#[derive(Clone, Copy, Default)]
-pub(crate) struct SensorSelection {
-    pub target: Option<crate::gameplay::pickable_component::CheckedComponent>,
-    pub primary: Option<RecordReference>,
-    pub secondary: Option<RecordReference>,
-    pub npc: Option<crate::gameplay::entity_lifetime::EntityId>,
-    pub npc_with_primary_cast: Option<crate::gameplay::entity_lifetime::EntityId>,
-    pub npc_collision_kind: u32,
-    pub npc_occlusion_transparent: bool,
-}
-
 /// The defined fields copied by 681fb0. The high two bits of the native flag
 /// byte are unspecified padding and are not exposed as a separate state.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -120,8 +97,6 @@ impl InteractionDef {
             flags: ALLOW_SWIMMING | ALLOW_POSSESSION | SEND_USE_NOTIFICATION,
             icon: -1, uid: NEXT_UID.fetch_add(1, Ordering::Relaxed) }
     }
-    pub(crate) fn flags(&self) -> u8 { self.flags }
-    pub(crate) fn set_flags(&mut self, flags: u8) { self.flags = flags & SOURCE_FLAGS; }
     pub(crate) fn has(&self, flag: u8) -> bool { self.flags & flag != 0 }
 }
 

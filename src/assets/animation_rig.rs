@@ -199,9 +199,6 @@ impl Rig {
             .ok_or_else(|| format!("{} has no animation alias {name}", self.path))?;
         set.movement(name).ok_or_else(|| format!("{} has no generated movement for {name}", set.path))
     }
-    pub(crate) fn has_tag(&self, name: &str) -> bool {
-        self.tag_names().any(|tag| tag == name)
-    }
     pub fn load(catalog: &Catalog, model: &str) -> Result<Self, String> {
         load_rig(catalog, &model.replace('\\', "/").to_ascii_lowercase())
     }

@@ -274,24 +274,6 @@ impl WorldStorage {
         result
     }
 
-    pub(crate) fn remove_motion_property(&mut self, id: u16,
-        mut dispatch: impl FnMut(&mut crate::gameplay::signal::Signal<usize, usize>, usize, usize, u16) -> Result<(), String>,
-    ) -> Result<(), String> {
-        if self.motion_properties.removal_idle() && !self.publication_idle() {
-            return Err("world physics work must finish before removing a motion property".into());
-        }
-        let owner = self.registry.owner();
-        let timespaces = &mut self.motion_timespaces;
-        self.motion_properties.remove(id, |signal, subscriber, callback, profile| {
-            if timespaces.is_some() && subscriber == owner && callback == TIMESPACE_PROFILE_REMOVED {
-                timespaces.as_mut().ok_or("game physics timespace owner is absent")?.forget_profile(profile)
-            } else {
-                dispatch(signal, subscriber, callback, profile)
-            }
-        })
-    }
-
-
     pub(crate) fn set_body_transform<G: BodyCreationGeometry, E: PublicationEvents + BodyCreationCallbacks>(
         &mut self, geometry: &mut G, events: &mut E, id: u32,
         frame: crate::gameplay::shape_transform::ShapeMatrix, mode: i32,
@@ -1003,12 +985,6 @@ impl WorldStorage {
             },
             resolve,
         )
-    }
-
-    /// Detach mutable-shape observers while the level's resources still live.
-    pub fn release(&mut self, geometry: &mut impl BodyCreationGeometry) -> Result<(), String> {
-        self.validate_no_joints()?;
-        self.registry.release(geometry)
     }
 
     pub fn detach_shape_observers(&mut self, geometry: &mut impl BodyCreationGeometry) -> Result<usize, String> {

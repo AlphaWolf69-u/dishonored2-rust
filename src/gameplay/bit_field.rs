@@ -61,11 +61,12 @@ impl BitField {
         }
         if bits != 0 && bits & 31 != 0 {
             let mask = u32::MAX << (bits & 31);
-            let last = self.words.last_mut().unwrap();
-            if fill == 0 {
-                *last &= !mask;
-            } else {
-                *last |= mask;
+            if let Some(last) = self.words.last_mut() {
+                if fill == 0 {
+                    *last &= !mask;
+                } else {
+                    *last |= mask;
+                }
             }
         }
     }

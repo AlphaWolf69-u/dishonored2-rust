@@ -55,7 +55,9 @@ impl BodyActivationController {
             self.affected.clear();
             self.pending_activation = Some((first, phase, 0));
         }
-        let mut step = self.pending_activation.expect("activation progress exists").2;
+        let Some((_, _, mut step)) = self.pending_activation else {
+            return Err("activation progress is missing".into());
+        };
         if step == 0 { bodies.activate_attached(first, motions)?; step = 1; self.pending_activation = Some((first, phase, step)); }
         if step == 1 {
             let motion = bodies.get(first).ok_or("activated body disappeared")?.motion_id;
@@ -129,7 +131,7 @@ impl BodyActivationController {
             self.attached.clear();
             queue_attached_bodies(bodies, first, &mut self.attached)?;
             for &id in &self.attached {
-                let body = bodies.get(id).unwrap();
+                let body = bodies.get(id).ok_or("activated attachment disappeared")?;
                 if body.broadphase_id != u32::MAX {
                     self.affected.push(body.id);
                 }
@@ -145,7 +147,7 @@ impl BodyActivationController {
             self.attached.clear();
             queue_attached_bodies(bodies, first, &mut self.attached)?;
             for &id in &self.attached {
-                if bodies.get(id).unwrap().flags & 8 != 0 {
+                if bodies.get(id).ok_or("deactivated attachment disappeared")?.flags & 8 != 0 {
                     bodies.remove_active(id)?;
                     self.affected.push(id);
                 }

@@ -1,0 +1,207 @@
+# Exhaustive src/assets audit
+Every tracked file under src/assets was read in full. Entries include line count and static review flags.
+
+- [x] `src/assets/ai_cues.rs` — 101 lines — flags: unwrap, match — reviewed in full; retained unless listed in dispositions.
+- [x] `src/assets/ai_smart_objects.rs` — 200 lines — flags: unwrap, match, for  — reviewed in full; retained unless listed in dispositions.
+- [x] `src/assets/ai_world.rs` — 11 lines — flags: none — reviewed in full; retained unless listed in dispositions.
+- [x] `src/assets/ai_world/crew.rs` — 47 lines — flags: match — reviewed in full; retained unless listed in dispositions.
+- [x] `src/assets/ai_world/crew_collectors.rs` — 108 lines — flags: unwrap, match, for  — reviewed in full; retained unless listed in dispositions.
+- [x] `src/assets/ai_world/crew_modules.rs` — 72 lines — flags: match — reviewed in full; retained unless listed in dispositions.
+- [x] `src/assets/ai_world/crew_tree.rs` — 185 lines — flags: unwrap, clone, match, for  — reviewed in full; retained unless listed in dispositions.
+- [x] `src/assets/ai_world/startup_managers.rs` — 182 lines — flags: unwrap, match, for  — reviewed in full; retained unless listed in dispositions.
+- [x] `src/assets/animation_rig.rs` — 534 lines — flags: unwrap, expect, clone, match, for  — reviewed in full; retained unless listed in dispositions.
+- [x] `src/assets/animation_rig/acquisition.rs` — 44 lines — flags: for  — reviewed in full; retained unless listed in dispositions.
+- [x] `src/assets/animation_rig/animset.rs` — 293 lines — flags: unwrap, clone, match, for  — reviewed in full; retained unless listed in dispositions.
+- [x] `src/assets/animation_rig/animset_effects.rs` — 23 lines — flags: unwrap, match — reviewed in full; retained unless listed in dispositions.
+- [x] `src/assets/animation_rig/animset_sounds.rs` — 61 lines — flags: unwrap, match, for  — reviewed in full; retained unless listed in dispositions.
+- [x] `src/assets/animation_rig/declaration.rs` — 458 lines — flags: unwrap, clone, match, for  — reviewed in full; retained unless listed in dispositions.
+- [x] `src/assets/archive.rs` — 1012 lines — flags: unwrap, expect, clone, match, for  — reviewed in full; retained unless listed in dispositions.
+- [x] `src/assets/archive/containers.rs` — 86 lines — flags: unwrap, match, for  — reviewed in full; retained unless listed in dispositions.
+- [x] `src/assets/archive/index.rs` — 237 lines — flags: match, for  — reviewed in full; retained unless listed in dispositions.
+- [x] `src/assets/bmd6.rs` — 709 lines — flags: unwrap, clone, match, for  — reviewed in full; retained unless listed in dispositions.
+- [x] `src/assets/bmd6/cloth.rs` — 292 lines — flags: unwrap, expect, match, for  — reviewed in full; retained unless listed in dispositions.
+- [x] `src/assets/bmodel.rs` — 422 lines — flags: unwrap, expect, clone, match, for  — reviewed in full; retained unless listed in dispositions.
+- [x] `src/assets/bone_charms.rs` — 123 lines — flags: unwrap, match, for  — reviewed in full; retained unless listed in dispositions.
+- [x] `src/assets/bprobe.rs` — 377 lines — flags: unwrap, expect, for  — reviewed in full; retained unless listed in dispositions.
+- [x] `src/assets/breakable.rs` — 258 lines — flags: unwrap, clone, match, for  — reviewed in full; retained unless listed in dispositions.
+- [x] `src/assets/camera_blur.rs` — 255 lines — flags: unwrap, clone, match, for  — reviewed in full; retained unless listed in dispositions.
+- [x] `src/assets/class_metadata.rs` — 238 lines — flags: unwrap, for  — reviewed in full; retained unless listed in dispositions.
+- [x] `src/assets/class_metadata/component_definitions.rs` — 547 lines — flags: unwrap, expect, match, for  — reviewed in full; retained unless listed in dispositions.
+- [x] `src/assets/class_metadata/component_types.rs` — 145 lines — flags: unwrap, match — reviewed in full; retained unless listed in dispositions.
+- [x] `src/assets/class_metadata/components.rs` — 157 lines — flags: unwrap, expect, match, for  — reviewed in full; retained unless listed in dispositions.
+- [x] `src/assets/constraints.rs` — 123 lines — flags: unwrap, clone, match, for  — reviewed in full; retained unless listed in dispositions.
+- [x] `src/assets/damage.rs` — 60 lines — flags: unwrap, match — reviewed in full; retained unless listed in dispositions.
+- [x] `src/assets/decal.rs` — 246 lines — flags: unwrap, clone, match, for  — reviewed in full; retained unless listed in dispositions.
+- [x] `src/assets/declaration_texts.rs` — 447 lines — flags: unwrap, clone, match, for  — reviewed in full; retained unless listed in dispositions.
+- [x] `src/assets/difficulty.rs` — 199 lines — flags: unwrap, expect — reviewed in full; retained unless listed in dispositions.
+- [x] `src/assets/edge_animation.rs` — 551 lines — flags: clone, match, for  — reviewed in full; retained unless listed in dispositions.
+- [x] `src/assets/edge_animation/residency.rs` — 475 lines — flags: unwrap, clone, match, for  — reviewed in full; retained unless listed in dispositions.
+- [x] `src/assets/edge_skeleton.rs` — 555 lines — flags: unsafe, unwrap, clone, match, for  — reviewed in full; retained unless listed in dispositions.
+- [x] `src/assets/edge_skeleton/residency.rs` — 167 lines — flags: unwrap, clone, match, for  — reviewed in full; retained unless listed in dispositions.
+- [x] `src/assets/entities.rs` — 2908 lines — flags: unwrap, expect, clone, match, for  — reviewed in full; retained unless listed in dispositions.
+- [x] `src/assets/entities/audio.rs` — 67 lines — flags: unwrap, clone, match, for  — reviewed in full; retained unless listed in dispositions.
+- [x] `src/assets/entities/blueprint.rs` — 305 lines — flags: unwrap, clone, match, for  — reviewed in full; retained unless listed in dispositions.
+- [x] `src/assets/entities/carrying.rs` — 247 lines — flags: unwrap, clone, match, for  — reviewed in full; retained unless listed in dispositions.
+- [x] `src/assets/entities/character_selection.rs` — 174 lines — flags: clone, match, for  — reviewed in full; retained unless listed in dispositions.
+- [x] `src/assets/entities/components.rs` — 230 lines — flags: unwrap, clone, match, for  — reviewed in full; retained unless listed in dispositions.
+- [x] `src/assets/entities/contacts.rs` — 131 lines — flags: unwrap, expect, clone, match, for  — reviewed in full; retained unless listed in dispositions.
+- [x] `src/assets/entities/damage.rs` — 38 lines — flags: clone, match, for  — reviewed in full; retained unless listed in dispositions.
+- [x] `src/assets/entities/effects.rs` — 175 lines — flags: unwrap, clone, match, for  — reviewed in full; retained unless listed in dispositions.
+- [x] `src/assets/entities/effects/actors.rs` — 105 lines — flags: unwrap, clone, match — reviewed in full; retained unless listed in dispositions.
+- [x] `src/assets/entities/effects/declarations.rs` — 168 lines — flags: unwrap, clone, match, for  — reviewed in full; retained unless listed in dispositions.
+- [x] `src/assets/entities/event_graph.rs` — 104 lines — flags: unwrap, match, for  — reviewed in full; retained unless listed in dispositions.
+- [x] `src/assets/entities/light_sources.rs` — 93 lines — flags: clone, for  — reviewed in full; retained unless listed in dispositions.
+- [x] `src/assets/entities/machinery.rs` — 302 lines — flags: unwrap, clone, match, for  — reviewed in full; retained unless listed in dispositions.
+- [x] `src/assets/entities/machinery/recipes.rs` — 515 lines — flags: unwrap, clone, match, for  — reviewed in full; retained unless listed in dispositions.
+- [x] `src/assets/entities/midnight.rs` — 475 lines — flags: unwrap, match, for  — reviewed in full; retained unless listed in dispositions.
+- [x] `src/assets/entities/physics.rs` — 62 lines — flags: for  — reviewed in full; retained unless listed in dispositions.
+- [x] `src/assets/entities/physics_material.rs` — 234 lines — flags: unwrap, match, for  — reviewed in full; retained unless listed in dispositions.
+- [x] `src/assets/entities/physics_material/resources.rs` — 180 lines — flags: unwrap, clone, match, for  — reviewed in full; retained unless listed in dispositions.
+- [x] `src/assets/entities/player.rs` — 446 lines — flags: unwrap, clone, match, for  — reviewed in full; retained unless listed in dispositions.
+- [x] `src/assets/entities/pose.rs` — 25 lines — flags: unwrap, expect, match, for  — reviewed in full; retained unless listed in dispositions.
+- [x] `src/assets/entities/processed_decl.rs` — 1434 lines — flags: clone, match, for  — reviewed in full; retained unless listed in dispositions.
+- [x] `src/assets/entities/rigid_body.rs` — 269 lines — flags: unwrap, clone, match, for  — reviewed in full; retained unless listed in dispositions.
+- [x] `src/assets/entities/scene_motion.rs` — 309 lines — flags: unwrap, clone, match, for  — reviewed in full; retained unless listed in dispositions.
+- [x] `src/assets/entities/spawn.rs` — 90 lines — flags: unwrap, clone, for  — reviewed in full; retained unless listed in dispositions.
+- [x] `src/assets/entities/triggers.rs` — 133 lines — flags: unwrap, clone, match, for  — reviewed in full; retained unless listed in dispositions.
+- [x] `src/assets/entities/triggers/resources.rs` — 491 lines — flags: unwrap, clone, match, for  — reviewed in full; retained unless listed in dispositions.
+- [x] `src/assets/entities/usable.rs` — 498 lines — flags: unwrap, clone, match, for  — reviewed in full; retained unless listed in dispositions.
+- [x] `src/assets/entities/water.rs` — 114 lines — flags: clone, match, for  — reviewed in full; retained unless listed in dispositions.
+- [x] `src/assets/entities/wind.rs` — 259 lines — flags: unwrap, clone, match, for  — reviewed in full; retained unless listed in dispositions.
+- [x] `src/assets/environment.rs` — 149 lines — flags: match, for  — reviewed in full; retained unless listed in dispositions.
+- [x] `src/assets/equipment.rs` — 595 lines — flags: expect, clone, match, for  — reviewed in full; retained unless listed in dispositions.
+- [x] `src/assets/equipment/attachment.rs` — 497 lines — flags: unwrap, clone, match, for  — reviewed in full; retained unless listed in dispositions.
+- [x] `src/assets/equipment/firing.rs` — 60 lines — flags: unwrap, match, for  — reviewed in full; retained unless listed in dispositions.
+- [x] `src/assets/equipment/tree.rs` — 247 lines — flags: match, for  — reviewed in full; retained unless listed in dispositions.
+- [x] `src/assets/executable.rs` — 144 lines — flags: for  — reviewed in full; retained unless listed in dispositions.
+- [x] `src/assets/explosions.rs` — 168 lines — flags: unwrap, match — reviewed in full; retained unless listed in dispositions.
+- [x] `src/assets/flash_surface.rs` — 55 lines — flags: unwrap, match — reviewed in full; retained unless listed in dispositions.
+- [x] `src/assets/fx.rs` — 678 lines — flags: expect, clone, match, for  — reviewed in full; retained unless listed in dispositions.
+- [x] `src/assets/fx/decal.rs` — 217 lines — flags: expect, match, for  — reviewed in full; retained unless listed in dispositions.
+- [x] `src/assets/fx/declaration.rs` — 133 lines — flags: unwrap, expect, clone, match, for  — reviewed in full; retained unless listed in dispositions.
+- [x] `src/assets/fx/definition.rs` — 161 lines — flags: unwrap, clone, match, for , unreachable! — reviewed in full; retained unless listed in dispositions.
+- [x] `src/assets/fx/entity_def.rs` — 91 lines — flags: match, for  — reviewed in full; retained unless listed in dispositions.
+- [x] `src/assets/fx/explosion.rs` — 58 lines — flags: match, for  — reviewed in full; retained unless listed in dispositions.
+- [x] `src/assets/fx/fade.rs` — 187 lines — flags: unwrap, match, for  — reviewed in full; retained unless listed in dispositions.
+- [x] `src/assets/fx/fov.rs` — 36 lines — flags: match, for  — reviewed in full; retained unless listed in dispositions.
+- [x] `src/assets/fx/light.rs` — 174 lines — flags: match, for  — reviewed in full; retained unless listed in dispositions.
+- [x] `src/assets/fx/particle_attractor.rs` — 115 lines — flags: match, for  — reviewed in full; retained unless listed in dispositions.
+- [x] `src/assets/fx/particle_beam.rs` — 268 lines — flags: clone, match, for  — reviewed in full; retained unless listed in dispositions.
+- [x] `src/assets/fx/particle_declaration.rs` — 545 lines — flags: unwrap, match, for  — reviewed in full; retained unless listed in dispositions.
+- [x] `src/assets/fx/particle_emission_mesh.rs` — 89 lines — flags: match, for  — reviewed in full; retained unless listed in dispositions.
+- [x] `src/assets/fx/particle_field.rs` — 217 lines — flags: match, for  — reviewed in full; retained unless listed in dispositions.
+- [x] `src/assets/fx/particle_havok_stage.rs` — 416 lines — flags: unwrap, clone, match, for  — reviewed in full; retained unless listed in dispositions.
+- [x] `src/assets/fx/particle_mesh.rs` — 187 lines — flags: match, for  — reviewed in full; retained unless listed in dispositions.
+- [x] `src/assets/fx/particle_resources.rs` — 92 lines — flags: unwrap, for  — reviewed in full; retained unless listed in dispositions.
+- [x] `src/assets/fx/particle_ribbon.rs` — 290 lines — flags: clone, match, for  — reviewed in full; retained unless listed in dispositions.
+- [x] `src/assets/fx/particle_sprite.rs` — 270 lines — flags: unwrap, match, for  — reviewed in full; retained unless listed in dispositions.
+- [x] `src/assets/fx/particle_stage.rs` — 514 lines — flags: unwrap, match, for  — reviewed in full; retained unless listed in dispositions.
+- [x] `src/assets/fx/particle_system.rs` — 191 lines — flags: match, for  — reviewed in full; retained unless listed in dispositions.
+- [x] `src/assets/fx/particle_trail.rs` — 388 lines — flags: unwrap, clone, match, for  — reviewed in full; retained unless listed in dispositions.
+- [x] `src/assets/fx/particles.rs` — 129 lines — flags: match, for  — reviewed in full; retained unless listed in dispositions.
+- [x] `src/assets/fx/rumble.rs` — 93 lines — flags: match, for  — reviewed in full; retained unless listed in dispositions.
+- [x] `src/assets/fx/screen_distortion.rs` — 124 lines — flags: match, for  — reviewed in full; retained unless listed in dispositions.
+- [x] `src/assets/fx/screen_fade.rs` — 102 lines — flags: clone, match, for  — reviewed in full; retained unless listed in dispositions.
+- [x] `src/assets/fx/screen_quad.rs` — 61 lines — flags: match, for  — reviewed in full; retained unless listed in dispositions.
+- [x] `src/assets/fx_component.rs` — 62 lines — flags: unwrap, match, for  — reviewed in full; retained unless listed in dispositions.
+- [x] `src/assets/grenade_cooking.rs` — 66 lines — flags: unwrap, clone — reviewed in full; retained unless listed in dispositions.
+- [x] `src/assets/grenades.rs` — 66 lines — flags: none — reviewed in full; retained unless listed in dispositions.
+- [x] `src/assets/iggy.rs` — 600 lines — flags: unwrap, clone, match, for  — reviewed in full; retained unless listed in dispositions.
+- [x] `src/assets/iggy/font.rs` — 344 lines — flags: unwrap, expect, clone, for  — reviewed in full; retained unless listed in dispositions.
+- [x] `src/assets/iggy/movie.rs` — 93 lines — flags: for  — reviewed in full; retained unless listed in dispositions.
+- [x] `src/assets/iggy/shape.rs` — 300 lines — flags: unwrap, match, for  — reviewed in full; retained unless listed in dispositions.
+- [x] `src/assets/iggy/timeline.rs` — 349 lines — flags: unwrap, clone, match, for  — reviewed in full; retained unless listed in dispositions.
+- [x] `src/assets/installation.rs` — 153 lines — flags: clone, for  — reviewed in full; retained unless listed in dispositions.
+- [x] `src/assets/interactive_map.rs` — 50 lines — flags: unwrap, match, for  — reviewed in full; retained unless listed in dispositions.
+- [x] `src/assets/inventory_item.rs` — 257 lines — flags: unwrap, match, for  — reviewed in full; retained unless listed in dispositions.
+- [x] `src/assets/inventory_item/configuration.rs` — 203 lines — flags: unwrap, clone, match, for  — reviewed in full; retained unless listed in dispositions.
+- [x] `src/assets/inventory_item/sources.rs` — 279 lines — flags: unwrap, clone, match, for  — reviewed in full; retained unless listed in dispositions.
+- [x] `src/assets/lang.rs` — 430 lines — flags: unwrap, clone, match, for  — reviewed in full; retained unless listed in dispositions.
+- [x] `src/assets/level.rs` — 132 lines — flags: unwrap, expect, clone, match, for  — reviewed in full; retained unless listed in dispositions.
+- [x] `src/assets/map_resources.rs` — 743 lines — flags: unwrap, clone, match, for  — reviewed in full; retained unless listed in dispositions.
+- [x] `src/assets/midnight_scene.rs` — 342 lines — flags: unwrap, expect, clone, match, for  — reviewed in full; retained unless listed in dispositions.
+- [x] `src/assets/mod.rs` — 66 lines — flags: none — reviewed in full; retained unless listed in dispositions.
+- [x] `src/assets/openable.rs` — 118 lines — flags: unwrap, clone, match, for  — reviewed in full; retained unless listed in dispositions.
+- [x] `src/assets/parm_block.rs` — 539 lines — flags: unwrap, expect, clone, match, for , unreachable! — reviewed in full; retained unless listed in dispositions.
+- [x] `src/assets/particle_model.rs` — 160 lines — flags: unwrap, expect, clone, for  — reviewed in full; retained unless listed in dispositions.
+- [x] `src/assets/physics_material.rs` — 79 lines — flags: unwrap, clone, for  — reviewed in full; retained unless listed in dispositions.
+- [x] `src/assets/physworld.rs` — 2083 lines — flags: unsafe, unwrap, expect, clone, match, for , unreachable! — reviewed in full; retained unless listed in dispositions.
+- [x] `src/assets/physworld/body.rs` — 209 lines — flags: unwrap, for  — reviewed in full; retained unless listed in dispositions.
+- [x] `src/assets/physworld/compound.rs` — 178 lines — flags: unwrap, expect, match, for  — reviewed in full; retained unless listed in dispositions.
+- [x] `src/assets/physworld/compound/types.rs` — 21 lines — flags: none — reviewed in full; retained unless listed in dispositions.
+- [x] `src/assets/physworld/compressed_mesh.rs` — 395 lines — flags: unwrap, match, for , unreachable! — reviewed in full; retained unless listed in dispositions.
+- [x] `src/assets/physworld/compressed_mesh/surface.rs` — 161 lines — flags: for  — reviewed in full; retained unless listed in dispositions.
+- [x] `src/assets/physworld/mass.rs` — 277 lines — flags: unwrap, expect, clone, match, for  — reviewed in full; retained unless listed in dispositions.
+- [x] `src/assets/physworld/mass/bounds.rs` — 55 lines — flags: unwrap, for  — reviewed in full; retained unless listed in dispositions.
+- [x] `src/assets/physworld/mass/combine.rs` — 75 lines — flags: for  — reviewed in full; retained unless listed in dispositions.
+- [x] `src/assets/physworld/mass/convex.rs` — 152 lines — flags: match, for  — reviewed in full; retained unless listed in dispositions.
+- [x] `src/assets/physworld/mass/convex/domain.rs` — 101 lines — flags: for  — reviewed in full; retained unless listed in dispositions.
+- [x] `src/assets/physworld/mass/convex/indices.rs` — 150 lines — flags: unwrap, for  — reviewed in full; retained unless listed in dispositions.
+- [x] `src/assets/physworld/mass/convex/properties.rs` — 182 lines — flags: match, for  — reviewed in full; retained unless listed in dispositions.
+- [x] `src/assets/physworld/mass/convex/topology.rs` — 395 lines — flags: unwrap, for  — reviewed in full; retained unless listed in dispositions.
+- [x] `src/assets/physworld/mass/principal_axes.rs` — 98 lines — flags: for  — reviewed in full; retained unless listed in dispositions.
+- [x] `src/assets/physworld/mass/resources.rs` — 60 lines — flags: unwrap — reviewed in full; retained unless listed in dispositions.
+- [x] `src/assets/physworld/mass/tensor.rs` — 63 lines — flags: for  — reviewed in full; retained unless listed in dispositions.
+- [x] `src/assets/physworld/navmesh.rs` — 146 lines — flags: unwrap, expect, clone, for  — reviewed in full; retained unless listed in dispositions.
+- [x] `src/assets/physworld/navmesh/dsm.rs` — 171 lines — flags: clone — reviewed in full; retained unless listed in dispositions.
+- [x] `src/assets/physworld/physics_system.rs` — 477 lines — flags: unwrap, expect, match, for  — reviewed in full; retained unless listed in dispositions.
+- [x] `src/assets/physworld/polytope.rs` — 214 lines — flags: unwrap, match, for  — reviewed in full; retained unless listed in dispositions.
+- [x] `src/assets/physworld/properties.rs` — 84 lines — flags: unwrap, match — reviewed in full; retained unless listed in dispositions.
+- [x] `src/assets/physworld/properties/generated.rs` — 277 lines — flags: match, for  — reviewed in full; retained unless listed in dispositions.
+- [x] `src/assets/physworld/query_geometry.rs` — 281 lines — flags: unwrap, clone, match, for  — reviewed in full; retained unless listed in dispositions.
+- [x] `src/assets/physworld/query_geometry/alias.rs` — 132 lines — flags: unwrap, match, for  — reviewed in full; retained unless listed in dispositions.
+- [x] `src/assets/physworld/shape.rs` — 49 lines — flags: unwrap, for  — reviewed in full; retained unless listed in dispositions.
+- [x] `src/assets/physworld/source.rs` — 567 lines — flags: unwrap, clone, match, for  — reviewed in full; retained unless listed in dispositions.
+- [x] `src/assets/pnetwork.rs` — 324 lines — flags: unwrap, match, for  — reviewed in full; retained unless listed in dispositions.
+- [x] `src/assets/power_journal.rs` — 244 lines — flags: unwrap, clone, match, for  — reviewed in full; retained unless listed in dispositions.
+- [x] `src/assets/projectiles.rs` — 385 lines — flags: unwrap, clone, match, for  — reviewed in full; retained unless listed in dispositions.
+- [x] `src/assets/render_parameter.rs` — 133 lines — flags: unwrap, expect, clone, match, for  — reviewed in full; retained unless listed in dispositions.
+- [x] `src/assets/resource_registry.rs` — 247 lines — flags: expect, clone, match, for  — reviewed in full; retained unless listed in dispositions.
+- [x] `src/assets/runtime_entity.rs` — 498 lines — flags: unwrap, clone, match, for  — reviewed in full; retained unless listed in dispositions.
+- [x] `src/assets/runtime_entity/component.rs` — 308 lines — flags: unwrap, clone, match, for , unreachable! — reviewed in full; retained unless listed in dispositions.
+- [x] `src/assets/runtime_entity/stick.rs` — 115 lines — flags: clone, match, for  — reviewed in full; retained unless listed in dispositions.
+- [x] `src/assets/runtime_entity/weapon_variant.rs` — 124 lines — flags: clone, match, for , unreachable! — reviewed in full; retained unless listed in dispositions.
+- [x] `src/assets/shader_cache.rs` — 1134 lines — flags: unwrap, clone, match, for  — reviewed in full; retained unless listed in dispositions.
+- [x] `src/assets/shader_cache/boat.rs` — 61 lines — flags: expect, clone, match, for  — reviewed in full; retained unless listed in dispositions.
+- [x] `src/assets/shader_cache/parameters.rs` — 48 lines — flags: unwrap, clone — reviewed in full; retained unless listed in dispositions.
+- [x] `src/assets/shader_cache/water.rs` — 245 lines — flags: clone, match, for  — reviewed in full; retained unless listed in dispositions.
+- [x] `src/assets/slash_rules.rs` — 251 lines — flags: unwrap, expect, match, for  — reviewed in full; retained unless listed in dispositions.
+- [x] `src/assets/slash_rules/barks.rs` — 283 lines — flags: unwrap, expect, clone, match, for  — reviewed in full; retained unless listed in dispositions.
+- [x] `src/assets/slash_rules/chaos.rs` — 71 lines — flags: unwrap, expect, match, for  — reviewed in full; retained unless listed in dispositions.
+- [x] `src/assets/slash_rules/crew.rs` — 118 lines — flags: unwrap, expect, match, for  — reviewed in full; retained unless listed in dispositions.
+- [x] `src/assets/sound_effects.rs` — 82 lines — flags: for  — reviewed in full; retained unless listed in dispositions.
+- [x] `src/assets/sound_propagation.rs` — 344 lines — flags: unwrap, expect, match, for  — reviewed in full; retained unless listed in dispositions.
+- [x] `src/assets/speech.rs` — 322 lines — flags: unwrap, clone, match, for , unreachable! — reviewed in full; retained unless listed in dispositions.
+- [x] `src/assets/texture.rs` — 1502 lines — flags: expect, clone, match, for  — reviewed in full; retained unless listed in dispositions.
+- [x] `src/assets/texture/volume.rs` — 73 lines — flags: match, for  — reviewed in full; retained unless listed in dispositions.
+- [x] `src/assets/throwable.rs` — 73 lines — flags: expect, match — reviewed in full; retained unless listed in dispositions.
+- [x] `src/assets/whale_oil_tank.rs` — 131 lines — flags: unwrap, clone, match, for  — reviewed in full; retained unless listed in dispositions.
+- [x] `src/assets/world_mesh.rs` — 941 lines — flags: unwrap, clone, match, for  — reviewed in full; retained unless listed in dispositions.
+- [x] `src/assets/wwise.rs` — 1250 lines — flags: unwrap, clone, match, for  — reviewed in full; retained unless listed in dispositions.
+- [x] `src/assets/wwise/auxiliary_resources.rs` — 67 lines — flags: unwrap — reviewed in full; retained unless listed in dispositions.
+- [x] `src/assets/wwise/bank.rs` — 922 lines — flags: unwrap, clone, match, for  — reviewed in full; retained unless listed in dispositions.
+- [x] `src/assets/wwise/bank/music.rs` — 554 lines — flags: unwrap, match, for  — reviewed in full; retained unless listed in dispositions.
+- [x] `src/assets/wwise/declaration.rs` — 56 lines — flags: unwrap, match — reviewed in full; retained unless listed in dispositions.
+- [x] `src/assets/wwise/engine_controls.rs` — 33 lines — flags: for  — reviewed in full; retained unless listed in dispositions.
+- [x] `src/assets/wwise/event_resources.rs` — 95 lines — flags: unwrap, match — reviewed in full; retained unless listed in dispositions.
+- [x] `src/assets/wwise/file_source.rs` — 333 lines — flags: expect, clone, match, for , unreachable! — reviewed in full; retained unless listed in dispositions.
+- [x] `src/assets/wwise/game_properties.rs` — 169 lines — flags: unwrap, match — reviewed in full; retained unless listed in dispositions.
+- [x] `src/assets/wwise/media_bytes.rs` — 74 lines — flags: clone, match, for  — reviewed in full; retained unless listed in dispositions.
+- [x] `src/assets/wwise/music_playback.rs` — 47 lines — flags: none — reviewed in full; retained unless listed in dispositions.
+- [x] `src/assets/wwise/playback.rs` — 566 lines — flags: unwrap, clone, match, for  — reviewed in full; retained unless listed in dispositions.
+- [x] `src/assets/wwise/playback/music.rs` — 110 lines — flags: unwrap, clone, match, for  — reviewed in full; retained unless listed in dispositions.
+- [x] `src/assets/wwise/property_chains.rs` — 97 lines — flags: unwrap, clone, for  — reviewed in full; retained unless listed in dispositions.
+- [x] `src/assets/wwise/retirement.rs` — 21 lines — flags: unwrap — reviewed in full; retained unless listed in dispositions.
+- [x] `src/assets/wwise/rtpc_resources.rs` — 67 lines — flags: unwrap — reviewed in full; retained unless listed in dispositions.
+- [x] `src/assets/wwise/stream.rs` — 79 lines — flags: match — reviewed in full; retained unless listed in dispositions.
+- [x] `src/assets/wwise/stream_io.rs` — 394 lines — flags: unwrap, expect, clone, match, for  — reviewed in full; retained unless listed in dispositions.
+- [x] `src/assets/wwise/vorbis.rs` — 462 lines — flags: unwrap, clone, match, for  — reviewed in full; retained unless listed in dispositions.
+
+
+
+## Dispositions
+
+Removed confirmed-dead APIs with no call sites in the tracked crate: Rig::has_tag, AnimSet::entries, animation_rig::animset::promote_bootstrap, animation_rig::animset::acquire, EdgeAnimation::sample_frame, declaration_texts::report_text_handoff, entities::DeclarationSources and parse_preparation, unused processed-declaration projection/writer helpers, CollisionExtraction::detail_capacity_bytes, StandaloneShape::movement_triangles, PlaybackBanks::insert_resident, player_listener_trace_path, TriggerShapeAsset::root_index, LevelList::selected_headers, ParmBlock::draw_parameters, and the unused edge_animation::residency::ResourceLease acquisition facade.
+
+Retained parser unwrap calls where preceding fixed-size slice checks make the conversion structurally infallible. Retained SIMD unsafe blocks in edge_skeleton.rs and physworld.rs because they preserve required x86 operation order and have no safe equivalent with the same representation. Retained lease-only fields whose reads are intentionally absent because ownership keeps resources alive through asynchronous use.
+

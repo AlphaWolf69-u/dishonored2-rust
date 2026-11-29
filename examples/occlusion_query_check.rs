@@ -8,7 +8,7 @@ use bevy::{prelude::*, render::{render_resource::*, renderer::{RenderDevice, Ren
 /// 0.25 at depth 0.5, so the quad covers pixels 24..40 on both axes of the
 /// 64 x 64 target: 256 samples where the stored depth is at most 0.5
 /// (reversed-Z GEQUAL), none where it is larger.
-fn counted(device: &RenderDevice, queue: &RenderQueue, stored: f32) -> u64 {
+fn counted(device: &RenderDevice, queue: &RenderQueue, stored: f32) -> Result<u64, Box<dyn std::error::Error>> {
     let format = TextureFormat::Depth24PlusStencil8;
     let texture = device.create_texture(&TextureDescriptor {
         label: Some("occlusion query depth fixture"),
@@ -29,7 +29,7 @@ fn counted(device: &RenderDevice, queue: &RenderQueue, stored: f32) -> u64 {
         view_projection: identity,
     };
     let mut manager = OcclusionQueries::default();
-    let slot = manager.allocate().unwrap();
+    let slot = manager.allocate().ok_or_else(|| std::io::Error::other("occlusion query slots exhausted"))?;
     manager.request(slot, [0., 0., 0.5], 0.25, 0., false, false);
     let mut pass = OcclusionQueryPass::new(device, format);
     // Frame 1 issues the query; frame 2 maps its copy; frame 3 reads it.
@@ -53,12 +53,12 @@ fn counted(device: &RenderDevice, queue: &RenderQueue, stored: f32) -> u64 {
         queue.submit([encoder.finish()]);
         device
             .poll(PollType::Wait { submission_index: None, timeout: Some(std::time::Duration::from_secs(30)) })
-            .unwrap();
+            ?;
     }
-    manager.count(slot)
+    Ok(manager.count(slot))
 }
 
-fn main() {
+fn main() -> Result<(), Box<dyn std::error::Error>> {
     let mut app = App::new();
     app.add_plugins(
         DefaultPlugins
@@ -75,7 +75,8 @@ fn main() {
     let world = app.sub_app(RenderApp).world();
     let device = world.resource::<RenderDevice>();
     let queue = world.resource::<RenderQueue>();
-    assert_eq!(counted(device, queue, 0.25), 256);
-    assert_eq!(counted(device, queue, 0.75), 0);
+    assert_eq!(counted(device, queue, 0.25)?, 256);
+    assert_eq!(counted(device, queue, 0.75)?, 0);
     println!("occlusion query pass: 256 visible / 0 occluded samples as expected");
+    Ok(())
 }

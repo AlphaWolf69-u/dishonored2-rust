@@ -70,7 +70,6 @@ pub mod camera_mask_blur;
 #[cfg(feature = "game")]
 pub mod camera_masks;
 #[cfg(feature = "game")]
-pub mod mask_grading;
 #[cfg(feature = "game")]
 pub mod camera_blur;
 #[cfg(feature = "game")]
@@ -138,7 +137,6 @@ pub mod ocean_scene;
 #[cfg(feature = "game")]
 pub mod ocean_colour;
 #[cfg(feature = "game")]
-pub mod water_environment;
 #[cfg(feature = "game")]
 pub mod image_formats;
 #[cfg(feature = "game")]
@@ -152,7 +150,6 @@ pub mod water_surface;
 #[cfg(feature = "game")]
 pub mod colour_output;
 #[cfg(feature = "game")]
-pub mod screen_ray;
 #[cfg(feature = "game")]
 pub mod ocean_height_queries;
 #[cfg(feature = "game")]
@@ -254,7 +251,6 @@ pub mod bloom;
 #[cfg(feature = "game")]
 pub mod luminance;
 #[cfg(feature = "game")]
-pub mod lens_streak;
 #[cfg(feature = "game")]
 pub mod lens_composite;
 #[cfg(feature = "game")]

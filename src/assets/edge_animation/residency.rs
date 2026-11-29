@@ -120,54 +120,6 @@ fn existing(catalog: &Catalog, path: &str) -> Result<Option<Arc<Record>>, String
     Ok(current.as_ref().and_then(|owner| owner.records.get(path)).cloned())
 }
 
-/// A dictionary retains an actual resource record even when loading failed.
-/// 191dc0 stores 05feb0's nonnull record after 257330's returning diagnostic;
-/// failure is neither a missing alias nor permission to invent clip samples.
-/// Playback borrows the immutable decoded snapshot, without locking a record.
-#[derive(Clone)]
-pub(crate) struct ResourceLease {
-    record: Arc<Record>,
-    value: Result<EdgeAnimation, Arc<str>>,
-}
-impl ResourceLease {
-    pub(crate) fn decoded(&self) -> Result<&EdgeAnimation, &str> {
-        self.value.as_ref().map_err(|error| error.as_ref())
-    }
-    pub(crate) fn identity(&self) -> usize { Arc::as_ptr(&self.record) as usize }
-}
-impl std::fmt::Debug for ResourceLease {
-    fn fmt(&self, out: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        out.debug_struct("AnimationResource").field("identity", &self.identity())
-            .field("decoded", &self.value.is_ok()).field("error", &self.value.as_ref().err()).finish()
-    }
-}
-
-fn lease(catalog: &Catalog, path: &str, record: Arc<Record>) -> Result<ResourceLease, String> {
-    let value = match load(catalog, path, &record, false, None) {
-        Ok(animation) => Ok(animation),
-        Err(LoadFailure::Record(error)) => Err(error),
-        Err(LoadFailure::Owner(error)) => return Err(error),
-    };
-    Ok(ResourceLease { record, value })
-}
-
-/// 257330's creating acquisition followed by 05feb0's record lookup. Native
-/// load diagnostics may return; the resource header still belongs to its list.
-pub(crate) fn acquire_record(catalog: &Catalog, name: &str) -> Result<ResourceLease, String> {
-    let path = normalize(name);
-    let record = create(catalog, &path, None, None)?;
-    lease(catalog, &path, record)
-}
-
-/// Creating acquisition with the caller's actual allocator context. Reuse
-/// keeps the marker installed by the original creation.
-pub(crate) fn acquire_record_in_context(catalog: &Catalog, name: &str, context: CreationContext)
-    -> Result<ResourceLease, String> {
-    let path = normalize(name);
-    let record = create(catalog, &path, Some(ResourceScope::Level), Some(context))?;
-    lease(catalog, &path, record)
-}
-
 /// 0661e0's header pass creates a lazy record without reading the payload.
 pub(crate) fn register_lazy_in_context(catalog: &Catalog, name: &str, context: CreationContext)
     -> Result<(), String> {
@@ -196,16 +148,6 @@ fn mark_persistent(record: &Record) {
     let mut snapshot = record.snapshot.lock().unwrap_or_else(|error| error.into_inner());
     snapshot.map_preload_override = true;
     record.marker.store(1, Ordering::Relaxed);
-    snapshot.retain_until_purge = true;
-    if snapshot.pinned.is_none() { snapshot.pinned = snapshot.weak.upgrade().map(EdgeAnimation); }
-}
-
-/// Explicit marker writes made by the preload and bootstrap producers.
-pub(crate) fn mark_preload_persistent(lease: &ResourceLease) { mark_persistent(&lease.record); }
-pub(crate) fn promote_bootstrap(lease: &ResourceLease) {
-    let mut snapshot = lease.record.snapshot.lock().unwrap_or_else(|error| error.into_inner());
-    snapshot.map_preload_override = false;
-    lease.record.marker.store(2, Ordering::Relaxed);
     snapshot.retain_until_purge = true;
     if snapshot.pinned.is_none() { snapshot.pinned = snapshot.weak.upgrade().map(EdgeAnimation); }
 }
@@ -239,14 +181,6 @@ pub(crate) fn promote_bootstrap_records(catalog: &Catalog) -> Result<(), String>
         }
     }
     Ok(())
-}
-
-/// Unlike a decoded-clip lookup, this preserves a registered failed record.
-/// An absent record still returns None without metadata or payload IO.
-pub(crate) fn find_record(catalog: &Catalog, name: &str) -> Result<Option<ResourceLease>, String> {
-    let path = normalize(name);
-    let Some(record) = existing(catalog, &path)? else { return Ok(None) };
-    lease(catalog, &path, record).map(Some)
 }
 
 fn create(catalog: &Catalog, path: &str, scope: Option<ResourceScope>, marker: Option<CreationContext>) -> Result<Arc<Record>, String> {

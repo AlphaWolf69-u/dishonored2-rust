@@ -246,10 +246,13 @@ fn evaluate_surface(uv0: vec2<f32>, uv1: vec2<f32>, vertex_color: vec4<f32>,mode
     let dy1 = dpdy(uv1);
     var masks = array<f32, 3>(0.0, 0.0, 0.0);
     var raw_masks = array<f32, 3>(0.0, 0.0, 0.0);
+    // A material can omit gloss, metallic, and normal maps.  Keep the arrays
+    // defined for those runtime branches before the later fallback ranges are
+    // selected.  The native shader's absent-map values are zero.
     var diffuse: array<vec4<f32>, 3>;
-    var gloss: array<f32, 3>;
-    var metallic: array<f32, 3>;
-    var bump: array<vec2<f32>, 3>;
+    var gloss: array<f32, 3> = array<f32, 3>(0.0, 0.0, 0.0);
+    var metallic: array<f32, 3> = array<f32, 3>(0.0, 0.0, 0.0);
+    var bump: array<vec2<f32>, 3> = array<vec2<f32>, 3>(vec2(0.0), vec2(0.0), vec2(0.0));
     let is_decal = (compiled_misc.w & 2u) != 0u;
     let is_vegetation = compiled_misc.z == 2u;
     // arkDecal uses LQ_FetchMasks/normal and Decal_FetchDiffuseAlbedo,

@@ -31,7 +31,7 @@ pub fn tag(name: &'static str) -> Guard {
         return Guard(0);
     }
     let index = {
-        let mut names = NAMES.lock().unwrap();
+        let mut names = NAMES.lock().unwrap_or_else(|error| error.into_inner());
         if names.is_empty() {
             // Process diagnostic metadata must not grow under a resource tag.
             // The registry is bounded by TAGS; allocate once before first use.
@@ -57,7 +57,7 @@ pub fn enter_phase(phase: &'static str) {
     if !cfg!(feature = "debug_allocations") { return; }
     let untagged = tag("untagged");
     let index = {
-        let mut names = NAMES.lock().unwrap();
+        let mut names = NAMES.lock().unwrap_or_else(|error| error.into_inner());
         match names.iter().position(|name| name.strip_prefix("after ") == Some(phase)) {
             Some(index) => index,
             None if names.len() < TAGS => {
@@ -89,7 +89,7 @@ pub fn report() -> Vec<(&'static str, isize)> {
         // Reporting owns its temporary snapshot. In small-block tracing mode,
         // allocation under NAMES would otherwise recurse into tag registration.
         let _diagnostic_tag = tag("untagged");
-        let names = NAMES.lock().unwrap();
+        let names = NAMES.lock().unwrap_or_else(|error| error.into_inner());
         let mut out: Vec<_> = names.iter().enumerate()
             .map(|(i, n)| (*n, LIVE[i].load(Ordering::Relaxed))).collect();
         out.sort_by(|a, b| b.1.cmp(&a.1));

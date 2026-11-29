@@ -25,7 +25,6 @@ pub mod decals;
 pub mod environment_reflection;
 pub mod filling;
 pub mod fog;
-pub mod frame_indices;
 pub mod material;
 pub mod material_lists;
 pub mod material_surface;

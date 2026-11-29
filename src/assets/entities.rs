@@ -767,26 +767,6 @@ pub fn parse_map(text: &str) -> Result<(Document, MapMetadata), String> {
     Ok((document, metadata))
 }
 
-/// Source ranges are preparation-scoped; runtime entities retain only their
-/// resolved declarations, never this complete map source lease.
-pub(crate) struct DeclarationSources {
-    text: std::sync::Arc<str>,
-    ranges: Vec<std::ops::Range<usize>>,
-}
-
-impl DeclarationSources {
-    fn definition(&self, index: usize) -> Result<Vec<processed_decl::Node>, String> {
-        let range = self.ranges.get(index).ok_or_else(|| "invalid definition index".to_owned())?;
-        processed_decl::parse(processed_decl::Source::range(self.text.clone(), range.clone()))
-    }
-}
-
-pub(crate) fn parse_preparation(text: std::sync::Arc<str>)
-    -> Result<(Document, MapMetadata, DeclarationSources), String> {
-    let (document, metadata, ranges) = Parser::new_map(&text)?.document(true, true)?;
-    Ok((document, metadata, DeclarationSources { text, ranges }))
-}
-
 fn find_atom<'a>(fields: &'a [(String, Value)], wanted: &str) -> Option<&'a str> {
     fields.iter().find_map(|(key, value)| {
         if key == wanted || key.ends_with(&format!(" {wanted}")) {

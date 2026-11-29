@@ -980,7 +980,8 @@ impl FxGraphRuntime {
                 let default = atom(&node.params, "m_entity").filter(|name| !name.is_empty() && *name != "NULL")
                     .map(|name| EntityReference::Named(name.to_owned()));
                 let target = self.entity_input(node, "m_entity", default)?;
-                world.post_sound(target.as_ref(), sound_event(node).unwrap())?;
+                let sound = sound_event(node).ok_or("sound-control node has no sound event")?;
+                world.post_sound(target.as_ref(), sound)?;
                 true
             }
             "arkKisculeNodeActionDamage" if port.name == "Hurt" => {

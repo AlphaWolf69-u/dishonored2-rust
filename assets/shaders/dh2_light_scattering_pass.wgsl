@@ -101,7 +101,9 @@ fn scatter_opaque_light(kind:u32,pixel:vec2<u32>,ray:vec3<f32>,distance:f32,
     let distance=length(delta);
     let ray=delta*select(0.0,1.0/distance,distance>1e-8);
     let address=vec2<u32>(pixel.xy*f32(scatter_view.grid.w))>>vec2(scatter_view.grid.x);
-    var sums:array<vec4<f32>,3>;
+    // A tile can have no lights of any kind.  Start each accumulator at the
+    // native zero value before walking its linked list.
+    var sums:array<vec4<f32>,3> = array<vec4<f32>,3>(vec4(0.0), vec4(0.0), vec4(0.0));
     for(var kind=0u;kind<3u;kind+=1u) {
         let texel=address+vec2(kind*scatter_view.grid.y,0u);
         var head=scatter_heads[texel.y*scatter_view.grid.y*3u+texel.x];

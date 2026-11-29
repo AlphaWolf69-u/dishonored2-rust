@@ -144,10 +144,6 @@ impl<'a> PlaybackBanks<'a> {
         self.insert_bank(bytes)
     }
 
-    pub(crate) fn insert_resident(&mut self, bytes: MediaBytes) -> io::Result<usize> {
-        self.insert_bank(BankBytes::Shared(bytes))
-    }
-
     ///Initialization-bank bus parsing already acquired these exact HIRC1
     ///definitions. Reuse their source Arcs in the same playback namespace.
     pub(crate) fn insert_resident_with_states(&mut self, bytes: MediaBytes,

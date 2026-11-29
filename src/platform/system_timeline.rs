@@ -119,7 +119,7 @@ impl<S: Subscriber + for<'a> LookupSpan<'a>> Layer<S> for SystemTimeline {
         let (Some(entered), Some(name)) = (extensions.get::<Entered>(), extensions.get::<Name>()) else {
             return;
         };
-        let mut state = STATE.lock().unwrap();
+        let mut state = STATE.lock().unwrap_or_else(|error| error.into_inner());
         let state = state.get_or_insert_with(State::default);
         if kind == "schedule" {
             if let Some(index) = SCHEDULES.iter().position(|label| *label == name.0) {

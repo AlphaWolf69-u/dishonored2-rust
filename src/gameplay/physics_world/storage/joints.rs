@@ -777,14 +777,6 @@ impl WorldStorage {
                 + difference[2] * difference[2],
         })
     }
-    pub(super) fn validate_no_joints(&self) -> Result<(), String> {
-        if self.joint_owner.entries.len() != self.joint_owner.free.len() {
-            return Err(
-                "physics world release awaits actual constraint removal acknowledgement".into(),
-            );
-        }
-        Ok(())
-    }
     pub(super) fn validate_body_no_joint(&self, body: u32) -> Result<(), String> {
         if self
             .constraint_heads
