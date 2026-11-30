@@ -105,6 +105,7 @@ pub(crate) struct ContactCallbackState {
 
 /// Numeric output is handed to the real body-contact callback publisher. It
 /// carries no fabricated event flag; that publisher owns the source event ABI.
+#[expect(dead_code, reason = "Solved contact metadata mirrors the native event payload.")]
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct SolvedContact {
     pub bodies: [u32; 2],
@@ -121,6 +122,7 @@ pub(crate) struct SolvedContact {
 /// Opt-in production diagnostic: a current, solved ordinary world contact.
 /// c54d90 applies +normal to A and -normal to B; the reported normal is
 /// directed toward the observed body and opposes the actual world's gravity.
+#[expect(dead_code, reason = "World contact observations are emitted to external diagnostics.")]
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct WorldSupportObservation {
     pub completed_frame: i32,

@@ -431,6 +431,7 @@ pub struct State {
 }
 
 impl State {
+    #[expect(dead_code, reason = "The standalone constructor is retained for tools that load declarations without a catalog.")]
     pub fn new(read: &mut dyn FnMut(&str) -> Option<Vec<u8>>) -> Result<State> {
         Self::with_resources(None, read)
     }

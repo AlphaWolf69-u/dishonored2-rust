@@ -7,6 +7,7 @@ use crate::gameplay::{
 };
 use std::sync::Arc;
 
+#[expect(dead_code, reason = "Throwable damage flags are serialized gameplay declaration fields.")]
 #[derive(Clone, Debug)]
 pub(crate) struct Settings {
     pub high_quality: bool,

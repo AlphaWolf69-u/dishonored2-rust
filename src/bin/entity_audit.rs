@@ -474,7 +474,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                                         high[axis] = high[axis].max(point[axis]);
                                     }
                                 }
-                                triangles.extend(surface.indices.chunks_exact(3).map(|face| {
+                                triangles.extend(surface.indices.as_chunks::<3>().0.iter().map(|face| {
                                     [
                                         points[face[0] as usize],
                                         points[face[1] as usize],

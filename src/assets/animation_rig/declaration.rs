@@ -13,6 +13,7 @@ pub(crate) struct Declaration {
     /// Standard skinned product selected by088c10 before model acquisition.
     cloth_base: Option<Option<String>>,
     pub parent: Option<usize>,
+    #[expect(dead_code, reason = "The retained parent lease preserves native declaration ownership.")]
     parent_record: Option<Lease>,
     pub parent_declaration: Option<Arc<Declaration>>,
     pub animsets: Vec<Arc<animset::AnimSet>>,
@@ -49,6 +50,7 @@ struct Snapshot {
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(crate) enum LoadContext { Level = 0, PersistentHeap = 1 }
 
+#[expect(dead_code, reason = "Purge markers are serialized ownership states from the native resource manager.")]
 #[derive(Clone, Copy)]
 pub(crate) enum PurgeMarker { Level = 0, PersistentHeap = 1, Permanent = 2 }
 
@@ -86,7 +88,7 @@ pub(crate) struct Lease {
 /// its actual loaded metadata generation have the same owning reference.
 #[derive(Clone)]
 pub(crate) struct ModelReference {
-    record: Lease,
+    _record: Lease,
     declaration: Arc<Declaration>,
 }
 
@@ -117,7 +119,7 @@ impl Lease {
     pub(crate) fn model(&self, catalog: &Catalog, context: LoadContext) -> Result<ModelReference, String> {
         let declaration = self.load(catalog, false, context)?
             .ok_or_else(|| format!("MD6 default declaration is not hosted: {}", self.path))?;
-        Ok(ModelReference { record: self.clone(), declaration })
+        Ok(ModelReference { _record: self.clone(), declaration })
     }
 
     pub(crate) fn load(&self, catalog: &Catalog, fresh: bool, scope: LoadContext) -> Result<Option<Arc<Declaration>>, String> {
@@ -306,7 +308,7 @@ pub(crate) fn find(catalog: &Catalog, path: &str) -> Result<Option<Lease>, Strin
 pub(crate) fn reference_generation(catalog: &Catalog, declaration: Arc<Declaration>)
     -> Result<ModelReference, String> {
     let record = find(catalog, &declaration.path)?.ok_or("MD6 declaration header is absent")?;
-    Ok(ModelReference { record, declaration })
+    Ok(ModelReference { _record: record, declaration })
 }
 
 /// Resolve a model name at the real 7d7e40 phase. Lookup-only mode does not

@@ -52,12 +52,17 @@ impl PlayerStatistics {
         let statistic = Statistic::from_id(id)?;
         Ok(self.owner.increment(statistic, &mut self.profile))
     }
+    #[expect(dead_code, reason = "Profile statistics are part of the native save bridge.")]
     pub fn count(&self, statistic: Statistic, scope: Scope) -> i32 { self.owner.count(statistic, scope) }
+    #[expect(dead_code, reason = "Profile statistics are part of the native save bridge.")]
     pub fn reset_chapter_statistic(&mut self, statistic: Statistic) { self.owner.reset_chapter_statistic(statistic, &mut self.profile); }
+    #[expect(dead_code, reason = "Profile statistics are part of the native save bridge.")]
     pub fn saved_counts(&self) -> statistics::SavedCounts { self.owner.saved_counts() }
+    #[expect(dead_code, reason = "Profile statistics are part of the native save bridge.")]
     pub fn restore(&mut self, saved: &statistics::SavedCounts, map_transition: bool) { self.owner.restore(saved, map_transition, &self.profile); }
     /// Give the actual profile save owner its dictionary; no alternate disk
     /// file, original-game save modification, or automatic save is invented.
+    #[expect(dead_code, reason = "Profile statistics are part of the native save bridge.")]
     pub fn profile_dictionary(&self) -> &BTreeMap<String, String> { &self.profile.dictionary }
 
     /// 67aea0 emits StatisticUpdated1ca after the profile set. Root's event
@@ -74,6 +79,7 @@ pub(super) struct PreparedStatisticsChapter { chapter: Option<i32>, applied: boo
 impl PreparedStatisticsChapter {
     /// Same actual map-info +20c field read by 67bec0. Map matching remains
     /// in the existing map-info declaration owner, including chaos aliases.
+    #[expect(dead_code, reason = "Map-specific preparation remains available to the native level loader.")]
     pub fn prepare(catalog: &crate::assets::archive::Catalog, map: &str) -> Self {
         let chapter = crate::gameplay::map_info::find(catalog, map)
             .and_then(|fields| crate::gameplay::map_info::loading_info(&fields)).map(|info| info.mission_index);

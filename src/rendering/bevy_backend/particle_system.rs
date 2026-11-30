@@ -47,6 +47,7 @@ pub(crate) struct ParticleDrawContext<'a> {
     pub world_images: &'a HashMap<String, Vec<Arc<crate::rendering::particles::image_resources::ParticleImage>>>,
 }
 
+#[expect(dead_code, reason = "Particle parameter blocks remain leased with their render-world instance.")]
 pub(crate) struct ParticleSystem {
     pub effect: ParticleEffect,
     /// The immutable declaration remains leased while render-world particles

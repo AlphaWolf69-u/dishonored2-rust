@@ -1,6 +1,7 @@
 //! FX manager deferred gameplay events219370/21a730. The FX manager owns
 //! this FIFO; canonical entity/explosion owners consume accepted requests.
 use std::sync::Arc;
+#[expect(dead_code, reason = "Effect source leases are retained until native effect retirement.")]
 #[derive(Clone)]
 pub(crate) enum Request {
     Entity {

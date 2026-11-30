@@ -7,6 +7,7 @@ use crate::{entities::{Document, Value}, gameplay::{music::{self as logic, Defin
 
 /// The source manager's registered player/sensor callbacks. Entity ancestry
 /// is the producer's resolved EntityDef chain, never an NPC-name heuristic.
+#[expect(dead_code, reason = "Music callbacks are produced by the external gameplay message bridge.")]
 #[derive(Message)]
 pub(in crate::app) enum MusicEvent {
     Entity { event: u16, entity: EntityId, ancestry: Arc<[Box<str>]> },

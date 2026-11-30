@@ -268,7 +268,7 @@ pub fn run(command: &str, base: &Path, args: &[String]) -> Result<()> {
             };
             let catalog = dishonored2_rust::archive::Catalog::open(base)?;
             let mut library = ProgramLibrary::open(base, ShaderCacheBackend::Pc, &catalog)?;
-            let mut declarations = DecalResources::default();
+            let mut declarations = DecalResources;
             let mut names = std::collections::BTreeSet::new();
             let mut failures = 0;
             let mut count = 0;
@@ -411,8 +411,7 @@ pub fn run(command: &str, base: &Path, args: &[String]) -> Result<()> {
         "inspect-ui-fonts" => {
             use dishonored2_rust::flash::{raster::Images, render, Player};
             let catalog = dishonored2_rust::archive::Catalog::open(base)?;
-            let movie = args
-                .get(0)
+            let movie = args.first()
                 .map(String::as_str)
                 .unwrap_or("ui/corvo_pause_menu.iggy");
             for eager in [true, false] {
@@ -590,8 +589,7 @@ pub fn run(command: &str, base: &Path, args: &[String]) -> Result<()> {
         }
         "inspect-fonts" => {
             let catalog = dishonored2_rust::archive::Catalog::open(base)?;
-            let paths = args
-                .get(0)
+            let paths = args.first()
                 .map(|path| vec![path.clone()])
                 .unwrap_or_else(|| {
                     catalog

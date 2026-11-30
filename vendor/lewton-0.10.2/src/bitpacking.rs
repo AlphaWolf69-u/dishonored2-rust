@@ -361,7 +361,7 @@ fn test_float_32_unpack_issue_24() {
 impl <'a> BitpackCursor <'a> {
 
 	/// Creates a new `BitpackCursor` for the given data array
-	pub fn new(arr : &'a[u8]) -> BitpackCursor {
+	pub fn new(arr : &'a[u8]) -> BitpackCursor<'a> {
 		return BitpackCursor::<'a> { bit_cursor: 0, byte_cursor: 0, inner: arr };
 	}
 

@@ -34,7 +34,6 @@ struct ClipVoice {
     end: i64,
     admit: i64,
     source_offset: i32,
-    source_duration: i32,
     runtime: Option<Runtime>,
     automation_tick: Option<u64>,
     automation: [f32; 5],
@@ -82,7 +81,7 @@ impl SegmentVoice {
                     // scheduled clip; source offset accounts for trimmed entry.
                     admit: first - i64::from(*lookahead).max(0) * 48,
                     source_offset: ((i64::from(clip.source_offset) + first - start) % i64::from(clip.source_duration)) as i32,
-                    source_duration: clip.source_duration, runtime: None, automation_tick: None,
+                    runtime: None, automation_tick: None,
                     automation: [1.0, 0.0, 0.0, 1.0, 1.0], random_filters: [0.0; 2], ended: false });
             }
         }

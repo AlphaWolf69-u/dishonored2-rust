@@ -58,6 +58,7 @@ impl Prepared {
     }
     /// Called by the selected equipment acquisition worker. Sensor2's
     /// 1403a52a0 ctor derives the ordinary MantleDecl and sets sensorID2.
+    #[expect(dead_code, reason = "The standalone declaration reader is used by external asset tools.")]
     pub fn read(power: &[(String, Value)], blinking: &[(String, Value)], mantle: &[(String, Value)]) -> Result<Self, String> {
         Self::with_power(power, &Self::player(blinking, mantle)?)
     }
@@ -193,6 +194,7 @@ impl Runtime {
     }
     pub fn has_activity(&self) -> bool { self.pending || self.was_active || self.time.is_some() }
     pub fn has_motion(&self) -> bool { self.pending || self.was_active }
+    #[expect(dead_code, reason = "The breakable damage path remains part of the native Blink inspection API.")]
     pub fn breakable_damage_path(&self) -> Option<&str> { self.motion.breakable_damage.as_deref() }
     /// The real state owns its previous proxy contacts. Preserve the body
     /// flags captured by that query; body IDs are not navigation owner indexes.
@@ -297,6 +299,7 @@ impl Runtime {
     }
 }
 
+#[expect(dead_code, reason = "Shape extraction is retained for the native Blink query setup.")]
 fn shape_info(physics: &PlayerPhysics) -> [ShapeInfo; 20] {
     std::array::from_fn(|slot| { let settings = physics.posture_settings(slot);
         // Native +0x0c is z_offset, historically named margin by the

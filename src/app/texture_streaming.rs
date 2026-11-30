@@ -869,15 +869,7 @@ struct TextureReadRequests {
 
 #[derive(Debug, Default)]
 pub(super) struct TextureReadObservation {
-    pub queued: usize,
-    pub task_running: bool,
-    pub closing: bool,
     pub active_slot: Option<usize>,
-    pub source_reads: u64,
-    pub source_returns: u64,
-    pub inflight: usize,
-    pub ready: usize,
-    pub ready_bytes: usize,
 }
 
 impl Drop for TextureReadWorker {
@@ -890,23 +882,14 @@ impl TextureReadWorker {
     /// Host-only runtime observation. Normal builds keep no per-read counters;
     /// these snapshots never drain results or supply worker/GPU completion.
     pub(super) fn observe(&self) -> TextureReadObservation {
-        let queue = self.requests.jobs.queue.lock().unwrap_or_else(|error| error.into_inner());
-        let snapshot = TextureReadObservation {
-            queued: queue.pending.len(), task_running: queue.reading, closing: self.closing,
-            inflight: self.inflight_count, ready: self.ready.len(),
-            ready_bytes: self.ready.iter().filter_map(|(_,_,result)| result.as_ref().ok()?.as_ref())
-                .map(|image| image.image.data.as_ref().map_or(0, Vec::len)
-                    + image.uploads.iter().map(|mip| mip.payload.len()).sum::<usize>()).sum(),
-            ..Default::default()
-        };
         #[cfg(feature = "debug_allocations")]
-        {
+        let active_slot = {
             let jobs = &self.requests.jobs;
-            snapshot.active_slot = jobs.active_slot.load(Ordering::Acquire).checked_sub(1);
-            snapshot.source_reads = jobs.source_reads.load(Ordering::Relaxed);
-            snapshot.source_returns = jobs.source_returns.load(Ordering::Relaxed);
-        }
-        snapshot
+            jobs.active_slot.load(Ordering::Acquire).checked_sub(1)
+        };
+        #[cfg(not(feature = "debug_allocations"))]
+        let active_slot = None;
+        TextureReadObservation { active_slot }
     }
     /// The installed archives, for on-demand diagnostic reads.
     pub(super) fn catalog(&self) -> &archive::Catalog {

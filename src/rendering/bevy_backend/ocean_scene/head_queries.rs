@@ -4,6 +4,7 @@ use crate::rendering::bevy_backend::ocean_height_queries::{
     OceanHeightQueries, OceanHeightTextures, OceanQueryReadbacks,
 };
 
+#[expect(dead_code, reason = "The head-water plane is retained in the native query snapshot.")]
 #[derive(Debug)]
 pub(crate) struct HeadWaterSnapshot {
     pub frame: u32,

@@ -85,6 +85,7 @@ impl Response {
         event
     }
 }
+#[expect(dead_code, reason = "Trigger shape keys are retained for native contact diagnostics.")]
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct TriggerEvent {
     pub bodies: [u32; 2],

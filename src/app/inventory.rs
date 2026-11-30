@@ -52,9 +52,9 @@ pub(crate) enum InventoryChange {
     Added { path: String, count: u32, total: u32 },
     Removed { path: String, count: u32, total: u32 },
     Depleted { path: String },
-    Equipped { path: String, slot: u8, previous: Option<String> },
-    Unequipped { path: String, slot: u8, destroy: bool },
-    CoinsAdded { count: i32, total: i32 },
+    Equipped,
+    Unequipped { path: String, destroy: bool },
+    CoinsAdded { count: i32 },
     /// 6170b0 ->619380 must create or find this item's actual equipment
     /// entity before the deferred equip arbitration can inspect its slot.
     EquipmentNeeded { path: String },
@@ -68,8 +68,8 @@ pub(crate) enum InventoryChange {
 }
 
 pub(crate) enum InventoryScriptEvent {
-    ItemRemoved { item: Arc<PickableItem> },
-    MoneyAdded { quantity: i32 },
+    ItemRemoved { _item: Arc<PickableItem> },
+    MoneyAdded { _quantity: i32 },
 }
 pub(crate) trait InventoryScriptReceiver {
     fn receive(&mut self, event: InventoryScriptEvent) -> Result<(), String>;
@@ -181,8 +181,6 @@ impl DiscoveredDocuments {
             self.instant_equip_first_frame = false;
         }
     }
-    pub fn set_instant_equip_first_frame(&mut self, instant: bool) { self.instant_equip_first_frame = instant; }
-    pub fn request_auto_equip(&mut self) { self.allow_auto_equip = true; }
     /// 615840's player consumable and ammunition admission. Immediate food
     /// effects are performed once per pickup, independent of pack quantity,
     /// and return zero when consumed instead of entering inventory.
@@ -245,7 +243,6 @@ impl DiscoveredDocuments {
         self.allow_auto_equip = loadout.allow_auto_equip();
         for (path, quantity) in loadout.assignments() { self.set_quantity(path, quantity); }
     }
-    pub fn allow_auto_equip(&self) -> bool { self.allow_auto_equip }
 
     /// 63c630 creates a record for a collection entry before it owns any
     /// quantity. A zero quantity keeps the record and its declaration alive.
@@ -297,22 +294,19 @@ impl DiscoveredDocuments {
 
     /// The host supplies the actual nested lock counter maintained by
     /// equipment/player state; 6147f0 tests this signed field strictly >0.
-    pub fn set_ammo_consumption_locks(&mut self, locks: i32) { self.ammo_consumption_locks = locks; }
 
     /// 615620 increments coins independently of the quantity collection.
     pub fn add_coins(&mut self, count: i32) {
         self.coins = self.coins.wrapping_add(count);
-        self.changes.push_back(InventoryChange::CoinsAdded { count, total: self.coins });
+        self.changes.push_back(InventoryChange::CoinsAdded { count });
     }
-    /// 614670 records consumed currency; 614d40 returns the difference.
-    pub fn consume_coins(&mut self, count: i32) { self.consumed_coins = self.consumed_coins.wrapping_add(count); }
-    pub fn available_coins(&self) -> i32 { self.coins.wrapping_sub(self.consumed_coins) }
     pub fn record_converted_blueprint(&mut self, coins: i32) {
         self.converted_blueprint_coins = self.converted_blueprint_coins.wrapping_add(coins);
     }
 
     /// 63cbe0 clamps both the authored maximum and any remaining quantity;
     /// 614680 and 6182f0 deliver the resulting quantity modifier change.
+    #[expect(dead_code, reason = "Maximum updates remain available to the native inventory bridge.")]
     pub fn set_maximum(&mut self, path: &str, maximum: i32) -> bool {
         let Some(record) = self.records.get_mut(&key(path)) else { return false };
         record.maximum = maximum.max(0) as u32;
@@ -342,10 +336,10 @@ impl DiscoveredDocuments {
     pub fn equip(&mut self, path: &str, slot: u8, require_quantity: bool) -> bool {
         if slot >= 16 || self.record(path).is_none() || (require_quantity && self.quantity(path) == 0) { return false; }
         let path = key(path);
-        let previous = self.equipped[slot as usize].replace(path.clone());
+        self.equipped[slot as usize] = Some(path.clone());
         // 614b20 sends the equip message even if the slot already selected
         // this record; activation callbacks only run on a real transition.
-        self.changes.push_back(InventoryChange::Equipped { path, slot, previous });
+        self.changes.push_back(InventoryChange::Equipped);
         true
     }
 
@@ -357,11 +351,10 @@ impl DiscoveredDocuments {
         let Some(selected) = self.equipped.get_mut(slot as usize) else { return false };
         let Some(path) = selected.take() else { return false };
         let destroy = self.quantity(&path) == 0;
-        self.changes.push_back(InventoryChange::Unequipped { path, slot, destroy });
+        self.changes.push_back(InventoryChange::Unequipped { path, destroy });
         true
     }
 
-    pub fn take_changes(&mut self) -> impl Iterator<Item = InventoryChange> + '_ { self.changes.drain(..) }
     /// Transfer only real entity messages to the one live normal event
     /// owner. Item identity stays an Arc lease; no fabricated executable
     /// pointer is encoded into an opaque byte payload.
@@ -391,9 +384,9 @@ impl DiscoveredDocuments {
                 | InventoryChange::Depleted { .. } | InventoryChange::CoinsAdded { .. })) {
             let script_event = match &self.changes[index] {
                 InventoryChange::Depleted { path } => Some(InventoryScriptEvent::ItemRemoved {
-                    item: self.declaration(path).cloned().ok_or_else(|| format!("itemRemoved has no retained declaration: {path}"))?,
+                    _item: self.declaration(path).cloned().ok_or_else(|| format!("itemRemoved has no retained declaration: {path}"))?,
                 }),
-                InventoryChange::CoinsAdded { count, .. } => Some(InventoryScriptEvent::MoneyAdded { quantity: *count }),
+                InventoryChange::CoinsAdded { count, .. } => Some(InventoryScriptEvent::MoneyAdded { _quantity: *count }),
                 _ => None,
             };
             if let Some(event) = script_event {
@@ -433,9 +426,6 @@ impl DiscoveredDocuments {
 
     /// Undelivered script callbacks. Normal publication accepts an actually
     /// unbound receiver as native no-op, so these do not accumulate forever.
-    pub fn pending_script_events(&self) -> impl Iterator<Item = &InventoryChange> {
-        self.changes.iter().filter(|change| matches!(change, InventoryChange::Depleted { .. } | InventoryChange::CoinsAdded { .. }))
-    }
     /// Equipment's observer removes only its message classes. Currency,
     /// quantity and shortcuts retain their independent native consumers.
     pub fn take_equipment_changes(&mut self) -> Vec<InventoryChange> {
@@ -444,13 +434,21 @@ impl DiscoveredDocuments {
         for change in self.changes.drain(..) {
             match change {
                 InventoryChange::EquipmentNeeded { .. } | InventoryChange::EquipmentRemoved { .. }
-                | InventoryChange::AutoEquipRequested { .. } | InventoryChange::Equipped { .. }
+                | InventoryChange::AutoEquipRequested { .. } | InventoryChange::Equipped
                 | InventoryChange::Unequipped { .. } => equipment.push(change),
                 _ => other.push_back(change),
             }
         }
         self.changes = other;
         equipment
+    }
+    pub fn has_equipment_changes(&self) -> bool {
+        self.changes.iter().any(|change| matches!(change,
+            InventoryChange::EquipmentNeeded { .. }
+                | InventoryChange::EquipmentRemoved { .. }
+                | InventoryChange::AutoEquipRequested { .. }
+                | InventoryChange::Equipped
+                | InventoryChange::Unequipped { .. }))
     }
     pub fn take_shortcut_items(&mut self) -> Vec<String> {
         let mut items = Vec::new();

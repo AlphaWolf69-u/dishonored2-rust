@@ -51,7 +51,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                     let bounds = emitter.build(asset, [0., -5., 1.], [1.; 4], frame(t), Some(&noise), &mut strip)?;
                     peak = peak.max(strip.len());
                     finite &= strip.iter().all(|v| v.position.iter().all(|c| c.is_finite()));
-                    finite &= !(bounds[0][0] <= bounds[1][0]) || bounds.iter().flatten().all(|c| c.is_finite());
+                    finite &= matches!(bounds[0][0].partial_cmp(&bounds[1][0]), Some(std::cmp::Ordering::Greater) | None)
+                        || bounds.iter().flatten().all(|c| c.is_finite());
                 }
                 if peak == 0 { println!("{}: never drawn (delay {:?}, burst {}, cycles {})", asset.name, asset.timings.emitter.delay, asset.timings.burst, asset.timings.emitter.cycles); }
                 Ok((strip.len(), finite))

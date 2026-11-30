@@ -314,7 +314,6 @@ pub struct WwiseRiffVorbis<R: Read + Seek> {
 pub fn rebuild_packed_setup(
     packet: &[u8], channels: u16, codebooks: &CodebookLibrary,
 ) -> WemResult<Vec<u8>> {
-    use crate::bit_reader::BitRead;
     let mut reader = BitSliceReader::new(packet);
     let mut output = BitOggStream::packet();
     output.write_bits(5, 8)?;

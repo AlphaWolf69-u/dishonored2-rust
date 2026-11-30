@@ -360,7 +360,6 @@ pub fn read_header_comment(packet :&[u8]) -> Result<CommentHeader, HeaderReadErr
 
 pub(crate) struct Codebook {
 	pub codebook_dimensions :u16,
-	pub codebook_entries :u32,
 
 	// None if codebook_lookup_type == 0
 	pub codebook_vq_lookup_vec :Option<Vec<f32>>,
@@ -379,7 +378,6 @@ pub(crate) struct Residue {
 }
 
 pub(crate) struct Mapping {
-	pub mapping_submaps :u8,
 	pub mapping_magnitudes :Vec<u8>,
 	pub mapping_angles :Vec<u8>,
 	pub mapping_mux :Vec<u8>,
@@ -399,8 +397,6 @@ pub(crate) enum Floor {
 
 pub(crate) struct FloorTypeZero {
 	pub floor0_order :u8,
-	pub floor0_rate :u16,
-	pub floor0_bark_map_size :u16,
 	pub floor0_amplitude_bits :u8,
 	pub floor0_amplitude_offset :u8,
 	pub floor0_number_of_books :u8,
@@ -755,7 +751,6 @@ fn read_codebook(rdr :&mut BitpackCursor) -> Result<Codebook, HeaderReadError> {
 
 	return Ok(Codebook {
 		codebook_dimensions,
-		codebook_entries,
 		codebook_vq_lookup_vec,
 		codebook_huffman_tree : try!(VorbisHuffmanTree::load_from_array(&codebook_codeword_lengths)),
 	});
@@ -793,8 +788,6 @@ fn read_floor(rdr :&mut BitpackCursor, codebook_cnt :u16, blocksizes :(u8, u8)) 
 			}
 			Ok(Floor::TypeZero(FloorTypeZero {
 				floor0_order,
-				floor0_rate,
-				floor0_bark_map_size,
 				floor0_amplitude_bits,
 				floor0_amplitude_offset,
 				floor0_number_of_books,
@@ -1045,7 +1038,6 @@ fn read_mapping(rdr :&mut BitpackCursor,
 		mapping_submap_residues.push(cur_residue);
 	}
 	return Ok(Mapping {
-		mapping_submaps,
 		mapping_magnitudes,
 		mapping_angles,
 		mapping_mux,

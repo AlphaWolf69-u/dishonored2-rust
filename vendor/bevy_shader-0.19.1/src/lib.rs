@@ -36,10 +36,10 @@ macro_rules! load_shader_library {
             );
         // bevy_backend: session ownership replaces a leaked strong handle.
         let world = $asset_server_provider.world_mut();
-        if world.get_non_send_resource::<$crate::ShaderLibraries>().is_none() {
-            world.insert_non_send_resource($crate::ShaderLibraries::default());
+        if world.get_non_send::<$crate::ShaderLibraries>().is_none() {
+            world.insert_non_send($crate::ShaderLibraries::default());
         }
-        world.non_send_resource_mut::<$crate::ShaderLibraries>().retain(handle);
+        world.non_send_mut::<$crate::ShaderLibraries>().retain(handle);
     }
 }
 
@@ -49,8 +49,8 @@ macro_rules! load_shader_library {
 #[doc(hidden)]
 #[derive(Default)]
 pub struct ShaderLibraries {
-    handles: alloc::vec::Vec<bevy_asset::Handle<Shader>>,
-    observed: alloc::vec::Vec<bevy_platform::sync::Weak<bevy_asset::StrongHandle>>,
+    handles: Vec<bevy_asset::Handle<Shader>>,
+    observed: Vec<bevy_platform::sync::Weak<bevy_asset::StrongHandle>>,
 }
 impl ShaderLibraries {
     #[doc(hidden)]
@@ -68,7 +68,7 @@ impl ShaderLibraries {
     }
 }
 #[doc(hidden)]
-pub struct ShaderLibraryRetirement(alloc::vec::Vec<bevy_platform::sync::Weak<bevy_asset::StrongHandle>>);
+pub struct ShaderLibraryRetirement(Vec<bevy_platform::sync::Weak<bevy_asset::StrongHandle>>);
 impl ShaderLibraryRetirement {
     pub fn counts(&self) -> (usize, usize) {
         (self.0.len(), self.0.iter().filter(|handle| handle.strong_count() != 0).count())

@@ -156,6 +156,7 @@ impl Default for LiveEntities {
     }
 }
 
+#[expect(dead_code, reason = "Entity lifecycle methods are external native callback boundaries.")]
 impl LiveEntities {
     /// Register a constructed entity in the native managed container. The
     /// optional explicit index is used by the real caller that selects it;
@@ -366,6 +367,7 @@ impl LiveEntities {
 
     /// 875f50/8a6260 share the game-local entity-update queue with the
     /// destructor and the 8ab380 post-load update-list pass.
+    #[expect(dead_code, reason = "Entity update flags are an external native callback boundary.")]
     pub(crate) fn add_entity_update_flags(&mut self, id: EntityId, flags: u32) -> Result<(), String> {
         let slot = self.slots.get(id.0 as u32 as usize).ok_or("entity slot absent")?;
         if slot.generation != (id.0 >> 32) as u32 { return Err("stale entity identity".into()); }
@@ -383,6 +385,7 @@ impl LiveEntities {
         Ok(())
     }
     /// 875f90 postpones active-list removal until the post-load pass.
+    #[expect(dead_code, reason = "Entity update flags are an external native callback boundary.")]
     pub(crate) fn clear_entity_update_flags(&mut self, id: EntityId, flags: u32) -> Result<(), String> {
         let slot = self.slots.get_mut(id.0 as u32 as usize).ok_or("entity slot absent")?;
         if slot.generation != (id.0 >> 32) as u32 { return Err("stale entity identity".into()); }
@@ -397,6 +400,7 @@ impl LiveEntities {
     }
     /// 8ab380 removes inactive active-list entries in reverse, then admits
     /// queued valid identities in source order; stale/native-invalid IDs skip.
+    #[expect(dead_code, reason = "Entity update flags are an external native callback boundary.")]
     pub(crate) fn flush_entity_updates(&mut self) -> Result<(), String> {
         if self.pending_update_removals != 0 {
             for position in (0..self.active_entity_updates.len()).rev() {

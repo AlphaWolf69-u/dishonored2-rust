@@ -942,7 +942,7 @@ fn inspect_compressed_shape(
             [primitive_at..primitive_at + primitive_count * stride(primitive_item.type_index)];
         let max_index = all_primitive_bytes.iter().copied().max().unwrap_or(0);
         let first_out_of_range = all_primitive_bytes
-            .chunks_exact(4)
+            .as_chunks::<4>().0.iter()
             .enumerate()
             .find(|(_, primitive)| {
                 primitive

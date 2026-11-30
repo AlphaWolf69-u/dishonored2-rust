@@ -630,6 +630,10 @@ pub fn original_configuration_path() -> Result<PathBuf, String> {
             length += 1;
         }
     }
+    // SAFETY: SHGetKnownFolderPath returns a CoTaskMemAlloc'd, NUL-terminated
+    // UTF-16 string. The scan above stops at that terminator, so `pointer`
+    // addresses `length` initialized code units and remains valid until the
+    // matching CoTaskMemFree below.
     let root = unsafe { OsString::from_wide(std::slice::from_raw_parts(pointer, length)) };
     unsafe { CoTaskMemFree(pointer.cast()) };
     Ok(PathBuf::from(root).join("Arkane Studios/Dishonored2/base/dishonored2Config.cfg"))

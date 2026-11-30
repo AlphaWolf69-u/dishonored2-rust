@@ -21,6 +21,16 @@ pub(in crate::app) fn advance_selection(world: &mut World) {
     if let Some(player) = state.player.as_mut() {
         actions.configure_controller(player);
     }
+    if crate::env_is!("DH2_OPT_EQUIPMENT_SELECTION_GATE", "1")
+        && actions.rehydrated
+        && !actions.equipment_admission_pending()
+        && !inventory.has_equipment_changes()
+    {
+        world.insert_resource(state);
+        world.insert_resource(inventory);
+        world.insert_resource(actions);
+        return;
+    }
     if !actions.rehydrated && inventory.is_initialized() {
         // Inventory belongs to the session, while its actual spawned entity
         // and model belong to this loaded world. Reacquire those leases
@@ -101,13 +111,13 @@ pub(in crate::app) fn advance_selection(world: &mut World) {
                     ammunition: None,
                 });
             }
-            InventoryChange::Unequipped { path, destroy, .. } => {
+            InventoryChange::Unequipped { path, destroy } => {
                 //619640/619740 deactivate a quantity-positive owned actor.
                 //The actual Unequipped callback already stopped/rebound it;
                 //retiring it here also destroys a same-frame reselection.
                 if destroy { actions.removed_equipment.push(path); }
             }
-            InventoryChange::Equipped { .. } => {} // Produced by the admitted live component transaction.
+            InventoryChange::Equipped => {} // Produced by the admitted live component transaction.
             _ => unreachable!("filtered equipment message"),
         }
     }

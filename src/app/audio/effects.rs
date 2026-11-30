@@ -287,7 +287,7 @@ pub(super) fn update(mut state: ResMut<EffectAudio>, sources: Option<Res<WorldEf
                                         let target = super::AudioTarget { event: prepared.declaration.declaration.id,
                                             emitter: event.object, paused: false, world_paused: false,
                                             clock_frozen: scene.frozen(event.object), clock_paused: false };
-                                        let entity = commands.spawn((voice, target.clone(), control.clone(), super::StreamedMedia(holds.clone()))).id();
+                                        let entity = commands.spawn((voice, target.clone(), control.clone(), super::StreamedMedia { _holds: holds.clone() })).id();
                                         spawned.push((entity, target, control));
                                     }
                                     Err(message) => warn!("FX event {} output failed: {message}", prepared.declaration.name),

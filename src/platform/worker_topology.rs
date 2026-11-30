@@ -78,10 +78,20 @@ pub fn cpu_topology() -> Result<CpuTopology, String> {
             if length as usize > storage.len() * 8 {
                 return Err("CPU topology exceeds its supplied buffer".into());
             }
-            let bytes = unsafe {
-                std::slice::from_raw_parts(storage.as_ptr().cast::<u8>(), length as usize)
-            };
-            return reduce_cpu_topology(bytes);
+            // The API requires an eight-byte-aligned output buffer, so the
+            // storage is intentionally a `Vec<u64>`. Copy the returned bytes
+            // into an owned byte vector instead of reinterpreting the `u64`
+            // allocation through an unsafe slice. Windows is little-endian,
+            // and `to_ne_bytes` preserves the byte order written by the API.
+            let mut bytes = Vec::with_capacity(length as usize);
+            for word in storage.iter().copied() {
+                bytes.extend_from_slice(&word.to_ne_bytes());
+                if bytes.len() >= length as usize {
+                    break;
+                }
+            }
+            bytes.truncate(length as usize);
+            return reduce_cpu_topology(&bytes);
         }
         let error = std::io::Error::last_os_error();
         if error.raw_os_error() != Some(122) {

@@ -9,6 +9,7 @@ use std::{
     sync::{Arc, Mutex, Weak},
 };
 
+#[expect(dead_code, reason = "Parameter values preserve parsed forms for runtime binding.")]
 pub(crate) enum ParmValue {
     Words([u32; 4]),
     /// Preserve null distinctly; interpretation depends on the registered
@@ -16,6 +17,7 @@ pub(crate) enum ParmValue {
     Name(Option<String>),
 }
 
+#[expect(dead_code, reason = "Assignments retain parsed parameter kind metadata for runtime binding.")]
 pub(crate) struct Assignment {
     pub name: String,
     pub kind: RenderParameterKind,

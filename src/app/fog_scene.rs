@@ -4,7 +4,6 @@ use crate::rendering::bevy_backend::asset_preparation::AssetWrite;
 use crate::rendering::{
     environment::AreaEnvironment,
     environment_parameters::{EnvironmentParameters, EnvironmentTracks, EnvironmentValue},
-    environment_profiles::{EnvironmentProfiles, PreparedEnvironmentProfile},
     fog::settings::FogSettings,
 };
 use bevy::prelude::*;
@@ -48,8 +47,6 @@ pub(super) struct FogScene {
     lookup_initialized: bool,
     sun: Option<(Vec3, Vec3)>,
     images: HashMap<String, Handle<Image>>,
-    resident: super::resident_images::ResidentImages,
-    profiles: EnvironmentProfiles<Handle<Image>>,
     volumes: Vec<super::fog_volumes::AreaFog>,
     area_states: crate::rendering::bevy_backend::fog::AreaFogStates,
 }
@@ -175,7 +172,6 @@ impl FogScene {
             area_states,
             sun_program,
             ray_program,
-            profiles: EnvironmentProfiles::new(&world),
             world,
             areas,
             tracks: EnvironmentTracks::new(&defaults),
@@ -188,35 +184,9 @@ impl FogScene {
             lookup_initialized: false,
             sun,
             images: aliases,
-            resident,
         })
     }
 
-    /// Called by effect preparation, never by the per-frame fog update. Image
-    /// aliases and residency are shared with this level's ordinary atmosphere.
-    pub(super) fn prepare_profile(
-        &mut self,
-        catalog: &archive::Catalog,
-        name: &str,
-        images: &mut dyn AssetWrite<Image>,
-    ) -> Result<std::sync::Arc<PreparedEnvironmentProfile<Handle<Image>>>, String> {
-        let resident = &self.resident;
-        let aliases = &mut self.images;
-        self.profiles.load(catalog, name, |_, source| {
-            prepare_image(catalog, source, images, resident, aliases)
-        })
-    }
-
-    pub(super) fn update(
-        &mut self,
-        areas: &[AreaEnvironment],
-        world_duration: f32,
-        position: [f32; 3],
-        delta: f32,
-        far_clip: f32,
-    ) -> Result<FogSettings, String> {
-        self.update_with_environment_frame(areas, world_duration, position, delta, far_clip, None)
-    }
     pub(super) fn update_with_environment_frame(
         &mut self,
         areas: &[AreaEnvironment],

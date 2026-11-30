@@ -43,7 +43,7 @@ struct PendingCommandBuffersInner {
     parallel_encoders: u64,
     finalization_pool: Option<bevy_tasks::TaskPool>,
     /// DH2 (project patch, diagnostic): the system whose encoders are being queued.
-    queuing_system: Option<alloc::string::String>,
+    queuing_system: Option<String>,
 }
 
 /// DH2 (project patch, measurement): `DH2_FINISH_AT_SUBMIT=1` finishes every
@@ -61,10 +61,10 @@ fn trace_finish() -> bool {
     *TRACE.get_or_init(|| std::env::var_os("DH2_TRACE_FINISH").is_some_and(|value| value == "1"))
 }
 
-type FinishRecord = (alloc::string::String, std::time::Instant, core::time::Duration);
+type FinishRecord = (String, std::time::Instant, core::time::Duration);
 
-fn finish_trace() -> &'static std::sync::Mutex<alloc::vec::Vec<FinishRecord>> {
-    static RECORDS: std::sync::OnceLock<std::sync::Mutex<alloc::vec::Vec<FinishRecord>>> =
+fn finish_trace() -> &'static std::sync::Mutex<Vec<FinishRecord>> {
+    static RECORDS: std::sync::OnceLock<std::sync::Mutex<Vec<FinishRecord>>> =
         std::sync::OnceLock::new();
     RECORDS.get_or_init(Default::default)
 }
@@ -247,18 +247,6 @@ impl RenderContextState {
         }
     }
 
-    fn command_encoder(&mut self) -> &mut CommandEncoder {
-        let render_device = self
-            .0
-            .render_device
-            .clone()
-            .expect("RenderDevice must be set before accessing command_encoder");
-
-        self.0.command_encoder.get_or_insert_with(|| {
-            render_device.create_command_encoder(&wgpu::CommandEncoderDescriptor::default())
-        })
-    }
-
     pub fn finish(&mut self) -> Vec<CommandBuffer> {
         self.flush_encoder();
         core::mem::take(&mut self.0.command_buffers)
@@ -348,7 +336,7 @@ fn label_encoders() -> bool {
 }
 
 impl<'w, 's> RenderContext<'w, 's> {
-    fn encoder_descriptor(&self) -> (Option<alloc::string::String>,) {
+    fn encoder_descriptor(&self) -> (Option<String>,) {
         (label_encoders().then(|| alloc::format!("{}", self.system_name)),)
     }
     fn ensure_device(&mut self) {

@@ -274,16 +274,11 @@ pub(in crate::app) struct OutputSnapshot {
     pub present: bool,
     pub blocks: u64,
     pub voices: usize,
-    pub paused_voices:usize,
     pub world_component_voices:usize,
     pub paused_world_component_voices:usize,
     pub master_target_gain:Option<f32>,
     pub fallback_voices: usize,
     pub pending_actions: usize,
-    pub pending_plays: usize,
-    pub due: usize,
-    pub retiring_objects: usize,
-    pub object_voices: usize,
     pub error: Option<String>,
 }
 #[derive(Debug)]

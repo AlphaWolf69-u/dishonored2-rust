@@ -21,6 +21,7 @@ pub(crate) struct FaceClipInput<'a> {
     /// Collision settings+90, used by the source's depth-weighted reduction.
     pub reduction_tolerance: f32,
 }
+#[expect(dead_code, reason = "The native manifold normal is retained for contact diagnostics.")]
 pub(crate) struct ClippedManifold<'a> {
     /// Includes inactive slots: correspondence indexes these by source ID.
     pub candidates: &'a [ManifoldCandidate],

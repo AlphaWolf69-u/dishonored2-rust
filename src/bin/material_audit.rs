@@ -48,7 +48,7 @@ fn main() -> Result<(), Box<dyn Error>> {
             *counts.entry(program).or_default() += 1;
         }
         let mut sorted: Vec<_> = counts.into_iter().collect();
-        sorted.sort_by(|a, b| b.1.cmp(&a.1));
+        sorted.sort_by_key(|(_, count)| std::cmp::Reverse(*count));
         for (program, count) in sorted {
             println!("{count:6} {program}");
         }
@@ -409,7 +409,7 @@ fn main() -> Result<(), Box<dyn Error>> {
             let mesh = &world.meshes[object.mesh_index];
             for matrix_index in object.matrix_start..object.matrix_end {
                 let matrix = &world.matrices[matrix_index];
-                for face in mesh.indices().chunks_exact(3) {
+                for face in mesh.indices().as_chunks::<3>().0 {
                     let triangle: [[f32; 3]; 3] = [face[0], face[1], face[2]].map(|index| {
                         let point = mesh.positions()[index as usize];
                         std::array::from_fn(|row| {
@@ -457,7 +457,7 @@ fn main() -> Result<(), Box<dyn Error>> {
             let zbias = source
                 .lines()
                 .find_map(|line| {
-                    let mut fields = line.trim().split_whitespace();
+                    let mut fields = line.split_whitespace();
                     (fields.next() == Some("zbias"))
                         .then(|| fields.next().unwrap_or("missing").to_owned())
                 })
@@ -481,7 +481,7 @@ fn main() -> Result<(), Box<dyn Error>> {
         {
             let mesh = &world.meshes[object.mesh_index];
             for matrix in &world.matrices[object.matrix_start..object.matrix_end] {
-                for face in mesh.indices().chunks_exact(3) {
+                for face in mesh.indices().as_chunks::<3>().0 {
                     let triangle: [[f32; 3]; 3] = std::array::from_fn(|corner| {
                         let index = face[corner];
                         let p = mesh.positions()[index as usize];
@@ -793,7 +793,7 @@ fn main() -> Result<(), Box<dyn Error>> {
                                             if filter.is_some() {
                                                 let low = decoded
                                                     .pixels
-                                                    .chunks_exact(4)
+                                                    .as_chunks::<4>().0.iter()
                                                     .filter(|pixel| pixel[3] < 128)
                                                     .count();
                                                 println!(
@@ -816,7 +816,7 @@ fn main() -> Result<(), Box<dyn Error>> {
                             Some(bytes) => {
                                 if filter.is_some() {
                                     if let Ok(image) = texture::decode_bc7(&bytes) {
-                                        let counts = image.pixels.chunks_exact(4).fold(
+                                        let counts = image.pixels.as_chunks::<4>().0.iter().fold(
                                             [0usize; 3],
                                             |mut counts, pixel| {
                                                 if pixel[3] == 0 {
@@ -833,15 +833,13 @@ fn main() -> Result<(), Box<dyn Error>> {
                                             "ALPHA zero={} low={} high={}",
                                             counts[0], counts[1], counts[2]
                                         );
-                                        let rgb = image.pixels.chunks_exact(4).step_by(257).fold(
+                                        let rgb = image.pixels.as_chunks::<4>().0.iter().step_by(257).fold(
                                             ([u8::MAX; 3], [0u8; 3], [0u64; 3], 0u64),
                                             |mut summary, pixel| {
-                                                for channel in 0..3 {
-                                                    summary.0[channel] =
-                                                        summary.0[channel].min(pixel[channel]);
-                                                    summary.1[channel] =
-                                                        summary.1[channel].max(pixel[channel]);
-                                                    summary.2[channel] += pixel[channel] as u64;
+                                                for (channel, value) in pixel.iter().take(3).copied().enumerate() {
+                                                    summary.0[channel] = summary.0[channel].min(value);
+                                                    summary.1[channel] = summary.1[channel].max(value);
+                                                    summary.2[channel] += u64::from(value);
                                                 }
                                                 summary.3 += 1;
                                                 summary

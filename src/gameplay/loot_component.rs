@@ -5,6 +5,7 @@ use super::{
     name_pool::NameId,
 };
 use std::sync::Arc;
+#[expect(dead_code, reason = "Loot tags remain in the parsed declaration payload.")]
 #[derive(Debug)]
 pub(crate) struct LootDefinition {
     pub scheduling: DeclarationScheduling,
@@ -20,6 +21,7 @@ pub(crate) struct LootMember {
     pub requires_incapacitated_owner: bool,
     pub collected: bool,
 }
+#[expect(dead_code, reason = "Loot definition and enable state are retained by the native component owner.")]
 pub(crate) struct LootComponent {
     pub owner: ComponentOwner,
     pub definition: Arc<LootDefinition>,

@@ -496,7 +496,7 @@ impl TransparentSortingInfo3d {
     /// For [`Self::AlwaysOnTop`], this is [`f32::NEG_INFINITY`].
     pub fn sort_distance(&self, rangefinder: &ViewRangefinder3d) -> f32 {
         match *self {
-            TransparentSortingInfo3d::AlwaysOnTop => f32::NEG_INFINITY,
+            TransparentSortingInfo3d::AlwaysOnTop => f32::from_bits(0xff80_0000),
             TransparentSortingInfo3d::Sorted {
                 mesh_center,
                 depth_bias,

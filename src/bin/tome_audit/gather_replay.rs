@@ -3,6 +3,7 @@
 use dishonored2_rust::tome::shadow_caster::*;
 use std::{error::Error, path::Path, time::Instant};
 type Result<T> = std::result::Result<T, Box<dyn Error>>;
+type PlaneContext = ([[f32; 3]; 2], Vec<[f32; 4]>, Vec<usize>);
 fn u32_at(b: &[u8], at: usize) -> Result<u32> {
     let bytes = b
         .get(at..at.checked_add(4).ok_or("offset overflow")?)
@@ -12,7 +13,7 @@ fn u32_at(b: &[u8], at: usize) -> Result<u32> {
 fn float(b: &[u8], at: usize) -> Result<f32> {
     Ok(f32::from_bits(u32_at(b, at)?))
 }
-fn context(b: &[u8]) -> Result<([[f32; 3]; 2], Vec<[f32; 4]>, Vec<usize>)> {
+fn context(b: &[u8]) -> Result<PlaneContext> {
     if b.len() != 0x590 {
         return Err("invalid plane context size".into());
     }
@@ -21,17 +22,17 @@ fn context(b: &[u8]) -> Result<([[f32; 3]; 2], Vec<[f32; 4]>, Vec<usize>)> {
         return Err("plane context exceeds original capacity".into());
     }
     let mut bounds = [[0.; 3]; 2];
-    for side in 0..2 {
-        for axis in 0..3 {
-            bounds[side][axis] = float(b, 0x530 + side * 16 + axis * 4)?;
+    for (side, row) in bounds.iter_mut().enumerate() {
+        for (axis, value) in row.iter_mut().enumerate() {
+            *value = float(b, 0x530 + side * 16 + axis * 4)?;
         }
     }
     let mut planes = Vec::with_capacity(n);
     let mut active = Vec::with_capacity(n);
     for i in 0..n {
         let mut p = [0.; 4];
-        for a in 0..4 {
-            p[a] = float(b, 0x80 + i * 16 + a * 4)?;
+        for (a, value) in p.iter_mut().enumerate() {
+            *value = float(b, 0x80 + i * 16 + a * 4)?;
         }
         planes.push(p);
         active.push(u32_at(b, 0x4d4 + i * 4)? as usize);

@@ -312,6 +312,7 @@ pub(crate) enum ResourceScope { Level, Common }
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(crate) enum CreationContext { Level = 0, PersistentHeap = 1 }
 
+#[expect(dead_code, reason = "Purge markers are serialized ownership states from the native resource manager.")]
 #[derive(Clone, Copy)]
 pub(crate) enum PurgeMarker { Level = 0, PersistentHeap = 1, Permanent = 2 }
 

@@ -414,7 +414,7 @@ impl super::Device {
         // so a pipeline built in a frame (lazily created passes, Bevy's
         // pipeline cache) reads its shaders instead of running the compiler.
         let compiler = match &*self.compiler_container {
-            super::shader_compilation::CompilerContainer::Fxc(_) => "fxc",
+            shader_compilation::CompilerContainer::Fxc(_) => "fxc",
             _ => "dxc",
         };
         let disk_key = format!("dh2-shader-cache-1\n{compiler}\n{full_stage}\n{}\n{}", key.entry_point, key.source);
@@ -1567,7 +1567,7 @@ impl crate::Device for super::Device {
             static CREATED: core::sync::atomic::AtomicU64 = core::sync::atomic::AtomicU64::new(0);
             let created = CREATED.fetch_add(1, core::sync::atomic::Ordering::Relaxed) + 1;
             if created % 1000 == 0 {
-                std::eprintln!("DH2_BIND_GROUPS created={created} label={:?} at={:?}", desc.label, std::time::Instant::now());
+                std::eprintln!("DH2_BIND_GROUPS created={created} label={:?} at={:?}", desc.label, Instant::now());
             }
         }
         let mut cpu_views = desc

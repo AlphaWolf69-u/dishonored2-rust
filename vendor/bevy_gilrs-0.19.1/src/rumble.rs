@@ -49,8 +49,11 @@ pub(crate) struct RunningRumbleEffects {
 /// The existing Gilrs backend owns hardware identity and RAII shutdown.
 #[derive(Message)]
 pub struct ConstantRumble {
+    /// Gamepad entity whose persistent motor output should be updated.
     pub gamepad: Entity,
+    /// Persistent motor strengths, or `None` to release the reusable effects.
     pub intensity: Option<GamepadRumbleIntensity>,
+    /// Lifetime owner for this request. Dropping it releases the motor effects.
     pub owner: std::sync::Weak<()>,
 }
 struct ConstantMotors {

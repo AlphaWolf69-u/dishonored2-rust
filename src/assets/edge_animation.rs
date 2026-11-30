@@ -358,6 +358,7 @@ pub(crate) struct AnimSetAlias {
 
 /// `246c00`'s persisted animation movement record. Values describe the
 /// authored/generated trajectory; they do not modify clip sampling.
+#[expect(dead_code, reason = "Authored movement fields remain part of the parsed animation payload.")]
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct AnimMovement {
     pub start_speed: f32,

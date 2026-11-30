@@ -158,7 +158,7 @@ impl RenderAdapter {
         }
         #[cfg(any(target_os = "windows", target_os = "linux", target_os = "android"))]
         {
-            if matches!(self.get_info().device_type, wgpu::DeviceType::IntegratedGpu | wgpu::DeviceType::Cpu) {
+            if matches!(self.get_info().device_type, DeviceType::IntegratedGpu | DeviceType::Cpu) {
                 return None; // Unified system heaps are not dedicated VRAM.
             }
             // SAFETY: the adapter owns this physical device and instance. The

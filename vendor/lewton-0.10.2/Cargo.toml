@@ -62,3 +62,6 @@ version = "0.8"
 [features]
 async_ogg = ["ogg", "ogg/async", "futures", "tokio-io"]
 default = ["ogg"]
+
+[lints.rust]
+unexpected_cfgs = { level = "warn", check-cfg = ["cfg(cargo_c)"] }

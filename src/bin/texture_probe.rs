@@ -14,7 +14,7 @@ fn le_u32(bytes: &[u8], at: usize) -> Result<u32> {
 }
 
 fn decode(bytes: &[u8], width: usize, height: usize, bc7: bool) -> Result<Vec<u8>> {
-    if width == 0 || height == 0 || width % 4 != 0 || height % 4 != 0 {
+    if width == 0 || height == 0 || !width.is_multiple_of(4) || !height.is_multiple_of(4) {
         return Err("unsupported mip dimensions".into());
     }
     let expected = width.checked_mul(height).ok_or("image size overflow")?;

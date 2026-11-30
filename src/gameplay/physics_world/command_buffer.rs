@@ -10,7 +10,7 @@ use std::{
 
 struct Chunk {
     index: usize,
-    data: Box<[UnsafeCell<u8>]>,
+    data: Box<[u8]>,
     reserved: AtomicI32,
     records: AtomicI32,
 }
@@ -135,7 +135,7 @@ impl CommandBuffer {
             let mut data = Vec::new();
             data.try_reserve_exact(self.chunk_size as usize)
                 .map_err(|e| format!("command block allocation failed: {e}"))?;
-            data.resize_with(self.chunk_size as usize, || UnsafeCell::new(0));
+            data.resize(self.chunk_size as usize, 0);
             let index = storage.chunks.len();
             storage.chunks.push(Arc::new(Chunk {
                 index,
@@ -174,10 +174,12 @@ impl CommandBuffer {
         if offset > chunk.data.len() || bytes.len() > chunk.data.len() - offset {
             return Err("command reservation overflowed its block".into());
         }
+        // SAFETY: `reserve` assigned this disjoint range to the caller, and
+        // the retained chunk keeps the allocation alive for the copy.
         unsafe {
             std::ptr::copy_nonoverlapping(
                 bytes.as_ptr(),
-                chunk.data.as_ptr().cast::<u8>().cast_mut().add(offset),
+                chunk.data.as_ptr().add(offset).cast_mut(),
                 bytes.len(),
             );
         }
@@ -234,22 +236,20 @@ impl CommandBuffer {
         mut invoke: impl FnMut(u8, &mut [u8]) -> Result<(), String>,
     ) -> Result<(), String> {
         let storage = self.storage.get_mut();
-        for &index in storage.order.values() {
-            let chunk = &storage.chunks[index as usize];
+        let Storage { order, chunks } = storage;
+        for &index in order.values() {
+            // `dispatch` has exclusive access to the buffer. The only owner
+            // of each chunk is the storage vector, so its byte slice can be
+            // borrowed directly without reconstructing it from raw parts.
+            let chunk = Arc::get_mut(&mut chunks[index as usize])
+                .ok_or("command chunk is still shared during dispatch")?;
             let count = chunk.records.load(Ordering::SeqCst);
             if count < 1 {
                 break;
             }
             let mut offset = 0usize;
             for _ in 0..count {
-                // SAFETY: &mut self excludes all producers; UnsafeCell<u8> has
-                // byte layout and this slice stays within the retained block.
-                let bytes = unsafe {
-                    std::slice::from_raw_parts_mut(
-                        chunk.data.as_ptr().cast::<u8>().cast_mut(),
-                        chunk.data.len(),
-                    )
-                };
+                let bytes = chunk.data.as_mut();
                 let remaining = bytes
                     .get_mut(offset..)
                     .ok_or("command dispatch passed the block end")?;

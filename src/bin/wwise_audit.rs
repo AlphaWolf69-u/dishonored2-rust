@@ -420,7 +420,7 @@ fn main() -> Result<(), Box<dyn Error>> {
                 if let dishonored2_rust::entities::Value::Atom(path) = value {
                     let path = path.trim_matches('"');
                     if path.is_empty() { continue; }
-                    let name = path.rsplit('/').next().unwrap_or(&path);
+                    let name = path.rsplit('/').next().unwrap_or(path);
                     println!("{state} {key} {path} id={:#010x}", dishonored2_rust::assets::wwise::event_id(name));
                 }
             }
@@ -876,8 +876,8 @@ fn inspect_bank(bank: &[u8], object_filter: Option<u32>) -> Result<(), Box<dyn E
             return Err("Wwise bank chunk extends beyond its package entry".into());
         }
         println!("  chunk {}: {} bytes", String::from_utf8_lossy(tag), size);
-        if tag == b"DIDX" && size % 12 == 0 {
-            for record in bank[start..end].chunks_exact(12) {
+        if tag == b"DIDX" && size.is_multiple_of(12) {
+            for record in bank[start..end].as_chunks::<12>().0 {
                 println!("    embedded media id={:#x} offset={:#x} size={}", read_u32(record, 0)?, read_u32(record, 4)?, read_u32(record, 8)?);
             }
         } else if tag == b"BKHD" && size >= 8 {

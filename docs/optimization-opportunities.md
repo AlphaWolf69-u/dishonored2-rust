@@ -5575,3 +5575,12 @@ the walking and equipment-cycle path. The correction keeps free camera only for
 fixed-view audio diagnostics. The moving route should then emit nonzero
 `player_update`, `BENCHMARK walking`, and at least twelve equipment markers,
 while preserving the fixed-view listener behavior.
+
+## 2026-11-30 equipment selection handoff candidate
+
+Prediction before implementation: after player rehydration, when no selection,
+admission, retirement, loading, or equipment inventory change is pending,
+`advance_selection` can avoid removing and reinserting the three large
+gameplay resources each frame. `DH2_OPT_EQUIPMENT_SELECTION_GATE=1` enables
+the gate. Initialization, asynchronous queues, shortcut requests, power
+targets, retirements, and equipment inventory changes bypass it.

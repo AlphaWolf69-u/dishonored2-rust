@@ -91,7 +91,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     }
     println!("Most common classes:");
     let mut totals: Vec<_> = class_totals.into_iter().collect();
-    totals.sort_by(|a, b| b.1.cmp(&a.1));
+    totals.sort_by_key(|(_, count)| std::cmp::Reverse(*count));
     for (name, count) in totals.into_iter().take(30) {
         println!("{count:>6} {name}");
     }

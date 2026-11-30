@@ -85,6 +85,7 @@ pub(in crate::rendering::bevy_backend) fn pipeline(
     Ok(pipeline)
 }
 impl DistortionPasses {
+    #[expect(dead_code, reason = "The clamp sampler remains part of the native post-process pass API.")]
     pub(super) fn clamp_sampler(&self) -> &Sampler {
         &self.clamp
     }

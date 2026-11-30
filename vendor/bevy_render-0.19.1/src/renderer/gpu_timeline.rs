@@ -37,9 +37,9 @@ struct Totals {
     systems: HashMap<String, (f64, u64)>,
     frames: u64,
     /// GPU-busy milliseconds of each collected frame (gaps excluded).
-    busy: alloc::vec::Vec<f64>,
+    busy: Vec<f64>,
     /// The busiest frame's systems: (busy ms, [(system, ms)]).
-    worst: (f64, alloc::vec::Vec<(String, f64)>),
+    worst: (f64, Vec<(String, f64)>),
 }
 
 static TOTALS: Mutex<Option<Totals>> = Mutex::new(None);
@@ -56,7 +56,7 @@ pub fn reset_gpu_timeline() {
 
 /// Per-frame GPU-busy milliseconds (p50, p99, max) and the busiest frame's
 /// systems, largest first.
-pub fn gpu_timeline_frames() -> Option<([f64; 3], alloc::vec::Vec<(String, f64)>)> {
+pub fn gpu_timeline_frames() -> Option<([f64; 3], Vec<(String, f64)>)> {
     let totals = TOTALS.lock().ok()?;
     let totals = totals.as_ref()?;
     let mut busy = totals.busy.clone();
@@ -162,7 +162,7 @@ impl GpuTimeline {
                     let totals = totals.get_or_insert_with(Totals::default);
                     totals.frames += 1;
                     let mut busy = 0.0;
-                    let mut frame = alloc::vec::Vec::new();
+                        let mut frame = Vec::new();
                     for (pair, name) in ticks.windows(2).zip(&readback.names[1..]) {
                         let gap = name.starts_with(BEGIN);
                         let key = match name.strip_prefix(BEGIN) {

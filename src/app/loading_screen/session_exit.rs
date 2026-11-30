@@ -40,6 +40,7 @@ pub(super) fn running(exit: Res<ExitState>) -> bool { exit.request.is_none() }
 
 /// Actual owner state for windowless phase observers; no worker, GPU or
 /// retirement acknowledgement is supplied by this snapshot.
+#[expect(dead_code, reason = "Exit snapshots are serialized for host diagnostics.")]
 #[derive(Debug)]
 pub(in crate::app) struct ExitProgress {
     pub requested: bool,

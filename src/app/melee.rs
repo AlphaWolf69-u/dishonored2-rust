@@ -43,6 +43,7 @@ struct ContactFrame {
     camera: Mat3,
     forward: bool,
 }
+#[expect(dead_code, reason = "Melee witness data is retained for native trace comparison.")]
 #[derive(Clone, Copy, Debug)]
 struct WorldWitness {
     stage: &'static str,
@@ -61,6 +62,7 @@ struct WorldWitness {
 }
 /// Bounded last-forward-window evidence. No extra queries or animation sample.
 #[derive(Debug)]
+#[expect(dead_code, reason = "Forward-window evidence is retained for native trace comparison.")]
 struct ForwardFrame {
     app_frame: Option<u32>,
     previous: ReferenceFrame,

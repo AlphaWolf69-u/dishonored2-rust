@@ -33,7 +33,7 @@ fn gate_ids(bytes: &[u8]) -> Result<Vec<u32>, String> {
 // Tome spatial records; zero denotes no record for that index.
 fn spatial_record_offsets(bytes: &[u8]) -> Result<Vec<u32>, String> {
     let bit_count = read_word(bytes, 0x2c, "spatial table")? as usize;
-    if bit_count % 32 != 0 {
+    if !bit_count.is_multiple_of(32) {
         return Err("Tome spatial count is not divisible by 32".into());
     }
     let count = bit_count / 32;
@@ -91,15 +91,15 @@ fn verify_world_bounds(world: &world_mesh::WorldMesh) -> (usize, usize, f32) {
             let bounds = &world.visibility[index].bounds;
             let mut escape = 0.0f32;
             for vertex in vertices {
-                for axis in 0..3 {
+                for (axis, (&minimum, &maximum)) in bounds[0].iter().zip(bounds[1].iter()).enumerate() {
                     let base = axis * 4;
                     let point = matrix[base] * vertex[0]
                         + matrix[base + 1] * vertex[1]
                         + matrix[base + 2] * vertex[2]
                         + matrix[base + 3];
                     escape = escape
-                        .max(bounds[0][axis] - point)
-                        .max(point - bounds[1][axis]);
+                        .max(minimum - point)
+                        .max(point - maximum);
                 }
             }
             largest_escape = largest_escape.max(escape);
@@ -122,7 +122,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let path = args.get(1).ok_or(
         "usage: tome-audit <extracted .tome> [matching .bwm] [--point x y z] [--slot-rows] [--verify-bounds]",
     )?;
-    let bytes = fs::read(&path)?;
+    let bytes = fs::read(path)?;
     let word = |offset| read_word(&bytes, offset, "header");
     let signature = word(0)?;
     if signature != 0xd600_0012 {
@@ -624,7 +624,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         }
     }
     if let Some(world_path) = args.get(2).filter(|arg| !arg.starts_with("--")) {
-        let world = world_mesh::parse(&fs::read(&world_path)?)?;
+        let world = world_mesh::parse(&fs::read(world_path)?)?;
         let mut instance_lods = vec![usize::MAX; world.visibility.len()];
         let mut lod_counts = std::collections::BTreeMap::<usize, (usize, usize)>::new();
         for object in &world.objects {
@@ -756,8 +756,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         let mut remaining_materials = std::collections::BTreeMap::<&str, usize>::new();
         let mut remaining_examples = Vec::new();
         for object in &world.objects {
-            for index in object.matrix_start..object.matrix_end {
-                if !covered[index] {
+            for (index, &is_covered) in covered.iter().enumerate().skip(object.matrix_start).take(object.matrix_end - object.matrix_start) {
+                if !is_covered {
                     *remaining_by_lod.entry(object.lod).or_default() += 1;
                     *remaining_materials
                         .entry(&object.material_path)
@@ -782,9 +782,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         let mut unmatched_fields = std::collections::BTreeMap::<u16, usize>::new();
         let mut mapped_fields = std::collections::BTreeMap::<u16, usize>::new();
         for object in &world.objects {
-            for index in object.matrix_start..object.matrix_end {
+            for (index, &is_referenced) in referenced.iter().enumerate().skip(object.matrix_start).take(object.matrix_end - object.matrix_start) {
                 let id = world.visibility[index].umbra_id;
-                if !referenced[index] {
+                if !is_referenced {
                     *unmatched_by_lod.entry(object.lod).or_default() += 1;
                     *unmatched_ids.entry(id).or_default() += 1;
                     *unmatched_materials

@@ -301,7 +301,7 @@ fn run() -> Result<()> {
                     for [x, y, z] in mesh.positions() {
                         writeln!(file, "v {x} {y} {z}")?;
                     }
-                    for face in mesh.indices().chunks_exact(3) {
+                    for face in mesh.indices().as_chunks::<3>().0 {
                         writeln!(
                             file,
                             "f {} {} {}",

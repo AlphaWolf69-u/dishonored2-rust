@@ -213,7 +213,7 @@ pub struct AreaLightBindings {
 }
 impl AreaLightBindings {
     /// Bind this frame's tile lists and their light packets.
-    pub fn publish_tiles(&mut self, queue: &bevy_render::renderer::RenderQueue,
+    pub fn publish_tiles(&mut self, queue: &RenderQueue,
         records: Buffer, heads: Buffer, pool: Buffer, grid: [u32; 4]) {
         self.records = records;
         self.heads = heads;
@@ -221,7 +221,7 @@ impl AreaLightBindings {
         queue.write_buffer(&self.grid, 0, bytemuck::cast_slice(&grid));
     }
     /// No lists this frame: shaders read no area light.
-    pub fn disable_tiles(&mut self, queue: &bevy_render::renderer::RenderQueue) {
+    pub fn disable_tiles(&mut self, queue: &RenderQueue) {
         queue.write_buffer(&self.grid, 0, bytemuck::cast_slice(&[0u32; 4]));
     }
 }

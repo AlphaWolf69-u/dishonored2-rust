@@ -381,7 +381,9 @@ impl WwiseRegistry {
 
 /// The streamed media a playback reads; dropped with its voice entity.
 #[derive(Component, Clone)]
-struct StreamedMedia(Vec<graph::StreamHold>);
+struct StreamedMedia {
+    _holds: Vec<graph::StreamHold>,
+}
 
 #[derive(Resource, Default)]
 struct AudioMix {
@@ -1361,7 +1363,7 @@ fn play_events(
                                 if source.can_route() {
                                     match engine.submit(source, playing_id, event) {
                                         Ok(voice) => {
-                                            commands.spawn((voice, audio_target, scheduled, StreamedMedia(holds.clone())));
+                                            commands.spawn((voice, audio_target, scheduled, StreamedMedia { _holds: holds.clone() }));
                                         },
                                         Err(error) => { error!("Wwise event {event:#010x} shared output unavailable: {error}"); continue; },
                                     }
@@ -1369,7 +1371,7 @@ fn play_events(
                                     match engine.register_fallback(scheduled.clone(), event, emitter) {
                                         Ok(control) => {
                                             commands.spawn((AudioPlayer(scheduled_sources.add(source)), PlaybackSettings::DESPAWN,
-                                                audio_target, scheduled, control, StreamedMedia(holds.clone())));
+                                                audio_target, scheduled, control, StreamedMedia { _holds: holds.clone() }));
                                         },
                                         Err(error) => error!("Wwise event {event:#010x} action control unavailable: {error}"),
                                     }

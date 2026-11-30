@@ -298,6 +298,7 @@ enum Initialization {
     BodyCreated,
     BaseReady,
     Ready,
+    #[expect(dead_code, reason = "Native startup state retained for serialized lifecycle traces.")]
     AbortListeners,
     AbortBody,
     AbortShape,
@@ -445,6 +446,7 @@ impl ComponentInstance for RigidBodyComponent {
     }
 }
 
+#[expect(dead_code, reason = "Rigid-body lifecycle methods are external native callback boundaries.")]
 impl RigidBodyComponent {
     pub(super) fn new(
         definition: std::sync::Arc<RigidBodyDefinition>,
@@ -615,6 +617,7 @@ impl RigidBodyComponent {
         self.prepared_resources.take()
     }
 
+    #[expect(dead_code, reason = "Uninitialized resource retirement is reserved for native rollback.")]
     pub(super) fn retire_uninitialized_resources(&mut self) -> Result<(), String> {
         if self.prepared_resources.is_some() && self.initialization != Initialization::Empty {
             return Err("live rigid-body resource lease requires native deinitialization".into());

@@ -184,6 +184,7 @@ impl Target {
 pub(crate) enum Release {
     Drop,
     Throw,
+    #[expect(dead_code, reason = "Consumed is a serialized release reason from the native pickup path.")]
     Consumed,
 }
 #[derive(Clone)]

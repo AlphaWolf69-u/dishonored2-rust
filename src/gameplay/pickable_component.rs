@@ -23,6 +23,7 @@ pub struct PickableDefinition {
 
 /// arkDeclCpntPickable_Simple::holdAndThrowProps_t, ctor 14076e0e0.
 #[derive(Debug)]
+#[expect(dead_code, reason = "Hold properties are part of the serialized pickup declaration.")]
 pub(crate) struct HoldProperties {
     pub center_offset: [f32; 3],
     pub angle_offset: [[f32; 3]; 3],

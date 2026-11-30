@@ -25,6 +25,7 @@ impl JointId {
     }
 }
 /// On-demand diagnostic values; no retained snapshot/cache or simulated body.
+#[expect(dead_code, reason = "Joint observations are emitted to external diagnostics.")]
 #[derive(Debug)]
 pub(crate) struct JointObservation {
     pub id: JointId,

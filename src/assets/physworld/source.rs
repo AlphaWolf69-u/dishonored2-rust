@@ -127,6 +127,7 @@ pub(crate) struct StandaloneShape {
     pub mass: Option<Arc<Option<super::mass::PrincipalMassProperties>>>,
 }
 
+#[expect(dead_code, reason = "Alias targets remain in the parsed physics resource payload.")]
 pub(crate) struct ShapeAlias {
     /// Normalized catalog path for the resource which owns this wrapper.
     pub path: String,

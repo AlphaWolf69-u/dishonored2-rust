@@ -138,7 +138,6 @@ pub(super) struct DiscoveredDocuments {
     changes: std::collections::VecDeque<InventoryChange>,
     ammo_consumption_locks: i32,
     coins: i32,
-    consumed_coins: i32,
     /// Crafting stock at 435e20 +60 and NewGamePlus' tracked conversion total.
     raw_whale_bone: f32,
     pub(super) reserved_charms: hashbrown::HashSet<std::sync::Arc<str>>,
@@ -160,7 +159,7 @@ impl Default for DiscoveredDocuments {
         Self { items: Vec::new(), maps: Vec::new(), audiographs: Vec::new(), quantities: Default::default(),
             initialized: false, modifier_changes: Default::default(), enhancements: Vec::new(), records: Default::default(),
             record_order: Vec::new(), equipped: Default::default(), changes: Default::default(), ammo_consumption_locks: 0,
-            coins: 0, consumed_coins: 0, raw_whale_bone: 0., converted_blueprint_coins: 0, reserved_charms: Default::default(), owned_charms: Default::default(), allow_auto_equip: false,
+            coins: 0, raw_whale_bone: 0., converted_blueprint_coins: 0, reserved_charms: Default::default(), owned_charms: Default::default(), allow_auto_equip: false,
             // 613440 sets inventory +190 |=6: bit1 is true until the
             // first allowed 619760 arbitration clears bits0/1 with &fc.
             instant_equip_first_frame: true,

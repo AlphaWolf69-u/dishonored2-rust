@@ -76,7 +76,7 @@ pub struct LewtonSamples(Vec<Vec<f32>>);
 ///
 /// Returns either NULL or a newly allocated LewtonContext
 #[no_mangle]
-pub unsafe extern fn lewton_context_from_extradata(
+pub unsafe extern "C" fn lewton_context_from_extradata(
 		data :*const u8, len :usize) -> *mut LewtonContext {
 	if data.is_null() {
 		return null_mut();
@@ -92,7 +92,7 @@ pub unsafe extern fn lewton_context_from_extradata(
 
 /// Reset the Decoder to support seeking.
 #[no_mangle]
-pub unsafe extern fn lewton_context_reset(ctx :*mut LewtonContext) {
+pub unsafe extern "C" fn lewton_context_reset(ctx :*mut LewtonContext) {
 	(*ctx).pwr = PreviousWindowRight::new();
 }
 
@@ -100,7 +100,7 @@ pub unsafe extern fn lewton_context_reset(ctx :*mut LewtonContext) {
 ///
 /// Returns 0 on success, non-zero if no samples can be produced
 #[no_mangle]
-pub unsafe extern fn lewton_decode_packet(ctx :*mut LewtonContext,
+pub unsafe extern "C" fn lewton_decode_packet(ctx :*mut LewtonContext,
 		pkt :*const u8, len: usize,
 		sample_out :*mut *mut LewtonSamples) -> c_int {
 	if pkt.is_null() || ctx.is_null() || sample_out.is_null() {
@@ -121,27 +121,27 @@ pub unsafe extern fn lewton_decode_packet(ctx :*mut LewtonContext,
 
 /// Provide the number of samples present in each channel
 #[no_mangle]
-pub unsafe extern fn lewton_samples_count(samples :*const LewtonSamples) -> usize {
-	(*samples).0
+pub unsafe extern "C" fn lewton_samples_count(samples :*const LewtonSamples) -> usize {
+	(&(*samples).0)
 		.get(0)
 		.map(|v| v.len())
 		.unwrap_or(0)
 }
 
 /// Provide a reference to the channel sample data
-pub unsafe extern fn lewton_samples_f32(samples :*const LewtonSamples, channel :usize) -> *const f32 {
-	(*samples).0
+pub unsafe extern "C" fn lewton_samples_f32(samples :*const LewtonSamples, channel :usize) -> *const f32 {
+	(&(*samples).0)
 		.get(channel)
 		.map(|v| v.as_ptr())
 		.unwrap_or(std::ptr::null())
 }
 
 #[no_mangle]
-pub unsafe extern fn lewton_samples_drop(samples :*mut LewtonSamples) {
+pub unsafe extern "C" fn lewton_samples_drop(samples :*mut LewtonSamples) {
 	std::mem::drop(Box::from_raw(samples));
 }
 
 #[no_mangle]
-pub unsafe extern fn lewton_context_drop(ctx :*mut LewtonContext) {
+pub unsafe extern "C" fn lewton_context_drop(ctx :*mut LewtonContext) {
 	std::mem::drop(Box::from_raw(ctx));
 }

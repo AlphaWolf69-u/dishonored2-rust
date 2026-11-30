@@ -1693,6 +1693,7 @@ pub(super) fn request_admitted_readable(
     })
 }
 
+#[expect(dead_code, reason = "Retained frame progress is consumed by external diagnostic readers.")]
 #[derive(Clone, Copy, Debug)]
 pub(super) struct ReadActionProgress {
     pub pending_read: bool,
