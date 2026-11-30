@@ -740,6 +740,8 @@ impl PhysicsScene {
                     frame.phase = Phase::Capture;
                 }
                 Phase::Capture => {
+                    let _scope = crate::platform::opt_scope::scope("physics::capture_dispatch");
+                    if !driver.bodies.is_empty() {
                     while frame.cursor < driver.bodies.len() {
                         let body = driver.bodies[frame.cursor];
                         let shared = self.world.clone();
@@ -775,6 +777,7 @@ impl PhysicsScene {
                                 );
                         }
                         frame.cursor += 1;
+                    }
                     }
                     frame.phase = Phase::Notifications;
                     frame.cursor = 0;
