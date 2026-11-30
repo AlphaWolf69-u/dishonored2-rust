@@ -2274,6 +2274,8 @@ impl WorldParticleState {
         }
         // 1a16d0 drains deferred starts forward before ANY active instance
         // update can consume the manager's shared random stream.
+        let _pending_start_scope = crate::platform::opt_scope::scope("world_particle_state::pending_start_dispatch");
+        if !crate::env_is!("DH2_OPT_FX_PENDING_START_EMPTY_GATE", "1") || !self.pending_starts.is_empty() {
         for slot in std::mem::take(&mut self.pending_starts) {
             let Some(mut instance) = self.slots[usize::from(slot)].take() else {
                 continue;
@@ -2329,6 +2331,7 @@ impl WorldParticleState {
                 self.report(error);
                 self.retire(slot, systems)?;
             }
+        }
         }
         if self.active_slots_dirty {
             self.active_slots.clear();
@@ -2450,7 +2453,12 @@ impl WorldParticleState {
                 }
             }
         }
-        for (index, node, handle) in std::mem::take(&mut self.completed) {
+        let _completed_dispatch_scope = crate::platform::opt_scope::scope(
+            "world_particle_state::completed_dispatch",
+        );
+        let completed = std::mem::take(&mut self.completed);
+        if !completed.is_empty() {
+        for (index, node, handle) in completed {
             let mut runtime = self.graphs[index].take().ok_or("FX graph busy")?;
             let result = runtime.effect_completed(
                 node,
@@ -2471,9 +2479,15 @@ impl WorldParticleState {
             }
             self.collect(index);
         }
+        }
         self.entity_order
             .retain(|id| self.entities.contains_key(id));
-        for (graph, node, actor) in std::mem::take(&mut self.actor_completed) {
+        let _actor_completed_dispatch_scope = crate::platform::opt_scope::scope(
+            "world_particle_state::actor_completed_dispatch",
+        );
+        let actor_completed = std::mem::take(&mut self.actor_completed);
+        if !crate::env_is!("DH2_OPT_FX_ACTOR_COMPLETED_DRAIN_GATE", "1") || !actor_completed.is_empty() {
+        for (graph, node, actor) in actor_completed {
             if let Err(error) = self.graphs[graph]
                 .as_mut()
                 .ok_or("FX graph busy")?
@@ -2482,6 +2496,7 @@ impl WorldParticleState {
                 self.report(error);
             }
             self.collect(graph);
+        }
         }
         self.query = Some(query);
         self.frame = Some(frame);

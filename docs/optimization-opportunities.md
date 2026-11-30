@@ -5576,6 +5576,33 @@ fixed-view audio diagnostics. The moving route should then emit nonzero
 `player_update`, `BENCHMARK walking`, and at least twelve equipment markers,
 while preserving the fixed-view listener behavior.
 
+## 2026-11-30 batch-shadow-particle-next12 results after main synchronization
+
+The diagnostics-on moving benchmark validated all 12 loadout entries and completed one control/candidate arm per switch. `DH2_OPT_SHADOW_CASTER_RESERVE` and `DH2_OPT_SHADOW_INSTANCE_RESERVE` were retained permanently. Their exact scopes improved by 0.030700 ms/frame and 0.009492 ms/frame, with FPS increases of 0.4 and 0.3 and lower worst-frame times. The other ten candidates were rejected for affected-scope non-improvement, tail or FPS regressions, or count validation failure. No release build was used.
+
+## 2026-11-30 fresh FX empty-queue candidates
+
+These source-only probes skip dispatch loops only after their existing queue
+ drain has confirmed that no work is pending. They preserve queue ownership,
+ ordering, error handling, and resource teardown. Each has its own exact scope
+ and independent switch for paired diagnostics-on validation.
+
+| switch | exact scope | prediction and invariants |
+| --- | --- | --- |
+| `DH2_OPT_FX_GAMEFLOW_EMPTY_GATE` | `fx_graphs::poll_gameflow_dispatch` in `FxGraphInstances::poll_gameflow` | Reduce frames without objective notifications by 0.005--0.05 ms. Preserve mailbox drain, runtime order, `collect` calls, and gameflow lifetimes. |
+| `DH2_OPT_FX_SPAWN_EMPTY_GATE` | `fx_graphs::poll_spawn_dispatch` in `FxGraphInstances::poll_spawns` | Reduce frames without completed spawn replies by 0.005--0.05 ms. Preserve receipt routing, reply order, error reporting, and pending-spawn retirement. |
+| `DH2_OPT_FX_PENDING_START_EMPTY_GATE` | `world_particle_state::pending_start_dispatch` in `WorldParticleState::advance` | Reduce steady-state frames by 0.005--0.04 ms by avoiding an empty deferred-start drain. Preserve start order, shared RNG consumption, slot ownership, error retirement, and all start lifetimes. |
+
+## 2026-11-30 batch-fx-projectile-shadow-next11 predictions
+
+Each switch below is independently disabled for the control arm and enabled alone for its candidate arm. The moving route uses the complete 12-entry loadout, all implemented ammunition, powers, and projectile paths, with diagnostics on.
+
+- `DH2_OPT_FX_GAMEFLOW_EMPTY_GATE`, `DH2_OPT_FX_SPAWN_EMPTY_GATE`, and `DH2_OPT_FX_PENDING_START_EMPTY_GATE` should reduce their empty dispatch loops by 0.005--0.05, 0.005--0.05, and 0.005--0.04 ms/frame.
+- `DH2_OPT_FX_COMPLETED_DRAIN_GATE` is retained permanently after its exact callback-dispatch scope improved by 0.003058 ms/frame with preserved tails and counts. `DH2_OPT_FX_ACTOR_COMPLETED_DRAIN_GATE` remains a fresh candidate and should reduce empty callback dispatch by 0.005--0.05 ms/frame.
+- The five projectile candidates target gravity lookup, runtime snapshot, water-state lookup, target-class traversal, and impulse-body reads. Predicted savings are 0.05--0.30, 0.02--0.20, 0.02--0.20, 0.01--0.12, and 0.03--0.25 ms in their affected paths.
+- `DH2_OPT_WORLD_SHADOW_BOUNDS_CACHE` should reduce repeated transformed-bound preparation by 0.2--0.8 ms/frame without changing caster order, counts, or retirement.
+
+Each candidate must be rejected if its exact scope does not improve, or if full-frame FPS, worst-frame tails, fidelity counts, or lifecycle counts regress.
 ## 2026-11-30 equipment selection handoff candidate
 
 Prediction before implementation: after player rehydration, when no selection,
@@ -5584,3 +5611,4 @@ admission, retirement, loading, or equipment inventory change is pending,
 gameplay resources each frame. `DH2_OPT_EQUIPMENT_SELECTION_GATE=1` enables
 the gate. Initialization, asynchronous queues, shortcut requests, power
 targets, retirements, and equipment inventory changes bypass it.
+>>>>>>> main

@@ -470,6 +470,12 @@ pub(super) fn reservation_ready(world: &bevy::prelude::World, key: &str) -> Resu
     Ok(owner.reservations_ready.contains(key))
 }
 
+pub(super) fn reservation_registered(world: &bevy::prelude::World, key: &str) -> bool {
+    world
+        .get_resource::<UsableEffects>()
+        .is_some_and(|owner| owner.reservations.contains_key(key))
+}
+
 ///The same actual playing publication used by WorldFX, after its source,
 ///descriptor, material, image and sound admission. No diagnostic snapshot or
 ///extra resource acquisition is needed by persistent PlayerFX startup.

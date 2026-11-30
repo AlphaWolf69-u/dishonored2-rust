@@ -4,6 +4,7 @@ pub mod client_diagnostics;
 pub mod frame_profile;
 #[cfg(feature = "game")]
 pub mod system_timeline;
+pub mod opt_scope;
 pub mod bindings;
 pub mod console;
 pub mod cvars;

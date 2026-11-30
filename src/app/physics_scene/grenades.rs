@@ -194,7 +194,8 @@ impl PhysicsScene {
         paths.dedup();
         let scope: Arc<str> = Arc::from(format!("grenade:{:016x}:{}", key.0, key.1));
         let id = self.entities[self.grenade_index(handle)?].shared;
-        let prepared = super::super::runtime_entities::grenade_dependency_scope(world,id,&component.definition)?;
+        let prepared = super::super::runtime_entities::grenade_dependency_scope(world,id,&component.definition)?
+            .filter(|scope| super::super::usable_effects::reservation_registered(world, scope));
         let owns_reservation = prepared.is_none();
         let dependency_scope = prepared.unwrap_or_else(||scope.clone());
         if owns_reservation {
