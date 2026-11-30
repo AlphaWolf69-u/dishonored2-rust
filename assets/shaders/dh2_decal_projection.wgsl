@@ -19,9 +19,15 @@ struct DecalProjectionInstance { receiver: GpuReceiver, projection: GpuProjectio
 struct ProjectionParameters { colour_adjust: vec4<f32>, box_projection: vec4<f32>, parameters: vec4<f32> }
 @group(#{MATERIAL_BIND_GROUP}) @binding(176) var<uniform> decal_parameters: ProjectionParameters;
 
+struct DecalProjectionDraw { mesh_index: u32, first: u32 }
+var<immediate> decal_draw: DecalProjectionDraw;
 fn decal_record(index: u32) -> DecalProjectionInstance {
     let pair = decal_remap[index];
     return DecalProjectionInstance(decal_receivers[pair.y], decal_projections[pair.x]);
+}
+fn decal_instance(index: u32) -> DecalProjectionInstance { return decal_record(decal_draw.first + index); }
+fn decal_world_from_local(instance: DecalProjectionInstance) -> mat4x4<f32> {
+    return transpose(mat4x4(instance.receiver.model[0], instance.receiver.model[1], instance.receiver.model[2], vec4(0.0, 0.0, 0.0, 1.0)));
 }
 fn decal_position(instance: DecalProjectionInstance, world: vec3<f32>) -> vec3<f32> {
     let p = vec4(world, 1.0);
@@ -74,6 +80,25 @@ fn decal_effect_colour(instance: DecalProjectionInstance, uv: vec2<f32>, diffuse
     return diffuse * instance.projection.colour;
 #endif
 #endif
+}
+
+fn decal_skin4(joints: vec4<u32>, weights: vec4<f32>, base: u32) -> mat4x4<f32> {
+    return weights.x * decal_joints[base + joints.x] + weights.y * decal_joints[base + joints.y]
+        + weights.z * decal_joints[base + joints.z] + weights.w * decal_joints[base + joints.w];
+}
+fn decal_skin_term(m: mat4x4<f32>, weight: f32, accumulator: mat4x4<f32>) -> mat4x4<f32> {
+    return mat4x4(fma(m[0], vec4(weight), accumulator[0]), fma(m[1], vec4(weight), accumulator[1]),
+        fma(m[2], vec4(weight), accumulator[2]), fma(m[3], vec4(weight), accumulator[3]));
+}
+fn decal_skin8(a: vec4<u32>, b: vec4<u32>, wa: vec4<f32>, wb: vec4<f32>, base: u32) -> mat4x4<f32> {
+    var m = decal_joints[base + a.y] * wa.y;
+    m = decal_skin_term(decal_joints[base + a.x], wa.x, m);
+    m = decal_skin_term(decal_joints[base + a.z], wa.z, m);
+    m = decal_skin_term(decal_joints[base + a.w], wa.w, m);
+    m = decal_skin_term(decal_joints[base + b.x], wb.x, m);
+    m = decal_skin_term(decal_joints[base + b.y], wb.y, m);
+    m = decal_skin_term(decal_joints[base + b.z], wb.z, m);
+    return decal_skin_term(decal_joints[base + b.w], wb.w, m);
 }
 
 // Decal_FetchDiffuseAlbedo's DEPTH_BOX SampleGrad arguments are scalar-splat

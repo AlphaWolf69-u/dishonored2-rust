@@ -35,8 +35,21 @@ fn game_vector(v: vec3<f32>) -> vec3<f32> { return vec3(v.x, -v.z, v.y); }
 // indirectLighting/common: no saturation of tetrahedral barycentrics.
 struct VertexLighting {
     sh: array<vec3<f32>, 9>,
+    cube_index: u32,
     reflection_gain: f32,
 }
+fn vertex_lighting(tag: u32, vertex_index: u32, position: vec3<f32>) -> VertexLighting {
+    var sh: array<vec3<f32>, 9>;
+    if (tag & 0x80000000u) == 0u {
+        for (var i = 0u; i < 9u; i++) { sh[i] = probe_sh[tag][i].rgb; }
+        return VertexLighting(sh,u32(max(0.0,probe_sh[tag][0].w)),probe_sh[tag][1].w);
+    }
+    let instance = tag & 0x7fffffffu;
+    let reference = probe_words[probe_words[0] + instance] + vertex_index;
+    let tetra = probe_words[probe_words[1] + reference];
+    return tetrahedron_lighting_game(tetra,game_vector(position));
+}
+
 fn tetrahedron_lighting_game(tetra:u32,position:vec3<f32>)->VertexLighting {
     var sh: array<vec3<f32>, 9>;
     let base = probe_words[2] + 6u * tetra;
@@ -66,7 +79,11 @@ fn tetrahedron_lighting_game(tetra:u32,position:vec3<f32>)->VertexLighting {
         bitcast<f32>(probe_words[info+2u*probes.y+1u]),
         bitcast<f32>(probe_words[info+2u*probes.z+1u]),
         bitcast<f32>(probe_words[info+2u*probes.w+1u]));
-    return VertexLighting(sh,max(0.0001,dot(w,gains)));
+    return VertexLighting(sh,probe_words[info+2u*best_probe],max(0.0001,dot(w,gains)));
+}
+
+fn vertex_sh(tag: u32, vertex_index: u32, position: vec3<f32>) -> array<vec3<f32>, 9> {
+    return vertex_lighting(tag,vertex_index,position).sh;
 }
 
 fn irradiance(d: vec3<f32>, sh: array<vec3<f32>, 9>) -> vec3<f32> {
@@ -169,6 +186,18 @@ fn evaluate_mapped_diffuse_response(material:MaterialLightingValues,roughness:f3
     let fdr=vec3(1.0)-(1.0-r2)*base-material.reflectance*scale;
     return (1.0/3.14159265358979323846)*material.diffuse*fdr;
 }
+fn evaluate_diffuse_response(albedo:vec3<f32>,roughness:f32,metallic:f32,
+    specular_tint:vec3<f32>,use_metallic_specular:bool,
+    dielectric:vec3<f32>,metal_diffuse:vec3<f32>)->vec3<f32> {
+    return evaluate_mapped_diffuse_response(material_lighting_values(albedo,roughness,metallic,
+        specular_tint,use_metallic_specular,dielectric,metal_diffuse),roughness);
+}
+fn material_reflectance(albedo:vec3<f32>,roughness:f32,metallic:f32,specular_tint:vec3<f32>,
+    use_metallic_specular:bool,dielectric:vec3<f32>)->vec3<f32> {
+    return material_lighting_values(albedo,roughness,metallic,specular_tint,
+        use_metallic_specular,dielectric,vec3(0.0)).reflectance;
+}
+
 fn evaluate_sh_irradiance(direction: vec3<f32>, probe_index: u32) -> vec3<f32> {
     let x = direction.x;
     let y = direction.y;
