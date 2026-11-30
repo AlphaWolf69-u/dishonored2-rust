@@ -5597,8 +5597,8 @@ These source-only probes skip dispatch loops only after their existing queue
 
 Each switch below is independently disabled for the control arm and enabled alone for its candidate arm. The moving route uses the complete 12-entry loadout, all implemented ammunition, powers, and projectile paths, with diagnostics on.
 
-- `DH2_OPT_FX_GAMEFLOW_EMPTY_GATE`, `DH2_OPT_FX_SPAWN_EMPTY_GATE`, and `DH2_OPT_FX_PENDING_START_EMPTY_GATE` should reduce their empty dispatch loops by 0.005--0.05, 0.005--0.05, and 0.005--0.04 ms/frame.
-- `DH2_OPT_FX_COMPLETED_DRAIN_GATE` is retained permanently after its exact callback-dispatch scope improved by 0.003058 ms/frame with preserved tails and counts. `DH2_OPT_FX_ACTOR_COMPLETED_DRAIN_GATE` remains a fresh candidate and should reduce empty callback dispatch by 0.005--0.05 ms/frame.
+- `DH2_OPT_FX_GAMEFLOW_EMPTY_GATE` and `DH2_OPT_FX_SPAWN_EMPTY_GATE` remain candidates for their empty dispatch loops at 0.005--0.05 ms/frame each.
+- `DH2_OPT_FX_COMPLETED_DRAIN_GATE`, `DH2_OPT_FX_ACTOR_COMPLETED_DRAIN_GATE`, and `DH2_OPT_FX_PENDING_START_EMPTY_GATE` are retained permanently after their exact scopes improved with preserved tails, loadout, visibility, residency, and lifecycle counts. The completed and actor callback gates saved 0.003058 and 0.000032 ms/frame in their measured scopes. The pending-start gate saved 0.006585 ms/frame.
 - The five projectile candidates target gravity lookup, runtime snapshot, water-state lookup, target-class traversal, and impulse-body reads. Predicted savings are 0.05--0.30, 0.02--0.20, 0.02--0.20, 0.01--0.12, and 0.03--0.25 ms in their affected paths.
 - `DH2_OPT_WORLD_SHADOW_BOUNDS_CACHE` should reduce repeated transformed-bound preparation by 0.2--0.8 ms/frame without changing caster order, counts, or retirement.
 

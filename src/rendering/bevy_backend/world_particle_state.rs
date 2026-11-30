@@ -2275,7 +2275,7 @@ impl WorldParticleState {
         // 1a16d0 drains deferred starts forward before ANY active instance
         // update can consume the manager's shared random stream.
         let _pending_start_scope = crate::platform::opt_scope::scope("world_particle_state::pending_start_dispatch");
-        if !crate::env_is!("DH2_OPT_FX_PENDING_START_EMPTY_GATE", "1") || !self.pending_starts.is_empty() {
+        if !self.pending_starts.is_empty() {
         for slot in std::mem::take(&mut self.pending_starts) {
             let Some(mut instance) = self.slots[usize::from(slot)].take() else {
                 continue;
@@ -2486,7 +2486,7 @@ impl WorldParticleState {
             "world_particle_state::actor_completed_dispatch",
         );
         let actor_completed = std::mem::take(&mut self.actor_completed);
-        if !crate::env_is!("DH2_OPT_FX_ACTOR_COMPLETED_DRAIN_GATE", "1") || !actor_completed.is_empty() {
+        if !actor_completed.is_empty() {
         for (graph, node, actor) in actor_completed {
             if let Err(error) = self.graphs[graph]
                 .as_mut()
