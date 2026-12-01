@@ -2,23 +2,21 @@
 //! Rendering consumes these masks, never the color-visible instance list.
 use super::{
     camera_projection, coarse_depth, frame_profile, game_clock, game_clock_runtime,
-    game_pose_from_view_transform, material, material_option_overrides,
-    view_distance_scale, placed_direction, render_model,
+    game_pose_from_view_transform, material_option_overrides, placed_direction, render_model,
     render_program, render_shadow, screen_shadow_pass, screen_shadow_pipeline, shader_cache,
-    shadow_pass, shadow_pipeline, shadow_receiver, shadow_sampling, tome, view_to_game, Arc,
-    Extent3d, ParallelShadowOwner, ProgramCacheSource, ShadowCasterWorld,
-    ShadowMaterials, ShadowModelBoundsSources, VegetationMeshInputs,
-    ViewSettings, WorldShadowMeshSources, Projection, RenderModelSurface,
-    RenderSourcePlacements, SceneData, SceneRenderQueue, ShaderBuffer,
-    TomeWorld,
+    shadow_pass, shadow_pipeline, shadow_receiver, shadow_sampling, tome, view_distance_scale,
+    view_to_game, Arc, Extent3d, ParallelShadowOwner, ProgramCacheSource, Projection,
+    RenderModelSurface, RenderSourcePlacements, SceneData, SceneRenderQueue, ShaderBuffer,
+    ShadowCasterWorld, ShadowMaterials, ShadowModelBoundsSources, TomeWorld, VegetationMeshInputs,
+    ViewSettings, WorldShadowMeshSources,
 };
 use bevy::prelude::*;
 mod query_cache;
 
 use tome::shadow_caster::{
-    CasterDirection, GlobalShadowCasterInput, GlobalShadowCasterScratch,
-    ReceiverDepthProjection, ShadowDistanceDescriptor, ShadowFrustumQuery,
-    ShadowInstanceMasks, ShadowObjectDistanceQuery, ShadowReceiverState,
+    CasterDirection, GlobalShadowCasterInput, GlobalShadowCasterScratch, ReceiverDepthProjection,
+    ShadowDistanceDescriptor, ShadowFrustumQuery, ShadowInstanceMasks, ShadowObjectDistanceQuery,
+    ShadowReceiverState,
 };
 
 #[derive(Resource, Default)]
@@ -47,7 +45,6 @@ pub(super) struct RestSkinning {
 pub(super) struct ModelShadowCaster {
     pub source: usize,
     pub instances: Vec<usize>,
-    pub flags: u8,
     pub sort_distance: f32,
     pub camera_clip_mask: u8,
     pub dynamic: bool,
@@ -63,7 +60,7 @@ pub(super) struct RuntimeShadowSurface {
     /// Game-space bounds of each instance, for the per-instance cull.
     pub bounds: Vec<[[f32; 3]; 2]>,
     pub skin: Option<RuntimeSurfaceSkin>,
-    pub clock: Option<(u8,f32)>,
+    pub clock: Option<(u8, f32)>,
 }
 
 #[derive(Clone, PartialEq)]
@@ -87,7 +84,6 @@ pub(super) struct RuntimeSurfaceSkin {
 #[derive(Clone)]
 pub(super) struct RuntimeSurfaceCaster {
     pub bounds: [[f32; 3]; 2],
-    pub flags: u8,
     pub sort_distance: f32,
     /// The system bounds' camera clip byte, as model casters publish it.
     pub camera_clip_mask: u8,
@@ -127,9 +123,15 @@ pub(super) fn collect_particle_casters(
     model_shader_data: Res<super::model_motion::ModelShaderData>,
 ) {
     output.current = None;
-    let (frame, draws) = publication.world_meshes().map_or((frame_count.0, &[][..]), |(frame, draws)| (frame, draws));
+    let (frame, draws) = publication
+        .world_meshes()
+        .map_or((frame_count.0, &[][..]), |(frame, draws)| (frame, draws));
     let result = (|| -> Result<Vec<RuntimeSurfaceCaster>, String> {
-        if draws.is_empty() && world_models.as_deref().is_none_or(|models| models.shadow_bounds().next().is_none()) {
+        if draws.is_empty()
+            && world_models
+                .as_deref()
+                .is_none_or(|models| models.shadow_bounds().next().is_none())
+        {
             return Ok(Vec::new());
         }
         let mut proxies_by_material = bevy::platform::collections::HashMap::new();
@@ -157,63 +159,64 @@ pub(super) fn collect_particle_casters(
             .ok_or("particle caster projection type is unavailable")?;
         let camera_clip = render_shadow::multiply_rows(projection.rows(), camera_view);
         let camera_clip: [f32; 16] = std::array::from_fn(|i| camera_clip[i / 4][i % 4]);
-        let cull_distance = scene.shadow_quality.as_ref().ok_or("caster quality is unavailable")?.cull_distance;
+        let cull_distance = scene
+            .shadow_quality
+            .as_ref()
+            .ok_or("caster quality is unavailable")?
+            .cull_distance;
         let mut systems: Vec<(usize, [[f32; 3]; 2], Vec<RuntimeShadowSurface>)> = Vec::new();
-        let _systems_reserve_scope = crate::platform::opt_scope::scope(
-            "shadow_updates::runtime_systems_reserve",
-        );
-        systems.reserve(draws.len());
         for draw in draws {
-            let Some((mesh, shadow)) = proxies_by_material.get(&(draw.source.as_str(), &draw.material)) else {
+            let Some((mesh, shadow)) =
+                proxies_by_material.get(&(draw.source.as_str(), &draw.material))
+            else {
                 // The surface pass reports publications without a proxy.
                 continue;
             };
-            let at = match systems.iter().position(|(system, _, _)| *system == draw.system) {
+            let at = match systems
+                .iter()
+                .position(|(system, _, _)| *system == draw.system)
+            {
                 Some(at) => at,
                 None => {
-                    let mut surfaces = Vec::new();
-                    let _surface_reserve_scope = crate::platform::opt_scope::scope(
-                        "shadow_updates::runtime_surface_reserve",
-                    );
-                    surfaces.reserve(draw.instances.len());
-                    systems.push((draw.system, draw.system_bounds, surfaces));
+                    systems.push((draw.system, draw.system_bounds, Vec::new()));
                     systems.len() - 1
                 }
             };
             // Renderer surfaces without a shadow program still belong to the
             // system; only admitted ones (material +0x48 bit0) are drawn.
-            let Some(material) = &shadow.material else { continue };
-            let _model_reserve_scope = crate::platform::opt_scope::scope(
-                "shadow_updates::runtime_model_reserve",
-            );
-            let mut models = Vec::new();
-            models.reserve(draw.instances.len());
-            models.extend(draw.instances.iter()
-                .map(|instance| render_model::affine_rows(instance.position, instance.axes, [1.0; 3]))
-            );
-            let _bounds_reserve_scope = crate::platform::opt_scope::scope(
-                "shadow_updates::runtime_bounds_reserve",
-            );
-            let mut bounds = Vec::new();
-            bounds.reserve(models.len());
-            bounds.extend(models.iter().map(|model| {
-                let [low, high] = shadow.bounds;
-                let mut world = [[f32::INFINITY; 3], [f32::NEG_INFINITY; 3]];
-                for corner in 0..8 {
-                    let local = [
-                        if corner & 1 == 0 { low[0] } else { high[0] },
-                        if corner & 2 == 0 { low[1] } else { high[1] },
-                        if corner & 4 == 0 { low[2] } else { high[2] },
-                    ];
-                    for axis in 0..3 {
-                        let value = model[axis][0] * local[0] + model[axis][1] * local[1]
-                            + model[axis][2] * local[2] + model[axis][3];
-                        world[0][axis] = world[0][axis].min(value);
-                        world[1][axis] = world[1][axis].max(value);
+            let Some(material) = &shadow.material else {
+                continue;
+            };
+            let models: Vec<_> = draw
+                .instances
+                .iter()
+                .map(|instance| {
+                    render_model::affine_rows(instance.position, instance.axes, [1.0; 3])
+                })
+                .collect();
+            let bounds = models
+                .iter()
+                .map(|model| {
+                    let [low, high] = shadow.bounds;
+                    let mut world = [[f32::INFINITY; 3], [f32::NEG_INFINITY; 3]];
+                    for corner in 0..8 {
+                        let local = [
+                            if corner & 1 == 0 { low[0] } else { high[0] },
+                            if corner & 2 == 0 { low[1] } else { high[1] },
+                            if corner & 4 == 0 { low[2] } else { high[2] },
+                        ];
+                        for axis in 0..3 {
+                            let value = model[axis][0] * local[0]
+                                + model[axis][1] * local[1]
+                                + model[axis][2] * local[2]
+                                + model[axis][3];
+                            world[0][axis] = world[0][axis].min(value);
+                            world[1][axis] = world[1][axis].max(value);
+                        }
                     }
-                }
-                world
-            }));
+                    world
+                })
+                .collect();
             systems[at].2.push(RuntimeShadowSurface {
                 mesh: mesh.clone(),
                 material: material.clone(),
@@ -224,23 +227,46 @@ pub(super) fn collect_particle_casters(
             });
         }
         let mut casters = Vec::new();
-        let _caster_reserve_scope = crate::platform::opt_scope::scope(
-            "shadow_updates::runtime_caster_reserve",
-        );
-        casters.reserve(systems.len());
         for (_, bounds, surfaces) in systems {
             let info = render_model::prepare_model_caster_info(
-                bounds, 1, render_model::INITIAL_MODEL_CONTEXT_FLAGS_18BC, 0, false,
-                surfaces.iter().map(|surface| (surface.models.len() as i32, 1)),
+                bounds,
+                1,
+                render_model::INITIAL_MODEL_CONTEXT_FLAGS_18BC,
+                0,
+                false,
+                surfaces
+                    .iter()
+                    .map(|surface| (surface.models.len() as i32, 1)),
             );
             let Some(sphere) = info.sphere else { continue };
-            let Some(sort_distance) = render_model::model_caster_sort_distance(info.flags, sphere, &inverse_view, cull_distance)
-                else { continue };
-            let camera_clip_mask = render_model::transformed_aabb_clip_cull(&camera_clip, bounds[0], bounds[1]).output_byte;
-            casters.push(RuntimeSurfaceCaster { bounds, flags: info.flags, sort_distance, camera_clip_mask, surfaces, dynamic: false });
+            let Some(sort_distance) = render_model::model_caster_sort_distance(
+                info.flags,
+                sphere,
+                &inverse_view,
+                cull_distance,
+            ) else {
+                continue;
+            };
+            let camera_clip_mask =
+                render_model::transformed_aabb_clip_cull(&camera_clip, bounds[0], bounds[1])
+                    .output_byte;
+            casters.push(RuntimeSurfaceCaster {
+                bounds,
+                sort_distance,
+                camera_clip_mask,
+                surfaces,
+                dynamic: false,
+            });
         }
         if let Some(models) = world_models.as_deref() {
-            models.collect_shadow_casters(&materials, &model_shader_data, &inverse_view, &camera_clip, cull_distance, &mut casters)?;
+            models.collect_shadow_casters(
+                &materials,
+                &model_shader_data,
+                &inverse_view,
+                &camera_clip,
+                cull_distance,
+                &mut casters,
+            )?;
         }
         Ok(casters)
     })();
@@ -283,94 +309,175 @@ pub(super) fn prepare_runtime_surface_shadows<'a>(
     let flat: [f32; 16] = std::array::from_fn(|i| clip[i / 4][i % 4]);
     let mut instances = Vec::new();
     for surface in surfaces {
-        let inputs = materials.0.get(&surface.material)
+        let inputs = materials
+            .map
+            .get(&surface.material)
             .ok_or("particle surface material has no shadow owner")?
-            .as_ref().map_err(Clone::clone)?;
-        let program = inputs.rigid_base_source.as_ref().map_err(Clone::clone)?
-            .as_ref().ok_or("particle surface material has no resolved default slot10")?;
+            .as_ref()
+            .map_err(Clone::clone)?;
+        let program = inputs
+            .rigid_base_source
+            .as_ref()
+            .map_err(Clone::clone)?
+            .as_ref()
+            .ok_or("particle surface material has no resolved default slot10")?;
         // 25e4d0 supplies the ordinary shared vertex stream and a separate
         // palette. 2bb550 binds both. Only the selected VS determines which
         // attributes it consumes (e.g. door latch VS 2290 reads four weights).
-        let skin = surface.skin.as_ref().filter(|_| program.skin_influences != 0);
+        let skin = surface
+            .skin
+            .as_ref()
+            .filter(|_| program.skin_influences != 0);
         let streams = skin.map_or(0, |skin| skin.influences);
         if program.skin_influences != streams {
             return Err(format!("runtime surface skin stream ({streams}) and selected shadow program ({}) disagree for program {:?}",
                 program.skin_influences, inputs.main_program));
         }
-        let parameters = inputs.parameters.as_ref().map_err(Clone::clone)?
-            .as_ref().ok_or("particle surface parameter block is absent")?;
+        let parameters = inputs
+            .parameters
+            .as_ref()
+            .map_err(Clone::clone)?
+            .as_ref()
+            .ok_or("particle surface parameter block is absent")?;
         let multiplier = parameters.vector(b"modeldepthhack", None)?[0];
         if !multiplier.is_finite() {
             return Err("particle surface depth multiplier is non-finite".into());
         }
         for (model, bounds) in surface.models.iter().zip(&surface.bounds) {
-        // bevy_backend: the original draws every instance of an admitted
-        // renderer; an instance outside this view writes no depth, so it is
-        // skipped (same output, fewer draws).
-        let culled = if margin < 0.0 {
-            render_model::transformed_aabb_clip_cull_at_depth(&flat, bounds[0], bounds[1], margin)
-        } else {
-            render_model::transformed_aabb_clip_cull(&flat, bounds[0], bounds[1])
-        };
-        if culled.culled {
-            continue;
-        }
-        let raster_model = surface.skin.as_ref().map_or(model, |skin| &skin.raster_model);
-        let raster_mvp = render_shadow::multiply_rows(clip, *raster_model);
-        // Host skin palettes already include the model transform. Raw source
-        // vertices still require the instance transform, including on MD6.
-        let mvp = if skin.is_some() { render_shadow::multiply_rows(clip, *model) } else { raster_mvp };
-        let state = render_model::selected_shadow_model_draw_state(
-            inputs.source.shadow_draw_flags49(),
-            inputs.source.main_render_state.ok_or("particle surface MAIN draw state is absent")?,
-            hardware_bias,
-            margin,
-            render_shadow::model_mvp_winding_flipped(&raster_mvp),
-        );
-        let determinant = raster_model[0][0] * (raster_model[1][1] * raster_model[2][2] - raster_model[1][2] * raster_model[2][1])
-            - raster_model[0][1] * (raster_model[1][0] * raster_model[2][2] - raster_model[1][2] * raster_model[2][0])
-            + raster_model[0][2] * (raster_model[1][0] * raster_model[2][1] - raster_model[1][1] * raster_model[2][0]);
-        let (front_face, cull_mode) = shadow_pipeline::shadow_mesh_raster(&state, determinant >= 0.0);
-        let class = program.class;
-        let alpha = shadow_alpha_material(inputs, class, parameters, images, queue, "particle surface")?;
-        let rigid = || shadow_pass::ShadowInstanceConstants::Rigid(shadow_pass::shadow_instance_cb(&mvp, multiplier));
-        let (program, constants) = if let Some(skin) = skin {
-            (shadow_pass::ShadowProgram::Skinned {
-                influences: skin.influences, alpha: alpha.is_some(), dither: program.alpha_dither,
-            }, shadow_pass::ShadowInstanceConstants::Skinned {
-                constants: shadow_pass::skin_shadow_instance_cb(&mvp, skin.matrix_offset, multiplier,
-                    alpha.as_ref().map_or([0.; 4], |alpha| alpha.uv_scale_bias)),
-                palette: skin.palette.clone(),
-            })
-        } else { match class {
-            shader_cache::CachedRigidShadowClass::Opaque => (shadow_pass::ShadowProgram::RigidOpaque, rigid()),
-            shader_cache::CachedRigidShadowClass::AlphaTested => (shadow_pass::ShadowProgram::RigidAlphaTested, rigid()),
-            shader_cache::CachedRigidShadowClass::VistaAlpha => (shadow_pass::ShadowProgram::RigidVistaAlpha, rigid()),
-            shader_cache::CachedRigidShadowClass::Vegetation => {
-                vegetation.0.get(&surface.mesh.id())
-                    .ok_or("particle surface wind channels are absent")?
-                    .as_ref().map_err(Clone::clone)?;
-                // As model surfaces: group 0 with zero model-time offset.
-                let (group,offset)=surface.clock.unwrap_or((0,0.));
-                let time = clocks.model_local_time(offset,group<<4).ok_or("runtime surface model clock is unavailable")?;
-                (shadow_pass::ShadowProgram::Vegetation, shadow_pass::ShadowInstanceConstants::Vegetation(
-                    shadow_pass::vegetation_shadow_instance_cb(
-                        alpha.as_ref().ok_or("particle surface vegetation program has no cutout")?.uv_scale_bias,
-                        &parameters.vegetation(None)?, &mvp, time, multiplier),
-                ))
+            // bevy_backend: the original draws every instance of an admitted
+            // renderer; an instance outside this view writes no depth, so it is
+            // skipped (same output, fewer draws).
+            let culled = if margin < 0.0 {
+                render_model::transformed_aabb_clip_cull_at_depth(
+                    &flat, bounds[0], bounds[1], margin,
+                )
+            } else {
+                render_model::transformed_aabb_clip_cull(&flat, bounds[0], bounds[1])
+            };
+            if culled.culled {
+                continue;
             }
-        }};
-        instances.push(shadow_pass::ShadowInstance {
-            mesh: surface.mesh.clone(),
-            per_instance_cb: constants,
-            program,
-            alpha_material: alpha,
-            front_face,
-            cull_mode,
-            draw_state: state,
-            stencil_reference: 0,
-            scissor: shadow_pipeline::ShadowScissor { x: 0, y: 0, width: dimensions[0], height: dimensions[1] },
-        });
+            let raster_model = surface
+                .skin
+                .as_ref()
+                .map_or(model, |skin| &skin.raster_model);
+            let raster_mvp = render_shadow::multiply_rows(clip, *raster_model);
+            // Host skin palettes already include the model transform. Raw source
+            // vertices still require the instance transform, including on MD6.
+            let mvp = if skin.is_some() {
+                render_shadow::multiply_rows(clip, *model)
+            } else {
+                raster_mvp
+            };
+            let state = render_model::selected_shadow_model_draw_state(
+                inputs.source.shadow_draw_flags49(),
+                inputs
+                    .source
+                    .main_render_state
+                    .ok_or("particle surface MAIN draw state is absent")?,
+                hardware_bias,
+                margin,
+                render_shadow::model_mvp_winding_flipped(&raster_mvp),
+            );
+            let determinant = raster_model[0][0]
+                * (raster_model[1][1] * raster_model[2][2]
+                    - raster_model[1][2] * raster_model[2][1])
+                - raster_model[0][1]
+                    * (raster_model[1][0] * raster_model[2][2]
+                        - raster_model[1][2] * raster_model[2][0])
+                + raster_model[0][2]
+                    * (raster_model[1][0] * raster_model[2][1]
+                        - raster_model[1][1] * raster_model[2][0]);
+            let (front_face, cull_mode) =
+                shadow_pipeline::shadow_mesh_raster(&state, determinant >= 0.0);
+            let class = program.class;
+            let alpha = shadow_alpha_material(
+                inputs,
+                class,
+                parameters,
+                images,
+                queue,
+                "particle surface",
+            )?;
+            let rigid = || {
+                shadow_pass::ShadowInstanceConstants::Rigid(shadow_pass::shadow_instance_cb(
+                    &mvp, multiplier,
+                ))
+            };
+            let (program, constants) = if let Some(skin) = skin {
+                (
+                    shadow_pass::ShadowProgram::Skinned {
+                        influences: skin.influences,
+                        alpha: alpha.is_some(),
+                        dither: program.alpha_dither,
+                    },
+                    shadow_pass::ShadowInstanceConstants::Skinned {
+                        constants: shadow_pass::skin_shadow_instance_cb(
+                            &mvp,
+                            skin.matrix_offset,
+                            multiplier,
+                            alpha.as_ref().map_or([0.; 4], |alpha| alpha.uv_scale_bias),
+                        ),
+                        palette: skin.palette.clone(),
+                    },
+                )
+            } else {
+                match class {
+                    shader_cache::CachedRigidShadowClass::Opaque => {
+                        (shadow_pass::ShadowProgram::RigidOpaque, rigid())
+                    }
+                    shader_cache::CachedRigidShadowClass::AlphaTested => {
+                        (shadow_pass::ShadowProgram::RigidAlphaTested, rigid())
+                    }
+                    shader_cache::CachedRigidShadowClass::VistaAlpha => {
+                        (shadow_pass::ShadowProgram::RigidVistaAlpha, rigid())
+                    }
+                    shader_cache::CachedRigidShadowClass::Vegetation => {
+                        vegetation
+                            .0
+                            .get(&surface.mesh.id())
+                            .ok_or("particle surface wind channels are absent")?
+                            .as_ref()
+                            .map_err(Clone::clone)?;
+                        // As model surfaces: group 0 with zero model-time offset.
+                        let (group, offset) = surface.clock.unwrap_or((0, 0.));
+                        let time = clocks
+                            .model_local_time(offset, group << 4)
+                            .ok_or("runtime surface model clock is unavailable")?;
+                        (
+                            shadow_pass::ShadowProgram::Vegetation,
+                            shadow_pass::ShadowInstanceConstants::Vegetation(
+                                shadow_pass::vegetation_shadow_instance_cb(
+                                    alpha
+                                        .as_ref()
+                                        .ok_or("particle surface vegetation program has no cutout")?
+                                        .uv_scale_bias,
+                                    &parameters.vegetation(None)?,
+                                    &mvp,
+                                    time,
+                                    multiplier,
+                                ),
+                            ),
+                        )
+                    }
+                }
+            };
+            instances.push(shadow_pass::ShadowInstance {
+                mesh: surface.mesh.clone(),
+                per_instance_cb: constants,
+                program,
+                alpha_material: alpha,
+                front_face,
+                cull_mode,
+                draw_state: state,
+                stencil_reference: 0,
+                scissor: shadow_pipeline::ShadowScissor {
+                    x: 0,
+                    y: 0,
+                    width: dimensions[0],
+                    height: dimensions[1],
+                },
+            });
         }
     }
     Ok(instances)
@@ -389,9 +496,14 @@ fn shadow_alpha_material(
     if class == shader_cache::CachedRigidShadowClass::Opaque {
         return Ok(None);
     }
-    let slot = inputs.diffuse_image_slot.ok_or_else(|| format!("{owner} cutout has no reference diffuse image"))?;
+    let slot = inputs
+        .diffuse_image_slot
+        .ok_or_else(|| format!("{owner} cutout has no reference diffuse image"))?;
     queue.request_shadow_diffuse(slot);
-    let diffuse = queue.diffuse_image_handles.get(slot).and_then(Option::as_ref)
+    let diffuse = queue
+        .diffuse_image_handles
+        .get(slot)
+        .and_then(Option::as_ref)
         .ok_or_else(|| format!("{owner} shadow diffuse slot {slot} awaits texture streaming"))?;
     if images.get(diffuse).is_none() {
         return Err(format!("{owner} diffuse asset is not resident"));
@@ -399,8 +511,18 @@ fn shadow_alpha_material(
     let vista = class == shader_cache::CachedRigidShadowClass::VistaAlpha;
     Ok(Some(shadow_pass::ShadowAlphaMaterial {
         diffuse: diffuse.clone(),
-        uv_set: if vista { 0 } else { inputs.world_uv_set.ok_or_else(|| format!("{owner} Layer0 UV selector is absent"))? },
-        uv_scale_bias: if vista { [1.0, 1.0, 0.0, 0.0] } else { parameters.vector(b"layer0_scalebias", None)? },
+        uv_set: if vista {
+            0
+        } else {
+            inputs
+                .world_uv_set
+                .ok_or_else(|| format!("{owner} Layer0 UV selector is absent"))?
+        },
+        uv_scale_bias: if vista {
+            [1.0, 1.0, 0.0, 0.0]
+        } else {
+            parameters.vector(b"layer0_scalebias", None)?
+        },
     }))
 }
 
@@ -421,7 +543,6 @@ pub(super) fn collect_model_casters(
     mut output: ResMut<ModelCasterFrame>,
     profile: Option<Res<frame_profile::CpuFrameProfile>>,
 ) {
-    let _opt_scope = crate::platform::opt_scope::scope("shadow_updates::collect_model_casters");
     let _span = profile.as_deref().map(|p| p.measure(26));
     output.current = None;
     let result = (|| -> Result<Vec<ModelShadowCaster>, String> {
@@ -448,25 +569,18 @@ pub(super) fn collect_model_casters(
             .ok_or("caster quality is unavailable")?
             .cull_distance;
         let mut collected = Vec::new();
-        let _caster_roster_reserve_scope = crate::platform::opt_scope::scope(
-            "shadow_updates::caster_roster_reserve",
-        );
-        collected.reserve(sources.0.len());
         // One surface scratch for every source (was a new Vec per source).
         let mut surfaces = Vec::new();
-        let _surface_scratch_reserve_scope = crate::platform::opt_scope::scope(
-            "shadow_updates::surface_scratch_reserve",
-        );
-        let capacity = sources
-            .0
-            .iter()
-            .map(|source| source.surfaces.len())
-            .max()
-            .unwrap_or(0);
-        surfaces.reserve(capacity);
         for (source_index, source) in sources.0.iter().enumerate() {
-            if source.flags_18bc&8==0 {continue;}
-            if retired.as_ref().is_some_and(|retired| retired.0.contains(&source.placement)) { continue; }
+            if source.flags_18bc & 8 == 0 {
+                continue;
+            }
+            if retired
+                .as_ref()
+                .is_some_and(|retired| retired.0.contains(&source.placement))
+            {
+                continue;
+            }
             surfaces.clear();
             for &(_, vertices, ref flags) in &source.surfaces {
                 surfaces.push(if vertices <= 0 {
@@ -495,10 +609,6 @@ pub(super) fn collect_model_casters(
                 continue;
             };
             let mut instances = Vec::new();
-            let _instance_reserve_scope = crate::platform::opt_scope::scope(
-                "shadow_updates::instance_scratch_reserve",
-            );
-            instances.reserve(source.surfaces.len());
             for ((surface, _, _), &(vertices, flags)) in source.surfaces.iter().zip(&surfaces) {
                 if vertices <= 0 || flags & 1 == 0 {
                     continue;
@@ -515,7 +625,6 @@ pub(super) fn collect_model_casters(
                 collected.push(ModelShadowCaster {
                     source: source_index,
                     instances,
-                    flags: info.flags,
                     sort_distance,
                     camera_clip_mask: render_model::transformed_aabb_clip_cull(
                         &clip,
@@ -591,7 +700,6 @@ pub(super) struct AdaptiveShadowInput {
 pub(super) struct ParallelCasterFrame {
     pub frame: u32,
     pub masks: Vec<Vec<u8>>,
-    pub receiver: shadow_receiver::ReceiverOutput,
     pub slice_plans: Vec<render_shadow::ParallelShadowSlicePlan>,
     pub camera_view: render_shadow::ShadowMatrix,
     pub initialized: [bool; 4],
@@ -645,7 +753,8 @@ pub(super) struct ParallelWorldDraws {
     uploads: Vec<Vec<super::shadow_preparation::WorldShadowUpload>>,
     static_uploads: Vec<Vec<super::shadow_preparation::WorldShadowUpload>>,
     last_error: Option<String>,
-    buffer_writes: Option<crate::rendering::bevy_backend::asset_preparation::AssetWrites<ShaderBuffer>>,
+    buffer_writes:
+        Option<crate::rendering::bevy_backend::asset_preparation::AssetWrites<ShaderBuffer>>,
 }
 
 /// Applies the shader-buffer writes staged by the world and local shadow draw
@@ -701,9 +810,14 @@ pub(super) fn initialize_screen_shadow_source(
     existing: Option<Res<ScreenShadowSource>>,
     resident: Res<super::resident_images::ResidentImages>,
 ) {
-    if existing.is_some() { return; }
+    if existing.is_some() {
+        return;
+    }
     match prepare_screen_shadow_source(&scene, &mut programs, &mut images, &resident) {
-        Ok((frame, source)) => { commands.insert_resource(frame); commands.insert_resource(source); }
+        Ok((frame, source)) => {
+            commands.insert_resource(frame);
+            commands.insert_resource(source);
+        }
         Err(error) if error == "program cache is busy" => return,
         Err(error) => {
             eprintln!("Screen source unavailable: {error}");
@@ -713,98 +827,120 @@ pub(super) fn initialize_screen_shadow_source(
 }
 
 pub(super) fn prepare_screen_shadow_source(
-    scene: &SceneData, programs: &mut ProgramCacheSource,
+    scene: &SceneData,
+    programs: &mut ProgramCacheSource,
     images: &mut dyn crate::rendering::bevy_backend::asset_preparation::AssetWrite<Image>,
     registry: &super::resident_images::ResidentImages,
 ) -> Result<(screen_shadow_pass::ScreenShadowFrame, ScreenShadowSource), String> {
-    let result = (|| -> Result<(ScreenShadowParameters, Handle<Image>, Option<Handle<Image>>), String> {
-        let mut source = programs.0.try_lock().map_err(|_| "program cache is busy".to_owned())?;
-        let library = source.as_mut().map_err(|error| error.clone())?;
-        let catalog = scene
-            .catalog
-            .as_ref()
-            .ok_or("screen catalog is unavailable")?;
-        let environment = scene
-            .environment_render_parameters
-            .as_ref()
-            .ok_or("screen environment is unavailable")?;
-        let empty = render_program::SerializedParameterBlock {
-            flags: 0,
-            parameters: Vec::new(),
-        };
-        let mut scalar = |name: &str| -> Result<f32, String> {
-            if let Some(value) = environment.scalar_parameter(name)? {
-                return Ok(value);
-            }
-            Ok(f32::from_bits(
-                library.registered_float_vector(catalog, &empty, name.as_bytes(), None)?[0],
+    let result =
+        (|| -> Result<(ScreenShadowParameters, Handle<Image>, Option<Handle<Image>>), String> {
+            let mut source = programs
+                .0
+                .try_lock()
+                .map_err(|_| "program cache is busy".to_owned())?;
+            let library = source.as_mut().map_err(|error| error.clone())?;
+            let catalog = scene
+                .catalog
+                .as_ref()
+                .ok_or("screen catalog is unavailable")?;
+            let environment = scene
+                .environment_render_parameters
+                .as_ref()
+                .ok_or("screen environment is unavailable")?;
+            let empty = render_program::SerializedParameterBlock {
+                flags: 0,
+                parameters: Vec::new(),
+            };
+            let mut scalar = |name: &str| -> Result<f32, String> {
+                if let Some(value) = environment.scalar_parameter(name)? {
+                    return Ok(value);
+                }
+                Ok(f32::from_bits(
+                    library.registered_float_vector(catalog, &empty, name.as_bytes(), None)?[0],
+                ))
+            };
+            let cloud_motion = Vec4::new(
+                scalar("env/atm/sky/cloudAltitude")?,
+                scalar("env/atm/sky/cloudRotation")?,
+                scalar("env/atm/sky/cloudSpeedX")?,
+                scalar("env/atm/sky/cloudSpeedY")?,
+            );
+            let cloud_density = Vec4::new(
+                scalar("env/atm/sky/cloudTilingX")?,
+                scalar("env/atm/sky/cloudTilingY")?,
+                scalar("env/atm/sky/cloudDensity")?,
+                0.0,
+            );
+            let step = scalar("screenShadows/stepSize")?;
+            let cloud_name = environment
+                .parameter("env/atm/sky/cloudShadow")
+                .ok_or("cloud texture owner is unavailable")?
+                .trim()
+                .trim_matches('"');
+            // The pass binds its own bilinear-wrap sampler; never mutate the
+            // descriptor of an image shared with another resident consumer.
+            let resident = registry.consumer();
+            let cloud = resident.load(catalog, cloud_name, images)?;
+            let material = catalog
+                .read("generated/decls/material/screenshadows.material.decl")
+                .map_err(|e| e.to_string())?
+                .ok_or("game screen material is unavailable")?;
+            let overrides = material_option_overrides(library, &material)?;
+            let jitter =
+                library.option_value(b"screenshadows", &overrides, b"screenshadows/useJitter")?
+                    != 0;
+            let producer = library
+                .definition(b"screenshadows")?
+                .ok_or("game screen RPD is unavailable")?
+                .render_state();
+            let blur = library
+                .definition(b"postfx_dwaoblur")?
+                .ok_or("game DWAO blur RPD is unavailable")?
+                .render_state();
+            let ambient_occlusion = crate::platform::game_settings::read_ambient_occlusion()?;
+            let depth_default =
+                if ambient_occlusion == crate::platform::game_settings::AmbientOcclusion::Hbao {
+                    let empty = crate::entities::EnvironmentRenderParameters { layers: Vec::new() };
+                    let defaults = crate::assets::environment::ParameterReader {
+                        catalog,
+                        parameters: &empty,
+                    };
+                    let source = defaults.image_source("SSAO/Zbuffer")?;
+                    Some(super::texture_streaming::load_resident_2d(
+                        catalog, &source, images, &resident,
+                    )?)
+                } else {
+                    None
+                };
+            Ok((
+                ScreenShadowParameters {
+                    ambient_occlusion,
+                    producer,
+                    blur,
+                    step,
+                    jitter,
+                    cloud_motion,
+                    cloud_density,
+                    cloud_enabled: !cloud_name.eq_ignore_ascii_case("_black"),
+                },
+                cloud,
+                depth_default,
             ))
-        };
-        let cloud_motion = Vec4::new(
-            scalar("env/atm/sky/cloudAltitude")?,
-            scalar("env/atm/sky/cloudRotation")?,
-            scalar("env/atm/sky/cloudSpeedX")?,
-            scalar("env/atm/sky/cloudSpeedY")?,
-        );
-        let cloud_density = Vec4::new(
-            scalar("env/atm/sky/cloudTilingX")?,
-            scalar("env/atm/sky/cloudTilingY")?,
-            scalar("env/atm/sky/cloudDensity")?,
-            0.0,
-        );
-        let step = scalar("screenShadows/stepSize")?;
-        let cloud_name = environment
-            .parameter("env/atm/sky/cloudShadow")
-            .ok_or("cloud texture owner is unavailable")?
-            .trim()
-            .trim_matches('"');
-        // The pass binds its own bilinear-wrap sampler; never mutate the
-        // descriptor of an image shared with another resident consumer.
-        let resident = registry.consumer();
-        let cloud = resident.load(catalog, cloud_name, images)?;
-        let material = catalog
-            .read("generated/decls/material/screenshadows.material.decl")
-            .map_err(|e| e.to_string())?
-            .ok_or("game screen material is unavailable")?;
-        let overrides = material_option_overrides(library, &material)?;
-        let jitter =
-            library.option_value(b"screenshadows", &overrides, b"screenshadows/useJitter")? != 0;
-        let producer = library
-            .definition(b"screenshadows")?
-            .ok_or("game screen RPD is unavailable")?
-            .render_state();
-        let blur = library
-            .definition(b"postfx_dwaoblur")?
-            .ok_or("game DWAO blur RPD is unavailable")?
-            .render_state();
-        let ambient_occlusion = crate::platform::game_settings::read_ambient_occlusion()?;
-        let depth_default = if ambient_occlusion == crate::platform::game_settings::AmbientOcclusion::Hbao {
-            let empty = crate::entities::EnvironmentRenderParameters {layers:Vec::new()};
-            let defaults = crate::assets::environment::ParameterReader {catalog,parameters:&empty};
-            let source = defaults.image_source("SSAO/Zbuffer")?;
-            Some(super::texture_streaming::load_resident_2d(catalog,&source,images,&resident)?)
-        } else {None};
-        Ok((
-            ScreenShadowParameters {
-                ambient_occlusion,
-                producer,
-                blur,
-                step,
-                jitter,
-                cloud_motion,
-                cloud_density,
-                cloud_enabled: !cloud_name.eq_ignore_ascii_case("_black"),
-            },
+        })();
+    let (parameters, cloud, depth_default) = result?;
+    Ok((
+        screen_shadow_pass::ScreenShadowFrame {
+            output: images.add(screen_shadow_pass::visibility_image(1, 1)),
             cloud,
             depth_default,
-        ))
-    })();
-    let (parameters, cloud, depth_default) = result?;
-    Ok((screen_shadow_pass::ScreenShadowFrame {
-        output: images.add(screen_shadow_pass::visibility_image(1, 1)),
-        cloud, depth_default, current: None, ambient_occlusion: None,
-        player_depth_hack: 0.0, produced: Default::default(), directional_produced: Default::default(),
-    }, ScreenShadowSource(Ok(parameters))))
+            current: None,
+            ambient_occlusion: None,
+            player_depth_hack: 0.0,
+            produced: Default::default(),
+            directional_produced: Default::default(),
+        },
+        ScreenShadowSource(Ok(parameters)),
+    ))
 }
 
 pub(super) fn prepare_screen_shadow_frame(
@@ -867,17 +1003,20 @@ pub(super) fn prepare_screen_shadow_frame(
         let render_scale = [1.0, 1.0];
         screen.ambient_occlusion = Some(screen_shadow_pass::AmbientOcclusionView {
             extent: [extent.x, extent.y],
-            unproject: Vec4::new(-inverse_projection[2][3], inverse_projection[3][2], inverse_projection[3][3], 0.0),
+            unproject: Vec4::new(
+                -inverse_projection[2][3],
+                inverse_projection[3][2],
+                inverse_projection[3][3],
+                0.0,
+            ),
             render_scale,
             blur_state: source.blur,
             parameters: match source.ambient_occlusion {
-                AmbientOcclusion::Hbao => AmbientOcclusionParameters::Hbao(
-                    HbaoParameters::new(
-                        [extent.x, extent.y],
-                        std::array::from_fn(|i| projection[i % 4][i / 4]),
-                        render_scale,
-                    )?,
-                ),
+                AmbientOcclusion::Hbao => AmbientOcclusionParameters::Hbao(HbaoParameters::new(
+                    [extent.x, extent.y],
+                    std::array::from_fn(|i| projection[i % 4][i / 4]),
+                    render_scale,
+                )?),
                 AmbientOcclusion::Disabled => AmbientOcclusionParameters::Disabled,
                 AmbientOcclusion::Dwao => AmbientOcclusionParameters::Dwao {
                     extent: [extent.x, extent.y],
@@ -889,12 +1028,12 @@ pub(super) fn prepare_screen_shadow_frame(
         let shadow_pass::ShadowSceneState::Ready { .. } = &frame.state else {
             return Err("game directional atlas pending".into());
         };
-        let cpu = cpu
-            .current
-            .as_ref()
-            .ok_or("game current view is absent")?;
+        let cpu = cpu.current.as_ref().ok_or("game current view is absent")?;
         let mut inverse = [[0.0; 4]; 4];
-        if !render_shadow::invert_rows(&render_shadow::multiply_rows(projection, cpu.camera_view), &mut inverse) {
+        if !render_shadow::invert_rows(
+            &render_shadow::multiply_rows(projection, cpu.camera_view),
+            &mut inverse,
+        ) {
             return Err("game screen view is singular".into());
         }
         let position = view_to_game(transform.translation);
@@ -913,7 +1052,11 @@ pub(super) fn prepare_screen_shadow_frame(
                 1.0,
                 1.0,
                 source.step,
-                if player_depth_hack > 0.0 { player_depth_hack } else { 1.0 },
+                if player_depth_hack > 0.0 {
+                    player_depth_hack
+                } else {
+                    1.0
+                },
             ),
             target: UVec4::new(extent.x, extent.y, 0, 0),
             blur: Vec4::ZERO,
@@ -949,10 +1092,13 @@ pub(super) fn prepare_screen_shadow_frame(
 
 pub(super) fn initialize_parallel_receiver_source(
     mut commands: Commands,
-    mut programs: ResMut<ProgramCacheSource>,
+    programs: ResMut<ProgramCacheSource>,
 ) {
     let result = (|| -> Result<ParallelReceiverCompile, String> {
-        let mut source = programs.0.try_lock().map_err(|_| "program cache is busy".to_owned())?;
+        let mut source = programs
+            .0
+            .try_lock()
+            .map_err(|_| "program cache is busy".to_owned())?;
         let library = source.as_mut().map_err(|error| error.clone())?;
         let empty = render_program::SerializedParameterBlock {
             flags: 0,
@@ -966,7 +1112,12 @@ pub(super) fn initialize_parallel_receiver_source(
             slope_post_projection: option(b"shadow/slopeScaleIsPostProjection")? != 0,
         })
     })();
-    if result.as_ref().is_err_and(|error| error == "program cache is busy") { return; }
+    if result
+        .as_ref()
+        .is_err_and(|error| error == "program cache is busy")
+    {
+        return;
+    }
     commands.insert_resource(ParallelReceiverSource(result));
 }
 
@@ -990,40 +1141,76 @@ pub(super) fn publish_parallel_shadow_frame(
     if !completion.whole_view_completed(&owner.target_image, owner.dimensions) {
         return;
     }
-    let result=(||->Result<shadow_pass::ParallelReceiverVars,String>{
-        let frame=cpu.current.as_ref().ok_or("game CPU frame is unavailable")?;
-        let source=receiver_source.0.as_ref().map_err(Clone::clone)?;
-        let (world_frame,world)=world.current.as_ref().ok_or("game world submissions are unavailable")?;
-        let (model_frame,models)=models.current.as_ref().ok_or("game model submissions are unavailable")?;
-        if *world_frame!=frame.frame || *model_frame!=frame.frame || world.len()!=models.len() {
+    let result = (|| -> Result<shadow_pass::ParallelReceiverVars, String> {
+        let frame = cpu
+            .current
+            .as_ref()
+            .ok_or("game CPU frame is unavailable")?;
+        let source = receiver_source.0.as_ref().map_err(Clone::clone)?;
+        let (world_frame, world) = world
+            .current
+            .as_ref()
+            .ok_or("game world submissions are unavailable")?;
+        let (model_frame, models) = models
+            .current
+            .as_ref()
+            .ok_or("game model submissions are unavailable")?;
+        if *world_frame != frame.frame || *model_frame != frame.frame || world.len() != models.len()
+        {
             return Err("game directional submissions belong to different view frames".into());
         }
         // One directional light has a proven GPU-array index of zero. A
         // multiple-sun view must bind the renderer's actual chosen index.
-        if lights.iter().count()!=1 {return Err("game sun requires the actual directional GPU-array index in a multiple-light view".into());}
-        let environment=scene.environment_lighting.ok_or("game receiver environment is unavailable")?;
-        let direction=render_shadow::environment_sun_direction(
-            environment.sun_theta_degrees.ok_or("game sun theta is unavailable")?,
-            environment.sun_phi_degrees.ok_or("game sun phi is unavailable")?);
-        let count=world.len();
-        let mut matrices=cpu.prepared.cascades[..count].iter().map(|cascade|cascade.atlas).collect::<Vec<_>>();
+        if lights.iter().count() != 1 {
+            return Err(
+                "game sun requires the actual directional GPU-array index in a multiple-light view"
+                    .into(),
+            );
+        }
+        let environment = scene
+            .environment_lighting
+            .ok_or("game receiver environment is unavailable")?;
+        let direction = render_shadow::environment_sun_direction(
+            environment
+                .sun_theta_degrees
+                .ok_or("game sun theta is unavailable")?,
+            environment
+                .sun_phi_degrees
+                .ok_or("game sun phi is unavailable")?,
+        );
+        let count = world.len();
+        let mut matrices = cpu.prepared.cascades[..count]
+            .iter()
+            .map(|cascade| cascade.atlas)
+            .collect::<Vec<_>>();
         matrices.push(owner.whole_view.atlas);
-        let mut fars=[f32::MAX;4];
+        let mut fars = [f32::MAX; 4];
         fars[..count].copy_from_slice(&cpu.prepared.fars[..count]);
-        let receiver=shadow_pass::ParallelReceiverVars {
+        let receiver = shadow_pass::ParallelReceiverVars {
             // This publication owns the screenShadows ComputeParallelShadow
             // call. Its explicit zero-normal path must not enable the direct
             // forward hook before the screen producer finishes.
-            path:render_shadow::ParallelShadowReceiverPath::ScreenSpace,
-            world_to_shadow:matrices,view_row2:frame.camera_view[2],cascade_fars:fars,
-            shadow_size:[owner.dimensions.width as f32,owner.dimensions.height as f32],
-            light_quality:2, // HIGH_QUALITY in installed global.decl/screenshadows.
-            filtering_quality:source.filtering_quality,directional_light_index:0,
-            offset:shadow_sampling::ShadowOffsetParameters {
-                sun_direction:direction,use_normal_offset:false,use_slope_scale:source.slope_scale,
-                use_slope_bias:source.slope_bias,slope_post_projection:source.slope_post_projection,
-                use_uv_normal_offset:false,normal_offset:owner.shader_bias[1],
-                bias:owner.shader_bias[0],slope_bias:owner.shader_bias[2],
+            path: render_shadow::ParallelShadowReceiverPath::ScreenSpace,
+            world_to_shadow: matrices,
+            view_row2: frame.camera_view[2],
+            cascade_fars: fars,
+            shadow_size: [
+                owner.dimensions.width as f32,
+                owner.dimensions.height as f32,
+            ],
+            light_quality: 2, // HIGH_QUALITY in installed global.decl/screenshadows.
+            filtering_quality: source.filtering_quality,
+            directional_light_index: 0,
+            offset: shadow_sampling::ShadowOffsetParameters {
+                sun_direction: direction,
+                use_normal_offset: false,
+                use_slope_scale: source.slope_scale,
+                use_slope_bias: source.slope_bias,
+                slope_post_projection: source.slope_post_projection,
+                use_uv_normal_offset: false,
+                normal_offset: owner.shader_bias[1],
+                bias: owner.shader_bias[0],
+                slope_bias: owner.shader_bias[2],
             },
         };
         shadow_sampling::ParallelSamplingUniform::from_owner_receiver(&receiver)?;
@@ -1052,10 +1239,7 @@ pub(super) fn publish_parallel_shadow_frame(
                 instances: Vec::new(),
             });
             if last_error.take().is_some()
-                || !matches!(
-                    output.state,
-                    shadow_pass::ShadowSceneState::Ready { .. }
-                )
+                || !matches!(output.state, shadow_pass::ShadowSceneState::Ready { .. })
             {
                 println!(
                     "Directional atlas frame online: {} layers, {} current draws",
@@ -1102,7 +1286,9 @@ pub(super) fn prepare_model_shadow_instances(
     let mut instances = Vec::with_capacity(records.len());
     for &(source_id, index) in records {
         let source = &sources.0[source_id];
-        if source.flags_18bc&8==0 {continue;}
+        if source.flags_18bc & 8 == 0 {
+            continue;
+        }
         let instance = &queue.instances[index];
         let probe_index = instance.probe_index;
         let mesh = instance.mesh.clone();
@@ -1110,7 +1296,7 @@ pub(super) fn prepare_model_shadow_instances(
             .source
             .ok_or("game model draw lost source provenance")?;
         let inputs = materials
-            .0
+            .map
             .get(&instance.material)
             .ok_or("game model material owner is absent")?
             .as_ref()
@@ -1243,21 +1429,21 @@ pub(super) fn prepare_model_shadow_instances(
             match class {
                 shader_cache::CachedRigidShadowClass::Opaque => (
                     shadow_pass::ShadowProgram::RigidOpaque,
-                    shadow_pass::ShadowInstanceConstants::Rigid(
-                        shadow_pass::shadow_instance_cb(&mvp, multiplier),
-                    ),
+                    shadow_pass::ShadowInstanceConstants::Rigid(shadow_pass::shadow_instance_cb(
+                        &mvp, multiplier,
+                    )),
                 ),
                 shader_cache::CachedRigidShadowClass::AlphaTested => (
                     shadow_pass::ShadowProgram::RigidAlphaTested,
-                    shadow_pass::ShadowInstanceConstants::Rigid(
-                        shadow_pass::shadow_instance_cb(&mvp, multiplier),
-                    ),
+                    shadow_pass::ShadowInstanceConstants::Rigid(shadow_pass::shadow_instance_cb(
+                        &mvp, multiplier,
+                    )),
                 ),
                 shader_cache::CachedRigidShadowClass::VistaAlpha => (
                     shadow_pass::ShadowProgram::RigidVistaAlpha,
-                    shadow_pass::ShadowInstanceConstants::Rigid(
-                        shadow_pass::shadow_instance_cb(&mvp, multiplier),
-                    ),
+                    shadow_pass::ShadowInstanceConstants::Rigid(shadow_pass::shadow_instance_cb(
+                        &mvp, multiplier,
+                    )),
                 ),
                 shader_cache::CachedRigidShadowClass::Vegetation => {
                     vegetation
@@ -1269,8 +1455,12 @@ pub(super) fn prepare_model_shadow_instances(
                     // Initial model constructor selects group0, with
                     // zero model-time offset. Later setter events must
                     // update the actual owner before changing this path.
-                    let default_time=clocks.model_local_time(0.0,4).ok_or("game initial model clock is unavailable")?;
-                    let time=model_data.map_or(default_time,|data|data.shader_clock(probe_index,default_time));
+                    let default_time = clocks
+                        .model_local_time(0.0, 4)
+                        .ok_or("game initial model clock is unavailable")?;
+                    let time = model_data.map_or(default_time, |data| {
+                        data.shader_clock(probe_index, default_time)
+                    });
                     (
                         shadow_pass::ShadowProgram::Vegetation,
                         shadow_pass::ShadowInstanceConstants::Vegetation(
@@ -1317,18 +1507,26 @@ fn prepare_shadow_layers<T: Send + std::fmt::Debug + PartialEq + 'static>(
         return (0..count).map(prepare).collect();
     }
     let scope_started = std::time::Instant::now();
-    let mut jobs = bevy::tasks::ComputeTaskPool::get().scope_with_executor(crate::platform::worker_topology::scope_ticks_pool(), None, |scope| {
-        for layer in 0..count {
-            let prepare = &prepare;
-            scope.spawn(async move {
-                let started = job_times_enabled().then(std::time::Instant::now);
-                if job_times_enabled() { record_job_time("shadow_layer_start_delay", layer, scope_started); }
-                let result = prepare(layer);
-                if let Some(started) = started { record_job_time("shadow_layer", layer, started); }
-                (layer, result)
-            });
-        }
-    });
+    let mut jobs = bevy::tasks::ComputeTaskPool::get().scope_with_executor(
+        crate::platform::worker_topology::scope_ticks_pool(),
+        None,
+        |scope| {
+            for layer in 0..count {
+                let prepare = &prepare;
+                scope.spawn(async move {
+                    let started = job_times_enabled().then(std::time::Instant::now);
+                    if job_times_enabled() {
+                        record_job_time("shadow_layer_start_delay", layer, scope_started);
+                    }
+                    let result = prepare(layer);
+                    if let Some(started) = started {
+                        record_job_time("shadow_layer", layer, started);
+                    }
+                    (layer, result)
+                });
+            }
+        },
+    );
     jobs.sort_unstable_by_key(|job| job.0);
     jobs.into_iter().map(|(_, result)| result).collect()
 }
@@ -1344,7 +1542,6 @@ fn commit_shadow_layers<T>(
     }
     Ok(layers)
 }
-
 
 pub(super) fn prepare_parallel_model_draws(
     cpu: Res<ParallelShadowCpu>,
@@ -1420,30 +1617,49 @@ pub(super) fn prepare_parallel_model_draws(
                 // FUN_140328260 runs separately for both model buckets. Both
                 // follow static WORLD cache restoration in the preserve pass;
                 // neither model bucket may be saved into the world static cache.
-                let runtime_surfaces = runtime_surfaces.current.as_ref().map(|(_, casters)| casters.as_slice()).unwrap_or(&[]);
+                let runtime_surfaces = runtime_surfaces
+                    .current
+                    .as_ref()
+                    .map(|(_, casters)| casters.as_slice())
+                    .unwrap_or(&[]);
                 for dynamic in [false, true] {
                     let mut records = Vec::new();
                     let mut keys = Vec::new();
                     // FX systems are static-bucket model casters (201480):
                     // their renderer surfaces sort with the static models.
                     // Their records use the high source range.
-                    let reserve_count = runtime_surfaces.len() + casters.len();
                     {
-                        for (index, caster) in runtime_surfaces.iter().enumerate().filter(|(_, caster)| caster.dynamic == dynamic) {
+                        for (index, caster) in runtime_surfaces
+                            .iter()
+                            .enumerate()
+                            .filter(|(_, caster)| caster.dynamic == dynamic)
+                        {
                             if caster.sort_distance > maximum {
                                 continue;
                             }
                             let culled = if margin < 0.0 {
-                                render_model::transformed_aabb_clip_cull_at_depth(&clip, caster.bounds[0], caster.bounds[1], margin)
+                                render_model::transformed_aabb_clip_cull_at_depth(
+                                    &clip,
+                                    caster.bounds[0],
+                                    caster.bounds[1],
+                                    margin,
+                                )
                             } else {
-                                render_model::transformed_aabb_clip_cull(&clip, caster.bounds[0], caster.bounds[1])
+                                render_model::transformed_aabb_clip_cull(
+                                    &clip,
+                                    caster.bounds[0],
+                                    caster.bounds[1],
+                                )
                             };
                             if culled.culled {
                                 continue;
                             }
                             for surface in 0..caster.surfaces.len() {
                                 records.push((usize::MAX - index, surface));
-                                keys.push(render_model::model_shadow_radial_sort_key(caster.bounds, [0.0; 3]));
+                                keys.push(render_model::model_shadow_radial_sort_key(
+                                    caster.bounds,
+                                    [0.0; 3],
+                                ));
                             }
                         }
                     }
@@ -1479,14 +1695,21 @@ pub(super) fn prepare_parallel_model_draws(
                         }
                     }
                     render_model::sort_model_shadow_records(&mut records, &mut keys)?;
-                    let runtime_record = |source: usize| usize::MAX - source < runtime_surfaces.len();
+                    let runtime_record =
+                        |source: usize| usize::MAX - source < runtime_surfaces.len();
                     let mut at = 0;
                     while at < records.len() {
-                        let end = records[at..].iter().position(|&(source, _)| runtime_record(source) != runtime_record(records[at].0))
+                        let end = records[at..]
+                            .iter()
+                            .position(|&(source, _)| {
+                                runtime_record(source) != runtime_record(records[at].0)
+                            })
                             .map_or(records.len(), |offset| at + offset);
                         if runtime_record(records[at].0) {
                             instances.extend(prepare_runtime_surface_shadows(
-                                records[at..end].iter().map(|&(source, surface)| &runtime_surfaces[usize::MAX - source].surfaces[surface]),
+                                records[at..end].iter().map(|&(source, surface)| {
+                                    &runtime_surfaces[usize::MAX - source].surfaces[surface]
+                                }),
                                 cascade.clip,
                                 owner.hardware_bias,
                                 margin,
@@ -1567,12 +1790,10 @@ pub(super) fn prepare_parallel_world_draws(
     let mut shadow_textures = super::scene_queue::ShadowTextureRequests::new(&queue);
     // bevy_backend: buffer writes are staged and committed by
     // commit_shadow_buffer_writes, so local shadow preparation can run beside.
-    let mut buffers = crate::rendering::bevy_backend::asset_preparation::DeferredAssets::new(&live_buffers);
-    let admission = super::shadow_preparation::WorldShadowAdmission::new(
-        &scene.world,
-        &sources,
-        &materials,
-    );
+    let mut buffers =
+        crate::rendering::bevy_backend::asset_preparation::DeferredAssets::new(&live_buffers);
+    let admission =
+        super::shadow_preparation::WorldShadowAdmission::new(&scene.world, &sources, &materials);
 
     let result = (|| -> Result<Vec<shadow_pass::ShadowLayer>, String> {
         let count = frame.masks.len();
@@ -1594,10 +1815,16 @@ pub(super) fn prepare_parallel_world_draws(
         // upload cache. Texture requests and errors are committed in layer
         // order below; a failed layer discards every build, so failed
         // preparation still owns no transient GPU buffers.
-        type Built = (u32, shadow_pass::ShadowLayer, Option<Vec<super::shadow_preparation::WorldShadowUpload>>);
+        type Built = (
+            u32,
+            shadow_pass::ShadowLayer,
+            Option<Vec<super::shadow_preparation::WorldShadowUpload>>,
+        );
         let prepare_layer = |layer: usize| {
             let mut requests = super::scene_queue::ShadowTextureRequests::new(&queue);
-            let mut writes = crate::rendering::bevy_backend::asset_preparation::DeferredAssets::new(&live_buffers);
+            let mut writes = crate::rendering::bevy_backend::asset_preparation::DeferredAssets::new(
+                &live_buffers,
+            );
             let result = (|| -> Result<Option<Built>, String> {
                 let plan = frame.slice_plans[layer];
                 if plan.skip {
@@ -1645,8 +1872,11 @@ pub(super) fn prepare_parallel_world_draws(
                         None,
                     )?;
                 let build_started = job_times_enabled().then(std::time::Instant::now);
-                let mut layer_uploads =
-                    if cached { static_uploads[layer].clone() } else { uploads[layer].clone() };
+                let mut layer_uploads = if cached {
+                    static_uploads[layer].clone()
+                } else {
+                    uploads[layer].clone()
+                };
                 let built = super::shadow_preparation::build_world_shadow_layer(
                     prepared,
                     matrices.as_ref(),
@@ -1654,27 +1884,43 @@ pub(super) fn prepare_parallel_world_draws(
                     &mut writes,
                     Some(&mut layer_uploads),
                 );
-                if let Some(started) = build_started { record_job_time("world_build", layer, started); }
-                Ok(Some((generation.unwrap_or(frame.frame), built, Some(layer_uploads))))
+                if let Some(started) = build_started {
+                    record_job_time("world_build", layer, started);
+                }
+                Ok(Some((
+                    generation.unwrap_or(frame.frame),
+                    built,
+                    Some(layer_uploads),
+                )))
             })();
             (result, requests.into_slots(), writes.into_writes())
         };
         let scope_started = std::time::Instant::now();
         let mut jobs = if count > 1 {
             let prepare_layer = &prepare_layer;
-            bevy::tasks::ComputeTaskPool::get().scope_with_executor(crate::platform::worker_topology::scope_ticks_pool(), None, |scope| {
-                for layer in 0..count {
-                    scope.spawn(async move {
-                        let started = job_times_enabled().then(std::time::Instant::now);
-                        if job_times_enabled() { record_job_time("shadow_layer_start_delay", layer, scope_started); }
-                        let result = prepare_layer(layer);
-                        if let Some(started) = started { record_job_time("shadow_layer", layer, started); }
-                        (layer, result)
-                    });
-                }
-            })
+            bevy::tasks::ComputeTaskPool::get().scope_with_executor(
+                crate::platform::worker_topology::scope_ticks_pool(),
+                None,
+                |scope| {
+                    for layer in 0..count {
+                        scope.spawn(async move {
+                            let started = job_times_enabled().then(std::time::Instant::now);
+                            if job_times_enabled() {
+                                record_job_time("shadow_layer_start_delay", layer, scope_started);
+                            }
+                            let result = prepare_layer(layer);
+                            if let Some(started) = started {
+                                record_job_time("shadow_layer", layer, started);
+                            }
+                            (layer, result)
+                        });
+                    }
+                },
+            )
         } else {
-            (0..count).map(|layer| (layer, prepare_layer(layer))).collect()
+            (0..count)
+                .map(|layer| (layer, prepare_layer(layer)))
+                .collect()
         };
         jobs.sort_unstable_by_key(|job| job.0);
         let mut resolved = Vec::with_capacity(count);
@@ -1748,7 +1994,10 @@ pub(super) fn prepare_parallel_shadow_cpu(
     queue: Res<SceneRenderQueue>,
     world: Option<Res<TomeWorld>>,
     caster_world: Option<Res<ShadowCasterWorld>>,
-    model_bounds: (Res<ShadowModelBoundsSources>, Option<Res<super::world_models::WorldModelShadowBounds>>),
+    model_bounds: (
+        Res<ShadowModelBoundsSources>,
+        Option<Res<super::world_models::WorldModelShadowBounds>>,
+    ),
     retired: Option<Res<super::interaction_focus::RetiredPlacements>>,
     cameras: Query<(&Camera, &Transform, &Projection), With<Camera3d>>,
     coarse: Res<coarse_depth::CoarseDepthMailbox>,
@@ -1811,7 +2060,9 @@ pub(super) fn prepare_parallel_shadow_cpu(
             authored_shadow_near.max(scene.rewrite_shadow_settings.minimum_sun_caster_extent);
         if cpu.last_shadow_extent.map(f32::to_bits) != Some(authored_shadow_near.to_bits()) {
             let position = view_to_game(transform.translation);
-            let areas: Vec<_> = scene.area_environments.iter()
+            let areas: Vec<_> = scene
+                .area_environments
+                .iter()
                 .filter(|area| area.contains(position))
                 .map(|area| area.id.as_str())
                 .collect();
@@ -1858,7 +2109,10 @@ pub(super) fn prepare_parallel_shadow_cpu(
                 cpu.prepared.far_state.authored_fars[count - 2]
             };
             let depths = Box::new(std::array::from_fn(|i| snapshot.pixels[i][1]));
-            let reference_interval = [previous_reference, cpu.prepared.far_state.authored_fars[count - 1]];
+            let reference_interval = [
+                previous_reference,
+                cpu.prepared.far_state.authored_fars[count - 1],
+            ];
             let effective_far = render_shadow::adaptive_directional_far(
                 true,
                 &camera_projection,
@@ -1958,7 +2212,9 @@ pub(super) fn prepare_parallel_shadow_cpu(
             override_center: false,
         });
         let mut dynamic_bounds = model_bounds.0.active_bounds(&queue, retired.as_deref())?;
-        if let Some(models) = &model_bounds.1 { dynamic_bounds.extend(models.bounds.iter().copied()); }
+        if let Some(models) = &model_bounds.1 {
+            dynamic_bounds.extend(models.0.iter().copied());
+        }
         let ray = toward_sun.map(|value| f32::from_bits(value.to_bits() ^ 0x8000_0000));
         let mut depth_projection = ReceiverDepthProjection {
             receiver_rows: [[0.0; 4]; 4],
@@ -2007,10 +2263,7 @@ pub(super) fn prepare_parallel_shadow_cpu(
             if cpu.gather_count != active.len() {
                 cpu.gather = (0..8)
                     .map(|_| {
-                        GlobalShadowCasterScratch::new(
-                            caster_world.0.object_count(),
-                            active.len(),
-                        )
+                        GlobalShadowCasterScratch::new(caster_world.0.object_count(), active.len())
                     })
                     .collect();
                 cpu.gather_count = active.len();
@@ -2020,10 +2273,8 @@ pub(super) fn prepare_parallel_shadow_cpu(
                 .map(ShadowFrustumQuery::as_receiver)
                 .collect::<Vec<_>>();
             let planes: Vec<usize> = (0..receiver.plane_count).collect();
-            let primary = ShadowReceiverState::from_planes(
-                &receiver.planes[..receiver.plane_count],
-                &planes,
-            );
+            let primary =
+                ShadowReceiverState::from_planes(&receiver.planes[..receiver.plane_count], &planes);
             let direction = CasterDirection::from_receiver_direction(ray)?;
             // 330c10 dispatches eight gatherCaster jobs (32a690), each with
             // independent TLS scratch. Preserve their exact aligned ranges,
@@ -2067,106 +2318,142 @@ pub(super) fn prepare_parallel_shadow_cpu(
                 const GATHER_CHUNKS: usize = 32;
                 // Logical-to-physical cascade bits for every logical mask the
                 // active cascades can produce (same fold, evaluated once).
-                let remap = |logical: u32| active.iter().enumerate().fold(0, |mask, (index, &physical)| {
-                    mask | if logical & (1u32 << index) != 0 { 1u32 << physical } else { 0 }
-                });
+                let remap = |logical: u32| {
+                    active
+                        .iter()
+                        .enumerate()
+                        .fold(0, |mask, (index, &physical)| {
+                            mask | if logical & (1u32 << index) != 0 {
+                                1u32 << physical
+                            } else {
+                                0
+                            }
+                        })
+                };
                 let table: Vec<u32> = if active.len() <= 8 {
                     (0..1u32 << active.len()).map(remap).collect()
                 } else {
                     Vec::new()
                 };
                 let (remap, table) = (&remap, &table);
-                let to_physical = move |hits: &mut [crate::tome::shadow_caster::GlobalShadowCasterHit]| {
-                    for hit in hits {
-                        hit.cascade_mask = table
-                            .get(hit.cascade_mask as usize)
-                            .copied()
-                            .unwrap_or_else(|| remap(hit.cascade_mask));
-                    }
-                };
+                let to_physical =
+                    move |hits: &mut [crate::tome::shadow_caster::GlobalShadowCasterHit]| {
+                        for hit in hits {
+                            hit.cascade_mask = table
+                                .get(hit.cascade_mask as usize)
+                                .copied()
+                                .unwrap_or_else(|| remap(hit.cascade_mask));
+                        }
+                    };
                 // bevy_backend: workers remap their own hits and hand each
                 // range to the waiting caller, which publishes it into the
                 // masks while the others still gather. Publication only sets
                 // mask bytes, so arrival order does not change the masks;
                 // results and errors are still taken in range order below.
                 let next_chunk = std::sync::atomic::AtomicUsize::new(0);
-                let (sender, receiver) = std::sync::mpsc::channel::<(usize, Result<Vec<crate::tome::shadow_caster::GlobalShadowCasterHit>, String>)>();
+                let (sender, receiver) = std::sync::mpsc::channel::<(
+                    usize,
+                    Result<Vec<crate::tome::shadow_caster::GlobalShadowCasterHit>, String>,
+                )>();
                 let tome_object_instances = &scene.world.tome_object_instances;
                 let ParallelShadowCpu { gather, masks, .. } = &mut *cpu;
                 let masks = masks.as_mut().unwrap();
                 let mut receiver = Some(receiver);
                 let mut sender = Some(sender);
-                let workers = bevy::tasks::ComputeTaskPool::get().scope_with_executor(crate::platform::worker_topology::scope_ticks_pool(), None, |scope| {
-                    let mut masks = Some(masks);
-                    for (worker, scratch) in gather.iter_mut().enumerate() {
-                        let caster_tome = &caster_world.0;
-                        let next_chunk = &next_chunk;
-                        let to_physical = &to_physical;
-                        // The caller publishes and holds no sender, so its
-                        // receive loop ends when every other worker is done.
-                        let publisher = (worker == 0).then(|| (masks.take().unwrap(), receiver.take().unwrap()));
-                        let sender = (worker != 0).then(|| sender.as_ref().unwrap().clone());
-                        let task = async move {
-                            let worker_started = std::time::Instant::now();
-                            if job_times_enabled() { record_job_time("gather_start_delay", worker, gather_scope_started); }
-                            let mut own = Vec::new();
-                            loop {
-                                let chunk = next_chunk.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-                                if chunk >= GATHER_CHUNKS {
-                                    break;
+                let workers = bevy::tasks::ComputeTaskPool::get().scope_with_executor(
+                    crate::platform::worker_topology::scope_ticks_pool(),
+                    None,
+                    |scope| {
+                        let mut masks = Some(masks);
+                        for (worker, scratch) in gather.iter_mut().enumerate() {
+                            let caster_tome = &caster_world.0;
+                            let next_chunk = &next_chunk;
+                            let to_physical = &to_physical;
+                            // The caller publishes and holds no sender, so its
+                            // receive loop ends when every other worker is done.
+                            let publisher = (worker == 0)
+                                .then(|| (masks.take().unwrap(), receiver.take().unwrap()));
+                            let sender = (worker != 0).then(|| sender.as_ref().unwrap().clone());
+                            let task = async move {
+                                let worker_started = std::time::Instant::now();
+                                if job_times_enabled() {
+                                    record_job_time(
+                                        "gather_start_delay",
+                                        worker,
+                                        gather_scope_started,
+                                    );
                                 }
-                                let result = scratch
-                                    .gather(
-                                        caster_tome,
-                                        &GlobalShadowCasterInput {
-                                            job: chunk as u32,
-                                            jobs: GATHER_CHUNKS as u32,
-                                            ..common_input
-                                        },
-                                    )
-                                    .map(|hits| {
-                                        let mut hits = hits.to_vec();
-                                        to_physical(&mut hits);
-                                        hits
-                                    });
-                                match &sender {
-                                    Some(sender) => { let _ = sender.send((chunk, result)); }
-                                    None => own.push((chunk, result)),
+                                let mut own = Vec::new();
+                                loop {
+                                    let chunk = next_chunk
+                                        .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                                    if chunk >= GATHER_CHUNKS {
+                                        break;
+                                    }
+                                    let result = scratch
+                                        .gather(
+                                            caster_tome,
+                                            &GlobalShadowCasterInput {
+                                                job: chunk as u32,
+                                                jobs: GATHER_CHUNKS as u32,
+                                                ..common_input
+                                            },
+                                        )
+                                        .map(|hits| {
+                                            let mut hits = hits.to_vec();
+                                            to_physical(&mut hits);
+                                            hits
+                                        });
+                                    match &sender {
+                                        Some(sender) => {
+                                            let _ = sender.send((chunk, result));
+                                        }
+                                        None => own.push((chunk, result)),
+                                    }
                                 }
-                            }
-                            drop(sender);
-                            if job_times_enabled() { record_job_time("caster_gather", worker, worker_started); }
-                            let gathered_nanos = worker_started.elapsed().as_nanos() as u64;
-                            // (range, gather result, publication result)
-                            let mut published = Vec::new();
-                            if let Some((masks, receiver)) = publisher {
-                                let mut publish = |chunk: usize, result: Result<Vec<crate::tome::shadow_caster::GlobalShadowCasterHit>, String>| {
-                                    let outcome = match &result {
-                                        Ok(hits) => masks.publish(hits, tome_object_instances),
-                                        Err(_) => Ok(()),
+                                drop(sender);
+                                if job_times_enabled() {
+                                    record_job_time("caster_gather", worker, worker_started);
+                                }
+                                let gathered_nanos = worker_started.elapsed().as_nanos() as u64;
+                                // (range, gather result, publication result)
+                                let mut published = Vec::new();
+                                if let Some((masks, receiver)) = publisher {
+                                    let mut publish = |chunk: usize,
+                                                       result: Result<
+                                        Vec<crate::tome::shadow_caster::GlobalShadowCasterHit>,
+                                        String,
+                                    >| {
+                                        let outcome = match &result {
+                                            Ok(hits) => masks.publish(hits, tome_object_instances),
+                                            Err(_) => Ok(()),
+                                        };
+                                        published.push((chunk, result, outcome));
                                     };
-                                    published.push((chunk, result, outcome));
-                                };
-                                for (chunk, result) in own {
-                                    publish(chunk, result);
+                                    for (chunk, result) in own {
+                                        publish(chunk, result);
+                                    }
+                                    for (chunk, result) in receiver.iter() {
+                                        publish(chunk, result);
+                                    }
                                 }
-                                for (chunk, result) in receiver.iter() {
-                                    publish(chunk, result);
-                                }
+                                (published, gathered_nanos)
+                            };
+                            if worker == 0 {
+                                scope.spawn_on_scope(task);
+                            } else {
+                                scope.spawn(task);
                             }
-                            (published, gathered_nanos)
-                        };
-                        if worker == 0 {
-                            scope.spawn_on_scope(task);
-                        } else {
-                            scope.spawn(task);
                         }
-                    }
-                    drop(sender.take());
-                });
-                if job_times_enabled() { record_job_time("gather_scope", 0, gather_scope_started); }
+                        drop(sender.take());
+                    },
+                );
+                if job_times_enabled() {
+                    record_job_time("gather_scope", 0, gather_scope_started);
+                }
                 cpu.gather_job_nanos = workers.iter().map(|(_, nanos)| *nanos).collect();
-                let mut gathered: Vec<_> = workers.into_iter().flat_map(|(parts, _)| parts).collect();
+                let mut gathered: Vec<_> =
+                    workers.into_iter().flat_map(|(parts, _)| parts).collect();
                 gathered.sort_by_key(|(job, _, _)| *job);
                 if gathered.len() != GATHER_CHUNKS {
                     return Err("caster gather lost a range result".into());
@@ -2178,7 +2465,9 @@ pub(super) fn prepare_parallel_shadow_cpu(
                     published?;
                     physical_results.push(hits);
                 }
-                if let Some(started) = merge_started { record_job_time("gather_merge", 0, started); }
+                if let Some(started) = merge_started {
+                    record_job_time("gather_merge", 0, started);
+                }
                 cpu.gather_cache.store(key, Arc::new(physical_results));
             }
             drop(gather_span);
@@ -2263,7 +2552,6 @@ pub(super) fn prepare_parallel_shadow_cpu(
         Ok(ParallelCasterFrame {
             frame: frame_count.0,
             masks,
-            receiver,
             slice_plans,
             camera_view,
             initialized: cpu.initialized,
@@ -2307,7 +2595,8 @@ fn job_times_enabled() -> bool {
     *ENABLED.get_or_init(|| crate::env_is!("DH2_DEBUG_JOB_TIMES", "1"))
 }
 fn record_job_time(kind: &'static str, index: usize, started: std::time::Instant) {
-    static TIMES: std::sync::Mutex<Option<hashbrown::HashMap<(&'static str, usize), (u64, u64)>>> = std::sync::Mutex::new(None);
+    static TIMES: std::sync::Mutex<Option<hashbrown::HashMap<(&'static str, usize), (u64, u64)>>> =
+        std::sync::Mutex::new(None);
     let nanos = started.elapsed().as_nanos() as u64;
     let mut times = TIMES.lock().unwrap();
     let times = times.get_or_insert_with(Default::default);
@@ -2315,10 +2604,19 @@ fn record_job_time(kind: &'static str, index: usize, started: std::time::Instant
     entry.0 += nanos;
     entry.1 += 1;
     if index == 0 && entry.1 % 300 == 0 {
-        let mut rows: Vec<_> = times.iter().filter(|((k, _), _)| *k == kind)
-            .map(|((_, i), (sum, n))| (*i, *sum as f64 / *n as f64 / 1e6)).collect();
+        let mut rows: Vec<_> = times
+            .iter()
+            .filter(|((k, _), _)| *k == kind)
+            .map(|((_, i), (sum, n))| (*i, *sum as f64 / *n as f64 / 1e6))
+            .collect();
         rows.sort_by_key(|row| row.0);
-        eprintln!("JOB_TIMES {kind} {}", rows.iter().map(|(i, ms)| format!("{i}:{ms:.3}")).collect::<Vec<_>>().join(" "));
+        eprintln!(
+            "JOB_TIMES {kind} {}",
+            rows.iter()
+                .map(|(i, ms)| format!("{i}:{ms:.3}"))
+                .collect::<Vec<_>>()
+                .join(" ")
+        );
         times.retain(|(k, _), _| *k != kind);
     }
 }
