@@ -1,5 +1,32 @@
 # Optimization opportunities
 
+## Defer cold level sound media (2026-12-01)
+
+Prediction before implementation: `app::audio::prepare_listed_events` and
+`prepare_level_sounds` were decoding every listed and emitter sound graph on
+the loading path. Removing those two `prepare_all` calls should reduce startup
+wall time by roughly the measured 25 seconds and eliminate roughly 190--210 MB
+of source allocations, while leaving declaration counts and first-post event
+identity unchanged. The cost should move to the first event that is actually
+played through the existing `WwiseRegistry::prepare` owner.
+
+Validation required: compare startup completion, `PERF sound preparation`,
+`MEMORY stream acquisition`, encoded sound residency, first-use event latency,
+and source retirement against the pre-change diagnostic run. Revert if an
+authored event is missing, first-use latency is unacceptable, or retirement
+counts diverge.
+
+## Defer unequipped owned equipment (2026-12-02)
+
+Prediction before implementation: `player_actions::advance_selection` was
+requesting full owned descriptors for every positive-quantity inventory item
+during rehydration. Restricting full admission to the currently equipped slot
+items should remove the unused model/animation/material/FX work from the
+startup critical path, reduce private memory substantially, and shorten the
+`initial player resources` / `initial runtime resources` gates. Metadata for
+all items remains available to the HUD and weapon wheel, and selection still
+uses the existing on-demand admission transaction.
+
 ### World-model transformed-bounds reuse (pending measurement)
 
 Prediction before implementation. `WorldModels::publish_poses` currently recomputes the same transformed model bounds that `shadow_bounds`, interaction queries, and projected-decal receiver publication request later in the frame. Caching the transformed bounds in each live model entry and invalidating it whenever the frame, scale, or descriptor changes should remove duplicate bound transforms. I expect a reduction in `world_models::publish_poses` and its dependent shadow/interaction preparation, with unchanged visibility, shadow, and decal inputs. The candidate must be compared with the same diagnostics-on moving all-ammo workload and retained only if the affected rows improve or remain within measurement noise with unchanged counts.

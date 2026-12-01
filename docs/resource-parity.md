@@ -1,5 +1,24 @@
 # Resource parity ledger
 
+## Level sound source lifetime (2026-12-01)
+
+- `ported:` map-listed and level-emitter sound declarations are indexed during
+  level setup, but their Wwise source graphs and media are admitted lazily by
+  `app::audio::WwiseRegistry::prepare` on the first authored post. The same
+  source owner, stream acquisition pool, generation fence and retirement path
+  remain in use; no duplicate cache or alternate decoder is introduced. This
+  preserves event identity and playback behavior while avoiding eager media
+  reads for sounds that are never heard in the level.
+
+## Owned equipment admission lifetime (2026-12-02)
+
+- `ported:` session inventory rehydration retains metadata for every owned
+  weapon and power, but full descriptor, animation, model, material and FX
+  leases are admitted only for the item occupying an authored slot. Selecting
+  another owned item routes through the existing equipment admission owner and
+  retires the previous lease normally. This removes unused startup payloads
+  without removing inventory entries or changing selection behavior.
+
 ## Ocean CPU result residency (2026-11-21)
 
 - `host:` `140304c40` maps the selected completed GPU staging slot and writes the initialized prefix once into the shared CPU result ring. The ocean query manager retains one set of four CPU result rings for swimming, rigid bodies and particles. The readback owner retains the four GPU staging buffers. Each ring tracks its result generation and retains the previous tail when a shorter result arrives. The shared manager releases its CPU result storage when the ocean scene retires.

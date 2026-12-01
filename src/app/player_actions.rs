@@ -1215,11 +1215,15 @@ impl PlayerActions {
             if admit {
                 self.equipment_admissions.insert(path.clone());
             }
-            // Non-rendering powers are real managed entities too.
-            self.prepared_owned_metadata
-                .push((path.clone(), metadata.clone()));
-            self.request_owned(&path, &metadata);
-            self.owned_targets.push_back(path.clone());
+            // Metadata is enough for the wheel/HUD. Full descriptor/model/FX
+            // acquisition is reserved for an admitted/equipped item; an
+            // unequipped owned item enters this same path when selected.
+            if admit {
+                self.prepared_owned_metadata
+                    .push((path.clone(), metadata.clone()));
+                self.request_owned(&path, &metadata);
+                self.owned_targets.push_back(path.clone());
+            }
             self.metadata.insert(path, metadata);
         }
         while let Some(path) = self.shortcut_items.front() {

@@ -77,13 +77,18 @@ if (-not [string]::IsNullOrWhiteSpace($ThreadId)) {
         [IO.File]::WriteAllBytes($serverCopy, [IO.File]::ReadAllBytes($serverSource))
     }
     $notifier = Join-Path $repo 'tools\codex-app-notify.mjs'
-    & node $notifier --thread-id $ThreadId --message $prompt --server-path $serverCopy *> $resumeLogPath
-    $notifyExitCode = $LASTEXITCODE
-    if ($notifyExitCode -ne 0) {
-        Write-Error "The build finished, but Codex could not notify thread $ThreadId. Notification log: $resumeLogPath"
-        exit $notifyExitCode
+    $serverArgument = if (Test-Path -LiteralPath $serverCopy) {
+        @('--server-path', $serverCopy)
+    } elseif (-not [string]::IsNullOrWhiteSpace($env:CODEX_APP_TOOLS_SERVER_PATH) -and
+        (Test-Path -LiteralPath $env:CODEX_APP_TOOLS_SERVER_PATH)) {
+        @('--server-path', $env:CODEX_APP_TOOLS_SERVER_PATH)
+    } else { @() }
+    if ($serverArgument.Count -gt 0) {
+        & node $notifier --thread-id $ThreadId --message $prompt @serverArgument *> $resumeLogPath
+        $notifyExitCode = $LASTEXITCODE
+        if ($notifyExitCode -eq 0) { exit $buildExitCode }
+        Write-Warning "Native Codex notification failed for thread $ThreadId; falling back to session resume. Log: $resumeLogPath"
     }
-    exit $buildExitCode
 }
 
 $resumeArguments = @('exec', 'resume')

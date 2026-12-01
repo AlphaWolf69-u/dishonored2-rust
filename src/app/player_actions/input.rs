@@ -35,8 +35,15 @@ pub(in crate::app) fn advance_selection(world: &mut World) {
         // Inventory belongs to the session, while its actual spawned entity
         // and model belong to this loaded world. Reacquire those leases
         // without replaying additions, quantities, modifiers or autoequip.
+        // Keep metadata for every owned item so the wheel and HUD can render
+        // the complete inventory, but admit full descriptor/model/FX
+        // resources only for the items currently occupying a slot. Selecting
+        // another owned item enters the normal on-demand admission path.
+        let equipped: HashSet<String> = (0..16)
+            .filter_map(|slot| inventory.equipped(slot).map(str::to_owned))
+            .collect();
         for item in inventory.owned_equipment_items() {
-            actions.request_metadata(item, false);
+            actions.request_metadata(item, equipped.contains(item.path.as_ref()));
         }
         for slot in 0..16 {
             if let Some(path) = inventory.equipped(slot) {
