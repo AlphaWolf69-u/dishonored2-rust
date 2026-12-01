@@ -5611,4 +5611,3 @@ admission, retirement, loading, or equipment inventory change is pending,
 gameplay resources each frame. `DH2_OPT_EQUIPMENT_SELECTION_GATE=1` enables
 the gate. Initialization, asynchronous queues, shortcut requests, power
 targets, retirements, and equipment inventory changes bypass it.
->>>>>>> main
