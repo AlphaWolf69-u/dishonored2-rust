@@ -19,6 +19,21 @@
   retires the previous lease normally. This removes unused startup payloads
   without removing inventory entries or changing selection behavior.
 
+## Diffuse image residency lifetime (2026-12-02)
+
+- `ported:` common/shared images and explicit inline views remain available at
+  scene admission. Map-only diffuse images retain their registered slots and
+  material identities but acquire their first GPU view only after the visible
+  instance owner requests them through `texture_streaming::stream_visible_textures`.
+  The initial-view gate waits for that visible demand to become resident, and
+  pressure reductions retire the same image lease later. No material reads a
+  second image owner or substitutes a permanent placeholder.
+- `host:` while the loading camera is active, the host visibility list can be
+  conservatively broader than the gameplay camera. The texture owner admits a
+  bounded highest-demand first-view window, then removes that bound after the
+  loading gate; all later slots use the ordinary visibility and pressure
+  lifetime.
+
 ## Ocean CPU result residency (2026-11-21)
 
 - `host:` `140304c40` maps the selected completed GPU staging slot and writes the initialized prefix once into the shared CPU result ring. The ocean query manager retains one set of four CPU result rings for swimming, rigid bodies and particles. The readback owner retains the four GPU staging buffers. Each ring tracks its result generation and retains the previous tail when a shorter result arrives. The shared manager releases its CPU result storage when the ocean scene retires.

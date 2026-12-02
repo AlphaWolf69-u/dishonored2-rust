@@ -87,7 +87,9 @@ impl SharedImages {
 
     pub(super) fn can_reuse(&self, path: &str, preferred: Option<u8>) -> bool {
         (self.editable.is_empty() || !self.editable.contains(path))
-            && self.resident.get(path).is_some_and(|(mip, _, _)| *mip == preferred)
+            && self.resident.get(path).is_some_and(|(mip, _, state)| {
+                *mip == preferred && state.resident.is_some()
+            })
     }
 
     pub(super) fn current_view(&self, path: &str) -> Option<(Handle<Image>, DiffuseMipLevel)> {
@@ -175,7 +177,7 @@ pub(super) fn reuse_shared_image(
     let Some((_, handle, mut state)) = shared
         .resident
         .remove(&queue.diffuse_image_paths[slot])
-        .filter(|(preferred, _, _)| preferred.is_none())
+        .filter(|(preferred, _, state)| preferred.is_none() && state.resident.is_some())
     else {
         return false;
     };
@@ -379,10 +381,15 @@ pub(super) fn publish_initial_images(
             // Include already-resident common/UI views, which had no read
             // request but must satisfy the same GPU readiness gate.
             ids.clear();
-            for (slot, path) in scene.diffuse_image_paths.iter().enumerate() {
-                if shared.paths.contains(path) != common { continue; }
+            for slot in 0..scene.diffuse_image_paths.len() {
+                if shared.paths.contains(&scene.diffuse_image_paths[slot]) != common { continue; }
                 if scene.diffuse_mip_states[slot].resident.is_none() {
-                    return Err(format!("initial texture was not published: {path}"));
+                    // A shared entry can survive a boundary with a reserved
+                    // handle but no committed mip. Repair that one common
+                    // slot through the resident-image owner instead of
+                    // treating it as proof that the deferred map batch was
+                    // incomplete.
+                    initialize_resident_image(catalog, slot, scene, images, probes, decals, skies)?;
                 }
                 ids.push(scene.diffuse_image_handles[slot].as_ref().ok_or("initial texture handle missing")?.id());
             }
@@ -417,7 +424,16 @@ pub(super) fn prepare_base_images(catalog: &Arc<archive::Catalog>, queue: &Scene
     let mut reused = 0;
     for (slot, path) in queue.diffuse_image_paths.iter().enumerate() {
         check_cancelled()?;
-        if shared.can_reuse(path, None) { continue; }
+        if shared.current_view(path).is_some() { continue; }
+        // Map-only diffuse slots have no visible demand until the scene
+        // visibility owner publishes its first instance set. Keep common
+        // images and explicit inline views ready for bootstrap, but let the
+        // normal visible-texture worker acquire the rest on demand. This
+        // prevents level admission from uploading the entire map texture
+        // catalogue before the first camera view exists.
+        if !shared.paths.contains(path) && !result.views.contains_key(&slot) {
+            continue;
+        }
         if let Some(view) = result.views.get(&slot) {
             reused += 1;
             if trace {
@@ -1547,6 +1563,7 @@ pub(super) fn stream_visible_textures(
     prepared_images: Option<Res<PreparedImageMailbox>>,
     mut queue: ResMut<SceneRenderQueue>,
     visible_instances: Option<Res<super::scene_queue::VisibleSceneInstances>>,
+    loading: Option<Res<super::loading_screen::Acquisition>>,
     mut images: ResMut<Assets<Image>>,
     mut probe_materials: ResMut<Assets<ProbeMaterial>>,
     mut decal_materials: ResMut<Assets<DecalMaterial>>,
@@ -1566,6 +1583,7 @@ pub(super) fn stream_visible_textures(
     let worker = &mut *worker;
     queue.texture_stream_frame += 1;
     let frame = queue.texture_stream_frame;
+    let startup_loading = loading.as_deref().is_some_and(super::loading_screen::is_loading);
     let FrameRequests { instance_slots, initial_view_ready, flags: requested, order: request_order, timing,
         flag_growth_frames, order_growth_frames, completion_batches,
         completion_items, pressure } = &mut worker.frame;
@@ -1871,7 +1889,20 @@ pub(super) fn stream_visible_textures(
         eprintln!("MEMORY texture request scratch: frames={frame} allocate_each_frame=false flag_growth_frames={flag_growth_frames} order_growth_frames={order_growth_frames} flags_capacity={} order_capacity={}",
             requested.capacity(), request_order.capacity());
     }
-    for &slot in request_order.iter() {
+    // Loading-screen visibility can conservatively mark the whole scene
+    // visible before the gameplay camera is active. Admit only the highest
+    // demand first-view window during that phase; normal visibility-driven
+    // streaming resumes as soon as the loading gate clears.
+    const STARTUP_TEXTURE_WINDOW: usize = 512;
+    let startup_slots = startup_loading.then(|| {
+        request_order
+            .iter()
+            .take(STARTUP_TEXTURE_WINDOW)
+            .copied()
+            .collect::<Vec<_>>()
+    });
+    let request_slots = startup_slots.as_deref().unwrap_or(request_order.as_slice());
+    for &slot in request_slots {
         if charged > residency::budget_bytes(settings) { break; }
         if dynamic_images.is_some_and(|owner| owner.read_abandoned(slot, &queue.diffuse_image_paths[slot])) {
             continue;
@@ -1947,10 +1978,18 @@ pub(super) fn stream_visible_textures(
             }
         }
     }
-    let initial_visible_demand = requested.iter().any(|&needed| needed);
-    let initial_visible_resident = requested.iter().enumerate().all(|(slot, &needed)| {
-        !needed || queue.diffuse_mip_states[slot].resident.is_some()
-    });
+    let initial_visible_demand = if let Some(slots) = startup_slots.as_deref() {
+        !slots.is_empty()
+    } else {
+        requested.iter().any(|&needed| needed)
+    };
+    let initial_visible_resident = if let Some(slots) = startup_slots.as_deref() {
+        slots.iter().all(|&slot| queue.diffuse_mip_states[slot].resident.is_some())
+    } else {
+        requested.iter().enumerate().all(|(slot, &needed)| {
+            !needed || queue.diffuse_mip_states[slot].resident.is_some()
+        })
+    };
     if !*initial_view_ready && queue.texture_viewport_pixels != 0
         && initial_visible_demand && initial_visible_resident
         && worker.inflight_count == 0

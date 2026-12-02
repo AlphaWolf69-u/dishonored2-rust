@@ -27,6 +27,23 @@ startup critical path, reduce private memory substantially, and shorten the
 all items remains available to the HUD and weapon wheel, and selection still
 uses the existing on-demand admission transaction.
 
+## Defer map-only diffuse admission (2026-12-02)
+
+Prediction before implementation: `texture_streaming::prepare_base_images` was
+queuing every map diffuse slot before visibility had published a camera view.
+Keeping common/shared and explicit inline views, while leaving map-only slots
+to the existing visible-instance request worker, should remove most of the
+roughly 1.46 GB initial GPU texture residency and reduce startup upload work
+without changing material identity or the initial-view barrier. First-view
+readiness should remain gated by the visible slots actually requested.
+
+The first deferred run showed that the loading-camera visibility list still
+requested all 3,952 map slots before gameplay. A 512-slot highest-demand
+startup window is therefore part of this fix: it bounds the loading phase only,
+while normal visibility streaming resumes after the gate. Prediction: GPU
+allocation at admission should stay near the 2.7 GB first-view value instead
+of growing to 3.6 GB before the player receives control.
+
 ### World-model transformed-bounds reuse (pending measurement)
 
 Prediction before implementation. `WorldModels::publish_poses` currently recomputes the same transformed model bounds that `shadow_bounds`, interaction queries, and projected-decal receiver publication request later in the frame. Caching the transformed bounds in each live model entry and invalidating it whenever the frame, scale, or descriptor changes should remove duplicate bound transforms. I expect a reduction in `world_models::publish_poses` and its dependent shadow/interaction preparation, with unchanged visibility, shadow, and decal inputs. The candidate must be compared with the same diagnostics-on moving all-ammo workload and retained only if the affected rows improve or remain within measurement noise with unchanged counts.
