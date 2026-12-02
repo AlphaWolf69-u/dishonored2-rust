@@ -1,21 +1,5 @@
 # Optimization opportunities
 
-## Defer cold level sound media (2026-12-01)
-
-Prediction before implementation: `app::audio::prepare_listed_events` and
-`prepare_level_sounds` were decoding every listed and emitter sound graph on
-the loading path. Removing those two `prepare_all` calls should reduce startup
-wall time by roughly the measured 25 seconds and eliminate roughly 190--210 MB
-of source allocations, while leaving declaration counts and first-post event
-identity unchanged. The cost should move to the first event that is actually
-played through the existing `WwiseRegistry::prepare` owner.
-
-Validation required: compare startup completion, `PERF sound preparation`,
-`MEMORY stream acquisition`, encoded sound residency, first-use event latency,
-and source retirement against the pre-change diagnostic run. Revert if an
-authored event is missing, first-use latency is unacceptable, or retirement
-counts diverge.
-
 ## Defer unequipped owned equipment (2026-12-02)
 
 Prediction before implementation: `player_actions::advance_selection` was

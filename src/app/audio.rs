@@ -43,7 +43,7 @@ struct SoundEventCursor(bevy::ecs::message::MessageCursor<SoundEvent>);
 /// One in-flight decode per event and level bank generation. Each client has
 /// its own lease, so canceling an FX or UI request does not cancel another.
 #[derive(Clone, Copy)]
-enum DecodeClient { Effects = 1, Watched = 2, Prototype = 4, Ordinary = 8 }
+enum DecodeClient { Effects = 1, Watched = 2, Prototype = 4 }
 struct DecodeJob {
     clients: u8,
     task: Option<std::sync::Mutex<acquisition::Job<Result<Vec<SourceAction>, String>>>>,
@@ -468,14 +468,6 @@ fn request_emitter(request: &Request) -> Emitter {
     match *request {
         Request::Post { emitter, .. } | Request::PostWithParameter { emitter, .. }
         | Request::PostAt { emitter, .. } | Request::Stop { emitter, .. } | Request::Retire { emitter } => emitter,
-    }
-}
-
-fn request_event(request: &Request) -> Option<u32> {
-    match *request {
-        Request::Post { event, .. } | Request::PostWithParameter { event, .. }
-        | Request::PostAt { event, .. } | Request::Stop { event, .. } => Some(event),
-        Request::Retire { .. } => None,
     }
 }
 
@@ -983,12 +975,11 @@ fn prepare_banks(registry: &mut WwiseRegistry, mix: &mut AudioMix,
 }
 
 
-/// The map load (`FUN_1400661e0`) indexes the `soundevent` decls of the
-/// `init`, `common` and map lists before play. The source graph and media stay
-/// cold until the first post, where the normal admission path prepares the
-/// event and owns its retirement. This keeps declaration discovery in the
-/// loading phase without reading hundreds of megabytes of audio that the
-/// player may never hear.
+/// The map load (`FUN_1400661e0`) loads the `soundevent` decls of the
+/// `init`, `common` and map lists before play, with their Wwise media; Vorbis
+/// is then decoded while it plays. Every listed event's media is read and
+/// prepared here, on all cores, instead of on the main thread at its first
+/// post.
 fn preload_level_events(mut registry: ResMut<WwiseRegistry>, contacts: Option<Res<contacts::ContactSounds>>,
     source: Option<Res<super::level_prepare::LevelSourceReads>>) {
     if registry.preloaded { return; }
@@ -996,7 +987,7 @@ fn preload_level_events(mut registry: ResMut<WwiseRegistry>, contacts: Option<Re
     let (catalog, map) = source.acquisition_source();
     prepare_listed_events(&mut registry, None, contacts.as_deref().and_then(|c| c.declarations()), catalog, map);
 }
-fn prepare_listed_events(registry: &mut WwiseRegistry, _acquisition_pool: Option<&bevy::tasks::TaskPool>,
+fn prepare_listed_events(registry: &mut WwiseRegistry, acquisition_pool: Option<&bevy::tasks::TaskPool>,
     declarations: Option<&declaration_texts::DeclarationTexts>, catalog: &crate::archive::Catalog, map: &str) {
     let started = std::time::Instant::now();
     let result = (|| -> Result<Vec<u32>, String> {
@@ -1045,16 +1036,10 @@ fn prepare_listed_events(registry: &mut WwiseRegistry, _acquisition_pool: Option
             return warn!("Level sound events not preloaded: {error}");
         }
     };
+    let count = prepare_all(registry, &events, acquisition_pool);
     registry.preloaded = true;
     crate::loading::complete(LISTED_SOUNDS_GATE);
-    super::load_timing::mark_detail("sound events", &format!("sound events: {} listed indexed; source/media preparation deferred in {:.1}s", events.len(), started.elapsed().as_secs_f64()));
-    if std::env::var_os("DH2_DEBUG_LOAD_TIMING").is_some_and(|v| v == "1") {
-        eprintln!("PERF sound preparation deferred: listed_events={} wall_ms={:.3}", events.len(), started.elapsed().as_secs_f64() * 1000.0);
-        let banks = registry.library.resident_allocations().collect::<HashMap<_, _>>();
-        let sources = graph::resident_allocations();
-        eprintln!("MEMORY sound deferred residency: bank_bytes={} source_allocation_bytes={} source_owners={}",
-            banks.values().sum::<usize>(), sources.iter().map(|(_, bytes)| *bytes).sum::<usize>(), sources.len());
-    }
+    super::load_timing::mark_detail("sound events", &format!("sound events: {count} of {} listed prepared in {:.1}s", events.len(), started.elapsed().as_secs_f64()));
 }
 
 /// Level loading gates of this plugin.
@@ -1137,12 +1122,10 @@ fn prepare_level_sounds(physics: Option<ResMut<super::physics_scene::PhysicsScen
     events.sort_unstable();
     events.dedup();
     let started = std::time::Instant::now();
+    let count = prepare_all(&mut registry, &events, None);
     registry.level_prepared = true;
     crate::loading::complete(LEVEL_SOUNDS_GATE);
-    super::load_timing::mark_detail("level sounds", &format!("level sounds: {} emitter and FX events indexed; source/media preparation deferred in {:.1}s", events.len(), started.elapsed().as_secs_f64()));
-    if std::env::var_os("DH2_DEBUG_LOAD_TIMING").is_some_and(|v| v == "1") {
-        eprintln!("PERF level sound preparation deferred: events={} wall_ms={:.3}", events.len(), started.elapsed().as_secs_f64() * 1000.0);
-    }
+    super::load_timing::mark_detail("level sounds", &format!("level sounds: {count} more of {} emitter and FX events prepared in {:.1}s", events.len(), started.elapsed().as_secs_f64()));
 }
 
 fn play_events(
@@ -1173,21 +1156,6 @@ fn play_events(
     let wanted_decodes: hashbrown::HashSet<_> = completions.waiting.keys().map(|(event, _)| *event).collect();
     decodes.retain_client(DecodeClient::Watched, &wanted_decodes);
     decodes.poll();
-    // Ordinary posts use the same worker queue as watched component posts.
-    // This prevents the first cold world sound from decoding on the frame
-    // thread after level loading has completed.
-    let ordinary_wanted: hashbrown::HashSet<_> = pending.0.iter()
-        .filter_map(|queued| request_event(&queued.request))
-        .filter(|event| !registry.sources.contains_key(event))
-        .collect();
-    for event in ordinary_wanted.iter().copied() {
-        let Some(result) = decodes.result(event) else { continue };
-        decodes.release(event, DecodeClient::Ordinary);
-        match result {
-            Ok(actions) => { registry.sources.entry(event).or_insert_with(|| actions); }
-            Err(error) => { completions.decode_failures.insert(event, error); }
-        }
-    }
     for event in wanted_decodes {
         let Some(result) = decodes.result(event) else { continue };
         match result {
@@ -1348,15 +1316,6 @@ fn play_events(
             pending.0.push(queued);
             continue;
         }
-        if !registry.sources.contains_key(&event) {
-            if let Some(error) = completions.decode_failures.remove(&event) {
-                warn!("Wwise event {event:#010x} background preparation failed: {error}");
-                continue;
-            }
-            decodes.request(event, DecodeClient::Ordinary, &registry);
-            pending.0.push(queued);
-            continue;
-        }
         if queued.watched.is_some() && registry.claim_dynamic_source(event, DecodeClient::Watched) {
             completions.dynamic_sources.insert(event);
         }
@@ -1430,11 +1389,6 @@ fn play_events(
     // once the last watched request has gone.
     let wanted: hashbrown::HashSet<_> = completions.waiting.keys().map(|(event, _)| *event).collect();
     decodes.retain_client(DecodeClient::Watched, &wanted);
-    let ordinary_wanted: hashbrown::HashSet<_> = pending.0.iter()
-        .filter_map(|queued| request_event(&queued.request))
-        .filter(|event| !registry.sources.contains_key(event))
-        .collect();
-    decodes.retain_client(DecodeClient::Ordinary, &ordinary_wanted);
 }
 
 /// Wwise RTPC changes affect sounds already playing. Mirror that when a
@@ -1533,9 +1487,14 @@ impl AudioPreparation {
         catalog: Arc<crate::archive::Catalog>, map: &str, seed: declaration_texts::PhysicsSeed) {
         let contacts = contacts::ContactSounds::acquire_with_seed(catalog.clone(), map, seed);
         prepare_banks(&mut self.registry, &mut self.mix, &mut self.engine, &mut self.outputs, commands, &catalog, map, self.playback);
-        // Source graphs and media are admitted by the shared queue on first
-        // use; do not create a temporary pool for the old eager pass.
-        prepare_listed_events(&mut self.registry, None, contacts.declarations(), &catalog, map);
+        // Host: cold media reads/decodes must not occupy the frame executor.
+        // Keep its existing parallelism rather than the smaller async pool,
+        // and release these workers before scene preparation continues.
+        let pool = bevy::tasks::TaskPoolBuilder::new()
+            .num_threads(bevy::tasks::ComputeTaskPool::get().thread_num().max(1))
+            .thread_name("sound acquisition".to_owned())
+            .build();
+        prepare_listed_events(&mut self.registry, Some(&pool), contacts.declarations(), &catalog, map);
         commands.insert_resource(contacts);
     }
     pub fn publish(self, world: &mut World) {

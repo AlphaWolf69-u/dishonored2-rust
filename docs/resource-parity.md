@@ -1,15 +1,5 @@
 # Resource parity ledger
 
-## Level sound source lifetime (2026-12-01)
-
-- `ported:` map-listed and level-emitter sound declarations are indexed during
-  level setup, but their Wwise source graphs and media are admitted lazily by
-  `app::audio::WwiseRegistry::prepare` on the first authored post. The same
-  source owner, stream acquisition pool, generation fence and retirement path
-  remain in use; no duplicate cache or alternate decoder is introduced. This
-  preserves event identity and playback behavior while avoiding eager media
-  reads for sounds that are never heard in the level.
-
 ## Owned equipment admission lifetime (2026-12-02)
 
 - `ported:` session inventory rehydration retains metadata for every owned
