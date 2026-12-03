@@ -812,6 +812,13 @@ impl PhysicsScene {
             .take()
             .ok_or("Breakable release registry absent")?;
         let result = (|| {
+            // A released child may already have a started rigid component.
+            // In that case start_placed_rigid can legally return at its
+            // existing publication step and leave the canonical PhysicsWorld
+            // body at the pre-detach pose.  Publish through the real body
+            // owner before draining startup so the next solver step cannot
+            // overwrite the detached actor with that stale transform.
+            self.publish_entity_pose_in_registry(index, frame, &mut registry)?;
             for handle in handles {
                 let declaration = self
                     .declarations
