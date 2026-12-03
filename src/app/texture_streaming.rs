@@ -1513,7 +1513,8 @@ struct FrameRequests {
     initial_view_ready: bool,
     flags: Vec<bool>,
     order: Vec<usize>,
-        timing: bool,
+    startup: Vec<usize>,
+    timing: bool,
     flag_growth_frames: usize,
     order_growth_frames: usize,
     completion_batches: usize,
@@ -1522,7 +1523,7 @@ struct FrameRequests {
 }
 impl Default for FrameRequests {
     fn default() -> Self {
-        Self { flags: Vec::new(), order: Vec::new(), flag_growth_frames: 0, order_growth_frames: 0, pressure: Default::default(),
+        Self { flags: Vec::new(), order: Vec::new(), startup: Vec::new(), flag_growth_frames: 0, order_growth_frames: 0, pressure: Default::default(),
             instance_slots: Default::default(), initial_view_ready: false,
             completion_batches: 0, completion_items: 0,
             timing: crate::env_is!("DH2_DEBUG_LOAD_TIMING", "1") }
@@ -1563,7 +1564,6 @@ pub(super) fn stream_visible_textures(
     prepared_images: Option<Res<PreparedImageMailbox>>,
     mut queue: ResMut<SceneRenderQueue>,
     visible_instances: Option<Res<super::scene_queue::VisibleSceneInstances>>,
-    loading: Option<Res<super::loading_screen::Acquisition>>,
     mut images: ResMut<Assets<Image>>,
     mut probe_materials: ResMut<Assets<ProbeMaterial>>,
     mut decal_materials: ResMut<Assets<DecalMaterial>>,
@@ -1583,8 +1583,8 @@ pub(super) fn stream_visible_textures(
     let worker = &mut *worker;
     queue.texture_stream_frame += 1;
     let frame = queue.texture_stream_frame;
-    let startup_loading = loading.as_deref().is_some_and(super::loading_screen::is_loading);
-    let FrameRequests { instance_slots, initial_view_ready, flags: requested, order: request_order, timing,
+    let FrameRequests { instance_slots, initial_view_ready, flags: requested, order: request_order,
+        startup: startup_slots, timing,
         flag_growth_frames, order_growth_frames, completion_batches,
         completion_items, pressure } = &mut worker.frame;
     let requests = &worker.requests;
@@ -1592,6 +1592,7 @@ pub(super) fn stream_visible_textures(
     let order_capacity = request_order.capacity();
     requested.resize(queue.diffuse_image_paths.len(), false);
     requested.fill(false);
+    startup_slots.clear();
     *flag_growth_frames += usize::from(requested.capacity() > flag_capacity);
     instance_slots.update(&queue);
     let slots = &*instance_slots;
@@ -1606,9 +1607,23 @@ pub(super) fn stream_visible_textures(
             }
         },
     );
-    for material in arms.iter().flat_map(|arms| arms.shown_materials()) {
-        for &slot in queue.material_images.get(material).into_iter().flatten() {
-            requested[slot] = true;
+    // The native player body marks its body and first-person arms addAlways;
+    // request their skin/SSS images before the pose/visibility pass can mark
+    // an arm shown.  This is a demand admission, not an eager upload: the
+    // normal budgeted worker still owns decoding, residency and retirement.
+    if let Some(arms) = arms.as_deref() {
+        for material in arms.core_materials().chain(arms.shown_materials()) {
+            for &slot in queue.material_images.get(material).into_iter().flatten() {
+                // AddAlways player models do not pass through the ordinary
+                // projected-area producer while their pose is hidden. Give
+                // their skin and SSS inputs the same native dynamic-model
+                // demand so they are part of the first-view readiness set.
+                queue.diffuse_image_demands[slot].submit_dynamic(1.0);
+                requested[slot] = true;
+                if !startup_slots.contains(&slot) {
+                    startup_slots.push(slot);
+                }
+            }
         }
     }
     for &slot in &queue.shadow_diffuse_slots {
@@ -1889,19 +1904,28 @@ pub(super) fn stream_visible_textures(
         eprintln!("MEMORY texture request scratch: frames={frame} allocate_each_frame=false flag_growth_frames={flag_growth_frames} order_growth_frames={order_growth_frames} flags_capacity={} order_capacity={}",
             requested.capacity(), request_order.capacity());
     }
-    // Loading-screen visibility can conservatively mark the whole scene
-    // visible before the gameplay camera is active. Admit only the highest
-    // demand first-view window during that phase; normal visibility-driven
-    // streaming resumes as soon as the loading gate clears.
-    const STARTUP_TEXTURE_WINDOW: usize = 512;
-    let startup_slots = startup_loading.then(|| {
-        request_order
+    // The native body and first-person arms are addAlways. Their materials are
+    // the only owner-specific inputs that must be resident before the loading
+    // gate opens: map entries already carry an authored base mip and continue
+    // through the ordinary visibility-driven stream after gameplay starts.
+    // This is a semantic owner set, rather than a fixed image-count window.
+    let request_slots: &[usize] = if *initial_view_ready {
+        request_order.as_slice()
+    } else {
+        startup_slots.as_slice()
+    };
+    if crate::env_is!("DH2_TRACE_MATERIAL_READINESS", "1") && frame % 120 == 1 {
+        let resident = startup_slots
             .iter()
-            .take(STARTUP_TEXTURE_WINDOW)
-            .copied()
-            .collect::<Vec<_>>()
-    });
-    let request_slots = startup_slots.as_deref().unwrap_or(request_order.as_slice());
+            .filter(|&&slot| queue.diffuse_mip_states[slot].resident.is_some())
+            .count();
+        eprintln!(
+            "TEXTURE_STARTUP_GATE frame={frame} owner_slots={} resident={} inflight={} pending={} initial_view_ready={}",
+            startup_slots.len(), resident, worker.inflight_count,
+            queue.diffuse_image_pending.iter().filter(|pending| pending.is_some()).count(),
+            *initial_view_ready,
+        );
+    }
     for &slot in request_slots {
         if charged > residency::budget_bytes(settings) { break; }
         if dynamic_images.is_some_and(|owner| owner.read_abandoned(slot, &queue.diffuse_image_paths[slot])) {
@@ -1978,18 +2002,10 @@ pub(super) fn stream_visible_textures(
             }
         }
     }
-    let initial_visible_demand = if let Some(slots) = startup_slots.as_deref() {
-        !slots.is_empty()
-    } else {
-        requested.iter().any(|&needed| needed)
-    };
-    let initial_visible_resident = if let Some(slots) = startup_slots.as_deref() {
-        slots.iter().all(|&slot| queue.diffuse_mip_states[slot].resident.is_some())
-    } else {
-        requested.iter().enumerate().all(|(slot, &needed)| {
-            !needed || queue.diffuse_mip_states[slot].resident.is_some()
-        })
-    };
+    let initial_visible_demand = !request_slots.is_empty();
+    let initial_visible_resident = request_slots
+        .iter()
+        .all(|&slot| queue.diffuse_mip_states[slot].resident.is_some());
     if !*initial_view_ready && queue.texture_viewport_pixels != 0
         && initial_visible_demand && initial_visible_resident
         && worker.inflight_count == 0

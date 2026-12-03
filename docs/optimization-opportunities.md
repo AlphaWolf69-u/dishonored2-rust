@@ -22,11 +22,13 @@ without changing material identity or the initial-view barrier. First-view
 readiness should remain gated by the visible slots actually requested.
 
 The first deferred run showed that the loading-camera visibility list still
-requested all 3,952 map slots before gameplay. A 512-slot highest-demand
-startup window is therefore part of this fix: it bounds the loading phase only,
-while normal visibility streaming resumes after the gate. Prediction: GPU
-allocation at admission should stay near the 2.7 GB first-view value instead
-of growing to 3.6 GB before the player receives control.
+requested all 3,952 map slots before gameplay. The previous revision added a
+fixed 512-slot startup cap, but that count is not present in the native
+streamer and was not a valid optimization claim: the native path already
+limits uploads by a per-frame budget. The cap was removed. The remaining
+candidate is only the map-only admission deferral and must be measured against
+time to gameplay, queued-request depth, worst-frame time, and post-load
+residency.
 
 ### World-model transformed-bounds reuse (pending measurement)
 
@@ -5639,3 +5641,24 @@ admission, retirement, loading, or equipment inventory change is pending,
 gameplay resources each frame. `DH2_OPT_EQUIPMENT_SELECTION_GATE=1` enables
 the gate. Initialization, asynchronous queues, shortcut requests, power
 targets, retirements, and equipment inventory changes bypass it.
+
+## 2026-12-03 ownership and copy audit
+
+The audit separates payload duplication from required ownership boundaries:
+
+| path | finding | action / prediction |
+| --- | --- | --- |
+| `AmbientMachinery` -> `PhysicsScene` | The old per-frame machinery-pose mirror was rewrite-only. Original machinery keeps Havok motion authoritative and publishes a child pose only when a breakable body is unbound. The broad mirror was removed; the remaining `publish_articulated_breakable` call is the unbind/reference-actor handoff. | Preserve behavior while removing steady-state pose copies. |
+| `PhysicsScene::breakable_pose_cache` | After the authoritative snapshot path was installed, this cache had no writer. It was a second stale-pose journal and a second release lookup. | Removed. No original equivalent. |
+| `TomeRenderQueryCache` and `SceneRenderQueue::shadow_ordinary_query` | A cache hit deep-copied the merged Tome indices, area metrics, and cell indices, then copied them again into the scene queue. These are immutable consumers of the same query. | Both owners now share one `Arc` payload. Prediction: remove the cache-hit vector-copy cost and its allocations; query contents and lifetime are unchanged. |
+| `BoundModels::propagate` | The traversal cloned every `ModelPose` matrix into a temporary stack. | Traversal now stores pose indices and reads the existing matrices. Prediction: remove one 3x4 matrix copy per queued pose; the remaining index stack is separately measurable. |
+| `BoundModels::propagate` entity IDs | The runtime graph cloned `String` IDs into its stack and visited set on every update. The original bind graph retains managed references. | Bind IDs are interned once as `Arc<str>` handles; per-update propagation copies pointers only. Prediction: remove repeated ID allocations/copies while preserving non-render entity-delta lookups. |
+| Scene animation lower-pose output | The lower pose must be copied because the scene layer mutates its own result, but allocating fresh joint and weight vectors every frame is a host artifact. | `SceneAnimation::pose_over_into` reuses a per-scene scratch pose. Prediction: remove recurring pose-vector allocations while preserving the original lower-tree input and final matrices. |
+| `MachineryWorld::moving_world` | The old path rebuilt an `Arc` collision snapshot behind `AmbientMachinery::moving_dirty`, then published it through `PhysicsQueryPublication`. | The dynamic collision records now belong to `MachineryWorld`; the main-world FX pass borrows that owner for the accepted frame. Shape handles remain shared references, and no second publication owner remains. |
+| `MachineryWorld::step` constraint setup | Each joint rebuilt the same body-space transform from the same motion and mass frame, once per endpoint occurrence. Original Havok constraints receive the body's stored transform. | The solver now prepares one transform per body and reuses it for atom and hinge rows. Prediction: remove repeated quaternion/mass-frame conversion in constraint setup with identical row inputs. |
+| `ModelMotionBindings::pending` -> render queue | The old standalone `ModelPoseUpdates` resource was a second owner name for the same model-motion handoff. | The pending poses now live in the canonical `ModelMotionBindings` owner. The renderer still receives the final frame after physics, but no separate pose-queue resource remains. |
+
+The three retained changes above are source changes, not validation switches.
+Their exact affected scopes must be measured in the next diagnostics-on debug
+batch before any further retention decision. No release build is justified by
+this audit.

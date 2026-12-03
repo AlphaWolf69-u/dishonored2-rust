@@ -7,6 +7,7 @@ use super::{
     TomeWorld, VisibilityElapsedTiming, DEFAULT_FAR, DEFAULT_NEAR,
 };
 use bevy::prelude::*;
+use std::sync::Arc;
 
 // FUN_14037d8d0 dispatches the query jobs and waits before consuming their
 // outputs. Reuse Bevy's persistent worker pool, not per-frame OS threads.
@@ -233,7 +234,7 @@ pub(super) fn begin_tome_query(
 #[derive(Debug, Default)]
 pub(super) struct TomeRenderQueryCache {
     pub(super) key: Option<TomeRenderQueryKey>,
-    pub(super) output: Option<tome::RenderQueryObjectOutput>,
+    pub(super) output: Option<Arc<tome::RenderQueryObjectOutput>>,
     pub(super) diagnostics: Vec<tome::RenderQueryJobDiagnostics>,
 }
 
@@ -245,7 +246,7 @@ impl TomeRenderQueryCache {
     pub(super) fn store(
         &mut self,
         key: TomeRenderQueryKey,
-        result: &Result<Option<tome::RenderQueryObjectOutput>, String>,
+        result: &Result<Option<Arc<tome::RenderQueryObjectOutput>>, String>,
         diagnostics: &[tome::RenderQueryJobDiagnostics],
     ) {
         let Ok(output) = result else {
@@ -407,7 +408,8 @@ pub(super) fn stream_visible_models(
                             _ => run_tome_render_jobs(tome_world, &input),
                         }
                     };
-                    let result = tome::merge_render_query_outputs(&jobs);
+                    let result = tome::merge_render_query_outputs(&jobs)
+                        .map(|output| output.map(Arc::new));
                     job_errors = jobs
                         .iter()
                         .filter_map(|job| {
@@ -440,7 +442,7 @@ pub(super) fn stream_visible_models(
                     // Forward mapping errors do not invalidate this query.
                     {
                         let _span = profile.as_deref().map(|p| p.measure(44));
-                        scene.publish_shadow_ordinary_query(&output);
+                        scene.publish_shadow_ordinary_query(output.clone());
                     }
                     merged_query_tile = output.state.as_ref().map(|state| state.viewport);
                     requested = output.indices().len();

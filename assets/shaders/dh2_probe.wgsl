@@ -13,8 +13,8 @@
 #import dh2_ward::ward_sheen_color
 #endif
 #ifdef DH2_SKIN
-#import dh2_direct::ward_inverse_roughness_squared
-#import dh2_surface::{skin_fresnel_lookup,sss_mask}
+#import dh2_direct::{SkinSurface,skin_surface,skin_direct_diffuse,ward_inverse_roughness_squared}
+#import dh2_surface::{skin_fresnel_lookup,sss_mask,fuzz_mask}
 #import dh2_indirect::{MaterialLightingValues,evaluate_mapped_diffuse_response}
 #endif
 // Skin and vegetation read wsPositionHacked and the directional cloud factor.
@@ -279,6 +279,16 @@ fn fragment(
             // Mask images sample the layer-0 coordinates (pixelCtx.m_texCoords).
             let base_uv=scaled_uv(select(uv,uv1,surface.uv_sets[0].x!=0u),surface.uv[0]);
             let base_dx=dpdx(base_uv);let base_dy=dpdy(base_uv);
+            var fuzz=1.0;
+            if (surface.skin_flags.w&4u)!=0u {
+                fuzz=textureSampleGrad(fuzz_mask,surface_sampler,base_uv,base_dx,base_dy).r;
+            }
+            skin_surface=SkinSurface(pbr_input.N,roughness.x,pbr_input.V,surface.skin_flags.x,
+                vec3(ward_inverse_roughness_squared(roughness.x),ward_inverse_roughness_squared(roughness.y),
+                    ward_inverse_roughness_squared(roughness.z)),surface.skin_flags.y,
+                surface.skin[1].xyz,surface.skin_flags.z,vec3(ior),surface.skin[2].x,
+                surface.skin[2].y,fuzz);
+            skin_direct_diffuse=vec3(0.0);
             pbr_input.material.perceptual_roughness=roughness.x;
             let ratio=(ior-1.0)/(ior+1.0);
             specular_reflectance=vec3(ratio*ratio);
@@ -688,7 +698,7 @@ fn fragment(
 #ifdef DH2_SSS_TARGETS
     // sv_target1: (accumDiffuse + accumAmbient) * SSS/SkinFresnelLookup, in
     // the same units as the hdrBuffer output above.
-    var sss=view.exposure*(skin_ambient_out*139.26);
+    var sss=view.exposure*(skin_direct_diffuse+skin_ambient_out*139.26);
     let pseudo_fresnel=max(dot(pbr_input.V,pbr_input.N),0.0);
     let fresnel_dx=dpdx(pseudo_fresnel);let fresnel_dy=dpdy(pseudo_fresnel);
     if (surface.skin_flags.w&1u)!=0u {

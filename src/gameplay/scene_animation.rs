@@ -55,13 +55,29 @@ impl SceneAnimation {
     /// live lower pose so an interrupted scene can return to that same tree.
     /// The actor owner must provide a pose from this scene's skeleton; joint
     /// counts alone cannot establish skeleton identity.
-    pub fn pose_over(&self, scene_ms: i32, mut pose: crate::gameplay::player::animation::Pose)
+    pub fn pose_over(&self, scene_ms: i32, pose: crate::gameplay::player::animation::Pose)
         -> Result<crate::gameplay::player::animation::Pose, String> {
+        let mut output = pose.clone();
+        self.pose_over_into(scene_ms, &pose, &mut output)?;
+        Ok(output)
+    }
+
+    /// Apply the scene layer into reusable caller-owned storage. The native
+    /// animation tree writes into a scratch output pose; the rewrite must keep
+    /// the lower-tree input unchanged, but it does not need a fresh Vec for
+    /// every frame.
+    pub fn pose_over_into(
+        &self,
+        scene_ms: i32,
+        source: &crate::gameplay::player::animation::Pose,
+        output: &mut crate::gameplay::player::animation::Pose,
+    ) -> Result<(), String> {
         use crate::gameplay::player::animation::{blend_add, blend_lerp, sample};
         let rest = &self.skeleton.rest;
-        if pose.joints.len() != rest.len() || pose.weights.len() != rest.len() {
+        if source.joints.len() != rest.len() || source.weights.len() != rest.len() {
             return Err("scene lower pose does not match its skeleton".into());
         }
+        output.clone_from(source);
         for clip in &self.clips {
             let key = &self.definition.animations[&self.group][clip.key];
             let fps = clip.animation.frame_rate.ceil() as u32;
@@ -70,11 +86,11 @@ impl SceneAnimation {
             if weight <= 0.0 { continue; }
             let last = (clip.animation.frame_count as f32 - 1.0).max(0.0);
             let layer = sample(&clip.animation, rest, frame.min(last) / clip.animation.frame_rate)?;
-            if clip.animation.flags & 1 != 0 { blend_add(&mut pose, &layer, weight); }
-            else if weight == 1.0 && layer.weights.iter().all(|&joint| joint == 255) { pose = layer; }
-            else { blend_lerp(&mut pose, &layer, weight); }
+            if clip.animation.flags & 1 != 0 { blend_add(output, &layer, weight); }
+            else if weight == 1.0 && layer.weights.iter().all(|&joint| joint == 255) { output.clone_from(&layer); }
+            else { blend_lerp(output, &layer, weight); }
         }
-        Ok(pose)
+        Ok(())
     }
 
     pub fn rest_pose(&self) -> crate::gameplay::player::animation::Pose {

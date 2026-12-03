@@ -221,9 +221,6 @@ pub struct HavokStageSimulation {
     pub ocean_link: Option<crate::rendering::ocean::OceanQueryLink>,
     /// The owner's physics shapes (system +0x1d78) for m_physicsShapesSpawn.
     pub owner_shapes: Option<Arc<super::shape_spawn::OwnerShapes>>,
-    /// The dynamic world bodies PhysicsCollide's moving-body part collides
-    /// with; none is an empty world.
-    pub moving: Option<Arc<MovingWorld>>,
     /// Events for the system's ordinary stages and FX event instances,
     /// delivered by the owning system after each frame and step.
     pub deliveries: Vec<super::events::Delivery>,
@@ -385,7 +382,6 @@ impl HavokStageSimulation {
             attractors: Vec::new(),
             fields: [Vec::new(), Vec::new(), Vec::new()],
             spawn_world: None,
-            moving: None,
             owner_shapes: None,
             collisions: definition.enable_collisions.then(|| Collisions {
                 world: WorldCollide::new(capacity),
@@ -632,7 +628,7 @@ impl HavokStageSimulation {
     /// The physics world's step of this pipeline (140ff4380) for the effects
     /// this port admits, then the post-step callback (1401e63f0).
     pub fn step(&mut self, dt: f32, world_gravity: [f32; 4], level: Option<CollideWorld<'_>>,
-        collision_scratch: &mut CollideScratch,
+        collision_scratch: &mut CollideScratch, moving: &MovingWorld,
     ) -> Result<(), String> {
         let integrate = &mut self.integrate;
         let mut collisions = self.collisions.as_mut();
@@ -657,8 +653,6 @@ impl HavokStageSimulation {
             3 => 4,
             accuracy => return Err(format!("unknown Havok particle collision accuracy {accuracy}")),
         };
-        let empty = MovingWorld::default();
-        let moving = self.moving.as_deref().unwrap_or(&empty);
         // The effects' begin passes: PhysicsCollide gathers the dynamic
         // bodies near each body (140fbf850).
         if let Some(collisions) = self.collisions.as_mut() {

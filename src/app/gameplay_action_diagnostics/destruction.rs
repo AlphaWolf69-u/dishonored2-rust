@@ -1,6 +1,6 @@
 //! Windowless physical input for the reported shooting locations in Edge of the World.
 use super::super as app;
-use super::{Input, PlayerState, RangedFamily, bolt, input_for, player, send};
+use super::{Input, PlayerState, RangedFamily, StateId, bolt, input_for, player, send};
 use crate::gameplay::{
     entity_lifetime::{EntityId, LiveEntities},
     world_ray_query::{WorldRayQuery, WorldRayRequest},
@@ -184,6 +184,7 @@ pub(super) struct Observation {
     last_shot: Option<u32>,
     destroyed: Option<Instant>,
     since: Instant,
+    readiness_log: Instant,
 }
 
 impl Observation {
@@ -247,6 +248,10 @@ impl Observation {
             None
         };
         if let Some((speaker, _)) = child {
+            eprintln!(
+                "ACTION_DESTRUCTION_SPEAKER_BEFORE {}",
+                app::physics_scene::carrying_host::describe_pose(world, speaker)?
+            );
             world.insert_resource(SpeakerExplosion {
                 speaker,
                 falling_piece: None,
@@ -254,7 +259,29 @@ impl Observation {
                 recipients: 0,
             });
         }
-        let input = input_for(27)?;
+        // Select the actual installed gun shortcut instead of assuming slot 3.
+        // The level diagnostic must follow the same Corvo shortcut table as
+        // gameplay: different saves/loadouts can place the pistol in another
+        // keyboard slot, and sending Digit3 in that case leaves the player on
+        // the previous weapon forever, so the shot never reaches the target.
+        let gun_action = {
+            let p = player(world)?;
+            let inventory = world
+                .get_resource::<app::interaction_focus::DiscoveredDocuments>()
+                .ok_or("actual inventory absent while selecting destruction gun")?;
+            (0..10)
+                .find_map(|index| {
+                    let (item, _) = inventory.wheel_shortcut_pair(index);
+                    let item = item?;
+                    let (_, ranged, _) = p.equipment_target_metadata(item)?;
+                    ranged
+                        .filter(|ranged| ranged.family == RangedFamily::Gun)
+                        .map(|_| 25 + index as i32)
+                })
+                .ok_or("actual Corvo shortcut set has no owned gun")?
+        };
+        let input = input_for(gun_action)?;
+        eprintln!("ACTION_DESTRUCTION_GUN_SELECT action={gun_action} input={input:?}");
         send(world, input, true)?;
         Ok(Self {
             target,
@@ -268,6 +295,7 @@ impl Observation {
             last_shot: None,
             destroyed: None,
             since: Instant::now(),
+            readiness_log: Instant::now(),
         })
     }
     pub(super) fn poll(&mut self, world: &mut World) -> Result<bool, String> {
@@ -289,7 +317,13 @@ impl Observation {
             || health.is_some_and(|h| h <= 0.);
         if let Some((child, z)) = self.speaker {
             if live.get(child).is_some() {
-                self.released |= live.parent(child)? != Some(self.target);
+                if !self.released && live.parent(child)? != Some(self.target) {
+                    self.released = true;
+                    eprintln!(
+                        "ACTION_DESTRUCTION_SPEAKER_RELEASE {}",
+                        app::physics_scene::carrying_host::describe_pose(world, child)?
+                    );
+                }
                 if let Some(frame) = scene.entity_frame(live, child)? {
                     self.fell |= self.released && frame.position[2] < z;
                 }
@@ -348,8 +382,25 @@ impl Observation {
             send(world, input, false)?;
             return Ok(false);
         }
-        if self.destroyed.is_some() || !super::Observation::ranged_ready(world, RangedFamily::Gun)?
-        {
+        let ready = super::Observation::ranged_ready(world, RangedFamily::Gun)?;
+        if !ready && self.readiness_log.elapsed() >= Duration::from_secs(2) {
+            let p = player(world)?;
+            let weapon = p.weapon.as_ref();
+            let status = p.equipment_action_status(0);
+            eprintln!(
+                "ACTION_DESTRUCTION_GUN_WAIT family={:?} active={} can_fire={} scene={:?} status={:?} fire={} cancel={} ammo={:?}",
+                weapon.map(|w| w.settings.family),
+                weapon.is_some_and(|w| w.is_active()),
+                weapon.is_some_and(|w| w.can_fire()),
+                weapon.map(|w| w.scene_handle()),
+                status,
+                p.machine.is_active(StateId::FIRE_WEAPON),
+                p.machine.is_active(StateId::CANCEL_FIRE_WEAPON),
+                ammo,
+            );
+            self.readiness_log = Instant::now();
+        }
+        if self.destroyed.is_some() || !ready {
             return Ok(false);
         }
         let center = bolt::Observation::center(world, self.target)?;

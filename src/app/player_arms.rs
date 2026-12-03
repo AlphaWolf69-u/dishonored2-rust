@@ -517,6 +517,18 @@ impl PlayerArms {
             .flat_map(|arm| arm.surfaces.iter().map(|part| &part.material))
             .chain(self.attachments.shown_materials())
     }
+
+    /// The native body component marks the body and both first-person arm
+    /// models addAlways before visibility admission.  Their skin/SSS images
+    /// therefore remain a bootstrap demand even during the first frame when
+    /// the arm pose has not yet flipped `shown`; otherwise deferred texture
+    /// streaming can render the hands with fallback material inputs.
+    pub(super) fn core_materials(&self) -> impl Iterator<Item = &MaterialHandle> {
+        self.arms
+            .iter()
+            .take(self.body_models)
+            .flat_map(|arm| arm.surfaces.iter().map(|part| &part.material))
+    }
 }
 
 impl PlayerArms {

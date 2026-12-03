@@ -82,9 +82,10 @@ impl FxSimulation {
     pub(crate) fn advance_world(&mut self, fx: &FxUpdateInputs<'_>, frame: u32,
         camera: crate::gameplay::reference_frame::ReferenceFrame, underwater: bool,
         world: &crate::gameplay::world_point_query::level::LevelPointQueries,
+        moving: &crate::gameplay::havok_fx::dynamic_collide::MovingWorld,
         managed:Option<&dyn super::world_effects::ManagedFrames>) -> Result<(), String> {
         self.world_particles.advance(&fx.world_graphs, &fx.world_sources.0, &fx.dynamic, &fx.world_frames,
-            &mut self.particle_systems, &fx.world_sounds, &fx.decals, frame, camera, underwater,
+            &mut self.particle_systems, moving, &fx.world_sounds, &fx.decals, frame, camera, underwater,
             world, fx.live.as_deref(), managed)
     }
     /// Read the last completed canonical FX parameter publication; never
@@ -1223,6 +1224,7 @@ pub(crate) fn simulate_effects(
     fx: FxUpdateInputs,
     water: Res<WaterSceneFrame>,
     queries: Res<super::physics_queries::PhysicsQueryFrame>,
+    machinery: Option<Res<crate::app::machinery::AmbientMachinery>>,
     particle_view: Res<super::particle_systems::ParticleQueryFrame>,
     fog_frame: Res<FogSceneFrame>,
     simulation: Option<ResMut<FxSimulation>>,
@@ -1253,16 +1255,19 @@ pub(crate) fn simulate_effects(
             std::array::from_fn(|i| water.matrices.current.view[1][i]),
         ],
     };
+    let empty_moving = crate::gameplay::havok_fx::dynamic_collide::MovingWorld::default();
+    let moving = machinery
+        .as_deref()
+        .map_or(&empty_moving, |machinery| machinery.physics_moving_world());
     let FxSimulation { screen_state, particle_systems, world_screen_fx, .. } = &mut *simulation;
     let screen = if *world_screen_fx { Ok(Vec::new()) } else {
         let physics_delta = fx.world_frames.clock.map_or(0., |clock| clock.entity_delta);
         screen_state.advance(sources, particle_systems, water.matrices.frame,
-            water.delta_seconds, physics_delta, underwater, camera_frame)
+            water.delta_seconds, physics_delta, underwater, camera_frame, moving)
     };
     if let Some(inputs) = queries.0.as_ref().filter(|q| q.camera == water.camera && q.frame == water.matrices.frame) {
         let particle_systems = &mut simulation.particle_systems;
         particle_systems.set_collision_if_changed(inputs.collision.clone());
-        particle_systems.moving = inputs.moving.clone();
     }
     let (screen_draws, particles) = match screen {
         Ok(draws) => {

@@ -89,6 +89,7 @@ impl ScreenEffectState {
         physics_delta: f32,
         underwater: bool,
         camera: crate::gameplay::reference_frame::ReferenceFrame,
+        moving: &crate::gameplay::havok_fx::dynamic_collide::MovingWorld,
     ) -> Result<Vec<QuadDraw>, String> {
         if self.frame != Some(frame) {
             self.age += delta;
@@ -138,6 +139,7 @@ impl ScreenEffectState {
                             target: Default::default(),
                         },
                         underwater,
+                        moving,
                     )?;
                 }
             }

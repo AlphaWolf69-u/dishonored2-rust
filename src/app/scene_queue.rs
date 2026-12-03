@@ -5,6 +5,7 @@ use super::{
     TomeWorld,
 };
 use bevy::prelude::*;
+use std::sync::Arc;
 
 /// Forward visibility's ordered instance indices, published before streaming.
 /// Shadow-only image requests remain independent of this color-view list.
@@ -140,7 +141,7 @@ pub(super) struct SceneRenderQueue {
     /// preparation (FUN_140330c10 -> FUN_140a707e0). Preserve its Tome-index
     /// domain and original depth, separately from color-instance mapping and
     /// the light-only diagnostic that deliberately removes the depth grid.
-    pub(super) shadow_ordinary_query: Option<tome::RenderQueryObjectOutput>,
+    pub(super) shadow_ordinary_query: Option<Arc<tome::RenderQueryObjectOutput>>,
     pub(super) visibility_suppression_groups: Vec<RenderSuppressionGroup>,
     pub(super) diffuse_image_demands: Vec<texture::ProjectedAreaDemand>,
     pub(super) diffuse_image_paths: Vec<String>,
@@ -185,8 +186,11 @@ impl SceneRenderQueue {
         }
     }
 
-    pub(super) fn publish_shadow_ordinary_query(&mut self, output: &tome::RenderQueryObjectOutput) {
-        self.shadow_ordinary_query = Some(output.clone());
+    /// Share the immutable query between the visibility cache and its frame
+    /// consumers. The original keeps one merged result alive for these reads;
+    /// cloning the index, area, and cell vectors here was a host-only cost.
+    pub(super) fn publish_shadow_ordinary_query(&mut self, output: Arc<tome::RenderQueryObjectOutput>) {
+        self.shadow_ordinary_query = Some(output);
     }
 
     pub(super) fn publish_light_query_outputs(

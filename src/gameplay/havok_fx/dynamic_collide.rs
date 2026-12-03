@@ -5,11 +5,12 @@
 //! (140fc1370, 1350-3315) with its cache of the nearest dynamic surface in
 //! the hit body's own space, and the DynamicContact channels it writes.
 //!
-//! bevy_backend: the rewrite has no hknp world for its moving bodies. The
-//! machinery world publishes each dynamic body with its collision shape as
-//! a [`MovingBody`]: the hknpBody fields and hknpMotion record the pass
-//! reads. The closest-point query (cada50 with hkfxClosestHitCollector) runs
-//! the rewrite's convex closest-point port over the body's query shapes.
+//! bevy_backend: the rewrite currently exposes dynamic bodies through a
+//! [`MovingWorld`] record because the collision pass was written against that
+//! shape-oriented input. `simulate_effects` already runs in the main app after
+//! physics, so this materialized list is not required by Bevy's render thread
+//! and is a redesign target. The original reads the authoritative Havok body
+//! and motion owner directly.
 use super::{
     physics_collide::{length, rcp_estimate, rsqrt_estimate, CollideTuning, StaticCache},
     solve_contacts::BodyState,

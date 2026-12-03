@@ -18,6 +18,7 @@ pub(super) fn advance_view_effects(
     mut last_error: Local<Option<String>>,
     mut screen_fade: Option<ResMut<crate::gameplay::effects::screen_fade::FxScreenFadeFrame>>,
     navigation: Option<Res<super::NavigationWorld>>,
+    mut machinery: Option<ResMut<super::machinery::AmbientMachinery>>,
 ) {
     // The level collision world precedes every FX tick (Havok particle
     // stages collide with it from their first step).
@@ -37,10 +38,15 @@ pub(super) fn advance_view_effects(
             simulation.handoff_screen_fx()?;
         }
         let world = physics.point_queries()?;
+        let moving = machinery
+            .as_deref_mut()
+            .ok_or("machinery owner absent")?
+            .refresh_moving_world(&world)?;
         let world = world.read().map_err(|_| "level physics query owner is poisoned")?;
         let managed=fx.live().map(|live|super::managed_frames::Resolver{live,scene:physics,player:player.player.as_ref(),clocks:clocks.as_deref()});
         simulation.advance_world(&fx, frame.0, camera,
-            player.player.as_ref().is_some_and(|player| player.is_underwater()), &world,managed.as_ref().map(|resolver|resolver as &dyn crate::rendering::bevy_backend::world_effects::ManagedFrames))?;
+            player.player.as_ref().is_some_and(|player| player.is_underwater()), &world, moving,
+            managed.as_ref().map(|resolver|resolver as &dyn crate::rendering::bevy_backend::world_effects::ManagedFrames))?;
         // 14022dac0 -> 14088c5e0: this update's camera shakes move the view
         // origin and turn its axes (rows: forward, left, up); the FX saw
         // the unshaken camera above.

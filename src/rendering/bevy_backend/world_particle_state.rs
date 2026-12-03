@@ -96,6 +96,7 @@ pub(super) struct GroupContext<'a> {
     pub(super) frame: ReferenceFrame,
     pub(super) entity_context: Option<super::world_effects::EntityEffectContext>,
     pub(super) systems: &'a mut ParticleSystems,
+    pub(super) moving: &'a crate::gameplay::havok_fx::dynamic_collide::MovingWorld,
     pub(super) lights: &'a mut super::world_light_effects::LightSystems,
     pub(super) decals: &'a mut super::decal_effects::DecalSystems,
     pub(super) distortion: &'a mut super::world_screen_distortion::Systems,
@@ -264,6 +265,7 @@ fn update_chains(
         &frame.particle,
         frame.underwater,
         Some(&frame.motion),
+        context.moving,
     )?;
     let light_count = context.lights.update(light_head, frame.age, frame.particle.owner, &mut context.systems.seed)?;
     let mut audio = context.sounds.clone();
@@ -1970,6 +1972,7 @@ impl WorldParticleState {
         dynamic: &super::world_effects::DynamicEffects,
         frames: &WorldEffectFrames,
         systems: &mut ParticleSystems,
+        moving: &crate::gameplay::havok_fx::dynamic_collide::MovingWorld,
         sounds: &super::world_sounds::WorldSounds,
         decal_scene: &super::projected_decals::DecalScene,
         frame: u32,
@@ -2304,6 +2307,7 @@ impl WorldParticleState {
                     frame: instance.pose,
                     entity_context: instance.entity_context,
                     systems,
+                    moving,
                     sound_systems: &mut self.sound_systems,
                     lights: &mut self.lights,
                     distortion: &mut self.distortion,
@@ -2401,6 +2405,7 @@ impl WorldParticleState {
                     frame: instance.pose,
                     entity_context: instance.entity_context,
                     systems,
+                    moving,
                     sound_systems: &mut self.sound_systems,
                     lights: &mut self.lights,
                     distortion: &mut self.distortion,

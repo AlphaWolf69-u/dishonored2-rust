@@ -178,35 +178,55 @@ pub(super) struct ModelPose {
     pub delta: [[f32; 4]; 3],
 }
 
-#[derive(Resource, Default)]
-pub(super) struct ModelPoseUpdates(pub Vec<ModelPose>);
-
 /// Entities placed from a bind parent every frame (1407506d0): the child
 /// keeps its spawn transform relative to the parent (or the parent's tag
 /// joint, rigid with a rigidly moved parent), so it takes the parent's world
 /// delta. Children of a child follow transitively.
 #[derive(Resource, Default)]
 pub(super) struct BoundModels {
-    binds: Vec<crate::entities::EntityBind>,
+    binds: Vec<BoundBinding>,
     /// Bound child placements by parent placement, resolved on first use.
     children: Option<HashMap<usize, Vec<usize>>>,
     /// The same rigid owner deltas, including bound entities without meshes.
-    entity_deltas: HashMap<String, [[f32; 4]; 3]>,
+    entity_deltas: HashMap<std::sync::Arc<str>, [[f32; 4]; 3]>,
+    interned_ids: hashbrown::HashSet<std::sync::Arc<str>>,
+}
+
+struct BoundBinding {
+    entity_id: std::sync::Arc<str>,
+    parent: std::sync::Arc<str>,
 }
 
 impl BoundModels {
     pub(super) fn new(binds: Vec<crate::entities::EntityBind>) -> Self {
-        Self { binds, children: None, entity_deltas: HashMap::new() }
+        let mut interned_ids = hashbrown::HashSet::new();
+        let binds = binds.into_iter().map(|bind| {
+            let entity_id: std::sync::Arc<str> = std::sync::Arc::from(bind.entity_id);
+            let parent: std::sync::Arc<str> = std::sync::Arc::from(bind.parent);
+            interned_ids.insert(entity_id.clone());
+            interned_ids.insert(parent.clone());
+            BoundBinding { entity_id, parent }
+        }).collect();
+        Self { binds, children: None, entity_deltas: HashMap::new(), interned_ids }
     }
 
     pub(super) fn entity_delta(&self, id: &str) -> Option<&[[f32; 4]; 3]> { self.entity_deltas.get(id) }
+
+    fn intern(&mut self, id: &str) -> std::sync::Arc<str> {
+        if let Some(existing) = self.interned_ids.get(id) {
+            return existing.clone();
+        }
+        let value: std::sync::Arc<str> = std::sync::Arc::from(id);
+        self.interned_ids.insert(value.clone());
+        value
+    }
 
     ///Claimed once during level preparation, after actual actor admission.
     ///808880's canonical binding owner publishes these final sampled frames;
     ///7506d0's legacy parent-delta adapter must not publish them as well.
     pub(super) fn exclude_canonical_bindings<'a>(&mut self, entities: impl Iterator<Item = &'a str>) {
         let entities = entities.collect::<hashbrown::HashSet<_>>();
-        self.binds.retain(|binding| !entities.contains(binding.entity_id.as_str()));
+        self.binds.retain(|binding| !entities.contains(binding.entity_id.as_ref()));
     }
 
     fn children(&mut self, placements: &[crate::entities::PlacedModel]) -> &HashMap<usize, Vec<usize>> {
@@ -217,7 +237,7 @@ impl BoundModels {
             }
             let mut children = HashMap::<usize, Vec<usize>>::new();
             for bind in &self.binds {
-                let (Some(parents), Some(bound)) = (by_id.get(bind.parent.as_str()), by_id.get(bind.entity_id.as_str()))
+                let (Some(parents), Some(bound)) = (by_id.get(bind.parent.as_ref()), by_id.get(bind.entity_id.as_ref()))
                 else {
                     continue;
                 };
@@ -235,23 +255,27 @@ impl BoundModels {
         // Retain it by entity ID as well as placement so non-render owners
         // (including audio targets) participate in the same propagation.
         let mut entity_stack = poses.iter().filter_map(|pose| placements.get(pose.placement)
-            .map(|placement| (placement.id.clone(), pose.delta))).collect::<Vec<_>>();
+            .map(|placement| (self.intern(&placement.id), pose.delta))).collect::<Vec<_>>();
         let mut moved = entity_stack.iter().map(|(id, _)| id.clone()).collect::<hashbrown::HashSet<_>>();
         while let Some((id, delta)) = entity_stack.pop() {
             self.entity_deltas.insert(id.clone(), delta);
-            for bind in self.binds.iter().filter(|bind| bind.parent == id) {
+            for bind in self.binds.iter().filter(|bind| bind.parent.as_ref() == id.as_ref()) {
                 if moved.insert(bind.entity_id.clone()) { entity_stack.push((bind.entity_id.clone(), delta)); }
             }
         }
         let children = self.children(placements);
         let mut posed: hashbrown::HashSet<usize> = poses.iter().map(|p| p.placement).collect();
-        let mut stack: Vec<ModelPose> = poses.clone();
-        while let Some(pose) = stack.pop() {
+        // Keep only indices in the traversal stack. Cloning the full pose
+        // matrices here duplicated every parent's 3x4 transform once per
+        // update even though the source vector already owns those values.
+        let mut stack: Vec<usize> = (0..poses.len()).collect();
+        while let Some(index) = stack.pop() {
+            let pose = poses[index];
             for &child in children.get(&pose.placement).into_iter().flatten() {
                 if posed.insert(child) {
                     let child = ModelPose { placement: child, delta: pose.delta };
                     poses.push(child);
-                    stack.push(child);
+                    stack.push(poses.len() - 1);
                 }
             }
         }
@@ -461,6 +485,10 @@ pub(super) fn probe_record_bytes(record: [[f32; 4]; 9]) -> [u8; 9 * 16] {
 
 #[derive(Resource, Default)]
 pub(super) struct ModelMotionBindings {
+    /// Canonical post-physics pose publication. Producers append here and
+    /// the model owner consumes the same frame; no second queue resource is
+    /// needed between physics and model/render publication.
+    pub(super) pending: Vec<ModelPose>,
     bindings: HashMap<usize, Binding>,
 }
 impl ModelMotionBindings {
@@ -491,7 +519,6 @@ fn moved_bounds(
 
 #[derive(bevy::ecs::system::SystemParam)]
 pub(super) struct ModelPosePublication<'w, 's> {
-    pending: ResMut<'w, ModelPoseUpdates>,
     bindings: ResMut<'w, ModelMotionBindings>,
     placements: ResMut<'w, RenderSourcePlacements>,
     models: ResMut<'w, ModelShadowSources>,
@@ -514,12 +541,12 @@ pub(super) fn publish_model_poses(publication: ModelPosePublication<'_, '_>) { p
 /// 808880 runs after the final skeletal pose producer. Its changed child
 /// deltas use the same publication owner; empty batches touch no asset tables.
 pub(super) fn publish_bound_model_poses(publication: ModelPosePublication<'_, '_>) {
-    if publication.pending.0.is_empty() { return; }
+    if publication.bindings.pending.is_empty() { return; }
     publish(publication);
 }
 
 fn publish(publication: ModelPosePublication<'_, '_>) {
-    let ModelPosePublication { mut pending, mut bindings, mut placements, mut models, mut bounds,
+    let ModelPosePublication { mut bindings, mut placements, mut models, mut bounds,
         mut queries, mut queue, mut entities, scene, mut probe_buffer, mut buffers, mut patches,
         bound, mut effect_frames, clock, mut model_projections } = publication;
     if let Some(frames) = effect_frames.as_mut() {
@@ -531,9 +558,9 @@ fn publish(publication: ModelPosePublication<'_, '_>) {
         });
     }
     if let Some(mut bound) = bound {
-        bound.propagate(&mut pending.0, &placements.0);
+        bound.propagate(&mut bindings.pending, &placements.0);
     }
-    for pose in pending.0.drain(..) {
+    for pose in std::mem::take(&mut bindings.pending) {
         let Some(placement) = placements.0.get_mut(pose.placement) else {
             error!(
                 "Physics pose references missing placement {}",

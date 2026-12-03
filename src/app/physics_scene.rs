@@ -188,6 +188,11 @@ pub(super) struct PhysicsScene {
     breakables: ComponentPool<breakable::BreakableComponent>,
     pub(in crate::app) throw_observation: Option<throwable::ThrowObservation>,
     pending_breakable_journals: breakable::PendingJournals,
+    /// Dynamic breakable poses captured immediately before the owner rigid
+    /// body is stopped.  StopRigid removes the canonical body before the
+    /// later ReleaseChunk effect runs, so the release path cannot reconstruct
+    /// the speaker/debris pose from the ordinary entity publication cache.
+    breakable_dynamic_snapshots: HashMap<usize, (crate::gameplay::reference_frame::ReferenceFrame, [[f32; 3]; 2])>,
     prepared_breakables: Vec<super::runtime_entities::PreparedBreakable>,
     prepared_sound_volumes: Vec<super::runtime_entities::PreparedSoundVolume>,
     prepared_openables: Vec<openable::Prepared>,
@@ -717,6 +722,7 @@ impl PhysicsScene {
             breakables: types.create_pool(factories[11], &cvars.cvars)?,
             throw_observation: None,
             pending_breakable_journals: Default::default(),
+            breakable_dynamic_snapshots: HashMap::new(),
             prepared_breakables: Vec::new(),
             prepared_sound_volumes: Vec::new(),
             prepared_openables: Vec::new(),

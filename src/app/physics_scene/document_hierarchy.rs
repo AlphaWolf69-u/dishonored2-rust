@@ -452,7 +452,7 @@ impl PhysicsScene {
         frames: &super::super::joint_frames::JointFrames,
         bound: &super::super::model_motion::BoundModels,
         placements: &super::super::RenderSourcePlacements,
-        pending: &mut super::super::model_motion::ModelPoseUpdates) -> Result<(), String> {
+        pending: &mut super::super::model_motion::ModelMotionBindings) -> Result<(), String> {
         use crate::gameplay::reference_frame::bind;
         for (&index, &(initial, placement)) in &self.document_hierarchy.ancestors {
             // 808880 prefers the parent's actual current render frame. Only
@@ -503,8 +503,8 @@ impl PhysicsScene {
             let initial = *self.initial_rigid_frames.get(&binding.child)
                 .ok_or("bound render original rigid frame absent")?;
             let delta = super::rigid_actor::render_delta(initial, current)?;
-            pending.0.try_reserve(1).map_err(|error| format!("bound render publication: {error}"))?;
-            pending.0.push(super::super::model_motion::ModelPose { placement, delta });
+            pending.pending.try_reserve(1).map_err(|error| format!("bound render publication: {error}"))?;
+            pending.pending.push(super::super::model_motion::ModelPose { placement, delta });
             binding.last_render_frame = Some(current);
         }
         Ok(())
@@ -517,7 +517,7 @@ pub(in crate::app) fn update_bound_renders(
     frames: Option<bevy::prelude::Res<super::super::joint_frames::JointFrames>>,
     bound: Option<bevy::prelude::Res<super::super::model_motion::BoundModels>>,
     placements: Option<bevy::prelude::Res<super::super::RenderSourcePlacements>>,
-    pending: Option<bevy::prelude::ResMut<super::super::model_motion::ModelPoseUpdates>>,
+    pending: Option<bevy::prelude::ResMut<super::super::model_motion::ModelMotionBindings>>,
 ) {
     let Some(mut scene) = scene else { return; };
     if scene.retirement.is_some() || scene.document_hierarchy.bindings.is_empty() { return; }

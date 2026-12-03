@@ -6,6 +6,14 @@ use crate::gameplay::{
     entity_lifetime::{EntityId, LiveEntities},
 };
 use bevy::prelude::*;
+use std::sync::OnceLock;
+
+static TRACE_BREAKABLE_HANDOFF: OnceLock<bool> = OnceLock::new();
+
+pub(super) fn trace_handoff_enabled() -> bool {
+    *TRACE_BREAKABLE_HANDOFF
+        .get_or_init(|| std::env::var("DH2_TRACE_BREAKABLE_HANDOFF").ok().as_deref() == Some("1"))
+}
 
 #[derive(Resource, Default)]
 pub(super) struct Breakables {
@@ -56,6 +64,7 @@ pub(super) fn update(world: &mut World) -> Result<(), String> {
         return Err("Breakable effect consumer absent".into());
     }
     world.resource_scope(|world, mut owner: Mut<Breakables>| {
+        let trace_handoff = trace_handoff_enabled();
         let mut at = 0;
         while at < owner.tails.len() {
             if !super::usable_effects::effect_completed(&owner.tails[at].ticket) { at += 1; continue; }
@@ -69,9 +78,22 @@ pub(super) fn update(world: &mut World) -> Result<(), String> {
             .pending_breakable_effect().map(|(handle, generation, effect)| (handle, generation, effect.clone())) {
             match effect {
                 Effect::HideAndDetachChildren { owner: id, culprit } => {
+                    if trace_handoff {
+                        eprintln!("ACTION_BREAKABLE_EFFECT hide_detach owner={id:?} children={:?}",
+                            world.resource::<LiveEntities>().children(id).unwrap_or_default());
+                    }
                     //7ed000 snapshots actual bound children. Each unbind removes
                     //it from this same roster; a failed callback resumes there.
                     world.resource_scope(|world, mut live: Mut<LiveEntities>| {
+                        // Capture solver poses before unbind removes the child
+                        // body from the owner's live hierarchy.  StopRigid is
+                        // processed later, after this roster is empty.
+                        world.resource_scope(|world, mut scene: Mut<super::physics_scene::PhysicsScene>| {
+                            if let Some(machinery) = world.get_resource::<super::machinery::AmbientMachinery>() {
+                                machinery.snapshot_breakable_frames(&mut scene, &live, id)?;
+                            }
+                            scene.snapshot_breakable_dynamic_frames(&live, id)
+                        })?;
                         while let Some(child) = live.children(id)?.first().copied() {
                             world.resource_scope(|world, mut scene: Mut<super::physics_scene::PhysicsScene>| {
                                 child_instigator(world, &mut scene, &live, child, culprit)?;
@@ -87,6 +109,7 @@ pub(super) fn update(world: &mut World) -> Result<(), String> {
                     }
                 }
                 Effect::StopOwnerRigid { owner: id } => {
+                    if trace_handoff { eprintln!("ACTION_BREAKABLE_EFFECT stop_owner owner={id:?}"); }
                     world.resource_scope(|world, mut scene: Mut<super::physics_scene::PhysicsScene>| {
                         world.resource_scope(|world, mut live: Mut<LiveEntities>| {
                             scene.breakable_stop_rigid(&mut live, &mut world.resource_mut::<EntityEvents>(), id)
@@ -106,6 +129,7 @@ pub(super) fn update(world: &mut World) -> Result<(), String> {
                 Effect::RemoveOrGhost { entity, delay } => super::entity_functions::enqueue_remove_or_ghost(world, entity, delay)?,
                 Effect::Damage { entity, delay, params } => super::entity_functions::enqueue_damage(world, entity, params, delay)?,
                 Effect::ReleaseChunk { owner: id, entity, culprit } => {
+                    if trace_handoff { eprintln!("ACTION_BREAKABLE_EFFECT release_chunk owner={id:?} child={entity:?}"); }
                     world.resource_scope(|world, mut live: Mut<LiveEntities>| {
                         world.resource_scope(|world, mut scene: Mut<super::physics_scene::PhysicsScene>| {
                             world.resource_scope(|world, mut events: Mut<EntityEvents>| {

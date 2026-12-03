@@ -1,6 +1,6 @@
 //! Null-parent rigid movement interfaces and 753c10 publication on live owners.
 use super::*;
-use crate::app::model_motion::{ModelPose, ModelPoseUpdates};
+use crate::app::model_motion::{ModelPose, ModelMotionBindings};
 use crate::gameplay::{
     collision_user_data::CollisionUserData,
     entity_lifetime::LiveEntities,
@@ -52,7 +52,7 @@ struct RigidPostHost<'a> {
     triggers: (i32, &'a ComponentPool<crate::gameplay::trigger_body::TriggerComponent>),
     placements: &'a HashMap<usize, usize>,
     initial: &'a HashMap<usize, ReferenceFrame>,
-    poses: Option<&'a mut ModelPoseUpdates>,
+    poses: Option<&'a mut ModelMotionBindings>,
     clock: &'a GameClock,
     post: &'a ObjectUpdateTask<usize>,
     post_frame: i32,
@@ -1189,7 +1189,7 @@ impl PhysicsScene {
         &mut self,
         clock: &GameClock,
         live: &LiveEntities,
-        poses: &mut ModelPoseUpdates,
+        poses: &mut ModelMotionBindings,
         joint_frames: Option<&super::super::joint_frames::JointFrames>,
     ) -> Result<(), String> {
         // 8af6a0: one actual host worker, snapshot enqueue frame then advance

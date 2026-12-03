@@ -2,7 +2,7 @@
 //! Retained phase/cursors make a failed publication retry the accepted frame,
 //! rather than reapply queued impulses or integrate it a second time.
 use super::*;
-use crate::app::model_motion::ModelPoseUpdates;
+use crate::app::model_motion::ModelMotionBindings;
 use crate::gameplay::{
     body_activation::ActivationOwners,
     collision_user_data::{CollisionUserData, velocity::CollisionVelocities},
@@ -316,7 +316,7 @@ impl PhysicsScene {
         runtime: &ClockRuntime,
         live: &mut LiveEntities,
         events: &mut EntityEvents,
-        poses: &mut ModelPoseUpdates,
+        poses: &mut ModelMotionBindings,
         joint_frames: Option<&super::super::joint_frames::JointFrames>,
         player: Option<&crate::gameplay::player::Player>,
         manager: Option<&crate::gameplay::wind::WindManager>,
@@ -351,7 +351,7 @@ impl PhysicsScene {
         runtime: &ClockRuntime,
         live: &mut LiveEntities,
         events: &mut EntityEvents,
-        poses: &mut ModelPoseUpdates,
+        poses: &mut ModelMotionBindings,
         joint_frames: Option<&super::super::joint_frames::JointFrames>,
         player: Option<&crate::gameplay::player::Player>,
         manager: Option<&crate::gameplay::wind::WindManager>,
@@ -802,7 +802,7 @@ pub(in crate::app) fn update(
     clock: Option<bevy::prelude::Res<ClockRuntime>>,
     live: Option<bevy::prelude::ResMut<LiveEntities>>,
     events: Option<bevy::prelude::ResMut<EntityEvents>>,
-    poses: Option<bevy::prelude::ResMut<ModelPoseUpdates>>,
+    poses: Option<bevy::prelude::ResMut<ModelMotionBindings>>,
     joints: Option<bevy::prelude::Res<super::super::joint_frames::JointFrames>>,
     player: Option<bevy::prelude::Res<super::super::player::PlayerState>>,
     wind: Option<bevy::prelude::Res<super::super::vegetation_wind::VegetationWind>>,
@@ -860,7 +860,7 @@ pub(in crate::app) fn finish_accepted(world: &mut bevy::prelude::World) -> Resul
                 .try_resource_scope(|world, mut events: bevy::prelude::Mut<EntityEvents>| {
                     world
                         .try_resource_scope(
-                            |world, mut poses: bevy::prelude::Mut<ModelPoseUpdates>| {
+                            |world, mut poses: bevy::prelude::Mut<ModelMotionBindings>| {
                                 let runtime = world
                                     .get_resource::<ClockRuntime>()
                                     .ok_or("physics shutdown clock owner is absent")?;

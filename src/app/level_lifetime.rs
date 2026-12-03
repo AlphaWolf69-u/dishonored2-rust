@@ -462,7 +462,6 @@ fn reset_scene_publications(world: &mut World) {
         super::shadow_updates::ModelCasterFrame,
         super::shadow_updates::RuntimeSurfaceCasters,
         super::shadow_updates::ParallelModelDraws,
-        super::model_motion::ModelPoseUpdates,
         super::model_motion::ModelMotionBindings,
         super::model_motion::ModelShaderData,
         super::LocalLightCullStats,

@@ -44,6 +44,37 @@ integration; use descriptive `debug_`, `approximate_` or similarly explicit name
 for a deliberate departure from game behavior. A renamed file is not evidence
 of parity; the project's evidence and verification requirements still apply.
 
+## Main world and render world
+
+“Host” in older comments meant the rewrite-side Bevy integration. It did not
+mean a network host. Bevy 0.19 has a simulation (main) world and a separate
+render world because GPU preparation and draw submission run in a render
+schedule that may execute on a render thread, while gameplay systems mutate
+the simulation world. Bevy's extraction step transfers a frame-stamped,
+read-only view from the main world; the renderer must not borrow mutable
+gameplay resources directly while those systems are advancing.
+
+There are three possible designs for moving-body particle collision data:
+
+| design | practical result |
+| --- | --- |
+| Read `MachineryWorld` directly from gameplay systems | Closest to the original ownership model. This is valid for the current `simulate_effects` system because it runs in the main app's `PostUpdate` after physics. The remaining work is to make the collision query consume an authoritative machinery view instead of materializing `MovingWorld` first. |
+| Share the live machinery world through a lock | Avoids a snapshot, but render and gameplay contend for the same mutable solver state and can observe a half-updated frame. That adds stalls and lifetime hazards. |
+| Publish one immutable `MovingWorld` for the current render frame | This was the old rewrite path. It gave FX a stable input, but duplicated the machinery body's dynamic collision records even though FX already runs in the main schedule. It is being removed. |
+
+The original uses the first design because Havok, gameplay effects, and model
+submission share the native engine owner. The rewrite currently materializes
+the third design before `simulate_effects`, even though that system is already
+in the main app. That snapshot is therefore a rewrite cost to remove: the
+dynamic collision pass should read a frame-stable view of `MachineryWorld`
+directly, with no `Arc<MovingWorld>` payload or duplicate body list.
+
+The pending pose vector now belongs to `ModelMotionBindings`, the canonical
+model-motion owner. Physics writes changed placement deltas there and the
+scene/render queue consumes that accepted frame after physics. The render-world
+extraction remains, but there is no separate `ModelPoseUpdates` owner or extra
+pose queue between physics and model publication.
+
 ## Dependency rules
 
 Application modules may compose all subsystems. Shared parsers and CPU rules must

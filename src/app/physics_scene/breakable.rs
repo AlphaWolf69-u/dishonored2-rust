@@ -68,6 +68,69 @@ impl ComponentInstance for BreakableComponent {
     }
 }
 impl PhysicsScene {
+    /// Read the completed solver pose before StopRigid unpublishes the body.
+    /// The published entity frame is one phase behind the solver for dynamic
+    /// breakable children, so using it during a turnbuckle release teleports
+    /// the speaker back to its authored pose and loses its accumulated roll.
+    fn live_dynamic_breakable_frame(
+        &self,
+        index: usize,
+    ) -> Option<(crate::gameplay::reference_frame::ReferenceFrame, [[f32; 3]; 2])> {
+        let body_id = self
+            .document_rigid(index)
+            .ok()?
+            .and_then(|handle| self.rigid_component(handle).ok())?
+            .body()?;
+        let world = self.world.read().ok()?;
+        let body = world.storage.bodies.get(body_id)?;
+        if body.flags & 1 != 0 {
+            return None;
+        }
+        let motion = world.storage.motions.get(body.motion_id)?;
+        let pose = crate::gameplay::reference_frame::ReferenceFrame {
+            position: body.transform[3][..3].try_into().ok()?,
+            basis: std::array::from_fn(|axis| body.transform[axis][..3].try_into().unwrap()),
+        };
+        let velocities = crate::gameplay::physics_actor::body_frame::body_origin_velocities(
+            pose.position,
+            motion.pose.center[..3].try_into().ok()?,
+            motion.linear_velocity[..3].try_into().ok()?,
+            motion.world_angular_velocity()[..3].try_into().ok()?,
+        );
+        Some((pose, velocities))
+    }
+
+    /// Cache each dynamic child while its solver body still exists.  This is
+    /// deliberately done for the whole direct child set because the owner's
+    /// StopRigid callback withdraws the shared motion before ReleaseChunk
+    /// visits children one by one.
+    pub(in crate::app) fn snapshot_breakable_dynamic_frames(
+        &mut self,
+        live: &LiveEntities,
+        owner: EntityId,
+    ) -> Result<(), String> {
+        let mut ids = Vec::with_capacity(live.children(owner)?.len() + 1);
+        ids.push(owner);
+        ids.extend_from_slice(live.children(owner)?);
+        for id in ids {
+            let Some(&index) = self.shared_indices.get(&id) else { continue };
+            if let Some((pose, velocities)) = self.live_dynamic_breakable_frame(index) {
+                // AmbientMachinery may already have captured this same body
+                // from its live solver. Its pose is newer than the ordinary
+                // scene body's publication cache; never overwrite it with
+                // the stale fallback while walking the detach hierarchy.
+                if self.breakable_dynamic_snapshots.contains_key(&index) {
+                    continue;
+                }
+                self.entities[index].frame.pose = pose;
+                self.entities[index].frame.velocities = velocities;
+                self.breakable_dynamic_snapshots
+                    .insert(index, (pose, velocities));
+            }
+        }
+        Ok(())
+    }
+
     /// Scope-local diagnostics borrow only this actor's real component slots;
     /// no scene sweep, mutable runtime access or resource acquisition.
     pub(in crate::app) fn visit_breakable_progress(&self, id: EntityId,
@@ -667,6 +730,10 @@ impl PhysicsScene {
         if self.owner(checked.handle)?.generation != checked.generation {
             return Err("Breakable rigid reference stale".into());
         }
+        // StopRigid unpublishes the canonical body.  Snapshot the solver's
+        // completed pose first so a following ReleaseChunk can resume the
+        // speaker and its debris exactly where they were, including rotation.
+        self.snapshot_breakable_dynamic_frames(live, id)?;
         let mut registry = self
             .registry
             .take()
@@ -705,25 +772,14 @@ impl PhysicsScene {
         // with the support's frame resets its accumulated rotation at the
         // instant the support breaks. Static authored chunks still inherit
         // the breakable owner's pose as before.
-        let child_is_dynamic = self
-            .document_rigid(index)?
-            .and_then(|handle| self.rigid_component(handle).ok())
-            .and_then(|component| component.body())
-            .and_then(|body| self.world.read().ok().and_then(|world| world.storage.bodies.get(body).cloned()))
-            .is_some_and(|body| body.flags & 1 == 0);
-        let frame = if child_is_dynamic {
-            crate::gameplay::reference_frame::ReferenceFrame {
-                position: self.entities[index].frame.pose.position,
-                basis: self.entities[index].frame.pose.basis,
-            }
-        } else {
-            owner_frame.pose
-        };
-        let velocities = if child_is_dynamic {
-            self.entities[index].frame.velocities
-        } else {
-            owner_frame.velocities
-        };
+        let live_frame = self.live_dynamic_breakable_frame(index);
+        let snapshot = self.breakable_dynamic_snapshots.remove(&index);
+        // A machinery snapshot is the solver-authoritative pose captured
+        // before detach. Prefer it over the ordinary scene body, whose live
+        // record may already be stopped or one publication behind.
+        let (frame, velocities) = snapshot
+            .or(live_frame)
+            .unwrap_or((owner_frame.pose, owner_frame.velocities));
         self.entities[index].frame.pose = frame;
         self.entities[index].frame.velocities = velocities;
         if let Some(handle) = self.entities[index].components.reference_actor {

@@ -1,6 +1,6 @@
 //! Client wiring for archive-defined constrained ambient machinery.
 mod rigid_motors;
-use super::model_motion::{ModelPose, ModelPoseUpdates};
+use super::model_motion::{ModelPose, ModelMotionBindings};
 use crate::{
     archive::Catalog,
     entities::{Document, PlacedModel},
@@ -17,6 +17,7 @@ struct SceneAsset {
 struct SceneSkin {
     asset: Arc<SceneAsset>,
     publication: super::skin_publication::SkinPublication,
+    scene_pose_scratch: Option<crate::gameplay::player::animation::Pose>,
     time: Option<i32>,
     lod: crate::gameplay::entity_lod::EntityLod,
     visible_previous: bool,
@@ -164,7 +165,7 @@ impl ConstraintAdmission {
 }
 
 #[derive(Resource, Default)]
-pub(super) struct AmbientMachinery {
+pub(crate) struct AmbientMachinery {
     physics: MachineryWorld,
     rigid_motors: Vec<rigid_motors::Motor>,
     breakable_endpoints: Vec<Option<crate::gameplay::entity_lifetime::EntityId>>,
@@ -174,13 +175,57 @@ pub(super) struct AmbientMachinery {
     /// Render +0x1c31 keeps the main view's visibility for two frame parities.
     visible_previous: Vec<bool>,
     skins: Vec<super::physics_skinning::SystemSkin>,
-    /// The dynamic bodies the Havok particles collide with, after the last
-    /// step; None without any.
-    moving_dirty: bool,
-    moving: Option<std::sync::Arc<crate::gameplay::havok_fx::dynamic_collide::MovingWorld>>,
     scene_skins: HashMap<usize, SceneSkin>,
 }
 impl AmbientMachinery {
+    /// Copy the articulated solver's current transforms into the breakable
+    /// release journal before the owner is retired. The scene's published
+    /// frame can be one or more updates behind the ambient machinery world,
+    /// and each child must retain its own pose when the assembly is detached.
+    pub(super) fn snapshot_breakable_frames(
+        &self,
+        scene: &mut super::physics_scene::PhysicsScene,
+        live: &crate::gameplay::entity_lifetime::LiveEntities,
+        owner: crate::gameplay::entity_lifetime::EntityId,
+    ) -> Result<(), String> {
+        let mut hierarchy = vec![owner];
+        let mut at = 0;
+        while at < hierarchy.len() {
+            hierarchy.extend_from_slice(live.children(hierarchy[at])?);
+            at += 1;
+        }
+        for body in &self.physics.bodies {
+            let Some(placement) = body.placement else { continue };
+            if super::breakables::trace_handoff_enabled() {
+                eprintln!("ACTION_BREAKABLE_SNAPSHOT placement={placement}");
+            }
+            let matrix = body.body_transform();
+            let frame = crate::gameplay::reference_frame::ReferenceFrame {
+                position: matrix[3][..3].try_into().unwrap(),
+                basis: std::array::from_fn(|axis| matrix[axis][..3].try_into().unwrap()),
+            };
+            for id in scene.entities_for_rigid_placement(placement).filter(|id| hierarchy.contains(id)) {
+                if super::breakables::trace_handoff_enabled() {
+                    eprintln!("ACTION_BREAKABLE_SNAPSHOT entity={id:?} placement={placement}");
+                }
+                scene.snapshot_articulated_breakable_frame(id, frame, body.motion_record())?;
+            }
+            for (child_placement, child_matrix, motion) in self.physics.attached_body_frames(placement) {
+                let child_frame = crate::gameplay::reference_frame::ReferenceFrame {
+                    position: child_matrix[3][..3].try_into().unwrap(),
+                    basis: std::array::from_fn(|axis| child_matrix[axis][..3].try_into().unwrap()),
+                };
+                for id in scene.entities_for_rigid_placement(child_placement).filter(|id| hierarchy.contains(id)) {
+                    if super::breakables::trace_handoff_enabled() {
+                        eprintln!("ACTION_BREAKABLE_SNAPSHOT entity={id:?} placement={child_placement} attached=true");
+                    }
+                    scene.snapshot_articulated_breakable_frame(id, child_frame, motion)?;
+                }
+            }
+        }
+        Ok(())
+    }
+
     pub(super) fn retire_breakable(&mut self, id: crate::gameplay::entity_lifetime::EntityId) {
         if let Some(index) = self
             .breakable_endpoints
@@ -189,7 +234,6 @@ impl AmbientMachinery {
         {
             self.physics.retire_body(index);
             self.breakable_endpoints[index] = None;
-            self.moving_dirty = true;
         }
     }
 
@@ -211,31 +255,24 @@ impl AmbientMachinery {
         });
         Some((placements, levels, frozen, ambient_bodies))
     }
-    pub(super) fn moving_world(
+    pub(crate) fn refresh_moving_world(
         &mut self,
         physics: &std::sync::RwLock<crate::gameplay::world_point_query::level::LevelPointQueries>,
-    ) -> Result<
-        Option<std::sync::Arc<crate::gameplay::havok_fx::dynamic_collide::MovingWorld>>,
-        String,
-    > {
-        if self.moving_dirty {
-            let mut moving = self.physics.moving_world();
-            if !self.rigid_motors.is_empty() {
-                let guard = physics
-                    .read()
-                    .map_err(|_| "particle motor world poisoned")?;
-                for motor in &mut self.rigid_motors {
-                    motor.publish_particle_bodies(&guard.storage, &mut moving)?;
-                }
+    ) -> Result<&crate::gameplay::havok_fx::dynamic_collide::MovingWorld, String> {
+        let mut moving = self.physics.build_moving_world();
+        if !self.rigid_motors.is_empty() {
+            let guard = physics
+                .read()
+                .map_err(|_| "particle motor world poisoned")?;
+            for motor in &mut self.rigid_motors {
+                motor.publish_particle_bodies(&guard.storage, &mut moving)?;
             }
-            self.moving = moving
-                .bodies
-                .iter()
-                .any(Option::is_some)
-                .then(|| Arc::new(moving));
-            self.moving_dirty = false;
         }
-        Ok(self.moving.clone())
+        self.physics.replace_moving_world(moving);
+        Ok(self.physics.moving_world())
+    }
+    pub(crate) fn physics_moving_world(&self) -> &crate::gameplay::havok_fx::dynamic_collide::MovingWorld {
+        self.physics.moving_world()
     }
     /// Placements whose MD6 vertices are re-posed from simulated bodies.
     pub(super) fn deformed_placements(&self) -> hashbrown::HashSet<usize> {
@@ -418,6 +455,7 @@ impl AmbientMachinery {
                         SceneSkin {
                             asset: Arc::clone(asset),
                             publication: Default::default(),
+                            scene_pose_scratch: None,
                             time: None,
                             lod: crate::gameplay::entity_lod::EntityLod::spawned(warmup),
                             visible_previous: false,
@@ -447,8 +485,6 @@ impl AmbientMachinery {
             sources: None,
             visible_previous,
             skins,
-            moving_dirty: false,
-            moving: None,
             scene_skins,
         })
     }
@@ -624,7 +660,7 @@ impl crate::gameplay::scene_motion::MotorControls for SceneMotors<'_> {
 pub(super) fn update_machinery(
     clock: Res<ClockRuntime>,
     mut machinery: ResMut<AmbientMachinery>,
-    mut pending: ResMut<ModelPoseUpdates>,
+    mut pending: ResMut<ModelMotionBindings>,
     mut physics_scene: Option<ResMut<super::physics_scene::PhysicsScene>>,
     live: Option<Res<crate::gameplay::entity_lifetime::LiveEntities>>,
     world_wind: Res<super::fog_scene::WorldWind>,
@@ -722,7 +758,7 @@ pub(super) fn update_machinery(
                     body.motion_record(),
                     clock.frame_marker(),
                 ) {
-                    Ok(true) => pending.0.push(ModelPose {
+                    Ok(true) => pending.pending.push(ModelPose {
                         placement,
                         delta: body.delta(),
                     }),
@@ -731,7 +767,7 @@ pub(super) fn update_machinery(
                 }
             }
         } else {
-            pending.0.push(ModelPose {
+            pending.pending.push(ModelPose {
                 placement,
                 delta: body.delta(),
             });
@@ -739,9 +775,8 @@ pub(super) fn update_machinery(
     }
     machinery.scenes.step(
         clock.delta(3).expect("five clock groups"),
-        |placement, delta| pending.0.push(ModelPose { placement, delta }),
+        |placement, delta| pending.pending.push(ModelPose { placement, delta }),
     );
-    machinery.moving_dirty = true;
 }
 
 /// After update_machinery: skin simulated physics-system placements.
@@ -815,16 +850,17 @@ pub(super) fn pose_scene_systems(
         };
         let animation = &skin.asset.animation;
         let result = (|| {
-            let pose = match lower {
+            let matrices = match lower {
                 Some((skeleton, pose)) => {
                     if !Arc::ptr_eq(skeleton, animation.skeleton()) {
                         return Err("scene and lower tree skeleton owners differ".into());
                     }
-                    animation.pose_over(time, pose.clone())?
+                    let scratch = skin.scene_pose_scratch.get_or_insert_with(|| pose.clone());
+                    animation.pose_over_into(time, pose, scratch)?;
+                    animation.matrices_from_pose(scratch)?
                 }
-                None => animation.pose(time)?,
+                None => animation.matrices_from_pose(&animation.pose(time)?)?,
             };
-            let matrices = animation.matrices_from_pose(&pose)?;
             if let Some(physics_skin) = skin
                 .physics_skin
                 .and_then(|index| physics_skins.get(index))

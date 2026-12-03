@@ -1047,6 +1047,7 @@ impl PhysicsScene {
             .map_err(|error| format!("retired actor slots: {error}"))?;
         self.document_hierarchy.retire_entity_frames(index)?;
         self.shared_indices.remove(&id);
+        self.breakable_dynamic_snapshots.remove(&index);
         self.rigid_placements.remove(&index);
         self.entities[index].retired = true;
         self.entities[index].name = String::new();

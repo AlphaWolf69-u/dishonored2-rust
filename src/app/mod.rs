@@ -56,7 +56,7 @@ mod environment_reflection;
 mod model_motion;
 mod particle_view;
 mod particle_surface;
-mod machinery;
+pub(crate) mod machinery;
 mod joint_frames;
 mod load_timing;
 mod resource_diagnostics;

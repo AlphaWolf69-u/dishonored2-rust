@@ -337,16 +337,27 @@ pub struct MachineryWorld {
     solve_order: Vec<SolveSlot>,
     rows: Vec<Option<JointRows>>,
     velocities: Vec<SolverVelocities>,
+    /// Body-space transforms prepared once for the constraint-build phase.
+    /// The native solver keeps each hknp body's transform; rebuilding the
+    /// quaternion/mass-frame conversion once per joint was a rewrite-only
+    /// repetition.
+    body_transforms: Vec<[[f32; 4]; 4]>,
     /// hknpWorld +0x818 clear: no motion checks, sleep or activation modes.
     pub deactivation_disabled: bool,
     /// Bodies attached to a simulated body (attachBodies, 140c8fc00): each
     /// stays its own hknp body with its own shape, moved by the shared
     /// motion at its spawn offset from the parent body.
     attached: Vec<AttachedCollision>,
+    /// Authoritative dynamic collision records consumed by main-world FX.
+    moving: crate::gameplay::havok_fx::dynamic_collide::MovingWorld,
 }
 
 struct AttachedCollision {
     parent: usize,
+    /// Authored placement of the attached child. The parent owns the live
+    /// motion; this local placement is converted to world space only when the
+    /// compound body is published or detached.
+    placement: usize,
     /// The attached body transform in the parent body's space, at spawn.
     offset: [[f32; 4]; 4],
     collision: std::sync::Arc<crate::entities::machinery::recipes::BodyCollision>,
@@ -478,6 +489,7 @@ impl MachineryWorld {
                     .map(|mut v| { if v[3] != 1. { v[3] = 0.; } v });
                 self.attached.push(AttachedCollision {
                     parent: index,
+                    placement: bodies[i].placement,
                     offset: compose(&rigid_inverse(&transform), &spawn),
                     collision,
                 });
@@ -730,7 +742,7 @@ impl MachineryWorld {
     /// calcAabb at the body transform; hknp's packed broadphase AABB
     /// (1280e20, decoded by c85490) also grows by the body's motion and
     /// contact distance, which the machinery solver does not track.
-    pub fn moving_world(&self) -> crate::gameplay::havok_fx::dynamic_collide::MovingWorld {
+    pub(crate) fn build_moving_world(&self) -> crate::gameplay::havok_fx::dynamic_collide::MovingWorld {
         use crate::gameplay::havok_fx::{dynamic_collide::MovingBody, world_collide::SurfaceMaterial};
         let mut materials = Vec::new();
         let bodies = self
@@ -784,6 +796,45 @@ impl MachineryWorld {
             }));
         }
         crate::gameplay::havok_fx::dynamic_collide::MovingWorld { bodies, materials }
+    }
+
+    /// Replace the solver-owned dynamic collision records immediately before
+    /// the main-world FX step. No render publication stores a second owner.
+    pub fn replace_moving_world(
+        &mut self,
+        moving: crate::gameplay::havok_fx::dynamic_collide::MovingWorld,
+    ) {
+        self.moving = moving;
+    }
+
+    pub fn moving_world(&self) -> &crate::gameplay::havok_fx::dynamic_collide::MovingWorld {
+        &self.moving
+    }
+
+    /// Return the world poses of children still attached to a parent body.
+    /// This is the original attachBodies rule: the parent solver motion is
+    /// authoritative and each child keeps only an authored local offset until
+    /// the compound is published or unbound.
+    pub(crate) fn attached_body_frames(
+        &self,
+        parent_placement: usize,
+    ) -> Vec<(usize, [[f32; 4]; 4], crate::gameplay::havok_fx::dynamic_collide::MotionRecord)> {
+        let Some((parent, _)) = self
+            .bodies
+            .iter()
+            .enumerate()
+            .find(|(_, body)| body.placement == Some(parent_placement))
+        else {
+            return Vec::new();
+        };
+        let parent_body = &self.bodies[parent];
+        let parent_transform = parent_body.body_transform();
+        let motion = parent_body.motion_record();
+        self.attached
+            .iter()
+            .filter(|child| child.parent == parent)
+            .map(|child| (child.placement, compose(&parent_transform, &child.offset), motion))
+            .collect()
     }
 
     pub fn joint_count(&self) -> usize {
@@ -1093,6 +1144,9 @@ impl MachineryWorld {
             };
             SolverVelocities::begin_motion(linear, angular, mass, properties, &step)
         }));
+        self.body_transforms.clear();
+        self.body_transforms
+            .extend(self.bodies.iter().map(MachineryBody::body_transform));
         self.rows.clear();
         // Query coefficients measured at the game's motor callback: its
         // impulse dt/inverse dt are substep values, callback timing is the
@@ -1109,8 +1163,8 @@ impl MachineryWorld {
             if inactive {
                 joint.skip();
             } else {
-                joint.build(joint_input(&self.bodies[joint.a],&self.bodies[joint.a].body_transform()),
-                    joint_input(&self.bodies[joint.b],&self.bodies[joint.b].body_transform()),&atom_step);
+                joint.build(joint_input(&self.bodies[joint.a], &self.body_transforms[joint.a]),
+                    joint_input(&self.bodies[joint.b], &self.body_transforms[joint.b]), &atom_step);
             }
         }
         for joint in &mut self.joints {
@@ -1122,8 +1176,8 @@ impl MachineryWorld {
                 self.rows.push(None);
                 continue;
             }
-            self.rows.push(Some(joint.build(joint_input(a,&a.body_transform()),
-                joint_input(b,&b.body_transform()),&step,&query,deltas[0])));
+            self.rows.push(Some(joint.build(joint_input(a, &self.body_transforms[joint.a]),
+                joint_input(b, &self.body_transforms[joint.b]), &step, &query, deltas[0])));
         }
         for substep in 0..step.substeps {
             let phase = step.phase(substep, 0);

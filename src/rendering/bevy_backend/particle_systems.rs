@@ -45,9 +45,6 @@ pub(crate) struct ParticleSystems {
     /// The level collision map and its active owners for this frame's
     /// Havok particle collisions; None outside a level.
     pub collision: Option<(std::sync::Arc<crate::gameplay::navigation::CollisionMap>, std::sync::Arc<[bool]>)>,
-    /// The dynamic world bodies for the Havok particles' moving-body
-    /// collisions this frame.
-    pub moving: Option<std::sync::Arc<crate::gameplay::havok_fx::dynamic_collide::MovingWorld>>,
 }
 impl Default for ParticleSystems {
     fn default() -> Self {
@@ -59,7 +56,6 @@ impl Default for ParticleSystems {
             links,
             workers: Vec::new(),
             collision: None,
-            moving: None,
         }
     }
 }
@@ -152,8 +148,9 @@ impl ParticleSystems {
         now: f32,
         frame: &ParticleEffectFrame,
         underwater: bool,
+        moving: &crate::gameplay::havok_fx::dynamic_collide::MovingWorld,
     ) -> Result<u32, String> {
-        self.update_with_motion(head, now, frame, underwater, None)
+        self.update_with_motion(head, now, frame, underwater, None, moving)
     }
 
     pub fn update_with_motion(
@@ -163,19 +160,18 @@ impl ParticleSystems {
         frame: &ParticleEffectFrame,
         underwater: bool,
         motion: Option<&crate::gameplay::particles::spawn::SpawnVelocity>,
+        moving: &crate::gameplay::havok_fx::dynamic_collide::MovingWorld,
     ) -> Result<u32, String> {
         let slots = &mut self.slots;
         let collision_scratch = &mut self.collision_scratch;
         let seed = &mut self.seed;
         let collision = self.collision.as_ref().map(|(map, owners)| (&**map, owners));
         let spawn_world = &self.collision;
-        let moving = &self.moving;
         self.links.update_chain(head, |index| {
             let slot = &mut slots[usize::from(index)];
             let system = slot.as_mut().ok_or("particle pool slot absent")?;
             if system.effect.active {
                 for stage in &mut system.havok_stages {
-                    stage.moving = moving.clone();
                     stage.ocean_link = Some(crate::rendering::ocean::ocean_query_manager().clone());
                     let queries = &stage.definition().spawn_collisions;
                     if queries.position_sphere_query || queries.velocity_ray_cast {
@@ -184,7 +180,7 @@ impl ParticleSystems {
                 }
                 system.source_motion = motion.copied();
                 system.source_velocity = motion.map_or([0.; 3], |motion| motion.linear);
-                system.update(now, frame, underwater, collision, collision_scratch, seed)?;
+                system.update(now, frame, underwater, collision, collision_scratch, moving, seed)?;
                 Ok(true)
             } else {
                 *slot = None;

@@ -18,6 +18,51 @@ pub(in crate::app) struct ConstraintObservation<'a> {
 }
 
 impl PhysicsScene {
+    /// Return every live scene entity backed by an authored placement. A
+    /// compound breakable can legally expose several entities at one
+    /// placement; choosing the first entry would cache the owner and miss the
+    /// speaker/debris child that must keep its own solver pose.
+    pub(in crate::app) fn entities_for_rigid_placement(
+        &self,
+        placement: usize,
+    ) -> impl Iterator<Item = EntityId> + '_ {
+        self.rigid_placements.iter().filter_map(move |(&index, &candidate)| {
+            (candidate == placement)
+                .then(|| self.entities.get(index).map(|entity| entity.shared))
+                .flatten()
+        })
+    }
+
+    /// Capture an articulated machinery body's solver pose before its
+    /// canonical body is retired. `AmbientMachinery` owns the live motion;
+    /// the ordinary physics scene frame is only a publication cache.
+    pub(in crate::app) fn snapshot_articulated_breakable_frame(
+        &mut self,
+        id: EntityId,
+        frame: crate::gameplay::reference_frame::ReferenceFrame,
+        motion: crate::gameplay::havok_fx::dynamic_collide::MotionRecord,
+    ) -> Result<(), String> {
+        let index = *self
+            .shared_indices
+            .get(&id)
+            .ok_or("articulated Breakable identity absent")?;
+        if self.entities[index].retired || self.entities[index].entity_flags & 3 != 0 {
+            return Ok(());
+        }
+        let angular = motion.world_angular();
+        let velocities = crate::gameplay::physics_actor::body_frame::body_origin_velocities(
+            frame.position,
+            motion.centre[..3].try_into().unwrap(),
+            motion.linear[..3].try_into().unwrap(),
+            angular[..3].try_into().unwrap(),
+        );
+        self.entities[index].frame.pose = frame;
+        self.entities[index].frame.velocities = velocities;
+        self.breakable_dynamic_snapshots
+            .insert(index, (frame, velocities));
+        Ok(())
+    }
+
     /// The articulated solver owns the motion of a destructible endpoint.
     /// Its scene body remains the canonical collision/Breakable owner.
     pub(in crate::app) fn link_articulated_breakable(&mut self,
