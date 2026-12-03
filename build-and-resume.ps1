@@ -1,4 +1,8 @@
 param(
+    # Pass the complete Cargo command as one quoted value when invoking this
+    # script from PowerShell.  A bare `--locked` would otherwise be parsed as
+    # a wrapper parameter, while comma-separated values arrive as one literal
+    # Cargo argument.  The normalization below accepts both forms.
     [string[]] $CargoArguments = @('build', '--release', '--locked', '--features', 'game', '--bin', 'dishonored2-rust'),
     [string] $SessionId,
     [string] $ThreadId,
@@ -6,6 +10,16 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
+$normalizedCargoArguments = $CargoArguments
+if ($CargoArguments.Count -eq 1 -and $CargoArguments[0] -match '\s|,') {
+    $rawCargoArguments = $CargoArguments[0].Trim()
+    if ($rawCargoArguments.Contains(',')) {
+        $normalizedCargoArguments = @($rawCargoArguments.Split(',') | ForEach-Object { $_.Trim().Trim("'").Trim('"') } | Where-Object { $_ })
+    }
+    else {
+        $normalizedCargoArguments = @([regex]::Matches($rawCargoArguments, '"[^"]*"|\S+') | ForEach-Object { $_.Value.Trim('"') })
+    }
+}
 $repo = Split-Path -Parent $MyInvocation.MyCommand.Path
 $logDirectory = Join-Path $repo 'logs'
 $logPath = Join-Path $logDirectory 'build-and-resume.log'
@@ -24,7 +38,7 @@ try {
     $ErrorActionPreference = 'Continue'
     if ($hasNativeErrorPreference) { $PSNativeCommandUseErrorActionPreference = $false }
     try {
-        & cargo @CargoArguments *>&1 | Tee-Object -FilePath $logPath
+        & cargo @normalizedCargoArguments *>&1 | Tee-Object -FilePath $logPath
         $buildExitCode = $LASTEXITCODE
     }
     finally {
@@ -87,23 +101,22 @@ if (-not [string]::IsNullOrWhiteSpace($ThreadId)) {
         & node $notifier --thread-id $ThreadId --message $prompt @serverArgument *> $resumeLogPath
         $notifyExitCode = $LASTEXITCODE
         if ($notifyExitCode -eq 0) { exit $buildExitCode }
-        Write-Warning "Native Codex notification failed for thread $ThreadId; falling back to session resume. Log: $resumeLogPath"
+        Write-Warning "Native Codex MCP notification failed for thread $ThreadId; trying the local queue. Log: $resumeLogPath"
     }
 }
-
-$resumeArguments = @('exec', 'resume')
-$SessionId = if ([string]::IsNullOrWhiteSpace($SessionId)) {
-    $env:CODEX_RESUME_SESSION_ID
-} else {
-    $SessionId
-}
-if ([string]::IsNullOrWhiteSpace($SessionId)) {
-    $resumeArguments += '--last'
-}
 else {
-    $resumeArguments += $SessionId
+    Set-Content -LiteralPath $resumeLogPath -Value "Native Codex notification skipped: no thread ID was available. Pass -ThreadId or set CODEX_THREAD_ID."
+    Write-Error "Native Codex notification skipped: no thread ID was available. Log: $resumeLogPath"
+    exit $buildExitCode
 }
-$resumeArguments += $prompt
 
-& codex @resumeArguments
+$codexCommand = Get-Command codex.exe -ErrorAction SilentlyContinue
+if ($null -eq $codexCommand) { $codexCommand = Get-Command codex -ErrorAction SilentlyContinue }
+if ($null -ne $codexCommand) {
+    & $codexCommand.Source queue --thread $ThreadId --message $prompt --resume *> $resumeLogPath
+    $queueExitCode = $LASTEXITCODE
+    if ($queueExitCode -eq 0) { exit $buildExitCode }
+}
+Set-Content -LiteralPath $resumeLogPath -Value "Codex notification failed: neither native MCP nor local queue succeeded. Thread: $ThreadId"
+Write-Error "Codex notification failed for thread $ThreadId. Log: $resumeLogPath"
 exit $buildExitCode

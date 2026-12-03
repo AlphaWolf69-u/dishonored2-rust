@@ -729,10 +729,10 @@ impl PostPhysicsWorld for RigidPostHost<'_> {
             .as_deref_mut()
             .ok_or("bound render publication during pre-physics")?;
         poses
-            .0
+            .pending
             .try_reserve(1)
             .map_err(|error| format!("bound render publication: {error}"))?;
-        poses.0.push(ModelPose { placement, delta });
+        poses.pending.push(ModelPose { placement, delta });
         Ok(true)
     }
     fn render_entity(&self, entity: usize) -> Result<Option<usize>, String> {
@@ -793,10 +793,10 @@ impl PostPhysicsWorld for RigidPostHost<'_> {
             .as_deref_mut()
             .ok_or("render callback during actual pre-physics traversal")?;
         poses
-            .0
+            .pending
             .try_reserve(1)
             .map_err(|error| format!("rigid render publication: {error}"))?;
-        poses.0.push(ModelPose {
+        poses.pending.push(ModelPose {
             placement: *self
                 .placements
                 .get(&render)

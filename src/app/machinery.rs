@@ -204,7 +204,11 @@ impl AmbientMachinery {
                 position: matrix[3][..3].try_into().unwrap(),
                 basis: std::array::from_fn(|axis| matrix[axis][..3].try_into().unwrap()),
             };
-            for id in scene.entities_for_rigid_placement(placement).filter(|id| hierarchy.contains(id)) {
+            let matching_entities: Vec<_> = scene
+                .entities_for_rigid_placement(placement)
+                .filter(|id| hierarchy.contains(id))
+                .collect();
+            for id in matching_entities {
                 if super::breakables::trace_handoff_enabled() {
                     eprintln!("ACTION_BREAKABLE_SNAPSHOT entity={id:?} placement={placement}");
                 }
@@ -215,7 +219,11 @@ impl AmbientMachinery {
                     position: child_matrix[3][..3].try_into().unwrap(),
                     basis: std::array::from_fn(|axis| child_matrix[axis][..3].try_into().unwrap()),
                 };
-                for id in scene.entities_for_rigid_placement(child_placement).filter(|id| hierarchy.contains(id)) {
+                let matching_entities: Vec<_> = scene
+                    .entities_for_rigid_placement(child_placement)
+                    .filter(|id| hierarchy.contains(id))
+                    .collect();
+                for id in matching_entities {
                     if super::breakables::trace_handoff_enabled() {
                         eprintln!("ACTION_BREAKABLE_SNAPSHOT entity={id:?} placement={child_placement} attached=true");
                     }
