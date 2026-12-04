@@ -119,13 +119,11 @@ impl PhysicsScene {
         for id in ids {
             let Some(&index) = self.shared_indices.get(&id) else { continue };
             if let Some((pose, velocities)) = self.live_dynamic_breakable_frame(index) {
-                // AmbientMachinery may already have captured this same body
-                // from its live solver. Its pose is newer than the ordinary
-                // scene body's publication cache; never overwrite it with
-                // the stale fallback while walking the detach hierarchy.
-                if self.breakable_dynamic_snapshots.contains_key(&index) {
-                    continue;
-                }
+                // A live dynamic body is the canonical owner for this entity.
+                // AmbientMachinery may have written a pre-detach snapshot for
+                // the same slot, but that snapshot can be stale once the
+                // child has already been split or released. Replace it with
+                // the body pose read from the canonical physics world.
                 self.entities[index].frame.pose = pose;
                 self.entities[index].frame.velocities = velocities;
                 self.breakable_dynamic_snapshots
@@ -785,8 +783,11 @@ impl PhysicsScene {
         // before detach. Prefer it over the ordinary scene body, whose live
         // record may already be stopped or one publication behind.
         let authored_frame = self.entities[index].frame;
-        let (frame, velocities) = snapshot
-            .or(live_frame)
+        // Once the child has been unbound, its canonical detached body owns
+        // the pose. The pre-detach journal is only a fallback for a body that
+        // has not yet published its independent motion.
+        let (frame, velocities) = live_frame
+            .or(snapshot)
             // Static or not-yet-published chunks retain their own authored
             // world pose. Replacing that with the owner's pose is the
             // repeated upward teleport seen on staged speaker debris.
