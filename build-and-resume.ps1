@@ -54,15 +54,12 @@ finally {
 # in target/debug (for example after a worktree switch or clock skew). Never
 # publish that as a successful executable build: the notification must name a
 # binary that is at least as new as the source it claims to contain.
-$requestedBinary = $null
-for ($i = 0; $i -lt $normalizedCargoArguments.Count - 1; $i++) {
-    if ($normalizedCargoArguments[$i] -eq '--bin') {
-        $requestedBinary = $normalizedCargoArguments[$i + 1]
-        break
-    }
-}
-if ($buildExitCode -eq 0 -and $requestedBinary) {
-    $binaryPath = Join-Path $repo (Join-Path 'target\debug' ($requestedBinary + '.exe'))
+$commandText = $normalizedCargoArguments -join ' '
+$isDebugBuild = $commandText -match '(?i)(^|\s)build(\s|$)' -and $commandText -notmatch '(?i)(^|\s)--release(\s|$)'
+if ($buildExitCode -eq 0 -and $isDebugBuild) {
+    # This wrapper's normal debug target is the gameplay executable. Validate
+    # it even when PowerShell normalized the --bin value into one string.
+    $binaryPath = Join-Path $repo 'target\debug\dishonored2-rust.exe'
     if (Test-Path -LiteralPath $binaryPath) {
         $trackedInputs = @(
             (Join-Path $repo 'Cargo.toml'),
