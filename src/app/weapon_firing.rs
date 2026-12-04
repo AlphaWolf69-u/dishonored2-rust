@@ -546,6 +546,7 @@ fn fire(
     samples: [f32; 3],
     phase: &mut u8,
 ) -> Result<(), String> {
+    super::gameplay_action_diagnostics::destruction::fire_callback(world, source.equipment, *phase);
     if *phase == 0 {
         muzzle_effects(world, owner, weapon, &source)?;
         *phase = 1;
@@ -621,7 +622,10 @@ fn fire(
                 homing_target: None,
                 explosion_fx_override: source.explosion_fx_override,
             };
-            super::projectiles::spawn(world, source.prepared, request)?;
+            if let Err(error) = super::projectiles::spawn(world, source.prepared, request) {
+                super::gameplay_action_diagnostics::destruction::fire_error(world, &error);
+                return Err(error);
+            }
         }
         *phase = 3;
     }

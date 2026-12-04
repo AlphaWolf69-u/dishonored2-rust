@@ -120,12 +120,24 @@ pub(super) fn start_at_visible_waypoint(
 }
 
 #[derive(Resource)]
-struct SpeakerExplosion {
+pub(super) struct SpeakerExplosion {
     speaker: EntityId,
     falling_piece: Option<EntityId>,
     damage_complete: bool,
     recipients: usize,
     projectile: Option<EntityId>,
+}
+
+pub(super) fn fire_callback(world: &World, equipment: EntityId, phase: u8) {
+    if world.contains_resource::<SpeakerExplosion>() {
+        eprintln!("ACTION_DESTRUCTION_FIRE_CALLBACK equipment={equipment:?} phase={phase}");
+    }
+}
+
+pub(super) fn fire_error(world: &World, error: &str) {
+    if world.contains_resource::<SpeakerExplosion>() {
+        eprintln!("ACTION_DESTRUCTION_FIRE_ERROR error={error}");
+    }
 }
 
 pub(in crate::app) fn projectile_birth(
