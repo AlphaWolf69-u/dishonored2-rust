@@ -1141,6 +1141,24 @@ impl PhysicsScene {
                     let mut guard = shared.write().map_err(|_| "unbind world poisoned")?;
                     let world = &mut *guard;
                     scene_publication_events!(self, &mut registry, publication);
+                    // The split routine derives the new independent motion
+                    // from the body's transform before it unlinks the shared
+                    // motion.  Breakable children have a solver-authoritative
+                    // pose captured during HideAndDetachChildren; seed that
+                    // pose into the canonical body first so the split cannot
+                    // recreate the child at its authored/parent position.
+                    if let Some((frame, _)) = self.breakable_dynamic_snapshots.get(&index).copied() {
+                        let matrix = [
+                            [frame.basis[0][0], frame.basis[0][1], frame.basis[0][2], 0.],
+                            [frame.basis[1][0], frame.basis[1][1], frame.basis[1][2], 0.],
+                            [frame.basis[2][0], frame.basis[2][1], frame.basis[2][2], 0.],
+                            [frame.position[0], frame.position[1], frame.position[2], 1.],
+                        ];
+                        world.storage.seed_body_transform_for_split(body, matrix)?;
+                        if crate::app::breakables::trace_handoff_enabled() {
+                            eprintln!("ACTION_BREAKABLE_UNBIND_POSE child={child:?} frame={frame:?}");
+                        }
+                    }
                     // 8762d0 clears d0 bit7 before 727450(NULL) calls
                     // vtable+188 (727880) with movement type 2. This is the
                     // release request even when the spawn declaration was static.

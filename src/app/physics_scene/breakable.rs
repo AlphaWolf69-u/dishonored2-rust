@@ -100,18 +100,22 @@ impl PhysicsScene {
         Some((pose, velocities))
     }
 
-    /// Cache each dynamic child while its solver body still exists.  This is
-    /// deliberately done for the whole direct child set because the owner's
-    /// StopRigid callback withdraws the shared motion before ReleaseChunk
-    /// visits children one by one.
+    /// Cache every dynamic descendant while its solver body still exists.
+    /// The owner's StopRigid callback withdraws the shared motion before
+    /// ReleaseChunk visits children one by one, and speaker debris can be
+    /// nested below an intermediate breakable child.
     pub(in crate::app) fn snapshot_breakable_dynamic_frames(
         &mut self,
         live: &LiveEntities,
         owner: EntityId,
     ) -> Result<(), String> {
-        let mut ids = Vec::with_capacity(live.children(owner)?.len() + 1);
-        ids.push(owner);
-        ids.extend_from_slice(live.children(owner)?);
+        let mut ids = vec![owner];
+        let mut at = 0;
+        while at < ids.len() {
+            let children = live.children(ids[at])?.to_vec();
+            ids.extend(children);
+            at += 1;
+        }
         for id in ids {
             let Some(&index) = self.shared_indices.get(&id) else { continue };
             if let Some((pose, velocities)) = self.live_dynamic_breakable_frame(index) {

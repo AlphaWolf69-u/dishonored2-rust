@@ -484,6 +484,24 @@ impl WorldStorage {
         result
     }
 
+    /// Seed the retained body's pose immediately before a compound split.
+    /// Unlike normal publication this deliberately does not touch the shared
+    /// motion or emit transform callbacks: the body is still attached, and
+    /// publishing here would move the entire compound before the split owns
+    /// the child motion. The split path consumes this body transform and then
+    /// performs the normal independent-motion publication.
+    pub(crate) fn seed_body_transform_for_split(
+        &mut self,
+        id: u32,
+        frame: crate::gameplay::shape_transform::ShapeMatrix,
+    ) -> Result<(), String> {
+        self.bodies
+            .get_mut(id)
+            .ok_or("split seed body is missing")?
+            .set_transform(frame);
+        Ok(())
+    }
+
     pub(crate) fn add_dynamic_body_resumable<G: BodyCreationGeometry, E: PublicationEvents + BodyCreationCallbacks>(
         &mut self, geometry: &mut G, events: &mut E, id: u32, activation: BodyActivation,
     ) -> Result<(), String> {
