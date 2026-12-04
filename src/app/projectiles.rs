@@ -1197,9 +1197,12 @@ pub(super) fn spawn(
     prepared: Arc<Prepared>,
     request: SpawnRequest,
 ) -> Result<EntityId, String> {
-    if !prepared_ready(world, &prepared)? {
-        return Err("projectile source dependencies are not ready".into());
-    }
+    // weapon_firing::prepare admits and retains this exact Prepared source
+    // before the animation callback queues Fire. Rechecking readiness here
+    // races that retained callback against the streaming owner: a source can
+    // be admitted, consume its magazine, and then be rejected at birth even
+    // though the callback still owns the prepared declaration. Native firing
+    // consumes the admitted source without a second residency gate.
     let options = super::runtime_entities::SpawnOptions {
         frame: request.frame,
         scale: None,
