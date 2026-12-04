@@ -84,11 +84,26 @@ function Send-CodexNotification {
         }
         $codexCommand = $context.CodexCommand
         if ($null -ne $codexCommand) {
-            $queueOutput = & $codexCommand.Source queue --thread $script:ThreadId --message $Message --resume 2>&1
-            $queueExitCode = $LASTEXITCODE
+            # codex queue can print an active-writer warning even when it has
+            # accepted the message for delivery after the current turn. Keep
+            # native warnings non-terminating and treat that explicit queued
+            # acknowledgement as success.
+            $previousErrorAction = $ErrorActionPreference
+            $hasNativeErrorPreference = $null -ne (Get-Variable PSNativeCommandUseErrorActionPreference -ErrorAction SilentlyContinue)
+            $previousNativeErrorPreference = if ($hasNativeErrorPreference) { $PSNativeCommandUseErrorActionPreference } else { $false }
+            $ErrorActionPreference = 'Continue'
+            if ($hasNativeErrorPreference) { $PSNativeCommandUseErrorActionPreference = $false }
+            try {
+                $queueOutput = & $codexCommand.Source queue --thread $script:ThreadId --message $Message --resume 2>&1
+                $queueExitCode = $LASTEXITCODE
+            } finally {
+                if ($hasNativeErrorPreference) { $PSNativeCommandUseErrorActionPreference = $previousNativeErrorPreference }
+                $ErrorActionPreference = $previousErrorAction
+            }
             if ($queueOutput) { $queueOutput | Add-Content -LiteralPath $notificationLogPath }
-            if ($queueExitCode -eq 0) {
-                Add-Content -LiteralPath $notificationLogPath -Value "[$timestamp] $Phase notification delivered through codex queue fallback"
+            $queueText = ($queueOutput | Out-String)
+            if ($queueExitCode -eq 0 -or $queueText -match '(?i)message was queued') {
+                Add-Content -LiteralPath $notificationLogPath -Value "[$timestamp] $Phase notification accepted by codex queue fallback (exit=$queueExitCode)"
                 return $true
             }
             Add-Content -LiteralPath $notificationLogPath -Value "[$timestamp] Queue notification exited $queueExitCode"
