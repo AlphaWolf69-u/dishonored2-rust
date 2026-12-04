@@ -760,7 +760,7 @@ impl PhysicsScene {
         world: &mut bevy::prelude::World,
         live: &mut LiveEntities,
         events: &mut EntityEvents,
-        owner: EntityId,
+        _owner: EntityId,
         child: EntityId,
     ) -> Result<(), String> {
         let index = *self
@@ -770,7 +770,6 @@ impl PhysicsScene {
         if live.get(child).is_none() {
             return Err("Breakable chunk generation stale".into());
         }
-        let owner_frame = self.published_entity_frame(live, owner)?;
         // A released dynamic child already has its own simulated pose.  The
         // speaker attached to a turnbuckle is the visible case: replacing it
         // with the support's frame resets its accumulated rotation at the
@@ -781,9 +780,13 @@ impl PhysicsScene {
         // A machinery snapshot is the solver-authoritative pose captured
         // before detach. Prefer it over the ordinary scene body, whose live
         // record may already be stopped or one publication behind.
+        let authored_frame = self.entities[index].frame;
         let (frame, velocities) = snapshot
             .or(live_frame)
-            .unwrap_or((owner_frame.pose, owner_frame.velocities));
+            // Static or not-yet-published chunks retain their own authored
+            // world pose. Replacing that with the owner's pose is the
+            // repeated upward teleport seen on staged speaker debris.
+            .unwrap_or((authored_frame.pose, authored_frame.velocities));
         self.entities[index].frame.pose = frame;
         self.entities[index].frame.velocities = velocities;
         if let Some(handle) = self.entities[index].components.reference_actor {
