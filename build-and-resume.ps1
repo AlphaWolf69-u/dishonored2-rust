@@ -50,6 +50,38 @@ finally {
     Pop-Location
 }
 
+# Cargo can report a clean dev build while a stale hard-linked binary remains
+# in target/debug (for example after a worktree switch or clock skew). Never
+# publish that as a successful executable build: the notification must name a
+# binary that is at least as new as the source it claims to contain.
+$requestedBinary = $null
+for ($i = 0; $i -lt $normalizedCargoArguments.Count - 1; $i++) {
+    if ($normalizedCargoArguments[$i] -eq '--bin') {
+        $requestedBinary = $normalizedCargoArguments[$i + 1]
+        break
+    }
+}
+if ($buildExitCode -eq 0 -and $requestedBinary) {
+    $binaryPath = Join-Path $repo (Join-Path 'target\debug' ($requestedBinary + '.exe'))
+    if (Test-Path -LiteralPath $binaryPath) {
+        $trackedInputs = @(
+            (Join-Path $repo 'Cargo.toml'),
+            (Join-Path $repo 'Cargo.lock'),
+            (Join-Path $repo 'build.rs')
+        ) + @(Get-ChildItem (Join-Path $repo 'src') -Recurse -File -Include '*.rs' -ErrorAction SilentlyContinue | Select-Object -ExpandProperty FullName)
+        $newestInput = $trackedInputs |
+            Where-Object { Test-Path -LiteralPath $_ } |
+            ForEach-Object { Get-Item -LiteralPath $_ } |
+            Sort-Object LastWriteTimeUtc -Descending |
+            Select-Object -First 1
+        $binary = Get-Item -LiteralPath $binaryPath
+        if ($newestInput -and $binary.LastWriteTimeUtc -lt $newestInput.LastWriteTimeUtc) {
+            Add-Content -LiteralPath $logPath -Value ("ERROR: requested binary is stale: {0:o} < newest source {1:o} ({2})" -f $binary.LastWriteTimeUtc, $newestInput.LastWriteTimeUtc, $newestInput.FullName)
+            $buildExitCode = 101
+        }
+    }
+}
+
 $result = if ($buildExitCode -eq 0) { 'succeeded' } else { 'failed' }
 $prompt = @"
 $ResumePrompt
