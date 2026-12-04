@@ -166,10 +166,21 @@ try {
                 Push-Location $repo
                 $locationPushed = $true
                 try {
-                    $cleanOutput = & cargo clean -p dishonored2-rust 2>&1
+                    $previousErrorAction = $ErrorActionPreference
+                    $hasNativeErrorPreference = $null -ne (Get-Variable PSNativeCommandUseErrorActionPreference -ErrorAction SilentlyContinue)
+                    $previousNativeErrorPreference = if ($hasNativeErrorPreference) { $PSNativeCommandUseErrorActionPreference } else { $false }
+                    $ErrorActionPreference = 'Continue'
+                    if ($hasNativeErrorPreference) { $PSNativeCommandUseErrorActionPreference = $false }
+                    try {
+                        $cleanOutput = & cargo clean -p dishonored2-rust 2>&1
+                        $cleanExitCode = $LASTEXITCODE
+                    } finally {
+                        if ($hasNativeErrorPreference) { $PSNativeCommandUseErrorActionPreference = $previousNativeErrorPreference }
+                        $ErrorActionPreference = $previousErrorAction
+                    }
                     if ($cleanOutput) { $cleanOutput | Add-Content -LiteralPath $logPath }
-                    if ($LASTEXITCODE -ne 0) {
-                        $buildFailure = "cargo clean -p dishonored2-rust failed with exit code $LASTEXITCODE"
+                    if ($cleanExitCode -ne 0) {
+                        $buildFailure = "cargo clean -p dishonored2-rust failed with exit code $cleanExitCode"
                         $skipCargo = $true
                     }
                 } finally {
