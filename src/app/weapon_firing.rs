@@ -797,7 +797,7 @@ fn dispatch(
             live.get(entity).is_some()
                 && live.stage(entity).is_some_and(|stage| stage != Stage::Allocated)
         })
-        && owner.owned.get(&entity).is_some_and(|entry| !entry.retired);
+        && owner.owned.get(&entity).is_some_and(|entry| !entry.is_retiring());
     if !admitted {
         return Ok(());
     }

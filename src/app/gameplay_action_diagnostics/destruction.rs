@@ -128,13 +128,13 @@ pub(super) struct SpeakerExplosion {
     projectile: Option<EntityId>,
 }
 
-pub(super) fn fire_callback(world: &World, equipment: EntityId, phase: u8) {
+pub(in crate::app) fn fire_callback(world: &World, equipment: EntityId, phase: u8) {
     if world.contains_resource::<SpeakerExplosion>() {
         eprintln!("ACTION_DESTRUCTION_FIRE_CALLBACK equipment={equipment:?} phase={phase}");
     }
 }
 
-pub(super) fn fire_error(world: &World, error: &str) {
+pub(in crate::app) fn fire_error(world: &World, error: &str) {
     if world.contains_resource::<SpeakerExplosion>() {
         eprintln!("ACTION_DESTRUCTION_FIRE_ERROR error={error}");
     }
