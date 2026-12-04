@@ -11,6 +11,12 @@ pub(super) enum SetupCommands<'w, 's> {
         queue: CommandQueue,
         reservations: crate::rendering::bevy_backend::entity_preparation::Reservations,
     },
+    /// Reserve IDs while preparing an asset-only template, but never enqueue
+    /// ECS commands for an actor that will not exist. Dropping the reservation
+    /// returns every unpublished ID to the owning world's allocator.
+    Discarded {
+        reservations: crate::rendering::bevy_backend::entity_preparation::Reservations,
+    },
 }
 impl<'w, 's> SetupCommands<'w, 's> {
     pub fn prepared(world: &mut World) -> Self {
@@ -20,10 +26,14 @@ impl<'w, 's> SetupCommands<'w, 's> {
     pub fn reserved(reservations: crate::rendering::bevy_backend::entity_preparation::Reservations) -> Self {
         Self::Prepared { queue: Default::default(), reservations }
     }
+    pub fn discarded(reservations: crate::rendering::bevy_backend::entity_preparation::Reservations) -> Self {
+        Self::Discarded { reservations }
+    }
     pub fn queue<C: Command<Out = ()>>(&mut self, command: C) {
         match self {
             Self::Direct(commands) => commands.queue(command),
             Self::Prepared { queue, .. } => queue.push(command),
+            Self::Discarded { .. } => drop(command),
         }
     }
     pub fn insert_resource<R: Resource>(&mut self, resource: R) {
@@ -40,6 +50,12 @@ impl<'w, 's> SetupCommands<'w, 's> {
                     world.spawn_at(id, bundle).expect("reserved scene entity");
                     receipt.published();
                 });
+                id
+            }
+            Self::Discarded { reservations } => {
+                let (id, receipt) = reservations.reserve();
+                drop(receipt);
+                drop(bundle);
                 id
             }
         };
@@ -62,9 +78,12 @@ impl<'a, 'w, 's> SetupEntity<'a, 'w, 's> {
     }
     pub fn insert<B: Bundle>(&mut self, bundle: B) -> &mut Self {
         let id = self.id;
-        self.commands.queue(move |world: &mut World| {
-            world.entity_mut(id).insert(bundle);
-        });
+        match self.commands {
+            SetupCommands::Discarded { .. } => drop(bundle),
+            _ => self.commands.queue(move |world: &mut World| {
+                world.entity_mut(id).insert(bundle);
+            }),
+        }
         self
     }
     pub fn with_children(

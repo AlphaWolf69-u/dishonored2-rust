@@ -460,7 +460,7 @@ impl MaterialWork {
         let mut world_commands = self
             .world_reservations
             .take()
-            .map(super::setup_commands::SetupCommands::reserved);
+            .map(super::setup_commands::SetupCommands::discarded);
         for request in &self.world_models {
             check_active()?;
             resolver.cache.take_dependencies();
@@ -483,8 +483,9 @@ impl MaterialWork {
                     .insert(MaterialConsumer::WorldModel(request.key));
             }
         }
-        // No world actor exists during prewarm. Return these unpublished
-        // proxy reservations; templates retain only shared GPU asset handles.
+        // No world actor exists during prewarm. The discarded command mode
+        // retained reservation ownership while preventing proxy ECS commands;
+        // dropping it now returns all unpublished IDs to this world's allocator.
         drop(world_commands);
         let world_meshes: Vec<_> = self
             .sources
