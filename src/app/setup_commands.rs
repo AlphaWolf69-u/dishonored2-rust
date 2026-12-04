@@ -54,10 +54,13 @@ impl<'w, 's> SetupCommands<'w, 's> {
             Self::Direct(commands) => commands.spawn(bundle).id(),
             Self::Prepared { reservations, queue } => {
                 let (id, receipt) = reservations.reserve();
-                queue.push(move |world: &mut World| {
-                    world.spawn_at(id, bundle).expect("reserved scene entity");
-                    receipt.published();
-                });
+                queue
+                    .lock()
+                    .unwrap_or_else(|error| error.into_inner())
+                    .push(Box::new(move |world: &mut World| {
+                        world.spawn_at(id, bundle).expect("reserved scene entity");
+                        receipt.published();
+                    }));
                 id
             }
             Self::Discarded { reservations } => {
