@@ -1,14 +1,16 @@
 //! Host command preparation with identities reserved by the live world's
 //! allocator. Only publication touches the world or its component storage.
 use bevy::{
-    ecs::{system::Command, world::CommandQueue},
+    ecs::system::Command,
     prelude::*,
 };
+
+type DeferredCommand = Box<dyn FnOnce(&mut World) + Send + 'static>;
 
 pub(super) enum SetupCommands<'w, 's> {
     Direct(Commands<'w, 's>),
     Prepared {
-        queue: CommandQueue,
+        queue: Vec<DeferredCommand>,
         reservations: crate::rendering::bevy_backend::entity_preparation::Reservations,
     },
     /// Reserve IDs while preparing an asset-only template, but never enqueue
@@ -24,7 +26,7 @@ impl<'w, 's> SetupCommands<'w, 's> {
         Self::reserved(crate::rendering::bevy_backend::entity_preparation::Reservations::new(world))
     }
     pub fn reserved(reservations: crate::rendering::bevy_backend::entity_preparation::Reservations) -> Self {
-        Self::Prepared { queue: Default::default(), reservations }
+        Self::Prepared { queue: Vec::new(), reservations }
     }
     pub fn discarded(reservations: crate::rendering::bevy_backend::entity_preparation::Reservations) -> Self {
         Self::Discarded { reservations }
@@ -32,7 +34,9 @@ impl<'w, 's> SetupCommands<'w, 's> {
     pub fn queue<C: Command<Out = ()>>(&mut self, command: C) {
         match self {
             Self::Direct(commands) => commands.queue(command),
-            Self::Prepared { queue, .. } => queue.push(command),
+            Self::Prepared { queue, .. } => queue.push(Box::new(move |world| {
+                command.apply(world);
+            })),
             Self::Discarded { .. } => drop(command),
         }
     }
@@ -64,7 +68,11 @@ impl<'w, 's> SetupCommands<'w, 's> {
     pub fn publish(self, world: &mut World) {
         if let Self::Prepared { mut queue, reservations } = self {
             reservations.validate(world);
-            queue.apply(world);
+            world.flush();
+            for command in queue.drain(..) {
+                command(world);
+                world.flush();
+            }
         }
     }
 }
