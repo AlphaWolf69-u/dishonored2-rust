@@ -4,13 +4,14 @@ use bevy::{
     ecs::system::Command,
     prelude::*,
 };
+use std::sync::Mutex;
 
 type DeferredCommand = Box<dyn FnOnce(&mut World) + Send + 'static>;
 
 pub(super) enum SetupCommands<'w, 's> {
     Direct(Commands<'w, 's>),
     Prepared {
-        queue: Vec<DeferredCommand>,
+        queue: Mutex<Vec<DeferredCommand>>,
         reservations: crate::rendering::bevy_backend::entity_preparation::Reservations,
     },
     /// Reserve IDs while preparing an asset-only template, but never enqueue
@@ -26,7 +27,7 @@ impl<'w, 's> SetupCommands<'w, 's> {
         Self::reserved(crate::rendering::bevy_backend::entity_preparation::Reservations::new(world))
     }
     pub fn reserved(reservations: crate::rendering::bevy_backend::entity_preparation::Reservations) -> Self {
-        Self::Prepared { queue: Vec::new(), reservations }
+        Self::Prepared { queue: Mutex::new(Vec::new()), reservations }
     }
     pub fn discarded(reservations: crate::rendering::bevy_backend::entity_preparation::Reservations) -> Self {
         Self::Discarded { reservations }
@@ -34,9 +35,12 @@ impl<'w, 's> SetupCommands<'w, 's> {
     pub fn queue<C: Command<Out = ()>>(&mut self, command: C) {
         match self {
             Self::Direct(commands) => commands.queue(command),
-            Self::Prepared { queue, .. } => queue.push(Box::new(move |world| {
-                command.apply(world);
-            })),
+            Self::Prepared { queue, .. } => queue
+                .lock()
+                .unwrap_or_else(|error| error.into_inner())
+                .push(Box::new(move |world| {
+                    command.apply(world);
+                })),
             Self::Discarded { .. } => drop(command),
         }
     }
@@ -66,10 +70,13 @@ impl<'w, 's> SetupCommands<'w, 's> {
         SetupEntity { commands: self, id }
     }
     pub fn publish(self, world: &mut World) {
-        if let Self::Prepared { mut queue, reservations } = self {
+        if let Self::Prepared { queue, reservations } = self {
             reservations.validate(world);
             world.flush();
-            for command in queue.drain(..) {
+            let queue = queue
+                .into_inner()
+                .unwrap_or_else(|error| error.into_inner());
+            for command in queue {
                 command(world);
                 world.flush();
             }
