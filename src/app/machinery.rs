@@ -204,10 +204,17 @@ impl AmbientMachinery {
                 position: matrix[3][..3].try_into().unwrap(),
                 basis: std::array::from_fn(|axis| matrix[axis][..3].try_into().unwrap()),
             };
-            let matching_entities: Vec<_> = scene
-                .entities_for_rigid_placement(placement)
-                .filter(|id| hierarchy.contains(id))
-                .collect();
+            // The parent placement is owned by the breakable endpoint itself.
+            // Several staged children can legally carry the same placement
+            // metadata, but they are not additional copies of the parent
+            // body's solver pose. Assigning the parent frame to all of them
+            // was the source of the repeated upward reset between destruction
+            // stages; their own attached/local or scene body frame is handled
+            // below instead.
+            let matching_entities = [owner]
+                .into_iter()
+                .filter(|id| hierarchy.contains(id)
+                    && scene.entities_for_rigid_placement(placement).any(|candidate| candidate == *id));
             for id in matching_entities {
                 if super::breakables::trace_handoff_enabled() {
                     eprintln!("ACTION_BREAKABLE_SNAPSHOT entity={id:?} placement={placement}");
@@ -221,7 +228,7 @@ impl AmbientMachinery {
                 };
                 let matching_entities: Vec<_> = scene
                     .entities_for_rigid_placement(child_placement)
-                    .filter(|id| hierarchy.contains(id))
+                    .filter(|id| *id != owner && hierarchy.contains(id))
                     .collect();
                 for id in matching_entities {
                     if super::breakables::trace_handoff_enabled() {

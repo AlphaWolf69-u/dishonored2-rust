@@ -776,7 +776,11 @@ impl PhysicsScene {
         // instant the support breaks. Static authored chunks still inherit
         // the breakable owner's pose as before.
         let live_frame = self.live_dynamic_breakable_frame(index);
-        let snapshot = self.breakable_dynamic_snapshots.remove(&index);
+        // Keep the handoff journal through every fallible startup step.  A
+        // retry after a partial ReleaseChunk must reuse the same solver pose;
+        // consuming it before startup would make the retry fall back to the
+        // authored/parent frame and teleport the chunk a second time.
+        let snapshot = self.breakable_dynamic_snapshots.get(&index).copied();
         // A machinery snapshot is the solver-authoritative pose captured
         // before detach. Prefer it over the ordinary scene body, whose live
         // record may already be stopped or one publication behind.
@@ -864,6 +868,7 @@ impl PhysicsScene {
                 velocities[1],
             )?;
         }
+        self.breakable_dynamic_snapshots.remove(&index);
         Ok(())
     }
     ///7ee0e0 keeps the owner's existing parent/tag; it never binds a chunk
