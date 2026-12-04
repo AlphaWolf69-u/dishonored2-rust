@@ -211,7 +211,7 @@ impl AmbientMachinery {
             // was the source of the repeated upward reset between destruction
             // stages; their own attached/local or scene body frame is handled
             // below instead.
-            let matching_entities = [owner]
+            let matching_entities: Vec<_> = [owner]
                 .into_iter()
                 .filter(|id| hierarchy.contains(id)
                     && scene.entities_for_rigid_placement(placement).any(|candidate| candidate == *id));
