@@ -27,6 +27,33 @@ $resumeLogPath = Join-Path $logDirectory 'build-and-resume-chat.log'
 
 New-Item -ItemType Directory -Force -Path $logDirectory | Out-Null
 
+$commandText = $normalizedCargoArguments -join ' '
+$isDebugBuild = $commandText -match '(?i)(^|\s)build(\s|$)' -and $commandText -notmatch '(?i)(^|\s)--release(\s|$)'
+if ($isDebugBuild) {
+    $binaryPath = Join-Path $repo 'target\debug\dishonored2-rust.exe'
+    if (Test-Path -LiteralPath $binaryPath) {
+        $trackedInputs = @(
+            (Join-Path $repo 'Cargo.toml'),
+            (Join-Path $repo 'Cargo.lock'),
+            (Join-Path $repo 'build.rs')
+        ) + @(Get-ChildItem (Join-Path $repo 'src') -Recurse -File -Include '*.rs' -ErrorAction SilentlyContinue | Select-Object -ExpandProperty FullName)
+        $newestInput = $trackedInputs |
+            Where-Object { Test-Path -LiteralPath $_ } |
+            ForEach-Object { Get-Item -LiteralPath $_ } |
+            Sort-Object LastWriteTimeUtc -Descending |
+            Select-Object -First 1
+        $binary = Get-Item -LiteralPath $binaryPath
+        if ($newestInput -and $binary.LastWriteTimeUtc -lt $newestInput.LastWriteTimeUtc) {
+            "STALE DEBUG ARTIFACT: cleaning dishonored2-rust before build; binary=$($binary.LastWriteTimeUtc.ToString('o')) source=$($newestInput.LastWriteTimeUtc.ToString('o')) path=$($newestInput.FullName)" |
+                Set-Content -LiteralPath $logPath
+            & cargo clean -p dishonored2-rust *>&1 | Tee-Object -FilePath $logPath -Append
+            if ($LASTEXITCODE -ne 0) {
+                throw "cargo clean -p dishonored2-rust failed with exit code $LASTEXITCODE"
+            }
+        }
+    }
+}
+
 Push-Location $repo
 try {
     # Cargo writes ordinary compiler progress and diagnostics to stderr. Do
@@ -38,7 +65,7 @@ try {
     $ErrorActionPreference = 'Continue'
     if ($hasNativeErrorPreference) { $PSNativeCommandUseErrorActionPreference = $false }
     try {
-        & cargo @normalizedCargoArguments *>&1 | Tee-Object -FilePath $logPath
+        & cargo @normalizedCargoArguments *>&1 | Tee-Object -FilePath $logPath -Append
         $buildExitCode = $LASTEXITCODE
     }
     finally {
