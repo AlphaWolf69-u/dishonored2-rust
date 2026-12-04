@@ -79,8 +79,16 @@ pub(super) fn update(world: &mut World) -> Result<(), String> {
             match effect {
                 Effect::HideAndDetachChildren { owner: id, culprit } => {
                     if trace_handoff {
-                        eprintln!("ACTION_BREAKABLE_EFFECT hide_detach owner={id:?} children={:?}",
-                            world.resource::<LiveEntities>().children(id).unwrap_or_default());
+                        let live = world.resource::<LiveEntities>();
+                        let children = live.children(id).unwrap_or_default();
+                        let child_names: Vec<_> = children.iter()
+                            .filter_map(|child| live.get(*child).map(|(name, _)| name))
+                            .collect();
+                        eprintln!(
+                            "ACTION_BREAKABLE_EFFECT hide_detach owner={id:?} name={:?} parent={:?} children={children:?} child_names={child_names:?}",
+                            live.get(id).map(|(name, _)| name),
+                            live.parent(id).ok().flatten(),
+                        );
                     }
                     //7ed000 snapshots actual bound children. Each unbind removes
                     //it from this same roster; a failed callback resumes there.

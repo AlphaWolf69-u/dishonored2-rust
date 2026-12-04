@@ -407,6 +407,23 @@ impl Observation {
         if !bolt::Observation::steer(world, center)? {
             return Ok(false);
         }
+        // Steering tolerance only says that the camera is close to the
+        // authored center. The native fire path still requires its ranged
+        // sensor to have admitted this exact collision entity; otherwise the
+        // diagnostic can consume ammunition while shooting empty space and
+        // falsely look like a breakable/physics failure.
+        let aimed = player(world)?.ranged_target_entity();
+        if aimed != Some(self.target) {
+            if self.readiness_log.elapsed() >= Duration::from_secs(2) {
+                eprintln!(
+                    "ACTION_DESTRUCTION_AIM_WAIT target={:?} aimed={aimed:?} hit={:?}",
+                    self.target,
+                    player(world)?.ranged_target_hit(),
+                );
+                self.readiness_log = Instant::now();
+            }
+            return Ok(false);
+        }
         let Some(ammo) = ammo else { return Ok(false) };
         if ammo > 0 && self.last_shot != Some(ammo) {
             self.first_ammo.get_or_insert(ammo);

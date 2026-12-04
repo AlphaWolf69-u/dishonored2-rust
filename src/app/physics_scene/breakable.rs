@@ -779,19 +779,28 @@ impl PhysicsScene {
         // consuming it before startup would make the retry fall back to the
         // authored/parent frame and teleport the chunk a second time.
         let snapshot = self.breakable_dynamic_snapshots.get(&index).copied();
-        // A machinery snapshot is the solver-authoritative pose captured
-        // before detach. Prefer it over the ordinary scene body, whose live
-        // record may already be stopped or one publication behind.
+        // The per-stage journal is the solver-authoritative handoff captured
+        // before this child is detached. Native breakable release consumes
+        // that transition pose; reading the detached body first can observe
+        // the split body's reset/one-publication-behind transform and put a
+        // staged speaker chunk back at its authored height. A live body is
+        // only a fallback for a child that had no transition journal (for
+        // example a dynamically spawned chunk released outside the bind
+        // path).
         let authored_frame = self.entities[index].frame;
-        // Once the child has been unbound, its canonical detached body owns
-        // the pose. The pre-detach journal is only a fallback for a body that
-        // has not yet published its independent motion.
-        let (frame, velocities) = live_frame
-            .or(snapshot)
+        let pose_source = if snapshot.is_some() { "stage_journal" } else { "detached_body" };
+        let (frame, velocities) = snapshot
+            .or(live_frame)
             // Static or not-yet-published chunks retain their own authored
             // world pose. Replacing that with the owner's pose is the
             // repeated upward teleport seen on staged speaker debris.
             .unwrap_or((authored_frame.pose, authored_frame.velocities));
+        if crate::app::breakables::trace_handoff_enabled() {
+            eprintln!(
+                "ACTION_BREAKABLE_RELEASE_POSE child={child:?} source={pose_source} position={:?} velocities={velocities:?}",
+                frame.position,
+            );
+        }
         self.entities[index].frame.pose = frame;
         self.entities[index].frame.velocities = velocities;
         if let Some(handle) = self.entities[index].components.reference_actor {

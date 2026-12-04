@@ -214,7 +214,8 @@ impl AmbientMachinery {
             let matching_entities: Vec<_> = [owner]
                 .into_iter()
                 .filter(|id| hierarchy.contains(id)
-                    && scene.entities_for_rigid_placement(placement).any(|candidate| candidate == *id));
+                    && scene.entities_for_rigid_placement(placement).any(|candidate| candidate == *id))
+                .collect();
             for id in matching_entities {
                 if super::breakables::trace_handoff_enabled() {
                     eprintln!("ACTION_BREAKABLE_SNAPSHOT entity={id:?} placement={placement}");
