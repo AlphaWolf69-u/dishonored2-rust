@@ -85,13 +85,6 @@ impl SharedImages {
         self.resident.keys().map(String::as_str)
     }
 
-    pub(super) fn can_reuse(&self, path: &str, preferred: Option<u8>) -> bool {
-        (self.editable.is_empty() || !self.editable.contains(path))
-            && self.resident.get(path).is_some_and(|(mip, _, state)| {
-                *mip == preferred && state.resident.is_some()
-            })
-    }
-
     pub(super) fn current_view(&self, path: &str) -> Option<(Handle<Image>, DiffuseMipLevel)> {
         let (_, handle, state) = self.resident.get(path)?;
         Some((handle.clone(), state.resident?))

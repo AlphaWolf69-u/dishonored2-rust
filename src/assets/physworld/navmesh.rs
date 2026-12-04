@@ -6,17 +6,13 @@ use super::{le32, parse_embedded_havok, section, slice};
 use crate::archive::Catalog;
 use std::{ops::Range, sync::{Arc, Mutex}};
 mod dsm;
-pub(crate) use dsm::{Cell, Graph};
+pub(crate) use dsm::Graph;
 
 #[derive(Debug)]
 pub(crate) struct Layer {
     pub(crate) settings: Box<str>,
     pub(crate) world: u16,
     pub(crate) instance: u16,
-    pub(crate) mesh: Range<usize>,
-    pub(crate) cluster_graph: Range<usize>,
-    pub(crate) user_edges: Range<usize>,
-    pub(crate) jump_info: Range<usize>,
     pub(crate) dsm_info: Range<usize>,
 }
 #[derive(Debug)]
@@ -59,16 +55,6 @@ pub(crate) fn companion(level: &crate::assets::level::LevelResources) -> Result<
     let map = level.entities.strip_suffix(".entities").ok_or("level has no entities companion identity")?;
     Ok(format!("generated/navmesh/{map}.bnavmesh"))
 }
-pub(crate) fn navigation_admission(catalog: &Catalog, level: &crate::assets::level::LevelResources) -> Result<usize, String> {
-    let path = companion(level)?;
-    //1af730 returnsfalse for an absent actual resource;8aae30 ignores that
-    //return. The realworld then owns no admitted instances.
-    let Some(metadata) = Metadata::acquire_optional(catalog, &path)? else { return Ok(0) };
-    let mut admission = Admission::default();
-    admission.admit(&metadata)?;
-    Ok(admission.count(0))
-}
-
 struct Reader<'a> { bytes: &'a [u8], at: usize }
 impl<'a> Reader<'a> {
     fn text(&mut self) -> Result<&'a str, String> {
@@ -91,9 +77,6 @@ impl Metadata {
         self.bytes.capacity() + self.layers.capacity() * std::mem::size_of::<Layer>()
             + self.layers.iter().map(|layer| layer.settings.len()).sum::<usize>()
     }
-    pub(crate) fn acquire(catalog: &Catalog, path: &str) -> Result<Arc<Self>, String> {
-        Self::acquire_optional(catalog, path)?.ok_or_else(|| format!("selected navmesh resource {path} is absent"))
-    }
     pub(crate) fn acquire_optional(catalog: &Catalog, path: &str) -> Result<Option<Arc<Self>>, String> {
         if !catalog.contains(path) { return Ok(None); }
         let owner = catalog.navmesh_resources.get_or_init(Default::default);
@@ -103,9 +86,6 @@ impl Metadata {
                 .ok_or_else(|| format!("selected navmesh resource {path} is absent"))?;
             Self::from_bytes(bytes).map(Arc::new).map_err(|error| format!("{path}: {error}"))
         }).map(Some)
-    }
-    pub(crate) fn read(bytes: &[u8]) -> Result<Self, String> {
-        Self::from_bytes(bytes.to_vec())
     }
     fn from_bytes(bytes: Vec<u8>) -> Result<Self, String> {
         let source = &*bytes;
@@ -140,8 +120,8 @@ impl Metadata {
             let start = reader.at + 4;
             reader.text()?;
             let dsm_info = start..reader.at;
-            layers.push(Layer { settings, world: (identity >> 16) as u16, instance: identity as u16,
-                mesh: mesh_range, cluster_graph, user_edges, jump_info, dsm_info });
+            let _ = (mesh_range, cluster_graph, user_edges, jump_info);
+            layers.push(Layer { settings, world: (identity >> 16) as u16, instance: identity as u16, dsm_info });
         }
         if reader.at != bytes.len() { return Err("unexpected trailing navmesh resource bytes".into()); }
         Ok(Self { layers, bytes, graphs: Default::default() })
