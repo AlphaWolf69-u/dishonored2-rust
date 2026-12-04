@@ -6,7 +6,7 @@ use crate::{
     gameplay::{
         collision_filter::CollisionQueryFilter,
         collision_hit::ShapeHitInfo,
-        entity_lifetime::EntityId,
+        entity_lifetime::{EntityId, Stage},
         player::{
             Player,
             weapons::{
@@ -786,12 +786,19 @@ fn dispatch(
     let entity = message
         .entity
         .ok_or("weapon callback has no actual managed component parent")?;
-    if world
+    // Native callbacks are owned by the retained ranged component, not by
+    // the render/entity publication stage. An active equipment actor can be
+    // Initialized while its callback queue is already valid; rejecting it
+    // until Spawned silently spends ammo and drops Fire before projectile
+    // birth. Reject only a missing/allocated identity or a retired owner.
+    let admitted = world
         .get_resource::<crate::gameplay::entity_lifetime::LiveEntities>()
-        .is_none_or(|live| {
-            live.stage(entity) != Some(crate::gameplay::entity_lifetime::Stage::Spawned)
+        .is_some_and(|live| {
+            live.get(entity).is_some()
+                && live.stage(entity).is_some_and(|stage| stage != Stage::Allocated)
         })
-    {
+        && owner.owned.get(&entity).is_some_and(|entry| !entry.retired);
+    if !admitted {
         return Ok(());
     }
     use super::equipment_attachment_admission as children;
