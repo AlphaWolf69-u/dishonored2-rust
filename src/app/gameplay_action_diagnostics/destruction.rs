@@ -125,6 +125,36 @@ struct SpeakerExplosion {
     falling_piece: Option<EntityId>,
     damage_complete: bool,
     recipients: usize,
+    projectile: Option<EntityId>,
+}
+
+pub(in crate::app) fn projectile_birth(
+    world: &mut World,
+    id: EntityId,
+    attacker: Option<EntityId>,
+    equipment: Option<EntityId>,
+    definition: usize,
+) {
+    let Some(mut receipt) = world.get_resource_mut::<SpeakerExplosion>() else { return };
+    if receipt.projectile.is_none() {
+        receipt.projectile = Some(id);
+        eprintln!(
+            "ACTION_DESTRUCTION_PROJECTILE_BIRTH id={id:?} attacker={attacker:?} equipment={equipment:?} definition={definition}"
+        );
+    }
+}
+
+pub(in crate::app) fn projectile_contact(
+    world: &mut World,
+    step: &super::super::physics_scene::projectiles::ProjectileStep,
+) {
+    let Some(receipt) = world.get_resource::<SpeakerExplosion>() else { return };
+    if receipt.projectile == Some(step.entity) && step.witness.is_some() {
+        eprintln!(
+            "ACTION_DESTRUCTION_PROJECTILE_CONTACT projectile={:?} contact_entity={:?} response={:?} witness={:?}",
+            step.entity, step.contact_entity, step.response, step.witness,
+        );
+    }
 }
 
 pub(in crate::app) fn speaker_chunk_released(world: &mut World, owner: EntityId, child: EntityId) {
@@ -257,6 +287,7 @@ impl Observation {
                 falling_piece: None,
                 damage_complete: false,
                 recipients: 0,
+                projectile: None,
             });
         }
         // Select the actual installed gun shortcut instead of assuming slot 3.

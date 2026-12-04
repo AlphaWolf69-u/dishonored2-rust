@@ -42,8 +42,8 @@ pub(super) fn blink_committed(world: &mut World, before: f32, after: f32) {
 }
 
 ///Opt-in exact contact witness, no second physics query or callback.
-pub(super) fn projectile_birth(world:&mut World,id:EntityId,attacker:Option<EntityId>,equipment:Option<EntityId>,definition:usize){bolt::record_birth(world,id,attacker,equipment,definition);}
-pub(super) fn projectile_contact(world:&mut World,step:&super::physics_scene::projectiles::ProjectileStep){bolt::record_contact(world,step);}
+pub(super) fn projectile_birth(world:&mut World,id:EntityId,attacker:Option<EntityId>,equipment:Option<EntityId>,definition:usize){bolt::record_birth(world,id,attacker,equipment,definition); destruction::projectile_birth(world,id,attacker,equipment,definition);}
+pub(super) fn projectile_contact(world:&mut World,step:&super::physics_scene::projectiles::ProjectileStep){bolt::record_contact(world,step); destruction::projectile_contact(world,step);}
 pub(super) fn projectile_attachment(world:&mut World,id:EntityId){bolt::record_attachment(world,id);}
 
 #[derive(Clone, Copy, Debug)]
