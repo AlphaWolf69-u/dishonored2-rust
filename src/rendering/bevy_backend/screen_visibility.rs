@@ -72,7 +72,7 @@ impl ScreenVisibilityFilter {
         let layout = device.create_bind_group_layout(
             Some("screen visibility filter inputs"),
             &[
-                uniform_entry.clone(),
+                uniform_entry,
                 BindGroupLayoutEntry {
                     binding: 3,
                     visibility: ShaderStages::FRAGMENT,

@@ -1,6 +1,14 @@
 //! Shared original-data formats, verified engine rules and client integration.
 // GPU-backed asset transactions require deeper Send/Sync trait evaluation.
 #![cfg_attr(feature = "game", recursion_limit = "256")]
+// The command-line tools build this library without `game`, so anything only
+// the client reaches looks dead there. Suppressed once for the whole crate;
+// `--all-targets --features game` is the build that must stay warning-free.
+#![cfg_attr(not(feature = "game"), expect(dead_code))]
+// Deny the compiler warnings that are worth stopping for. These cannot use
+// `expect`: a warning can legitimately vanish for one cfg without the build
+// being wrong, so an `allow` that silently stops matching is worse than a deny.
+#![deny(unused_imports, unused_mut, unreachable_patterns, unreachable_code)]
 // These expectations cover deliberate representation choices in the reverse-
 // engineered engine boundary. They are kept explicit so removing the last
 // occurrence makes the build fail instead of silently widening a suppression.
@@ -35,10 +43,6 @@
 #![expect(
     clippy::manual_is_multiple_of,
     reason = "Bit-level divisibility checks preserve recovered integer behavior."
-)]
-#![expect(
-    clippy::drop_non_drop,
-    reason = "Explicit drops delimit ECS and callback borrows at native phase boundaries."
 )]
 #![expect(
     clippy::assign_op_pattern,
@@ -113,10 +117,6 @@
     reason = "Expanded multiplication preserves native operation order."
 )]
 #![expect(
-    clippy::print_literal,
-    reason = "Diagnostic output preserves the native trace format."
-)]
-#![expect(
     clippy::needless_option_as_deref,
     reason = "Option views retain the owner API's borrow shape."
 )]
@@ -169,24 +169,8 @@
     reason = "Iterator traversal preserves source ordering semantics."
 )]
 #![expect(
-    clippy::manual_contains,
-    reason = "Explicit scans preserve custom equality behavior."
-)]
-#![expect(
-    clippy::let_and_return,
-    reason = "Named temporaries document recovered operation stages."
-)]
-#![expect(
     clippy::needless_bool,
     reason = "Boolean branches mirror native state transitions."
-)]
-#![expect(
-    clippy::redundant_closure_call,
-    reason = "Closure calls delimit temporary borrow scopes."
-)]
-#![expect(
-    clippy::extend_with_drain,
-    reason = "Drain order is part of queue publication semantics."
 )]
 #![expect(
     clippy::result_large_err,
@@ -197,20 +181,8 @@
     reason = "Match arms document recovered message cases."
 )]
 #![expect(
-    clippy::empty_line_after_doc_comments,
-    reason = "Reverse-engineering notes preserve section spacing."
-)]
-#![expect(
     clippy::manual_c_str_literals,
     reason = "Static byte strings match Win32 ABI calls."
-)]
-#![expect(
-    clippy::bind_instead_of_map,
-    reason = "Option branches retain explicit ownership flow."
-)]
-#![expect(
-    clippy::manual_bits,
-    reason = "Bit assembly mirrors recovered serialized fields."
 )]
 #![expect(
     clippy::manual_slice_fill,
@@ -239,22 +211,6 @@
 #![expect(
     clippy::needless_question_mark,
     reason = "Result boundaries document native error propagation."
-)]
-#![expect(
-    clippy::borrow_deref_ref,
-    reason = "Explicit reference shape documents shared owner access."
-)]
-#![expect(
-    clippy::needless_return,
-    reason = "Early returns mirror recovered state-machine branches."
-)]
-#![expect(
-    clippy::useless_conversion,
-    reason = "Conversions document recovered field widths."
-)]
-#![expect(
-    clippy::clone_on_copy,
-    reason = "Copies retain explicit ownership semantics at boundaries."
 )]
 pub mod colour;
 pub mod flash;

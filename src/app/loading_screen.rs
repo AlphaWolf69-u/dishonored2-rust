@@ -138,7 +138,6 @@ impl Schedules {
             })
             .collect();
         let startup = schedules.remove(Startup);
-        drop(schedules);
         let render = app
             .get_sub_app_mut(bevy::render::RenderApp)
             .map(|render| {
@@ -246,7 +245,6 @@ pub(super) fn install(
     if let Some(startup) = baseline.startup {
         schedules.insert(startup);
     }
-    drop(schedules);
     if let Some(render) = app.get_sub_app_mut(bevy::render::RenderApp) {
         render.init_resource::<ScenePublished>();
         let mut schedules = render.world_mut().resource_mut::<BevySchedules>();
@@ -986,9 +984,8 @@ fn acquire(world: &mut World) {
                     .and_then(|_| super::water_impacts::initialize(world))
                     .and_then(|_| super::world_models::initialize(world))
                     .and_then(|_| super::player_arms::register_initial_model_pipelines(world))
-                    .and_then(|_| {
+                    .map(|_| {
                         super::flash_surface_movie::initialize(world);
-                        Ok(())
                     })
                     .and_then(|_| super::runtime_entities::initialize(world))
                 {

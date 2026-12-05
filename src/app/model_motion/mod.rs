@@ -705,7 +705,6 @@ impl ModelProbeLighting {
                     let _ = material.into_inner();
                 }
             }
-            drop(probes);
             let mut decals = world.resource_mut::<Assets<super::DecalMaterial>>();
             let ids = decals
                 .iter()

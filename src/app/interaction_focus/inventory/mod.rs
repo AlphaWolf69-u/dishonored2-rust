@@ -449,7 +449,7 @@ impl DiscoveredDocuments {
 
     /// The host supplies the actual nested lock counter maintained by
     /// equipment/player state; 6147f0 tests this signed field strictly >0.
-
+    ///
     /// 615620 increments coins independently of the quantity collection.
     pub fn add_coins(&mut self, count: i32) {
         self.coins = self.coins.wrapping_add(count);

@@ -13,6 +13,7 @@ use crate::{
 pub(crate) mod component;
 mod stick;
 mod weapon_variant;
+#[cfg(feature = "game")]
 pub(crate) use weapon_variant::weapon_variant;
 
 #[derive(Clone)]

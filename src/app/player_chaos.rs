@@ -26,7 +26,6 @@ pub(super) fn bind(world: &mut World, id: EntityId) -> Result<(), String> {
         return Ok(());
     }
     player.chaos.initialize();
-    drop(state);
     world
         .get_resource_mut::<EntityEvents>()
         .ok_or("Chaos Init event owner is absent")?

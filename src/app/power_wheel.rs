@@ -432,7 +432,6 @@ fn update_state(world: &mut World, state: &mut State, after_player: bool) -> Res
             logic
                 .commit()?
                 .ok_or("wheel game-logic request not committed")?;
-            drop(logic);
             state.lease = Some(world.resource_mut::<ClockRuntime>().acquire_time_request(
                 TimeRequest {
                     world: state.bend.world,
@@ -574,7 +573,6 @@ fn drain_events(world: &mut World, state: &mut State, wait: bool) -> Result<(), 
                     let mut logic = world.resource_mut::<GameLogic>();
                     if logic.request(StateId::PAUSE) {
                         logic.commit()?;
-                        drop(logic);
                         let size = screen(world);
                         world
                             .non_send_mut::<super::pause_menu::PauseMenu>()

@@ -108,7 +108,8 @@ pub(super) fn surface_for(
         hair: routes[0].hair,
         lit: Err(error.into()),
     };
-    let source = match instance.source.map(|s| s.surface) {
+
+    match instance.source.map(|s| s.surface) {
         Some(RenderModelSurface::World { .. }) => routes[2].clone(),
         Some(RenderModelSurface::Bmodel { .. }) => routes[0].clone(),
         Some(RenderModelSurface::Bmd6 {
@@ -119,6 +120,5 @@ pub(super) fn surface_for(
             unresolved("alpha-depth optional mesh bank association unresolved")
         }
         None => unresolved("alpha-depth instance source unavailable"),
-    };
-    source
+    }
 }

@@ -117,7 +117,6 @@ pub(super) fn admit(world: &mut World) -> Result<(), String> {
         }
         return Err(error);
     }
-    drop(live);
     world.insert_resource(PlayerLifetime {
         entity: Some(entity),
         types,

@@ -204,7 +204,6 @@ pub(in crate::app) fn update(world: &mut bevy::prelude::World) -> Result<(), Str
                         stop_on_parent_removal: component.definition.stop_on_parent_removal,
                     },
                 );
-                drop(requests);
                 let component = scene.fx_components.get_mut(slot).unwrap();
                 component.requested = true;
                 component.publication = Some(Publication {

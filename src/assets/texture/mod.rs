@@ -1713,7 +1713,7 @@ pub(crate) fn observe_layered_storage(base: &std::path::Path) -> Result<(), Stri
         total_bytes += payload_bytes;
     }
     eprintln!("LAYERED_STORAGE_INVENTORY arrays={} volumes={} cubes={} single_cubes={single_cubes} payload_bytes={total_bytes}", counts[0], counts[1], counts[2]);
-    if counts.iter().any(|count| *count == 0) {
+    if counts.contains(&0) {
         return Err("installed layered image inventory incomplete".into());
     }
     Ok(())

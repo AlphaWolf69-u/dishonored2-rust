@@ -141,7 +141,6 @@ fn admit_arms(world: &mut World) -> Result<(), String> {
             })?;
             if let Some(mut renders) = world.get_resource_mut::<super::player_arms::PlayerArms>() {
                 renders.bind_arm_identity(&player.body.arms[side].model, id)?;
-                drop(renders);
                 mark_rendered(world, id)?;
             }
         }
@@ -357,7 +356,6 @@ fn admit(
         }
         return Err(error);
     }
-    drop(live);
     // Retain the true generation before entering fallible reference-actor
     //construction. Its ordinary scoped retirement owns any partial payload.
     world.resource_mut::<Identities>().entries.insert(
@@ -526,7 +524,6 @@ pub(super) fn publish_frame_using(
     }
     entry.frame = Some(frame);
     entry.time_scale = time_scale;
-    drop(owner);
     super::runtime_entities::with_scene(world, |world, scene, live, events| {
         if let Some(player) = player {
             let parent = player
@@ -684,7 +681,6 @@ pub(super) fn await_render_retirement(
             render: Some(receipt),
         });
     }
-    drop(owner);
     // Retain the real receipt before a fallible hierarchy callback. A retry
     // must never mistake already withdrawn surfaces for an unrendered child.
     detach(world, id)?;
@@ -723,7 +719,6 @@ pub(super) fn await_unrendered_retirement(world: &mut World, id: EntityId) -> Re
         }
         owner.pending.push(PendingRetirement { id, render: None });
     }
-    drop(owner);
     detach(world, id)?;
     retire_graph(world, id)
 }

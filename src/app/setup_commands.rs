@@ -41,7 +41,7 @@ impl<'w, 's> SetupCommands<'w, 's> {
         match self {
             Self::Direct(commands) => commands.queue(command),
             Self::Prepared { queue, .. } => queue
-                .lock()
+                .get_mut()
                 .unwrap_or_else(|error| error.into_inner())
                 .push(Box::new(move |world| {
                     command.apply(world);
@@ -63,7 +63,7 @@ impl<'w, 's> SetupCommands<'w, 's> {
             } => {
                 let (id, receipt) = reservations.reserve();
                 queue
-                    .lock()
+                    .get_mut()
                     .unwrap_or_else(|error| error.into_inner())
                     .push(Box::new(move |world: &mut World| {
                         world.spawn_at(id, bundle).expect("reserved scene entity");

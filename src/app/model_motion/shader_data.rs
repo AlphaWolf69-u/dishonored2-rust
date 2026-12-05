@@ -165,7 +165,6 @@ pub(in crate::app) fn set_in_water(
                 crate::render_model::clear_flags(flags, 2);
             }
         }
-        drop(data);
         stack.extend_from_slice(live.children(id)?);
     }
     Ok(())

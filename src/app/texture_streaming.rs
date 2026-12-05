@@ -829,14 +829,14 @@ pub(super) fn report_prepared_diffuse_images(
         *failed_growth_frames += usize::from(failed.capacity() > capacities.2);
     }
     std::mem::swap(&mut state.pending, waiting);
-    state.completed.extend(completed.drain(..));
-    state.failed.extend(failed.drain(..));
+    state.completed.append(completed);
+    state.failed.append(failed);
     drop(state);
     stats.frames += 1;
     stats.peak_frame_bytes = stats.peak_frame_bytes.max(frame_bytes);
     if stats.frames % 600 == 0 && *timing {
-        eprintln!("MEMORY texture upload scratch: frames={} separate={} growth_frames={}/{}/{} empty={}/{}/{}/{}",
-            stats.frames, false, waiting_growth_frames, completed_growth_frames, failed_growth_frames,
+        eprintln!("MEMORY texture upload scratch: frames={} separate=false growth_frames={}/{}/{} empty={}/{}/{}/{}",
+            stats.frames, waiting_growth_frames, completed_growth_frames, failed_growth_frames,
             pending.len(), waiting.len(), completed.len(), failed.len());
     }
     if stats.frames % 600 == 0 && crate::env_is!("DH2_DEBUG_LOAD_TIMING", "1") {

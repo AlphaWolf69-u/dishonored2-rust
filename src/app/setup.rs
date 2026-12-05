@@ -362,7 +362,7 @@ pub(super) fn prepare(
         buffer
     } else {
         ShaderBuffer {
-            data: Some(vec![0; 8 * size_of::<u32>()]),
+            data: Some(vec![0; u32::BITS as usize]),
             ..default()
         }
     };
@@ -1400,12 +1400,11 @@ pub(super) fn prepare(
     drop(model_sources);
     drop(physics_models);
     println!(
-        "Materials: {} unique, {} registered texture resources, {} without diffuse ({} transparent surfaces suppressed); initial mip {}",
+        "Materials: {} unique, {} registered texture resources, {} without diffuse ({} transparent surfaces suppressed); initial mip authored inline base",
         resolver.cache.len(),
         resolver.diffuse_image_paths.len(),
         resolver.misses,
-        resolver.suppressed_transparent,
-        "authored inline base"
+        resolver.suppressed_transparent
     );
     println!(
         "Static probe SH storage: {probe_sh_record_count} per-instance records, {} interpolated, {} outside the PNW tetrahedra",
@@ -1994,8 +1993,7 @@ pub(super) fn prepare(
         }
     }
     println!(
-        "Resolved authored lights spawned: {spawned}; unsupported shapes, presets, or invalid ranges: {unsupported}; native energy-shortened ranges: {energy_shortened_ranges}; scene lights {}; game-derived shadow atlas owners active",
-        "enabled"
+        "Resolved authored lights spawned: {spawned}; unsupported shapes, presets, or invalid ranges: {unsupported}; native energy-shortened ranges: {energy_shortened_ranges}; scene lights enabled; game-derived shadow atlas owners active"
     );
     println!(
         "World bounds {:?} .. {:?}; {} camera regions; starting at {}",

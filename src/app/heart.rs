@@ -269,7 +269,6 @@ pub(super) fn equip(world: &mut World, id: EntityId) -> Result<(), String> {
         .ok_or("equipped Heart component absent")?;
     entry.runtime.equip();
     let event = entry.equip.as_ref().map(|event| event.id);
-    drop(owner);
     if let Some(event) = event {
         world.write_message(super::audio::SoundEvent(Request::Post {
             event,
@@ -293,7 +292,6 @@ pub(super) fn unequip(world: &mut World, id: EntityId) -> Result<(), String> {
     }
     entry.runtime.unequip();
     let event = entry.unequip.as_ref().map(|event| event.id);
-    drop(owner);
     if let Some(event) = event {
         world.write_message(super::audio::SoundEvent(Request::Post {
             event,

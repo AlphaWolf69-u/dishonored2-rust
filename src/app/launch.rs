@@ -120,8 +120,7 @@ pub(super) fn build(
     mode: HostMode,
 ) -> Result<super::offscreen_runtime::Runtime, Box<dyn std::error::Error>> {
     println!(
-        "Local-light culling: {} (initial map Umbra candidates + non-Umbra fallback; fallback minimum {:.0} px)",
-        "enabled",
+        "Local-light culling: enabled (initial map Umbra candidates + non-Umbra fallback; fallback minimum {:.0} px)",
         LOCAL_LIGHT_MIN_AREA_PIXELS,
     );
     super::load_timing::mark("start");

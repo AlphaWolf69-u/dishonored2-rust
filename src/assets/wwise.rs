@@ -13,6 +13,7 @@ mod vorbis;
 #[cfg(feature = "game")]
 pub(crate) use vorbis::observe_header_samples;
 pub use vorbis::VorbisCursor;
+#[cfg(feature = "game")]
 pub(crate) use vorbis::{release_unused_headers, retire_headers};
 pub mod auxiliary_resources;
 mod declaration;
@@ -26,6 +27,7 @@ pub use music_playback::{
     MusicActor, MusicAutomation, MusicGraph, MusicKind, MusicMedia, MusicRule,
 };
 mod property_chains;
+#[cfg(feature = "game")]
 pub(crate) use property_chains::{
     capture as capture_property_chains, retire_diagnostics as retire_property_diagnostics,
 };

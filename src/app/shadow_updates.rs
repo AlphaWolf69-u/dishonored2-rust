@@ -819,7 +819,7 @@ pub(super) fn initialize_screen_shadow_source(
             commands.insert_resource(frame);
             commands.insert_resource(source);
         }
-        Err(error) if error == "program cache is busy" => return,
+        Err(error) if error == "program cache is busy" => (),
         Err(error) => {
             eprintln!("Screen source unavailable: {error}");
             commands.insert_resource(ScreenShadowSource(Err(error)));

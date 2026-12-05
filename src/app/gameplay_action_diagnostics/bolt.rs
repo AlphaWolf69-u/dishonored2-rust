@@ -392,7 +392,6 @@ impl Observation {
         receipt.fired = None;
         receipt.hit = None;
         receipt.handoff = None;
-        drop(receipt);
         eprintln!("ACTION_SMOKE_BOLT_BOTTLE_ATTEMPT attempt={} prior_misses={} target={target:?} actual_ranged_target={:?} actual_dispersion_ratio={} before_quantity={} no_settle_timer_or_velocity_override=true",self.support_attempts,self.support_misses,player(world)?.ranged_target_entity(),player(world)?.weapon.as_ref().unwrap().dispersion_ratio(),self.initial);
         send(world, input, true)?;
         self.release = Some(input);
@@ -432,7 +431,6 @@ impl Observation {
         receipt.fired = None;
         receipt.hit = None;
         receipt.handoff = None;
-        drop(receipt);
         eprintln!("ACTION_SMOKE_BOLT_BOTTLE_RETRY previous_fired={id:?} reason={reason} same_target={target:?} attempts={} misses={} no_bolt_removed=true no_ammo_refund=true no_RNG_override=true",self.support_attempts,self.support_misses);
         self.stage(Stage::Retry);
         Ok(())

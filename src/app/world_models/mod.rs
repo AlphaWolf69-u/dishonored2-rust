@@ -566,7 +566,6 @@ pub(super) fn prewarm(world: &mut World, descriptor: Arc<Descriptor>) -> Result<
             lease: Arc::new(()),
         },
     );
-    drop(owner);
     super::runtime_materials::invalidate_world_models(world);
     Ok(())
 }
@@ -659,7 +658,6 @@ fn request_validated(
             render: RenderState::default(),
         },
     );
-    drop(owner);
     if let Some(mut contexts) =
         world.get_resource_mut::<super::projected_decals::ModelProjectionContexts>()
     {
@@ -837,7 +835,6 @@ pub(super) fn publish_shadow_state(
     } else {
         Vec::new()
     };
-    drop(owner);
     for entity in entities {
         if let Ok(mut entity) = world.get_entity_mut(entity) {
             if casts {
@@ -1111,7 +1108,6 @@ pub(super) fn publish(world: &mut World, mut prepared: Prepared) -> Result<(), S
     let error = prototype.pipeline_error.clone();
     prepared.model.retain_lease(prototype.lease.clone());
     prototype.model = Some(Arc::new(prepared.model));
-    drop(owner);
     Arc::make_mut(&mut world.resource_mut::<Uploads>().0).push(Upload {
         surfaces,
         complete,
@@ -1342,7 +1338,6 @@ pub(super) fn retired(world: &mut World, id: EntityId) -> bool {
         return false;
     }
     let changed = owner.retiring.remove(&id).is_some();
-    drop(owner);
     if changed {
         super::runtime_materials::invalidate_world_models(world);
     }
@@ -1398,7 +1393,6 @@ pub(super) fn shutdown(world: &mut World) -> Result<bool, String> {
     };
     owner.closing = true;
     let ids = owner.entries.keys().copied().collect::<Vec<_>>();
-    drop(owner);
     for id in ids {
         remove(world, id)?;
     }
@@ -1414,7 +1408,6 @@ pub(super) fn shutdown(world: &mut World) -> Result<bool, String> {
         .retiring_resources
         .retain(|receipt| !receipt.complete());
     let done = owner.retiring.is_empty() && owner.retiring_resources.is_empty();
-    drop(owner);
     world.resource_mut::<Uploads>().0 = Arc::default();
     world.resource_mut::<Uploads>().1 = Arc::default();
     world.resource_mut::<Uploads>().2 = None;

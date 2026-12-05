@@ -25,7 +25,7 @@ pub(super) fn prepare(
     images: &mut dyn crate::rendering::bevy_backend::asset_preparation::AssetWrite<Image>,
     registry: &super::resident_images::ResidentImages,
 ) -> AreaLightSources {
-    let result = (|| {
+    let result = {
         let resident = registry.consumer();
         let mut aliases = HashMap::new();
         scene
@@ -52,6 +52,6 @@ pub(super) fn prepare(
                     .transpose()
             })
             .collect()
-    })();
+    };
     AreaLightSources(result)
 }

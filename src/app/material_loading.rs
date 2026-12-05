@@ -318,7 +318,7 @@ pub(super) fn resolve_shadow_material_parameters(
         names.push(b"modeldepthhack");
     }
     let values = entities::material_float_parameters(&entities::declaration_text(bytes), |name| {
-        names.iter().any(|required| *required == name.as_bytes())
+        names.contains(&name.as_bytes())
     })?;
     let overrides = render_program::SerializedParameterBlock {
         flags: 0,

@@ -2152,7 +2152,6 @@ impl Observation {
                     receipts.heart_audio_start = start;
                     receipts.heart_events.clear();
                     receipts.heart_source = None;
-                    drop(receipts);
                     self.tap(world, 20)?;
                     self.stage(Stage::HeartUse, world)?;
                 }

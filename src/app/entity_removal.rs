@@ -32,7 +32,6 @@ pub(super) fn request_and_wait(world: &mut World, entity: EntityId) -> Result<bo
         return Ok(true);
     }
     live.request_removal(entity)?;
-    drop(live);
     update(world)?;
     Ok(world.resource::<LiveEntities>().get(entity).is_none())
 }

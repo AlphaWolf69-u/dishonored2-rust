@@ -511,7 +511,6 @@ pub(super) fn set_visible(
     };
     entry.visible = visible;
     let child = entry.child;
-    drop(owner);
     if let Some(child) = child {
         if let Some(mut arms) = world.get_resource_mut::<super::player_arms::PlayerArms>() {
             if arms.attachments.has(child) {

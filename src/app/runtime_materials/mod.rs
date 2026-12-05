@@ -1640,7 +1640,6 @@ fn coordinate_inner(
             completed: world_gpu.clone(),
             failed: world_failed.clone(),
         };
-        drop(ready);
         let mut decal = world.resource_mut::<super::usable_effects::DynamicDecalMaterials>();
         decal.prepared = Arc::new(state.decals.values().cloned().collect());
         decal.prepared_generation = Some(generation);

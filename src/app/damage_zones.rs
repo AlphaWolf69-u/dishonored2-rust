@@ -30,13 +30,11 @@ fn phase(world: &mut World, gather: bool) -> Result<(), String> {
         world.insert_resource(scene);
         return Err("DamageZone entity event owner absent".into());
     };
-    let result = (|| {
-        if gather {
-            scene.gather_damage_zones(world, &mut live, &mut events, marker)
-        } else {
-            scene.update_damage_zones(world, &live, marker)
-        }
-    })();
+    let result = if gather {
+        scene.gather_damage_zones(world, &mut live, &mut events, marker)
+    } else {
+        scene.update_damage_zones(world, &live, marker)
+    };
     world.insert_resource(events);
     world.insert_resource(live);
     world.insert_resource(scene);

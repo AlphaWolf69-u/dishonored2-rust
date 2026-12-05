@@ -825,7 +825,6 @@ pub(super) fn forget_retired_component_object(
     retiring
         .0
         .retain(|joint, _| joint.player_owner() != emitter);
-    drop(retiring);
     if let Some(mut state) = world.get_resource_mut::<super::player::PlayerState>() {
         if let Some(player) = &mut state.player {
             player.forget_animation_sound_owner(emitter);
@@ -1139,7 +1138,6 @@ pub(super) fn begin_level(world: &mut World) {
     registry.stream_io.retain_packages(&packages);
     registry.preloaded = false;
     registry.level_prepared = false;
-    drop(registry);
     world
         .resource::<bevy_backend::Engine>()
         .retain_nodes(&actors);
@@ -1219,7 +1217,6 @@ pub(super) fn initialize_resources(app: &mut App) {
     let mut registry = app.world_mut().resource_mut::<WwiseRegistry>();
     registry.source_jobs = source_jobs;
     registry.media_generation = graph::retain_media(&Default::default());
-    drop(registry);
     observation::attach(app.world_mut());
 }
 

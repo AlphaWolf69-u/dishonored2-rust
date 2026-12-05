@@ -304,7 +304,6 @@ pub(super) fn update(
         Ok(dt) => manager.update(dt, *suspense, &mut host),
         Err(error) => error!("Music update clock: {error}"),
     }
-    drop(host);
     ancestry.retain(|entity, _| manager.references_entity(*entity));
 }
 

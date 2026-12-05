@@ -600,7 +600,7 @@ fn draw_region(
     }
     let sequence = draws
         .iter()
-        .map(|(key, draw)| (&pipelines.by_id(*key).pipeline, &*draw))
+        .map(|(key, draw)| (&pipelines.by_id(*key).pipeline, draw))
         .collect::<Vec<_>>();
     ShadowDepthPipeline::draw_layer_region_sequence(
         encoder,

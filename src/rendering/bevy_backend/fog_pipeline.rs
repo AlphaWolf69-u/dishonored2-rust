@@ -153,7 +153,8 @@ impl FogPipelines {
                 count: None,
             }],
         );
-        let pipelines = Self {
+
+        Self {
             module: module.clone(),
             interior_view_layout,
             interior_model_layout,
@@ -213,8 +214,7 @@ impl FogPipelines {
                 Some(composite),
                 false,
             ),
-        };
-        pipelines
+        }
     }
 
     pub fn interior_mesh(

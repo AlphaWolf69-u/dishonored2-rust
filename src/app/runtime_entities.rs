@@ -529,7 +529,6 @@ fn request_inner(
             if prototype.owners.insert(scope.clone()) {
                 admitted.push((identity, scope.clone()));
             }
-            drop(owner);
             for chunk in definition.chunks.iter().chain(&definition.stick_chunks) {
                 request_inner(
                     world,
@@ -841,7 +840,7 @@ pub(super) fn advance(world: &mut World) -> Result<(), String> {
                         .ok_or("prepared entity demand disappeared")?
                         .fx_key
                         .clone();
-                    super::audio::reserve_events(world, scope, prepared.sounds.into_iter())?;
+                    super::audio::reserve_events(world, scope, prepared.sounds)?;
                     if let Some(sound) = prepared.fired_sound {
                         owner.fired_sounds.insert(identity, sound);
                     }
