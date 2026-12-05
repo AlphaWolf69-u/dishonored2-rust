@@ -3644,210 +3644,7 @@ impl StateMachine {
         if decl.flags.body_parts & LEGS != 0 {
             *frame.desired_legs += 1;
         }
-        match &decl.kind {
-            Kind::Stun => {
-                // 870470 starts the authored directional scene, then posts
-                // an equipment change to both hands.
-                if let Some(stun) = self.pending_stun.take() {
-                    self.states[index].stun_remaining = stun.remaining;
-                    self.states[index].midnight = Self::play(stun.scene.as_ref(), 1., 7, frame);
-                    self.request_equipment_left(0x81, decl.id);
-                    self.request_equipment_right(0x81, decl.id);
-                }
-                return;
-            }
-            Kind::CancelAction(action) => {
-                if self.states[index].cancel_action.activate(action, false)
-                    == super::combat::ActionStep::Execute
-                {
-                    let handle =
-                        Self::play(action.midnight.as_ref(), 1., decl.flags.body_parts, frame);
-                    self.states[index].midnight = handle;
-                    self.states[index].cancel_action.after_scene(handle, action);
-                }
-                return;
-            }
-            Kind::GrappleCatch(declaration) => {
-                self.grapple_catch.activate(declaration);
-                return;
-            }
-            Kind::PlayHeartBark(declaration) => {
-                self.activate_heart_bark(index, declaration, frame);
-                return;
-            }
-            Kind::LootObject(declaration) => {
-                self.world_pickup.activate();
-                if self
-                    .world_pickup
-                    .action
-                    .activate(&declaration.action, false)
-                    == super::combat::ActionStep::Execute
-                {
-                    self.start_world_pickup_scene(index, declaration, frame);
-                }
-                return;
-            }
-            Kind::GrabObject(_) => {
-                frame.carrying.begin_grab();
-                return;
-            }
-            Kind::HoldObject(_) => {
-                frame.carrying.attach();
-                frame.arms_shown[1] = false;
-                self.request_equipment_right(0x21, decl.id);
-                if frame
-                    .carrying
-                    .held
-                    .as_ref()
-                    .and_then(|target| target.definition.hold.as_ref())
-                    .is_some_and(|props| props.both_hands)
-                {
-                    frame.arms_shown[0] = false;
-                    self.request_equipment_left(0x21, decl.id);
-                }
-                return;
-            }
-            Kind::ReleaseObject(action) => {
-                frame.carrying.release.activate(action, false);
-                let handle = Self::play(action.midnight.as_ref(), 1., decl.flags.body_parts, frame);
-                self.states[index].midnight = handle;
-                frame.carrying.release.after_scene(handle, action);
-                self.execute_object_release(index, frame);
-                return;
-            }
-            Kind::Slash(slash) => {
-                self.activate_slash(index, slash, frame);
-                return;
-            }
-            Kind::Recoil(action) => {
-                self.states[index].recoil.action.activate(action, false);
-                let path = self.states[index]
-                    .recoil
-                    .selection
-                    .as_ref()
-                    .and_then(|selection| {
-                        selection
-                            .recoil_midnights
-                            .get(self.states[index].recoil.kind)
-                    })
-                    .and_then(Option::as_ref)
-                    .or(action.midnight.as_ref())
-                    .cloned();
-                let handle = Self::play(path.as_ref(), 1., 7, frame);
-                self.states[index].midnight = handle;
-                self.states[index].recoil.action.after_scene(handle, action);
-                return;
-            }
-            Kind::Block(block) => {
-                self.states[index]
-                    .block
-                    .action
-                    .activate(&block.action, false);
-                self.states[index].block.left_hand_phase = 0;
-                self.play_block(index, block, 1, frame);
-                return;
-            }
-            Kind::EquipChange(equipment) => {
-                if let Some(side) = equipment
-                    .side()
-                    .filter(|side| frame.equipment_changes.requests_other_hand(*side))
-                {
-                    if side == 0 {
-                        self.request_equipment_right(4, StateId::NULL);
-                    } else {
-                        self.request_equipment_left(4, StateId::NULL);
-                    }
-                }
-                self.advance_equipment_changes(frame);
-                return;
-            }
-            Kind::DrawEquipment(left) => {
-                let side = usize::from(!*left);
-                let held = if *left {
-                    frame.controller.pressed(20)
-                } else {
-                    frame.controller.pressed(19) || frame.controller.pressed(21)
-                };
-                let equipment = frame.equipment_changes.preferred(side);
-                self.states[index].draw_pending = if held {
-                    equipment.map_or(StateId::NULL, |equipment| equipment.action_state)
-                } else {
-                    StateId::NULL
-                };
-                let flags = if held
-                    && self.states[index].draw_pending != StateId::NULL
-                    && equipment.is_some_and(|equipment| equipment.archetype != 2)
-                {
-                    0x18
-                } else {
-                    8
-                };
-                if *left {
-                    self.request_equipment_left(flags, StateId::NULL);
-                } else {
-                    self.request_equipment_right(flags, StateId::NULL);
-                }
-                return;
-            }
-            Kind::Undraw(_) => {
-                self.states[index].undraw_elapsed = 0.0;
-                return;
-            }
-            Kind::ThrowWeapon => {
-                self.run_throw_weapon(index, frame, 0);
-                return;
-            }
-            Kind::FireWeapon(fire) => {
-                self.states[index].fire.action.activate(&fire.action, false);
-                self.activate_fire(index, fire, frame);
-                return;
-            }
-            Kind::CancelFireWeapon => {
-                self.quit(StateId::FIRE_WEAPON);
-                // 140866370 clears native ACTION_FIRE_LEFT (20).
-                frame.controller.clear_down(20);
-                self.quit(decl.id);
-                return;
-            }
-            Kind::RequestReloadWeapon => {
-                if let Some(weapon) = frame.weapon.as_mut() {
-                    weapon.request_reload();
-                }
-                self.quit(decl.id);
-                return;
-            }
-            Kind::ReloadWeapon => {
-                if frame.throwable.is_some() {
-                    self.play_throwable_reload(index, frame);
-                    return;
-                }
-                let sliding = self.is_active(StateId::SLIDING);
-                let path = frame
-                    .weapon
-                    .as_ref()
-                    .and_then(|weapon| weapon.scene(super::weapons::Action::Reload, sliding))
-                    .map(str::to_owned);
-                if path.is_some() {
-                    // 1408454f0 casts left arm + left equipment (mask 0xa).
-                    let rate = frame.weapon.as_ref().map_or(1.0, |weapon| {
-                        weapon.scene_playrate(super::weapons::Action::Reload, frame.attributes)
-                    });
-                    let handle = Self::play(path.as_ref(), rate, 0xa, frame);
-                    self.states[index].midnight = handle;
-                    if let Some(weapon) = frame.weapon.as_mut() {
-                        weapon.set_scene(handle);
-                        weapon.reload_requested = false;
-                    }
-                } else {
-                    if let Some(weapon) = frame.weapon.as_mut() {
-                        weapon.emit_reload();
-                        weapon.reload_requested = false;
-                    }
-                }
-                return;
-            }
-            _ => {}
-        }
+        self.activate_action(index, &decl, frame);
         if let Kind::CatFall(catfall) = &decl.kind {
             frame.midnight.last_start_error = None;
             // FUN_14085a910 (equipment, the wind blast, fail chance and
@@ -4093,7 +3890,224 @@ impl StateMachine {
         if !bob.is_empty() {
             frame.body.bob = Some(bob.clone());
         }
-        match decl.kind {
+        self.activate_navigation(index, &decl, frame, slide_speed);
+    }
+
+    fn activate_action(&mut self, index: usize, decl: &StateDecl, frame: &mut Frame) {
+        match &decl.kind {
+            Kind::Stun => {
+                // 870470 starts the authored directional scene, then posts
+                // an equipment change to both hands.
+                if let Some(stun) = self.pending_stun.take() {
+                    self.states[index].stun_remaining = stun.remaining;
+                    self.states[index].midnight = Self::play(stun.scene.as_ref(), 1., 7, frame);
+                    self.request_equipment_left(0x81, decl.id);
+                    self.request_equipment_right(0x81, decl.id);
+                }
+                return;
+            }
+            Kind::CancelAction(action) => {
+                if self.states[index].cancel_action.activate(action, false)
+                    == super::combat::ActionStep::Execute
+                {
+                    let handle =
+                        Self::play(action.midnight.as_ref(), 1., decl.flags.body_parts, frame);
+                    self.states[index].midnight = handle;
+                    self.states[index].cancel_action.after_scene(handle, action);
+                }
+                return;
+            }
+            Kind::GrappleCatch(declaration) => {
+                self.grapple_catch.activate(declaration);
+                return;
+            }
+            Kind::PlayHeartBark(declaration) => {
+                self.activate_heart_bark(index, declaration, frame);
+                return;
+            }
+            Kind::LootObject(declaration) => {
+                self.world_pickup.activate();
+                if self
+                    .world_pickup
+                    .action
+                    .activate(&declaration.action, false)
+                    == super::combat::ActionStep::Execute
+                {
+                    self.start_world_pickup_scene(index, declaration, frame);
+                }
+                return;
+            }
+            Kind::GrabObject(_) => {
+                frame.carrying.begin_grab();
+                return;
+            }
+            Kind::HoldObject(_) => {
+                frame.carrying.attach();
+                frame.arms_shown[1] = false;
+                self.request_equipment_right(0x21, decl.id);
+                if frame
+                    .carrying
+                    .held
+                    .as_ref()
+                    .and_then(|target| target.definition.hold.as_ref())
+                    .is_some_and(|props| props.both_hands)
+                {
+                    frame.arms_shown[0] = false;
+                    self.request_equipment_left(0x21, decl.id);
+                }
+                return;
+            }
+            Kind::ReleaseObject(action) => {
+                frame.carrying.release.activate(action, false);
+                let handle = Self::play(action.midnight.as_ref(), 1., decl.flags.body_parts, frame);
+                self.states[index].midnight = handle;
+                frame.carrying.release.after_scene(handle, action);
+                self.execute_object_release(index, frame);
+                return;
+            }
+            Kind::Slash(slash) => {
+                self.activate_slash(index, slash, frame);
+                return;
+            }
+            Kind::Recoil(action) => {
+                self.states[index].recoil.action.activate(action, false);
+                let path = self.states[index]
+                    .recoil
+                    .selection
+                    .as_ref()
+                    .and_then(|selection| {
+                        selection
+                            .recoil_midnights
+                            .get(self.states[index].recoil.kind)
+                    })
+                    .and_then(Option::as_ref)
+                    .or(action.midnight.as_ref())
+                    .cloned();
+                let handle = Self::play(path.as_ref(), 1., 7, frame);
+                self.states[index].midnight = handle;
+                self.states[index].recoil.action.after_scene(handle, action);
+                return;
+            }
+            Kind::Block(block) => {
+                self.states[index]
+                    .block
+                    .action
+                    .activate(&block.action, false);
+                self.states[index].block.left_hand_phase = 0;
+                self.play_block(index, block, 1, frame);
+                return;
+            }
+            Kind::EquipChange(equipment) => {
+                if let Some(side) = equipment
+                    .side()
+                    .filter(|side| frame.equipment_changes.requests_other_hand(*side))
+                {
+                    if side == 0 {
+                        self.request_equipment_right(4, StateId::NULL);
+                    } else {
+                        self.request_equipment_left(4, StateId::NULL);
+                    }
+                }
+                self.advance_equipment_changes(frame);
+                return;
+            }
+            Kind::DrawEquipment(left) => {
+                let side = usize::from(!*left);
+                let held = if *left {
+                    frame.controller.pressed(20)
+                } else {
+                    frame.controller.pressed(19) || frame.controller.pressed(21)
+                };
+                let equipment = frame.equipment_changes.preferred(side);
+                self.states[index].draw_pending = if held {
+                    equipment.map_or(StateId::NULL, |equipment| equipment.action_state)
+                } else {
+                    StateId::NULL
+                };
+                let flags = if held
+                    && self.states[index].draw_pending != StateId::NULL
+                    && equipment.is_some_and(|equipment| equipment.archetype != 2)
+                {
+                    0x18
+                } else {
+                    8
+                };
+                if *left {
+                    self.request_equipment_left(flags, StateId::NULL);
+                } else {
+                    self.request_equipment_right(flags, StateId::NULL);
+                }
+                return;
+            }
+            Kind::Undraw(_) => {
+                self.states[index].undraw_elapsed = 0.0;
+                return;
+            }
+            Kind::ThrowWeapon => {
+                self.run_throw_weapon(index, frame, 0);
+                return;
+            }
+            Kind::FireWeapon(fire) => {
+                self.states[index].fire.action.activate(&fire.action, false);
+                self.activate_fire(index, fire, frame);
+                return;
+            }
+            Kind::CancelFireWeapon => {
+                self.quit(StateId::FIRE_WEAPON);
+                // 140866370 clears native ACTION_FIRE_LEFT (20).
+                frame.controller.clear_down(20);
+                self.quit(decl.id);
+                return;
+            }
+            Kind::RequestReloadWeapon => {
+                if let Some(weapon) = frame.weapon.as_mut() {
+                    weapon.request_reload();
+                }
+                self.quit(decl.id);
+                return;
+            }
+            Kind::ReloadWeapon => {
+                if frame.throwable.is_some() {
+                    self.play_throwable_reload(index, frame);
+                    return;
+                }
+                let sliding = self.is_active(StateId::SLIDING);
+                let path = frame
+                    .weapon
+                    .as_ref()
+                    .and_then(|weapon| weapon.scene(super::weapons::Action::Reload, sliding))
+                    .map(str::to_owned);
+                if path.is_some() {
+                    // 1408454f0 casts left arm + left equipment (mask 0xa).
+                    let rate = frame.weapon.as_ref().map_or(1.0, |weapon| {
+                        weapon.scene_playrate(super::weapons::Action::Reload, frame.attributes)
+                    });
+                    let handle = Self::play(path.as_ref(), rate, 0xa, frame);
+                    self.states[index].midnight = handle;
+                    if let Some(weapon) = frame.weapon.as_mut() {
+                        weapon.set_scene(handle);
+                        weapon.reload_requested = false;
+                    }
+                } else {
+                    if let Some(weapon) = frame.weapon.as_mut() {
+                        weapon.emit_reload();
+                        weapon.reload_requested = false;
+                    }
+                }
+                return;
+            }
+            _ => {}
+        }
+    }
+
+    fn activate_navigation(
+        &mut self,
+        index: usize,
+        decl: &StateDecl,
+        frame: &mut Frame,
+        slide_speed: Option<f32>,
+    ) {
+        match &decl.kind {
             Kind::Running => {
                 // FUN_140869c20.
                 if frame.physics.ceiling_blocks(0.0)
