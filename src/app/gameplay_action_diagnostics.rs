@@ -1616,9 +1616,7 @@ impl Observation {
             | Stage::WorldCharge
             | Stage::WorldAim
             | Stage::WorldContact
-            | Stage::WorldTail => {
-                return self.world_stage(world);
-            }
+            | Stage::WorldTail => self.world_stage(world),
             Stage::Crossbow
             | Stage::Bolt
             | Stage::Gun
@@ -1632,9 +1630,7 @@ impl Observation {
             | Stage::HeartUse
             | Stage::WheelOpen
             | Stage::WheelMove
-            | Stage::WheelClose => {
-                return self.weapon_stage(world, focus);
-            }
+            | Stage::WheelClose => self.weapon_stage(world, focus),
             Stage::CarryApproach
             | Stage::ContactGun
             | Stage::ContactSword
@@ -1642,16 +1638,12 @@ impl Observation {
             | Stage::ContactPokeAim
             | Stage::ContactLookAway
             | Stage::ContactFocus
-            | Stage::ContactDamage => {
-                return self.contact_stage(world, focus);
-            }
+            | Stage::ContactDamage => self.contact_stage(world, focus),
             Stage::PickObject
             | Stage::DropObject
             | Stage::DroppedObject
             | Stage::ThrowObject
-            | Stage::ObjectMotion => {
-                return self.object_stage(world);
-            }
+            | Stage::ObjectMotion => self.object_stage(world),
             Stage::Done => {
                 self.weapon_evidence(world, "sequence-complete")?;
                 eprintln!("ACTION_SMOKE_PASS check=sequence_complete exit=ordinary_ExitDrain");

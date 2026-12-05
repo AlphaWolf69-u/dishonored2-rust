@@ -3904,7 +3904,6 @@ impl StateMachine {
                     self.request_equipment_left(0x81, decl.id);
                     self.request_equipment_right(0x81, decl.id);
                 }
-                return;
             }
             Kind::CancelAction(action) => {
                 if self.states[index].cancel_action.activate(action, false)
@@ -3915,15 +3914,12 @@ impl StateMachine {
                     self.states[index].midnight = handle;
                     self.states[index].cancel_action.after_scene(handle, action);
                 }
-                return;
             }
             Kind::GrappleCatch(declaration) => {
                 self.grapple_catch.activate(declaration);
-                return;
             }
             Kind::PlayHeartBark(declaration) => {
                 self.activate_heart_bark(index, declaration, frame);
-                return;
             }
             Kind::LootObject(declaration) => {
                 self.world_pickup.activate();
@@ -3935,11 +3931,9 @@ impl StateMachine {
                 {
                     self.start_world_pickup_scene(index, declaration, frame);
                 }
-                return;
             }
             Kind::GrabObject(_) => {
                 frame.carrying.begin_grab();
-                return;
             }
             Kind::HoldObject(_) => {
                 frame.carrying.attach();
@@ -3955,7 +3949,6 @@ impl StateMachine {
                     frame.arms_shown[0] = false;
                     self.request_equipment_left(0x21, decl.id);
                 }
-                return;
             }
             Kind::ReleaseObject(action) => {
                 frame.carrying.release.activate(action, false);
@@ -3963,11 +3956,9 @@ impl StateMachine {
                 self.states[index].midnight = handle;
                 frame.carrying.release.after_scene(handle, action);
                 self.execute_object_release(index, frame);
-                return;
             }
             Kind::Slash(slash) => {
                 self.activate_slash(index, slash, frame);
-                return;
             }
             Kind::Recoil(action) => {
                 self.states[index].recoil.action.activate(action, false);
@@ -3986,7 +3977,6 @@ impl StateMachine {
                 let handle = Self::play(path.as_ref(), 1., 7, frame);
                 self.states[index].midnight = handle;
                 self.states[index].recoil.action.after_scene(handle, action);
-                return;
             }
             Kind::Block(block) => {
                 self.states[index]
@@ -3995,7 +3985,6 @@ impl StateMachine {
                     .activate(&block.action, false);
                 self.states[index].block.left_hand_phase = 0;
                 self.play_block(index, block, 1, frame);
-                return;
             }
             Kind::EquipChange(equipment) => {
                 if let Some(side) = equipment
@@ -4009,7 +3998,6 @@ impl StateMachine {
                     }
                 }
                 self.advance_equipment_changes(frame);
-                return;
             }
             Kind::DrawEquipment(left) => {
                 let side = usize::from(!*left);
@@ -4037,34 +4025,28 @@ impl StateMachine {
                 } else {
                     self.request_equipment_right(flags, StateId::NULL);
                 }
-                return;
             }
             Kind::Undraw(_) => {
                 self.states[index].undraw_elapsed = 0.0;
-                return;
             }
             Kind::ThrowWeapon => {
                 self.run_throw_weapon(index, frame, 0);
-                return;
             }
             Kind::FireWeapon(fire) => {
                 self.states[index].fire.action.activate(&fire.action, false);
                 self.activate_fire(index, fire, frame);
-                return;
             }
             Kind::CancelFireWeapon => {
                 self.quit(StateId::FIRE_WEAPON);
                 // 140866370 clears native ACTION_FIRE_LEFT (20).
                 frame.controller.clear_down(20);
                 self.quit(decl.id);
-                return;
             }
             Kind::RequestReloadWeapon => {
                 if let Some(weapon) = frame.weapon.as_mut() {
                     weapon.request_reload();
                 }
                 self.quit(decl.id);
-                return;
             }
             Kind::ReloadWeapon => {
                 if frame.throwable.is_some() {
@@ -4094,7 +4076,6 @@ impl StateMachine {
                         weapon.reload_requested = false;
                     }
                 }
-                return;
             }
             _ => {}
         }
