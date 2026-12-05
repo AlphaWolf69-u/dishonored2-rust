@@ -11,6 +11,12 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         .map(Ok)
         .unwrap_or_else(dishonored2_rust::assets::installation::game_base)?;
     let catalog = archive::Catalog::open(Path::new(&base))?;
+    if let Some(flag) = env::args().nth(2) {
+        let rest: Vec<String> = env::args().skip(3).collect();
+        if let Some(run) = scene_command(&flag) {
+            return run(&base, &rest);
+        }
+    }
     if env::args().nth(2).as_deref() == Some("--sources") {
         for world in catalog.paths_with_suffix(".bwm") {
             let level = dishonored2_rust::assets::level::LevelResources::resolve(&catalog, &world)?;
@@ -94,4 +100,32 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         println!("{count:>6} {name}");
     }
     Ok(())
+}
+
+type SceneFn = fn(&std::path::Path, &[String]) -> Result<(), Box<dyn std::error::Error>>;
+
+/// Scene inspection commands that need the live client (`game` feature).
+#[cfg(feature = "game")]
+fn scene_command(flag: &str) -> Option<SceneFn> {
+    use dishonored2_rust::app::{
+        inspect_audiograph_resources, inspect_cpu_preparation, inspect_runtime_lifecycles,
+        inspect_scene_gpu_resources, inspect_scene_preparation, inspect_scene_publication,
+        inspect_ui_bitmap_ownership,
+    };
+    let command: SceneFn = match flag {
+        "--scene-preparation" => |b, a| inspect_scene_preparation(b, a),
+        "--scene-publication" => |b, a| inspect_scene_publication(b, a),
+        "--scene-gpu-resources" => |b, a| inspect_scene_gpu_resources(b, a),
+        "--cpu-preparation" => |b, a| inspect_cpu_preparation(b, a),
+        "--runtime-lifecycles" => |b, a| inspect_runtime_lifecycles(b, a),
+        "--ui-bitmap-ownership" => |b, a| inspect_ui_bitmap_ownership(b, a),
+        "--audiographs" => |b, a| inspect_audiograph_resources(b, a).map_err(Into::into),
+        _ => return None,
+    };
+    Some(command)
+}
+
+#[cfg(not(feature = "game"))]
+fn scene_command(_flag: &str) -> Option<SceneFn> {
+    None
 }

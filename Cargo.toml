@@ -69,10 +69,6 @@ path = "src/bin/launcher/main.rs"
 required-features = ["launcher"]
 
 [[bin]]
-name = "dishonored2-tools"
-path = "src/main.rs"
-
-[[bin]]
 name = "texture-probe"
 path = "src/bin/texture_probe.rs"
 
@@ -142,6 +138,10 @@ debug = "line-tables-only"
 [[bin]]
 name = "probe-audit"
 path = "src/bin/probe_audit.rs"
+
+[[bin]]
+name = "catalog-audit"
+path = "src/bin/catalog_audit.rs"
 
 [[example]]
 name = "beam_smoke"

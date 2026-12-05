@@ -25,6 +25,12 @@ fn main() -> Result<(), Box<dyn Error>> {
         }
         return Ok(());
     }
+    if world_path == "--program" {
+        return program(&catalog, base, &mut args);
+    }
+    if world_path == "--decals" {
+        return decal_materials(&catalog, base);
+    }
     if world_path == "--program-census" {
         let mut counts = BTreeMap::<String, usize>::new();
         for path in catalog.paths_with_suffix(".decl") {
@@ -950,4 +956,198 @@ fn surface_height(x: f32, y: f32, triangle: [[f32; 3]; 3]) -> Option<f32> {
         return None;
     }
     Some(a[2] + u * (b[2] - a[2]) + v * (c[2] - a[2]))
+}
+
+/// Write a material's resolved MAIN program stage bytecode and option state.
+fn program(
+    catalog: &archive::Catalog,
+    base: &std::path::Path,
+    args: &mut impl Iterator<Item = String>,
+) -> Result<(), Box<dyn Error>> {
+    use dishonored2_rust::{
+        render_program::{
+            RenderParameterKind, SerializedParameter, SerializedParameterBlock,
+            SerializedParameterValue, StageBytecode,
+        },
+        shader_cache::{ProgramLibrary, ShaderCacheBackend},
+    };
+    let name = args.next().ok_or("--program requires a material name")?;
+    let output = std::path::PathBuf::from(
+        args.next()
+            .ok_or("--program requires a local output directory")?,
+    );
+    std::fs::create_dir_all(&output)?;
+    let bytes = catalog
+        .read(&format!("generated/decls/material/{name}.decl"))?
+        .ok_or("material absent")?;
+    let main =
+        material::authored_program_override(&bytes, "mainProgram").ok_or("material MAIN absent")?;
+    let mut library = ProgramLibrary::open(base, ShaderCacheBackend::Pc, catalog)?;
+    let parameters = material::material_option_parameters(&bytes, |name| {
+        library.parameter_kinds.get(name.as_bytes()) == Some(&RenderParameterKind::Option)
+    })?;
+    let mut options = SerializedParameterBlock {
+        flags: 0,
+        parameters: parameters
+            .into_iter()
+            .map(|(name, value)| SerializedParameter {
+                name: name.into_bytes(),
+                kind: RenderParameterKind::Option,
+                value: SerializedParameterValue::Words([value as u32, 0, 0, 0]),
+            })
+            .collect(),
+    };
+    let inputs = dishonored2_rust::rendering::decals::material::DecalProgram::load(
+        catalog,
+        &mut library,
+        &bytes,
+        &main,
+        &options,
+    )?;
+    println!("projection_inputs={inputs:?}");
+    let state = library
+        .definition(main.as_bytes())?
+        .ok_or("program definition absent")?
+        .render_state();
+    let state = dishonored2_rust::render_state::material_render_state(
+        &entities::declaration_text(&bytes),
+        state,
+    )?;
+    let decal = library.option_value(main.as_bytes(), &options, b"isDecal")? != 0;
+    let kind = library.registered_option_value(&options, b"decalType")? as u32;
+    let sky = library.option_value(main.as_bytes(), &options, b"skyType")? as u32;
+    let alpha = material::shadow_is_alpha(state[0], decal, kind, sky);
+    let no_screen = [
+        b"noScreenShadows".as_slice(),
+        b"translucency_hq/enable",
+        b"translucency/enable",
+    ]
+    .into_iter()
+    .try_fold(alpha, |value, option| {
+        library
+            .option_value(main.as_bytes(), &options, option)
+            .map(|n| value || n != 0)
+    })?;
+    let model_bank = args.next().is_some_and(|bank| bank == "model");
+    for (name, value) in [
+        ("useMultiInstancing", !model_bank),
+        ("isAlpha", alpha),
+        ("noScreenShadows", no_screen),
+    ] {
+        options.parameters.push(SerializedParameter {
+            name: name.as_bytes().into(),
+            kind: RenderParameterKind::Option,
+            value: SerializedParameterValue::Words([u32::from(value), 0, 0, 0]),
+        });
+    }
+    let variant = library
+        .serialized_variant(main.as_bytes(), &options)?
+        .ok_or("installed variant absent")?;
+    println!("material={name} main={main} decal_type={kind} alpha={alpha} state={state:?}");
+    for (index, stage) in variant.stages.iter().enumerate() {
+        let bytes = match &stage.bytecode {
+            StageBytecode::Absent => continue,
+            StageBytecode::Inline(bytes) => bytes.clone(),
+            StageBytecode::Cached(id) => library.cache.stage(*id as usize)?.bytes,
+        };
+        println!(
+            "stage={index} kind={} layout={:?} bindings={:?}",
+            stage.kind, stage.layout, stage.bindings
+        );
+        std::fs::write(
+            output.join(format!("stage-{index}-{}.dxbc", stage.kind)),
+            bytes,
+        )?;
+    }
+    Ok(())
+}
+
+/// Resolve every installed decal declaration and count its program kinds.
+fn decal_materials(
+    catalog: &archive::Catalog,
+    base: &std::path::Path,
+) -> Result<(), Box<dyn Error>> {
+    use dishonored2_rust::{
+        assets::decal::DecalResources,
+        render_program::{
+            RenderParameterKind, SerializedParameter, SerializedParameterBlock,
+            SerializedParameterValue,
+        },
+        rendering::decals::material::DecalProgram,
+        shader_cache::{ProgramLibrary, ShaderCacheBackend},
+    };
+    let mut library = ProgramLibrary::open(base, ShaderCacheBackend::Pc, catalog)?;
+    let mut declarations = DecalResources;
+    let mut names = std::collections::BTreeSet::new();
+    let mut failures = 0;
+    let mut count = 0;
+    for path in catalog.paths_containing("generated/decls/decal/") {
+        let Some(name) = path
+            .strip_prefix("generated/decls/decal/")
+            .and_then(|p| p.strip_suffix(".decl"))
+        else {
+            continue;
+        };
+        count += 1;
+        match declarations.resolve(catalog, name) {
+            Ok(Some(references)) => names.extend(
+                [
+                    &references.opaque,
+                    &references.opaque_instanced,
+                    &references.alpha,
+                    &references.alpha_instanced,
+                ]
+                .into_iter()
+                .flatten()
+                .cloned(),
+            ),
+            Ok(None) => {
+                println!("decal_missing={name}");
+                failures += 1;
+            }
+            Err(error) => {
+                println!("decal_error={name}: {error}");
+                failures += 1;
+            }
+        }
+    }
+    let mut kinds = [0usize; 4];
+    let mut fx = 0;
+    for name in &names {
+        let result = (|| -> Result<DecalProgram, String> {
+            let bytes = catalog
+                .read(&format!("generated/decls/material/{name}.decl"))
+                .map_err(|error| error.to_string())?
+                .ok_or("decal material absent")?;
+            let main = material::authored_program_override(&bytes, "mainProgram")
+                .ok_or("decal MAIN absent")?;
+            let parameters = material::material_option_parameters(&bytes, |key| {
+                library.parameter_kinds.get(key.as_bytes()) == Some(&RenderParameterKind::Option)
+            })?;
+            let options = SerializedParameterBlock {
+                flags: 0,
+                parameters: parameters
+                    .into_iter()
+                    .map(|(name, value)| SerializedParameter {
+                        name: name.into_bytes(),
+                        kind: RenderParameterKind::Option,
+                        value: SerializedParameterValue::Words([value as u32, 0, 0, 0]),
+                    })
+                    .collect(),
+            };
+            DecalProgram::load(catalog, &mut library, &bytes, &main, &options)
+        })();
+        match result {
+            Ok(program) => {
+                kinds[program.kind as usize] += 1;
+                fx += usize::from(program.use_fx);
+            }
+            Err(error) => {
+                println!("decal_material_error={name}: {error}");
+                failures += 1;
+            }
+        }
+    }
+    println!("declarations={count} distinct_materials={} projection_kinds={kinds:?} fx_materials={fx} errors={failures}", names.len());
+    Ok(())
 }

@@ -79,7 +79,14 @@ fn point_inside_triangle_mesh(point: [f32; 3], triangles: &[[[f32; 3]; 3]]) -> b
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let path = env::args()
         .nth(1)
-        .ok_or("Usage: entity-audit <level.entities>")?;
+        .ok_or("Usage: entity-audit <level.entities> | --level <installed .entities path>")?;
+    if path == "--level" {
+        return inspect_level(
+            &env::args()
+                .nth(2)
+                .ok_or("--level requires an exact .entities path")?,
+        );
+    }
     if path == "--light-bindings" {
         let level = env::args()
             .nth(2)
@@ -1068,4 +1075,30 @@ fn atom<'a>(fields: &'a [(String, entities::Value)], key: &str) -> Option<&'a st
 
 fn distance_squared(a: [f32; 3], b: [f32; 3]) -> f32 {
     a.into_iter().zip(b).map(|(x, y)| (x - y) * (x - y)).sum()
+}
+
+/// Count an installed level's definitions by kind and how many carry a spawn position.
+fn inspect_level(resource: &str) -> Result<(), Box<dyn std::error::Error>> {
+    let base = dishonored2_rust::assets::installation::game_base()?;
+    let catalog = archive::Catalog::open(&base)?;
+    let bytes = catalog.read(resource)?.ok_or("entity resource not found")?;
+    let document = entities::parse(&String::from_utf8_lossy(&bytes))?;
+    let mut kinds = BTreeMap::<&str, usize>::new();
+    let mut positioned = 0;
+    for definition in &document.definitions {
+        *kinds.entry(&definition.kind).or_default() += 1;
+        if entities::has_key(&definition.fields, "spawnPosition") {
+            positioned += 1;
+        }
+    }
+    println!(
+        "Version {}: {} definitions, {} with spawnPosition",
+        document.version,
+        document.definitions.len(),
+        positioned
+    );
+    for (kind, count) in kinds {
+        println!("  {kind}: {count}");
+    }
+    Ok(())
 }

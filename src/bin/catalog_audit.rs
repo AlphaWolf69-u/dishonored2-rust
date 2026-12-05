@@ -1,21 +1,21 @@
-mod resource_audit;
-
+//! Validate and query the installed archive catalog without the client.
+//!
+//! Usage: catalog-audit <summary|verify|verify-levels|find|extract> <base> [query] [output]
 use std::{
     collections::BTreeMap,
     env,
     error::Error,
     fs::{self, File},
-    io::{self, BufWriter, Write},
+    io::{self, Write},
     path::Path,
 };
 
-use dishonored2_rust::{entities, world_mesh};
+use dishonored2_rust::{
+    archive::index::{archive_path, load_catalog, read_entry, IndexEntry as Entry},
+    entities,
+};
 
 type Result<T> = std::result::Result<T, Box<dyn Error>>;
-
-use dishonored2_rust::archive::index::{
-    archive_path, load_catalog, read_entry, IndexEntry as Entry,
-};
 
 fn invalid(message: impl Into<String>) -> io::Error {
     io::Error::new(io::ErrorKind::InvalidData, message.into())
@@ -57,6 +57,7 @@ fn check_bounds(base: &Path, entries: &[Entry]) -> Result<()> {
     Ok(())
 }
 
+/// Decode bytes as UTF-8, mapping the Windows-1252 control range.
 fn decode_game_text(bytes: &[u8]) -> String {
     const WINDOWS_1252: [char; 32] = [
         '€', '\u{0081}', '‚', 'ƒ', '„', '…', '†', '‡', 'ˆ', '‰', 'Š', '‹', 'Œ', '\u{008D}', 'Ž',
@@ -96,36 +97,9 @@ fn decode_game_text(bytes: &[u8]) -> String {
 fn run() -> Result<()> {
     let args: Vec<String> = env::args().collect();
     if args.len() < 3 {
-        return Err("Usage: dishonored2-tools <summary|verify|verify-levels|find|extract|inspect-level|inspect-world|export-world-obj> <Dishonored2/base> [query] [output]".into());
+        return Err("Usage: catalog-audit <summary|verify|verify-levels|find|extract> <Dishonored2/base> [query] [output]".into());
     }
     let base = Path::new(&args[2]);
-    // These owners open the canonical packed Catalog themselves. Do not keep
-    // a second, fully expanded table of every index record beside them.
-    match args[1].as_str() {
-        "inspect-world-geometry"
-        | "inspect-separate-mips"
-        | "inspect-inline-volumes"
-        | "inspect-acoustics"
-        | "inspect-ui-bitmap-ownership"
-        | "inspect-ui-fonts"
-        | "inspect-fonts"
-        | "inspect-fx-resources"
-        | "inspect-fx-definitions"
-        | "inspect-material-program"
-        | "inspect-decal-materials"
-        | "inspect-world-queries"
-        | "inspect-cpu-preparation"
-        | "inspect-scene-preparation"
-        | "inspect-scene-publication"
-        | "inspect-scene-gpu-resources"
-        | "inspect-runtime-lifecycles"
-        | "inspect-character-selection"
-        | "inspect-gameflow"
-        | "inspect-audiographs" => {
-            return resource_audit::run(&args[1], base, &args[3..]);
-        }
-        _ => {}
-    }
     let entries = load_catalog(base)?;
     match args[1].as_str() {
         "summary" => {
@@ -220,118 +194,6 @@ fn run() -> Result<()> {
                 bytes.len(),
                 destination.display()
             );
-        }
-        "inspect-level" => {
-            let query = args
-                .get(3)
-                .ok_or("inspect-level requires an exact .entities path")?;
-            let matching: Vec<_> = entries
-                .iter()
-                .filter(|entry| entry.path.eq_ignore_ascii_case(query))
-                .collect();
-            if matching.len() != 1 {
-                return Err(
-                    format!("expected one matching level, found {}", matching.len()).into(),
-                );
-            }
-            let bytes = read_entry(base, matching[0])?;
-            let text = decode_game_text(&bytes);
-            let document = entities::parse(&text).map_err(invalid)?;
-            let mut kinds = BTreeMap::<&str, usize>::new();
-            let mut positioned = 0;
-            for definition in &document.definitions {
-                *kinds.entry(&definition.kind).or_default() += 1;
-                if entities::has_key(&definition.fields, "spawnPosition") {
-                    positioned += 1;
-                }
-            }
-            println!(
-                "Version {}: {} definitions, {} with spawnPosition",
-                document.version,
-                document.definitions.len(),
-                positioned
-            );
-            for (kind, count) in kinds {
-                println!("  {kind}: {count}");
-            }
-        }
-        "inspect-world" | "export-world-obj" => {
-            let query = args
-                .get(3)
-                .ok_or("world command requires an exact .bwm path")?;
-            let matching: Vec<_> = entries
-                .iter()
-                .filter(|entry| entry.path.eq_ignore_ascii_case(query))
-                .collect();
-            if matching.len() != 1 {
-                return Err(
-                    format!("expected one matching world, found {}", matching.len()).into(),
-                );
-            }
-            let bytes = read_entry(base, matching[0])?;
-            let world = world_mesh::parse(&bytes).map_err(invalid)?;
-            let vertex_count: usize = world.meshes.iter().map(|mesh| mesh.positions().len()).sum();
-            let triangle_count: usize = world
-                .meshes
-                .iter()
-                .map(|mesh| mesh.indices().len() / 3)
-                .sum();
-            println!(
-                "{} meshes, {} objects, {vertex_count} vertices, {triangle_count} triangles",
-                world.meshes.len(),
-                world.objects.len()
-            );
-            if args[1] == "inspect-world" {
-                for object in world.objects.iter().take(8) {
-                    println!(
-                        "  mesh {} matrices {}..{} material {}",
-                        object.mesh_index,
-                        object.matrix_start,
-                        object.matrix_end,
-                        object.material_path
-                    );
-                }
-            }
-            if args[1] == "export-world-obj" {
-                let output = Path::new(
-                    args.get(4)
-                        .ok_or("export-world-obj requires an output file")?,
-                );
-                let base = fs::canonicalize(base)?;
-                let parent = output
-                    .parent()
-                    .filter(|parent| !parent.as_os_str().is_empty())
-                    .unwrap_or(Path::new("."));
-                let destination = fs::canonicalize(parent)?
-                    .join(output.file_name().ok_or("output must be a file path")?);
-                if destination.exists() || destination.starts_with(&base) {
-                    return Err("output must be a new file outside the game directory".into());
-                }
-                let mut file = BufWriter::new(File::create_new(&destination)?);
-                writeln!(
-                    file,
-                    "# Geometry extracted from user's Dishonored 2 installation"
-                )?;
-                let mut base_index = 1usize;
-                for (number, mesh) in world.meshes.iter().enumerate() {
-                    writeln!(file, "g world_mesh_{number}")?;
-                    for [x, y, z] in mesh.positions() {
-                        writeln!(file, "v {x} {y} {z}")?;
-                    }
-                    for face in mesh.indices().as_chunks::<3>().0 {
-                        writeln!(
-                            file,
-                            "f {} {} {}",
-                            base_index + face[0] as usize,
-                            base_index + face[1] as usize,
-                            base_index + face[2] as usize
-                        )?;
-                    }
-                    base_index += mesh.positions().len();
-                }
-                file.flush()?;
-                println!("Wrote geometry to {}", destination.display());
-            }
         }
         _ => return Err("unknown command".into()),
     }

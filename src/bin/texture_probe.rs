@@ -57,7 +57,10 @@ fn run() -> Result<()> {
     let mut args = env::args().skip(1);
     let input = args
         .next()
-        .ok_or("Usage: texture-probe <extracted .bimage7_mip0> <output-prefix>")?;
+        .ok_or("Usage: texture-probe <extracted .bimage7_mip0> <output-prefix> | --separate-mips <path...>")?;
+    if input == "--separate-mips" {
+        return separate_mips(args.collect());
+    }
     let prefix = args.next().ok_or("missing output prefix")?;
     let bytes = fs::read(input)?;
     if bytes.starts_with(b"BIM") {
@@ -109,4 +112,33 @@ fn main() {
         eprintln!("Texture probe error: {error}");
         std::process::exit(1);
     }
+}
+
+/// Decode the installed `_mipN` companion of a base image and print its CRCs.
+fn separate_mips(paths: Vec<String>) -> Result<()> {
+    if paths.is_empty() {
+        return Err("--separate-mips requires installed mip paths".into());
+    }
+    let base = dishonored2_rust::assets::installation::game_base()?;
+    let catalog = dishonored2_rust::archive::Catalog::open(&base)?;
+    for path in paths {
+        let (stem, suffix) = path
+            .rsplit_once("_mip")
+            .ok_or("expected a separate mip path")?;
+        let level = suffix.parse::<u32>()?;
+        let base = catalog.read_prefix(stem, 62)?.ok_or("missing base image")?;
+        let format = texture::BimageInfo::parse(&base)?.format;
+        let mip = texture::read_separate_mip(&catalog, &path, level, format)?
+            .ok_or("missing separate mip")?;
+        let mut crc = flate2::Crc::new();
+        crc.update(&mip.payload);
+        println!(
+            "BIMAGE_MIP path={path} size={}x{} format={format:?} payload_bytes={} crc={:08x}",
+            mip.width,
+            mip.height,
+            mip.payload.len(),
+            crc.sum()
+        );
+    }
+    Ok(())
 }

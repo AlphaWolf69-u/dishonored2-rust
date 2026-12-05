@@ -84,9 +84,15 @@ fn main() -> Result<(), String> {
     let args: Vec<String> = env::args().skip(1).collect();
     let resource = args
         .first()
-        .ok_or("usage: iggy-audit <resource> [--classes] [--ops] [--disassemble <class>]")?;
+        .ok_or("usage: iggy-audit <resource> [--classes] [--ops] [--disassemble <class>] | --fonts [path] | --ui-fonts [movie]")?;
+    if resource == "--fonts" {
+        return fonts(&args);
+    }
     let catalog = Catalog::open(&installation::game_base().map_err(|e| e.to_string())?)
         .map_err(|e| e.to_string())?;
+    if resource == "--ui-fonts" {
+        return ui_fonts(&catalog, args.get(1).map(String::as_str));
+    }
     if resource == "--all-sounds" {
         use dishonored2_rust::assets::iggy::timeline::Command;
         let mut movies = 0usize;
@@ -403,4 +409,155 @@ fn main() -> Result<(), String> {
         }
     }
     Ok(())
+}
+
+/// Per-font metadata/eager/lazy timing and outline equality over installed UI font movies.
+fn fonts(args: &[String]) -> Result<(), String> {
+    let base = installation::game_base().map_err(|e| e.to_string())?;
+    let catalog = Catalog::open(&base).map_err(|e| e.to_string())?;
+    let paths = match args.get(1) {
+        Some(path) => vec![path.clone()],
+        None => catalog
+            .paths_containing("ui/lib_loc_")
+            .into_iter()
+            .filter(|path| path.ends_with("_font.iggy"))
+            .collect(),
+    };
+    for path in paths {
+        let file = std::rc::Rc::new(
+            IggyFile::parse(
+                catalog
+                    .read(&path)
+                    .map_err(|e| e.to_string())?
+                    .ok_or_else(|| format!("missing {path}"))?,
+            )
+            .map_err(|e| e.to_string())?,
+        );
+        let ids = (0..file.movie().map_err(|e| e.to_string())?.character_count as usize)
+            .filter(|&id| file.font_metadata(id).ok().flatten().is_some())
+            .collect::<Vec<_>>();
+        let rounds = 200;
+        let started = std::time::Instant::now();
+        for _ in 0..rounds {
+            for &id in &ids {
+                std::hint::black_box(file.font_metadata(id).map_err(|e| e.to_string())?);
+            }
+        }
+        let metadata = started.elapsed();
+        let started = std::time::Instant::now();
+        for _ in 0..rounds {
+            for &id in &ids {
+                std::hint::black_box(file.font(id).map_err(|e| e.to_string())?);
+            }
+        }
+        let eager = started.elapsed();
+        let started = std::time::Instant::now();
+        for _ in 0..rounds {
+            for &id in &ids {
+                std::hint::black_box(file.shared_font(id).map_err(|e| e.to_string())?);
+            }
+        }
+        let lazy = started.elapsed();
+        let mut glyphs = 0;
+        let mut points = 0;
+        let mut different = 0;
+        for &id in &ids {
+            let eager = file.font(id).map_err(|e| e.to_string())?.unwrap();
+            let lazy = file.shared_font(id).map_err(|e| e.to_string())?.unwrap();
+            for index in 0..eager.glyphs.len() {
+                glyphs += 1;
+                let before = eager.glyphs.get(index);
+                let after = lazy.glyphs.get(index);
+                different += usize::from(before != after);
+                points += before
+                    .into_iter()
+                    .flat_map(|shape| &shape.layers)
+                    .map(|layer| layer.points.capacity())
+                    .sum::<usize>();
+            }
+        }
+        println!("{path}: fonts={} glyphs={glyphs} point_capacity_bytes={} outline_differences={different} rounds={rounds} metadata_us={} eager_us={} lazy_us={}",
+            ids.len(), points * std::mem::size_of::<dishonored2_rust::assets::iggy::shape::PathPoint>(),
+            metadata.as_micros(), eager.as_micros(), lazy.as_micros());
+    }
+    Ok(())
+}
+
+/// Rasterise a pause menu with eager vs lazy outline decoding; compare pixels and font bytes.
+#[cfg(feature = "game")]
+fn ui_fonts(catalog: &Catalog, movie: Option<&str>) -> Result<(), String> {
+    use dishonored2_rust::flash::{raster::Images, render, Player};
+    let movie = movie.unwrap_or("ui/corvo_pause_menu.iggy");
+    for eager in [true, false] {
+        let before = dishonored2_rust::platform::allocation_tags::report()
+            .into_iter()
+            .collect::<hashbrown::HashMap<_, _>>();
+        env::set_var(
+            "DH2_DEBUG_EAGER_FONT_OUTLINES",
+            if eager { "1" } else { "0" },
+        );
+        let (player, resources) =
+            Player::load_installed(catalog, "english", movie).map_err(|e| e.to_string())?;
+        let mut images = Images::default();
+        for (library, path) in resources {
+            images
+                .load(
+                    catalog,
+                    library,
+                    &path,
+                    &player.state.borrow().file(library),
+                )
+                .map_err(|e| e.to_string())?;
+        }
+        let registered = player
+            .state
+            .borrow()
+            .fonts
+            .iter()
+            .map(|font| font.glyphs.decoded_count())
+            .sum::<usize>();
+        let mut cache = render::Cache::default();
+        cache.set_font_caching(dishonored2_rust::gameplay::pause_state::font_caching(
+            catalog,
+            movie,
+            player.state.borrow().stage_size,
+            (1366, 768),
+        ));
+        let mut digest = blake3::Hasher::new();
+        let mut first = None;
+        for _ in 0..200 {
+            let list = render::debug_draw_all_cached(&player.vm, &mut cache);
+            if first.is_none() {
+                let pixels =
+                    dishonored2_rust::flash::raster::rasterize(&list, &images, 1366, 768, [0; 4]);
+                digest.update(&pixels);
+                first = Some((
+                    list.vertices.len(),
+                    list.batches.len(),
+                    list.glyph_pages
+                        .iter()
+                        .map(|page| page.coverage.len())
+                        .sum::<usize>(),
+                ));
+            }
+        }
+        println!("eager={eager} registered_outlines={registered} decoded_outlines={} vertices_batches_page_bytes={first:?} pixel_hash={}",
+            player.state.borrow().fonts.iter().map(|font| font.glyphs.decoded_count()).sum::<usize>(), digest.finalize());
+        for (tag, bytes) in dishonored2_rust::platform::allocation_tags::report()
+            .into_iter()
+            .filter(|(tag, _)| tag.starts_with("font "))
+        {
+            println!(
+                "eager={eager} allocation_tag={tag:?} acquired_bytes={}",
+                bytes - before.get(tag).copied().unwrap_or(0)
+            );
+        }
+    }
+    env::remove_var("DH2_DEBUG_EAGER_FONT_OUTLINES");
+    Ok(())
+}
+
+#[cfg(not(feature = "game"))]
+fn ui_fonts(_catalog: &Catalog, _movie: Option<&str>) -> Result<(), String> {
+    Err("--ui-fonts requires the game feature".into())
 }
