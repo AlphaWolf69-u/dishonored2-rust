@@ -123,13 +123,33 @@ impl<'g, F: FnMut(usize) -> Result<WorldQueryShape<'g>, String>> RayQueryVisitor
                 .get_or_insert_with(|| format!("convex query body slot {index} absent"));
             return false;
         };
-        body.broadphase_id != u32::MAX
+        let accepted = body.broadphase_id != u32::MAX
             && self.bodies.accepts_body(body)
             && self
                 .request
                 .cast
                 .filter
-                .is_none_or(|f| f.accepts(body.filter_info))
+                .is_none_or(|f| f.accepts(body.filter_info));
+        if crate::env_is!("DH2_TRACE_RAY_ACCEPT", "1")
+            && self
+                .request
+                .cast
+                .filter
+                .is_some_and(|f| f.required_flags == 0x10_0000)
+        {
+            eprintln!(
+                "CONVEX_BODY id={} filter_info={:#010x} layer={} nreq={:#x} layer_ok={} accepted={accepted}",
+                body.id,
+                body.filter_info,
+                body.filter_info & 31,
+                (body.filter_info >> 5) & 0x10_0000,
+                self.request
+                    .cast
+                    .filter
+                    .is_some_and(|f| (f.layers >> (body.filter_info & 31)) & 1 != 0),
+            );
+        }
+        accepted
     }
     fn query_shape(&mut self, index: u32, control: &mut RayQueryControl) {
         if self.error.is_some() {

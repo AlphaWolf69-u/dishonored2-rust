@@ -371,6 +371,9 @@ pub(super) fn request_owned(
     {
         return Ok(());
     }
+    if crate::env_is!("DH2_TRACE_MELEE", "1") {
+        eprintln!("MELEE_REQUEST_OWNED identity={identity} entity={entity:?}");
+    }
     if !world.contains_resource::<Melee>() {
         world.init_resource::<Melee>();
     }
@@ -532,6 +535,14 @@ pub(super) fn handle_animation_event(
 ) -> Result<(), String> {
     if event.class != "arkMidnightKeyPropTimedEvent_WeaponActiveFrames" {
         return Ok(());
+    }
+    if crate::env_is!("DH2_TRACE_MELEE", "1") {
+        eprintln!(
+            "MELEE_EVENT active={:?} target={} bound={} equip={equipment:?}",
+            event.active,
+            event.target,
+            bound.len()
+        );
     }
     let Some(active) = event.active else {
         return Err("weapon active frames arrived without a timed-event phase".into());
@@ -996,6 +1007,15 @@ pub(super) fn update(world: &mut World) -> Result<(), String> {
         .get_resource::<Melee>()
         .is_some_and(Melee::work_pending)
     {
+        if crate::env_is!("DH2_TRACE_MELEE", "1") {
+            if let Some(o) = world.get_resource::<Melee>() {
+                let actives = o.owned.values().filter(|e| e.active).count();
+                eprintln!(
+                    "MELEE_UPDATE_SKIP actives={actives} pending={}",
+                    o.queries.has_pending()
+                );
+            }
+        }
         return Ok(());
     }
     let Some(mut owner) = world.remove_resource::<Melee>() else {
@@ -1015,6 +1035,10 @@ impl Melee {
             || self.owned.values().any(|entry| {
                 entry.retiring
                     || !entry.ready
+                    // An active window must keep ticking so `submit` keeps
+                    // re-querying the blade; the armed, idle owner is otherwise
+                    // complete and would starve its own sweep.
+                    || entry.active
                     || !entry.deliveries.is_empty()
                     || !entry.tails.is_empty()
             })
@@ -1571,6 +1595,17 @@ fn submit(
         world.contains_resource::<PhysicsScene>(),
     )?;
     entry.receipts.queries += entry.queries.iter().filter(|id| id.is_valid()).count() as u64;
+    if crate::env_is!("DH2_TRACE_MELEE", "1") {
+        eprintln!(
+            "MELEE_SUBMIT entity={:?} active={} ready={} shape_len={:.3} from={:?} to={:?}",
+            entry.entity,
+            entry.active,
+            entry.ready,
+            sweep.shape_length,
+            sweep.from.to_array(),
+            sweep.to.to_array()
+        );
+    }
     Ok(())
 }
 

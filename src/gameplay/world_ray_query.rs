@@ -186,12 +186,29 @@ impl<'g, F: FnMut(usize) -> Result<WorldQueryShape<'g>, String>> RayQueryVisitor
             return false;
         };
         // 128ed70 rejects the invalid broadphase ID at body+78 before filter.
-        body.broadphase_id != u32::MAX
+        let accepted = body.broadphase_id != u32::MAX
             && self.bodies.accepts_body(body)
             && self
                 .request
                 .filter
-                .is_none_or(|f| f.accepts(body.filter_info))
+                .is_none_or(|f| f.accepts(body.filter_info));
+        if crate::env_is!("DH2_TRACE_RAY_ACCEPT", "1")
+            && self
+                .request
+                .filter
+                .is_some_and(|f| f.required_flags == 0x10_0000)
+        {
+            eprintln!(
+                "RAY_BODY id={} filter_info={:#010x} layer={} nreq={:#x} broadphase_ok={} body_ok={} accepted={accepted}",
+                body.id,
+                body.filter_info,
+                body.filter_info & 31,
+                (body.filter_info >> 5) & 0x10_0000,
+                body.broadphase_id != u32::MAX,
+                self.bodies.accepts_body(body),
+            );
+        }
+        accepted
     }
     fn query_shape(&mut self, index: u32, control: &mut RayQueryControl) {
         if self.error.is_some() {
