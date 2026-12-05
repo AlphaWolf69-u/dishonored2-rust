@@ -262,7 +262,7 @@ impl PhysicsScene {
                 })
                 .map(|wind| wind.manager());
             self.drain_trigger_events(&mut driver.contacts, live, events, manager)?;
-            if !self.water_notifications.is_empty() {
+            if !self.water.water_notifications.is_empty() {
                 let world = world
                     .as_deref_mut()
                     .ok_or("water contact retirement requires its actual model/event owners")?;

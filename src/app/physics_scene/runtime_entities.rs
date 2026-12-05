@@ -830,7 +830,7 @@ impl PhysicsScene {
                     )?,
                     Kind::AIStatistics => ComponentFactory {
                         declaration: &declaration,
-                        pool: &mut self.statistics,
+                        pool: &mut self.ai_crew.statistics,
                         registry: &mut registry,
                         grow_one_at_a_time: false,
                     }
@@ -842,7 +842,7 @@ impl PhysicsScene {
                     )?,
                     Kind::TimersManager => ComponentFactory {
                         declaration: &declaration,
-                        pool: &mut self.timers,
+                        pool: &mut self.ai_crew.timers,
                         registry: &mut registry,
                         grow_one_at_a_time: false,
                     }
@@ -882,7 +882,7 @@ impl PhysicsScene {
                     )?,
                     Kind::AIDangerZone(definition) => ComponentFactory {
                         declaration: &declaration,
-                        pool: &mut self.ai_danger_zones,
+                        pool: &mut self.ai_crew.ai_danger_zones,
                         registry: &mut registry,
                         grow_one_at_a_time: false,
                     }
@@ -1237,7 +1237,10 @@ impl PhysicsScene {
         result
     }
     pub(in crate::app) fn entity_water_impact_pending(&self, id: EntityId) -> bool {
-        self.water_impacts.iter().any(|impact| impact.owner == id)
+        self.water
+            .water_impacts
+            .iter()
+            .any(|impact| impact.owner == id)
     }
     pub(in crate::app) fn runtime_admission_idle(&self) -> bool {
         self.simulation

@@ -157,6 +157,7 @@ impl PhysicsScene {
                     }
                 }
                 let manager = self
+                    .ai_crew
                     .faction_manager
                     .as_ref()
                     .ok_or("explosion faction manager unavailable")?;
@@ -208,9 +209,13 @@ impl PhysicsScene {
                 let neutral = d.filter_neutral
                     && request.attacker.is_some_and(|attacker| {
                         attacker != id
-                            && self.faction_manager.as_ref().is_some_and(|factions| {
-                                factions.manager().relationship(id, attacker) == 0
-                            })
+                            && self
+                                .ai_crew
+                                .faction_manager
+                                .as_ref()
+                                .is_some_and(|factions| {
+                                    factions.manager().relationship(id, attacker) == 0
+                                })
                     });
                 if !neutral
                     && player_filter.accepts(proxy.settings.collision_filter)

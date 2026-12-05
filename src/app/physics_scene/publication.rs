@@ -50,11 +50,11 @@ macro_rules! scene_publication_events {
         let mut observer = startup::WorldActivationObserver { owner: $scene.owner_id,
             rigid: [($scene.classes[8], &mut $scene.rigid_bodies),
                 ($scene.classes[12], &mut $scene.throwables)],
-            body_events: &mut $scene.body_activation_events, contacts: &mut $scene.contacts, registry: &mut *$registry,
+            body_events: &mut $scene.body_activation_events, contacts: &mut $scene.water.contacts, registry: &mut *$registry,
             entity_activation: &mut entity_activation };
         let mut $events = ComponentPublicationEvents { components: TriggerComponentStore {
             trigger_class: $scene.classes[0], water_class: $scene.classes[1],
-            triggers: &mut $scene.triggers, waters: &mut $scene.waters,
+            triggers: &mut $scene.triggers, waters: &mut $scene.water.waters,
             actors: &mut $scene.actors, deferred: &mut $scene.deferred },
             signals: &mut $scene.signals,
             dispatch: |signal: &mut crate::gameplay::signal::Signal<usize, usize>,

@@ -20,9 +20,9 @@ impl PhysicsScene {
     }
     pub(super) fn smart_object(&self, h: ComponentHandle) -> Result<&Component, String> {
         if h.class_id == self.classes[50] {
-            self.investigate_spots.get(h.slot)
+            self.ai_crew.investigate_spots.get(h.slot)
         } else if h.class_id == self.classes[51] {
-            self.dynamic_search_spots.get(h.slot)
+            self.ai_crew.dynamic_search_spots.get(h.slot)
         } else {
             None
         }
@@ -33,9 +33,9 @@ impl PhysicsScene {
         h: ComponentHandle,
     ) -> Result<&mut Component, String> {
         if h.class_id == self.classes[50] {
-            self.investigate_spots.get_mut(h.slot)
+            self.ai_crew.investigate_spots.get_mut(h.slot)
         } else if h.class_id == self.classes[51] {
-            self.dynamic_search_spots.get_mut(h.slot)
+            self.ai_crew.dynamic_search_spots.get_mut(h.slot)
         } else {
             None
         }
@@ -73,8 +73,8 @@ impl PhysicsScene {
         immediate: bool,
     ) -> Result<Option<ComponentHandle>, String> {
         let pool = match &*definition {
-            Definition::Investigate { .. } => &mut self.investigate_spots,
-            Definition::SearchDynamic { .. } => &mut self.dynamic_search_spots,
+            Definition::Investigate { .. } => &mut self.ai_crew.investigate_spots,
+            Definition::SearchDynamic { .. } => &mut self.ai_crew.dynamic_search_spots,
         };
         ComponentFactory {
             declaration,
@@ -211,6 +211,7 @@ impl PhysicsScene {
                     _ => unreachable!(),
                 };
                 let cell = self
+                    .ai_crew
                     .ai_dsm
                     .get_mut(dsm.handle.slot)
                     .ok_or("SearchSpot DSM payload absent")?
@@ -251,7 +252,7 @@ impl PhysicsScene {
         world: &World,
         live: &LiveEntities,
     ) -> Result<(), String> {
-        let count = self.dynamic_search_spots.roster.sorted_start as usize;
+        let count = self.ai_crew.dynamic_search_spots.roster.sorted_start as usize;
         if count == 0 {
             return Ok(());
         }
@@ -265,7 +266,7 @@ impl PhysicsScene {
         for cursor in 0..count {
             let h = ComponentHandle {
                 class_id: self.classes[51],
-                slot: self.dynamic_search_spots.roster.indices[cursor],
+                slot: self.ai_crew.dynamic_search_spots.roster.indices[cursor],
             };
             let (index, id, _) = self.smart_identity(h)?;
             if self.smart_object(h)?.updated_frame == Some(marker) {
@@ -299,7 +300,8 @@ impl PhysicsScene {
                 {
                     let (_, _, dsm) = self.smart_world_dependencies(world, live, id)?;
                     if let Some(cell) = self.smart_object(h)?.influence_cell {
-                        self.ai_dsm
+                        self.ai_crew
+                            .ai_dsm
                             .get_mut(dsm.handle.slot)
                             .ok_or("DynamicSearch DSM absent")?
                             .remove_search_influence(cell)?;
@@ -311,6 +313,7 @@ impl PhysicsScene {
                         _ => unreachable!(),
                     };
                     let cell = self
+                        .ai_crew
                         .ai_dsm
                         .get_mut(dsm.handle.slot)
                         .ok_or("DynamicSearch DSM absent")?
@@ -363,7 +366,8 @@ impl PhysicsScene {
                 self.smart_object_mut(h)?.registered = false;
             }
             if let Some(cell) = self.smart_object(h)?.influence_cell {
-                self.ai_dsm
+                self.ai_crew
+                    .ai_dsm
                     .get_mut(dsm.handle.slot)
                     .ok_or("SearchSpot DSM payload absent")?
                     .remove_search_influence(cell)?;

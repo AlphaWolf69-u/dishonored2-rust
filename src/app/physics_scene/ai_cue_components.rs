@@ -21,7 +21,7 @@ impl PhysicsScene {
     ) -> Result<Option<ComponentHandle>, String> {
         ComponentFactory {
             declaration,
-            pool: &mut self.observables,
+            pool: &mut self.ai_crew.observables,
             registry,
             grow_one_at_a_time: false,
         }
@@ -46,7 +46,7 @@ impl PhysicsScene {
     ) -> Result<Option<ComponentHandle>, String> {
         ComponentFactory {
             declaration,
-            pool: &mut self.attention_sources,
+            pool: &mut self.ai_crew.attention_sources,
             registry,
             grow_one_at_a_time: false,
         }
@@ -79,6 +79,7 @@ impl PhysicsScene {
     fn observable_payload(&self, handle: ComponentHandle) -> Result<Payload, String> {
         let (_, entity, component) = self.cue_component_identity(handle)?;
         let category = self
+            .ai_crew
             .observables
             .get(handle.slot)
             .ok_or("Observable payload absent")?
@@ -139,6 +140,7 @@ impl PhysicsScene {
             .ok_or("cue component entity generation stale")?;
         if handle.class_id == self.classes[49] {
             let component = self
+                .ai_crew
                 .attention_sources
                 .get(handle.slot)
                 .ok_or("AttentionSource absent")?;
@@ -154,13 +156,14 @@ impl PhysicsScene {
             } else {
                 -1
             };
-            let component = self.attention_sources.get_mut(handle.slot).unwrap();
+            let component = self.ai_crew.attention_sources.get_mut(handle.slot).unwrap();
             component.meter = meter;
             component.initialized = true;
             component.owner.mark_initialized();
             return Ok(());
         }
         let component = self
+            .ai_crew
             .observables
             .get(handle.slot)
             .ok_or("Observable absent")?;
@@ -193,7 +196,7 @@ impl PhysicsScene {
                     .map(|c| c.body().unwrap_or(0x00ff_ffff))
             })
             .transpose()?;
-        let component = self.observables.get_mut(handle.slot).unwrap();
+        let component = self.ai_crew.observables.get_mut(handle.slot).unwrap();
         component.attachment = attachment;
         component.bodies.clear();
         //Rigid's actual primary vtable+d0=1156ea0 returns1, +d8=4c7130
@@ -213,7 +216,8 @@ impl PhysicsScene {
         handle: ComponentHandle,
     ) -> Result<(), String> {
         if handle.class_id == self.classes[49] {
-            self.attention_sources
+            self.ai_crew
+                .attention_sources
                 .get_mut(handle.slot)
                 .ok_or("AttentionSource absent")?
                 .started = true;
@@ -221,6 +225,7 @@ impl PhysicsScene {
         }
         let (_, id, checked) = self.cue_component_identity(handle)?;
         let component = self
+            .ai_crew
             .observables
             .get(handle.slot)
             .ok_or("Observable absent")?;
@@ -233,7 +238,7 @@ impl PhysicsScene {
             .ok_or("Observable AIWorld owner absent")?
             .recipient(live, id)?;
         let payload = self.observable_payload(handle)?;
-        let component = self.observables.get_mut(handle.slot).unwrap();
+        let component = self.ai_crew.observables.get_mut(handle.slot).unwrap();
         component.enabled_count = component.enabled_count.wrapping_add(1);
         if component.enabled_count == 1 {
             events.post(Event {
@@ -263,7 +268,8 @@ impl PhysicsScene {
         handle: ComponentHandle,
     ) -> Result<(), String> {
         if handle.class_id == self.classes[49] {
-            self.attention_sources
+            self.ai_crew
+                .attention_sources
                 .get_mut(handle.slot)
                 .ok_or("AttentionSource absent")?
                 .started = false;
@@ -271,6 +277,7 @@ impl PhysicsScene {
         }
         let (_, id, checked) = self.cue_component_identity(handle)?;
         let component = self
+            .ai_crew
             .observables
             .get(handle.slot)
             .ok_or("Observable absent")?;
@@ -305,7 +312,7 @@ impl PhysicsScene {
                 handler: 0xec,
             },
         );
-        let component = self.observables.get_mut(handle.slot).unwrap();
+        let component = self.ai_crew.observables.get_mut(handle.slot).unwrap();
         component.enabled_count = 0;
         component.disabled_remaining = 0.;
         component.started = false;
@@ -321,9 +328,10 @@ impl PhysicsScene {
         let (_, entity, component) = self.cue_component_identity(handle)?;
         //Host lifetime acknowledgement: original queued1BF retains this real
         //pointer until the shared FIFO mutates Vision's same generation roster.
-        for position in 0..self.ai_vision.allocated_count() {
-            let slot = self.ai_vision.roster.indices[position];
+        for position in 0..self.ai_crew.ai_vision.allocated_count() {
+            let slot = self.ai_crew.ai_vision.roster.indices[position];
             let vision = self
+                .ai_crew
                 .ai_vision
                 .get(slot)
                 .ok_or("Vision roster payload absent")?;
@@ -347,6 +355,7 @@ impl PhysicsScene {
         }
         if handle.class_id == self.classes[49] {
             let component = self
+                .ai_crew
                 .attention_sources
                 .get_mut(handle.slot)
                 .ok_or("AttentionSource absent")?;
@@ -355,7 +364,8 @@ impl PhysicsScene {
         } else {
             //NativeDeinit is base7e7530; the source copied body-ID list and
             //attachment storage are owned through the eventual destructor.
-            self.observables
+            self.ai_crew
+                .observables
                 .get_mut(handle.slot)
                 .ok_or("Observable absent")?
                 .initialized = false;
@@ -389,6 +399,7 @@ impl PhysicsScene {
             return Err("Observable callback generation differs".into());
         }
         let component = self
+            .ai_crew
             .observables
             .get(handle.slot)
             .ok_or("Observable callback absent")?;

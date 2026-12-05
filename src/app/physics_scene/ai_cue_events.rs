@@ -39,6 +39,7 @@ impl PhysicsScene {
     ) -> Result<(), String> {
         let generation = self.owner(handle)?.generation;
         if self
+            .ai_crew
             .cue_actions
             .iter()
             .any(|a| a.parent.handle == handle && a.parent.generation == generation)
@@ -47,6 +48,7 @@ impl PhysicsScene {
         }
         loop {
             let component = self
+                .ai_crew
                 .ai_cues
                 .get(handle.slot)
                 .ok_or("Cues retiring payload absent")?;
@@ -55,13 +57,13 @@ impl PhysicsScene {
                 break;
             }
             let Some(&child) = component.pools[pool].children.get(index) else {
-                let component = self.ai_cues.get_mut(handle.slot).unwrap();
+                let component = self.ai_crew.ai_cues.get_mut(handle.slot).unwrap();
                 component.retire_cursor = [pool + 1, 0];
                 component.retire_phase = 0;
                 continue;
             };
             if live.get(child).is_none() {
-                let component = self.ai_cues.get_mut(handle.slot).unwrap();
+                let component = self.ai_crew.ai_cues.get_mut(handle.slot).unwrap();
                 component.retire_cursor[1] += 1;
                 component.retire_phase = 0;
                 continue;
@@ -85,15 +87,19 @@ impl PhysicsScene {
                     world, live, child, 0.,
                 )?,
                 _ => {
-                    let component = self.ai_cues.get_mut(handle.slot).unwrap();
+                    let component = self.ai_crew.ai_cues.get_mut(handle.slot).unwrap();
                     component.retire_phase = 0;
                     component.retire_cursor[1] += 1;
                     continue;
                 }
             }
-            self.ai_cues.get_mut(handle.slot).unwrap().retire_phase += 1;
+            self.ai_crew
+                .ai_cues
+                .get_mut(handle.slot)
+                .unwrap()
+                .retire_phase += 1;
         }
-        let component = self.ai_cues.get_mut(handle.slot).unwrap();
+        let component = self.ai_crew.ai_cues.get_mut(handle.slot).unwrap();
         for pool in &mut component.pools {
             pool.children = Vec::new();
             pool.used = 0;
@@ -122,6 +128,7 @@ impl PhysicsScene {
             generation: owner.generation,
         };
         let component = self
+            .ai_crew
             .ai_cues
             .get(handle.slot)
             .ok_or("Cues callback payload absent")?;
@@ -199,10 +206,11 @@ impl PhysicsScene {
         } else {
             4
         };
-        self.cue_actions
+        self.ai_crew
+            .cue_actions
             .try_reserve(1)
             .map_err(|e| format!("cue callback journal: {e}"))?;
-        self.cue_actions.push_back(Action {
+        self.ai_crew.cue_actions.push_back(Action {
             parent: checked,
             instigator,
             category,
@@ -267,7 +275,7 @@ impl PhysicsScene {
         live: &mut LiveEntities,
         events: &mut EntityEvents,
     ) -> Result<(), String> {
-        while let Some(action) = self.cue_actions.front() {
+        while let Some(action) = self.ai_crew.cue_actions.front() {
             let parent = action.parent;
             if self.owner(parent.handle)?.generation != parent.generation {
                 return Err("accepted Cues callback generation retired".into());
@@ -276,8 +284,9 @@ impl PhysicsScene {
             if action.phase == 0 {
                 let selected = if action.operation == 0x75 {
                     let mut selected = None;
-                    for &child in
-                        &self.ai_cues.get(parent.handle.slot).unwrap().pools[category].children
+                    for &child in &self.ai_crew.ai_cues.get(parent.handle.slot).unwrap().pools
+                        [category]
+                        .children
                     {
                         if super::super::runtime_entities::with_ai_cue(world, live, child, |c| {
                             Ok(c.instigator == Some(action.instigator))
@@ -288,34 +297,39 @@ impl PhysicsScene {
                     }
                     selected
                 } else {
-                    let pool = &self.ai_cues.get(parent.handle.slot).unwrap().pools[category];
+                    let pool =
+                        &self.ai_crew.ai_cues.get(parent.handle.slot).unwrap().pools[category];
                     let child = *pool
                         .children
                         .get(pool.used)
                         .ok_or("cue request has no source-prewarmed pool slot")?;
                     super::super::runtime_entities::with_ai_cue(world, live, child, |_| Ok(()))?;
-                    let pool =
-                        &mut self.ai_cues.get_mut(parent.handle.slot).unwrap().pools[category];
+                    let pool = &mut self
+                        .ai_crew
+                        .ai_cues
+                        .get_mut(parent.handle.slot)
+                        .unwrap()
+                        .pools[category];
                     pool.used = (pool.used + 1) % pool.children.len();
                     Some(child)
                 };
-                let action = self.cue_actions.front_mut().unwrap();
+                let action = self.ai_crew.cue_actions.front_mut().unwrap();
                 action.selected = selected;
                 action.phase = 1;
             }
-            let Some(child) = self.cue_actions.front().unwrap().selected else {
-                self.cue_actions.pop_front();
+            let Some(child) = self.ai_crew.cue_actions.front().unwrap().selected else {
+                self.ai_crew.cue_actions.pop_front();
                 continue;
             };
-            let phase = self.cue_actions.front().unwrap().phase;
+            let phase = self.ai_crew.cue_actions.front().unwrap().phase;
             match phase {
                 1 => {
-                    let action = self.cue_actions.front().unwrap();
+                    let action = self.ai_crew.cue_actions.front().unwrap();
                     if action.operation != 0x75 {
                         let (frame, source, kind) =
                             (action.frame, action.instigator, action.culprit_kind);
                         self.set_cue_frame(world, live, events, child, frame)?;
-                        let component = self.ai_cues.get(parent.handle.slot).unwrap();
+                        let component = self.ai_crew.ai_cues.get(parent.handle.slot).unwrap();
                         let Definition::Cues(def) = &*component.definition else {
                             unreachable!()
                         };
@@ -329,11 +343,12 @@ impl PhysicsScene {
                     }
                 }
                 2 => {
-                    let action = self.cue_actions.front().unwrap();
+                    let action = self.ai_crew.cue_actions.front().unwrap();
                     let operation = action.operation;
                     if operation == 0x76 {
                         let coord = self.cue_coordination_handle(parent.handle)?;
                         let bb = self
+                            .ai_crew
                             .ai_coordination
                             .get_mut(coord.slot)
                             .ok_or("cue CoordinationBB payload absent")?;
@@ -349,8 +364,12 @@ impl PhysicsScene {
                     let deadline = if operation == 0x75 {
                         action.now
                     } else if operation == 0x73 {
-                        let Definition::Cues(def) =
-                            &*self.ai_cues.get(parent.handle.slot).unwrap().definition
+                        let Definition::Cues(def) = &*self
+                            .ai_crew
+                            .ai_cues
+                            .get(parent.handle.slot)
+                            .unwrap()
+                            .definition
                         else {
                             unreachable!()
                         };
@@ -364,12 +383,12 @@ impl PhysicsScene {
                     })?;
                 }
                 3 => {
-                    if self.cue_actions.front().unwrap().operation != 0x75 {
+                    if self.ai_crew.cue_actions.front().unwrap().operation != 0x75 {
                         self.set_entity_enabled(world, live, events, child, true)?;
                     }
                 }
                 4 => {
-                    let action = self.cue_actions.front().unwrap();
+                    let action = self.ai_crew.cue_actions.front().unwrap();
                     if action.operation != 0x75 {
                         events.post(Event {
                             id: 0x77,
@@ -382,11 +401,11 @@ impl PhysicsScene {
                     }
                 }
                 _ => {
-                    self.cue_actions.pop_front();
+                    self.ai_crew.cue_actions.pop_front();
                     continue;
                 }
             }
-            self.cue_actions.front_mut().unwrap().phase += 1;
+            self.ai_crew.cue_actions.front_mut().unwrap().phase += 1;
         }
         Ok(())
     }
@@ -408,12 +427,13 @@ impl PhysicsScene {
             return Ok(());
         }
         let marker = clock.clock().map_err(str::to_owned)?.frame_marker();
-        if self.cue_update_marker == Some(marker) {
+        if self.ai_crew.cue_update_marker == Some(marker) {
             return Ok(());
         }
-        for position in 0..self.ai_cues.roster.sorted_start as usize {
-            let slot = self.ai_cues.roster.indices[position];
+        for position in 0..self.ai_crew.ai_cues.roster.sorted_start as usize {
+            let slot = self.ai_crew.ai_cues.roster.indices[position];
             let component = self
+                .ai_crew
                 .ai_cues
                 .get(slot)
                 .ok_or("scheduled Cues payload absent")?;
@@ -432,6 +452,7 @@ impl PhysicsScene {
                 .map_err(str::to_owned)?;
             let coord = self.cue_coordination_handle(handle)?;
             let bb = self
+                .ai_crew
                 .ai_coordination
                 .get(coord.slot)
                 .ok_or("cue CoordinationBB absent")?;
@@ -441,7 +462,12 @@ impl PhysicsScene {
                 0
             };
             for index in (0..rows).rev() {
-                let row = &self.ai_coordination.get(coord.slot).unwrap().cue_perception[index];
+                let row = &self
+                    .ai_crew
+                    .ai_coordination
+                    .get(coord.slot)
+                    .unwrap()
+                    .cue_perception[index];
                 let child = row.cue;
                 if row.midnight_handle != 0 {
                     //Installed459302 passes this word in EDX to the global
@@ -456,18 +482,18 @@ impl PhysicsScene {
                     .get(&child)
                     .ok_or("cue perception actor header absent")?;
                 if self.entities[child_index].entity_flags & 0x100 != 0 {
-                    let bb = self.ai_coordination.get_mut(coord.slot).unwrap();
+                    let bb = self.ai_crew.ai_coordination.get_mut(coord.slot).unwrap();
                     bb.cue_perception.remove(index);
                     bb.cue_perception_dirty = !bb.cue_perception.is_empty();
                 }
             }
             for category in 0..25 {
-                let count = self.ai_cues.get(slot).unwrap().pools[category]
+                let count = self.ai_crew.ai_cues.get(slot).unwrap().pools[category]
                     .children
                     .len();
                 for child_index in 0..count {
-                    let child =
-                        self.ai_cues.get(slot).unwrap().pools[category].children[child_index];
+                    let child = self.ai_crew.ai_cues.get(slot).unwrap().pools[category].children
+                        [child_index];
                     let header = *self
                         .shared_indices
                         .get(&child)
@@ -492,7 +518,7 @@ impl PhysicsScene {
                 }
             }
         }
-        self.cue_update_marker = Some(marker);
+        self.ai_crew.cue_update_marker = Some(marker);
         Ok(())
     }
 }

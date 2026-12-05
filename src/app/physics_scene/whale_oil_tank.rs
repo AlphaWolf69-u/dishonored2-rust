@@ -320,7 +320,8 @@ impl PhysicsScene {
                     if let Some(&source_index) = self.shared_indices.get(&source) {
                         self.cue_dependency(source_index, b"arkCpntObservable", [4, 0])?
                             .map(|checked| {
-                                self.observables
+                                self.ai_crew
+                                    .observables
                                     .get(checked.handle.slot)
                                     .ok_or("WhaleOilTank source Observable absent")
                                     .map(|observable| {

@@ -383,7 +383,7 @@ impl PhysicsScene {
                 self.create_placed_loot(index, definition, registry)?;
             }
             if let Some((name, scheduling)) = &binding.faction {
-                let definition = self.faction_session.definition(name)?;
+                let definition = self.ai_crew.faction_session.definition(name)?;
                 let declaration = self.types.declaration(
                     self.factories[9],
                     Arc::as_ptr(&definition) as usize,
@@ -391,7 +391,7 @@ impl PhysicsScene {
                 )?;
                 let handle = ComponentFactory {
                     declaration: &declaration,
-                    pool: &mut self.factions,
+                    pool: &mut self.ai_crew.factions,
                     registry,
                     grow_one_at_a_time: false,
                 }
@@ -948,10 +948,11 @@ impl ComponentLifecycleWorld for Startup<'_> {
                 self.scene.initialize_animation(handle)
             } else if handle.class_id == self.scene.classes[9] {
                 self.scene
+                    .ai_crew
                     .factions
                     .get_mut(handle.slot)
                     .ok_or("Faction component absent")?
-                    .initialize(&self.scene.faction_session)
+                    .initialize(&self.scene.ai_crew.faction_session)
             } else {
                 self.scene.initialize(handle, registry)
             }
@@ -1143,12 +1144,14 @@ impl ComponentLifecycleWorld for Startup<'_> {
                     return Err("Faction Start entity is not spawned".into());
                 }
                 self.scene
+                    .ai_crew
                     .factions
                     .get(handle.slot)
                     .ok_or("Faction component absent")?
                     .preflight_start(
                         id,
                         self.scene
+                            .ai_crew
                             .faction_manager
                             .as_ref()
                             .ok_or("Faction manager absent")?
@@ -1156,12 +1159,14 @@ impl ComponentLifecycleWorld for Startup<'_> {
                     )?;
                 self.scene.start(handle, registry)?;
                 self.scene
+                    .ai_crew
                     .factions
                     .get_mut(handle.slot)
                     .ok_or("Faction component absent")?
                     .start(
                         id,
                         self.scene
+                            .ai_crew
                             .faction_manager
                             .as_mut()
                             .ok_or("Faction manager absent")?
@@ -1241,7 +1246,7 @@ impl PhysicsScene {
         if handle.class_id == self.classes[0] {
             membership!(self.triggers)
         } else if handle.class_id == self.classes[1] {
-            membership!(self.waters)
+            membership!(self.water.waters)
         } else if handle.class_id == self.classes[2] {
             membership!(self.winds)
         } else if handle.class_id == self.classes[3] {
@@ -1265,7 +1270,7 @@ impl PhysicsScene {
         } else if self.is_rigid_class(handle.class_id) {
             membership!(self.rigid_pool_mut(handle.class_id)?)
         } else if handle.class_id == self.classes[9] {
-            membership!(self.factions)
+            membership!(self.ai_crew.factions)
         } else if handle.class_id == self.classes[10] {
             membership!(self.health)
         } else if handle.class_id == self.classes[11] {
@@ -1287,69 +1292,69 @@ impl PhysicsScene {
         } else if handle.class_id == self.classes[19] {
             membership!(self.grenades)
         } else if handle.class_id == self.classes[20] {
-            membership!(self.ai_danger_zones)
+            membership!(self.ai_crew.ai_danger_zones)
         } else if handle.class_id == self.classes[21] {
-            membership!(self.statistics)
+            membership!(self.ai_crew.statistics)
         } else if handle.class_id == self.classes[22] {
-            membership!(self.timers)
+            membership!(self.ai_crew.timers)
         } else if handle.class_id == self.classes[23] {
-            membership!(self.ai_cues)
+            membership!(self.ai_crew.ai_cues)
         } else if handle.class_id == self.classes[24] {
-            membership!(self.ai_crews)
+            membership!(self.ai_crew.ai_crews)
         } else if handle.class_id == self.classes[25] {
-            membership!(self.ai_dsm)
+            membership!(self.ai_crew.ai_dsm)
         } else if handle.class_id == self.classes[26] {
-            membership!(self.ai_flee)
+            membership!(self.ai_crew.ai_flee)
         } else if handle.class_id == self.classes[27] {
-            membership!(self.ai_coordination)
+            membership!(self.ai_crew.ai_coordination)
         } else if handle.class_id == self.classes[28] {
-            membership!(self.ai_vision)
+            membership!(self.ai_crew.ai_vision)
         } else if handle.class_id == self.classes[29] {
-            membership!(self.crew_cores)
+            membership!(self.ai_crew.crew_cores)
         } else if handle.class_id == self.classes[30] {
-            membership!(self.crew_knowledge)
+            membership!(self.ai_crew.crew_knowledge)
         } else if handle.class_id == self.classes[31] {
-            membership!(self.crew_coordination)
+            membership!(self.ai_crew.crew_coordination)
         } else if handle.class_id == self.classes[32] {
-            membership!(self.crew_decisions)
+            membership!(self.ai_crew.crew_decisions)
         } else if handle.class_id == self.classes[33] {
-            membership!(self.ai_crew_area)
+            membership!(self.ai_crew.ai_crew_area)
         } else if handle.class_id == self.classes[34] {
-            membership!(self.ai_crew_combat)
+            membership!(self.ai_crew.ai_crew_combat)
         } else if handle.class_id == self.classes[35] {
-            membership!(self.ai_crew_notification)
+            membership!(self.ai_crew.ai_crew_notification)
         } else if handle.class_id == self.classes[36] {
-            membership!(self.ai_crew_search)
+            membership!(self.ai_crew.ai_crew_search)
         } else if handle.class_id == self.classes[37] {
-            membership!(self.ai_crew_herd)
+            membership!(self.ai_crew.ai_crew_herd)
         } else if handle.class_id == self.classes[38] {
-            membership!(self.crew_chase)
+            membership!(self.ai_crew.crew_chase)
         } else if handle.class_id == self.classes[39] {
-            membership!(self.crew_melee)
+            membership!(self.ai_crew.crew_melee)
         } else if handle.class_id == self.classes[40] {
-            membership!(self.crew_search_module)
+            membership!(self.ai_crew.crew_search_module)
         } else if handle.class_id == self.classes[41] {
-            membership!(self.crew_link)
+            membership!(self.ai_crew.crew_link)
         } else if handle.class_id == self.classes[42] {
-            membership!(self.crew_ranged)
+            membership!(self.ai_crew.crew_ranged)
         } else if handle.class_id == self.classes[43] {
-            membership!(self.crew_fake)
+            membership!(self.ai_crew.crew_fake)
         } else if handle.class_id == self.classes[44] {
-            membership!(self.crew_flank)
+            membership!(self.ai_crew.crew_flank)
         } else if handle.class_id == self.classes[45] {
-            membership!(self.crew_hideout)
+            membership!(self.ai_crew.crew_hideout)
         } else if handle.class_id == self.classes[46] {
-            membership!(self.crew_tether)
+            membership!(self.ai_crew.crew_tether)
         } else if handle.class_id == self.classes[47] {
-            membership!(self.crew_alarm)
+            membership!(self.ai_crew.crew_alarm)
         } else if handle.class_id == self.classes[48] {
-            membership!(self.observables)
+            membership!(self.ai_crew.observables)
         } else if handle.class_id == self.classes[49] {
-            membership!(self.attention_sources)
+            membership!(self.ai_crew.attention_sources)
         } else if handle.class_id == self.classes[50] {
-            membership!(self.investigate_spots)
+            membership!(self.ai_crew.investigate_spots)
         } else if handle.class_id == self.classes[51] {
-            membership!(self.dynamic_search_spots)
+            membership!(self.ai_crew.dynamic_search_spots)
         } else if handle.class_id == self.classes[52] {
             membership!(self.flash_surfaces)
         } else if handle.class_id == self.classes[53] {

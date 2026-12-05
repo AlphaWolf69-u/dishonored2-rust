@@ -47,37 +47,37 @@ impl PhysicsScene {
     }
     fn collector_pool(&self, class: i32) -> Result<&ComponentPool<Component>, String> {
         if class == self.classes[33] {
-            return Ok(&self.ai_crew_area);
+            return Ok(&self.ai_crew.ai_crew_area);
         }
         if class == self.classes[34] {
-            return Ok(&self.ai_crew_combat);
+            return Ok(&self.ai_crew.ai_crew_combat);
         }
         if class == self.classes[35] {
-            return Ok(&self.ai_crew_notification);
+            return Ok(&self.ai_crew.ai_crew_notification);
         }
         if class == self.classes[36] {
-            return Ok(&self.ai_crew_search);
+            return Ok(&self.ai_crew.ai_crew_search);
         }
         if class == self.classes[37] {
-            return Ok(&self.ai_crew_herd);
+            return Ok(&self.ai_crew.ai_crew_herd);
         }
         Err("unknown Crew collector class".into())
     }
     fn collector_pool_mut(&mut self, class: i32) -> Result<&mut ComponentPool<Component>, String> {
         if class == self.classes[33] {
-            return Ok(&mut self.ai_crew_area);
+            return Ok(&mut self.ai_crew.ai_crew_area);
         }
         if class == self.classes[34] {
-            return Ok(&mut self.ai_crew_combat);
+            return Ok(&mut self.ai_crew.ai_crew_combat);
         }
         if class == self.classes[35] {
-            return Ok(&mut self.ai_crew_notification);
+            return Ok(&mut self.ai_crew.ai_crew_notification);
         }
         if class == self.classes[36] {
-            return Ok(&mut self.ai_crew_search);
+            return Ok(&mut self.ai_crew.ai_crew_search);
         }
         if class == self.classes[37] {
-            return Ok(&mut self.ai_crew_herd);
+            return Ok(&mut self.ai_crew.ai_crew_herd);
         }
         Err("unknown Crew collector class".into())
     }
@@ -119,15 +119,15 @@ impl PhysicsScene {
     ) -> Result<Option<ComponentHandle>, String> {
         let class = declaration.class_id;
         let (pool, entities) = if class == self.classes[33] {
-            (&mut self.ai_crew_area, &mut self.entities)
+            (&mut self.ai_crew.ai_crew_area, &mut self.entities)
         } else if class == self.classes[34] {
-            (&mut self.ai_crew_combat, &mut self.entities)
+            (&mut self.ai_crew.ai_crew_combat, &mut self.entities)
         } else if class == self.classes[35] {
-            (&mut self.ai_crew_notification, &mut self.entities)
+            (&mut self.ai_crew.ai_crew_notification, &mut self.entities)
         } else if class == self.classes[36] {
-            (&mut self.ai_crew_search, &mut self.entities)
+            (&mut self.ai_crew.ai_crew_search, &mut self.entities)
         } else if class == self.classes[37] {
-            (&mut self.ai_crew_herd, &mut self.entities)
+            (&mut self.ai_crew.ai_crew_herd, &mut self.entities)
         } else {
             return Err("unknown Crew collector factory".into());
         };
@@ -150,15 +150,15 @@ impl PhysicsScene {
         handle: ComponentHandle,
     ) -> Result<(), String> {
         let (pool, entities) = if handle.class_id == self.classes[33] {
-            (&mut self.ai_crew_area, &mut self.entities)
+            (&mut self.ai_crew.ai_crew_area, &mut self.entities)
         } else if handle.class_id == self.classes[34] {
-            (&mut self.ai_crew_combat, &mut self.entities)
+            (&mut self.ai_crew.ai_crew_combat, &mut self.entities)
         } else if handle.class_id == self.classes[35] {
-            (&mut self.ai_crew_notification, &mut self.entities)
+            (&mut self.ai_crew.ai_crew_notification, &mut self.entities)
         } else if handle.class_id == self.classes[36] {
-            (&mut self.ai_crew_search, &mut self.entities)
+            (&mut self.ai_crew.ai_crew_search, &mut self.entities)
         } else if handle.class_id == self.classes[37] {
-            (&mut self.ai_crew_herd, &mut self.entities)
+            (&mut self.ai_crew.ai_crew_herd, &mut self.entities)
         } else {
             return Err("unknown Crew collector release".into());
         };

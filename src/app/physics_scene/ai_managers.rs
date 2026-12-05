@@ -26,6 +26,7 @@ impl PhysicsScene {
     }
     pub(super) fn initialize_statistics(&mut self, handle: ComponentHandle) -> Result<(), String> {
         let component = self
+            .ai_crew
             .statistics
             .get_mut(handle.slot)
             .ok_or("AIStatistics payload absent")?;
@@ -39,6 +40,7 @@ impl PhysicsScene {
         handle: ComponentHandle,
     ) -> Result<(), String> {
         let component = self
+            .ai_crew
             .statistics
             .get_mut(handle.slot)
             .ok_or("AIStatistics payload absent")?;
@@ -68,6 +70,7 @@ impl PhysicsScene {
         handle: ComponentHandle,
     ) -> Result<(), String> {
         let component = self
+            .ai_crew
             .statistics
             .get_mut(handle.slot)
             .ok_or("AIStatistics payload absent")?;
@@ -93,7 +96,8 @@ impl PhysicsScene {
     ) -> Result<(), String> {
         //The source inherits baseDeinit. Its recorded-body list survives a
         //Stop/Start and is reclaimed only with the actual component slot.
-        self.statistics
+        self.ai_crew
+            .statistics
             .get_mut(handle.slot)
             .ok_or("AIStatistics payload absent")?
             .initialized = false;
@@ -108,6 +112,7 @@ impl PhysicsScene {
         let id = self.manager_entity(handle)?;
         let class = live.get(id).ok_or("Timers owner generation stale")?.1;
         let component = self
+            .ai_crew
             .timers
             .get(handle.slot)
             .ok_or("Timers payload absent")?;
@@ -125,7 +130,7 @@ impl PhysicsScene {
                 .ok_or("Timers AIWorld registry absent")?
                 .bind_component(id, Slot::Timers, checked)?;
         }
-        let component = self.timers.get_mut(handle.slot).unwrap();
+        let component = self.ai_crew.timers.get_mut(handle.slot).unwrap();
         component.owner.mark_initialized();
         component.initialized = true;
         Ok(())
@@ -136,6 +141,7 @@ impl PhysicsScene {
         handle: ComponentHandle,
     ) -> Result<(), String> {
         let component = self
+            .ai_crew
             .timers
             .get_mut(handle.slot)
             .ok_or("Timers payload absent")?;
@@ -150,7 +156,8 @@ impl PhysicsScene {
         Ok(())
     }
     pub(super) fn stop_timers(&mut self, handle: ComponentHandle) -> Result<(), String> {
-        self.timers
+        self.ai_crew
+            .timers
             .get_mut(handle.slot)
             .ok_or("Timers payload absent")?
             .stop();
@@ -165,6 +172,7 @@ impl PhysicsScene {
         let id = self.manager_entity(handle)?;
         let class = live.get(id).ok_or("Timers owner generation stale")?.1;
         let component = self
+            .ai_crew
             .timers
             .get(handle.slot)
             .ok_or("Timers payload absent")?;
@@ -182,7 +190,11 @@ impl PhysicsScene {
                 .ok_or("Timers AIWorld registry absent")?
                 .unbind_component(id, Slot::Timers, checked)?;
         }
-        self.timers.get_mut(handle.slot).unwrap().initialized = false;
+        self.ai_crew
+            .timers
+            .get_mut(handle.slot)
+            .unwrap()
+            .initialized = false;
         Ok(())
     }
     pub(in crate::app) fn update_timers(
@@ -199,6 +211,7 @@ impl PhysicsScene {
             .ok_or("Timers game-clock owner absent")?;
         let marker = clock.clock().map_err(str::to_owned)?.frame_marker();
         let component = self
+            .ai_crew
             .timers
             .get_mut(handle.slot)
             .ok_or("Timers payload absent")?;
@@ -257,6 +270,7 @@ impl PhysicsScene {
             return Err("AIStatistics listener class differs".into());
         }
         let component = self
+            .ai_crew
             .statistics
             .get(handle.slot)
             .ok_or("AIStatistics payload absent")?;
@@ -337,6 +351,7 @@ impl PhysicsScene {
                     return Ok(());
                 }
                 if self
+                    .ai_crew
                     .statistics
                     .get(handle.slot)
                     .unwrap()
@@ -348,7 +363,11 @@ impl PhysicsScene {
                 statistics
                     .ok_or("body-found statistic owner absent")?
                     .increment(10)?;
-                self.statistics.get_mut(handle.slot).unwrap().record(body);
+                self.ai_crew
+                    .statistics
+                    .get_mut(handle.slot)
+                    .unwrap()
+                    .record(body);
                 Ok(())
             }
             _ => Err(format!(
@@ -372,11 +391,11 @@ impl PhysicsScene {
             .take()
             .ok_or("Timers component registry borrowed")?;
         let result = (|| {
-            let count = self.timers.roster.sorted_start as usize;
+            let count = self.ai_crew.timers.roster.sorted_start as usize;
             for cursor in 0..count {
                 let handle = ComponentHandle {
                     class_id: self.classes[22],
-                    slot: self.timers.roster.indices[cursor],
+                    slot: self.ai_crew.timers.roster.indices[cursor],
                 };
                 self.update_timers(world, live, events, handle, &mut registry)?;
             }

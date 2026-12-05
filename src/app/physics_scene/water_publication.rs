@@ -7,7 +7,7 @@ use crate::gameplay::{entity_events::EntityEvents, entity_lifetime::LiveEntities
 pub(in crate::app) fn update(world: &mut World) -> Result<(), String> {
     if world
         .get_resource::<PhysicsScene>()
-        .is_none_or(|scene| scene.water_notifications.is_empty())
+        .is_none_or(|scene| scene.water.water_notifications.is_empty())
     {
         return Ok(());
     }

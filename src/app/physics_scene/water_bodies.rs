@@ -141,21 +141,21 @@ impl PhysicsScene {
         if !self.is_rigid_class(data.component.class_id) {
             return Ok(());
         }
-        self.contacts.contact(
+        self.water.contacts.contact(
             body,
             water,
             entered,
             &mut ContactHost {
                 world,
                 geometry,
-                waters: &self.waters,
+                waters: &self.water.waters,
                 rigid: [
                     (self.classes[8], &self.rigid_bodies),
                     (self.classes[12], &self.throwables),
                 ],
                 water_class: self.classes[1],
                 entities: &self.entities,
-                notifications: &mut self.water_notifications,
+                notifications: &mut self.water.water_notifications,
             },
         )
     }
@@ -169,19 +169,19 @@ impl PhysicsScene {
         let mut host = ContactHost {
             world: &guard.storage,
             geometry: &guard.geometry,
-            waters: &self.waters,
+            waters: &self.water.waters,
             rigid: [
                 (self.classes[8], &self.rigid_bodies),
                 (self.classes[12], &self.throwables),
             ],
             water_class: self.classes[1],
             entities: &self.entities,
-            notifications: &mut self.water_notifications,
+            notifications: &mut self.water.water_notifications,
         };
         if stopped {
-            self.contacts.stop_component(water, &mut host)
+            self.water.contacts.stop_component(water, &mut host)
         } else {
-            self.contacts.notify_component(water, &mut host)
+            self.water.contacts.notify_component(water, &mut host)
         }
     }
     pub(super) fn drain_water_notifications(
@@ -191,7 +191,7 @@ impl PhysicsScene {
         events: &mut EntityEvents,
     ) -> Result<(), String> {
         //Keep an accepted callback until actual model mutation succeeds.
-        while let Some(&(id, entered)) = self.water_notifications.front() {
+        while let Some(&(id, entered)) = self.water.water_notifications.front() {
             if live.get(id).is_some() {
                 crate::app::model_motion::set_in_water(world, live, id, entered)?;
                 events.post(Event {
@@ -200,7 +200,7 @@ impl PhysicsScene {
                     payload: Payload::Entity(id),
                 });
             }
-            self.water_notifications.pop_front();
+            self.water.water_notifications.pop_front();
         }
         Ok(())
     }

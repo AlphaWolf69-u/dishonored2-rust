@@ -821,6 +821,7 @@ impl PhysicsScene {
                 .entity(|handle| self.owner(handle).ok())?;
                 if let Some(handle) = self.water_component(index)? {
                     let component = self
+                        .water
                         .waters
                         .get(handle.slot)
                         .ok_or("explosion water component absent")?;

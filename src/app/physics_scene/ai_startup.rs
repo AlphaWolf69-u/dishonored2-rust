@@ -20,6 +20,7 @@ impl PhysicsScene {
     ) -> Result<(), String> {
         use payload::NavigationInstances;
         if self
+            .ai_crew
             .ai_dsm
             .get(handle.slot)
             .ok_or("DSM payload absent")?
@@ -86,7 +87,7 @@ impl PhysicsScene {
             .map_err(str::to_owned)?
             .time(group)
             .ok_or("DSM actual clock group absent")?;
-        let component = self.ai_dsm.get_mut(handle.slot).unwrap();
+        let component = self.ai_crew.ai_dsm.get_mut(handle.slot).unwrap();
         component.cell_access = access;
         component.areas = areas;
         if count > 0 {
@@ -123,13 +124,15 @@ impl PhysicsScene {
         handle: ComponentHandle,
     ) -> Result<(), String> {
         let graph = self
+            .ai_crew
             .ai_dsm
             .get(handle.slot)
             .ok_or("DSM payload absent")?
             .graph
             .clone()
             .ok_or("DSM Start precedes graph Initialize")?;
-        let mut areas = std::mem::take(&mut self.ai_dsm.get_mut(handle.slot).unwrap().areas);
+        let mut areas =
+            std::mem::take(&mut self.ai_crew.ai_dsm.get_mut(handle.slot).unwrap().areas);
         let mut hits = Vec::new();
         let result: Result<(), String> = (|| {
             for (index, cell) in graph.cells.iter().enumerate() {
@@ -167,7 +170,7 @@ impl PhysicsScene {
             }
             Ok(())
         })();
-        let component = self.ai_dsm.get_mut(handle.slot).unwrap();
+        let component = self.ai_crew.ai_dsm.get_mut(handle.slot).unwrap();
         component.areas = areas;
         result?;
         component.started = true;
@@ -180,6 +183,7 @@ impl PhysicsScene {
     ) -> Result<(), String> {
         let (_, checked) = self.ai_startup_identity(handle)?;
         let component = self
+            .ai_crew
             .ai_dsm
             .get_mut(handle.slot)
             .ok_or("DSM payload absent")?;
@@ -260,7 +264,7 @@ impl PhysicsScene {
                 .map_err(str::to_owned)?
                 .time(3)
                 .ok_or("Flee6B actual global clock group absent")?;
-            let component = self.ai_flee.get_mut(handle.slot).unwrap();
+            let component = self.ai_crew.ai_flee.get_mut(handle.slot).unwrap();
             if !component.initialized {
                 return Err("Flee6B has no initialized receiver".into());
             }
@@ -291,7 +295,7 @@ impl PhysicsScene {
             if self.owner(component.handle)?.generation != component.generation {
                 return Err("Vision callback Observable component generation is stale".into());
             }
-            let vision = self.ai_vision.get_mut(handle.slot).unwrap();
+            let vision = self.ai_crew.ai_vision.get_mut(handle.slot).unwrap();
             if !vision.initialized {
                 return Err("Vision callback has no initialized receiver".into());
             }
@@ -321,22 +325,26 @@ impl PhysicsScene {
     }
     pub(super) fn ai_startup_owner(&self, handle: ComponentHandle) -> Option<&ComponentOwner> {
         if handle.class_id == self.classes[23] {
-            return self.ai_cues.get(handle.slot).map(|v| &v.owner);
+            return self.ai_crew.ai_cues.get(handle.slot).map(|v| &v.owner);
         }
         if handle.class_id == self.classes[24] {
-            return self.ai_crews.get(handle.slot).map(|v| &v.owner);
+            return self.ai_crew.ai_crews.get(handle.slot).map(|v| &v.owner);
         }
         if handle.class_id == self.classes[25] {
-            return self.ai_dsm.get(handle.slot).map(|v| &v.owner);
+            return self.ai_crew.ai_dsm.get(handle.slot).map(|v| &v.owner);
         }
         if handle.class_id == self.classes[26] {
-            return self.ai_flee.get(handle.slot).map(|v| &v.owner);
+            return self.ai_crew.ai_flee.get(handle.slot).map(|v| &v.owner);
         }
         if handle.class_id == self.classes[27] {
-            return self.ai_coordination.get(handle.slot).map(|v| &v.owner);
+            return self
+                .ai_crew
+                .ai_coordination
+                .get(handle.slot)
+                .map(|v| &v.owner);
         }
         if handle.class_id == self.classes[28] {
-            return self.ai_vision.get(handle.slot).map(|v| &v.owner);
+            return self.ai_crew.ai_vision.get(handle.slot).map(|v| &v.owner);
         }
         None
     }
@@ -345,46 +353,67 @@ impl PhysicsScene {
         handle: ComponentHandle,
     ) -> Option<&mut ComponentOwner> {
         if handle.class_id == self.classes[23] {
-            return self.ai_cues.get_mut(handle.slot).map(|v| &mut v.owner);
+            return self
+                .ai_crew
+                .ai_cues
+                .get_mut(handle.slot)
+                .map(|v| &mut v.owner);
         }
         if handle.class_id == self.classes[24] {
-            return self.ai_crews.get_mut(handle.slot).map(|v| &mut v.owner);
+            return self
+                .ai_crew
+                .ai_crews
+                .get_mut(handle.slot)
+                .map(|v| &mut v.owner);
         }
         if handle.class_id == self.classes[25] {
-            return self.ai_dsm.get_mut(handle.slot).map(|v| &mut v.owner);
+            return self
+                .ai_crew
+                .ai_dsm
+                .get_mut(handle.slot)
+                .map(|v| &mut v.owner);
         }
         if handle.class_id == self.classes[26] {
-            return self.ai_flee.get_mut(handle.slot).map(|v| &mut v.owner);
+            return self
+                .ai_crew
+                .ai_flee
+                .get_mut(handle.slot)
+                .map(|v| &mut v.owner);
         }
         if handle.class_id == self.classes[27] {
             return self
+                .ai_crew
                 .ai_coordination
                 .get_mut(handle.slot)
                 .map(|v| &mut v.owner);
         }
         if handle.class_id == self.classes[28] {
-            return self.ai_vision.get_mut(handle.slot).map(|v| &mut v.owner);
+            return self
+                .ai_crew
+                .ai_vision
+                .get_mut(handle.slot)
+                .map(|v| &mut v.owner);
         }
         None
     }
     pub(super) fn schedule_ai_startup(&mut self, handle: ComponentHandle) -> Result<(), String> {
         if handle.class_id == self.classes[23] {
-            return self.ai_cues.schedule(handle.slot);
+            return self.ai_crew.ai_cues.schedule(handle.slot);
         }
         if handle.class_id == self.classes[24] {
-            return self.ai_crews.schedule(handle.slot);
+            return self.ai_crew.ai_crews.schedule(handle.slot);
         }
         if handle.class_id == self.classes[25] {
-            return self.ai_dsm.schedule(handle.slot);
+            return self.ai_crew.ai_dsm.schedule(handle.slot);
         }
         if handle.class_id == self.classes[26] {
-            return self.ai_flee.schedule(handle.slot);
+            return self.ai_crew.ai_flee.schedule(handle.slot);
         }
         if handle.class_id == self.classes[27] {
-            return self.ai_coordination.schedule(handle.slot);
+            return self.ai_crew.ai_coordination.schedule(handle.slot);
         }
         if handle.class_id == self.classes[28] {
-            return self.ai_vision.schedule(handle.slot);
+            return self.ai_crew.ai_vision.schedule(handle.slot);
         }
         Err("unknown AI startup class".into())
     }
@@ -399,7 +428,7 @@ impl PhysicsScene {
         match &*definition {
             Definition::Cues(_) => ComponentFactory {
                 declaration,
-                pool: &mut self.ai_cues,
+                pool: &mut self.ai_crew.ai_cues,
                 registry,
                 grow_one_at_a_time: false,
             }
@@ -411,7 +440,7 @@ impl PhysicsScene {
             ),
             Definition::Crew(_) => ComponentFactory {
                 declaration,
-                pool: &mut self.ai_crews,
+                pool: &mut self.ai_crew.ai_crews,
                 registry,
                 grow_one_at_a_time: false,
             }
@@ -423,7 +452,7 @@ impl PhysicsScene {
             ),
             Definition::Dsm(_) => ComponentFactory {
                 declaration,
-                pool: &mut self.ai_dsm,
+                pool: &mut self.ai_crew.ai_dsm,
                 registry,
                 grow_one_at_a_time: false,
             }
@@ -435,7 +464,7 @@ impl PhysicsScene {
             ),
             Definition::Flee(_) => ComponentFactory {
                 declaration,
-                pool: &mut self.ai_flee,
+                pool: &mut self.ai_crew.ai_flee,
                 registry,
                 grow_one_at_a_time: false,
             }
@@ -447,7 +476,7 @@ impl PhysicsScene {
             ),
             Definition::Coordination(_) => ComponentFactory {
                 declaration,
-                pool: &mut self.ai_coordination,
+                pool: &mut self.ai_crew.ai_coordination,
                 registry,
                 grow_one_at_a_time: false,
             }
@@ -459,7 +488,7 @@ impl PhysicsScene {
             ),
             Definition::Vision(_) => ComponentFactory {
                 declaration,
-                pool: &mut self.ai_vision,
+                pool: &mut self.ai_crew.ai_vision,
                 registry,
                 grow_one_at_a_time: false,
             }
@@ -479,7 +508,8 @@ impl PhysicsScene {
         if handle.class_id == self.classes[23] {
             return self.entities[index].components.release(
                 handle,
-                self.ai_cues
+                self.ai_crew
+                    .ai_cues
                     .get_mut(handle.slot)
                     .ok_or("Cues pool payload absent")?,
             );
@@ -487,7 +517,8 @@ impl PhysicsScene {
         if handle.class_id == self.classes[24] {
             return self.entities[index].components.release(
                 handle,
-                self.ai_crews
+                self.ai_crew
+                    .ai_crews
                     .get_mut(handle.slot)
                     .ok_or("Crew pool payload absent")?,
             );
@@ -495,7 +526,8 @@ impl PhysicsScene {
         if handle.class_id == self.classes[25] {
             return self.entities[index].components.release(
                 handle,
-                self.ai_dsm
+                self.ai_crew
+                    .ai_dsm
                     .get_mut(handle.slot)
                     .ok_or("Dsm pool payload absent")?,
             );
@@ -503,7 +535,8 @@ impl PhysicsScene {
         if handle.class_id == self.classes[26] {
             return self.entities[index].components.release(
                 handle,
-                self.ai_flee
+                self.ai_crew
+                    .ai_flee
                     .get_mut(handle.slot)
                     .ok_or("Flee pool payload absent")?,
             );
@@ -511,7 +544,8 @@ impl PhysicsScene {
         if handle.class_id == self.classes[27] {
             return self.entities[index].components.release(
                 handle,
-                self.ai_coordination
+                self.ai_crew
+                    .ai_coordination
                     .get_mut(handle.slot)
                     .ok_or("Coordination pool payload absent")?,
             );
@@ -519,7 +553,8 @@ impl PhysicsScene {
         if handle.class_id == self.classes[28] {
             return self.entities[index].components.release(
                 handle,
-                self.ai_vision
+                self.ai_crew
+                    .ai_vision
                     .get_mut(handle.slot)
                     .ok_or("Vision pool payload absent")?,
             );
@@ -528,27 +563,27 @@ impl PhysicsScene {
     }
     pub(super) fn reclaim_ai_startup(&mut self, handle: ComponentHandle) -> Result<(), String> {
         if handle.class_id == self.classes[23] {
-            self.ai_cues.release(handle.slot)?;
+            self.ai_crew.ai_cues.release(handle.slot)?;
             return Ok(());
         }
         if handle.class_id == self.classes[24] {
-            self.ai_crews.release(handle.slot)?;
+            self.ai_crew.ai_crews.release(handle.slot)?;
             return Ok(());
         }
         if handle.class_id == self.classes[25] {
-            self.ai_dsm.release(handle.slot)?;
+            self.ai_crew.ai_dsm.release(handle.slot)?;
             return Ok(());
         }
         if handle.class_id == self.classes[26] {
-            self.ai_flee.release(handle.slot)?;
+            self.ai_crew.ai_flee.release(handle.slot)?;
             return Ok(());
         }
         if handle.class_id == self.classes[27] {
-            self.ai_coordination.release(handle.slot)?;
+            self.ai_crew.ai_coordination.release(handle.slot)?;
             return Ok(());
         }
         if handle.class_id == self.classes[28] {
-            self.ai_vision.release(handle.slot)?;
+            self.ai_crew.ai_vision.release(handle.slot)?;
             return Ok(());
         }
         Err("unknown AI startup reclaim class".into())
@@ -585,7 +620,8 @@ impl PhysicsScene {
         {
             return Err("AI coordination callback generation differs".into());
         }
-        self.ai_coordination
+        self.ai_crew
+            .ai_coordination
             .get(checked.handle.slot)
             .filter(|component| component.initialized)
             .ok_or_else(|| "AI coordination is not initialized".into())
@@ -603,6 +639,7 @@ impl PhysicsScene {
             return Err("AI coordination callback generation differs".into());
         }
         let component = self
+            .ai_crew
             .ai_coordination
             .get_mut(checked.handle.slot)
             .ok_or("AI coordination payload absent")?;
@@ -639,23 +676,31 @@ impl PhysicsScene {
             .ok_or("AI startup parent generation is stale")?;
         let area = live.ai_world_index(id)?;
         if handle.class_id == self.classes[23] {
-            if self.ai_cues.get(handle.slot).unwrap().initialized {
+            if self.ai_crew.ai_cues.get(handle.slot).unwrap().initialized {
                 return Ok(());
             }
-            let definition = self.ai_cues.get(handle.slot).unwrap().definition.clone();
+            let definition = self
+                .ai_crew
+                .ai_cues
+                .get(handle.slot)
+                .unwrap()
+                .definition
+                .clone();
             let Definition::Cues(definition) = &*definition else {
                 unreachable!()
             };
             for (category, pool) in definition.pools.iter().enumerate() {
                 for index in 0..pool.maximum {
-                    if index < self.ai_cues.get(handle.slot).unwrap().pools[category].configured {
+                    if index
+                        < self.ai_crew.ai_cues.get(handle.slot).unwrap().pools[category].configured
+                    {
                         continue;
                     }
-                    let child = if let Some(child) = self.ai_cues.get(handle.slot).unwrap().pools
-                        [category]
-                        .children
-                        .get(index)
-                        .copied()
+                    let child = if let Some(child) =
+                        self.ai_crew.ai_cues.get(handle.slot).unwrap().pools[category]
+                            .children
+                            .get(index)
+                            .copied()
                     {
                         child
                     } else {
@@ -688,7 +733,7 @@ impl PhysicsScene {
                             ),
                             id,
                         )?;
-                        self.ai_cues.get_mut(handle.slot).unwrap().pools[category]
+                        self.ai_crew.ai_cues.get_mut(handle.slot).unwrap().pools[category]
                             .children
                             .push(child);
                         child
@@ -700,21 +745,27 @@ impl PhysicsScene {
                         child,
                         category as i32,
                     )?;
-                    self.ai_cues.get_mut(handle.slot).unwrap().pools[category].configured =
+                    self.ai_crew.ai_cues.get_mut(handle.slot).unwrap().pools[category].configured =
                         index + 1;
                 }
             }
-            let component = self.ai_cues.get_mut(handle.slot).unwrap();
+            let component = self.ai_crew.ai_cues.get_mut(handle.slot).unwrap();
             component.validate_children()?;
             component.initialized = true;
             world
                 .resource_mut::<Worlds>()
                 .bind_component(id, Slot::Cues, checked)?;
         } else if handle.class_id == self.classes[24] {
-            if self.ai_crews.get(handle.slot).unwrap().initialized {
+            if self.ai_crew.ai_crews.get(handle.slot).unwrap().initialized {
                 return Ok(());
             }
-            let definition = self.ai_crews.get(handle.slot).unwrap().definition.clone();
+            let definition = self
+                .ai_crew
+                .ai_crews
+                .get(handle.slot)
+                .unwrap()
+                .definition
+                .clone();
             let Definition::Crew(definition) = &*definition else {
                 unreachable!()
             };
@@ -724,10 +775,11 @@ impl PhysicsScene {
                 .frame
                 .pose;
             for ordinal in 0..8 {
-                if ordinal < self.ai_crews.get(handle.slot).unwrap().configured {
+                if ordinal < self.ai_crew.ai_crews.get(handle.slot).unwrap().configured {
                     continue;
                 }
                 let child = if let Some(child) = self
+                    .ai_crew
                     .ai_crews
                     .get(handle.slot)
                     .unwrap()
@@ -752,7 +804,8 @@ impl PhysicsScene {
                         None,
                         id,
                     )?;
-                    self.ai_crews
+                    self.ai_crew
+                        .ai_crews
                         .get_mut(handle.slot)
                         .unwrap()
                         .children
@@ -765,34 +818,49 @@ impl PhysicsScene {
                     .get(&child)
                     .ok_or("Crew child managed header absent")?;
                 self.entity_flags_d4[index] |= 4;
-                self.ai_crews.get_mut(handle.slot).unwrap().configured = ordinal + 1;
+                self.ai_crew
+                    .ai_crews
+                    .get_mut(handle.slot)
+                    .unwrap()
+                    .configured = ordinal + 1;
             }
-            self.ai_crews.get_mut(handle.slot).unwrap().initialized = true;
+            self.ai_crew
+                .ai_crews
+                .get_mut(handle.slot)
+                .unwrap()
+                .initialized = true;
         } else if handle.class_id == self.classes[25] {
             self.initialize_dsm_sources(world, live, handle)?;
             world
                 .resource_mut::<Worlds>()
                 .bind_component(id, Slot::Dsm, checked)?;
         } else if handle.class_id == self.classes[26] {
-            let component = self.ai_flee.get_mut(handle.slot).unwrap();
+            let component = self.ai_crew.ai_flee.get_mut(handle.slot).unwrap();
             if component.initialized {
                 return Ok(());
             }
             events.register(0x6b, None, listener(id, checked, 0x6b));
             component.initialized = true;
         } else if handle.class_id == self.classes[27] {
-            if self.ai_coordination.get(handle.slot).unwrap().initialized {
+            if self
+                .ai_crew
+                .ai_coordination
+                .get(handle.slot)
+                .unwrap()
+                .initialized
+            {
                 return Ok(());
             }
             world
                 .resource_mut::<Worlds>()
                 .bind_component(id, Slot::Coordination, checked)?;
-            self.ai_coordination
+            self.ai_crew
+                .ai_coordination
                 .get_mut(handle.slot)
                 .unwrap()
                 .initialized = true;
         } else if handle.class_id == self.classes[28] {
-            if self.ai_vision.get(handle.slot).unwrap().initialized {
+            if self.ai_crew.ai_vision.get(handle.slot).unwrap().initialized {
                 return Ok(());
             }
             world
@@ -801,7 +869,11 @@ impl PhysicsScene {
             for event in [0x1be, 0x1bf] {
                 events.register(event, Some(id), listener(id, checked, event));
             }
-            self.ai_vision.get_mut(handle.slot).unwrap().initialized = true;
+            self.ai_crew
+                .ai_vision
+                .get_mut(handle.slot)
+                .unwrap()
+                .initialized = true;
         } else {
             return Err("unknown AI startup Initialize class".into());
         }
@@ -817,7 +889,7 @@ impl PhysicsScene {
     ) -> Result<(), String> {
         let (id, checked) = self.ai_startup_identity(handle)?;
         if handle.class_id == self.classes[23] {
-            let component = self.ai_cues.get_mut(handle.slot).unwrap();
+            let component = self.ai_crew.ai_cues.get_mut(handle.slot).unwrap();
             if !component.initialized {
                 return Err("Cues Start precedes Initialize".into());
             }
@@ -828,7 +900,7 @@ impl PhysicsScene {
                 component.started = true;
             }
         } else if handle.class_id == self.classes[24] {
-            let component = self.ai_crews.get_mut(handle.slot).unwrap();
+            let component = self.ai_crew.ai_crews.get_mut(handle.slot).unwrap();
             if !component.initialized {
                 return Err("Crew Start precedes Initialize".into());
             }
@@ -846,6 +918,7 @@ impl PhysicsScene {
                 .component(id, Slot::Dsm)?
                 .ok_or("Flee Start requires initialized DSM")?;
             let component = self
+                .ai_crew
                 .ai_dsm
                 .get(dsm.handle.slot)
                 .ok_or("Flee Start DSM payload absent")?;
@@ -858,14 +931,18 @@ impl PhysicsScene {
                 .ok_or("Flee Start DSM has no admitted graph")?
                 .cells
                 .is_empty();
-            self.ai_flee.get_mut(handle.slot).unwrap().started = true;
+            self.ai_crew.ai_flee.get_mut(handle.slot).unwrap().started = true;
             if empty {
                 registry.pause_updates(handle, self)?;
             }
         } else if handle.class_id == self.classes[27] {
-            self.ai_coordination.get_mut(handle.slot).unwrap().started = true;
+            self.ai_crew
+                .ai_coordination
+                .get_mut(handle.slot)
+                .unwrap()
+                .started = true;
         } else if handle.class_id == self.classes[28] {
-            self.ai_vision.get_mut(handle.slot).unwrap().started = true;
+            self.ai_crew.ai_vision.get_mut(handle.slot).unwrap().started = true;
         } else {
             return Err("unknown AI startup Start class".into());
         }
@@ -878,7 +955,7 @@ impl PhysicsScene {
     ) -> Result<(), String> {
         let (id, checked) = self.ai_startup_identity(handle)?;
         if handle.class_id == self.classes[23] {
-            let component = self.ai_cues.get_mut(handle.slot).unwrap();
+            let component = self.ai_crew.ai_cues.get_mut(handle.slot).unwrap();
             if component.started {
                 for event in [0x76, 0x73, 0x74, 0x75] {
                     events.unregister(event, None, listener(id, checked, event));
@@ -886,23 +963,23 @@ impl PhysicsScene {
                 component.started = false;
             }
         } else if handle.class_id == self.classes[24] {
-            let c = self.ai_crews.get_mut(handle.slot).unwrap();
+            let c = self.ai_crew.ai_crews.get_mut(handle.slot).unwrap();
             c.requester = None;
             c.request_next = -1;
             c.request_active = false;
             c.started = false;
         } else if handle.class_id == self.classes[25] {
-            self.ai_dsm.get_mut(handle.slot).unwrap().started = false;
+            self.ai_crew.ai_dsm.get_mut(handle.slot).unwrap().started = false;
         } else if handle.class_id == self.classes[26] {
-            let c = self.ai_flee.get_mut(handle.slot).unwrap();
+            let c = self.ai_crew.ai_flee.get_mut(handle.slot).unwrap();
             c.events = Vec::new();
             c.started = false;
         } else if handle.class_id == self.classes[27] {
-            let c = self.ai_coordination.get_mut(handle.slot).unwrap();
+            let c = self.ai_crew.ai_coordination.get_mut(handle.slot).unwrap();
             c.reset();
             c.started = false;
         } else if handle.class_id == self.classes[28] {
-            self.ai_vision.get_mut(handle.slot).unwrap().started = false;
+            self.ai_crew.ai_vision.get_mut(handle.slot).unwrap().started = false;
         } else {
             return Err("unknown AI startup Stop class".into());
         }
@@ -917,19 +994,23 @@ impl PhysicsScene {
     ) -> Result<(), String> {
         let (id, checked) = self.ai_startup_identity(handle)?;
         if handle.class_id == self.classes[23] {
-            if self.ai_cues.get(handle.slot).unwrap().started {
+            if self.ai_crew.ai_cues.get(handle.slot).unwrap().started {
                 return Err("Cues Deinitialize precedes Stop".into());
             }
             self.deinitialize_ai_cue_children(world, live, events, handle)?;
-            for pool in &mut self.ai_cues.get_mut(handle.slot).unwrap().pools {
+            for pool in &mut self.ai_crew.ai_cues.get_mut(handle.slot).unwrap().pools {
                 pool.configured = 0;
             }
             world
                 .resource_mut::<Worlds>()
                 .unbind_component(id, Slot::Cues, checked)?;
-            self.ai_cues.get_mut(handle.slot).unwrap().initialized = false;
+            self.ai_crew
+                .ai_cues
+                .get_mut(handle.slot)
+                .unwrap()
+                .initialized = false;
         } else if handle.class_id == self.classes[24] {
-            let component = self.ai_crews.get_mut(handle.slot).unwrap();
+            let component = self.ai_crew.ai_crews.get_mut(handle.slot).unwrap();
             if component.started {
                 return Err("Crew Deinitialize precedes Stop".into());
             }
@@ -952,14 +1033,15 @@ impl PhysicsScene {
                 .resource_mut::<Worlds>()
                 .unbind_component(id, Slot::Dsm, checked)?;
         } else if handle.class_id == self.classes[26] {
-            let component = self.ai_flee.get_mut(handle.slot).unwrap();
+            let component = self.ai_crew.ai_flee.get_mut(handle.slot).unwrap();
             events.unregister(0x6b, None, listener(id, checked, 0x6b));
             component.initialized = false;
         } else if handle.class_id == self.classes[27] {
             world
                 .resource_mut::<Worlds>()
                 .unbind_component(id, Slot::Coordination, checked)?;
-            self.ai_coordination
+            self.ai_crew
+                .ai_coordination
                 .get_mut(handle.slot)
                 .unwrap()
                 .initialized = false;
@@ -970,7 +1052,11 @@ impl PhysicsScene {
             world
                 .resource_mut::<Worlds>()
                 .unbind_component(id, Slot::Vision, checked)?;
-            self.ai_vision.get_mut(handle.slot).unwrap().initialized = false;
+            self.ai_crew
+                .ai_vision
+                .get_mut(handle.slot)
+                .unwrap()
+                .initialized = false;
         } else {
             return Err("unknown AI startup Deinitialize class".into());
         }

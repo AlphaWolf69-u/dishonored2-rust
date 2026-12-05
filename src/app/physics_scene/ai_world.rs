@@ -18,6 +18,7 @@ impl PhysicsScene {
             return Err("AI danger component class differs".into());
         }
         let component = self
+            .ai_crew
             .ai_danger_zones
             .get(handle.slot)
             .ok_or("AI danger payload absent")?;
@@ -48,7 +49,13 @@ impl PhysicsScene {
         if live.get(id).is_none() {
             return Err("AI danger parent identity is stale".into());
         }
-        if self.ai_danger_zones.get(handle.slot).unwrap().initialized {
+        if self
+            .ai_crew
+            .ai_danger_zones
+            .get(handle.slot)
+            .unwrap()
+            .initialized
+        {
             return Ok(());
         }
         let mut worlds = world
@@ -58,7 +65,7 @@ impl PhysicsScene {
             return Err("AIWorld already has its actual Danger component".into());
         }
         worlds.set_danger(id, Some(checked))?;
-        let component = self.ai_danger_zones.get_mut(handle.slot).unwrap();
+        let component = self.ai_crew.ai_danger_zones.get_mut(handle.slot).unwrap();
         component.owner.mark_initialized();
         component.initialized = true;
         Ok(())
@@ -69,7 +76,7 @@ impl PhysicsScene {
         events: &mut EntityEvents,
     ) -> Result<(), String> {
         let (id, checked) = self.ai_danger_identity(handle)?;
-        let component = self.ai_danger_zones.get_mut(handle.slot).unwrap();
+        let component = self.ai_crew.ai_danger_zones.get_mut(handle.slot).unwrap();
         if !component.initialized {
             return Err("AI danger Start precedes Initialize".into());
         }
@@ -85,7 +92,7 @@ impl PhysicsScene {
         events: &mut EntityEvents,
     ) -> Result<(), String> {
         let (id, checked) = self.ai_danger_identity(handle)?;
-        let component = self.ai_danger_zones.get_mut(handle.slot).unwrap();
+        let component = self.ai_crew.ai_danger_zones.get_mut(handle.slot).unwrap();
         if component.started {
             super::super::ai_world::unbind(id, checked, events);
             component.started = false;
@@ -98,7 +105,7 @@ impl PhysicsScene {
         handle: ComponentHandle,
     ) -> Result<(), String> {
         let (id, checked) = self.ai_danger_identity(handle)?;
-        let component = self.ai_danger_zones.get_mut(handle.slot).unwrap();
+        let component = self.ai_crew.ai_danger_zones.get_mut(handle.slot).unwrap();
         if component.started {
             return Err("AI danger Deinitialize precedes Stop".into());
         }
@@ -127,7 +134,11 @@ impl PhysicsScene {
         if parent != id || actual.generation != checked.generation || live.get(id).is_none() {
             return Err("AI danger callback owner is stale".into());
         }
-        let component = self.ai_danger_zones.get_mut(checked.handle.slot).unwrap();
+        let component = self
+            .ai_crew
+            .ai_danger_zones
+            .get_mut(checked.handle.slot)
+            .unwrap();
         if !component.started {
             return Err("AI danger callback has no started receiver".into());
         }
@@ -152,9 +163,10 @@ impl PhysicsScene {
             .take()
             .ok_or("AI danger update registry is borrowed")?;
         let result = (|| {
-            for index in 0..self.ai_danger_zones.roster.sorted_start as usize {
-                let slot = self.ai_danger_zones.roster.indices[index];
+            for index in 0..self.ai_crew.ai_danger_zones.roster.sorted_start as usize {
+                let slot = self.ai_crew.ai_danger_zones.roster.indices[index];
                 let Some(component) = self
+                    .ai_crew
                     .ai_danger_zones
                     .get_mut(slot)
                     .filter(|component| component.started)

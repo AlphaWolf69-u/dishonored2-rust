@@ -582,13 +582,14 @@ pub(super) fn poll_owned(
         host.events.clear_for_world_shutdown();
         if host
             .scene
+            .ai_crew
             .faction_manager
             .as_ref()
             .is_some_and(|manager| manager.manager().has_members())
         {
             return Err("Faction manager still owns live component memberships".into());
         }
-        host.scene.faction_manager = None;
+        host.scene.ai_crew.faction_manager = None;
         host.scene.shared_indices.clear();
         host.scene.finish_document_hierarchy_retirement()?;
         host.scene
@@ -1428,7 +1429,7 @@ impl ComponentReleaseWorld for Host<'_> {
             // destroys model/entity owners, including on world shutdown.
             if let Some(world) = self.world.as_deref_mut() {
                 scene.drain_water_notifications(world, self.live, self.events)?;
-            } else if !scene.water_notifications.is_empty() {
+            } else if !scene.water.water_notifications.is_empty() {
                 return Err("water exit publication requires its model owner".into());
             }
         } else if handle.class_id == scene.classes[4] {
@@ -1487,11 +1488,13 @@ impl ComponentReleaseWorld for Host<'_> {
             });
         } else if handle.class_id == scene.classes[9] {
             scene
+                .ai_crew
                 .factions
                 .get_mut(handle.slot)
                 .ok_or("Faction component absent")?
                 .stop(
                     scene
+                        .ai_crew
                         .faction_manager
                         .as_mut()
                         .ok_or("Faction manager absent")?
@@ -1806,6 +1809,7 @@ impl ComponentReleaseWorld for Host<'_> {
         }
         if handle.class_id == self.scene.classes[9] {
             self.scene
+                .ai_crew
                 .factions
                 .get_mut(handle.slot)
                 .ok_or("Faction component absent")?
@@ -1939,7 +1943,11 @@ impl ComponentReleaseWorld for Host<'_> {
         } else if handle.class_id == scene.classes[1] {
             entity.components.release(
                 handle,
-                scene.waters.get_mut(handle.slot).ok_or("water absent")?,
+                scene
+                    .water
+                    .waters
+                    .get_mut(handle.slot)
+                    .ok_or("water absent")?,
             )
         } else if handle.class_id == scene.classes[2] {
             entity.components.release(
@@ -2021,6 +2029,7 @@ impl ComponentReleaseWorld for Host<'_> {
             entity.components.release(
                 handle,
                 scene
+                    .ai_crew
                     .factions
                     .get_mut(handle.slot)
                     .ok_or("Faction absent")?,
@@ -2096,6 +2105,7 @@ impl ComponentReleaseWorld for Host<'_> {
             entity.components.release(
                 handle,
                 scene
+                    .ai_crew
                     .statistics
                     .get_mut(handle.slot)
                     .ok_or("AIStatistics absent")?,
@@ -2103,12 +2113,17 @@ impl ComponentReleaseWorld for Host<'_> {
         } else if handle.class_id == scene.classes[22] {
             entity.components.release(
                 handle,
-                scene.timers.get_mut(handle.slot).ok_or("Timers absent")?,
+                scene
+                    .ai_crew
+                    .timers
+                    .get_mut(handle.slot)
+                    .ok_or("Timers absent")?,
             )
         } else if handle.class_id == scene.classes[20] {
             entity.components.release(
                 handle,
                 scene
+                    .ai_crew
                     .ai_danger_zones
                     .get_mut(handle.slot)
                     .ok_or("AI danger absent")?,
@@ -2117,6 +2132,7 @@ impl ComponentReleaseWorld for Host<'_> {
             entity.components.release(
                 handle,
                 scene
+                    .ai_crew
                     .observables
                     .get_mut(handle.slot)
                     .ok_or("Observable absent")?,
@@ -2125,6 +2141,7 @@ impl ComponentReleaseWorld for Host<'_> {
             entity.components.release(
                 handle,
                 scene
+                    .ai_crew
                     .attention_sources
                     .get_mut(handle.slot)
                     .ok_or("AttentionSource absent")?,
@@ -2133,6 +2150,7 @@ impl ComponentReleaseWorld for Host<'_> {
             entity.components.release(
                 handle,
                 scene
+                    .ai_crew
                     .investigate_spots
                     .get_mut(handle.slot)
                     .ok_or("InvestigateSpot absent")?,
@@ -2141,6 +2159,7 @@ impl ComponentReleaseWorld for Host<'_> {
             entity.components.release(
                 handle,
                 scene
+                    .ai_crew
                     .dynamic_search_spots
                     .get_mut(handle.slot)
                     .ok_or("SearchSpotDynamic absent")?,
@@ -2288,7 +2307,7 @@ impl ComponentReleaseWorld for Host<'_> {
         } else if handle.class_id == scene.classes[0] {
             scene.triggers.release(handle.slot)?;
         } else if handle.class_id == scene.classes[1] {
-            scene.waters.release(handle.slot)?;
+            scene.water.waters.release(handle.slot)?;
         } else if handle.class_id == scene.classes[2] {
             scene.winds.release(handle.slot)?;
         } else if handle.class_id == scene.classes[3] {
@@ -2372,7 +2391,7 @@ impl ComponentReleaseWorld for Host<'_> {
                 .rigid_pool_mut(handle.class_id)?
                 .release(handle.slot)?;
         } else if handle.class_id == scene.classes[9] {
-            scene.factions.release(handle.slot)?;
+            scene.ai_crew.factions.release(handle.slot)?;
         } else if handle.class_id == scene.classes[10] {
             scene.health.release(handle.slot)?;
         } else if handle.class_id == scene.classes[11] {
@@ -2400,19 +2419,19 @@ impl ComponentReleaseWorld for Host<'_> {
         } else if handle.class_id == scene.classes[19] {
             scene.grenades.release(handle.slot)?;
         } else if handle.class_id == scene.classes[21] {
-            scene.statistics.release(handle.slot)?;
+            scene.ai_crew.statistics.release(handle.slot)?;
         } else if handle.class_id == scene.classes[22] {
-            scene.timers.release(handle.slot)?;
+            scene.ai_crew.timers.release(handle.slot)?;
         } else if handle.class_id == scene.classes[20] {
-            scene.ai_danger_zones.release(handle.slot)?;
+            scene.ai_crew.ai_danger_zones.release(handle.slot)?;
         } else if handle.class_id == scene.classes[48] {
-            scene.observables.release(handle.slot)?;
+            scene.ai_crew.observables.release(handle.slot)?;
         } else if handle.class_id == scene.classes[49] {
-            scene.attention_sources.release(handle.slot)?;
+            scene.ai_crew.attention_sources.release(handle.slot)?;
         } else if handle.class_id == scene.classes[50] {
-            scene.investigate_spots.release(handle.slot)?;
+            scene.ai_crew.investigate_spots.release(handle.slot)?;
         } else if handle.class_id == scene.classes[51] {
-            scene.dynamic_search_spots.release(handle.slot)?;
+            scene.ai_crew.dynamic_search_spots.release(handle.slot)?;
         } else if handle.class_id == scene.classes[52] {
             scene.flash_surfaces.release(handle.slot)?;
         } else if handle.class_id == scene.classes[53] {

@@ -10,27 +10,27 @@ use crate::{
         pickable_component::CheckedComponent,
     },
 };
-macro_rules! module_pools{($(($index:literal,$field:ident)),+)=>{
+macro_rules! module_pools{($(($index:literal,$group:ident.$field:ident)),+)=>{
     impl PhysicsScene{
         fn module_pool(&self,class:i32)->Result<&ComponentPool<Component>,String>{
-            $(if class==self.classes[$index]{return Ok(&self.$field);})+Err("CrewModule class absent".into())
+            $(if class==self.classes[$index]{return Ok(&self.$group.$field);})+Err("CrewModule class absent".into())
         }
         fn module_parts_mut(&mut self,class:i32)->Result<(&mut ComponentPool<Component>,&mut Vec<PhysicsEntity>),String>{
-            $(if class==self.classes[$index]{return Ok((&mut self.$field,&mut self.entities));})+Err("CrewModule class absent".into())
+            $(if class==self.classes[$index]{return Ok((&mut self.$group.$field,&mut self.entities));})+Err("CrewModule class absent".into())
         }
     }
 }}
 module_pools!(
-    (38, crew_chase),
-    (39, crew_melee),
-    (40, crew_search_module),
-    (41, crew_link),
-    (42, crew_ranged),
-    (43, crew_fake),
-    (44, crew_flank),
-    (45, crew_hideout),
-    (46, crew_tether),
-    (47, crew_alarm)
+    (38, ai_crew.crew_chase),
+    (39, ai_crew.crew_melee),
+    (40, ai_crew.crew_search_module),
+    (41, ai_crew.crew_link),
+    (42, ai_crew.crew_ranged),
+    (43, ai_crew.crew_fake),
+    (44, ai_crew.crew_flank),
+    (45, ai_crew.crew_hideout),
+    (46, ai_crew.crew_tether),
+    (47, ai_crew.crew_alarm)
 );
 impl PhysicsScene {
     pub(super) fn is_crew_module_class(&self, class: i32) -> bool {

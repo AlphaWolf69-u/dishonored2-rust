@@ -115,28 +115,29 @@ fn jitter(
 }
 impl PhysicsScene {
     pub(in crate::app) fn pending_water_impact(&self) -> Option<&WaterImpact> {
-        self.water_impacts.front()
+        self.water.water_impacts.front()
     }
     pub(in crate::app) fn acknowledge_water_impact(&mut self) -> Result<(), String> {
         let impact = self
+            .water
             .water_impacts
             .pop_front()
             .ok_or("no accepted water impact to acknowledge")?;
-        self.contacts.acknowledge_splash(impact.body);
+        self.water.contacts.acknowledge_splash(impact.body);
         Ok(())
     }
     pub(super) fn release_water_queries(&mut self) -> Result<(), String> {
-        if !self.water_impacts.is_empty() {
+        if !self.water.water_impacts.is_empty() {
             return Err(
                 "water contact effects must be accepted before query owner retirement".into(),
             );
         }
-        if !self.water_notifications.is_empty() {
+        if !self.water.water_notifications.is_empty() {
             return Err(
                 "water entity notifications must drain before query owner retirement".into(),
             );
         }
-        self.water_simulation.release()
+        self.water.water_simulation.release()
     }
 
     pub(super) fn advance_rigid_water(
@@ -144,7 +145,7 @@ impl PhysicsScene {
         clock: &GameClock,
         cursor: &mut usize,
     ) -> Result<(), String> {
-        let state = &mut self.water_simulation;
+        let state = &mut self.water.water_simulation;
         if state.marker != Some(clock.frame_marker()) {
             if state.marker.is_some() && !state.complete {
                 return Err("water frame replaced before accepted changes completed".into());
@@ -213,7 +214,7 @@ impl PhysicsScene {
                 .read()
                 .map_err(|_| "water physics world poisoned")?;
             for (id, contacts, queries, splash_pending, splash_queued) in
-                self.contacts.simulation_bodies()
+                self.water.contacts.simulation_bodies()
             {
                 let prior = queries[ring].index.take().filter(|&index| {
                     state
@@ -224,7 +225,7 @@ impl PhysicsScene {
                 let Some(water) = contacts
                     .components
                     .first()
-                    .and_then(|h| self.waters.get(h.slot))
+                    .and_then(|h| self.water.waters.get(h.slot))
                 else {
                     continue;
                 };
@@ -257,6 +258,7 @@ impl PhysicsScene {
                     .get(body.motion_id)
                     .ok_or("water motion absent")?;
                 let binding = self
+                    .water
                     .water_bindings
                     .get(water.owner.declaration.ok_or("water binding absent")?)
                     .ok_or("water binding index absent")?;
@@ -333,10 +335,11 @@ impl PhysicsScene {
                             .get(rigid.owner.entity.ok_or("water impact actor absent")?)
                             .ok_or("water impact actor header absent")?
                             .shared;
-                        let declaration = &self.water_declarations[water
-                            .owner
-                            .declaration
-                            .ok_or("water impact declaration absent")?];
+                        let declaration =
+                            &self.water.water_declarations[water
+                                .owner
+                                .declaration
+                                .ok_or("water impact declaration absent")?];
                         let water_handle = *contacts
                             .components
                             .first()
@@ -363,7 +366,7 @@ impl PhysicsScene {
                             speed2
                         };
                         let inverse = 1. / clamp.sqrt();
-                        self.water_impacts.push_back(WaterImpact {
+                        self.water.water_impacts.push_back(WaterImpact {
                             body: id,
                             water: water_handle,
                             owner,
@@ -418,11 +421,12 @@ impl PhysicsScene {
             state.ring = (ring + 1) & 3;
             state.prepared = true;
         }
-        while let Some(&(body, linear, angular)) = self.water_simulation.changes.get(*cursor) {
+        while let Some(&(body, linear, angular)) = self.water.water_simulation.changes.get(*cursor)
+        {
             self.queue_rigid_velocity(body, linear, angular)?;
             *cursor += 1;
         }
-        self.water_simulation.complete = true;
+        self.water.water_simulation.complete = true;
         Ok(())
     }
 }

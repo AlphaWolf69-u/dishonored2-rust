@@ -162,10 +162,7 @@ pub(super) struct PhysicsScene {
     free_entities: Vec<usize>,
     shared_indices: HashMap<crate::gameplay::entity_lifetime::EntityId, usize>,
     declarations: HashMap<u64, ComponentDeclaration>,
-    water_bindings: Vec<entities::water::WaterBinding>,
-    water_declarations: Vec<crate::gameplay::water_component::startup::WaterDeclaration>,
     triggers: ComponentPool<TriggerComponent>,
-    waters: ComponentPool<WaterComponent>,
     /// Wind payloads already live in the existing wind owner; these are their
     /// common component reference/lifecycle headers, not another wind field.
     winds: ComponentPool<ComponentOwner>,
@@ -211,38 +208,6 @@ pub(super) struct PhysicsScene {
     trigger_notices: Vec<trigger_events::Notice>,
     player_triggers: Option<Box<trigger_events::PlayerTriggers>>,
     grenades: ComponentPool<crate::gameplay::grenade::Component>,
-    ai_danger_zones: ComponentPool<crate::gameplay::ai_world::DangerComponent>,
-    statistics: ComponentPool<crate::gameplay::ai_world::managers::Statistics>,
-    timers: ComponentPool<crate::gameplay::ai_world::managers::Timers>,
-    ai_cues: ComponentPool<crate::gameplay::ai_world::startup_managers::Cues>,
-    ai_crews: ComponentPool<crate::gameplay::ai_world::startup_managers::CrewDispatch>,
-    ai_dsm: ComponentPool<crate::gameplay::ai_world::startup_managers::Dsm>,
-    ai_flee: ComponentPool<crate::gameplay::ai_world::startup_managers::Flee>,
-    ai_coordination: ComponentPool<crate::gameplay::ai_world::startup_managers::Coordination>,
-    ai_vision: ComponentPool<crate::gameplay::ai_world::startup_managers::Vision>,
-    crew_cores: ComponentPool<crate::gameplay::ai_world::crew::Core>,
-    crew_knowledge: ComponentPool<crate::gameplay::ai_world::crew::Knowledge>,
-    crew_coordination: ComponentPool<crate::gameplay::ai_world::crew::Coordination>,
-    crew_decisions: ComponentPool<crate::gameplay::ai_world::crew::Decision>,
-    ai_crew_area: ComponentPool<crate::gameplay::ai_world::crew_collectors::Component>,
-    ai_crew_combat: ComponentPool<crate::gameplay::ai_world::crew_collectors::Component>,
-    ai_crew_notification: ComponentPool<crate::gameplay::ai_world::crew_collectors::Component>,
-    ai_crew_search: ComponentPool<crate::gameplay::ai_world::crew_collectors::Component>,
-    ai_crew_herd: ComponentPool<crate::gameplay::ai_world::crew_collectors::Component>,
-    crew_chase: ComponentPool<crate::gameplay::ai_world::crew_modules::Component>,
-    crew_melee: ComponentPool<crate::gameplay::ai_world::crew_modules::Component>,
-    crew_search_module: ComponentPool<crate::gameplay::ai_world::crew_modules::Component>,
-    crew_link: ComponentPool<crate::gameplay::ai_world::crew_modules::Component>,
-    crew_ranged: ComponentPool<crate::gameplay::ai_world::crew_modules::Component>,
-    crew_fake: ComponentPool<crate::gameplay::ai_world::crew_modules::Component>,
-    crew_flank: ComponentPool<crate::gameplay::ai_world::crew_modules::Component>,
-    crew_hideout: ComponentPool<crate::gameplay::ai_world::crew_modules::Component>,
-    crew_tether: ComponentPool<crate::gameplay::ai_world::crew_modules::Component>,
-    crew_alarm: ComponentPool<crate::gameplay::ai_world::crew_modules::Component>,
-    observables: ComponentPool<crate::gameplay::ai_cues::Observable>,
-    attention_sources: ComponentPool<crate::gameplay::ai_cues::AttentionSource>,
-    investigate_spots: ComponentPool<crate::gameplay::ai_smart_objects::Component>,
-    dynamic_search_spots: ComponentPool<crate::gameplay::ai_smart_objects::Component>,
     flash_surfaces: ComponentPool<flash_surfaces::Surface>,
     interactive_maps: ComponentPool<flash_surfaces::Map>,
     cooking_surfaces: ComponentPool<flash_surfaces::Surface>,
@@ -253,10 +218,7 @@ pub(super) struct PhysicsScene {
     prepared_whale_oil_tanks: Vec<whale_oil_tank::Prepared>,
     whale_oil_tank_updates_pending: bool,
     fx_publications: Vec<crate::gameplay::pickable_component::CheckedComponent>,
-    cue_actions: std::collections::VecDeque<ai_cue_events::Action>,
-    cue_update_marker: Option<i32>,
     ///Host callback retry position in the actual clock's1/2/3 stage frame.
-    ai_stage_frame: Option<(i32, u8)>,
     grenade_resources: HashMap<(u64, u32), grenades::Resources>,
     grenade_actions: std::collections::VecDeque<grenades::Action>,
     grenades_prepared: bool,
@@ -274,24 +236,16 @@ pub(super) struct PhysicsScene {
     rigid_placements: HashMap<usize, usize>,
     initial_rigid_frames: HashMap<usize, crate::gameplay::reference_frame::ReferenceFrame>,
     document_hierarchy: document_hierarchy::DocumentHierarchy,
-    factions: ComponentPool<super::faction_component::FactionComponent>,
     health: ComponentPool<damage::HealthComponent>,
     health_doors: ComponentPool<damage::DoorHealthComponent>,
     damage_player: Option<damage::PlayerDamageContext>,
     contact_damage: HashMap<usize, contact_damage::Source>,
-    faction_session: crate::gameplay::faction_registry::SessionFactionRegistry,
-    faction_manager: Option<crate::gameplay::faction_registry::ActiveFactionManager>,
     audio_bindings: Vec<entities::audio::AudioBinding>,
     audio_handles: Vec<ComponentHandle>,
     actors: PhysicsActorLinks,
     registry: Option<ComponentRegistry>,
     deferred: DeferredPhysicsState,
     signals: PublicationSignals<usize, usize>,
-    contacts: crate::gameplay::water_contacts::WaterContactManager,
-    water_notifications:
-        std::collections::VecDeque<(crate::gameplay::entity_lifetime::EntityId, bool)>,
-    water_simulation: water_simulation::WaterSimulation,
-    water_impacts: std::collections::VecDeque<water_simulation::WaterImpact>,
     trigger_material: u16,
     trigger_range: [i32; 2],
     area_range: [i32; 2],
@@ -301,6 +255,8 @@ pub(super) struct PhysicsScene {
     executor: WorldPointQuery,
     retirement: Option<lifetime::Retirement>,
     gameplay_component_drain: Option<lifetime::Retirement>,
+    ai_crew: AiCrewState,
+    water: WaterState,
 }
 
 impl PhysicsScene {
@@ -748,7 +704,15 @@ impl PhysicsScene {
             body_activation_events: Default::default(),
             world: Arc::new(RwLock::new(LevelPointQueries::new(world, geometry))),
             triggers: types.create_pool(factories[0], &cvars.cvars)?,
-            waters: types.create_pool(factories[1], &cvars.cvars)?,
+            water: WaterState {
+                water_bindings,
+                water_declarations,
+                waters: types.create_pool(factories[1], &cvars.cvars)?,
+                contacts: crate::gameplay::water_contacts::WaterContactManager::new()?,
+                water_simulation: Default::default(),
+                water_notifications: Default::default(),
+                water_impacts: Default::default(),
+            },
             winds: types.create_pool(factories[2], &cvars.cvars)?,
             audios: types.create_pool(factories[4], &cvars.cvars)?,
             usables: types.create_pool(factories[5], &cvars.cvars)?,
@@ -780,38 +744,46 @@ impl PhysicsScene {
             trigger_notices: Vec::new(),
             player_triggers: None,
             grenades: types.create_pool(factories[19], &cvars.cvars)?,
-            ai_danger_zones: types.create_pool(factories[20], &cvars.cvars)?,
-            statistics: types.create_pool(factories[21], &cvars.cvars)?,
-            timers: types.create_pool(factories[22], &cvars.cvars)?,
-            ai_cues: types.create_pool(factories[23], &cvars.cvars)?,
-            ai_crews: types.create_pool(factories[24], &cvars.cvars)?,
-            ai_dsm: types.create_pool(factories[25], &cvars.cvars)?,
-            ai_flee: types.create_pool(factories[26], &cvars.cvars)?,
-            ai_coordination: types.create_pool(factories[27], &cvars.cvars)?,
-            ai_vision: types.create_pool(factories[28], &cvars.cvars)?,
-            crew_cores: types.create_pool(factories[29], &cvars.cvars)?,
-            crew_knowledge: types.create_pool(factories[30], &cvars.cvars)?,
-            crew_coordination: types.create_pool(factories[31], &cvars.cvars)?,
-            crew_decisions: types.create_pool(factories[32], &cvars.cvars)?,
-            ai_crew_area: types.create_pool(factories[33], &cvars.cvars)?,
-            ai_crew_combat: types.create_pool(factories[34], &cvars.cvars)?,
-            ai_crew_notification: types.create_pool(factories[35], &cvars.cvars)?,
-            ai_crew_search: types.create_pool(factories[36], &cvars.cvars)?,
-            ai_crew_herd: types.create_pool(factories[37], &cvars.cvars)?,
-            crew_chase: types.create_pool(factories[38], &cvars.cvars)?,
-            crew_melee: types.create_pool(factories[39], &cvars.cvars)?,
-            crew_search_module: types.create_pool(factories[40], &cvars.cvars)?,
-            crew_link: types.create_pool(factories[41], &cvars.cvars)?,
-            crew_ranged: types.create_pool(factories[42], &cvars.cvars)?,
-            crew_fake: types.create_pool(factories[43], &cvars.cvars)?,
-            crew_flank: types.create_pool(factories[44], &cvars.cvars)?,
-            crew_hideout: types.create_pool(factories[45], &cvars.cvars)?,
-            crew_tether: types.create_pool(factories[46], &cvars.cvars)?,
-            crew_alarm: types.create_pool(factories[47], &cvars.cvars)?,
-            observables: types.create_pool(factories[48], &cvars.cvars)?,
-            attention_sources: types.create_pool(factories[49], &cvars.cvars)?,
-            investigate_spots: types.create_pool(factories[50], &cvars.cvars)?,
-            dynamic_search_spots: types.create_pool(factories[51], &cvars.cvars)?,
+            ai_crew: AiCrewState {
+                ai_danger_zones: types.create_pool(factories[20], &cvars.cvars)?,
+                statistics: types.create_pool(factories[21], &cvars.cvars)?,
+                timers: types.create_pool(factories[22], &cvars.cvars)?,
+                ai_cues: types.create_pool(factories[23], &cvars.cvars)?,
+                ai_crews: types.create_pool(factories[24], &cvars.cvars)?,
+                ai_dsm: types.create_pool(factories[25], &cvars.cvars)?,
+                ai_flee: types.create_pool(factories[26], &cvars.cvars)?,
+                ai_coordination: types.create_pool(factories[27], &cvars.cvars)?,
+                ai_vision: types.create_pool(factories[28], &cvars.cvars)?,
+                crew_cores: types.create_pool(factories[29], &cvars.cvars)?,
+                crew_knowledge: types.create_pool(factories[30], &cvars.cvars)?,
+                crew_coordination: types.create_pool(factories[31], &cvars.cvars)?,
+                crew_decisions: types.create_pool(factories[32], &cvars.cvars)?,
+                ai_crew_area: types.create_pool(factories[33], &cvars.cvars)?,
+                ai_crew_combat: types.create_pool(factories[34], &cvars.cvars)?,
+                ai_crew_notification: types.create_pool(factories[35], &cvars.cvars)?,
+                ai_crew_search: types.create_pool(factories[36], &cvars.cvars)?,
+                ai_crew_herd: types.create_pool(factories[37], &cvars.cvars)?,
+                crew_chase: types.create_pool(factories[38], &cvars.cvars)?,
+                crew_melee: types.create_pool(factories[39], &cvars.cvars)?,
+                crew_search_module: types.create_pool(factories[40], &cvars.cvars)?,
+                crew_link: types.create_pool(factories[41], &cvars.cvars)?,
+                crew_ranged: types.create_pool(factories[42], &cvars.cvars)?,
+                crew_fake: types.create_pool(factories[43], &cvars.cvars)?,
+                crew_flank: types.create_pool(factories[44], &cvars.cvars)?,
+                crew_hideout: types.create_pool(factories[45], &cvars.cvars)?,
+                crew_tether: types.create_pool(factories[46], &cvars.cvars)?,
+                crew_alarm: types.create_pool(factories[47], &cvars.cvars)?,
+                observables: types.create_pool(factories[48], &cvars.cvars)?,
+                attention_sources: types.create_pool(factories[49], &cvars.cvars)?,
+                investigate_spots: types.create_pool(factories[50], &cvars.cvars)?,
+                dynamic_search_spots: types.create_pool(factories[51], &cvars.cvars)?,
+                cue_actions: Default::default(),
+                cue_update_marker: None,
+                ai_stage_frame: None,
+                factions: types.create_pool(factories[9], &cvars.cvars)?,
+                faction_session,
+                faction_manager,
+            },
             flash_surfaces: types.create_pool(factories[52], &cvars.cvars)?,
             interactive_maps: types.create_pool(factories[53], &cvars.cvars)?,
             cooking_surfaces: types.create_pool(factories[54], &cvars.cvars)?,
@@ -822,9 +794,6 @@ impl PhysicsScene {
             prepared_whale_oil_tanks: Vec::new(),
             whale_oil_tank_updates_pending: false,
             fx_publications: Vec::new(),
-            cue_actions: Default::default(),
-            cue_update_marker: None,
-            ai_stage_frame: None,
             grenade_resources: Default::default(),
             grenade_actions: Default::default(),
             grenades_prepared: false,
@@ -844,13 +813,10 @@ impl PhysicsScene {
             rigid_placements: HashMap::new(),
             initial_rigid_frames: HashMap::new(),
             document_hierarchy: Default::default(),
-            factions: types.create_pool(factories[9], &cvars.cvars)?,
             health: types.create_pool(factories[10], &cvars.cvars)?,
             health_doors: types.create_pool(factories[16], &cvars.cvars)?,
             damage_player: None,
             contact_damage: HashMap::new(),
-            faction_session,
-            faction_manager,
             audio_bindings,
             audio_handles: Vec::new(),
             actors: PhysicsActorLinks {
@@ -865,18 +831,12 @@ impl PhysicsScene {
             free_entities: Vec::new(),
             shared_indices: HashMap::new(),
             declarations: HashMap::new(),
-            water_bindings,
-            water_declarations,
             registry: Some(ComponentRegistry::new()?),
             deferred: DeferredPhysicsState {
                 world_flags: [0; 2],
                 component_flag: 0,
             },
             signals: default(),
-            contacts: crate::gameplay::water_contacts::WaterContactManager::new()?,
-            water_notifications: Default::default(),
-            water_simulation: Default::default(),
-            water_impacts: Default::default(),
             trigger_material,
             trigger_range,
             area_range,
@@ -966,6 +926,7 @@ impl PhysicsScene {
                     scene.entity_flags_d4.push(0);
                     let entity = &mut scene.entities[entity_index];
                     for (binding_index, binding) in scene
+                        .water
                         .water_bindings
                         .iter()
                         .enumerate()
@@ -978,7 +939,7 @@ impl PhysicsScene {
                         )?;
                         let handle = ComponentFactory {
                             declaration: &declaration,
-                            pool: &mut scene.waters,
+                            pool: &mut scene.water.waters,
                             registry: &mut registry,
                             grow_one_at_a_time: false,
                         }
@@ -1344,6 +1305,7 @@ impl PhysicsScene {
                 Ok(
                     crate::gameplay::component_state::entity_lookup::ComponentLookupState {
                         flags: self
+                            .water
                             .waters
                             .get(handle.slot)
                             .ok_or("water query component absent")?
@@ -1396,6 +1358,7 @@ impl PhysicsScene {
             .entity(|handle| self.owner(handle).ok())?;
             if let Some(handle) = self.water_component(entity)? {
                 let water = self
+                    .water
                     .waters
                     .get(handle.slot)
                     .ok_or("water query component absent")?;
@@ -1458,6 +1421,7 @@ impl PhysicsScene {
                         Ok(
                             crate::gameplay::component_state::entity_lookup::ComponentLookupState {
                                 flags: self
+                                    .water
                                     .waters
                                     .get(h.slot)
                                     .ok_or("environment water component absent")?
@@ -1474,13 +1438,14 @@ impl PhysicsScene {
                         )
                     },
                 )?;
-                if let Some(component) = water.and_then(|h| self.waters.get(h.slot)) {
+                if let Some(component) = water.and_then(|h| self.water.waters.get(h.slot)) {
                     if component.owner.flags & 0xc >= 8 {
                         let declaration = component
                             .owner
                             .declaration
                             .ok_or("head water declaration absent")?;
                         head_water_is_ocean |= self
+                            .water
                             .water_declarations
                             .get(declaration)
                             .ok_or("head water declaration out of range")?
@@ -1501,7 +1466,7 @@ impl PhysicsScene {
                     trigger_derived: (self.trigger_range[0]..=self.trigger_range[1])
                         .contains(&class),
                     water_component_flags: water
-                        .and_then(|h| self.waters.get(h.slot))
+                        .and_then(|h| self.water.waters.get(h.slot))
                         .map(|v| v.owner.flags),
                     environment: if (self.area_range[0]..=self.area_range[1]).contains(&class) {
                         entity.environment
@@ -1586,7 +1551,7 @@ impl ComponentLifecycleWorld for PhysicsScene {
         let owner = if handle.class_id == self.classes[0] {
             self.triggers.get(handle.slot).map(|v| &v.owner)
         } else if handle.class_id == self.classes[1] {
-            self.waters.get(handle.slot).map(|v| &v.owner)
+            self.water.waters.get(handle.slot).map(|v| &v.owner)
         } else if handle.class_id == self.classes[2] {
             self.winds.get(handle.slot)
         } else if handle.class_id == self.classes[3] {
@@ -1606,7 +1571,7 @@ impl ComponentLifecycleWorld for PhysicsScene {
         } else if handle.class_id == self.classes[8] {
             self.rigid_bodies.get(handle.slot).map(|v| &v.owner)
         } else if handle.class_id == self.classes[9] {
-            self.factions.get(handle.slot).map(|v| &v.owner)
+            self.ai_crew.factions.get(handle.slot).map(|v| &v.owner)
         } else if handle.class_id == self.classes[10] {
             self.health.get(handle.slot).map(|v| &v.owner)
         } else if handle.class_id == self.classes[11] {
@@ -1628,15 +1593,21 @@ impl ComponentLifecycleWorld for PhysicsScene {
         } else if handle.class_id == self.classes[19] {
             self.grenades.get(handle.slot).map(|v| &v.owner)
         } else if handle.class_id == self.classes[20] {
-            self.ai_danger_zones.get(handle.slot).map(|v| &v.owner)
+            self.ai_crew
+                .ai_danger_zones
+                .get(handle.slot)
+                .map(|v| &v.owner)
         } else if handle.class_id == self.classes[21] {
-            self.statistics.get(handle.slot).map(|v| &v.owner)
+            self.ai_crew.statistics.get(handle.slot).map(|v| &v.owner)
         } else if handle.class_id == self.classes[22] {
-            self.timers.get(handle.slot).map(|v| &v.owner)
+            self.ai_crew.timers.get(handle.slot).map(|v| &v.owner)
         } else if handle.class_id == self.classes[48] {
-            self.observables.get(handle.slot).map(|v| &v.owner)
+            self.ai_crew.observables.get(handle.slot).map(|v| &v.owner)
         } else if handle.class_id == self.classes[49] {
-            self.attention_sources.get(handle.slot).map(|v| &v.owner)
+            self.ai_crew
+                .attention_sources
+                .get(handle.slot)
+                .map(|v| &v.owner)
         } else if self.is_smart_object_class(handle.class_id) {
             self.smart_object(handle).ok().map(|v| &v.owner)
         } else if handle.class_id == self.classes[52] {
@@ -1674,7 +1645,7 @@ impl ComponentLifecycleWorld for PhysicsScene {
         let owner = if handle.class_id == self.classes[0] {
             self.triggers.get_mut(handle.slot).map(|v| &mut v.owner)
         } else if handle.class_id == self.classes[1] {
-            self.waters.get_mut(handle.slot).map(|v| &mut v.owner)
+            self.water.waters.get_mut(handle.slot).map(|v| &mut v.owner)
         } else if handle.class_id == self.classes[2] {
             self.winds.get_mut(handle.slot)
         } else if handle.class_id == self.classes[3] {
@@ -1699,7 +1670,10 @@ impl ComponentLifecycleWorld for PhysicsScene {
         } else if handle.class_id == self.classes[8] {
             self.rigid_bodies.get_mut(handle.slot).map(|v| &mut v.owner)
         } else if handle.class_id == self.classes[9] {
-            self.factions.get_mut(handle.slot).map(|v| &mut v.owner)
+            self.ai_crew
+                .factions
+                .get_mut(handle.slot)
+                .map(|v| &mut v.owner)
         } else if handle.class_id == self.classes[10] {
             self.health.get_mut(handle.slot).map(|v| &mut v.owner)
         } else if handle.class_id == self.classes[11] {
@@ -1727,17 +1701,28 @@ impl ComponentLifecycleWorld for PhysicsScene {
         } else if handle.class_id == self.classes[19] {
             self.grenades.get_mut(handle.slot).map(|v| &mut v.owner)
         } else if handle.class_id == self.classes[20] {
-            self.ai_danger_zones
+            self.ai_crew
+                .ai_danger_zones
                 .get_mut(handle.slot)
                 .map(|v| &mut v.owner)
         } else if handle.class_id == self.classes[21] {
-            self.statistics.get_mut(handle.slot).map(|v| &mut v.owner)
+            self.ai_crew
+                .statistics
+                .get_mut(handle.slot)
+                .map(|v| &mut v.owner)
         } else if handle.class_id == self.classes[22] {
-            self.timers.get_mut(handle.slot).map(|v| &mut v.owner)
+            self.ai_crew
+                .timers
+                .get_mut(handle.slot)
+                .map(|v| &mut v.owner)
         } else if handle.class_id == self.classes[48] {
-            self.observables.get_mut(handle.slot).map(|v| &mut v.owner)
+            self.ai_crew
+                .observables
+                .get_mut(handle.slot)
+                .map(|v| &mut v.owner)
         } else if handle.class_id == self.classes[49] {
-            self.attention_sources
+            self.ai_crew
+                .attention_sources
                 .get_mut(handle.slot)
                 .map(|v| &mut v.owner)
         } else if self.is_smart_object_class(handle.class_id) {
@@ -1965,7 +1950,7 @@ impl ComponentLifecycleWorld for PhysicsScene {
             // All material declarations were resolved against this same owner
             // before lifecycle publication; no graphics material is substituted.
             let trigger_range = self.dependency_ranges_for_trigger()?;
-            let declaration = &self.water_declarations[binding];
+            let declaration = &self.water.water_declarations[binding];
             let mut notify_contacts = false;
             let result = {
                 let mut level = startup::WaterLevel {
@@ -2077,7 +2062,7 @@ impl ComponentLifecycleWorld for PhysicsScene {
                 } else if handle.class_id == self.classes[8] {
                     self.rigid_bodies.schedule(handle.slot)?;
                 } else if handle.class_id == self.classes[9] {
-                    self.factions.schedule(handle.slot)?;
+                    self.ai_crew.factions.schedule(handle.slot)?;
                 } else if handle.class_id == self.classes[10] {
                     self.health.schedule(handle.slot)?;
                 } else if handle.class_id == self.classes[11] {
@@ -2097,11 +2082,11 @@ impl ComponentLifecycleWorld for PhysicsScene {
                 } else if handle.class_id == self.classes[19] {
                     self.grenades.schedule(handle.slot)?;
                 } else if handle.class_id == self.classes[20] {
-                    self.ai_danger_zones.schedule(handle.slot)?;
+                    self.ai_crew.ai_danger_zones.schedule(handle.slot)?;
                 } else if handle.class_id == self.classes[21] {
-                    self.statistics.schedule(handle.slot)?;
+                    self.ai_crew.statistics.schedule(handle.slot)?;
                 } else if handle.class_id == self.classes[22] {
-                    self.timers.schedule(handle.slot)?;
+                    self.ai_crew.timers.schedule(handle.slot)?;
                 } else if self.is_ai_startup_class(handle.class_id) {
                     self.schedule_ai_startup(handle)?;
                 } else if self.is_crew_class(handle.class_id) {
@@ -2111,13 +2096,13 @@ impl ComponentLifecycleWorld for PhysicsScene {
                 } else if self.is_crew_module_class(handle.class_id) {
                     self.schedule_crew_module(handle)?;
                 } else if handle.class_id == self.classes[48] {
-                    self.observables.schedule(handle.slot)?;
+                    self.ai_crew.observables.schedule(handle.slot)?;
                 } else if handle.class_id == self.classes[49] {
-                    self.attention_sources.schedule(handle.slot)?;
+                    self.ai_crew.attention_sources.schedule(handle.slot)?;
                 } else if handle.class_id == self.classes[50] {
-                    self.investigate_spots.schedule(handle.slot)?;
+                    self.ai_crew.investigate_spots.schedule(handle.slot)?;
                 } else if handle.class_id == self.classes[51] {
-                    self.dynamic_search_spots.schedule(handle.slot)?;
+                    self.ai_crew.dynamic_search_spots.schedule(handle.slot)?;
                 } else if handle.class_id == self.classes[52] {
                     self.flash_surfaces.schedule(handle.slot)?;
                 } else if handle.class_id == self.classes[53] {
@@ -2168,4 +2153,56 @@ impl PhysicsScene {
             .hierarchy()
             .type_range(self.types.factory(self.factories[0])?.class)
     }
+}
+
+pub(super) struct AiCrewState {
+    ai_danger_zones: ComponentPool<crate::gameplay::ai_world::DangerComponent>,
+    statistics: ComponentPool<crate::gameplay::ai_world::managers::Statistics>,
+    timers: ComponentPool<crate::gameplay::ai_world::managers::Timers>,
+    ai_cues: ComponentPool<crate::gameplay::ai_world::startup_managers::Cues>,
+    ai_crews: ComponentPool<crate::gameplay::ai_world::startup_managers::CrewDispatch>,
+    ai_dsm: ComponentPool<crate::gameplay::ai_world::startup_managers::Dsm>,
+    ai_flee: ComponentPool<crate::gameplay::ai_world::startup_managers::Flee>,
+    ai_coordination: ComponentPool<crate::gameplay::ai_world::startup_managers::Coordination>,
+    ai_vision: ComponentPool<crate::gameplay::ai_world::startup_managers::Vision>,
+    crew_cores: ComponentPool<crate::gameplay::ai_world::crew::Core>,
+    crew_knowledge: ComponentPool<crate::gameplay::ai_world::crew::Knowledge>,
+    crew_coordination: ComponentPool<crate::gameplay::ai_world::crew::Coordination>,
+    crew_decisions: ComponentPool<crate::gameplay::ai_world::crew::Decision>,
+    ai_crew_area: ComponentPool<crate::gameplay::ai_world::crew_collectors::Component>,
+    ai_crew_combat: ComponentPool<crate::gameplay::ai_world::crew_collectors::Component>,
+    ai_crew_notification: ComponentPool<crate::gameplay::ai_world::crew_collectors::Component>,
+    ai_crew_search: ComponentPool<crate::gameplay::ai_world::crew_collectors::Component>,
+    ai_crew_herd: ComponentPool<crate::gameplay::ai_world::crew_collectors::Component>,
+    crew_chase: ComponentPool<crate::gameplay::ai_world::crew_modules::Component>,
+    crew_melee: ComponentPool<crate::gameplay::ai_world::crew_modules::Component>,
+    crew_search_module: ComponentPool<crate::gameplay::ai_world::crew_modules::Component>,
+    crew_link: ComponentPool<crate::gameplay::ai_world::crew_modules::Component>,
+    crew_ranged: ComponentPool<crate::gameplay::ai_world::crew_modules::Component>,
+    crew_fake: ComponentPool<crate::gameplay::ai_world::crew_modules::Component>,
+    crew_flank: ComponentPool<crate::gameplay::ai_world::crew_modules::Component>,
+    crew_hideout: ComponentPool<crate::gameplay::ai_world::crew_modules::Component>,
+    crew_tether: ComponentPool<crate::gameplay::ai_world::crew_modules::Component>,
+    crew_alarm: ComponentPool<crate::gameplay::ai_world::crew_modules::Component>,
+    observables: ComponentPool<crate::gameplay::ai_cues::Observable>,
+    attention_sources: ComponentPool<crate::gameplay::ai_cues::AttentionSource>,
+    investigate_spots: ComponentPool<crate::gameplay::ai_smart_objects::Component>,
+    dynamic_search_spots: ComponentPool<crate::gameplay::ai_smart_objects::Component>,
+    cue_actions: std::collections::VecDeque<ai_cue_events::Action>,
+    cue_update_marker: Option<i32>,
+    ai_stage_frame: Option<(i32, u8)>,
+    factions: ComponentPool<super::faction_component::FactionComponent>,
+    faction_session: crate::gameplay::faction_registry::SessionFactionRegistry,
+    faction_manager: Option<crate::gameplay::faction_registry::ActiveFactionManager>,
+}
+
+pub(super) struct WaterState {
+    contacts: crate::gameplay::water_contacts::WaterContactManager,
+    water_bindings: Vec<entities::water::WaterBinding>,
+    water_declarations: Vec<crate::gameplay::water_component::startup::WaterDeclaration>,
+    waters: ComponentPool<WaterComponent>,
+    water_notifications:
+        std::collections::VecDeque<(crate::gameplay::entity_lifetime::EntityId, bool)>,
+    water_simulation: water_simulation::WaterSimulation,
+    water_impacts: std::collections::VecDeque<water_simulation::WaterImpact>,
 }

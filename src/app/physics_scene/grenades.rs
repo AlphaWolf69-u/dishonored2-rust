@@ -1550,15 +1550,16 @@ fn run(world: &mut World, advance: bool, after_actors: bool) -> Result<(), Strin
                 return Ok(());
             }
             let marker = clock.clock().map_err(str::to_owned)?.frame_marker();
-            match scene.ai_stage_frame {
+            match scene.ai_crew.ai_stage_frame {
                 Some((accepted, phase)) if accepted != marker && phase < 9 => {
                     return Err("previous accepted AI source-stage frame is unfinished".into())
                 }
                 Some((accepted, _)) if accepted == marker => {}
-                _ => scene.ai_stage_frame = Some((marker, 0)),
+                _ => scene.ai_crew.ai_stage_frame = Some((marker, 0)),
             }
             loop {
                 let phase = scene
+                    .ai_crew
                     .ai_stage_frame
                     .ok_or("AI stage retry position absent")?
                     .1;
@@ -1622,7 +1623,7 @@ fn run(world: &mut World, advance: bool, after_actors: bool) -> Result<(), Strin
                     9 => return Ok(()),
                     _ => return Err("AI stage retry position invalid".into()),
                 }
-                scene.ai_stage_frame = Some((marker, phase + 1));
+                scene.ai_crew.ai_stage_frame = Some((marker, phase + 1));
             }
         });
     world.insert_resource(events);
