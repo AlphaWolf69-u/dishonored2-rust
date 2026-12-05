@@ -1,17 +1,18 @@
 //! Submission and persistent resources for the verified world-fog passes.
 //! The scene owner supplies same-frame depth, sky masking and shadow resources.
-use super::{
-    fog::{FogCanvas, FogParameters, FogView},
-    fog_filter::{FogFilter, FogFilterSources},
-    fog_pipeline::FogPipelines,
-    fog_targets::{FogAttachment, FogExtents, FogTargets},
-};
 use bevy::{
     color::LinearRgba,
     render::{
         render_resource::*,
         renderer::{RenderDevice, RenderQueue},
     },
+};
+
+use super::{
+    fog::{FogCanvas, FogParameters, FogView},
+    fog_filter::{FogFilter, FogFilterSources},
+    fog_pipeline::FogPipelines,
+    fog_targets::{FogAttachment, FogExtents, FogTargets},
 };
 
 pub struct FogInputs<'a> {
@@ -115,7 +116,7 @@ pub struct FogPass {
     wrap: Sampler,
     comparison: Sampler,
     bindings: Option<Bindings>,
-    depth_binding: Option<(TextureViewId,BindGroup)>,
+    depth_binding: Option<(TextureViewId, BindGroup)>,
     filter: Option<FogFilter>,
     ray_visibility: Option<super::fog_filter::visibility::RayVisibilityFilter>,
 }
@@ -123,11 +124,22 @@ pub struct FogPass {
 impl FogPass {
     /// Host diagnostic: borrowed inventory only; creates no GPU resources.
     pub(super) fn visit_owned_targets(&self, visit: &mut impl FnMut(&'static str, &Texture)) {
-        for (role, attachment) in [("fog-interior", &self.targets.interior), ("fog-depth", &self.targets.depth),
-            ("fog-canvas", &self.targets.canvas), ("fog-shadow", &self.targets.shadow),
-            ("fog-world", &self.targets.world), ("fog-filtered", &self.targets.filtered)] { visit(role, &attachment.texture); }
-        if let Some(canvas) = &self.light_canvas { visit("fog-light-canvas", &canvas.target.texture); }
-        if let Some(filter) = &self.ray_visibility { filter.visit_owned_targets(visit); }
+        for (role, attachment) in [
+            ("fog-interior", &self.targets.interior),
+            ("fog-depth", &self.targets.depth),
+            ("fog-canvas", &self.targets.canvas),
+            ("fog-shadow", &self.targets.shadow),
+            ("fog-world", &self.targets.world),
+            ("fog-filtered", &self.targets.filtered),
+        ] {
+            visit(role, &attachment.texture);
+        }
+        if let Some(canvas) = &self.light_canvas {
+            visit("fog-light-canvas", &canvas.target.texture);
+        }
+        if let Some(filter) = &self.ray_visibility {
+            filter.visit_owned_targets(visit);
+        }
     }
     pub fn pipelines(&self) -> &FogPipelines {
         &self.pipelines
@@ -416,7 +428,16 @@ impl FogPass {
         inputs: &FogInputs,
         interiors: &[InteriorDraw],
     ) -> FogSource<'_> {
-        self.record_sources_with_underwater(device,queue,encoder,inputs,interiors,false,None,|_,_|{})
+        self.record_sources_with_underwater(
+            device,
+            queue,
+            encoder,
+            inputs,
+            interiors,
+            false,
+            None,
+            |_, _| {},
+        )
     }
 
     /// Shared downsampledWaterDepth producer, also needed when fog is disabled.
@@ -458,8 +479,8 @@ impl FogPass {
                     view: &self.targets.depth.view,
                     depth_slice: None,
                     resolve_target: None,
-                        // The original never clears this target; the full-screen draw (no
-                        // blending, discard, depth test or viewport) writes every texel.
+                    // The original never clears this target; the full-screen draw (no
+                    // blending, discard, depth test or viewport) writes every texel.
                     ops: Operations {
                         load: LoadOp::Load,
                         store: StoreOp::Store,
@@ -483,7 +504,7 @@ impl FogPass {
         interiors: &[InteriorDraw],
         underwater_shadows: bool,
         sun_rays: Option<&super::sun_rays::SunRays>,
-        underwater: impl FnOnce(&mut CommandEncoder,&TextureView),
+        underwater: impl FnOnce(&mut CommandEncoder, &TextureView),
     ) -> FogSource<'_> {
         self.bind(device, inputs);
         queue.write_buffer(
@@ -527,8 +548,8 @@ impl FogPass {
                     view: &canvas.target.view,
                     depth_slice: None,
                     resolve_target: None,
-                        // The original never clears this target; the full-screen draw (no
-                        // blending, discard, depth test or viewport) writes every texel.
+                    // The original never clears this target; the full-screen draw (no
+                    // blending, discard, depth test or viewport) writes every texel.
                     ops: Operations {
                         load: LoadOp::Load,
                         store: StoreOp::Store,
@@ -540,7 +561,7 @@ impl FogPass {
             pass.set_bind_group(0, &canvas.binding.as_ref().unwrap().1, &[]);
             pass.draw(0..3, 0..1);
         }
-        self.record_linear_depth(device,encoder,inputs.depth);
+        self.record_linear_depth(device, encoder, inputs.depth);
         let bindings = self.bindings.as_ref().unwrap();
         {
             let mut pass = encoder.begin_render_pass(&RenderPassDescriptor {
@@ -572,7 +593,9 @@ impl FogPass {
         // 307530 calls 309a20 only when world fog or a shadowed volume
         // requests sunlight visibility. Keep clearing the retained attachment
         // so disabled frames cannot expose an earlier frame through readback.
-        let shadow_enabled = self.parameters.get().flags.x & 64 != 0 || inputs.shadowed_volumes || underwater_shadows;
+        let shadow_enabled = self.parameters.get().flags.x & 64 != 0
+            || inputs.shadowed_volumes
+            || underwater_shadows;
         for (label, pipeline, bind, target, enabled) in [
             (
                 "fog turbulence",
@@ -615,19 +638,25 @@ impl FogPass {
                 pass.draw(0..3, 0..1);
             }
         }
-        if let Some(rays) = sun_rays {rays.record(encoder,&self.targets.world.view);}
+        if let Some(rays) = sun_rays {
+            rays.record(encoder, &self.targets.world.view);
+        }
         if let Some(areas) = inputs.areas {
             areas.record(encoder, &self.targets.world.view);
         }
         if let Some(scattering) = inputs.scattering {
             scattering.record(encoder, &self.targets.world.view);
         }
-        underwater(encoder,&self.targets.world.view);
-        if let Some(mask)=inputs.ray_mask {
-            let extent=((self.targets.extents.full+bevy::math::UVec2::splat(15))
-                >> (inputs.settings.downsample as u32+3)).max(bevy::math::UVec2::ONE);
-            self.ray_visibility.get_or_insert_with(||super::fog_filter::visibility::RayVisibilityFilter::new(device,extent))
-                .record(device,queue,encoder,mask,inputs.settings.blur_radius);
+        underwater(encoder, &self.targets.world.view);
+        if let Some(mask) = inputs.ray_mask {
+            let extent = ((self.targets.extents.full + bevy::math::UVec2::splat(15))
+                >> (inputs.settings.downsample as u32 + 3))
+                .max(bevy::math::UVec2::ONE);
+            self.ray_visibility
+                .get_or_insert_with(|| {
+                    super::fog_filter::visibility::RayVisibilityFilter::new(device, extent)
+                })
+                .record(device, queue, encoder, mask, inputs.settings.blur_radius);
         }
         // 307530 also filters when admitted local lights cast volumetric
         // shadows (+0x99); their eight-tap scattering contains the same dither.

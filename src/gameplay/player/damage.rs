@@ -1,11 +1,15 @@
 //! Borrow the actual player's damage recipient during state callbacks.
 //! The same Health/Mana/event owners serve external and landing damage.
+use bevy_math::Vec3;
+
 use super::{
     adrenaline::Adrenaline, controller::Controller, health::Health, mana::Mana, states::Attributes,
     EntityEvent,
 };
-use crate::gameplay::{damage::{Context, DamageResult, Parameters, Receiver}, entity_lifetime::EntityId};
-use bevy_math::Vec3;
+use crate::gameplay::{
+    damage::{Context, DamageResult, Parameters, Receiver},
+    entity_lifetime::EntityId,
+};
 
 #[derive(Default)]
 pub(crate) struct ContactDamage {

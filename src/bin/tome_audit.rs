@@ -1,7 +1,7 @@
 //! Inspect the installed map's Umbra Tome without guessing its visibility rules.
-use dishonored2_rust::tome;
-use dishonored2_rust::world_mesh;
 use std::{env, fs};
+
+use dishonored2_rust::{tome, world_mesh};
 use tome::object_ids;
 
 fn read_word(bytes: &[u8], offset: usize, what: &str) -> Result<u32, String> {
@@ -91,15 +91,15 @@ fn verify_world_bounds(world: &world_mesh::WorldMesh) -> (usize, usize, f32) {
             let bounds = &world.visibility[index].bounds;
             let mut escape = 0.0f32;
             for vertex in vertices {
-                for (axis, (&minimum, &maximum)) in bounds[0].iter().zip(bounds[1].iter()).enumerate() {
+                for (axis, (&minimum, &maximum)) in
+                    bounds[0].iter().zip(bounds[1].iter()).enumerate()
+                {
                     let base = axis * 4;
                     let point = matrix[base] * vertex[0]
                         + matrix[base + 1] * vertex[1]
                         + matrix[base + 2] * vertex[2]
                         + matrix[base + 3];
-                    escape = escape
-                        .max(minimum - point)
-                        .max(point - maximum);
+                    escape = escape.max(minimum - point).max(point - maximum);
                 }
             }
             largest_escape = largest_escape.max(escape);
@@ -756,7 +756,12 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         let mut remaining_materials = std::collections::BTreeMap::<&str, usize>::new();
         let mut remaining_examples = Vec::new();
         for object in &world.objects {
-            for (index, &is_covered) in covered.iter().enumerate().skip(object.matrix_start).take(object.matrix_end - object.matrix_start) {
+            for (index, &is_covered) in covered
+                .iter()
+                .enumerate()
+                .skip(object.matrix_start)
+                .take(object.matrix_end - object.matrix_start)
+            {
                 if !is_covered {
                     *remaining_by_lod.entry(object.lod).or_default() += 1;
                     *remaining_materials
@@ -782,7 +787,12 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         let mut unmatched_fields = std::collections::BTreeMap::<u16, usize>::new();
         let mut mapped_fields = std::collections::BTreeMap::<u16, usize>::new();
         for object in &world.objects {
-            for (index, &is_referenced) in referenced.iter().enumerate().skip(object.matrix_start).take(object.matrix_end - object.matrix_start) {
+            for (index, &is_referenced) in referenced
+                .iter()
+                .enumerate()
+                .skip(object.matrix_start)
+                .take(object.matrix_end - object.matrix_start)
+            {
                 let id = world.visibility[index].umbra_id;
                 if !is_referenced {
                     *unmatched_by_lod.entry(object.lod).or_default() += 1;

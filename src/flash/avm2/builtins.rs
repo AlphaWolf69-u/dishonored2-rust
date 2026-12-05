@@ -1,17 +1,20 @@
 //! AS3 top-level classes and functions. Class shapes (members, namespaces,
 //! constants) come from Iggy's registration table; this module supplies the
 //! Rust ports of the natives.
-use super::name::{Name, Namespace, QName};
-use super::native_class;
-use super::object::{
-    Binding, Class, Kind, Method, NativeClass, NativeFn, Obj, ObjectData, Traits, Vector,
-};
-use super::value::{self, Value};
-use super::{Builtins, Error, Result, Vm};
-use crate::flash::native_decl::{self, ClassDecl, Imp};
+use std::{cell::RefCell, rc::Rc};
+
 use hashbrown::HashMap;
-use std::cell::RefCell;
-use std::rc::Rc;
+
+use super::{
+    name::{Name, Namespace, QName},
+    native_class,
+    object::{
+        Binding, Class, Kind, Method, NativeClass, NativeFn, Obj, ObjectData, Traits, Vector,
+    },
+    value::{self, Value},
+    Builtins, Error, Result, Vm,
+};
+use crate::flash::native_decl::{self, ClassDecl, Imp};
 
 pub const AS3: &str = native_class::AS3;
 

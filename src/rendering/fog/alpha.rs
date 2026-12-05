@@ -1,8 +1,9 @@
 //! fogHelpers' transparent-surface fog. The distance argument is supplied
 //! directly by its caller: pixel SV_POSITION.w or per-vertex clip-position.w.
 //! The opaque path's ray-length scaling and sky mask do not apply.
-use super::world::{mie_phase, WorldFog, WorldFogEffects};
 use bevy_math::{Vec2, Vec3, Vec4};
+
+use super::world::{mie_phase, WorldFog, WorldFogEffects};
 
 fn saturate(value: f32) -> f32 {
     if value > 0. {
@@ -143,4 +144,3 @@ pub fn mixed(
 pub fn composite(color: Vec3, fog: Vec4) -> Vec3 {
     fog.truncate() + color * (1. - fog.w)
 }
-

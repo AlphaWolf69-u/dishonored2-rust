@@ -1,6 +1,14 @@
 //! Runtime world render actors (874c50/329120/31ad30). Prototypes prepare
 //! shared geometry/materials before input without allocating managed actors.
 //! Real entity generations instantiate draws only after GPU upload ack.
+use std::sync::{
+    atomic::{AtomicBool, Ordering},
+    Arc, Weak,
+};
+
+use bevy::prelude::*;
+use hashbrown::HashMap;
+
 use super::player_arms::{
     attachment::{Models, Template},
     RetiredModel,
@@ -11,12 +19,6 @@ use crate::{
         entity_lifetime::{EntityId, LiveEntities},
         reference_frame::ReferenceFrame,
     },
-};
-use bevy::prelude::*;
-use hashbrown::HashMap;
-use std::sync::{
-    atomic::{AtomicBool, Ordering},
-    Arc, Weak,
 };
 #[path = "world_model_pipelines.rs"]
 pub(super) mod pipelines;

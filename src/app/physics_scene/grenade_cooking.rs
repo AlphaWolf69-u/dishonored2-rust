@@ -4,7 +4,7 @@ use crate::gameplay::{
     entity_events::EntityEvents,
     entity_lifetime::{EntityId, LiveEntities},
     player::Player,
-    reference_frame::{ReferenceFrame, relative_binding},
+    reference_frame::{relative_binding, ReferenceFrame},
 };
 
 #[derive(Debug)]
@@ -222,7 +222,11 @@ impl PhysicsScene {
                 offset,
                 orientation,
                 parent_placement: None,
-                initial_pose: Some(crate::gameplay::reference_frame::bind(joint_frame,offset,orientation)),
+                initial_pose: Some(crate::gameplay::reference_frame::bind(
+                    joint_frame,
+                    offset,
+                    orientation,
+                )),
             },
             events,
         );

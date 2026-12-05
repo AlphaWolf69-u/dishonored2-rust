@@ -1,11 +1,12 @@
 //! Persistent GPU portion of 1403030f0's water-height evaluations.
 //! Query handles and the source four-frame readback ordering are separate.
-use super::{noise_textures::NoiseTextures, ocean_surface::OceanSurfaceParameters};
-use crate::rendering::ocean::OceanQueryQueue;
 use bevy::render::{
     render_resource::*,
     renderer::{RenderDevice, RenderQueue},
 };
+
+use super::{noise_textures::NoiseTextures, ocean_surface::OceanSurfaceParameters};
+use crate::rendering::ocean::OceanQueryQueue;
 mod readback;
 pub(crate) use readback::observe_readback;
 pub use readback::OceanQueryReadbacks;
@@ -288,4 +289,3 @@ fn height_query_bindings(
     });
     bindings
 }
-

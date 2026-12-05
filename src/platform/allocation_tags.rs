@@ -17,7 +17,10 @@ thread_local! {
 }
 
 /// Restores the previous tag when dropped.
-#[expect(dead_code, reason = "The guard tag is read only when debug allocation tracking is enabled.")]
+#[expect(
+    dead_code,
+    reason = "The guard tag is read only when debug allocation tracking is enabled."
+)]
 pub struct Guard(u8);
 impl Drop for Guard {
     fn drop(&mut self) {

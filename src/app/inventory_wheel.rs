@@ -1,11 +1,13 @@
 //! Borrow the canonical inventory/owned equipment for4f5360's wheel rows.
-use crate::app::interaction_focus::DiscoveredDocuments;
-use crate::gameplay::{
-    player::{
-        Player,
-        consumables::{PotionInventory, PotionKind},
+use crate::{
+    app::interaction_focus::DiscoveredDocuments,
+    gameplay::{
+        player::{
+            consumables::{PotionInventory, PotionKind},
+            Player,
+        },
+        power_wheel::{Item, Potions, Snapshot},
     },
-    power_wheel::{Item, Potions, Snapshot},
 };
 
 impl DiscoveredDocuments {

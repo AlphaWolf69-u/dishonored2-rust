@@ -1,6 +1,7 @@
 //! Host shader compiler discovery. No changes to game assets or configuration.
-use bevy::render::settings::WgpuSettings;
 use std::path::{Path, PathBuf};
+
+use bevy::render::settings::WgpuSettings;
 
 /// Prefer an installed DXC compiler over FXC's much slower compilation path.
 /// Explicit wgpu compiler selections remain authoritative; no SDK is required.

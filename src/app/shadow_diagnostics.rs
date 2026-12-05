@@ -1,6 +1,7 @@
 //! On-demand numeric evidence for the selected adaptive-depth preparation.
-use super::shadow_updates::ParallelShadowCpu;
 use std::fmt::Write;
+
+use super::shadow_updates::ParallelShadowCpu;
 
 pub(super) fn append_adaptive_input(report: &mut String, cpu: &ParallelShadowCpu) {
     report.push_str("\nAdaptive shadow preparation input (CPU attempt, mapped GPU depth):\n");

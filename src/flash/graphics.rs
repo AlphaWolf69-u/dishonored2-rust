@@ -1,10 +1,14 @@
 //! `flash.display.Graphics`: script drawing recorded as the same edge-path
 //! layers file shapes use, so rendering and hit tests share one model.
-use super::avm2::builtins::{argument as arg, define, Spec};
-use super::avm2::object::{Kind, NativeClass, NativeFn, Obj};
-use super::avm2::value::Value;
-use super::avm2::{Result, Vm};
-use super::Native;
+use super::{
+    avm2::{
+        builtins::{argument as arg, define, Spec},
+        object::{Kind, NativeClass, NativeFn, Obj},
+        value::Value,
+        Result, Vm,
+    },
+    Native,
+};
 use crate::assets::iggy::shape::{Fill, Layer, Line, PathPoint, Segment, Shape};
 
 #[derive(Clone, Default)]

@@ -1,15 +1,16 @@
 //! Actual six AIWorld manager pools and source lifecycle hooks.
+use bevy::prelude::World;
+
 use super::*;
 use crate::{
     assets::ai_world::startup_managers::Definition,
     gameplay::{
-        ai_world::{Slot, Worlds, startup_managers as payload},
+        ai_world::{startup_managers as payload, Slot, Worlds},
         entity_events::EntityEvents,
         entity_lifetime::{EntityId, LiveEntities},
         pickable_component::CheckedComponent,
     },
 };
-use bevy::prelude::World;
 impl PhysicsScene {
     fn initialize_dsm_sources(
         &mut self,
@@ -92,8 +93,10 @@ impl PhysicsScene {
             component.valid = vec![u32::MAX; count.div_ceil(32)];
             //5bab80's fresh branch finishes with5b9a80: source cells with
             //invalid nav-faceFFFFFFFF are not valid influence recipients.
-            for (index,cell) in graph.cells.iter().enumerate(){
-                if cell.nav_face_id==u32::MAX{component.valid[index>>5]&=!(1u32<<(index&31));}
+            for (index, cell) in graph.cells.iter().enumerate() {
+                if cell.nav_face_id == u32::MAX {
+                    component.valid[index >> 5] &= !(1u32 << (index & 31));
+                }
             }
             component.touched = vec![0; count.div_ceil(32)];
             component.search_values = vec![127; count];
@@ -933,7 +936,9 @@ impl PhysicsScene {
             while component.retire_cursor < component.children.len() {
                 let child = component.children[component.retire_cursor];
                 if live.get(child).is_some() {
-                    super::super::entity_functions::enqueue_removal_with_live(world, live, child, 0.)?;
+                    super::super::entity_functions::enqueue_removal_with_live(
+                        world, live, child, 0.,
+                    )?;
                 }
                 component.retire_cursor += 1;
             }

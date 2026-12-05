@@ -1,10 +1,8 @@
 //! Host command preparation with identities reserved by the live world's
 //! allocator. Only publication touches the world or its component storage.
-use bevy::{
-    ecs::system::Command,
-    prelude::*,
-};
 use std::sync::Mutex;
+
+use bevy::{ecs::system::Command, prelude::*};
 
 type DeferredCommand = Box<dyn FnOnce(&mut World) + Send + 'static>;
 
@@ -26,10 +24,17 @@ impl<'w, 's> SetupCommands<'w, 's> {
         crate::rendering::bevy_backend::entity_preparation::initialize(world);
         Self::reserved(crate::rendering::bevy_backend::entity_preparation::Reservations::new(world))
     }
-    pub fn reserved(reservations: crate::rendering::bevy_backend::entity_preparation::Reservations) -> Self {
-        Self::Prepared { queue: Mutex::new(Vec::new()), reservations }
+    pub fn reserved(
+        reservations: crate::rendering::bevy_backend::entity_preparation::Reservations,
+    ) -> Self {
+        Self::Prepared {
+            queue: Mutex::new(Vec::new()),
+            reservations,
+        }
     }
-    pub fn discarded(reservations: crate::rendering::bevy_backend::entity_preparation::Reservations) -> Self {
+    pub fn discarded(
+        reservations: crate::rendering::bevy_backend::entity_preparation::Reservations,
+    ) -> Self {
         Self::Discarded { reservations }
     }
     pub fn queue<C: Command<Out = ()>>(&mut self, command: C) {
@@ -52,7 +57,10 @@ impl<'w, 's> SetupCommands<'w, 's> {
     pub fn spawn<B: Bundle>(&mut self, bundle: B) -> SetupEntity<'_, 'w, 's> {
         let id = match self {
             Self::Direct(commands) => commands.spawn(bundle).id(),
-            Self::Prepared { reservations, queue } => {
+            Self::Prepared {
+                reservations,
+                queue,
+            } => {
                 let (id, receipt) = reservations.reserve();
                 queue
                     .lock()
@@ -73,7 +81,11 @@ impl<'w, 's> SetupCommands<'w, 's> {
         SetupEntity { commands: self, id }
     }
     pub fn publish(self, world: &mut World) {
-        if let Self::Prepared { queue, reservations } = self {
+        if let Self::Prepared {
+            queue,
+            reservations,
+        } = self
+        {
             reservations.validate(world);
             world.flush();
             let queue = queue

@@ -1,6 +1,8 @@
 //! Shared FX-light family pool:19a510/19f8b0,222f80,21fa00,21e3c0.
 //! The host renderer retains its allocation per real pool slot across reuse;
 //! this owner holds only source runtime, links and its last published sample.
+use std::sync::Arc;
+
 use crate::{
     assets::fx::light::LightAsset,
     gameplay::{
@@ -11,7 +13,6 @@ use crate::{
         reference_frame::ReferenceFrame,
     },
 };
-use std::sync::Arc;
 
 #[derive(Default)]
 struct Slot {
@@ -60,7 +61,9 @@ impl LightSystems {
             }
         };
         let required = usize::from(*head) + 1;
-        if self.slots.len() < required { self.slots.resize_with(required, Slot::default); }
+        if self.slots.len() < required {
+            self.slots.resize_with(required, Slot::default);
+        }
         let slot = self
             .slots
             .get_mut(usize::from(*head))

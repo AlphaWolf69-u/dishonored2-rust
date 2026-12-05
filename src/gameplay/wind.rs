@@ -1,9 +1,9 @@
 //! World and trigger winds sampled by camera fog, physics and vegetation:
 //! 77edf0, 77fbc0, 77fec0, 780010/90/b0, and the wind manager's 7b7be0.
-use crate::noise::PERMUTATION;
 use bevy_math::Vec3;
 
 pub use crate::assets::entities::wind::WindSettings;
+use crate::noise::PERMUTATION;
 
 #[derive(Clone)]
 pub struct Wind {
@@ -189,11 +189,16 @@ pub fn trigger_wind_sources(
     catalog: &crate::archive::Catalog,
     document: &crate::entities::Document,
 ) -> Result<Vec<TriggerWindSource>, String> {
-    trigger_wind_sources_with_sources(catalog, document, &mut crate::physworld::source::ShapeSources::uncached(catalog))
+    trigger_wind_sources_with_sources(
+        catalog,
+        document,
+        &mut crate::physworld::source::ShapeSources::uncached(catalog),
+    )
 }
 
 pub(crate) fn trigger_wind_sources_with_sources(
-    catalog: &crate::archive::Catalog, document: &crate::entities::Document,
+    catalog: &crate::archive::Catalog,
+    document: &crate::entities::Document,
     sources: &mut crate::physworld::source::ShapeSources,
 ) -> Result<Vec<TriggerWindSource>, String> {
     let read = |name: &str| {
@@ -206,7 +211,10 @@ pub(crate) fn trigger_wind_sources_with_sources(
         .into_iter()
         .map(|trigger| {
             let model = trigger.model.as_deref().ok_or_else(|| {
-                format!("{}: trigger wind has no renderModelInfo shape", trigger.entity)
+                format!(
+                    "{}: trigger wind has no renderModelInfo shape",
+                    trigger.entity
+                )
             })?;
             Ok(TriggerWindSource {
                 entity: trigger.entity.clone(),
@@ -264,7 +272,10 @@ impl WindManager {
                     .or(world_registered.then_some(WindOwner::World))
             })
             .collect();
-        let trigger_entities = triggers.iter().map(|trigger| trigger.entity.clone()).collect();
+        let trigger_entities = triggers
+            .iter()
+            .map(|trigger| trigger.entity.clone())
+            .collect();
         let (triggers, trigger_shapes) = triggers
             .into_iter()
             .map(|t| (Wind::new(t.settings), (t.priority, t.started, t.volume)))
@@ -346,4 +357,3 @@ fn simplex_noise(mut position: f32) -> f32 {
         + gradient(lattice) * position * weight * weight)
         * f32::from_bits(0x3eca3d71)
 }
-

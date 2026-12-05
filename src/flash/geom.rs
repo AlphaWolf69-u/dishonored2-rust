@@ -1,8 +1,13 @@
 //! `flash.geom`: value classes whose behavior is specified by the Flash API.
-use super::avm2::builtins::{argument as arg, define, native_class, number_property as num, set_number_property as set_num, Spec};
-use super::avm2::object::{NativeClass, NativeFn};
-use super::avm2::value::{self, Value};
-use super::avm2::{Result, Vm};
+use super::avm2::{
+    builtins::{
+        argument as arg, define, native_class, number_property as num,
+        set_number_property as set_num, Spec,
+    },
+    object::{NativeClass, NativeFn},
+    value::{self, Value},
+    Result, Vm,
+};
 
 fn n(vm: &mut Vm, a: &[Value], i: usize, default: f64) -> Result<f64> {
     match a.get(i) {
@@ -42,7 +47,14 @@ pub struct Affine {
 
 impl Default for Affine {
     fn default() -> Self {
-        Affine { a: 1.0, b: 0.0, c: 0.0, d: 1.0, tx: 0.0, ty: 0.0 }
+        Affine {
+            a: 1.0,
+            b: 0.0,
+            c: 0.0,
+            d: 1.0,
+            tx: 0.0,
+            ty: 0.0,
+        }
     }
 }
 
@@ -60,7 +72,10 @@ impl Affine {
     }
 
     pub fn apply(&self, x: f64, y: f64) -> (f64, f64) {
-        (self.a * x + self.c * y + self.tx, self.b * x + self.d * y + self.ty)
+        (
+            self.a * x + self.c * y + self.tx,
+            self.b * x + self.d * y + self.ty,
+        )
     }
 
     pub fn invert(&self) -> Affine {
@@ -68,13 +83,27 @@ impl Affine {
         if det == 0.0 {
             // Flash leaves a non-invertible matrix as the identity-like
             // degenerate result with translation negated.
-            return Affine { a: 0.0, b: 0.0, c: 0.0, d: 0.0, tx: -self.tx, ty: -self.ty };
+            return Affine {
+                a: 0.0,
+                b: 0.0,
+                c: 0.0,
+                d: 0.0,
+                tx: -self.tx,
+                ty: -self.ty,
+            };
         }
         let a = self.d / det;
         let b = -self.b / det;
         let c = -self.c / det;
         let d = self.a / det;
-        Affine { a, b, c, d, tx: -(a * self.tx + c * self.ty), ty: -(b * self.tx + d * self.ty) }
+        Affine {
+            a,
+            b,
+            c,
+            d,
+            tx: -(a * self.tx + c * self.ty),
+            ty: -(b * self.tx + d * self.ty),
+        }
     }
 }
 
@@ -100,7 +129,17 @@ pub fn write_matrix(vm: &mut Vm, m: &Value, v: &Affine) -> Result<()> {
 
 pub fn new_matrix(vm: &mut Vm, v: &Affine) -> Result<Value> {
     let class = native_class(vm, "flash.geom", "Matrix");
-    vm.construct_class(&class, &[v.a.into(), v.b.into(), v.c.into(), v.d.into(), v.tx.into(), v.ty.into()])
+    vm.construct_class(
+        &class,
+        &[
+            v.a.into(),
+            v.b.into(),
+            v.c.into(),
+            v.d.into(),
+            v.tx.into(),
+            v.ty.into(),
+        ],
+    )
 }
 
 /// Colour transform multipliers and offsets (r, g, b, a).
@@ -112,7 +151,10 @@ pub struct Colour {
 
 impl Default for Colour {
     fn default() -> Self {
-        Colour { mul: [1.0; 4], add: [0.0; 4] }
+        Colour {
+            mul: [1.0; 4],
+            add: [0.0; 4],
+        }
     }
 }
 
@@ -150,7 +192,12 @@ pub fn read_colour(vm: &mut Vm, c: &Value) -> Result<Colour> {
 
 pub fn new_colour(vm: &mut Vm, c: &Colour) -> Result<Value> {
     let class = native_class(vm, "flash.geom", "ColorTransform");
-    let args: Vec<Value> = c.mul.iter().chain(c.add.iter()).map(|v| Value::from(*v)).collect();
+    let args: Vec<Value> = c
+        .mul
+        .iter()
+        .chain(c.add.iter())
+        .map(|v| Value::from(*v))
+        .collect();
     vm.construct_class(&class, &args)
 }
 
@@ -158,12 +205,18 @@ fn point_methods() -> Vec<(&'static str, NativeFn)> {
     vec![
         ("add", |vm, this, a| {
             let o = arg(a, 0);
-            let (x, y) = (num(vm, this, "x")? + num(vm, &o, "x")?, num(vm, this, "y")? + num(vm, &o, "y")?);
+            let (x, y) = (
+                num(vm, this, "x")? + num(vm, &o, "x")?,
+                num(vm, this, "y")? + num(vm, &o, "y")?,
+            );
             new_point(vm, x, y)
         }),
         ("subtract", |vm, this, a| {
             let o = arg(a, 0);
-            let (x, y) = (num(vm, this, "x")? - num(vm, &o, "x")?, num(vm, this, "y")? - num(vm, &o, "y")?);
+            let (x, y) = (
+                num(vm, this, "x")? - num(vm, &o, "x")?,
+                num(vm, this, "y")? - num(vm, &o, "y")?,
+            );
             new_point(vm, x, y)
         }),
         ("clone", |vm, this, _| {
@@ -172,7 +225,9 @@ fn point_methods() -> Vec<(&'static str, NativeFn)> {
         }),
         ("equals", |vm, this, a| {
             let o = arg(a, 0);
-            Ok((num(vm, this, "x")? == num(vm, &o, "x")? && num(vm, this, "y")? == num(vm, &o, "y")?).into())
+            Ok((num(vm, this, "x")? == num(vm, &o, "x")?
+                && num(vm, this, "y")? == num(vm, &o, "y")?)
+            .into())
         }),
         ("normalize", |vm, this, a| {
             let len = n(vm, a, 0, 0.0)?;
@@ -193,13 +248,23 @@ fn point_methods() -> Vec<(&'static str, NativeFn)> {
         }),
         ("toString", |vm, this, _| {
             let (x, y) = (num(vm, this, "x")?, num(vm, this, "y")?);
-            Ok(format!("(x={}, y={})", value::number_to_string(x), value::number_to_string(y)).into())
+            Ok(format!(
+                "(x={}, y={})",
+                value::number_to_string(x),
+                value::number_to_string(y)
+            )
+            .into())
         }),
     ]
 }
 
 fn rect(vm: &mut Vm, v: &Value) -> Result<[f64; 4]> {
-    Ok([num(vm, v, "x")?, num(vm, v, "y")?, num(vm, v, "width")?, num(vm, v, "height")?])
+    Ok([
+        num(vm, v, "x")?,
+        num(vm, v, "y")?,
+        num(vm, v, "width")?,
+        num(vm, v, "height")?,
+    ])
 }
 
 fn set_rect(vm: &mut Vm, v: &Value, r: [f64; 4]) -> Result<()> {
@@ -229,7 +294,11 @@ fn rectangle_methods() -> Vec<(&'static str, NativeFn)> {
         ("containsRect", |vm, this, a| {
             let r = rect(vm, this)?;
             let o = rect(vm, &arg(a, 0))?;
-            Ok((o[0] >= r[0] && o[1] >= r[1] && o[0] + o[2] <= r[0] + r[2] && o[1] + o[3] <= r[1] + r[3]).into())
+            Ok((o[0] >= r[0]
+                && o[1] >= r[1]
+                && o[0] + o[2] <= r[0] + r[2]
+                && o[1] + o[3] <= r[1] + r[3])
+                .into())
         }),
         ("equals", |vm, this, a| {
             let r = rect(vm, this)?;
@@ -247,7 +316,10 @@ fn rectangle_methods() -> Vec<(&'static str, NativeFn)> {
             let r = rect(vm, this)?;
             let o = rect(vm, &arg(a, 0))?;
             let (x0, y0) = (r[0].max(o[0]), r[1].max(o[1]));
-            let (x1, y1) = ((r[0] + r[2]).min(o[0] + o[2]), (r[1] + r[3]).min(o[1] + o[3]));
+            let (x1, y1) = (
+                (r[0] + r[2]).min(o[0] + o[2]),
+                (r[1] + r[3]).min(o[1] + o[3]),
+            );
             if x1 <= x0 || y1 <= y0 {
                 return new_rectangle(vm, 0.0, 0.0, 0.0, 0.0);
             }
@@ -256,7 +328,9 @@ fn rectangle_methods() -> Vec<(&'static str, NativeFn)> {
         ("intersects", |vm, this, a| {
             let r = rect(vm, this)?;
             let o = rect(vm, &arg(a, 0))?;
-            Ok(((r[0] + r[2]).min(o[0] + o[2]) > r[0].max(o[0]) && (r[1] + r[3]).min(o[1] + o[3]) > r[1].max(o[1])).into())
+            Ok(((r[0] + r[2]).min(o[0] + o[2]) > r[0].max(o[0])
+                && (r[1] + r[3]).min(o[1] + o[3]) > r[1].max(o[1]))
+            .into())
         }),
         ("isEmpty", |vm, this, _| {
             let r = rect(vm, this)?;
@@ -282,7 +356,10 @@ fn rectangle_methods() -> Vec<(&'static str, NativeFn)> {
                 return new_rectangle(vm, o[0], o[1], o[2], o[3]);
             }
             let (x0, y0) = (r[0].min(o[0]), r[1].min(o[1]));
-            let (x1, y1) = ((r[0] + r[2]).max(o[0] + o[2]), (r[1] + r[3]).max(o[1] + o[3]));
+            let (x1, y1) = (
+                (r[0] + r[2]).max(o[0] + o[2]),
+                (r[1] + r[3]).max(o[1] + o[3]),
+            );
             new_rectangle(vm, x0, y0, x1 - x0, y1 - y0)
         }),
         ("toString", |vm, this, _| {
@@ -303,8 +380,12 @@ fn rectangle_accessors() -> (Vec<(&'static str, NativeFn)>, Vec<(&'static str, N
     let getters: Vec<(&'static str, NativeFn)> = vec![
         ("left", |vm, this, _| Ok(num(vm, this, "x")?.into())),
         ("top", |vm, this, _| Ok(num(vm, this, "y")?.into())),
-        ("right", |vm, this, _| Ok((num(vm, this, "x")? + num(vm, this, "width")?).into())),
-        ("bottom", |vm, this, _| Ok((num(vm, this, "y")? + num(vm, this, "height")?).into())),
+        ("right", |vm, this, _| {
+            Ok((num(vm, this, "x")? + num(vm, this, "width")?).into())
+        }),
+        ("bottom", |vm, this, _| {
+            Ok((num(vm, this, "y")? + num(vm, this, "height")?).into())
+        }),
         ("topLeft", |vm, this, _| {
             let r = rect(vm, this)?;
             new_point(vm, r[0], r[1])
@@ -372,14 +453,28 @@ fn matrix_methods() -> Vec<(&'static str, NativeFn)> {
         ("rotate", |vm, this, a| {
             let m = read_matrix(vm, this)?;
             let t = n(vm, a, 0, 0.0)?;
-            let r = Affine { a: t.cos(), b: t.sin(), c: -t.sin(), d: t.cos(), tx: 0.0, ty: 0.0 };
+            let r = Affine {
+                a: t.cos(),
+                b: t.sin(),
+                c: -t.sin(),
+                d: t.cos(),
+                tx: 0.0,
+                ty: 0.0,
+            };
             write_matrix(vm, this, &m.then(&r))?;
             Ok(Value::Undefined)
         }),
         ("scale", |vm, this, a| {
             let m = read_matrix(vm, this)?;
             let (sx, sy) = (n(vm, a, 0, 1.0)?, n(vm, a, 1, 1.0)?);
-            let s = Affine { a: sx, b: 0.0, c: 0.0, d: sy, tx: 0.0, ty: 0.0 };
+            let s = Affine {
+                a: sx,
+                b: 0.0,
+                c: 0.0,
+                d: sy,
+                tx: 0.0,
+                ty: 0.0,
+            };
             write_matrix(vm, this, &m.then(&s))?;
             Ok(Value::Undefined)
         }),
@@ -391,16 +486,42 @@ fn matrix_methods() -> Vec<(&'static str, NativeFn)> {
             Ok(Value::Undefined)
         }),
         ("createBox", |vm, this, a| {
-            let (sx, sy, r, tx, ty) = (n(vm, a, 0, 1.0)?, n(vm, a, 1, 1.0)?, n(vm, a, 2, 0.0)?, n(vm, a, 3, 0.0)?, n(vm, a, 4, 0.0)?);
-            let m = Affine { a: r.cos() * sx, b: r.sin() * sy, c: -r.sin() * sx, d: r.cos() * sy, tx, ty };
+            let (sx, sy, r, tx, ty) = (
+                n(vm, a, 0, 1.0)?,
+                n(vm, a, 1, 1.0)?,
+                n(vm, a, 2, 0.0)?,
+                n(vm, a, 3, 0.0)?,
+                n(vm, a, 4, 0.0)?,
+            );
+            let m = Affine {
+                a: r.cos() * sx,
+                b: r.sin() * sy,
+                c: -r.sin() * sx,
+                d: r.cos() * sy,
+                tx,
+                ty,
+            };
             write_matrix(vm, this, &m)?;
             Ok(Value::Undefined)
         }),
         ("createGradientBox", |vm, this, a| {
             // Gradient space is the 1638.4-unit square mapped to the box.
-            let (w, h, r, tx, ty) = (n(vm, a, 0, 0.0)?, n(vm, a, 1, 0.0)?, n(vm, a, 2, 0.0)?, n(vm, a, 3, 0.0)?, n(vm, a, 4, 0.0)?);
+            let (w, h, r, tx, ty) = (
+                n(vm, a, 0, 0.0)?,
+                n(vm, a, 1, 0.0)?,
+                n(vm, a, 2, 0.0)?,
+                n(vm, a, 3, 0.0)?,
+                n(vm, a, 4, 0.0)?,
+            );
             let (sx, sy) = (w / 1638.4, h / 1638.4);
-            let m = Affine { a: r.cos() * sx, b: r.sin() * sy, c: -r.sin() * sx, d: r.cos() * sy, tx: tx + w / 2.0, ty: ty + h / 2.0 };
+            let m = Affine {
+                a: r.cos() * sx,
+                b: r.sin() * sy,
+                c: -r.sin() * sx,
+                d: r.cos() * sy,
+                tx: tx + w / 2.0,
+                ty: ty + h / 2.0,
+            };
             write_matrix(vm, this, &m)?;
             Ok(Value::Undefined)
         }),
@@ -421,7 +542,16 @@ fn matrix_methods() -> Vec<(&'static str, NativeFn)> {
         ("toString", |vm, this, _| {
             let m = read_matrix(vm, this)?;
             let s = value::number_to_string;
-            Ok(format!("(a={}, b={}, c={}, d={}, tx={}, ty={})", s(m.a), s(m.b), s(m.c), s(m.d), s(m.tx), s(m.ty)).into())
+            Ok(format!(
+                "(a={}, b={}, c={}, d={}, tx={}, ty={})",
+                s(m.a),
+                s(m.b),
+                s(m.c),
+                s(m.d),
+                s(m.tx),
+                s(m.ty)
+            )
+            .into())
         }),
     ]
 }
@@ -430,7 +560,11 @@ pub fn install(vm: &mut Vm) {
     let object = vm.b().object.clone();
     let mut s = Spec::new("flash.geom", "Point", Some(object.clone()));
     s.vars = vec![("x", 0.into()), ("y", 0.into())];
-    s.native = NativeClass { allocate: None, call: None, init: Some(|vm, this, a| init_vars(vm, this, a, &[("x", 0.0), ("y", 0.0)])) };
+    s.native = NativeClass {
+        allocate: None,
+        call: None,
+        init: Some(|vm, this, a| init_vars(vm, this, a, &[("x", 0.0), ("y", 0.0)])),
+    };
     s.methods = point_methods();
     s.getters = vec![("length", |vm, this, _| {
         let (x, y) = (num(vm, this, "x")?, num(vm, this, "y")?);
@@ -439,7 +573,10 @@ pub fn install(vm: &mut Vm) {
     s.statics = vec![
         ("distance", |vm, _, a| {
             let (p, q) = (arg(a, 0), arg(a, 1));
-            let (dx, dy) = (num(vm, &p, "x")? - num(vm, &q, "x")?, num(vm, &p, "y")? - num(vm, &q, "y")?);
+            let (dx, dy) = (
+                num(vm, &p, "x")? - num(vm, &q, "x")?,
+                num(vm, &p, "y")? - num(vm, &q, "y")?,
+            );
             Ok((dx * dx + dy * dy).sqrt().into())
         }),
         ("interpolate", |vm, _, a| {
@@ -457,11 +594,23 @@ pub fn install(vm: &mut Vm) {
     define(vm, s);
 
     let mut s = Spec::new("flash.geom", "Rectangle", Some(object.clone()));
-    s.vars = vec![("x", 0.into()), ("y", 0.into()), ("width", 0.into()), ("height", 0.into())];
+    s.vars = vec![
+        ("x", 0.into()),
+        ("y", 0.into()),
+        ("width", 0.into()),
+        ("height", 0.into()),
+    ];
     s.native = NativeClass {
         allocate: None,
         call: None,
-        init: Some(|vm, this, a| init_vars(vm, this, a, &[("x", 0.0), ("y", 0.0), ("width", 0.0), ("height", 0.0)])),
+        init: Some(|vm, this, a| {
+            init_vars(
+                vm,
+                this,
+                a,
+                &[("x", 0.0), ("y", 0.0), ("width", 0.0), ("height", 0.0)],
+            )
+        }),
     };
     s.methods = rectangle_methods();
     let (getters, setters) = rectangle_accessors();
@@ -470,22 +619,51 @@ pub fn install(vm: &mut Vm) {
     define(vm, s);
 
     let mut s = Spec::new("flash.geom", "Matrix", Some(object.clone()));
-    s.vars = vec![("a", 1.into()), ("b", 0.into()), ("c", 0.into()), ("d", 1.into()), ("tx", 0.into()), ("ty", 0.into())];
+    s.vars = vec![
+        ("a", 1.into()),
+        ("b", 0.into()),
+        ("c", 0.into()),
+        ("d", 1.into()),
+        ("tx", 0.into()),
+        ("ty", 0.into()),
+    ];
     s.native = NativeClass {
         allocate: None,
         call: None,
-        init: Some(|vm, this, a| init_vars(vm, this, a, &[("a", 1.0), ("b", 0.0), ("c", 0.0), ("d", 1.0), ("tx", 0.0), ("ty", 0.0)])),
+        init: Some(|vm, this, a| {
+            init_vars(
+                vm,
+                this,
+                a,
+                &[
+                    ("a", 1.0),
+                    ("b", 0.0),
+                    ("c", 0.0),
+                    ("d", 1.0),
+                    ("tx", 0.0),
+                    ("ty", 0.0),
+                ],
+            )
+        }),
     };
     s.methods = matrix_methods();
     define(vm, s);
 
     let mut s = Spec::new("flash.geom", "ColorTransform", Some(object.clone()));
-    s.vars = COLOUR_FIELDS.iter().enumerate().map(|(i, f)| (*f, Value::from(if i < 4 { 1 } else { 0 }))).collect();
+    s.vars = COLOUR_FIELDS
+        .iter()
+        .enumerate()
+        .map(|(i, f)| (*f, Value::from(if i < 4 { 1 } else { 0 })))
+        .collect();
     s.native = NativeClass {
         allocate: None,
         call: None,
         init: Some(|vm, this, a| {
-            let names: Vec<(&str, f64)> = COLOUR_FIELDS.iter().enumerate().map(|(i, f)| (*f, if i < 4 { 1.0 } else { 0.0 })).collect();
+            let names: Vec<(&str, f64)> = COLOUR_FIELDS
+                .iter()
+                .enumerate()
+                .map(|(i, f)| (*f, if i < 4 { 1.0 } else { 0.0 }))
+                .collect();
             init_vars(vm, this, a, &names)
         }),
     };
@@ -534,11 +712,23 @@ pub fn install(vm: &mut Vm) {
     define(vm, s);
 
     let mut s = Spec::new("flash.geom", "Vector3D", Some(object));
-    s.vars = vec![("x", 0.into()), ("y", 0.into()), ("z", 0.into()), ("w", 0.into())];
+    s.vars = vec![
+        ("x", 0.into()),
+        ("y", 0.into()),
+        ("z", 0.into()),
+        ("w", 0.into()),
+    ];
     s.native = NativeClass {
         allocate: None,
         call: None,
-        init: Some(|vm, this, a| init_vars(vm, this, a, &[("x", 0.0), ("y", 0.0), ("z", 0.0), ("w", 0.0)])),
+        init: Some(|vm, this, a| {
+            init_vars(
+                vm,
+                this,
+                a,
+                &[("x", 0.0), ("y", 0.0), ("z", 0.0), ("w", 0.0)],
+            )
+        }),
     };
     define(vm, s);
 }

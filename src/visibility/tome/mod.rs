@@ -6,8 +6,9 @@
 //! The ordinary camera query combines global spatial selection, local cell
 //! traversal, portal coverage, and per-cell object acceptance.
 
-use hashbrown::{HashMap, HashSet};
 use std::collections::VecDeque;
+
+use hashbrown::{HashMap, HashSet};
 
 mod cell_worklist;
 mod portal_raster;

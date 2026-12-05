@@ -1,4 +1,14 @@
 //!79dc40's actual graph/node continuation over the canonical entity factory.
+use std::{
+    collections::VecDeque,
+    sync::{Arc, Mutex},
+};
+
+use bevy::{
+    prelude::*,
+    tasks::{block_on, futures_lite::future::poll_once, IoTaskPool, Task},
+};
+
 use crate::{
     assets::runtime_entity::Definition,
     gameplay::{
@@ -7,14 +17,6 @@ use crate::{
         event_graph::EntityReference,
         reference_frame::ReferenceFrame,
     },
-};
-use bevy::{
-    prelude::*,
-    tasks::{block_on, futures_lite::future::poll_once, IoTaskPool, Task},
-};
-use std::{
-    collections::VecDeque,
-    sync::{Arc, Mutex},
 };
 
 struct Pending {

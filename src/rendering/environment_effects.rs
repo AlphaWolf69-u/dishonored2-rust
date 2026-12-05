@@ -1,7 +1,8 @@
 //! FX environment bindings and retirement dispatch (21a190 and 21a3c0).
 //! The FX timing/curve producer supplies the sampled blend and visibility mask.
-use super::environment_overrides::EnvironmentOverrides;
 use std::sync::Mutex;
+
+use super::environment_overrides::EnvironmentOverrides;
 
 struct RegistryState<K, V> {
     active: Vec<K>,
@@ -145,4 +146,3 @@ impl<V: PartialEq> EnvironmentEffectRetirements<V> {
         }
     }
 }
-

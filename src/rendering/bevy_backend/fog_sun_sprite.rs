@@ -1,5 +1,4 @@
 //! Visible sun sprite: authored texture, persistent uniforms and two blend modes.
-use super::fog_sun_mask::{FogSunMaskUniform, FogSunProgram};
 use bevy::{
     prelude::*,
     render::{
@@ -7,6 +6,8 @@ use bevy::{
         renderer::{RenderDevice, RenderQueue},
     },
 };
+
+use super::fog_sun_mask::{FogSunMaskUniform, FogSunProgram};
 
 pub struct SunSpritePass {
     pub state: crate::render_state::RenderState,

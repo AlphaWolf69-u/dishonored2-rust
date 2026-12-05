@@ -210,8 +210,13 @@ impl ComponentRegistry {
                 let previous_flags = owner.flags;
                 owner.flags = (owner.flags & !8) | 4;
                 let previous_count = self.pending_start.count();
-                match self.pending_start.append_preserving(component as u64, grow_one_at_a_time) {
-                    Ok(index) if index == previous_count && self.pending_start.count() == previous_count + 1 => {}
+                match self
+                    .pending_start
+                    .append_preserving(component as u64, grow_one_at_a_time)
+                {
+                    Ok(index)
+                        if index == previous_count
+                            && self.pending_start.count() == previous_count + 1 => {}
                     Ok(_) => {
                         owner.flags = previous_flags;
                         return Err("component start queue rejected the append".into());
@@ -253,9 +258,15 @@ impl ComponentRegistry {
         owner.declaration = Some(declaration);
         owner.entity = Some(entity);
         let previous_count = self.registered.count();
-        let result = self.registered.append_preserving(component as u64, grow_one_at_a_time);
+        let result = self
+            .registered
+            .append_preserving(component as u64, grow_one_at_a_time);
         let index = match result {
-            Ok(index) if index == previous_count && self.registered.count() == previous_count + 1 => index,
+            Ok(index)
+                if index == previous_count && self.registered.count() == previous_count + 1 =>
+            {
+                index
+            }
             Ok(_) => {
                 owner.flags = previous_flags;
                 owner.declaration = previous_declaration;
@@ -311,4 +322,3 @@ pub fn prepare_admission(
     }
     true
 }
-

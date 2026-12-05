@@ -1,15 +1,15 @@
 //! Immutable Throwable declaration projection. Constructor4c6690,
 //! reflection1416fa2c0. Uses the existing resolved-declaration/material owners.
+use std::sync::Arc;
+
 use crate::{
     entities::{self, Value},
     gameplay::{component_state::declaration::DeclarationScheduling, throwable::Settings},
 };
-use std::sync::Arc;
 #[derive(Debug)]
 pub(crate) struct Definition {
     pub rigid: Arc<entities::rigid_body::Definition>,
     pub settings: Settings,
-
 }
 impl Definition {
     pub(crate) fn from_resolved(

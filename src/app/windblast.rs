@@ -2,17 +2,21 @@
 //! 1404daa60 consumes completed queries, then1404dab70 issues the next batch.
 //! The synchronous host query completes into a retained result packet; only
 //! the following source UpdateResults phase dispatches that packet.
-use hashbrown::{HashSet};
+use std::sync::Arc;
+
+use bevy::prelude::Resource;
+use hashbrown::HashSet;
+
 use super::physics_scene::{
-    PhysicsScene,
     windblast::{Target, TargetsQuery},
+    PhysicsScene,
 };
 use crate::{
     archive::Catalog,
     assets::{
         damage::Declaration as DamageDeclaration,
         declaration_texts::read_common_or_catalog,
-        entities::{Value, player},
+        entities::{player, Value},
     },
     gameplay::{
         component_state::types::ComponentTypes,
@@ -24,8 +28,6 @@ use crate::{
         world_ray_query::WorldRayQuery,
     },
 };
-use bevy::prelude::Resource;
-use std::{sync::Arc};
 
 /// Canonical FX owner implements this interface. Its acquired definitions,
 /// render handles, sound callbacks and emitted tails remain in that owner.
@@ -120,7 +122,10 @@ impl PreparedSources {
     }
     /// Filter inventory before acquiring class metadata, entity descriptors,
     /// damage declarations, or FX dependencies. An unowned power yields none.
-    #[expect(dead_code, reason = "Owned-power acquisition is an external equipment admission entry point.")]
+    #[expect(
+        dead_code,
+        reason = "Owned-power acquisition is an external equipment admission entry point."
+    )]
     pub fn acquire_owned<'a>(
         catalog: &Catalog,
         powers: impl IntoIterator<Item = &'a crate::assets::power_journal::Power>,
@@ -164,7 +169,10 @@ impl Windblasts {
     pub fn release_owned_sources(&mut self) {
         self.prepared.clear();
     }
-    #[expect(dead_code, reason = "Prepared power construction is an external equipment admission entry point.")]
+    #[expect(
+        dead_code,
+        reason = "Prepared power construction is an external equipment admission entry point."
+    )]
     pub fn prepare_power(
         catalog: &Catalog,
         power: &crate::assets::power_journal::Power,
@@ -173,7 +181,10 @@ impl Windblasts {
             catalog, power,
         )?))
     }
-    #[expect(dead_code, reason = "Prepared power construction is an external equipment admission entry point.")]
+    #[expect(
+        dead_code,
+        reason = "Prepared power construction is an external equipment admission entry point."
+    )]
     pub fn from_prepared(sources: PreparedSources) -> Self {
         Self {
             catalog: sources.catalog,
@@ -231,7 +242,10 @@ impl Windblasts {
     }
     /// Actual published ephemeral entity pose for the common named-frame
     /// resolver. Its identity and source remain alive through FX tail release.
-    #[expect(dead_code, reason = "Windblast frame lookup remains an external equipment query API.")]
+    #[expect(
+        dead_code,
+        reason = "Windblast frame lookup remains an external equipment query API."
+    )]
     pub fn frame(&self, live: &LiveEntities, entity: EntityId) -> Option<ReferenceFrame> {
         let instance = self
             .active
@@ -330,7 +344,10 @@ impl Windblasts {
     }
     /// These paths must be prepared by the same canonical FX owner before the
     /// level publishes this runtime. No source I/O occurs during a cast.
-    #[expect(dead_code, reason = "Windblast effect paths remain an external equipment query API.")]
+    #[expect(
+        dead_code,
+        reason = "Windblast effect paths remain an external equipment query API."
+    )]
     pub fn effect_paths(&self) -> impl Iterator<Item = &str> {
         self.prepared.iter().flat_map(|source| {
             source
@@ -340,7 +357,10 @@ impl Windblasts {
                 .chain(source.definition.physics.impact_fx.as_deref())
         })
     }
-    #[expect(dead_code, reason = "Windblast damage paths remain an external equipment query API.")]
+    #[expect(
+        dead_code,
+        reason = "Windblast damage paths remain an external equipment query API."
+    )]
     pub fn damage_paths(&self) -> impl Iterator<Item = &str> {
         self.prepared
             .iter()
@@ -625,7 +645,10 @@ impl Windblasts {
         }
         Ok(())
     }
-    #[expect(dead_code, reason = "Windblast clear remains an external level-retirement API.")]
+    #[expect(
+        dead_code,
+        reason = "Windblast clear remains an external level-retirement API."
+    )]
     pub fn clear(
         &mut self,
         live: &mut LiveEntities,

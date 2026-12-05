@@ -1,6 +1,7 @@
 //! Version-13 acoustic volumes and portal routes (1400b7fe0).
-use super::physworld::{self, query_geometry::QueryShapes};
 use std::io::{self, Cursor, Read};
+
+use super::physworld::{self, query_geometry::QueryShapes};
 
 #[derive(Debug)]
 pub struct Zone {
@@ -70,7 +71,10 @@ fn u32le(reader: &mut Cursor<&[u8]>) -> io::Result<u32> {
 }
 enum Source<'a> {
     Slice(&'a [u8]),
-    Stream { reader: &'a mut dyn Read, scratch: Vec<u8> },
+    Stream {
+        reader: &'a mut dyn Read,
+        scratch: Vec<u8>,
+    },
 }
 
 struct Input<'a> {
@@ -81,7 +85,9 @@ struct Input<'a> {
 impl Input<'_> {
     fn consume(&mut self, length: u64) -> io::Result<usize> {
         let length = usize::try_from(length).map_err(|_| invalid("acoustic length overflow"))?;
-        self.remaining = self.remaining.checked_sub(length)
+        self.remaining = self
+            .remaining
+            .checked_sub(length)
             .ok_or_else(|| invalid("truncated acoustic resource"))?;
         Ok(length)
     }
@@ -91,7 +97,9 @@ impl Input<'_> {
         match &mut self.source {
             Source::Slice(bytes) => Ok(split_bytes(bytes, length)),
             Source::Stream { reader, scratch } => {
-                if scratch.len() < length { scratch.resize(length, 0); }
+                if scratch.len() < length {
+                    scratch.resize(length, 0);
+                }
                 let bytes = &mut scratch[..length];
                 reader.read_exact(bytes)?;
                 Ok(bytes)
@@ -111,9 +119,15 @@ impl Input<'_> {
         }
     }
 
-    fn u16(&mut self) -> io::Result<u16> { Ok(u16::from_le_bytes(self.bytes(2)?.try_into().unwrap())) }
-    fn u32(&mut self) -> io::Result<u32> { Ok(u32::from_le_bytes(self.bytes(4)?.try_into().unwrap())) }
-    fn u64(&mut self) -> io::Result<u64> { Ok(u64::from_le_bytes(self.bytes(8)?.try_into().unwrap())) }
+    fn u16(&mut self) -> io::Result<u16> {
+        Ok(u16::from_le_bytes(self.bytes(2)?.try_into().unwrap()))
+    }
+    fn u32(&mut self) -> io::Result<u32> {
+        Ok(u32::from_le_bytes(self.bytes(4)?.try_into().unwrap()))
+    }
+    fn u64(&mut self) -> io::Result<u64> {
+        Ok(u64::from_le_bytes(self.bytes(8)?.try_into().unwrap()))
+    }
 }
 
 fn split_bytes<'a>(bytes: &mut &'a [u8], length: usize) -> &'a [u8] {
@@ -124,19 +138,33 @@ fn split_bytes<'a>(bytes: &mut &'a [u8], length: usize) -> &'a [u8] {
 
 impl Propagation {
     pub fn parse(bytes: &[u8]) -> io::Result<Self> {
-        Self::read(&mut Input { source: Source::Slice(bytes), remaining: bytes.len() })
+        Self::read(&mut Input {
+            source: Source::Slice(bytes),
+            remaining: bytes.len(),
+        })
     }
 
     pub fn load(catalog: &super::archive::Catalog, path: &str) -> Result<Option<Self>, String> {
         // The archive reader allocates a 64 KiB buffer. Small members are
         // cheaper to borrow whole, including menu and Void acoustic files.
-        if catalog.resource_size(path).is_some_and(|bytes| bytes > 2 * 65_536) {
+        if catalog
+            .resource_size(path)
+            .is_some_and(|bytes| bytes > 2 * 65_536)
+        {
             return catalog.with_stream(path, |reader, size| {
-                let mut input = Input { source: Source::Stream { reader, scratch: Vec::new() }, remaining: size };
+                let mut input = Input {
+                    source: Source::Stream {
+                        reader,
+                        scratch: Vec::new(),
+                    },
+                    remaining: size,
+                };
                 Self::read(&mut input).map_err(|error| error.to_string())
             });
         }
-        let Some(bytes) = catalog.read(path).map_err(|error| error.to_string())? else { return Ok(None) };
+        let Some(bytes) = catalog.read(path).map_err(|error| error.to_string())? else {
+            return Ok(None);
+        };
         let graph = Self::parse(&bytes).map_err(|error| error.to_string())?;
         Ok(Some(graph))
     }
@@ -179,7 +207,8 @@ impl Propagation {
                     }
                 }
             }
-            let cycles = started.zip(crate::loading::thread_cycles())
+            let cycles = started
+                .zip(crate::loading::thread_cycles())
                 .map(|(start, end)| end.saturating_sub(start));
             eprintln!("ACOUSTIC_ROUTE_LOOKUPS path={path} borrowed={borrowed} routes={routes} portals={portals} allocations={allocations} signature={signature:016x} cycles={cycles:?}");
         }
@@ -209,11 +238,7 @@ impl Propagation {
             let auxiliary_bus = std::str::from_utf8(name)
                 .map_err(|error| invalid(error.to_string()))?
                 .to_owned();
-            let properties = [
-                reader.u32()?,
-                reader.u32()?,
-                reader.u32()?,
-            ];
+            let properties = [reader.u32()?, reader.u32()?, reader.u32()?];
             let length = reader.u64()?;
             let shape = reader.bytes(length)?;
             let geometry = physworld::parse_embedded_havok(shape)
@@ -236,7 +261,9 @@ impl Propagation {
             let record = reader.bytes(116)?;
             let mut record = Cursor::new(record);
             let mut geometry = [0; 27];
-            for value in &mut geometry { *value = u32le(&mut record)?; }
+            for value in &mut geometry {
+                *value = u32le(&mut record)?;
+            }
             let endpoints = [u16le(&mut record)?, u16le(&mut record)?];
             let properties = [u16le(&mut record)?, u16le(&mut record)?];
             if endpoints
@@ -280,7 +307,9 @@ impl Routes {
     /// authored from lower to higher zone ID; the caller reverses it when
     /// traversing from the higher ID toward the lower ID.
     pub fn between(&self, first: u16, second: u16) -> io::Result<Vec<Route>> {
-        let Some(bytes) = self.encoded_routes(first, second)? else { return Ok(Vec::new()); };
+        let Some(bytes) = self.encoded_routes(first, second)? else {
+            return Ok(Vec::new());
+        };
         let mut reader = Cursor::new(bytes);
         let count = u16le(&mut reader)?;
         let mut routes = Vec::with_capacity(usize::from(count));
@@ -309,13 +338,22 @@ impl Routes {
         let at = index * 4;
         let offset = self.bytes.get(at..at + 4).ok_or_else(truncated_routes)?;
         let offset = u32::from_le_bytes(offset.try_into().unwrap()) as usize;
-        if offset == 0 { return Ok(None); }
-        self.bytes.get(offset..).map(Some).ok_or_else(truncated_routes)
+        if offset == 0 {
+            return Ok(None);
+        }
+        self.bytes
+            .get(offset..)
+            .map(Some)
+            .ok_or_else(truncated_routes)
     }
 
     /// Validate the complete list up front. An early successful admission
     /// must not hide a later truncated record in the same installed list.
-    pub(crate) fn views(&self, first: u16, second: u16) -> io::Result<impl Iterator<Item = RouteView<'_>>> {
+    pub(crate) fn views(
+        &self,
+        first: u16,
+        second: u16,
+    ) -> io::Result<impl Iterator<Item = RouteView<'_>>> {
         let (count, bytes) = match self.encoded_routes(first, second)? {
             Some(bytes) => {
                 let (count, bytes) = bytes.split_at_checked(2).ok_or_else(truncated_routes)?;
@@ -324,7 +362,9 @@ impl Routes {
             None => (0, &[][..]),
         };
         let mut rest = bytes;
-        for _ in 0..count { read_route_view(&mut rest)?; }
+        for _ in 0..count {
+            read_route_view(&mut rest)?;
+        }
         let mut rest = bytes;
         Ok((0..count).map(move |_| read_route_view(&mut rest).expect("validated acoustic route")))
     }
@@ -337,8 +377,12 @@ fn truncated_routes() -> io::Error {
 fn read_route_view<'a>(bytes: &mut &'a [u8]) -> io::Result<RouteView<'a>> {
     let (header, rest) = bytes.split_at_checked(4).ok_or_else(truncated_routes)?;
     let header = u32::from_le_bytes(header.try_into().unwrap());
-    let (portal_words, rest) = rest.split_at_checked((header >> 24) as usize * 2)
+    let (portal_words, rest) = rest
+        .split_at_checked((header >> 24) as usize * 2)
         .ok_or_else(truncated_routes)?;
     *bytes = rest;
-    Ok(RouteView { cost_millimetres: header & 0x00ff_ffff, portal_words })
+    Ok(RouteView {
+        cost_millimetres: header & 0x00ff_ffff,
+        portal_words,
+    })
 }

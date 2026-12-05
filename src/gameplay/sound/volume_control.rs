@@ -1,11 +1,12 @@
 //! SoundVolumeControl7387d0/738810/738890/7389c0/738b30/738be0/738bf0.
 //! The actual canonical acoustic zone is borrowed; no audio object or graph copy.
+use std::sync::Arc;
+
 use super::acoustic_world::AcousticWorld;
 use crate::{
-    assets::entities::{Value, scene_motion::atom},
+    assets::entities::{scene_motion::atom, Value},
     gameplay::component_state::{ComponentInstance, ComponentOwner},
 };
-use std::sync::Arc;
 
 #[derive(Clone, Copy, Debug)]
 pub struct Definition {

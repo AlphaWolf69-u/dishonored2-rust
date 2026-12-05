@@ -1,9 +1,13 @@
 //! `generated/physsystem/*.hkx` hknpPhysicsSystemData: body cinfos with their
 //! shape mass properties and hkpRagdollConstraintData constraint atoms.
-use super::{float, le32, mass, parse_embedded_havok, slice, PhysWorld};
-use crate::gameplay::constraint_solver::atom_stack::{AngularLimit, AtomStack, FrictionAtom};
-use crate::{archive::Catalog, assets::resource_registry::Registry};
 use std::sync::{Arc, Mutex};
+
+use super::{float, le32, mass, parse_embedded_havok, slice, PhysWorld};
+use crate::{
+    archive::Catalog,
+    assets::resource_registry::Registry,
+    gameplay::constraint_solver::atom_stack::{AngularLimit, AtomStack, FrictionAtom},
+};
 
 #[derive(Clone, Debug)]
 pub struct SystemBody {
@@ -37,7 +41,9 @@ struct SystemCollision(Arc<super::source::ShapeSource>);
 
 impl std::fmt::Debug for SystemCollision {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("SystemCollision").field("bytes", &self.0.bytes.len()).finish()
+        f.debug_struct("SystemCollision")
+            .field("bytes", &self.0.bytes.len())
+            .finish()
     }
 }
 
@@ -58,11 +64,18 @@ pub(crate) fn self_collision_rows(bytes: &[u8]) -> Option<&[u8; 128]> {
 /// and malformed resources. 1401c9630 requests physSystem from the shared
 /// resource registry; 14009a3c0 resolves the related ragdoll map.
 #[derive(Clone, Debug)]
-pub(crate) enum AcquireError { Missing, Read(String), Parse(String) }
+pub(crate) enum AcquireError {
+    Missing,
+    Read(String),
+    Parse(String),
+}
 
 impl AcquireError {
     fn storage_bytes(&self) -> usize {
-        match self { Self::Missing => 0, Self::Read(error) | Self::Parse(error) => error.capacity() }
+        match self {
+            Self::Missing => 0,
+            Self::Read(error) | Self::Parse(error) => error.capacity(),
+        }
     }
 }
 
@@ -75,80 +88,156 @@ pub(crate) struct Resources {
 }
 
 fn owner(catalog: &Catalog) -> &Resources {
-    catalog.physics_system_resources.get_or_init(Default::default)
+    catalog
+        .physics_system_resources
+        .get_or_init(Default::default)
 }
 
-fn acquire<T: ?Sized>(catalog: &Catalog, path: &str, registry: &Mutex<Registry<T, AcquireError>>,
-    parse: impl FnOnce(Vec<u8>) -> Result<Arc<T>, String>) -> Result<Arc<T>, AcquireError> {
+fn acquire<T: ?Sized>(
+    catalog: &Catalog,
+    path: &str,
+    registry: &Mutex<Registry<T, AcquireError>>,
+    parse: impl FnOnce(Vec<u8>) -> Result<Arc<T>, String>,
+) -> Result<Arc<T>, AcquireError> {
     let normalized;
-    let path = if path.bytes().all(|byte| byte != b'\\' && !byte.is_ascii_uppercase()) {
+    let path = if path
+        .bytes()
+        .all(|byte| byte != b'\\' && !byte.is_ascii_uppercase())
+    {
         path
     } else {
         normalized = path.replace('\\', "/").to_ascii_lowercase();
         &normalized
     };
     let shared = !catalog.has_overlay_file(path);
-    registry.lock().map_err(|_| AcquireError::Read("physics-system registry is poisoned".into()))?
+    registry
+        .lock()
+        .map_err(|_| AcquireError::Read("physics-system registry is poisoned".into()))?
         .acquire_with_sharing(path, 0, shared, |_| {
-            let bytes = catalog.read(path).map_err(|error| AcquireError::Read(error.to_string()))?
+            let bytes = catalog
+                .read(path)
+                .map_err(|error| AcquireError::Read(error.to_string()))?
                 .ok_or(AcquireError::Missing)?;
             parse(bytes).map_err(AcquireError::Parse)
         })
 }
 
-pub(crate) fn acquire_system(catalog: &Catalog, path: &str) -> Result<Arc<PhysicsSystem>, AcquireError> {
+pub(crate) fn acquire_system(
+    catalog: &Catalog,
+    path: &str,
+) -> Result<Arc<PhysicsSystem>, AcquireError> {
     acquire(catalog, path, &owner(catalog).systems, |bytes| {
         let world = parse_embedded_havok(&bytes)?;
         let mut system = parse_system(&world, &bytes)?;
         // Animator-driven assemblies use the retained body shapes. The
         // constrained machinery owner only consumes mass and joint data.
         if system.constraints.is_empty() {
-            system.source = Some(SystemCollision(super::source::ShapeSource::from_system_read(bytes, world)));
+            system.source = Some(SystemCollision(
+                super::source::ShapeSource::from_system_read(bytes, world),
+            ));
         }
         Ok(Arc::new(system))
     })
 }
 
-pub(crate) fn acquire_ragdoll(catalog: &Catalog, path: &str) -> Result<Arc<[RagdollEntry]>, AcquireError> {
-    acquire(catalog, path, &owner(catalog).ragdolls, |bytes| parse_ragdoll(&bytes).map(Arc::from))
+pub(crate) fn acquire_ragdoll(
+    catalog: &Catalog,
+    path: &str,
+) -> Result<Arc<[RagdollEntry]>, AcquireError> {
+    acquire(catalog, path, &owner(catalog).ragdolls, |bytes| {
+        parse_ragdoll(&bytes).map(Arc::from)
+    })
 }
 
-pub(crate) fn register_preload(catalog: &Catalog, kind: &str, path: &str, marker: u8) -> Result<(), String> {
+pub(crate) fn register_preload(
+    catalog: &Catalog,
+    kind: &str,
+    path: &str,
+    marker: u8,
+) -> Result<(), String> {
     if kind.eq_ignore_ascii_case("physSystem") {
-        owner(catalog).systems.lock().map_err(|_| "physics-system registry is poisoned")?
+        owner(catalog)
+            .systems
+            .lock()
+            .map_err(|_| "physics-system registry is poisoned")?
             .register(path, marker, false);
     } else {
-        owner(catalog).ragdolls.lock().map_err(|_| "ragdoll registry is poisoned")?
+        owner(catalog)
+            .ragdolls
+            .lock()
+            .map_err(|_| "ragdoll registry is poisoned")?
             .register(path, marker, false);
     }
     Ok(())
 }
 
 pub(crate) fn promote_bootstrap(catalog: &Catalog) -> Result<(), String> {
-    let Some(owner) = catalog.physics_system_resources.get() else { return Ok(()) };
-    owner.systems.lock().map_err(|_| "physics-system registry is poisoned")?.promote_bootstrap();
-    owner.ragdolls.lock().map_err(|_| "ragdoll registry is poisoned")?.promote_bootstrap();
+    let Some(owner) = catalog.physics_system_resources.get() else {
+        return Ok(());
+    };
+    owner
+        .systems
+        .lock()
+        .map_err(|_| "physics-system registry is poisoned")?
+        .promote_bootstrap();
+    owner
+        .ragdolls
+        .lock()
+        .map_err(|_| "ragdoll registry is poisoned")?
+        .promote_bootstrap();
     Ok(())
 }
 
 impl Resources {
     fn with_registries(&self, catalog: u64, marker: Option<u8>) {
-        let mut systems = self.systems.lock().unwrap_or_else(|error| error.into_inner());
-        let mut ragdolls = self.ragdolls.lock().unwrap_or_else(|error| error.into_inner());
+        let mut systems = self
+            .systems
+            .lock()
+            .unwrap_or_else(|error| error.into_inner());
+        let mut ragdolls = self
+            .ragdolls
+            .lock()
+            .unwrap_or_else(|error| error.into_inner());
         if let Some(marker) = marker {
             systems.release(catalog, "physSystem", marker);
             ragdolls.release(catalog, "ragdoll", marker);
         }
-        let phase = if marker.is_some() { "scope-released" } else { "catalog-retiring" };
-        systems.report_with(catalog, "physSystem", phase, |system| {
-            system.name.capacity()
-                + system.bodies.capacity() * std::mem::size_of::<SystemBody>()
-                + system.constraints.capacity() * std::mem::size_of::<SystemConstraint>()
-                + system.collision_source().map_or(0, |source| source.bytes.capacity())
-                + system.bodies.iter().map(|body| body.name.capacity()).sum::<usize>()
-                + system.constraints.iter().map(|constraint| constraint.name.capacity()).sum::<usize>()
-        }, AcquireError::storage_bytes);
-        ragdolls.report_with(catalog, "ragdoll", phase, |_| 0, AcquireError::storage_bytes);
+        let phase = if marker.is_some() {
+            "scope-released"
+        } else {
+            "catalog-retiring"
+        };
+        systems.report_with(
+            catalog,
+            "physSystem",
+            phase,
+            |system| {
+                system.name.capacity()
+                    + system.bodies.capacity() * std::mem::size_of::<SystemBody>()
+                    + system.constraints.capacity() * std::mem::size_of::<SystemConstraint>()
+                    + system
+                        .collision_source()
+                        .map_or(0, |source| source.bytes.capacity())
+                    + system
+                        .bodies
+                        .iter()
+                        .map(|body| body.name.capacity())
+                        .sum::<usize>()
+                    + system
+                        .constraints
+                        .iter()
+                        .map(|constraint| constraint.name.capacity())
+                        .sum::<usize>()
+            },
+            AcquireError::storage_bytes,
+        );
+        ragdolls.report_with(
+            catalog,
+            "ragdoll",
+            phase,
+            |_| 0,
+            AcquireError::storage_bytes,
+        );
     }
 }
 
@@ -168,45 +257,89 @@ pub(crate) fn report_retirement(catalog: &Catalog) {
 #[cfg(feature = "game")]
 pub(crate) fn observe_resource_scopes(base: &std::path::Path, map: &str) -> Result<(), String> {
     const CABLE: &str = "generated/physsystem/models/environment/gameplay/speaker_01/cables_speaker/cable_01_rgdl.hkx";
-    const MAPPING: &str = "generated/models/environment/gameplay/speaker_01/cables_speaker/74d2e855.ragdoll";
+    const MAPPING: &str =
+        "generated/models/environment/gameplay/speaker_01/cables_speaker/74d2e855.ragdoll";
     let catalog = Catalog::open(base).map_err(|error| error.to_string())?;
-    let level = crate::assets::level::LevelResources::resolve(&catalog, map).map_err(|error| error.to_string())?;
-    let map = level.entities.trim_start_matches("maps/").trim_end_matches(".entities");
+    let level = crate::assets::level::LevelResources::resolve(&catalog, map)
+        .map_err(|error| error.to_string())?;
+    let map = level
+        .entities
+        .trim_start_matches("maps/")
+        .trim_end_matches(".entities");
     let language = crate::assets::lang::read_text_language(base)?;
     let list = crate::assets::map_resources::acquire_level_list(base, &catalog, map, language)?;
     list.register_preload_headers(&catalog, map, true)?;
-    let (system, system_path) = list.sections().take(2).flatten().filter(|r| r.kind == "physSystem")
-        .find_map(|r| acquire_system(&catalog, &r.path).ok().map(|value| (value, &r.path)))
+    let (system, system_path) = list
+        .sections()
+        .take(2)
+        .flatten()
+        .filter(|r| r.kind == "physSystem")
+        .find_map(|r| {
+            acquire_system(&catalog, &r.path)
+                .ok()
+                .map(|value| (value, &r.path))
+        })
         .ok_or("no compatible installed bootstrap physics system")?;
-    let (mapping, mapping_path) = list.sections().take(2).flatten().filter(|r| r.kind == "ragdoll")
-        .find_map(|r| acquire_ragdoll(&catalog, &r.path).ok().map(|value| (value, &r.path)))
+    let (mapping, mapping_path) = list
+        .sections()
+        .take(2)
+        .flatten()
+        .filter(|r| r.kind == "ragdoll")
+        .find_map(|r| {
+            acquire_ragdoll(&catalog, &r.path)
+                .ok()
+                .map(|value| (value, &r.path))
+        })
         .ok_or("no compatible installed bootstrap ragdoll mapping")?;
-    if owner(&catalog).systems.lock().unwrap().producer_scope(system_path) != 2
-        || owner(&catalog).ragdolls.lock().unwrap().producer_scope(mapping_path) != 2 {
+    if owner(&catalog)
+        .systems
+        .lock()
+        .unwrap()
+        .producer_scope(system_path)
+        != 2
+        || owner(&catalog)
+            .ragdolls
+            .lock()
+            .unwrap()
+            .producer_scope(mapping_path)
+            != 2
+    {
         return Err("common physics resources did not receive the bootstrap scope".into());
     }
 
     let cable = acquire_system(&catalog, CABLE).map_err(|error| format!("{error:?}"))?;
     let cable_mapping = acquire_ragdoll(&catalog, MAPPING).map_err(|error| format!("{error:?}"))?;
-    let has_map_reads = || [("physSystem", CABLE), ("ragdoll", MAPPING)].map(|(kind, path)| {
-        crate::loading::catalog_read_recorded(catalog.identity(), kind, path)
-    });
+    let has_map_reads = || {
+        [("physSystem", CABLE), ("ragdoll", MAPPING)].map(|(kind, path)| {
+            crate::loading::catalog_read_recorded(catalog.identity(), kind, path)
+        })
+    };
     let common_system = Arc::downgrade(&system);
     let common_mapping = Arc::downgrade(&mapping);
     drop((system, mapping));
     catalog.release_level_resources();
-    if has_map_reads() != [true; 2] { return Err("a live map physics generation lost its credit".into()); }
+    if has_map_reads() != [true; 2] {
+        return Err("a live map physics generation lost its credit".into());
+    }
     drop((cable, cable_mapping));
     catalog.release_level_resources();
-    if has_map_reads() != [false; 2] { return Err("map physics histories survived their final scope".into()); }
+    if has_map_reads() != [false; 2] {
+        return Err("map physics histories survived their final scope".into());
+    }
 
     let again = acquire_system(&catalog, system_path).map_err(|error| format!("{error:?}"))?;
-    let again_mapping = acquire_ragdoll(&catalog, mapping_path).map_err(|error| format!("{error:?}"))?;
+    let again_mapping =
+        acquire_ragdoll(&catalog, mapping_path).map_err(|error| format!("{error:?}"))?;
     if !std::ptr::addr_eq(common_system.as_ptr(), Arc::as_ptr(&again))
-        || !std::ptr::addr_eq(common_mapping.as_ptr(), Arc::as_ptr(&again_mapping)) {
+        || !std::ptr::addr_eq(common_mapping.as_ptr(), Arc::as_ptr(&again_mapping))
+    {
         return Err("map retirement discarded the live bootstrap physics resources".into());
     }
-    let counts = (again.bodies.len(), again.constraints.len(), again_mapping.len());
+    let counts = (
+        again.bodies.len(),
+        again.constraints.len(),
+        again_mapping.len(),
+    );
     drop(catalog);
     if common_system.strong_count() != 1 || common_mapping.strong_count() != 1 {
         return Err("closing the catalog did not release just its bootstrap lease".into());
@@ -224,7 +357,10 @@ fn string(world: &PhysWorld, bytes: &[u8], reference: u32) -> Result<String, Str
     if reference == 0 {
         return Ok(String::new());
     }
-    let item = world.items.get(reference as usize).ok_or("invalid string reference")?;
+    let item = world
+        .items
+        .get(reference as usize)
+        .ok_or("invalid string reference")?;
     let start = world.data_start + item.offset;
     let data = slice(bytes, start, item.count)?;
     Ok(String::from_utf8_lossy(data.split(|b| *b == 0).next().unwrap_or(&[])).into_owned())
@@ -234,7 +370,10 @@ fn array(world: &PhysWorld, reference: u32) -> Result<(usize, usize), String> {
     if reference == 0 {
         return Ok((0, 0));
     }
-    let item = world.items.get(reference as usize).ok_or("invalid array reference")?;
+    let item = world
+        .items
+        .get(reference as usize)
+        .ok_or("invalid array reference")?;
     Ok((reference as usize, item.count))
 }
 
@@ -258,18 +397,33 @@ fn ragdoll_atoms(b: &[u8]) -> Result<AtomStack, String> {
             axis: byte(at + 3)?,
             reference: byte(at + 4)?,
             mode: if cone { byte(at + 5)? } else { 0 },
-            memory_offset: if cone { u16::from_le_bytes([byte(at + 6)?, byte(at + 7)?]) } else { 0 },
+            memory_offset: if cone {
+                u16::from_le_bytes([byte(at + 6)?, byte(at + 7)?])
+            } else {
+                0
+            },
             minimum: f(at + 8)?,
             maximum: f(at + 12)?,
             tau: f(at + 16)?,
             damping: f(at + 20)?,
         })
     };
-    let types = [(0, 2), (0x90, 0x17), (0xa0, 0x13), (0xf0, 0x11), (0x100, 0xf), (0x120, 0x10), (0x140, 0x10), (0x160, 5)];
+    let types = [
+        (0, 2),
+        (0x90, 0x17),
+        (0xa0, 0x13),
+        (0xf0, 0x11),
+        (0x100, 0xf),
+        (0x120, 0x10),
+        (0x140, 0x10),
+        (0x160, 5),
+    ];
     for (at, kind) in types {
         let found = u16::from_le_bytes([byte(at)?, byte(at + 1)?]);
         if found != kind {
-            return Err(format!("ragdoll atom at {at:#x} has type {found:#x}, expected {kind:#x}"));
+            return Err(format!(
+                "ragdoll atom at {at:#x} has type {found:#x}, expected {kind:#x}"
+            ));
         }
     }
     if byte(0xa2)? != 0 {
@@ -278,7 +432,8 @@ fn ragdoll_atoms(b: &[u8]) -> Result<AtomStack, String> {
     Ok(AtomStack {
         transform_a: transform(0x10)?,
         transform_b: transform(0x50)?,
-        stabilization: (byte(0x92)? != 0).then(|| [f(0x94).unwrap(), f(0x98).unwrap(), f(0x9c).unwrap()]),
+        stabilization: (byte(0x92)? != 0)
+            .then(|| [f(0x94).unwrap(), f(0x98).unwrap(), f(0x9c).unwrap()]),
         disabled_motors: true,
         friction: Some(FrictionAtom {
             active: byte(0xf2)? != 0 && f(0xf8)? != 0.,
@@ -296,11 +451,19 @@ fn ragdoll_atoms(b: &[u8]) -> Result<AtomStack, String> {
 }
 
 impl PhysWorld {
-    fn property_object(&self, bytes: &[u8], properties: u32, key: u16) -> Result<Option<usize>, String> {
+    fn property_object(
+        &self,
+        bytes: &[u8],
+        properties: u32,
+        key: u16,
+    ) -> Result<Option<usize>, String> {
         if properties == 0 {
             return Ok(None);
         }
-        let item = self.items.get(properties as usize).ok_or("invalid properties reference")?;
+        let item = self
+            .items
+            .get(properties as usize)
+            .ok_or("invalid properties reference")?;
         let data = self.item_at(bytes, properties as usize, 0)?;
         let entries = le32(data, self.field_offset(item.type_index, "entries")?)?;
         let (entries, count) = array(self, entries)?;
@@ -325,19 +488,31 @@ fn parse_system(world: &PhysWorld, bytes: &[u8]) -> Result<PhysicsSystem, String
         return Err("root is not hknpPhysicsSystemData".into());
     }
     let data = world.item_at(bytes, 1, 0)?;
-    let field = |name: &str| world.field_offset(root.type_index, name).and_then(|at| le32(data, at));
+    let field = |name: &str| {
+        world
+            .field_offset(root.type_index, name)
+            .and_then(|at| le32(data, at))
+    };
     let name = string(&world, bytes, field("name")?)?;
     let (bodies_item, body_count) = array(&world, field("bodyCinfos")?)?;
     let mut bodies = Vec::with_capacity(body_count);
     for k in 0..body_count {
         let b = world.item_at(bytes, bodies_item, k)?;
         let vector = |at: usize| -> Result<[f32; 4], String> {
-            Ok([float(b, at)?, float(b, at + 4)?, float(b, at + 8)?, float(b, at + 12)?])
+            Ok([
+                float(b, at)?,
+                float(b, at + 4)?,
+                float(b, at + 8)?,
+                float(b, at + 12)?,
+            ])
         };
         let shape = le32(b, 0)? as usize;
         let shape_item = world.items.get(shape).ok_or("body shape missing")?;
         let shape_data = world.item_at(bytes, shape, 0)?;
-        let properties = le32(shape_data, world.field_offset(shape_item.type_index, "properties")?)?;
+        let properties = le32(
+            shape_data,
+            world.field_offset(shape_item.type_index, "properties")?,
+        )?;
         let object = world
             .property_object(bytes, properties, 0xf100)?
             .ok_or("body shape has no mass properties")?;
@@ -385,7 +560,12 @@ fn parse_system(world: &PhysWorld, bytes: &[u8]) -> Result<PhysicsSystem, String
             atoms: ragdoll_atoms(slice(atoms, 0x10, 0x170)?)?,
         });
     }
-    Ok(PhysicsSystem { name, bodies, constraints, source: None })
+    Ok(PhysicsSystem {
+        name,
+        bodies,
+        constraints,
+        source: None,
+    })
 }
 
 /// One `.ragdoll` entry (14009a670): the skeleton joint a body drives and
@@ -428,7 +608,9 @@ pub(crate) fn md5(input: &[u8]) -> [u8; 16] {
         9, 14, 20, 5, 9, 14, 20, 4, 11, 16, 23, 4, 11, 16, 23, 4, 11, 16, 23, 4, 11, 16, 23, 6, 10,
         15, 21, 6, 10, 15, 21, 6, 10, 15, 21, 6, 10, 15, 21,
     ];
-    let k: Vec<u32> = (0..64).map(|i| ((i as f64 + 1.).sin().abs() * 4294967296.) as u32).collect();
+    let k: Vec<u32> = (0..64)
+        .map(|i| ((i as f64 + 1.).sin().abs() * 4294967296.) as u32)
+        .collect();
     let mut state = [0x6745_2301u32, 0xefcd_ab89, 0x98ba_dcfe, 0x1032_5476];
     let mut message = input.to_vec();
     message.push(0x80);
@@ -437,7 +619,10 @@ pub(crate) fn md5(input: &[u8]) -> [u8; 16] {
     }
     message.extend((input.len() as u64 * 8).to_le_bytes());
     for block in message.chunks_exact(64) {
-        let m: Vec<u32> = block.chunks_exact(4).map(|c| u32::from_le_bytes(c.try_into().unwrap())).collect();
+        let m: Vec<u32> = block
+            .chunks_exact(4)
+            .map(|c| u32::from_le_bytes(c.try_into().unwrap()))
+            .collect();
         let [mut a, mut b, mut c, mut d] = state;
         for i in 0..64 {
             let (f, g) = match i / 16 {
@@ -446,7 +631,11 @@ pub(crate) fn md5(input: &[u8]) -> [u8; 16] {
                 2 => (b ^ c ^ d, (3 * i + 5) % 16),
                 _ => (c ^ (b | !d), (7 * i) % 16),
             };
-            let rotated = a.wrapping_add(f).wrapping_add(k[i]).wrapping_add(m[g]).rotate_left(S[i]);
+            let rotated = a
+                .wrapping_add(f)
+                .wrapping_add(k[i])
+                .wrapping_add(m[g])
+                .rotate_left(S[i]);
             a = d;
             d = c;
             c = b;
@@ -474,4 +663,3 @@ pub fn ragdoll_path(skeleton: &str, physics_system: &str) -> String {
     let directory = skeleton.rsplit_once('/').map_or("", |(d, _)| d);
     format!("generated/{directory}/{hash:08x}.ragdoll")
 }
-

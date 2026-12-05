@@ -1,4 +1,6 @@
 //! Actual collector storage: constructors5699f0/57cd90/56d1f0/8e8990/3e89a0.
+use std::sync::Arc;
+
 use crate::{
     assets::ai_world::crew_collectors::Definition,
     gameplay::{
@@ -7,7 +9,6 @@ use crate::{
         pickable_component::CheckedComponent,
     },
 };
-use std::sync::Arc;
 
 ///56d310 copies the two source words. Message decoding retains their exact
 ///bits; no process pointer is created from the opaque notification data.
@@ -41,7 +42,7 @@ pub struct Formation {
     ///The shared declaration lease cannot outlive the source component by
     ///accident: Chase586a00 clears it before its own owner is removed.
     pub settings: Option<Arc<crate::assets::ai_world::crew_modules::Definition>>,
-    pub origin: [f32;3],
+    pub origin: [f32; 3],
     pub evaluators: Vec<Evaluator>,
     pub members: Vec<CheckedComponent>,
     pub destinations: Vec<[f32; 3]>,
@@ -96,7 +97,7 @@ impl Component {
             },
             Definition::Herd => State::Herd(Formation {
                 settings: None,
-                origin: [0.;3],
+                origin: [0.; 3],
                 evaluators: Vec::new(),
                 members: Vec::with_capacity(16),
                 destinations: Vec::with_capacity(8),

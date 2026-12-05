@@ -157,8 +157,9 @@ impl Monitors {
 
 #[cfg(target_os = "windows")]
 mod os {
-    use super::{Monitor, Monitors};
     use std::ffi::c_void;
+
+    use super::{Monitor, Monitors};
 
     const DEVMODE_SIZE: usize = 0x9c;
     const BITS_PER_PEL: usize = 104;

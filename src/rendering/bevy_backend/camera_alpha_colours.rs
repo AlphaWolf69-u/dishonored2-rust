@@ -1,4 +1,12 @@
 //! 317890's transparent DoF preparation, before 313730's HDR composite.
+use bevy::{
+    prelude::default,
+    render::{
+        render_resource::*,
+        renderer::{RenderDevice, RenderQueue},
+    },
+};
+
 use super::{
     camera_blur::*,
     camera_colours::CameraColourSource,
@@ -10,13 +18,6 @@ use crate::{
         camera_effects::CameraSettings,
         colour_downscale::{DownscaleInputs, DownscaleMode},
         depth_of_field::DofPass,
-    },
-};
-use bevy::{
-    prelude::default,
-    render::{
-        render_resource::*,
-        renderer::{RenderDevice, RenderQueue},
     },
 };
 

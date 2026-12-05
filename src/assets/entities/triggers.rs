@@ -1,4 +1,6 @@
 //! Trigger declarations and their owning entities, before physics allocation.
+use hashbrown::HashMap;
+
 use super::{
     components::{atom, entry_class, entry_fields},
     field, scope, Document,
@@ -6,7 +8,6 @@ use super::{
 use crate::gameplay::trigger_body::{
     trigger_shape_request, TriggerCollisionSettings, TriggerShapeRequest,
 };
-use hashbrown::HashMap;
 #[path = "triggers/resources.rs"]
 mod resources;
 pub use resources::{TriggerAssets, TriggerShapeAsset};
@@ -130,4 +131,3 @@ pub fn trigger_bindings(
     }
     Ok(result)
 }
-

@@ -1,8 +1,9 @@
 //! Asking the user for the game folder when none is configured or found
 //! (any store's installation). Host integration: the original has no such
 //! step, its launcher knows its own folder.
-use crate::assets::installation;
 use std::path::PathBuf;
+
+use crate::assets::installation;
 
 /// The game's `base` folder: the configured or Steam one, else the user's
 /// choice, which is remembered in `config/rewrite.toml`. `None` when the
@@ -20,7 +21,9 @@ pub fn game_base_or_ask() -> Result<Option<PathBuf>, String> {
     }
     let mut prompt = "Select your Dishonored 2 installation folder (the one containing \"base\").";
     loop {
-        let Some(chosen) = os::pick_folder(prompt) else { return Ok(None) };
+        let Some(chosen) = os::pick_folder(prompt) else {
+            return Ok(None);
+        };
         match installation::base_of(&chosen) {
             Some(base) => {
                 crate::platform::home::save_game_path(&base)?;
@@ -65,9 +68,11 @@ pub fn import_saves(folder: Option<PathBuf>) {
 
 #[cfg(target_os = "windows")]
 mod os {
-    use std::ffi::{c_void, OsString};
-    use std::os::windows::ffi::{OsStrExt, OsStringExt};
-    use std::path::PathBuf;
+    use std::{
+        ffi::{c_void, OsString},
+        os::windows::ffi::{OsStrExt, OsStringExt},
+        path::PathBuf,
+    };
 
     #[repr(C)]
     struct BrowseInfo {
@@ -104,12 +109,26 @@ mod os {
     }
 
     pub fn message(text: &str) {
-        unsafe { MessageBoxW(0, wide(text).as_ptr(), wide("Dishonored 2 rewrite").as_ptr(), 0) };
+        unsafe {
+            MessageBoxW(
+                0,
+                wide(text).as_ptr(),
+                wide("Dishonored 2 rewrite").as_ptr(),
+                0,
+            )
+        };
     }
 
     /// MB_YESNO | MB_ICONWARNING; IDYES is 6.
     pub fn confirm(text: &str) -> bool {
-        unsafe { MessageBoxW(0, wide(text).as_ptr(), wide("Dishonored 2 rewrite").as_ptr(), 0x4 | 0x30) == 6 }
+        unsafe {
+            MessageBoxW(
+                0,
+                wide(text).as_ptr(),
+                wide("Dishonored 2 rewrite").as_ptr(),
+                0x4 | 0x30,
+            ) == 6
+        }
     }
 
     /// The shell folder browser (`SHBrowseForFolderW`).

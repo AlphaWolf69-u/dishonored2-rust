@@ -2,8 +2,10 @@
 //! subclasses, layouts in notes-options.md 0.2) read from the installed
 //! `generated/decls` resources.
 use super::tables;
-use crate::assets::entities::{parse_declaration, Value};
-use crate::assets::lang::key_id;
+use crate::assets::{
+    entities::{parse_declaration, Value},
+    lang::key_id,
+};
 
 pub type Fields = Vec<(String, Value)>;
 
@@ -124,12 +126,20 @@ pub fn atom<'a>(fields: &'a [(String, Value)], name: &str) -> Option<&'a str> {
 }
 
 pub fn unquote(a: &str) -> &str {
-    a.strip_prefix('"').and_then(|v| v.strip_suffix('"')).unwrap_or(a)
+    a.strip_prefix('"')
+        .and_then(|v| v.strip_suffix('"'))
+        .unwrap_or(a)
 }
 
 /// `enumItem[ NAME ]` -> `NAME`.
 pub fn enum_key(key: &str) -> Option<&str> {
-    Some(key.strip_prefix("enumItem")?.trim().strip_prefix('[')?.strip_suffix(']')?.trim())
+    Some(
+        key.strip_prefix("enumItem")?
+            .trim()
+            .strip_prefix('[')?
+            .strip_suffix(']')?
+            .trim(),
+    )
 }
 
 /// The value of an enum item name in a reflected table.
@@ -138,14 +148,24 @@ pub fn enum_value(table: &[(&str, i32)], name: &str) -> Option<i32> {
 }
 
 /// The scopes of an `enumItem[...]`-indexed field, by enum value.
-pub fn enum_items<'a>(fields: &'a [(String, Value)], table: &[(&str, i32)]) -> Vec<(i32, &'a Value)> {
-    fields.iter().filter_map(|(k, v)| Some((enum_value(table, enum_key(k)?)?, v))).collect()
+pub fn enum_items<'a>(
+    fields: &'a [(String, Value)],
+    table: &[(&str, i32)],
+) -> Vec<(i32, &'a Value)> {
+    fields
+        .iter()
+        .filter_map(|(k, v)| Some((enum_value(table, enum_key(k)?)?, v)))
+        .collect()
 }
 
 /// An `idList`: `num`, then `item[i]`.
 pub fn list_items<'a>(fields: &'a [(String, Value)]) -> Vec<&'a Value> {
-    let count = atom(fields, "num").and_then(|n| n.parse::<usize>().ok()).unwrap_or(0);
-    (0..count).filter_map(|i| field(fields, &format!("item[{i}]"))).collect()
+    let count = atom(fields, "num")
+        .and_then(|n| n.parse::<usize>().ok())
+        .unwrap_or(0);
+    (0..count)
+        .filter_map(|i| field(fields, &format!("item[{i}]")))
+        .collect()
 }
 
 pub fn string_id(fields: &[(String, Value)], name: &str) -> u32 {
@@ -153,11 +173,15 @@ pub fn string_id(fields: &[(String, Value)], name: &str) -> u32 {
 }
 
 pub fn int(fields: &[(String, Value)], name: &str, default: i32) -> i32 {
-    atom(fields, name).and_then(|v| v.parse().ok()).unwrap_or(default)
+    atom(fields, name)
+        .and_then(|v| v.parse().ok())
+        .unwrap_or(default)
 }
 
 pub fn float(fields: &[(String, Value)], name: &str, default: f32) -> f32 {
-    atom(fields, name).and_then(|v| v.trim_end_matches('f').parse().ok()).unwrap_or(default)
+    atom(fields, name)
+        .and_then(|v| v.trim_end_matches('f').parse().ok())
+        .unwrap_or(default)
 }
 
 pub fn boolean(fields: &[(String, Value)], name: &str, default: bool) -> bool {
@@ -169,16 +193,23 @@ pub fn boolean(fields: &[(String, Value)], name: &str, default: bool) -> bool {
 }
 
 fn enum_field(fields: &[(String, Value)], name: &str, table: &[(&str, i32)], default: i32) -> i32 {
-    atom(fields, name).and_then(|v| enum_value(table, v)).unwrap_or(default)
+    atom(fields, name)
+        .and_then(|v| enum_value(table, v))
+        .unwrap_or(default)
 }
 
 fn widget(fields: &[(String, Value)]) -> Widget {
     let strings = |name: &str| -> Vec<u32> {
         scope(fields, name)
-            .map(|s| list_items(s).into_iter().filter_map(|v| match v {
-                Value::Atom(a) => Some(key_id(unquote(a))),
-                _ => None,
-            }).collect())
+            .map(|s| {
+                list_items(s)
+                    .into_iter()
+                    .filter_map(|v| match v {
+                        Value::Atom(a) => Some(key_id(unquote(a))),
+                        _ => None,
+                    })
+                    .collect()
+            })
             .unwrap_or_default()
     };
     Widget {
@@ -192,7 +223,9 @@ fn widget(fields: &[(String, Value)]) -> Widget {
         string_values: strings("m_stringValues"),
         binding_type: enum_field(fields, "m_bindingType", tables::BINDING_TYPES, 0),
         bindable_game_action: enum_field(fields, "m_bindableGameAction", tables::GAME_ACTIONS, 0),
-        bindable_console_command: atom(fields, "m_bindableConsoleCommand").unwrap_or("").to_string(),
+        bindable_console_command: atom(fields, "m_bindableConsoleCommand")
+            .unwrap_or("")
+            .to_string(),
         locked: boolean(fields, "m_locked", false),
         ..Widget::default()
     }
@@ -202,20 +235,32 @@ fn setting(fields: &[(String, Value)]) -> Setting {
     let conditional = scope(fields, "m_conditionalLabel").unwrap_or(&[]);
     Setting {
         label: string_id(fields, "m_label"),
-        conditional_label: (string_id(conditional, "m_strId"), atom(conditional, "m_cvarName").unwrap_or("").to_string()),
+        conditional_label: (
+            string_id(conditional, "m_strId"),
+            atom(conditional, "m_cvarName").unwrap_or("").to_string(),
+        ),
         runtime_label: atom(fields, "m_runtimeLabel").unwrap_or("").to_string(),
         description: string_id(fields, "m_description"),
         category_index: int(fields, "m_categoryIndex", 0) as u32,
         widget: scope(fields, "m_widget").map(widget).unwrap_or_default(),
         runtime_setting: boolean(fields, "m_runtimeSetting", false),
         platform: enum_field(fields, "m_platform", tables::PLATFORMS, platform::NONE),
-        availability: enum_field(fields, "m_availability", tables::AVAILABILITY, availability::ALL),
+        availability: enum_field(
+            fields,
+            "m_availability",
+            tables::AVAILABILITY,
+            availability::ALL,
+        ),
         cpu_gpu_dependency_ratio: float(fields, "m_CPUGPUDependencyRatio", 0.5),
     }
 }
 
 /// The root `edit` scope of an installed decl.
-pub fn read_edit(read: &mut dyn FnMut(&str) -> Option<Vec<u8>>, kind: &str, name: &str) -> Result<Fields, String> {
+pub fn read_edit(
+    read: &mut dyn FnMut(&str) -> Option<Vec<u8>>,
+    kind: &str,
+    name: &str,
+) -> Result<Fields, String> {
     let path = format!("generated/decls/{kind}/{name}.decl");
     let bytes = read(&path).ok_or_else(|| format!("decl missing: {path}"))?;
     let text = crate::assets::entities::declaration_text(&bytes);
@@ -223,8 +268,13 @@ pub fn read_edit(read: &mut dyn FnMut(&str) -> Option<Vec<u8>>, kind: &str, name
     // 140022fd0 leaves constructor state intact when neither editable block
     // exists. A valid empty object is not a missing/malformed declaration;
     // consumers apply the same class defaults as for an empty edit scope.
-    if fields.is_empty() { return Ok(fields); }
-    let at = fields.iter().position(|(k, _)| k == "edit").ok_or_else(|| format!("{path}: no edit scope"))?;
+    if fields.is_empty() {
+        return Ok(fields);
+    }
+    let at = fields
+        .iter()
+        .position(|(k, _)| k == "edit")
+        .ok_or_else(|| format!("{path}: no edit scope"))?;
     match fields.swap_remove(at).1 {
         Value::Scope(edit) => Ok(edit),
         Value::Atom(_) => Err(format!("{path}: edit is not a scope")),
@@ -261,7 +311,9 @@ pub fn section(edit: Fields, settings_enum: &[(&str, i32)]) -> SectionDecl {
     }
     SectionDecl {
         label: string_id(&edit, "m_label"),
-        screen_class_name: atom(&edit, "m_screenClassNameAS3").unwrap_or("").to_string(),
+        screen_class_name: atom(&edit, "m_screenClassNameAS3")
+            .unwrap_or("")
+            .to_string(),
         categories,
         settings,
         edit,

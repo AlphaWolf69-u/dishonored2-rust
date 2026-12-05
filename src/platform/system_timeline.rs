@@ -6,12 +6,6 @@
 //! its schedule's start, so the frame's serial chains and worst spikes can be
 //! read off directly. Never used for game rules; without the trace feature it
 //! records nothing.
-use bevy::log::tracing::{
-    field::{Field, Visit},
-    span::{Attributes, Id},
-    Subscriber,
-};
-use bevy::log::tracing_subscriber::{layer::Context, registry::LookupSpan, Layer};
 use std::{
     sync::{
         atomic::{AtomicU64, AtomicUsize, Ordering},
@@ -20,13 +14,29 @@ use std::{
     time::Instant,
 };
 
+use bevy::log::{
+    tracing::{
+        field::{Field, Visit},
+        span::{Attributes, Id},
+        Subscriber,
+    },
+    tracing_subscriber::{layer::Context, registry::LookupSpan, Layer},
+};
+
 pub fn enabled() -> bool {
     static ENABLED: OnceLock<bool> = OnceLock::new();
     *ENABLED.get_or_init(|| crate::env_is!("DH2_DEBUG_SYSTEM_TIMELINE", "1"))
 }
 
 /// The main-world frame schedules that are timed, in frame order.
-const SCHEDULES: [&str; 6] = ["First", "PreUpdate", "Update", "PostUpdate", "Last", "ExtractSchedule"];
+const SCHEDULES: [&str; 6] = [
+    "First",
+    "PreUpdate",
+    "Update",
+    "PostUpdate",
+    "Last",
+    "ExtractSchedule",
+];
 const NONE: usize = usize::MAX;
 
 struct Name(String);
@@ -116,7 +126,8 @@ impl<S: Subscriber + for<'a> LookupSpan<'a>> Layer<S> for SystemTimeline {
         }
         let at = now();
         let extensions = span.extensions();
-        let (Some(entered), Some(name)) = (extensions.get::<Entered>(), extensions.get::<Name>()) else {
+        let (Some(entered), Some(name)) = (extensions.get::<Entered>(), extensions.get::<Name>())
+        else {
             return;
         };
         let mut state = STATE.lock().unwrap_or_else(|error| error.into_inner());
@@ -160,12 +171,22 @@ fn report(state: &mut State) {
             .iter()
             .zip(state.schedule_ns)
             .zip(state.schedule_max_ns)
-            .map(|((label, ns), maximum)| format!("{label}:{:.3}/max{:.3}", ns as f64 / frames / 1e6, maximum as f64 / 1e6))
+            .map(|((label, ns), maximum)| format!(
+                "{label}:{:.3}/max{:.3}",
+                ns as f64 / frames / 1e6,
+                maximum as f64 / 1e6
+            ))
             .collect::<Vec<_>>()
             .join(",")
     );
-    let mut rows: Vec<_> = state.systems.iter().map(|(key, stat)| (key.clone(), *stat)).collect();
-    rows.sort_by_key(|((schedule, _), stat)| (*schedule, std::cmp::Reverse(stat.end / stat.count.max(1))));
+    let mut rows: Vec<_> = state
+        .systems
+        .iter()
+        .map(|(key, stat)| (key.clone(), *stat))
+        .collect();
+    rows.sort_by_key(|((schedule, _), stat)| {
+        (*schedule, std::cmp::Reverse(stat.end / stat.count.max(1)))
+    });
     for ((schedule, name), stat) in rows {
         let count = stat.count.max(1) as f64;
         if stat.duration as f64 / frames / 1e6 < 0.005 {

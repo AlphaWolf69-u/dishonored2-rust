@@ -1,7 +1,8 @@
 //! Retained hknpCompressedMeshShape tables. Primitive decoding is shared with
 //! 127f590/127f030; no navigation triangles or render meshes become colliders.
-use super::{float, le32, source::ShapeSource, CompressedPrimitiveKind};
 use std::sync::Arc;
+
+use super::{float, le32, source::ShapeSource, CompressedPrimitiveKind};
 pub(crate) mod surface;
 
 pub struct CompressedMesh {

@@ -1,8 +1,9 @@
 //! 14066eff0 coalesces queued task updates by objective. 140670a00 publishes
 //! the authored Flash data; the movie's completion callback advances the queue.
+use std::collections::VecDeque;
+
 use super::*;
 use crate::gameplay::gameflow::{ObjectiveUpdate, TaskUpdate};
-use std::collections::VecDeque;
 
 pub(super) struct State {
     pending: VecDeque<ObjectiveUpdate>,
@@ -290,7 +291,7 @@ impl HudMovie {
     pub(super) fn objective_notifications(&mut self) -> Vec<u32> {
         use crate::flash::avm2::{
             object::Kind,
-            value::{Value, to_uint32},
+            value::{to_uint32, Value},
         };
         let mut sounds = Vec::new();
         for (name, args) in self.player.take_notifications() {

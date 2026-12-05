@@ -6,15 +6,17 @@
 //!
 //! Not yet drawn: filters, cacheAsBitmap, non-normal blend modes beyond the
 //! batch flag.
-use super::avm2::object::Obj;
-use super::avm2::Vm;
-use super::display::{children, concatenated, display_ref, DisplayKind};
-use super::geom::{Affine, Colour};
-use super::player::{self, CharRef};
-use super::tessellate::{fill_edges, triangulate};
-use super::three_d;
-use crate::assets::iggy::shape::{Fill, Gradient, Shape};
 use hashbrown::HashMap;
+
+use super::{
+    avm2::{object::Obj, Vm},
+    display::{children, concatenated, display_ref, DisplayKind},
+    geom::{Affine, Colour},
+    player::{self, CharRef},
+    tessellate::{fill_edges, triangulate},
+    three_d,
+};
+use crate::assets::iggy::shape::{Fill, Gradient, Shape};
 
 /// Fill sampling mode in the shader.
 pub mod mode {

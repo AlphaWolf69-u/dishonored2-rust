@@ -10,8 +10,13 @@
 //! (`navigation::CollisionMap`); sphere bodies take the closest point of its
 //! triangles inside the query box, as that function does over the mesh tree.
 use super::world_collide::{contact_material, Contact, SurfaceMaterial, WorldCollide, NO_MATERIAL};
-use crate::float::{add, multiply, subtract};
-use crate::gameplay::{collision_filter::QueryFilter, navigation::{CollisionMap, TriangleOrder}};
+use crate::{
+    float::{add, multiply, subtract},
+    gameplay::{
+        collision_filter::QueryFilter,
+        navigation::{CollisionMap, TriangleOrder},
+    },
+};
 
 /// 140fbea10's tuning block at +0x7c.
 #[derive(Clone, Copy, Debug)]
@@ -98,31 +103,60 @@ pub fn static_ground_truth(
     scratch: &mut CollideScratch,
 ) -> Result<(), String> {
     let filter = QueryFilter::World(world.filter);
-    let mut triangle_batch = world.map.triangle_batch(&mut scratch.found, &mut scratch.order);
+    let mut triangle_batch = world
+        .map
+        .triangle_batch(&mut scratch.found, &mut scratch.order);
     for &body in bodies {
         let index = body as usize;
         let [p, v] = linear[index];
         let body_radius = multiply(v[3], radius);
         // |dt v|, through RSQRTPS like the original.
         let step: [f32; 3] = std::array::from_fn(|i| subtract(add(multiply(dt, v[i]), p[i]), p[i]));
-        let squared = add(add(multiply(step[1], step[1]), multiply(step[0], step[0])), multiply(step[2], step[2]));
-        let displacement = multiply(crate::gameplay::constraint_solver::inverse_length(squared), squared);
+        let squared = add(
+            add(multiply(step[1], step[1]), multiply(step[0], step[0])),
+            multiply(step[2], step[2]),
+        );
+        let displacement = multiply(
+            crate::gameplay::constraint_solver::inverse_length(squared),
+            squared,
+        );
         let distance = add(
-            add(multiply(displacement, tuning.displacement_factor), multiply(body_radius, tuning.radius_factor)),
+            add(
+                multiply(displacement, tuning.displacement_factor),
+                multiply(body_radius, tuning.radius_factor),
+            ),
             body_radius,
         );
-        let distance = if distance < tuning.maximum_distance { distance } else { tuning.maximum_distance };
-        let distance = if tuning.minimum_distance > distance { tuning.minimum_distance } else { distance };
+        let distance = if distance < tuning.maximum_distance {
+            distance
+        } else {
+            tuning.maximum_distance
+        };
+        let distance = if tuning.minimum_distance > distance {
+            tuning.minimum_distance
+        } else {
+            distance
+        };
         let early_out = add(distance, body_radius);
         // The map is in view axes (x, z, -y); distances are unchanged.
         let centre = bevy_math::Vec3::new(p[0], p[1], p[2]);
         let view_centre = bevy_math::Vec3::new(p[0], p[2], -p[1]);
         let reach = bevy_math::Vec3::splat(distance);
-        let triangles = triangle_batch.hits(view_centre - reach, view_centre + reach, filter, world.owners);
+        let triangles = triangle_batch.hits(
+            view_centre - reach,
+            view_centre + reach,
+            filter,
+            world.owners,
+        );
         // hkfxClosestHitCollector: the nearest hit under the early-out.
-        let mut best: Option<(f32, bevy_math::Vec3, Option<&crate::assets::entities::physics_material::PhysicsMaterial>)> = None;
+        let mut best: Option<(
+            f32,
+            bevy_math::Vec3,
+            Option<&crate::assets::entities::physics_material::PhysicsMaterial>,
+        )> = None;
         for (_, vertices, material) in triangles {
-            let (point, _) = crate::gameplay::shape_cast::closest_on_triangle(vertices, view_centre);
+            let (point, _) =
+                crate::gameplay::shape_cast::closest_on_triangle(vertices, view_centre);
             let point = bevy_math::Vec3::new(point.x, -point.z, point.y);
             let gap = (centre - point).length();
             let limit = best.map_or(early_out, |(gap, ..)| gap);
@@ -142,7 +176,9 @@ pub fn static_ground_truth(
         };
         collide.static_contacts[index] = Contact::default();
         collide.static_materials[index] = NO_MATERIAL;
-        let Some((gap, point, material)) = best else { continue };
+        let Some((gap, point, material)) = best else {
+            continue;
+        };
         if !(gap > 0.) {
             continue;
         }
@@ -150,19 +186,40 @@ pub fn static_ground_truth(
         let mut contact_plane = [normal.x, normal.y, normal.z, 0.];
         contact_plane[3] = subtract(
             0.,
-            add(add(multiply(normal.x, point.x), multiply(normal.y, point.y)), multiply(normal.z, point.z)),
+            add(
+                add(multiply(normal.x, point.x), multiply(normal.y, point.y)),
+                multiply(normal.z, point.z),
+            ),
         );
         // Project the plane off the pipeline's plane lock.
-        let along = add(add(multiply(contact_plane[1], plane[1]), multiply(contact_plane[0], plane[0])), multiply(contact_plane[2], plane[2]));
-        let contact_plane: [f32; 4] = std::array::from_fn(|i| subtract(contact_plane[i], multiply(along, plane[i])));
-        cache[index].plane = [normal.x, normal.y, normal.z, subtract(
-            0.,
-            add(add(multiply(normal.x, point.x), multiply(normal.y, point.y)), multiply(normal.z, point.z)),
-        )];
+        let along = add(
+            add(
+                multiply(contact_plane[1], plane[1]),
+                multiply(contact_plane[0], plane[0]),
+            ),
+            multiply(contact_plane[2], plane[2]),
+        );
+        let contact_plane: [f32; 4] =
+            std::array::from_fn(|i| subtract(contact_plane[i], multiply(along, plane[i])));
+        cache[index].plane = [
+            normal.x,
+            normal.y,
+            normal.z,
+            subtract(
+                0.,
+                add(
+                    add(multiply(normal.x, point.x), multiply(normal.y, point.y)),
+                    multiply(normal.z, point.z),
+                ),
+            ),
+        ];
         cache[index].hit = true;
         collide.static_contacts[index].plane = contact_plane;
-        collide.static_materials[index] =
-            contact_material(material.map(SurfaceMaterial::from_physics), own, resting(body))?;
+        collide.static_materials[index] = contact_material(
+            material.map(SurfaceMaterial::from_physics),
+            own,
+            resting(body),
+        )?;
     }
     Ok(())
 }
@@ -192,21 +249,42 @@ pub fn static_ccd(
         let body_radius = multiply(radius, linear[index][1][3]);
         let [n0, n1, n2, w] = entry.plane;
         let [c0, c1, c2] = entry.centre;
-        let distance = add(add(w, multiply(n1, c1)), add(multiply(n2, c2), multiply(n0, c0)));
+        let distance = add(
+            add(w, multiply(n1, c1)),
+            add(multiply(n2, c2), multiply(n0, c0)),
+        );
         let mut allowed = r;
         if 0. < r {
             allowed = if !entry.hit || r < distance {
                 let shrunk = subtract(r, multiply(body_radius, 0.5));
-                if shrunk > 0. { shrunk } else { 0. }
+                if shrunk > 0. {
+                    shrunk
+                } else {
+                    0.
+                }
             } else {
-                let floor = if f32::from_bits(0x3400_0000) > r { f32::from_bits(0x3400_0000) } else { r };
+                let floor = if f32::from_bits(0x3400_0000) > r {
+                    f32::from_bits(0x3400_0000)
+                } else {
+                    r
+                };
                 let scaled = multiply(distance, f32::from_bits(0x3f33_3333));
-                if scaled > floor { scaled } else { floor }
+                if scaled > floor {
+                    scaled
+                } else {
+                    floor
+                }
             };
         }
         let p = linear[index][0];
         let offset = [subtract(p[0], c0), subtract(p[1], c1), subtract(p[2], c2)];
-        let squared = add(add(multiply(offset[1], offset[1]), multiply(offset[0], offset[0])), multiply(offset[2], offset[2]));
+        let squared = add(
+            add(
+                multiply(offset[1], offset[1]),
+                multiply(offset[0], offset[0]),
+            ),
+            multiply(offset[2], offset[2]),
+        );
         if multiply(allowed, allowed) < squared {
             let inverse = inverse_length(squared);
             let offset = if allowed < multiply(inverse, squared) {
@@ -214,7 +292,12 @@ pub fn static_ccd(
             } else {
                 offset
             };
-            linear[index][0] = [add(offset[0], c0), add(offset[1], c1), add(offset[2], c2), p[3]];
+            linear[index][0] = [
+                add(offset[0], c0),
+                add(offset[1], c1),
+                add(offset[2], c2),
+                p[3],
+            ];
             entry.flags |= 1;
         }
     }
@@ -249,20 +332,34 @@ pub(super) fn rcp_estimate(value: f32) -> f32 {
 /// (y + x) + z of a squared difference, the shuffle sums of 140fc1370.
 fn squared_distance(a: [f32; 3], b: [f32; 3]) -> f32 {
     let d: [f32; 3] = std::array::from_fn(|i| subtract(a[i], b[i]));
-    add(add(multiply(d[1], d[1]), multiply(d[0], d[0])), multiply(d[2], d[2]))
+    add(
+        add(multiply(d[1], d[1]), multiply(d[0], d[0])),
+        multiply(d[2], d[2]),
+    )
 }
 
 /// sqrt through RSQRTPS + Newton, masked to 0 at or below zero (14007ef60).
 pub(super) fn length(squared: f32) -> f32 {
-    multiply(crate::gameplay::constraint_solver::inverse_length(squared), squared)
+    multiply(
+        crate::gameplay::constraint_solver::inverse_length(squared),
+        squared,
+    )
 }
 
 fn maxps(a: f32, b: f32) -> f32 {
-    if a > b { a } else { b }
+    if a > b {
+        a
+    } else {
+        b
+    }
 }
 
 fn minps(a: f32, b: f32) -> f32 {
-    if a < b { a } else { b }
+    if a < b {
+        a
+    } else {
+        b
+    }
 }
 
 /// The cross terms (z, x, y up to sign) of (v - p) x e in 140fc1370's order.
@@ -291,7 +388,11 @@ fn closest_edge_line(v: &[[f32; 3]], p: [f32; 3]) -> f32 {
             } else {
                 add(add(square(e[2]), square(e[1])), square(e[0]))
             };
-            if denominator == 0. { 0. } else { multiply(rcp_estimate(denominator), numerator) }
+            if denominator == 0. {
+                0.
+            } else {
+                multiply(rcp_estimate(denominator), numerator)
+            }
         })
         .collect();
     if n == 3 {
@@ -331,9 +432,19 @@ pub fn static_cached(
     cache: &mut [StaticCache],
     scratch: &mut CollideScratch,
 ) -> Result<(), String> {
-    let CachedStep { dt, tuning, radii, own, plane, mode, world } = *step;
+    let CachedStep {
+        dt,
+        tuning,
+        radii,
+        own,
+        plane,
+        mode,
+        world,
+    } = *step;
     let filter = QueryFilter::World(world.filter);
-    let mut triangle_batch = world.map.triangle_batch(&mut scratch.found, &mut scratch.order);
+    let mut triangle_batch = world
+        .map
+        .triangle_batch(&mut scratch.found, &mut scratch.order);
     let epsilon = f32::from_bits(0x3400_0000);
     let far = f32::from_bits(0x7f7f_ffee);
     for &body in bodies {
@@ -356,8 +467,15 @@ pub fn static_cached(
         let position = [p[0], p[1], p[2]];
         let ahead: [f32; 3] = std::array::from_fn(|i| add(multiply(v[i], dt), p[i]));
         // Whether the predicted position must stay inside the sphere too.
-        let speed_squared = add(add(multiply(v[1], v[1]), multiply(v[0], v[0])), multiply(v[2], v[2]));
-        let speed = if speed_squared <= 0. { 0. } else { multiply(rsqrt_estimate(speed_squared), speed_squared) };
+        let speed_squared = add(
+            add(multiply(v[1], v[1]), multiply(v[0], v[0])),
+            multiply(v[2], v[2]),
+        );
+        let speed = if speed_squared <= 0. {
+            0.
+        } else {
+            multiply(rsqrt_estimate(speed_squared), speed_squared)
+        };
         let travel = add(multiply(multiply(speed, dt), 0.5), add(rq, r30));
         let roomy = entry.radius > travel;
         let fresh = !entry.hit && state == 0;
@@ -366,7 +484,9 @@ pub fn static_cached(
         if entry.flags & 1 == 0 && entry.radius > 0. {
             let m = maxps(epsilon, subtract(entry.radius, r30));
             let m = multiply(m, m);
-            if squared_distance(entry.centre, position) < m && (!need || squared_distance(entry.centre, ahead) < m) {
+            if squared_distance(entry.centre, position) < m
+                && (!need || squared_distance(entry.centre, ahead) < m)
+            {
                 shift(cache);
                 continue;
             }
@@ -377,9 +497,15 @@ pub fn static_cached(
         if p[3] < tuning.young_age {
             maximum = minps(tuning.young_maximum, maximum);
         }
-        let mut base = add(multiply(rq, tuning.radius_factor), multiply(displacement, tuning.displacement_factor));
+        let mut base = add(
+            multiply(rq, tuning.radius_factor),
+            multiply(displacement, tuning.displacement_factor),
+        );
         if entry.hit {
-            let reach = add(length(squared_distance(position, entry.centre)), entry.radius.abs());
+            let reach = add(
+                length(squared_distance(position, entry.centre)),
+                entry.radius.abs(),
+            );
             base = minps(base, maxps(multiply(rq, 0.125), reach));
         }
         let distance = maxps(tuning.minimum_distance, minps(add(base, rq), maximum));
@@ -400,9 +526,12 @@ pub fn static_cached(
         let centre = bevy_math::Vec3::new(p[0], p[1], p[2]);
         let view_centre = bevy_math::Vec3::new(p[0], p[2], -p[1]);
         let span = bevy_math::Vec3::splat(distance);
-        let mut triangles = triangle_batch.hits(view_centre - span, view_centre + span, filter, world.owners).peekable();
+        let mut triangles = triangle_batch
+            .hits(view_centre - span, view_centre + span, filter, world.owners)
+            .peekable();
         let closest = |vertices| {
-            let (point, _) = crate::gameplay::shape_cast::closest_on_triangle(vertices, view_centre);
+            let (point, _) =
+                crate::gameplay::shape_cast::closest_on_triangle(vertices, view_centre);
             let point = bevy_math::Vec3::new(point.x, -point.z, point.y);
             ((centre - point).length(), point)
         };
@@ -413,7 +542,9 @@ pub fn static_cached(
         while let Some((mut key, vertices, _)) = triangles.next() {
             let (mut gap, mut point) = closest(vertices);
             if let Some(partner) = world.map.quad_partner(key) {
-                if let Some((other, vertices, _)) = triangles.next_if(|(other, ..)| *other == partner) {
+                if let Some((other, vertices, _)) =
+                    triangles.next_if(|(other, ..)| *other == partner)
+                {
                     let (other_gap, other_point) = closest(vertices);
                     if other_gap < gap {
                         (gap, point, key) = (other_gap, other_point, other);
@@ -436,9 +567,15 @@ pub fn static_cached(
             let normal = (centre - point) / gap_centre;
             let w = subtract(
                 0.,
-                add(add(multiply(normal.y, point.y), multiply(normal.x, point.x)), multiply(normal.z, point.z)),
+                add(
+                    add(multiply(normal.y, point.y), multiply(normal.x, point.x)),
+                    multiply(normal.z, point.z),
+                ),
             );
-            let gap = add(add(add(w, multiply(normal.y, p[1])), multiply(normal.z, p[2])), multiply(normal.x, p[0]));
+            let gap = add(
+                add(add(w, multiply(normal.y, p[1])), multiply(normal.z, p[2])),
+                multiply(normal.x, p[0]),
+            );
             // The leaf's corners in game axes; a face contact limits the
             // radius to the edge lines (4446-4640).
             let (_, corners, quad) = world.map.primitive(key);
@@ -449,9 +586,13 @@ pub fn static_cached(
             let fx = subtract(multiply(e1[2], e0[1]), multiply(e0[2], e1[1]));
             let fy = subtract(multiply(e1[0], e0[2]), multiply(e0[0], e1[2]));
             let face = add(add(multiply(fy, fy), multiply(fx, fx)), multiply(fz, fz));
-            let along = add(add(multiply(normal.y, fy), multiply(normal.x, fx)), multiply(normal.z, fz));
+            let along = add(
+                add(multiply(normal.y, fy), multiply(normal.x, fx)),
+                multiply(normal.z, fz),
+            );
             let mut radius = gap;
-            if subtract(face, multiply(along, along)) <= multiply(face, f32::from_bits(0x38d1_b717)) {
+            if subtract(face, multiply(along, along)) <= multiply(face, f32::from_bits(0x38d1_b717))
+            {
                 radius = second;
                 let edge = closest_edge_line(&corners[..if quad { 4 } else { 3 }], position);
                 // ucomiss / jae: an unordered comparison takes the limit.
@@ -459,11 +600,17 @@ pub fn static_cached(
                     radius = maxps(gap, length(edge));
                 }
             }
-            radius = if 0. <= gap && epsilon <= radius && gap <= reach { minps(radius, reach) } else { gap };
+            radius = if 0. <= gap && epsilon <= radius && gap <= reach {
+                minps(radius, reach)
+            } else {
+                gap
+            };
             cache[index].plane = [normal.x, normal.y, normal.z, w];
             cache[index].hit = true;
             cache[index].key = world.map.material_index(key);
-            cache[index].placed_owner = world.map.placed_owner(key)
+            cache[index].placed_owner = world
+                .map
+                .placed_owner(key)
                 .and_then(|owner| std::num::NonZeroU32::new(owner + 1));
             cache[index].radius = radius;
             // A static hit body is never shared (140fce44b).
@@ -482,8 +629,12 @@ pub fn static_cached(
                     contact_material(material.map(SurfaceMaterial::from_physics), own, 3 <= state)?;
             }
             let c = cache[index].plane;
-            let dot = add(add(multiply(c[1], plane[1]), multiply(c[0], plane[0])), multiply(c[2], plane[2]));
-            collide.static_contacts[index].plane = std::array::from_fn(|i| subtract(c[i], multiply(dot, plane[i])));
+            let dot = add(
+                add(multiply(c[1], plane[1]), multiply(c[0], plane[0])),
+                multiply(c[2], plane[2]),
+            );
+            collide.static_contacts[index].plane =
+                std::array::from_fn(|i| subtract(c[i], multiply(dot, plane[i])));
         }
         shift(cache);
     }

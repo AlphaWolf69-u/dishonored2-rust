@@ -1,4 +1,6 @@
 //! Shared32-slot quad family19a3f0/19f710, registration21d720/22a8b0.
+use std::sync::Arc;
+
 use crate::{
     assets::fx::screen_quad::{ScreenQuadAsset, ScreenQuadStage},
     gameplay::effects::{
@@ -6,7 +8,6 @@ use crate::{
         screen_quad::{Draw, Frame, Runtime},
     },
 };
-use std::sync::Arc;
 pub(super) struct Systems {
     links: EffectPoolLinks,
     slots: Vec<Option<Runtime>>,

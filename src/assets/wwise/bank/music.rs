@@ -1,7 +1,8 @@
 //! Borrowed track metadata from 141159840; backing stays with the sound bank.
+use std::io;
+
 use super::{CurvePoint, NodeProperties, Reader};
 use crate::gameplay::sound::music_clip::SourceClip;
-use std::io;
 
 pub struct MusicSource<'a> {
     pub plugin: u32,

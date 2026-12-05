@@ -1,6 +1,8 @@
 //! Map-owned physics query data shared by gameplay and particle simulation.
 //! The frame publication carries a lease, while the trees and body slots
 //! remain in their canonical owner.
+use std::collections::{BTreeMap, BTreeSet};
+
 use super::{WorldPointQuery, WorldPointRequest, WorldQueryShape};
 use crate::{
     assets::entities::triggers::TriggerAssets,
@@ -13,7 +15,6 @@ use crate::{
         world_ray_query::{WorldRayQuery, WorldRayRequest},
     },
 };
-use std::collections::{BTreeMap, BTreeSet};
 
 pub(crate) struct LevelPointQueries {
     pub storage: WorldStorage,
@@ -23,7 +24,11 @@ pub(crate) struct LevelPointQueries {
 
 impl LevelPointQueries {
     pub(crate) fn new(storage: WorldStorage, geometry: TriggerAssets) -> Self {
-        Self { storage, geometry, wind_owners: Err("level physics queries are not prepared".into()) }
+        Self {
+            storage,
+            geometry,
+            wind_owners: Err("level physics queries are not prepared".into()),
+        }
     }
 
     pub(crate) fn resolve_wind_owners(
@@ -39,7 +44,10 @@ impl LevelPointQueries {
             let mut pending = tree.root.into_iter().collect::<Vec<_>>();
             let mut visited = vec![false; tree.nodes.len()];
             while let Some(index) = pending.pop() {
-                let node = tree.nodes.get(index).ok_or("query publication node absent")?;
+                let node = tree
+                    .nodes
+                    .get(index)
+                    .ok_or("query publication node absent")?;
                 if std::mem::replace(&mut visited[index], true) {
                     return Err("query publication tree has repeated nodes".into());
                 }
@@ -48,13 +56,18 @@ impl LevelPointQueries {
                         pending.extend([left, right]);
                         continue;
                     }
-                    PointNodeChildren::Leaf { block } => tree.blocks.get(block)
+                    PointNodeChildren::Leaf { block } => tree
+                        .blocks
+                        .get(block)
                         .ok_or("query publication block absent")?,
                 };
                 for reference in block {
                     let index = reference.index & 0x00ff_ffff;
                     if bodies.insert(index) {
-                        let body = self.storage.bodies.get_by_index(index)
+                        let body = self
+                            .storage
+                            .bodies
+                            .get_by_index(index)
                             .ok_or("published query tree references an absent body")?;
                         self.shape(body.shape)?;
                     }
@@ -62,12 +75,20 @@ impl LevelPointQueries {
             }
         }
         let mut owners = BTreeMap::new();
-        let filter = CollisionQueryFilter { layers: 0x0001_0000, required_flags: 0 };
+        let filter = CollisionQueryFilter {
+            layers: 0x0001_0000,
+            required_flags: 0,
+        };
         for &index in &bodies {
-            let body = self.storage.bodies.get_by_index(index)
+            let body = self
+                .storage
+                .bodies
+                .get_by_index(index)
                 .ok_or("published query tree references an absent body")?;
             if filter.accepts(body.filter_info) && body.user_data != 0 {
-                if let std::collections::btree_map::Entry::Vacant(entry) = owners.entry(body.user_data) {
+                if let std::collections::btree_map::Entry::Vacant(entry) =
+                    owners.entry(body.user_data)
+                {
                     entry.insert(resolve(body)?);
                 }
             }
@@ -80,91 +101,144 @@ impl LevelPointQueries {
     }
 
     pub(crate) fn publish_wind_owners(
-        &mut self, owners: Result<BTreeMap<u64, Option<String>>, String>,
+        &mut self,
+        owners: Result<BTreeMap<u64, Option<String>>, String>,
     ) {
         self.wind_owners = owners;
     }
 
     pub(crate) fn ready(&self) -> Result<(), &str> {
-        self.wind_owners.as_ref().map(|_| ()).map_err(String::as_str)
+        self.wind_owners
+            .as_ref()
+            .map(|_| ())
+            .map_err(String::as_str)
     }
 
     fn shape(&self, index: usize) -> Result<WorldQueryShape<'_>, String> {
-        let shape = self.geometry.shapes.get(index).and_then(Option::as_ref).ok_or("published query body has no retained geometry")?;
-        Ok(WorldQueryShape { shapes: &shape.query_shapes, materials: Some(self) })
+        let shape = self
+            .geometry
+            .shapes
+            .get(index)
+            .and_then(Option::as_ref)
+            .ok_or("published query body has no retained geometry")?;
+        Ok(WorldQueryShape {
+            shapes: &shape.query_shapes,
+            materials: Some(self),
+        })
     }
 
     /// Borrow the same retained geometry used by point queries and body creation.
     pub(crate) fn ray_hits(
-        &self, executor: &mut WorldRayQuery, request: &WorldRayRequest,
+        &self,
+        executor: &mut WorldRayQuery,
+        request: &WorldRayRequest,
         query_flags: u32,
         hits: &mut Vec<crate::gameplay::shape_ray_query::ShapeRayContact>,
     ) -> Result<(), String> {
-        self.storage.ray_query(executor, request, query_flags, |index| self.shape(index), hits)
+        self.storage.ray_query(
+            executor,
+            request,
+            query_flags,
+            |index| self.shape(index),
+            hits,
+        )
     }
 
     pub(crate) fn ray_closest_hit(
-        &self, executor: &mut WorldRayQuery, request: &WorldRayRequest,
+        &self,
+        executor: &mut WorldRayQuery,
+        request: &WorldRayRequest,
     ) -> Result<Option<crate::gameplay::shape_ray_query::ShapeRayContact>, String> {
-        self.storage.ray_closest_hit(executor, request, |index| self.shape(index))
+        self.storage
+            .ray_closest_hit(executor, request, |index| self.shape(index))
     }
 
     pub(crate) fn ray_any_hit(
-        &self, executor: &mut WorldRayQuery, request: &WorldRayRequest,
+        &self,
+        executor: &mut WorldRayQuery,
+        request: &WorldRayRequest,
         query_flags: u32,
     ) -> Result<Option<crate::gameplay::shape_ray_query::ShapeRayContact>, String> {
-        self.storage.ray_any_hit(executor, request, query_flags, |index| self.shape(index))
+        self.storage
+            .ray_any_hit(executor, request, query_flags, |index| self.shape(index))
     }
 
     pub(crate) fn convex_hits(
-        &self, executor: &mut crate::gameplay::world_convex_query::WorldConvexQuery,
+        &self,
+        executor: &mut crate::gameplay::world_convex_query::WorldConvexQuery,
         request: &crate::gameplay::world_convex_query::WorldConvexRequest<'_>,
         hits: &mut Vec<crate::gameplay::shape_convex_query::ConvexContact>,
         start_hits: &mut Vec<crate::gameplay::shape_convex_query::ConvexContact>,
     ) -> Result<(), String> {
-        self.storage.convex_query(executor, request, |index| self.shape(index), hits, start_hits)
+        self.storage.convex_query(
+            executor,
+            request,
+            |index| self.shape(index),
+            hits,
+            start_hits,
+        )
     }
 
     pub(crate) fn convex_hits_each(
-        &self, executor: &mut crate::gameplay::world_convex_query::WorldConvexQuery,
+        &self,
+        executor: &mut crate::gameplay::world_convex_query::WorldConvexQuery,
         request: &crate::gameplay::world_convex_query::WorldConvexRequest<'_>,
         submit: &mut dyn FnMut(crate::gameplay::shape_convex_query::ConvexContact, bool),
     ) -> Result<(), String> {
-        self.storage.convex_query_each(executor, request, |index| self.shape(index), submit)
+        self.storage
+            .convex_query_each(executor, request, |index| self.shape(index), submit)
     }
 
     pub(crate) fn point_hits(
-        &self,executor:&mut WorldPointQuery,request:&WorldPointRequest,
-        contacts:&mut Vec<crate::gameplay::shape_convex_query::ConvexContact>,
-    )->Result<(),String>{
-        self.storage.point_query_geometry(executor,request,|index|self.shape(index),contacts)
+        &self,
+        executor: &mut WorldPointQuery,
+        request: &WorldPointRequest,
+        contacts: &mut Vec<crate::gameplay::shape_convex_query::ConvexContact>,
+    ) -> Result<(), String> {
+        self.storage
+            .point_query_geometry(executor, request, |index| self.shape(index), contacts)
     }
 
     /// 677ec0/678070 keep native hit order when two wind priorities are equal.
     pub(crate) fn wind_entities(
-        &self, executor: &mut WorldPointQuery, point: [f32; 3],
+        &self,
+        executor: &mut WorldPointQuery,
+        point: [f32; 3],
     ) -> Result<Vec<&str>, String> {
         let owners = self.wind_owners.as_ref().map_err(Clone::clone)?;
         let mut hits = Vec::new();
-        self.storage.point_query(executor, &WorldPointRequest::wind(point), |index| self.shape(index), &mut hits)?;
+        self.storage.point_query(
+            executor,
+            &WorldPointRequest::wind(point),
+            |index| self.shape(index),
+            &mut hits,
+        )?;
         let mut names = Vec::new();
         for hit in hits {
-            let owner = owners.get(&hit.target.user_data)
+            let owner = owners
+                .get(&hit.target.user_data)
                 .ok_or("wind query component identity was not published")?;
-            if let Some(owner) = owner { names.push(owner.as_str()); }
+            if let Some(owner) = owner {
+                names.push(owner.as_str());
+            }
         }
         Ok(names)
     }
 
     /// 1fc710 selects the closest point hit before casting the downward ray.
     pub(crate) fn particle_water_height(
-        &self, point_query: &mut WorldPointQuery, ray_query: &mut WorldRayQuery,
-        point: [f32; 3], distance: f32,
+        &self,
+        point_query: &mut WorldPointQuery,
+        ray_query: &mut WorldRayQuery,
+        point: [f32; 3],
+        distance: f32,
     ) -> Result<Option<f32>, String> {
         if let Some(height) = self.particle_water_body_height(point_query, point)? {
             return Ok(Some(height));
         }
-        if !(0. < distance) { return Ok(None); }
+        if !(0. < distance) {
+            return Ok(None);
+        }
         let quantization = &self.storage.quantization;
         let hit = ray_query.closest_hit(
             &self.storage.bodies,
@@ -176,11 +250,14 @@ impl LevelPointQueries {
             &WorldRayRequest::particle_water(point, distance),
             |index| self.shape(index),
         )?;
-        hit.map(|hit| self.body_height(hit.target.body_id)).transpose()
+        hit.map(|hit| self.body_height(hit.target.body_id))
+            .transpose()
     }
 
     pub(crate) fn particle_water_body_height(
-        &self, executor: &mut WorldPointQuery, point: [f32; 3],
+        &self,
+        executor: &mut WorldPointQuery,
+        point: [f32; 3],
     ) -> Result<Option<f32>, String> {
         let quantization = &self.storage.quantization;
         let hit = executor.closest_hit(
@@ -193,11 +270,15 @@ impl LevelPointQueries {
             &WorldPointRequest::water(point),
             |index| self.shape(index),
         )?;
-        hit.map(|(hit, _)| self.body_height(hit.target.body_id)).transpose()
+        hit.map(|(hit, _)| self.body_height(hit.target.body_id))
+            .transpose()
     }
 
     fn body_height(&self, id: Option<u32>) -> Result<f32, String> {
-        let body = self.storage.bodies.get(id.ok_or("water hit has no body ID")?)
+        let body = self
+            .storage
+            .bodies
+            .get(id.ok_or("water hit has no body ID")?)
             .ok_or("water hit body is absent")?;
         Ok(self.storage.quantization.packed.unpack_bounds(body.bounds)[1][2])
     }
@@ -207,10 +288,17 @@ impl crate::gameplay::shape_tags::ShapeTagSource for LevelPointQueries {
     fn mapped_material(&self, _index: usize) -> Result<u16, String> {
         Err("level material mapping requires actual collision body context".into())
     }
-    fn mapped_material_for_hit(&self, hit: &crate::gameplay::collision_hit::ShapeHitInfo, index: usize) -> Result<u16, String> {
+    fn mapped_material_for_hit(
+        &self,
+        hit: &crate::gameplay::collision_hit::ShapeHitInfo,
+        index: usize,
+    ) -> Result<u16, String> {
         use crate::gameplay::physics_world::storage::material_sources::MaterialSourceView;
-        MaterialSourceView { sources: &self.storage.material_sources, materials: &self.storage.materials }
-            .mapped_material_for_hit(hit, index)
+        MaterialSourceView {
+            sources: &self.storage.material_sources,
+            materials: &self.storage.materials,
+        }
+        .mapped_material_for_hit(hit, index)
     }
     fn material_flags(&self, material: u16) -> Result<u16, String> {
         self.storage.materials.shape_filter_flags(material)

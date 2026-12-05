@@ -3,8 +3,9 @@
 //! relayout and the glyph draw pass. Offsets refer to the 0x2c8-byte text
 //! object (`FUN_141023c20`) and the 0x58-byte format block; the research is
 //! `artifacts/ui-pause/notes-text-engine.md`.
-use crate::assets::iggy::font::Font;
 use std::rc::Rc;
+
+use crate::assets::iggy::font::Font;
 
 /// `DAT_142422ef8 == 1`: `<p>` never opens a newline, `</p>` at depth 0 queues one.
 const PARAGRAPH_MODE: bool = true;

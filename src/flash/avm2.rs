@@ -13,12 +13,12 @@ pub mod unit;
 pub mod value;
 pub mod xml;
 
+use std::{cell::Cell, rc::Rc};
+
 use hashbrown::HashMap;
 pub use interpreter::{loose_equals, strict_equals};
 use name::{Name, Namespace, PoolName, QName};
 use object::{Binding, Class, Function, Kind, Method, MethodKind, Obj, ObjectData, Scope, Traits};
-use std::cell::Cell;
-use std::rc::Rc;
 use unit::Unit;
 use value::Value;
 

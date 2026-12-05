@@ -1,8 +1,9 @@
 //! 4f5360/4f5bf0/4f6d50: immutable open-owned inventory projection.
 //! Definitions retain their canonical source leases; this is not an inventory
 //! cache. The worker and gameplay owner share the same short-lived row array.
-use crate::assets::inventory_item::PickableItem;
 use std::sync::Arc;
+
+use crate::assets::inventory_item::PickableItem;
 
 #[derive(Clone)]
 pub(crate) struct Item {

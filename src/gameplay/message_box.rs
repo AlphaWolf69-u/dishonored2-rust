@@ -1,9 +1,10 @@
 //! `arkMessageBoxManagerLocal` (`gameLocal+0x30f260`): message boxes drawn
 //! by `global.iggy` over the parent movie (notes:
 //! `artifacts/ui-pause/notes-messagebox.md`).
-use crate::assets::lang::{key_id, StringTable};
-use crate::flash::avm2::value::Value;
-use crate::flash::Player;
+use crate::{
+    assets::lang::{key_id, StringTable},
+    flash::{avm2::value::Value, Player},
+};
 
 /// The movie of `code_referenced/ui/global.iggyfile`.
 pub const MOVIE: &str = "ui/global.iggy";
@@ -34,12 +35,42 @@ impl Info {
     pub fn with_buttons(text: &str, buttons: u32, timer: f64) -> Info {
         let (labels, callbacks): (&[&str], &[&str]) = match buttons {
             0 => (&["ui_common_OK"], &["arkMessageBox::OnOkSelected"]),
-            1 => (&["ui_common_cancel", "ui_common_yes"], &["arkMessageBox::OnCancelSelected", "arkMessageBox::OnOKSelected"]),
-            2 => (&["ui_common_no", "ui_common_yes"], &["arkMessageBox::OnNoSelected", "arkMessageBox::OnYesSelected"]),
-            3 => (&["ui_common_cancel", "ui_common_confirm"], &["arkMessageBox::OnCancelSelected", "arkMessageBox::OnRetrySelected"]),
-            4 => (&["ui_common_back", "ui_loadgame"], &["arkMessageBox::OnBackSelected", "arkMessageBox::OnLoadSelected"]),
-            5 => (&["ui_common_back", "ui_common_continueGame"], &["arkMessageBox::OnBackSelected", "arkMessageBox::OnContinue"]),
-            6 => (&["ui_backtomainmenu", "ui_common_continueGame"], &["arkMessageBox::OnBackToMMM", "arkMessageBox::OnContinue"]),
+            1 => (
+                &["ui_common_cancel", "ui_common_yes"],
+                &[
+                    "arkMessageBox::OnCancelSelected",
+                    "arkMessageBox::OnOKSelected",
+                ],
+            ),
+            2 => (
+                &["ui_common_no", "ui_common_yes"],
+                &[
+                    "arkMessageBox::OnNoSelected",
+                    "arkMessageBox::OnYesSelected",
+                ],
+            ),
+            3 => (
+                &["ui_common_cancel", "ui_common_confirm"],
+                &[
+                    "arkMessageBox::OnCancelSelected",
+                    "arkMessageBox::OnRetrySelected",
+                ],
+            ),
+            4 => (
+                &["ui_common_back", "ui_loadgame"],
+                &[
+                    "arkMessageBox::OnBackSelected",
+                    "arkMessageBox::OnLoadSelected",
+                ],
+            ),
+            5 => (
+                &["ui_common_back", "ui_common_continueGame"],
+                &["arkMessageBox::OnBackSelected", "arkMessageBox::OnContinue"],
+            ),
+            6 => (
+                &["ui_backtomainmenu", "ui_common_continueGame"],
+                &["arkMessageBox::OnBackToMMM", "arkMessageBox::OnContinue"],
+            ),
             _ => (&[], &[]),
         };
         Info {
@@ -55,13 +86,29 @@ impl Info {
     /// when absent). The data object (args[4]) belongs to the sending movie
     /// and is not passed on (the global call gets 0).
     pub fn from_request(player: &mut Player, args: &[Value]) -> Info {
-        let present = |v: Option<&Value>| v.filter(|v| !v.is_nullish() && !matches!(v, Value::Bool(_))).cloned();
-        let text = present(args.first()).and_then(|v| player.vm.to_string(&v).ok()).map(|s| s.to_string()).unwrap_or_default();
+        let present = |v: Option<&Value>| {
+            v.filter(|v| !v.is_nullish() && !matches!(v, Value::Bool(_)))
+                .cloned()
+        };
+        let text = present(args.first())
+            .and_then(|v| player.vm.to_string(&v).ok())
+            .map(|s| s.to_string())
+            .unwrap_or_default();
         let strings = |player: &mut Player, v: Option<Value>| -> Vec<String> {
             let Some(v) = v else { return Vec::new() };
-            let n = player.member(&v, "length").map(|l| l.primitive_to_number() as usize).unwrap_or(0);
+            let n = player
+                .member(&v, "length")
+                .map(|l| l.primitive_to_number() as usize)
+                .unwrap_or(0);
             (0..n)
-                .map(|i| player.member(&v, &i.to_string()).ok().and_then(|e| player.vm.to_string(&e).ok()).map(|s| s.to_string()).unwrap_or_default())
+                .map(|i| {
+                    player
+                        .member(&v, &i.to_string())
+                        .ok()
+                        .and_then(|e| player.vm.to_string(&e).ok())
+                        .map(|s| s.to_string())
+                        .unwrap_or_default()
+                })
                 .collect()
         };
         let labels = strings(player, present(args.get(1)));
@@ -84,9 +131,25 @@ impl Info {
             Text::Id(id) => strings.text(*id).to_string(),
             Text::Literal(s) => s.clone(),
         };
-        let labels = player.array(self.labels.iter().map(|&id| Value::from(strings.text(id))).collect());
-        let callbacks = player.array(self.callbacks.iter().map(|c| Value::from(c.as_str())).collect());
-        vec![Value::from(text.as_str()), labels, callbacks, self.timer.into(), 0.0.into()]
+        let labels = player.array(
+            self.labels
+                .iter()
+                .map(|&id| Value::from(strings.text(id)))
+                .collect(),
+        );
+        let callbacks = player.array(
+            self.callbacks
+                .iter()
+                .map(|c| Value::from(c.as_str()))
+                .collect(),
+        );
+        vec![
+            Value::from(text.as_str()),
+            labels,
+            callbacks,
+            self.timer.into(),
+            0.0.into(),
+        ]
     }
 }
 
@@ -158,7 +221,15 @@ impl Manager {
         load: &mut dyn FnMut() -> Result<(Player, Vec<(usize, String)>), String>,
     ) -> Result<(i32, Vec<Event>), String> {
         self.counter += 1;
-        let b = MessageBox { handle: self.counter, priority, info, answer: 0, confirm, global: None, resources: Vec::new() };
+        let b = MessageBox {
+            handle: self.counter,
+            priority,
+            info,
+            answer: 0,
+            confirm,
+            global: None,
+            resources: Vec::new(),
+        };
         let at = self.queue.iter().position(|q| priority >= q.priority);
         let mut events = Vec::new();
         match at {
@@ -167,7 +238,11 @@ impl Manager {
                     // `FUN_140462020`: the preempted box closes on its global movie.
                     if let Some(front) = self.queue.first_mut() {
                         if let Some(g) = front.global.as_mut() {
-                            call(g, "_C_OnMessageBoxConfirmed", &[(front.answer as f64).into()])?;
+                            call(
+                                g,
+                                "_C_OnMessageBoxConfirmed",
+                                &[(front.answer as f64).into()],
+                            )?;
                         }
                         front.global = None;
                     }
@@ -194,7 +269,12 @@ impl Manager {
     /// Display (`FUN_1404627e0`) with the file ready at once
     /// (`FUN_140462210`): layer 3, DisplayOnParent when this is the only box;
     /// the global display follows on the next update (playback callback).
-    fn display(&mut self, parent: &mut Player, strings: &StringTable, load: &mut dyn FnMut() -> Result<(Player, Vec<(usize, String)>), String>) -> Result<(), String> {
+    fn display(
+        &mut self,
+        parent: &mut Player,
+        strings: &StringTable,
+        load: &mut dyn FnMut() -> Result<(Player, Vec<(usize, String)>), String>,
+    ) -> Result<(), String> {
         let only = self.queue.len() == 1;
         let front = &mut self.queue[0];
         let (player, resources) = load()?;
@@ -213,8 +293,12 @@ impl Manager {
         if !std::mem::take(&mut self.pending_global) {
             return Ok(());
         }
-        let Some(front) = self.queue.first_mut() else { return Ok(()) };
-        let Some(g) = front.global.as_mut() else { return Ok(()) };
+        let Some(front) = self.queue.first_mut() else {
+            return Ok(());
+        };
+        let Some(g) = front.global.as_mut() else {
+            return Ok(());
+        };
         let args = front.info.arguments(g, strings);
         call(g, "_C_DisplayMessageBox", &args)
     }
@@ -225,7 +309,10 @@ impl Manager {
     pub fn confirmed(&mut self, args: &[Value]) -> Option<Event> {
         let front = self.queue.first_mut()?;
         front.answer = args.first().map_or(0, |v| v.primitive_to_number() as i32);
-        front.confirm.map(|confirm| Event::Confirmed { confirm, answer: front.answer })
+        front.confirm.map(|confirm| Event::Confirmed {
+            confirm,
+            answer: front.answer,
+        })
     }
 
     /// Close of the front box (`FUN_140463a90`): the parent, then the global
@@ -243,7 +330,11 @@ impl Manager {
         let only = self.queue.len() == 1;
         let mut b = self.queue.remove(0);
         if only {
-            call(parent, "_C_OnMessageBoxConfirmed", &[(b.answer as f64).into()])?;
+            call(
+                parent,
+                "_C_OnMessageBoxConfirmed",
+                &[(b.answer as f64).into()],
+            )?;
         }
         self.results.push((b.handle, b.answer));
         if let Some(g) = b.global.as_mut() {
@@ -259,6 +350,8 @@ impl Manager {
 
 /// `gameService.gameMessageBoxHandler.<method>(args)`.
 fn call(player: &mut Player, method: &str, args: &[Value]) -> Result<(), String> {
-    player.call_path_method(HANDLER, method, args).map(|_| ()).map_err(|e| format!("{method}: {}", player.describe(&e)))
+    player
+        .call_path_method(HANDLER, method, args)
+        .map(|_| ())
+        .map_err(|e| format!("{method}: {}", player.describe(&e)))
 }
-

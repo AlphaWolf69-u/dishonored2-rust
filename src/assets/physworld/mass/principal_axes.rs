@@ -1,7 +1,7 @@
 //! Jacobi mass-frame diagonalization and the source's axis reconstruction.
-use crate::float::{divide, subtract};
-use crate::gameplay::{
-    constraint_solver::inverse_length, shape_transform::rotation::compose_basis,
+use crate::{
+    float::{divide, subtract},
+    gameplay::{constraint_solver::inverse_length, shape_transform::rotation::compose_basis},
 };
 
 const IDENTITY: [[f32; 4]; 3] = [[1., 0., 0., 0.], [0., 1., 0., 0.], [0., 0., 1., 0.]];
@@ -95,4 +95,3 @@ pub fn principal_inertia_axes(tensor: &mut [[f32; 4]; 3]) -> [[f32; 4]; 3] {
     axes[2] = normalize(cross(axes[0], axes[1]));
     axes
 }
-

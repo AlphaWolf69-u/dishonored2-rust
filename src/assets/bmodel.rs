@@ -1,11 +1,12 @@
 //! Read-only decoder for static BML1/BTRI model geometry.
 
-use hashbrown::{HashMap, HashSet};
 use std::{
     io::{self, Read},
     mem::size_of,
     sync::{Arc, Mutex},
 };
+
+use hashbrown::{HashMap, HashSet};
 
 const STREAM_THRESHOLD: usize = 256 * 1024;
 const READ_BLOCK_SIZE: usize = 8 * 1024;

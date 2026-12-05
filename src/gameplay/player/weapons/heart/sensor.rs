@@ -1,11 +1,12 @@
 //! RuneCharms sensor20: source3c4850/3c4af0 registration,3c4c60 view
 //! projection and3c4f20 holstered heartbeat. It is not a proximity query.
+use bevy_math::Vec3;
+
 use super::{Fields, Rumble, Target};
 use crate::{
     assets::entities::scene_motion::{atom, child},
     gameplay::{damage::number, entity_lifetime::EntityId},
 };
-use bevy_math::Vec3;
 
 #[derive(Clone, Debug)]
 pub struct Definition {

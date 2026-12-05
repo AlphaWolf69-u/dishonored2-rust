@@ -1,7 +1,10 @@
 //! Standard FX parameter curves shared by particle rate, colour and placement.
 //! Timing and stop/loop policy belong to the owning FX instance.
-use super::parameters::{EffectParameterSample, EffectVectorParameterSample};
-use super::{curve::EffectFloatCurvePair, vector_curve::EffectVectorCurvePair};
+use super::{
+    curve::EffectFloatCurvePair,
+    parameters::{EffectParameterSample, EffectVectorParameterSample},
+    vector_curve::EffectVectorCurvePair,
+};
 use crate::float::multiply;
 
 #[derive(Clone, Copy)]

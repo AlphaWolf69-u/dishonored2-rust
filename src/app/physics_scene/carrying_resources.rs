@@ -1,11 +1,10 @@
 //!Placed Pickable76e750 begin-pickup sound and Hold49/50 throw-FX demand.
 //!Declarations stay in their component/player owners; preparation borrows the
 //!same canonical Wwise/FX owners used by runtime prototypes and effects.
-use super::carrying_host::CarryPhysics;
-use super::*;
-use crate::assets::wwise::SoundEventDeclaration;
-use crate::gameplay::pickable_component::CheckedComponent;
 use bevy::prelude::World;
+
+use super::{carrying_host::CarryPhysics, *};
+use crate::{assets::wwise::SoundEventDeclaration, gameplay::pickable_component::CheckedComponent};
 struct SoundScope {
     player_owned: bool,
     key: Arc<str>,
@@ -28,7 +27,10 @@ impl PhysicsScene {
     fn carrying_sound_demand(&self) -> Vec<SoundScope> {
         let mut sounds: Vec<SoundScope> = Vec::new();
         let mut indices = HashMap::new();
-        for (class_id, pool) in [(self.classes[6], &self.pickables), (self.classes[61], &self.charm_pickables)] {
+        for (class_id, pool) in [
+            (self.classes[6], &self.pickables),
+            (self.classes[61], &self.charm_pickables),
+        ] {
             for slot in 0..pool.roster.indices.len() {
                 let Some(component) = pool.get_at(slot) else {
                     continue;

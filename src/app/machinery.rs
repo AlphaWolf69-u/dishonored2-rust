@@ -1,14 +1,16 @@
 //! Client wiring for archive-defined constrained ambient machinery.
 mod rigid_motors;
-use super::model_motion::{ModelPose, ModelMotionBindings};
+use std::sync::Arc;
+
+use bevy::prelude::*;
+use hashbrown::HashMap;
+
+use super::model_motion::{ModelMotionBindings, ModelPose};
 use crate::{
     archive::Catalog,
     entities::{Document, PlacedModel},
     gameplay::{game_clock_runtime::ClockRuntime, machinery_world::MachineryWorld},
 };
-use bevy::prelude::*;
-use hashbrown::HashMap;
-use std::sync::Arc;
 
 struct SceneAsset {
     animation: crate::gameplay::scene_animation::SceneAnimation,
@@ -195,7 +197,9 @@ impl AmbientMachinery {
             at += 1;
         }
         for body in &self.physics.bodies {
-            let Some(placement) = body.placement else { continue };
+            let Some(placement) = body.placement else {
+                continue;
+            };
             if super::breakables::trace_handoff_enabled() {
                 eprintln!("ACTION_BREAKABLE_SNAPSHOT placement={placement}");
             }
@@ -213,8 +217,12 @@ impl AmbientMachinery {
             // below instead.
             let matching_entities: Vec<_> = [owner]
                 .into_iter()
-                .filter(|id| hierarchy.contains(id)
-                    && scene.entities_for_rigid_placement(placement).any(|candidate| candidate == *id))
+                .filter(|id| {
+                    hierarchy.contains(id)
+                        && scene
+                            .entities_for_rigid_placement(placement)
+                            .any(|candidate| candidate == *id)
+                })
                 .collect();
             for id in matching_entities {
                 if super::breakables::trace_handoff_enabled() {
@@ -222,7 +230,9 @@ impl AmbientMachinery {
                 }
                 scene.snapshot_articulated_breakable_frame(id, frame, body.motion_record())?;
             }
-            for (child_placement, child_matrix, motion) in self.physics.attached_body_frames(placement) {
+            for (child_placement, child_matrix, motion) in
+                self.physics.attached_body_frames(placement)
+            {
                 let child_frame = crate::gameplay::reference_frame::ReferenceFrame {
                     position: child_matrix[3][..3].try_into().unwrap(),
                     basis: std::array::from_fn(|axis| child_matrix[axis][..3].try_into().unwrap()),
@@ -287,7 +297,9 @@ impl AmbientMachinery {
         self.physics.replace_moving_world(moving);
         Ok(self.physics.moving_world())
     }
-    pub(crate) fn physics_moving_world(&self) -> &crate::gameplay::havok_fx::dynamic_collide::MovingWorld {
+    pub(crate) fn physics_moving_world(
+        &self,
+    ) -> &crate::gameplay::havok_fx::dynamic_collide::MovingWorld {
         self.physics.moving_world()
     }
     /// Placements whose MD6 vertices are re-posed from simulated bodies.

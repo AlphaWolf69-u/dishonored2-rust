@@ -1,15 +1,21 @@
 //! arkDeclCpntBreakable7ec6d0 and reflected step/chunk/FX records.
 //! Canonical component inheritance owns overlays and list resize semantics.
-use hashbrown::{HashMap};
-use crate::gameplay::reference_frame::ReferenceFrame;
+use std::sync::Arc;
+
+use entities::{
+    field,
+    scene_motion::{atom, child},
+    scope,
+};
+use hashbrown::HashMap;
+
 use crate::{
     archive::Catalog,
     entities::{self, Value},
-    gameplay::component_state::declaration::DeclarationScheduling,
+    gameplay::{
+        component_state::declaration::DeclarationScheduling, reference_frame::ReferenceFrame,
+    },
 };
-use entities::scene_motion::{atom, child};
-use entities::{field, scope};
-use std::{sync::Arc};
 
 #[derive(Clone, Debug)]
 pub struct Fx {

@@ -18,7 +18,11 @@ pub(super) fn geometry_crc(cells: &[CellGeometry]) -> u32 {
     for cell in cells {
         crc.update(&(cell.quads.len() as u64).to_le_bytes());
         for word in cell.center.iter().chain(cell.quads.iter().flat_map(|quad| {
-            quad.position.iter().chain(&quad.normal).chain(&quad.u).chain(&quad.v)
+            quad.position
+                .iter()
+                .chain(&quad.normal)
+                .chain(&quad.u)
+                .chain(&quad.v)
         })) {
             crc.update(&word.to_le_bytes());
         }
@@ -227,13 +231,12 @@ impl ProbeQuery {
             self.tetrahedron = None;
         }
         let cell = self.cell?;
-        if self.tetrahedron.is_none_or(|index| {
-            distance(set, index, p)
-                > f32::from_bits(0x3a83126f)
-        }) {
+        if self
+            .tetrahedron
+            .is_none_or(|index| distance(set, index, p) > f32::from_bits(0x3a83126f))
+        {
             self.tetrahedron = select_tetrahedron(set, cell, p);
         }
         self.tetrahedron
     }
 }
-

@@ -1,14 +1,16 @@
 //! LootObject48 -> HoldObject49/50 -> ReleaseObject51. Object ownership stays
 //! in the live entity/component registry, never in the player's inventory.
 //! 14083f590/140841500/14083d770/1408451e0/14083ce70.
+use std::sync::Arc;
+
+use bevy_math::Vec3;
+
 use super::{combat::ActionDecl, states::StateId};
-use crate::entities::scene_motion::{atom, child};
 use crate::{
     assets::entities::Value,
+    entities::scene_motion::{atom, child},
     gameplay::{entity_lifetime::EntityId, pickable_component::PickableDefinition},
 };
-use bevy_math::Vec3;
-use std::sync::Arc;
 type Fields = [(String, Value)];
 
 fn number(fields: &Fields, name: &str, default: f32) -> Result<f32, String> {
@@ -184,7 +186,10 @@ impl Target {
 pub(crate) enum Release {
     Drop,
     Throw,
-    #[expect(dead_code, reason = "Consumed is a serialized release reason from the native pickup path.")]
+    #[expect(
+        dead_code,
+        reason = "Consumed is a serialized release reason from the native pickup path."
+    )]
     Consumed,
 }
 #[derive(Clone)]
@@ -207,32 +212,67 @@ pub struct Runtime {
     debug_trace: Option<std::collections::VecDeque<(&'static str, Option<EntityId>, i32, bool)>>,
 }
 impl Default for Runtime {
-    fn default()->Self {
-        Self{pending:None,held:None,changes:Vec::new(),release:Default::default(),released:false,pulling_started:false,
-            debug_trace:(std::env::var("DH2_DEBUG_ACTION_SCENARIO").ok().is_some_and(|scenario|cfg!(debug_assertions)||matches!(scenario.as_str(),"carry"|"full"|"bolt"|"bolt-bottle"))).then(std::collections::VecDeque::new)}
+    fn default() -> Self {
+        Self {
+            pending: None,
+            held: None,
+            changes: Vec::new(),
+            release: Default::default(),
+            released: false,
+            pulling_started: false,
+            debug_trace: (std::env::var("DH2_DEBUG_ACTION_SCENARIO").ok().is_some_and(
+                |scenario| {
+                    cfg!(debug_assertions)
+                        || matches!(scenario.as_str(), "carry" | "full" | "bolt" | "bolt-bottle")
+                },
+            ))
+            .then(std::collections::VecDeque::new),
+        }
     }
 }
 impl Runtime {
-    pub(crate) fn tracing_enabled(&self)->bool {self.debug_trace.is_some()}
-    pub(crate) fn observed_throw_ack(&self, entity:EntityId)->bool {
-        self.debug_trace.as_ref().is_some_and(|rows|rows.iter().any(|row|
-            *row==("throw-owner-ack",Some(entity),14,true)))
+    pub(crate) fn tracing_enabled(&self) -> bool {
+        self.debug_trace.is_some()
     }
-    pub(crate) fn observed_drop_ack(&self, entity:EntityId)->bool {
-        self.debug_trace.as_ref().is_some_and(|rows|rows.iter().any(|row|
-            *row==("drop-owner-ack",Some(entity),14,true)))
+    pub(crate) fn observed_throw_ack(&self, entity: EntityId) -> bool {
+        self.debug_trace.as_ref().is_some_and(|rows| {
+            rows.iter()
+                .any(|row| *row == ("throw-owner-ack", Some(entity), 14, true))
+        })
+    }
+    pub(crate) fn observed_drop_ack(&self, entity: EntityId) -> bool {
+        self.debug_trace.as_ref().is_some_and(|rows| {
+            rows.iter()
+                .any(|row| *row == ("drop-owner-ack", Some(entity), 14, true))
+        })
     }
     ///Debug action evidence only. Disabled gameplay retains no history or
     ///allocations; the enabled fixture keeps at most64 transition receipts.
-    pub(crate) fn trace(&mut self,event:&'static str,target:Option<EntityId>,state:i32,accepted:bool){
-        if let Some(rows)=&mut self.debug_trace {
-            if rows.len()==64{rows.pop_front();}
-            rows.push_back((event,target,state,accepted));
+    pub(crate) fn trace(
+        &mut self,
+        event: &'static str,
+        target: Option<EntityId>,
+        state: i32,
+        accepted: bool,
+    ) {
+        if let Some(rows) = &mut self.debug_trace {
+            if rows.len() == 64 {
+                rows.pop_front();
+            }
+            rows.push_back((event, target, state, accepted));
         }
     }
-    pub(crate) fn write_trace(&self,out:&mut String){
+    pub(crate) fn write_trace(&self, out: &mut String) {
         use std::fmt::Write;
-        let _ = writeln!(out,"carry_runtime pending={:?} held={:?} pulling_started={} queued_changes={} trace={:?}",self.pending.as_ref().map(|t|t.entity),self.held.as_ref().map(|t|t.entity),self.pulling_started,self.changes.len(),self.debug_trace);
+        let _ = writeln!(
+            out,
+            "carry_runtime pending={:?} held={:?} pulling_started={} queued_changes={} trace={:?}",
+            self.pending.as_ref().map(|t| t.entity),
+            self.held.as_ref().map(|t| t.entity),
+            self.pulling_started,
+            self.changes.len(),
+            self.debug_trace
+        );
     }
     pub(crate) fn has_work(&self) -> bool {
         self.pending.is_some() || self.held.is_some() || !self.changes.is_empty()
@@ -241,8 +281,14 @@ impl Runtime {
         self.pending.is_some() || !self.changes.is_empty()
     }
     pub(crate) fn request(&mut self, target: Target) -> bool {
-        let accepted=!(self.pending.is_some() || self.held.is_some() || target.definition.hold.is_none());
-        self.trace("request",Some(target.entity),target.definition.pickup_interaction.player_state,accepted);
+        let accepted =
+            !(self.pending.is_some() || self.held.is_some() || target.definition.hold.is_none());
+        self.trace(
+            "request",
+            Some(target.entity),
+            target.definition.pickup_interaction.player_state,
+            accepted,
+        );
         if !accepted {
             return false;
         }
@@ -262,7 +308,12 @@ impl Runtime {
         self.held.is_some()
     }
     pub(crate) fn begin_grab(&mut self) {
-        self.trace("activate-grab",self.pending.as_ref().map(|t|t.entity),48,self.pending.is_some());
+        self.trace(
+            "activate-grab",
+            self.pending.as_ref().map(|t| t.entity),
+            48,
+            self.pending.is_some(),
+        );
         if let Some(target) = &self.pending {
             if !self.pulling_started {
                 self.changes.push(Change::Grab(target.clone()));
@@ -273,7 +324,12 @@ impl Runtime {
     /// 140841500 requests Hold only after the pull has actually reached its
     /// source acceptance test. A host frame count never completes a grab.
     pub(crate) fn reached(&mut self, entity: EntityId) -> Option<StateId> {
-        self.trace("physical-reached",Some(entity),48,self.pending.as_ref().is_some_and(|t|t.entity==entity));
+        self.trace(
+            "physical-reached",
+            Some(entity),
+            48,
+            self.pending.as_ref().is_some_and(|t| t.entity == entity),
+        );
         let target = self.pending.take_if(|target| target.entity == entity)?;
         let state = target.hold_state();
         self.held = Some(target);
@@ -281,7 +337,12 @@ impl Runtime {
         Some(state)
     }
     pub(crate) fn attach(&mut self) {
-        self.trace("activate-hold",self.held.as_ref().map(|t|t.entity),self.held.as_ref().map_or(-1,|t|t.hold_state().0),self.held.is_some());
+        self.trace(
+            "activate-hold",
+            self.held.as_ref().map(|t| t.entity),
+            self.held.as_ref().map_or(-1, |t| t.hold_state().0),
+            self.held.is_some(),
+        );
         self.released = false;
         if let Some(target) = &self.held {
             self.changes.push(Change::Attach(target.clone()));
@@ -333,7 +394,12 @@ impl Runtime {
         self.released = false;
     }
     pub(crate) fn cancel_grab(&mut self) {
-        self.trace("cancel-grab",self.pending.as_ref().map(|t|t.entity),48,self.pulling_started);
+        self.trace(
+            "cancel-grab",
+            self.pending.as_ref().map(|t| t.entity),
+            48,
+            self.pulling_started,
+        );
         if let Some(target) = self.pending.take() {
             if self.pulling_started {
                 self.changes.push(Change::Release {

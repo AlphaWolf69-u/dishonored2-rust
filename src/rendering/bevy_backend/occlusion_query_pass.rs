@@ -7,12 +7,17 @@
 //! query the next frame. Here the counts are resolved into a buffer and read
 //! asynchronously; a slot keeps its last arrived count until a newer one
 //! lands, which can add a frame or two of latency to the visibility.
-use crate::rendering::occlusion_query::{OcclusionQueries, QueryViewport, SLOTS};
-use bevy::render::{render_resource::*, renderer::{RenderDevice, RenderQueue}};
 use std::sync::{
     atomic::{AtomicU8, Ordering},
     Arc,
 };
+
+use bevy::render::{
+    render_resource::*,
+    renderer::{RenderDevice, RenderQueue},
+};
+
+use crate::rendering::occlusion_query::{OcclusionQueries, QueryViewport, SLOTS};
 
 const UNIFORM_STRIDE: u64 = 256;
 const IDLE: u8 = 0;
@@ -39,16 +44,19 @@ pub struct OcclusionQueryPass {
 
 impl OcclusionQueryPass {
     pub fn new(device: &RenderDevice, depth_format: TextureFormat) -> Self {
-        let layout = device.create_bind_group_layout(Some("occlusion query"), &[BindGroupLayoutEntry {
-            binding: 0,
-            visibility: ShaderStages::VERTEX,
-            count: None,
-            ty: BindingType::Buffer {
-                ty: BufferBindingType::Uniform,
-                has_dynamic_offset: true,
-                min_binding_size: BufferSize::new(32),
-            },
-        }]);
+        let layout = device.create_bind_group_layout(
+            Some("occlusion query"),
+            &[BindGroupLayoutEntry {
+                binding: 0,
+                visibility: ShaderStages::VERTEX,
+                count: None,
+                ty: BindingType::Buffer {
+                    ty: BufferBindingType::Uniform,
+                    has_dynamic_offset: true,
+                    min_binding_size: BufferSize::new(32),
+                },
+            }],
+        );
         let pipeline_layout = device.create_pipeline_layout(&PipelineLayoutDescriptor {
             label: Some("occlusion query"),
             bind_group_layouts: &[Some(&layout)],
@@ -56,7 +64,9 @@ impl OcclusionQueryPass {
         });
         let module = device.create_and_validate_shader_module(ShaderModuleDescriptor {
             label: Some("occlusion query"),
-            source: ShaderSource::Wgsl(include_str!("../../../assets/shaders/dh2_occlusion_query.wgsl").into()),
+            source: ShaderSource::Wgsl(
+                include_str!("../../../assets/shaders/dh2_occlusion_query.wgsl").into(),
+            ),
         });
         // renderprog/occlusionquery state: blend ONE ZERO, depthWrite 0,
         // depthEnable 1, depthfunc GEQUAL, cull none.
@@ -92,10 +102,18 @@ impl OcclusionQueryPass {
             usage: BufferUsages::UNIFORM | BufferUsages::COPY_DST,
             mapped_at_creation: false,
         });
-        let binding = device.create_bind_group(Some("occlusion query"), &layout, &[BindGroupEntry {
-            binding: 0,
-            resource: BindingResource::Buffer(BufferBinding { buffer: &uniforms, offset: 0, size: BufferSize::new(32) }),
-        }]);
+        let binding = device.create_bind_group(
+            Some("occlusion query"),
+            &layout,
+            &[BindGroupEntry {
+                binding: 0,
+                resource: BindingResource::Buffer(BufferBinding {
+                    buffer: &uniforms,
+                    offset: 0,
+                    size: BufferSize::new(32),
+                }),
+            }],
+        );
         let queries = device.wgpu_device().create_query_set(&QuerySetDescriptor {
             label: Some("occlusion queries"),
             ty: QueryType::Occlusion,
@@ -107,7 +125,15 @@ impl OcclusionQueryPass {
             usage: BufferUsages::QUERY_RESOLVE | BufferUsages::COPY_SRC,
             mapped_at_creation: false,
         });
-        Self { depth_format, pipeline, uniforms, binding, queries, resolve, staging: Vec::new() }
+        Self {
+            depth_format,
+            pipeline,
+            uniforms,
+            binding,
+            queries,
+            resolve,
+            staging: Vec::new(),
+        }
     }
 
     pub fn depth_format(&self) -> TextureFormat {
@@ -122,15 +148,23 @@ impl OcclusionQueryPass {
                 COPIED => {
                     staging.state.store(MAPPING, Ordering::Release);
                     let state = staging.state.clone();
-                    staging.buffer.slice(..).map_async(MapMode::Read, move |result| {
-                        state.store(if result.is_ok() { READY } else { IDLE }, Ordering::Release);
-                    });
+                    staging
+                        .buffer
+                        .slice(..)
+                        .map_async(MapMode::Read, move |result| {
+                            state.store(
+                                if result.is_ok() { READY } else { IDLE },
+                                Ordering::Release,
+                            );
+                        });
                 }
                 READY => {
                     {
                         let data = staging.buffer.slice(..).get_mapped_range();
                         for (index, &slot) in staging.slots.iter().enumerate() {
-                            let count = u64::from_le_bytes(data[index * 8..index * 8 + 8].try_into().unwrap());
+                            let count = u64::from_le_bytes(
+                                data[index * 8..index * 8 + 8].try_into().unwrap(),
+                            );
                             manager.record_count(slot, count);
                         }
                     }
@@ -159,7 +193,11 @@ impl OcclusionQueryPass {
         let draws = manager.prepare(
             &matrices.view,
             &matrices.projection,
-            QueryViewport { width: extent[0], height: extent[1], scale: [1., 1.] },
+            QueryViewport {
+                width: extent[0],
+                height: extent[1],
+                scale: [1., 1.],
+            },
         );
         if draws.is_empty() {
             return;
@@ -167,7 +205,12 @@ impl OcclusionQueryPass {
         let mut bytes = vec![0u8; UNIFORM_STRIDE as usize * draws.len()];
         for (index, draw) in draws.iter().enumerate() {
             let at = index * UNIFORM_STRIDE as usize;
-            for (k, value) in draw.transform1.iter().chain(draw.transform2.iter()).enumerate() {
+            for (k, value) in draw
+                .transform1
+                .iter()
+                .chain(draw.transform2.iter())
+                .enumerate()
+            {
                 bytes[at + k * 4..at + k * 4 + 4].copy_from_slice(&value.to_le_bytes());
             }
         }
@@ -179,10 +222,13 @@ impl OcclusionQueryPass {
                 depth_stencil_attachment: Some(RenderPassDepthStencilAttachment {
                     view: depth,
                     depth_ops: None,
-                    stencil_ops: self.depth_format.has_stencil_aspect().then_some(Operations {
-                        load: LoadOp::Load,
-                        store: StoreOp::Store,
-                    }),
+                    stencil_ops: self
+                        .depth_format
+                        .has_stencil_aspect()
+                        .then_some(Operations {
+                            load: LoadOp::Load,
+                            store: StoreOp::Store,
+                        }),
                 }),
                 timestamp_writes: None,
                 occlusion_query_set: Some(&self.queries),
@@ -198,7 +244,11 @@ impl OcclusionQueryPass {
         }
         let count = draws.len() as u32;
         encoder.resolve_query_set(&self.queries, 0..count, &self.resolve, 0);
-        let staging = match self.staging.iter().position(|s| s.state.load(Ordering::Acquire) == IDLE) {
+        let staging = match self
+            .staging
+            .iter()
+            .position(|s| s.state.load(Ordering::Acquire) == IDLE)
+        {
             Some(index) => index,
             None => {
                 self.staging.push(Staging {

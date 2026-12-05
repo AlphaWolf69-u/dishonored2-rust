@@ -24,7 +24,10 @@ pub struct SkyAssetsPlugin;
 impl Plugin for SkyAssetsPlugin {
     fn build(&self, app: &mut App) {
         app.init_asset::<SkyMaterial>().add_plugins(
-            bevy::render::render_asset::RenderAssetPlugin::<GpuSkyMaterial, bevy::render::texture::GpuImage>::default(),
+            bevy::render::render_asset::RenderAssetPlugin::<
+                GpuSkyMaterial,
+                bevy::render::texture::GpuImage,
+            >::default(),
         );
         if let Some(render) = app.get_sub_app_mut(bevy::render::RenderApp) {
             use bevy::render::GpuResourceAppExt;

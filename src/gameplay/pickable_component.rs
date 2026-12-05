@@ -10,7 +10,8 @@ pub struct PickableDefinition {
     pub item: String,
     pub(crate) charm: Option<crate::assets::bone_charms::Placement>,
     pub quantity: i32,
-    pub(crate) begin_pickup_sound: Option<std::sync::Arc<crate::assets::wwise::SoundEventDeclaration>>,
+    pub(crate) begin_pickup_sound:
+        Option<std::sync::Arc<crate::assets::wwise::SoundEventDeclaration>>,
     pub shadow_grapple: bool,
     pub usable_by_player: bool,
     pub invisible_npc_loot: bool,
@@ -23,7 +24,10 @@ pub struct PickableDefinition {
 
 /// arkDeclCpntPickable_Simple::holdAndThrowProps_t, ctor 14076e0e0.
 #[derive(Debug)]
-#[expect(dead_code, reason = "Hold properties are part of the serialized pickup declaration.")]
+#[expect(
+    dead_code,
+    reason = "Hold properties are part of the serialized pickup declaration."
+)]
 pub(crate) struct HoldProperties {
     pub center_offset: [f32; 3],
     pub angle_offset: [[f32; 3]; 3],
@@ -66,7 +70,7 @@ pub struct PickableComponent {
     pub references: Option<PickableReferences>,
     ///76e030's +28 starts at managed-null0x3fff0010;76e2b0 saves a
     ///previous real binding parent here. Managed-null is NOT all-ones(-1).
-    pub(crate) pickup_parent:Option<crate::gameplay::entity_lifetime::EntityId>,
+    pub(crate) pickup_parent: Option<crate::gameplay::entity_lifetime::EntityId>,
     /// Outer None means the game-local player lookup has not been supplied.
     pub player: Option<Option<crate::gameplay::entity_lifetime::EntityId>>,
     /// 76ee70 updates this checked pointer when a loot owner associates the
@@ -83,19 +87,35 @@ impl PickableComponent {
         // 76e030 constructs this payload independently; 76e750 later copies
         // the declaration UID along with its other fields.
         let interaction = super::interaction_definition::InteractionDef::new();
-        Self { owner, definition, charm: None, interaction_enabled: true, interaction, interaction_flags: 0,
-            item: None, references: None, pickup_parent:None, player: None, loot_owner: None }
+        Self {
+            owner,
+            definition,
+            charm: None,
+            interaction_enabled: true,
+            interaction,
+            interaction_flags: 0,
+            item: None,
+            references: None,
+            pickup_parent: None,
+            player: None,
+            loot_owner: None,
+        }
     }
 
     /// 76e860: initialize the common owner and publish the entity flags.
     pub fn initialize(&mut self, entity_flags: &mut u32, entity_flags_d7: &mut u8) {
         self.owner.mark_initialized();
         *entity_flags_d7 |= 4;
-        *entity_flags = (*entity_flags & !(1 << 15)) | (u32::from(self.definition.shadow_grapple) << 15);
+        *entity_flags =
+            (*entity_flags & !(1 << 15)) | (u32::from(self.definition.shadow_grapple) << 15);
     }
 }
 
 impl ComponentInstance for PickableComponent {
-    fn owner(&self) -> &ComponentOwner { &self.owner }
-    fn owner_mut(&mut self) -> &mut ComponentOwner { &mut self.owner }
+    fn owner(&self) -> &ComponentOwner {
+        &self.owner
+    }
+    fn owner_mut(&mut self) -> &mut ComponentOwner {
+        &mut self.owner
+    }
 }

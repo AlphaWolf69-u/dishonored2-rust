@@ -1,11 +1,12 @@
 //! Actual arkCpntGrenade fuse state490430/490600/491a20.
 //! The scene executes FX, component-reference, notification and removal actions.
+use std::sync::Arc;
+
 use super::{
     component_state::{ComponentInstance, ComponentOwner},
     pickable_component::CheckedComponent,
 };
 use crate::assets::grenades::Definition;
-use std::sync::Arc;
 
 pub const ARMED: u8 = 1;
 pub const UNDERWATER: u8 = 2;

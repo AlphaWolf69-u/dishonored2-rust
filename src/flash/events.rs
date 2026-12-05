@@ -1,10 +1,15 @@
 //! `flash.events`: events and the capture/target/bubble dispatcher.
-use super::avm2::builtins::{argument as arg, define, native_class, Spec};
-use super::avm2::object::{Class, Kind, NativeClass, NativeFn, Obj};
-use super::avm2::value::Value;
-use super::avm2::{Result, Vm};
-use super::Native;
 use std::rc::Rc;
+
+use super::{
+    avm2::{
+        builtins::{argument as arg, define, native_class, Spec},
+        object::{Class, Kind, NativeClass, NativeFn, Obj},
+        value::Value,
+        Result, Vm,
+    },
+    Native,
+};
 
 #[derive(Clone)]
 pub struct Listener {
@@ -29,7 +34,10 @@ impl ListenerFunction {
         }
     }
     pub fn alive(&self) -> bool {
-        match self { Self::Strong(_) => true, Self::Weak(object) => object.alive() }
+        match self {
+            Self::Strong(_) => true,
+            Self::Weak(object) => object.alive(),
+        }
     }
     fn matches(&self, value: &Value) -> bool {
         match self {
@@ -48,20 +56,41 @@ pub struct BroadcastTarget {
 }
 
 fn update_broadcast(vm: &Vm, kind: Rc<str>, object: &Obj) {
-    if !BROADCAST.contains(&&*kind) { return; }
-    let Some(native) = object.host::<Native>() else { return };
-    let any = native.listeners.iter().any(|listener| listener.kind == kind && listener.function.alive());
-    let root = native.listeners.iter().any(|listener| listener.kind == kind && !listener.capture
-        && matches!(listener.function, ListenerFunction::Strong(_)));
+    if !BROADCAST.contains(&&*kind) {
+        return;
+    }
+    let Some(native) = object.host::<Native>() else {
+        return;
+    };
+    let any = native
+        .listeners
+        .iter()
+        .any(|listener| listener.kind == kind && listener.function.alive());
+    let root = native.listeners.iter().any(|listener| {
+        listener.kind == kind
+            && !listener.capture
+            && matches!(listener.function, ListenerFunction::Strong(_))
+    });
     drop(native);
     let state = super::player::state(vm);
     let mut state = state.borrow_mut();
     state.broadcast.retain(|entry| entry.object.alive());
-    if let Some(index) = state.broadcast.iter().position(|entry| entry.kind == kind && entry.object.matches(object)) {
-        if any { state.broadcast[index]._root = root.then(|| object.clone()); }
-        else { state.broadcast.remove(index); }
+    if let Some(index) = state
+        .broadcast
+        .iter()
+        .position(|entry| entry.kind == kind && entry.object.matches(object))
+    {
+        if any {
+            state.broadcast[index]._root = root.then(|| object.clone());
+        } else {
+            state.broadcast.remove(index);
+        }
     } else if any {
-        state.broadcast.push(BroadcastTarget { kind, object: object.weak(), _root: root.then(|| object.clone()) });
+        state.broadcast.push(BroadcastTarget {
+            kind,
+            object: object.weak(),
+            _root: root.then(|| object.clone()),
+        });
     }
 }
 
@@ -81,7 +110,13 @@ pub struct EventState {
 }
 
 /// Event types delivered by broadcast (`FUN_1410865d0`, ids 1..5).
-pub const BROADCAST: [&str; 5] = ["activate", "deactivate", "enterFrame", "render", "mouseLeave"];
+pub const BROADCAST: [&str; 5] = [
+    "activate",
+    "deactivate",
+    "enterFrame",
+    "render",
+    "mouseLeave",
+];
 
 pub const CAPTURING_PHASE: u32 = 1;
 pub const AT_TARGET: u32 = 2;
@@ -97,7 +132,10 @@ fn event_state<R>(this: &Value, f: impl FnOnce(&mut EventState) -> R) -> Option<
 }
 
 fn alloc_event(_: &mut Vm, _: &Rc<Class>) -> Result<Kind> {
-    Ok(Kind::Host(Box::new(Native { event: Some(EventState::default()), ..Native::default() })))
+    Ok(Kind::Host(Box::new(Native {
+        event: Some(EventState::default()),
+        ..Native::default()
+    })))
 }
 
 fn alloc_dispatcher(_: &mut Vm, _: &Rc<Class>) -> Result<Kind> {
@@ -123,16 +161,23 @@ pub fn new_event(vm: &mut Vm, class: &str, args: &[Value]) -> Result<Value> {
 }
 
 pub fn set_field(this: &Value, name: &str, value: Value) {
-    event_state(this, |e| match e.fields.iter_mut().find(|(n, _)| &**n == name) {
-        Some(f) => f.1 = value,
-        None => e.fields.push((name.into(), value)),
+    event_state(this, |e| {
+        match e.fields.iter_mut().find(|(n, _)| &**n == name) {
+            Some(f) => f.1 = value,
+            None => e.fields.push((name.into(), value)),
+        }
     });
 }
 
 fn field(this: &Value, name: &str) -> Value {
-    event_state(this, |e| e.fields.iter().find(|(n, _)| &**n == name).map(|(_, v)| v.clone()))
-        .flatten()
-        .unwrap_or_default()
+    event_state(this, |e| {
+        e.fields
+            .iter()
+            .find(|(n, _)| &**n == name)
+            .map(|(_, v)| v.clone())
+    })
+    .flatten()
+    .unwrap_or_default()
 }
 
 macro_rules! field_accessors {
@@ -154,7 +199,9 @@ fn ancestors(target: &Value) -> Vec<Value> {
     let mut out = Vec::new();
     let mut cur = native(target).and_then(|n| n.display.as_ref().and_then(|d| d.parent.clone()));
     while let Some(p) = cur {
-        let next = p.host::<Native>().and_then(|n| n.display.as_ref().and_then(|d| d.parent.clone()));
+        let next = p
+            .host::<Native>()
+            .and_then(|n| n.display.as_ref().and_then(|d| d.parent.clone()));
         out.push(Value::Object(p));
         cur = next;
     }
@@ -166,12 +213,18 @@ fn invoke(vm: &mut Vm, current: &Value, event: &Value, phase: u32) -> Result<()>
     let kind = event_state(event, |e| e.kind.clone()).unwrap_or_else(|| "".into());
     let capture = phase == CAPTURING_PHASE;
     let mut listeners: Vec<Listener> = match native(current) {
-        Some(mut n) => { n.listeners.retain(|listener| listener.function.alive()); n
-            .listeners
-            .iter()
-            .filter(|l| l.kind == kind && (phase == AT_TARGET && !l.capture || l.capture == capture && phase != AT_TARGET))
-            .cloned()
-            .collect() },
+        Some(mut n) => {
+            n.listeners.retain(|listener| listener.function.alive());
+            n.listeners
+                .iter()
+                .filter(|l| {
+                    l.kind == kind
+                        && (phase == AT_TARGET && !l.capture
+                            || l.capture == capture && phase != AT_TARGET)
+                })
+                .cloned()
+                .collect()
+        }
         None => return Ok(()),
     };
     // Higher priority first; equal priorities keep registration order.
@@ -183,7 +236,9 @@ fn invoke(vm: &mut Vm, current: &Value, event: &Value, phase: u32) -> Result<()>
     for l in listeners {
         // A listener removed by an earlier one in this phase still runs:
         // Flash snapshots the list at the start of each node.
-        let Some(function) = l.function.value() else { continue };
+        let Some(function) = l.function.value() else {
+            continue;
+        };
         vm.call(&function, Value::Null, std::slice::from_ref(event))?;
         if event_state(event, |e| e.stop_now).unwrap_or(false) {
             break;
@@ -194,7 +249,11 @@ fn invoke(vm: &mut Vm, current: &Value, event: &Value, phase: u32) -> Result<()>
 
 /// `EventDispatcher.dispatchEvent`.
 pub fn dispatch(vm: &mut Vm, target: &Value, event: Value) -> Result<bool> {
-    let event = if event_state(&event, |e| !matches!(e.target, Value::Undefined | Value::Null)).unwrap_or(false) {
+    let event = if event_state(&event, |e| {
+        !matches!(e.target, Value::Undefined | Value::Null)
+    })
+    .unwrap_or(false)
+    {
         // Redispatching an event dispatches its clone.
         vm.call_property(&event, &super::avm2::name::Name::public("clone"), &[])?
     } else {
@@ -241,8 +300,18 @@ pub fn broadcast(vm: &mut Vm, kind: &str) -> Result<()> {
     let state = super::player::state(vm);
     let targets: Vec<Obj> = {
         let mut state = state.borrow_mut();
-        state.broadcast.retain(|entry| entry.object.upgrade().is_some_and(|object| has_listener(&object, &entry.kind)));
-        state.broadcast.iter().filter(|entry| &*entry.kind == kind).filter_map(|entry| entry.object.upgrade()).collect()
+        state.broadcast.retain(|entry| {
+            entry
+                .object
+                .upgrade()
+                .is_some_and(|object| has_listener(&object, &entry.kind))
+        });
+        state
+            .broadcast
+            .iter()
+            .filter(|entry| &*entry.kind == kind)
+            .filter_map(|entry| entry.object.upgrade())
+            .collect()
     };
     for o in targets.into_iter().rev() {
         let target = Value::Object(o);
@@ -255,7 +324,11 @@ pub fn broadcast(vm: &mut Vm, kind: &str) -> Result<()> {
 }
 
 pub fn has_listener(target: &Obj, kind: &str) -> bool {
-    target.host::<Native>().is_some_and(|n| n.listeners.iter().any(|l| &*l.kind == kind && l.function.alive()))
+    target.host::<Native>().is_some_and(|n| {
+        n.listeners
+            .iter()
+            .any(|l| &*l.kind == kind && l.function.alive())
+    })
 }
 
 /// Iggy has no exitFrame or frameConstructed (no such string in the exe).
@@ -291,10 +364,15 @@ const EVENT_TYPES: [(&str, &str); 26] = [
 fn event_methods() -> Vec<(&'static str, NativeFn)> {
     vec![
         ("clone", |vm, this, _| {
-            let (kind, bubbles, cancelable, fields) =
-                event_state(this, |e| (e.kind.clone(), e.bubbles, e.cancelable, e.fields.clone())).unwrap_or_default();
+            let (kind, bubbles, cancelable, fields) = event_state(this, |e| {
+                (e.kind.clone(), e.bubbles, e.cancelable, e.fields.clone())
+            })
+            .unwrap_or_default();
             let class = this.as_object().and_then(Obj::class).unwrap();
-            let e = vm.construct_class(&class, &[Value::String(kind), bubbles.into(), cancelable.into()])?;
+            let e = vm.construct_class(
+                &class,
+                &[Value::String(kind), bubbles.into(), cancelable.into()],
+            )?;
             event_state(&e, |s| s.fields = fields);
             Ok(e)
         }),
@@ -314,10 +392,17 @@ fn event_methods() -> Vec<(&'static str, NativeFn)> {
             });
             Ok(Value::Undefined)
         }),
-        ("isDefaultPrevented", |_, this, _| Ok(event_state(this, |e| e.prevented).unwrap_or(false).into())),
+        ("isDefaultPrevented", |_, this, _| {
+            Ok(event_state(this, |e| e.prevented).unwrap_or(false).into())
+        }),
         ("toString", |_, this, _| {
-            let name = this.as_object().and_then(Obj::class).map_or("Event".to_string(), |c| c.name.name.to_string());
-            let (kind, bubbles, cancelable, phase) = event_state(this, |e| (e.kind.clone(), e.bubbles, e.cancelable, e.phase)).unwrap_or_default();
+            let name = this
+                .as_object()
+                .and_then(Obj::class)
+                .map_or("Event".to_string(), |c| c.name.name.to_string());
+            let (kind, bubbles, cancelable, phase) =
+                event_state(this, |e| (e.kind.clone(), e.bubbles, e.cancelable, e.phase))
+                    .unwrap_or_default();
             Ok(format!("[{name} type=\"{kind}\" bubbles={bubbles} cancelable={cancelable} eventPhase={phase}]").into())
         }),
         ("formatToString", |vm, this, a| {
@@ -349,12 +434,21 @@ fn dispatcher_methods() -> Vec<(&'static str, NativeFn)> {
             let priority = vm.to_int(&arg(a, 3))?;
             if let Some(mut n) = native(this) {
                 // Re-adding an identical listener is a no-op.
-                let exists = n.listeners.iter().any(|l| l.kind == kind && l.capture == capture && l.function.matches(&function));
+                let exists = n.listeners.iter().any(|l| {
+                    l.kind == kind && l.capture == capture && l.function.matches(&function)
+                });
                 if !exists {
                     let function = if arg(a, 4).to_boolean() {
                         ListenerFunction::Weak(function.as_object().unwrap().weak())
-                    } else { ListenerFunction::Strong(function) };
-                    n.listeners.push(Listener { kind: kind.clone(), function, capture, priority });
+                    } else {
+                        ListenerFunction::Strong(function)
+                    };
+                    n.listeners.push(Listener {
+                        kind: kind.clone(),
+                        function,
+                        capture,
+                        priority,
+                    });
                 }
                 drop(n);
                 update_broadcast(vm, kind, this.as_object().unwrap());
@@ -366,21 +460,36 @@ fn dispatcher_methods() -> Vec<(&'static str, NativeFn)> {
             let function = arg(a, 1);
             let capture = arg(a, 2).to_boolean();
             if let Some(mut n) = native(this) {
-                n.listeners.retain(|l| l.function.alive() && !(l.kind == kind && l.capture == capture && l.function.matches(&function)));
+                n.listeners.retain(|l| {
+                    l.function.alive()
+                        && !(l.kind == kind
+                            && l.capture == capture
+                            && l.function.matches(&function))
+                });
             }
-            if let Some(object) = this.as_object() { update_broadcast(vm, kind, object); }
+            if let Some(object) = this.as_object() {
+                update_broadcast(vm, kind, object);
+            }
             Ok(Value::Undefined)
         }),
-        ("dispatchEvent", |vm, this, a| Ok(dispatch(vm, this, arg(a, 0))?.into())),
+        ("dispatchEvent", |vm, this, a| {
+            Ok(dispatch(vm, this, arg(a, 0))?.into())
+        }),
         ("hasEventListener", |vm, this, a| {
             let kind = vm.to_string(&arg(a, 0))?;
-            Ok(this.as_object().is_some_and(|o| has_listener(o, &kind)).into())
+            Ok(this
+                .as_object()
+                .is_some_and(|o| has_listener(o, &kind))
+                .into())
         }),
         ("willTrigger", |vm, this, a| {
             let kind = vm.to_string(&arg(a, 0))?;
             let mut nodes = ancestors(this);
             nodes.push(this.clone());
-            Ok(nodes.iter().any(|n| n.as_object().is_some_and(|o| has_listener(o, &kind))).into())
+            Ok(nodes
+                .iter()
+                .any(|n| n.as_object().is_some_and(|o| has_listener(o, &kind)))
+                .into())
         }),
     ]
 }
@@ -392,26 +501,53 @@ pub fn install(vm: &mut Vm) {
     s.methods = dispatcher_methods();
     define(vm, s);
     let mut s = Spec::new("flash.events", "EventDispatcher", Some(object.clone()));
-    s.native = NativeClass { allocate: Some(alloc_dispatcher), call: None, init: None };
+    s.native = NativeClass {
+        allocate: Some(alloc_dispatcher),
+        call: None,
+        init: None,
+    };
     s.methods = dispatcher_methods();
     define(vm, s);
 
     let mut s = Spec::new("flash.events", "Event", Some(object));
-    s.native = NativeClass { allocate: Some(alloc_event), call: None, init: Some(event_init) };
+    s.native = NativeClass {
+        allocate: Some(alloc_event),
+        call: None,
+        init: Some(event_init),
+    };
     s.methods = event_methods();
     s.getters = vec![
-        ("type", |_, this, _| Ok(event_state(this, |e| Value::String(e.kind.clone())).unwrap_or_default())),
-        ("bubbles", |_, this, _| Ok(event_state(this, |e| e.bubbles).unwrap_or(false).into())),
-        ("cancelable", |_, this, _| Ok(event_state(this, |e| e.cancelable).unwrap_or(false).into())),
-        ("target", |_, this, _| Ok(event_state(this, |e| e.target.clone()).unwrap_or_default())),
-        ("currentTarget", |_, this, _| Ok(event_state(this, |e| e.current_target.clone()).unwrap_or_default())),
-        ("eventPhase", |_, this, _| Ok(event_state(this, |e| e.phase).unwrap_or(0).into())),
+        ("type", |_, this, _| {
+            Ok(event_state(this, |e| Value::String(e.kind.clone())).unwrap_or_default())
+        }),
+        ("bubbles", |_, this, _| {
+            Ok(event_state(this, |e| e.bubbles).unwrap_or(false).into())
+        }),
+        ("cancelable", |_, this, _| {
+            Ok(event_state(this, |e| e.cancelable).unwrap_or(false).into())
+        }),
+        ("target", |_, this, _| {
+            Ok(event_state(this, |e| e.target.clone()).unwrap_or_default())
+        }),
+        ("currentTarget", |_, this, _| {
+            Ok(event_state(this, |e| e.current_target.clone()).unwrap_or_default())
+        }),
+        ("eventPhase", |_, this, _| {
+            Ok(event_state(this, |e| e.phase).unwrap_or(0).into())
+        }),
     ];
-    s.constants = EVENT_TYPES.iter().map(|(k, v)| (*k, Value::from(*v))).collect();
+    s.constants = EVENT_TYPES
+        .iter()
+        .map(|(k, v)| (*k, Value::from(*v)))
+        .collect();
     let event = define(vm, s);
 
     let mut s = Spec::new("flash.events", "KeyboardEvent", Some(event.clone()));
-    s.native = NativeClass { allocate: None, call: None, init: Some(keyboard_init) };
+    s.native = NativeClass {
+        allocate: None,
+        call: None,
+        init: Some(keyboard_init),
+    };
     let (getters, setters) = field_accessors!(
         "charCode" => 0.into(),
         "keyCode" => 0.into(),
@@ -426,7 +562,11 @@ pub fn install(vm: &mut Vm) {
     define(vm, s);
 
     let mut s = Spec::new("flash.events", "MouseEvent", Some(event.clone()));
-    s.native = NativeClass { allocate: None, call: None, init: Some(mouse_init) };
+    s.native = NativeClass {
+        allocate: None,
+        call: None,
+        init: Some(mouse_init),
+    };
     let (getters, setters) = field_accessors!(
         "localX" => f64::NAN.into(),
         "localY" => f64::NAN.into(),
@@ -464,7 +604,10 @@ pub fn install(vm: &mut Vm) {
     define(vm, s);
 
     let mut s = Spec::new("flash.events", "TimerEvent", Some(event.clone()));
-    s.constants = vec![("TIMER", "timer".into()), ("TIMER_COMPLETE", "timerComplete".into())];
+    s.constants = vec![
+        ("TIMER", "timer".into()),
+        ("TIMER_COMPLETE", "timerComplete".into()),
+    ];
     define(vm, s);
 
     let mut s = Spec::new("flash.events", "FocusEvent", Some(event.clone()));
@@ -489,7 +632,17 @@ pub fn install(vm: &mut Vm) {
 
 fn keyboard_init(vm: &mut Vm, this: &Value, a: &[Value]) -> Result<Value> {
     event_init(vm, this, a)?;
-    for (i, name) in ["charCode", "keyCode", "keyLocation", "ctrlKey", "altKey", "shiftKey"].iter().enumerate() {
+    for (i, name) in [
+        "charCode",
+        "keyCode",
+        "keyLocation",
+        "ctrlKey",
+        "altKey",
+        "shiftKey",
+    ]
+    .iter()
+    .enumerate()
+    {
         if let Some(v) = a.get(3 + i) {
             set_field(this, name, v.clone());
         }
@@ -499,7 +652,19 @@ fn keyboard_init(vm: &mut Vm, this: &Value, a: &[Value]) -> Result<Value> {
 
 fn mouse_init(vm: &mut Vm, this: &Value, a: &[Value]) -> Result<Value> {
     event_init(vm, this, a)?;
-    for (i, name) in ["localX", "localY", "relatedObject", "ctrlKey", "altKey", "shiftKey", "buttonDown", "delta"].iter().enumerate() {
+    for (i, name) in [
+        "localX",
+        "localY",
+        "relatedObject",
+        "ctrlKey",
+        "altKey",
+        "shiftKey",
+        "buttonDown",
+        "delta",
+    ]
+    .iter()
+    .enumerate()
+    {
         if let Some(v) = a.get(3 + i) {
             set_field(this, name, v.clone());
         }
@@ -515,10 +680,15 @@ fn mouse_stage(vm: &mut Vm, this: &Value) -> Result<(f64, f64)> {
     let target = event_state(this, |event| event.target.clone())
         .and_then(|target| target.as_object().cloned());
     if let Some(target) = target.filter(|target| super::display::display_ref(target).is_some()) {
-        let matrix = if super::display::is_stage(&target) { super::geom::Affine::default() }
-            else { super::display::concatenated(&target) };
-        Ok(((x * matrix.a as f32 + y * matrix.c as f32 + matrix.tx as f32) as f64,
-            (x * matrix.b as f32 + y * matrix.d as f32 + matrix.ty as f32) as f64))
+        let matrix = if super::display::is_stage(&target) {
+            super::geom::Affine::default()
+        } else {
+            super::display::concatenated(&target)
+        };
+        Ok((
+            (x * matrix.a as f32 + y * matrix.c as f32 + matrix.tx as f32) as f64,
+            (x * matrix.b as f32 + y * matrix.d as f32 + matrix.ty as f32) as f64,
+        ))
     } else {
         //1088c20 tests the localY float's NaN bits. A finite unattached
         //event returns zero for both axes; an uninitialized one returns NaN.

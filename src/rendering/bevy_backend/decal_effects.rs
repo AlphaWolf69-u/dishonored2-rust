@@ -1,7 +1,8 @@
 //! Host storage for the ordinary decal-FX family. The installed declaration
 //! owner retains material names; GPU material assets remain renderer-owned.
-use crate::{assets::decal::DecalMaterials, rendering::decals::CommittedDecal};
 use std::sync::Arc;
+
+use crate::{assets::decal::DecalMaterials, rendering::decals::CommittedDecal};
 
 pub(super) type DecalReferences = Arc<DecalMaterials<String>>;
 pub(super) type DecalSystems = crate::rendering::decals::systems::DecalSystems<

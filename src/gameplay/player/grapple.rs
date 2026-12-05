@@ -1,14 +1,18 @@
 //! arkPlayerStateGrapple's movement projection (140838d90/140839b80).
 //! Target acquisition and state admission must finish before constructing a
 //! motion. The canonical player physics owner integrates its velocity.
+use std::sync::Arc;
+
+use bevy_math::{Mat3, Vec3};
+
 use super::{
     character_proxy::{PlayerWorld, WorldHit},
     physics::PlayerPhysics,
 };
-use crate::gameplay::collision_filter::QueryFilter;
-use crate::{assets::entities::Value, gameplay::options::decl::atom};
-use bevy_math::{Mat3, Vec3};
-use std::sync::Arc;
+use crate::{
+    assets::entities::Value,
+    gameplay::{collision_filter::QueryFilter, options::decl::atom},
+};
 
 fn number(fields: &[(String, Value)], name: &str, default: f32) -> Result<f32, String> {
     match atom(fields, name) {
@@ -350,8 +354,12 @@ pub struct PreparedSensor {
     samples: Vec<Vec3>,
 }
 impl PreparedSensor {
-    pub fn shape(&self, index: usize) -> &[Vec3] { &self.shapes[index] }
-    pub fn samples(&self) -> &[Vec3] { &self.samples }
+    pub fn shape(&self, index: usize) -> &[Vec3] {
+        &self.shapes[index]
+    }
+    pub fn samples(&self) -> &[Vec3] {
+        &self.samples
+    }
     pub fn new(decl: SensorDecl) -> Self {
         let shapes = decl.shapes();
         let mut samples = vec![Vec3::X];
@@ -762,34 +770,75 @@ impl Sensor {
         sneaking: bool,
         crouching: bool,
     ) -> Option<GeometryTarget> {
-        self.geometry_target_with_acquisition(world, physics, eye, view, horizontal_range,
-            vertical_range, snapping, sneaking, crouching, None)
+        self.geometry_target_with_acquisition(
+            world,
+            physics,
+            eye,
+            view,
+            horizontal_range,
+            vertical_range,
+            snapping,
+            sneaking,
+            crouching,
+            None,
+        )
     }
     ///3b49c0 consumes the previous submission phase's witnesses before the
     ///same safe-position/hole/ledge probes. Do not recast the primary sweep.
     pub fn geometry_target_from_hit(
-        &mut self, world: &dyn PlayerWorld, physics: &PlayerPhysics,
-        eye: Vec3, view: Mat3, horizontal_range: f32, vertical_range: f32,
-        snapping: bool, sneaking: bool, crouching: bool, acquired: AcquiredGeometry,
+        &mut self,
+        world: &dyn PlayerWorld,
+        physics: &PlayerPhysics,
+        eye: Vec3,
+        view: Mat3,
+        horizontal_range: f32,
+        vertical_range: f32,
+        snapping: bool,
+        sneaking: bool,
+        crouching: bool,
+        acquired: AcquiredGeometry,
     ) -> Option<GeometryTarget> {
-        self.geometry_target_with_acquisition(world, physics, eye, view, horizontal_range,
-            vertical_range, snapping, sneaking, crouching, Some(acquired))
+        self.geometry_target_with_acquisition(
+            world,
+            physics,
+            eye,
+            view,
+            horizontal_range,
+            vertical_range,
+            snapping,
+            sneaking,
+            crouching,
+            Some(acquired),
+        )
     }
     fn geometry_target_with_acquisition(
-        &mut self, world: &dyn PlayerWorld, physics: &PlayerPhysics,
-        eye: Vec3, view: Mat3, horizontal_range: f32, vertical_range: f32,
-        snapping: bool, sneaking: bool, crouching: bool,
+        &mut self,
+        world: &dyn PlayerWorld,
+        physics: &PlayerPhysics,
+        eye: Vec3,
+        view: Mat3,
+        horizontal_range: f32,
+        vertical_range: f32,
+        snapping: bool,
+        sneaking: bool,
+        crouching: bool,
         acquired: Option<AcquiredGeometry>,
     ) -> Option<GeometryTarget> {
-        let vertical_range = if acquired.is_some() {vertical_range} else {vertical_range
-            + if view.x_axis.z > 0.0 {
-                (physics.posture_settings(0).height - physics.current_settings().height).max(0.0)
-            } else {
-                0.0
-            }};
+        let vertical_range = if acquired.is_some() {
+            vertical_range
+        } else {
+            vertical_range
+                + if view.x_axis.z > 0.0 {
+                    (physics.posture_settings(0).height - physics.current_settings().height)
+                        .max(0.0)
+                } else {
+                    0.0
+                }
+        };
         let (origin, direction, length) = acquired.map_or_else(
             || Self::query_segment(physics, eye, view, horizontal_range, vertical_range),
-            |acquired| (acquired.origin, acquired.direction, acquired.length));
+            |acquired| (acquired.origin, acquired.direction, acquired.length),
+        );
         let acquired = match acquired {
             Some(acquired) => acquired.hit,
             None => self.sampled_target(world, physics, origin, direction, length, snapping),

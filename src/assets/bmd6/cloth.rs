@@ -3,8 +3,9 @@
 //! payload.088c10/087820/087a20 rewrite MD6 mesh references before1c8cf0 loads
 //! them. We retain only immutable header names: no cloth simulation or frozen
 //! substitute is admitted by this resource-selection owner.
-use crate::{archive::Catalog, assets::resource_registry::Registry};
 use std::sync::{Arc, Mutex};
+
+use crate::{archive::Catalog, assets::resource_registry::Registry};
 
 pub(crate) struct Header {
     // Host projection: current mesh consumers select LOD0 only. Validate the

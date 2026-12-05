@@ -1,7 +1,8 @@
 //! 30a800's visible sun sprite, separate from the radial light-ray mask.
+use bevy_math::{Mat4, UVec2, Vec3, Vec4};
+
 use super::rays::RayProjection;
 use crate::assets::environment::ParameterSource;
-use bevy_math::{Mat4, UVec2, Vec3, Vec4};
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct SunSpriteParameters {

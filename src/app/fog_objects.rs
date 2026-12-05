@@ -1,4 +1,6 @@
 //! Whole-model alpha-fog selection, independent of material sharing and SH data.
+use bevy::{ecs::system::SystemParam, prelude::*};
+
 use super::{
     scene_queue, shadow_updates::ModelShadowSources, DecalMaterial, MaterialHandle, ProbeMaterial,
     RenderModelSurface, SceneData, SceneRenderQueue, ShaderBuffer,
@@ -7,8 +9,6 @@ use crate::rendering::bevy_backend::{
     fog::FogFrame,
     fog_objects::{FogObjectFrame, FogObjectParameters},
 };
-use bevy::ecs::system::SystemParam;
-use bevy::prelude::*;
 
 #[derive(SystemParam)]
 pub(super) struct FogObjectSources<'w> {

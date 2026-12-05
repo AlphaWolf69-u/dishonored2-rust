@@ -1,11 +1,14 @@
 //! `flash.utils.Timer`, `flash.external.ExternalInterface`,
 //! `flash.system.Capabilities`, `flash.ui.Keyboard` and `flash.ui.Mouse`.
-use super::avm2::builtins::{argument as arg, define, Spec};
-use super::avm2::object::{Kind, NativeClass, Obj};
-use super::avm2::value::Value;
-use super::avm2::{Result, Vm};
-use super::player;
-use super::Native;
+use super::{
+    avm2::{
+        builtins::{argument as arg, define, Spec},
+        object::{Kind, NativeClass, Obj},
+        value::Value,
+        Result, Vm,
+    },
+    player, Native,
+};
 
 #[derive(Clone, Copy, Default, Debug)]
 pub struct TimerState {
@@ -28,21 +31,22 @@ pub fn advance_timers(vm: &mut Vm, ms: f64) -> Result<()> {
     for t in timers {
         let v = Value::Object(t.clone());
         let fire = timer(&v, |s| {
-                if !s.running || s.delay <= 0.0 {
-                    return None;
-                }
-                s.elapsed += ms;
-                if s.elapsed < s.delay {
-                    return None;
-                }
-                s.elapsed -= s.delay;
-                s.count += 1;
-                let complete = s.repeat != 0 && s.count >= s.repeat;
-                if complete {
-                    s.running = false;
-                }
-                Some(complete)
-            }).flatten();
+            if !s.running || s.delay <= 0.0 {
+                return None;
+            }
+            s.elapsed += ms;
+            if s.elapsed < s.delay {
+                return None;
+            }
+            s.elapsed -= s.delay;
+            s.count += 1;
+            let complete = s.repeat != 0 && s.count >= s.repeat;
+            if complete {
+                s.running = false;
+            }
+            Some(complete)
+        })
+        .flatten();
         if let Some(complete) = fire {
             let e = super::events::new_event(vm, "TimerEvent", &["timer".into()])?;
             let result = super::events::dispatch(vm, &v, e).map(|_| ());
@@ -55,7 +59,10 @@ pub fn advance_timers(vm: &mut Vm, ms: f64) -> Result<()> {
         }
     }
     let shared = player::state(vm);
-    shared.borrow_mut().timers.retain(|t| timer(&Value::Object(t.clone()), |s| s.running).unwrap_or(false));
+    shared
+        .borrow_mut()
+        .timers
+        .retain(|t| timer(&Value::Object(t.clone()), |s| s.running).unwrap_or(false));
     Ok(())
 }
 
@@ -74,7 +81,12 @@ pub fn install(vm: &mut Vm) {
     let dispatcher = super::avm2::builtins::native_class(vm, "flash.events", "EventDispatcher");
     let mut s = Spec::new("flash.utils", "Timer", Some(dispatcher));
     s.native = NativeClass {
-        allocate: Some(|_, _| Ok(Kind::Host(Box::new(Native { timer: Some(TimerState::default()), ..Native::default() })))),
+        allocate: Some(|_, _| {
+            Ok(Kind::Host(Box::new(Native {
+                timer: Some(TimerState::default()),
+                ..Native::default()
+            })))
+        }),
         call: None,
         init: Some(|vm, this, a| {
             let delay = vm.to_number(&arg(a, 0))?;
@@ -90,10 +102,18 @@ pub fn install(vm: &mut Vm) {
         }),
     };
     s.getters = vec![
-        ("delay", |_, this, _| Ok(timer(this, |s| s.delay).unwrap_or(0.0).into())),
-        ("repeatCount", |_, this, _| Ok(timer(this, |s| s.repeat).unwrap_or(0).into())),
-        ("currentCount", |_, this, _| Ok(timer(this, |s| s.count).unwrap_or(0).into())),
-        ("running", |_, this, _| Ok(timer(this, |s| s.running).unwrap_or(false).into())),
+        ("delay", |_, this, _| {
+            Ok(timer(this, |s| s.delay).unwrap_or(0.0).into())
+        }),
+        ("repeatCount", |_, this, _| {
+            Ok(timer(this, |s| s.repeat).unwrap_or(0).into())
+        }),
+        ("currentCount", |_, this, _| {
+            Ok(timer(this, |s| s.count).unwrap_or(0).into())
+        }),
+        ("running", |_, this, _| {
+            Ok(timer(this, |s| s.running).unwrap_or(false).into())
+        }),
     ];
     s.setters = vec![
         ("delay", |vm, this, a| {
@@ -136,7 +156,10 @@ pub fn install(vm: &mut Vm) {
         ("call", |vm, _, a| {
             let name = vm.to_string(&arg(a, 0))?.to_string();
             let args = a.get(1..).unwrap_or_default().to_vec();
-            player::state(vm).borrow_mut().notifications.push((name, args));
+            player::state(vm)
+                .borrow_mut()
+                .notifications
+                .push((name, args));
             Ok(Value::Null)
         }),
         ("addCallback", |_, _, _| Ok(Value::Undefined)),
@@ -153,8 +176,12 @@ pub fn install(vm: &mut Vm) {
         ("os", |_, _, _| Ok("Windows".into())),
         ("playerType", |_, _, _| Ok("PlugIn".into())),
         ("version", |_, _, _| Ok("WIN 9,1,2,48".into())),
-        ("screenResolutionX", |vm, _, _| Ok(player::state(vm).borrow().stage_size.0.into())),
-        ("screenResolutionY", |vm, _, _| Ok(player::state(vm).borrow().stage_size.1.into())),
+        ("screenResolutionX", |vm, _, _| {
+            Ok(player::state(vm).borrow().stage_size.0.into())
+        }),
+        ("screenResolutionY", |vm, _, _| {
+            Ok(player::state(vm).borrow().stage_size.1.into())
+        }),
     ];
     define(vm, s);
 
@@ -166,7 +193,10 @@ pub fn install(vm: &mut Vm) {
     define(vm, s);
 
     let mut s = Spec::new("flash.system", "System", Some(object));
-    s.statics = vec![("gc", |vm, _, _| { vm.collect_garbage(); Ok(Value::Undefined) })];
+    s.statics = vec![("gc", |vm, _, _| {
+        vm.collect_garbage();
+        Ok(Value::Undefined)
+    })];
     define(vm, s);
 }
 

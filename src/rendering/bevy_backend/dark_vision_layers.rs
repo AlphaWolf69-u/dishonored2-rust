@@ -7,8 +7,8 @@
 //! clips are record +0x4260 (device) and +0x4268 (pickup).
 //! bevy_backend: one dynamic-offset uniform per draw replaces the original's
 //! per-instance constant buffer; vertex buffers come from the mesh allocator.
-use crate::gameplay::powers::dark_vision::DarkVisionRecord;
-use crate::render_state::RenderState;
+use std::sync::Arc;
+
 use bevy::{
     asset::AssetId,
     math::Mat4,
@@ -22,7 +22,8 @@ use bevy::{
         renderer::{RenderDevice, RenderQueue},
     },
 };
-use std::sync::Arc;
+
+use crate::{gameplay::powers::dark_vision::DarkVisionRecord, render_state::RenderState};
 
 /// One visible forward surface whose material selects a Dark Vision layer.
 #[derive(Clone)]

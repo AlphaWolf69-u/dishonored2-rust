@@ -1,7 +1,6 @@
 //! 31dce0's weighted-blended resolve of the alpha list. The accumulation and
 //! revealage targets are the ALPHA_LIT owner's (alpha_depth_scene), shared by
 //! the dynamicAlpha/worldAlpha model draws and the particle draws.
-use super::super::water_hdr::WaterHdr;
 use bevy::{
     prelude::*,
     render::{
@@ -9,6 +8,8 @@ use bevy::{
         renderer::{RenderDevice, RenderQueue},
     },
 };
+
+use super::super::water_hdr::WaterHdr;
 
 #[derive(Clone, Copy, ShaderType)]
 struct Parameters {
@@ -163,7 +164,11 @@ impl TransparencyPass {
             ),
         });
         self.parameters.write_buffer(device, queue);
-        let key = (input.adaptation.id(), targets.accumulation.id(), targets.opacity.id());
+        let key = (
+            input.adaptation.id(),
+            targets.accumulation.id(),
+            targets.opacity.id(),
+        );
         if self.binding.as_ref().is_none_or(|b| b.0 != key) {
             self.binding = Some((
                 key,

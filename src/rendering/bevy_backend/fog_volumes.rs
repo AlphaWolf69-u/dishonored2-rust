@@ -1,8 +1,6 @@
 //! Area fog reuses resident mesh allocations and one interval attachment.
-use super::{
-    fog::{AreaFogFrame, AreaFogStates, FogView},
-    fog_targets::{FogAttachment, FogExtents},
-};
+use std::ops::Range;
+
 use bevy::{
     mesh::MeshVertexBufferLayoutRef,
     platform::collections::HashMap,
@@ -14,7 +12,11 @@ use bevy::{
         renderer::{RenderDevice, RenderQueue},
     },
 };
-use std::ops::Range;
+
+use super::{
+    fog::{AreaFogFrame, AreaFogStates, FogView},
+    fog_targets::{FogAttachment, FogExtents},
+};
 
 #[derive(Clone, ShaderType)]
 pub struct AreaFogUniform {
@@ -85,7 +87,9 @@ pub struct AreaFogPass {
 }
 impl AreaFogPass {
     /// Host diagnostic: borrowed inventory only; creates no GPU resources.
-    pub(super) fn visit_owned_targets(&self, visit: &mut impl FnMut(&'static str, &Texture)) { visit("fog-area-interval", &self.interval.texture); }
+    pub(super) fn visit_owned_targets(&self, visit: &mut impl FnMut(&'static str, &Texture)) {
+        visit("fog-area-interval", &self.interval.texture);
+    }
     pub fn new(
         device: &RenderDevice,
         extents: FogExtents,

@@ -3,15 +3,21 @@
 //! (141160ba0, used by the virtual-voice return 1411609c0). The converted
 //! Ogg stream's granules do not count frames across block-size changes, so
 //! each packet's frame position comes from the decoder's own windowing.
-use lewton::{audio::{get_decoded_sample_count, read_audio_packet_generic, read_wwise_audio_packet_generic,
-    wwise_decoded_sample_count, wwise_packet_mode, PreviousWindowRight},
-    header::{read_header_ident, read_header_setup, IdentHeader, SetupHeader}, samples::InterleavedSamples};
-use hashbrown::{Equivalent, HashMap};
 use std::{
     collections::hash_map::RandomState,
     hash::Hash,
     io,
     sync::{Arc, LazyLock, Mutex},
+};
+
+use hashbrown::{Equivalent, HashMap};
+use lewton::{
+    audio::{
+        get_decoded_sample_count, read_audio_packet_generic, read_wwise_audio_packet_generic,
+        wwise_decoded_sample_count, wwise_packet_mode, PreviousWindowRight,
+    },
+    header::{read_header_ident, read_header_setup, IdentHeader, SetupHeader},
+    samples::InterleavedSamples,
 };
 
 pub struct PacketIndex {
@@ -44,8 +50,12 @@ pub struct WwiseLayout {
     pub(super) granule_headers: bool,
 }
 
-fn u16_at(bytes: &[u8], at: usize) -> Option<u16> { Some(u16::from_le_bytes(bytes.get(at..at + 2)?.try_into().ok()?)) }
-fn u32_at(bytes: &[u8], at: usize) -> Option<u32> { Some(u32::from_le_bytes(bytes.get(at..at + 4)?.try_into().ok()?)) }
+fn u16_at(bytes: &[u8], at: usize) -> Option<u16> {
+    Some(u16::from_le_bytes(bytes.get(at..at + 2)?.try_into().ok()?))
+}
+fn u32_at(bytes: &[u8], at: usize) -> Option<u32> {
+    Some(u32::from_le_bytes(bytes.get(at..at + 4)?.try_into().ok()?))
+}
 
 /// The layout of a Wwise Vorbis RIFF, or None for a variant decoded through
 /// the Ogg conversion (old packet headers, or no block sizes in `vorb`).
@@ -56,7 +66,9 @@ pub fn wwise_layout(bytes: &[u8]) -> Option<WwiseLayout> {
 /// The same installed layout with only the RIFF metadata acquired. Audio
 /// bounds are checked against the package member, not an invented full buffer.
 pub(super) fn wwise_layout_sized(bytes: &[u8], source_size: usize) -> Option<WwiseLayout> {
-    if bytes.get(0..4) != Some(b"RIFF") || bytes.get(8..12) != Some(b"WAVE") { return None; }
+    if bytes.get(0..4) != Some(b"RIFF") || bytes.get(8..12) != Some(b"WAVE") {
+        return None;
+    }
     let (mut fmt, mut vorb, mut data) = (None, None, None);
     let mut cursor = 12usize;
     while cursor + 8 <= bytes.len() {
@@ -71,7 +83,9 @@ pub(super) fn wwise_layout_sized(bytes: &[u8], source_size: usize) -> Option<Wwi
         cursor = range.end + (size & 1);
     }
     let (fmt, data) = (fmt?, data?);
-    if u16_at(bytes, fmt.start)? != 0xffff || data.end > source_size { return None; }
+    if u16_at(bytes, fmt.start)? != 0xffff || data.end > source_size {
+        return None;
+    }
     let channels = u8::try_from(u16_at(bytes, fmt.start + 2)?).ok()?;
     // Without a vorb chunk its fields follow the 0x18-byte fmt header.
     let vorb = vorb.or_else(|| (fmt.len() == 0x42).then(|| fmt.start + 0x18..fmt.end))?;
@@ -79,7 +93,12 @@ pub(super) fn wwise_layout_sized(bytes: &[u8], source_size: usize) -> Option<Wwi
     let (mod_packets, granule_headers, offsets, blocksizes) = match vorb.len() {
         0x2A => {
             let signal = u32_at(bytes, at(0x4))?;
-            (!matches!(signal, 0x4A | 0x4B | 0x69 | 0x70), false, at(0x10), at(0x28))
+            (
+                !matches!(signal, 0x4A | 0x4B | 0x69 | 0x70),
+                false,
+                at(0x10),
+                at(0x28),
+            )
         }
         0x32 | 0x34 => (false, true, at(0x18), at(0x30)),
         _ => return None,
@@ -118,57 +137,85 @@ impl<F: Eq> Equivalent<PacketKey<F>> for PacketLookup<'_, F> {
 
 impl<F: Copy> PacketLookup<'_, F> {
     fn owned(&self) -> PacketKey<F> {
-        PacketKey { bytes: self.bytes.into(), format: self.format }
+        PacketKey {
+            bytes: self.bytes.into(),
+            format: self.format,
+        }
     }
 }
 
 type PacketCache<F, T> = LazyLock<Mutex<HashMap<PacketKey<F>, T, RandomState>>>;
 
 fn cached_packet<F: Copy + Eq + Hash, T: Clone>(
-    cache: &PacketCache<F, T>, lookup: &PacketLookup<'_, F>,
+    cache: &PacketCache<F, T>,
+    lookup: &PacketLookup<'_, F>,
 ) -> Option<T> {
-    cache.lock().unwrap_or_else(|e| e.into_inner()).get(lookup).cloned()
+    cache
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .get(lookup)
+        .cloned()
 }
 
 type SetupFormat = (u8, (u8, u8));
 type DecoderHeaders = (Arc<IdentHeader>, Arc<SetupHeader>);
 
 /// Decoder headers rebuilt once per Wwise setup packet and source format.
-static WWISE_HEADERS: PacketCache<(SetupFormat, u32), DecoderHeaders> = LazyLock::new(Default::default);
+static WWISE_HEADERS: PacketCache<(SetupFormat, u32), DecoderHeaders> =
+    LazyLock::new(Default::default);
 
 pub(super) fn wwise_headers(bytes: &[u8], layout: &WwiseLayout) -> io::Result<DecoderHeaders> {
-    let data = bytes.get(layout.data.start..).ok_or_else(|| invalid("Wwise data header outside prefix"))?;
-    let setup = data.get(layout.setup..layout.first_audio).ok_or_else(|| invalid("Wwise setup outside data"))?;
+    let data = bytes
+        .get(layout.data.start..)
+        .ok_or_else(|| invalid("Wwise data header outside prefix"))?;
+    let setup = data
+        .get(layout.setup..layout.first_audio)
+        .ok_or_else(|| invalid("Wwise setup outside data"))?;
     // Codebooks can share across sample rates; the identification header
     // cannot. 1411606d0 reads each source's fmt sample rate independently.
-    let lookup = PacketLookup { bytes: setup, format: ((layout.channels, layout.blocksizes), layout.sample_rate) };
+    let lookup = PacketLookup {
+        bytes: setup,
+        format: ((layout.channels, layout.blocksizes), layout.sample_rate),
+    };
     if let Some(headers) = cached_packet(&WWISE_HEADERS, &lookup) {
         return Ok(headers);
     }
 
     let headers = decoder_headers(setup, layout)?;
-    Ok(WWISE_HEADERS.lock().unwrap_or_else(|e| e.into_inner()).entry(lookup.owned()).or_insert(headers).clone())
+    Ok(WWISE_HEADERS
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .entry(lookup.owned())
+        .or_insert(headers)
+        .clone())
 }
 
 fn decoder_headers(record: &[u8], layout: &WwiseLayout) -> io::Result<DecoderHeaders> {
     let header_len = if layout.granule_headers { 6 } else { 2 };
-    let size = u16_at(record, 0).ok_or_else(|| invalid("Wwise setup packet header truncated"))? as usize;
+    let size =
+        u16_at(record, 0).ok_or_else(|| invalid("Wwise setup packet header truncated"))? as usize;
     if layout.granule_headers && u32_at(record, 2) != Some(0) {
         return Err(invalid("Wwise setup packet granule is not zero"));
     }
-    let packed = record.get(header_len..).filter(|bytes| bytes.len() == size)
+    let packed = record
+        .get(header_len..)
+        .filter(|bytes| bytes.len() == size)
         .ok_or_else(|| invalid("Wwise audio does not immediately follow its setup packet"))?;
 
     let mut ident = [0; 30];
     ident[..7].copy_from_slice(b"\x01vorbis");
     ident[11] = layout.channels;
     ident[12..16].copy_from_slice(&layout.sample_rate.to_le_bytes());
-    let bitrate = layout.byte_rate.checked_mul(8).ok_or_else(|| invalid("Wwise Vorbis bitrate overflow"))?;
+    let bitrate = layout
+        .byte_rate
+        .checked_mul(8)
+        .ok_or_else(|| invalid("Wwise Vorbis bitrate overflow"))?;
     ident[20..24].copy_from_slice(&bitrate.to_le_bytes());
     ident[28] = (layout.blocksizes.0 & 15) | (layout.blocksizes.1 << 4);
     ident[29] = 1;
     let ident = read_header_ident(&ident).map_err(|error| invalid(&format!("{error:?}")))?;
-    let codebooks = ww2ogg::CodebookLibrary::aotuv_codebooks().map_err(|error| invalid(&error.to_string()))?;
+    let codebooks =
+        ww2ogg::CodebookLibrary::aotuv_codebooks().map_err(|error| invalid(&error.to_string()))?;
     let setup_packet = ww2ogg::rebuild_packed_setup(packed, u16::from(layout.channels), &codebooks)
         .map_err(|error| invalid(&error.to_string()))?;
     let setup = shared_setup(&setup_packet, layout.channels, layout.blocksizes)?;
@@ -182,35 +229,57 @@ pub(crate) fn observe_header_samples(path: &std::path::Path) -> io::Result<()> {
     let mut file = std::fs::File::open(path)?;
     let mut sources = 0;
     for &entry in package.media() {
-        if entry.size > 2 * 1024 * 1024 { continue; }
+        if entry.size > 2 * 1024 * 1024 {
+            continue;
+        }
         let bytes = package.read_entry(&mut file, entry)?;
-        if wwise_layout(&bytes).is_none() { continue; }
+        if wwise_layout(&bytes).is_none() {
+            continue;
+        }
         let super::SourceMedia::Vorbis(media) = super::prepare_shared_wem(&bytes.into())? else {
-            return Err(invalid("installed Vorbis media did not use its packet decoder"));
+            return Err(invalid(
+                "installed Vorbis media did not use its packet decoder",
+            ));
         };
-        if media.frames < 256 { continue; }
+        if media.frames < 256 {
+            continue;
+        }
         let media = Arc::new(media);
         let mut cursor = VorbisCursor::new(media.clone());
         let mut fingerprint = blake3::Hasher::new();
         for start in [0, media.frames / 2] {
             for frame in start..start + 128 {
                 for channel in 0..usize::from(media.channels) {
-                    let sample = cursor.sample(frame, channel)
+                    let sample = cursor
+                        .sample(frame, channel)
                         .ok_or_else(|| invalid("installed Vorbis sample unavailable"))?;
                     fingerprint.update(&sample.to_le_bytes());
                 }
             }
         }
-        println!("VORBIS_HEADER_SAMPLES id={} language={} channels={} rate={} frames={} signature={}",
-            entry.id, entry.language_id, media.channels, media.sample_rate, media.frames, fingerprint.finalize());
+        println!(
+            "VORBIS_HEADER_SAMPLES id={} language={} channels={} rate={} frames={} signature={}",
+            entry.id,
+            entry.language_id,
+            media.channels,
+            media.sample_rate,
+            media.frames,
+            fingerprint.finalize()
+        );
         sources += 1;
-        if sources == 32 { break; }
+        if sources == 32 {
+            break;
+        }
     }
-    if sources == 0 { return Err(invalid("package has no sampled installed Vorbis streams")); }
+    if sources == 0 {
+        return Err(invalid("package has no sampled installed Vorbis streams"));
+    }
     Ok(())
 }
 
-fn invalid(message: &str) -> io::Error { io::Error::new(io::ErrorKind::InvalidData, message.to_owned()) }
+fn invalid(message: &str) -> io::Error {
+    io::Error::new(io::ErrorKind::InvalidData, message.to_owned())
+}
 
 /// Decoded setups by (setup packet, channels, block sizes). Wwise encodes
 /// from a shared codebook library, so many streams carry the same setup;
@@ -220,7 +289,9 @@ static SETUPS: PacketCache<SetupFormat, Arc<SetupHeader>> = LazyLock::new(Defaul
 /// Final session retirement drops cache ownership even when a decoder still
 /// holds a header. Those decoder Arcs remain valid until their own retirement.
 pub(crate) fn retire_headers() {
-    super::retire_cache(&WWISE_HEADERS, "headers", |cache| (cache.len(), cache.capacity()));
+    super::retire_cache(&WWISE_HEADERS, "headers", |cache| {
+        (cache.len(), cache.capacity())
+    });
     super::retire_cache(&SETUPS, "setups", |cache| (cache.len(), cache.capacity()));
 }
 
@@ -242,13 +313,23 @@ pub(crate) fn release_unused_headers() {
 }
 
 fn shared_setup(packet: &[u8], channels: u8, blocksizes: (u8, u8)) -> io::Result<Arc<SetupHeader>> {
-    let lookup = PacketLookup { bytes: packet, format: (channels, blocksizes) };
+    let lookup = PacketLookup {
+        bytes: packet,
+        format: (channels, blocksizes),
+    };
     if let Some(setup) = cached_packet(&SETUPS, &lookup) {
         return Ok(setup);
     }
-    let setup = Arc::new(read_header_setup(packet, channels, blocksizes)
-        .map_err(|error| io::Error::new(io::ErrorKind::InvalidData, format!("{error:?}")))?);
-    Ok(SETUPS.lock().unwrap_or_else(|e| e.into_inner()).entry(lookup.owned()).or_insert(setup).clone())
+    let setup = Arc::new(
+        read_header_setup(packet, channels, blocksizes)
+            .map_err(|error| io::Error::new(io::ErrorKind::InvalidData, format!("{error:?}")))?,
+    );
+    Ok(SETUPS
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .entry(lookup.owned())
+        .or_insert(setup)
+        .clone())
 }
 
 impl PacketIndex {
@@ -262,18 +343,34 @@ impl PacketIndex {
         let mut raw = Vec::new();
         let mut offset = layout.data.start + layout.first_audio;
         while offset < layout.data.end {
-            let size = u16_at(bytes, offset).ok_or_else(|| invalid("Wwise packet header truncated"))? as usize;
+            let size = u16_at(bytes, offset)
+                .ok_or_else(|| invalid("Wwise packet header truncated"))?
+                as usize;
             let start = offset + header;
             let end = start + size;
-            if end > layout.data.end { return Err(invalid("Wwise packet exceeds its data")); }
+            if end > layout.data.end {
+                return Err(invalid("Wwise packet exceeds its data"));
+            }
             let packet = &bytes[start..end];
-            let long = if size == 0 || !layout.mod_packets { false } else {
-                wwise_packet_mode(&setup, packet).map_err(|error| io::Error::new(io::ErrorKind::InvalidData, format!("{error:?}")))?.1
+            let long = if size == 0 || !layout.mod_packets {
+                false
+            } else {
+                wwise_packet_mode(&setup, packet)
+                    .map_err(|error| {
+                        io::Error::new(io::ErrorKind::InvalidData, format!("{error:?}"))
+                    })?
+                    .1
             };
             raw.push(((start as u32, size as u32, false), long));
             offset = end;
         }
-        let blocksize = |long: bool| 1u64 << if long { ident.blocksize_1 } else { ident.blocksize_0 };
+        let blocksize = |long: bool| {
+            1u64 << if long {
+                ident.blocksize_1
+            } else {
+                ident.blocksize_0
+            }
+        };
         let mut starts = Vec::with_capacity(raw.len() + 1);
         let mut frame = 0u64;
         // ww2ogg's page granules: blocks of the current and previous packet.
@@ -282,14 +379,27 @@ impl PacketIndex {
         for (number, &((start, size, _), long)) in raw.iter().enumerate() {
             let previous_long = number.checked_sub(1).is_some_and(|i| raw[i].1);
             let next_long = raw.get(number + 1).is_some_and(|next| next.1);
-            let mut decoded = if number == 0 { 0 } else if layout.mod_packets {
+            let mut decoded = if number == 0 {
+                0
+            } else if layout.mod_packets {
                 wwise_decoded_sample_count(&ident, long, previous_long, next_long) as u64
             } else {
-                get_decoded_sample_count(&ident, &setup, &bytes[start as usize..(start + size) as usize]).unwrap_or(0) as u64
+                get_decoded_sample_count(
+                    &ident,
+                    &setup,
+                    &bytes[start as usize..(start + size) as usize],
+                )
+                .unwrap_or(0) as u64
             };
-            if number > 0 { granule += (blocksize(previous_long) + blocksize(long)) / 4; }
+            if number > 0 {
+                granule += (blocksize(previous_long) + blocksize(long)) / 4;
+            }
             let last = number + 1 == raw.len();
-            let page = if last && sample_count > 0 { sample_count } else { granule };
+            let page = if last && sample_count > 0 {
+                sample_count
+            } else {
+                granule
+            };
             if let (Some(position), true) = (previous_granule, last) {
                 decoded = decoded.min(page.saturating_sub(position));
             }
@@ -298,30 +408,54 @@ impl PacketIndex {
             frame += decoded;
         }
         starts.push(frame);
-        let wwise_long = layout.mod_packets.then(|| raw.iter().map(|&(_, long)| long).collect());
-        Ok(Self { ident, setup, packets: raw.into_iter().map(|(packet, _)| packet).collect(), joined: Vec::new(), starts, wwise_long })
+        let wwise_long = layout
+            .mod_packets
+            .then(|| raw.iter().map(|&(_, long)| long).collect());
+        Ok(Self {
+            ident,
+            setup,
+            packets: raw.into_iter().map(|(packet, _)| packet).collect(),
+            joined: Vec::new(),
+            starts,
+            wwise_long,
+        })
     }
 
     pub fn new(ogg: &[u8]) -> io::Result<Self> {
-        struct Raw { packet: (u32, u32, bool), granule: u64, last_in_page: bool, last_in_stream: bool }
+        struct Raw {
+            packet: (u32, u32, bool),
+            granule: u64,
+            last_in_page: bool,
+            last_in_stream: bool,
+        }
         let mut raws = Vec::new();
         let mut joined = Vec::new();
         let mut partial: Option<Vec<u8>> = None;
         let mut offset = 0usize;
         while offset < ogg.len() {
-            let header = ogg.get(offset..offset + 27).ok_or_else(|| invalid("truncated Ogg page header"))?;
-            if &header[..4] != b"OggS" { return Err(invalid("missing Ogg page capture pattern")); }
+            let header = ogg
+                .get(offset..offset + 27)
+                .ok_or_else(|| invalid("truncated Ogg page header"))?;
+            if &header[..4] != b"OggS" {
+                return Err(invalid("missing Ogg page capture pattern"));
+            }
             let flags = header[5];
             let granule = u64::from_le_bytes(header[6..14].try_into().unwrap());
             let segments = usize::from(header[26]);
-            let lacing = ogg.get(offset + 27..offset + 27 + segments).ok_or_else(|| invalid("truncated Ogg lacing table"))?;
+            let lacing = ogg
+                .get(offset + 27..offset + 27 + segments)
+                .ok_or_else(|| invalid("truncated Ogg lacing table"))?;
             let mut position = offset + 27 + segments;
             let mut packet_start = position;
             let first_in_page = raws.len();
             for &length in lacing {
                 position += usize::from(length);
-                if length == 255 { continue; }
-                let bytes = ogg.get(packet_start..position).ok_or_else(|| invalid("truncated Ogg packet"))?;
+                if length == 255 {
+                    continue;
+                }
+                let bytes = ogg
+                    .get(packet_start..position)
+                    .ok_or_else(|| invalid("truncated Ogg packet"))?;
                 let packet = match partial.take() {
                     Some(mut previous) => {
                         previous.extend_from_slice(bytes);
@@ -331,12 +465,21 @@ impl PacketIndex {
                     }
                     None => (packet_start as u32, bytes.len() as u32, false),
                 };
-                raws.push(Raw { packet, granule, last_in_page: false, last_in_stream: false });
+                raws.push(Raw {
+                    packet,
+                    granule,
+                    last_in_page: false,
+                    last_in_stream: false,
+                });
                 packet_start = position;
             }
             if packet_start < position {
-                let bytes = ogg.get(packet_start..position).ok_or_else(|| invalid("truncated Ogg packet"))?;
-                partial.get_or_insert_with(Vec::new).extend_from_slice(bytes);
+                let bytes = ogg
+                    .get(packet_start..position)
+                    .ok_or_else(|| invalid("truncated Ogg packet"))?;
+                partial
+                    .get_or_insert_with(Vec::new)
+                    .extend_from_slice(bytes);
             }
             if let Some(last) = raws[first_in_page..].last_mut() {
                 last.last_in_page = true;
@@ -344,14 +487,22 @@ impl PacketIndex {
             }
             offset = position;
         }
-        u32::try_from(ogg.len()).map_err(|_| invalid("Ogg stream exceeds the 32-bit packet index"))?;
+        u32::try_from(ogg.len())
+            .map_err(|_| invalid("Ogg stream exceeds the 32-bit packet index"))?;
         let bytes = |packet: (u32, u32, bool)| {
             let source = if packet.2 { &joined[..] } else { ogg };
             &source[packet.0 as usize..(packet.0 + packet.1) as usize]
         };
-        let [ident, _, setup, ..] = &raws[..] else { return Err(invalid("Ogg Vorbis stream has no headers")) };
-        let ident = read_header_ident(bytes(ident.packet)).map_err(|error| io::Error::new(io::ErrorKind::InvalidData, format!("{error:?}")))?;
-        let setup = shared_setup(bytes(setup.packet), ident.audio_channels, (ident.blocksize_0, ident.blocksize_1))?;
+        let [ident, _, setup, ..] = &raws[..] else {
+            return Err(invalid("Ogg Vorbis stream has no headers"));
+        };
+        let ident = read_header_ident(bytes(ident.packet))
+            .map_err(|error| io::Error::new(io::ErrorKind::InvalidData, format!("{error:?}")))?;
+        let setup = shared_setup(
+            bytes(setup.packet),
+            ident.audio_channels,
+            (ident.blocksize_0, ident.blocksize_1),
+        )?;
         // The first packet decodes nothing; each later one decodes the span
         // between its window centres (a packet that cannot be read counts as
         // none, and decoding stops there). read_dec_packet_generic truncates the
@@ -363,21 +514,40 @@ impl PacketIndex {
         let mut granule: Option<u64> = None;
         for (number, raw) in raws[3..].iter().enumerate() {
             let data = bytes(raw.packet);
-            let mut decoded = if number == 0 { 0 } else { get_decoded_sample_count(&ident, &setup, data).unwrap_or(0) as u64 };
+            let mut decoded = if number == 0 {
+                0
+            } else {
+                get_decoded_sample_count(&ident, &setup, data).unwrap_or(0) as u64
+            };
             if let (Some(position), true) = (granule, raw.last_in_stream) {
                 decoded = decoded.min(raw.granule.saturating_sub(position));
             }
-            if raw.last_in_page { granule = Some(raw.granule); } else if let Some(position) = &mut granule { *position += decoded; }
+            if raw.last_in_page {
+                granule = Some(raw.granule);
+            } else if let Some(position) = &mut granule {
+                *position += decoded;
+            }
             starts.push(frame);
             packets.push(raw.packet);
             frame += decoded;
         }
         starts.push(frame);
-        Ok(Self { ident: Arc::new(ident), setup, packets, joined, starts, wwise_long: None })
+        Ok(Self {
+            ident: Arc::new(ident),
+            setup,
+            packets,
+            joined,
+            starts,
+            wwise_long: None,
+        })
     }
 
-    pub fn channels(&self) -> u16 { u16::from(self.ident.audio_channels) }
-    pub fn sample_rate(&self) -> u32 { self.ident.audio_sample_rate }
+    pub fn channels(&self) -> u16 {
+        u16::from(self.ident.audio_channels)
+    }
+    pub fn sample_rate(&self) -> u32 {
+        self.ident.audio_sample_rate
+    }
 }
 
 /// One voice's decoder over converted Vorbis media: packets decode forward
@@ -403,19 +573,43 @@ const HEAD_FRAMES: usize = 8192;
 
 impl VorbisCursor {
     pub fn new(media: Arc<super::EncodedVorbis>) -> Self {
-        Self { media, window_right: PreviousWindowRight::new(), next: 0, window: Vec::new(), start: 0, head: Vec::new() }
+        Self {
+            media,
+            window_right: PreviousWindowRight::new(),
+            next: 0,
+            window: Vec::new(),
+            start: 0,
+            head: Vec::new(),
+        }
     }
 
     fn decode(&mut self, packet: usize) -> Option<Vec<f32>> {
         let index = &self.media.index;
         let (start, length, joined) = *index.packets.get(packet)?;
-        let source = if joined { &index.joined[..] } else { &self.media.ogg[..] };
+        let source = if joined {
+            &index.joined[..]
+        } else {
+            &self.media.ogg[..]
+        };
         let data = &source[start as usize..(start + length) as usize];
         let mut samples = match &index.wwise_long {
-            Some(long) => read_wwise_audio_packet_generic::<InterleavedSamples<f32>>(&index.ident, &*index.setup, data,
-                packet.checked_sub(1).is_some_and(|i| long[i]), long.get(packet + 1).copied().unwrap_or(false), &mut self.window_right),
-            None => read_audio_packet_generic::<InterleavedSamples<f32>>(&index.ident, &*index.setup, data, &mut self.window_right),
-        }.ok()?.samples;
+            Some(long) => read_wwise_audio_packet_generic::<InterleavedSamples<f32>>(
+                &index.ident,
+                &*index.setup,
+                data,
+                packet.checked_sub(1).is_some_and(|i| long[i]),
+                long.get(packet + 1).copied().unwrap_or(false),
+                &mut self.window_right,
+            ),
+            None => read_audio_packet_generic::<InterleavedSamples<f32>>(
+                &index.ident,
+                &*index.setup,
+                data,
+                &mut self.window_right,
+            ),
+        }
+        .ok()?
+        .samples;
         let frames = (index.starts[packet + 1] - index.starts[packet]) as usize;
         samples.truncate(frames * usize::from(self.media.channels));
         Some(samples)
@@ -423,9 +617,13 @@ impl VorbisCursor {
 
     fn seek(&mut self, frame: usize) -> Option<()> {
         let starts = &self.media.index.starts;
-        let packet = starts.partition_point(|&start| start <= frame as u64).checked_sub(1)?;
+        let packet = starts
+            .partition_point(|&start| start <= frame as u64)
+            .checked_sub(1)?;
         self.window_right = PreviousWindowRight::new();
-        if packet > 0 { self.decode(packet - 1)?; }
+        if packet > 0 {
+            self.decode(packet - 1)?;
+        }
         self.window.clear();
         self.start = usize::try_from(self.media.index.starts[packet]).ok()?;
         self.next = packet;
@@ -434,7 +632,9 @@ impl VorbisCursor {
 
     pub fn sample(&mut self, frame: usize, channel: usize) -> Option<f32> {
         let channels = usize::from(self.media.channels);
-        if frame >= self.media.frames || channel >= channels { return None; }
+        if frame >= self.media.frames || channel >= channels {
+            return None;
+        }
         if frame < self.start && frame < self.head.len() / channels {
             return self.head.get(frame * channels + channel).copied();
         }
@@ -443,7 +643,10 @@ impl VorbisCursor {
             self.seek(frame)?;
         }
         while frame >= self.start + self.window.len() / channels {
-            let keep = frame.saturating_sub(1).saturating_sub(self.start).min(self.window.len() / channels);
+            let keep = frame
+                .saturating_sub(1)
+                .saturating_sub(self.start)
+                .min(self.window.len() / channels);
             self.window.drain(..keep * channels);
             self.start += keep;
             let packet = self.next;
@@ -456,7 +659,8 @@ impl VorbisCursor {
             }
             self.window.extend(samples);
         }
-        self.window.get((frame - self.start) * channels + channel).copied()
+        self.window
+            .get((frame - self.start) * channels + channel)
+            .copied()
     }
 }
-

@@ -1,8 +1,9 @@
 //! Source TIProvide context for a single DEVICE_BARK rule selection.
 //! Immutable providers borrow the canonical world/graph owners; there is no
 //! second mutable fact cache or per-frame acquisition path.
-use crate::gameplay::entity_lifetime::{EntityId, LiveEntities};
 use bevy::prelude::*;
+
+use crate::gameplay::entity_lifetime::{EntityId, LiveEntities};
 
 pub(super) fn sanitize_target(
     world: &World,
@@ -83,7 +84,9 @@ impl<'w> Facts<'w> {
                     .get_resource::<crate::gameplay::entity_lifetime::WorldspawnEntity>()
                     .ok_or("Heart story provider actual worldspawn absent")?
                     .0;
-                self.world.resource::<LiveEntities>().get(worldspawn)
+                self.world
+                    .resource::<LiveEntities>()
+                    .get(worldspawn)
                     .ok_or("Heart story provider worldspawn generation is stale")?;
                 Ok(effects
                     .story_boolean(worldspawn, qualified)?

@@ -1,14 +1,16 @@
 //! arkEyeball's `eye/causticMap`: a volume image sampled by BRDF_eye when
 //! `eye/internalCaustic` is set. Materials record its source at creation;
 //! this owner decodes each source once and binds it to every new material.
-use super::ProbeMaterial;
+use std::sync::Arc;
+
 use bevy::{
     asset::RenderAssetUsages,
     platform::collections::HashMap,
     prelude::*,
     render::render_resource::{Extent3d, TextureDimension, TextureFormat},
 };
-use std::sync::Arc;
+
+use super::ProbeMaterial;
 
 #[derive(Resource, Default)]
 pub(super) struct EyeCausticVolumes(HashMap<Arc<str>, Handle<Image>>);
@@ -23,11 +25,18 @@ fn volume(
         crate::texture::ImageFormat::Bgra8 => TextureFormat::Bgra8Unorm,
         crate::texture::ImageFormat::Rgba8 => TextureFormat::Rgba8Unorm,
         crate::texture::ImageFormat::Rgba8Srgb => TextureFormat::Rgba8UnormSrgb,
-        other => return Err(format!("eye caustic volume format {other:?} is not connected: {source}")),
+        other => {
+            return Err(format!(
+                "eye caustic volume format {other:?} is not connected: {source}"
+            ))
+        }
     };
     // One level: the installed caustic volume carries no further mips.
     if volume.info.mip_count != 1 {
-        return Err(format!("eye caustic volume has {} levels: {source}", volume.info.mip_count));
+        return Err(format!(
+            "eye caustic volume has {} levels: {source}",
+            volume.info.mip_count
+        ));
     }
     Ok(images.add(Image::new(
         Extent3d {

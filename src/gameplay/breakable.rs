@@ -1,13 +1,15 @@
 //! arkCpntBreakable7ed000/7ed920/7ee970/7ee990 state and ordered effects.
 //! Real component, health and spawned chunk handles are supplied by their
 //! canonical owners. Health metadata alone never constructs this class.
+use std::{collections::VecDeque, sync::Arc};
+
+use bevy_math::Vec3;
+
 use super::{
     damage::{DamageResult, DamageType, Parameters},
     entity_lifetime::EntityId,
 };
 use crate::assets::breakable::{Definition, Fx};
-use bevy_math::Vec3;
-use std::{collections::VecDeque, sync::Arc};
 
 #[derive(Clone, Copy, Debug)]
 pub struct Health {

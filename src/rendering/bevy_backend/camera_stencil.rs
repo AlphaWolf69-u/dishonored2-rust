@@ -235,4 +235,3 @@ impl CameraStencilPass {
         Ok(())
     }
 }
-

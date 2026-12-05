@@ -1,10 +1,7 @@
 //! Inspect map-local pickup references in an extracted level definition.
-use dishonored2_rust::archive;
-use dishonored2_rust::bmodel;
-use dishonored2_rust::entities;
-use dishonored2_rust::tome;
-
 use std::{collections::BTreeMap, env, fs, path::Path};
+
+use dishonored2_rust::{archive, bmodel, entities, tome};
 
 fn read_environment_lighting(
     catalog: &archive::Catalog,
@@ -474,13 +471,15 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                                         high[axis] = high[axis].max(point[axis]);
                                     }
                                 }
-                                triangles.extend(surface.indices.as_chunks::<3>().0.iter().map(|face| {
-                                    [
-                                        points[face[0] as usize],
-                                        points[face[1] as usize],
-                                        points[face[2] as usize],
-                                    ]
-                                }));
+                                triangles.extend(surface.indices.as_chunks::<3>().0.iter().map(
+                                    |face| {
+                                        [
+                                            points[face[0] as usize],
+                                            points[face[1] as usize],
+                                            points[face[2] as usize],
+                                        ]
+                                    },
+                                ));
                             }
                             if low.iter().all(|value| value.is_finite()) {
                                 contains_aabb = Some((0..3).all(|axis| {

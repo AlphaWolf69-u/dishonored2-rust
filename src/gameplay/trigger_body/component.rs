@@ -2,7 +2,7 @@
 //! same body-interface table used by reference-frame actors.
 use crate::gameplay::{
     collision_user_data::velocity::CollisionVelocities,
-    component_state::{ComponentInstance, ComponentOwner, entity::ComponentHandle},
+    component_state::{entity::ComponentHandle, ComponentInstance, ComponentOwner},
     physics_actor::ActorBody,
 };
 
@@ -57,4 +57,3 @@ impl ComponentInstance for TriggerComponent {
         &mut self.owner
     }
 }
-

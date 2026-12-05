@@ -1,4 +1,12 @@
 //! Prepare FX decal bindings with the ordinary material and geometry owners.
+use std::sync::Arc;
+
+use bevy::{
+    prelude::*,
+    render::{sync_world::MainEntity, Extract, ExtractSchedule, RenderApp},
+};
+use hashbrown::HashMap;
+
 use super::{
     MaterialHandle, MaterialResolver, RenderInstance, RenderModelSurface, SceneRenderQueue,
     ShadowMaterials,
@@ -6,20 +14,14 @@ use super::{
 use crate::rendering::bevy_backend::projected_decals::{
     DecalReceivers, DecalScene, ProjectedDecalProxy, Receiver,
 };
-use bevy::{
-    prelude::*,
-    render::{sync_world::MainEntity, Extract, ExtractSchedule, RenderApp},
-};
-use hashbrown::HashMap;
-use std::sync::Arc;
 
 #[path = "model_projections.rs"]
 mod model_projections;
 #[path = "projected_decal_pipelines.rs"]
 mod pipelines;
-pub(super) use model_projections::sync as sync_model_projections;
 pub(super) use model_projections::{
-    copy_parent_projection_contexts, ModelKey, ModelProjectionContexts,
+    copy_parent_projection_contexts, sync as sync_model_projections, ModelKey,
+    ModelProjectionContexts,
 };
 pub(super) use pipelines::{pipelines_error, pipelines_pending, retire_pipeline_inputs};
 

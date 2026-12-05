@@ -1,18 +1,20 @@
 //! Actual equipped Heart612c70 and player RuneCharms sensor20 owners.
 //! Assets remain with the shared declaration/audio/Midnight owners.
-use hashbrown::{HashMap};
+use std::sync::Arc;
+
+use bevy::prelude::*;
+use hashbrown::HashMap;
+
 use crate::{
     assets::wwise::SoundEventDeclaration,
     gameplay::{
         entity_events::{EntityEvents, Event, Listener, Payload},
         entity_lifetime::{EntityId, LiveEntities},
         game_clock_runtime::{ClockRuntime, GamePaused},
-        player::weapons::heart::{self, Effect, sensor},
+        player::weapons::heart::{self, sensor, Effect},
         sound::{Emitter, Request},
     },
 };
-use bevy::prelude::*;
-use std::{sync::Arc};
 mod barks;
 
 struct Entry {
@@ -34,16 +36,27 @@ pub(super) struct Hearts {
 }
 impl Hearts {
     /// Borrow the real selected Speech event, never the Heart equip event.
-    pub(super) fn current_bark_event(&self,id:EntityId)->Option<(u32,Emitter)>{
-        self.entries.get(&id)?.device.as_ref()?.current_voice_event(id)
+    pub(super) fn current_bark_event(&self, id: EntityId) -> Option<(u32, Emitter)> {
+        self.entries
+            .get(&id)?
+            .device
+            .as_ref()?
+            .current_voice_event(id)
     }
     pub(super) fn write_diagnostics(&self, report: &mut String) {
         use std::fmt::Write;
-        let _ = writeln!(report, "  Heart owners={} listener={:?}", self.entries.len(), self.subscription);
+        let _ = writeln!(
+            report,
+            "  Heart owners={} listener={:?}",
+            self.entries.len(),
+            self.subscription
+        );
         for (id, entry) in self.entries.iter().take(4) {
             let runtime = &entry.runtime;
             let _ = writeln!(report, "    entity={:?} equipped={} target={:?} bark_target={:?} bark_playing={} bark_time={} last_tick={} device={}", id, runtime.equipped, runtime.target, runtime.bark_target, runtime.bark_playing, runtime.bark_time, runtime.last_tick, entry.device.is_some());
-            if let Some(device) = &entry.device { device.write_diagnostics(report); }
+            if let Some(device) = &entry.device {
+                device.write_diagnostics(report);
+            }
         }
     }
 }
@@ -332,7 +345,10 @@ pub(super) fn update(world: &mut World, default_mode: bool) -> Result<(), String
         || owner.entries.values().any(|entry| {
             entry.runtime.equipped
                 || entry.runtime.bark_playing
-                || entry.device.as_ref().is_some_and(|device| !device.retired())
+                || entry
+                    .device
+                    .as_ref()
+                    .is_some_and(|device| !device.retired())
         });
     if !heart_work_pending {
         return Ok(());
@@ -376,10 +392,10 @@ pub(super) fn update(world: &mut World, default_mode: bool) -> Result<(), String
             {
                 return Err("Heart use actor is stale".into());
             }
-            let selected=barks::request(world, request.equipment, request.target, entry)?;
+            let selected = barks::request(world, request.equipment, request.target, entry)?;
             //A real processed request can legitimately select no line. This
             //receipt observes delivery, not fabricated playback/completion.
-            super::gameplay_action_diagnostics::heart_used(world,request.equipment,selected);
+            super::gameplay_action_diagnostics::heart_used(world, request.equipment, selected);
             world
                 .resource_mut::<super::player::PlayerState>()
                 .player

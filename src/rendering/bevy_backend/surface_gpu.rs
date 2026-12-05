@@ -1,22 +1,49 @@
 //! GPU inputs for the ordinary arkDefault/arkDecal layer branch.
+use bevy::{prelude::*, render::render_resource::ShaderType};
+
 use crate::material_surface::Surface;
-use bevy::prelude::*;
-use bevy::render::render_resource::ShaderType;
 
 const DIRECT_SHADER: Handle<bevy::shader::Shader> =
     bevy::asset::uuid_handle!("2dc96760-8a79-41cb-bd11-c3fc029c6705");
 
 /// Shared surface-lighting kernels used by authored materials and host light loops.
 pub fn register_shaders(app: &mut App) {
-    const FRESNEL: Handle<Shader> = bevy::asset::uuid_handle!("a8f2b3a0-fad8-4dac-9f19-bc81c2f59c32");
-    bevy::asset::load_internal_asset!(app,FRESNEL,"../../../assets/shaders/dh2_fresnel.wgsl",Shader::from_wgsl);
+    const FRESNEL: Handle<Shader> =
+        bevy::asset::uuid_handle!("a8f2b3a0-fad8-4dac-9f19-bc81c2f59c32");
+    bevy::asset::load_internal_asset!(
+        app,
+        FRESNEL,
+        "../../../assets/shaders/dh2_fresnel.wgsl",
+        Shader::from_wgsl
+    );
     const WARD: Handle<Shader> = bevy::asset::uuid_handle!("5b3ef4a3-f674-4994-a31d-87e236572e6c");
-    bevy::asset::load_internal_asset!(app,WARD,"../../../assets/shaders/dh2_ward.wgsl",Shader::from_wgsl);
-    const ALPHA_CLIP: Handle<Shader> = bevy::asset::uuid_handle!("e7f61878-cebb-4244-af0f-ad48081c2673");
-    bevy::asset::load_internal_asset!(app,ALPHA_CLIP,"../../../assets/shaders/dh2_alpha_clip.wgsl",Shader::from_wgsl);
+    bevy::asset::load_internal_asset!(
+        app,
+        WARD,
+        "../../../assets/shaders/dh2_ward.wgsl",
+        Shader::from_wgsl
+    );
+    const ALPHA_CLIP: Handle<Shader> =
+        bevy::asset::uuid_handle!("e7f61878-cebb-4244-af0f-ad48081c2673");
+    bevy::asset::load_internal_asset!(
+        app,
+        ALPHA_CLIP,
+        "../../../assets/shaders/dh2_alpha_clip.wgsl",
+        Shader::from_wgsl
+    );
     const OIT: Handle<Shader> = bevy::asset::uuid_handle!("0f3d7c52-6a1e-4f0b-9a47-2c6e8d1b5f93");
-    bevy::asset::load_internal_asset!(app,OIT,"../../../assets/shaders/dh2_oit.wgsl",Shader::from_wgsl);
-    bevy::asset::load_internal_asset!(app,DIRECT_SHADER,"../../../assets/shaders/dh2_direct.wgsl",bevy::shader::Shader::from_wgsl);
+    bevy::asset::load_internal_asset!(
+        app,
+        OIT,
+        "../../../assets/shaders/dh2_oit.wgsl",
+        Shader::from_wgsl
+    );
+    bevy::asset::load_internal_asset!(
+        app,
+        DIRECT_SHADER,
+        "../../../assets/shaders/dh2_direct.wgsl",
+        bevy::shader::Shader::from_wgsl
+    );
 }
 
 #[derive(Clone, Debug, Reflect, ShaderType)]
@@ -250,10 +277,15 @@ impl From<&Surface> for SurfaceUniform {
             filling: [Vec4::ZERO; 11],
             filling_flags: UVec4::ZERO,
             sky: [Vec4::ZERO; 7],
-            direct: Vec4::new(s.sheen[0],s.sheen[1],0.0,0.0),
+            direct: Vec4::new(s.sheen[0], s.sheen[1], 0.0, 0.0),
             glass: Vec4::ZERO,
             skin: [
-                Vec4::new(s.skin.ward2[0], s.skin.ward2[1], s.skin.ward3[0], s.skin.ward3[1]),
+                Vec4::new(
+                    s.skin.ward2[0],
+                    s.skin.ward2[1],
+                    s.skin.ward3[0],
+                    s.skin.ward3[1],
+                ),
                 Vec4::from_array(s.skin.tweak_specular),
                 Vec4::new(s.skin.fuzz[0], s.skin.fuzz[1], s.skin.scale, 0.0),
             ],
@@ -270,8 +302,18 @@ impl From<&Surface> for SurfaceUniform {
             vegetation_options: Vec4::ZERO,
             particle_instances: UVec4::ZERO,
             hair: [
-                Vec4::new(s.hair.primary[0], s.hair.primary[1], s.hair.primary[2], s.hair.flow_angle),
-                Vec4::new(s.hair.secondary[0], s.hair.secondary[1], s.hair.secondary[2], s.hair.noise_mask_scale),
+                Vec4::new(
+                    s.hair.primary[0],
+                    s.hair.primary[1],
+                    s.hair.primary[2],
+                    s.hair.flow_angle,
+                ),
+                Vec4::new(
+                    s.hair.secondary[0],
+                    s.hair.secondary[1],
+                    s.hair.secondary[2],
+                    s.hair.noise_mask_scale,
+                ),
                 Vec4::from_array(s.hair.translucency_coef),
                 Vec4::from_array(s.hair.translucency),
                 // The cvar thresholds are written at material load.
@@ -288,7 +330,12 @@ impl From<&Surface> for SurfaceUniform {
                 Vec4::from_array(s.eye.gloss),
                 Vec4::from_array(s.eye.fake_lights[0]),
                 Vec4::from_array(s.eye.fake_lights[1]),
-                Vec4::new(s.eye.caustic_strength, f32::from(u8::from(s.eye.internal_caustic)), 0.0, 0.0),
+                Vec4::new(
+                    s.eye.caustic_strength,
+                    f32::from(u8::from(s.eye.internal_caustic)),
+                    0.0,
+                    0.0,
+                ),
             ],
         }
     }
@@ -321,4 +368,3 @@ impl ImageRole {
         Self(15)
     }
 }
-

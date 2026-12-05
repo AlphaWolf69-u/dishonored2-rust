@@ -3,8 +3,8 @@
 use super::*;
 use crate::gameplay::{
     body_activation::ActivationOwners,
-    collision_user_data::{CollisionUserData, velocity::VelocityDataStore},
-    physics_world::{PublicationEvent, body_activation_events::BodyActivationEvents},
+    collision_user_data::{velocity::VelocityDataStore, CollisionUserData},
+    physics_world::{body_activation_events::BodyActivationEvents, PublicationEvent},
 };
 
 /// Called exactly once by the scene owner before any component body publishes.

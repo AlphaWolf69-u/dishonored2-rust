@@ -1,12 +1,14 @@
 //! CPU player FX lifecycle, separate from the retained GPU distortion passes.
 //! The view owner supplies its actual underwater state and camera publication.
-use super::super::particle_systems::ParticleSystems;
-use super::{sources, PlayingQuad, QuadDraw, ScreenEffectSources};
+use bevy::prelude::{info, warn};
+
+use super::{
+    super::particle_systems::ParticleSystems, sources, PlayingQuad, QuadDraw, ScreenEffectSources,
+};
 use crate::{
     assets::fx::screen_quad::ScreenQuadStage,
     gameplay::effects::environment::EnvironmentBlendEffect,
 };
-use bevy::prelude::{info, warn};
 
 pub(crate) struct ScreenEffectState {
     underwater: bool,

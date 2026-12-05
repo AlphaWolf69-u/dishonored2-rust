@@ -5,14 +5,16 @@
 //! implementations of non-trivial natives; a native Iggy implements that
 //! has no Rust implementation yet becomes `MethodKind::Unimplemented`, and
 //! Spec members the table does not declare are reported.
-use super::builtins::Spec;
-use super::name::{Namespace, QName};
-use super::object::{Binding, Method, MethodKind, NativeFn, Slot, Traits};
-use super::value::Value;
-use super::{Result, Vm};
+use std::{cell::RefCell, rc::Rc};
+
+use super::{
+    builtins::Spec,
+    name::{Namespace, QName},
+    object::{Binding, Method, MethodKind, NativeFn, Slot, Traits},
+    value::Value,
+    Result, Vm,
+};
 use crate::flash::native_decl::{ClassDecl, Cond, Const, Imp, Kind, Member, Ns};
-use std::cell::RefCell;
-use std::rc::Rc;
 
 pub const AS3: &str = "http://adobe.com/AS3/2006/builtin";
 
@@ -77,10 +79,18 @@ fn trivial(imp: Imp) -> Option<NativeFn> {
 
 /// The method for a member: Iggy's trivial handler, the Rust port of its
 /// native, or an explicit unimplemented marker.
-fn method(member: &Member, port: Option<NativeFn>, report: &mut Vec<String>, owner: &str) -> Rc<Method> {
+fn method(
+    member: &Member,
+    port: Option<NativeFn>,
+    report: &mut Vec<String>,
+    owner: &str,
+) -> Rc<Method> {
     if let Some(f) = trivial(member.imp) {
         if port.is_some() {
-            report.push(format!("{owner}.{}: Iggy uses a trivial handler {:?}; the Rust port is ignored", member.name, member.imp));
+            report.push(format!(
+                "{owner}.{}: Iggy uses a trivial handler {:?}; the Rust port is ignored",
+                member.name, member.imp
+            ));
         }
         return Method::native(member.name, f);
     }
@@ -93,14 +103,20 @@ fn method(member: &Member, port: Option<NativeFn>, report: &mut Vec<String>, own
         }),
         (Imp::Interface, None) => Method::native(member.name, throw_type),
         (imp, None) => {
-            report.push(format!("{owner}.{}: no implementation for {imp:?}", member.name));
+            report.push(format!(
+                "{owner}.{}: no implementation for {imp:?}",
+                member.name
+            ));
             Method::native(member.name, throw_illegal_operation)
         }
     }
 }
 
 fn accessor(traits: &mut Traits, q: QName, get: Option<Rc<Method>>, set: Option<Rc<Method>>) {
-    let entry = traits.bindings.entry(q).or_insert(Binding::Accessor { get: None, set: None });
+    let entry = traits.bindings.entry(q).or_insert(Binding::Accessor {
+        get: None,
+        set: None,
+    });
     match entry {
         Binding::Accessor { get: g, set: s } => {
             if get.is_some() {
@@ -116,14 +132,24 @@ fn accessor(traits: &mut Traits, q: QName, get: Option<Rc<Method>>, set: Option<
 
 fn slot(traits: &mut Traits, q: QName, value: Value, constant: bool) {
     let id = traits.slots.len() as u32;
-    traits.slots.push(Some(Slot { name: q.clone(), type_name: 0, unit: None, default: value, constant }));
+    traits.slots.push(Some(Slot {
+        name: q.clone(),
+        type_name: 0,
+        unit: None,
+        default: value,
+        constant,
+    }));
     traits.bindings.insert(q, Binding::Slot(id));
 }
 
 fn field(member: &Member, set: bool) -> Rc<Method> {
     Rc::new(Method {
         name: member.name.into(),
-        kind: MethodKind::Field { offset: member.offset, ty: member.ty, set },
+        kind: MethodKind::Field {
+            offset: member.offset,
+            ty: member.ty,
+            set,
+        },
         owner: RefCell::default(),
     })
 }
@@ -141,8 +167,18 @@ fn lookup(list: &[(&'static str, NativeFn)], name: &str) -> Option<NativeFn> {
 
 /// Build traits for `decl` on top of the base class's instance traits and
 /// the Class instance traits (class objects are Class instances).
-pub fn build(decl: &ClassDecl, spec: &Spec, base: Option<&Traits>, class_instance: Option<&Traits>, report: &mut Vec<String>) -> Built {
-    let owner = if decl.package.is_empty() { decl.name.to_string() } else { format!("{}.{}", decl.package, decl.name) };
+pub fn build(
+    decl: &ClassDecl,
+    spec: &Spec,
+    base: Option<&Traits>,
+    class_instance: Option<&Traits>,
+    report: &mut Vec<String>,
+) -> Built {
+    let owner = if decl.package.is_empty() {
+        decl.name.to_string()
+    } else {
+        format!("{}.{}", decl.package, decl.name)
+    };
     let mut instance = Traits::default();
     if let Some(b) = base {
         instance.bindings = b.bindings.clone();
@@ -160,7 +196,11 @@ pub fn build(decl: &ClassDecl, spec: &Spec, base: Option<&Traits>, class_instanc
     let mut used: Vec<(&'static str, &'static str)> = Vec::new();
     // An interface declares its methods in the `package:Name` namespace.
     let interface_ns = decl.interface.then(|| {
-        let uri = if decl.package.is_empty() { decl.name.to_string() } else { format!("{}:{}", decl.package, decl.name) };
+        let uri = if decl.package.is_empty() {
+            decl.name.to_string()
+        } else {
+            format!("{}:{}", decl.package, decl.name)
+        };
         Namespace::Public(uri.into())
     });
     for m in decl.members.iter().filter(|m| registered(m.cond)) {
@@ -173,7 +213,9 @@ pub fn build(decl: &ClassDecl, spec: &Spec, base: Option<&Traits>, class_instanc
             Kind::Method => {
                 let port = lookup(&spec.methods, m.name).or_else(|| lookup(&spec.proto, m.name));
                 used.push(("method", m.name));
-                instance.bindings.insert(q, Binding::Method(method(m, port, report, &owner)));
+                instance
+                    .bindings
+                    .insert(q, Binding::Method(method(m, port, report, &owner)));
             }
             Kind::ProtoMethod => {
                 let port = lookup(&spec.proto, m.name).or_else(|| lookup(&spec.methods, m.name));
@@ -182,7 +224,11 @@ pub fn build(decl: &ClassDecl, spec: &Spec, base: Option<&Traits>, class_instanc
             }
             Kind::Getter | Kind::FieldGet | Kind::Setter | Kind::FieldSet => {
                 let get = matches!(m.kind, Kind::Getter | Kind::FieldGet);
-                let port = if get { lookup(&spec.getters, m.name) } else { lookup(&spec.setters, m.name) };
+                let port = if get {
+                    lookup(&spec.getters, m.name)
+                } else {
+                    lookup(&spec.setters, m.name)
+                };
                 used.push((if get { "getter" } else { "setter" }, m.name));
                 if port.is_none() {
                     // Interim slot storage for a property the Rust side keeps as a var.
@@ -206,13 +252,19 @@ pub fn build(decl: &ClassDecl, spec: &Spec, base: Option<&Traits>, class_instanc
             }
             Kind::Var => {
                 used.push(("var", m.name));
-                let v = spec.vars.iter().find(|(n, _)| *n == m.name).map_or_else(|| constant(m.value), |(_, v)| v.clone());
+                let v = spec
+                    .vars
+                    .iter()
+                    .find(|(n, _)| *n == m.name)
+                    .map_or_else(|| constant(m.value), |(_, v)| v.clone());
                 slot(&mut instance, q, v, false);
             }
             Kind::StaticMethod => {
                 used.push(("static", m.name));
                 let port = lookup(&spec.statics, m.name);
-                statics.bindings.insert(q, Binding::Method(method(m, port, report, &owner)));
+                statics
+                    .bindings
+                    .insert(q, Binding::Method(method(m, port, report, &owner)));
             }
             Kind::StaticGetter => {
                 used.push(("static_getter", m.name));
@@ -237,12 +289,25 @@ pub fn build(decl: &ClassDecl, spec: &Spec, base: Option<&Traits>, class_instanc
     }
     // Rust members the table does not declare would be invented API.
     let groups: [(&str, Vec<&str>); 7] = [
-        ("method", spec.methods.iter().chain(&spec.proto).map(|(n, _)| *n).collect()),
+        (
+            "method",
+            spec.methods
+                .iter()
+                .chain(&spec.proto)
+                .map(|(n, _)| *n)
+                .collect(),
+        ),
         ("getter", spec.getters.iter().map(|(n, _)| *n).collect()),
         ("setter", spec.setters.iter().map(|(n, _)| *n).collect()),
         ("static", spec.statics.iter().map(|(n, _)| *n).collect()),
-        ("static_getter", spec.static_getters.iter().map(|(n, _)| *n).collect()),
-        ("static_setter", spec.static_setters.iter().map(|(n, _)| *n).collect()),
+        (
+            "static_getter",
+            spec.static_getters.iter().map(|(n, _)| *n).collect(),
+        ),
+        (
+            "static_setter",
+            spec.static_setters.iter().map(|(n, _)| *n).collect(),
+        ),
         ("constant", spec.constants.iter().map(|(n, _)| *n).collect()),
     ];
     for (group, names) in groups {
@@ -253,9 +318,16 @@ pub fn build(decl: &ClassDecl, spec: &Spec, base: Option<&Traits>, class_instanc
         }
     }
     for (n, _) in &spec.vars {
-        if !used.iter().any(|(g, u)| (*g == "var" || *g == "getter") && u == n) {
+        if !used
+            .iter()
+            .any(|(g, u)| (*g == "var" || *g == "getter") && u == n)
+        {
             report.push(format!("{owner}: Rust var {n} is not an Iggy member"));
         }
     }
-    Built { instance, statics, proto }
+    Built {
+        instance,
+        statics,
+        proto,
+    }
 }

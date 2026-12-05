@@ -1,5 +1,7 @@
 //! Game-thread ownership of the native parallel prepare/receiver/gather sequence.
 //! Rendering consumes these masks, never the color-visible instance list.
+use bevy::prelude::*;
+
 use super::{
     camera_projection, coarse_depth, frame_profile, game_clock, game_clock_runtime,
     game_pose_from_view_transform, material_option_overrides, placed_direction, render_model,
@@ -10,7 +12,6 @@ use super::{
     ShadowCasterWorld, ShadowMaterials, ShadowModelBoundsSources, TomeWorld, VegetationMeshInputs,
     ViewSettings, WorldShadowMeshSources,
 };
-use bevy::prelude::*;
 mod query_cache;
 
 use tome::shadow_caster::{
@@ -998,8 +999,10 @@ pub(super) fn prepare_screen_shadow_frame(
                 )
                 .map_err(|e| e.to_string())?;
         }
-        use crate::platform::game_settings::AmbientOcclusion;
-        use crate::rendering::ambient_occlusion::{AmbientOcclusionParameters, HbaoParameters};
+        use crate::{
+            platform::game_settings::AmbientOcclusion,
+            rendering::ambient_occlusion::{AmbientOcclusionParameters, HbaoParameters},
+        };
         let render_scale = [1.0, 1.0];
         screen.ambient_occlusion = Some(screen_shadow_pass::AmbientOcclusionView {
             extent: [extent.x, extent.y],

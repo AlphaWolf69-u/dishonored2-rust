@@ -1,12 +1,13 @@
 //! Fluid velocity changes from 4d5d50, over the shape owner's generated key-1
 //! geometry. This kernel borrows the real body/motion data and retains only
 //! reusable distance scratch; it acquires no resources and publishes no body.
+use std::sync::Arc;
+
 use super::{
     aerodynamics::{self, MotionMass},
     constraint_solver::{inverse_length, reciprocal},
     shape_transform::ShapeMatrix,
 };
-use std::sync::Arc;
 
 /// 08b830's generated arkPhysicsShapeProperty, shared by wind and water.
 /// Face normals/areas live with the aerodynamic owner; this kernel reads the

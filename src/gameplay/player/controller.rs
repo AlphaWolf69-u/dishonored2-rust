@@ -2,9 +2,12 @@
 //! FUN_1407f9ea0 (ProcessInput, slot 29), the DEFAULT think FUN_1407fb5c0 and
 //! the decl states mapping FUN_1407f8270. Ground-support and slipping state
 //! selection (FUN_1407fbb20) is `StateMachine::controller_support`.
-use super::character_proxy::SupportState;
-use super::states::{StateId, StateMachine};
 use bevy_math::Vec3;
+
+use super::{
+    character_proxy::SupportState,
+    states::{StateId, StateMachine},
+};
 
 /// arkPlayerPossessionController::STATES_COUNT, the inactive sentinel.
 const POSSESSION_STATES_COUNT: i32 = 14;
@@ -99,7 +102,13 @@ pub struct SlippingThresholds {
 impl SlippingThresholds {
     /// From the decl's degrees (49 / 36 / 70 / 60 by default) and minimum
     /// ground distance (0.5).
-    pub fn from_degrees(slope: f32, average: f32, fall_start: f32, fall_stop: f32, min_ground_distance: f32) -> Self {
+    pub fn from_degrees(
+        slope: f32,
+        average: f32,
+        fall_start: f32,
+        fall_stop: f32,
+        min_ground_distance: f32,
+    ) -> Self {
         let cos = |degrees: f32| {
             use std::f32::consts::TAU;
             let mut angle = degrees * 0.017453292;
@@ -169,13 +178,22 @@ pub struct Controller {
 }
 
 fn bit(action: i32) -> u64 {
-    if (0..64).contains(&action) { 1 << action } else { 0 }
+    if (0..64).contains(&action) {
+        1 << action
+    } else {
+        0
+    }
 }
 
 impl Controller {
     pub fn new(mapping: Vec<StateMapping>) -> Self {
         // FUN_1407f9530: the actions of the SNEAKING and SPRINTING mappings.
-        let action_of = |state| mapping.iter().find(|m| m.state == state).map_or(0, |m| m.action);
+        let action_of = |state| {
+            mapping
+                .iter()
+                .find(|m| m.state == state)
+                .map_or(0, |m| m.action)
+        };
         let sneak_action = action_of(StateId::SNEAKING);
         let sprinting_action = action_of(StateId::SPRINTING);
         let lean_action = action_of(StateId::LEANING);
@@ -211,14 +229,20 @@ impl Controller {
         }
     }
 
-    pub fn possession_state(&self) -> i32 { self.possession_state }
+    pub fn possession_state(&self) -> i32 {
+        self.possession_state
+    }
 
     /// 1407f86f0: disabling one owner must preserve other owners' counts.
     pub fn disable_actions(&mut self, mask: u64) {
         for (index, count) in self.action_enable_counts.iter_mut().enumerate() {
             let bit = 1u64 << index;
-            if mask & bit == 0 { continue; }
-            if *count == 1 { self.allowed &= !bit; }
+            if mask & bit == 0 {
+                continue;
+            }
+            if *count == 1 {
+                self.allowed &= !bit;
+            }
             *count = count.wrapping_sub(1);
         }
     }
@@ -226,8 +250,12 @@ impl Controller {
     pub fn enable_actions(&mut self, mask: u64) {
         for (index, count) in self.action_enable_counts.iter_mut().enumerate() {
             let bit = 1u64 << index;
-            if mask & bit == 0 { continue; }
-            if *count == 0 { self.allowed |= bit; }
+            if mask & bit == 0 {
+                continue;
+            }
+            if *count == 0 {
+                self.allowed |= bit;
+            }
             *count = count.wrapping_add(1);
         }
     }
@@ -237,14 +265,22 @@ impl Controller {
     }
     /// 140866370 consumes the held fire button when a charged/targeted
     /// ranged action is explicitly cancelled.
-    pub fn clear_down(&mut self, action: i32) { self.held &= !bit(action); }
+    pub fn clear_down(&mut self, action: i32) {
+        self.held &= !bit(action);
+    }
     ///Read-only opt-in receipt of the real input bits and enable counter.
     ///No input is consumed, latched or enabled by this observation.
-    pub fn action_input_snapshot(&self,action:i32)->(bool,bool,bool,bool,Option<i8>){
-        let mask=bit(action);
-        (self.allowed&mask!=0,self.pressed&mask!=0,self.released&mask!=0,
-            self.held&mask!=0,usize::try_from(action).ok()
-                .and_then(|index|self.action_enable_counts.get(index).copied()))
+    pub fn action_input_snapshot(&self, action: i32) -> (bool, bool, bool, bool, Option<i8>) {
+        let mask = bit(action);
+        (
+            self.allowed & mask != 0,
+            self.pressed & mask != 0,
+            self.released & mask != 0,
+            self.held & mask != 0,
+            usize::try_from(action)
+                .ok()
+                .and_then(|index| self.action_enable_counts.get(index).copied()),
+        )
     }
     pub fn pressed(&self, action: i32) -> bool {
         self.pressed & self.allowed & bit(action) != 0
@@ -293,8 +329,14 @@ impl Controller {
         self.pressed = 0;
         self.released = 0;
         let mut mouse_seen = false;
-        let move_bits = bit(ACTION_MOVE_FORWARD) | bit(ACTION_MOVE_BACKWARD) | bit(ACTION_MOVE_LEFT) | bit(ACTION_MOVE_RIGHT);
-        let look_bits = bit(ACTION_LOOK_UP) | bit(ACTION_LOOK_DOWN) | bit(ACTION_LOOK_LEFT) | bit(ACTION_LOOK_RIGHT);
+        let move_bits = bit(ACTION_MOVE_FORWARD)
+            | bit(ACTION_MOVE_BACKWARD)
+            | bit(ACTION_MOVE_LEFT)
+            | bit(ACTION_MOVE_RIGHT);
+        let look_bits = bit(ACTION_LOOK_UP)
+            | bit(ACTION_LOOK_DOWN)
+            | bit(ACTION_LOOK_LEFT)
+            | bit(ACTION_LOOK_RIGHT);
         for event in events {
             let b = bit(event.action);
             let analog = event.flags & 2 != 0;
@@ -314,8 +356,10 @@ impl Controller {
             }
             if !analog {
                 let held = self.allowed & self.held;
-                let x = (held & bit(ACTION_MOVE_FORWARD) != 0) as i32 - (held & bit(ACTION_MOVE_BACKWARD) != 0) as i32;
-                let y = (held & bit(ACTION_MOVE_LEFT) != 0) as i32 - (held & bit(ACTION_MOVE_RIGHT) != 0) as i32;
+                let x = (held & bit(ACTION_MOVE_FORWARD) != 0) as i32
+                    - (held & bit(ACTION_MOVE_BACKWARD) != 0) as i32;
+                let y = (held & bit(ACTION_MOVE_LEFT) != 0) as i32
+                    - (held & bit(ACTION_MOVE_RIGHT) != 0) as i32;
                 if x != 0 || y != 0 || self.released & self.allowed & move_bits != 0 {
                     self.keyboard_move = true;
                     self.raw_move = Vec3::new(x as f32, y as f32, 0.0);
@@ -354,7 +398,8 @@ impl Controller {
                     self.mouse_look = false;
                     mouse_seen = false;
                     self.raw_look.y = -event.value[0];
-                    self.raw_look.x = event.value[1] * if settings.invert_look_y { 1.0 } else { -1.0 };
+                    self.raw_look.x =
+                        event.value[1] * if settings.invert_look_y { 1.0 } else { -1.0 };
                 }
             }
         }
@@ -408,7 +453,9 @@ impl Controller {
             let fire = match mapping.usage {
                 // Entries with a priority go through the INTERACT picker
                 // FUN_1407f8040, which locomotion does not use.
-                ButtonUsage::Pressed => mapping.priority_when_available < 0 && self.pressed(mapping.action),
+                ButtonUsage::Pressed => {
+                    mapping.priority_when_available < 0 && self.pressed(mapping.action)
+                }
                 ButtonUsage::Down => self.down(mapping.action),
                 ButtonUsage::Released => self.released(mapping.action),
                 ButtonUsage::ToggleDown => self.toggled(mapping.action),
@@ -419,4 +466,3 @@ impl Controller {
         }
     }
 }
-

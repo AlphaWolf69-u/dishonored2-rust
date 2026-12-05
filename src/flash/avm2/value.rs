@@ -1,6 +1,7 @@
 //! AS3 values and the ECMA-262 / AVM2 conversions the interpreter applies.
-use super::object::Obj;
 use std::rc::Rc;
+
+use super::object::Obj;
 
 /// An AS3 atom. `int` and `uint` atoms are numbers whose type tests
 /// inspect the value range, as in the AVM2 atom model.

@@ -13,11 +13,19 @@ pub fn direction_basis(direction: bevy_math::Vec3) -> bevy_math::Mat3 {
         let inverse_horizontal = 1.0 / horizontal.max(f32::MIN_POSITIVE).sqrt();
         let length = horizontal + direction.z * direction.z;
         let forward = direction * (1.0 / length.max(f32::MIN_POSITIVE).sqrt());
-        let left = Vec3::new(-direction.y * inverse_horizontal, direction.x * inverse_horizontal, 0.0);
+        let left = Vec3::new(
+            -direction.y * inverse_horizontal,
+            direction.x * inverse_horizontal,
+            0.0,
+        );
         Mat3::from_cols(forward, left, forward.cross(left))
     } else {
         let sign = if direction.z < 0.0 { -1.0 } else { 1.0 };
-        Mat3::from_cols(Vec3::new(0.0, 0.0, sign), Vec3::X, Vec3::new(0.0, sign, 0.0))
+        Mat3::from_cols(
+            Vec3::new(0.0, 0.0, sign),
+            Vec3::X,
+            Vec3::new(0.0, sign, 0.0),
+        )
     }
 }
 
@@ -243,11 +251,37 @@ pub fn basis_product(left: [[f32; 3]; 3], right: [[f32; 3]; 3]) -> [[f32; 3]; 3]
 }
 
 ///110990/110ad0 multiply binding quaternions without normalization.
-pub fn multiply_binding_quaternion(a:[f32;4],b:[f32;4])->[f32;4] {
-    [subtract(add(add(multiply(a[0],b[3]),multiply(b[0],a[3])),multiply(a[1],b[2])),multiply(a[2],b[1])),
-     subtract(add(add(multiply(a[1],b[3]),multiply(b[1],a[3])),multiply(a[2],b[0])),multiply(b[2],a[0])),
-     subtract(add(add(multiply(a[2],b[3]),multiply(b[2],a[3])),multiply(b[1],a[0])),multiply(a[1],b[0])),
-     subtract(subtract(subtract(multiply(b[3],a[3]),multiply(a[0],b[0])),multiply(b[1],a[1])),multiply(a[2],b[2]))]
+pub fn multiply_binding_quaternion(a: [f32; 4], b: [f32; 4]) -> [f32; 4] {
+    [
+        subtract(
+            add(
+                add(multiply(a[0], b[3]), multiply(b[0], a[3])),
+                multiply(a[1], b[2]),
+            ),
+            multiply(a[2], b[1]),
+        ),
+        subtract(
+            add(
+                add(multiply(a[1], b[3]), multiply(b[1], a[3])),
+                multiply(a[2], b[0]),
+            ),
+            multiply(b[2], a[0]),
+        ),
+        subtract(
+            add(
+                add(multiply(a[2], b[3]), multiply(b[2], a[3])),
+                multiply(b[1], a[0]),
+            ),
+            multiply(a[1], b[0]),
+        ),
+        subtract(
+            subtract(
+                subtract(multiply(b[3], a[3]), multiply(a[0], b[0])),
+                multiply(b[1], a[1]),
+            ),
+            multiply(a[2], b[2]),
+        ),
+    ]
 }
 
 /// 111410 produces the game's compact row basis, distinct from Havok's padded

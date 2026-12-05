@@ -1,13 +1,7 @@
-use dishonored2_rust::archive;
-use dishonored2_rust::bmd6;
-use dishonored2_rust::bmodel;
-use dishonored2_rust::entities;
-use dishonored2_rust::material;
-use dishonored2_rust::physworld;
-use dishonored2_rust::texture;
+use std::{error::Error, fs};
+
+use dishonored2_rust::{archive, bmd6, bmodel, entities, material, physworld, texture};
 use hashbrown::HashMap;
-use std::error::Error;
-use std::fs;
 
 // Diagnostic geometry only: use the same authored column basis as the client.
 fn placed_vertex(placement: &entities::PlacedModel, local: [f32; 3]) -> [f32; 3] {

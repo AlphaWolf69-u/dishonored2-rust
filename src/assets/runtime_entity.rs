@@ -1,13 +1,15 @@
 //! Typed runtime entitydef prototype. Entity inheritance and component slot
 //! order follow87a4b0; no generic declaration tree survives acquisition.
+use std::sync::Arc;
+
+use entities::scene_motion::{atom, child};
+use hashbrown::HashMap;
+
 use super::entities;
 use crate::{
     archive::Catalog,
     gameplay::component_state::{declaration::DeclarationScheduling, types::ComponentTypes},
 };
-use entities::scene_motion::{atom, child};
-use hashbrown::HashMap;
-use std::sync::Arc;
 pub(crate) mod component;
 mod stick;
 mod weapon_variant;

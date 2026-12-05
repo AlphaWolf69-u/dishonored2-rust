@@ -1,11 +1,18 @@
 //! The command state the configs drive: key bindings and cvars, loaded the
 //! way the game starts (`FUN_140040820`) and written back as
 //! `dishonored2Config.cfg` (`FUN_140041770`).
-use super::bindings::{versions, Bindings, ACTIONS, BINDING_SETS, CONFIG_VERSION, KEY_NAMES};
-use super::cvars::{flag, CVars};
-use std::path::Path;
-use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::{OnceLock, RwLock, RwLockReadGuard};
+use std::{
+    path::Path,
+    sync::{
+        atomic::{AtomicU64, Ordering},
+        OnceLock, RwLock, RwLockReadGuard,
+    },
+};
+
+use super::{
+    bindings::{versions, Bindings, ACTIONS, BINDING_SETS, CONFIG_VERSION, KEY_NAMES},
+    cvars::{flag, CVars},
+};
 
 pub const CONFIG_FILE: &str = "dishonored2Config.cfg";
 

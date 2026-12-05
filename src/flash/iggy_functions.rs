@@ -1,9 +1,13 @@
 //! `IggyFunctions`: Iggy's own AS3 natives (`chunk_000684` ~5248).
-use super::avm2::builtins::{argument as arg, define, Spec};
-use super::avm2::value::Value;
-use super::avm2::Vm;
-use super::display::display;
-use super::player;
+use super::{
+    avm2::{
+        builtins::{argument as arg, define, Spec},
+        value::Value,
+        Vm,
+    },
+    display::display,
+    player,
+};
 
 /// Named wrapper from 14101d290/14100d6f0, released with its last context
 /// reference (14101d160). Host: carry the renderer's handle across the movie
@@ -14,13 +18,20 @@ pub struct TextureBinding {
 }
 impl TextureBinding {
     pub fn new(extent: [f64; 2], owner: impl std::any::Any + Send + Sync) -> Self {
-        Self { extent, owner: Box::new(owner) }
+        Self {
+            extent,
+            owner: Box::new(owner),
+        }
     }
-    pub fn owner<T: std::any::Any>(&self) -> Option<&T> { self.owner.downcast_ref() }
+    pub fn owner<T: std::any::Any>(&self) -> Option<&T> {
+        self.owner.downcast_ref()
+    }
 }
 impl std::fmt::Debug for TextureBinding {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("TextureBinding").field("extent", &self.extent).finish_non_exhaustive()
+        f.debug_struct("TextureBinding")
+            .field("extent", &self.extent)
+            .finish_non_exhaustive()
     }
 }
 pub type BoundTexture = std::sync::Arc<TextureBinding>;
@@ -77,7 +88,10 @@ pub fn install(vm: &mut Vm) {
             Ok(Value::Undefined)
         }),
         ("getHittestProperties", |_, _, a| {
-            let flags = arg(a, 0).as_object().and_then(|o| super::display::display_ref(o).map(|d| d.hittest)).unwrap_or(0);
+            let flags = arg(a, 0)
+                .as_object()
+                .and_then(|o| super::display::display_ref(o).map(|d| d.hittest))
+                .unwrap_or(0);
             Ok((flags as i32).into())
         }),
         // `FUN_141014f60`: 0 clears the custom depth; otherwise it is kept as f32.
@@ -91,7 +105,10 @@ pub fn install(vm: &mut Vm) {
             Ok(Value::Undefined)
         }),
         ("getDepth", |_, _, a| {
-            let depth = arg(a, 0).as_object().and_then(|o| super::display::display_ref(o).and_then(|d| d.custom_depth)).unwrap_or(0.0);
+            let depth = arg(a, 0)
+                .as_object()
+                .and_then(|o| super::display::display_ref(o).and_then(|d| d.custom_depth))
+                .unwrap_or(0.0);
             Ok((depth as f64).into())
         }),
         // `FUN_141015070`: DO 0xbb&0x40 = !enable.
@@ -106,12 +123,16 @@ pub fn install(vm: &mut Vm) {
         }),
         // `FUN_141014ef0`: like getObjectsUnderPoint, skipping flag 4 objects.
         ("iggyGetObjectsUnderPoint", |vm, _, a| {
-            let Some(container) = arg(a, 0).as_object().cloned() else { return Ok(Value::Null) };
+            let Some(container) = arg(a, 0).as_object().cloned() else {
+                return Ok(Value::Null);
+            };
             let p = arg(a, 1);
             let x = super::avm2::builtins::number_property(vm, &p, "x")?;
             let y = super::avm2::builtins::number_property(vm, &p, "y")?;
             let hits = super::hit::objects_under_point_masked(vm, &container, x, y, 4);
-            Ok(Value::Object(vm.array(hits.into_iter().map(Value::Object).collect())))
+            Ok(Value::Object(
+                vm.array(hits.into_iter().map(Value::Object).collect()),
+            ))
         }),
         // `FUN_1410150f0` ("O!s?dd"): bind a named game texture to a Bitmap.
         ("setTextureForBitmap", |vm, _, a| {
@@ -120,12 +141,26 @@ pub fn install(vm: &mut Vm) {
                 v => Some(vm.to_string(&v)?.to_string()),
             };
             // 1410150f0 does not reacquire an unchanged binding.
-            if arg(a, 0).as_object().and_then(super::display::display_ref)
-                .is_some_and(|d| d.game_texture == name) { return Ok(Value::Undefined); }
-            let binding = name.as_deref().map(|name| TEXTURE_RESOLVER.with(|slot| {
-                let mut slot = slot.borrow_mut();
-                slot.as_mut().ok_or("game texture resolver unavailable".to_owned())?(name)
-            })).transpose().map_err(super::avm2::Error::Internal)?;
+            if arg(a, 0)
+                .as_object()
+                .and_then(super::display::display_ref)
+                .is_some_and(|d| d.game_texture == name)
+            {
+                return Ok(Value::Undefined);
+            }
+            let binding = name
+                .as_deref()
+                .map(|name| {
+                    TEXTURE_RESOLVER.with(|slot| {
+                        let mut slot = slot.borrow_mut();
+                        slot.as_mut()
+                            .ok_or("game texture resolver unavailable".to_owned())?(
+                            name
+                        )
+                    })
+                })
+                .transpose()
+                .map_err(super::avm2::Error::Internal)?;
             if let Some(o) = arg(a, 0).as_object() {
                 if let Some(mut d) = display(o) {
                     d.game_texture = name;

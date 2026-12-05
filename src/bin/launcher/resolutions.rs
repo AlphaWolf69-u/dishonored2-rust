@@ -7,8 +7,9 @@
 //! `resolutions/<id>/resolution.toml` records the file, the mods and the
 //! choice (`earlier`, `mod` or `edited`); `resolutions/<id>/<file name>`
 //! is the file with conflict markers to edit, for `edited`.
-use git2::{MergeFileInput, MergeFileOptions, Oid, Repository};
 use std::path::{Path, PathBuf};
+
+use git2::{MergeFileInput, MergeFileOptions, Oid, Repository};
 
 /// One file two sides of a mod merge changed incompatibly.
 #[derive(Clone, Debug)]

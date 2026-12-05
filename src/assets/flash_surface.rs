@@ -1,6 +1,8 @@
 //! World movie declarations: FlashSurface4b0790/1416f44e0 and Map1416f5a40.
-use crate::assets::entities::Value;
-use crate::gameplay::options::decl::{atom, boolean, float, list_items, scope, unquote};
+use crate::{
+    assets::entities::Value,
+    gameplay::options::decl::{atom, boolean, float, list_items, scope, unquote},
+};
 
 #[derive(Debug)]
 pub struct Definition {

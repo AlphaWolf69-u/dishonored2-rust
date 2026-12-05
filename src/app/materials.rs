@@ -1,11 +1,12 @@
 //! Materials.
+use bevy::prelude::*;
+
 use super::{
     surface_gpu, AsBindGroup, MaterialExtension, MaterialExtensionKey, MaterialExtensionPipeline,
     MeshVertexAttribute, MeshVertexBufferLayoutRef, RenderPipelineDescriptor, ShaderBuffer,
     ShaderRef, SpecializedMeshPipelineError, VertexFormat, DECAL_SHADER_HANDLE,
     PROBE_PREPASS_SHADER_HANDLE, PROBE_SHADER_HANDLE,
 };
-use bevy::prelude::*;
 
 #[derive(Asset, AsBindGroup, Reflect, Debug, Clone)]
 #[bind_group_data(ProbeKey)]
@@ -189,7 +190,9 @@ pub(super) fn specialize_skin8(
         DH2_JOINT_INDEX_B.at_shader_location(14),
         DH2_JOINT_WEIGHT_B.at_shader_location(15),
     ])?;
-    descriptor.vertex.buffers[0].attributes.extend(extra.attributes);
+    descriptor.vertex.buffers[0]
+        .attributes
+        .extend(extra.attributes);
     descriptor.vertex.shader_defs.push("DH2_SKIN8".into());
     Ok(())
 }
@@ -225,8 +228,10 @@ pub(super) fn specialize_model_depth_hack(
         let mut source = [0; 9];
         crate::render_state::reset_render_state(&mut source);
         let (state, _reference) = crate::render_state::main_depth_surface_state(source, 1.0);
-        match crate::rendering::bevy_backend::pipeline_state::depth_stencil_gpu(&state, depth.format)
-        {
+        match crate::rendering::bevy_backend::pipeline_state::depth_stencil_gpu(
+            &state,
+            depth.format,
+        ) {
             Ok(partition) => depth.stencil = partition.stencil,
             Err(error) => error!("Depth-hacked prepass keeps no stencil partition: {error}"),
         }
@@ -258,8 +263,13 @@ pub(super) struct ProbeKey {
 
 impl From<&ProbeExtension> for ProbeKey {
     fn from(extension: &ProbeExtension) -> Self {
-        Self { surface: SurfaceKey::from(&extension.surface),
-            world_movie: extension.world_movie_state.as_deref().map(MoviePipelineState::from_state) }
+        Self {
+            surface: SurfaceKey::from(&extension.surface),
+            world_movie: extension
+                .world_movie_state
+                .as_deref()
+                .map(MoviePipelineState::from_state),
+        }
     }
 }
 
@@ -311,23 +321,38 @@ pub(super) fn specialize_surface(
     // The composer evaluates nested numeric #if expressions even inside a
     // disabled #ifdef, so the mesh program uses a separate presence flag.
     if key.0[15] == 1 {
-        descriptor.vertex.shader_defs.push(bevy::shader::ShaderDefVal::Bool(
-            "DH2_FAR_DEPTH".into(), true,
-        ));
+        descriptor
+            .vertex
+            .shader_defs
+            .push(bevy::shader::ShaderDefVal::Bool(
+                "DH2_FAR_DEPTH".into(),
+                true,
+            ));
     }
     // Particle renderer surfaces (1402bace0): presence flag for the
     // instancing paths, the renderer's instance group and the draw immediates.
     if key.0[16] == 1 {
-        descriptor.vertex.shader_defs.push(bevy::shader::ShaderDefVal::Bool(
-            "DH2_PARTICLE_INSTANCES".into(), true,
-        ));
+        descriptor
+            .vertex
+            .shader_defs
+            .push(bevy::shader::ShaderDefVal::Bool(
+                "DH2_PARTICLE_INSTANCES".into(),
+                true,
+            ));
         if let Some(fragment) = descriptor.fragment.as_mut() {
             fragment.shader_defs.push(bevy::shader::ShaderDefVal::Bool(
-                "DH2_PARTICLE_INSTANCES".into(), true,
+                "DH2_PARTICLE_INSTANCES".into(),
+                true,
             ));
         }
-        assert_eq!(descriptor.layout.len(), 4, "particle surface instances need bind group 4");
-        descriptor.layout.push(crate::rendering::bevy_backend::particle_meshes::instance_layout());
+        assert_eq!(
+            descriptor.layout.len(),
+            4,
+            "particle surface instances need bind group 4"
+        );
+        descriptor
+            .layout
+            .push(crate::rendering::bevy_backend::particle_meshes::instance_layout());
         descriptor.immediate_size = crate::rendering::bevy_backend::particle_meshes::IMMEDIATE_SIZE;
     }
     if matches!(key.0[6], 7 | 8) {
@@ -387,7 +412,11 @@ pub(super) fn authored_basis_pipeline(
     // Installed SNORM8 normals carry no bitangent attribute: the vertex
     // shader derives it from the same N, T and sign the CPU used to.
     let packed_basis = layout.0.contains(Mesh::ATTRIBUTE_NORMAL)
-        && layout.0.get_layout(&[Mesh::ATTRIBUTE_NORMAL.at_shader_location(0)])?.attributes[0].format
+        && layout
+            .0
+            .get_layout(&[Mesh::ATTRIBUTE_NORMAL.at_shader_location(0)])?
+            .attributes[0]
+            .format
             == VertexFormat::Snorm8x4;
     if layout.0.contains(DH2_BITANGENT) || packed_basis {
         if layout.0.contains(DH2_BITANGENT) {
@@ -398,7 +427,10 @@ pub(super) fn authored_basis_pipeline(
                 .attributes
                 .extend(extra.attributes);
         } else {
-            descriptor.vertex.shader_defs.push("DH2_DERIVED_BITANGENT".into());
+            descriptor
+                .vertex
+                .shader_defs
+                .push("DH2_DERIVED_BITANGENT".into());
         }
         descriptor
             .vertex
@@ -410,7 +442,9 @@ pub(super) fn authored_basis_pipeline(
     }
     if layout.0.contains(DH2_NORMAL_W) {
         let extra = layout.0.get_layout(&[DH2_NORMAL_W.at_shader_location(9)])?;
-        descriptor.vertex.buffers[0].attributes.extend(extra.attributes);
+        descriptor.vertex.buffers[0]
+            .attributes
+            .extend(extra.attributes);
         descriptor.vertex.shader_defs.push("DH2_NORMAL_W".into());
     }
     Ok(())
@@ -489,16 +523,25 @@ impl MaterialExtension for ProbeExtension {
             descriptor.primitive.front_face = raster.0;
             descriptor.primitive.cull_mode = raster.1;
             if let Some(depth) = descriptor.depth_stencil.as_mut() {
-                *depth = crate::rendering::bevy_backend::pipeline_state::depth_stencil_gpu(&state, depth.format)
-                    .expect("admitted world movie depth state");
+                *depth = crate::rendering::bevy_backend::pipeline_state::depth_stencil_gpu(
+                    &state,
+                    depth.format,
+                )
+                .expect("admitted world movie depth state");
             }
             let blend_state = crate::render_state::blend_state(&state);
             descriptor.multisample.alpha_to_coverage_enabled = blend_state.alpha_to_coverage;
-            if let (Some(fragment), Some(blend)) = (descriptor.fragment.as_mut(), blend_state.targets[0]) {
+            if let (Some(fragment), Some(blend)) =
+                (descriptor.fragment.as_mut(), blend_state.targets[0])
+            {
                 if let Some(Some(target)) = fragment.targets.first_mut() {
-                    target.blend = crate::rendering::bevy_backend::pipeline_state::blend_target(blend)
-                        .expect("admitted world movie blend state");
-                    target.write_mask = bevy::render::render_resource::ColorWrites::from_bits_truncate(u32::from(blend.write_mask));
+                    target.blend =
+                        crate::rendering::bevy_backend::pipeline_state::blend_target(blend)
+                            .expect("admitted world movie blend state");
+                    target.write_mask =
+                        bevy::render::render_resource::ColorWrites::from_bits_truncate(u32::from(
+                            blend.write_mask,
+                        ));
                 }
             }
         }
@@ -527,7 +570,8 @@ pub(super) struct DecalExtension {
     pub(super) projection_opacity: Option<Handle<Image>>,
     pub(super) projected: bool,
     #[uniform(176)]
-    pub(super) projection_parameters: crate::rendering::bevy_backend::projected_decals::ProjectionParameters,
+    pub(super) projection_parameters:
+        crate::rendering::bevy_backend::projected_decals::ProjectionParameters,
     #[storage(167, read_only)]
     pub(super) fog_objects: Handle<ShaderBuffer>,
     #[storage(161, read_only)]
@@ -745,9 +789,19 @@ impl From<&DecalExtension> for DecalKey {
     fn from(extension: &DecalExtension) -> Self {
         Self {
             surface: surface_gpu::SurfaceKey::from(&extension.surface),
-            projection: if extension.projected { extension.projection.as_ref().map_or(0, |p| p.kind as u8 + 1) } else { 0 },
+            projection: if extension.projected {
+                extension
+                    .projection
+                    .as_ref()
+                    .map_or(0, |p| p.kind as u8 + 1)
+            } else {
+                0
+            },
             use_fx: extension.projected && extension.projection.as_ref().is_some_and(|p| p.use_fx),
-            state: extension.projected.then(|| extension.projection.as_ref().map(|p| p.state)).flatten(),
+            state: extension
+                .projected
+                .then(|| extension.projection.as_ref().map(|p| p.state))
+                .flatten(),
         }
     }
 }
@@ -778,30 +832,54 @@ impl MaterialExtension for DecalExtension {
         if key.bind_group_data.projection != 0 {
             let defs = [
                 bevy::shader::ShaderDefVal::Bool("DH2_DECAL_INSTANCES".into(), true),
-                bevy::shader::ShaderDefVal::Bool("DH2_DECAL_NONE".into(), key.bind_group_data.projection == 1),
-                bevy::shader::ShaderDefVal::Bool("DH2_DECAL_PROJECTS_UV".into(), key.bind_group_data.projection >= 2),
+                bevy::shader::ShaderDefVal::Bool(
+                    "DH2_DECAL_NONE".into(),
+                    key.bind_group_data.projection == 1,
+                ),
+                bevy::shader::ShaderDefVal::Bool(
+                    "DH2_DECAL_PROJECTS_UV".into(),
+                    key.bind_group_data.projection >= 2,
+                ),
                 bevy::shader::ShaderDefVal::Bool("DH2_DECAL_FX".into(), key.bind_group_data.use_fx),
-                bevy::shader::ShaderDefVal::Bool("DH2_DECAL_DEPTH_BOX".into(), key.bind_group_data.projection == 4),
+                bevy::shader::ShaderDefVal::Bool(
+                    "DH2_DECAL_DEPTH_BOX".into(),
+                    key.bind_group_data.projection == 4,
+                ),
             ];
             descriptor.vertex.shader_defs.extend(defs.iter().cloned());
-            if let Some(fragment) = descriptor.fragment.as_mut() { fragment.shader_defs.extend(defs); }
-            descriptor.layout.push(crate::rendering::bevy_backend::projected_decals::instance_layout());
+            if let Some(fragment) = descriptor.fragment.as_mut() {
+                fragment.shader_defs.extend(defs);
+            }
+            descriptor
+                .layout
+                .push(crate::rendering::bevy_backend::projected_decals::instance_layout());
             descriptor.immediate_size = 8;
             specialize_skin8(descriptor, layout)?;
             if let Some(state) = key.bind_group_data.state {
-                let native = crate::rendering::bevy_backend::pipeline_state::mesh_raster(&state, true);
+                let native =
+                    crate::rendering::bevy_backend::pipeline_state::mesh_raster(&state, true);
                 descriptor.primitive.front_face = native.0;
                 descriptor.primitive.cull_mode = native.1;
                 if let Some(depth) = descriptor.depth_stencil.as_mut() {
-                    *depth = crate::rendering::bevy_backend::pipeline_state::depth_stencil_gpu(&state, depth.format)
-                        .unwrap_or_else(|error| panic!("projected decal depth state: {error}"));
+                    *depth = crate::rendering::bevy_backend::pipeline_state::depth_stencil_gpu(
+                        &state,
+                        depth.format,
+                    )
+                    .unwrap_or_else(|error| panic!("projected decal depth state: {error}"));
                 }
                 if let Some(fragment) = descriptor.fragment.as_mut() {
                     if let Some(Some(target)) = fragment.targets.first_mut() {
-                        let blend = crate::render_state::blend_state(&state).targets[0].expect("decal colour target");
-                        target.blend = crate::rendering::bevy_backend::pipeline_state::blend_target(blend)
-                            .unwrap_or_else(|error| panic!("projected decal blend state: {error}"));
-                        target.write_mask = bevy::render::render_resource::ColorWrites::from_bits_truncate(u32::from(blend.write_mask));
+                        let blend = crate::render_state::blend_state(&state).targets[0]
+                            .expect("decal colour target");
+                        target.blend =
+                            crate::rendering::bevy_backend::pipeline_state::blend_target(blend)
+                                .unwrap_or_else(|error| {
+                                    panic!("projected decal blend state: {error}")
+                                });
+                        target.write_mask =
+                            bevy::render::render_resource::ColorWrites::from_bits_truncate(
+                                u32::from(blend.write_mask),
+                            );
                     }
                 }
             }

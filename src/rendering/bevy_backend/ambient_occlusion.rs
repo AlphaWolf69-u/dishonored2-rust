@@ -1,16 +1,17 @@
 //! HBAO+ 3 producer using the game's full-resolution depth and shared AO/shadow target.
 //! Native sixteen coarse slices are packed in a 4x4 R8 atlas on the host; the
 //! deinterleaved depth, jitter, samples and quantization remain independent.
-use crate::rendering::ambient_occlusion::{
-    hbao_jitters, AmbientOcclusionParameters, HbaoParameters,
-};
-use crate::tiled_lighting_gpu::TlfPipelines;
 use bevy::{
     prelude::*,
     render::{
         render_resource::*,
         renderer::{RenderDevice, RenderQueue},
     },
+};
+
+use crate::{
+    rendering::ambient_occlusion::{hbao_jitters, AmbientOcclusionParameters, HbaoParameters},
+    tiled_lighting_gpu::TlfPipelines,
 };
 
 #[path = "ambient_occlusion/dwao.rs"]
@@ -435,7 +436,6 @@ impl HbaoPass {
         Ok(())
     }
 }
-
 
 pub enum AmbientOcclusionPass {
     Disabled,

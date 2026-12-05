@@ -1,9 +1,13 @@
 //! `arkMenuSectionOptionVisuals` (vtable 0x141b71478), notes-options.md 6.
-use super::decl::{self, widget, SectionDecl, Setting};
-use super::{apply_cvar, load_cvar, movie_value, read_back, refresh, Effect, Env, Kind, MessageBox, Result, Section, CURRENT};
-use crate::assets::entities::Value as DeclValue;
-use crate::flash::avm2::value::Value;
-use crate::platform::cvars::float_string;
+use super::{
+    apply_cvar,
+    decl::{self, widget, SectionDecl, Setting},
+    load_cvar, movie_value, read_back, refresh, Effect, Env, Kind, MessageBox, Result, Section,
+    CURRENT,
+};
+use crate::{
+    assets::entities::Value as DeclValue, flash::avm2::value::Value, platform::cvars::float_string,
+};
 
 /// `ARK_VISUALSETTING_*`.
 const RESOLUTION: usize = 0;
@@ -25,8 +29,15 @@ const HBAO: usize = 30;
 const SETTINGS: usize = 31;
 /// `arkQualityPresets_t` AUTO.
 const AUTO: i32 = 6;
-const QUALITY_NAMES: [&str; 7] =
-    ["VERY_LOW_QUALITY", "LOW_QUALITY", "MEDIUM_QUALITY", "HIGH_QUALITY", "VERY_HIGH_QUALITY", "ULTRA_QUALITY", "AUTO_QUALITY"];
+const QUALITY_NAMES: [&str; 7] = [
+    "VERY_LOW_QUALITY",
+    "LOW_QUALITY",
+    "MEDIUM_QUALITY",
+    "HIGH_QUALITY",
+    "VERY_HIGH_QUALITY",
+    "ULTRA_QUALITY",
+    "AUTO_QUALITY",
+];
 
 /// What the renderer reports (renderer vfuncs +0x2f0, +0x188, +0x170,
 /// +0x278, +0x1a0 and `FUN_140345f40`).
@@ -55,11 +66,20 @@ impl Display {
         let table = dm::monitors();
         let r_mode = cvars.int("r_mode").unwrap_or(-1);
         // ShowGameWindow: the current monitor is `r_mode`'s (mode 0 when invalid).
-        let current_monitor = table.mode(r_mode).or_else(|| table.mode(0)).map_or(0, |m| m.2);
-        let handle = table.monitors.get(current_monitor as usize).map_or(0, |m| m.handle);
+        let current_monitor = table
+            .mode(r_mode)
+            .or_else(|| table.mode(0))
+            .map_or(0, |m| m.2);
+        let handle = table
+            .monitors
+            .get(current_monitor as usize)
+            .map_or(0, |m| m.handle);
         let modes = table.menu_modes(current_monitor, &dm::dxgi_modes(handle));
         let refresh_rate = match cvars.int("r_fullscreen").unwrap_or(0) {
-            0 => table.monitors.get(current_monitor as usize).map_or(-1.0, dm::registry_refresh),
+            0 => table
+                .monitors
+                .get(current_monitor as usize)
+                .map_or(-1.0, dm::registry_refresh),
             // Exclusive fullscreen reports the DXGI mode the swapchain resize
             // picked (`FUN_14036aa40`); the rewrite has no exclusive mode.
             1 => -1.0,
@@ -119,7 +139,12 @@ struct Water {
 
 impl Default for Water {
     fn default() -> Self {
-        Water { tile_size: 1.0, geometry_details: 512.0, skip_ocean_ssr: false, screen_space_max_steps: 64 }
+        Water {
+            tile_size: 1.0,
+            geometry_details: 512.0,
+            skip_ocean_ssr: false,
+            screen_space_max_steps: 64,
+        }
     }
 }
 
@@ -179,7 +204,8 @@ impl Tables {
                 w.tile_size = decl::float(f, "m_tileSize", w.tile_size);
                 w.geometry_details = decl::float(f, "m_geometryDetails", w.geometry_details);
                 w.skip_ocean_ssr = decl::boolean(f, "m_skipOceanSSR", w.skip_ocean_ssr);
-                w.screen_space_max_steps = decl::int(f, "m_screenSpaceMaxSteps", w.screen_space_max_steps);
+                w.screen_space_max_steps =
+                    decl::int(f, "m_screenSpaceMaxSteps", w.screen_space_max_steps);
             }
         }
         for (q, v) in quality_rows(edit, "m_dynamicLODSettings") {
@@ -202,20 +228,34 @@ impl Tables {
             if let DeclValue::Scope(f) = v {
                 let s = &mut t.shadows[q];
                 s.cull_distance = decl::float(f, "m_shadowCullDistance", s.cull_distance);
-                s.parallel_partial_dyna_update = decl::boolean(f, "m_shadowParallelPartialDynaUpdate", s.parallel_partial_dyna_update);
-                s.spot_omni_part_update_dyna_threshold =
-                    decl::float(f, "m_shadowSpotAndOmniPartUpdateDynaThreshold", s.spot_omni_part_update_dyna_threshold);
+                s.parallel_partial_dyna_update = decl::boolean(
+                    f,
+                    "m_shadowParallelPartialDynaUpdate",
+                    s.parallel_partial_dyna_update,
+                );
+                s.spot_omni_part_update_dyna_threshold = decl::float(
+                    f,
+                    "m_shadowSpotAndOmniPartUpdateDynaThreshold",
+                    s.spot_omni_part_update_dyna_threshold,
+                );
                 s.spot_omni_part_update_dyna_sqr_distance_threshold = decl::float(
                     f,
                     "m_shadowSpotAndOmniPartUpdateDynaSqrDistanceThreshold",
                     s.spot_omni_part_update_dyna_sqr_distance_threshold,
                 );
-                s.parallel_resolution_divider_level =
-                    decl::int(f, "m_shadowParallelResolutionDividerLevel", s.parallel_resolution_divider_level);
-                s.spot_omni_low_resolution_divider_enabled =
-                    decl::boolean(f, "m_shadowSpotAndOmniLowResolutionDividerEnabled", s.spot_omni_low_resolution_divider_enabled);
+                s.parallel_resolution_divider_level = decl::int(
+                    f,
+                    "m_shadowParallelResolutionDividerLevel",
+                    s.parallel_resolution_divider_level,
+                );
+                s.spot_omni_low_resolution_divider_enabled = decl::boolean(
+                    f,
+                    "m_shadowSpotAndOmniLowResolutionDividerEnabled",
+                    s.spot_omni_low_resolution_divider_enabled,
+                );
                 s.shadows_32_bits = decl::boolean(f, "m_shadows32Bits", s.shadows_32_bits);
-                s.parallel_slice_cnt = decl::int(f, "m_shadowParallelSliceCnt", s.parallel_slice_cnt);
+                s.parallel_slice_cnt =
+                    decl::int(f, "m_shadowParallelSliceCnt", s.parallel_slice_cnt);
                 if let Some(c) = decl::scope(f, "m_shadowCascadeFars") {
                     for (i, axis) in ["x", "y", "z", "w"].iter().enumerate() {
                         s.cascade_fars[i] = decl::float(c, axis, s.cascade_fars[i]);
@@ -225,7 +265,8 @@ impl Tables {
         }
         for (q, v) in quality_rows(edit, "m_textureSetting") {
             if let DeclValue::Scope(f) = v {
-                t.textures[q].max_mip_size = decl::int(f, "m_textureMaxMipSize", t.textures[q].max_mip_size);
+                t.textures[q].max_mip_size =
+                    decl::int(f, "m_textureMaxMipSize", t.textures[q].max_mip_size);
             }
         }
         t
@@ -281,13 +322,21 @@ impl State {
 
     /// `FUN_14050df80`: re-apply the preset tables to the cvars.
     fn reapply(&mut self, decl: &SectionDecl, console: &mut crate::platform::console::Console) {
-        for (index, preset) in [(12, "r_shadowQualityPreset"), (10, "r_oceanQualityPreset"), (9, "r_modelsQualityPreset"), (11, "r_viewDistPreset")] {
+        for (index, preset) in [
+            (12, "r_shadowQualityPreset"),
+            (10, "r_oceanQualityPreset"),
+            (9, "r_modelsQualityPreset"),
+            (11, "r_viewDistPreset"),
+        ] {
             let q = console.cvars.int(preset).unwrap_or(0);
             self.apply_table(decl, console, index, q);
         }
         let aa = console.cvars.int("r_AntiAliasingPreset").unwrap_or(0);
         apply_aa(console, aa);
-        for (index, preset) in [(8, "r_textureDetailsPreset"), (13, "r_maxDynamicDecalsPreset")] {
+        for (index, preset) in [
+            (8, "r_textureDetailsPreset"),
+            (13, "r_maxDynamicDecalsPreset"),
+        ] {
             let q = console.cvars.int(preset).unwrap_or(0);
             self.apply_table(decl, console, index, q);
         }
@@ -301,7 +350,13 @@ impl State {
     /// `FUN_14050fd30(index, q)`. AUTO needs the CPU/GPU scoring
     /// (`FUN_14050b410` / `FUN_14050b760`), which is not ported, so an AUTO
     /// row is not applied.
-    fn apply_table(&mut self, _decl: &SectionDecl, console: &mut crate::platform::console::Console, index: usize, q: i32) {
+    fn apply_table(
+        &mut self,
+        _decl: &SectionDecl,
+        console: &mut crate::platform::console::Console,
+        index: usize,
+        q: i32,
+    ) {
         if !(0..AUTO).contains(&q) {
             return;
         }
@@ -316,7 +371,10 @@ impl State {
             8 => {
                 // `FUN_1405104b0`.
                 let size = self.tables.textures[q].max_mip_size;
-                let old = console.cvars.int("r_textureStreamingMaxTextureSizeKB").unwrap_or(-1);
+                let old = console
+                    .cvars
+                    .int("r_textureStreamingMaxTextureSizeKB")
+                    .unwrap_or(-1);
                 self.texture_cap_lowered = old == -1 || size < old;
                 self.texture_lowest = q == 0;
                 if let Some(i) = console.cvars.find("r_textureStreamingMaxTextureSizeKB") {
@@ -357,18 +415,33 @@ impl State {
                         c.set(i, Some(&value), true);
                     }
                 };
-                set("r_shadowParallelPartialDynaUpdate", (s.parallel_partial_dyna_update as i32).to_string());
-                set("r_shadowSpotAndOmniPartialUpdateDynaThreshold", float_string(s.spot_omni_part_update_dyna_threshold));
+                set(
+                    "r_shadowParallelPartialDynaUpdate",
+                    (s.parallel_partial_dyna_update as i32).to_string(),
+                );
+                set(
+                    "r_shadowSpotAndOmniPartialUpdateDynaThreshold",
+                    float_string(s.spot_omni_part_update_dyna_threshold),
+                );
                 set(
                     "r_shadowSpotAndOmniPartialUpdateDynaSqrDistanceThreshold",
                     float_string(s.spot_omni_part_update_dyna_sqr_distance_threshold),
                 );
-                set("r_shadowParallelResolutionDividerLevel", s.parallel_resolution_divider_level.to_string());
-                set("r_shadowSpotAndOmniLowResolutionDividerEnabled", (s.spot_omni_low_resolution_divider_enabled as i32).to_string());
+                set(
+                    "r_shadowParallelResolutionDividerLevel",
+                    s.parallel_resolution_divider_level.to_string(),
+                );
+                set(
+                    "r_shadowSpotAndOmniLowResolutionDividerEnabled",
+                    (s.spot_omni_low_resolution_divider_enabled as i32).to_string(),
+                );
                 set("r_shadows32Bits", (s.shadows_32_bits as i32).to_string());
                 set("r_shadowParallelSliceCnt", s.parallel_slice_cnt.to_string());
                 let f = s.cascade_fars;
-                set("r_shadowCascadeFars", format!("{:.6} {:.6} {:.6} {:.6}", f[0], f[1], f[2], f[3]));
+                set(
+                    "r_shadowCascadeFars",
+                    format!("{:.6} {:.6} {:.6} {:.6}", f[0], f[1], f[2], f[3]),
+                );
             }
             13 => {
                 // `FUN_14050fad0`.
@@ -434,7 +507,11 @@ pub fn element_arguments(env: &Env, index: usize) -> (bool, Option<&'static str>
         RES_SCALE => (true, Some("OnUpdateResScale"), false),
         RES_SCALE_MANUAL => (true, Some("OnUpdateResScaleManual"), int("rs_enable") == 0),
         RES_SCALE_QUALITY => (true, None, int("rs_enable") == 0),
-        FRAMERATE => (true, Some("OnUpdateFramerateLimiter"), int("r_swapInterval") != 0),
+        FRAMERATE => (
+            true,
+            Some("OnUpdateFramerateLimiter"),
+            int("r_swapInterval") != 0,
+        ),
         _ => (true, None, false),
     }
 }
@@ -451,9 +528,15 @@ fn as3(env: &mut Env, section: &Section, index: usize) -> Result<i32> {
 /// `FUN_14050c200(from_cvars)`: AA sharpness.
 fn aa_sharpness(env: &mut Env, section: &mut Section, from_cvars: bool) -> Result<()> {
     let (selected, aa) = if from_cvars {
-        (env.console.cvars.int("r_TAAAmount").unwrap_or(0), env.console.cvars.int("r_AntiAliasingPreset").unwrap_or(0))
+        (
+            env.console.cvars.int("r_TAAAmount").unwrap_or(0),
+            env.console.cvars.int("r_AntiAliasingPreset").unwrap_or(0),
+        )
     } else {
-        (as3(env, section, AA_SHARPNESS)?, as3(env, section, ANTIALIASING)?)
+        (
+            as3(env, section, AA_SHARPNESS)?,
+            as3(env, section, ANTIALIASING)?,
+        )
     };
     let w = &mut section.decl.settings[AA_SHARPNESS].widget;
     w.selected = selected;
@@ -467,12 +550,20 @@ fn aa_sharpness(env: &mut Env, section: &mut Section, from_cvars: bool) -> Resul
 /// `FUN_14050d180(from_cvars)`: V-sync strings with the refresh rate.
 fn vsync(env: &mut Env, section: &mut Section, from_cvars: bool) -> Result<()> {
     let refresh = state(section).display.refresh_rate;
-    let mut strings = vec![super::text_of(env, "ui_main_off"), super::text_of(env, "ui_main_on"), super::text_of(env, "ui_vsync_half")];
+    let mut strings = vec![
+        super::text_of(env, "ui_main_off"),
+        super::text_of(env, "ui_main_on"),
+        super::text_of(env, "ui_vsync_half"),
+    ];
     if env.console.cvars.int("r_fullscreen") == Some(1) && refresh > 0.0 {
         strings[1].push_str(&format!(" ({}Hz)", refresh as i32));
         strings[2].push_str(&format!(" ({}Hz)", (refresh * 0.5) as i32));
     }
-    let selected = if from_cvars { env.console.cvars.int("r_swapInterval").unwrap_or(0) } else { as3(env, section, VSYNC)? };
+    let selected = if from_cvars {
+        env.console.cvars.int("r_swapInterval").unwrap_or(0)
+    } else {
+        as3(env, section, VSYNC)?
+    };
     let w = &mut section.decl.settings[VSYNC].widget;
     w.runtime_string_values = strings;
     w.selected = selected;
@@ -489,9 +580,15 @@ fn framerate_index(env: &Env) -> i32 {
 
 /// `FUN_14050c470(from_cvars)`: the framerate limiter.
 fn framerate(env: &mut Env, section: &mut Section, from_cvars: bool) -> Result<()> {
-    let strings = ["30", "45", "60", "75", "90", "105", "120"].iter().map(|s| s.to_string()).collect();
+    let strings = ["30", "45", "60", "75", "90", "105", "120"]
+        .iter()
+        .map(|s| s.to_string())
+        .collect();
     let (selected, vsync) = if from_cvars {
-        (framerate_index(env), env.console.cvars.int("r_swapInterval").unwrap_or(0))
+        (
+            framerate_index(env),
+            env.console.cvars.int("r_swapInterval").unwrap_or(0),
+        )
     } else {
         (as3(env, section, FRAMERATE)?, as3(env, section, VSYNC)?)
     };
@@ -514,10 +611,19 @@ fn res_scale_limits(env: &mut Env, section: &mut Section, from_cvars: bool) -> R
             env.console.cvars.int("rs_enable").unwrap_or(0),
         )
     } else {
-        (as3(env, section, VSYNC)?, as3(env, section, FRAMERATE)?, as3(env, section, RES_SCALE_MANUAL)?, as3(env, section, RES_SCALE)?)
+        (
+            as3(env, section, VSYNC)?,
+            as3(env, section, FRAMERATE)?,
+            as3(env, section, RES_SCALE_MANUAL)?,
+            as3(env, section, RES_SCALE)?,
+        )
     };
     let w = &mut section.decl.settings[RES_SCALE_MANUAL].widget;
-    w.maximum = if vsync >= 1 { (refresh / vsync as f32) as i32 } else { frame * 15 + 30 };
+    w.maximum = if vsync >= 1 {
+        (refresh / vsync as f32) as i32
+    } else {
+        frame * 15 + 30
+    };
     w.selected = target.clamp(w.minimum, w.maximum.max(w.minimum));
     w.locked = w.maximum == w.minimum || enabled == 0;
     refresh_index(env, section, RES_SCALE_MANUAL)
@@ -565,7 +671,12 @@ pub fn pre_fill(env: &mut Env, section: &mut Section) -> Result<()> {
     if section.decl.settings[MONITOR].runtime_setting {
         // `FUN_14050c920`.
         let w = &mut section.decl.settings[MONITOR].widget;
-        w.runtime_string_values = display.monitors.iter().enumerate().map(|(i, n)| format!("{} . {n}", i + 1)).collect();
+        w.runtime_string_values = display
+            .monitors
+            .iter()
+            .enumerate()
+            .map(|(i, n)| format!("{} . {n}", i + 1))
+            .collect();
         w.minimum = 0;
         w.maximum = display.monitors.len() as i32 - 1;
         w.interval = 1;
@@ -599,9 +710,17 @@ pub fn pre_fill(env: &mut Env, section: &mut Section) -> Result<()> {
 /// `FUN_14050cd00`: the resolution list and the row of `r_mode`'s mode.
 fn fill_resolution(section: &mut Section, display: &Display) {
     let w = &mut section.decl.settings[RESOLUTION].widget;
-    w.runtime_string_values = display.modes.iter().map(|&(mw, mh)| resolution_label(mw, mh)).collect();
+    w.runtime_string_values = display
+        .modes
+        .iter()
+        .map(|&(mw, mh)| resolution_label(mw, mh))
+        .collect();
     let current = display.current_mode.map(|m| (m.0, m.1));
-    w.selected = display.modes.iter().position(|&m| Some(m) == current).unwrap_or(0) as i32;
+    w.selected = display
+        .modes
+        .iter()
+        .position(|&m| Some(m) == current)
+        .unwrap_or(0) as i32;
     w.minimum = 0;
     w.maximum = display.modes.len() as i32 - 1;
     w.interval = 1;
@@ -611,7 +730,11 @@ fn fill_resolution(section: &mut Section, display: &Display) {
 /// as 16:10), `"%d x %d"` otherwise.
 pub fn resolution_label(w: i32, h: i32) -> String {
     fn gcd(a: i32, b: i32) -> i32 {
-        if b == 0 { a } else { gcd(b, a % b) }
+        if b == 0 {
+            a
+        } else {
+            gcd(b, a % b)
+        }
     }
     let g = gcd(w, h).max(1);
     let (mut a, mut b) = (w / g, h / g);
@@ -628,7 +751,12 @@ pub fn resolution_label(w: i32, h: i32) -> String {
 /// After FillSettings: the snapshot of all 31 widgets, then the manual
 /// resolution-scale limits from the cvars.
 pub fn after_fill(env: &mut Env, section: &mut Section) -> Result<()> {
-    let values: Vec<i32> = section.decl.settings.iter().map(|s| s.widget.selected).collect();
+    let values: Vec<i32> = section
+        .decl
+        .settings
+        .iter()
+        .map(|s| s.widget.selected)
+        .collect();
     state(section).snapshot.copy_from_slice(&values[..SETTINGS]);
     res_scale_limits(env, section, true)
 }
@@ -640,13 +768,31 @@ pub fn load(env: &mut Env, section: &mut Section, index: usize) {
         RESOLUTION => {
             let st = state(section);
             let current = st.display.current_mode.map(|m| (m.0, m.1));
-            st.display.modes.iter().position(|&m| Some(m) == current).unwrap_or(0) as i32
+            st.display
+                .modes
+                .iter()
+                .position(|&m| Some(m) == current)
+                .unwrap_or(0) as i32
         }
         MONITOR => state(section).display.current_monitor,
         WINDOWED => int(env, "r_fullscreen"),
         GAMMA => return load_cvar(env, &mut section.decl.settings[index], "r_gamma", false),
-        4 => return load_cvar(env, &mut section.decl.settings[index], "ark_fieldOfView", false),
-        5 => return load_cvar(env, &mut section.decl.settings[index], "r_BlackAndWhiteMode", false),
+        4 => {
+            return load_cvar(
+                env,
+                &mut section.decl.settings[index],
+                "ark_fieldOfView",
+                false,
+            )
+        }
+        5 => {
+            return load_cvar(
+                env,
+                &mut section.decl.settings[index],
+                "r_BlackAndWhiteMode",
+                false,
+            )
+        }
         VIDEOCARD => int(env, "r_d3dAdapter"),
         PRESET => int(env, "r_renderQualityPresets"),
         8 => int(env, "r_textureDetailsPreset"),
@@ -662,14 +808,51 @@ pub fn load(env: &mut Env, section: &mut Section, index: usize) {
             v
         }
         ANTIALIASING => int(env, "r_AntiAliasingPreset"),
-        AA_SHARPNESS => return load_cvar(env, &mut section.decl.settings[index], "r_TAAAmount", false),
+        AA_SHARPNESS => {
+            return load_cvar(env, &mut section.decl.settings[index], "r_TAAAmount", false)
+        }
         17 => return load_cvar(env, &mut section.decl.settings[index], "r_skipBloom", true),
-        18 => return load_cvar(env, &mut section.decl.settings[index], "r_skipCameraMotionBlur", true),
+        18 => {
+            return load_cvar(
+                env,
+                &mut section.decl.settings[index],
+                "r_skipCameraMotionBlur",
+                true,
+            )
+        }
         19 => return load_cvar(env, &mut section.decl.settings[index], "r_skipDofBck", true),
-        20 => return load_cvar(env, &mut section.decl.settings[index], "r_skipLensFlares", true),
-        21 => return load_cvar(env, &mut section.decl.settings[index], "r_skipGodRays", true),
-        22 => return load_cvar(env, &mut section.decl.settings[index], "r_shadowsRats", false),
-        23 => return load_cvar(env, &mut section.decl.settings[index], "r_shadowsBloodflies", false),
+        20 => {
+            return load_cvar(
+                env,
+                &mut section.decl.settings[index],
+                "r_skipLensFlares",
+                true,
+            )
+        }
+        21 => {
+            return load_cvar(
+                env,
+                &mut section.decl.settings[index],
+                "r_skipGodRays",
+                true,
+            )
+        }
+        22 => {
+            return load_cvar(
+                env,
+                &mut section.decl.settings[index],
+                "r_shadowsRats",
+                false,
+            )
+        }
+        23 => {
+            return load_cvar(
+                env,
+                &mut section.decl.settings[index],
+                "r_shadowsBloodflies",
+                false,
+            )
+        }
         VSYNC => int(env, "r_swapInterval"),
         RES_SCALE => {
             if int(env, "rs_enable") == 0 {
@@ -685,18 +868,37 @@ pub fn load(env: &mut Env, section: &mut Section, index: usize) {
         RES_SCALE_MANUAL => {
             let w = &section.decl.settings[index].widget;
             let fps = env.console.cvars.float("rs_FPSTargeted").unwrap_or(0.0);
-            if fps == f32::MAX { w.maximum } else { (fps as i32).clamp(w.minimum, w.maximum.max(w.minimum)) }
+            if fps == f32::MAX {
+                w.maximum
+            } else {
+                (fps as i32).clamp(w.minimum, w.maximum.max(w.minimum))
+            }
         }
         RES_SCALE_QUALITY => {
-            let s = env.console.cvars.float("rs_minimumResolutionScale").unwrap_or(0.0);
+            let s = env
+                .console
+                .cvars
+                .float("rs_minimumResolutionScale")
+                .unwrap_or(0.0);
             if s > 0.55 {
-                if s <= 0.8 { 1 } else { 0 }
+                if s <= 0.8 {
+                    1
+                } else {
+                    0
+                }
             } else {
                 2
             }
         }
         FRAMERATE => framerate_index(env),
-        SWAPBUFFER => return load_cvar(env, &mut section.decl.settings[index], "r_swapChainTripleBufferEnable", false),
+        SWAPBUFFER => {
+            return load_cvar(
+                env,
+                &mut section.decl.settings[index],
+                "r_swapChainTripleBufferEnable",
+                false,
+            )
+        }
         HBAO => return load_cvar(env, &mut section.decl.settings[index], "r_hbao", false),
         _ => return,
     };
@@ -718,7 +920,9 @@ fn apply_setting(env: &mut Env, section: &mut Section, index: usize) -> Result<V
             let d = state(section).display.clone();
             let (mon, w, h) = match index {
                 RESOLUTION => {
-                    let Some(&(w, h)) = d.modes.get(sel.max(0) as usize) else { return Ok(Vec::new()) };
+                    let Some(&(w, h)) = d.modes.get(sel.max(0) as usize) else {
+                        return Ok(Vec::new());
+                    };
                     (d.current_monitor, w, h)
                 }
                 _ => {
@@ -749,7 +953,14 @@ fn apply_setting(env: &mut Env, section: &mut Section, index: usize) -> Result<V
         }
         PRESET => set_int(env, "r_renderQualityPresets", sel),
         8..=13 => {
-            let preset = ["r_textureDetailsPreset", "r_modelsQualityPreset", "r_oceanQualityPreset", "r_viewDistPreset", "r_shadowQualityPreset", "r_maxDynamicDecalsPreset"][index - 8];
+            let preset = [
+                "r_textureDetailsPreset",
+                "r_modelsQualityPreset",
+                "r_oceanQualityPreset",
+                "r_viewDistPreset",
+                "r_shadowQualityPreset",
+                "r_maxDynamicDecalsPreset",
+            ][index - 8];
             set_int(env, preset, sel);
             let decl = section.decl.clone();
             state(section).apply_table(&decl, env.console, index, sel);
@@ -798,18 +1009,26 @@ fn apply_setting(env: &mut Env, section: &mut Section, index: usize) -> Result<V
             }
         }
         RES_SCALE_MANUAL => {
-            let v = if as3(env, section, RES_SCALE)? == 3 { f32::MAX } else { sel as f32 };
+            let v = if as3(env, section, RES_SCALE)? == 3 {
+                f32::MAX
+            } else {
+                sel as f32
+            };
             let i = env.cvar("rs_FPSTargeted");
             env.console.cvars.set_float(i, v, true);
         }
         RES_SCALE_QUALITY => {
             let i = env.cvar("rs_minimumResolutionScale");
-            env.console.cvars.set_float(i, [0.85, 0.75, 0.5][sel.clamp(0, 2) as usize], true);
+            env.console
+                .cvars
+                .set_float(i, [0.85, 0.75, 0.5][sel.clamp(0, 2) as usize], true);
         }
         FRAMERATE => {
             if as3(env, section, VSYNC)? == 0 {
                 let i = env.cvar("com_timeScaler");
-                env.console.cvars.set_float(i, (sel * 15 + 30) as f32 / 30.0, true);
+                env.console
+                    .cvars
+                    .set_float(i, (sel * 15 + 30) as f32 / 30.0, true);
             }
         }
         SWAPBUFFER => apply_cvar(env, &s, "r_swapChainTripleBufferEnable", false),
@@ -824,7 +1043,9 @@ fn apply_setting(env: &mut Env, section: &mut Section, index: usize) -> Result<V
 pub fn has_changes(env: &mut Env, section: &mut Section) -> Result<bool> {
     for (out, index) in section.elements(env) {
         let v = match section.decl.settings[index].widget.kind {
-            widget::GAMMA => env.get_int(&format!("{CURRENT}.settings.data[{out}].link.gameDataProvider.data[0].slider.value"))?,
+            widget::GAMMA => env.get_int(&format!(
+                "{CURRENT}.settings.data[{out}].link.gameDataProvider.data[0].slider.value"
+            ))?,
             _ => movie_value(env, section, out, index)?,
         };
         if v != state(section).snapshot[index] {
@@ -940,21 +1161,36 @@ fn set_gamma(env: &mut Env, v: i32) {
 fn fill_gamma(env: &mut Env, section: &mut Section, out: usize, value: i32) -> Result<()> {
     let link = format!("{CURRENT}.settings.data[{out}].link");
     env.set(&format!("{link}.currentValue"), (value as f64).into())?;
-    env.set(&format!("{link}.as3callback"), Value::from("_C_DisplayGammaSettings"))?;
+    env.set(
+        &format!("{link}.as3callback"),
+        Value::from("_C_DisplayGammaSettings"),
+    )?;
     if env.profile_int("HasSetGamma") != 0 {
-        env.set(&format!("{link}.gameCallbackConfirmation"), Value::from("OnGammaModifiedConfirmation"))?;
-        env.set(&format!("{link}.gameCallbackCancel"), Value::from("OnGammaCancel"))?;
+        env.set(
+            &format!("{link}.gameCallbackConfirmation"),
+            Value::from("OnGammaModifiedConfirmation"),
+        )?;
+        env.set(
+            &format!("{link}.gameCallbackCancel"),
+            Value::from("OnGammaCancel"),
+        )?;
     }
     env.set(&format!("{link}.gameDataProvider.length"), 1.0.into())?;
     let label = env.text(section.decl.settings[GAMMA].widget.description);
-    env.set(&format!("{link}.gameDataProvider.data[0].label"), Value::from(label.as_str()))?;
+    env.set(
+        &format!("{link}.gameDataProvider.data[0].label"),
+        Value::from(label.as_str()),
+    )?;
     let slider = format!("{link}.gameDataProvider.data[0].slider");
     env.set(&format!("{slider}.value"), (value as f64).into())?;
     env.set(&format!("{slider}.minimum"), 0.0.into())?;
     env.set(&format!("{slider}.maximum"), 35.0.into())?;
     env.set(&format!("{slider}.interval"), 1.0.into())?;
     env.set(&format!("{slider}.displayValue"), false.into())?;
-    env.set(&format!("{slider}.updateGameCallback"), Value::from("OnGammaChanged"))
+    env.set(
+        &format!("{slider}.updateGameCallback"),
+        Value::from("OnGammaChanged"),
+    )
 }
 
 /// Vfunc +0x90 (`FUN_14050c1d0`).
@@ -967,12 +1203,17 @@ pub fn link_fill(env: &mut Env, section: &mut Section, out: usize, index: usize)
 /// The gamma element (vfunc +0xa8): the visible count among
 /// RESOLUTION/MONITOR/WINDOWED.
 fn gamma_element(env: &Env, section: &Section) -> usize {
-    [RESOLUTION, MONITOR, WINDOWED].iter().filter(|&&i| section.visible(env, i)).count()
+    [RESOLUTION, MONITOR, WINDOWED]
+        .iter()
+        .filter(|&&i| section.visible(env, i))
+        .count()
 }
 
 fn gamma_slider_value(env: &mut Env, section: &Section) -> Result<i32> {
     let out = gamma_element(env, section);
-    env.get_int(&format!("{CURRENT}.settings.data[{out}].link.gameDataProvider.data[0].slider.value"))
+    env.get_int(&format!(
+        "{CURRENT}.settings.data[{out}].link.gameDataProvider.data[0].slider.value"
+    ))
 }
 
 /// Vfunc +0x98 / +0xa0.
@@ -986,7 +1227,12 @@ pub fn link_read(env: &mut Env, section: &mut Section, index: usize, store: bool
     Ok(changed)
 }
 
-const GAMMA_SKIPS: [&str; 4] = ["r_skipColorGrading", "r_skipBloom", "r_skipLensFlares", "r_skipToneMapping"];
+const GAMMA_SKIPS: [&str; 4] = [
+    "r_skipColorGrading",
+    "r_skipBloom",
+    "r_skipLensFlares",
+    "r_skipToneMapping",
+];
 
 /// `FUN_1405110d0`: the saved skip cvars back (the gamma FX entity and the
 /// pause FX are not hosted yet).
@@ -1035,13 +1281,22 @@ fn apply_preset(env: &mut Env, section: &mut Section) -> Result<()> {
     aa_sharpness(env, section, false)?;
     refresh_index(env, section, AA_SHARPNESS)?;
     let i = env.cvar("r_downsampleQualityPreset");
-    env.console.cvars.set_int(i, if q > 1 { 3 } else { 1 }, true);
+    env.console
+        .cvars
+        .set_int(i, if q > 1 { 3 } else { 1 }, true);
     let i = env.cvar("r_downsampleQuality");
     env.console.cvars.set_int(i, 1, true);
     load(env, section, FOG_BLUR);
     refresh_index(env, section, FOG_BLUR)?;
     let low = q < 3;
-    for name in ["r_skipBloom", "r_skipCameraMotionBlur", "r_skipLensFlares", "r_skipGodRays", "r_skipGodRaysUnderWater", "r_skipDofBck"] {
+    for name in [
+        "r_skipBloom",
+        "r_skipCameraMotionBlur",
+        "r_skipLensFlares",
+        "r_skipGodRays",
+        "r_skipGodRaysUnderWater",
+        "r_skipDofBck",
+    ] {
         let i = env.cvar(name);
         env.console.cvars.set_bool(i, low, true);
     }
@@ -1065,7 +1320,12 @@ fn select_mode(env: &mut Env, d: &Display, mon: i32, w: i32, h: i32) -> bool {
     env.console.cvars.set_int(i, r_mode, true);
     if ok {
         if let Some((w, h, x, y)) = d.table.window(mon, w, h) {
-            for (name, v) in [("r_windowWidth", w), ("r_windowHeight", h), ("r_windowPosX", x), ("r_windowPosY", y)] {
+            for (name, v) in [
+                ("r_windowWidth", w),
+                ("r_windowHeight", h),
+                ("r_windowPosX", x),
+                ("r_windowPosY", y),
+            ] {
                 let i = env.cvar(name);
                 env.console.cvars.set_int(i, v, true);
             }
@@ -1078,7 +1338,12 @@ fn select_mode(env: &mut Env, d: &Display, mon: i32, w: i32, h: i32) -> bool {
 fn try_display(env: &mut Env, section: &mut Section, two_step: bool) -> Result<Vec<Effect>> {
     let d = state(section).display.clone();
     let fullscreen = env.console.cvars.int("r_fullscreen").unwrap_or(0);
-    let old_triple = env.console.cvars.int("r_swapChainTripleBufferEnable").unwrap_or(0) != 0;
+    let old_triple = env
+        .console
+        .cvars
+        .int("r_swapChainTripleBufferEnable")
+        .unwrap_or(0)
+        != 0;
     let (w, h, mon) = d.current_mode.unwrap_or((1, 1, 0));
     state(section).saved_mode = Some((w, h, mon, fullscreen, old_triple));
     let triple = as3(env, section, SWAPBUFFER)? != 0;
@@ -1086,7 +1351,11 @@ fn try_display(env: &mut Env, section: &mut Section, two_step: bool) -> Result<V
     env.console.cvars.set_bool(i, triple, true);
     let windowed = as3(env, section, WINDOWED)?;
     let monitor = as3(env, section, MONITOR)?;
-    let (rw, rh) = d.modes.get(as3(env, section, RESOLUTION)?.max(0) as usize).copied().unwrap_or((w, h));
+    let (rw, rh) = d
+        .modes
+        .get(as3(env, section, RESOLUTION)?.max(0) as usize)
+        .copied()
+        .unwrap_or((w, h));
     state(section).two_step = two_step;
     let i = env.cvar("r_fullscreen");
     env.console.cvars.set_int(i, windowed, true);
@@ -1148,7 +1417,11 @@ pub fn update(env: &mut Env, section: &mut Section) -> Result<Vec<Effect>> {
             return Ok(Vec::new());
         }
         // `FUN_140510d70`: buttons [no, yes]; the movie answers 0 at the timeout.
-        return Ok(vec![Effect::MessageBox(MessageBox { text: "ui_keep_changes", buttons: 2, timer: KEEP_CHANGES_SECONDS })]);
+        return Ok(vec![Effect::MessageBox(MessageBox {
+            text: "ui_keep_changes",
+            buttons: 2,
+            timer: KEEP_CHANGES_SECONDS,
+        })]);
     }
     let two_step = st.two_step;
     let saved_fullscreen = st.saved_mode.map(|m| m.3);
@@ -1172,7 +1445,12 @@ pub fn update(env: &mut Env, section: &mut Section) -> Result<Vec<Effect>> {
     let fullscreen = env.console.cvars.int("r_fullscreen").unwrap_or(0);
     set_selected(section, WINDOWED, fullscreen);
     refresh_index(env, section, WINDOWED)?;
-    let triple = env.console.cvars.int("r_swapChainTripleBufferEnable").unwrap_or(0) != 0;
+    let triple = env
+        .console
+        .cvars
+        .int("r_swapChainTripleBufferEnable")
+        .unwrap_or(0)
+        != 0;
     set_selected(section, SWAPBUFFER, triple as i32);
     refresh_index(env, section, SWAPBUFFER)?;
     vsync(env, section, false)?;
@@ -1180,13 +1458,19 @@ pub fn update(env: &mut Env, section: &mut Section) -> Result<Vec<Effect>> {
     res_scale_limits(env, section, false)?;
     res_scale_mode(env, section)?;
     let mut values = [0; 4];
-    for (v, index) in values.iter_mut().zip([MONITOR, RESOLUTION, WINDOWED, SWAPBUFFER]) {
+    for (v, index) in values
+        .iter_mut()
+        .zip([MONITOR, RESOLUTION, WINDOWED, SWAPBUFFER])
+    {
         *v = as3(env, section, index)?;
     }
     let st = state(section);
     st.display_pending = false;
     st.display_changed = true;
-    for (v, index) in values.into_iter().zip([MONITOR, RESOLUTION, WINDOWED, SWAPBUFFER]) {
+    for (v, index) in values
+        .into_iter()
+        .zip([MONITOR, RESOLUTION, WINDOWED, SWAPBUFFER])
+    {
         st.snapshot[index] = v;
     }
     Ok(Vec::new())
@@ -1222,7 +1506,12 @@ pub fn keep_changes(env: &mut Env, section: &mut Section, answer: u32) -> Result
     Ok(effects)
 }
 
-pub fn handle(env: &mut Env, section: &mut Section, name: &str, args: &[Value]) -> Option<Result<Vec<Effect>>> {
+pub fn handle(
+    env: &mut Env,
+    section: &mut Section,
+    name: &str,
+    args: &[Value],
+) -> Option<Result<Vec<Effect>>> {
     const NAMES: [&str; 16] = [
         "OnGammaOpening",
         "OnGammaChanged",
@@ -1248,7 +1537,11 @@ pub fn handle(env: &mut Env, section: &mut Section, name: &str, args: &[Value]) 
     Some((|| -> Result<Vec<Effect>> {
         let fullscreen = env.console.cvars.int("r_fullscreen").unwrap_or(0) != 0;
         let member = |env: &mut Env, name: &str| -> Result<i32> {
-            Ok(env.player.member(&arg, name).map_err(|e| env.player.describe(&e))?.primitive_to_number() as i32)
+            Ok(env
+                .player
+                .member(&arg, name)
+                .map_err(|e| env.player.describe(&e))?
+                .primitive_to_number() as i32)
         };
         match name {
             // `FUN_14050ea20`.
@@ -1302,7 +1595,11 @@ pub fn handle(env: &mut Env, section: &mut Section, name: &str, args: &[Value]) 
                 let st = state(section);
                 if !st.video_card_box_shown {
                     st.video_card_box_shown = true;
-                    return Ok(vec![Effect::MessageBox(MessageBox { text: "ui_change_effect", buttons: 0, timer: 0.0 })]);
+                    return Ok(vec![Effect::MessageBox(MessageBox {
+                        text: "ui_change_effect",
+                        buttons: 0,
+                        timer: 0.0,
+                    })]);
                 }
             }
             "OnTryDisplaySetting" => return try_display(env, section, false),

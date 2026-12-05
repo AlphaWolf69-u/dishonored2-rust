@@ -58,7 +58,10 @@ pub fn flatten(a: [f32; 2], c: [f32; 2], b: [f32; 2], tolerance: f32, out: &mut 
     for i in 1..=steps {
         let t = i as f32 / steps as f32;
         let u = 1.0 - t;
-        let q = [u * u * a[0] + 2.0 * u * t * c[0] + t * t * b[0], u * u * a[1] + 2.0 * u * t * c[1] + t * t * b[1]];
+        let q = [
+            u * u * a[0] + 2.0 * u * t * c[0] + t * t * b[0],
+            u * u * a[1] + 2.0 * u * t * c[1] + t * t * b[1],
+        ];
         out.push(Edge { a: prev, b: q });
         prev = q;
     }
@@ -95,4 +98,3 @@ pub fn triangulate(edges: &[Edge]) -> Vec<[f32; 2]> {
     }
     out
 }
-

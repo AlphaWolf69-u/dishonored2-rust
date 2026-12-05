@@ -4,20 +4,25 @@
 //! clocks are published after gameplay and extracted for native rendering.
 //! Camera construction, model lifecycle and save/time-stream transition
 //! ownership remain separate integrations.
-use hashbrown::{HashMap};
+use std::collections::VecDeque;
+
+use bevy::{
+    prelude::*,
+    render::extract_resource::{ExtractResource, ExtractResourcePlugin},
+};
+use hashbrown::HashMap;
+
 use crate::{
     game_clock::{
         self, ClockControls, ClockStepInputs, CounterMicroseconds, FrameTimingEstimator, GameClock,
     },
     game_settings,
+    gameplay::{
+        entity_lifetime::EntityId,
+        powers::world_effects::{TimeLease, TimeRequest, TimeRequests},
+    },
+    platform::performance_counter as platform,
 };
-use bevy::prelude::*;
-use bevy::render::extract_resource::{ExtractResource, ExtractResourcePlugin};
-
-use crate::gameplay::entity_lifetime::EntityId;
-use crate::gameplay::powers::world_effects::{TimeLease, TimeRequest, TimeRequests};
-use crate::platform::performance_counter as platform;
-use std::collections::{VecDeque};
 
 struct EntityClock {
     timespace: u32,
@@ -376,10 +381,17 @@ impl ClockRuntime {
     }
     ///875cf0 is Enable's direct selector reset. It preserves the actual
     ///entity+2a0 offset/countdown instead of synthesizing a time transition.
-    pub(crate) fn reset_entity_timespace(&mut self,entity:EntityId)->Result<(),String> {
-        let state=self.0.as_mut().map_err(|e|e.clone())?;
-        if state.player_entity==Some(entity){state.player_timespace=0;return Ok(());}
-        state.entity_clocks.get_mut(&entity).ok_or("enabled entity clock is not registered")?.timespace=0;
+    pub(crate) fn reset_entity_timespace(&mut self, entity: EntityId) -> Result<(), String> {
+        let state = self.0.as_mut().map_err(|e| e.clone())?;
+        if state.player_entity == Some(entity) {
+            state.player_timespace = 0;
+            return Ok(());
+        }
+        state
+            .entity_clocks
+            .get_mut(&entity)
+            .ok_or("enabled entity clock is not registered")?
+            .timespace = 0;
         Ok(())
     }
     pub fn unregister_entity_time(&mut self, entity: EntityId) {
@@ -387,19 +399,43 @@ impl ClockRuntime {
             //Final generation destruction releases both attachment links.
             //Surviving children must first pass the application's80e050
             //detach path, while actual binding/Scene owners still exist.
-            let parent=state.entity_clocks.get(&entity).and_then(|record|record.time_parent);
-            if let Some(parent)=parent {
-                if state.player_entity==Some(parent) {
-                    if let Some(index)=state.player_time_children.iter().position(|child|*child==entity) {state.player_time_children.swap_remove(index);}
-                } else if let Some(record)=state.entity_clocks.get_mut(&parent) {
-                    if let Some(index)=record.time_children.iter().position(|child|*child==entity) {record.time_children.swap_remove(index);}
+            let parent = state
+                .entity_clocks
+                .get(&entity)
+                .and_then(|record| record.time_parent);
+            if let Some(parent) = parent {
+                if state.player_entity == Some(parent) {
+                    if let Some(index) = state
+                        .player_time_children
+                        .iter()
+                        .position(|child| *child == entity)
+                    {
+                        state.player_time_children.swap_remove(index);
+                    }
+                } else if let Some(record) = state.entity_clocks.get_mut(&parent) {
+                    if let Some(index) = record
+                        .time_children
+                        .iter()
+                        .position(|child| *child == entity)
+                    {
+                        record.time_children.swap_remove(index);
+                    }
                 }
             }
-            let children=if state.player_entity==Some(entity) {std::mem::take(&mut state.player_time_children)}
-                else {state.entity_clocks.get_mut(&entity).map(|record|std::mem::take(&mut record.time_children)).unwrap_or_default()};
+            let children = if state.player_entity == Some(entity) {
+                std::mem::take(&mut state.player_time_children)
+            } else {
+                state
+                    .entity_clocks
+                    .get_mut(&entity)
+                    .map(|record| std::mem::take(&mut record.time_children))
+                    .unwrap_or_default()
+            };
             for child in children {
-                if let Some(record)=state.entity_clocks.get_mut(&child) {
-                    if record.time_parent==Some(entity) {record.time_parent=None;}
+                if let Some(record) = state.entity_clocks.get_mut(&child) {
+                    if record.time_parent == Some(entity) {
+                        record.time_parent = None;
+                    }
                 }
             }
             if state.player_entity == Some(entity) {
@@ -478,42 +514,92 @@ impl ClockRuntime {
             .time_parent)
     }
     pub(crate) fn is_player_entity(&self, entity: EntityId) -> bool {
-        self.0.as_ref().is_ok_and(|state| state.player_entity == Some(entity))
+        self.0
+            .as_ref()
+            .is_ok_and(|state| state.player_entity == Some(entity))
     }
     pub(crate) fn entity_time_children(&self, entity: EntityId) -> Result<&[EntityId], &str> {
         let state = self.0.as_ref().map_err(String::as_str)?;
-        if state.player_entity == Some(entity) { return Ok(&state.player_time_children); }
-        Ok(&state.entity_clocks.get(&entity).ok_or("time attachment owner is not registered")?.time_children)
+        if state.player_entity == Some(entity) {
+            return Ok(&state.player_time_children);
+        }
+        Ok(&state
+            .entity_clocks
+            .get(&entity)
+            .ok_or("time attachment owner is not registered")?
+            .time_children)
     }
     ///80cd60 changes only explicit+2b8/+2c0 links, never selectors/offsets.
-    pub(crate) fn attach_entity_time(&mut self, parent: EntityId, child: EntityId) -> Result<(), String> {
-        let state = self.0.as_mut().map_err(|error|error.clone())?;
-        if state.player_entity == Some(child) { return Err("explicit Player time-parent admission is not hosted".into()); }
-        if state.entity_clocks.get(&child).ok_or("time attachment child is not registered")?.time_parent.is_some() {
+    pub(crate) fn attach_entity_time(
+        &mut self,
+        parent: EntityId,
+        child: EntityId,
+    ) -> Result<(), String> {
+        let state = self.0.as_mut().map_err(|error| error.clone())?;
+        if state.player_entity == Some(child) {
+            return Err("explicit Player time-parent admission is not hosted".into());
+        }
+        if state
+            .entity_clocks
+            .get(&child)
+            .ok_or("time attachment child is not registered")?
+            .time_parent
+            .is_some()
+        {
             return Err("time attachment child must detach its previous parent".into());
         }
-        let children = if state.player_entity == Some(parent) { &mut state.player_time_children }
-            else { &mut state.entity_clocks.get_mut(&parent).ok_or("time attachment parent is not registered")?.time_children };
+        let children = if state.player_entity == Some(parent) {
+            &mut state.player_time_children
+        } else {
+            &mut state
+                .entity_clocks
+                .get_mut(&parent)
+                .ok_or("time attachment parent is not registered")?
+                .time_children
+        };
         if !children.contains(&child) {
-            children.try_reserve(1).map_err(|error| format!("time attachment children: {error}"))?;
+            children
+                .try_reserve(1)
+                .map_err(|error| format!("time attachment children: {error}"))?;
             children.push(child);
         }
-        state.entity_clocks.get_mut(&child).ok_or("time attachment child disappeared")?.time_parent = Some(parent);
+        state
+            .entity_clocks
+            .get_mut(&child)
+            .ok_or("time attachment child disappeared")?
+            .time_parent = Some(parent);
         Ok(())
     }
     ///80e050's raw unlink. The application computes its actual old/new roots
     ///and transfers the selector1 countdown before acknowledging the operation.
-    pub(crate) fn unlink_entity_time(&mut self, child: EntityId) -> Result<Option<EntityId>, String> {
-        let state = self.0.as_mut().map_err(|error|error.clone())?;
-        if state.player_entity == Some(child) { return Ok(None); }
-        let Some(record) = state.entity_clocks.get_mut(&child) else { return Ok(None); };
-        let Some(parent) = record.time_parent.take() else { return Ok(None); };
+    pub(crate) fn unlink_entity_time(
+        &mut self,
+        child: EntityId,
+    ) -> Result<Option<EntityId>, String> {
+        let state = self.0.as_mut().map_err(|error| error.clone())?;
+        if state.player_entity == Some(child) {
+            return Ok(None);
+        }
+        let Some(record) = state.entity_clocks.get_mut(&child) else {
+            return Ok(None);
+        };
+        let Some(parent) = record.time_parent.take() else {
+            return Ok(None);
+        };
         //80e050 uses7b8270's first-match swap removal, preserving its exact
         //subsequent80f620 attachment traversal order.
         if state.player_entity == Some(parent) {
-            if let Some(index)=state.player_time_children.iter().position(|id|*id==child) {state.player_time_children.swap_remove(index);}
+            if let Some(index) = state
+                .player_time_children
+                .iter()
+                .position(|id| *id == child)
+            {
+                state.player_time_children.swap_remove(index);
+            }
         } else if let Some(record) = state.entity_clocks.get_mut(&parent) {
-            if let Some(index)=record.time_children.iter().position(|id|*id==child) {record.time_children.swap_remove(index);}
+            if let Some(index) = record.time_children.iter().position(|id| *id == child) {
+                record.time_children.swap_remove(index);
+            }
         }
         Ok(Some(parent))
     }
@@ -729,10 +815,16 @@ impl ClockRuntime {
     }
     /// 878030 reads the entity's selector and offset. An unmodified placed
     /// entity has its constructed zero offset and needs no separate record.
-    pub fn entity_time_from_definition(&self, entity: EntityId, selector: u32) -> Result<f64, &str> {
+    pub fn entity_time_from_definition(
+        &self,
+        entity: EntityId,
+        selector: u32,
+    ) -> Result<f64, &str> {
         let state = self.0.as_ref().map_err(String::as_str)?;
         let (space, offset, _) = state.entity_values(entity).unwrap_or((selector, 0., None));
-        let group = *[3, 4, 2, 0].get(space as usize).ok_or("entity timespace invalid")?;
+        let group = *[3, 4, 2, 0]
+            .get(space as usize)
+            .ok_or("entity timespace invalid")?;
         Ok((state.clock.time(group).ok_or("entity clock group absent")? - offset) as f32 as f64)
     }
     pub fn entity_time(&self, entity: EntityId) -> Result<f64, &str> {
@@ -881,4 +973,3 @@ impl Plugin for ClockRuntimePlugin {
             );
     }
 }
-

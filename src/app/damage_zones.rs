@@ -1,6 +1,7 @@
 //! Source DamageZone callback phases over the canonical component roster.
-use crate::gameplay::entity_lifetime::LiveEntities;
 use bevy::prelude::World;
+
+use crate::gameplay::entity_lifetime::LiveEntities;
 fn phase(world: &mut World, gather: bool) -> Result<(), String> {
     let Some(clock) = world.get_resource::<crate::gameplay::game_clock_runtime::ClockRuntime>()
     else {

@@ -1,10 +1,11 @@
 //! Actual Observable5fef00/6002e0 and AttentionSource5d90c0/5d9430 state.
+use std::sync::Arc;
+
 use super::{
     component_state::{ComponentInstance, ComponentOwner},
     pickable_component::CheckedComponent,
 };
 use crate::assets::ai_cues::{AttentionDefinition, ObservableDefinition};
-use std::sync::Arc;
 
 pub struct Observable {
     pub owner: ComponentOwner,

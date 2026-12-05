@@ -31,16 +31,33 @@ pub(crate) fn bounds(
         let lower = first.map(|value| if limit < value { limit } else { value });
         let upper = first.map(|value| if -limit > value { -limit } else { value });
         return Ok([
-            std::array::from_fn(|i| (if lower[i] < second[i] { lower[i] } else { second[i] }) - radius),
-            std::array::from_fn(|i| radius + if upper[i] > second[i] { upper[i] } else { second[i] }),
+            std::array::from_fn(|i| {
+                (if lower[i] < second[i] {
+                    lower[i]
+                } else {
+                    second[i]
+                }) - radius
+            }),
+            std::array::from_fn(|i| {
+                radius
+                    + if upper[i] > second[i] {
+                        upper[i]
+                    } else {
+                        second[i]
+                    }
+            }),
         ]);
     }
     let mut scaled = frame;
     for column in 0..3 {
-        for lane in 0..4 { scaled[column][lane] *= scale[column]; }
+        for lane in 0..4 {
+            scaled[column][lane] *= scale[column];
+        }
     }
     let shift = rotate_vector(frame, offset);
-    for lane in 0..4 { scaled[3][lane] += shift[lane]; }
+    for lane in 0..4 {
+        scaled[3][lane] += shift[lane];
+    }
     let [lower, upper] = transformed_vertex_bounds(vertices, scaled);
     Ok([
         std::array::from_fn(|i| lower[i] - radius),

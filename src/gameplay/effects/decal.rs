@@ -1,4 +1,6 @@
 //! 2189f0/218b80/218d10: phase samples supplied to the decal render binding.
+use std::sync::Arc;
+
 use super::{
     curve::EffectFloatCurvePair,
     parameters::{EffectParameterSample, EffectVectorParameterSample},
@@ -6,7 +8,6 @@ use super::{
     vector_curve::EffectVectorCurvePair,
 };
 use crate::float::{multiply, subtract};
-use std::sync::Arc;
 
 pub struct DecalPhaseCurves {
     pub size: EffectVectorCurvePair<2>,

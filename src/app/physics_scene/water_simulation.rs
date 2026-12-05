@@ -1,12 +1,14 @@
 //!6521b0/651020: the fluid manager's four source query rings and force walk.
 use super::*;
-use crate::gameplay::{
-    aerodynamics::MotionMass,
-    collision_user_data::CollisionUserData,
-    game_clock::GameClock,
-    water_forces::{Input, Scratch},
+use crate::{
+    gameplay::{
+        aerodynamics::MotionMass,
+        collision_user_data::CollisionUserData,
+        game_clock::GameClock,
+        water_forces::{Input, Scratch},
+    },
+    rendering::ocean::{ocean_query_manager, OceanQueryHandle},
 };
-use crate::rendering::ocean::{OceanQueryHandle, ocean_query_manager};
 #[derive(Clone)]
 pub(in crate::app) struct WaterImpact {
     pub body: u32,
@@ -22,15 +24,20 @@ pub(in crate::app) struct WaterImpact {
     pub body_flags: u32,
 }
 impl std::fmt::Debug for WaterImpact {
-    fn fmt(&self,f:&mut std::fmt::Formatter<'_>)->std::fmt::Result {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("WaterImpact")
-            .field("body",&self.body).field("water",&self.water)
-            .field("owner",&self.owner)
-            .field("source_material",&self.source_material.name)
-            .field("target_material",&self.target_material.name)
-            .field("point",&self.point).field("normal",&self.normal)
-            .field("direction",&self.direction).field("speed",&self.speed)
-            .field("mass",&self.mass).field("body_flags",&self.body_flags).finish()
+            .field("body", &self.body)
+            .field("water", &self.water)
+            .field("owner", &self.owner)
+            .field("source_material", &self.source_material.name)
+            .field("target_material", &self.target_material.name)
+            .field("point", &self.point)
+            .field("normal", &self.normal)
+            .field("direction", &self.direction)
+            .field("speed", &self.speed)
+            .field("mass", &self.mass)
+            .field("body_flags", &self.body_flags)
+            .finish()
     }
 }
 #[derive(Default)]
@@ -160,7 +167,9 @@ impl PhysicsScene {
                 // Actual ocean-owner withdrawal cancels its outstanding
                 // samples; it must not strand an accepted physics frame.
                 for pending in &mut state.rings {
-                    for handle in pending.iter_mut() { shared.queue.release(handle)?; }
+                    for handle in pending.iter_mut() {
+                        shared.queue.release(handle)?;
+                    }
                     pending.clear();
                 }
             } else {
@@ -339,7 +348,11 @@ impl PhysicsScene {
                         let (source_material, target_material) =
                             super::water_impacts::material_leases(
                                 &guard.storage.materials,
-                                rigid.material_table().first().copied().unwrap_or(body.material_id),
+                                rigid
+                                    .material_table()
+                                    .first()
+                                    .copied()
+                                    .unwrap_or(body.material_id),
                                 declaration.materials[usize::from(declaration.is_ocean)],
                             )?;
                         let speed2 =

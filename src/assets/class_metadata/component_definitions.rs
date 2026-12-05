@@ -1,8 +1,9 @@
 //! Constant declarations made by the installed component static constructors.
 //! This is a bounded reader for their literal MOV/LEA instruction grammar, not
 //! a foreign-code runtime. Allocation/list operations become owned Rust data.
-use super::{ComponentTypeDeclaration, Image};
 use iced_x86::{Decoder, DecoderOptions, Instruction, Mnemonic, OpKind, Register};
+
+use super::{ComponentTypeDeclaration, Image};
 
 /// Host disassembly metadata is process-lived inside iced-x86, independent
 /// of the installed class declarations that this reader returns.

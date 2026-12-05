@@ -59,7 +59,10 @@ impl ConvexPolytope {
 impl PhysWorld {
     pub fn convex_shape(&self, bytes: &[u8], index: usize) -> Result<ConvexShape, String> {
         let item = self.items.get(index).ok_or("convex shape item missing")?;
-        if !matches!(self.types[item.type_index].name.as_str(), "hknpConvexShape" | "hknpSphereShape") {
+        if !matches!(
+            self.types[item.type_index].name.as_str(),
+            "hknpConvexShape" | "hknpSphereShape"
+        ) {
             return Err("support-only convex reader requires ConvexShape or SphereShape".into());
         }
         let shape = self.item_at(bytes, index, 0)?;
@@ -124,17 +127,27 @@ impl PhysWorld {
     pub fn convex_polytope(&self, bytes: &[u8], index: usize) -> Result<ConvexPolytope, String> {
         let item = self.items.get(index).ok_or("polytope shape item missing")?;
         let kind = &self.types[item.type_index].name;
-        if !matches!(kind.as_str(), "hknpConvexPolytopeShape" | "hknpBoxShape" | "hknpCapsuleShape") {
+        if !matches!(
+            kind.as_str(),
+            "hknpConvexPolytopeShape" | "hknpBoxShape" | "hknpCapsuleShape"
+        ) {
             return Err(format!("shape {index} is {kind}, not a convex polytope"));
         }
         let shape = self.item_at(bytes, index, 0)?;
         let capsule_endpoints = if kind == "hknpCapsuleShape" {
             let endpoint = |name| -> Result<[f32; 4], String> {
                 let at = self.field_offset(item.type_index, name)?;
-                Ok([float(shape, at)?, float(shape, at + 4)?, float(shape, at + 8)?, float(shape, at + 12)?])
+                Ok([
+                    float(shape, at)?,
+                    float(shape, at + 4)?,
+                    float(shape, at + 8)?,
+                    float(shape, at + 12)?,
+                ])
             };
             Some(Box::new([endpoint("a")?, endpoint("b")?]))
-        } else { None };
+        } else {
+            None
+        };
         let reference = |name| -> Result<usize, String> {
             Ok(le32(shape, self.field_offset(item.type_index, name)?)? as usize)
         };
@@ -211,4 +224,3 @@ impl PhysWorld {
         Ok(result)
     }
 }
-

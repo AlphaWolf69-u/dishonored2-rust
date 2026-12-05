@@ -1,8 +1,9 @@
 //! Mutable rule-selector state attached to one real player state machine.
 //! 140895820 refreshes condition results; it does not reset action cursors.
 //! 1408920c0/390 implement the retained per-rule sequence position.
-use crate::assets::slash_rules::{Boolean, Condition, Definition, Outcome};
 use std::sync::Arc;
+
+use crate::assets::slash_rules::{Boolean, Condition, Definition, Outcome};
 
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Context {
@@ -18,16 +19,25 @@ pub struct Context {
 impl Context {
     fn matches(&self, condition: &Condition) -> bool {
         match *condition {
-            Condition::Boolean(variable, operator, expected) => operator.compare(match variable {
-                Boolean::GenericFatality => self.is_generic_fatality,
-                Boolean::FocusBlinkAttack => self.is_focus_blink_attack,
-                Boolean::Focused => self.is_focused,
-                Boolean::ThrowHitAvailable => self.is_throw_hit_available,
-                Boolean::BlinkAttack => self.is_blink_attack,
-            }, expected),
-            Condition::LastSlash(operator, expected) => operator.compare(self.last_slash_type, expected),
-            Condition::Posture(operator, expected) => operator.compare(self.current_posture, expected),
-            Condition::TimeSinceLastSlash(operator, expected) => operator.compare(self.time_since_last_slash, expected),
+            Condition::Boolean(variable, operator, expected) => operator.compare(
+                match variable {
+                    Boolean::GenericFatality => self.is_generic_fatality,
+                    Boolean::FocusBlinkAttack => self.is_focus_blink_attack,
+                    Boolean::Focused => self.is_focused,
+                    Boolean::ThrowHitAvailable => self.is_throw_hit_available,
+                    Boolean::BlinkAttack => self.is_blink_attack,
+                },
+                expected,
+            ),
+            Condition::LastSlash(operator, expected) => {
+                operator.compare(self.last_slash_type, expected)
+            }
+            Condition::Posture(operator, expected) => {
+                operator.compare(self.current_posture, expected)
+            }
+            Condition::TimeSinceLastSlash(operator, expected) => {
+                operator.compare(self.time_since_last_slash, expected)
+            }
         }
     }
 }
@@ -51,17 +61,25 @@ pub struct Selection {
     outcome: usize,
 }
 impl Selection {
-    pub fn outcome(&self) -> &Outcome { &self.definition.rules[self.rule].outcomes[self.outcome] }
+    pub fn outcome(&self) -> &Outcome {
+        &self.definition.rules[self.rule].outcomes[self.outcome]
+    }
 }
 impl std::ops::Deref for Selection {
     type Target = Outcome;
-    fn deref(&self) -> &Outcome { self.outcome() }
+    fn deref(&self) -> &Outcome {
+        self.outcome()
+    }
 }
 
 impl Runtime {
     pub fn new(definition: Arc<Definition>) -> Self {
         let count = definition.rules.len();
-        Self { definition, sequences: vec![0; count], exhausted: vec![false; count] }
+        Self {
+            definition,
+            sequences: vec![0; count],
+            exhausted: vec![false; count],
+        }
     }
     /// Refresh the condition epoch and select the first admitted outcome.
     /// Original sequence cursors advance on evaluation, before animation
@@ -72,17 +90,32 @@ impl Runtime {
     }
     pub fn select_shared(&mut self, context: &Context) -> Option<Selection> {
         let (rule, outcome) = self.select_indices(context)?;
-        Some(Selection { definition: self.definition.clone(), rule, outcome })
+        Some(Selection {
+            definition: self.definition.clone(),
+            rule,
+            outcome,
+        })
     }
     fn select_indices(&mut self, context: &Context) -> Option<(usize, usize)> {
         for (index, rule) in self.definition.rules.iter().enumerate() {
-            if self.exhausted[index] || !rule.conditions.iter().all(|condition| context.matches(condition)) { continue; }
+            if self.exhausted[index]
+                || !rule
+                    .conditions
+                    .iter()
+                    .all(|condition| context.matches(condition))
+            {
+                continue;
+            }
             let sequence = self.sequences[index];
             let outcome = sequence % rule.outcomes.len();
             if rule.outcomes.len() > 1 {
                 self.sequences[index] = sequence.wrapping_add(1);
-                if rule.once && self.sequences[index] >= rule.outcomes.len() { self.exhausted[index] = true; }
-            } else if rule.once { self.exhausted[index] = true; }
+                if rule.once && self.sequences[index] >= rule.outcomes.len() {
+                    self.exhausted[index] = true;
+                }
+            } else if rule.once {
+                self.exhausted[index] = true;
+            }
             return Some((index, outcome));
         }
         None

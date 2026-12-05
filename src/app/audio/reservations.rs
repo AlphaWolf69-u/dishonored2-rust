@@ -3,11 +3,13 @@
 //! sources; 141160cc0 releases a file source and its stream state. Readiness
 //! therefore includes decoded resident media and streaming headers/prefetch,
 //! never an eager acquisition of every possible branch of a streamed graph.
-use hashbrown::{HashMap};
+use std::sync::Arc;
+
+use bevy::prelude::*;
+use hashbrown::HashMap;
+
 use super::{DecodeClient, SoundDecodeQueue, WwiseRegistry};
 use crate::assets::wwise::SoundEventDeclaration;
-use bevy::prelude::*;
-use std::{sync::Arc};
 
 struct Scope {
     generation: u64,
@@ -41,7 +43,7 @@ pub(in crate::app) fn reserve_events(
 ) -> Result<(), String> {
     let mut declarations = declarations.into_iter().collect::<Vec<_>>();
     declarations.sort_unstable_by_key(|event| event.id);
-    declarations.dedup_by(|left,right|Arc::ptr_eq(left,right));
+    declarations.dedup_by(|left, right| Arc::ptr_eq(left, right));
     if !world.contains_resource::<EventReservations>()
         || !world.contains_resource::<WwiseRegistry>()
         || !world.contains_resource::<SoundDecodeQueue>()
@@ -68,7 +70,9 @@ pub(in crate::app) fn reserve_events(
             for declaration in &declarations {
                 // c4550 game-defined declarations own descriptors/cookies,
                 //not Wwise media. Keep their Arc inthis scope without an ID0 decode.
-                if declaration.game_defined { continue; }
+                if declaration.game_defined {
+                    continue;
+                }
                 if let Some(event) = state.events.get_mut(&declaration.id) {
                     event.users += 1;
                     continue;
@@ -119,7 +123,9 @@ pub(in crate::app) fn events_ready(world: &World, owner: &str) -> Result<bool, S
     }
     let mut ready = true;
     for declaration in &scope.declarations {
-        if declaration.game_defined { continue; }
+        if declaration.game_defined {
+            continue;
+        }
         match state.events.get(&declaration.id).map(|event| &event.state) {
             Some(State::Ready) if registry.sources.contains_key(&declaration.id) => {}
             Some(State::Failed(error)) => {
@@ -141,7 +147,9 @@ fn release(
         return;
     };
     for declaration in scope.declarations {
-        if declaration.game_defined { continue; }
+        if declaration.game_defined {
+            continue;
+        }
         let Some(event) = state.events.get_mut(&declaration.id) else {
             continue;
         };

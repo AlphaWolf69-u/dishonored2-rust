@@ -1,13 +1,14 @@
 //! Heart declaration611800 and retained target/pulse state613170/612cd0.
 //! Sensor ownership, audio and Midnight playback stay with their real owners.
+use std::{collections::VecDeque, sync::Arc};
+
 use crate::{
     assets::entities::{
-        Value,
         scene_motion::{atom, child},
+        Value,
     },
     gameplay::{damage::number, entity_lifetime::EntityId},
 };
-use std::{collections::VecDeque, sync::Arc};
 pub mod barks;
 pub mod sensor;
 

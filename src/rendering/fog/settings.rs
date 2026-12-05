@@ -1,11 +1,12 @@
 //! 306840's environment inputs, retaining the original units and defaults.
+use bevy_math::{Vec3, Vec4};
+
 use super::world::{FogRamp, WorldFog, WorldFogEffects, WorldFogInput};
 use crate::assets::{
     archive::Catalog,
     entities::EnvironmentRenderParameters,
     environment::{ParameterReader, ParameterSource},
 };
-use bevy_math::{Vec3, Vec4};
 
 pub struct FogSettings {
     pub shadow: FogShadowSettings,
@@ -134,4 +135,3 @@ impl FogSettings {
         })
     }
 }
-

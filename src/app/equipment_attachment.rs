@@ -1,6 +1,8 @@
 //! Shared ordinary model draws, with authored ammo/upgrade tag bindings
 //! (44dd00/62b240 ->875e80). WorldModels owns runtime world actor lifetimes;
 //! equipment owns its attachments. Both use the existing material/mesh owners.
+use std::sync::Arc;
+
 use super::*;
 use crate::{
     assets::equipment::{
@@ -9,7 +11,6 @@ use crate::{
     },
     gameplay::{entity_lifetime::EntityId, reference_frame::ReferenceFrame},
 };
-use std::sync::Arc;
 
 pub(in crate::app) struct PreparedModel {
     descriptor: Arc<Descriptor>,

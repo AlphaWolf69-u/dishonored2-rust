@@ -1,15 +1,16 @@
 //! World observer signals share the component owner used by body publication.
-use super::body_creation::BodyCreationCallbacks;
-use super::{MotionCreationCallbacks, PublicationEvents};
-use crate::assets::physworld::body::BodyInfo;
-use crate::gameplay::{
-    body_activation::{ActivationOwners, ActivationSignals},
-    collision_user_data::velocity::{CollisionVelocities, VelocityDataStore},
-    component_state::entity::ComponentHandle,
-    motion_info::MotionInfo,
-    signal::Signal,
-    trigger_body::{TriggerComponentStore, TriggerDataStore},
-    water_component::WaterComponent,
+use super::{body_creation::BodyCreationCallbacks, MotionCreationCallbacks, PublicationEvents};
+use crate::{
+    assets::physworld::body::BodyInfo,
+    gameplay::{
+        body_activation::{ActivationOwners, ActivationSignals},
+        collision_user_data::velocity::{CollisionVelocities, VelocityDataStore},
+        component_state::entity::ComponentHandle,
+        motion_info::MotionInfo,
+        signal::Signal,
+        trigger_body::{TriggerComponentStore, TriggerDataStore},
+        water_component::WaterComponent,
+    },
 };
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -17,13 +18,17 @@ pub(crate) enum BodyEventCallback {
     TriggerContact,
 }
 
-#[derive(Clone,Copy,Debug,PartialEq,Eq)]
-pub enum ConstraintChange { Enabled, Disabled, Removed }
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ConstraintChange {
+    Enabled,
+    Disabled,
+    Removed,
+}
 
 pub struct PublicationSignals<S, C> {
-    pub constraint_enabled: Signal<S,C>,
-    pub constraint_disabled: Signal<S,C>,
-    pub constraint_removed: Signal<S,C>,
+    pub constraint_enabled: Signal<S, C>,
+    pub constraint_disabled: Signal<S, C>,
+    pub constraint_removed: Signal<S, C>,
     pub activation: ActivationSignals<S, C>,
     pub added: Signal<S, C>,
     pub motion_destroyed: Signal<S, C>,
@@ -61,18 +66,38 @@ impl<S, C> Default for PublicationSignals<S, C> {
 
 #[derive(Clone, Copy)]
 pub enum PublicationEvent<'a> {
-    Constraint { slot:usize,generation:u32,change:ConstraintChange },
-    Activation { ids: &'a [u32], active: bool, timespaces: Option<&'a crate::gameplay::motion_timespaces::MotionTimespaces> },
+    Constraint {
+        slot: usize,
+        generation: u32,
+        change: ConstraintChange,
+    },
+    Activation {
+        ids: &'a [u32],
+        active: bool,
+        timespaces: Option<&'a crate::gameplay::motion_timespaces::MotionTimespaces>,
+    },
     Added(&'a [u32]),
     Removed(&'a [u32]),
     Destroyed(&'a [u32]),
     MotionDestroyed(u32),
-    MotionTypeChanged { body: u32, is_static: bool },
-    Transform { body: u32, static_only: bool },
+    MotionTypeChanged {
+        body: u32,
+        is_static: bool,
+    },
+    Transform {
+        body: u32,
+        static_only: bool,
+    },
     MotionCapacityRequested,
-    MotionCreated { info: &'a MotionInfo, motion: u32 },
+    MotionCreated {
+        info: &'a MotionInfo,
+        motion: u32,
+    },
     BodyCapacityRequested,
-    BodyCreated { info: &'a BodyInfo, body: u32 },
+    BodyCreated {
+        info: &'a BodyInfo,
+        body: u32,
+    },
 }
 
 impl<'a, S: Copy + Eq, C: Copy + Eq, F> BodyCreationCallbacks
@@ -239,16 +264,36 @@ where
             &mut self.components,
             &mut self.dispatch,
             owners,
-            PublicationEvent::Activation { ids, active, timespaces: None },
+            PublicationEvent::Activation {
+                ids,
+                active,
+                timespaces: None,
+            },
         )
     }
     fn activation_with_timespaces(
-        &mut self, owners: ActivationOwners<'_>, ids: &[u32], active: bool,
+        &mut self,
+        owners: ActivationOwners<'_>,
+        ids: &[u32],
+        active: bool,
         timespaces: Option<&crate::gameplay::motion_timespaces::MotionTimespaces>,
     ) -> Result<(), String> {
-        let signal = if active { &mut self.signals.activation.activated } else { &mut self.signals.activation.deactivated };
-        emit(signal, &mut self.components, &mut self.dispatch, owners,
-            PublicationEvent::Activation { ids, active, timespaces })
+        let signal = if active {
+            &mut self.signals.activation.activated
+        } else {
+            &mut self.signals.activation.deactivated
+        };
+        emit(
+            signal,
+            &mut self.components,
+            &mut self.dispatch,
+            owners,
+            PublicationEvent::Activation {
+                ids,
+                active,
+                timespaces,
+            },
+        )
     }
     fn added(&mut self, owners: ActivationOwners<'_>, ids: &[u32]) -> Result<(), String> {
         emit(
@@ -259,32 +304,76 @@ where
             PublicationEvent::Added(ids),
         )
     }
-    fn constraint_changed(&mut self,owners:ActivationOwners<'_>,slot:usize,generation:u32,change:ConstraintChange)->Result<(),String>{
-        let signal=match change{
-            ConstraintChange::Enabled=>&mut self.signals.constraint_enabled,
-            ConstraintChange::Disabled=>&mut self.signals.constraint_disabled,
-            ConstraintChange::Removed=>&mut self.signals.constraint_removed,
+    fn constraint_changed(
+        &mut self,
+        owners: ActivationOwners<'_>,
+        slot: usize,
+        generation: u32,
+        change: ConstraintChange,
+    ) -> Result<(), String> {
+        let signal = match change {
+            ConstraintChange::Enabled => &mut self.signals.constraint_enabled,
+            ConstraintChange::Disabled => &mut self.signals.constraint_disabled,
+            ConstraintChange::Removed => &mut self.signals.constraint_removed,
         };
-        emit_retirement(signal,&mut self.components,&mut self.dispatch,owners,
-            PublicationEvent::Constraint{slot,generation,change})
+        emit_retirement(
+            signal,
+            &mut self.components,
+            &mut self.dispatch,
+            owners,
+            PublicationEvent::Constraint {
+                slot,
+                generation,
+                change,
+            },
+        )
     }
     fn removed(&mut self, owners: ActivationOwners<'_>, ids: &[u32]) -> Result<(), String> {
-        emit_retirement(&mut self.signals.removed, &mut self.components, &mut self.dispatch,
-            owners, PublicationEvent::Removed(ids))
+        emit_retirement(
+            &mut self.signals.removed,
+            &mut self.components,
+            &mut self.dispatch,
+            owners,
+            PublicationEvent::Removed(ids),
+        )
     }
 
     fn destroyed(&mut self, owners: ActivationOwners<'_>, ids: &[u32]) -> Result<(), String> {
-        emit_retirement(&mut self.signals.destroyed, &mut self.components, &mut self.dispatch,
-            owners, PublicationEvent::Destroyed(ids))
+        emit_retirement(
+            &mut self.signals.destroyed,
+            &mut self.components,
+            &mut self.dispatch,
+            owners,
+            PublicationEvent::Destroyed(ids),
+        )
     }
 
-    fn motion_destroyed(&mut self, owners: ActivationOwners<'_>, motion: u32) -> Result<(), String> {
-        emit_retirement(&mut self.signals.motion_destroyed, &mut self.components, &mut self.dispatch,
-            owners, PublicationEvent::MotionDestroyed(motion))
+    fn motion_destroyed(
+        &mut self,
+        owners: ActivationOwners<'_>,
+        motion: u32,
+    ) -> Result<(), String> {
+        emit_retirement(
+            &mut self.signals.motion_destroyed,
+            &mut self.components,
+            &mut self.dispatch,
+            owners,
+            PublicationEvent::MotionDestroyed(motion),
+        )
     }
-    fn motion_type_changed(&mut self, owners: ActivationOwners<'_>, body: u32, is_static: bool) -> Result<(), String> {
-        emit_retirement(&mut self.signals.motion_type_changed, &mut self.components, &mut self.dispatch,
-            owners, PublicationEvent::MotionTypeChanged { body, is_static })
+    fn motion_type_changed(
+        &mut self,
+        owners: ActivationOwners<'_>,
+        body: u32,
+        is_static: bool,
+    ) -> Result<(), String> {
+        emit_retirement(
+            &mut self.signals.motion_type_changed,
+            &mut self.components,
+            &mut self.dispatch,
+            owners,
+            PublicationEvent::MotionTypeChanged { body, is_static },
+        )
     }
     fn transform_changed(
         &mut self,

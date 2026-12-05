@@ -89,8 +89,11 @@ pub fn screen_producer_states(
     let make = |state: crate::render_state::RenderState| -> Result<ScreenProducerState, String> {
         let blend = blend_state(&state).targets[0].unwrap();
         Ok(ScreenProducerState {
-            color: ColorTargetState { format: color_format, blend: None,
-                write_mask: ColorWrites::from_bits_truncate(u32::from(blend.write_mask)) },
+            color: ColorTargetState {
+                format: color_format,
+                blend: None,
+                write_mask: ColorWrites::from_bits_truncate(u32::from(blend.write_mask)),
+            },
             depth: crate::shadow_pipeline::depth_stencil_gpu(&state, depth_format)?,
             stencil_reference: 1,
         })
@@ -113,12 +116,15 @@ pub struct ScreenShadowPipelines {
 pub(super) fn screen_shader(device: &RenderDevice) -> ShaderModule {
     device.create_and_validate_shader_module(ShaderModuleDescriptor {
         label: Some("screen shadow reconstruction and bilateral programs"),
-        source: ShaderSource::Wgsl(format!(
-            "{}\n{}\n{}",
-            include_str!("../../../assets/shaders/dh2_shadow.wgsl"),
-            include_str!("../../../assets/shaders/dh2_screen_shadows.wgsl"),
-            include_str!("../../../assets/shaders/dh2_dwao_shadow_blur.wgsl"),
-        ).into()),
+        source: ShaderSource::Wgsl(
+            format!(
+                "{}\n{}\n{}",
+                include_str!("../../../assets/shaders/dh2_shadow.wgsl"),
+                include_str!("../../../assets/shaders/dh2_screen_shadows.wgsl"),
+                include_str!("../../../assets/shaders/dh2_dwao_shadow_blur.wgsl"),
+            )
+            .into(),
+        ),
     })
 }
 
@@ -558,4 +564,3 @@ impl DwaoBlurPipeline {
         pass.draw(0..3, 0..1);
     }
 }
-

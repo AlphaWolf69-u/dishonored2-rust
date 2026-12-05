@@ -2,13 +2,14 @@
 //! No Winit plugin, native window handle, swapchain, synthetic clock or GPU
 //! completion is created. Loading, gameplay, audio and retirement stay owned by
 //! the same production schedules as the visible client.
-use hashbrown::{HashMap};
+use std::path::Path;
+
 use bevy::{
     app::MainScheduleOrder,
     ecs::{schedule::ScheduleLabel, system::RunSystemOnce},
     prelude::*,
 };
-use std::{path::Path};
+use hashbrown::HashMap;
 
 /// Rust drops fields in declaration order: consumers before session caches.
 pub(crate) struct Runtime {
@@ -38,7 +39,10 @@ impl Runtime {
         let mut runtime = super::launch::build(
             base.to_owned(),
             level.to_owned(),
-            super::launch::HostMode::Offscreen { extent, pipelined: false },
+            super::launch::HostMode::Offscreen {
+                extent,
+                pipelined: false,
+            },
         )?;
         // Match the normal runner's plugin-readiness boundary before finish.
         // This services initialization tasks, without advancing a game frame.

@@ -1,9 +1,10 @@
 //! Per-draw alpha-fog constants selected by 324be0, indexed by mesh tags.
-use super::fog::AreaFogFrame;
 use bevy::{
     prelude::*,
     render::{render_resource::*, renderer::RenderQueue, storage::ShaderBuffer},
 };
+
+use super::fog::AreaFogFrame;
 
 #[derive(Clone, Copy, Debug, Default, ShaderType)]
 pub struct FogObjectParameters {

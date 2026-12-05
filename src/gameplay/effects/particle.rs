@@ -1,6 +1,8 @@
 //! Particle FX preparation and publication (227cd0, 226f60, 227190).
 //! The system owner allocates emitters and applies the returned publication;
 //! this controller does not select a declaration or draw synthetic particles.
+use std::sync::Arc;
+
 use super::{
     envelope::{EnvelopePhase, ScalarEnvelopeSample, VectorEnvelopeSample},
     timing::EffectTimings,
@@ -10,7 +12,6 @@ use crate::{
     float::{add, multiply, subtract},
     gameplay::reference_frame::ReferenceFrame,
 };
-use std::sync::Arc;
 
 pub struct ParticleEffectFrame {
     pub owner: ReferenceFrame,

@@ -1,7 +1,8 @@
 //! 3030f0's four staging buffers and 304c40's selected-slot wait/map/copy/unmap.
+use std::sync::{Arc, Mutex};
+
 use super::*;
 use crate::rendering::ocean::OceanQueryQueue;
-use std::sync::{Arc, Mutex};
 
 #[derive(Default)]
 enum MapState {
@@ -41,9 +42,18 @@ impl ReadbackSlot {
 
 impl Drop for ReadbackSlot {
     fn drop(&mut self) {
-        let state = std::mem::take(&mut *self.mapped.lock().unwrap_or_else(|error| error.into_inner()));
-        super::super::readback_lifecycle::owner_dropped(super::super::readback_lifecycle::Kind::OceanHeight,&self.mapped,
-            matches!(state,MapState::Pending),matches!(state,MapState::Ready(_)));
+        let state = std::mem::take(
+            &mut *self
+                .mapped
+                .lock()
+                .unwrap_or_else(|error| error.into_inner()),
+        );
+        super::super::readback_lifecycle::owner_dropped(
+            super::super::readback_lifecycle::Kind::OceanHeight,
+            &self.mapped,
+            matches!(state, MapState::Pending),
+            matches!(state, MapState::Ready(_)),
+        );
         if matches!(state, MapState::Pending | MapState::Ready(Ok(()))) {
             self.buffer.unmap();
         }
@@ -76,8 +86,11 @@ impl OceanQueryReadbacks {
                 wait: None,
                 completed: Vec::with_capacity(capacity),
                 mapped: {
-                    let mapped: Arc<Mutex<MapState>>=Arc::default();
-                    super::super::readback_lifecycle::register(super::super::readback_lifecycle::Kind::OceanHeight,&mapped);
+                    let mapped: Arc<Mutex<MapState>> = Arc::default();
+                    super::super::readback_lifecycle::register(
+                        super::super::readback_lifecycle::Kind::OceanHeight,
+                        &mapped,
+                    );
                     mapped
                 },
                 count: 0,
@@ -205,11 +218,18 @@ impl OceanQueryReadbacks {
             *state = MapState::Pending;
             drop(state);
             let state = slot.mapped.clone();
-            super::super::readback_lifecycle::map_started(super::super::readback_lifecycle::Kind::OceanHeight,&state);
+            super::super::readback_lifecycle::map_started(
+                super::super::readback_lifecycle::Kind::OceanHeight,
+                &state,
+            );
             slot.buffer
                 .slice(..)
                 .map_async(MapMode::Read, move |result| {
-                    super::super::readback_lifecycle::callback_completed(super::super::readback_lifecycle::Kind::OceanHeight,&state,result.is_ok());
+                    super::super::readback_lifecycle::callback_completed(
+                        super::super::readback_lifecycle::Kind::OceanHeight,
+                        &state,
+                        result.is_ok(),
+                    );
                     let mut state = state.lock().unwrap_or_else(|error| error.into_inner());
                     if matches!(*state, MapState::Pending) {
                         *state = MapState::Ready(result);
@@ -282,7 +302,11 @@ pub(crate) fn observe_readback(device: &RenderDevice, queue: &RenderQueue) -> Re
         mapped_at_creation: false,
     });
     let samples: [[f32; 4]; 5] = std::array::from_fn(|i| [i as f32, -0.25, 0.5, 1.0]);
-    let bytes: Vec<_> = samples.iter().flatten().flat_map(|value| value.to_le_bytes()).collect();
+    let bytes: Vec<_> = samples
+        .iter()
+        .flatten()
+        .flat_map(|value| value.to_le_bytes())
+        .collect();
     queue.write_buffer(&source, 0, &bytes);
     let mut readbacks = OceanQueryReadbacks::new(device);
     let mut requests = OceanQueryQueue::new();
@@ -290,7 +314,10 @@ pub(crate) fn observe_readback(device: &RenderDevice, queue: &RenderQueue) -> Re
     let submit = |readbacks: &mut OceanQueryReadbacks, ring| -> Result<_, String> {
         let mut encoder = device.create_command_encoder(&CommandEncoderDescriptor::default());
         readbacks.record_copy(&mut encoder, &source, count, ring)?;
-        Ok(PollType::Wait { submission_index: Some(queue.submit([encoder.finish()])), timeout: None })
+        Ok(PollType::Wait {
+            submission_index: Some(queue.submit([encoder.finish()])),
+            timeout: None,
+        })
     };
     requests.register(3, &[[0.0; 2]; 5])?;
     requests.record_submission(0)?;
@@ -303,14 +330,24 @@ pub(crate) fn observe_readback(device: &RenderDevice, queue: &RenderQueue) -> Re
     readbacks.map_submitted()?;
     let read = readbacks.read_current_mapped(device, 1, &requests, None)?;
     let rings = readbacks.completed_rings();
-    eprintln!("OCEAN_READBACK_SELECTED read={read} samples={} matches={} staging_bytes={}",
-        rings[1].len(), rings[0] == rings[1] && rings[1] == samples, readbacks.buffer_bytes());
+    eprintln!(
+        "OCEAN_READBACK_SELECTED read={read} samples={} matches={} staging_bytes={}",
+        rings[1].len(),
+        rings[0] == rings[1] && rings[1] == samples,
+        readbacks.buffer_bytes()
+    );
     let wait = submit(&mut readbacks, 2)?;
     readbacks.map_submitted()?;
-    let pending = matches!(*readbacks.slots[2].mapped.lock().unwrap(), MapState::Pending);
+    let pending = matches!(
+        *readbacks.slots[2].mapped.lock().unwrap(),
+        MapState::Pending
+    );
     let callback = Arc::downgrade(&readbacks.slots[2].mapped);
     drop(readbacks);
     device.poll(wait).map_err(|error| error.to_string())?;
-    eprintln!("OCEAN_READBACK_RELEASE pending={pending} callback_leases={}", callback.strong_count());
+    eprintln!(
+        "OCEAN_READBACK_RELEASE pending={pending} callback_leases={}",
+        callback.strong_count()
+    );
     Ok(())
 }

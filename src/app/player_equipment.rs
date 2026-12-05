@@ -1,15 +1,17 @@
 //! bevy_backend: equipment and ordinary world models use the existing render
 //! queue's submission acknowledgement before their resource leases retire.
 //! Geometry, materials, probe queries and skinning stay with each actor owner.
-use super::PlayerArms;
+use std::sync::{
+    atomic::{AtomicU8, Ordering},
+    Arc,
+};
+
 use bevy::{
     prelude::*,
-    render::{Extract, ExtractSchedule, Render, RenderApp, RenderSystems, renderer::RenderQueue},
+    render::{renderer::RenderQueue, Extract, ExtractSchedule, Render, RenderApp, RenderSystems},
 };
-use std::sync::{
-    Arc,
-    atomic::{AtomicU8, Ordering},
-};
+
+use super::PlayerArms;
 
 struct Lease {
     // Own the exact model, material, mesh and inverse-bind handles while the
@@ -36,9 +38,17 @@ impl RetiredModel {
 #[derive(Resource, Default)]
 struct Retirements(Vec<RetiredModel>);
 
-fn extract(mut commands: Commands, arms: Extract<Option<Res<PlayerArms>>>,world_models:Extract<Option<Res<super::super::world_models::WorldModels>>>) {
-    let mut receipts=arms.as_ref().map_or_else(Vec::new,|arms|arms.retiring_equipment.clone());
-    if let Some(models)=world_models.as_ref(){receipts.extend(super::super::world_models::retirement_receipts(models));}
+fn extract(
+    mut commands: Commands,
+    arms: Extract<Option<Res<PlayerArms>>>,
+    world_models: Extract<Option<Res<super::super::world_models::WorldModels>>>,
+) {
+    let mut receipts = arms
+        .as_ref()
+        .map_or_else(Vec::new, |arms| arms.retiring_equipment.clone());
+    if let Some(models) = world_models.as_ref() {
+        receipts.extend(super::super::world_models::retirement_receipts(models));
+    }
     commands.insert_resource(Retirements(receipts));
 }
 

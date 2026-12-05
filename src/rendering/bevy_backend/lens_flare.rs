@@ -1,6 +1,8 @@
 //! 3263e0: threshold, ghost/halo generation and incremental H/V blur.
 //! The caller supplies hrBufferDiv2 and the real colour-profile pair. This
 //! owner must not substitute a luminance texture for that HDR resource.
+use std::sync::Arc;
+
 use bevy::{
     math::Vec4,
     render::{
@@ -8,7 +10,6 @@ use bevy::{
         renderer::{RenderDevice, RenderQueue},
     },
 };
-use std::sync::Arc;
 
 pub const SHADER_SOURCE: &str = include_str!("../../../assets/shaders/dh2_lens_flare.wgsl");
 #[derive(Clone, Copy, Default, ShaderType)]

@@ -1,14 +1,15 @@
 //! Shared gameplay-camera inputs for transparent material fog. Image handles
 //! persist across frames; the render owner fills them before transparent draws.
+use bevy::{
+    prelude::*,
+    render::{render_resource::ShaderType, storage::ShaderBuffer},
+};
+
 use super::{
     fog::{FogFrame, FogParameters, FogView},
     fog_targets::FogExtents,
 };
 use crate::rendering::bevy_backend::asset_preparation::AssetWrite;
-use bevy::{
-    prelude::*,
-    render::{render_resource::ShaderType, storage::ShaderBuffer},
-};
 
 const MATERIAL_FOG_SHADER: Handle<Shader> =
     bevy::asset::uuid_handle!("e25eaa98-661b-4d83-87c5-11e061079884");

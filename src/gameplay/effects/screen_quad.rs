@@ -1,7 +1,8 @@
 //! Fullscreen quad21d5f0/21d4a0, using the canonical standard scalar envelope.
+use std::sync::Arc;
+
 use super::environment::EnvironmentBlendEffect;
 use crate::assets::fx::screen_quad::ScreenQuadAsset;
-use std::sync::Arc;
 
 pub(crate) struct Runtime {
     pub asset: Arc<ScreenQuadAsset>,

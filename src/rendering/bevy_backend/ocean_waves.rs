@@ -1,14 +1,15 @@
 //! Persistent UpdateSpectrum and six-stage FFT resources. The render graph must
 //! supply actual ocean controls/time and schedule displacement/gradient draws.
-use crate::rendering::ocean::{
-    initialize_wave_spectrum, ocean_fft_passes, FftBuffer, WaveSpectrumParameters,
-};
 use bevy::{
     prelude::default,
     render::{
         render_resource::*,
         renderer::{RenderDevice, RenderQueue},
     },
+};
+
+use crate::rendering::ocean::{
+    initialize_wave_spectrum, ocean_fft_passes, FftBuffer, WaveSpectrumParameters,
 };
 
 /// 1402fa110 initializes this simulation resolution; the two FFT programs and
@@ -45,8 +46,14 @@ impl OceanWaves {
     /// Host diagnostic: borrowed inventory only; creates no GPU resources.
     pub(super) fn visit_owned_targets(&self, visit: &mut impl FnMut(&'static str, &Texture)) {
         // Fixed-resolution world history intentionally survives viewport resize.
-        visit("world-history-displacement-0", self.surfaces.displacement(0));
-        visit("world-history-displacement-1", self.surfaces.displacement(1));
+        visit(
+            "world-history-displacement-0",
+            self.surfaces.displacement(0),
+        );
+        visit(
+            "world-history-displacement-1",
+            self.surfaces.displacement(1),
+        );
         visit("world-history-gradients", self.surfaces.gradients());
         visit("world-history-foam", self.foam.texture());
         visit("world-history-collision-height", self.collision.texture());
@@ -356,10 +363,15 @@ impl OceanWaves {
     pub fn displacement_view(&self) -> &TextureView {
         self.surfaces.displacement_view(self.current_index)
     }
-    pub(super) fn query_displacement_views(&self)->[&TextureView;2] {
-        [self.surfaces.displacement_view(0),self.surfaces.displacement_view(1)]
+    pub(super) fn query_displacement_views(&self) -> [&TextureView; 2] {
+        [
+            self.surfaces.displacement_view(0),
+            self.surfaces.displacement_view(1),
+        ]
     }
-    pub(super) fn current_slot(&self)->usize {self.current_index}
+    pub(super) fn current_slot(&self) -> usize {
+        self.current_index
+    }
     /// The other ping-pong slot. The admitted world-frame clear resets both
     /// slots; it is not necessarily a completed previous world-frame image.
     pub fn previous_displacement(&self) -> &Texture {
@@ -415,4 +427,3 @@ impl OceanWaves {
             + self.collision.buffer_bytes()
     }
 }
-

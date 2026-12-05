@@ -1,15 +1,16 @@
 //! 2fdea0's wave-aware quarter-view water-line mask. Call before underwater
 //! marking; collision height, shore distance and amplitude are real inputs.
-use super::{
-    ocean_surface::OceanSurfaceParameters,
-    underwater_stencil::{UnderwaterStencilPass, UnderwaterStencilSource, UnderwaterStencilTarget},
-};
 use bevy::{
     prelude::*,
     render::{
         render_resource::*,
         renderer::{RenderDevice, RenderQueue},
     },
+};
+
+use super::{
+    ocean_surface::OceanSurfaceParameters,
+    underwater_stencil::{UnderwaterStencilPass, UnderwaterStencilSource, UnderwaterStencilTarget},
 };
 
 #[derive(Clone, Copy, Default, ShaderType)]
@@ -162,12 +163,7 @@ impl OceanWaterLine {
         // Preserve that viewport for fragment reconstruction; it is not an
         // attachment-size constraint (wgpu-core's set_viewport agrees).
         let vp = parameters.viewport;
-        if !vp.is_finite()
-            || vp.x < 0.
-            || vp.y < 0.
-            || vp.z <= 0.
-            || vp.w <= 0.
-        {
+        if !vp.is_finite() || vp.x < 0. || vp.y < 0. || vp.z <= 0. || vp.w <= 0. {
             return Err("water-line viewport is invalid".into());
         }
         self.parameters.set(parameters);
@@ -281,4 +277,3 @@ impl OceanWaterLine {
         )
     }
 }
-

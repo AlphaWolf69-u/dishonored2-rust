@@ -1,16 +1,20 @@
 //! cpntWindblast sensor geometry (1404e05e0..1404e0bd0), target sampling
 //! (1404e0440), and rigid-body impulse (1404d8e80). Geometry is borrowed
 //! from the canonical physics source; query scratch is retained by the caller.
-use crate::assets::entities::Value;
-use crate::assets::physworld::query_geometry::{QueryGeometry, QueryShapes};
-use crate::gameplay::options::decl::{atom, list_items, scope};
-use crate::gameplay::{
-    compound_query::instance::{CompoundChildGeometry, CompoundShapeState, prepare_instance},
-    convex_support::{
-        ConvexSupportInput, ConvexSupportScale, ConvexSupportWorkspace, distance::query_point,
+use crate::{
+    assets::{
+        entities::Value,
+        physworld::query_geometry::{QueryGeometry, QueryShapes},
     },
-    reference_frame::ReferenceFrame,
-    shape_transform::{ScaledShapeTransform, ShapeMatrix, relative_rigid, transform_point},
+    gameplay::{
+        compound_query::instance::{prepare_instance, CompoundChildGeometry, CompoundShapeState},
+        convex_support::{
+            distance::query_point, ConvexSupportInput, ConvexSupportScale, ConvexSupportWorkspace,
+        },
+        options::decl::{atom, list_items, scope},
+        reference_frame::ReferenceFrame,
+        shape_transform::{relative_rigid, transform_point, ScaledShapeTransform, ShapeMatrix},
+    },
 };
 
 const IDENTITY: ShapeMatrix = [
@@ -343,7 +347,7 @@ impl CapsuleQuery {
             }
             QueryGeometry::CompressedMesh(mesh) => {
                 use crate::gameplay::{
-                    compressed_mesh_query::{MeshSweep, support_input, support_leaves},
+                    compressed_mesh_query::{support_input, support_leaves, MeshSweep},
                     constraint_solver::reciprocal,
                     ray_query::RayQueryControl,
                     shape_transform::{inverse_rigid, transform_bounds},

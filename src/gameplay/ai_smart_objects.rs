@@ -1,4 +1,6 @@
 //! Real shared AISmartObject5b2e90 slot state and concrete Cue subtypes.
+use std::sync::Arc;
+
 use crate::{
     assets::ai_smart_objects::Definition,
     gameplay::{
@@ -6,7 +8,6 @@ use crate::{
         entity_lifetime::EntityId,
     },
 };
-use std::sync::Arc;
 pub struct Slot {
     /// Managed user entities5b5450, never copies of NPC runtime objects.
     pub users: Vec<EntityId>,

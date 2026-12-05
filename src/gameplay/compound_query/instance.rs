@@ -1,8 +1,12 @@
 //! Unfiltered compound leaf preparation shared by 14123b5e0 and14123acd0.
-use crate::assets::physworld::compound::CompoundInstance;
-use crate::gameplay::{
-    convex_support::scaling::adjust_scale,
-    shape_transform::{compose, inverse_rigid, rotate_vector, ScaledShapeTransform, ShapeMatrix},
+use crate::{
+    assets::physworld::compound::CompoundInstance,
+    gameplay::{
+        convex_support::scaling::adjust_scale,
+        shape_transform::{
+            compose, inverse_rigid, rotate_vector, ScaledShapeTransform, ShapeMatrix,
+        },
+    },
 };
 
 #[derive(Clone, Copy, Debug)]

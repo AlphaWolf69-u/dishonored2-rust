@@ -1,5 +1,7 @@
 //! Resident lens images and camera-area parameter tracks. Archive reads finish
 //! at level preparation; frame publication only selects and blends typed data.
+use bevy::prelude::*;
+
 use crate::{
     assets::{archive::Catalog, environment::ParameterReader},
     entities::EnvironmentRenderParameters,
@@ -10,7 +12,6 @@ use crate::{
         lens_dirt::{LensDirtTrack, PreparedLensDirt},
     },
 };
-use bevy::prelude::*;
 
 const FLOATS: [&str; 13] = [
     "env/bloom/veil_size",

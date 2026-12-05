@@ -1,4 +1,6 @@
 //!691550's actual body filter lifetime and691970's obstruction/catch host.
+use bevy::prelude::World;
+
 use super::*;
 use crate::gameplay::{
     collision_filter::CollisionQueryFilter,
@@ -11,7 +13,6 @@ use crate::gameplay::{
     },
     world_ray_query::WorldRayRequest,
 };
-use bevy::prelude::World;
 
 impl PhysicsScene {
     pub(super) fn grapple_dependency(
@@ -74,7 +75,8 @@ impl PhysicsScene {
         let Some(handle) = handle else {
             return Ok(None);
         };
-        let component = self.pickable(handle)
+        let component = self
+            .pickable(handle)
             .ok_or("Grapple Pickable payload absent")?;
         Ok(Some((
             CheckedComponent {
@@ -214,8 +216,14 @@ impl PhysicsScene {
         reference: CheckedComponent,
     ) -> Result<(), String> {
         let (index, _) = self.document_pickable(live, reference)?;
-        let pool = if reference.handle.class_id == self.classes[61] { &mut self.charm_pickables } else { &mut self.pickables };
-        let component = pool.get_mut(reference.handle.slot).ok_or("held Loot Pickable absent")?;
+        let pool = if reference.handle.class_id == self.classes[61] {
+            &mut self.charm_pickables
+        } else {
+            &mut self.pickables
+        };
+        let component = pool
+            .get_mut(reference.handle.slot)
+            .ok_or("held Loot Pickable absent")?;
         if component.interaction_flags & 4 != 0 {
             self.registry
                 .as_mut()
@@ -232,7 +240,8 @@ impl PhysicsScene {
         reference: CheckedComponent,
     ) -> Result<(), String> {
         let (index, _) = self.document_pickable(live, reference)?;
-        let shadow = self.pickable(reference.handle)
+        let shadow = self
+            .pickable(reference.handle)
             .ok_or("held Pickable absent")?
             .definition
             .shadow_grapple;
@@ -281,7 +290,8 @@ impl PhysicsScene {
         if cloth.is_some() {
             return Err("Loot47 cancel needs actualCloth70b320 callback".into());
         }
-        let component = self.pickable(reference.handle)
+        let component = self
+            .pickable(reference.handle)
             .ok_or("cancelled Pickable absent")?;
         if component.interaction_flags & 1 != 0 {
             if let Some(physics) = component.references.as_ref().and_then(|r| r.physics_base) {
@@ -343,7 +353,6 @@ impl PhysicsScene {
         .unwrap_or(Ok(false))
     }
 }
-
 
 fn drain(
     world: &mut World,

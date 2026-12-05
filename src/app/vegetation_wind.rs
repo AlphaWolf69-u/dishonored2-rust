@@ -1,7 +1,8 @@
 //! Forward arkvegetation wind inputs: arkWindManager::PostLoadMap (7b7be0)
 //! over the shared wind centers (295e40), the per-frame windInfo samples
 //! (339160 -> 77fbc0) and one AnimateVegetation record per render instance.
-use crate::rendering::bevy_backend::asset_preparation::AssetWrite;
+use bevy::{platform::collections::HashMap, prelude::*, render::storage::ShaderBuffer};
+
 use super::{
     archive,
     fog_scene::WorldWind,
@@ -15,10 +16,11 @@ use crate::{
         wind::{trigger_wind_sources_with_sources, TriggerWindSource, WindManager},
     },
     render_model,
-    rendering::bevy_backend::vegetation_wind::{instance_words, INSTANCE_WORDS, NO_SLOT},
+    rendering::bevy_backend::{
+        asset_preparation::AssetWrite,
+        vegetation_wind::{instance_words, INSTANCE_WORDS, NO_SLOT},
+    },
 };
-use bevy::{prelude::*, render::storage::ShaderBuffer};
-use bevy::platform::collections::HashMap;
 
 /// The shared buffers every probe material binds, plus each arkVegetation
 /// material's vegetAnim vectors (literal overrides over registered defaults,
@@ -50,7 +52,10 @@ impl LevelTriggerWinds {
         document: Option<&crate::entities::Document>,
         sources: &mut crate::physworld::source::ShapeSources,
     ) -> Self {
-        Self(document.map_or_else(|| Ok(Vec::new()), |d| trigger_wind_sources_with_sources(catalog, d, sources)))
+        Self(document.map_or_else(
+            || Ok(Vec::new()),
+            |d| trigger_wind_sources_with_sources(catalog, d, sources),
+        ))
     }
 }
 
@@ -111,9 +116,10 @@ pub(super) fn initialize_vegetation_wind(
         .count();
     let mut centers = Vec::new();
     let mut center_indices = vec![-1i16; scene.world.visibility.len()];
-    if let Err(error) = scene
-        .world
-        .prepare_wind_centers(&flags48, &mut centers, &mut center_indices)
+    if let Err(error) =
+        scene
+            .world
+            .prepare_wind_centers(&flags48, &mut centers, &mut center_indices)
     {
         warn!("Vegetation wind centers unavailable: {error}");
         center_indices.fill(-1);
@@ -261,7 +267,8 @@ pub(super) fn advance_trigger_winds(
 ) {
     if let (true, Ok(clock), Some(mut wind)) = (clock.advanced(), clock.clock(), wind) {
         // Default entity timespace 0 -> clock group3 (877eb0), as WorldWind.
-        wind.manager.advance(clock.delta(3).expect("five clock groups"));
+        wind.manager
+            .advance(clock.delta(3).expect("five clock groups"));
     }
 }
 
@@ -307,7 +314,9 @@ pub(super) fn update_vegetation_wind(
             });
             let time = match source.clock {
                 InstanceClock::View => view_time,
-                InstanceClock::InitialModel => model_data.as_deref().map_or(model_time,|data|data.shader_clock(source.tag,[model_time,0.])[0]),
+                InstanceClock::InitialModel => model_data.as_deref().map_or(model_time, |data| {
+                    data.shader_clock(source.tag, [model_time, 0.])[0]
+                }),
             };
             words.extend(instance_words(
                 source.rows,

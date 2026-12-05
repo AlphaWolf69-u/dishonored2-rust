@@ -1,7 +1,8 @@
 //! Sun mask inputs and 309da0's projected mask quad. Sunlight inside the fog
 //! uses a separate shadow march; this projection is the radial light-ray path.
-use crate::assets::environment::ParameterSource;
 use bevy_math::{Mat4, UVec2, Vec3, Vec4};
+
+use crate::assets::environment::ParameterSource;
 #[derive(Clone, Copy, Debug)]
 pub struct RaySettings {
     pub mask_size: f32,
@@ -92,4 +93,3 @@ impl RayProjection {
         }))
     }
 }
-

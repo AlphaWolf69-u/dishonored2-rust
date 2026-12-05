@@ -1,4 +1,9 @@
 //! Ocean colour raster over the shared grid and explicit same-view resources.
+use bevy::{
+    prelude::default,
+    render::{render_resource::*, renderer::RenderDevice},
+};
+
 use super::{
     colour_output::ColourOutputParameters,
     ocean_mesh::{OceanMeshBuffers, OceanPatchDraw},
@@ -7,10 +12,6 @@ use super::{
     water_reflection::WaterReflectionParameters,
     water_refraction::{WaterRefractionParameters, WaterShadowParameters},
     water_surface::WaterSurfaceParameters,
-};
-use bevy::{
-    prelude::default,
-    render::{render_resource::*, renderer::RenderDevice},
 };
 
 pub const SHADER_SOURCE: &str = concat!(
@@ -547,5 +548,3 @@ impl OceanColourProgram {
         Ok(())
     }
 }
-
-

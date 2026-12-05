@@ -1,11 +1,12 @@
 //! HUDGrenade45ba30's authored model/component and tag/scale declarations.
 //! These immutable leases are acquired once by the existing level HUD owner.
+use std::sync::Arc;
+
 use crate::{
     archive::Catalog,
     assets::{entities, runtime_entity},
     gameplay::options::decl::{atom, float, scope},
 };
-use std::sync::Arc;
 
 pub(crate) struct Definition {
     pub entity: Arc<runtime_entity::Definition>,

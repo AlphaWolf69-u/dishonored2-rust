@@ -1,11 +1,13 @@
 //! arkCpntProjectile finite flight (629590), surface response selection
 //! (624300/6262d0), and hit parameter construction (624610).
+use std::sync::Arc;
+
+use bevy_math::{Mat3, Vec3};
+
 use crate::{
     assets::projectiles::Declaration,
     gameplay::{damage::Parameters, entity_lifetime::EntityId},
 };
-use bevy_math::{Mat3, Vec3};
-use std::sync::Arc;
 
 #[derive(Clone, Copy, Debug, Default)]
 pub struct Flags {
@@ -399,7 +401,11 @@ pub fn response(
                 } else {
                     declaration.required_stick_angle
                 };
-                if contact.can_stick && contact.target_allows_stick && contact.angle >= required && !contact.active_water_trigger {
+                if contact.can_stick
+                    && contact.target_allows_stick
+                    && contact.angle >= required
+                    && !contact.active_water_trigger
+                {
                     result = Response::Stick;
                 }
                 if contact.can_break && declaration.can_break {

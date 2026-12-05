@@ -1,6 +1,6 @@
 //! Wwise environment tables and per-listener control levels.
-use crate::assets::wwise::EnvironmentSettings;
 use super::{mix::conversion_value, spatial::Gains};
+use crate::assets::wwise::EnvironmentSettings;
 
 #[derive(Clone, Copy, Debug, Default)]
 pub struct Levels {
@@ -14,8 +14,14 @@ impl Levels {
     pub fn for_listener(self, minimum: Self, scale: f32) -> Self {
         fn combine(minimum: f32, value: f32) -> f32 {
             if minimum <= value {
-                if 1.0 < value { 1.0 } else { value }
-            } else { minimum }
+                if 1.0 < value {
+                    1.0
+                } else {
+                    value
+                }
+            } else {
+                minimum
+            }
         }
         Self {
             obstruction: combine(minimum.obstruction, self.obstruction * scale),
@@ -38,19 +44,30 @@ impl From<Levels> for ControlLevels {
             // is zero. Valid conversions narrow to a byte without clamping.
             if !value.is_finite() || value >= i64::MAX as f32 || value < i64::MIN as f32 {
                 0
-            } else { value as i64 as u8 }
+            } else {
+                value as i64 as u8
+            }
         }
-        Self { obstruction: quantize(levels.obstruction), occlusion: quantize(levels.occlusion) }
+        Self {
+            obstruction: quantize(levels.obstruction),
+            occlusion: quantize(levels.occlusion),
+        }
     }
 }
 impl ControlLevels {
-    pub fn obstruction(self) -> f32 { f32::from(self.obstruction) * f32::from_bits(0x3b808081) }
-    pub fn occlusion(self) -> f32 { f32::from(self.occlusion) * f32::from_bits(0x3b808081) }
+    pub fn obstruction(self) -> f32 {
+        f32::from(self.obstruction) * f32::from_bits(0x3b808081)
+    }
+    pub fn occlusion(self) -> f32 {
+        f32::from(self.occlusion) * f32::from_bits(0x3b808081)
+    }
 }
 
 fn value(settings: &EnvironmentSettings, group: usize, property: usize, input: f32) -> Option<f32> {
     let curve = &settings.curves[group][property];
-    if !curve.enabled { return None; }
+    if !curve.enabled {
+        return None;
+    }
     conversion_value(&curve.points, curve.scaling, input)
 }
 
@@ -68,10 +85,18 @@ pub fn gains(settings: &EnvironmentSettings, levels: ControlLevels, mut gains: G
 
 /// The per-ray occlusion portion of 1410cb3b0. Obstruction filtering is a
 /// separate output-path stage; it must not replace these distance/cone maxima.
-pub fn occlusion_filters(settings: &EnvironmentSettings, levels: ControlLevels, distance_cone: [f32; 2]) -> [f32; 2] {
+pub fn occlusion_filters(
+    settings: &EnvironmentSettings,
+    levels: ControlLevels,
+    distance_cone: [f32; 2],
+) -> [f32; 2] {
     std::array::from_fn(|index| {
         let occlusion = value(settings, 1, index + 1, levels.occlusion() * 100.0).unwrap_or(0.0);
-        if occlusion > distance_cone[index] { occlusion } else { distance_cone[index] }
+        if occlusion > distance_cone[index] {
+            occlusion
+        } else {
+            distance_cone[index]
+        }
     })
 }
 
@@ -99,20 +124,40 @@ pub struct FilterTargets {
 /// ray's occlusion/distance/cone maximum. Voice filters form the final floor;
 /// obstruction remains on its separate output path. Caller supplies only rays
 /// admitted by the output listener mask (virtual40 in the original function).
-pub fn filters(settings: &EnvironmentSettings, rays: &[FilterRay], voice: [f32; 2]) -> Result<FilterTargets, String> {
-    if rays.is_empty() { return Err("environment filter reduction requires an admitted ray".into()); }
+pub fn filters(
+    settings: &EnvironmentSettings,
+    rays: &[FilterRay],
+    voice: [f32; 2],
+) -> Result<FilterTargets, String> {
+    if rays.is_empty() {
+        return Err("environment filter reduction requires an admitted ray".into());
+    }
     let mut minimum = [100.0; 2];
     let mut obstruction = 1.0;
     for ray in rays {
         let per_ray = occlusion_filters(settings, ray.levels, ray.distance);
         for index in 0..2 {
-            let selected = if per_ray[index] > ray.cone[index] { per_ray[index] } else { ray.cone[index] };
-            if selected <= minimum[index] { minimum[index] = selected; }
+            let selected = if per_ray[index] > ray.cone[index] {
+                per_ray[index]
+            } else {
+                ray.cone[index]
+            };
+            if selected <= minimum[index] {
+                minimum[index] = selected;
+            }
         }
-        if ray.levels.obstruction() < obstruction { obstruction = ray.levels.obstruction(); }
+        if ray.levels.obstruction() < obstruction {
+            obstruction = ray.levels.obstruction();
+        }
     }
     Ok(FilterTargets {
-        voice: std::array::from_fn(|index| if voice[index] < minimum[index] { minimum[index] } else { voice[index] }),
+        voice: std::array::from_fn(|index| {
+            if voice[index] < minimum[index] {
+                minimum[index]
+            } else {
+                voice[index]
+            }
+        }),
         output: obstruction_filters(settings, obstruction),
     })
 }

@@ -1,5 +1,7 @@
 //! Crew's executable arktree projection. The shared gameflow/arktree registry
 //! owns source residency; consumers lease typed data, never generic syntax.
+use std::sync::Arc;
+
 use crate::{
     archive::Catalog,
     entities::Value,
@@ -8,7 +10,6 @@ use crate::{
         options::decl::{atom, list_items, read_edit, scope},
     },
 };
-use std::sync::Arc;
 
 #[derive(Clone, Copy, Debug)]
 pub(crate) enum Kind {

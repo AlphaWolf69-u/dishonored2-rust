@@ -1,12 +1,15 @@
 //! Per-instance Kiscule variables. Setup copies authored defaults into current
 //! values (7bc710); entry refresh only replaces connected parent inputs.
-use hashbrown::{HashMap};
+use std::sync::{Arc, RwLock};
+
+use hashbrown::HashMap;
+
 use crate::{
-    assets::entities::{effects::declarations::GraphVariable, event_graph::{Node, atom}},
+    assets::entities::{
+        effects::declarations::GraphVariable,
+        event_graph::{atom, Node},
+    },
     gameplay::event_graph::{EntityReference, GraphInputs},
-};
-use std::{
-    sync::{Arc, RwLock},
 };
 
 #[derive(Clone, Debug)]
@@ -28,16 +31,23 @@ impl GraphValue {
     ) -> Result<Option<Self>, String> {
         if matches!(self, Self::Entities(_)) {
             // 524300 collects all connected list and singleton producers, in port order.
-            let links = node.ports.iter()
+            let links = node
+                .ports
+                .iter()
                 .filter(|port| port.kind == "InputVariable" && port.name == name)
                 .flat_map(|port| port.links.iter().copied());
             let mut values = None;
             for (source, port) in links {
-                values.get_or_insert_with(Vec::new).extend(inputs.entity_references(source, port)?);
+                values
+                    .get_or_insert_with(Vec::new)
+                    .extend(inputs.entity_references(source, port)?);
             }
             return Ok(values.map(Self::Entities));
         }
-        inputs.input(node, name).map(|(source, port)| self.read(inputs, source, port)).transpose()
+        inputs
+            .input(node, name)
+            .map(|(source, port)| self.read(inputs, source, port))
+            .transpose()
     }
 
     pub fn read(
@@ -93,10 +103,15 @@ impl GraphValue {
 
 ///909030/90bfa0 initialize both Vec3 storage slots to the executable's
 ///1432cdf40 zero vector. Authored fields retain the reflected x/y/z layout.
-pub(crate) fn read_vector(fields: &[(String, crate::entities::Value)], name: &str) -> Result<[f32; 3], String> {
+pub(crate) fn read_vector(
+    fields: &[(String, crate::entities::Value)],
+    name: &str,
+) -> Result<[f32; 3], String> {
     let values = match crate::entities::field(fields, name) {
         None => &[][..],
-        Some(value) => crate::entities::scope(Some(value)).ok_or_else(|| format!("invalid vector {name}"))?,
+        Some(value) => {
+            crate::entities::scope(Some(value)).ok_or_else(|| format!("invalid vector {name}"))?
+        }
     };
     Ok([
         crate::gameplay::damage::number(values, "x", 0.)?,
@@ -154,7 +169,9 @@ fn default_value(definition: &GraphVariable) -> Result<GraphValue, String> {
             .parse()
             .map(GraphValue::Time)
             .map_err(|_| invalid()),
-        "arkKisculeGraphVariableVec3" => read_vector(fields, "m_defaultValue").map(GraphValue::Vector),
+        "arkKisculeGraphVariableVec3" => {
+            read_vector(fields, "m_defaultValue").map(GraphValue::Vector)
+        }
         "arkKisculeGraphVariableEntityReference" => Ok(GraphValue::Entity(
             value
                 .filter(|value| !value.is_empty())

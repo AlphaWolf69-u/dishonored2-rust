@@ -1,13 +1,13 @@
 //! AISmartObject5681b0/5b2f40, Investigate984de0 and SearchDynamic5af570.
 //! The shared Midnight owner retains scene identities; NPC playback requests
 //! its own projection when it actually uses a slot.
-use crate::gameplay::options::decl::scope as child;
+use std::sync::Arc;
+
 use crate::{
     archive::Catalog,
     entities::Value,
-    gameplay::options::decl::{atom, boolean, float, int},
+    gameplay::options::decl::{atom, boolean, float, int, scope as child},
 };
-use std::sync::Arc;
 
 pub struct Slot {
     pub offset: [f32; 3],

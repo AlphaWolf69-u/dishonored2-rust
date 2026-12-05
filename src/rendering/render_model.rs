@@ -1,11 +1,12 @@
 //! Original render-model flag and finite query helpers.
-use crate::storage::growth_capacity as surface_candidate_growth_capacity;
 pub use crate::storage::{
     allocate_zeroed_pointers as allocate_zeroed_surface_pointers,
     reallocate_pointers as reallocate_surface_pointers,
     reserve_index as reserve_surface_candidate_row_index, PointerList as SurfacePointerList,
 };
-use crate::tome::NoDepthAabbQuery;
+use crate::{
+    storage::growth_capacity as surface_candidate_growth_capacity, tome::NoDepthAabbQuery,
+};
 
 fn read_u64_le(bytes: &[u8], start: usize) -> u64 {
     let mut value = [0; 8];

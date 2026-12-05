@@ -1,7 +1,8 @@
 //! Area-volume distance fog: 30b2f0's parameters and renderMinMax/renderVolume.
+use bevy_math::{Vec3, Vec4};
+
 use super::{alpha::VolumeFog, world::WorldFog};
 use crate::assets::environment::ParameterSource;
-use bevy_math::{Vec3, Vec4};
 
 fn unit(value: f32) -> f32 {
     if value > 0. {
@@ -148,4 +149,3 @@ pub fn shade(fog: &VolumeFog, ray: Vec3, camera_height: f32, interval: Vec4) -> 
     }
     Some(color.extend(1. - extinction))
 }
-

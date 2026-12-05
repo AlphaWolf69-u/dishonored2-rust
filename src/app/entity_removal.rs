@@ -1,12 +1,13 @@
 //! GameLocal8ab380's ordinary removal FIFO. LiveEntities retains the sole
 //! active batch; this host state stores callback receipts, never another queue.
+use bevy::prelude::*;
+
 use crate::gameplay::{
     component_state::entity::ComponentHandle,
     entity_events::EntityEvents,
     entity_lifetime::{EntityId, LiveEntities},
     entity_release::{EntityReleaseBatchWorld, EntityReleaseWorld},
 };
-use bevy::prelude::*;
 
 #[derive(Resource, Default)]
 pub(super) struct EntityRemoval {
@@ -24,9 +25,12 @@ pub(super) fn initialize(world: &mut World) {
 ///callback directly after only draining components. The sole existing batch
 ///retains every pending cursor; this helper creates no second removal queue.
 pub(super) fn request_and_wait(world: &mut World, entity: EntityId) -> Result<bool, String> {
-    let mut live = world.get_resource_mut::<LiveEntities>()
+    let mut live = world
+        .get_resource_mut::<LiveEntities>()
         .ok_or("entity removal managed owner is absent")?;
-    if live.get(entity).is_none() { return Ok(true); }
+    if live.get(entity).is_none() {
+        return Ok(true);
+    }
     live.request_removal(entity)?;
     drop(live);
     update(world)?;
@@ -184,13 +188,15 @@ pub(super) fn update(world: &mut World) -> Result<(), String> {
     // 841030 delivers inventory and named pickedUp callbacks synchronously.
     // A retained host callback must finish before the ordinary destructor
     // batch can stop its recipients or reuse their managed identities.
-    if super::pickups::accepted_pending(world)||super::script_spawner::startup_pending(world) {
+    if super::pickups::accepted_pending(world) || super::script_spawner::startup_pending(world) {
         return Ok(());
     }
     // Due damage can enqueue destruction after the ordinary dispatch phase.
     // Finish accepted work before that actor enters the removal snapshot.
-    if world.get_resource::<super::physics_scene::PhysicsScene>()
-        .is_some_and(|scene| scene.pending_breakable_effect().is_some()) {
+    if world
+        .get_resource::<super::physics_scene::PhysicsScene>()
+        .is_some_and(|scene| scene.pending_breakable_effect().is_some())
+    {
         super::breakables::update(world)?;
     }
     let Some(mut state) = world.remove_resource::<EntityRemoval>() else {

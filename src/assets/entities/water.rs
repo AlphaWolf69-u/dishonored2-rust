@@ -1,10 +1,11 @@
 //! Authored water declarations, with4d5bc0 defaults and1417c2300 field layout.
+use hashbrown::HashMap;
+
 use super::{
     components::{atom, entry_fields, scheduling},
     field, scope, vector, Document, Value,
 };
 use crate::gameplay::component_state::declaration::DeclarationScheduling;
-use hashbrown::HashMap;
 
 pub struct WaterBinding {
     pub entity_id: String,

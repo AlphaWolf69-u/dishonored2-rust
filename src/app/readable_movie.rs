@@ -3,19 +3,16 @@
 //! `arkGameLogicStateReadNote::OnFlashLoaded` (1407905e0) writes these
 //! three fields before calling `_C_ShowNote`. The caller supplies the
 //! string-table keys and the authored note type.
+use std::{collections::VecDeque, sync::Arc};
+
 use bevy::prelude::Resource;
-use std::{
-    collections::VecDeque,
-    sync::Arc,
-};
 
 use crate::{
     assets::lang,
-    flash::{Player, render},
+    flash::{render, Player},
+    gameplay::player::read_note::Presentation,
     rendering::bevy_backend::flash_ui::FlashFrame,
 };
-
-use crate::gameplay::player::read_note::Presentation;
 
 /// Requests are drained by the Flash UI owner. `closed` counts presentations
 /// completed (including their closing animation) or rejected on load failure.
@@ -47,14 +44,16 @@ pub(super) struct Movie {
 }
 
 impl Movie {
-    pub fn load(screen: (i32, i32), request: &Presentation, generation: u64, state_path: &str) -> Result<Self, String> {
+    pub fn load(
+        screen: (i32, i32),
+        request: &Presentation,
+        generation: u64,
+        state_path: &str,
+    ) -> Result<Self, String> {
         let catalog = super::pause_menu::installed_catalog()?;
         let language = lang::read_text_language(catalog.base())?;
-        let resource = super::pause_menu::state_movie(
-            &catalog,
-            "gamelogicstatereadnote",
-            state_path,
-        )?;
+        let resource =
+            super::pause_menu::state_movie(&catalog, "gamelogicstatereadnote", state_path)?;
         let (mut player, resources) = Player::load_installed(&catalog, language, &resource)?;
         crate::gameplay::pause_state::file_ready(&mut player, screen)?;
         let strings = player
@@ -79,29 +78,52 @@ impl Movie {
             .map_err(|e| player.describe(&e))?;
         let configure = (|| -> crate::flash::avm2::Result<()> {
             match request {
-                Presentation::Note { title, text, note_type } => {
+                Presentation::Note {
+                    title,
+                    text,
+                    note_type,
+                } => {
                     player.set_value("notesData.title", strings.lookup(title).into())?;
                     player.set_value("notesData.text", strings.lookup(text).into())?;
                     player.set_value("notesData.type", (*note_type).into())?;
                     player.call_root_method("_C_ShowNote", &[])?;
                 }
-                Presentation::Map { title, image, legends, map_type } => {
+                Presentation::Map {
+                    title,
+                    image,
+                    legends,
+                    map_type,
+                } => {
                     let legends = if legends.is_empty() {
                         vec!["INCORRECT LEGEND SETUP".into()]
                     } else {
-                        legends.iter().map(|key| strings.lookup(key).into()).collect()
+                        legends
+                            .iter()
+                            .map(|key| strings.lookup(key).into())
+                            .collect()
                     };
                     let legends = player.array(legends);
-                    player.call_root_method("_C_ShowMap", &[
-                        strings.lookup(title).into(), image.as_str().into(),
-                        legends, false.into(), (*map_type).into(),
-                    ])?;
+                    player.call_root_method(
+                        "_C_ShowMap",
+                        &[
+                            strings.lookup(title).into(),
+                            image.as_str().into(),
+                            legends,
+                            false.into(),
+                            (*map_type).into(),
+                        ],
+                    )?;
                 }
             }
             Ok(())
         })();
         configure.map_err(|e| player.describe(&e))?;
-        let image_map = super::pause_menu::library_images(&catalog, &player, &resources, crate::flash::bitmap_resources::PackLifetime::Session)?;
+        let image_map = super::pause_menu::library_images(
+            &catalog,
+            &player,
+            &resources,
+            crate::flash::bitmap_resources::PackLifetime::Session,
+        )?;
         let residency =
             super::pause_menu::MovieResidency::new("readable", &catalog, &resources, &image_map);
         let images = Arc::new(image_map);
@@ -155,8 +177,12 @@ impl Movie {
                 "NotesClosing" => screen_fx = Some(false),
                 // Common arkIggyFile focus callbacks 035020 / 034fe0.
                 "SetFlashFocus" => {
-                    self.player.call_path_method("controllerTypeHandler", "_C_UpdateControllerType",
-                        &[(crate::gameplay::pause_state::controller_type() as f64).into()])
+                    self.player
+                        .call_path_method(
+                            "controllerTypeHandler",
+                            "_C_UpdateControllerType",
+                            &[(crate::gameplay::pause_state::controller_type() as f64).into()],
+                        )
                         .map_err(|e| self.player.describe(&e))?;
                     self.focused = true;
                 }
@@ -193,7 +219,9 @@ impl Movie {
     }
 
     pub fn key(&mut self, down: bool, vk: u32) -> Result<(), String> {
-        if !self.focused { return Ok(()); }
+        if !self.focused {
+            return Ok(());
+        }
         self.last = None;
         self.player
             .key_event(down, vk, 0)
@@ -201,7 +229,9 @@ impl Movie {
     }
 
     pub fn cursor(&mut self, x: f64, y: f64) -> Result<(), String> {
-        if !self.focused { return Ok(()); }
+        if !self.focused {
+            return Ok(());
+        }
         self.last = None;
         self.player
             .set_value("mouseCursor.x", x.into())
@@ -211,7 +241,9 @@ impl Movie {
     }
 
     pub fn mouse_button(&mut self, down: bool, button: u8) -> Result<(), String> {
-        if !self.focused { return Ok(()); }
+        if !self.focused {
+            return Ok(());
+        }
         self.last = None;
         let result = if button < 3 {
             self.player.mouse_button(button, down)
@@ -235,7 +267,9 @@ impl Movie {
     }
 
     pub fn mouse_wheel(&mut self, delta: i32) -> Result<(), String> {
-        if !self.focused { return Ok(()); }
+        if !self.focused {
+            return Ok(());
+        }
         self.last = None;
         self.player
             .mouse_wheel(delta)

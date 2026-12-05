@@ -1,11 +1,15 @@
 //! `flash.geom.Transform`, `Matrix3D` and `PerspectiveProjection`.
-use super::avm2::builtins::{argument as arg, define, native_class, number_property as num, Spec};
-use super::avm2::object::{Kind, NativeClass, Obj, Vector};
-use super::avm2::value::Value;
-use super::avm2::{Result, Vm};
-use super::display::{concatenated, display, display_ref};
-use super::geom::{self, Colour};
-use super::Native;
+use super::{
+    avm2::{
+        builtins::{argument as arg, define, native_class, number_property as num, Spec},
+        object::{Kind, NativeClass, Obj, Vector},
+        value::Value,
+        Result, Vm,
+    },
+    display::{concatenated, display, display_ref},
+    geom::{self, Colour},
+    Native,
+};
 
 /// Transform objects hold their display object.
 fn target(vm: &mut Vm, this: &Value) -> Result<Obj> {

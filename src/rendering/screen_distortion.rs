@@ -1,5 +1,7 @@
 //! Installed PostFX/screenDisto material inputs. Image programs resolve to
 //! their shipped compiled resources; no procedural replacement noise is made.
+use std::sync::Arc;
+
 use crate::{
     archive::Catalog,
     assets::environment::{ParameterReader, ParameterSource},
@@ -7,7 +9,6 @@ use crate::{
     render_program::*,
     shader_cache::ProgramLibrary,
 };
-use std::sync::Arc;
 
 const FLOATS: &[&str] = &[
     "disto1_strength",

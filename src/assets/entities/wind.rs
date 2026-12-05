@@ -1,12 +1,13 @@
 //! Authored winds: only an idWorldspawn-owned component registers the
 //! camera/world wind (77fec0 -> 8c3eb0 -> 882ce0). Other entities' winds are
 //! local to their triggers and are found only by the wind manager's queries.
+use bevy_math::Vec3;
+use hashbrown::HashMap;
+
 use super::{
     components::{atom, component_fields, overlay, Fields},
     field, scope, vector, Definition, Document, Value,
 };
-use bevy_math::Vec3;
-use hashbrown::HashMap;
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct WindSettings {
     pub direction: Vec3,
@@ -256,4 +257,3 @@ pub fn trigger_winds(
     }
     Ok(result)
 }
-

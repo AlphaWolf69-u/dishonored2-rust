@@ -1,12 +1,14 @@
 //! Opt-in observation through the normal application and its actual consumers.
 //! Inputs are installed levels/effects and saved camera traces. This driver
 //! never supplies worker results, clocks, resource contents or acknowledgements.
-use super::{offscreen_runtime::Runtime, texture_streaming::TextureReadWorker};
-use bevy::prelude::*;
 use std::{
     path::Path,
     time::{Duration, Instant},
 };
+
+use bevy::prelude::*;
+
+use super::{offscreen_runtime::Runtime, texture_streaming::TextureReadWorker};
 
 #[derive(Resource, Default)]
 struct PendingUiExit {
@@ -36,8 +38,10 @@ fn quit_during_pending_ui(world: &mut World) {
 }
 
 fn record(world: &World, phase: &str) -> Result<(), String> {
-    if let Some(view) = world.get_resource::<crate::rendering::bevy_backend::water_scene::WaterSceneFrame>()
-        .and_then(|frame| frame.0.as_ref()) {
+    if let Some(view) = world
+        .get_resource::<crate::rendering::bevy_backend::water_scene::WaterSceneFrame>()
+        .and_then(|frame| frame.0.as_ref())
+    {
         eprintln!("RUNTIME_VIEW_LIFETIME phase={phase} camera={:?} frame={} position={:?} head_contact={:?}",
             view.camera, view.matrices.frame, view.matrices.current.position, view.head_water_surface);
     }
@@ -96,7 +100,8 @@ pub fn inspect_runtime_lifecycles(
         return Err("active texture-read observation requires debug_allocations counters".into());
     }
     if crate::env_is!("DH2_DEBUG_QUALITY_RESIDENCY", "1")
-        && crate::env_is!("DH2_DEBUG_RESIZE_RESIDENCY", "1") {
+        && crate::env_is!("DH2_DEBUG_RESIZE_RESIDENCY", "1")
+    {
         return Err("quality and resize observations must run separately".into());
     }
     for (selected, control) in [
@@ -167,8 +172,12 @@ pub fn inspect_runtime_lifecycles(
     let mut audio: Option<super::audio::observation::Scenario> = None;
     let mut readable = None;
     let mut actions: Option<super::gameplay_action_diagnostics::Observation> = None;
-    let mut ui_transition = (mode == "ui-transition").then(||
-        super::ui_lifecycle_diagnostics::TransitionObservation::new(level, args.get(2).map(String::as_str)));
+    let mut ui_transition = (mode == "ui-transition").then(|| {
+        super::ui_lifecycle_diagnostics::TransitionObservation::new(
+            level,
+            args.get(2).map(String::as_str),
+        )
+    });
     let mut last_frame = 0;
     let mut first_stream_position = None;
     let mut stream_moved = false;
@@ -181,7 +190,8 @@ pub fn inspect_runtime_lifecycles(
                     failure.get_or_insert_with(|| format!("runtime emitted {exit:?}"));
                 }
                 if matches!(mode.as_str(), "quality" | "resize")
-                    && !super::resource_diagnostics::sequence_completed(runtime.app.world(), mode) {
+                    && !super::resource_diagnostics::sequence_completed(runtime.app.world(), mode)
+                {
                     failure.get_or_insert_with(|| format!("runtime exited before the selected {mode} sequence completed seven actual submissions"));
                 }
                 record(runtime.app.world(), "shutdown")?;
@@ -198,11 +208,18 @@ pub fn inspect_runtime_lifecycles(
                                 failure.get_or_insert(error);
                             }
                         }
-                        None => { failure.get_or_insert_with(|| "audio scenario exited before it began".into()); }
+                        None => {
+                            failure.get_or_insert_with(|| {
+                                "audio scenario exited before it began".into()
+                            });
+                        }
                     }
                 }
-                if mode == "actions" && !actions.as_ref().is_some_and(|actions|actions.completed()) {
-                    failure.get_or_insert_with(|| "actual action sequence exited before completion".into());
+                if mode == "actions" && !actions.as_ref().is_some_and(|actions| actions.completed())
+                {
+                    failure.get_or_insert_with(|| {
+                        "actual action sequence exited before completion".into()
+                    });
                 }
                 match super::audio::observation::validate_shutdown(runtime.app.world_mut()) {
                     Ok(snapshot) => eprintln!("RUNTIME_AUDIO_LIFETIME phase=shutdown validated=true snapshot={snapshot:?}"),
@@ -214,7 +231,9 @@ pub fn inspect_runtime_lifecycles(
             Err(error) => {
                 failure.get_or_insert(error);
                 if !exit_requested {
-                    if let Some(actions) = actions.as_mut() { actions.release_contact_effects(); }
+                    if let Some(actions) = actions.as_mut() {
+                        actions.release_contact_effects();
+                    }
                     runtime.request_exit();
                     exit_requested = true;
                     draining_since = Some(Instant::now());
@@ -240,12 +259,17 @@ pub fn inspect_runtime_lifecycles(
                 match mode.as_str() {
                     "actions" if playing => {
                         if actions.is_none() {
-                            actions=Some(super::gameplay_action_diagnostics::Observation::begin(runtime.app.world_mut())?);
+                            actions = Some(super::gameplay_action_diagnostics::Observation::begin(
+                                runtime.app.world_mut(),
+                            )?);
                         }
-                        complete=actions.as_mut().unwrap().poll(runtime.app.world_mut())?;
+                        complete = actions.as_mut().unwrap().poll(runtime.app.world_mut())?;
                     }
                     "ui-transition" => {
-                        complete = ui_transition.as_mut().expect("UI transition mode owner").poll(playing)?;
+                        complete = ui_transition
+                            .as_mut()
+                            .expect("UI transition mode owner")
+                            .poll(playing)?;
                     }
                     "fx" if playing => {
                         if fx.is_none() {
@@ -281,35 +305,67 @@ pub fn inspect_runtime_lifecycles(
                     }
                     "loading-audio" => {
                         use bevy::ecs::system::RunSystemOnce;
-                        if runtime.app.world_mut().run_system_once(super::loading_screen::waiting_for_input).map_err(|error| error.to_string())? {
-                            let snapshot = super::audio::observation::snapshot(runtime.app.world_mut());
+                        if runtime
+                            .app
+                            .world_mut()
+                            .run_system_once(super::loading_screen::waiting_for_input)
+                            .map_err(|error| error.to_string())?
+                        {
+                            let snapshot =
+                                super::audio::observation::snapshot(runtime.app.world_mut());
                             eprintln!("LOADING_AUDIO_WAITING output={:?} nonzero_samples={} admissions={:?}", snapshot.output, snapshot.nonzero_samples, snapshot.admissions);
                             complete = true;
                         }
                     }
                     "paused-exit" if playing => {
-                        let elapsed = playing_since.map_or(0.0, |time| time.elapsed().as_secs_f64());
+                        let elapsed =
+                            playing_since.map_or(0.0, |time| time.elapsed().as_secs_f64());
                         if elapsed >= 3.0 {
-                            let mut menu = runtime.app.world_mut().get_non_send_mut::<super::pause_menu::PauseMenu>().ok_or("pause movie owner absent")?;
+                            let mut menu = runtime
+                                .app
+                                .world_mut()
+                                .get_non_send_mut::<super::pause_menu::PauseMenu>()
+                                .ok_or("pause movie owner absent")?;
                             menu.open_pause((1920, 1080));
                         }
-                        complete = elapsed >= 5.0 && runtime.app.world().get_non_send::<super::pause_menu::PauseMenu>().is_some_and(|menu| menu.pause_ready())
-                            && runtime.app.world().resource::<crate::gameplay::game_clock_runtime::GamePaused>().0;
-                        if complete { eprintln!("PAUSED_AUDIO_EXIT actual_menu_ready=true"); }
+                        complete = elapsed >= 5.0
+                            && runtime
+                                .app
+                                .world()
+                                .get_non_send::<super::pause_menu::PauseMenu>()
+                                .is_some_and(|menu| menu.pause_ready())
+                            && runtime
+                                .app
+                                .world()
+                                .resource::<crate::gameplay::game_clock_runtime::GamePaused>()
+                                .0;
+                        if complete {
+                            eprintln!("PAUSED_AUDIO_EXIT actual_menu_ready=true");
+                        }
                     }
                     "objectives" if playing => {
-                        complete = playing_since.is_some_and(|time|time.elapsed().as_secs_f64()>=5.0);
+                        complete =
+                            playing_since.is_some_and(|time| time.elapsed().as_secs_f64() >= 5.0);
                         if complete {
-                            let progress=runtime.app.world().get_resource::<crate::gameplay::gameflow::State>().ok_or("gameflow owner is absent")?;
-                            eprintln!("{}",progress.diagnostic());
-                            if progress.mission().is_none() { return Err("authored LoadingEnd did not activate a mission".into()); }
+                            let progress = runtime
+                                .app
+                                .world()
+                                .get_resource::<crate::gameplay::gameflow::State>()
+                                .ok_or("gameflow owner is absent")?;
+                            eprintln!("{}", progress.diagnostic());
+                            if progress.mission().is_none() {
+                                return Err("authored LoadingEnd did not activate a mission".into());
+                            }
                         }
                     }
                     "music" if playing => {
                         // Observe the actual level manager and output clock;
                         // no synthetic state groups, callbacks or PCM/EOF.
-                        complete = playing_since.is_some_and(|time| time.elapsed().as_secs_f64() >= stream_seconds);
-                        if complete { super::audio::music::observe_live_owner(runtime.app.world())?; }
+                        complete = playing_since
+                            .is_some_and(|time| time.elapsed().as_secs_f64() >= stream_seconds);
+                        if complete {
+                            super::audio::music::observe_live_owner(runtime.app.world())?;
+                        }
                     }
                     "read-exit" if playing => {
                         if readable.is_none() {
@@ -358,7 +414,10 @@ pub fn inspect_runtime_lifecycles(
                         complete = playing_since
                             .is_some_and(|time| time.elapsed().as_secs_f64() >= stream_seconds);
                         if complete && !stream_moved {
-                            return Err("saved streaming replay never moved the actual published camera".into());
+                            return Err(
+                                "saved streaming replay never moved the actual published camera"
+                                    .into(),
+                            );
                         }
                     }
                     "exit-worker" => {
@@ -391,7 +450,9 @@ pub fn inspect_runtime_lifecycles(
         if complete {
             milestone_reached = true;
             record(runtime.app.world(), "exit-request")?;
-            if let Some(actions) = actions.as_mut() { actions.release_contact_effects(); }
+            if let Some(actions) = actions.as_mut() {
+                actions.release_contact_effects();
+            }
             runtime.request_exit();
             exit_requested = true;
             draining_since = Some(Instant::now());
@@ -402,7 +463,9 @@ pub fn inspect_runtime_lifecycles(
                 fx.as_ref().map(|fx| fx.pending_description())
             ));
             record(runtime.app.world(), "incomplete")?;
-            if let Some(actions) = actions.as_mut() { actions.release_contact_effects(); }
+            if let Some(actions) = actions.as_mut() {
+                actions.release_contact_effects();
+            }
             runtime.request_exit();
             exit_requested = true;
             draining_since = Some(Instant::now());
@@ -416,20 +479,29 @@ pub fn inspect_runtime_lifecycles(
             "no real pending UI image reply was observed before exit".into()
         });
     }
-    if matches!(mode.as_str(), "exit-worker" | "exit-published" | "exit-reading" | "read-exit" | "streaming")
-        && !milestone_reached {
+    if matches!(
+        mode.as_str(),
+        "exit-worker" | "exit-published" | "exit-reading" | "read-exit" | "streaming"
+    ) && !milestone_reached
+    {
         failure.get_or_insert_with(|| format!("runtime exited before the actual {mode} milestone"));
     }
     drop(runtime);
     let readbacks = crate::rendering::bevy_backend::readback_lifecycle::snapshot();
     eprintln!("RUNTIME_READBACK_LIFETIME phase=host-dropped snapshot={readbacks:?}");
-    if readbacks.enabled && (readbacks.live_owner_states != 0 || readbacks.live_retired_states != 0
-        || readbacks.overflow != 0 || readbacks.coarse.created != readbacks.coarse.dropped
-        || readbacks.ocean.created != readbacks.ocean.dropped) {
+    if readbacks.enabled
+        && (readbacks.live_owner_states != 0
+            || readbacks.live_retired_states != 0
+            || readbacks.overflow != 0
+            || readbacks.coarse.created != readbacks.coarse.dropped
+            || readbacks.ocean.created != readbacks.ocean.dropped)
+    {
         failure.get_or_insert_with(|| "actual readback owners or callbacks survived App destruction, or observation overflowed".into());
     }
     if let Some(observation) = ui_transition {
-        if let Err(error) = observation.observe_host_drop() { failure.get_or_insert(error); }
+        if let Err(error) = observation.observe_host_drop() {
+            failure.get_or_insert(error);
+        }
     } else if let Err(error) = super::ui_lifecycle_diagnostics::validate_host_drop() {
         failure.get_or_insert(error);
     }

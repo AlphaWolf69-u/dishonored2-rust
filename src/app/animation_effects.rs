@@ -1,23 +1,25 @@
 //!8755c0 -> normalA7 ->64bc20. AnimSet crossings create actual idEntity /
 //!CpntFX actors through the canonical factory, never player-as-SELF effects.
+use std::{
+    collections::VecDeque,
+    sync::{
+        atomic::{AtomicBool, Ordering},
+        Arc, Mutex,
+    },
+};
+
+use bevy::{
+    prelude::*,
+    tasks::{block_on, futures_lite::future::poll_once, IoTaskPool, Task},
+};
 use hashbrown::{HashMap, HashSet};
+
 use crate::{
     assets::{animation_rig::animset_effects::Effect, runtime_entity::Definition},
     gameplay::{
         entity_lifetime::{EntityId, LiveEntities},
         player::midnight::AnimationEffectReceipt,
         sound::Emitter,
-    },
-};
-use bevy::{
-    prelude::*,
-    tasks::{block_on, futures_lite::future::poll_once, IoTaskPool, Task},
-};
-use std::{
-    collections::{VecDeque},
-    sync::{
-        atomic::{AtomicBool, Ordering},
-        Arc, Mutex,
     },
 };
 
@@ -100,7 +102,9 @@ pub(super) fn capture_accepted(world: &mut World) {
     if !player_pending && !owner_pending {
         return;
     }
-    let Some(mut owner) = world.remove_resource::<Effects>() else { return; };
+    let Some(mut owner) = world.remove_resource::<Effects>() else {
+        return;
+    };
     capture(world, &mut owner);
     world.insert_resource(owner);
 }
@@ -111,7 +115,9 @@ pub(super) fn prepare(world: &mut World) -> Result<(), String> {
     if !work_pending(world) {
         return Ok(());
     }
-    let Some(mut owner) = world.remove_resource::<Effects>() else { return Ok(()); };
+    let Some(mut owner) = world.remove_resource::<Effects>() else {
+        return Ok(());
+    };
     let result = (|| -> Result<(), String> {
         capture(world, &mut owner);
         if owner.closed {
@@ -301,7 +307,9 @@ pub(super) fn update(world: &mut World) -> Result<(), String> {
         return Ok(());
     }
     prepare(world)?;
-    let Some(mut owner) = world.remove_resource::<Effects>() else { return Ok(()); };
+    let Some(mut owner) = world.remove_resource::<Effects>() else {
+        return Ok(());
+    };
     let result = (|| -> Result<(), String> {
         while let Some(delivery) = owner.deliveries.front_mut() {
             let key = Parameters::from(&delivery.receipt.effect);
@@ -370,7 +378,9 @@ pub(super) fn finish_accepted(world: &mut World) -> Result<bool, String> {
 ///Close new metadata admission before shared FX acquisition closes. Existing
 ///crossings and their already-required recipe work still drain normally.
 pub(super) fn begin_retirement(world: &mut World) {
-    let Some(mut owner) = world.remove_resource::<Effects>() else { return; };
+    let Some(mut owner) = world.remove_resource::<Effects>() else {
+        return;
+    };
     capture(world, &mut owner);
     owner.closing = true;
     world.insert_resource(owner);

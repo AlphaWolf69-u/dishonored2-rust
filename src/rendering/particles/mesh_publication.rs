@@ -1,13 +1,10 @@
 //! 1eaa40 publishes mesh matrices and instance parameters from retained slots.
 use super::{PackedParticleParameters, ParticleInstance, SpriteView};
-use crate::assets::fx::particle_mesh::ParticleMeshAsset;
 use crate::{
+    assets::fx::particle_mesh::ParticleMeshAsset,
     float::{add, divide, multiply, subtract},
     gameplay::{
-        particles::{
-            mesh_appearance::MeshInitialState, orientation::normalize,
-            ParticleState,
-        },
+        particles::{mesh_appearance::MeshInitialState, orientation::normalize, ParticleState},
         reference_frame::{basis_product, ReferenceFrame},
     },
 };
@@ -147,7 +144,13 @@ pub fn stage_instances(
             body_view.emitter_basis = basis;
             state.position = position;
         }
-        output.push(instance(descriptor, initial, &state, particle.seed, &body_view)?);
+        output.push(instance(
+            descriptor,
+            initial,
+            &state,
+            particle.seed,
+            &body_view,
+        )?);
     }
     Ok(())
 }

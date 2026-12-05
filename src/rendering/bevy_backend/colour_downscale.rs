@@ -1,6 +1,5 @@
 //! Colour downscale raster pass. Output formats and viewport/scissor come from
 //! the owning render task, rather than being inferred from a luminance mip.
-use crate::rendering::colour_downscale::{DownscaleInputs, DownscaleMode};
 use bevy::{
     math::{UVec4, Vec4},
     render::{
@@ -8,6 +7,8 @@ use bevy::{
         renderer::{RenderDevice, RenderQueue},
     },
 };
+
+use crate::rendering::colour_downscale::{DownscaleInputs, DownscaleMode};
 
 pub const SHADER_SOURCE: &str = concat!(
     include_str!("../../../assets/shaders/dh2_colour_output.wgsl"),

@@ -1,7 +1,8 @@
 //! World-fog GPU parameter transport. Producers retain ownership of their depth,
 //! volume, sky/cloud and shadow resources; fog consumes those same-view inputs.
-use crate::rendering::fog::world::{WorldFog, WorldFogEffects};
 use bevy::{prelude::*, render::render_resource::ShaderType};
+
+use crate::rendering::fog::world::{WorldFog, WorldFogEffects};
 
 /// The gameplay camera that owns atmosphere, independently of shadow quality.
 #[derive(Component, Clone, Copy, Default, bevy::render::extract_component::ExtractComponent)]
@@ -124,9 +125,13 @@ impl Plugin for FogPlugin {
         super::area_light_scene::register(app);
         app.init_resource::<FogSceneFrame>();
         app.init_resource::<super::sun_rays::SunRaySources>();
-        app.add_plugins(bevy::render::extract_resource::ExtractResourcePlugin::<super::sun_rays::SunRaySources>::default());
+        app.add_plugins(bevy::render::extract_resource::ExtractResourcePlugin::<
+            super::sun_rays::SunRaySources,
+        >::default());
         app.init_resource::<super::fog_light_scattering::LocalFogFrame>();
-        app.add_plugins(bevy::render::extract_resource::ExtractResourcePlugin::<super::fog_light_scattering::LocalFogFrame>::default());
+        app.add_plugins(bevy::render::extract_resource::ExtractResourcePlugin::<
+            super::fog_light_scattering::LocalFogFrame,
+        >::default());
         app.add_plugins(bevy::render::extract_component::ExtractComponentPlugin::<
             FogCamera,
         >::default());
@@ -143,8 +148,10 @@ impl Plugin for FogPlugin {
             FogSceneFrame,
         >::default());
         if let Some(render) = app.get_sub_app_mut(bevy::render::RenderApp) {
-            render.add_systems(bevy::render::ExtractSchedule,
-                super::extract_level_resource::<super::fog_material::FogMaterialResources>);
+            render.add_systems(
+                bevy::render::ExtractSchedule,
+                super::extract_level_resource::<super::fog_material::FogMaterialResources>,
+            );
         }
         app.add_plugins(bevy::render::extract_component::ExtractComponentPlugin::<
             InteriorVolume,

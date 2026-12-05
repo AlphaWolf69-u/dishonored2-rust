@@ -3,14 +3,20 @@
 //!
 //! Host integration: the engine shows its window in `FUN_140347f10` and
 //! presents with `r_swapInterval`; here they become Bevy window state.
-use crate::platform::console;
-use crate::platform::display_modes::{self, Monitors};
-use bevy::prelude::*;
-use bevy::window::{
-    MonitorSelection, PresentMode, PrimaryWindow, VideoMode, VideoModeSelection, WindowMode,
-    WindowPosition,
-};
 use std::time::{Duration, Instant};
+
+use bevy::{
+    prelude::*,
+    window::{
+        MonitorSelection, PresentMode, PrimaryWindow, VideoMode, VideoModeSelection, WindowMode,
+        WindowPosition,
+    },
+};
+
+use crate::platform::{
+    console,
+    display_modes::{self, Monitors},
+};
 
 #[derive(Resource, Default)]
 pub struct DisplaySettings {
@@ -112,10 +118,7 @@ pub fn shown(table: &Monitors) -> Option<Shown> {
 /// (approximation, reported once).
 fn present_mode(interval: i32) -> PresentMode {
     match interval {
-        0 if cfg!(target_os = "windows") =>
-        {
-            PresentMode::Mailbox
-        }
+        0 if cfg!(target_os = "windows") => PresentMode::Mailbox,
         0 => PresentMode::AutoNoVsync,
         _ => PresentMode::Fifo,
     }
@@ -341,7 +344,10 @@ impl Plugin for DisplaySettingsPlugin {
     fn build(&self, app: &mut App) {
         let state = self.0.lock().unwrap().take().unwrap_or_default();
         app.insert_resource(state)
-            .add_systems(First, (apply_display_settings, yield_fullscreen_on_focus_loss).chain())
+            .add_systems(
+                First,
+                (apply_display_settings, yield_fullscreen_on_focus_loss).chain(),
+            )
             .add_systems(Last, limit_frame_rate);
     }
 }

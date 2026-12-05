@@ -5,8 +5,9 @@
 //! Class registration 1413c6010 binds arkPlayer -> idEntity; factory 1408f5790
 //! calls 140784450 and the ordinary idEntity constructor 140874c50 (MAIN tag).
 //! This adapter owns only that identity, never a second Player or health/body.
-use bevy::prelude::*;
 use std::sync::Arc;
+
+use bevy::prelude::*;
 
 use crate::gameplay::{
     component_state::types::ComponentTypes,
@@ -140,10 +141,18 @@ fn bind_power_owner(world: &mut World, entity: EntityId) -> Result<(), String> {
         player.set_managed_entity(Some(entity));
     }
     super::player_chaos::bind(world, entity)?;
-    let sensor=world.get_resource::<super::player::PlayerState>().and_then(|owner|owner.player.as_ref())
-        .ok_or("RuneCharms initialization actual Player absent")?.rune_charms.clone();
-    if super::heart::configure_sensor(world,sensor)? {
-        world.resource_scope(|world,scene:bevy::prelude::Mut<super::physics_scene::PhysicsScene>|scene.seed_heart_pickables(world))?;
+    let sensor = world
+        .get_resource::<super::player::PlayerState>()
+        .and_then(|owner| owner.player.as_ref())
+        .ok_or("RuneCharms initialization actual Player absent")?
+        .rune_charms
+        .clone();
+    if super::heart::configure_sensor(world, sensor)? {
+        world.resource_scope(
+            |world, scene: bevy::prelude::Mut<super::physics_scene::PhysicsScene>| {
+                scene.seed_heart_pickables(world)
+            },
+        )?;
     }
     if let Some(mut powers) = world.get_resource_mut::<super::power_world::PowerWorld>() {
         powers.bind_player(entity);
@@ -165,7 +174,9 @@ pub(super) fn retire(world: &mut World) -> Result<(), String> {
     let entity = owner
         .entity
         .ok_or("player retirement lost its managed generation")?;
-    if super::animation_effects::blocks_retirement(world, entity)||super::script_spawner::blocks_retirement(world,entity) {
+    if super::animation_effects::blocks_retirement(world, entity)
+        || super::script_spawner::blocks_retirement(world, entity)
+    {
         return Err("player retirement precedes accepted animation FX callbacks".into());
     }
     let live = world

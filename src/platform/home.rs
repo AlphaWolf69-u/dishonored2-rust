@@ -4,10 +4,11 @@
 //!
 //! Host integration (a deliberate deviation): the original keeps its config
 //! and saves under `Saved Games/Arkane Studios/Dishonored2/base`.
-use std::fs;
-use std::io;
-use std::path::{Path, PathBuf};
-use std::sync::OnceLock;
+use std::{
+    fs, io,
+    path::{Path, PathBuf},
+    sync::OnceLock,
+};
 
 pub const CONFIG_FILE: &str = "dishonored2Config.cfg";
 const SETTINGS_FILE: &str = "rewrite.toml";

@@ -1,12 +1,13 @@
 //! Canonical level explosion request queue (7b57d0/7b2210).
 //! Request admission precedes ammunition consumption; the actual physics
 //!scene executes grouped recipients, occlusion, health and body effects.
-use super::physics_scene::explosion_effects;
-use crate::{assets::explosions::Declaration, gameplay::explosions::Request};
+use std::{collections::VecDeque, sync::Arc};
+
 use bevy::prelude::*;
 pub(super) use explosion_effects::ContactPost;
-use std::collections::VecDeque;
-use std::sync::Arc;
+
+use super::physics_scene::explosion_effects;
+use crate::{assets::explosions::Declaration, gameplay::explosions::Request};
 #[derive(Resource, Default)]
 pub(super) struct Explosions {
     pending: VecDeque<Pending>,

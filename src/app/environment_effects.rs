@@ -1,27 +1,25 @@
 //! Canonical per-view environment FX projection and88e220 publication. Source
 //! acquisition, timing and pool admission remain with their original owners.
-use hashbrown::{HashMap};
-use crate::{
-    rendering::{
-        bevy_backend::{
-            camera_scene::FxSimulation,
-            environment_images::{EnvironmentImages, Projection as ImageProjection},
-        },
-        environment_effect_runtime::ENVIRONMENT_CAPACITY,
-        environment_frame::Frame,
-        environment_overrides::EnvironmentOverrides,
-        environment_resources::{PreparedEnvironment, PreparedValue},
-    },
+use std::sync::{
+    atomic::{AtomicBool, Ordering},
+    Arc, Mutex, Weak,
 };
+
 use bevy::{
     prelude::*,
     tasks::{block_on, futures_lite::future::poll_once, IoTaskPool, Task},
 };
-use std::{
-    sync::{
-        atomic::{AtomicBool, Ordering},
-        Arc, Mutex, Weak,
+use hashbrown::HashMap;
+
+use crate::rendering::{
+    bevy_backend::{
+        camera_scene::FxSimulation,
+        environment_images::{EnvironmentImages, Projection as ImageProjection},
     },
+    environment_effect_runtime::ENVIRONMENT_CAPACITY,
+    environment_frame::Frame,
+    environment_overrides::EnvironmentOverrides,
+    environment_resources::{PreparedEnvironment, PreparedValue},
 };
 const IMAGES: [&str; 3] = [
     "env/tonemapping/colorcube",
@@ -45,7 +43,9 @@ impl Projection {
     }
 }
 impl Drop for Projection {
-    fn drop(&mut self) { self.withdraw(); }
+    fn drop(&mut self) {
+        self.withdraw();
+    }
 }
 
 struct Prepared {
@@ -115,20 +115,32 @@ pub(super) fn register(app: &mut App) {
 /// A new level explicitly reopens its existing session owner, after the old
 /// scene's worker, native slots and extracted image receipts have retired.
 pub(super) fn initialize(world: &mut World) -> Result<(), String> {
-    let previous = world.get_resource::<EnvironmentEffects>()
+    let previous = world
+        .get_resource::<EnvironmentEffects>()
         .ok_or("environment consumer was not registered before scene setup")?;
-    if previous.pending.is_some() || !previous.projections.is_empty() || !previous.retiring_projections.is_empty()
-        || !previous.slots.is_empty() || !previous.frame.rows().is_empty() {
+    if previous.pending.is_some()
+        || !previous.projections.is_empty()
+        || !previous.retiring_projections.is_empty()
+        || !previous.slots.is_empty()
+        || !previous.frame.rows().is_empty()
+    {
         return Err("previous environment scene is still owned".into());
     }
     if let Some(generation) = previous.withdrawal {
-        if world.resource::<EnvironmentImages>().completed.load(Ordering::Acquire) != generation {
+        if world
+            .resource::<EnvironmentImages>()
+            .completed
+            .load(Ordering::Acquire)
+            != generation
+        {
             return Err("previous environment image withdrawal is not acknowledged".into());
         }
     }
     world.insert_resource(EnvironmentEffects::default());
-    let pool = world.get_resource::<FxSimulation>()
-        .ok_or("environment initialization requires the published FX manager")?.environment_pool();
+    let pool = world
+        .get_resource::<FxSimulation>()
+        .ok_or("environment initialization requires the published FX manager")?
+        .environment_pool();
     if let Some(mut pause) = world.get_resource_mut::<super::pause_fx::PauseScreenFx>() {
         pause.initialize_environment_pool(pool.clone())?;
     }
@@ -141,30 +153,47 @@ pub(super) fn initialize(world: &mut World) -> Result<(), String> {
 }
 
 fn focus_identity(world: &World) -> Option<usize> {
-    world.get_resource::<super::player::PlayerState>()
-        .and_then(|s| s.player.as_ref()).and_then(|p| p.combat_fx.as_ref())
+    world
+        .get_resource::<super::player::PlayerState>()
+        .and_then(|s| s.player.as_ref())
+        .and_then(|p| p.combat_fx.as_ref())
         .map(|focus| focus.environment_identity())
 }
 /// Cheap readonly run condition: an idle scene never enters the exclusive
 /// preparation barrier or repeats metadata walks/image acquisitions.
 pub(super) fn needs_prepare(world: &World) -> bool {
-    let Some(owner) = world.get_resource::<EnvironmentEffects>() else { return false };
-    if owner.pending.is_some() || !owner.retiring_projections.is_empty() { return true; }
-    if owner.closed || owner.error.is_some() { return false; }
-    let changed = world.get_resource::<crate::rendering::bevy_backend::world_effects::WorldEffectSources>()
+    let Some(owner) = world.get_resource::<EnvironmentEffects>() else {
+        return false;
+    };
+    if owner.pending.is_some() || !owner.retiring_projections.is_empty() {
+        return true;
+    }
+    if owner.closed || owner.error.is_some() {
+        return false;
+    }
+    let changed = world
+        .get_resource::<crate::rendering::bevy_backend::world_effects::WorldEffectSources>()
         .is_some_and(|sources| !owner.seen_world.ptr_eq(&Arc::downgrade(&sources.0)));
-    owner.prune_dirty || changed || (!owner.seen_pause && world.contains_resource::<super::pause_fx::PauseScreenFx>())
+    owner.prune_dirty
+        || changed
+        || (!owner.seen_pause && world.contains_resource::<super::pause_fx::PauseScreenFx>())
         || owner.seen_focus != focus_identity(world)
 }
 
 fn publish_image_receipt(world: &mut World, owner: &EnvironmentEffects) {
     let mut receipt = world.resource_mut::<EnvironmentImages>();
     receipt.generation = receipt.generation.wrapping_add(1).max(1);
-    receipt.projections = Arc::new(owner.projections.values().map(|p| ImageProjection {
-        environment: p.environment.clone(),
-        images: p.images.iter().flatten().map(Handle::id).collect(),
-        lifetime: Arc::downgrade(&p.lifetime),
-    }).collect());
+    receipt.projections = Arc::new(
+        owner
+            .projections
+            .values()
+            .map(|p| ImageProjection {
+                environment: p.environment.clone(),
+                images: p.images.iter().flatten().map(Handle::id).collect(),
+                lifetime: Arc::downgrade(&p.lifetime),
+            })
+            .collect(),
+    );
 }
 impl EnvironmentEffects {
     pub fn image(
@@ -244,7 +273,10 @@ pub(super) fn prepare(world: &mut World) -> Result<(), String> {
         if let Some(generation) = owner.retiring_withdrawal {
             // Actual render-world observation is sufficient for removing this
             // projection alias. Fresh unrelated images need not be GPU-ready.
-            if world.resource::<EnvironmentImages>().withdrawal_observed(generation) {
+            if world
+                .resource::<EnvironmentImages>()
+                .withdrawal_observed(generation)
+            {
                 owner.retiring_projections.clear();
                 owner.retiring_withdrawal = None;
             }
@@ -300,12 +332,18 @@ pub(super) fn prepare(world: &mut World) -> Result<(), String> {
         owner.seen_pause |= pause_changed;
         owner.seen_focus = player_identity;
         owner.prune_dirty = false;
-        let released: Vec<_> = owner.projections.iter()
+        let released: Vec<_> = owner
+            .projections
+            .iter()
             .filter(|(_, projection)| projection.environment.strong_count() == 0)
-            .map(|(&id, _)| id).collect();
+            .map(|(&id, _)| id)
+            .collect();
         if !released.is_empty() {
             for id in released {
-                let projection = owner.projections.remove(&id).expect("selected live projection");
+                let projection = owner
+                    .projections
+                    .remove(&id)
+                    .expect("selected live projection");
                 projection.withdraw();
                 owner.retiring_projections.push(projection);
             }
@@ -314,7 +352,9 @@ pub(super) fn prepare(world: &mut World) -> Result<(), String> {
             publish_image_receipt(world, &owner);
             owner.retiring_withdrawal = Some(world.resource::<EnvironmentImages>().generation);
         }
-        if !demand_changed { return Ok(()); }
+        if !demand_changed {
+            return Ok(());
+        }
         let mut needed = HashMap::<usize, Arc<PreparedEnvironment>>::new();
         if let Some(sources) = world
             .get_resource::<crate::rendering::bevy_backend::world_effects::WorldEffectSources>(
@@ -426,7 +466,10 @@ pub(super) fn needs_bind_legacy_pools(
         return false;
     }
     (pause.is_some() && !effects.pause_bound)
-        || state.as_ref().and_then(|state| state.player.as_ref()).and_then(|p| p.combat_fx.as_ref())
+        || state
+            .as_ref()
+            .and_then(|state| state.player.as_ref())
+            .and_then(|p| p.combat_fx.as_ref())
             .is_some_and(|focus| !focus.environment_pool_bound())
 }
 
@@ -441,7 +484,10 @@ pub(super) fn bind_legacy_pools(
     if effects.closed {
         return;
     }
-    let focus_needs_pool = state.player.as_ref().and_then(|p| p.combat_fx.as_ref())
+    let focus_needs_pool = state
+        .player
+        .as_ref()
+        .and_then(|p| p.combat_fx.as_ref())
         .is_some_and(|focus| !focus.environment_pool_bound());
     if effects.pause_bound && !focus_needs_pool {
         return;
@@ -495,40 +541,41 @@ pub(super) fn publish(
             ..
         } = &mut *owner;
         let registration = (|| -> Result<(), String> {
-        simulation.flush_environment_retirements(view, slots)?;
-        if let Some(pause) = pause.as_mut() {
-            pause.flush_environment_retirements(view, slots);
-        }
-        let mut focus = player.player.as_mut().and_then(|p| p.combat_fx.as_mut());
-        if let Some(focus) = focus.as_mut() {
-            focus.flush_environment_retirements(view, slots);
-        }
-        orders.clear();
-        simulation.visit_environment_orders(1, |order| orders.push((order, Producer::World)))?;
-        if let Some(pause) = pause.as_ref() {
-            pause.visit_environment_orders(1, |order| orders.push((order, Producer::Pause)));
-        }
-        if let Some(focus) = focus.as_ref() {
-            focus.visit_environment_orders(1, |order| orders.push((order, Producer::Focus)));
-        }
-        if orders.len() > ENVIRONMENT_CAPACITY {
-            return Err("environment producers exceed the actual shared64-slot family".into());
-        }
-        orders.sort_unstable_by_key(|(order, _)| *order);
-        for &(order, producer) in orders.iter() {
-            match producer {
-                Producer::World => simulation.publish_environment(order, view, 1, slots)?,
-                Producer::Pause => pause
-                    .as_mut()
-                    .ok_or("pause environment producer disappeared")?
-                    .publish_environment(order, view, 1, slots)?,
-                Producer::Focus => focus
-                    .as_mut()
-                    .ok_or("focused environment producer disappeared")?
-                    .publish_environment(order, view, 1, slots)?,
+            simulation.flush_environment_retirements(view, slots)?;
+            if let Some(pause) = pause.as_mut() {
+                pause.flush_environment_retirements(view, slots);
             }
-        }
-        Ok(())
+            let mut focus = player.player.as_mut().and_then(|p| p.combat_fx.as_mut());
+            if let Some(focus) = focus.as_mut() {
+                focus.flush_environment_retirements(view, slots);
+            }
+            orders.clear();
+            simulation
+                .visit_environment_orders(1, |order| orders.push((order, Producer::World)))?;
+            if let Some(pause) = pause.as_ref() {
+                pause.visit_environment_orders(1, |order| orders.push((order, Producer::Pause)));
+            }
+            if let Some(focus) = focus.as_ref() {
+                focus.visit_environment_orders(1, |order| orders.push((order, Producer::Focus)));
+            }
+            if orders.len() > ENVIRONMENT_CAPACITY {
+                return Err("environment producers exceed the actual shared64-slot family".into());
+            }
+            orders.sort_unstable_by_key(|(order, _)| *order);
+            for &(order, producer) in orders.iter() {
+                match producer {
+                    Producer::World => simulation.publish_environment(order, view, 1, slots)?,
+                    Producer::Pause => pause
+                        .as_mut()
+                        .ok_or("pause environment producer disappeared")?
+                        .publish_environment(order, view, 1, slots)?,
+                    Producer::Focus => focus
+                        .as_mut()
+                        .ok_or("focused environment producer disappeared")?
+                        .publish_environment(order, view, 1, slots)?,
+                }
+            }
+            Ok(())
         })();
         // A real invariant failure after partial publication must still run
         // 8911a0/88e220's zero-weight retirement visit. Normal full16 is NULL
@@ -539,7 +586,11 @@ pub(super) fn publish(
         slots.visit_frame(|env, weight, influence| {
             // A replaced/truncated Frame row can release the last ENV Arc only
             // AFTER the earlier source-generation sweep. Wake one later prune.
-            if frame.rows().get(count).is_some_and(|row| !Arc::ptr_eq(&row.environment, env)) {
+            if frame
+                .rows()
+                .get(count)
+                .is_some_and(|row| !Arc::ptr_eq(&row.environment, env))
+            {
                 *prune_dirty = true;
             }
             match frame.update_slot(count, env, weight, influence) {
@@ -600,25 +651,32 @@ pub(super) fn retire(world: &mut World) -> Result<bool, String> {
     if world.resource::<EnvironmentEffects>().pending.is_some() {
         return Ok(false);
     }
-    let mut owner = world.remove_resource::<EnvironmentEffects>()
+    let mut owner = world
+        .remove_resource::<EnvironmentEffects>()
         .ok_or("environment retirement owner disappeared")?;
     let result = (|| -> Result<bool, String> {
         if owner.withdrawal.is_none() {
             let flush = (|| -> Result<(), String> {
-            if let Some(view) = owner.view.map(Entity::to_bits) {
-                world.get_resource_mut::<FxSimulation>()
-                    .ok_or("environment manager removed before view retirements")?
-                    .flush_environment_retirements(view, &mut owner.slots)?;
-                if let Some(mut pause) = world.get_resource_mut::<super::pause_fx::PauseScreenFx>() {
-                    pause.flush_environment_retirements(view, &mut owner.slots);
-                }
-                if let Some(mut state) = world.get_resource_mut::<super::player::PlayerState>() {
-                    if let Some(focus) = state.player.as_mut().and_then(|p| p.combat_fx.as_mut()) {
-                        focus.flush_environment_retirements(view, &mut owner.slots);
+                if let Some(view) = owner.view.map(Entity::to_bits) {
+                    world
+                        .get_resource_mut::<FxSimulation>()
+                        .ok_or("environment manager removed before view retirements")?
+                        .flush_environment_retirements(view, &mut owner.slots)?;
+                    if let Some(mut pause) =
+                        world.get_resource_mut::<super::pause_fx::PauseScreenFx>()
+                    {
+                        pause.flush_environment_retirements(view, &mut owner.slots);
+                    }
+                    if let Some(mut state) = world.get_resource_mut::<super::player::PlayerState>()
+                    {
+                        if let Some(focus) =
+                            state.player.as_mut().and_then(|p| p.combat_fx.as_mut())
+                        {
+                            focus.flush_environment_retirements(view, &mut owner.slots);
+                        }
                     }
                 }
-            }
-            Ok(())
+                Ok(())
             })();
             let mut count = 0;
             let mut failure = None;
@@ -629,7 +687,9 @@ pub(super) fn retire(world: &mut World) -> Result<bool, String> {
                 count += 1;
             });
             owner.frame.finish_slots(count);
-            if let Some(error) = failure { return Err(error); }
+            if let Some(error) = failure {
+                return Err(error);
+            }
             flush?;
             if !owner.slots.is_empty() {
                 return Err("environment view still has live producers after FX shutdown".into());

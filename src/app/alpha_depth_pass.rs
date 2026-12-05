@@ -1,14 +1,16 @@
 //! Associate admitted alpha-depth materials with the actual rendered instances.
+use std::sync::Arc;
+
+use bevy::{
+    prelude::*,
+    render::{sync_world::MainEntity, Extract, ExtractSchedule, RenderApp},
+};
+
 use super::{material_loading::alpha::AlphaDepthMaterials, RenderModelSurface, SceneRenderQueue};
 use crate::rendering::bevy_backend::{
     alpha_depth_scene::{AlphaDepthSources, AlphaSurface},
     camera_scene::FxPublication,
     particle_meshes::ParticleMeshProxy,
-};
-use std::sync::Arc;
-use bevy::{
-    prelude::*,
-    render::{sync_world::MainEntity, Extract, ExtractSchedule, RenderApp},
 };
 pub(super) struct AlphaDepthPassPlugin;
 impl Plugin for AlphaDepthPassPlugin {
@@ -23,17 +25,29 @@ fn extract(
     mut sources: ResMut<AlphaDepthSources>,
     scene: Extract<Option<Res<SceneRenderQueue>>>,
     materials: Extract<Res<AlphaDepthMaterials>>,
-    particles: Extract<Query<(Entity, &ParticleMeshProxy, &super::particle_surface::ParticleSurfaceAlpha)>>,
+    particles: Extract<
+        Query<(
+            Entity,
+            &ParticleMeshProxy,
+            &super::particle_surface::ParticleSurfaceAlpha,
+        )>,
+    >,
     effects: Extract<Res<FxPublication>>,
     mut candidates: Local<(usize, usize, Vec<usize>)>,
 ) {
     let Some(scene) = scene.as_ref() else {
-        if sources.0.capacity() != 0 { sources.0 = Default::default(); }
-        if candidates.2.capacity() != 0 { *candidates = Default::default(); }
+        if sources.0.capacity() != 0 {
+            sources.0 = Default::default();
+        }
+        if candidates.2.capacity() != 0 {
+            *candidates = Default::default();
+        }
         return;
     };
     sources.0.clear();
-    if scene.is_added() { *candidates = Default::default(); }
+    if scene.is_added() {
+        *candidates = Default::default();
+    }
     // An instance's material never changes; instances are only appended and
     // the material table (blended materials only) is replaced whole. Index the
     // instances with a table entry once per (table, instance count) instead of
@@ -65,17 +79,30 @@ fn extract(
         let source = surface_for(instance, routes);
         sources.0.insert(MainEntity::from(entity), source);
     }
-    let Some((_, draws)) = effects.world_meshes().filter(|(_, draws)| !draws.is_empty()) else { return; };
+    let Some((_, draws)) = effects
+        .world_meshes()
+        .filter(|(_, draws)| !draws.is_empty())
+    else {
+        return;
+    };
     for (entity, proxy, surface) in &particles {
-        if draws.iter().any(|draw| !draw.instances.is_empty() && draw.source == proxy.source && draw.material == proxy.material) {
-            sources.0.insert(MainEntity::from(entity), (*surface.0).clone());
+        if draws.iter().any(|draw| {
+            !draw.instances.is_empty()
+                && draw.source == proxy.source
+                && draw.material == proxy.material
+        }) {
+            sources
+                .0
+                .insert(MainEntity::from(entity), (*surface.0).clone());
         }
     }
 }
 
 ///One source-bank policy for actual draws and program-only admission.
-pub(super) fn surface_for(instance:&super::RenderInstance,
-    routes:&[AlphaSurface;3])->AlphaSurface {
+pub(super) fn surface_for(
+    instance: &super::RenderInstance,
+    routes: &[AlphaSurface; 3],
+) -> AlphaSurface {
     let unresolved = |error: &str| AlphaSurface {
         depth: Err(error.into()),
         hair: routes[0].hair,

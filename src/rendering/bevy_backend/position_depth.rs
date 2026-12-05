@@ -1,7 +1,6 @@
 //! Rigid position-only depth/stencil passes over shared scene mesh allocations.
 //! The caller owns source list admission, render state, stencil reference and
 //! target initialization. Procedural ocean/skinning are separate producers.
-use super::position_meshes::{PositionInstance, PositionMeshes};
 use bevy::{
     prelude::*,
     render::{
@@ -11,6 +10,8 @@ use bevy::{
         renderer::{RenderDevice, RenderQueue},
     },
 };
+
+use super::position_meshes::{PositionInstance, PositionMeshes};
 
 pub struct PositionDepthProgram {
     pub models: BindGroupLayout,
@@ -117,7 +118,6 @@ impl PositionDepthProgram {
         })
     }
 }
-
 
 pub struct PositionDepthPass {
     pub program: PositionDepthProgram,

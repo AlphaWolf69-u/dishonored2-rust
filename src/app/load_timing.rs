@@ -1,7 +1,6 @@
 //! Diagnostic: `DH2_DEBUG_LOAD_TIMING=1` logs the time of each load phase,
 //! since the previous phase and since the first mark.
-use std::sync::Mutex;
-use std::time::Instant;
+use std::{sync::Mutex, time::Instant};
 
 static MARKS: Mutex<Option<(Instant, Instant)>> = Mutex::new(None);
 

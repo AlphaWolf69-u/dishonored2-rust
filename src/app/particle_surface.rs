@@ -1,8 +1,12 @@
 //! Prepare world-program particle geometry for startup or runtime publication.
-use crate::assets::particle_model::{ParticleModel, ParticleModelVertex};
-use crate::rendering::bevy_backend::surface_gpu::ImageRole;
-use bevy::prelude::*;
 use std::sync::Arc;
+
+use bevy::prelude::*;
+
+use crate::{
+    assets::particle_model::{ParticleModel, ParticleModelVertex},
+    rendering::bevy_backend::surface_gpu::ImageRole,
+};
 
 /// 1402320b0 uses the shared quad indices over 140232480's PMODEL vertices.
 /// This CPU-only conversion can run before the main-world asset publication.
@@ -14,12 +18,23 @@ pub(super) fn prepare_mesh(model: &ParticleModel) -> Result<Mesh, &'static str> 
     let half = |v: &ParticleModelVertex, at: usize| {
         half::f16::from_bits(u16::from_le_bytes([v.attributes[at], v.attributes[at + 1]])).to_f32()
     };
-    let uvs: Vec<[f32; 2]> = model.vertices.iter().map(|v| [half(v, 0), half(v, 2)]).collect();
-    let packed: Vec<[u8; 16]> = model.vertices.iter()
-        .map(|v| v.attributes[4..20].try_into().unwrap()).collect();
-    let indices: Vec<u16> = (0..model.vertices.len()).step_by(4)
-        .flat_map(|base| [0, 2, 3, 0, 3, 1].map(|i| (base + i) as u16)).collect();
-    Ok(super::view_geometry::source_mesh(&positions, &uvs, &indices, &packed, false))
+    let uvs: Vec<[f32; 2]> = model
+        .vertices
+        .iter()
+        .map(|v| [half(v, 0), half(v, 2)])
+        .collect();
+    let packed: Vec<[u8; 16]> = model
+        .vertices
+        .iter()
+        .map(|v| v.attributes[4..20].try_into().unwrap())
+        .collect();
+    let indices: Vec<u16> = (0..model.vertices.len())
+        .step_by(4)
+        .flat_map(|base| [0, 2, 3, 0, 3, 1].map(|i| (base + i) as u16))
+        .collect();
+    Ok(super::view_geometry::source_mesh(
+        &positions, &uvs, &indices, &packed, false,
+    ))
 }
 
 /// A shared sprite grid (1dc5b0) as a surface: its positions and half UVs
@@ -28,9 +43,15 @@ pub(super) fn prepare_mesh(model: &ParticleModel) -> Result<Mesh, &'static str> 
 pub(super) fn prepare_sprite_grid(level: u32) -> Mesh {
     let grid = crate::rendering::particles::geometry::SpriteGrid::new(level);
     let positions: Vec<[f32; 3]> = grid.vertices.iter().map(|v| v.position).collect();
-    let uvs: Vec<[f32; 2]> = grid.vertices.iter()
-        .map(|v| v.uv.map(|x| half::f16::from_bits(crate::float::pack_half_truncated(x)).to_f32())).collect();
-    let packed = vec![[0u8, 0, 0, 0, 0, 0, 0, 0x55, 0, 0, 0, 0, 0xff, 0xff, 0xff, 0xff]; positions.len()];
+    let uvs: Vec<[f32; 2]> = grid
+        .vertices
+        .iter()
+        .map(|v| {
+            v.uv.map(|x| half::f16::from_bits(crate::float::pack_half_truncated(x)).to_f32())
+        })
+        .collect();
+    let packed =
+        vec![[0u8, 0, 0, 0, 0, 0, 0, 0x55, 0, 0, 0, 0, 0xff, 0xff, 0xff, 0xff]; positions.len()];
     super::view_geometry::source_mesh(&positions, &uvs, &grid.indices, &packed, false)
 }
 
@@ -59,16 +80,27 @@ pub(super) struct ParticleSurfaceShadow {
 }
 
 #[derive(Component)]
-pub(super) struct ParticleSurfaceAlpha(pub Arc<crate::rendering::bevy_backend::alpha_depth_scene::AlphaSurface>);
+pub(super) struct ParticleSurfaceAlpha(
+    pub Arc<crate::rendering::bevy_backend::alpha_depth_scene::AlphaSurface>,
+);
 
-pub(super) type AlphaRoutes = hashbrown::HashMap<AssetId<super::ProbeMaterial>,
-    (Arc<crate::rendering::bevy_backend::alpha_depth_scene::AlphaSurface>, Vec4)>;
+pub(super) type AlphaRoutes = hashbrown::HashMap<
+    AssetId<super::ProbeMaterial>,
+    (
+        Arc<crate::rendering::bevy_backend::alpha_depth_scene::AlphaSurface>,
+        Vec4,
+    ),
+>;
 
 /// Game-local positions of a sprite grid (Some(level)) or a PMODEL surface,
 /// in the order the prepared mesh stores its vertices.
 pub(super) fn local_positions(grid: Option<u32>, model: &ParticleModel) -> Vec<[f32; 3]> {
     match grid {
-        Some(level) => crate::rendering::particles::geometry::SpriteGrid::new(level).vertices.iter().map(|v| v.position).collect(),
+        Some(level) => crate::rendering::particles::geometry::SpriteGrid::new(level)
+            .vertices
+            .iter()
+            .map(|v| v.position)
+            .collect(),
         None => model.vertices.iter().map(|v| v.position).collect(),
     }
 }
@@ -77,9 +109,17 @@ pub(super) fn local_positions(grid: Option<u32>, model: &ParticleModel) -> Vec<[
 /// stores, for the vegetation shadow inputs.
 pub(super) fn local_packed(grid: Option<u32>, model: &ParticleModel) -> Vec<[u8; 16]> {
     match grid {
-        Some(level) => vec![[0u8, 0, 0, 0, 0, 0, 0, 0x55, 0, 0, 0, 0, 0xff, 0xff, 0xff, 0xff];
-            crate::rendering::particles::geometry::SpriteGrid::new(level).vertices.len()],
-        None => model.vertices.iter().map(|v| v.attributes[4..20].try_into().unwrap()).collect(),
+        Some(level) => vec![
+            [0u8, 0, 0, 0, 0, 0, 0, 0x55, 0, 0, 0, 0, 0xff, 0xff, 0xff, 0xff];
+            crate::rendering::particles::geometry::SpriteGrid::new(level)
+                .vertices
+                .len()
+        ],
+        None => model
+            .vertices
+            .iter()
+            .map(|v| v.attributes[4..20].try_into().unwrap())
+            .collect(),
     }
 }
 
@@ -109,7 +149,10 @@ impl PreparedSurface {
                 source: self.source,
                 material: self.material,
             },
-            ParticleSurfaceShadow { material: self.shadow, bounds: self.bounds },
+            ParticleSurfaceShadow {
+                material: self.shadow,
+                bounds: self.bounds,
+            },
         )
     }
 
@@ -118,7 +161,9 @@ impl PreparedSurface {
     pub fn publish(mut self, world: &mut World) -> Entity {
         let alpha = self.alpha.take();
         let mut entity = world.spawn(self.into_bundle());
-        if let Some(alpha) = alpha { entity.insert(ParticleSurfaceAlpha(alpha)); }
+        if let Some(alpha) = alpha {
+            entity.insert(ParticleSurfaceAlpha(alpha));
+        }
         entity.id()
     }
 }
@@ -131,6 +176,8 @@ pub(super) fn publish(
     let images = std::mem::take(&mut surface.images);
     let alpha = surface.alpha.take();
     let mut entity = commands.spawn(surface.into_bundle());
-    if let Some(alpha) = alpha { entity.insert(ParticleSurfaceAlpha(alpha)); }
+    if let Some(alpha) = alpha {
+        entity.insert(ParticleSurfaceAlpha(alpha));
+    }
     (binding, images)
 }

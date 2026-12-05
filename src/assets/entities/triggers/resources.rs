@@ -1,15 +1,16 @@
 //! Owned trigger shape files. Item references remain local to their HKX;
 //! resource indices here are not runtime body IDs or Havok item references.
-use super::{trigger_placements, Document, TriggerPlacement};
-use crate::assets::{
-    archive::Catalog,
-    entities::declaration_text,
-    physworld,
-};
 use hashbrown::HashMap;
 
+use super::{trigger_placements, Document, TriggerPlacement};
+use crate::assets::{archive::Catalog, entities::declaration_text, physworld};
+
 #[derive(Hash, PartialEq, Eq)]
-struct StandaloneKey { source: usize, aliases: Vec<u64>, extra: Option<(usize, Vec<u64>, [u16; 2])> }
+struct StandaloneKey {
+    source: usize,
+    aliases: Vec<u64>,
+    extra: Option<(usize, Vec<u64>, [u16; 2])>,
+}
 
 pub struct TriggerShapeAsset {
     pub path: String,
@@ -34,96 +35,208 @@ pub struct TriggerShapeAsset {
     ///08b830 propertykey1 belongs to this actual shape generation. Both wind
     ///and water borrow it; the final geometry lease drops it automatically.
     physics_property_present: bool,
-    physics_property: std::sync::OnceLock<Result<physworld::properties::generated::PhysicsShapeProperty,String>>,
+    physics_property:
+        std::sync::OnceLock<Result<physworld::properties::generated::PhysicsShapeProperty, String>>,
 }
 
 impl std::ops::Deref for TriggerShapeAsset {
     type Target = physworld::source::ShapeSource;
-    fn deref(&self) -> &Self::Target { &self.source }
+    fn deref(&self) -> &Self::Target {
+        &self.source
+    }
 }
 
 impl crate::gameplay::shape_registry::ShapeSignalStore for TriggerAssets {
-    fn signals_mut(&mut self,shape:usize)->Result<&mut crate::gameplay::shape_registry::ShapeSignals,String>{
-        let shape=self.shapes.get_mut(shape).and_then(Option::as_mut).ok_or("trigger shape signal resource is missing")?;
-        if !shape.is_mutable {return Err("immutable trigger shape has no mutation signals".into());}
+    fn signals_mut(
+        &mut self,
+        shape: usize,
+    ) -> Result<&mut crate::gameplay::shape_registry::ShapeSignals, String> {
+        let shape = self
+            .shapes
+            .get_mut(shape)
+            .and_then(Option::as_mut)
+            .ok_or("trigger shape signal resource is missing")?;
+        if !shape.is_mutable {
+            return Err("immutable trigger shape has no mutation signals".into());
+        }
         Ok(&mut shape.signals)
     }
 }
 
 impl crate::gameplay::physics_world::body_creation::BodyCreationGeometry for TriggerAssets {
-    fn creation_assets(&self,info:&physworld::body::BodyInfo)
-        ->Result<crate::gameplay::body_storage::BodyCreationAssets<'_>,String>{
-        let shape=self.shapes.get(info.shape).and_then(Option::as_ref).ok_or("trigger creation shape is missing")?;
-        Ok(crate::gameplay::body_storage::BodyCreationAssets { shape:shape.header,
-            wrapped_shapes:None,
-            name:shape.physics.body_name(&shape.bytes, info.name)?,
-            mass_distribution:match info.mass_distribution_lease.as_deref(){Some(value)=>Some(*value),None=>shape.physics.body_mass_distribution(&shape.bytes,info.mass_distribution)?} })
+    fn creation_assets(
+        &self,
+        info: &physworld::body::BodyInfo,
+    ) -> Result<crate::gameplay::body_storage::BodyCreationAssets<'_>, String> {
+        let shape = self
+            .shapes
+            .get(info.shape)
+            .and_then(Option::as_ref)
+            .ok_or("trigger creation shape is missing")?;
+        Ok(crate::gameplay::body_storage::BodyCreationAssets {
+            shape: shape.header,
+            wrapped_shapes: None,
+            name: shape.physics.body_name(&shape.bytes, info.name)?,
+            mass_distribution: match info.mass_distribution_lease.as_deref() {
+                Some(value) => Some(*value),
+                None => shape
+                    .physics
+                    .body_mass_distribution(&shape.bytes, info.mass_distribution)?,
+            },
+        })
     }
-    fn header(&self,shape:usize)->Result<physworld::shape::ShapeHeader,String>{
-        Ok(self.shapes.get(shape).and_then(Option::as_ref).ok_or("trigger shape header is missing")?.header)
+    fn header(&self, shape: usize) -> Result<physworld::shape::ShapeHeader, String> {
+        Ok(self
+            .shapes
+            .get(shape)
+            .and_then(Option::as_ref)
+            .ok_or("trigger shape header is missing")?
+            .header)
     }
-    fn is_mutable(&self,shape:usize)->Result<bool,String>{
-        Ok(self.shapes.get(shape).and_then(Option::as_ref).ok_or("trigger shape mutability resource is missing")?.is_mutable)
+    fn is_mutable(&self, shape: usize) -> Result<bool, String> {
+        Ok(self
+            .shapes
+            .get(shape)
+            .and_then(Option::as_ref)
+            .ok_or("trigger shape mutability resource is missing")?
+            .is_mutable)
     }
-    fn rotation_limit_measure(&self,shape:usize)->Result<f32,String>{
-        let shape=self.shapes.get(shape).and_then(Option::as_ref).ok_or("trigger rotation-limit shape is missing")?;
-        shape.query_shapes.rotation_limit_measure(shape.query_shapes.root()).map_err(|error|
-            format!("{} root={} type={} flags={:#x}: {error}",shape.path,shape.query_shapes.root(),shape.header.shape_type,shape.header.flags))
+    fn rotation_limit_measure(&self, shape: usize) -> Result<f32, String> {
+        let shape = self
+            .shapes
+            .get(shape)
+            .and_then(Option::as_ref)
+            .ok_or("trigger rotation-limit shape is missing")?;
+        shape
+            .query_shapes
+            .rotation_limit_measure(shape.query_shapes.root())
+            .map_err(|error| {
+                format!(
+                    "{} root={} type={} flags={:#x}: {error}",
+                    shape.path,
+                    shape.query_shapes.root(),
+                    shape.header.shape_type,
+                    shape.header.flags
+                )
+            })
     }
-    fn cached_mass(&self,shape:usize)->Result<Option<physworld::mass::PrincipalMassProperties>,String>{
-        let shape=self.shapes.get(shape).and_then(Option::as_ref).ok_or("trigger mass shape is missing")?;
+    fn cached_mass(
+        &self,
+        shape: usize,
+    ) -> Result<Option<physworld::mass::PrincipalMassProperties>, String> {
+        let shape = self
+            .shapes
+            .get(shape)
+            .and_then(Option::as_ref)
+            .ok_or("trigger mass shape is missing")?;
         shape.root_mass()
     }
-    fn calculate_mass(&self,shape:usize,config:[u32;3])->Result<physworld::mass::PrincipalMassProperties,String>{
-        let shape=self.shapes.get(shape).and_then(Option::as_ref).ok_or("trigger calculated-mass shape is missing")?;
+    fn calculate_mass(
+        &self,
+        shape: usize,
+        config: [u32; 3],
+    ) -> Result<physworld::mass::PrincipalMassProperties, String> {
+        let shape = self
+            .shapes
+            .get(shape)
+            .and_then(Option::as_ref)
+            .ok_or("trigger calculated-mass shape is missing")?;
         match &shape.query_shapes.get(shape.query_shapes.root())?.geometry {
-            physworld::query_geometry::QueryGeometry::Compound(_) =>
-                crate::gameplay::motion_info::calculate_compound_mass(config, shape.bounds),
-            physworld::query_geometry::QueryGeometry::Polytope(polytope) =>
-                physworld::mass::convex::calculate(&polytope.vertices, polytope.radius, config, shape.bounds),
-            physworld::query_geometry::QueryGeometry::Convex(convex) =>
+            physworld::query_geometry::QueryGeometry::Compound(_) => {
+                crate::gameplay::motion_info::calculate_compound_mass(config, shape.bounds)
+            }
+            physworld::query_geometry::QueryGeometry::Polytope(polytope) => {
+                physworld::mass::convex::calculate(
+                    &polytope.vertices,
+                    polytope.radius,
+                    config,
+                    shape.bounds,
+                )
+            }
+            physworld::query_geometry::QueryGeometry::Convex(convex) => {
                 if shape.header.shape_type == 2 {
-                    Ok(physworld::mass::sphere_mass_properties(config,
-                        *convex.vertices.first().ok_or("sphere mass centre absent")?, convex.radius, shape.bounds))
+                    Ok(physworld::mass::sphere_mass_properties(
+                        config,
+                        *convex.vertices.first().ok_or("sphere mass centre absent")?,
+                        convex.radius,
+                        shape.bounds,
+                    ))
                 } else {
-                    physworld::mass::convex::calculate(&convex.vertices, convex.radius, config, shape.bounds)
-                },
-            physworld::query_geometry::QueryGeometry::CompressedMesh(_) =>
-                Err("compressed world mesh has no dynamic mass calculator".into()),
-        }.map_err(|error| format!("{}: {error}", shape.path))
+                    physworld::mass::convex::calculate(
+                        &convex.vertices,
+                        convex.radius,
+                        config,
+                        shape.bounds,
+                    )
+                }
+            }
+            physworld::query_geometry::QueryGeometry::CompressedMesh(_) => {
+                Err("compressed world mesh has no dynamic mass calculator".into())
+            }
+        }
+        .map_err(|error| format!("{}: {error}", shape.path))
     }
 }
 
 impl TriggerShapeAsset {
-    pub(crate) fn prepare_physics_property(&mut self, mesh:bool)->Result<(),String>{
+    pub(crate) fn prepare_physics_property(&mut self, mesh: bool) -> Result<(), String> {
         //A later mesh admission cannot erase key1 already installed on the
         //same actual shared shape; a later nonmesh admission may create it.
-        if mesh { if self.physics_property.get().is_none(){self.physics_property_present=false;} }
-        else if self._standalone_extra.is_none(){self.physics_property_present=true;}
-        if self.physics_property_present { self.physics_property_ref()?; }
+        if mesh {
+            if self.physics_property.get().is_none() {
+                self.physics_property_present = false;
+            }
+        } else if self._standalone_extra.is_none() {
+            self.physics_property_present = true;
+        }
+        if self.physics_property_present {
+            self.physics_property_ref()?;
+        }
         Ok(())
     }
-    pub(crate) fn physics_property_if_present(&self)->Result<Option<&physworld::properties::generated::PhysicsShapeProperty>,String>{
-        if self.physics_property_present { self.physics_property_ref().map(Some) } else { Ok(None) }
+    pub(crate) fn physics_property_if_present(
+        &self,
+    ) -> Result<Option<&physworld::properties::generated::PhysicsShapeProperty>, String> {
+        if self.physics_property_present {
+            self.physics_property_ref().map(Some)
+        } else {
+            Ok(None)
+        }
     }
-    pub(crate) fn physics_property_ref(&self)->Result<&physworld::properties::generated::PhysicsShapeProperty,String>{
-        if !self.physics_property_present { return Err("shape has no generated key1 physics property".into()); }
-        self.physics_property.get_or_init(||physworld::properties::generated::build(&self.query_shapes))
-            .as_ref().map_err(Clone::clone)
+    pub(crate) fn physics_property_ref(
+        &self,
+    ) -> Result<&physworld::properties::generated::PhysicsShapeProperty, String> {
+        if !self.physics_property_present {
+            return Err("shape has no generated key1 physics property".into());
+        }
+        self.physics_property
+            .get_or_init(|| physworld::properties::generated::build(&self.query_shapes))
+            .as_ref()
+            .map_err(Clone::clone)
     }
     fn root_mass(&self) -> Result<Option<physworld::mass::PrincipalMassProperties>, String> {
-        if let Some(mass)=self.standalone.as_ref().and_then(|shape|shape.mass.as_ref()){
+        if let Some(mass) = self
+            .standalone
+            .as_ref()
+            .and_then(|shape| shape.mass.as_ref())
+        {
             //808ea0/08c7f0 overrides the actual root property, including
             //scaled aliases and the primary+ExtraHD combined compound.
             return Ok(**mass);
         }
-        if self.standalone.as_ref().is_some_and(|shape| !shape.wrappers.is_empty()) {
+        if self
+            .standalone
+            .as_ref()
+            .is_some_and(|shape| !shape.wrappers.is_empty())
+        {
             // 14008c9a0 constructs a new scaled compound without copying the
             // child's 0xf100 property. Its native mode-zero calculator uses
             // that wrapper's bounds instead of the unscaled child's mass.
             return Ok(None);
         }
-        self.cached_mass.clone().unwrap_or_else(|| self.physics.shape_mass_properties(&self.bytes, self.root))
+        self.cached_mass
+            .clone()
+            .unwrap_or_else(|| self.physics.shape_mass_properties(&self.bytes, self.root))
     }
     /// Prepare the motion from this retained compound resource's real cached
     /// mass or its original mode-zero calculation. World activation owns IDs.
@@ -157,14 +270,23 @@ impl crate::gameplay::physics_world::PublicationGeometry for TriggerAssets {
     fn is_null(&mut self, shape: usize) -> Result<bool, String> {
         // Every retained asset has a real root. Zero is a valid resource index;
         // an absent resource is an error, never the source's null pointer state.
-        self.shapes.get(shape).and_then(Option::as_ref).ok_or_else(|| format!("missing trigger shape resource {shape}"))?;
+        self.shapes
+            .get(shape)
+            .and_then(Option::as_ref)
+            .ok_or_else(|| format!("missing trigger shape resource {shape}"))?;
         Ok(false)
     }
 
     fn bounds(
-        &mut self, shape: usize, frame: crate::gameplay::shape_transform::ShapeMatrix,
+        &mut self,
+        shape: usize,
+        frame: crate::gameplay::shape_transform::ShapeMatrix,
     ) -> Result<[[f32; 4]; 2], String> {
-        let shape = self.shapes.get(shape).and_then(Option::as_ref).ok_or_else(|| format!("missing trigger shape resource {shape}"))?;
+        let shape = self
+            .shapes
+            .get(shape)
+            .and_then(Option::as_ref)
+            .ok_or_else(|| format!("missing trigger shape resource {shape}"))?;
         shape.query_shapes.bounds(shape.query_shapes.root(), frame)
     }
 }
@@ -173,12 +295,23 @@ impl TriggerAssets {
     /// 852560 admits the level physics system on this same geometry owner.
     /// Keep serialized item references local to the resource and give body
     /// creation its canonical shape slot. Shared roots have one decoded tree.
-    pub(crate) fn register_world_shape(&mut self, path: &str,
-        source: std::sync::Arc<physworld::source::ShapeSource>, root: usize) -> Result<usize, String> {
-        if let Some((index,_)) = self.shapes.iter().enumerate().find(|(_,shape)|
-            shape.as_ref().is_some_and(|shape| shape.standalone.is_none() && shape.retain_for_admission
-                && shape.root == root && std::sync::Arc::ptr_eq(&shape.source,&source))) {
-            self.shape_references[index] = self.shape_references[index].checked_add(1).ok_or("world shape reference overflow")?;
+    pub(crate) fn register_world_shape(
+        &mut self,
+        path: &str,
+        source: std::sync::Arc<physworld::source::ShapeSource>,
+        root: usize,
+    ) -> Result<usize, String> {
+        if let Some((index, _)) = self.shapes.iter().enumerate().find(|(_, shape)| {
+            shape.as_ref().is_some_and(|shape| {
+                shape.standalone.is_none()
+                    && shape.retain_for_admission
+                    && shape.root == root
+                    && std::sync::Arc::ptr_eq(&shape.source, &source)
+            })
+        }) {
+            self.shape_references[index] = self.shape_references[index]
+                .checked_add(1)
+                .ok_or("world shape reference overflow")?;
             return Ok(index);
         }
         let query_shapes = source.query_shapes(root)?;
@@ -187,27 +320,65 @@ impl TriggerAssets {
             physworld::query_geometry::QueryGeometry::Compound(shape) => shape.is_mutable,
             _ => false,
         };
-        let identity = [[1.,0.,0.,0.],[0.,1.,0.,0.],[0.,0.,1.,0.],[0.,0.,0.,1.]];
-        let bounds = query_shapes.bounds(root,identity)?;
-        let asset = TriggerShapeAsset { path: path.to_owned(), source, standalone: None,
-            _standalone_extra: None, standalone_key: None, root, retain_for_admission: true,
-            header, bounds, is_mutable, query_shapes: std::sync::Arc::new(query_shapes),
-            cached_mass: None, signals: Default::default(), physics_property_present: false, physics_property: Default::default() };
-        self.shapes.try_reserve(1).map_err(|error| error.to_string())?;
-        self.shape_references.try_reserve(1).map_err(|error| error.to_string())?;
+        let identity = [
+            [1., 0., 0., 0.],
+            [0., 1., 0., 0.],
+            [0., 0., 1., 0.],
+            [0., 0., 0., 1.],
+        ];
+        let bounds = query_shapes.bounds(root, identity)?;
+        let asset = TriggerShapeAsset {
+            path: path.to_owned(),
+            source,
+            standalone: None,
+            _standalone_extra: None,
+            standalone_key: None,
+            root,
+            retain_for_admission: true,
+            header,
+            bounds,
+            is_mutable,
+            query_shapes: std::sync::Arc::new(query_shapes),
+            cached_mass: None,
+            signals: Default::default(),
+            physics_property_present: false,
+            physics_property: Default::default(),
+        };
+        self.shapes
+            .try_reserve(1)
+            .map_err(|error| error.to_string())?;
+        self.shape_references
+            .try_reserve(1)
+            .map_err(|error| error.to_string())?;
         let index = self.shapes.len();
         self.shapes.push(Some(asset));
         self.shape_references.push(1);
         Ok(index)
     }
 
-    pub(crate) fn retire_world_shape(&mut self, index: usize) -> Result<(),String> {
-        let shape = self.shapes.get(index).and_then(Option::as_ref).ok_or("world shape absent")?;
-        if shape.standalone.is_some() || !shape.retain_for_admission { return Err("shape is not a level-world lease".into()); }
-        let count = *self.shape_references.get(index).ok_or("world shape references absent")?;
-        if count == 0 { return Err("world shape already retired".into()); }
-        if count > 1 { self.shape_references[index] -= 1; return Ok(()); }
-        self.free_shapes.try_reserve(1).map_err(|error| error.to_string())?;
+    pub(crate) fn retire_world_shape(&mut self, index: usize) -> Result<(), String> {
+        let shape = self
+            .shapes
+            .get(index)
+            .and_then(Option::as_ref)
+            .ok_or("world shape absent")?;
+        if shape.standalone.is_some() || !shape.retain_for_admission {
+            return Err("shape is not a level-world lease".into());
+        }
+        let count = *self
+            .shape_references
+            .get(index)
+            .ok_or("world shape references absent")?;
+        if count == 0 {
+            return Err("world shape already retired".into());
+        }
+        if count > 1 {
+            self.shape_references[index] -= 1;
+            return Ok(());
+        }
+        self.free_shapes
+            .try_reserve(1)
+            .map_err(|error| error.to_string())?;
         self.shapes[index] = None;
         self.shape_references[index] = 0;
         self.free_shapes.push(index);
@@ -218,52 +389,120 @@ impl TriggerAssets {
     /// geometry owner used by WorldStorage. One component lease owns one
     /// reference; the runtime body must be destroyed before it is released.
     pub(crate) fn register_standalone_shape(
-        &mut self, lease: physworld::source::StandaloneShape,
+        &mut self,
+        lease: physworld::source::StandaloneShape,
         extra: Option<(physworld::source::StandaloneShape, [u16; 2])>,
     ) -> Result<usize, String> {
         use physworld::query_geometry::QueryGeometry;
         let mut aliases = Vec::new();
-        aliases.try_reserve_exact(lease.wrappers.len()).map_err(|error| format!("shape alias identity key: {error}"))?;
-        aliases.extend(lease.wrappers.iter().map(physworld::source::ShapeAlias::identity));
-        let extra_key = extra.as_ref().map(|(shape, tags)| (std::sync::Arc::as_ptr(&shape.source) as usize,
-            shape.wrappers.iter().map(physworld::source::ShapeAlias::identity).collect(), *tags));
-        let key = StandaloneKey { source: std::sync::Arc::as_ptr(&lease.source) as usize, aliases, extra: extra_key };
+        aliases
+            .try_reserve_exact(lease.wrappers.len())
+            .map_err(|error| format!("shape alias identity key: {error}"))?;
+        aliases.extend(
+            lease
+                .wrappers
+                .iter()
+                .map(physworld::source::ShapeAlias::identity),
+        );
+        let extra_key = extra.as_ref().map(|(shape, tags)| {
+            (
+                std::sync::Arc::as_ptr(&shape.source) as usize,
+                shape
+                    .wrappers
+                    .iter()
+                    .map(physworld::source::ShapeAlias::identity)
+                    .collect(),
+                *tags,
+            )
+        });
+        let key = StandaloneKey {
+            source: std::sync::Arc::as_ptr(&lease.source) as usize,
+            aliases,
+            extra: extra_key,
+        };
         if let Some(&index) = self.standalone_keys.get(&key) {
-            let asset = self.shapes.get_mut(index).and_then(Option::as_mut).ok_or("shared standalone shape slot absent")?;
-            let existing=asset.standalone.as_mut().ok_or("shared standalone shape owner mismatch")?;
-            if let Some(mass)=lease.mass.as_ref(){
-                if existing.mass.as_ref().is_some_and(|old|!std::sync::Arc::ptr_eq(old,mass)){
+            let asset = self
+                .shapes
+                .get_mut(index)
+                .and_then(Option::as_mut)
+                .ok_or("shared standalone shape slot absent")?;
+            let existing = asset
+                .standalone
+                .as_mut()
+                .ok_or("shared standalone shape owner mismatch")?;
+            if let Some(mass) = lease.mass.as_ref() {
+                if existing
+                    .mass
+                    .as_ref()
+                    .is_some_and(|old| !std::sync::Arc::ptr_eq(old, mass))
+                {
                     return Err("shared standalone shape companion mass generation changed".into());
                 }
-                existing.mass=Some(mass.clone());
+                existing.mass = Some(mass.clone());
             }
-            let count = self.shape_references.get_mut(index).ok_or("shared standalone reference count absent")?;
-            *count = count.checked_add(1).ok_or("standalone shape reference count overflow")?;
+            let count = self
+                .shape_references
+                .get_mut(index)
+                .ok_or("shared standalone reference count absent")?;
+            *count = count
+                .checked_add(1)
+                .ok_or("standalone shape reference count overflow")?;
             return Ok(index);
         }
-        self.standalone_keys.try_reserve(1).map_err(|error| format!("standalone geometry identities: {error:?}"))?;
+        self.standalone_keys
+            .try_reserve(1)
+            .map_err(|error| format!("standalone geometry identities: {error:?}"))?;
         let key = std::sync::Arc::new(key);
         let query_shapes = lease.query_shapes()?;
         let (query_shapes, _standalone_extra) = match extra {
-            Some((extra, tags)) => (query_shapes.compound_pair(extra.query_shapes()?, tags)?, Some(Box::new(extra))),
+            Some((extra, tags)) => (
+                query_shapes.compound_pair(extra.query_shapes()?, tags)?,
+                Some(Box::new(extra)),
+            ),
             None => (query_shapes, None),
         };
         let root_shape = query_shapes.get(query_shapes.root())?;
         let header = root_shape.header;
         let is_mutable = match &root_shape.geometry {
             QueryGeometry::Compound(shape) => shape.is_mutable,
-            QueryGeometry::Polytope(_) | QueryGeometry::Convex(_) | QueryGeometry::CompressedMesh(_) => false,
+            QueryGeometry::Polytope(_)
+            | QueryGeometry::Convex(_)
+            | QueryGeometry::CompressedMesh(_) => false,
         };
-        let identity = [[1., 0., 0., 0.], [0., 1., 0., 0.], [0., 0., 1., 0.], [0., 0., 0., 1.]];
+        let identity = [
+            [1., 0., 0., 0.],
+            [0., 1., 0., 0.],
+            [0., 0., 1., 0.],
+            [0., 0., 0., 1.],
+        ];
         let bounds = query_shapes.bounds(query_shapes.root(), identity)?;
-        let path = lease.wrappers.first().map_or_else(|| lease.source_path.clone(), |resource| resource.path.clone());
+        let path = lease.wrappers.first().map_or_else(
+            || lease.source_path.clone(),
+            |resource| resource.path.clone(),
+        );
         let source = lease.source.clone();
         let physics_property_present = _standalone_extra.is_none();
-        let asset = TriggerShapeAsset { path, source, standalone: Some(Box::new(lease)), _standalone_extra, standalone_key: Some(key.clone()), root: 1,
-            retain_for_admission: true, header, bounds, is_mutable,
-            query_shapes: std::sync::Arc::new(query_shapes), cached_mass: None, signals: Default::default(), physics_property_present, physics_property: Default::default() };
+        let asset = TriggerShapeAsset {
+            path,
+            source,
+            standalone: Some(Box::new(lease)),
+            _standalone_extra,
+            standalone_key: Some(key.clone()),
+            root: 1,
+            retain_for_admission: true,
+            header,
+            bounds,
+            is_mutable,
+            query_shapes: std::sync::Arc::new(query_shapes),
+            cached_mass: None,
+            signals: Default::default(),
+            physics_property_present,
+            physics_property: Default::default(),
+        };
         if let Some(index) = self.free_shapes.last().copied() {
-            if self.shapes.get(index).is_none_or(Option::is_some) || self.shape_references.get(index) != Some(&0) {
+            if self.shapes.get(index).is_none_or(Option::is_some)
+                || self.shape_references.get(index) != Some(&0)
+            {
                 return Err("free shape slot is inconsistent".into());
             }
             self.free_shapes.pop();
@@ -272,8 +511,12 @@ impl TriggerAssets {
             self.standalone_keys.insert(key, index);
             Ok(index)
         } else {
-            self.shapes.try_reserve(1).map_err(|error| format!("standalone shape slot: {error}"))?;
-            self.shape_references.try_reserve(1).map_err(|error| format!("standalone shape references: {error}"))?;
+            self.shapes
+                .try_reserve(1)
+                .map_err(|error| format!("standalone shape slot: {error}"))?;
+            self.shape_references
+                .try_reserve(1)
+                .map_err(|error| format!("standalone shape references: {error}"))?;
             let index = self.shapes.len();
             self.shapes.push(Some(asset));
             self.shape_references.push(1);
@@ -284,17 +527,36 @@ impl TriggerAssets {
 
     /// Release after the actual body and all query users have retired.
     pub(crate) fn retire_standalone_shape(&mut self, index: usize) -> Result<(), String> {
-        let asset = self.shapes.get(index).and_then(Option::as_ref).ok_or("standalone shape slot absent")?;
-        if asset.standalone.is_none() { return Err("shape is not a standalone component lease".into()); }
-        let count = *self.shape_references.get(index).ok_or("standalone reference count absent")?;
-        if count == 0 { return Err("standalone shape reference count is zero".into()); }
+        let asset = self
+            .shapes
+            .get(index)
+            .and_then(Option::as_ref)
+            .ok_or("standalone shape slot absent")?;
+        if asset.standalone.is_none() {
+            return Err("shape is not a standalone component lease".into());
+        }
+        let count = *self
+            .shape_references
+            .get(index)
+            .ok_or("standalone reference count absent")?;
+        if count == 0 {
+            return Err("standalone shape reference count is zero".into());
+        }
         if count > 1 {
             self.shape_references[index] -= 1;
             return Ok(());
         }
-        let key = asset.standalone_key.as_ref().ok_or("standalone shape identity absent")?.clone();
-        if self.standalone_keys.get(key.as_ref()) != Some(&index) { return Err("standalone shape identity map is inconsistent".into()); }
-        self.free_shapes.try_reserve(1).map_err(|error| format!("standalone shape retirement: {error}"))?;
+        let key = asset
+            .standalone_key
+            .as_ref()
+            .ok_or("standalone shape identity absent")?
+            .clone();
+        if self.standalone_keys.get(key.as_ref()) != Some(&index) {
+            return Err("standalone shape identity map is inconsistent".into());
+        }
+        self.free_shapes
+            .try_reserve(1)
+            .map_err(|error| format!("standalone shape retirement: {error}"))?;
         self.standalone_keys.remove(key.as_ref());
         self.shapes[index] = None;
         self.shape_references[index] = 0;
@@ -306,8 +568,12 @@ impl TriggerAssets {
     /// root mass result have been prepared. Mutable shapes keep their source.
     pub(crate) fn release_immutable_sources(&mut self) {
         for shape in self.shapes.iter_mut().flatten() {
-            if shape.is_mutable || shape.retain_for_admission || shape.cached_mass.is_some() { continue; }
-            let mass = shape.physics.shape_mass_properties(&shape.bytes, shape.root);
+            if shape.is_mutable || shape.retain_for_admission || shape.cached_mass.is_some() {
+                continue;
+            }
+            let mass = shape
+                .physics
+                .shape_mass_properties(&shape.bytes, shape.root);
             shape.cached_mass = Some(mass);
             shape.source = physworld::source::empty_source();
         }
@@ -316,11 +582,20 @@ impl TriggerAssets {
     /// Reads installed files without flattening compound instances, transforms,
     /// shape tags or tree order into movement triangles or volume planes.
     pub fn load(document: &Document, map: &str, catalog: &Catalog) -> Result<Self, String> {
-        Self::load_with_sources(document, map, catalog, &mut physworld::source::ShapeSources::uncached(catalog))
+        Self::load_with_sources(
+            document,
+            map,
+            catalog,
+            &mut physworld::source::ShapeSources::uncached(catalog),
+        )
     }
 
-    pub(crate) fn load_with_sources(document: &Document, map: &str, catalog: &Catalog,
-        sources: &mut physworld::source::ShapeSources) -> Result<Self, String> {
+    pub(crate) fn load_with_sources(
+        document: &Document,
+        map: &str,
+        catalog: &Catalog,
+        sources: &mut physworld::source::ShapeSources,
+    ) -> Result<Self, String> {
         let placements = trigger_placements(document, map, |name| {
             catalog
                 .read(name)
@@ -332,40 +607,65 @@ impl TriggerAssets {
 
     /// Acquire shapes for the actual admitted placements, preserving the
     /// shared source catalog and one identity per shape resource.
-    pub(crate) fn from_placements_with_sources(placements: Vec<TriggerPlacement>, catalog: &Catalog,
-        sources: &mut physworld::source::ShapeSources) -> Result<Self, String> {
+    pub(crate) fn from_placements_with_sources(
+        placements: Vec<TriggerPlacement>,
+        catalog: &Catalog,
+        sources: &mut physworld::source::ShapeSources,
+    ) -> Result<Self, String> {
         crate::gameplay::physics_world::thread_policy::enter();
-        let mut assets = Self { placements: Vec::new(), shape_resources: Vec::new(), shapes: Vec::new(),
-            free_placements: Vec::new(), free_shapes: Vec::new(), shape_references: Vec::new(), standalone_keys: HashMap::new() };
+        let mut assets = Self {
+            placements: Vec::new(),
+            shape_resources: Vec::new(),
+            shapes: Vec::new(),
+            free_placements: Vec::new(),
+            free_shapes: Vec::new(),
+            shape_references: Vec::new(),
+            standalone_keys: HashMap::new(),
+        };
         assets.append_placements_with_sources(placements, catalog, sources)?;
         Ok(assets)
     }
 
     /// Prepare another admitted batch against the same retained shape owner.
     /// No placement is published until every shape in this batch is acquired.
-    pub(crate) fn append_placements_with_sources(&mut self, placements: Vec<TriggerPlacement>, catalog: &Catalog,
-        sources: &mut physworld::source::ShapeSources) -> Result<Vec<usize>, String> {
-        if placements.is_empty() { return Ok(Vec::new()); }
+    pub(crate) fn append_placements_with_sources(
+        &mut self,
+        placements: Vec<TriggerPlacement>,
+        catalog: &Catalog,
+        sources: &mut physworld::source::ShapeSources,
+    ) -> Result<Vec<usize>, String> {
+        if placements.is_empty() {
+            return Ok(Vec::new());
+        }
         let mut shapes = Vec::new();
-        let mut indices: HashMap<_, _> = self.shapes.iter().enumerate().filter_map(|(index, shape)| {
-            let shape = shape.as_ref()?;
-            (!shape.retain_for_admission && shape.root == 1).then(|| (shape.path.clone(), index))
-        }).collect();
+        let mut indices: HashMap<_, _> = self
+            .shapes
+            .iter()
+            .enumerate()
+            .filter_map(|(index, shape)| {
+                let shape = shape.as_ref()?;
+                (!shape.retain_for_admission && shape.root == 1)
+                    .then(|| (shape.path.clone(), index))
+            })
+            .collect();
         let mut shape_resources = Vec::with_capacity(placements.len());
         for placement in &placements {
             let path = placement.shape.asset_path();
             let index = match indices.get(&path) {
                 Some(&index) => index,
                 None => {
-                    let source = sources.acquire(catalog, &path, physworld::source::ShapeUse::Physics)
-                            .map_err(|e| match e { physworld::source::ShapeSourceError::Read(e) => e,
-                                physworld::source::ShapeSourceError::Parse(e) => format!("{path}: {e}") })?
-                            .ok_or_else(|| {
-                                format!(
-                                    "{}: missing trigger shape {path}",
-                                    placement.binding.entity_id
-                                )
-                            })?;
+                    let source = sources
+                        .acquire(catalog, &path, physworld::source::ShapeUse::Physics)
+                        .map_err(|e| match e {
+                            physworld::source::ShapeSourceError::Read(e) => e,
+                            physworld::source::ShapeSourceError::Parse(e) => format!("{path}: {e}"),
+                        })?
+                        .ok_or_else(|| {
+                            format!(
+                                "{}: missing trigger shape {path}",
+                                placement.binding.entity_id
+                            )
+                        })?;
                     let bytes = &source.bytes;
                     let physics = &source.physics;
                     let root = physics
@@ -385,26 +685,38 @@ impl TriggerAssets {
                     let is_mutable = physics
                         .compound_is_mutable(&bytes, 1)
                         .map_err(|e| format!("{path}: {e}"))?;
-                    let index = self.free_shapes.iter().rev().nth(shapes.len()).copied()
-                        .unwrap_or_else(|| self.shapes.len() + shapes.len().saturating_sub(self.free_shapes.len()));
+                    let index = self
+                        .free_shapes
+                        .iter()
+                        .rev()
+                        .nth(shapes.len())
+                        .copied()
+                        .unwrap_or_else(|| {
+                            self.shapes.len() + shapes.len().saturating_sub(self.free_shapes.len())
+                        });
                     let query_shapes = physics
                         .query_shapes(&bytes, 1)
                         .map_err(|e| format!("{path}: {e}"))?;
-                    shapes.push((index, TriggerShapeAsset {
-                        path: path.clone(),
-                        source,
-                        standalone: None,
-                        _standalone_extra: None,
-                        standalone_key: None,
-                        root: 1,
-                        retain_for_admission: false,
-                        header,
-                        bounds,
-                        is_mutable,
-                        query_shapes: std::sync::Arc::new(query_shapes),
-                        cached_mass: None,
-                        signals: Default::default(), physics_property_present: false, physics_property: Default::default(),
-                    }));
+                    shapes.push((
+                        index,
+                        TriggerShapeAsset {
+                            path: path.clone(),
+                            source,
+                            standalone: None,
+                            _standalone_extra: None,
+                            standalone_key: None,
+                            root: 1,
+                            retain_for_admission: false,
+                            header,
+                            bounds,
+                            is_mutable,
+                            query_shapes: std::sync::Arc::new(query_shapes),
+                            cached_mass: None,
+                            signals: Default::default(),
+                            physics_property_present: false,
+                            physics_property: Default::default(),
+                        },
+                    ));
                     indices.insert(path, index);
                     index
                 }
@@ -415,31 +727,49 @@ impl TriggerAssets {
         let new_placements = placements.len().saturating_sub(self.free_placements.len());
         for &index in self.free_shapes.iter().rev().take(shapes.len()) {
             if self.shapes.get(index).is_none_or(Option::is_some)
-                || self.shape_references.get(index) != Some(&0) {
+                || self.shape_references.get(index) != Some(&0)
+            {
                 return Err("invalid free trigger shape slot".into());
             }
         }
         for &index in self.free_placements.iter().rev().take(placements.len()) {
             if self.placements.get(index).is_none_or(Option::is_some)
-                || self.shape_resources.get(index).is_none_or(Option::is_some) {
+                || self.shape_resources.get(index).is_none_or(Option::is_some)
+            {
                 return Err("invalid free trigger placement slot".into());
             }
         }
         let mut increments = HashMap::<usize, usize>::new();
         for &index in &shape_resources {
             let value = increments.entry(index).or_default();
-            *value = value.checked_add(1).ok_or("trigger shape reference overflow")?;
-        }
-        for (&index, &increment) in &increments {
-            self.shape_references.get(index).copied().unwrap_or(0).checked_add(increment)
+            *value = value
+                .checked_add(1)
                 .ok_or("trigger shape reference overflow")?;
         }
-        self.shapes.try_reserve(new_shapes).map_err(|error| format!("trigger shape slots: {error}"))?;
-        self.shape_references.try_reserve(new_shapes).map_err(|error| format!("trigger shape counts: {error}"))?;
-        self.placements.try_reserve(new_placements).map_err(|error| format!("trigger placement slots: {error}"))?;
-        self.shape_resources.try_reserve(new_placements).map_err(|error| format!("trigger resource slots: {error}"))?;
+        for (&index, &increment) in &increments {
+            self.shape_references
+                .get(index)
+                .copied()
+                .unwrap_or(0)
+                .checked_add(increment)
+                .ok_or("trigger shape reference overflow")?;
+        }
+        self.shapes
+            .try_reserve(new_shapes)
+            .map_err(|error| format!("trigger shape slots: {error}"))?;
+        self.shape_references
+            .try_reserve(new_shapes)
+            .map_err(|error| format!("trigger shape counts: {error}"))?;
+        self.placements
+            .try_reserve(new_placements)
+            .map_err(|error| format!("trigger placement slots: {error}"))?;
+        self.shape_resources
+            .try_reserve(new_placements)
+            .map_err(|error| format!("trigger resource slots: {error}"))?;
         let mut result = Vec::new();
-        result.try_reserve_exact(placements.len()).map_err(|error| format!("trigger placement indices: {error}"))?;
+        result
+            .try_reserve_exact(placements.len())
+            .map_err(|error| format!("trigger placement indices: {error}"))?;
         for (index, shape) in shapes {
             if index < self.shapes.len() {
                 self.free_shapes.pop();
@@ -471,20 +801,48 @@ impl TriggerAssets {
     /// Other live indices remain stable, and the final placement lease drops
     /// its shape resource immediately.
     pub(crate) fn retire_placement(&mut self, index: usize) -> Result<(), String> {
-        let shape = self.shape_resources.get(index).and_then(|value| *value).ok_or("trigger resource slot absent")?;
-        if self.placements.get(index).and_then(Option::as_ref).is_none() { return Err("trigger placement slot absent".into()); }
-        let count = *self.shape_references.get(shape).ok_or("trigger shape reference count absent")?;
-        let asset = self.shapes.get(shape).and_then(Option::as_ref).ok_or("trigger shape resource absent")?;
-        if count == 0 { return Err("trigger shape reference count is zero".into()); }
+        let shape = self
+            .shape_resources
+            .get(index)
+            .and_then(|value| *value)
+            .ok_or("trigger resource slot absent")?;
+        if self
+            .placements
+            .get(index)
+            .and_then(Option::as_ref)
+            .is_none()
+        {
+            return Err("trigger placement slot absent".into());
+        }
+        let count = *self
+            .shape_references
+            .get(shape)
+            .ok_or("trigger shape reference count absent")?;
+        let asset = self
+            .shapes
+            .get(shape)
+            .and_then(Option::as_ref)
+            .ok_or("trigger shape resource absent")?;
+        if count == 0 {
+            return Err("trigger shape reference count is zero".into());
+        }
         let retire_shape = count == 1 && !asset.retain_for_admission;
-        self.free_placements.try_reserve(1).map_err(|error| format!("trigger placement retirement: {error}"))?;
-        if retire_shape { self.free_shapes.try_reserve(1).map_err(|error| format!("trigger shape retirement: {error}"))?; }
+        self.free_placements
+            .try_reserve(1)
+            .map_err(|error| format!("trigger placement retirement: {error}"))?;
+        if retire_shape {
+            self.free_shapes
+                .try_reserve(1)
+                .map_err(|error| format!("trigger shape retirement: {error}"))?;
+        }
         self.placements[index] = None;
         self.shape_resources[index] = None;
         self.free_placements.push(index);
         self.shape_references[shape] -= 1;
-        if retire_shape { self.shapes[shape] = None; self.free_shapes.push(shape); }
+        if retire_shape {
+            self.shapes[shape] = None;
+            self.free_shapes.push(shape);
+        }
         Ok(())
     }
 }
-

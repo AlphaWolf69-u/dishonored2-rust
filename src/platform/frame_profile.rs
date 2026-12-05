@@ -1,16 +1,17 @@
 //! Optional wall-time boundaries for CPU frame phases; never used for game rules.
-use bevy::{
-    app::{MainScheduleOrder, RunFixedMainLoop, SubApp},
-    ecs::schedule::ScheduleLabel,
-    prelude::*,
-    render::{pipelined_rendering::RenderExtractApp, RenderApp, RenderSystems},
-};
 use std::{
     sync::{
         atomic::{AtomicU64, Ordering},
         Arc,
     },
     time::{Duration, Instant},
+};
+
+use bevy::{
+    app::{MainScheduleOrder, RunFixedMainLoop, SubApp},
+    ecs::schedule::ScheduleLabel,
+    prelude::*,
+    render::{pipelined_rendering::RenderExtractApp, RenderApp, RenderSystems},
 };
 
 pub const LABELS: [&str; 62] = [
@@ -162,7 +163,9 @@ fn measure_main_schedule(app: &mut App, schedule: impl ScheduleLabel + Clone, in
         order.insert_before(schedule.clone(), begin);
         order.insert_after(schedule, end);
     }
-    app.add_systems(begin, move |profile: Res<CpuFrameProfile>| profile.start(index));
+    app.add_systems(begin, move |profile: Res<CpuFrameProfile>| {
+        profile.start(index)
+    });
     app.add_systems(end, move |profile: Res<CpuFrameProfile>| profile.end(index));
 }
 
@@ -203,8 +206,10 @@ pub fn install(app: &mut App) {
     if let Some(render) = app.get_sub_app_mut(RenderApp) {
         wrap_extract(render, profile.clone(), 1);
         render.insert_resource(profile.clone());
-        use bevy::core_pipeline::core_3d::{main_opaque_pass_3d, main_transparent_pass_3d};
-        use bevy::core_pipeline::{Core3d, Core3dSystems};
+        use bevy::core_pipeline::{
+            core_3d::{main_opaque_pass_3d, main_transparent_pass_3d},
+            Core3d, Core3dSystems,
+        };
         render.add_systems(
             Core3d,
             (
@@ -333,4 +338,3 @@ pub fn install(app: &mut App) {
         wrap_extract(extract, profile, 2);
     }
 }
-

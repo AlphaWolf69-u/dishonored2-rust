@@ -8,17 +8,17 @@
 //! to the original shadow owner, not defaults in this storage helper. Allocation
 //! happens when that owner changes; this does not clear or redraw static cache
 //! entries every frame, nor does it enable Bevy's shadow rendering.
-use bevy::render::{
-    render_resource::{
-        AddressMode, CompareFunction, Extent3d, FilterMode, MipmapFilterMode, Sampler,
-        SamplerDescriptor, Texture, TextureAspect, TextureDescriptor, TextureDimension,
-        TextureFormat, TextureUsages, TextureView, TextureViewDescriptor, TextureViewDimension,
-    },
-    renderer::RenderDevice,
-};
 use bevy::{
     asset::RenderAssetUsages,
     image::{Image, ImageSampler},
+    render::{
+        render_resource::{
+            AddressMode, CompareFunction, Extent3d, FilterMode, MipmapFilterMode, Sampler,
+            SamplerDescriptor, Texture, TextureAspect, TextureDescriptor, TextureDimension,
+            TextureFormat, TextureUsages, TextureView, TextureViewDescriptor, TextureViewDimension,
+        },
+        renderer::RenderDevice,
+    },
 };
 
 pub struct ShadowDepthArray {
@@ -137,9 +137,7 @@ impl ShadowDepthArray {
         if !source.texture.usage().contains(TextureUsages::COPY_SRC)
             || !self.texture.usage().contains(TextureUsages::COPY_DST)
         {
-            return Err(
-                "shadow cache owner did not allocate copy source/destination usage".into(),
-            );
+            return Err("shadow cache owner did not allocate copy source/destination usage".into());
         }
         encoder.copy_texture_to_texture(
             source.texture.as_image_copy(),
@@ -265,7 +263,11 @@ pub fn shadow_depth_image(size: Extent3d, format: TextureFormat) -> Result<Image
 
 /// Stable role labels make live replacement distinguishable from allocator
 /// reserve capacity. No per-frame label strings or leaked names are needed.
-pub fn shadow_depth_image_named(size: Extent3d, format: TextureFormat, label: &'static str) -> Result<Image, String> {
+pub fn shadow_depth_image_named(
+    size: Extent3d,
+    format: TextureFormat,
+    label: &'static str,
+) -> Result<Image, String> {
     if size.width == 0
         || size.height == 0
         || size.depth_or_array_layers == 0
@@ -332,6 +334,8 @@ pub fn shadow_vista_sampler(device: &RenderDevice) -> Sampler {
     })
 }
 
+use std::{num::NonZeroU64, ops::Range};
+
 use bevy::render::{
     render_resource::{
         BindGroup, BindGroupDescriptor, BindGroupEntry, BindGroupLayoutEntry, BindingResource,
@@ -340,13 +344,11 @@ use bevy::render::{
         MultisampleState, Operations, PipelineLayout, PipelineLayoutDescriptor, PolygonMode,
         PrimitiveState, RawFragmentState, RawRenderPipelineDescriptor, RawVertexBufferLayout,
         RawVertexState, RenderPassDepthStencilAttachment, RenderPassDescriptor, RenderPipeline,
-        SamplerBindingType, ShaderModuleDescriptor, ShaderSource, ShaderStages,
-        StencilState, StoreOp, TextureSampleType, VertexAttribute, VertexFormat,
-        VertexStepMode,
+        SamplerBindingType, ShaderModuleDescriptor, ShaderSource, ShaderStages, StencilState,
+        StoreOp, TextureSampleType, VertexAttribute, VertexFormat, VertexStepMode,
     },
     renderer::RenderAdapter,
 };
-use std::{num::NonZeroU64, ops::Range};
 
 /// Stride of the captured fixture, not a shader requirement. The position-only
 /// native program can use the existing rewrite mesh owner's layout unchanged.
@@ -421,10 +423,7 @@ impl ShadowDepthProgram {
 
 /// Keep the original per-draw CB bytes, selecting their ring slice dynamically
 /// instead of allocating a descriptor for every draw/program combination.
-fn shadow_pipeline_layout(
-    device: &RenderDevice,
-    program: ShadowDepthProgram,
-) -> PipelineLayout {
+fn shadow_pipeline_layout(device: &RenderDevice, program: ShadowDepthProgram) -> PipelineLayout {
     let uniform = |binding, bytes, dynamic| BindGroupLayoutEntry {
         binding,
         visibility: ShaderStages::VERTEX_FRAGMENT,
@@ -887,8 +886,7 @@ impl ShadowDepthPipeline {
                     .any(|a| a.shader_location == location && a.format == format)
                 {
                     return Err(
-                        "skin shader requires original UINT8 joints and UNORM8 weights"
-                            .into(),
+                        "skin shader requires original UINT8 joints and UNORM8 weights".into(),
                     );
                 }
             }
@@ -920,8 +918,9 @@ impl ShadowDepthPipeline {
             ))
         );
         let helpers = match program {
-            ShadowDepthProgram::WorldVegetation
-            | ShadowDepthProgram::WorldVegetationFixed => world_wind_helpers,
+            ShadowDepthProgram::WorldVegetation | ShadowDepthProgram::WorldVegetationFixed => {
+                world_wind_helpers
+            }
             ShadowDepthProgram::WorldOpaque
             | ShadowDepthProgram::WorldAlpha
             | ShadowDepthProgram::WorldVistaAlpha => include_str!(concat!(
@@ -963,8 +962,7 @@ impl ShadowDepthPipeline {
                         "/assets/shaders/dh2_shadow_world.wgsl"
                     ))
                 }
-                ShadowDepthProgram::WorldVegetation
-                | ShadowDepthProgram::WorldVegetationFixed => {
+                ShadowDepthProgram::WorldVegetation | ShadowDepthProgram::WorldVegetationFixed => {
                     include_str!(concat!(
                         env!("CARGO_MANIFEST_DIR"),
                         "/assets/shaders/dh2_shadow_world_vegetation.wgsl"
@@ -997,8 +995,7 @@ impl ShadowDepthPipeline {
                 entry_point: Some(
                     if matches!(
                         program,
-                        ShadowDepthProgram::WorldAlpha
-                            | ShadowDepthProgram::WorldVistaAlpha
+                        ShadowDepthProgram::WorldAlpha | ShadowDepthProgram::WorldVistaAlpha
                     ) {
                         "vertex_alpha"
                     } else if program == ShadowDepthProgram::WorldVegetationFixed {
@@ -1148,7 +1145,10 @@ impl ShadowDepthPipeline {
             || !visible_indices.usage().contains(BufferUsages::STORAGE)
             || !matrices.usage().contains(BufferUsages::STORAGE)
         {
-            return Err("world shadows need uint32 IDs and 48-byte MatrixInstanceType storage records".into());
+            return Err(
+                "world shadows need uint32 IDs and 48-byte MatrixInstanceType storage records"
+                    .into(),
+            );
         }
         Ok(BindGroup::from(device.wgpu_device().create_bind_group(
             &BindGroupDescriptor {
@@ -1534,8 +1534,7 @@ impl ShadowDepthPipeline {
                 || draw.instances.start >= draw.instances.end
             {
                 return Err(
-                    "opaque shadow requires nonempty indexed triangle and instance ranges"
-                        .into(),
+                    "opaque shadow requires nonempty indexed triangle and instance ranges".into(),
                 );
             }
         }
@@ -1646,9 +1645,7 @@ fn validate_opaque_depth_bias(
 
 fn validate_opaque_vertex_layout(layout: &RawVertexBufferLayout<'_>) -> Result<(), String> {
     if layout.array_stride == 0 || layout.array_stride % 4 != 0 {
-        return Err(
-            "opaque shadow vertex stride must be nonzero and four-byte aligned".into(),
-        );
+        return Err("opaque shadow vertex stride must be nonzero and four-byte aligned".into());
     }
     if layout.step_mode != VertexStepMode::Vertex {
         return Err("opaque shadow position stream must use per-vertex stepping".into());
@@ -1686,7 +1683,11 @@ fn validate_alpha_vertex_layout(layout: &RawVertexBufferLayout<'_>) -> Result<()
     let bytes = match attribute.format {
         VertexFormat::Float32x2 => 8,
         VertexFormat::Float16x2 => 4,
-        _ => return Err("alpha shadow needs one aligned Float32x2 or Float16x2 UV at location 1".into()),
+        _ => {
+            return Err(
+                "alpha shadow needs one aligned Float32x2 or Float16x2 UV at location 1".into(),
+            )
+        }
     };
     if uv.next().is_some()
         || attribute.offset % 4 != 0
@@ -1706,8 +1707,16 @@ fn validate_vegetation_vertex_layout(layout: &RawVertexBufferLayout<'_>) -> Resu
     // Model vegetation retains float copies; shared world meshes supply the
     // installed packed COLOR and NORMAL (the shader takes xyz and xy).
     for (location, formats, name) in [
-        (2, [(VertexFormat::Float32x3, 12), (VertexFormat::Unorm8x4, 4)], "raw color.xyz"),
-        (3, [(VertexFormat::Float32x2, 8), (VertexFormat::Snorm8x4, 4)], "original normal.xy"),
+        (
+            2,
+            [(VertexFormat::Float32x3, 12), (VertexFormat::Unorm8x4, 4)],
+            "raw color.xyz",
+        ),
+        (
+            3,
+            [(VertexFormat::Float32x2, 8), (VertexFormat::Snorm8x4, 4)],
+            "original normal.xy",
+        ),
     ] {
         let mut fields = layout
             .attributes
@@ -1720,7 +1729,9 @@ fn validate_vegetation_vertex_layout(layout: &RawVertexBufferLayout<'_>) -> Resu
         };
         let format = field.format;
         let Some(&(_, bytes)) = formats.iter().find(|(allowed, _)| *allowed == format) else {
-            return Err(format!("vegetation shadow {name} at location {location} has unsupported {format:?}"));
+            return Err(format!(
+                "vegetation shadow {name} at location {location} has unsupported {format:?}"
+            ));
         };
         if fields.next().is_some()
             || field.offset % 4 != 0
@@ -1736,10 +1747,3 @@ fn validate_vegetation_vertex_layout(layout: &RawVertexBufferLayout<'_>) -> Resu
     }
     Ok(())
 }
-
-
-
-
-
-
-

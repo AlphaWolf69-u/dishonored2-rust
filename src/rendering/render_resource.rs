@@ -20,8 +20,9 @@
 //! 1400459a0/14043cc50/14113bf30 did not establish a GPU-context receiver;
 //! only callsite windows were inspected, not complete function semantics.
 
-use crate::texture::image_bits_per_pixel;
 use std::collections::BTreeMap;
+
+use crate::texture::image_bits_per_pixel;
 
 /// FUN_1402fc580/1402fc600/140331740/1402f82a0 specialize this recurrence
 /// for 8/11/12/24 bytes. MOVSX at 140331740 and 1403317ca proves SIGNED
@@ -148,4 +149,3 @@ impl BufferViewCache {
         }))
     }
 }
-

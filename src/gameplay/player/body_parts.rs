@@ -39,13 +39,19 @@ impl BodyParts {
     pub fn soft_unlock(&mut self, part: usize) {
         self.soft[part] = self.soft[part].wrapping_sub(1);
     }
-    pub fn hard_counts(&self) -> &[u8; COUNT] { &self.hard }
-    pub fn soft_counts(&self) -> &[u8; COUNT] { &self.soft }
+    pub fn hard_counts(&self) -> &[u8; COUNT] {
+        &self.hard
+    }
+    pub fn soft_counts(&self) -> &[u8; COUNT] {
+        &self.soft
+    }
 
     /// 140854890: +68 overrides code-only occupancy, never hard occupancy.
     /// Self-admission (m_allowSelf, +69 bit0) does not affect this decision.
     pub fn can_activate(&self, mask: u8, unlocks_code_locked: bool) -> bool {
-        (0..COUNT).all(|part| mask & (1 << part) == 0
-            || self.hard[part] == 0 && (self.soft[part] == 0 || unlocks_code_locked))
+        (0..COUNT).all(|part| {
+            mask & (1 << part) == 0
+                || self.hard[part] == 0 && (self.soft[part] == 0 || unlocks_code_locked)
+        })
     }
 }

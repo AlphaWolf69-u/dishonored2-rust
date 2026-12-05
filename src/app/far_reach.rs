@@ -1,9 +1,10 @@
 //! Far Reach's retained typed acquisition. World targeting is admitted only
 //! after sensor27's actual safe-position and player-state checks succeed.
+use std::sync::Arc;
+
 use crate::{
     assets::entities::Value,
     gameplay::player::{
-        Player,
         camera::View,
         character_proxy::PlayerWorld,
         grapple::{Decl, GeometryTarget, Sensor, SensorDecl, Target},
@@ -11,9 +12,9 @@ use crate::{
         physics::PlayerPhysics,
         sensors::{MantleDecl, MantleSensor},
         states::StateId,
+        Player,
     },
 };
-use std::sync::Arc;
 mod acquisition;
 mod objects;
 
@@ -66,9 +67,17 @@ impl Runtime {
         let sensor = Sensor::new(prepared.player.sensor.clone());
         let acquisition = crate::gameplay::powers::far_reach::Sensor::new(sensor.prepared.clone());
         Self {
-            acquisition, acquisition_classes: None, acquired: None, acquisition_frame: None, next_acquisition_input: None, object: None,
-            pull: prepared.pull, catch_offsets: prepared.catch_offsets,
-            object_request: None, released: None, entity_delay: prepared.entity_delay,
+            acquisition,
+            acquisition_classes: None,
+            acquired: None,
+            acquisition_frame: None,
+            next_acquisition_input: None,
+            object: None,
+            pull: prepared.pull,
+            catch_offsets: prepared.catch_offsets,
+            object_request: None,
+            released: None,
+            entity_delay: prepared.entity_delay,
             object_impact_fx: prepared.object_impact_fx,
             blind_duration: prepared.blind_duration,
             mantle: prepared
@@ -130,21 +139,28 @@ impl Runtime {
             return false;
         }
         let Some(acquisition_frame) = self.acquisition_frame else {
-            self.target = None; self.object = None; self.mantle_exit = None;
+            self.target = None;
+            self.object = None;
+            self.mantle_exit = None;
             return false;
         };
         let previous = self.target;
         let previous_mantle = self.mantle_exit;
         self.object = self.acquired.and_then(|acquired| acquired.object);
         if let Some(object) = self.object {
-            self.moved = self.previous_position.is_none_or(|previous|
-                previous.distance_squared(object.origin) > self.sensor.prepared.decl.movement_tolerancy.powi(2));
+            self.moved = self.previous_position.is_none_or(|previous| {
+                previous.distance_squared(object.origin)
+                    > self.sensor.prepared.decl.movement_tolerancy.powi(2)
+            });
             self.previous_position = Some(object.origin);
             self.target = None;
             self.mantle_exit = None;
             return true;
         }
-        let acquired_view = self.acquisition_frame.map(|input| View {origin: input.eye, axis: input.view_axis});
+        let acquired_view = self.acquisition_frame.map(|input| View {
+            origin: input.eye,
+            axis: input.view_axis,
+        });
         let view = acquired_view.as_ref().unwrap_or(view);
         self.target = self.sensor.geometry_target_from_hit(
             queries,
@@ -157,8 +173,10 @@ impl Runtime {
             player.machine.is_active(StateId::SNEAKING),
             player.machine.is_active(StateId::AUTOCROUCH),
             crate::gameplay::player::grapple::AcquiredGeometry {
-                hit: self.acquired.map(|acquired| acquired.surface), origin: acquisition_frame.origin,
-                direction: acquisition_frame.direction, length: acquisition_frame.length,
+                hit: self.acquired.map(|acquired| acquired.surface),
+                origin: acquisition_frame.origin,
+                direction: acquisition_frame.direction,
+                length: acquisition_frame.length,
             },
         );
         self.mantle_exit = None;
@@ -273,7 +291,9 @@ impl Runtime {
             return Ok(false);
         }
         if let Some(target) = self.object {
-            if !player.start_grapple_beam(target.origin, self.beam_speed)? { return Ok(false); }
+            if !player.start_grapple_beam(target.origin, self.beam_speed)? {
+                return Ok(false);
+            }
             self.beam_destination = target.origin;
             self.object_request = Some(objects::Request::new(target));
             self.pending = true;
@@ -334,7 +354,9 @@ impl Runtime {
     pub fn has_activity(&self) -> bool {
         self.pending || self.was_active || self.released.is_some()
     }
-    pub fn has_cast_activity(&self) -> bool { self.pending || self.was_active }
+    pub fn has_cast_activity(&self) -> bool {
+        self.pending || self.was_active
+    }
     pub fn cancel(&mut self, _player: &mut Player) {
         //A retained+168 last-released target belongs to state84's independent
         //clock interval. It must not preserve a separately canceled new aim.
@@ -395,7 +417,9 @@ impl Runtime {
         self.object = None;
         self.acquired = None;
         self.acquisition_frame = None;
-        if self.released.take().is_some() { player.set_grapple_catch_targets(Default::default()); }
+        if self.released.take().is_some() {
+            player.set_grapple_catch_targets(Default::default());
+        }
         player.stop_grapple_beam();
         if let Some(request) = self.request.take() {
             self.mantle = request.mantle;
@@ -455,14 +479,29 @@ impl Prepared {
         player: &PlayerSettings,
     ) -> Result<Self, String> {
         let vector = |name: &str, default: [f32; 3]| -> Result<bevy_math::Vec3, String> {
-            let fields = component.iter().find_map(|(key,value)| if key == name {
-                if let Value::Scope(fields) = value {Some(fields.as_slice())} else {None}
-            } else {None}).unwrap_or(&[]);
+            let fields = component
+                .iter()
+                .find_map(|(key, value)| {
+                    if key == name {
+                        if let Value::Scope(fields) = value {
+                            Some(fields.as_slice())
+                        } else {
+                            None
+                        }
+                    } else {
+                        None
+                    }
+                })
+                .unwrap_or(&[]);
             let mut values = default;
             for (index, axis) in ["x", "y", "z"].into_iter().enumerate() {
                 if let Some(value) = crate::gameplay::options::decl::atom(fields, axis) {
-                    values[index] = value.trim_end_matches('f').parse::<f32>()
-                        .ok().filter(|value| value.is_finite()).ok_or_else(|| format!("invalid Far Reach {name}.{axis}"))?;
+                    values[index] = value
+                        .trim_end_matches('f')
+                        .parse::<f32>()
+                        .ok()
+                        .filter(|value| value.is_finite())
+                        .ok_or_else(|| format!("invalid Far Reach {name}.{axis}"))?;
                 }
             }
             Ok(bevy_math::Vec3::from_array(values))
@@ -470,12 +509,25 @@ impl Prepared {
         Ok(Self {
             pull: crate::gameplay::powers::traversal::PullSettings::read(component)?,
             //43e920 constructor+268..27c: normal(0,0,0), sliding(0,0,2).
-            catch_offsets: [vector("m_pullTargetOffset", [0.;3])?, vector("m_slidingPullTargetOffset", [0.,0.,2.])?],
-            entity_delay: crate::gameplay::player::grapple::seconds(component, "m_entityGrappledDelay", 2.)?,
-            blind_duration: crate::gameplay::player::grapple::seconds(component, "m_npcPullBlindDuration", 2.)?,
-            object_impact_fx: ["m_movableImpactFX", "m_pickupImpactFX"].map(|name|
+            catch_offsets: [
+                vector("m_pullTargetOffset", [0.; 3])?,
+                vector("m_slidingPullTargetOffset", [0., 0., 2.])?,
+            ],
+            entity_delay: crate::gameplay::player::grapple::seconds(
+                component,
+                "m_entityGrappledDelay",
+                2.,
+            )?,
+            blind_duration: crate::gameplay::player::grapple::seconds(
+                component,
+                "m_npcPullBlindDuration",
+                2.,
+            )?,
+            object_impact_fx: ["m_movableImpactFX", "m_pickupImpactFX"].map(|name| {
                 crate::gameplay::options::decl::atom(component, name)
-                    .filter(|value| !value.is_empty() && !value.eq_ignore_ascii_case("NULL")).map(str::to_owned)),
+                    .filter(|value| !value.is_empty() && !value.eq_ignore_ascii_case("NULL"))
+                    .map(str::to_owned)
+            }),
             player: player.clone(),
             snap_hold_duration: crate::gameplay::player::grapple::seconds(
                 component,

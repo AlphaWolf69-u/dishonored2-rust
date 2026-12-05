@@ -2,9 +2,10 @@
 //! declaration ctor/dtor1401c10d0/1401c1270; assembly1401bc1f0 reads a
 //! shared child array while1401bc3c0 retains separate runtime instance state.
 //! Host: typed definitions live only through each static expansion batch.
+use hashbrown::HashMap;
+
 use super::{field, float, parse_declaration, scope, vector, PlacedModel, Value};
 use crate::archive::Catalog;
-use hashbrown::HashMap;
 
 // Host: expanded instances need their construction credit until the map ends,
 // although their unused assembly descriptors can retire earlier than the native

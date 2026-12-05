@@ -3,20 +3,28 @@
 //! The resolver itself borrows asset writers. Keep its existing cache and
 //! immutable scene handles so background preparation can reconstruct it with
 //! `AssetBatch` writers without creating another material identity owner.
+use std::sync::{
+    atomic::{AtomicBool, Ordering},
+    Arc, Mutex,
+};
+
+use bevy::{
+    asset::{Asset, AssetId},
+    platform::collections::{HashMap, HashSet},
+    prelude::*,
+    render::storage::ShaderBuffer,
+};
+
 use super::{
     material_loading::{MaterialCache, MaterialGeometry},
     ImageAccess, MaterialResolver,
 };
-use crate::rendering::bevy_backend::asset_preparation::{AssetBatch, AssetWrite};
-use crate::rendering::bevy_backend::fog_material::FogMaterialBindings;
-use crate::rendering::particles::{definition::ParticleResources, image_resources::ParticleImage};
-use bevy::asset::{Asset, AssetId};
-use bevy::platform::collections::{HashMap, HashSet};
-use bevy::prelude::*;
-use bevy::render::storage::ShaderBuffer;
-use std::sync::{
-    atomic::{AtomicBool, Ordering},
-    Arc, Mutex,
+use crate::rendering::{
+    bevy_backend::{
+        asset_preparation::{AssetBatch, AssetWrite},
+        fog_material::FogMaterialBindings,
+    },
+    particles::{definition::ParticleResources, image_resources::ParticleImage},
 };
 
 #[path = "equipment_admission.rs"]

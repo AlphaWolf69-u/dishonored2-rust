@@ -1,16 +1,17 @@
 //! Slot4 depth programs, separate from material MAIN colour and drawing state.
-use super::{material, render_program, shader_cache};
 use std::sync::Arc;
+
+use super::{material, render_program, shader_cache};
 
 pub(super) type DepthSource = Result<Option<Arc<shader_cache::CachedWaterDepthSource>>, String>;
 type ColourParameters = Arc<[render_program::SerializedParameterBlock; 2]>;
-type ColourSource = Result<Option<Arc<crate::rendering::water::program::WorldWaterColourSource>>, String>;
+type ColourSource =
+    Result<Option<Arc<crate::rendering::water::program::WorldWaterColourSource>>, String>;
 pub(super) struct ColourSources {
     pub parameters: ColourParameters,
     pub world: ColourSource,
     pub model: ColourSource,
 }
-
 
 /// 29f890's world-bank colour selection, after 2d5210 bank construction and
 /// finalization. Keep serialized stages separate from GPU ABI admission.
@@ -137,21 +138,26 @@ pub(super) fn depth_sources(
     reference: &render_program::SerializedParameterBlock,
     state: crate::render_state::RenderState,
 ) -> [DepthSource; 2] {
-    pass_sources(library,bytes,main,reference,state,false)
+    pass_sources(library, bytes, main, reference, state, false)
 }
 
 pub(super) fn stencil_sources(
     library: &mut shader_cache::ProgramLibrary,
-    bytes: &[u8], main: &str, reference: &render_program::SerializedParameterBlock,
+    bytes: &[u8],
+    main: &str,
+    reference: &render_program::SerializedParameterBlock,
     state: crate::render_state::RenderState,
 ) -> [DepthSource; 2] {
-    pass_sources(library,bytes,main,reference,state,true)
+    pass_sources(library, bytes, main, reference, state, true)
 }
 
 fn pass_sources(
     library: &mut shader_cache::ProgramLibrary,
-    bytes: &[u8], main: &str, reference: &render_program::SerializedParameterBlock,
-    state: crate::render_state::RenderState, stencil: bool,
+    bytes: &[u8],
+    main: &str,
+    reference: &render_program::SerializedParameterBlock,
+    state: crate::render_state::RenderState,
+    stencil: bool,
 ) -> [DepthSource; 2] {
     let common = (|| -> Result<_, String> {
         let is_decal = library.option_value(main.as_bytes(), reference, b"isDecal")? & 1 != 0;
@@ -163,14 +169,21 @@ fn pass_sources(
             state[0],
             library.option_value(main.as_bytes(), reference, b"invisible")? != 0,
         );
-        let slot=if stencil {6} else {4};
+        let slot = if stencil { 6 } else { 4 };
         if (!stencil && is_decal)
             || material::finalize_material_programs(class, hair, sky).clear_slots & (1 << slot) != 0
         {
             return Ok(None);
         }
-        let selected = material::authored_program_override(bytes, if stencil {"zPrePassAlphaProgram"} else {"zPrePassProgram"})
-            .unwrap_or_else(|| main.to_owned());
+        let selected = material::authored_program_override(
+            bytes,
+            if stencil {
+                "zPrePassAlphaProgram"
+            } else {
+                "zPrePassProgram"
+            },
+        )
+        .unwrap_or_else(|| main.to_owned());
         if selected.is_empty() || selected == "0" {
             return Ok(None);
         }
@@ -243,9 +256,17 @@ fn pass_sources(
         if !stencil && *force_pixel {
             set(b"forcePixelShader", true);
         }
-        let source = if stencil {library.water_stencil_source(selected.as_bytes(), &options)}
-            else {library.water_depth_source(selected.as_bytes(), &options)}?
-            .ok_or_else(|| format!("water slot{} needs runtime compilation: {selected}",if stencil {6} else {4}))?;
+        let source = if stencil {
+            library.water_stencil_source(selected.as_bytes(), &options)
+        } else {
+            library.water_depth_source(selected.as_bytes(), &options)
+        }?
+        .ok_or_else(|| {
+            format!(
+                "water slot{} needs runtime compilation: {selected}",
+                if stencil { 6 } else { 4 }
+            )
+        })?;
         let expected = if bank == 0 {
             shader_cache::CachedWaterDepthClass::Rigid
         } else {
@@ -268,15 +289,17 @@ pub(super) fn colour_parameters(
     bytes: &[u8],
     main: &str,
 ) -> Result<ColourParameters, String> {
-    crate::rendering::water::program::parameters(library,bytes,main).map(Arc::new)
+    crate::rendering::water::program::parameters(library, bytes, main).map(Arc::new)
 }
-
 
 /// A material's selected banks share immutable scopes when they select the same
 /// program. The cache dies after preparation; view evaluation only borrows data.
 pub(super) fn colour_sources(
-    library: &mut shader_cache::ProgramLibrary, bytes: &[u8], path: &str,
-    main: &str, reference: &render_program::SerializedParameterBlock,
+    library: &mut shader_cache::ProgramLibrary,
+    bytes: &[u8],
+    path: &str,
+    main: &str,
+    reference: &render_program::SerializedParameterBlock,
     state: crate::render_state::RenderState,
 ) -> Result<ColourSources, String> {
     let mut parameters = ParameterCache::new(path);
@@ -287,7 +310,11 @@ pub(super) fn colour_sources(
         eprintln!("MEMORY water unused preparation: path={path} declaration_bytes={} main_name_bytes={} option_bytes={}",
             bytes.len(), main.len(), parameter_bytes(std::slice::from_ref(reference)));
     }
-    Ok(ColourSources { parameters: root, world, model })
+    Ok(ColourSources {
+        parameters: root,
+        world,
+        model,
+    })
 }
 
 struct ParameterCache<'a> {
@@ -295,35 +322,63 @@ struct ParameterCache<'a> {
     scopes: hashbrown::HashMap<String, ColourParameters>,
 }
 impl<'a> ParameterCache<'a> {
-    fn new(material: &'a str) -> Self { Self { material, scopes: Default::default() } }
-    fn acquire(&mut self, library: &mut shader_cache::ProgramLibrary, bytes: &[u8], main: &str)
-        -> Result<ColourParameters, String> {
+    fn new(material: &'a str) -> Self {
+        Self {
+            material,
+            scopes: Default::default(),
+        }
+    }
+    fn acquire(
+        &mut self,
+        library: &mut shader_cache::ProgramLibrary,
+        bytes: &[u8],
+        main: &str,
+    ) -> Result<ColourParameters, String> {
         let key = main.to_ascii_lowercase();
         let existing = self.scopes.get(&key).cloned();
         let reused = existing.is_some();
-        let scopes = if let Some(scopes) = existing { scopes }
-            else { colour_parameters(library, bytes, main)? };
+        let scopes = if let Some(scopes) = existing {
+            scopes
+        } else {
+            colour_parameters(library, bytes, main)?
+        };
         if crate::env_is!("DH2_DEBUG_LOAD_TIMING", "1") {
             let mut crc = flate2::Crc::new();
             crc.update(format!("{scopes:?}").as_bytes());
             eprintln!("MEMORY water parameter scopes: material={} program={key} reused={reused} bytes={} signature={:08x}",
                 self.material, parameter_bytes(scopes.as_slice()), crc.sum());
         }
-        if !reused { self.scopes.insert(key, scopes.clone()); }
+        if !reused {
+            self.scopes.insert(key, scopes.clone());
+        }
         Ok(scopes)
     }
 }
 
 /// Owned structure/vector bytes, excluding Arc headers and allocator overhead.
 fn parameter_bytes(blocks: &[render_program::SerializedParameterBlock]) -> usize {
-    std::mem::size_of_val(blocks) + blocks.iter().map(|block| {
-        block.parameters.capacity() * std::mem::size_of::<render_program::SerializedParameter>()
-            + block.parameters.iter().map(|parameter| {
-                parameter.name.capacity() + match &parameter.value {
-                    render_program::SerializedParameterValue::Name(name) => name.capacity(),
-                    render_program::SerializedParameterValue::SamplerThenProgram { sampler, program } => sampler.capacity() + program.capacity(),
-                    _ => 0,
-                }
-            }).sum::<usize>()
-    }).sum::<usize>()
+    std::mem::size_of_val(blocks)
+        + blocks
+            .iter()
+            .map(|block| {
+                block.parameters.capacity()
+                    * std::mem::size_of::<render_program::SerializedParameter>()
+                    + block
+                        .parameters
+                        .iter()
+                        .map(|parameter| {
+                            parameter.name.capacity() + match &parameter.value {
+                                render_program::SerializedParameterValue::Name(name) => {
+                                    name.capacity()
+                                }
+                                render_program::SerializedParameterValue::SamplerThenProgram {
+                                    sampler,
+                                    program,
+                                } => sampler.capacity() + program.capacity(),
+                                _ => 0,
+                            }
+                        })
+                        .sum::<usize>()
+            })
+            .sum::<usize>()
 }

@@ -1,7 +1,5 @@
 //! Persistent per-view TLF depth, payload and dual-list submission. The caller
 //! supplies the actual decompressed opaque/alpha depth and admitted light order.
-use super::tiled_lighting_gpu::{TlfBuffers, TlfPipelines};
-use crate::tiled_lighting::{TileGrid, LIGHT_BUFFER_CAPACITY, SHADOW_BUFFER_CAPACITY};
 use bevy::{
     prelude::*,
     render::{
@@ -9,6 +7,9 @@ use bevy::{
         renderer::{RenderDevice, RenderQueue},
     },
 };
+
+use super::tiled_lighting_gpu::{TlfBuffers, TlfPipelines};
+use crate::tiled_lighting::{TileGrid, LIGHT_BUFFER_CAPACITY, SHADOW_BUFFER_CAPACITY};
 
 #[derive(Clone, Copy, Default, ShaderType)]
 pub struct TiledLightView {
@@ -48,8 +49,12 @@ pub struct TiledLightingPass {
 }
 impl TiledLightingPass {
     /// Host diagnostic: borrowed inventory only; creates no GPU resources.
-    pub(super) fn visit_owned_targets(&self, visit: &mut impl FnMut(&'static str, &Texture)) { visit("tlf-tile-depth", &self.tile_depth); }
-    pub fn grid(&self) -> TileGrid { self.grid }
+    pub(super) fn visit_owned_targets(&self, visit: &mut impl FnMut(&'static str, &Texture)) {
+        visit("tlf-tile-depth", &self.tile_depth);
+    }
+    pub fn grid(&self) -> TileGrid {
+        self.grid
+    }
     fn upload<const N: usize>(queue: &RenderQueue, buffer: &Buffer, records: &[[u32; N]]) {
         super::tiled_lighting_gpu::write_words(queue, buffer, records.as_flattened());
     }

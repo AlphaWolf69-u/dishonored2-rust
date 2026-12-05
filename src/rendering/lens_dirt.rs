@@ -1,7 +1,6 @@
 //! 88e220's special lens-dirt image publisher. Its base transitions do not
 //! interpolate from the last displayed image as ordinary numeric tracks do.
-use super::environment::MIN_BLEND_DURATION;
-use super::environment::{AreaEnvironment, EnvironmentSource};
+use super::environment::{AreaEnvironment, EnvironmentSource, MIN_BLEND_DURATION};
 use crate::{
     archive::Catalog, assets::environment::ParameterReader, entities::EnvironmentRenderParameters,
 };
@@ -198,4 +197,3 @@ impl<T: Clone> LensDirtTrack<T> {
         &self.published
     }
 }
-

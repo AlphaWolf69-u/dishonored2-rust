@@ -2,7 +2,7 @@
 //! motor history and solver state. No renderer, archive I/O or wall clock.
 use super::{
     constraint_solver::{
-        ball_socket::{rotate_direction,SolverVelocities},
+        ball_socket::{rotate_direction, SolverVelocities},
         motion::{MotionHistory, MotionProperties},
         step::{ConstraintParameters, SolverParameters},
     },
@@ -15,9 +15,13 @@ use super::{
 };
 use crate::{entities::machinery::ConstraintSettings, physworld};
 mod atoms;
-use crate::gameplay::constraint_solver::joint::{BodyInput,Joint,JointRows,solve_hinge};
-fn joint_input<'a>(body:&'a MachineryBody,transform:&'a [[f32;4];4])->BodyInput<'a>{
-    BodyInput{pose:&body.motion.pose,inverse_mass:&body.motion.inverse_mass,body_transform:transform}
+use crate::gameplay::constraint_solver::joint::{solve_hinge, BodyInput, Joint, JointRows};
+fn joint_input<'a>(body: &'a MachineryBody, transform: &'a [[f32; 4]; 4]) -> BodyInput<'a> {
+    BodyInput {
+        pose: &body.motion.pose,
+        inverse_mass: &body.motion.inverse_mass,
+        body_transform: transform,
+    }
 }
 
 fn vector(v: [f32; 3]) -> [f32; 4] {
@@ -165,9 +169,7 @@ impl MachineryBody {
             fw * w - ((y * qy + x * qx) + z * qz),
         ];
         let basis = physworld::quaternion_basis(body);
-        std::array::from_fn(|c| {
-            [basis[c][0], basis[c][1], basis[c][2], wind.frame_center[c]]
-        })
+        std::array::from_fn(|c| [basis[c][0], basis[c][1], basis[c][2], wind.frame_center[c]])
     }
 
     /// Trigger enter/exit after a physics step. `shapes` are the wind
@@ -176,7 +178,9 @@ impl MachineryBody {
         &mut self,
         shapes: &[(i32, bool, super::trigger_volume::TriggerVolume)],
     ) {
-        let Some(state) = &self.wind else { return; };
+        let Some(state) = &self.wind else {
+            return;
+        };
         let mut shape_signature = 0xcbf29ce484222325u64;
         for (index, (priority, started, _)) in shapes.iter().enumerate() {
             shape_signature ^= (index as u64).wrapping_add(1).wrapping_mul(0x100000001b3);
@@ -211,7 +215,9 @@ impl MachineryBody {
         for (transformed, hull) in state.transformed_hulls.iter_mut().zip(&state.hulls) {
             for (output, vertex) in transformed.iter_mut().zip(&hull.vertices) {
                 let rotated = rotate(*vertex);
-                for axis in 0..3 { output[axis] = rotated[axis] + origin[axis]; }
+                for axis in 0..3 {
+                    output[axis] = rotated[axis] + origin[axis];
+                }
             }
         }
         let inside: Vec<usize> = shapes
@@ -305,7 +311,6 @@ impl MachineryBody {
     }
 }
 
-
 #[derive(Clone, Copy)]
 enum SolveSlot {
     Atom(usize),
@@ -365,25 +370,33 @@ struct AttachedCollision {
 
 /// `a * b` for column transforms (three basis columns, then the origin).
 fn compose(a: &[[f32; 4]; 4], b: &[[f32; 4]; 4]) -> [[f32; 4]; 4] {
-    std::array::from_fn(|c| std::array::from_fn(|i| {
-        if i == 3 {
-            b[c][3]
-        } else {
-            let rotated = (a[0][i] * b[c][0] + a[1][i] * b[c][1]) + a[2][i] * b[c][2];
-            if c == 3 { rotated + a[3][i] } else { rotated }
-        }
-    }))
+    std::array::from_fn(|c| {
+        std::array::from_fn(|i| {
+            if i == 3 {
+                b[c][3]
+            } else {
+                let rotated = (a[0][i] * b[c][0] + a[1][i] * b[c][1]) + a[2][i] * b[c][2];
+                if c == 3 {
+                    rotated + a[3][i]
+                } else {
+                    rotated
+                }
+            }
+        })
+    })
 }
 
 /// The inverse of a rigid column transform.
 fn rigid_inverse(a: &[[f32; 4]; 4]) -> [[f32; 4]; 4] {
     let dot = |c: usize, v: [f32; 4]| (a[c][0] * v[0] + a[c][1] * v[1]) + a[c][2] * v[2];
-    std::array::from_fn(|c| std::array::from_fn(|i| match (c, i) {
-        (3, 3) => 1.,
-        (_, 3) => 0.,
-        (3, _) => -dot(i, a[3]),
-        _ => a[i][c],
-    }))
+    std::array::from_fn(|c| {
+        std::array::from_fn(|i| match (c, i) {
+            (3, 3) => 1.,
+            (_, 3) => 0.,
+            (3, _) => -dot(i, a[3]),
+            _ => a[i][c],
+        })
+    })
 }
 struct WindmillMotor {
     constraint: String,
@@ -397,29 +410,39 @@ impl MachineryWorld {
     pub(crate) fn retire_body(&mut self, index: usize) {
         for joint_index in (0..self.joints.len()).rev() {
             let joint = &self.joints[joint_index];
-            if joint.a != index && joint.b != index { continue; }
-            self.windmills.retain(|_, motor| motor.constraint != joint.settings.constraint_id);
+            if joint.a != index && joint.b != index {
+                continue;
+            }
+            self.windmills
+                .retain(|_, motor| motor.constraint != joint.settings.constraint_id);
             self.joints.remove(joint_index);
             self.solve_order.retain_mut(|slot| match slot {
                 SolveSlot::Hinge(i) if *i == joint_index => false,
-                SolveSlot::Hinge(i) if *i > joint_index => { *i -= 1; true }
+                SolveSlot::Hinge(i) if *i > joint_index => {
+                    *i -= 1;
+                    true
+                }
                 _ => true,
             });
         }
         for joint_index in (0..self.atom_joints.len()).rev() {
             let joint = &self.atom_joints[joint_index];
-            if !joint.component || joint.a != index && joint.b != index { continue; }
+            if !joint.component || joint.a != index && joint.b != index {
+                continue;
+            }
             self.atom_joints.remove(joint_index);
             self.solve_order.retain_mut(|slot| match slot {
                 SolveSlot::Atom(i) if *i == joint_index => false,
-                SolveSlot::Atom(i) if *i > joint_index => { *i -= 1; true }
+                SolveSlot::Atom(i) if *i > joint_index => {
+                    *i -= 1;
+                    true
+                }
                 _ => true,
             });
         }
         self.attached.retain(|body| body.parent != index);
         self.bodies[index] = MachineryBody::fixed();
     }
-
 
     /// 14080ac90: a bound dynamic rigid body joins its parent's motion
     /// (14080af20 -> 140c8fc00 attachBodies), then c90a90 rebuilds that
@@ -439,7 +462,11 @@ impl MachineryWorld {
             i
         };
         let mut rings = std::collections::BTreeMap::<usize, Vec<usize>>::new();
-        for (i, body) in bodies.iter().enumerate().filter(|(_, b)| b.attached_to.is_some()) {
+        for (i, body) in bodies
+            .iter()
+            .enumerate()
+            .filter(|(_, b)| b.attached_to.is_some())
+        {
             let r = root(i);
             let parent = *indices
                 .get(bodies[r].entity_id.as_str())
@@ -457,10 +484,19 @@ impl MachineryWorld {
                     transform: [basis[0], basis[1], basis[2], [b.position[0], b.position[1], b.position[2], 1.]],
                 })
             };
-            let elements = ring.iter().map(|&i| element(&bodies[i])).collect::<Result<Vec<_>, _>>()?;
-            let mut combined = MassProperties { volume: 0., mass: 0., center: [0.; 4], inertia: [[0.; 4]; 3] };
+            let elements = ring
+                .iter()
+                .map(|&i| element(&bodies[i]))
+                .collect::<Result<Vec<_>, _>>()?;
+            let mut combined = MassProperties {
+                volume: 0.,
+                mass: 0.,
+                center: [0.; 4],
+                inertia: [[0.; 4]; 3],
+            };
             let _ = combine_mass(&elements, &mut combined);
-            let motion = BodyMotion::from_mass_frame(combined.to_principal(), [0., 0., 0., 1.], [0.; 4]);
+            let motion =
+                BodyMotion::from_mass_frame(combined.to_principal(), [0., 0., 0., 1.], [0.; 4]);
             let body = &mut self.bodies[index];
             let transform = body.body_transform();
             // Mass frame = body^-1 * motion, so body_transform() is unchanged.
@@ -482,11 +518,17 @@ impl MachineryWorld {
                 }
             });
             for &i in &ring[1..] {
-                let Some(collision) = bodies[i].collision.clone() else { continue };
+                let Some(collision) = bodies[i].collision.clone() else {
+                    continue;
+                };
                 let basis = physworld::quaternion_basis(bodies[i].orientation);
                 let p = bodies[i].position;
-                let spawn = [basis[0], basis[1], basis[2], [p[0], p[1], p[2], 1.]]
-                    .map(|mut v| { if v[3] != 1. { v[3] = 0.; } v });
+                let spawn = [basis[0], basis[1], basis[2], [p[0], p[1], p[2], 1.]].map(|mut v| {
+                    if v[3] != 1. {
+                        v[3] = 0.;
+                    }
+                    v
+                });
                 self.attached.push(AttachedCollision {
                     parent: index,
                     placement: bodies[i].placement,
@@ -510,22 +552,25 @@ impl MachineryWorld {
     pub fn from_recipes(
         recipes: &crate::entities::machinery::recipes::MachineryRecipes,
     ) -> Result<Self, String> {
-        Self::from_recipes_with_constraint_admission(recipes, |_|{})
+        Self::from_recipes_with_constraint_admission(recipes, |_| {})
     }
     /// Host admission metadata is borrowed only during the existing recipe
     /// construction; it retains no second owner-name map on simulated joints.
     pub(crate) fn from_recipes_with_constraint_admission(
-        recipes:&crate::entities::machinery::recipes::MachineryRecipes,
-        admitted:impl FnMut(&str),
-    )->Result<Self,String>{
+        recipes: &crate::entities::machinery::recipes::MachineryRecipes,
+        admitted: impl FnMut(&str),
+    ) -> Result<Self, String> {
         let mut world = Self::default();
         world.bodies.push(MachineryBody::fixed());
         world.append_recipes(recipes, admitted)?;
         Ok(world)
     }
 
-    pub(crate) fn append_recipes(&mut self, recipes: &crate::entities::machinery::recipes::MachineryRecipes,
-        mut admitted: impl FnMut(&str)) -> Result<(), String> {
+    pub(crate) fn append_recipes(
+        &mut self,
+        recipes: &crate::entities::machinery::recipes::MachineryRecipes,
+        mut admitted: impl FnMut(&str),
+    ) -> Result<(), String> {
         let world = self;
         let mut indices = hashbrown::HashMap::<&str, usize>::new();
         for assembly in &recipes.assemblies {
@@ -567,7 +612,11 @@ impl MachineryWorld {
                         speed_factor: wind.speed_factor,
                         faces: wind.faces.clone(),
                         hulls: wind.hulls.clone(),
-                        transformed_hulls: wind.hulls.iter().map(|hull| vec![[0.; 3]; hull.vertices.len()]).collect(),
+                        transformed_hulls: wind
+                            .hulls
+                            .iter()
+                            .map(|hull| vec![[0.; 3]; hull.vertices.len()])
+                            .collect(),
                         last_pose: None,
                         last_shape_signature: None,
                         convex_radius: wind.convex_radius,
@@ -618,12 +667,17 @@ impl MachineryWorld {
                 created.mass_frame = (body.mass.orientation, body.mass.center);
                 created.deactivation =
                     MotionDeactivation::new(world.bodies.len() as u32, MODE_DEACTIVATE);
-                system_keys.insert(format!("{}#{}", system.entity_id, body.name), world.bodies.len());
+                system_keys.insert(
+                    format!("{}#{}", system.entity_id, body.name),
+                    world.bodies.len(),
+                );
                 members.push(world.bodies.len());
                 world.bodies.push(created);
             }
             for constraint in &system.system.constraints {
-                world.solve_order.push(SolveSlot::Atom(world.atom_joints.len()));
+                world
+                    .solve_order
+                    .push(SolveSlot::Atom(world.atom_joints.len()));
                 world.atom_joints.push(atoms::AtomJoint::new(
                     members[constraint.body_a],
                     members[constraint.body_b],
@@ -642,27 +696,34 @@ impl MachineryWorld {
         }
         for assembly in &recipes.assemblies {
             for joint in &assembly.joints {
-                let endpoint = |id: &Option<String>, bone: &Option<String>| -> Result<usize, String> {
-                    match (id, bone) {
-                        (None, _) => Ok(0),
-                        (Some(id), Some(bone)) => system_keys
-                            .get(&format!("{id}#{bone}"))
-                            .copied()
-                            .ok_or_else(|| format!("unresolved physics-system endpoint {id}#{bone}")),
-                        (Some(id), None) => indices
-                            .get(id.as_str())
-                            .copied()
-                            .ok_or_else(|| format!("unresolved machinery endpoint {id}")),
-                    }
-                };
+                let endpoint =
+                    |id: &Option<String>, bone: &Option<String>| -> Result<usize, String> {
+                        match (id, bone) {
+                            (None, _) => Ok(0),
+                            (Some(id), Some(bone)) => system_keys
+                                .get(&format!("{id}#{bone}"))
+                                .copied()
+                                .ok_or_else(|| {
+                                    format!("unresolved physics-system endpoint {id}#{bone}")
+                                }),
+                            (Some(id), None) => indices
+                                .get(id.as_str())
+                                .copied()
+                                .ok_or_else(|| format!("unresolved machinery endpoint {id}")),
+                        }
+                    };
                 let a = endpoint(&joint.entity_a, &joint.joint_a)?;
                 let b = endpoint(&joint.entity_b, &joint.joint_b)?;
                 // 140712da0 returns without creating a constraint when both
                 // resolved body IDs are equal, including two missing owners.
                 if a != b && joint.angular_constraint == "ANGULAR_CONSTRAINT_CONE" {
                     let stack = atoms::cone_stack(joint, &world.bodies[a], &world.bodies[b]);
-                    world.solve_order.push(SolveSlot::Atom(world.atom_joints.len()));
-                    world.atom_joints.push(atoms::AtomJoint::new(a, b, stack, true));
+                    world
+                        .solve_order
+                        .push(SolveSlot::Atom(world.atom_joints.len()));
+                    world
+                        .atom_joints
+                        .push(atoms::AtomJoint::new(a, b, stack, true));
                     admitted(&joint.constraint_id);
                 } else if a != b {
                     world.add_joint(joint.clone(), a, b)?;
@@ -716,9 +777,13 @@ impl MachineryWorld {
             ));
         }
         self.solve_order.push(SolveSlot::Hinge(self.joints.len()));
-        self.joints.push(Joint::new(settings,a,b,
+        self.joints.push(Joint::new(
+            settings,
+            a,
+            b,
             joint_input(&self.bodies[a], &self.bodies[a].body_transform()),
-            joint_input(&self.bodies[b], &self.bodies[b].body_transform())));
+            joint_input(&self.bodies[b], &self.bodies[b].body_transform()),
+        ));
         Ok(())
     }
     /// Largest separation between the two sides of an authored fixed pivot.
@@ -742,8 +807,12 @@ impl MachineryWorld {
     /// calcAabb at the body transform; hknp's packed broadphase AABB
     /// (1280e20, decoded by c85490) also grows by the body's motion and
     /// contact distance, which the machinery solver does not track.
-    pub(crate) fn build_moving_world(&self) -> crate::gameplay::havok_fx::dynamic_collide::MovingWorld {
-        use crate::gameplay::havok_fx::{dynamic_collide::MovingBody, world_collide::SurfaceMaterial};
+    pub(crate) fn build_moving_world(
+        &self,
+    ) -> crate::gameplay::havok_fx::dynamic_collide::MovingWorld {
+        use crate::gameplay::havok_fx::{
+            dynamic_collide::MovingBody, world_collide::SurfaceMaterial,
+        };
         let mut materials = Vec::new();
         let bodies = self
             .bodies
@@ -752,7 +821,10 @@ impl MachineryWorld {
             .map(|(index, body)| {
                 let collision = body.collision.as_ref().filter(|_| body.dynamic())?;
                 let transform = body.body_transform();
-                let bounds = collision.shapes.bounds(collision.shapes.root(), transform).ok()?;
+                let bounds = collision
+                    .shapes
+                    .bounds(collision.shapes.root(), transform)
+                    .ok()?;
                 let material = collision.material.as_ref().map_or(0xffff, |material| {
                     materials.push(SurfaceMaterial::from_physics(material));
                     (materials.len() - 1) as u16
@@ -818,7 +890,11 @@ impl MachineryWorld {
     pub(crate) fn attached_body_frames(
         &self,
         parent_placement: usize,
-    ) -> Vec<(usize, [[f32; 4]; 4], crate::gameplay::havok_fx::dynamic_collide::MotionRecord)> {
+    ) -> Vec<(
+        usize,
+        [[f32; 4]; 4],
+        crate::gameplay::havok_fx::dynamic_collide::MotionRecord,
+    )> {
         let Some((parent, _)) = self
             .bodies
             .iter()
@@ -833,7 +909,13 @@ impl MachineryWorld {
         self.attached
             .iter()
             .filter(|child| child.parent == parent)
-            .map(|child| (child.placement, compose(&parent_transform, &child.offset), motion))
+            .map(|child| {
+                (
+                    child.placement,
+                    compose(&parent_transform, &child.offset),
+                    motion,
+                )
+            })
             .collect()
     }
 
@@ -867,7 +949,10 @@ impl MachineryWorld {
         true
     }
     pub fn motor_parameters(&self, id: &str) -> Option<(bool, f32, f32, f32)> {
-        self.joints.iter().find(|j| j.settings.constraint_id == id)?.motor_parameters()
+        self.joints
+            .iter()
+            .find(|j| j.settings.constraint_id == id)?
+            .motor_parameters()
     }
     /// Component setters715a60/715b60/715bb0/715b00. The same live motor owns
     /// its history across changes; changing a target must not recreate a body.
@@ -879,7 +964,11 @@ impl MachineryWorld {
         velocity: Option<f32>,
         acceleration: Option<f32>,
     ) -> bool {
-        let Some(index) = self.joints.iter().position(|j| j.settings.constraint_id == id && j.motor.is_some()) else {
+        let Some(index) = self
+            .joints
+            .iter()
+            .position(|j| j.settings.constraint_id == id && j.motor.is_some())
+        else {
             return false;
         };
         if self.joints[index].update_motor(enabled, position, velocity, acceleration) {
@@ -940,7 +1029,9 @@ impl MachineryWorld {
     }
     fn members(&self, index: usize) -> Vec<usize> {
         let group = self.bodies[index].group;
-        (0..self.bodies.len()).filter(|&i| i == index || (group != 0 && self.bodies[i].group == group)).collect()
+        (0..self.bodies.len())
+            .filter(|&i| i == index || (group != 0 && self.bodies[i].group == group))
+            .collect()
     }
     /// arkCpntRigidBody 808220 / arkCpntPhysicsSystem 140769d90 (vtable
     /// +0x138): every body of the owner.
@@ -974,7 +1065,12 @@ impl MachineryWorld {
         self.joints
             .iter()
             .map(|j| (j.a, j.b))
-            .chain(self.atom_joints.iter().filter(|j| j.component).map(|j| (j.a, j.b)))
+            .chain(
+                self.atom_joints
+                    .iter()
+                    .filter(|j| j.component)
+                    .map(|j| (j.a, j.b)),
+            )
             .collect()
     }
     /// 14087bb70 -> arkCpntRigidBody 140727390: an owner level change reaches
@@ -982,7 +1078,9 @@ impl MachineryWorld {
     /// every attached owner (the world counts as frozen) at level 6+.
     pub fn entity_level_changed(&mut self, body: usize, old: i32, new: i32) {
         let group = self.bodies[body].group;
-        let owned = |i: usize, bodies: &[MachineryBody]| i == body || (group != 0 && bodies[i].group == group);
+        let owned = |i: usize, bodies: &[MachineryBody]| {
+            i == body || (group != 0 && bodies[i].group == group)
+        };
         for (joint, (a, b)) in self.component_endpoints().into_iter().enumerate() {
             let other = match (owned(a, &self.bodies), owned(b, &self.bodies)) {
                 (true, false) => b,
@@ -991,9 +1089,16 @@ impl MachineryWorld {
             };
             // 727390 reads the other endpoint's real entity LOD. Zero is
             // also the ungrouped sentinel, so only body zero is the world.
-            let leader = match self.bodies[other].group { 0 => other, leader => leader };
+            let leader = match self.bodies[other].group {
+                0 => other,
+                leader => leader,
+            };
             let other_frozen = other == 0 || self.bodies[leader].lod.level > 5;
-            let call = if new > 5 && other_frozen { old <= 5 } else { old > 5 };
+            let call = if new > 5 && other_frozen {
+                old <= 5
+            } else {
+                old > 5
+            };
             if call {
                 if joint < self.joints.len() {
                     self.constraint_level_changed(joint, old, new);
@@ -1163,8 +1268,11 @@ impl MachineryWorld {
             if inactive {
                 joint.skip();
             } else {
-                joint.build(joint_input(&self.bodies[joint.a], &self.body_transforms[joint.a]),
-                    joint_input(&self.bodies[joint.b], &self.body_transforms[joint.b]), &atom_step);
+                joint.build(
+                    joint_input(&self.bodies[joint.a], &self.body_transforms[joint.a]),
+                    joint_input(&self.bodies[joint.b], &self.body_transforms[joint.b]),
+                    &atom_step,
+                );
             }
         }
         for joint in &mut self.joints {
@@ -1176,8 +1284,13 @@ impl MachineryWorld {
                 self.rows.push(None);
                 continue;
             }
-            self.rows.push(Some(joint.build(joint_input(a, &self.body_transforms[joint.a]),
-                joint_input(b, &self.body_transforms[joint.b]), &step, &query, deltas[0])));
+            self.rows.push(Some(joint.build(
+                joint_input(a, &self.body_transforms[joint.a]),
+                joint_input(b, &self.body_transforms[joint.b]),
+                &step,
+                &query,
+                deltas[0],
+            )));
         }
         for substep in 0..step.substeps {
             let phase = step.phase(substep, 0);
@@ -1186,7 +1299,13 @@ impl MachineryWorld {
                     SolveSlot::Atom(i) => self.atom_joints[i].solve(&mut self.velocities, &step),
                     SolveSlot::Hinge(i) => {
                         if let Some(rows) = &mut self.rows[i] {
-                            solve_hinge(&self.joints[i], rows, &mut self.velocities, &step, phase.velocity_fraction);
+                            solve_hinge(
+                                &self.joints[i],
+                                rows,
+                                &mut self.velocities,
+                                &step,
+                                phase.velocity_fraction,
+                            );
                         }
                     }
                 }
@@ -1233,13 +1352,14 @@ impl MachineryWorld {
             body.angular = result.angular;
             body.integrated_linear = result.integration_linear;
             // 1412b5130 -> 140ce91c0 on the integrated motion.
-            body.candidate = !self.deactivation_disabled && body.deactivation.check(
-                body.motion.pose.center,
-                body.motion.pose.orientation,
-                vector(body.linear),
-                vector(previous),
-                &body.profile,
-            );
+            body.candidate = !self.deactivation_disabled
+                && body.deactivation.check(
+                    body.motion.pose.center,
+                    body.motion.pose.orientation,
+                    vector(body.linear),
+                    vector(previous),
+                    &body.profile,
+                );
         }
         if !self.deactivation_disabled {
             self.deactivate_islands();
@@ -1253,9 +1373,7 @@ impl MachineryWorld {
             let Some(rows) = rows else {
                 continue;
             };
-            joint.export(rows,&self.velocities,&step);
+            joint.export(rows, &self.velocities, &step);
         }
     }
 }
-
-

@@ -2,8 +2,7 @@
 //! Defaults come from the constructor FUN_14008b640; a declaration starts
 //! from its `inherit` parent's resolved values and applies its `edit` block.
 pub(crate) mod resources;
-use super::components::atom;
-use super::{field, scope};
+use super::{components::atom, field, scope};
 
 /// arkPhysicsMaterial flag byte +0x80. Bit order is the reflection order;
 /// each getter (FUN_140990040..1409900b0) reads one bit of that byte.
@@ -56,8 +55,11 @@ pub struct PhysicsMaterial {
 
 impl PhysicsMaterial {
     pub(crate) fn positive_density(&self) -> Result<f32, String> {
-        if self.density > 0. { Ok(self.density) }
-        else { Err(format!("invalid density in physics material {}", self.name)) }
+        if self.density > 0. {
+            Ok(self.density)
+        } else {
+            Err(format!("invalid density in physics material {}", self.name))
+        }
     }
 
     /// FUN_14008b640 constructor values: density 1000, both frictions 0.5,
@@ -135,13 +137,16 @@ pub fn physics_material(
     }
     material.collision = collision_settings_fields(name, &fields)?;
     if let Some(value) = field(&fields, "m_projectileContactSettings") {
-        let settings = scope(Some(value)).ok_or_else(|| format!("invalid projectile contact settings in {path}"))?;
-        for (key, slot) in [("m_canStick", &mut material.projectile_can_stick),
-            ("m_canBreak", &mut material.projectile_can_break)] {
+        let settings = scope(Some(value))
+            .ok_or_else(|| format!("invalid projectile contact settings in {path}"))?;
+        for (key, slot) in [
+            ("m_canStick", &mut material.projectile_can_stick),
+            ("m_canBreak", &mut material.projectile_can_break),
+        ] {
             match atom(settings, key) {
                 Some("true" | "1") => *slot = true,
                 Some("false" | "0") => *slot = false,
-                None => {},
+                None => {}
                 Some(value) => return Err(format!("invalid {key} = {value} in {path}")),
             }
         }
@@ -149,10 +154,10 @@ pub fn physics_material(
     Ok(material)
 }
 
+use hashbrown::HashMap;
 
 use super::components::component_fields;
 use crate::gameplay::collision_settings::{CollisionBlock, CollisionSettings};
-use hashbrown::HashMap;
 /// Resolve the complete inherited edit before the settings post-parse conversion
 /// (98aeb0). Runtime material IDs and material maps belong to the world owner.
 pub fn collision_settings(
@@ -231,4 +236,3 @@ pub(crate) fn collision_settings_fields(
     result.upgrade();
     Ok(result)
 }
-

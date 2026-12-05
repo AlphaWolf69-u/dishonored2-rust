@@ -3,51 +3,99 @@
 //! rules 1400607f0/14005feb0/1400661e0/140060b60/140060180. Voice/media state
 //! remains owned by the Wwise playback and streaming modules.
 use std::sync::Arc;
+
 use crate::archive::Catalog;
 
-pub fn acquire_with(catalog: &Catalog, name: &str,
-    read: impl FnMut(&str) -> Result<Option<String>, String>) -> Result<Arc<super::RtpcDeclaration>, String> {
+pub fn acquire_with(
+    catalog: &Catalog,
+    name: &str,
+    read: impl FnMut(&str) -> Result<Option<String>, String>,
+) -> Result<Arc<super::RtpcDeclaration>, String> {
     let trace = crate::env_is!("DH2_DEBUG_LOAD_TIMING", "1");
-    let acquisition_start = if trace { crate::loading::thread_cycles() } else { None };
-    let path = format!("generated/decls/soundrtpc/{}.decl", name.replace('\\', "/").to_ascii_lowercase());
+    let acquisition_start = if trace {
+        crate::loading::thread_cycles()
+    } else {
+        None
+    };
+    let path = format!(
+        "generated/decls/soundrtpc/{}.decl",
+        name.replace('\\', "/").to_ascii_lowercase()
+    );
     let shared = !catalog.has_overlays();
     let mut decoded = false;
     let mut cycles = 0;
     let load = |_| {
         decoded = true;
-        let start = if trace { crate::loading::thread_cycles() } else { None };
+        let start = if trace {
+            crate::loading::thread_cycles()
+        } else {
+            None
+        };
         let _tag = crate::platform::allocation_tags::tag("Sound RTPC declarations");
         let value = crate::assets::entities::player::resolved_decl("soundrtpc", name, read)
-            .and_then(|fields| super::RtpcDeclaration::from_fields(&fields)
-                .map(Arc::new).map_err(|error| format!("{name}: {error}")));
-        if let (Some(start), Some(end)) = (start, if trace { crate::loading::thread_cycles() } else { None }) {
+            .and_then(|fields| {
+                super::RtpcDeclaration::from_fields(&fields)
+                    .map(Arc::new)
+                    .map_err(|error| format!("{name}: {error}"))
+            });
+        if let (Some(start), Some(end)) = (
+            start,
+            if trace {
+                crate::loading::thread_cycles()
+            } else {
+                None
+            },
+        ) {
             cycles = end.saturating_sub(start);
         }
         value
     };
     // Publication is serialized with decoding, so concurrent consumers cannot
     // prepare duplicate generations or overwrite a recorded immutable failure.
-    let value = catalog.sound_rtpcs.get_or_init(Default::default).lock()
-        .map_err(|_| "sound RTPC registry is poisoned")?.acquire_with_sharing(&path, 0, shared, load);
-    let acquisition_cycles = acquisition_start.zip(if trace { crate::loading::thread_cycles() } else { None })
+    let value = catalog
+        .sound_rtpcs
+        .get_or_init(Default::default)
+        .lock()
+        .map_err(|_| "sound RTPC registry is poisoned")?
+        .acquire_with_sharing(&path, 0, shared, load);
+    let acquisition_cycles = acquisition_start
+        .zip(if trace {
+            crate::loading::thread_cycles()
+        } else {
+            None
+        })
         .map_or(0, |(start, end)| end.saturating_sub(start));
     if trace {
         let mut crc = flate2::Crc::new();
-        if let Ok(value) = &value { crc.update(format!("{value:?}").as_bytes()); }
+        if let Ok(value) = &value {
+            crc.update(format!("{value:?}").as_bytes());
+        }
         eprintln!("SOUND_RTPC_ACQUIRE path={path} decoded={decoded} shared={shared} cycles={cycles} acquisition_cycles={acquisition_cycles} signature={:08x} success={}", crc.sum(), value.is_ok());
     }
     value
 }
 
-pub(crate) fn register_preload(catalog: &Catalog, path: &str, marker: u8, persistent: bool) -> Result<(), String> {
+pub(crate) fn register_preload(
+    catalog: &Catalog,
+    path: &str,
+    marker: u8,
+    persistent: bool,
+) -> Result<(), String> {
     let path = path.replace('\\', "/").to_ascii_lowercase();
-    catalog.sound_rtpcs.get_or_init(Default::default).lock()
-        .map_err(|_| "sound RTPC registry is poisoned")?.register(&path, marker, persistent);
+    catalog
+        .sound_rtpcs
+        .get_or_init(Default::default)
+        .lock()
+        .map_err(|_| "sound RTPC registry is poisoned")?
+        .register(&path, marker, persistent);
     Ok(())
 }
 pub(crate) fn promote_bootstrap(catalog: &Catalog) -> Result<(), String> {
     if let Some(owner) = catalog.sound_rtpcs.get() {
-        owner.lock().map_err(|_| "sound RTPC registry is poisoned")?.promote_bootstrap();
+        owner
+            .lock()
+            .map_err(|_| "sound RTPC registry is poisoned")?
+            .promote_bootstrap();
     }
     Ok(())
 }
@@ -61,7 +109,9 @@ pub(crate) fn release_marker(catalog: &Catalog, marker: u8) {
 
 pub(crate) fn report_retirement(catalog: &Catalog) {
     if let Some(owner) = catalog.sound_rtpcs.get() {
-        owner.lock().unwrap_or_else(|error| error.into_inner())
+        owner
+            .lock()
+            .unwrap_or_else(|error| error.into_inner())
             .report(catalog.identity(), "soundrtpc", "catalog-retiring", |_| 0);
     }
 }

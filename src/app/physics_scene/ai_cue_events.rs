@@ -1,15 +1,18 @@
 //! Actual pooled cue requests458490/458600/458730/459500 and update459250.
-use super::*;
-use crate::assets::ai_world::startup_managers::Definition;
-use crate::gameplay::{
-    ai_world::{Worlds, startup_managers::CuePerception},
-    entity_events::{Commands, EntityEvents, Event, Payload},
-    entity_lifetime::{EntityId, LiveEntities},
-    game_clock_runtime::ClockRuntime,
-    pickable_component::CheckedComponent,
-    reference_frame::ReferenceFrame,
-};
 use bevy::prelude::World;
+
+use super::*;
+use crate::{
+    assets::ai_world::startup_managers::Definition,
+    gameplay::{
+        ai_world::{startup_managers::CuePerception, Worlds},
+        entity_events::{Commands, EntityEvents, Event, Payload},
+        entity_lifetime::{EntityId, LiveEntities},
+        game_clock_runtime::ClockRuntime,
+        pickable_component::CheckedComponent,
+        reference_frame::ReferenceFrame,
+    },
+};
 
 ///bevy_backend: retained synchronous callback while canonical Actor/World
 ///borrows become available in the same-frame component update scope.
@@ -78,7 +81,9 @@ impl PhysicsScene {
                         });
                     }
                 }
-                2 => super::super::entity_functions::enqueue_removal_with_live(world, live, child, 0.)?,
+                2 => super::super::entity_functions::enqueue_removal_with_live(
+                    world, live, child, 0.,
+                )?,
                 _ => {
                     let component = self.ai_cues.get_mut(handle.slot).unwrap();
                     component.retire_phase = 0;
@@ -220,9 +225,9 @@ impl PhysicsScene {
     }
     fn set_cue_frame(
         &mut self,
-        world:&World,
+        world: &World,
         live: &mut LiveEntities,
-        events:&mut EntityEvents,
+        events: &mut EntityEvents,
         id: EntityId,
         frame: ReferenceFrame,
     ) -> Result<(), String> {
@@ -233,9 +238,11 @@ impl PhysicsScene {
             .ok_or("pooled Cue header absent")?;
         //4590b0 uses87d1e0→87d200, not ordinary753c10 publication.
         //The existing changed-pose boundary avoids an unrelated entity scan.
-        if self.entities[index].frame.pose.position!=frame.position {
-            world.get_resource::<crate::gameplay::ai_world::Worlds>().ok_or("Cue SetTransform AIWorld owner absent")?
-                .assign_transformed(live,events,id,frame.position)?;
+        if self.entities[index].frame.pose.position != frame.position {
+            world
+                .get_resource::<crate::gameplay::ai_world::Worlds>()
+                .ok_or("Cue SetTransform AIWorld owner absent")?
+                .assign_transformed(live, events, id, frame.position)?;
         }
         self.entities[index].frame.pose = frame;
         let handle = self.entities[index]
@@ -307,7 +314,7 @@ impl PhysicsScene {
                     if action.operation != 0x75 {
                         let (frame, source, kind) =
                             (action.frame, action.instigator, action.culprit_kind);
-                        self.set_cue_frame(world,live,events,child,frame)?;
+                        self.set_cue_frame(world, live, events, child, frame)?;
                         let component = self.ai_cues.get(parent.handle.slot).unwrap();
                         let Definition::Cues(def) = &*component.definition else {
                             unreachable!()

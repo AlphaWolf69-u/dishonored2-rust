@@ -1,3 +1,5 @@
+use std::sync::Arc;
+
 use crate::{
     archive::Catalog,
     assets::fx::screen_quad::ScreenQuadStage,
@@ -8,7 +10,6 @@ use crate::{
     rendering::screen_distortion::ScreenDistortionMaterial,
     shader_cache::ProgramLibrary,
 };
-use std::sync::Arc;
 
 pub struct QuadDefinition {
     pub material: usize,
@@ -48,13 +49,21 @@ pub struct ScreenEffectSources {
     /// The Dark Vision sonar wave programs (rendering/darkVisionDepthWave*).
     pub dark_vision: DarkVisionWaveSources,
     /// rendering/darkvision state and the registered layer constants.
-    pub dark_vision_layers: crate::rendering::bevy_backend::dark_vision_layers::DarkVisionLayerSources,
+    pub dark_vision_layers:
+        crate::rendering::bevy_backend::dark_vision_layers::DarkVisionLayerSources,
 }
 impl ScreenEffectSources {
     /// Every particle material of the player screen effects.
-    pub fn particle_materials(&self) -> impl Iterator<Item = &std::sync::Arc<crate::rendering::particles::material::ParticleMaterial>> {
-        [&self.underwater, &self.leave_water].into_iter().flat_map(|e| &e.groups).flat_map(|g| &g.particles)
-            .filter_map(|p| p.as_ref().ok()).flat_map(|p| p.materials.values())
+    pub fn particle_materials(
+        &self,
+    ) -> impl Iterator<Item = &std::sync::Arc<crate::rendering::particles::material::ParticleMaterial>>
+    {
+        [&self.underwater, &self.leave_water]
+            .into_iter()
+            .flat_map(|e| &e.groups)
+            .flat_map(|g| &g.particles)
+            .filter_map(|p| p.as_ref().ok())
+            .flat_map(|p| p.materials.values())
     }
 
     pub fn load(
@@ -71,7 +80,13 @@ impl ScreenEffectSources {
         character: &str,
         resources: &mut crate::rendering::particles::definition::ParticleResources,
     ) -> Result<Self, String> {
-        Self::load_shared_with_player(catalog, library, character, resources, &mut Default::default())
+        Self::load_shared_with_player(
+            catalog,
+            library,
+            character,
+            resources,
+            &mut Default::default(),
+        )
     }
 
     pub(crate) fn load_shared_with_player(
@@ -91,10 +106,17 @@ impl ScreenEffectSources {
         // Retain only declaration metadata here during the compatibility
         // handoff; no second quad/material/image or particle preparation.
         let materials = Vec::new();
-        let load = |effect: &str| -> Result<EffectDefinition,String> {
-            let source=crate::assets::fx::declaration::acquire(catalog,effect,
-                crate::assets::fx::definition::Consumer::Screen,None)?;
-            Ok(EffectDefinition{_source:source,groups:Vec::new()})
+        let load = |effect: &str| -> Result<EffectDefinition, String> {
+            let source = crate::assets::fx::declaration::acquire(
+                catalog,
+                effect,
+                crate::assets::fx::definition::Consumer::Screen,
+                None,
+            )?;
+            Ok(EffectDefinition {
+                _source: source,
+                groups: Vec::new(),
+            })
         };
         let underwater = load(underwater)?;
         let leave_water = load(leave_water)?;
@@ -120,35 +142,57 @@ impl ScreenEffectSources {
                     .map(|d| d.render_state())
                     .ok_or_else(|| "weighted transparency resolve definition absent".into())
             });
-        let empty = crate::render_program::SerializedParameterBlock { flags: 0, parameters: Vec::new() };
+        let empty = crate::render_program::SerializedParameterBlock {
+            flags: 0,
+            parameters: Vec::new(),
+        };
         let mut parameter = |name: &str| -> Result<[f32; 4], String> {
-            Ok(library.registered_float_vector(catalog, &empty, name.as_bytes(), None)
-                .map_err(|e| format!("{name}: {e}"))?.map(f32::from_bits))
+            Ok(library
+                .registered_float_vector(catalog, &empty, name.as_bytes(), None)
+                .map_err(|e| format!("{name}: {e}"))?
+                .map(f32::from_bits))
         };
         let thickness = parameter("rendering/darkVisionDepthWaveEdgeThickness")?;
         let device_tint = parameter("rendering/darkVisionDeviceTint")?;
         let pickup_tint = parameter("rendering/darkVisionPickupTint")?;
         let layer_tints = [
-            [device_tint[0], device_tint[1], device_tint[2], parameter("rendering/darkVisionDeviceOpacity")?[0]],
-            [pickup_tint[0], pickup_tint[1], pickup_tint[2], parameter("rendering/darkVisionPickupOpacity")?[0]],
+            [
+                device_tint[0],
+                device_tint[1],
+                device_tint[2],
+                parameter("rendering/darkVisionDeviceOpacity")?[0],
+            ],
+            [
+                pickup_tint[0],
+                pickup_tint[1],
+                pickup_tint[2],
+                parameter("rendering/darkVisionPickupOpacity")?[0],
+            ],
         ];
         let layer_depth_bias = parameter("rendering/darkVisionDepthBias")?[0];
         let parameters = [
-            [parameter("rendering/darkVisionDepthWaveNoisePower")?[0],
+            [
+                parameter("rendering/darkVisionDepthWaveNoisePower")?[0],
                 parameter("rendering/darkVisionDepthWaveColorNoisePower")?[0],
-                parameter("rendering/darkVisionDepthWaveColorPower")?[0], 0.],
+                parameter("rendering/darkVisionDepthWaveColorPower")?[0],
+                0.,
+            ],
             [thickness[0], thickness[1], 0., 0.],
             parameter("rendering/darkVisionDepthWaveTint")?,
             parameter("rendering/darkVisionDepthWaveEdgeTint")?,
         ];
         let mut state = |name: &str| -> Result<crate::render_state::RenderState, String> {
-            Ok(library.definition(name.as_bytes())?.ok_or_else(|| format!("{name} definition absent"))?.render_state())
+            Ok(library
+                .definition(name.as_bytes())?
+                .ok_or_else(|| format!("{name} definition absent"))?
+                .render_state())
         };
-        let dark_vision_layers = crate::rendering::bevy_backend::dark_vision_layers::DarkVisionLayerSources {
-            colour_state: state("rendering/darkvision")?,
-            tints: layer_tints,
-            depth_bias: layer_depth_bias,
-        };
+        let dark_vision_layers =
+            crate::rendering::bevy_backend::dark_vision_layers::DarkVisionLayerSources {
+                colour_state: state("rendering/darkvision")?,
+                tints: layer_tints,
+                depth_bias: layer_depth_bias,
+            };
         let dark_vision = DarkVisionWaveSources {
             colour_state: state("rendering/darkVisionDepthWaveColor")?,
             distortion_state: state("rendering/darkVisionDepthWaveDisto")?,
@@ -162,8 +206,10 @@ impl ScreenEffectSources {
             leave_water,
             materials,
             resolve_state,
-            fullscreen_state: library.definition(b"PostFX_uberMotionVector")?
-                .ok_or("fullscreen distortion program definition absent")?.render_state(),
+            fullscreen_state: library
+                .definition(b"PostFX_uberMotionVector")?
+                .ok_or("fullscreen distortion program definition absent")?
+                .render_state(),
             transparency_resolve_state,
             dark_vision,
             dark_vision_layers,

@@ -1,12 +1,12 @@
 //! Initialise timeline-created text fields and bitmaps from their records.
-use super::avm2::object::Obj;
-use super::avm2::{Result, Vm};
-use super::player::{self, CharRef};
-use super::text::{fonts, text_object};
-use super::text_engine::{BACKGROUND, BORDER, MULTILINE, SELECTABLE, WORD_WRAP};
-use super::Native;
-use crate::assets::iggy::font::edit;
-use crate::assets::iggy::IggyFile;
+use super::{
+    avm2::{object::Obj, Result, Vm},
+    player::{self, CharRef},
+    text::{fonts, text_object},
+    text_engine::{BACKGROUND, BORDER, MULTILINE, SELECTABLE, WORD_WRAP},
+    Native,
+};
+use crate::assets::iggy::{font::edit, IggyFile};
 
 /// `FUN_141023c20`: the text object from an edit-text record.
 pub fn init_text(vm: &mut Vm, o: &Obj, file: &IggyFile, id: usize) -> Result<()> {

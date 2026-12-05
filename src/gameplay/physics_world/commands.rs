@@ -1,5 +1,5 @@
 //! Group2 physics API packets and the game's4096-byte deferred command owner.
-use super::{BodyAddition, BodyPublication, TransformCallbacks, command_buffer::CommandBuffer};
+use super::{command_buffer::CommandBuffer, BodyAddition, BodyPublication, TransformCallbacks};
 use crate::gameplay::{
     body_storage::BodyActivation, shape_transform::ShapeMatrix, space_cells::SpaceCells,
 };
@@ -235,4 +235,3 @@ impl PhysicsCommands {
         self.buffer.reset(release)
     }
 }
-

@@ -1,6 +1,7 @@
 //! Active-emitter propagation results (1400b7830/1400b8e00/1400b5350).
-use crate::assets::sound_propagation::{Propagation, RouteView};
 use bevy_math::Vec3;
+
+use crate::assets::sound_propagation::{Propagation, RouteView};
 
 #[derive(Clone, Copy)]
 pub struct Query {
@@ -120,32 +121,66 @@ pub struct ListenerState {
 impl ListenerState {
     /// 1400b8c90 is selected by c68e0 when the object has no positive-range
     /// events. It admits a direct source without a range/portal/reflection gate.
-    pub fn update_unranged(&mut self, graph: &Propagation, query: &Query,
-        listener_mask: u32, audible_mask: &mut u32) -> Result<(), String>
-    {
+    pub fn update_unranged(
+        &mut self,
+        graph: &Propagation,
+        query: &Query,
+        listener_mask: u32,
+        audible_mask: &mut u32,
+    ) -> Result<(), String> {
         let relative = query.source - query.listener;
         let squared = relative.y * relative.y + relative.x * relative.x + relative.z * relative.z;
-        let denominator = if squared <= f32::MIN_POSITIVE { f32::MIN_POSITIVE } else { squared };
+        let denominator = if squared <= f32::MIN_POSITIVE {
+            f32::MIN_POSITIVE
+        } else {
+            squared
+        };
         let distance = (1.0 / denominator.sqrt()) * squared;
-        let mut path = Path { position: query.source, distance, ..Default::default() };
+        let mut path = Path {
+            position: query.source,
+            distance,
+            ..Default::default()
+        };
         let mut level = occlusion(graph, query.source_zone)? + 0.0;
         if let Some(zone) = query.source_zone {
             path.zones[0] = Some(ZoneSegment { zone, distance });
             path.zone_count = 1;
         }
-        if query.listener_zone.is_some() { level += occlusion(graph, query.listener_zone)?; }
-        path.occlusion = if 0.0 <= level { if level <= 1.0 { level } else { 1.0 } } else { 0.0 };
+        if query.listener_zone.is_some() {
+            level += occlusion(graph, query.listener_zone)?;
+        }
+        path.occlusion = if 0.0 <= level {
+            if level <= 1.0 {
+                level
+            } else {
+                1.0
+            }
+        } else {
+            0.0
+        };
         self.occlusion = path.occlusion;
         self.obstruction = path.obstruction;
-        self.results = Results { paths: vec![path], closest: Some(0), score: distance, portal_paths: Vec::new() };
+        self.results = Results {
+            paths: vec![path],
+            closest: Some(0),
+            score: distance,
+            portal_paths: Vec::new(),
+        };
         self.evaluated = None;
         *audible_mask |= listener_mask;
         Ok(())
     }
 
-    pub fn levels(&self, minimum: super::environment::Levels, scale: f32) -> super::environment::Levels {
-        super::environment::Levels { obstruction: self.obstruction, occlusion: self.occlusion }
-            .for_listener(minimum, scale)
+    pub fn levels(
+        &self,
+        minimum: super::environment::Levels,
+        scale: f32,
+    ) -> super::environment::Levels {
+        super::environment::Levels {
+            obstruction: self.obstruction,
+            occlusion: self.occlusion,
+        }
+        .for_listener(minimum, scale)
     }
 
     pub fn update(
@@ -214,8 +249,7 @@ pub fn direct(graph: &Propagation, query: &Query) -> Result<Results, String> {
     if query.range <= distance && distance != query.range {
         return Ok(inaudible(query));
     }
-    let source_occlusion =
-        occlusion(graph, query.source_zone)? * query.source_occlusion_scale;
+    let source_occlusion = occlusion(graph, query.source_zone)? * query.source_occlusion_scale;
     let occlusion = source_occlusion + occlusion(graph, query.listener_zone)?;
     // Unlike the portal projection's JA branch, the direct projection takes
     // its reflection branch on unordered input as well (1400b8e00).

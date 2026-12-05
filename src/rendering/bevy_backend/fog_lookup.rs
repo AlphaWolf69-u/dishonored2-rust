@@ -1,6 +1,5 @@
 //! Retained 4096x1 fog-opacity curves from 3110e0's two installed programs.
 //! Special environment image-track publication remains the scene owner's job.
-use crate::rendering::fog::lookup::{FogLookupHistory, FogLookupPlan};
 use bevy::{
     math::Vec4,
     prelude::default,
@@ -9,6 +8,8 @@ use bevy::{
         renderer::{RenderDevice, RenderQueue},
     },
 };
+
+use crate::rendering::fog::lookup::{FogLookupHistory, FogLookupPlan};
 
 pub struct FogLookupOverrides<'a> {
     pub views: [&'a TextureView; 4],
@@ -31,7 +32,13 @@ pub struct FogLookupPass {
 impl FogLookupPass {
     /// Host diagnostic: borrowed inventory only; creates no GPU resources.
     pub(super) fn visit_owned_targets(&self, visit: &mut impl FnMut(&'static str, &Texture)) {
-        for (curve, role) in self.curves.iter().zip(["fog-lookup-0", "fog-lookup-1", "fog-lookup-2"]) { visit(role, &curve.texture); }
+        for (curve, role) in
+            self.curves
+                .iter()
+                .zip(["fog-lookup-0", "fog-lookup-1", "fog-lookup-2"])
+        {
+            visit(role, &curve.texture);
+        }
     }
     /// Source36d0c0 fills all three R16F banks with half-float one. The caller
     /// supplies its actual previous raw blend weight, separately from pixels.
@@ -223,8 +230,8 @@ impl FogLookupPass {
                 view: &self.curves[output].view,
                 depth_slice: None,
                 resolve_target: None,
-                    // The original never clears this target; the full-screen draw (no
-                    // blending, discard, depth test or viewport) writes every texel.
+                // The original never clears this target; the full-screen draw (no
+                // blending, discard, depth test or viewport) writes every texel.
                 ops: Operations {
                     load: LoadOp::Load,
                     store: StoreOp::Store,
@@ -276,4 +283,3 @@ impl FogLookupPass {
         plan
     }
 }
-

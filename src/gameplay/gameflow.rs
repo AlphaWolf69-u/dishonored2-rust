@@ -3,10 +3,14 @@
 //! Definitions are separate from live progression: a map name or an authored
 //! `m_autoActivate` flag alone does not establish that a mission is active.
 pub mod program;
-use hashbrown::{HashMap, HashSet};
-use crate::assets::{archive::Catalog, entities::Value};
-use crate::gameplay::options::decl::{atom, boolean, list_items, scope};
 use std::sync::Arc;
+
+use hashbrown::{HashMap, HashSet};
+
+use crate::{
+    assets::{archive::Catalog, entities::Value},
+    gameplay::options::decl::{atom, boolean, list_items, scope},
+};
 
 #[derive(Clone, Debug)]
 pub struct Target {
@@ -138,7 +142,9 @@ fn gather_tasks(node: &Fields, tasks: &mut Vec<Task>, condition: i32) {
                     .filter_map(|value| match value {
                         Value::Scope(fields) => Some(MarkerTarget {
                             name: crate::assets::lang::key_id(atom(fields, "m_name").unwrap_or("")),
-                            entity: crate::gameplay::event_graph::EntityReference::Named(text(fields, "m_entity")),
+                            entity: crate::gameplay::event_graph::EntityReference::Named(text(
+                                fields, "m_entity",
+                            )),
                         }),
                         _ => None,
                     })

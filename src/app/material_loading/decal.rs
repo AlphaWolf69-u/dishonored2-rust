@@ -5,13 +5,20 @@ use super::MaterialResolver;
 impl MaterialResolver<'_> {
     /// Same source decoder and shader key as the actual projected binding.
     /// Textures stay absent until its ordinary demand-driven acquisition.
-    pub(in crate::app) fn decal_pipeline_material(&mut self, name: &str, world: bool)
-        -> Result<bevy::prelude::Handle<super::super::DecalMaterial>, String> {
+    pub(in crate::app) fn decal_pipeline_material(
+        &mut self,
+        name: &str,
+        world: bool,
+    ) -> Result<bevy::prelude::Handle<super::super::DecalMaterial>, String> {
         let previous = self.cache.set_pipeline_only(true);
-        let result = self.projected_decal_material(name, world).map(|(binding, _)| {
-            let super::super::MaterialHandle::Decal(handle) = binding else { unreachable!() };
-            handle
-        });
+        let result = self
+            .projected_decal_material(name, world)
+            .map(|(binding, _)| {
+                let super::super::MaterialHandle::Decal(handle) = binding else {
+                    unreachable!()
+                };
+                handle
+            });
         self.cache.set_pipeline_only(previous);
         result
     }
@@ -40,8 +47,11 @@ impl MaterialResolver<'_> {
             ));
         };
         if self.cache.pipeline_only() {
-            self.decal_materials.get_mut(&handle).ok_or("decal pipeline material is absent")?
-                .extension.projected = true;
+            self.decal_materials
+                .get_mut(&handle)
+                .ok_or("decal pipeline material is absent")?
+                .extension
+                .projected = true;
             return Ok((super::super::MaterialHandle::Decal(handle), Vec::new()));
         }
         let mut material = self
@@ -77,9 +87,6 @@ impl MaterialResolver<'_> {
         }
         material.extension.projected = true;
         let handle = self.decal_materials.add(material);
-        Ok((
-            super::super::MaterialHandle::Decal(handle),
-            images,
-        ))
+        Ok((super::super::MaterialHandle::Decal(handle), images))
     }
 }

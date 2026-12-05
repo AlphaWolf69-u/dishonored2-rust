@@ -1,9 +1,11 @@
 //! Marker movie slots 538ec0/539ae0 and projection/clamping 6763e0.
 //! Host: normalized projection arrives from the existing camera and entity poses.
 use super::*;
-use crate::app::objective_markers::{Key, Marker};
-use crate::flash::avm2::value::Value;
-use crate::gameplay::options::decl::{atom, float, scope};
+use crate::{
+    app::objective_markers::{Key, Marker},
+    flash::avm2::value::Value,
+    gameplay::options::decl::{atom, float, scope},
+};
 struct Slot {
     key: Key,
     kind: u8,

@@ -1,11 +1,17 @@
 //! Display-object bounds (`getBounds`, `width`, `height`).
-use super::avm2::object::Obj;
-use super::avm2::Vm;
-use super::display::{children, concatenated, display_ref, DisplayKind};
-use super::geom::Affine;
-use super::player;
+use super::{
+    avm2::{object::Obj, Vm},
+    display::{children, concatenated, display_ref, DisplayKind},
+    geom::Affine,
+    player,
+};
 
-pub const EMPTY: [f64; 4] = [f64::INFINITY, f64::INFINITY, f64::NEG_INFINITY, f64::NEG_INFINITY];
+pub const EMPTY: [f64; 4] = [
+    f64::INFINITY,
+    f64::INFINITY,
+    f64::NEG_INFINITY,
+    f64::NEG_INFINITY,
+];
 
 fn include(acc: &mut [f64; 4], m: &Affine, r: [f64; 4]) {
     if r[0] > r[2] || r[1] > r[3] {
@@ -45,7 +51,10 @@ pub fn content(vm: &Vm, o: &Obj) -> [f64; 4] {
     } else if let Some(c) = character {
         let file = player::state(vm).borrow().file(c.library);
         if let Ok(Some(b)) = file.character_bounds(c.id as usize) {
-            if !matches!(file.character_kind(c.id as usize), Ok(Some(crate::assets::iggy::timeline::kind::SPRITE))) {
+            if !matches!(
+                file.character_kind(c.id as usize),
+                Ok(Some(crate::assets::iggy::timeline::kind::SPRITE))
+            ) {
                 include(&mut acc, &id, b.map(|v| v as f64));
             }
         }

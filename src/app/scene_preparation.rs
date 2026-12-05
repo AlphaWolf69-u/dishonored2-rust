@@ -1,8 +1,8 @@
 //! bevy_backend: off-thread scene cooking, with the live world's allocators.
-use super::*;
-use crate::rendering::bevy_backend::asset_preparation::AssetBatch;
-use crate::rendering::bevy_backend::sky_mask::SkyMaterial;
 use bevy::prelude::*;
+
+use super::*;
+use crate::rendering::bevy_backend::{asset_preparation::AssetBatch, sky_mask::SkyMaterial};
 
 #[derive(Resource)]
 pub(super) struct SetupPrepared;
@@ -62,18 +62,31 @@ pub(super) struct ScenePreparation {
 impl ScenePreparation {
     pub fn new(world: &mut World) -> Self {
         crate::rendering::bevy_backend::entity_preparation::initialize(world);
-        let resident_images = world.resource::<super::resident_images::ResidentImages>().clone();
-        let shared_images = world.resource::<super::texture_streaming::SharedImages>().clone();
+        let resident_images = world
+            .resource::<super::resident_images::ResidentImages>()
+            .clone();
+        let shared_images = world
+            .resource::<super::texture_streaming::SharedImages>()
+            .clone();
         Self {
             meshes: AssetBatch::new(world.resource::<Assets<Mesh>>()),
-            common_meshes: super::common_model_meshes::Prepared::new(world.resource::<super::common_model_meshes::Shared>().clone()),
+            common_meshes: super::common_model_meshes::Prepared::new(
+                world
+                    .resource::<super::common_model_meshes::Shared>()
+                    .clone(),
+            ),
             images: super::resident_images::PreparedImages::new(
-                world.resource::<Assets<Image>>(), resident_images, shared_images),
+                world.resource::<Assets<Image>>(),
+                resident_images,
+                shared_images,
+            ),
             probes: AssetBatch::new(world.resource::<Assets<ProbeMaterial>>()),
             decals: AssetBatch::new(world.resource::<Assets<DecalMaterial>>()),
             skies: AssetBatch::new(world.resource::<Assets<SkyMaterial>>()),
             buffers: AssetBatch::new(world.resource::<Assets<ShaderBuffer>>()),
-            reservations: crate::rendering::bevy_backend::entity_preparation::Reservations::new(world),
+            reservations: crate::rendering::bevy_backend::entity_preparation::Reservations::new(
+                world,
+            ),
             device: world.resource::<RenderDevice>().clone(),
             audio: super::audio::AudioPreparation::take(world),
         }
@@ -112,11 +125,19 @@ impl ScenePreparation {
             );
         let mut matrices = super::world_instances::WorldMatrices::default();
         let mut commands = super::setup_commands::SetupCommands::reserved(self.reservations);
-        let physics_texts = prepared.take_resource::<super::level_prepare::PreparedPhysicsTexts>()
+        let physics_texts = prepared
+            .take_resource::<super::level_prepare::PreparedPhysicsTexts>()
             .map_or_else(Default::default, |texts| texts.0);
-        let (contact_catalog, contact_map) = prepared.get_resource::<super::level_prepare::LevelSourceReads>()
-            .ok_or("prepared contact resource context is absent")?.acquisition_source();
-        self.audio.prepare(&mut commands, contact_catalog.clone(), contact_map, physics_texts);
+        let (contact_catalog, contact_map) = prepared
+            .get_resource::<super::level_prepare::LevelSourceReads>()
+            .ok_or("prepared contact resource context is absent")?
+            .acquisition_source();
+        self.audio.prepare(
+            &mut commands,
+            contact_catalog.clone(),
+            contact_map,
+            physics_texts,
+        );
         check_cancelled()?;
         if let Some(programs) = &mut programs {
             let (frame, source) = super::shadow_updates::prepare_screen_shadow_source(
@@ -128,7 +149,11 @@ impl ScenePreparation {
             commands.insert_resource(frame);
             commands.insert_resource(source);
         }
-        commands.insert_resource(super::area_lights::prepare(&scene, self.images.assets(), &resident_images));
+        commands.insert_resource(super::area_lights::prepare(
+            &scene,
+            self.images.assets(),
+            &resident_images,
+        ));
         let (images, shared) = self.images.setup_inputs();
         let base_reader = super::setup::prepare(
             &mut commands,
@@ -172,15 +197,23 @@ impl ScenePreparation {
             }
         }
         check_cancelled()?;
-        let mut image_ids = self.images.assets()
+        let mut image_ids = self
+            .images
+            .assets()
             .ids(|image| image.asset_usage.contains(RenderAssetUsages::RENDER_WORLD));
         // The session LUT was reserved outside this batch, but it still
         // participates in the existing display readiness gate.
         if let Some(cube) = resident_images.default_colour_cube() {
             image_ids.push(cube.id());
         }
-        let mut mesh_ids = self.meshes.ids(|mesh| mesh.asset_usage.contains(RenderAssetUsages::RENDER_WORLD));
-        mesh_ids.extend(self.common_meshes.ids().filter(|id| !self.meshes.contains(*id)));
+        let mut mesh_ids = self
+            .meshes
+            .ids(|mesh| mesh.asset_usage.contains(RenderAssetUsages::RENDER_WORLD));
+        mesh_ids.extend(
+            self.common_meshes
+                .ids()
+                .filter(|id| !self.meshes.contains(*id)),
+        );
         prepared.insert_resource(SceneGpuInputs {
             images: Arc::new(image_ids),
             meshes: Arc::new(mesh_ids),

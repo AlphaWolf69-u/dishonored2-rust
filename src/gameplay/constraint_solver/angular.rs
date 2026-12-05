@@ -1,8 +1,7 @@
 //! Angular row consumers from 14129af90 (schemas 12, 13 and 14).
-use super::ball_socket::rotate_direction;
 use super::{
-    hinge_angle, inverse_length, project, reciprocal, schema_axis, AngularLockRow,
-    AngularVelocityAccumulator, Basis, ConstraintBody,
+    ball_socket::rotate_direction, hinge_angle, inverse_length, project, reciprocal, schema_axis,
+    AngularLockRow, AngularVelocityAccumulator, Basis, ConstraintBody,
 };
 
 fn dot(a: [f32; 3], b: [f32; 3]) -> f32 {
@@ -230,4 +229,3 @@ pub fn motor_history_value(
         - velocity * seconds)
         * saturation
 }
-

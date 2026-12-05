@@ -6,13 +6,14 @@
 //! caster-flag, and parent-suppression state. It deliberately does not invent
 //! the native receiver initializer or decode unverified instance flag bits.
 
+use std::ops::Range;
+
 use super::{
     active_query_planes_into, append_object_ids_for_index, classify_receiver_bounds, float,
     object_bounds, object_count, object_distance_bounds, object_distance_rejection_mask,
     query_bounds_accepts_aabb, recorded_bounds, word, ReceiverBoundsClass,
     VisibleObjectIndexOutput,
 };
-use std::ops::Range;
 
 /// Typed ownership of the fields FUN_140a71f80 modifies in its opaque owner.
 /// The mask is persistent caller-owned storage; this function does not clear it.

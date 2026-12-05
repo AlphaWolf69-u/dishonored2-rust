@@ -18,16 +18,23 @@ pub struct ScreenFadeAsset {
 }
 
 fn colour(value: &mut VectorEnvelope, fields: &Fields) -> Result<(), String> {
-    let vector_curves = |pair: &mut crate::gameplay::effects::vector_curve::EffectVectorCurvePair<3>, fields: &Fields| -> Result<(), String> {
-        for (name, value) in fields {
-            match name.as_str() {
-                "m_maxCurve" => super::particles::vector_curve(&mut pair.maximum, scope(value)?)?,
-                "m_minCurve" => super::particles::vector_curve(&mut pair.minimum, scope(value)?)?,
-                _ => return Err(format!("unknown FX colour curve field {name}")),
+    let vector_curves =
+        |pair: &mut crate::gameplay::effects::vector_curve::EffectVectorCurvePair<3>,
+         fields: &Fields|
+         -> Result<(), String> {
+            for (name, value) in fields {
+                match name.as_str() {
+                    "m_maxCurve" => {
+                        super::particles::vector_curve(&mut pair.maximum, scope(value)?)?
+                    }
+                    "m_minCurve" => {
+                        super::particles::vector_curve(&mut pair.minimum, scope(value)?)?
+                    }
+                    _ => return Err(format!("unknown FX colour curve field {name}")),
+                }
             }
-        }
-        Ok(())
-    };
+            Ok(())
+        };
     for (name, field) in fields {
         match name.as_str() {
             "m_max" => super::particles::vector(&mut value.range[0], scope(field)?)?,
@@ -97,6 +104,11 @@ pub fn screen_fade(fields: &Fields) -> Result<ScreenFadeAsset, String> {
     Ok(fade)
 }
 
-pub(super) fn list(target: &mut Vec<std::sync::Arc<ScreenFadeAsset>>, fields: &Fields) -> Result<(), String> {
-    descriptor_list(target, fields, |fields| screen_fade(fields).map(std::sync::Arc::new))
+pub(super) fn list(
+    target: &mut Vec<std::sync::Arc<ScreenFadeAsset>>,
+    fields: &Fields,
+) -> Result<(), String> {
+    descriptor_list(target, fields, |fields| {
+        screen_fade(fields).map(std::sync::Arc::new)
+    })
 }

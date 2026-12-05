@@ -1,13 +1,14 @@
 //! 779cb0 ->095730/18cf60 ->094700 actual body-event and overlap drain.
 //! Host layout: each collision payload's numeric +60 list is keyed by its full
 //! canonical body generation. It retains no resource or component references.
+use hashbrown::HashMap;
+
 use super::{
     contact_modes::{TriggerEvent, TriggerTransition},
     storage::WorldStorage,
     BodyEventCallback,
 };
 use crate::gameplay::component_state::entity::ComponentHandle;
-use hashbrown::HashMap;
 struct Overlap {
     trigger: u32,
     count: u32,

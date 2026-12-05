@@ -1,4 +1,6 @@
 //! Rumble229ba0/229ec0 and phase kernels228440/229870/229980/229a90.
+use std::sync::Arc;
+
 use super::{
     envelope::{EnvelopePhase, ScalarEnvelopeSample},
     timing::EffectTimings,
@@ -7,7 +9,6 @@ use crate::{
     assets::fx::rumble::Asset,
     float::{add, divide, multiply, subtract},
 };
-use std::sync::Arc;
 
 pub(crate) struct Runtime {
     pub definition: Arc<Asset>,

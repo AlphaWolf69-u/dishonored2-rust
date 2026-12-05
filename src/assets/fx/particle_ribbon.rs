@@ -1,8 +1,10 @@
 //! arkRibbonDesc (0x13b0 bytes, declaration list +0x5f8). Offsets are the
 //! reflection's; defaults 140203b70 (spawner_t 140204000).
-use super::particle_stage::SpawnVector;
-use super::particle_trail::{colour, enumeration, StripMapping, StripTessellation};
-use super::*;
+use super::{
+    particle_stage::SpawnVector,
+    particle_trail::{colour, enumeration, StripMapping, StripTessellation},
+    *,
+};
 use crate::gameplay::particles::{
     mesh::{SpawnMesh, VelocityMesh},
     parameters::{ScalarParameter, VectorParameter},
@@ -128,8 +130,16 @@ impl Default for ParticleRibbonAsset {
             base_colour: [1.; 4],
             cycle_life: RibbonLife::default(),
             segment_life: RibbonLife::default(),
-            section: RibbonSection { start_from_origin: true, minimum_life: 0., maximum_life: 1. },
-            tessellation: StripTessellation { segments: 100., length_scaled: true, maximum_segments: 256 },
+            section: RibbonSection {
+                start_from_origin: true,
+                minimum_life: 0.,
+                maximum_life: 1.,
+            },
+            tessellation: StripTessellation {
+                segments: 100.,
+                length_scaled: true,
+                maximum_segments: 256,
+            },
             noise: RibbonNoise {
                 by_length: false,
                 octaves: 2,
@@ -143,7 +153,9 @@ impl Default for ParticleRibbonAsset {
 }
 
 fn integer(value: &Value) -> Result<i32, String> {
-    atom(value)?.parse().map_err(|e| format!("invalid ribbon integer: {e}"))
+    atom(value)?
+        .parse()
+        .map_err(|e| format!("invalid ribbon integer: {e}"))
 }
 
 fn life(result: &mut RibbonLife, fields: &Fields) -> Result<(), String> {
@@ -181,7 +193,9 @@ pub fn ribbon(fields: &Fields) -> Result<ParticleRibbonAsset, String> {
                 for (name, value) in scope(value)? {
                     match name.as_str() {
                         "m_cycles" => {
-                            timings.cycles = atom(value)?.parse().map_err(|e| format!("invalid ribbon cycles: {e}"))?
+                            timings.cycles = atom(value)?
+                                .parse()
+                                .map_err(|e| format!("invalid ribbon cycles: {e}"))?
                         }
                         "m_warmup" => bounds(&mut timings.warmup, scope(value)?)?,
                         "m_delay" => bounds(&mut timings.delay, scope(value)?)?,
@@ -198,23 +212,35 @@ pub fn ribbon(fields: &Fields) -> Result<ParticleRibbonAsset, String> {
                     match name.as_str() {
                         "m_initialLocation" => spawn.location.edit(scope(value)?)?,
                         "m_initialVelocity" => spawn.velocity.edit(scope(value)?)?,
-                        "m_spawnMesh" => super::particle_emission_mesh::edit(&mut spawn.spawn_mesh, scope(value)?)?,
-                        "m_velocityMesh" => {
-                            super::particle_emission_mesh::velocity_edit(&mut spawn.velocity_mesh, scope(value)?)?
+                        "m_spawnMesh" => super::particle_emission_mesh::edit(
+                            &mut spawn.spawn_mesh,
+                            scope(value)?,
+                        )?,
+                        "m_velocityMesh" => super::particle_emission_mesh::velocity_edit(
+                            &mut spawn.velocity_mesh,
+                            scope(value)?,
+                        )?,
+                        "m_velocitySprayCone" => {
+                            particles::scalar_parameter(&mut spawn.spray_cone, scope(value)?)?
                         }
-                        "m_velocitySprayCone" => particles::scalar_parameter(&mut spawn.spray_cone, scope(value)?)?,
                         _ => return Err(format!("unknown ribbon spawn field {name}")),
                     }
                 }
             }
-            "m_velocityOverLife" => particles::vector_parameter(&mut result.velocity_over_life, scope(value)?)?,
+            "m_velocityOverLife" => {
+                particles::vector_parameter(&mut result.velocity_over_life, scope(value)?)?
+            }
             "m_accelerationOverLife" => {
                 let acceleration = &mut result.acceleration;
                 for (name, value) in scope(value)? {
                     match name.as_str() {
-                        "m_value" => particles::vector_parameter(&mut acceleration.value, scope(value)?)?,
+                        "m_value" => {
+                            particles::vector_parameter(&mut acceleration.value, scope(value)?)?
+                        }
                         "m_worldspace" => acceleration.worldspace = boolean(value)?,
-                        "m_gravity" => particles::scalar_parameter(&mut acceleration.gravity, scope(value)?)?,
+                        "m_gravity" => {
+                            particles::scalar_parameter(&mut acceleration.gravity, scope(value)?)?
+                        }
                         _ => return Err(format!("unknown ribbon acceleration field {name}")),
                     }
                 }
@@ -224,7 +250,8 @@ pub fn ribbon(fields: &Fields) -> Result<ParticleRibbonAsset, String> {
             }
             "m_material" => {
                 let name = atom(value)?;
-                result.material = (!name.is_empty() && !name.eq_ignore_ascii_case("NULL")).then(|| name.to_owned());
+                result.material = (!name.is_empty() && !name.eq_ignore_ascii_case("NULL"))
+                    .then(|| name.to_owned());
             }
             "m_flipBook" => super::particle_sprite::flipbook(&mut result.flipbook, scope(value)?)?,
             "m_mapping" => shared.push((name.clone(), value.clone())),
@@ -264,7 +291,11 @@ pub fn ribbon(fields: &Fields) -> Result<ParticleRibbonAsset, String> {
                                         noise.by_length = match enumeration(value)? {
                                             "PERCENT" => false,
                                             "LENGTH" => true,
-                                            mode => return Err(format!("unknown ribbon noise mode {mode}")),
+                                            mode => {
+                                                return Err(format!(
+                                                    "unknown ribbon noise mode {mode}"
+                                                ))
+                                            }
                                         }
                                     }
                                     "m_octaves" => noise.octaves = integer(value)?,

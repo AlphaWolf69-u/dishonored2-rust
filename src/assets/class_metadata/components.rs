@@ -1,7 +1,8 @@
 //! Generated 946640 factory bindings. Capacity globals are runtime inputs,
 //! not defaults read from uninitialized executable storage.
-use super::{word, ClassDeclaration, Image};
 use hashbrown::HashMap;
+
+use super::{word, ClassDeclaration, Image};
 
 #[derive(Debug)]
 pub struct ComponentPoolDeclaration {

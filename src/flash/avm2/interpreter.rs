@@ -1,11 +1,15 @@
 //! The bytecode interpreter.
-use super::name::{Name, Namespace, PoolName};
-use super::object::{Kind, Obj, ObjectData, Scope, Slot, Traits};
-use super::unit::Unit;
-use super::value::{self, Value};
-use super::{Error, Result, Vm};
 use std::rc::Rc;
+
 use swf::avm2::types::{MethodFlags, Op};
+
+use super::{
+    name::{Name, Namespace, PoolName},
+    object::{Kind, Obj, ObjectData, Scope, Slot, Traits},
+    unit::Unit,
+    value::{self, Value},
+    Error, Result, Vm,
+};
 
 /// A resolved operand name. `key` keeps a runtime name value so Dictionary
 /// lookups can use object identity.

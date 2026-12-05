@@ -1,6 +1,7 @@
 //! Native level resource relationships and direct archive reads.
-use super::archive::Catalog;
 use std::{error::Error, io};
+
+use super::archive::Catalog;
 
 pub const DEFAULT_LEVEL: &str = "eotw_p_lowchaos";
 type Result<T> = std::result::Result<T, Box<dyn Error>>;
@@ -105,7 +106,9 @@ impl LevelResources {
     }
 
     pub(crate) fn load_world(
-        &self, catalog: &Catalog, cancelled: impl Fn() -> bool,
+        &self,
+        catalog: &Catalog,
+        cancelled: impl Fn() -> bool,
     ) -> Result<super::world_mesh::WorldMesh> {
         super::world_mesh::load(catalog, &self.world, cancelled)
             .map_err(|error| invalid(error).into())
@@ -129,4 +132,3 @@ impl LevelResources {
         }
     }
 }
-

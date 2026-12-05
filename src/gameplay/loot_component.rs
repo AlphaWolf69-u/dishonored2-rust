@@ -1,11 +1,15 @@
 //!Loot membership and source743af0/743c30/743cf0/744ef0 ownership.
+use std::sync::Arc;
+
 use super::{
-    component_state::{ComponentInstance, ComponentOwner, declaration::DeclarationScheduling},
+    component_state::{declaration::DeclarationScheduling, ComponentInstance, ComponentOwner},
     entity_lifetime::EntityId,
     name_pool::NameId,
 };
-use std::sync::Arc;
-#[expect(dead_code, reason = "Loot tags remain in the parsed declaration payload.")]
+#[expect(
+    dead_code,
+    reason = "Loot tags remain in the parsed declaration payload."
+)]
 #[derive(Debug)]
 pub(crate) struct LootDefinition {
     pub scheduling: DeclarationScheduling,
@@ -21,7 +25,10 @@ pub(crate) struct LootMember {
     pub requires_incapacitated_owner: bool,
     pub collected: bool,
 }
-#[expect(dead_code, reason = "Loot definition and enable state are retained by the native component owner.")]
+#[expect(
+    dead_code,
+    reason = "Loot definition and enable state are retained by the native component owner."
+)]
 pub(crate) struct LootComponent {
     pub owner: ComponentOwner,
     pub definition: Arc<LootDefinition>,

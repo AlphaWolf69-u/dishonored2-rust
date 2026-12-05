@@ -1,7 +1,8 @@
 //! Health damage calculation: 717800/717dc0/717e40, evolved 718fe0/719d20.
 //! Sources supply real hit data and entity owners supply immunity/armor state.
-use crate::entities::Value;
 use bevy_math::Vec3;
+
+use crate::entities::Value;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct DamageType(pub u64);
@@ -407,7 +408,7 @@ pub struct Parameters {
     pub damage_type: DamageType,
     ///Original source declaration+60 provenance for HealthDoor39eed0. This
     ///survives request-local damage-type overrides just as param2[0] does.
-    pub declaration_focus_blink_attack:bool,
+    pub declaration_focus_blink_attack: bool,
     pub hit_direction: Vec3,
     /// Actual collision/source location and normal. None means the source
     /// did not supply a value; chunk/impact owners must require the actual
@@ -428,7 +429,7 @@ impl Parameters {
             amount: declaration.maximum,
             declaration_maximum: declaration.maximum,
             damage_type: declaration.damage_type,
-            declaration_focus_blink_attack:declaration.damage_type.0&0x40000000000!=0,
+            declaration_focus_blink_attack: declaration.damage_type.0 & 0x40000000000 != 0,
             hit_direction: Vec3::ZERO,
             hit_location: None,
             hit_normal: None,

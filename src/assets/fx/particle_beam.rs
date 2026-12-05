@@ -1,11 +1,13 @@
 //! arkBeamDesc (system list +0x398). Offsets are the reflection's; defaults
 //! 1401cfe10 (descriptor) and 1401d09c0 (each control point).
-use super::particle_stage::SpawnVector;
-use super::particle_trail::{
-    colour, enumeration, life_curves, ParticleTrailAsset, StandardCycles, StripMapping, StripTessellation,
-    TrailLifeCurves,
+use super::{
+    particle_stage::SpawnVector,
+    particle_trail::{
+        colour, enumeration, life_curves, ParticleTrailAsset, StandardCycles, StripMapping,
+        StripTessellation, TrailLifeCurves,
+    },
+    *,
 };
-use super::*;
 use crate::gameplay::particles::{
     mesh::SpawnMesh,
     parameters::{ScalarParameter, VectorParameter},
@@ -120,14 +122,21 @@ impl Default for ParticleBeamAsset {
             colour: VectorParameter::constant([1.; 3]),
             alpha: ScalarParameter::constant(1.),
             width: ScalarParameter::constant(1.),
-            beam_life: TrailLifeCurves::new([f32::from_bits(0x3e4c_cccd), f32::from_bits(0x3f4c_cccd)], 0.),
+            beam_life: TrailLifeCurves::new(
+                [f32::from_bits(0x3e4c_cccd), f32::from_bits(0x3f4c_cccd)],
+                0.,
+            ),
             start_life: TrailLifeCurves::plain(1.),
             end_life: TrailLifeCurves::plain(1.),
             control_point_index: -1,
             track_positions: true,
             control_points: (0..2).map(|_| BeamControlPoint::default()).collect(),
             reproject_control_points: false,
-            tessellation: StripTessellation { segments: 10., length_scaled: true, maximum_segments: 256 },
+            tessellation: StripTessellation {
+                segments: 10.,
+                length_scaled: true,
+                maximum_segments: 256,
+            },
             noise: BeamNoise {
                 by_length: false,
                 octaves: 2,
@@ -141,7 +150,9 @@ impl Default for ParticleBeamAsset {
 }
 
 fn integer(value: &Value) -> Result<i32, String> {
-    atom(value)?.parse().map_err(|e| format!("invalid beam integer: {e}"))
+    atom(value)?
+        .parse()
+        .map_err(|e| format!("invalid beam integer: {e}"))
 }
 
 fn position(result: &mut BeamPosition, fields: &Fields, end: bool) -> Result<(), String> {
@@ -149,7 +160,9 @@ fn position(result: &mut BeamPosition, fields: &Fields, end: bool) -> Result<(),
         match name.as_str() {
             "m_initialLocation" => result.location.edit(scope(value)?)?,
             "m_initialVelocity" => result.velocity.edit(scope(value)?)?,
-            "m_spawnMesh" => super::particle_emission_mesh::edit(&mut result.spawn_mesh, scope(value)?)?,
+            "m_spawnMesh" => {
+                super::particle_emission_mesh::edit(&mut result.spawn_mesh, scope(value)?)?
+            }
             "m_trackOrigin" => result.track_origin = boolean(value)?,
             "m_useTargetParameters" if end => result.use_target_parameters = boolean(value)?,
             "m_useTargetAxis" if end => result.use_target_axis = boolean(value)?,
@@ -175,9 +188,15 @@ fn control_point(fields: &Fields) -> Result<BeamControlPoint, String> {
             }
             "m_randomizePeriod" => bounds(&mut result.randomize_period, scope(value)?)?,
             "m_randomizePosition" => result.randomize_position = boolean(value)?,
-            "m_radialVelocity" => particles::scalar_parameter(&mut result.radial_velocity, scope(value)?)?,
-            "m_inheritedVelocity" => particles::scalar_parameter(&mut result.inherited_velocity, scope(value)?)?,
-            "m_initialVelocity" => particles::vector_parameter(&mut result.initial_velocity, scope(value)?)?,
+            "m_radialVelocity" => {
+                particles::scalar_parameter(&mut result.radial_velocity, scope(value)?)?
+            }
+            "m_inheritedVelocity" => {
+                particles::scalar_parameter(&mut result.inherited_velocity, scope(value)?)?
+            }
+            "m_initialVelocity" => {
+                particles::vector_parameter(&mut result.initial_velocity, scope(value)?)?
+            }
             "m_lifeCurves" => life_curves(&mut result.life, scope(value)?)?,
             _ => return Err(format!("unknown beam control point field {name}")),
         }
@@ -199,7 +218,8 @@ pub fn beam(fields: &Fields) -> Result<ParticleBeamAsset, String> {
             "m_timings" => result.timings.edit(scope(value)?)?,
             "m_material" => {
                 let name = atom(value)?;
-                result.material = (!name.is_empty() && !name.eq_ignore_ascii_case("NULL")).then(|| name.to_owned());
+                result.material = (!name.is_empty() && !name.eq_ignore_ascii_case("NULL"))
+                    .then(|| name.to_owned());
             }
             "m_flipBook" => super::particle_sprite::flipbook(&mut result.flipbook, scope(value)?)?,
             "m_mapping" | "m_tesselation" => shared.push((name.clone(), value.clone())),
@@ -209,9 +229,15 @@ pub fn beam(fields: &Fields) -> Result<ParticleBeamAsset, String> {
                         "m_startPosition" => position(&mut result.start, scope(value)?, false)?,
                         "m_endPosition" => position(&mut result.end, scope(value)?, true)?,
                         "m_baseColor" => colour(&mut result.base_colour, scope(value)?)?,
-                        "m_initialColor" => particles::vector_parameter(&mut result.colour, scope(value)?)?,
-                        "m_initialAlpha" => particles::scalar_parameter(&mut result.alpha, scope(value)?)?,
-                        "m_initialWidth" => particles::scalar_parameter(&mut result.width, scope(value)?)?,
+                        "m_initialColor" => {
+                            particles::vector_parameter(&mut result.colour, scope(value)?)?
+                        }
+                        "m_initialAlpha" => {
+                            particles::scalar_parameter(&mut result.alpha, scope(value)?)?
+                        }
+                        "m_initialWidth" => {
+                            particles::scalar_parameter(&mut result.width, scope(value)?)?
+                        }
                         _ => return Err(format!("unknown beam spawn field {name}")),
                     }
                 }
@@ -228,7 +254,9 @@ pub fn beam(fields: &Fields) -> Result<ParticleBeamAsset, String> {
                     }
                 }
             }
-            "m_controlPoints" => descriptor_list(&mut result.control_points, scope(value)?, control_point)?,
+            "m_controlPoints" => {
+                descriptor_list(&mut result.control_points, scope(value)?, control_point)?
+            }
             "m_reprojectControlPoints" => result.reproject_control_points = boolean(value)?,
             "m_noise" => {
                 for (name, value) in scope(value)? {
@@ -240,7 +268,11 @@ pub fn beam(fields: &Fields) -> Result<ParticleBeamAsset, String> {
                                         result.noise.by_length = match enumeration(value)? {
                                             "PERCENT" => false,
                                             "LENGHT" => true,
-                                            mode => return Err(format!("unknown beam noise mode {mode}")),
+                                            mode => {
+                                                return Err(format!(
+                                                    "unknown beam noise mode {mode}"
+                                                ))
+                                            }
                                         }
                                     }
                                     "m_octaves" => result.noise.octaves = integer(value)?,

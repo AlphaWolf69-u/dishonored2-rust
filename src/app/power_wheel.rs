@@ -1,6 +1,22 @@
 //! Cached game-logic state8 and its real player-state82 handoff.
 //! The UI worker owns the movie. Inventory, player, clock and audio keep
 //! their existing owners; only one temporary open snapshot is shared here.
+use std::sync::{
+    mpsc::{self, Receiver, Sender},
+    Arc, Mutex,
+};
+
+use bevy::{
+    ecs::{message::MessageCursor, system::RunSystemOnce},
+    input::{
+        keyboard::KeyboardInput,
+        mouse::{MouseButtonInput, MouseScrollUnit, MouseWheel},
+        ButtonState,
+    },
+    prelude::*,
+    window::{CursorGrabMode, CursorOptions},
+};
+
 use super::{
     interaction_focus::{DiscoveredDocuments, ShortcutSelection},
     power_wheel_movie::{Command, Event, Notification, Operation},
@@ -11,20 +27,6 @@ use crate::gameplay::{
     player::consumables::PotionKind,
     power_wheel::{Bend, Snapshot},
     powers::world_effects::{TimeLease, TimeRequest},
-};
-use bevy::{
-    ecs::{message::MessageCursor, system::RunSystemOnce},
-    input::{
-        ButtonState,
-        keyboard::KeyboardInput,
-        mouse::{MouseButtonInput, MouseScrollUnit, MouseWheel},
-    },
-    prelude::*,
-    window::{CursorGrabMode, CursorOptions},
-};
-use std::sync::{
-    Arc, Mutex,
-    mpsc::{self, Receiver, Sender},
 };
 
 #[derive(Resource)]
@@ -185,7 +187,10 @@ fn finish(world: &mut World, state: &mut State) -> Result<(), String> {
 }
 
 /// Retire before the existing world clock and game-logic owners disappear.
-pub(super) fn retire(world: &mut World, catalog: Option<&Arc<crate::archive::Catalog>>) -> Result<bool, String> {
+pub(super) fn retire(
+    world: &mut World,
+    catalog: Option<&Arc<crate::archive::Catalog>>,
+) -> Result<bool, String> {
     if !world.contains_resource::<State>() {
         return Ok(true);
     }
@@ -211,7 +216,10 @@ pub(super) fn retire(world: &mut World, catalog: Option<&Arc<crate::archive::Cat
             state.clear_requested = true;
         }
         world
-            .run_system_once_with(super::resident_images::service_ui_images_for_catalog, catalog.clone())
+            .run_system_once_with(
+                super::resident_images::service_ui_images_for_catalog,
+                catalog.clone(),
+            )
             .map_err(|error| error.to_string())?;
         let mut acknowledged = false;
         loop {

@@ -1,17 +1,18 @@
 //!DamageZone39cae0/39cb40/39d1d0/39d2d0/39d680. Sensor and effects use
 //!their existing owners; only source timers and damaged-entity rows live here.
+use std::sync::Arc;
+
 use crate::{
     archive::Catalog,
     assets::{
         damage::Declaration,
-        entities::{Value, scene_motion::atom},
+        entities::{scene_motion::atom, Value},
     },
     gameplay::{
         component_state::{ComponentInstance, ComponentOwner},
         entity_lifetime::EntityId,
     },
 };
-use std::sync::Arc;
 pub struct Definition {
     pub fx: Option<String>,
     pub damage: Option<Arc<Declaration>>,

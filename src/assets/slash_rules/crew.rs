@@ -1,12 +1,13 @@
 //! AI_CREW projection of the same ruleHandler declaration generation.
 //! 893b30 initializes execution policy0; 893e30 removes that policy before
 //! 8952a0 creates per-rule instances. Declaration actions remain shared.
+use std::sync::Arc;
+
 use super::{Fields, Operator};
 use crate::{
     archive::Catalog,
     entities::event_graph::{atom, child},
 };
-use std::sync::Arc;
 
 #[derive(Debug, PartialEq)]
 pub struct Condition {

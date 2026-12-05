@@ -1,5 +1,6 @@
 //! Submit the admitted alpha-depth slots with the forward mesh's real bindings.
-use super::{fog_scene::FogGpu, fog_targets::FogAttachment, water_scene::WaterSceneFrame};
+use std::sync::Mutex;
+
 use bevy::{
     core_pipeline::{core_3d::Transparent3d, Core3d, Core3dSystems},
     prelude::*,
@@ -13,8 +14,8 @@ use bevy::{
     },
 };
 use hashbrown::{HashMap, HashSet};
-use std::{sync::Mutex,
-};
+
+use super::{fog_scene::FogGpu, fog_targets::FogAttachment, water_scene::WaterSceneFrame};
 
 const SHADER: Handle<Shader> = bevy::asset::uuid_handle!("e3a49cd7-5e51-4226-a2b9-d0a1084c1481");
 #[derive(Clone, PartialEq, Eq, Debug)]
@@ -26,8 +27,8 @@ pub struct AlphaDepthMaterial {
 }
 impl AlphaDepthMaterial {
     ///The actual enabled depth slots, shared by visible work and admission.
-    fn pass_enabled(&self,pass:usize)->bool {
-        [self.full,self.reduced,self.full&&self.flags49&1!=0][pass]
+    fn pass_enabled(&self, pass: usize) -> bool {
+        [self.full, self.reduced, self.full && self.flags49 & 1 != 0][pass]
     }
 }
 /// 14031dce0 draws dynamicAlpha (model bucket 0x37) and worldAlpha (world
@@ -67,8 +68,15 @@ pub(crate) struct AlphaGpu {
     hair_resolve: Option<(TextureFormat, BindGroupLayout, RenderPipeline)>,
     /// dynamicAlpha/worldAlpha per view: [accumulation, material blend].
     lit_phases: HashMap<RetainedViewEntity, [SortedRenderPhase<Transparent3d>; 2]>,
-    lit_pipelines:
-        HashMap<(CachedRenderPipelineId, AlphaLitRoute, TextureFormat, TextureFormat), CachedRenderPipelineId>,
+    lit_pipelines: HashMap<
+        (
+            CachedRenderPipelineId,
+            AlphaLitRoute,
+            TextureFormat,
+            TextureFormat,
+        ),
+        CachedRenderPipelineId,
+    >,
     /// The alpha list's RGBA16F accumulation and RG16F revealage, shared
     /// with the particle draws (36d0c0's packed formats).
     lit_targets: Option<(FogAttachment, FogAttachment)>,
@@ -84,28 +92,45 @@ impl AlphaGpu {
     /// Shared by real draws and asset admission. The latter requests this exact
     /// descriptor before an actor exists; it never manufactures a visible draw.
     pub(crate) fn prepare_lit_pipeline(
-        &mut self, cache: &PipelineCache, base: CachedRenderPipelineId,
-        route: AlphaLitRoute, colour: TextureFormat, depth: TextureFormat,
+        &mut self,
+        cache: &PipelineCache,
+        base: CachedRenderPipelineId,
+        route: AlphaLitRoute,
+        colour: TextureFormat,
+        depth: TextureFormat,
     ) -> Result<Option<CachedRenderPipelineId>, String> {
         let key = (base, route, colour, depth);
-        if let Some(id) = self.lit_pipelines.get(&key) { return Ok(Some(*id)); }
-        if cache.get_render_pipeline(base).is_none() { return Ok(None); }
+        if let Some(id) = self.lit_pipelines.get(&key) {
+            return Ok(Some(*id));
+        }
+        if cache.get_render_pipeline(base).is_none() {
+            return Ok(None);
+        }
         let id = cache.queue_render_pipeline(lit_descriptor(cache, base, route, colour, depth)?);
         self.lit_pipelines.insert(key, id);
         Ok(Some(id))
     }
 
     ///Same selected source pass, bindings and descriptor as visible prepare.
-    fn prepare_depth_pipeline(&mut self,cache:&PipelineCache,base:CachedRenderPipelineId,
-        material:&AlphaDepthMaterial,pass:u8,depth_format:TextureFormat)
-        ->Result<CachedRenderPipelineId,String>{
-        let state=crate::rendering::render_model::depth_alpha_draw_state(material.state,material.flags49,pass)?.state;
+    fn prepare_depth_pipeline(
+        &mut self,
+        cache: &PipelineCache,
+        base: CachedRenderPipelineId,
+        material: &AlphaDepthMaterial,
+        pass: u8,
+        depth_format: TextureFormat,
+    ) -> Result<CachedRenderPipelineId, String> {
+        let state = crate::rendering::render_model::depth_alpha_draw_state(
+            material.state,
+            material.flags49,
+            pass,
+        )?
+        .state;
         let key = (base, state, pass, depth_format);
         let pipeline = if let Some(id) = self.pipelines.get(&key) {
             *id
         } else {
-            let mut descriptor =
-                cache.get_render_pipeline_descriptor(base).clone();
+            let mut descriptor = cache.get_render_pipeline_descriptor(base).clone();
             descriptor.label = Some("alpha depth mesh".into());
             descriptor.vertex.shader_defs.retain(|value| !matches!(value,bevy::shader::ShaderDefVal::Bool(name,_) if name=="DH2_FOG_VERTEX"));
             let fragment = descriptor
@@ -120,27 +145,22 @@ impl AlphaGpu {
             if material.flags49 & 1 != 0 {
                 fragment.shader_defs.push("DH2_REFRACTION".into());
             }
-            fragment.entry_point =
-                Some(if pass != 1 { "full" } else { "reduced" }.into());
+            fragment.entry_point = Some(if pass != 1 { "full" } else { "reduced" }.into());
             fragment.targets = if pass != 1 {
-                let target = crate::render_state::blend_state(&state)
-                    .targets[0]
+                let target = crate::render_state::blend_state(&state).targets[0]
                     .ok_or("alpha depth colour state absent")?;
                 vec![Some(ColorTargetState {
                     format: TextureFormat::Rg16Float,
                     blend: super::pipeline_state::blend_target(target)?,
-                    write_mask: ColorWrites::from_bits_truncate(u32::from(
-                        target.write_mask,
-                    )),
+                    write_mask: ColorWrites::from_bits_truncate(u32::from(target.write_mask)),
                 })]
             } else {
                 Vec::new()
             };
-            descriptor.depth_stencil =
-                Some(super::pipeline_state::depth_stencil_gpu(
-                    &state,
-                    depth_format,
-                )?);
+            descriptor.depth_stencil = Some(super::pipeline_state::depth_stencil_gpu(
+                &state,
+                depth_format,
+            )?);
             // Keep the actual mesh's vertex deformation, handedness, culling and bindings.
             descriptor.multisample.count = 1;
             descriptor.multisample.alpha_to_coverage_enabled = false;
@@ -150,30 +170,62 @@ impl AlphaGpu {
         };
         Ok(pipeline)
     }
-    fn prepare_hair_pipeline(&mut self,cache:&PipelineCache,base:CachedRenderPipelineId,kind:u8)
-        ->Result<Option<CachedRenderPipelineId>,String>{
+    fn prepare_hair_pipeline(
+        &mut self,
+        cache: &PipelineCache,
+        base: CachedRenderPipelineId,
+        kind: u8,
+    ) -> Result<Option<CachedRenderPipelineId>, String> {
         let key = (base, kind);
         let pipeline = if let Some(id) = self.hair_pipelines.get(&key) {
             *id
         } else {
-            if cache.get_render_pipeline(base).is_none() { return Ok(None); }
+            if cache.get_render_pipeline(base).is_none() {
+                return Ok(None);
+            }
             let mut descriptor = cache.get_render_pipeline_descriptor(base).clone();
-            let depth = descriptor.depth_stencil.as_mut().ok_or("hair pipeline has no depth state")?;
+            let depth = descriptor
+                .depth_stencil
+                .as_mut()
+                .ok_or("hair pipeline has no depth state")?;
             // The lit pass writes depth (capture 10249); OIT only tests it.
             depth.depth_write_enabled = Some(kind == 0);
             if kind == 1 {
                 descriptor.label = Some("hair oit mesh".into());
-                let fragment = descriptor.fragment.as_mut().ok_or("hair MAIN has no fragment")?;
-                fragment.shader_defs.extend(["DH2_OIT".into(), "DH2_HAIR_LIST".into()]);
-                let add = BlendComponent { src_factor: BlendFactor::One, dst_factor: BlendFactor::One,
-                    operation: BlendOperation::Add };
-                let reveal = BlendComponent { src_factor: BlendFactor::Zero,
-                    dst_factor: BlendFactor::OneMinusSrc, operation: BlendOperation::Add };
+                let fragment = descriptor
+                    .fragment
+                    .as_mut()
+                    .ok_or("hair MAIN has no fragment")?;
+                fragment
+                    .shader_defs
+                    .extend(["DH2_OIT".into(), "DH2_HAIR_LIST".into()]);
+                let add = BlendComponent {
+                    src_factor: BlendFactor::One,
+                    dst_factor: BlendFactor::One,
+                    operation: BlendOperation::Add,
+                };
+                let reveal = BlendComponent {
+                    src_factor: BlendFactor::Zero,
+                    dst_factor: BlendFactor::OneMinusSrc,
+                    operation: BlendOperation::Add,
+                };
                 fragment.targets = vec![
-                    Some(ColorTargetState { format: TextureFormat::Rgba16Float,
-                        blend: Some(BlendState { color: add, alpha: add }), write_mask: ColorWrites::ALL }),
-                    Some(ColorTargetState { format: TextureFormat::R8Unorm,
-                        blend: Some(BlendState { color: reveal, alpha: reveal }), write_mask: ColorWrites::RED }),
+                    Some(ColorTargetState {
+                        format: TextureFormat::Rgba16Float,
+                        blend: Some(BlendState {
+                            color: add,
+                            alpha: add,
+                        }),
+                        write_mask: ColorWrites::ALL,
+                    }),
+                    Some(ColorTargetState {
+                        format: TextureFormat::R8Unorm,
+                        blend: Some(BlendState {
+                            color: reveal,
+                            alpha: reveal,
+                        }),
+                        write_mask: ColorWrites::RED,
+                    }),
                 ];
             } else {
                 descriptor.label = Some("hair lit mesh".into());
@@ -186,24 +238,57 @@ impl AlphaGpu {
     }
     ///Program admission consumes exact already-admitted route metadata; no
     ///draw, bindings, textures, targets or material permutations are created.
-    pub(crate) fn prepare_surface_pipelines(&mut self,cache:&PipelineCache,base:CachedRenderPipelineId,
-        surface:&AlphaSurface,colour:TextureFormat,depth:TextureFormat,oit:bool)
-        ->Result<Option<Vec<CachedRenderPipelineId>>,String>{
-        if cache.get_render_pipeline(base).is_none(){return Ok(None);}
-        let material=surface.depth.as_ref().map_err(Clone::clone)?;
-        let mut ids=Vec::new();
+    pub(crate) fn prepare_surface_pipelines(
+        &mut self,
+        cache: &PipelineCache,
+        base: CachedRenderPipelineId,
+        surface: &AlphaSurface,
+        colour: TextureFormat,
+        depth: TextureFormat,
+        oit: bool,
+    ) -> Result<Option<Vec<CachedRenderPipelineId>>, String> {
+        if cache.get_render_pipeline(base).is_none() {
+            return Ok(None);
+        }
+        let material = surface.depth.as_ref().map_err(Clone::clone)?;
+        let mut ids = Vec::new();
         for pass in 0..3u8 {
-            if !material.pass_enabled(pass as usize){continue;}
-            ids.push(self.prepare_depth_pipeline(cache,base,material,pass,
-                if pass==2{depth}else{TextureFormat::Depth32FloatStencil8})?);
+            if !material.pass_enabled(pass as usize) {
+                continue;
+            }
+            ids.push(self.prepare_depth_pipeline(
+                cache,
+                base,
+                material,
+                pass,
+                if pass == 2 {
+                    depth
+                } else {
+                    TextureFormat::Depth32FloatStencil8
+                },
+            )?);
         }
         if surface.hair {
             for kind in 0..2u8 {
-                let Some(id)=self.prepare_hair_pipeline(cache,base,kind)? else{return Ok(None);};
+                let Some(id) = self.prepare_hair_pipeline(cache, base, kind)? else {
+                    return Ok(None);
+                };
                 ids.push(id);
             }
-        }else if let Some(route)=surface.lit.as_ref().map_err(Clone::clone)? {
-            let Some(id)=self.prepare_lit_pipeline(cache,base,AlphaLitRoute{accumulate:oit,..*route},colour,depth)? else{return Ok(None);};
+        } else if let Some(route) = surface.lit.as_ref().map_err(Clone::clone)? {
+            let Some(id) = self.prepare_lit_pipeline(
+                cache,
+                base,
+                AlphaLitRoute {
+                    accumulate: oit,
+                    ..*route
+                },
+                colour,
+                depth,
+            )?
+            else {
+                return Ok(None);
+            };
             ids.push(id);
         }
         Ok(Some(ids))
@@ -214,16 +299,25 @@ impl AlphaGpu {
             image.texture.width() != extent.x || image.texture.height() != extent.y
         }) {
             self.opacity = Some(FogAttachment::with_usage(
-                device, "opacity buffer", extent, TextureFormat::Rg16Float, TextureUsages::COPY_SRC,
+                device,
+                "opacity buffer",
+                extent,
+                TextureFormat::Rg16Float,
+                TextureUsages::COPY_SRC,
             ));
         }
     }
 
     pub(super) fn release_level(world: &mut World) {
-        let Some(mut gpu) = world.get_resource_mut::<Self>() else { return };
+        let Some(mut gpu) = world.get_resource_mut::<Self>() else {
+            return;
+        };
         if let Some(opacity) = gpu.opacity.take() {
             if std::env::var_os("DH2_DEBUG_LOAD_TIMING").is_some_and(|value| value == "1") {
-                eprintln!("CAMERA_DEPTH_RELEASE owner=opacity extent={:?}", opacity.texture.size());
+                eprintln!(
+                    "CAMERA_DEPTH_RELEASE owner=opacity extent={:?}",
+                    opacity.texture.size()
+                );
             }
         }
         gpu.phases.clear();
@@ -231,7 +325,9 @@ impl AlphaGpu {
         gpu.hair_targets = None;
         gpu.lit_phases.clear();
         gpu.lit_targets = None;
-        *gpu.completed.get_mut().unwrap_or_else(|error| error.into_inner()) = None;
+        *gpu.completed
+            .get_mut()
+            .unwrap_or_else(|error| error.into_inner()) = None;
     }
 
     /// The alpha list's targets for the particle draws and resolve.
@@ -351,8 +447,7 @@ fn prepare(
                         };
                         if cache.get_render_pipeline(item.pipeline).is_some() {
                             for pass in 0..3 {
-                                if !material.pass_enabled(pass)
-                                {
+                                if !material.pass_enabled(pass) {
                                     continue;
                                 }
                                 let depth_format = if pass == 2 {
@@ -360,8 +455,13 @@ fn prepare(
                                 } else {
                                     TextureFormat::Depth32FloatStencil8
                                 };
-                                let pipeline = gpu.prepare_depth_pipeline(&cache, item.pipeline,
-                                    material, pass as u8, depth_format)?;
+                                let pipeline = gpu.prepare_depth_pipeline(
+                                    &cache,
+                                    item.pipeline,
+                                    material,
+                                    pass as u8,
+                                    depth_format,
+                                )?;
                                 if cache.get_render_pipeline(pipeline).is_some() {
                                     for member in index..(index + count).min(source.items.len()) {
                                         selected[pass].add_retained(copy_item(
@@ -381,16 +481,22 @@ fn prepare(
                 index += count;
             }
             // arkHair leaves the ordinary transparent phase for the hair pass.
-            let mut hair: [SortedRenderPhase<Transparent3d>; 2] = std::array::from_fn(|_| Default::default());
+            let mut hair: [SortedRenderPhase<Transparent3d>; 2] =
+                std::array::from_fn(|_| Default::default());
             let mut hair_members = HashSet::new();
             let mut index = 0;
             while index < source.items.len() {
                 let item = &source.items[index];
                 let count = item.batch_range.len().max(1);
-                let is_hair = sources.0.get(&item.entity.1).is_some_and(|surface| surface.hair);
+                let is_hair = sources
+                    .0
+                    .get(&item.entity.1)
+                    .is_some_and(|surface| surface.hair);
                 if is_hair {
                     for kind in 0..2u8 {
-                        let Some(pipeline) = gpu.prepare_hair_pipeline(&cache, item.pipeline, kind)? else {
+                        let Some(pipeline) =
+                            gpu.prepare_hair_pipeline(&cache, item.pipeline, kind)?
+                        else {
                             pending = true;
                             break;
                         };
@@ -399,7 +505,8 @@ fn prepare(
                             continue;
                         }
                         for member in index..(index + count).min(source.items.len()) {
-                            hair[kind as usize].add_retained(copy_item(&source.items[member], pipeline));
+                            hair[kind as usize]
+                                .add_retained(copy_item(&source.items[member], pipeline));
                         }
                     }
                     for member in index..(index + count).min(source.items.len()) {
@@ -409,12 +516,27 @@ fn prepare(
                 index += count;
             }
             if !hair_members.is_empty() && !pending {
-                let extent = UVec2::new(target.main_texture().width(), target.main_texture().height());
-                if gpu.hair_targets.as_ref().is_none_or(|(accumulation, _)|
-                    accumulation.texture.width() != extent.x || accumulation.texture.height() != extent.y) {
+                let extent = UVec2::new(
+                    target.main_texture().width(),
+                    target.main_texture().height(),
+                );
+                if gpu.hair_targets.as_ref().is_none_or(|(accumulation, _)| {
+                    accumulation.texture.width() != extent.x
+                        || accumulation.texture.height() != extent.y
+                }) {
                     gpu.hair_targets = Some((
-                        FogAttachment::new(&device, "hair accumulation", extent, TextureFormat::Rgba16Float),
-                        FogAttachment::new(&device, "hair revealage", extent, TextureFormat::R8Unorm),
+                        FogAttachment::new(
+                            &device,
+                            "hair accumulation",
+                            extent,
+                            TextureFormat::Rgba16Float,
+                        ),
+                        FogAttachment::new(
+                            &device,
+                            "hair revealage",
+                            extent,
+                            TextureFormat::R8Unorm,
+                        ),
                     ));
                 }
                 gpu.hair_phases.insert(view.retained_view_entity, hair);
@@ -422,16 +544,36 @@ fn prepare(
             }
             // 14033b350: dynamicAlpha (bucket 0x37) and worldAlpha leave the
             // ordinary transparent phase for 14031dce0's alpha list.
-            let extent = UVec2::new(target.main_texture().width(), target.main_texture().height());
-            if gpu.lit_targets.as_ref().is_none_or(|(accumulation, _)|
-                accumulation.texture.width() != extent.x || accumulation.texture.height() != extent.y) {
+            let extent = UVec2::new(
+                target.main_texture().width(),
+                target.main_texture().height(),
+            );
+            if gpu.lit_targets.as_ref().is_none_or(|(accumulation, _)| {
+                accumulation.texture.width() != extent.x
+                    || accumulation.texture.height() != extent.y
+            }) {
                 gpu.lit_targets = Some((
-                    FogAttachment::new(&device, "alpha list accumulation", extent, TextureFormat::Rgba16Float),
-                    FogAttachment::new(&device, "alpha list revealage", extent, TextureFormat::Rg16Float),
+                    FogAttachment::new(
+                        &device,
+                        "alpha list accumulation",
+                        extent,
+                        TextureFormat::Rgba16Float,
+                    ),
+                    FogAttachment::new(
+                        &device,
+                        "alpha list revealage",
+                        extent,
+                        TextureFormat::Rg16Float,
+                    ),
                 ));
             }
-            let mut lit: [SortedRenderPhase<Transparent3d>; 2] = std::array::from_fn(|_| Default::default());
-            let oit_mode = crate::platform::console::shared().read().cvars.int("r_OIT").unwrap_or(1);
+            let mut lit: [SortedRenderPhase<Transparent3d>; 2] =
+                std::array::from_fn(|_| Default::default());
+            let oit_mode = crate::platform::console::shared()
+                .read()
+                .cvars
+                .int("r_OIT")
+                .unwrap_or(1);
             let mut lit_members = HashSet::new();
             let mut index = 0;
             while index < source.items.len() {
@@ -440,7 +582,10 @@ fn prepare(
                 let members = index..(index + count).min(source.items.len());
                 let route = match sources.0.get(&item.entity.1).map(|surface| &surface.lit) {
                     // 31dce0 tests r_OIT for every draw of the list.
-                    Some(Ok(route)) => route.map(|route| AlphaLitRoute { accumulate: oit_mode != 0, ..route }),
+                    Some(Ok(route)) => route.map(|route| AlphaLitRoute {
+                        accumulate: oit_mode != 0,
+                        ..route
+                    }),
                     Some(Err(error)) => {
                         if unsupported.insert(error.clone()) {
                             warn!("Alpha list route pending: {error}");
@@ -453,10 +598,18 @@ fn prepare(
                     let format = target.main_texture_format();
                     // 31dce0 tests zBuffer, the view depth.
                     let depth_format = main_depth.texture.format();
-                    let pipeline = gpu.prepare_lit_pipeline(&cache, item.pipeline, route, format, depth_format)?;
+                    let pipeline = gpu.prepare_lit_pipeline(
+                        &cache,
+                        item.pipeline,
+                        route,
+                        format,
+                        depth_format,
+                    )?;
                     // A compiling pipeline keeps its surfaces out of both paths
                     // for that frame, as the ordinary pipelines do.
-                    if let Some(pipeline) = pipeline.filter(|id| cache.get_render_pipeline(*id).is_some()) {
+                    if let Some(pipeline) =
+                        pipeline.filter(|id| cache.get_render_pipeline(*id).is_some())
+                    {
                         for member in members.clone() {
                             lit[usize::from(!route.accumulate)]
                                 .add_retained(copy_item(&source.items[member], pipeline));
@@ -467,7 +620,10 @@ fn prepare(
                 index += count;
             }
             if lit.iter().any(|phase| !phase.items.is_empty()) {
-                info_once!(members = lit_members.len(), "Alpha list model surfaces queued");
+                info_once!(
+                    members = lit_members.len(),
+                    "Alpha list model surfaces queued"
+                );
                 gpu.lit_phases.insert(view.retained_view_entity, lit);
             }
             if !hair_members.is_empty() || !lit_members.is_empty() {
@@ -619,11 +775,22 @@ fn lit_descriptor(
     colour: TextureFormat,
     depth: TextureFormat,
 ) -> Result<RenderPipelineDescriptor, String> {
-    let (state, _) = crate::render_state::alpha_surface_draw_state(route.state, route.accumulate, false);
+    let (state, _) =
+        crate::render_state::alpha_surface_draw_state(route.state, route.accumulate, false);
     let blends = crate::render_state::blend_state(&state);
     let mut descriptor = cache.get_render_pipeline_descriptor(base).clone();
-    descriptor.label = Some(if route.accumulate { "alpha list accumulation mesh" } else { "alpha list mesh" }.into());
-    let fragment = descriptor.fragment.as_mut().ok_or("alpha list MAIN has no fragment")?;
+    descriptor.label = Some(
+        if route.accumulate {
+            "alpha list accumulation mesh"
+        } else {
+            "alpha list mesh"
+        }
+        .into(),
+    );
+    let fragment = descriptor
+        .fragment
+        .as_mut()
+        .ok_or("alpha list MAIN has no fragment")?;
     let formats = if route.accumulate {
         fragment.shader_defs.push("DH2_OIT".into());
         vec![TextureFormat::Rgba16Float, TextureFormat::Rg16Float]
@@ -662,7 +829,16 @@ fn draw_alpha_lit(
 ) {
     let entity = view.entity();
     let (main, extracted, target, main_depth) = view.into_inner();
-    draw_hair(world, entity, extracted, target, main_depth, &gpu, &device, &mut context);
+    draw_hair(
+        world,
+        entity,
+        extracted,
+        target,
+        main_depth,
+        &gpu,
+        &device,
+        &mut context,
+    );
     let Some(phases) = gpu.lit_phases.get(&extracted.retained_view_entity) else {
         return;
     };
@@ -676,7 +852,10 @@ fn draw_alpha_lit(
         || main_depth.texture.width() != accumulation.texture.width()
         || main_depth.texture.height() != accumulation.texture.height()
     {
-        warn_once!("Alpha list depth {:?} does not match its targets", main_depth.texture.size());
+        warn_once!(
+            "Alpha list depth {:?} does not match its targets",
+            main_depth.texture.size()
+        );
         return;
     }
     for (index, phase) in phases.iter().enumerate() {
@@ -690,7 +869,10 @@ fn draw_alpha_lit(
                     view: &accumulation.view,
                     resolve_target: None,
                     depth_slice: None,
-                    ops: Operations { load: LoadOp::Clear(Default::default()), store: StoreOp::Store },
+                    ops: Operations {
+                        load: LoadOp::Clear(Default::default()),
+                        store: StoreOp::Store,
+                    },
                 }),
                 Some(RenderPassColorAttachment {
                     view: &revealage.view,
@@ -706,7 +888,11 @@ fn draw_alpha_lit(
             vec![Some(target.get_color_attachment())]
         };
         let mut pass = context.begin_tracked_render_pass(RenderPassDescriptor {
-            label: Some(if accumulate { "alpha list accumulation" } else { "alpha list" }),
+            label: Some(if accumulate {
+                "alpha list accumulation"
+            } else {
+                "alpha list"
+            }),
             color_attachments: &colours,
             // 31dce0 binds zBuffer, the view depth, for models and
             // particles alike: its stencil carries the depth stage's
@@ -725,8 +911,11 @@ fn draw_alpha_lit(
         }
     }
     if !*reported {
-        info!(accumulated = phases[0].items.len(), blended = phases[1].items.len(),
-            "Alpha list model submission active");
+        info!(
+            accumulated = phases[0].items.len(),
+            blended = phases[1].items.len(),
+            "Alpha list model submission active"
+        );
         *reported = true;
     }
 }
@@ -771,7 +960,10 @@ fn draw_hair(
                 view: &accumulation.view,
                 resolve_target: None,
                 depth_slice: None,
-                ops: Operations { load: LoadOp::Clear(Default::default()), store: StoreOp::Store },
+                ops: Operations {
+                    load: LoadOp::Clear(Default::default()),
+                    store: StoreOp::Store,
+                },
             }),
             Some(RenderPassColorAttachment {
                 view: &revealage.view,
@@ -800,10 +992,20 @@ fn draw_hair(
     if *format != target.main_texture_format() {
         return;
     }
-    let binding = device.create_bind_group(Some("hair resolve"), layout, &[
-        BindGroupEntry { binding: 0, resource: BindingResource::TextureView(&accumulation.view) },
-        BindGroupEntry { binding: 1, resource: BindingResource::TextureView(&revealage.view) },
-    ]);
+    let binding = device.create_bind_group(
+        Some("hair resolve"),
+        layout,
+        &[
+            BindGroupEntry {
+                binding: 0,
+                resource: BindingResource::TextureView(&accumulation.view),
+            },
+            BindGroupEntry {
+                binding: 1,
+                resource: BindingResource::TextureView(&revealage.view),
+            },
+        ],
+    );
     let encoder = context.command_encoder();
     let mut pass = encoder.begin_render_pass(&RenderPassDescriptor {
         label: Some("hair resolve"),
@@ -811,7 +1013,10 @@ fn draw_hair(
             view: target.main_texture_view(),
             depth_slice: None,
             resolve_target: None,
-            ops: Operations { load: LoadOp::Load, store: StoreOp::Store },
+            ops: Operations {
+                load: LoadOp::Load,
+                store: StoreOp::Store,
+            },
         })],
         ..Default::default()
     });
@@ -821,7 +1026,11 @@ fn draw_hair(
 }
 
 fn ensure_hair_resolve(gpu: &mut AlphaGpu, device: &RenderDevice, format: TextureFormat) {
-    if gpu.hair_resolve.as_ref().is_none_or(|(old, _, _)| *old != format) {
+    if gpu
+        .hair_resolve
+        .as_ref()
+        .is_none_or(|(old, _, _)| *old != format)
+    {
         let texture = |binding| BindGroupLayoutEntry {
             binding,
             visibility: ShaderStages::FRAGMENT,
@@ -832,7 +1041,8 @@ fn ensure_hair_resolve(gpu: &mut AlphaGpu, device: &RenderDevice, format: Textur
             },
             count: None,
         };
-        let layout = device.create_bind_group_layout(Some("hair resolve"), &[texture(0), texture(1)]);
+        let layout =
+            device.create_bind_group_layout(Some("hair resolve"), &[texture(0), texture(1)]);
         let pipeline_layout = device.create_pipeline_layout(&PipelineLayoutDescriptor {
             label: Some("hair resolve"),
             bind_group_layouts: &[Some(&layout)],
@@ -846,8 +1056,12 @@ fn ensure_hair_resolve(gpu: &mut AlphaGpu, device: &RenderDevice, format: Textur
         let pipeline = device.create_render_pipeline(&RawRenderPipelineDescriptor {
             label: Some("hair resolve"),
             layout: Some(&pipeline_layout),
-            vertex: RawVertexState { module: &shader, entry_point: Some("resolve_vertex"),
-                compilation_options: default(), buffers: &[] },
+            vertex: RawVertexState {
+                module: &shader,
+                entry_point: Some("resolve_vertex"),
+                compilation_options: default(),
+                buffers: &[],
+            },
             fragment: Some(RawFragmentState {
                 module: &shader,
                 entry_point: Some("resolve_fragment"),
@@ -855,10 +1069,16 @@ fn ensure_hair_resolve(gpu: &mut AlphaGpu, device: &RenderDevice, format: Textur
                 targets: &[Some(ColorTargetState {
                     format,
                     blend: Some(BlendState {
-                        color: BlendComponent { src_factor: BlendFactor::One, dst_factor: BlendFactor::SrcAlpha,
-                            operation: BlendOperation::Add },
-                        alpha: BlendComponent { src_factor: BlendFactor::One, dst_factor: BlendFactor::SrcAlpha,
-                            operation: BlendOperation::Add },
+                        color: BlendComponent {
+                            src_factor: BlendFactor::One,
+                            dst_factor: BlendFactor::SrcAlpha,
+                            operation: BlendOperation::Add,
+                        },
+                        alpha: BlendComponent {
+                            src_factor: BlendFactor::One,
+                            dst_factor: BlendFactor::SrcAlpha,
+                            operation: BlendOperation::Add,
+                        },
                     }),
                     write_mask: ColorWrites::COLOR,
                 })],

@@ -1,11 +1,13 @@
 use std::io::Write;
+
+use bevy::prelude::*;
+
 // State.
 use super::{
-    archive, entities, env, fs, game_settings, navigation, probe_lighting, shadow_pass,
-    tome, world_mesh, Aabb, DecalExtension, ExtendedMaterial, Instant, PathBuf, ProbeExtension,
-    Shader, SystemTime, VecDeque, UNIX_EPOCH,
+    archive, entities, env, fs, game_settings, navigation, probe_lighting, shadow_pass, tome,
+    world_mesh, Aabb, DecalExtension, ExtendedMaterial, Instant, PathBuf, ProbeExtension, Shader,
+    SystemTime, VecDeque, UNIX_EPOCH,
 };
-use bevy::prelude::*;
 
 #[derive(Resource)]
 pub(super) struct SceneData {
@@ -267,8 +269,6 @@ impl StreamingDiagnostics {
         self.previous_active = active;
     }
 }
-
-
 
 /// Original asset association survives Bevy mesh conversion, including shear
 /// baked into world-space vertices. This is provenance, not a guessed native

@@ -1,5 +1,7 @@
 //! Ordinary decal-FX family: 222f80 start, 2191f0 update, 2191d0 stop,
 //! 218980 removal. Projection records and materials stay with their renderer.
+use std::{num::NonZeroU64, sync::Arc};
+
 use super::{DecalDescription, DecalEffect, DecalPool};
 use crate::{
     assets::{decal::DecalMaterials, fx::decal::DecalDefinition},
@@ -8,7 +10,6 @@ use crate::{
         reference_frame::ReferenceFrame,
     },
 };
-use std::{num::NonZeroU64, sync::Arc};
 
 struct Playing {
     definition: Arc<DecalDefinition>,
@@ -22,7 +23,9 @@ pub struct DecalSystems<M, R> {
 }
 
 impl<M, R> DecalSystems<M, R> {
-    pub(crate) fn allocated_count(&self) -> u16 { self.links.allocated_count }
+    pub(crate) fn allocated_count(&self) -> u16 {
+        self.links.allocated_count
+    }
 
     pub fn new(projection_limit: usize) -> Result<Self, String> {
         let links = EffectPoolLinks::decals();

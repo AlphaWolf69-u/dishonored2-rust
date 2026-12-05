@@ -1,13 +1,17 @@
 //! arkCpntRigidBodyThrowable state,4c6600/4c7930/4c7fc0/4c8140.
 //! The actual component owns its checked identities and pending binding; body,
 //! geometry, actor and contact delivery remain in the canonical physics scene.
+use std::sync::Arc;
+
 use crate::gameplay::{
     collision_settings::CollisionSettings, component_state::entity::ComponentHandle,
     entity_lifetime::EntityId, reference_frame::ReferenceFrame,
 };
-use std::sync::Arc;
 
-#[expect(dead_code, reason = "Throwable damage flags are serialized gameplay declaration fields.")]
+#[expect(
+    dead_code,
+    reason = "Throwable damage flags are serialized gameplay declaration fields."
+)]
 #[derive(Clone, Debug)]
 pub(crate) struct Settings {
     pub high_quality: bool,

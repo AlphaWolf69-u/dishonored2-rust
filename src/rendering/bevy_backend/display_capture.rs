@@ -1,4 +1,9 @@
 //! F8 numerical display inputs. Copies run only for an explicit request.
+use std::{
+    path::PathBuf,
+    sync::{Arc, Mutex},
+};
+
 use bevy::{
     prelude::*,
     render::{
@@ -7,10 +12,6 @@ use bevy::{
         renderer::RenderDevice,
         Render, RenderApp, RenderSystems,
     },
-};
-use std::{
-    path::PathBuf,
-    sync::{Arc, Mutex},
 };
 
 #[derive(Resource, Clone, Default, ExtractResource)]

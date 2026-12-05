@@ -1,8 +1,8 @@
 //! Exact cached stage admission for the already-verified placed-water depth ABI.
-use super::{name_key, ProgramLibrary, Result};
-use crate::render_program::{D3dVariantData, SerializedParameterBlock};
 use std::sync::Arc;
 
+use super::{name_key, ProgramLibrary, Result};
+use crate::render_program::{D3dVariantData, SerializedParameterBlock};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum CachedWaterDepthClass {
@@ -22,22 +22,51 @@ impl ProgramLibrary {
     /// Slot6 is the alpha prepass used for volume boundary marking. Its
     /// empty PS640 and position-only vertex stages need no colour attachment.
     pub fn water_stencil_source(
-        &mut self, name: &[u8], overrides: &SerializedParameterBlock,
+        &mut self,
+        name: &[u8],
+        overrides: &SerializedParameterBlock,
     ) -> Result<Option<Arc<CachedWaterDepthSource>>> {
-        let Some(hash)=self.specialization_hash(name,overrides)? else {return Ok(None)};
-        let Some(variant)=self.serialized_variant(name,overrides)? else {return Ok(None)};
-        let pair=self.stage_checksums(&variant)?;
-        let hex=|value:Option<[u8;16]>|value.map(|v|v.iter().map(|b|format!("{b:02x}")).collect::<String>());
-        let actual=pair.map(hex);
-        if actual[1].as_deref()!=Some("c1a10697307ed5a825c419158737cc9f") {
-            return Err(format!("unsupported water stencil pixel stage {:?}",actual[1]));
-        }
-        let class=match actual[0].as_deref() {
-            Some("d29749d093a59a239c0fb51d87ac4c30"|"fc98e66346f349a97e837db36ca6a102"|"ba16e8625b5dcd329749e170980574cc")=>CachedWaterDepthClass::Rigid,
-            Some("b5201c0a2e3df3004a154aa9c7a4c70b"|"47c79de56ba06d13e08ba8fd8066e90d"|"644bb6426ebbae813a49c82378850504")=>CachedWaterDepthClass::World,
-            _=>return Err(format!("unsupported water stencil vertex stage {:?}",actual[0])),
+        let Some(hash) = self.specialization_hash(name, overrides)? else {
+            return Ok(None);
         };
-        Ok(Some(Arc::new(CachedWaterDepthSource{class,program:name.to_vec(),variant_hash:hash,variant})))
+        let Some(variant) = self.serialized_variant(name, overrides)? else {
+            return Ok(None);
+        };
+        let pair = self.stage_checksums(&variant)?;
+        let hex = |value: Option<[u8; 16]>| {
+            value.map(|v| v.iter().map(|b| format!("{b:02x}")).collect::<String>())
+        };
+        let actual = pair.map(hex);
+        if actual[1].as_deref() != Some("c1a10697307ed5a825c419158737cc9f") {
+            return Err(format!(
+                "unsupported water stencil pixel stage {:?}",
+                actual[1]
+            ));
+        }
+        let class = match actual[0].as_deref() {
+            Some(
+                "d29749d093a59a239c0fb51d87ac4c30"
+                | "fc98e66346f349a97e837db36ca6a102"
+                | "ba16e8625b5dcd329749e170980574cc",
+            ) => CachedWaterDepthClass::Rigid,
+            Some(
+                "b5201c0a2e3df3004a154aa9c7a4c70b"
+                | "47c79de56ba06d13e08ba8fd8066e90d"
+                | "644bb6426ebbae813a49c82378850504",
+            ) => CachedWaterDepthClass::World,
+            _ => {
+                return Err(format!(
+                    "unsupported water stencil vertex stage {:?}",
+                    actual[0]
+                ))
+            }
+        };
+        Ok(Some(Arc::new(CachedWaterDepthSource {
+            class,
+            program: name.to_vec(),
+            variant_hash: hash,
+            variant,
+        })))
     }
     pub fn model_water_colour_class(
         &mut self,
@@ -65,10 +94,19 @@ impl ProgramLibrary {
         };
         let actual = pair.map(hex);
         let probes = [
-            ("4d9546d195afdcd738681477a2e1045e", "5da304690551bd71dc0f9c20ca37614c"),
-            ("5555deb4610383c2391d907c7ae8d42d", "d117987c5ad5933ee06133336cfda1ca"),
+            (
+                "4d9546d195afdcd738681477a2e1045e",
+                "5da304690551bd71dc0f9c20ca37614c",
+            ),
+            (
+                "5555deb4610383c2391d907c7ae8d42d",
+                "d117987c5ad5933ee06133336cfda1ca",
+            ),
         ];
-        if probes.iter().any(|(v,p)|actual[0].as_deref()==Some(v)&&actual[1].as_deref()==Some(p)) {
+        if probes
+            .iter()
+            .any(|(v, p)| actual[0].as_deref() == Some(v) && actual[1].as_deref() == Some(p))
+        {
             return Ok(crate::rendering::water::program::WorldWaterColourClass::ProbeHorizontal);
         }
         if supported
@@ -86,9 +124,12 @@ impl ProgramLibrary {
     ) -> Result<[Option<[u8; 16]>; 2]> {
         let mut pair = [None; 2];
         for stage in &variant.stages {
-            let Some(checksum) = self.cache.stage_checksum(
-                &stage.bytecode, ["invalid water colour DXBC container"; 2],
-            )? else { continue; };
+            let Some(checksum) = self
+                .cache
+                .stage_checksum(&stage.bytecode, ["invalid water colour DXBC container"; 2])?
+            else {
+                continue;
+            };
             let slot = pair
                 .get_mut(stage.kind as usize)
                 .ok_or("unsupported water colour stage kind")?;
@@ -195,8 +236,12 @@ impl ProgramLibrary {
             let mut pixel = None;
             for stage in &variant.stages {
                 let Some(checksum) = self.cache.stage_checksum(
-                    &stage.bytecode, ["invalid water depth DXBC extent/container"; 2],
-                )? else { continue; };
+                    &stage.bytecode,
+                    ["invalid water depth DXBC extent/container"; 2],
+                )?
+                else {
+                    continue;
+                };
                 match stage.kind {
                     0 if vertex.is_none() => vertex = Some(checksum),
                     1 if pixel.is_none() => pixel = Some(checksum),

@@ -1,12 +1,13 @@
 //! One88e220 view publication shared by every canonical parameter consumer.
 //! Timing, order, slot allocation and image residency belong to their owners.
+use std::sync::Arc;
+
 use super::{
     environment_images::{ImageOverrideBlend, ImageOverrides},
     environment_parameter_overrides::{blend_environments, ParameterKind},
     environment_parameters::{EnvironmentParameters, EnvironmentValue},
     environment_resources::{PreparedEnvironment, PreparedValue},
 };
-use std::sync::Arc;
 
 pub struct Row {
     pub environment: Arc<PreparedEnvironment>,

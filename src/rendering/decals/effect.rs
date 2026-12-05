@@ -1,4 +1,6 @@
 //! 2184b0/218620/2189d0: connect sampled FX placement to the decal manager.
+use std::{num::NonZeroU64, sync::Arc};
+
 use super::{DecalDescription, DecalPool};
 use crate::{
     float::{add, multiply, subtract},
@@ -10,8 +12,6 @@ use crate::{
         reference_frame::{basis_product, normal_axis_basis, ReferenceFrame},
     },
 };
-use std::num::NonZeroU64;
-use std::sync::Arc;
 
 pub struct DecalAttachmentDefinition {
     pub projection_axis: i32,

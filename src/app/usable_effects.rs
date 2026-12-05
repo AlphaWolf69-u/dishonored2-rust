@@ -3,15 +3,16 @@
 //! Setup, screen effects and world effects all use this same cache. Runtime
 //! requests borrow it only on the IO worker; they never decode assets on the
 //! gameplay frame. Dropping the level releases the owner's reference.
+use std::sync::{
+    atomic::{AtomicBool, Ordering},
+    Arc, Mutex, Weak,
+};
+
 use bevy::{
     prelude::Resource,
     tasks::{IoTaskPool, Task},
 };
 use hashbrown::HashMap;
-use std::sync::{
-    atomic::{AtomicBool, Ordering},
-    Arc, Mutex, Weak,
-};
 mod prepared_resources;
 
 #[derive(Resource, Clone)]
@@ -540,11 +541,12 @@ pub(super) fn gameplay_sources(world: &bevy::prelude::World) -> Vec<Arc<Sources>
 ///The existing opt-in loading report borrows all actual admission witnesses;
 ///it neither publishes readiness nor keeps resource leases after returning.
 pub(super) fn debug_reservation(world: &bevy::prelude::World, key: &str) -> String {
+    use std::fmt::Write;
+
     use crate::rendering::bevy_backend::{
         particle_images::SceneParticleImages, world_effects::DynamicMaterialPrewarm,
         world_sounds::WorldSounds,
     };
-    use std::fmt::Write;
     let Some(owner) = world.get_resource::<UsableEffects>() else {
         return format!("FX[{key}] owner=absent");
     };
@@ -1294,12 +1296,13 @@ pub(super) fn inspect_source_requests(
     world: &mut bevy::prelude::World,
     effect: &str,
 ) -> Result<(), String> {
+    use bevy::ecs::system::RunSystemOnce;
+
     use crate::rendering::bevy_backend::{
         particle_images::SceneParticleImages,
         world_effects::{DynamicEffects, DynamicMaterialPrewarm, WorldEffectSources},
         world_sounds::WorldSounds,
     };
-    use bevy::ecs::system::RunSystemOnce;
 
     world.init_resource::<EffectRequests>();
     world.init_resource::<DynamicMaterialPrewarm>();
@@ -1466,8 +1469,10 @@ pub(super) fn publish(
     coordinator: Option<bevy::prelude::Res<super::runtime_materials::RuntimeMaterialCoordinator>>,
     decal_proxies: Option<bevy::prelude::Res<super::projected_decals::RuntimeDecalProxies>>,
 ) {
-    use crate::gameplay::{event_graph::EntityReference, reference_frame::ReferenceFrame};
-    use crate::rendering::bevy_backend::world_effects::DynamicEffect;
+    use crate::{
+        gameplay::{event_graph::EntityReference, reference_frame::ReferenceFrame},
+        rendering::bevy_backend::world_effects::DynamicEffect,
+    };
     let Some(mut owner) = owner else { return };
     if owner.cancelled.load(Ordering::Acquire) {
         return;

@@ -1,16 +1,16 @@
 //! Shadow preparation.
-use super::view_geometry::{source_mesh_from_uvs, MeshUvs, PACKED_UV_0};
+use bevy::{asset::AssetId, prelude::*};
+
 use super::{
     archive, bmd6, edge_skeleton, entities, game_clock, game_clock_runtime, game_settings,
     game_to_view, local_shadow_updates, material, placed_direction, placed_vertex, render_program,
     render_shadow, render_state, retain_vegetation_channels, screen_shadow_pass, shader_cache,
-    shadow_pass, shadow_pipeline, shadow_sampling, shadow_updates, surface_gpu, world_mesh, Arc,
-    ExtendedMaterial, HashMap, MaterialExtension, MaterialHandle, RenderAssetUsages, SceneData,
-    SceneRenderQueue, ShaderBuffer, ShadowImageAccess, DH2_BITANGENT,
+    shadow_pass, shadow_pipeline, shadow_sampling, shadow_updates, surface_gpu,
+    view_geometry::{source_mesh_from_uvs, MeshUvs, PACKED_UV_0},
+    world_mesh, Arc, ExtendedMaterial, HashMap, MaterialExtension, MaterialHandle,
+    RenderAssetUsages, SceneData, SceneRenderQueue, ShaderBuffer, ShadowImageAccess, DH2_BITANGENT,
 };
 use crate::rendering::bevy_backend::asset_preparation::AssetWrite;
-use bevy::asset::AssetId;
-use bevy::prelude::*;
 
 /// Resolved once beside the real material/mesh association; the native CPU
 /// shadow owner consumes this rather than reparsing declarations every frame.

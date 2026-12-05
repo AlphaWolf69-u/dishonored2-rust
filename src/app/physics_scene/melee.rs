@@ -124,8 +124,10 @@ impl Contact {
     ///852560 allocates distinct0x80 data records for PhysicsWorld bodies;
     ///ordinary components retain their actual embedded userdata identity.
     pub fn same_collision_data(&self, other: &Self) -> bool {
-        let a = self.hit.target(); let b = other.hit.target();
-        a.user_data == b.user_data && self.collision_per_body == other.collision_per_body
+        let a = self.hit.target();
+        let b = other.hit.target();
+        a.user_data == b.user_data
+            && self.collision_per_body == other.collision_per_body
             && (!self.collision_per_body || a.body_id == b.body_id)
     }
 }
@@ -183,37 +185,70 @@ impl MeleeQueries {
     }
 }
 impl PhysicsScene {
-    pub(in crate::app) fn melee_contact_flags(&self, source: EntityId, target: Option<EntityId>)
-        -> Result<(u32, Option<u32>), String> {
-        let &index = self.shared_indices.get(&source).ok_or("melee source header absent")?;
+    pub(in crate::app) fn melee_contact_flags(
+        &self,
+        source: EntityId,
+        target: Option<EntityId>,
+    ) -> Result<(u32, Option<u32>), String> {
+        let &index = self
+            .shared_indices
+            .get(&source)
+            .ok_or("melee source header absent")?;
         let source = self.entities.get(index).ok_or("melee source slot absent")?;
-        let target = target.and_then(|id| self.shared_indices.get(&id)
-            .and_then(|&index| self.entities.get(index))
-            .filter(|entity| !entity.retired && entity.shared == id)
-            .map(|entity| entity.entity_flags));
+        let target = target.and_then(|id| {
+            self.shared_indices
+                .get(&id)
+                .and_then(|&index| self.entities.get(index))
+                .filter(|entity| !entity.retired && entity.shared == id)
+                .map(|entity| entity.entity_flags)
+        });
         Ok((source.entity_flags, target))
     }
 
     ///62fec0 suppresses the entire player-melee contact callback while the
     ///real target's D3 bit0 is set. D3 is the high byte of the existing
     ///canonical D0..D3 entity flags, not a new presentation state.
-    pub(in crate::app) fn melee_contact_enabled(&self, live: &LiveEntities,
-        target: Option<EntityId>) -> Result<bool, String> {
-        let Some(target) = target else { return Ok(false); };
-        if live.get(target).is_none() { return Ok(false); }
-        let Some(&index) = self.shared_indices.get(&target) else { return Ok(false); };
-        let entity = self.entities.get(index).ok_or("melee contact target header absent")?;
+    pub(in crate::app) fn melee_contact_enabled(
+        &self,
+        live: &LiveEntities,
+        target: Option<EntityId>,
+    ) -> Result<bool, String> {
+        let Some(target) = target else {
+            return Ok(false);
+        };
+        if live.get(target).is_none() {
+            return Ok(false);
+        }
+        let Some(&index) = self.shared_indices.get(&target) else {
+            return Ok(false);
+        };
+        let entity = self
+            .entities
+            .get(index)
+            .ok_or("melee contact target header absent")?;
         Ok(!entity.retired && entity.shared == target && entity.entity_flags & 0x0100_0000 == 0)
     }
 
     ///635140 chooses damage virtual138 only for actual target+d7 bit2.
     ///A non-damageable entity receives the raw contact virtual110 instead.
-    pub(in crate::app) fn melee_damageable(&self, live: &LiveEntities,
-        target: Option<EntityId>) -> Result<bool, String> {
-        let Some(target) = target else { return Ok(false); };
-        if live.get(target).is_none() { return Ok(false); }
-        let Some(&index) = self.shared_indices.get(&target) else { return Ok(false); };
-        let entity = self.entities.get(index).ok_or("melee damage target header absent")?;
+    pub(in crate::app) fn melee_damageable(
+        &self,
+        live: &LiveEntities,
+        target: Option<EntityId>,
+    ) -> Result<bool, String> {
+        let Some(target) = target else {
+            return Ok(false);
+        };
+        if live.get(target).is_none() {
+            return Ok(false);
+        }
+        let Some(&index) = self.shared_indices.get(&target) else {
+            return Ok(false);
+        };
+        let entity = self
+            .entities
+            .get(index)
+            .ok_or("melee damage target header absent")?;
         Ok(!entity.retired && entity.shared == target && entity.entity_flags_d7 & 2 != 0)
     }
 
@@ -221,44 +256,84 @@ impl PhysicsScene {
     ///Registration1413c5f60 uses DAT1439ce260 (chunk988:2148).
     pub(in crate::app) fn melee_npc_range(&self) -> Result<[i32; 2], String> {
         let classes = self.types.classes();
-        let class = classes.hierarchy().registration_order().iter().copied().find(|&class|
-            classes.metadata(class).is_some_and(|metadata|
-                classes.name_text(metadata.name) == Some(b"arkNPC")))
+        let class = classes
+            .hierarchy()
+            .registration_order()
+            .iter()
+            .copied()
+            .find(|&class| {
+                classes
+                    .metadata(class)
+                    .is_some_and(|metadata| classes.name_text(metadata.name) == Some(b"arkNPC"))
+            })
             .ok_or("melee NPC class metadata absent")?;
         classes.hierarchy().type_range(class)
     }
 
     ///631020's entity-list split: only real NPCs and mode2 Grenade owners
     ///bypass the additional WORLD focus pass. Health does not select this.
-    pub(in crate::app) fn melee_entity_needs_world_focus(&self, live: &LiveEntities,
-        target: Option<EntityId>, npc_range: [i32; 2]) -> Result<bool, String> {
-        let Some(target) = target else { return Ok(true); };
-        let Some((_, class)) = live.get(target) else { return Ok(true); };
+    pub(in crate::app) fn melee_entity_needs_world_focus(
+        &self,
+        live: &LiveEntities,
+        target: Option<EntityId>,
+        npc_range: [i32; 2],
+    ) -> Result<bool, String> {
+        let Some(target) = target else {
+            return Ok(true);
+        };
+        let Some((_, class)) = live.get(target) else {
+            return Ok(true);
+        };
         let class = self.types.classes().hierarchy().type_id(class)?;
-        if (npc_range[0]..=npc_range[1]).contains(&class) { return Ok(false); }
-        let Some(&index) = self.shared_indices.get(&target) else { return Ok(true); };
-        let entity = self.entities.get(index).ok_or("melee entity focus header absent")?;
-        if entity.retired || entity.shared != target { return Ok(true); }
+        if (npc_range[0]..=npc_range[1]).contains(&class) {
+            return Ok(false);
+        }
+        let Some(&index) = self.shared_indices.get(&target) else {
+            return Ok(true);
+        };
+        let entity = self
+            .entities
+            .get(index)
+            .ok_or("melee entity focus header absent")?;
+        if entity.retired || entity.shared != target {
+            return Ok(true);
+        }
         Ok(self.melee_grenade_component(index)?.is_none())
     }
 
     fn melee_grenade_component(&self, index: usize) -> Result<Option<ComponentHandle>, String> {
-        let grenade_range = self.types.classes().hierarchy()
+        let grenade_range = self
+            .types
+            .classes()
+            .hierarchy()
             .type_range(self.types.factory(self.factories[19])?.class)?;
-        self.entities[index].components.find_component(grenade_range, [0x28, 0], |handle| {
-            Ok(crate::gameplay::component_state::entity_lookup::ComponentLookupState {
-                flags: self.owner(handle)?.flags,
-                start_phases: self.declarations.get(&handle.packed()).map(|decl| decl.scheduling.start_phases),
+        self.entities[index]
+            .components
+            .find_component(grenade_range, [0x28, 0], |handle| {
+                Ok(
+                    crate::gameplay::component_state::entity_lookup::ComponentLookupState {
+                        flags: self.owner(handle)?.flags,
+                        start_phases: self
+                            .declarations
+                            .get(&handle.packed())
+                            .map(|decl| decl.scheduling.start_phases),
+                    },
+                )
             })
-        })
     }
 
     ///635140 uses the raw packet's velocity for ordinary bodies. A real
     ///Started Grenade instead uses its OWN authored melee impulse and the
     ///direction from the attacker to hit+[0,0,.2] (141ab3818).
-    pub(in crate::app) fn melee_point_impulse(&self, live: &LiveEntities,
-        target: Option<EntityId>, position: [f32; 4], source: [f32; 3],
-        velocity: [f32; 3], force: f32) -> Result<[f32; 3], String> {
+    pub(in crate::app) fn melee_point_impulse(
+        &self,
+        live: &LiveEntities,
+        target: Option<EntityId>,
+        position: [f32; 4],
+        source: [f32; 3],
+        velocity: [f32; 3],
+        force: f32,
+    ) -> Result<[f32; 3], String> {
         let mut vector = velocity;
         let mut magnitude = force;
         let mut grenade = false;
@@ -268,10 +343,16 @@ impl PhysicsScene {
                     if handle.class_id != self.classes[19] {
                         return Err("melee Grenade subclass has no admitted payload owner".into());
                     }
-                    let component = self.grenades.get(handle.slot).ok_or("melee Grenade payload absent")?;
+                    let component = self
+                        .grenades
+                        .get(handle.slot)
+                        .ok_or("melee Grenade payload absent")?;
                     magnitude = component.definition.melee_impulse;
-                    vector = [position[0] - source[0], position[1] - source[1],
-                        (position[2] + f32::from_bits(0x3e4c_cccd)) - source[2]];
+                    vector = [
+                        position[0] - source[0],
+                        position[1] - source[1],
+                        (position[2] + f32::from_bits(0x3e4c_cccd)) - source[2],
+                    ];
                     grenade = true;
                 }
             }
@@ -279,7 +360,9 @@ impl PhysicsScene {
         let square = vector[0] * vector[0] + vector[1] * vector[1] + vector[2] * vector[2];
         let inverse = 1. / square.max(f32::from_bits(0x0080_0000)).sqrt();
         let mut impulse = vector.map(|value| value * inverse * magnitude);
-        if !grenade { impulse[2] = impulse[2].abs(); }
+        if !grenade {
+            impulse[2] = impulse[2].abs();
+        }
         Ok(impulse)
     }
 
@@ -287,35 +370,70 @@ impl PhysicsScene {
     ///RigidBody. Resolve this immutable class identity at weapon admission.
     pub(in crate::app) fn melee_physics_base_range(&self) -> Result<[i32; 2], String> {
         let classes = self.types.classes();
-        let class = classes.hierarchy().registration_order().iter().copied().find(|&class|
-            classes.metadata(class).is_some_and(|metadata|
-                classes.name_text(metadata.name) == Some(b"arkCpntPhysicsBase")))
+        let class = classes
+            .hierarchy()
+            .registration_order()
+            .iter()
+            .copied()
+            .find(|&class| {
+                classes.metadata(class).is_some_and(|metadata| {
+                    classes.name_text(metadata.name) == Some(b"arkCpntPhysicsBase")
+                })
+            })
             .ok_or("melee PhysicsBase class metadata absent")?;
         classes.hierarchy().type_range(class)
     }
 
     ///630890: the FIRST non-owner hit can replace the focused contact only
     ///for damageable, special-damage, or actually Started PhysicsBase targets.
-    pub(in crate::app) fn melee_forward_candidate(&self, live: &LiveEntities,
-        target: Option<EntityId>, physics_base: [i32; 2]) -> Result<bool, String> {
-        let Some(target) = target else { return Ok(false); };
-        if live.get(target).is_none() { return Ok(false); }
-        let Some(&index) = self.shared_indices.get(&target) else { return Ok(false); };
-        let entity = self.entities.get(index).ok_or("melee focused target header absent")?;
-        if entity.retired || entity.shared != target { return Ok(false); }
-        if entity.entity_flags_d7 & (2 | 8) != 0 { return Ok(true); }
-        Ok(entity.components.find_component(physics_base, [0x28, 0], |handle| {
-            Ok(crate::gameplay::component_state::entity_lookup::ComponentLookupState {
-                flags: self.owner(handle)?.flags,
-                start_phases: self.declarations.get(&handle.packed()).map(|decl| decl.scheduling.start_phases),
-            })
-        })?.is_some())
+    pub(in crate::app) fn melee_forward_candidate(
+        &self,
+        live: &LiveEntities,
+        target: Option<EntityId>,
+        physics_base: [i32; 2],
+    ) -> Result<bool, String> {
+        let Some(target) = target else {
+            return Ok(false);
+        };
+        if live.get(target).is_none() {
+            return Ok(false);
+        }
+        let Some(&index) = self.shared_indices.get(&target) else {
+            return Ok(false);
+        };
+        let entity = self
+            .entities
+            .get(index)
+            .ok_or("melee focused target header absent")?;
+        if entity.retired || entity.shared != target {
+            return Ok(false);
+        }
+        if entity.entity_flags_d7 & (2 | 8) != 0 {
+            return Ok(true);
+        }
+        Ok(entity
+            .components
+            .find_component(physics_base, [0x28, 0], |handle| {
+                Ok(
+                    crate::gameplay::component_state::entity_lookup::ComponentLookupState {
+                        flags: self.owner(handle)?.flags,
+                        start_phases: self
+                            .declarations
+                            .get(&handle.packed())
+                            .map(|decl| decl.scheduling.start_phases),
+                    },
+                )
+            })?
+            .is_some())
     }
 
     ///636b40 keeps world/entity result lists separate. Its closest-ray bank
     ///goes to world only for null/idWorldspawn, independently of query layers.
     pub(in crate::app) fn melee_contact_world(
-        &self, live: &LiveEntities, contact: &Contact, bank: usize,
+        &self,
+        live: &LiveEntities,
+        contact: &Contact,
+        bank: usize,
     ) -> Result<bool, String> {
         match bank {
             0 => Ok(true),
@@ -331,29 +449,53 @@ impl PhysicsScene {
     ///rejects every same-owner target;6340f0(main2) retains the explicit
     ///arkProjectile/arkGrenade exception. Ownership is entity+ac, not binding.
     pub(in crate::app) fn melee_contact_allowed(
-        &self, live: &LiveEntities, equipment: EntityId, contact: &Contact,
+        &self,
+        live: &LiveEntities,
+        equipment: EntityId,
+        contact: &Contact,
     ) -> Result<bool, String> {
         let flags = match contact.hit {
             //636b40 sends its separate closest-ray result directly to633a70.
             Hit::Ray(_) => return Ok(true),
             Hit::Shape(hit) => hit.flags,
         };
-        if !matches!(flags, 2 | 4) { return Ok(false); }
-        let Some(source) = live.owner(equipment)? else { return Ok(true); };
-        let Some(target) = contact.entity else { return Ok(true); };
-        if target == source { return Ok(false); }
-        if live.owner(target)? != Some(source) { return Ok(true); }
-        if flags == 4 { return Ok(false); }
+        if !matches!(flags, 2 | 4) {
+            return Ok(false);
+        }
+        let Some(source) = live.owner(equipment)? else {
+            return Ok(true);
+        };
+        let Some(target) = contact.entity else {
+            return Ok(true);
+        };
+        if target == source {
+            return Ok(false);
+        }
+        if live.owner(target)? != Some(source) {
+            return Ok(true);
+        }
+        if flags == 4 {
+            return Ok(false);
+        }
         //TypeInfo registrations988/990: ranges1439cbec0/1439d46b0 are
         //arkGrenade/arkProjectile. Walk the existing real class hierarchy.
-        let Some((_, mut class)) = live.get(target) else { return Ok(false); };
+        let Some((_, mut class)) = live.get(target) else {
+            return Ok(false);
+        };
         let classes = self.types.classes();
         loop {
-            let metadata = classes.metadata(class).ok_or("melee target class metadata absent")?;
-            if matches!(classes.name_text(metadata.name), Some(b"arkProjectile" | b"arkGrenade")) {
+            let metadata = classes
+                .metadata(class)
+                .ok_or("melee target class metadata absent")?;
+            if matches!(
+                classes.name_text(metadata.name),
+                Some(b"arkProjectile" | b"arkGrenade")
+            ) {
                 return Ok(true);
             }
-            let Some(base) = classes.hierarchy().node(class).and_then(|node|node.base) else { return Ok(false); };
+            let Some(base) = classes.hierarchy().node(class).and_then(|node| node.base) else {
+                return Ok(false);
+            };
             class = base;
         }
     }
@@ -378,9 +520,18 @@ impl PhysicsScene {
     ///635140 validates the full body generation before its accepted callback.
     ///An object retired while an earlier FX post was pending is skipped.
     pub(in crate::app) fn melee_contact_current(&self, hit: ShapeHitInfo) -> Result<bool, String> {
-        let Some(id) = hit.body_id else { return Ok(false); };
-        let world = self.world.read().map_err(|_| "melee contact world poisoned")?;
-        Ok(world.storage.bodies.get(id).is_some_and(|body| body.user_data == hit.user_data))
+        let Some(id) = hit.body_id else {
+            return Ok(false);
+        };
+        let world = self
+            .world
+            .read()
+            .map_err(|_| "melee contact world poisoned")?;
+        Ok(world
+            .storage
+            .bodies
+            .get(id)
+            .is_some_and(|body| body.user_data == hit.user_data))
     }
     ///635b00/39eed0: static world is blocking; a real damageable entity
     ///is not, except a HealthDoor which the actual attacker cannot break.
@@ -602,12 +753,18 @@ impl PhysicsScene {
                     continue;
                 }
             }
-            let collision = (target.user_data != 0).then(|| CollisionUserData::decode(target.user_data)).transpose()?;
-            let collision_per_body = collision.is_some_and(|data| data.component.class_id == self.classes[14]);
-            if collision_per_body && target.body_id.is_none() { return Err("PhysicsWorld melee collision-data record has no actual body identity".into()); }
+            let collision = (target.user_data != 0)
+                .then(|| CollisionUserData::decode(target.user_data))
+                .transpose()?;
+            let collision_per_body =
+                collision.is_some_and(|data| data.component.class_id == self.classes[14]);
+            if collision_per_body && target.body_id.is_none() {
+                return Err(
+                    "PhysicsWorld melee collision-data record has no actual body identity".into(),
+                );
+            }
             let entity = if let Some(collision) = collision {
-                let index = collision
-                    .entity(|handle| self.owner(handle).ok())?;
+                let index = collision.entity(|handle| self.owner(handle).ok())?;
                 let entity = self
                     .entities
                     .get(index)
@@ -616,7 +773,11 @@ impl PhysicsScene {
             } else {
                 None
             };
-            queries.contacts.push(Contact { hit, entity, collision_per_body });
+            queries.contacts.push(Contact {
+                hit,
+                entity,
+                collision_per_body,
+            });
         }
         Ok(())
     }

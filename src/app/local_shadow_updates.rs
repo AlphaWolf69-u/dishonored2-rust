@@ -1,31 +1,37 @@
 //! Native local-light CPU ownership. Projection/request publication is separate
 //! from GPU validity: this module never labels an undrawn atlas ready.
-use super::{
-    authored_light_cosines, build_world_layer, camera_projection, coarse_depth, entities,
-    frame_profile, game_clock, game_clock_runtime, game_pose_from_view_transform,
-    game_settings, local_caster_query, local_shadow_cache, light_preset, render_light,
-    render_model, render_shadow, shadow_pass, shadow_pipeline, shadow_updates, tiled_lighting,
-    tome, view_to_game, worker_topology, HashMap, ProgramCacheSource, ShadowMaterials,
-    VegetationMeshInputs, ViewSettings, WorldShadowDrawSettings,
-    WorldShadowMeshSources, Projection, RenderSourcePlacements, SceneData, SceneRenderQueue,
-    ShaderBuffer, TomeWorld,
-};
 use bevy::prelude::*;
 
+use super::{
+    authored_light_cosines, build_world_layer, camera_projection, coarse_depth, entities,
+    frame_profile, game_clock, game_clock_runtime, game_pose_from_view_transform, game_settings,
+    light_preset, local_caster_query, local_shadow_cache, render_light, render_model,
+    render_shadow, shadow_pass, shadow_pipeline, shadow_updates, tiled_lighting, tome,
+    view_to_game, worker_topology, HashMap, ProgramCacheSource, Projection, RenderSourcePlacements,
+    SceneData, SceneRenderQueue, ShaderBuffer, ShadowMaterials, TomeWorld, VegetationMeshInputs,
+    ViewSettings, WorldShadowDrawSettings, WorldShadowMeshSources,
+};
+
 #[derive(Component, Clone, Copy)]
-pub(super) enum LocalLightSource { Placed(usize), Fx(u16) }
+pub(super) enum LocalLightSource {
+    Placed(usize),
+    Fx(u16),
+}
 impl LocalLightSource {
     pub(super) fn key(self, placed_count: usize) -> Result<usize, String> {
-        let key = match self { Self::Placed(index) => index, Self::Fx(slot) => placed_count.checked_add(usize::from(slot)).ok_or("local light registry overflow")? };
+        let key = match self {
+            Self::Placed(index) => index,
+            Self::Fx(slot) => placed_count
+                .checked_add(usize::from(slot))
+                .ok_or("local light registry overflow")?,
+        };
         u16::try_from(key).map_err(|_| "local light registry exceeds16-bit identities")?;
         Ok(key)
     }
 }
 
 #[derive(Resource, Default)]
-pub(super) struct LocalShadowViewControls(
-    pub(super) local_shadow_cache::LocalShadowCacheControls,
-);
+pub(super) struct LocalShadowViewControls(pub(super) local_shadow_cache::LocalShadowCacheControls);
 
 #[derive(Resource)]
 pub(super) struct LocalShadowOwner {
@@ -169,7 +175,10 @@ struct LocalStaticInputs {
     world: Vec<u32>,
     models: Vec<(usize, usize)>,
     /// Exact published rigid transform plus weak palette generation; no second palette owner.
-    model_poses: Vec<(Option<std::sync::Weak<shadow_updates::RestSkinning>>, [[f32; 4]; 4])>,
+    model_poses: Vec<(
+        Option<std::sync::Weak<shadow_updates::RestSkinning>>,
+        [[f32; 4]; 4],
+    )>,
     /// Particle system surfaces as of the cache entry's first source
     /// generation: like any static-bucket model they stay in the cached
     /// layer until it is rebuilt (the cache key is the light pose, 2cd500).
@@ -180,36 +189,74 @@ struct LocalStaticInputs {
 }
 
 impl LocalStaticInputs {
-    fn certify_model_poses(&mut self, sources: &shadow_updates::ModelShadowSources,
+    fn certify_model_poses(
+        &mut self,
+        sources: &shadow_updates::ModelShadowSources,
         placements: &RenderSourcePlacements,
     ) {
-        self.model_poses = self.models.iter().map(|&(source, _)| {
-            let source = &sources.0[source];
-            let placement = &placements.0[source.placement];
-            (source.skinning.as_ref().and_then(|skin| skin.as_ref().ok())
-                .map(std::sync::Arc::downgrade),
-                render_model::affine_rows(placement.position, placement.rotation, placement.scale))
-        }).collect();
+        self.model_poses = self
+            .models
+            .iter()
+            .map(|&(source, _)| {
+                let source = &sources.0[source];
+                let placement = &placements.0[source.placement];
+                (
+                    source
+                        .skinning
+                        .as_ref()
+                        .and_then(|skin| skin.as_ref().ok())
+                        .map(std::sync::Arc::downgrade),
+                    render_model::affine_rows(
+                        placement.position,
+                        placement.rotation,
+                        placement.scale,
+                    ),
+                )
+            })
+            .collect();
     }
 
-    fn matches_models(&self, records: &[(usize, usize)], clip: render_shadow::ShadowMatrix,
+    fn matches_models(
+        &self,
+        records: &[(usize, usize)],
+        clip: render_shadow::ShadowMatrix,
         sources: &shadow_updates::ModelShadowSources,
         placements: &RenderSourcePlacements,
         runtime: Option<&std::sync::Arc<Vec<shadow_updates::RuntimeSurfaceCaster>>>,
     ) -> bool {
         self.model_poses.len() == self.models.len()
-            && self.models.iter().copied().eq(local_side_model_iter(records, clip, sources))
-            && self.models.iter().zip(&self.model_poses).all(|(&(source, _), (previous, model))| {
-                let source = &sources.0[source];
-                let Some(placement) = placements.0.get(source.placement) else { return false; };
-                *model == render_model::affine_rows(placement.position, placement.rotation, placement.scale)
-                && match (previous, source.skinning.as_ref()) {
-                    (None, None) => true,
-                    (Some(previous), Some(Ok(current))) => previous.as_ptr() == std::sync::Arc::as_ptr(current),
-                    _ => false,
-                }
-            })
-            && self.runtime_surfaces.iter().eq(local_side_runtime_surface_iter(records, clip, runtime))
+            && self
+                .models
+                .iter()
+                .copied()
+                .eq(local_side_model_iter(records, clip, sources))
+            && self
+                .models
+                .iter()
+                .zip(&self.model_poses)
+                .all(|(&(source, _), (previous, model))| {
+                    let source = &sources.0[source];
+                    let Some(placement) = placements.0.get(source.placement) else {
+                        return false;
+                    };
+                    *model
+                        == render_model::affine_rows(
+                            placement.position,
+                            placement.rotation,
+                            placement.scale,
+                        )
+                        && match (previous, source.skinning.as_ref()) {
+                            (None, None) => true,
+                            (Some(previous), Some(Ok(current))) => {
+                                previous.as_ptr() == std::sync::Arc::as_ptr(current)
+                            }
+                            _ => false,
+                        }
+                })
+            && self
+                .runtime_surfaces
+                .iter()
+                .eq(local_side_runtime_surface_iter(records, clip, runtime))
     }
 }
 
@@ -219,7 +266,8 @@ pub(super) struct LocalShadowDraws {
     matrices: Option<Handle<ShaderBuffer>>,
     error: Option<String>,
     reported: bool,
-    pub(super) buffer_writes: Option<crate::rendering::bevy_backend::asset_preparation::AssetWrites<ShaderBuffer>>,
+    pub(super) buffer_writes:
+        Option<crate::rendering::bevy_backend::asset_preparation::AssetWrites<ShaderBuffer>>,
 }
 
 fn local_side_models(
@@ -241,7 +289,7 @@ fn local_side_model_iter<'a>(
         .iter()
         .copied()
         .filter(move |&(source, _)| source < sources.0.len())
-        .filter(move |&(source, _)| sources.0[source].flags_18bc&8!=0)
+        .filter(move |&(source, _)| sources.0[source].flags_18bc & 8 != 0)
         .filter(move |&(source, _)| {
             let bounds = sources.0[source].bounds;
             !render_model::transformed_aabb_clip_cull(&clip, bounds[0], bounds[1]).culled
@@ -255,7 +303,9 @@ fn local_side_runtime_surfaces(
     clip: render_shadow::ShadowMatrix,
     runtime_surfaces: Option<&std::sync::Arc<Vec<shadow_updates::RuntimeSurfaceCaster>>>,
 ) -> Vec<shadow_updates::RuntimeShadowSurface> {
-    local_side_runtime_surface_iter(records, clip, runtime_surfaces).cloned().collect()
+    local_side_runtime_surface_iter(records, clip, runtime_surfaces)
+        .cloned()
+        .collect()
 }
 
 fn local_side_runtime_surface_iter<'a>(
@@ -268,9 +318,13 @@ fn local_side_runtime_surface_iter<'a>(
         .iter()
         .filter_map(move |&(source, _)| {
             let runtime = runtime_surfaces?;
-            shadow_updates::runtime_surface_caster_index(source, runtime.len()).map(|index| &runtime[index])
+            shadow_updates::runtime_surface_caster_index(source, runtime.len())
+                .map(|index| &runtime[index])
         })
-        .filter(move |caster| !render_model::transformed_aabb_clip_cull(&clip, caster.bounds[0], caster.bounds[1]).culled)
+        .filter(move |caster| {
+            !render_model::transformed_aabb_clip_cull(&clip, caster.bounds[0], caster.bounds[1])
+                .culled
+        })
         .flat_map(|caster| caster.surfaces.iter())
 }
 
@@ -309,7 +363,8 @@ pub(super) fn publish_local_shadow_draws(
     };
     let mut shadow_textures = super::scene_queue::ShadowTextureRequests::new(&queue);
     // bevy_backend: staged buffer writes, committed by commit_shadow_buffer_writes.
-    let mut buffers = crate::rendering::bevy_backend::asset_preparation::DeferredAssets::new(&live_buffers);
+    let mut buffers =
+        crate::rendering::bevy_backend::asset_preparation::DeferredAssets::new(&live_buffers);
     let result = (|| -> Result<shadow_pass::LocalShadowSubmission, String> {
         let clocks = *clocks.clocks().map_err(str::to_owned)?;
         let quality = scene
@@ -382,13 +437,18 @@ pub(super) fn publish_local_shadow_draws(
             draws.matrices = matrix_bank.handle();
         }
         let matrices = draws.matrices.clone();
-        let side_count = lights.iter().map(|light| light.sides.iter().flatten().count()).sum();
+        let side_count = lights
+            .iter()
+            .map(|light| light.sides.iter().flatten().count())
+            .sum();
         let mut layers = Vec::with_capacity(side_count);
         let mut regions = Vec::with_capacity(side_count);
-        let winds = vegetation_wind.as_deref().map(|wind| super::vegetation_wind::ShadowWinds {
-            wind,
-            world: world_wind.as_deref().and_then(|world| world.0.as_ref()),
-        });
+        let winds = vegetation_wind
+            .as_deref()
+            .map(|wind| super::vegetation_wind::ShadowWinds {
+                wind,
+                world: world_wind.as_deref().and_then(|world| world.0.as_ref()),
+            });
         let mut admission = super::shadow_preparation::WorldShadowAdmission::new(
             &scene.world,
             &sources,
@@ -397,10 +457,12 @@ pub(super) fn publish_local_shadow_draws(
         if let Some(winds) = &winds {
             admission = admission.with_winds(winds);
         }
-        let bias_of = |light: &LocalProjectedLight| if light.request.candidate.kind == 2 {
-            owner.hardware_bias_spot
-        } else {
-            owner.hardware_bias_point
+        let bias_of = |light: &LocalProjectedLight| {
+            if light.request.candidate.kind == 2 {
+                owner.hardware_bias_spot
+            } else {
+                owner.hardware_bias_point
+            }
         };
         // Uncached sides build fresh inputs; cached sides read their stored ones.
         // Index: the side's ordinal over every present side, in light order.
@@ -415,7 +477,11 @@ pub(super) fn publish_local_shadow_draws(
                     world: light.world_casters[side_index].clone(),
                     models: local_side_models(&light.model_casters[0], clip, &model_sources),
                     model_poses: Vec::new(),
-                    runtime_surfaces: local_side_runtime_surfaces(&light.model_casters[0], clip, cpu.runtime_surfaces.as_ref()),
+                    runtime_surfaces: local_side_runtime_surfaces(
+                        &light.model_casters[0],
+                        clip,
+                        cpu.runtime_surfaces.as_ref(),
+                    ),
                     clocks,
                     dimensions: [
                         (allocation.rect[2] - allocation.rect[0] + 1) as u32,
@@ -451,7 +517,9 @@ pub(super) fn publish_local_shadow_draws(
                 }
             }
         }
-        let prepare_side = |input: &LocalStaticInputs, bias: [f32; 3]| -> (Result<SidePreparation, String>, Vec<usize>) {
+        let prepare_side = |input: &LocalStaticInputs,
+                            bias: [f32; 3]|
+         -> (Result<SidePreparation, String>, Vec<usize>) {
             let mut requests = super::scene_queue::ShadowTextureRequests::new(&queue);
             let result = (|| {
                 let target = shadow_pass::ParallelShadowTargetDimensions {
@@ -474,9 +542,16 @@ pub(super) fn publish_local_shadow_draws(
                     &meshes,
                     &images,
                     &mut requests,
-                    &[super::shadow_preparation::WorldShadowSelection::Ids(&input.world)],
+                    &[super::shadow_preparation::WorldShadowSelection::Ids(
+                        &input.world,
+                    )],
                     &input.clip,
-                    Some(input.clocks.view_shader_times(settings.source_flag_04).local_time),
+                    Some(
+                        input
+                            .clocks
+                            .view_shader_times(settings.source_flag_04)
+                            .local_time,
+                    ),
                     None,
                 )?;
                 let models = shadow_updates::prepare_model_shadow_instances(
@@ -514,11 +589,12 @@ pub(super) fn publish_local_shadow_draws(
             (0..fresh.len()).map(|_| None).collect();
         if jobs.len() > 1 {
             let prepare_side = &prepare_side;
-            let done = bevy::tasks::ComputeTaskPool::get().scope_with_executor(false, None, |scope| {
-                for &(ordinal, input, bias) in &jobs {
-                    scope.spawn(async move { (ordinal, prepare_side(input, bias)) });
-                }
-            });
+            let done =
+                bevy::tasks::ComputeTaskPool::get().scope_with_executor(false, None, |scope| {
+                    for &(ordinal, input, bias) in &jobs {
+                        scope.spawn(async move { (ordinal, prepare_side(input, bias)) });
+                    }
+                });
             for (ordinal, result) in done {
                 prepared_sides[ordinal] = Some(result);
             }
@@ -557,8 +633,7 @@ pub(super) fn publish_local_shadow_draws(
                     let (plans, models, runtime_surfaces, target) = result?;
                     let contains_models = !models.is_empty() || !runtime_surfaces.is_empty();
                     let mut built =
-                        build_world_layer(plans, matrices.as_ref(), target, &mut buffers)
-                            .instances;
+                        build_world_layer(plans, matrices.as_ref(), target, &mut buffers).instances;
                     built.extend(models);
                     built.extend(runtime_surfaces);
                     input.prepared = Some((built, contains_models));
@@ -595,10 +670,22 @@ pub(super) fn publish_local_shadow_draws(
                 )?);
 
                 if light.refresh_dynamic {
-                    let surfaces = local_side_runtime_surfaces(&light.model_casters[1], clip, cpu.runtime_surfaces.as_ref());
+                    let surfaces = local_side_runtime_surfaces(
+                        &light.model_casters[1],
+                        clip,
+                        cpu.runtime_surfaces.as_ref(),
+                    );
                     instances.extend(shadow_updates::prepare_runtime_surface_shadows(
-                        &surfaces, clip, bias, 0.0, dimensions, &clocks,
-                        &materials, &images, &vegetation, &mut shadow_textures,
+                        &surfaces,
+                        clip,
+                        bias,
+                        0.0,
+                        dimensions,
+                        &clocks,
+                        &materials,
+                        &images,
+                        &vegetation,
+                        &mut shadow_textures,
                     )?);
                 }
 
@@ -660,17 +747,15 @@ pub(super) fn publish_local_shadow_draws(
                     receiver.shadows.push(packet);
                 }
                 let source = &light.source_orientation;
-                receiver
-                    .lights
-                    .push(shadow_pass::LocalShadowReceiverLight {
-                        entity: light.entity,
-                        kind: light.request.candidate.kind as u32,
-                        position: light.request.candidate.position,
-                        left: source[0],
-                        direction: source[1].map(|v| -v),
-                        first: first as u32,
-                        count: count as u32,
-                    });
+                receiver.lights.push(shadow_pass::LocalShadowReceiverLight {
+                    entity: light.entity,
+                    kind: light.request.candidate.kind as u32,
+                    position: light.request.candidate.position,
+                    left: source[0],
+                    direction: source[1].map(|v| -v),
+                    first: first as u32,
+                    count: count as u32,
+                });
             }
             Ok(receiver)
         })();
@@ -723,8 +808,16 @@ pub(super) fn initialize_local_shadow_owner(
     mut programs: ResMut<ProgramCacheSource>,
     existing: Option<Res<LocalShadowOwner>>,
 ) {
-    if existing.is_some() { return; }
-    let result = prepare_local_shadow_owner(&scene, tome_world.as_deref(), &view_settings, &mut images, &mut programs);
+    if existing.is_some() {
+        return;
+    }
+    let result = prepare_local_shadow_owner(
+        &scene,
+        tome_world.as_deref(),
+        &view_settings,
+        &mut images,
+        &mut programs,
+    );
     match result {
         Ok(owner) => {
             println!(
@@ -738,11 +831,12 @@ pub(super) fn initialize_local_shadow_owner(
 }
 
 pub(super) fn prepare_local_shadow_owner(
-    scene: &SceneData, tome_world: Option<&TomeWorld>, view_settings: &ViewSettings,
+    scene: &SceneData,
+    tome_world: Option<&TomeWorld>,
+    view_settings: &ViewSettings,
     images: &mut dyn crate::rendering::bevy_backend::asset_preparation::AssetWrite<Image>,
     programs: &mut ProgramCacheSource,
 ) -> Result<LocalShadowOwner, String> {
-
     let (_, settings) = game_settings::read_local_shadow_settings()?;
     let quality = scene
         .shadow_quality
@@ -759,7 +853,10 @@ pub(super) fn prepare_local_shadow_owner(
         render_shadow::local_hardware_bias(parameters, 0, quality.depth_32_bits, clamp)?;
     let hardware_bias_spot =
         render_shadow::local_hardware_bias(parameters, 2, quality.depth_32_bits, clamp)?;
-    let mut program_source = programs.0.try_lock().map_err(|_| "program cache is busy".to_owned())?;
+    let mut program_source = programs
+        .0
+        .try_lock()
+        .map_err(|_| "program cache is busy".to_owned())?;
     let copy_state = program_source
         .as_mut()
         .map_err(|e| e.clone())?
@@ -857,13 +954,14 @@ pub(super) fn prepare_local_shadow_owner(
         let lights = &scene.placed_lights;
         let chunk = lights.len().div_ceil(64).max(1);
         let precompute = &precompute;
-        let mut parts = bevy::tasks::ComputeTaskPool::get().scope_with_executor(false, None, |scope| {
-            for (index, part) in lights.chunks(chunk).enumerate() {
-                scope.spawn(async move {
-                    (index, part.iter().map(precompute).collect::<Vec<_>>())
-                });
-            }
-        });
+        let mut parts =
+            bevy::tasks::ComputeTaskPool::get().scope_with_executor(false, None, |scope| {
+                for (index, part) in lights.chunks(chunk).enumerate() {
+                    scope.spawn(
+                        async move { (index, part.iter().map(precompute).collect::<Vec<_>>()) },
+                    );
+                }
+            });
         parts.sort_unstable_by_key(|(index, _)| *index);
         for (source, faces) in parts.into_iter().flat_map(|(_, part)| part).enumerate() {
             if let Some(faces) = faces? {
@@ -905,13 +1003,17 @@ pub(super) fn prepare_local_shadow_owner(
         hardware_bias_spot,
         copy_state,
     })
-
 }
 
 pub(super) fn prepare_local_shadow_cpu(
     owner: Option<ResMut<LocalShadowOwner>>,
     scene: Res<SceneData>,
-    lights: Query<(Entity, &LocalLightSource, &Visibility, Option<&super::fx_lights::FxLightRecord>)>,
+    lights: Query<(
+        Entity,
+        &LocalLightSource,
+        &Visibility,
+        Option<&super::fx_lights::FxLightRecord>,
+    )>,
     cameras: Query<(&Camera, &Transform, &Projection), With<Camera3d>>,
     coarse: Res<coarse_depth::CoarseDepthMailbox>,
     frame: Res<bevy::diagnostic::FrameCount>,
@@ -1006,8 +1108,15 @@ pub(super) fn prepare_local_shadow_cpu(
             }
             let key = source.key(scene.placed_lights.len())?;
             let light = match *source {
-                LocalLightSource::Placed(index) => scene.placed_lights.get(index).ok_or("local light lost its authored source")?,
-                LocalLightSource::Fx(_) => &runtime.ok_or("FXLight source lost its retained record")?.descriptor,
+                LocalLightSource::Placed(index) => scene
+                    .placed_lights
+                    .get(index)
+                    .ok_or("local light lost its authored source")?,
+                LocalLightSource::Fx(_) => {
+                    &runtime
+                        .ok_or("FXLight source lost its retained record")?
+                        .descriptor
+                }
             };
             let kind = match light.kind {
                 entities::LightType::Point => 0,
@@ -1018,9 +1127,15 @@ pub(super) fn prepare_local_shadow_cpu(
             let range = if let Some(runtime) = runtime {
                 super::fx_lights::value(&runtime.base, 0x80)
             } else {
-                let color = Color::srgb(light.color[0].max(0.0), light.color[1].max(0.0), light.color[2].max(0.0)).to_linear();
+                let color = Color::srgb(
+                    light.color[0].max(0.0),
+                    light.color[1].max(0.0),
+                    light.color[2].max(0.0),
+                )
+                .to_linear();
                 light_preset(light, [color.red, color.green, color.blue])
-                    .ok_or("local light preset is unresolved")?.range
+                    .ok_or("local light preset is unresolved")?
+                    .range
             };
             let quality = if kind != 2 || light.no_shadows {
                 0
@@ -1034,12 +1149,16 @@ pub(super) fn prepare_local_shadow_cpu(
                     }
                 }
             };
-            let flags = if let Some(runtime) = runtime { [runtime.base[0], runtime.base[1]] } else { [
-                (u8::from(!light.no_shadows) * 2)
-                    | (u8::from(light.cast_volumetric_shadows) * 0x20)
-                    | (u8::from(light.dont_alter_volumetric_dynamic_shadow) * 0x40),
-                u8::from(light.scatter_only),
-            ] };
+            let flags = if let Some(runtime) = runtime {
+                [runtime.base[0], runtime.base[1]]
+            } else {
+                [
+                    (u8::from(!light.no_shadows) * 2)
+                        | (u8::from(light.cast_volumetric_shadows) * 0x20)
+                        | (u8::from(light.dont_alter_volumetric_dynamic_shadow) * 0x40),
+                    u8::from(light.scatter_only),
+                ]
+            };
             sources.insert(key, (entity, light));
             candidates.push(render_shadow::LocalShadowCandidate {
                 source: key,
@@ -1098,8 +1217,12 @@ pub(super) fn prepare_local_shadow_cpu(
             }
             // FX systems are static-bucket model owners (201480).
             {
-                for (index, caster) in runtime_surfaces.iter().flat_map(|p| p.iter()).enumerate()
-                    .filter(|(_, caster)| caster.dynamic == (bucket != 0)) {
+                for (index, caster) in runtime_surfaces
+                    .iter()
+                    .flat_map(|p| p.iter())
+                    .enumerate()
+                    .filter(|(_, caster)| caster.dynamic == (bucket != 0))
+                {
                     records.push(render_model::LocalModelCasterRecord {
                         bounds: caster.bounds,
                         camera_clip_mask: caster.camera_clip_mask,
@@ -1116,42 +1239,46 @@ pub(super) fn prepare_local_shadow_cpu(
             .len()
             .div_ceil(owner.query_job_count as usize)
             .max(1);
-        let mut projected = bevy::tasks::ComputeTaskPool::get().scope_with_executor(crate::platform::worker_topology::scope_ticks_pool(), None, |scope| {
-            for (chunk, requests) in requests.chunks(chunk_size).enumerate() {
-                let source_lights = &sources;
-                let camera = &camera_fit;
-                let view_flags = owner.view_flags;
-                let model_inputs = &model_inputs;
-                scope.spawn(async move {
-                    let mut scratch = render_shadow::ProjectionFitScratch::default();
-                    (
-                        chunk,
-                        requests
-                            .iter()
-                            .map(|request| {
-                                let light = source_lights[&request.candidate.source].1;
-                                (
-                                    project_local_shadow(
-                                        request,
-                                        light,
-                                        view_flags,
-                                        camera,
-                                        &mut scratch,
-                                    ),
-                                    collect_local_light_models(
-                                        request,
-                                        light,
-                                        view_flags,
-                                        &vp,
-                                        model_inputs,
-                                    ),
-                                )
-                            })
-                            .collect::<Vec<_>>(),
-                    )
-                });
-            }
-        });
+        let mut projected = bevy::tasks::ComputeTaskPool::get().scope_with_executor(
+            crate::platform::worker_topology::scope_ticks_pool(),
+            None,
+            |scope| {
+                for (chunk, requests) in requests.chunks(chunk_size).enumerate() {
+                    let source_lights = &sources;
+                    let camera = &camera_fit;
+                    let view_flags = owner.view_flags;
+                    let model_inputs = &model_inputs;
+                    scope.spawn(async move {
+                        let mut scratch = render_shadow::ProjectionFitScratch::default();
+                        (
+                            chunk,
+                            requests
+                                .iter()
+                                .map(|request| {
+                                    let light = source_lights[&request.candidate.source].1;
+                                    (
+                                        project_local_shadow(
+                                            request,
+                                            light,
+                                            view_flags,
+                                            camera,
+                                            &mut scratch,
+                                        ),
+                                        collect_local_light_models(
+                                            request,
+                                            light,
+                                            view_flags,
+                                            &vp,
+                                            model_inputs,
+                                        ),
+                                    )
+                                })
+                                .collect::<Vec<_>>(),
+                        )
+                    });
+                }
+            },
+        );
         projected.sort_by_key(|(chunk, _)| *chunk);
         let mut output = Vec::with_capacity(requests.len());
         for (request, (projected, model_casters)) in requests
@@ -1232,11 +1359,23 @@ pub(super) fn prepare_local_shadow_cpu(
                 //at the existing lookup, including Hide/removal and palette
                 //generation. A changed source gets a new real allocation and
                 //GPU completion fence through insert(), never a ready bypass.
-                let cached = owner.cache.lookup(0, key, &cache_source, frame.0).cloned()
+                let cached = owner
+                    .cache
+                    .lookup(0, key, &cache_source, frame.0)
+                    .cloned()
                     .filter(|cached| match &model_casters {
-                        Ok(models) => retained_draws.static_inputs.get(&cached.allocation.id)
-                            .is_some_and(|input| input.matches_models(&models[0],
-                                clips[side], &model_sources, &placements, runtime_surfaces)),
+                        Ok(models) => retained_draws
+                            .static_inputs
+                            .get(&cached.allocation.id)
+                            .is_some_and(|input| {
+                                input.matches_models(
+                                    &models[0],
+                                    clips[side],
+                                    &model_sources,
+                                    &placements,
+                                    runtime_surfaces,
+                                )
+                            }),
                         // Preserve the original allocation/error boundary
                         //below; this error never publishes an accepted frame.
                         Err(_) => true,
@@ -1321,7 +1460,10 @@ pub(super) fn prepare_local_shadow_cpu(
                 cpu.reported = true;
             }
             cpu.current = Some((frame.0, lights));
-            cpu.runtime_surfaces = runtime_casters.current.as_ref().map(|(_, casters)| casters.clone());
+            cpu.runtime_surfaces = runtime_casters
+                .current
+                .as_ref()
+                .map(|(_, casters)| casters.clone());
         }
         Err(error) => {
             if cpu.error.as_ref() != Some(&error) {
@@ -1331,4 +1473,3 @@ pub(super) fn prepare_local_shadow_cpu(
         }
     }
 }
-

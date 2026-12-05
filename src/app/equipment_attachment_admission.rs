@@ -1,25 +1,25 @@
 //! Selected-ammo entity requests through the existing equipment Sources and
 //! material worker. Old draw/source leases retire through PlayerArms' fence.
-use hashbrown::{HashMap};
+use std::sync::{
+    atomic::{AtomicBool, Ordering},
+    Arc, Mutex,
+};
+
+use bevy::{
+    prelude::*,
+    tasks::{block_on, futures_lite::future::poll_once, IoTaskPool, Task},
+};
+use hashbrown::HashMap;
+
 use crate::{
     assets::equipment::{
-        Descriptor as Weapon,
         attachment::{Animation, Descriptor, Upgrade},
+        Descriptor as Weapon,
     },
     gameplay::{
         entity_lifetime::{EntityId, LiveEntities, Stage},
         player::equipment_attachment::{Binding, Selection},
         reference_frame::ReferenceFrame,
-    },
-};
-use bevy::{
-    prelude::*,
-    tasks::{IoTaskPool, Task, block_on, futures_lite::future::poll_once},
-};
-use std::{
-    sync::{
-        Arc, Mutex,
-        atomic::{AtomicBool, Ordering},
     },
 };
 
@@ -38,7 +38,10 @@ impl Key {
     }
 
     fn replacement(weapon: EntityId) -> Self {
-        Self { weapon, slot: usize::MAX }
+        Self {
+            weapon,
+            slot: usize::MAX,
+        }
     }
 
     fn is_ammo(self) -> bool {
@@ -178,7 +181,11 @@ pub(super) fn select(
         }
         // Keep the current child while the new one acquires its geometry and
         // first view materials. Change the visible child at publication.
-        let key = if owner.live.contains_key(&active) { replacement } else { active };
+        let key = if owner.live.contains_key(&active) {
+            replacement
+        } else {
+            active
+        };
         owner.live.insert(
             key,
             Entry {
@@ -360,14 +367,22 @@ pub(super) fn advance(world: &mut World) -> Result<(), String> {
             let binding = entry.binding.ok_or("ammunition binding disappeared")?;
             let (parent, _) = super::equipment_identity::frame(world, weapon)
                 .ok_or("ammunition parent frame is absent")?;
-            let joint = binding.joint.and_then(|joint| {
-                world.get_resource::<super::player::PlayerState>()
-                    .and_then(|state| state.player.as_ref())
-                    .and_then(|player| player.equipment_joint_world(weapon, joint))
-            }).map(frame);
-            let Some(current) = binding.world(parent, joint) else { continue; };
-            let rate = world.get_resource::<crate::gameplay::game_clock_runtime::ClockRuntime>()
-                .ok_or("ammunition publication clock is absent")?.entity_rates(child)
+            let joint = binding
+                .joint
+                .and_then(|joint| {
+                    world
+                        .get_resource::<super::player::PlayerState>()
+                        .and_then(|state| state.player.as_ref())
+                        .and_then(|player| player.equipment_joint_world(weapon, joint))
+                })
+                .map(frame);
+            let Some(current) = binding.world(parent, joint) else {
+                continue;
+            };
+            let rate = world
+                .get_resource::<crate::gameplay::game_clock_runtime::ClockRuntime>()
+                .ok_or("ammunition publication clock is absent")?
+                .entity_rates(child)
                 .map_err(str::to_owned)?[1];
             super::equipment_identity::publish_frame(world, child, current, rate)?;
             if let Some(error) =
@@ -376,8 +391,10 @@ pub(super) fn advance(world: &mut World) -> Result<(), String> {
                 return Err(error);
             }
             if *key == Key::replacement(weapon)
-                && world.get_resource::<super::player_arms::PlayerArms>()
-                    .is_some_and(|arms| arms.attachments.has(child)) {
+                && world
+                    .get_resource::<super::player_arms::PlayerArms>()
+                    .is_some_and(|arms| arms.attachments.has(child))
+            {
                 replacements.push((*key, child));
             }
         }
@@ -389,11 +406,16 @@ pub(super) fn advance(world: &mut World) -> Result<(), String> {
                     return Err(error);
                 }
             }
-            let new = owner.live.remove(&key).ok_or("ammunition replacement disappeared")?;
+            let new = owner
+                .live
+                .remove(&key)
+                .ok_or("ammunition replacement disappeared")?;
             let visible = new.visible;
             owner.live.insert(active, new);
-            world.resource_mut::<super::player_arms::PlayerArms>()
-                .attachments.set_visible(child, visible)?;
+            world
+                .resource_mut::<super::player_arms::PlayerArms>()
+                .attachments
+                .set_visible(child, visible)?;
         }
         advance_magazine_final(world, &mut owner)?;
         super::equipment_identity::poll_retirements(world)?;
@@ -516,7 +538,10 @@ pub(super) fn visible(world: &World, weapon: EntityId) -> bool {
 /// Read the real selected ammo child and its accepted callback visibility;
 /// diagnostics can compare its actual renderer pose without replaying C8.
 pub(super) fn ammo_child(world: &World, weapon: EntityId) -> Option<(EntityId, bool)> {
-    let entry = world.get_resource::<Attachments>()?.live.get(&Key::ammo(weapon))?;
+    let entry = world
+        .get_resource::<Attachments>()?
+        .live
+        .get(&Key::ammo(weapon))?;
     Some((entry.child?, entry.visible))
 }
 
@@ -535,7 +560,9 @@ pub(super) fn selected_ready(world: &World, weapon: EntityId, ammunition: &str) 
     if entry.ammunition != ammunition || !entry.visible {
         return false;
     }
-    let Some(child) = entry.child else { return false; };
+    let Some(child) = entry.child else {
+        return false;
+    };
     world
         .get_resource::<super::player_arms::PlayerArms>()
         .is_some_and(|arms| arms.attachments.has(child))
@@ -562,22 +589,46 @@ pub(super) fn startup_pending(world: &World) -> bool {
                     world
                         .get_resource::<super::player_arms::PlayerArms>()
                         .is_none_or(|arms| !arms.attachments.has(id))
-                        || !matches!(super::world_models::pipelines_ready(world,id),Ok(true))
+                        || !matches!(super::world_models::pipelines_ready(world, id), Ok(true))
                 })
         })
 }
-pub(super) fn debug_startup_pending(world:&World)->String {
+pub(super) fn debug_startup_pending(world: &World) -> String {
     use std::fmt::Write;
-    let Some(owner)=world.get_resource::<Attachments>()else{return "attachments owner=absent".into();};
-    let mut report=format!("attachments closing={} cancelled={} cancelled_upgrades={}\n",owner.closing,owner.cancelled.len(),owner.cancelled_upgrades.len());
-    for (id,upgrade) in &owner.upgrades{
-        let _=writeln!(report,"    upgrade={id:?} pending={} definitions={:?} installed={} failed={:?} paths={:?}",
-            upgrade.pending.is_some(),upgrade.definitions.as_ref().map(Vec::len),upgrade.installed,upgrade.failed,upgrade.paths);
+    let Some(owner) = world.get_resource::<Attachments>() else {
+        return "attachments owner=absent".into();
+    };
+    let mut report = format!(
+        "attachments closing={} cancelled={} cancelled_upgrades={}\n",
+        owner.closing,
+        owner.cancelled.len(),
+        owner.cancelled_upgrades.len()
+    );
+    for (id, upgrade) in &owner.upgrades {
+        let _ = writeln!(
+            report,
+            "    upgrade={id:?} pending={} definitions={:?} installed={} failed={:?} paths={:?}",
+            upgrade.pending.is_some(),
+            upgrade.definitions.as_ref().map(Vec::len),
+            upgrade.installed,
+            upgrade.failed,
+            upgrade.paths
+        );
     }
-    for entry in owner.live.values(){
-        let _=writeln!(report,"    path={} child={:?} task={} admitted={} visible={}",entry.path,entry.child,entry.pending.is_some(),
-            entry.child.is_some_and(|id|world.get_resource::<super::player_arms::PlayerArms>().is_some_and(|arms|arms.attachments.has(id))),entry.visible);
-    }report
+    for entry in owner.live.values() {
+        let _ = writeln!(
+            report,
+            "    path={} child={:?} task={} admitted={} visible={}",
+            entry.path,
+            entry.child,
+            entry.pending.is_some(),
+            entry.child.is_some_and(|id| world
+                .get_resource::<super::player_arms::PlayerArms>()
+                .is_some_and(|arms| arms.attachments.has(id))),
+            entry.visible
+        );
+    }
+    report
 }
 
 pub(super) fn startup_error(world: &World) -> Option<String> {

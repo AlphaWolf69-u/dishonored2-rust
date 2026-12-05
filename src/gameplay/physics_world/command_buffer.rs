@@ -1,5 +1,4 @@
 //! Expandable command storage (fa400/fa4f0/fa6a0/fa6d0) and089eb0 dispatch.
-use crate::storage::PointerList;
 use std::{
     cell::UnsafeCell,
     sync::{
@@ -7,6 +6,8 @@ use std::{
         Arc,
     },
 };
+
+use crate::storage::PointerList;
 
 struct Chunk {
     index: usize,
@@ -267,4 +268,3 @@ impl CommandBuffer {
         self.reset(false)
     }
 }
-

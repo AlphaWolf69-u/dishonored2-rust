@@ -43,4 +43,3 @@ impl ToneMappingParameters {
         bytes
     }
 }
-

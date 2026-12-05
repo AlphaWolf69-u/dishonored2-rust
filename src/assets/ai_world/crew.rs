@@ -1,10 +1,11 @@
 //! The four Crew core declarations. Immutable rule handlers use their shared
 //! declaration owner; no rule text or generic Value tree survives acquisition.
+use std::sync::Arc;
+
 use crate::{
     archive::Catalog,
     entities::{event_graph::atom, Value},
 };
-use std::sync::Arc;
 #[derive(Debug)]
 pub enum Definition {
     Core {

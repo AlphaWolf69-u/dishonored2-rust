@@ -1,9 +1,10 @@
 //! Persistent GPU arrays and cubes from resident mip/layer records.
-use crate::assets::texture::{BimageInfo, InlineArrayChain, InlineCubeChain};
 use bevy::render::{
     render_resource::*,
     renderer::{RenderDevice, RenderQueue},
 };
+
+use crate::assets::texture::{BimageInfo, InlineArrayChain, InlineCubeChain};
 
 pub const SHADER_SOURCE: &str =
     include_str!("../../../assets/shaders/dh2_texture_array_sampling.wgsl");

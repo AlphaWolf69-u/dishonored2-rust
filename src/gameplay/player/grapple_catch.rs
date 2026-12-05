@@ -1,12 +1,14 @@
 //! State84 GrabGrappledEntity691110/691510/691970. The state owns managed
 //! targets and accepted callbacks; the host uses the existing collision world.
+use std::collections::VecDeque;
+
+use bevy_math::Vec3;
+
 use super::{
     states::{Kind, StateId},
     Player,
 };
 use crate::gameplay::entity_lifetime::EntityId;
-use bevy_math::Vec3;
-use std::collections::VecDeque;
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Declaration {

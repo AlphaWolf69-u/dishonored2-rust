@@ -1,17 +1,18 @@
 //! Prepared water view values and the original per-parameter area transitions.
+use bevy_math::Vec4;
+
 use super::{FLOAT_PARAMETER_NAMES, IMAGE_PARAMETER_NAMES};
-use crate::rendering::{
-    environment::EnvironmentSource,
-    environment_tracks::{FloatParameter, ImageTrack, ParameterTrack},
-};
 use crate::{
     assets::{
         archive::Catalog,
         environment::{ParameterReader, ParameterSource},
     },
     entities::EnvironmentRenderParameters,
+    rendering::{
+        environment::EnvironmentSource,
+        environment_tracks::{FloatParameter, ImageTrack, ParameterTrack},
+    },
 };
-use bevy_math::Vec4;
 
 #[derive(Clone)]
 struct PreparedImage {
@@ -161,6 +162,10 @@ impl WaterTracks {
                 .clone()
         });
         self.initialized = true;
-        WaterViewParameters { floats, images, rays: Default::default() }
+        WaterViewParameters {
+            floats,
+            images,
+            rays: Default::default(),
+        }
     }
 }

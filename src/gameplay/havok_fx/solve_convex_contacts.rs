@@ -7,8 +7,10 @@
 //! sphere inertia and spin friction about the normal. Transcribed lane by
 //! lane from the decompilation; checked against the installed solver with
 //! tests/fixtures/convex_contact_cases.txt.
-use super::solve_contacts::BodyState;
-use super::world_collide::{Contact, WorldCollide};
+use super::{
+    solve_contacts::BodyState,
+    world_collide::{Contact, WorldCollide},
+};
 use crate::float::{add, divide, multiply, subtract};
 
 type V = [f32; 4];
@@ -37,7 +39,11 @@ impl ConvexShape {
     pub fn from_hull(vertices: &[[f32; 4]], bounding_box: bool) -> Result<Self, String> {
         let mut vertices = vertices[..vertices.len().min(16)].to_vec();
         if vertices.is_empty() {
-            return Ok(Self { vertices: Vec::new(), inner: 0., outer: 0. });
+            return Ok(Self {
+                vertices: Vec::new(),
+                inner: 0.,
+                outer: 0.,
+            });
         }
         // The stage only admits three-dimensional hulls (1401df6a0), so the
         // re-hull is three-dimensional too.
@@ -47,17 +53,43 @@ impl ConvexShape {
             vertices = (0..8)
                 .map(|i| {
                     let sign = |bit: i32| if i & bit != 0 { -1. } else { 1. };
-                    let (fx, fy, fz) = (multiply(sign(1), r0[3]), multiply(sign(2), r1[3]), multiply(sign(4), r2[3]));
-                    lanes(|l| add(add(add(multiply(fy, r1[l]), multiply(fx, r0[l])), multiply(fz, r2[l])), r3[l]))
+                    let (fx, fy, fz) = (
+                        multiply(sign(1), r0[3]),
+                        multiply(sign(2), r1[3]),
+                        multiply(sign(4), r2[3]),
+                    );
+                    lanes(|l| {
+                        add(
+                            add(
+                                add(multiply(fy, r1[l]), multiply(fx, r0[l])),
+                                multiply(fz, r2[l]),
+                            ),
+                            r3[l],
+                        )
+                    })
                 })
                 .collect();
-            hull = super::convex_hull::Hull::build(&vertices).map_err(|error| format!("Invalid OOBB: {error}"))?;
+            hull = super::convex_hull::Hull::build(&vertices)
+                .map_err(|error| format!("Invalid OOBB: {error}"))?;
         }
         let c = hull.centroid()?;
-        let vertices: Vec<[f32; 4]> = vertices.iter().map(|v| [subtract(v[0], c[0]), subtract(v[1], c[1]), subtract(v[2], c[2]), 0.]).collect();
+        let vertices: Vec<[f32; 4]> = vertices
+            .iter()
+            .map(|v| {
+                [
+                    subtract(v[0], c[0]),
+                    subtract(v[1], c[1]),
+                    subtract(v[2], c[2]),
+                    0.,
+                ]
+            })
+            .collect();
         let mut least = f32::from_bits(0x7f7f_ffee);
         for face in &hull.faces {
-            let side = add(add(face[3], multiply(face[1], c[1])), add(multiply(face[2], c[2]), multiply(face[0], c[0])));
+            let side = add(
+                add(face[3], multiply(face[1], c[1])),
+                add(multiply(face[2], c[2]), multiply(face[0], c[0])),
+            );
             least = minps(least, subtract(0., side));
         }
         let mut farthest = 0f32;
@@ -71,7 +103,11 @@ impl ConvexShape {
         let floor = f32::from_bits(0x3727_c5ac);
         let inner = if floor <= least { least } else { floor };
         let outer = if inner <= farthest { farthest } else { inner };
-        Ok(Self { vertices, inner, outer })
+        Ok(Self {
+            vertices,
+            inner,
+            outer,
+        })
     }
 }
 
@@ -99,12 +135,20 @@ fn lanes(f: impl FnMut(usize) -> f32) -> V {
 
 /// MAXPS a, b: a when a > b, else b.
 fn maxps(a: f32, b: f32) -> f32 {
-    if a > b { a } else { b }
+    if a > b {
+        a
+    } else {
+        b
+    }
 }
 
 /// MINPS a, b: a when a < b, else b.
 fn minps(a: f32, b: f32) -> f32 {
-    if a < b { a } else { b }
+    if a < b {
+        a
+    } else {
+        b
+    }
 }
 
 #[cfg(target_arch = "x86_64")]
@@ -137,7 +181,11 @@ fn newton(x: f32) -> f32 {
 
 /// The same, masked to 0 where x == 0.
 fn reciprocal(x: f32) -> f32 {
-    if x == 0. { 0. } else { newton(x) }
+    if x == 0. {
+        0.
+    } else {
+        newton(x)
+    }
 }
 
 /// RSQRTPS with one Newton step, (3 - r x r)(r 0.5), masked to 0 where
@@ -156,7 +204,10 @@ fn sqrt(x: f32) -> f32 {
         return 0.;
     }
     let r = rsqrt(x);
-    multiply(multiply(subtract(3., multiply(multiply(r, x), r)), multiply(r, 0.5)), x)
+    multiply(
+        multiply(subtract(3., multiply(multiply(r, x), r)), multiply(r, 0.5)),
+        x,
+    )
 }
 
 /// MAXPS(0, MIN(x, big)): 140fbb350's parameter clamp.
@@ -207,7 +258,10 @@ fn sum3(p: V) -> f32 {
 
 /// The plane distance summed as ((w + y) + (z + x)).
 fn plane_distance(n: V, p: V) -> f32 {
-    add(add(n[3], multiply(n[1], p[1])), add(multiply(n[2], p[2]), multiply(n[0], p[0])))
+    add(
+        add(n[3], multiply(n[1], p[1])),
+        add(multiply(n[2], p[2]), multiply(n[0], p[0])),
+    )
 }
 
 /// One contact plane with its clamped material.
@@ -292,7 +346,10 @@ impl SolveConvexContacts {
     ) {
         let dt = clamp(raw_dt);
         let inverse_dt = reciprocal(dt);
-        let threshold = clamp(multiply(multiply(self.friction_threshold, dt), self.friction));
+        let threshold = clamp(multiply(
+            multiply(self.friction_threshold, dt),
+            self.friction,
+        ));
         let step = Step {
             dt,
             raw_dt,
@@ -313,17 +370,29 @@ impl SolveConvexContacts {
             }
             let scale = linear[i][1][3];
             let squared = multiply(scale, scale);
-            let inertia = if squared == 0. { 0. } else { multiply(step.inertia, newton(squared)) };
+            let inertia = if squared == 0. {
+                0.
+            } else {
+                multiply(step.inertia, newton(squared))
+            };
             let mut planes: Vec<Plane> = Vec::with_capacity(2);
             for (contact, material) in [
                 (&collide.dynamic_contacts[i], collide.dynamic_materials[i]),
                 (&collide.static_contacts[i], collide.static_materials[i]),
             ] {
                 if 0. < material[0] || material[0] == 0. {
-                    planes.push(Plane { contact: *contact, friction: clamp(material[0]), restitution: clamp(material[1]) });
+                    planes.push(Plane {
+                        contact: *contact,
+                        friction: clamp(material[0]),
+                        restitution: clamp(material[1]),
+                    });
                 }
             }
-            let shape = if self.shape_index.is_empty() { 0 } else { self.shape_index[i] as usize };
+            let shape = if self.shape_index.is_empty() {
+                0
+            } else {
+                self.shape_index[i] as usize
+            };
             match planes.len() {
                 0 => {
                     let state = &mut self.bodies[i];
@@ -332,8 +401,26 @@ impl SolveConvexContacts {
                         state.timer = 0.;
                     }
                 }
-                1 => self.one_contact(i, planes[0], shape, inertia, &step, &mut iterations, &mut linear[i], &mut angular[i]),
-                _ => self.two_contacts(i, [planes[0], planes[1]], shape, inertia, &step, &mut iterations, &mut linear[i], &mut angular[i]),
+                1 => self.one_contact(
+                    i,
+                    planes[0],
+                    shape,
+                    inertia,
+                    &step,
+                    &mut iterations,
+                    &mut linear[i],
+                    &mut angular[i],
+                ),
+                _ => self.two_contacts(
+                    i,
+                    [planes[0], planes[1]],
+                    shape,
+                    inertia,
+                    &step,
+                    &mut iterations,
+                    &mut linear[i],
+                    &mut angular[i],
+                ),
             }
         }
     }
@@ -354,28 +441,52 @@ impl SolveConvexContacts {
     ) -> (V, bool) {
         let r0 = f.r0;
         let vt = [
-            subtract(add(subtract(multiply(w[1], r0[2]), multiply(w[2], r0[1])), v[0]), f.surface[0]),
-            subtract(add(subtract(multiply(w[2], r0[0]), multiply(w[0], r0[2])), v[1]), f.surface[1]),
-            subtract(add(subtract(multiply(w[0], r0[1]), multiply(w[1], r0[0])), v[2]), f.surface[2]),
+            subtract(
+                add(subtract(multiply(w[1], r0[2]), multiply(w[2], r0[1])), v[0]),
+                f.surface[0],
+            ),
+            subtract(
+                add(subtract(multiply(w[2], r0[0]), multiply(w[0], r0[2])), v[1]),
+                f.surface[1],
+            ),
+            subtract(
+                add(subtract(multiply(w[0], r0[1]), multiply(w[1], r0[0])), v[2]),
+                f.surface[2],
+            ),
         ];
-        let vn = add(add(multiply(n[1], vt[1]), multiply(n[0], vt[0])), multiply(n[2], vt[2]));
+        let vn = add(
+            add(multiply(n[1], vt[1]), multiply(n[0], vt[0])),
+            multiply(n[2], vt[2]),
+        );
         let t = [
             subtract(vt[0], multiply(n[0], vn)),
             subtract(vt[1], multiply(n[1], vn)),
             subtract(vt[2], multiply(n[2], vn)),
             subtract(
-                subtract(add(subtract(multiply(w[3], r0[3]), multiply(w[3], r0[3])), v[3]), f.surface[3]),
+                subtract(
+                    add(subtract(multiply(w[3], r0[3]), multiply(w[3], r0[3])), v[3]),
+                    f.surface[3],
+                ),
                 multiply(n[3], vn),
             ),
         ];
-        let wn = add(add(multiply(n[1], w[1]), multiply(n[0], w[0])), multiply(n[2], w[2]));
+        let wn = add(
+            add(multiply(n[1], w[1]), multiply(n[0], w[0])),
+            multiply(n[2], w[2]),
+        );
         let spin = subtract(wn, f.spin);
-        let length = sqrt(add(add(multiply(t[1], t[1]), multiply(t[0], t[0])), multiply(t[2], t[2])));
+        let length = sqrt(add(
+            add(multiply(t[1], t[1]), multiply(t[0], t[0])),
+            multiply(t[2], t[2]),
+        ));
         let limit = multiply(length, inverse_rs);
         let clamped = maxps(subtract(0., limit), if spin < limit { spin } else { limit });
         let mut next: V = lanes(|l| subtract(tangent_total[l], multiply(rolling, t[l])));
         let bound: V = lanes(|l| multiply(f.friction, normal_total[l]));
-        let size = add(add(multiply(next[1], next[1]), multiply(next[0], next[0])), multiply(next[2], next[2]));
+        let size = add(
+            add(multiply(next[1], next[1]), multiply(next[0], next[0])),
+            multiply(next[2], next[2]),
+        );
         let slides = multiply(bound[0], bound[0]) < size;
         if slides {
             let inverse = inverse_sqrt(size);
@@ -385,10 +496,34 @@ impl SolveConvexContacts {
         *v = lanes(|l| add(v[l], d[l]));
         let turn = subtract(clamped, spin);
         *w = [
-            add(add(w[0], multiply(turn, n[0])), multiply(subtract(multiply(d[2], r0[1]), multiply(d[1], r0[2])), inertia)),
-            add(add(w[1], multiply(turn, n[1])), multiply(subtract(multiply(d[0], r0[2]), multiply(d[2], r0[0])), inertia)),
-            add(add(w[2], multiply(turn, n[2])), multiply(subtract(multiply(d[1], r0[0]), multiply(d[0], r0[1])), inertia)),
-            add(add(w[3], multiply(turn, n[3])), multiply(subtract(multiply(d[3], r0[3]), multiply(d[3], r0[3])), inertia)),
+            add(
+                add(w[0], multiply(turn, n[0])),
+                multiply(
+                    subtract(multiply(d[2], r0[1]), multiply(d[1], r0[2])),
+                    inertia,
+                ),
+            ),
+            add(
+                add(w[1], multiply(turn, n[1])),
+                multiply(
+                    subtract(multiply(d[0], r0[2]), multiply(d[2], r0[0])),
+                    inertia,
+                ),
+            ),
+            add(
+                add(w[2], multiply(turn, n[2])),
+                multiply(
+                    subtract(multiply(d[1], r0[0]), multiply(d[0], r0[1])),
+                    inertia,
+                ),
+            ),
+            add(
+                add(w[3], multiply(turn, n[3])),
+                multiply(
+                    subtract(multiply(d[3], r0[3]), multiply(d[3], r0[3])),
+                    inertia,
+                ),
+            ),
         ];
         (next, slides)
     }
@@ -405,17 +540,35 @@ impl SolveConvexContacts {
 
     /// The hull vertices rotated by the orientation and scaled by `k`.
     fn rotated(shape: &ConvexShape, orientation: V, k: f32) -> Vec<V> {
-        let m = crate::assets::physworld::quaternion_basis(orientation).map(|row| row.map(|x| multiply(x, k)));
+        let m = crate::assets::physworld::quaternion_basis(orientation)
+            .map(|row| row.map(|x| multiply(x, k)));
         shape
             .vertices
             .iter()
-            .map(|v| lanes(|l| add(add(multiply(m[1][l], v[1]), multiply(m[0][l], v[0])), multiply(m[2][l], v[2]))))
+            .map(|v| {
+                lanes(|l| {
+                    add(
+                        add(multiply(m[1][l], v[1]), multiply(m[0][l], v[0])),
+                        multiply(m[2][l], v[2]),
+                    )
+                })
+            })
             .collect()
     }
 
     /// 140fbb7ca..140fbc599: one contact plane.
     #[allow(clippy::too_many_arguments)]
-    fn one_contact(&mut self, i: usize, plane: Plane, shape: usize, inertia: f32, step: &Step, carried: &mut Iterations, body: &mut [V; 2], spin: &mut [V; 2]) {
+    fn one_contact(
+        &mut self,
+        i: usize,
+        plane: Plane,
+        shape: usize,
+        inertia: f32,
+        step: &Step,
+        carried: &mut Iterations,
+        body: &mut [V; 2],
+        spin: &mut [V; 2],
+    ) {
         let n = plane.contact.plane;
         let av = plane.contact.angular_velocity;
         let old_state = self.bodies[i].state;
@@ -425,9 +578,20 @@ impl SolveConvexContacts {
         let rs = multiply(step.radius, s);
         let inverse_rs = reciprocal(rs);
         let o = shape.outer;
-        let k = multiply(if o == 0. { 0. } else { multiply(newton(o), step.radius) }, s);
+        let k = multiply(
+            if o == 0. {
+                0.
+            } else {
+                multiply(newton(o), step.radius)
+            },
+            s,
+        );
         let re = multiply(shape.inner, k);
-        let ratio = if rs == 0. { 0. } else { multiply(newton(rs), re) };
+        let ratio = if rs == 0. {
+            0.
+        } else {
+            multiply(newton(rs), re)
+        };
         let rolling = multiply(newton(add(multiply(multiply(ratio, ratio), 5.), 2.)), 2.);
         Self::clamp_spin(step, &mut spin[1]);
         let p = body[0];
@@ -435,7 +599,10 @@ impl SolveConvexContacts {
         let rel: V = lanes(|l| subtract(body[1][l], sv[l]));
         let centre = plane_distance(n, p);
         let gap = subtract(centre, re);
-        let vn = add(add(multiply(n[1], rel[1]), multiply(n[0], rel[0])), multiply(n[2], rel[2]));
+        let vn = add(
+            add(multiply(n[1], rel[1]), multiply(n[0], rel[0])),
+            multiply(n[2], rel[2]),
+        );
         if 0x7e < self.bodies[i].state {
             let t: V = lanes(|l| subtract(rel[l], multiply(n[l], vn)));
             let sliding = sum3(lanes(|l| multiply(t[l], t[l])));
@@ -457,7 +624,8 @@ impl SolveConvexContacts {
         let v = body[1];
         let predicted: V = lanes(|l| add(multiply(v[l], step.raw_dt), p[l]));
         let timer = self.bodies[i].timer;
-        let far = subtract(plane_distance(n, predicted), rs) > 0. && (timer == 0. || timer.is_nan());
+        let far =
+            subtract(plane_distance(n, predicted), rs) > 0. && (timer == 0. || timer.is_nan());
         // Contact points: (lever arm, r x n, effective mass, separation
         // allowance, surface velocity).
         let mut points: Vec<(V, V, f32, f32, V)> = Vec::new();
@@ -465,7 +633,10 @@ impl SolveConvexContacts {
         if shape.vertices.is_empty() || far {
             let r: V = lanes(|l| multiply(subtract(0., re), n[l]));
             let cp: V = lanes(|l| add(p[l], r[l]));
-            let separation = maxps(0., multiply(subtract(plane_distance(n, cp), approach), step.inverse_dt));
+            let separation = maxps(
+                0.,
+                multiply(subtract(plane_distance(n, cp), approach), step.inverse_dt),
+            );
             let rxn = [
                 subtract(multiply(n[2], r[1]), multiply(r[2], n[1])),
                 subtract(multiply(n[0], r[2]), multiply(r[0], n[2])),
@@ -475,17 +646,34 @@ impl SolveConvexContacts {
             points.push((r, rxn, 1., separation, surface_velocity(&plane.contact, cp)));
         } else {
             for rv in Self::rotated(shape, spin[0], k) {
-                let cp = [add(rv[0], p[0]), add(rv[1], p[1]), add(rv[2], p[2]), add(rv[3], p[3])];
-                let separation = maxps(0., multiply(step.inverse_dt, subtract(plane_distance(n, cp), approach)));
+                let cp = [
+                    add(rv[0], p[0]),
+                    add(rv[1], p[1]),
+                    add(rv[2], p[2]),
+                    add(rv[3], p[3]),
+                ];
+                let separation = maxps(
+                    0.,
+                    multiply(step.inverse_dt, subtract(plane_distance(n, cp), approach)),
+                );
                 let rxn = lever(rv, n);
                 let mass = newton(add(
                     add(
-                        add(multiply(multiply(inertia, rxn[1]), rxn[1]), multiply(multiply(inertia, rxn[0]), rxn[0])),
+                        add(
+                            multiply(multiply(inertia, rxn[1]), rxn[1]),
+                            multiply(multiply(inertia, rxn[0]), rxn[0]),
+                        ),
                         multiply(multiply(inertia, rxn[2]), rxn[2]),
                     ),
                     1.,
                 ));
-                points.push((rv, rxn, mass, separation, surface_velocity(&plane.contact, cp)));
+                points.push((
+                    rv,
+                    rxn,
+                    mass,
+                    separation,
+                    surface_velocity(&plane.contact, cp),
+                ));
             }
             if points.len() >= 2 && !(subtract(plane_distance(n, p), rs) > 0.) {
                 iterations = carried.0;
@@ -518,10 +706,21 @@ impl SolveConvexContacts {
                 let relative = add(add(add(f, e), g), add(add(b, a), c));
                 let u = add(separation, relative);
                 if u < step.stickiness {
-                    let kick = minps(0., add(multiply(plane.restitution, relative), step.restitution_threshold));
+                    let kick = minps(
+                        0.,
+                        add(
+                            multiply(plane.restitution, relative),
+                            step.restitution_threshold,
+                        ),
+                    );
                     bounce = add(bounce, kick);
                     let impulse = multiply(subtract(0., add(kick, u)), mass);
-                    normal_total = lanes(|l| subtract(normal_total[l], multiply(subtract(u, step.stickiness), mass)));
+                    normal_total = lanes(|l| {
+                        subtract(
+                            normal_total[l],
+                            multiply(subtract(u, step.stickiness), mass),
+                        )
+                    });
                     v = lanes(|l| add(v[l], multiply(n[l], impulse)));
                     w = lanes(|l| add(w[l], multiply(multiply(inertia, rxn[l]), impulse)));
                 }
@@ -529,7 +728,17 @@ impl SolveConvexContacts {
             if normal_total[0] == 0. {
                 break;
             }
-            let (next, slides) = Self::friction(&friction, n, normal_total, tangent_total, rolling, inverse_rs, inertia, &mut v, &mut w);
+            let (next, slides) = Self::friction(
+                &friction,
+                n,
+                normal_total,
+                tangent_total,
+                rolling,
+                inverse_rs,
+                inertia,
+                &mut v,
+                &mut w,
+            );
             tangent_total = next;
             self.bodies[i].state = 3 - i32::from(slides);
         }
@@ -542,9 +751,14 @@ impl SolveConvexContacts {
         let dv: V = lanes(|l| subtract(sv[l], body[1][l]));
         let mut asleep = false;
         if self.sleep {
-            let pushed = multiply(multiply(penetration, step.inverse_dt), multiply(penetration, step.inverse_dt));
+            let pushed = multiply(
+                multiply(penetration, step.inverse_dt),
+                multiply(penetration, step.inverse_dt),
+            );
             if pushed <= sum3(lanes(|l| multiply(dv[l], dv[l]))) {
-                if add(step.stickiness, step.friction_threshold) < sum3(lanes(|l| multiply(dv[l], n[l]))) {
+                if add(step.stickiness, step.friction_threshold)
+                    < sum3(lanes(|l| multiply(dv[l], n[l])))
+                {
                     let timer = subtract(state.timer, divide(DECAY, step.steps));
                     state.timer = maxps(0., timer);
                 }
@@ -590,16 +804,37 @@ impl SolveConvexContacts {
 
     /// 140fbc599..140fbd74b: a dynamic and a static plane.
     #[allow(clippy::too_many_arguments)]
-    fn two_contacts(&mut self, i: usize, planes: [Plane; 2], shape: usize, inertia: f32, step: &Step, carried: &mut Iterations, body: &mut [V; 2], spin: &mut [V; 2]) {
+    fn two_contacts(
+        &mut self,
+        i: usize,
+        planes: [Plane; 2],
+        shape: usize,
+        inertia: f32,
+        step: &Step,
+        carried: &mut Iterations,
+        body: &mut [V; 2],
+        spin: &mut [V; 2],
+    ) {
         let old_state = self.bodies[i].state;
         let s = body[1][3];
         let shape = &self.shapes[shape];
         let rs = multiply(step.radius, s);
         let inverse_rs = reciprocal(rs);
         let o = shape.outer;
-        let k = multiply(if o == 0. { 0. } else { multiply(newton(o), step.radius) }, s);
+        let k = multiply(
+            if o == 0. {
+                0.
+            } else {
+                multiply(newton(o), step.radius)
+            },
+            s,
+        );
         let re = multiply(shape.inner, k);
-        let ratio = if rs == 0. { 0. } else { multiply(newton(rs), re) };
+        let ratio = if rs == 0. {
+            0.
+        } else {
+            multiply(newton(rs), re)
+        };
         let rolling = multiply(newton(add(multiply(multiply(ratio, ratio), 5.), 2.)), 2.);
         Self::clamp_spin(step, &mut spin[1]);
         let p = body[0];
@@ -623,7 +858,8 @@ impl SolveConvexContacts {
             vn[c] = sum3(lanes(|l| multiply(n[l], rel[c][l])));
             if c == 1 {
                 let d: V = lanes(|l| subtract(sv[0][l], sv[1][l]));
-                agree = agree && !(step.friction_threshold <= sum3(lanes(|l| multiply(d[l], d[l]))));
+                agree =
+                    agree && !(step.friction_threshold <= sum3(lanes(|l| multiply(d[l], d[l]))));
             }
         }
         let mut stay_awake = false;
@@ -634,7 +870,8 @@ impl SolveConvexContacts {
                 let t: V = lanes(|l| subtract(rel[c][l], multiply(vn[c], n[l])));
                 let is_still = is_zero3(sv[c]);
                 still |= is_still;
-                let wake = 0. <= vn[c] || step.friction_threshold < sum3(lanes(|l| multiply(t[l], t[l])));
+                let wake =
+                    0. <= vn[c] || step.friction_threshold < sum3(lanes(|l| multiply(t[l], t[l])));
                 if is_still {
                     still_wake = still_wake && wake;
                 } else {
@@ -679,8 +916,14 @@ impl SolveConvexContacts {
                     subtract(multiply(n[1], r[0]), multiply(n[0], r[1])),
                     subtract(multiply(n[3], r[3]), multiply(n[3], r[3])),
                 ];
-                let distance = add(add(n[3], multiply(n[1], cp[1])), add(multiply(n[2], cp[2]), multiply(n[0], cp[0])));
-                let separation = maxps(0., multiply(subtract(distance, approach[c]), step.inverse_dt));
+                let distance = add(
+                    add(n[3], multiply(n[1], cp[1])),
+                    add(multiply(n[2], cp[2]), multiply(n[0], cp[0])),
+                );
+                let separation = maxps(
+                    0.,
+                    multiply(subtract(distance, approach[c]), step.inverse_dt),
+                );
                 points[c].push((rxn, 1., separation, surface_velocity(contact, cp)));
             }
         } else {
@@ -691,13 +934,27 @@ impl SolveConvexContacts {
                 let n = contact.plane;
                 touching = touching || !(subtract(plane_distance(n, p), rs) >= 0.);
                 for &rv in &rotated {
-                    let cp = [add(p[0], rv[0]), add(p[1], rv[1]), add(p[2], rv[2]), add(p[3], rv[3])];
-                    let distance = add(add(n[3], multiply(n[1], cp[1])), add(multiply(n[2], cp[2]), multiply(n[0], cp[0])));
-                    let separation = maxps(0., multiply(subtract(distance, approach[c]), step.inverse_dt));
+                    let cp = [
+                        add(p[0], rv[0]),
+                        add(p[1], rv[1]),
+                        add(p[2], rv[2]),
+                        add(p[3], rv[3]),
+                    ];
+                    let distance = add(
+                        add(n[3], multiply(n[1], cp[1])),
+                        add(multiply(n[2], cp[2]), multiply(n[0], cp[0])),
+                    );
+                    let separation = maxps(
+                        0.,
+                        multiply(subtract(distance, approach[c]), step.inverse_dt),
+                    );
                     let rxn = lever(rv, n);
                     let mass = newton(add(
                         add(
-                            add(multiply(multiply(inertia, rxn[1]), rxn[1]), multiply(multiply(inertia, rxn[0]), rxn[0])),
+                            add(
+                                multiply(multiply(inertia, rxn[1]), rxn[1]),
+                                multiply(multiply(inertia, rxn[0]), rxn[0]),
+                            ),
                             multiply(multiply(inertia, rxn[2]), rxn[2]),
                         ),
                         1.,
@@ -745,17 +1002,38 @@ impl SolveConvexContacts {
                     let relative = add(add(add(f, e), g), add(add(b, a), cc));
                     let u = add(separation, relative);
                     if u < step.stickiness {
-                        let kick = minps(0., add(multiply(planes[c].restitution, relative), step.restitution_threshold));
+                        let kick = minps(
+                            0.,
+                            add(
+                                multiply(planes[c].restitution, relative),
+                                step.restitution_threshold,
+                            ),
+                        );
                         bounce = add(bounce, kick);
                         let impulse = multiply(subtract(0., add(u, kick)), mass);
                         v = lanes(|l| add(v[l], multiply(impulse, n[l])));
                         w = lanes(|l| add(w[l], multiply(multiply(inertia, rxn[l]), impulse)));
-                        normal_total[c] = lanes(|l| subtract(normal_total[c][l], multiply(subtract(u, step.stickiness), mass)));
+                        normal_total[c] = lanes(|l| {
+                            subtract(
+                                normal_total[c][l],
+                                multiply(subtract(u, step.stickiness), mass),
+                            )
+                        });
                     }
                 }
                 if normal_total[c][0] != 0. {
                     let f = friction[c].as_ref().expect("set above");
-                    let (next, slides) = Self::friction(f, n, normal_total[c], tangent_total[c], rolling, inverse_rs, inertia, &mut v, &mut w);
+                    let (next, slides) = Self::friction(
+                        f,
+                        n,
+                        normal_total[c],
+                        tangent_total[c],
+                        rolling,
+                        inverse_rs,
+                        inertia,
+                        &mut v,
+                        &mut w,
+                    );
                     tangent_total[c] = next;
                     done = false;
                     self.bodies[i].state = 3 - i32::from(slides);
@@ -778,9 +1056,14 @@ impl SolveConvexContacts {
         let mut asleep = false;
         if agree {
             if self.sleep {
-                let pushed = multiply(multiply(pen, step.inverse_dt), multiply(pen, step.inverse_dt));
+                let pushed = multiply(
+                    multiply(pen, step.inverse_dt),
+                    multiply(pen, step.inverse_dt),
+                );
                 if pushed <= sum3(lanes(|l| multiply(dv[l], dv[l]))) {
-                    if add(step.stickiness, step.friction_threshold) < sum3(lanes(|l| multiply(dv[l], n[l]))) {
+                    if add(step.stickiness, step.friction_threshold)
+                        < sum3(lanes(|l| multiply(dv[l], n[l])))
+                    {
                         let timer = subtract(state.timer, divide(DECAY, step.steps));
                         state.timer = maxps(0., timer);
                     }
@@ -828,15 +1111,21 @@ impl SolveConvexContacts {
     }
 }
 
-
 /// Run tests/fixtures/convex_contact_cases.txt through the transcription;
 /// returns (exact bodies, bodies, first difference).
 #[doc(hidden)]
 pub fn compare_fixture() -> (usize, usize, String) {
-    let text = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/convex_contact_cases.txt")).expect("fixture");
+    let text = std::fs::read_to_string(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/tests/fixtures/convex_contact_cases.txt"
+    ))
+    .expect("fixture");
     let (mut exact, mut total, mut first) = (0, 0, String::new());
     for (line_number, line) in text.lines().filter(|l| !l.starts_with('#')).enumerate() {
-        let w: Vec<u32> = line.split_whitespace().map(|h| u32::from_str_radix(h, 16).expect("hex")).collect();
+        let w: Vec<u32> = line
+            .split_whitespace()
+            .map(|h| u32::from_str_radix(h, 16).expect("hex"))
+            .collect();
         let f = |i: usize| f32::from_bits(w[i]);
         let mut solver = SolveConvexContacts::new(3);
         solver.friction = f(1);
@@ -852,7 +1141,9 @@ pub fn compare_fixture() -> (usize, usize, String) {
         solver.shapes = vec![ConvexShape {
             inner: f(11),
             outer: f(12),
-            vertices: (0..count).map(|v| std::array::from_fn(|l| f(14 + 4 * v + l))).collect(),
+            vertices: (0..count)
+                .map(|v| std::array::from_fn(|l| f(14 + 4 * v + l)))
+                .collect(),
         }];
         let mut at = 14 + 64;
         let mut linear = vec![[ZERO; 2]; 3];
@@ -865,23 +1156,45 @@ pub fn compare_fixture() -> (usize, usize, String) {
             centre_of_mass: std::array::from_fn(|l| f(at + 12 + l)),
         };
         for b in 0..3 {
-            solver.bodies[b] = BodyState { state: w[at] as i32, timer: f(at + 1), flags: w[at + 2] as u8 };
-            linear[b] = [std::array::from_fn(|l| f(at + 3 + l)), std::array::from_fn(|l| f(at + 7 + l))];
-            angular[b] = [std::array::from_fn(|l| f(at + 11 + l)), std::array::from_fn(|l| f(at + 15 + l))];
+            solver.bodies[b] = BodyState {
+                state: w[at] as i32,
+                timer: f(at + 1),
+                flags: w[at + 2] as u8,
+            };
+            linear[b] = [
+                std::array::from_fn(|l| f(at + 3 + l)),
+                std::array::from_fn(|l| f(at + 7 + l)),
+            ];
+            angular[b] = [
+                std::array::from_fn(|l| f(at + 11 + l)),
+                std::array::from_fn(|l| f(at + 15 + l)),
+            ];
             collide.static_contacts[b] = contact(at + 19);
             collide.static_materials[b] = [f(at + 35), f(at + 36)];
             collide.dynamic_contacts[b] = contact(at + 37);
             collide.dynamic_materials[b] = [f(at + 53), f(at + 54)];
             at += 55;
         }
-        solver.solve(f(0), radius, &[0, 1, 2], &collide, &mut linear, &mut angular);
+        solver.solve(
+            f(0),
+            radius,
+            &[0, 1, 2],
+            &collide,
+            &mut linear,
+            &mut angular,
+        );
         for b in 0..3 {
             let expected = &w[at..at + 19];
             at += 19;
             let s = solver.bodies[b];
             let ours: Vec<u32> = [s.state as u32, s.timer.to_bits(), u32::from(s.flags)]
                 .into_iter()
-                .chain(linear[b].iter().chain(angular[b].iter()).flat_map(|v| v.iter().map(|x| x.to_bits())))
+                .chain(
+                    linear[b]
+                        .iter()
+                        .chain(angular[b].iter())
+                        .flat_map(|v| v.iter().map(|x| x.to_bits())),
+                )
                 .collect();
             total += 1;
             if ours == expected {

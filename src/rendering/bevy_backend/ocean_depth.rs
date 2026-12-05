@@ -1,11 +1,12 @@
 //! Displaced arkOcean grid rasterization, including normal-depth motion output.
 //! View admission, prepared 303500 state, patch uniforms, target preservation
 //! and wave-history ownership remain explicit responsibilities of the caller.
-use super::ocean_mesh::{OceanMeshBuffers, OceanPatchDraw};
 use bevy::{
     prelude::default,
     render::{render_resource::*, renderer::RenderDevice},
 };
+
+use super::ocean_mesh::{OceanMeshBuffers, OceanPatchDraw};
 
 pub const SHADER_SOURCE: &str = concat!(
     include_str!("../../../assets/shaders/dh2_ocean_noise.wgsl"),
@@ -297,4 +298,3 @@ impl OceanDepthProgram {
         Ok(())
     }
 }
-

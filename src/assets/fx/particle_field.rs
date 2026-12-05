@@ -1,7 +1,8 @@
 //! Texture-backed particle vector fields (1578430,213530,214160).
+use std::sync::Arc;
+
 use super::*;
 use crate::gameplay::particles::parameters::VectorParameter;
-use std::sync::Arc;
 
 pub struct FieldPixels {
     pub width: i32,

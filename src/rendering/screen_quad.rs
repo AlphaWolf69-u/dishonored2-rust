@@ -1,5 +1,7 @@
 //! Screen-quad program inputs. Material definitions lease the canonical FX
 //! image identities; they do not own another decoded texture/image registry.
+use std::{collections::BTreeMap, sync::Arc};
+
 use crate::{
     archive::Catalog,
     assets::environment::{ParameterReader, ParameterSource},
@@ -7,7 +9,6 @@ use crate::{
     render_program::*,
     shader_cache::ProgramLibrary,
 };
-use std::{collections::BTreeMap, sync::Arc};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Program {
@@ -188,8 +189,15 @@ impl ScreenQuadMaterial {
             };
             images.insert(name.to_owned(), resources.image(catalog, &source)?);
         }
-        let diffuse_source = if diffuse { scopes.image_source("fx/diffuse")? } else { "_white".to_owned() };
-        images.insert("fx/diffuse".to_owned(), resources.image(catalog, &diffuse_source)?);
+        let diffuse_source = if diffuse {
+            scopes.image_source("fx/diffuse")?
+        } else {
+            "_white".to_owned()
+        };
+        images.insert(
+            "fx/diffuse".to_owned(),
+            resources.image(catalog, &diffuse_source)?,
+        );
         let layers = ["disto1", "disto2", "opacity"]
             .map(|prefix| -> Result<_, String> {
                 let tile = scopes.vector(&format!("{prefix}_tilling"))?;

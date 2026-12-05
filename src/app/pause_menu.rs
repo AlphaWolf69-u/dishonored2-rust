@@ -4,23 +4,38 @@
 //! Host integration: the movie runs on its own thread with a large stack (the
 //! interpreter nests AS3 calls on the native stack); the main thread sends it
 //! input and frame ticks and receives draw lists.
-use crate::assets::{archive::Catalog, installation, lang};
-use crate::flash::{bitmap_resources::{self, MovieBitmaps, PackLifetime}, render, Player};
-use crate::gameplay::game_clock_runtime::GamePaused;
-use crate::gameplay::pause_state::{self, Character, Movie, Request};
-use crate::platform::bindings::{self, Keyboard};
-use crate::platform::game_settings;
-use crate::rendering::bevy_backend::flash_ui::{FlashFrame, FlashUiFrame, Image};
-use bevy::input::{
-    keyboard::KeyboardInput,
-    mouse::{MouseButtonInput, MouseScrollUnit, MouseWheel},
-    ButtonState,
+use std::sync::{
+    mpsc::{channel, Receiver, Sender, SyncSender},
+    Arc, Mutex,
 };
-use bevy::window::{CursorGrabMode, CursorOptions};
-use bevy::prelude::*;
+
+use bevy::{
+    input::{
+        keyboard::KeyboardInput,
+        mouse::{MouseButtonInput, MouseScrollUnit, MouseWheel},
+        ButtonState,
+    },
+    prelude::*,
+    window::{CursorGrabMode, CursorOptions},
+};
 use hashbrown::HashMap;
-use std::sync::mpsc::{channel, Receiver, Sender, SyncSender};
-use std::sync::{Arc, Mutex};
+
+use crate::{
+    assets::{archive::Catalog, installation, lang},
+    flash::{
+        bitmap_resources::{self, MovieBitmaps, PackLifetime},
+        render, Player,
+    },
+    gameplay::{
+        game_clock_runtime::GamePaused,
+        pause_state::{self, Character, Movie, Request},
+    },
+    platform::{
+        bindings::{self, Keyboard},
+        game_settings,
+    },
+    rendering::bevy_backend::flash_ui::{FlashFrame, FlashUiFrame, Image},
+};
 
 /// `GBA_PAUSE`.
 const PAUSE_ACTION: i32 = 43;
@@ -33,7 +48,10 @@ enum Command {
     PowerWheel(super::power_wheel_movie::Command),
     Surface(super::flash_surface_movie::Command),
     Shutdown,
-    StartHud { screen: (i32, i32), epoch: u64 },
+    StartHud {
+        screen: (i32, i32),
+        epoch: u64,
+    },
     HudTick(f64, bool, f32),
     HudDamage(u64, super::hud_movie::DamageHit, f32),
     HudInteraction(Option<super::hud_movie::Interaction>),
@@ -48,29 +66,58 @@ enum Command {
     HudAdmission(bool),
     EndHud,
     /// While closed: build the next open's player ahead of time.
-    Prepare { screen: (i32, i32) },
+    Prepare {
+        screen: (i32, i32),
+    },
     /// OnEnter: load the movie (the decl does not cache it) and show it.
-    Open { screen: (i32, i32) },
+    Open {
+        screen: (i32, i32),
+    },
     /// An engine key code, down or up.
-    Key { down: bool, key: u32 },
+    Key {
+        down: bool,
+        key: u32,
+    },
     /// The cursor in movie pixels (`FUN_140033530`).
-    Cursor { x: f64, y: f64 },
+    Cursor {
+        x: f64,
+        y: f64,
+    },
     /// Engine mouse button code 0xe0..0xe6 (`FUN_140033450`).
-    MouseButton { code: u32, down: bool },
+    MouseButton {
+        code: u32,
+        down: bool,
+    },
     /// Wheel notches (Iggy type 8).
     Wheel(i32),
     /// The frame's time step, and when the frame sent it.
     Tick(f64, std::time::Instant),
     /// OnExit: the movie is unloaded (`m_cacheResources` is 0).
     Close,
-    Loading { screen: (i32, i32), map: String, frames: Sender<Result<super::loading_movie::Frame, String>> },
-    LoadingTick { dt: f64, progress: f64, ready: bool },
+    Loading {
+        screen: (i32, i32),
+        map: String,
+        frames: Sender<Result<super::loading_movie::Frame, String>>,
+    },
+    LoadingTick {
+        dt: f64,
+        progress: f64,
+        ready: bool,
+    },
     EndLoading,
-    LoadingKey { down: bool, vk: u32 },
-    LoadingButton { down: bool, button: u8 },
+    LoadingKey {
+        down: bool,
+        vk: u32,
+    },
+    LoadingButton {
+        down: bool,
+        button: u8,
+    },
     /// Diagnostic (F11, like the F8 capture): write the display trees and the
     /// draw list to `artifacts/flash-dumps/`, with the window size.
-    DebugDump { window: (u32, u32) },
+    DebugDump {
+        window: (u32, u32),
+    },
 }
 
 enum Event {
@@ -80,8 +127,8 @@ enum Event {
     HudReady(u64, f64),
     HudFailed(u64, String),
     HudSound(u64, u32),
-    HudTasksNotified(u64,Vec<u32>),
-    HudMarkersReturned(u64,Vec<super::objective_markers::Marker>),
+    HudTasksNotified(u64, Vec<u32>),
+    HudMarkersReturned(u64, Vec<super::objective_markers::Marker>),
     TexturePending,
     Frame(FlashFrame),
     Sound(u32),
@@ -126,18 +173,27 @@ thread_local! {
 }
 
 pub(super) fn installed_catalog() -> Result<std::sync::Arc<Catalog>, String> {
-    if let Some(catalog) = INSTALLED_UI.with(|slot| slot.borrow().as_ref().map(|ui| ui.catalog.clone())) {
+    if let Some(catalog) =
+        INSTALLED_UI.with(|slot| slot.borrow().as_ref().map(|ui| ui.catalog.clone()))
+    {
         return Ok(catalog);
     }
     let base = installation::game_base().map_err(|e| e.to_string())?;
     let catalog = Catalog::shared(&base).map_err(|e| e.to_string())?;
-    let ui = InstalledUi { _files: crate::assets::iggy::FileScope::for_catalog(&catalog), catalog: catalog.clone() };
+    let ui = InstalledUi {
+        _files: crate::assets::iggy::FileScope::for_catalog(&catalog),
+        catalog: catalog.clone(),
+    };
     INSTALLED_UI.with(|slot| *slot.borrow_mut() = Some(ui));
     Ok(catalog)
 }
 
-pub(super) fn library_images(catalog: &Catalog, player: &Player, resources: &[(usize, String)],
-    lifetime: PackLifetime) -> Result<MovieBitmaps, String> {
+pub(super) fn library_images(
+    catalog: &Catalog,
+    player: &Player,
+    resources: &[(usize, String)],
+    lifetime: PackLifetime,
+) -> Result<MovieBitmaps, String> {
     use bitmap_resources::PackRequest;
     let mut out = MovieBitmaps::default();
     let mut cold = Vec::new();
@@ -149,7 +205,8 @@ pub(super) fn library_images(catalog: &Catalog, player: &Player, resources: &[(u
         }
     }
     if cold.len() > 1 {
-        if let Some(pool) = bevy::tasks::IoTaskPool::try_get().filter(|pool| pool.thread_num() > 1) {
+        if let Some(pool) = bevy::tasks::IoTaskPool::try_get().filter(|pool| pool.thread_num() > 1)
+        {
             // Do not run unrelated streaming tasks on the latency-sensitive
             // movie thread while waiting for these specific pack reads.
             let packs = pool.scope_with_executor(false, None, |scope| {
@@ -157,11 +214,15 @@ pub(super) fn library_images(catalog: &Catalog, player: &Player, resources: &[(u
                     scope.spawn(async move { (index, work.acquire(catalog)) });
                 }
             });
-            for (index, pack) in packs { out.insert_pack(index, pack?); }
+            for (index, pack) in packs {
+                out.insert_pack(index, pack?);
+            }
             return Ok(out);
         }
     }
-    for (index, work) in cold { out.insert_pack(index, work.acquire(catalog)?); }
+    for (index, work) in cold {
+        out.insert_pack(index, work.acquire(catalog)?);
+    }
     Ok(out)
 }
 
@@ -171,9 +232,15 @@ pub(super) fn state_movie(catalog: &Catalog, kind: &str, state: &str) -> Result<
     state_movie_info(catalog, kind, state).map(|(movie, _)| movie)
 }
 
-pub(super) fn state_movie_info(catalog: &Catalog, kind: &str, state: &str) -> Result<(String, crate::gameplay::options::decl::Fields), String> {
+pub(super) fn state_movie_info(
+    catalog: &Catalog,
+    kind: &str,
+    state: &str,
+) -> Result<(String, crate::gameplay::options::decl::Fields), String> {
     let edit = crate::assets::entities::player::resolved_decl(kind, state, |path| {
-        Ok(catalog.read(path).map_err(|error| error.to_string())?
+        Ok(catalog
+            .read(path)
+            .map_err(|error| error.to_string())?
             .map(crate::assets::entities::owned_declaration_text))
     })?;
     let reference = crate::gameplay::options::decl::atom(&edit, "m_iggyInfo")
@@ -188,17 +255,28 @@ pub(super) fn state_movie_info(catalog: &Catalog, kind: &str, state: &str) -> Re
 }
 
 /// The same installed descriptor owner for screen and world movies.
-pub(super) fn iggy_movie_info(catalog: &Catalog, reference: &str) -> Result<(String, crate::gameplay::options::decl::Fields), String> {
-    let descriptor = crate::assets::entities::player::resolved_decl("iggyfile", reference, |path| {
-        Ok(catalog.read(path).map_err(|error| error.to_string())?
-            .map(crate::assets::entities::owned_declaration_text))
-    })?;
+pub(super) fn iggy_movie_info(
+    catalog: &Catalog,
+    reference: &str,
+) -> Result<(String, crate::gameplay::options::decl::Fields), String> {
+    let descriptor =
+        crate::assets::entities::player::resolved_decl("iggyfile", reference, |path| {
+            Ok(catalog
+                .read(path)
+                .map_err(|error| error.to_string())?
+                .map(crate::assets::entities::owned_declaration_text))
+        })?;
     let flash = crate::gameplay::options::decl::atom(&descriptor, "m_flashFileName")
         .filter(|name| !name.is_empty() && *name != "NULL")
         .ok_or_else(|| format!("{reference} has no m_flashFileName"))?;
-    let stem = flash.strip_suffix(".swf").ok_or_else(|| format!("{reference} has invalid Flash file {flash}"))?;
-    let movie = if stem.starts_with("ui/") { format!("{stem}.iggy") }
-        else { format!("ui/{stem}.iggy") };
+    let stem = flash
+        .strip_suffix(".swf")
+        .ok_or_else(|| format!("{reference} has invalid Flash file {flash}"))?;
+    let movie = if stem.starts_with("ui/") {
+        format!("{stem}.iggy")
+    } else {
+        format!("ui/{stem}.iggy")
+    };
     Ok((movie, descriptor))
 }
 
@@ -212,8 +290,15 @@ pub(super) struct MovieResidency {
     libraries: Vec<(String, usize, bool, Vec<std::sync::Weak<Image>>)>,
 }
 impl MovieResidency {
-    pub(super) fn new(label: &'static str, catalog: &Catalog, resources: &[(usize, String)], images: &MovieBitmaps) -> Option<Self> {
-        if !super::ui_lifecycle_diagnostics::enabled() { return None; }
+    pub(super) fn new(
+        label: &'static str,
+        catalog: &Catalog,
+        resources: &[(usize, String)],
+        images: &MovieBitmaps,
+    ) -> Option<Self> {
+        if !super::ui_lifecycle_diagnostics::enabled() {
+            return None;
+        }
         let libraries = resources.iter().map(|(index, path)| {
             let members: Vec<_> = images.iter().filter(|(id, _)| id.library == *index).map(|(_, image)| image).collect();
             let bytes = members.iter().map(|image| image.bytes.len()).sum();
@@ -224,7 +309,11 @@ impl MovieResidency {
             (path.clone(), bytes, eligible, weak)
         }).collect();
         super::ui_lifecycle_diagnostics::movie(label, true);
-        Some(Self { label, catalog_identity: catalog.identity(), libraries })
+        Some(Self {
+            label,
+            catalog_identity: catalog.identity(),
+            libraries,
+        })
     }
 }
 impl Drop for MovieResidency {
@@ -235,8 +324,13 @@ impl Drop for MovieResidency {
             let (mut live_bytes, mut live_images, mut externally_held) = (0usize, 0usize, 0usize);
             for image in images {
                 let holders = image.strong_count();
-                if holders > (if cached { 1 } else { 0 }) { externally_held += 1; }
-                if let Some(image) = image.upgrade() { live_bytes += image.bytes.len(); live_images += 1; }
+                if holders > (if cached { 1 } else { 0 }) {
+                    externally_held += 1;
+                }
+                if let Some(image) = image.upgrade() {
+                    live_bytes += image.bytes.len();
+                    live_images += 1;
+                }
             }
             info!("UI residency after movie fields release: movie={} library={} opened_bytes={} live_bytes={} live_images={} session_registry={} images_with_other_holders={} (other holders include movies or in-flight frames)", self.label, path, opened, live_bytes, live_images, cached, externally_held);
         }
@@ -259,7 +353,10 @@ impl Loaded {
         let mut images = self.pause_images.clone();
         if let Some((g, resources)) = self.pause.boxes.global_with_resources() {
             let catalog = installed_catalog()?;
-            images.append_layer(library_images(&catalog, g, resources, PackLifetime::Session)?, render::LAYER_LIBRARY_OFFSET);
+            images.append_layer(
+                library_images(&catalog, g, resources, PackLifetime::Session)?,
+                render::LAYER_LIBRARY_OFFSET,
+            );
         }
         self.images = Arc::new(images);
         Ok(())
@@ -363,86 +460,185 @@ impl Default for PauseMenu {
                     let (reply, response) = std::sync::mpsc::sync_channel(1);
                     {
                         let mut state = worker_wait.lock().unwrap_or_else(|e| e.into_inner());
-                        if state.closing { return Err("movie session ended".into()); }
+                        if state.closing {
+                            return Err("movie session ended".into());
+                        }
                         state.pending = Some(reply.clone());
                     }
                     let diagnostic_id = super::ui_lifecycle_diagnostics::request(name);
                     let result = (|| {
-                        texture_sender.send(super::resident_images::UiTextureRequest { name: name.to_owned(), reply, diagnostic_id }).map_err(|e| e.to_string())?;
-                        notify.send(Event::TexturePending).map_err(|e| e.to_string())?;
+                        texture_sender
+                            .send(super::resident_images::UiTextureRequest {
+                                name: name.to_owned(),
+                                reply,
+                                diagnostic_id,
+                            })
+                            .map_err(|e| e.to_string())?;
+                        notify
+                            .send(Event::TexturePending)
+                            .map_err(|e| e.to_string())?;
                         response.recv().map_err(|e| e.to_string())?
                     })();
-                    worker_wait.lock().unwrap_or_else(|e| e.into_inner()).pending = None;
+                    worker_wait
+                        .lock()
+                        .unwrap_or_else(|e| e.into_inner())
+                        .pending = None;
                     super::ui_lifecycle_diagnostics::received(diagnostic_id, result.is_ok());
                     result
                 }));
                 run(inbox, outbox);
             })
             .expect("pause movie thread");
-        Self { commands, events, textures, texture_wait, worker: Some(worker), open: false, cursor_restore: HashMap::new(), cursor_ui_open: false, modal: Default::default(), ready: false, prepared_for: None, hud_started: false, hud_epoch: 0, hud_in_flight: false, hud_in_flight_force: false, hud_in_flight_before_ready: false, hud_failed: false, power_wheel_open: false, hud_interaction: None, hud_oxygen: None, hud_health: None, hud_mana: None, hud_equipment: None, hud_shortcuts: (0, false), hud_notifications: Mutex::new(Default::default()), hud_objectives: Vec::new(), marker_buffer: Some(Vec::new()), hud_admission: None, hud_interval: 0.0, hud_elapsed: 0.0, hud_phase: 0.0, hud_force: true }
+        Self {
+            commands,
+            events,
+            textures,
+            texture_wait,
+            worker: Some(worker),
+            open: false,
+            cursor_restore: HashMap::new(),
+            cursor_ui_open: false,
+            modal: Default::default(),
+            ready: false,
+            prepared_for: None,
+            hud_started: false,
+            hud_epoch: 0,
+            hud_in_flight: false,
+            hud_in_flight_force: false,
+            hud_in_flight_before_ready: false,
+            hud_failed: false,
+            power_wheel_open: false,
+            hud_interaction: None,
+            hud_oxygen: None,
+            hud_health: None,
+            hud_mana: None,
+            hud_equipment: None,
+            hud_shortcuts: (0, false),
+            hud_notifications: Mutex::new(Default::default()),
+            hud_objectives: Vec::new(),
+            marker_buffer: Some(Vec::new()),
+            hud_admission: None,
+            hud_interval: 0.0,
+            hud_elapsed: 0.0,
+            hud_phase: 0.0,
+            hud_force: true,
+        }
     }
 }
 
 impl PauseMenu {
     ///496760/841030 request a pickup log explicitly after actual admission.
     ///A loadout or silent scripted inventory change does not call this API.
-    pub(super) fn queue_pickup(&self, item: Arc<crate::assets::inventory_item::PickableItem>, count: u32) -> Result<(), String> {
+    pub(super) fn queue_pickup(
+        &self,
+        item: Arc<crate::assets::inventory_item::PickableItem>,
+        count: u32,
+    ) -> Result<(), String> {
         self.queue_named_pickup(item, count, None)
     }
-    pub(super) fn queue_named_pickup(&self, item: Arc<crate::assets::inventory_item::PickableItem>, count: u32,
-        label: Option<Arc<str>>) -> Result<(), String> {
-        self.queue_pickup_notice(super::hud_movie::notifications::Pickup::Item { item, count, label })
+    pub(super) fn queue_named_pickup(
+        &self,
+        item: Arc<crate::assets::inventory_item::PickableItem>,
+        count: u32,
+        label: Option<Arc<str>>,
+    ) -> Result<(), String> {
+        self.queue_pickup_notice(super::hud_movie::notifications::Pickup::Item {
+            item,
+            count,
+            label,
+        })
     }
     ///6733c0 uses HUD-owned currency labels/image, not an inventory item.
-    pub(super) fn queue_currency(&self,count:i32)->Result<(),String> {
+    pub(super) fn queue_currency(&self, count: i32) -> Result<(), String> {
         self.queue_pickup_notice(super::hud_movie::notifications::Pickup::Currency { count })
     }
-    fn queue_pickup_notice(&self, notice: super::hud_movie::notifications::Pickup) -> Result<(), String> {
+    fn queue_pickup_notice(
+        &self,
+        notice: super::hud_movie::notifications::Pickup,
+    ) -> Result<(), String> {
         if self.hud_failed {
             return Err("HUD pickup delivery owner failed".into());
         }
-        let mut mailbox = self.hud_notifications.lock().map_err(|_| "HUD pickup mailbox poisoned")?;
+        let mut mailbox = self
+            .hud_notifications
+            .lock()
+            .map_err(|_| "HUD pickup mailbox poisoned")?;
         if self.hud_started && self.hud_interval > 0.0 && mailbox.pending.is_empty() {
-            return self.commands.send(Command::HudPickup(self.hud_epoch, notice)).map_err(|e| e.to_string());
+            return self
+                .commands
+                .send(Command::HudPickup(self.hud_epoch, notice))
+                .map_err(|e| e.to_string());
         }
         mailbox.pending.push_back(notice);
         Ok(())
     }
-    pub(super) fn power_wheel_command(&self, command: super::power_wheel_movie::Command) -> Result<(), String> {
-        self.commands.send(Command::PowerWheel(command)).map_err(|error| error.to_string())
+    pub(super) fn power_wheel_command(
+        &self,
+        command: super::power_wheel_movie::Command,
+    ) -> Result<(), String> {
+        self.commands
+            .send(Command::PowerWheel(command))
+            .map_err(|error| error.to_string())
     }
-    pub(super) fn surface_command(&self, command: super::flash_surface_movie::Command) -> Result<(), String> {
-        self.commands.send(Command::Surface(command)).map_err(|error| error.to_string())
+    pub(super) fn surface_command(
+        &self,
+        command: super::flash_surface_movie::Command,
+    ) -> Result<(), String> {
+        self.commands
+            .send(Command::Surface(command))
+            .map_err(|error| error.to_string())
     }
     pub(super) fn ui_worker_failed(&self) -> bool {
-        self.worker.as_ref().is_none_or(std::thread::JoinHandle::is_finished)
+        self.worker
+            .as_ref()
+            .is_none_or(std::thread::JoinHandle::is_finished)
     }
     pub(super) fn set_power_wheel_open(&mut self, open: bool) {
-        if self.power_wheel_open && !open { self.hud_force = true; }
+        if self.power_wheel_open && !open {
+            self.hud_force = true;
+        }
         self.power_wheel_open = open;
     }
-    pub(super) fn hud_epoch(&self) -> u64 { self.hud_epoch }
-    pub(super) fn marker_buffer(&mut self)->Option<Vec<super::objective_markers::Marker>>{
-        if self.hud_interval<=0.||self.hud_failed{return None;}
+    pub(super) fn hud_epoch(&self) -> u64 {
+        self.hud_epoch
+    }
+    pub(super) fn marker_buffer(&mut self) -> Option<Vec<super::objective_markers::Marker>> {
+        if self.hud_interval <= 0. || self.hud_failed {
+            return None;
+        }
         self.marker_buffer.take()
     }
-    pub(super) fn publish_markers(&mut self,buffer:Vec<super::objective_markers::Marker>){
-        let _=self.commands.send(Command::HudMarkers(buffer));
+    pub(super) fn publish_markers(&mut self, buffer: Vec<super::objective_markers::Marker>) {
+        let _ = self.commands.send(Command::HudMarkers(buffer));
     }
-    pub(super) fn queue_objectives(&mut self,mut updates:Vec<crate::gameplay::gameflow::ObjectiveUpdate>){self.hud_objectives.append(&mut updates);}
+    pub(super) fn queue_objectives(
+        &mut self,
+        mut updates: Vec<crate::gameplay::gameflow::ObjectiveUpdate>,
+    ) {
+        self.hud_objectives.append(&mut updates);
+    }
 
     pub(super) fn open_pause(&mut self, size: (u32, u32)) {
-        if self.open { return; }
-        let _ = self.commands.send(Command::Open { screen: pause_state::screen_size(size, size) });
+        if self.open {
+            return;
+        }
+        let _ = self.commands.send(Command::Open {
+            screen: pause_state::screen_size(size, size),
+        });
         self.open = true;
         self.ready = false;
         self.prepared_for = None;
     }
-    pub(super) fn pause_ready(&self) -> bool { self.open && self.ready }
+    pub(super) fn pause_ready(&self) -> bool {
+        self.open && self.ready
+    }
     /// The actual synchronous resolver wait, for the opt-in lifecycle observer.
     /// Never used to hold, postpone or manufacture a movie request.
     pub(super) fn texture_reply_pending(&self) -> bool {
-        let state = self.texture_wait.lock().unwrap_or_else(|error| error.into_inner());
+        let state = self
+            .texture_wait
+            .lock()
+            .unwrap_or_else(|error| error.into_inner());
         state.pending.is_some() && !state.closing
     }
 
@@ -464,7 +660,8 @@ impl PauseMenu {
         // Level teardown also exits Journal/READ_NOTE (140790ea0 ->
         // 140788d70). Pause Close alone only retires the pause movie.
         let _ = self.commands.send(Command::Modal(journal::Command {
-            epoch: self.hud_epoch, operation: journal::Operation::Clear,
+            epoch: self.hud_epoch,
+            operation: journal::Operation::Clear,
         }));
         self.hud_started = false;
         self.hud_in_flight = false;
@@ -480,7 +677,7 @@ impl PauseMenu {
         self.hud_objectives.clear();
         self.hud_admission = None;
         self.hud_interval = 0.0;
-        self.marker_buffer=Some(Vec::new());
+        self.marker_buffer = Some(Vec::new());
         self.hud_elapsed = 0.0;
         self.hud_phase = 0.0;
         self.hud_force = true;
@@ -492,18 +689,40 @@ impl PauseMenu {
         // reuse the already prepared player and common immutable resources.
         self.prepared_for = None;
     }
-    pub(super) fn texture_requests(&self) -> impl Iterator<Item = super::resident_images::UiTextureRequest> + '_ { self.textures.try_iter() }
-    pub(super) fn start_loading(&self, screen: (i32, i32), map: String) -> Receiver<Result<super::loading_movie::Frame, String>> {
+    pub(super) fn texture_requests(
+        &self,
+    ) -> impl Iterator<Item = super::resident_images::UiTextureRequest> + '_ {
+        self.textures.try_iter()
+    }
+    pub(super) fn start_loading(
+        &self,
+        screen: (i32, i32),
+        map: String,
+    ) -> Receiver<Result<super::loading_movie::Frame, String>> {
         let (frames, receive) = channel();
-        let _ = self.commands.send(Command::Loading { screen, map, frames });
+        let _ = self.commands.send(Command::Loading {
+            screen,
+            map,
+            frames,
+        });
         receive
     }
     pub(super) fn tick_loading(&self, dt: f64, progress: f64, ready: bool) {
-        let _ = self.commands.send(Command::LoadingTick { dt, progress, ready });
+        let _ = self.commands.send(Command::LoadingTick {
+            dt,
+            progress,
+            ready,
+        });
     }
-    pub(super) fn loading_key(&self, down: bool, vk: u32) { let _ = self.commands.send(Command::LoadingKey { down, vk }); }
-    pub(super) fn loading_button(&self, down: bool, button: u8) { let _ = self.commands.send(Command::LoadingButton { down, button }); }
-    pub(super) fn end_loading(&self) { let _ = self.commands.send(Command::EndLoading); }
+    pub(super) fn loading_key(&self, down: bool, vk: u32) {
+        let _ = self.commands.send(Command::LoadingKey { down, vk });
+    }
+    pub(super) fn loading_button(&self, down: bool, button: u8) {
+        let _ = self.commands.send(Command::LoadingButton { down, button });
+    }
+    pub(super) fn end_loading(&self) {
+        let _ = self.commands.send(Command::EndLoading);
+    }
 }
 
 /// The player character. The rewrite has no save state yet, so the character
@@ -540,7 +759,12 @@ fn prepare(screen: (i32, i32)) -> Result<Prepared, String> {
     let options = pause_state::read_options(&catalog)?;
     // The chapter header's map lookup, cached per map.
     crate::gameplay::map_info::current_loading_info(&catalog);
-    Ok(Prepared { screen, player, images, options })
+    Ok(Prepared {
+        screen,
+        player,
+        images,
+        options,
+    })
 }
 
 fn load(screen: (i32, i32), prepared: Option<Prepared>) -> Result<Loaded, String> {
@@ -549,7 +773,12 @@ fn load(screen: (i32, i32), prepared: Option<Prepared>) -> Result<Loaded, String
     let catalog = installed_catalog()?;
     let language = lang::read_text_language(&base)?;
     let movie = pause_state::movie(debug_character());
-    let Prepared { mut player, images: pause_images, options, .. } = match prepared.filter(|p| p.screen == screen) {
+    let Prepared {
+        mut player,
+        images: pause_images,
+        options,
+        ..
+    } = match prepared.filter(|p| p.screen == screen) {
         Some(p) => p,
         None => prepare(screen)?,
     };
@@ -560,15 +789,20 @@ fn load(screen: (i32, i32), prepared: Option<Prepared>) -> Result<Loaded, String
     // A message box loads its own `global.iggy` (`FUN_1404627e0`).
     let load_global = Box::new(move || {
         let catalog = installed_catalog()?;
-        let (mut g, resources) = Player::load_installed(&catalog, language, crate::gameplay::message_box::MOVIE)?;
+        let (mut g, resources) =
+            Player::load_installed(&catalog, language, crate::gameplay::message_box::MOVIE)?;
         pause_state::file_ready(&mut g, screen)?;
         Ok((g, resources))
     });
-    let mut pause = pause_state::Pause::with_options(&mut player, options, &base, state, config, load_global)?;
+    let mut pause =
+        pause_state::Pause::with_options(&mut player, options, &base, state, config, load_global)?;
     pause.on_flash_loaded(&mut player)?;
     pause.show(&mut player)?;
     let frame_interval = 1.0 / player.state.borrow().frame_rate;
-    info!("Pause movie {movie} ({language}) loaded in {:.2} s", started.elapsed().as_secs_f64());
+    info!(
+        "Pause movie {movie} ({language}) loaded in {:.2} s",
+        started.elapsed().as_secs_f64()
+    );
     let stage = player.state.borrow().stage_size;
     Ok(Loaded {
         player,
@@ -582,7 +816,12 @@ fn load(screen: (i32, i32), prepared: Option<Prepared>) -> Result<Loaded, String
         frame_interval,
         draw_cache: {
             let mut cache = render::Cache::default();
-            cache.set_font_caching(pause_state::font_caching(&catalog, movie, stage, (screen.0 as u32, screen.1 as u32)));
+            cache.set_font_caching(pause_state::font_caching(
+                &catalog,
+                movie,
+                stage,
+                (screen.0 as u32, screen.1 as u32),
+            ));
             cache
         },
         global_cache: render::Cache::default(),
@@ -622,14 +861,24 @@ fn batch(inbox: &Receiver<Command>) -> Option<Vec<Command>> {
             Command::Tick(dt, sent) => {
                 tick = Some(tick.map_or((dt, sent), |(sum, first)| (sum + dt, first)));
             }
-            Command::LoadingTick { dt, progress, ready } => {
-                loading_tick = Some((loading_tick.map_or(dt, |(sum, _, _)| sum + dt), progress, ready));
+            Command::LoadingTick {
+                dt,
+                progress,
+                ready,
+            } => {
+                loading_tick = Some((
+                    loading_tick.map_or(dt, |(sum, _, _)| sum + dt),
+                    progress,
+                    ready,
+                ));
             }
             Command::Loading { .. } | Command::EndLoading => {
                 loading_tick = None;
                 out.push(command);
             }
-            Command::Cursor { .. } if matches!(out.last(), Some(Command::Cursor { .. })) => *out.last_mut().unwrap() = command,
+            Command::Cursor { .. } if matches!(out.last(), Some(Command::Cursor { .. })) => {
+                *out.last_mut().unwrap() = command
+            }
             // A reload or unload ends the batch's earlier frames.
             Command::Open { .. } | Command::Close => {
                 tick = None;
@@ -639,7 +888,13 @@ fn batch(inbox: &Receiver<Command>) -> Option<Vec<Command>> {
         }
     }
     out.extend(tick.map(|(dt, sent)| Command::Tick(dt, sent)));
-    out.extend(loading_tick.map(|(dt, progress, ready)| Command::LoadingTick { dt, progress, ready }));
+    out.extend(
+        loading_tick.map(|(dt, progress, ready)| Command::LoadingTick {
+            dt,
+            progress,
+            ready,
+        }),
+    );
     Some(out)
 }
 
@@ -651,7 +906,10 @@ fn run(inbox: Receiver<Command>, outbox: Sender<Event>) {
     let mut loaded: Option<Loaded> = None;
     let mut hud: Option<super::hud_movie::HudMovie> = None;
     let mut hud_epoch = 0u64;
-    let mut loading: Option<(super::loading_movie::Movie, Sender<Result<super::loading_movie::Frame, String>>)> = None;
+    let mut loading: Option<(
+        super::loading_movie::Movie,
+        Sender<Result<super::loading_movie::Frame, String>>,
+    )> = None;
     let keyboard = Keyboard::default();
     let mut generation = 0u64;
     let mut serial = 0u64;
@@ -661,312 +919,452 @@ fn run(inbox: Receiver<Command>, outbox: Sender<Event>) {
     // (no tick, input, notification or request), and keeps its uploaded vertices.
     let mut last_frame: Option<FlashFrame> = None;
     while let Some(commands) = batch(&inbox) {
-      let mut changed = false;
-      for command in commands {
-        match command {
-            Command::PowerWheel(command) => wheel.command(command, &mut generation),
-            Command::Surface(command) => surfaces.command(command, &mut generation),
-            Command::Modal(command) => {
-                let cleared = matches!(&command.operation, journal::Operation::Clear);
-                let epoch = command.epoch;
-                modal.command(command, &mut generation, &outbox);
-                if cleared { super::ui_lifecycle_diagnostics::boundary("modal-cleared", epoch); }
-            },
-            Command::Shutdown => return,
-            Command::StartHud { screen, epoch } => {
-                hud_epoch = epoch;
-                generation += 1;
-                let result = installed_catalog().and_then(|catalog| {
-                    let base = installation::game_base().map_err(|e| e.to_string())?;
-                    let language = lang::read_text_language(&base)?;
-                    super::hud_movie::HudMovie::load(&catalog, language, screen, generation)
-                });
-                match result {
-                    Ok(movie) => { let _ = outbox.send(Event::HudReady(epoch, movie.interval())); hud = Some(movie); }
-                    Err(error) => { let _ = outbox.send(Event::HudFailed(epoch, error)); }
-                }
-            }
-            Command::HudTick(dt, force, heading) => if let Some(movie) = hud.as_mut() {
-                if let Err(error) = movie.update_damage_feedback(heading) { warn!("HUD damage locator: {error}"); }
-                match movie.frame(dt, force) {
-                    Ok((frame, sounds, ticked)) => {
-                        for sound in sounds { let _ = outbox.send(Event::HudSound(hud_epoch, sound)); }
-                        let notified=movie.take_notified_tasks();
-                        if !notified.is_empty(){let _=outbox.send(Event::HudTasksNotified(hud_epoch,notified));}
-                        let _ = outbox.send(Event::HudFrame(hud_epoch, frame, ticked));
-                    }
-                    Err(error) => { hud = None; let _ = outbox.send(Event::HudFailed(hud_epoch, error)); }
-                }
-            } else { let _ = outbox.send(Event::HudFailed(hud_epoch, "HUD player is unavailable".into())); },
-            Command::HudInteraction(value) => if let Some(movie) = hud.as_mut() {
-                if let Err(error) = movie.interaction(value) { warn!("HUD interaction: {error}"); }
-            },
-            Command::HudOxygen(value) => if let Some(movie) = hud.as_mut() {
-                if let Err(error) = movie.oxygen(value) { warn!("HUD oxygen: {error}"); }
-            },
-            Command::HudHealth(value) => if let Some(movie) = hud.as_mut() {
-                if let Err(error) = movie.health(value) { warn!("HUD health: {error}"); }
-            },
-            Command::HudMana(value) => if let Some(movie) = hud.as_mut() {
-                if let Err(error) = movie.mana(value) { warn!("HUD mana: {error}"); }
-            },
-            Command::HudDamage(epoch, hit, heading) => if let Some(movie) = hud.as_mut().filter(|_| epoch == hud_epoch) {
-                if let Err(error) = movie.damage_hit(hit, heading) { warn!("HUD damage feedback: {error}"); }
-            },
-            Command::HudEquipment(value) => if let Some(movie) = hud.as_mut() {
-                if let Err(error) = movie.equipment(value) { warn!("HUD equipment: {error}"); }
-            },
-            Command::HudShortcuts(epoch, update) => if let Some(movie) = hud.as_mut().filter(|_| epoch == hud_epoch) {
-                if let Err(error) = movie.shortcuts(update) { warn!("HUD shortcuts: {error}"); }
-            },
-            Command::HudPickup(epoch, value) => if let Some(movie) = hud.as_mut().filter(|_| epoch == hud_epoch) {
-                if let Err(error) = movie.pickup(value) { warn!("HUD pickup notice: {error}"); }
-            },
-            Command::HudMarkers(markers)=>{
-                if let Some(movie)=hud.as_mut(){if let Err(error)=movie.markers(&markers){warn!("HUD objective markers: {error}");}}
-                let _=outbox.send(Event::HudMarkersReturned(hud_epoch,markers));
-            },
-            Command::HudObjectives(updates) => if let Some(movie)=hud.as_mut(){movie.queue_objectives(updates);},
-            Command::HudAdmission(value) => if let Some(movie) = hud.as_mut() { movie.inactivity_admission(value); },
-            Command::EndHud => { hud = None; modal.clear(); wheel.clear(); },
-            Command::Loading { screen, map, frames } => {
-                generation += 1;
-                match super::loading_movie::Movie::load(screen, &map, generation) {
-                    Ok(movie) => loading = Some((movie, frames)),
-                    Err(error) => { let _ = frames.send(Err(error)); }
-                }
-            }
-            Command::LoadingTick { dt, progress, ready } => {
-                if let Some((movie, frames)) = loading.as_mut() {
-                    let _ = frames.send(movie.frame(dt, progress, ready));
-                }
-            }
-            Command::LoadingKey { down, vk } => {
-                if let Some((movie, frames)) = loading.as_mut() {
-                    if let Err(e) = movie.key(down, vk) { let _ = frames.send(Err(e)); }
-                }
-            }
-            Command::LoadingButton { down, button } => {
-                if let Some((movie, frames)) = loading.as_mut() {
-                    if let Err(e) = movie.mouse_button(down, button) { let _ = frames.send(Err(e)); }
-                }
-            }
-            Command::EndLoading => {
-                loading = None;
-                super::ui_lifecycle_diagnostics::boundary("loading-closed", hud_epoch);
-            },
-            Command::Prepare { screen } => {
-                if loaded.is_none() && prepared.as_ref().is_none_or(|p| p.screen != screen) {
-                    match prepare(screen) {
-                        Ok(p) => prepared = Some(p),
-                        Err(e) => warn!("Pause movie: {e}"),
+        let mut changed = false;
+        for command in commands {
+            match command {
+                Command::PowerWheel(command) => wheel.command(command, &mut generation),
+                Command::Surface(command) => surfaces.command(command, &mut generation),
+                Command::Modal(command) => {
+                    let cleared = matches!(&command.operation, journal::Operation::Clear);
+                    let epoch = command.epoch;
+                    modal.command(command, &mut generation, &outbox);
+                    if cleared {
+                        super::ui_lifecycle_diagnostics::boundary("modal-cleared", epoch);
                     }
                 }
-                crate::loading::complete(PAUSE_GATE);
-            }
-            Command::Open { screen } => {
-                generation += 1;
-                last_frame = None;
-                match load(screen, prepared.take()) {
-                    Ok(l) => loaded = Some(l),
-                    Err(e) => {
-                        let _ = outbox.send(Event::Failed(e));
+                Command::Shutdown => return,
+                Command::StartHud { screen, epoch } => {
+                    hud_epoch = epoch;
+                    generation += 1;
+                    let result = installed_catalog().and_then(|catalog| {
+                        let base = installation::game_base().map_err(|e| e.to_string())?;
+                        let language = lang::read_text_language(&base)?;
+                        super::hud_movie::HudMovie::load(&catalog, language, screen, generation)
+                    });
+                    match result {
+                        Ok(movie) => {
+                            let _ = outbox.send(Event::HudReady(epoch, movie.interval()));
+                            hud = Some(movie);
+                        }
+                        Err(error) => {
+                            let _ = outbox.send(Event::HudFailed(epoch, error));
+                        }
                     }
                 }
-            }
-            Command::Close => {
-                loaded = None;
-                // 1410298b0 closes the movie and its draw ownership. Only an
-                // actually submitted frame may outlive it, not this reuse slot.
-                last_frame = None;
-                super::ui_lifecycle_diagnostics::boundary("pause-closed", hud_epoch);
-            },
-            Command::DebugDump { window } => {
-                let Some(l) = loaded.as_mut() else { continue };
-                let mut out = format!("window {window:?}\n== pause movie\n");
-                if let Some(stage) = l.player.state.borrow().stage.clone() {
-                    crate::flash::display::debug_tree(&stage, 0, &mut out);
+                Command::HudTick(dt, force, heading) => {
+                    if let Some(movie) = hud.as_mut() {
+                        if let Err(error) = movie.update_damage_feedback(heading) {
+                            warn!("HUD damage locator: {error}");
+                        }
+                        match movie.frame(dt, force) {
+                            Ok((frame, sounds, ticked)) => {
+                                for sound in sounds {
+                                    let _ = outbox.send(Event::HudSound(hud_epoch, sound));
+                                }
+                                let notified = movie.take_notified_tasks();
+                                if !notified.is_empty() {
+                                    let _ =
+                                        outbox.send(Event::HudTasksNotified(hud_epoch, notified));
+                                }
+                                let _ = outbox.send(Event::HudFrame(hud_epoch, frame, ticked));
+                            }
+                            Err(error) => {
+                                hud = None;
+                                let _ = outbox.send(Event::HudFailed(hud_epoch, error));
+                            }
+                        }
+                    } else {
+                        let _ = outbox.send(Event::HudFailed(
+                            hud_epoch,
+                            "HUD player is unavailable".into(),
+                        ));
+                    }
                 }
-                if let Some(g) = l.pause.boxes.global() {
-                    out.push_str("== message box movie\n");
-                    if let Some(stage) = g.state.borrow().stage.clone() {
+                Command::HudInteraction(value) => {
+                    if let Some(movie) = hud.as_mut() {
+                        if let Err(error) = movie.interaction(value) {
+                            warn!("HUD interaction: {error}");
+                        }
+                    }
+                }
+                Command::HudOxygen(value) => {
+                    if let Some(movie) = hud.as_mut() {
+                        if let Err(error) = movie.oxygen(value) {
+                            warn!("HUD oxygen: {error}");
+                        }
+                    }
+                }
+                Command::HudHealth(value) => {
+                    if let Some(movie) = hud.as_mut() {
+                        if let Err(error) = movie.health(value) {
+                            warn!("HUD health: {error}");
+                        }
+                    }
+                }
+                Command::HudMana(value) => {
+                    if let Some(movie) = hud.as_mut() {
+                        if let Err(error) = movie.mana(value) {
+                            warn!("HUD mana: {error}");
+                        }
+                    }
+                }
+                Command::HudDamage(epoch, hit, heading) => {
+                    if let Some(movie) = hud.as_mut().filter(|_| epoch == hud_epoch) {
+                        if let Err(error) = movie.damage_hit(hit, heading) {
+                            warn!("HUD damage feedback: {error}");
+                        }
+                    }
+                }
+                Command::HudEquipment(value) => {
+                    if let Some(movie) = hud.as_mut() {
+                        if let Err(error) = movie.equipment(value) {
+                            warn!("HUD equipment: {error}");
+                        }
+                    }
+                }
+                Command::HudShortcuts(epoch, update) => {
+                    if let Some(movie) = hud.as_mut().filter(|_| epoch == hud_epoch) {
+                        if let Err(error) = movie.shortcuts(update) {
+                            warn!("HUD shortcuts: {error}");
+                        }
+                    }
+                }
+                Command::HudPickup(epoch, value) => {
+                    if let Some(movie) = hud.as_mut().filter(|_| epoch == hud_epoch) {
+                        if let Err(error) = movie.pickup(value) {
+                            warn!("HUD pickup notice: {error}");
+                        }
+                    }
+                }
+                Command::HudMarkers(markers) => {
+                    if let Some(movie) = hud.as_mut() {
+                        if let Err(error) = movie.markers(&markers) {
+                            warn!("HUD objective markers: {error}");
+                        }
+                    }
+                    let _ = outbox.send(Event::HudMarkersReturned(hud_epoch, markers));
+                }
+                Command::HudObjectives(updates) => {
+                    if let Some(movie) = hud.as_mut() {
+                        movie.queue_objectives(updates);
+                    }
+                }
+                Command::HudAdmission(value) => {
+                    if let Some(movie) = hud.as_mut() {
+                        movie.inactivity_admission(value);
+                    }
+                }
+                Command::EndHud => {
+                    hud = None;
+                    modal.clear();
+                    wheel.clear();
+                }
+                Command::Loading {
+                    screen,
+                    map,
+                    frames,
+                } => {
+                    generation += 1;
+                    match super::loading_movie::Movie::load(screen, &map, generation) {
+                        Ok(movie) => loading = Some((movie, frames)),
+                        Err(error) => {
+                            let _ = frames.send(Err(error));
+                        }
+                    }
+                }
+                Command::LoadingTick {
+                    dt,
+                    progress,
+                    ready,
+                } => {
+                    if let Some((movie, frames)) = loading.as_mut() {
+                        let _ = frames.send(movie.frame(dt, progress, ready));
+                    }
+                }
+                Command::LoadingKey { down, vk } => {
+                    if let Some((movie, frames)) = loading.as_mut() {
+                        if let Err(e) = movie.key(down, vk) {
+                            let _ = frames.send(Err(e));
+                        }
+                    }
+                }
+                Command::LoadingButton { down, button } => {
+                    if let Some((movie, frames)) = loading.as_mut() {
+                        if let Err(e) = movie.mouse_button(down, button) {
+                            let _ = frames.send(Err(e));
+                        }
+                    }
+                }
+                Command::EndLoading => {
+                    loading = None;
+                    super::ui_lifecycle_diagnostics::boundary("loading-closed", hud_epoch);
+                }
+                Command::Prepare { screen } => {
+                    if loaded.is_none() && prepared.as_ref().is_none_or(|p| p.screen != screen) {
+                        match prepare(screen) {
+                            Ok(p) => prepared = Some(p),
+                            Err(e) => warn!("Pause movie: {e}"),
+                        }
+                    }
+                    crate::loading::complete(PAUSE_GATE);
+                }
+                Command::Open { screen } => {
+                    generation += 1;
+                    last_frame = None;
+                    match load(screen, prepared.take()) {
+                        Ok(l) => loaded = Some(l),
+                        Err(e) => {
+                            let _ = outbox.send(Event::Failed(e));
+                        }
+                    }
+                }
+                Command::Close => {
+                    loaded = None;
+                    // 1410298b0 closes the movie and its draw ownership. Only an
+                    // actually submitted frame may outlive it, not this reuse slot.
+                    last_frame = None;
+                    super::ui_lifecycle_diagnostics::boundary("pause-closed", hud_epoch);
+                }
+                Command::DebugDump { window } => {
+                    let Some(l) = loaded.as_mut() else { continue };
+                    let mut out = format!("window {window:?}\n== pause movie\n");
+                    if let Some(stage) = l.player.state.borrow().stage.clone() {
                         crate::flash::display::debug_tree(&stage, 0, &mut out);
                     }
-                }
-                if let Some(frame) = &last_frame {
-                    out.push_str(&format!("== draw list: {} batches, {} vertices, {} layers\n", frame.list.batches.len(), frame.list.vertices.len(), frame.list.layers.len()));
-                    for (i, b) in frame.list.batches.iter().enumerate() {
-                        let verts = &frame.list.vertices[b.first as usize..(b.first + b.count) as usize];
-                        let (mut x0, mut y0, mut x1, mut y1) = (f32::MAX, f32::MAX, f32::MIN, f32::MIN);
-                        for v in verts {
-                            x0 = x0.min(v.position[0]);
-                            y0 = y0.min(v.position[1]);
-                            x1 = x1.max(v.position[0]);
-                            y1 = y1.max(v.position[1]);
+                    if let Some(g) = l.pause.boxes.global() {
+                        out.push_str("== message box movie\n");
+                        if let Some(stage) = g.state.borrow().stage.clone() {
+                            crate::flash::display::debug_tree(&stage, 0, &mut out);
                         }
-                        out.push_str(&format!("batch {i}: {:?} blend {} count {} stencil test {} set {} clear {} bounds [{x0:.1} {y0:.1} {x1:.1} {y1:.1}] mul {:?}\n", b.texture, b.blend, b.count, b.stencil_test, b.stencil_set, b.stencil_clear, verts.first().map(|v| v.mul)));
                     }
-                    for l in &frame.list.layers {
-                        out.push_str(&format!("layer {}..{} bounds {:?} filters {:?}\n", l.first, l.end, l.bounds, l.filters));
+                    if let Some(frame) = &last_frame {
+                        out.push_str(&format!(
+                            "== draw list: {} batches, {} vertices, {} layers\n",
+                            frame.list.batches.len(),
+                            frame.list.vertices.len(),
+                            frame.list.layers.len()
+                        ));
+                        for (i, b) in frame.list.batches.iter().enumerate() {
+                            let verts = &frame.list.vertices
+                                [b.first as usize..(b.first + b.count) as usize];
+                            let (mut x0, mut y0, mut x1, mut y1) =
+                                (f32::MAX, f32::MAX, f32::MIN, f32::MIN);
+                            for v in verts {
+                                x0 = x0.min(v.position[0]);
+                                y0 = y0.min(v.position[1]);
+                                x1 = x1.max(v.position[0]);
+                                y1 = y1.max(v.position[1]);
+                            }
+                            out.push_str(&format!("batch {i}: {:?} blend {} count {} stencil test {} set {} clear {} bounds [{x0:.1} {y0:.1} {x1:.1} {y1:.1}] mul {:?}\n", b.texture, b.blend, b.count, b.stencil_test, b.stencil_set, b.stencil_clear, verts.first().map(|v| v.mul)));
+                        }
+                        for l in &frame.list.layers {
+                            out.push_str(&format!(
+                                "layer {}..{} bounds {:?} filters {:?}\n",
+                                l.first, l.end, l.bounds, l.filters
+                            ));
+                        }
+                    }
+                    let directory = super::state::diagnostic_directory("flash-dumps");
+                    let path = directory.join(format!(
+                        "flash-{}x{}-{}.txt",
+                        window.0,
+                        window.1,
+                        std::time::SystemTime::now()
+                            .duration_since(std::time::UNIX_EPOCH)
+                            .map_or(0, |d| d.as_millis())
+                    ));
+                    match std::fs::create_dir_all(&directory)
+                        .and_then(|_| std::fs::write(&path, out))
+                    {
+                        Ok(()) => info!("Flash dump written to {}", path.display()),
+                        Err(e) => warn!("Flash dump {}: {e}", path.display()),
                     }
                 }
-                let directory = super::state::diagnostic_directory("flash-dumps");
-                let path = directory.join(format!("flash-{}x{}-{}.txt", window.0, window.1, std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_millis())));
-                match std::fs::create_dir_all(&directory).and_then(|_| std::fs::write(&path, out)) {
-                    Ok(()) => info!("Flash dump written to {}", path.display()),
-                    Err(e) => warn!("Flash dump {}: {e}", path.display()),
-                }
-            }
-            Command::Key { down, key } => {
-                let Some(l) = loaded.as_mut() else { continue };
-                if down && !l.pressed.is_some_and(|k| k < 0xe0) {
-                    l.pressed = Some(key);
-                }
-                // `FUN_140033740`: engine keys as virtual keys (`FUN_140032f20`), keyLocation 0.
-                let vk = keyboard.virtual_key(key).unwrap_or(key);
-                changed = true;
-                let target = l.target();
-                if let Err(e) = target.key_event(down, vk, 0) {
-                    warn!("Pause movie key: {}", target.describe(&e));
-                }
-                report_uncaught(target, "Pause");
-            }
-            Command::Cursor { x, y } => {
-                let Some(l) = loaded.as_mut() else { continue };
-                // Moves of more than 0.1 movie pixel move `mouseCursor` and send
-                // the Iggy move event.
-                if (l.cursor.0 - x).abs() > 0.1 || (l.cursor.1 - y).abs() > 0.1 {
-                    l.cursor = (x, y);
+                Command::Key { down, key } => {
+                    let Some(l) = loaded.as_mut() else { continue };
+                    if down && !l.pressed.is_some_and(|k| k < 0xe0) {
+                        l.pressed = Some(key);
+                    }
+                    // `FUN_140033740`: engine keys as virtual keys (`FUN_140032f20`), keyLocation 0.
+                    let vk = keyboard.virtual_key(key).unwrap_or(key);
                     changed = true;
                     let target = l.target();
-                    let moved = target
-                        .set_value("mouseCursor.x", x.into())
-                        .and_then(|_| target.set_value("mouseCursor.y", y.into()))
-                        .and_then(|_| target.mouse_move(x, y));
-                    if let Err(e) = moved {
-                        warn!("Pause movie cursor: {}", target.describe(&e));
+                    if let Err(e) = target.key_event(down, vk, 0) {
+                        warn!("Pause movie key: {}", target.describe(&e));
                     }
                     report_uncaught(target, "Pause");
                 }
-            }
-            Command::MouseButton { code, down } => {
-                let Some(l) = loaded.as_mut() else { continue };
-                if down && l.pressed.is_none() {
-                    l.pressed = Some(code);
-                }
-                changed = true;
-                // The Iggy button event first (left/right/middle), then
-                // `IG_OnMouseEvent(code, state)` for every button.
-                let target = l.target();
-                let mut result = Ok(());
-                if (0xe0..=0xe2).contains(&code) {
-                    result = target.mouse_button((code - 0xe0) as u8, down);
-                }
-                let state = if down { 1.0 } else { 0.0 };
-                let result = result.and_then(|_| {
-                    target.call_path_method("inputsManager.mouseHandler", "IG_OnMouseEvent", &[(code as f64).into(), state.into()]).map(|_| ())
-                });
-                if let Err(e) = result {
-                    warn!("Pause movie mouse: {}", target.describe(&e));
-                }
-                report_uncaught(target, "Pause");
-            }
-            Command::Wheel(delta) => {
-                let Some(l) = loaded.as_mut() else { continue };
-                changed = true;
-                let target = l.target();
-                if let Err(e) = target.mouse_wheel(delta) {
-                    warn!("Pause movie wheel: {}", target.describe(&e));
-                }
-                report_uncaught(target, "Pause");
-            }
-            Command::Tick(dt, _sent) => {
-                let Some(l) = loaded.as_mut() else { continue };
-                // `IggyPlayerReadyToTick`/`FUN_141021b40`: one tick per frame interval.
-                l.pending += dt;
-                if l.pending >= l.frame_interval {
-                    changed = true;
-                    let step = l.pending.min(l.frame_interval);
-                    l.pending = (l.pending - l.frame_interval).max(0.0);
-                    if let Err(e) = l.player.tick(step) {
-                        warn!("Pause movie tick: {}", l.player.describe(&e));
-                    }
-                    report_uncaught(&mut l.player, "Pause");
-                    if let Some(g) = l.pause.boxes.global() {
-                        if let Err(e) = g.tick(step) {
-                            warn!("Message box movie tick: {}", g.describe(&e));
+                Command::Cursor { x, y } => {
+                    let Some(l) = loaded.as_mut() else { continue };
+                    // Moves of more than 0.1 movie pixel move `mouseCursor` and send
+                    // the Iggy move event.
+                    if (l.cursor.0 - x).abs() > 0.1 || (l.cursor.1 - y).abs() > 0.1 {
+                        l.cursor = (x, y);
+                        changed = true;
+                        let target = l.target();
+                        let moved = target
+                            .set_value("mouseCursor.x", x.into())
+                            .and_then(|_| target.set_value("mouseCursor.y", y.into()))
+                            .and_then(|_| target.mouse_move(x, y));
+                        if let Err(e) = moved {
+                            warn!("Pause movie cursor: {}", target.describe(&e));
                         }
-                        report_uncaught(g, "Global");
+                        report_uncaught(target, "Pause");
                     }
                 }
-                let pressed = l.pressed.take();
-                changed |= pressed.is_some();
-                let handled = l.pause.update(&mut l.player, pressed).and_then(|mut r| {
-                    r.extend(l.pause.handle_notifications(&mut l.player, &mut unhandled)?);
-                    r.extend(l.pause.handle_global_notifications(&mut l.player, &mut unhandled)?);
-                    Ok(r)
-                });
-                match handled {
-                    Ok(requests) => {
-                        changed |= !requests.is_empty();
-                        for request in requests {
-                            match request {
-                                Request::Resume => {
-                                    let _ = outbox.send(Event::Resume);
-                                }
-                                Request::Quit => {
-                                    let _ = outbox.send(Event::Quit);
-                                }
-                                Request::ScreenFx(on) => {
-                                    let _ = outbox.send(Event::ScreenFx(on));
-                                }
-                                Request::SoundEvent(id) => {
-                                    let _ = outbox.send(Event::Sound(id));
-                                }
-                                // The window follows the cvars (`display_settings`).
-                                Request::DisplayChanged => {}
-                                // `FUN_140033b50` / `FUN_140034360`.
-                                Request::Focus(movie, true) => l.focus.push(movie),
-                                Request::Focus(movie, false) => l.focus.retain(|m| *m != movie),
-                                Request::GlobalChanged => {
-                                    generation += 1;
-                                    l.global_cache = render::Cache::default();
-                                    if let (Ok(catalog), Some((global, _))) = (installed_catalog(), l.pause.boxes.global_with_resources()) {
-                                        let stage = global.state.borrow().stage_size;
-                                        let display = (l.screen.0 as u32, l.screen.1 as u32);
-                                        l.global_cache.set_font_caching(pause_state::font_caching(&catalog, crate::gameplay::message_box::MOVIE, stage, display));
+                Command::MouseButton { code, down } => {
+                    let Some(l) = loaded.as_mut() else { continue };
+                    if down && l.pressed.is_none() {
+                        l.pressed = Some(code);
+                    }
+                    changed = true;
+                    // The Iggy button event first (left/right/middle), then
+                    // `IG_OnMouseEvent(code, state)` for every button.
+                    let target = l.target();
+                    let mut result = Ok(());
+                    if (0xe0..=0xe2).contains(&code) {
+                        result = target.mouse_button((code - 0xe0) as u8, down);
+                    }
+                    let state = if down { 1.0 } else { 0.0 };
+                    let result = result.and_then(|_| {
+                        target
+                            .call_path_method(
+                                "inputsManager.mouseHandler",
+                                "IG_OnMouseEvent",
+                                &[(code as f64).into(), state.into()],
+                            )
+                            .map(|_| ())
+                    });
+                    if let Err(e) = result {
+                        warn!("Pause movie mouse: {}", target.describe(&e));
+                    }
+                    report_uncaught(target, "Pause");
+                }
+                Command::Wheel(delta) => {
+                    let Some(l) = loaded.as_mut() else { continue };
+                    changed = true;
+                    let target = l.target();
+                    if let Err(e) = target.mouse_wheel(delta) {
+                        warn!("Pause movie wheel: {}", target.describe(&e));
+                    }
+                    report_uncaught(target, "Pause");
+                }
+                Command::Tick(dt, _sent) => {
+                    let Some(l) = loaded.as_mut() else { continue };
+                    // `IggyPlayerReadyToTick`/`FUN_141021b40`: one tick per frame interval.
+                    l.pending += dt;
+                    if l.pending >= l.frame_interval {
+                        changed = true;
+                        let step = l.pending.min(l.frame_interval);
+                        l.pending = (l.pending - l.frame_interval).max(0.0);
+                        if let Err(e) = l.player.tick(step) {
+                            warn!("Pause movie tick: {}", l.player.describe(&e));
+                        }
+                        report_uncaught(&mut l.player, "Pause");
+                        if let Some(g) = l.pause.boxes.global() {
+                            if let Err(e) = g.tick(step) {
+                                warn!("Message box movie tick: {}", g.describe(&e));
+                            }
+                            report_uncaught(g, "Global");
+                        }
+                    }
+                    let pressed = l.pressed.take();
+                    changed |= pressed.is_some();
+                    let handled = l.pause.update(&mut l.player, pressed).and_then(|mut r| {
+                        r.extend(
+                            l.pause
+                                .handle_notifications(&mut l.player, &mut unhandled)?,
+                        );
+                        r.extend(
+                            l.pause
+                                .handle_global_notifications(&mut l.player, &mut unhandled)?,
+                        );
+                        Ok(r)
+                    });
+                    match handled {
+                        Ok(requests) => {
+                            changed |= !requests.is_empty();
+                            for request in requests {
+                                match request {
+                                    Request::Resume => {
+                                        let _ = outbox.send(Event::Resume);
                                     }
-                                    if let Err(e) = l.rebuild_images() {
-                                        warn!("Message box movie: {e}");
+                                    Request::Quit => {
+                                        let _ = outbox.send(Event::Quit);
+                                    }
+                                    Request::ScreenFx(on) => {
+                                        let _ = outbox.send(Event::ScreenFx(on));
+                                    }
+                                    Request::SoundEvent(id) => {
+                                        let _ = outbox.send(Event::Sound(id));
+                                    }
+                                    // The window follows the cvars (`display_settings`).
+                                    Request::DisplayChanged => {}
+                                    // `FUN_140033b50` / `FUN_140034360`.
+                                    Request::Focus(movie, true) => l.focus.push(movie),
+                                    Request::Focus(movie, false) => l.focus.retain(|m| *m != movie),
+                                    Request::GlobalChanged => {
+                                        generation += 1;
+                                        l.global_cache = render::Cache::default();
+                                        if let (Ok(catalog), Some((global, _))) = (
+                                            installed_catalog(),
+                                            l.pause.boxes.global_with_resources(),
+                                        ) {
+                                            let stage = global.state.borrow().stage_size;
+                                            let display = (l.screen.0 as u32, l.screen.1 as u32);
+                                            l.global_cache.set_font_caching(
+                                                pause_state::font_caching(
+                                                    &catalog,
+                                                    crate::gameplay::message_box::MOVIE,
+                                                    stage,
+                                                    display,
+                                                ),
+                                            );
+                                        }
+                                        if let Err(e) = l.rebuild_images() {
+                                            warn!("Message box movie: {e}");
+                                        }
                                     }
                                 }
                             }
                         }
+                        Err(e) => warn!("Pause movie: {e}"),
                     }
-                    Err(e) => warn!("Pause movie: {e}"),
-                }
-                changed |= !unhandled.is_empty();
-                for name in unhandled.drain(..) {
-                    debug!("Pause movie notification not handled yet: {name}");
-                }
-                let frame = match last_frame.as_ref().filter(|f| !changed && f.generation == generation) {
-                    Some(f) => f.clone(),
-                    None => {
-                        let mut list = render::draw_list_cached(&l.player.vm, &mut l.draw_cache);
-                        if let Some(g) = l.pause.boxes.global() {
-                            // The message box player is replaced on GlobalChanged.
-                            render::stack(&mut list, render::draw_list_cached(&g.vm, &mut l.global_cache));
+                    changed |= !unhandled.is_empty();
+                    for name in unhandled.drain(..) {
+                        debug!("Pause movie notification not handled yet: {name}");
+                    }
+                    let frame = match last_frame
+                        .as_ref()
+                        .filter(|f| !changed && f.generation == generation)
+                    {
+                        Some(f) => f.clone(),
+                        None => {
+                            let mut list =
+                                render::draw_list_cached(&l.player.vm, &mut l.draw_cache);
+                            if let Some(g) = l.pause.boxes.global() {
+                                // The message box player is replaced on GlobalChanged.
+                                render::stack(
+                                    &mut list,
+                                    render::draw_list_cached(&g.vm, &mut l.global_cache),
+                                );
+                            }
+                            serial += 1;
+                            FlashFrame {
+                                game_images: Default::default(),
+                                list: Arc::new(list),
+                                images: l.images.clone(),
+                                generation,
+                                serial,
+                            }
                         }
-                        serial += 1;
-                        FlashFrame { game_images: Default::default(), list: Arc::new(list), images: l.images.clone(), generation, serial }
-                    }
-                };
-                last_frame = Some(frame.clone());
-                changed = false;
-                let _ = outbox.send(Event::Frame(frame));
+                    };
+                    last_frame = Some(frame.clone());
+                    changed = false;
+                    let _ = outbox.send(Event::Frame(frame));
+                }
             }
         }
-      }
     }
 }
 
@@ -977,7 +1375,10 @@ fn run(inbox: Receiver<Command>, outbox: Sender<Event>) {
 pub fn update_pause_menu(
     mut menu: NonSendMut<PauseMenu>,
     loading: Res<super::loading_screen::Acquisition>,
-    input_events: (MessageReader<KeyboardInput>, MessageReader<bevy::input::gamepad::GamepadButtonStateChangedEvent>),
+    input_events: (
+        MessageReader<KeyboardInput>,
+        MessageReader<bevy::input::gamepad::GamepadButtonStateChangedEvent>,
+    ),
     mut buttons: MessageReader<MouseButtonInput>,
     mut wheels: MessageReader<MouseWheel>,
     time: Res<Time>,
@@ -989,29 +1390,53 @@ pub fn update_pause_menu(
     mut screen_fx: Option<ResMut<super::pause_fx::PauseScreenFx>>,
     mut sound_events: MessageWriter<super::audio::SoundEvent>,
     mut image_service: super::resident_images::UiImageService,
-    hud_data: (Option<Res<super::interaction_focus::FocusedInteraction>>, Option<ResMut<super::player::PlayerState>>,
-        Option<ResMut<super::interaction_focus::DiscoveredDocuments>>, Option<ResMut<super::physics_scene::PhysicsScene>>,
-        Option<Res<crate::frame_profile::CpuFrameProfile>>),
+    hud_data: (
+        Option<Res<super::interaction_focus::FocusedInteraction>>,
+        Option<ResMut<super::player::PlayerState>>,
+        Option<ResMut<super::interaction_focus::DiscoveredDocuments>>,
+        Option<ResMut<super::physics_scene::PhysicsScene>>,
+        Option<Res<crate::frame_profile::CpuFrameProfile>>,
+    ),
     mut journal_data: journal::Data,
 ) {
     let menu = &mut *menu;
     let (mut keys, mut gamepad) = input_events;
     let (focused, mut player_state, mut documents, mut physics_scene, profile) = hud_data;
-    let modal_screen = windows.iter().next().map_or((1920,1080), |window| pause_state::screen_size((window.physical_width(),window.physical_height()), (window.physical_width(),window.physical_height())));
-    if menu.hud_interval>0.0&&!menu.hud_objectives.is_empty(){
-        let updates=std::mem::take(&mut menu.hud_objectives);
-        let _=menu.commands.send(Command::HudObjectives(updates));
+    let modal_screen = windows.iter().next().map_or((1920, 1080), |window| {
+        pause_state::screen_size(
+            (window.physical_width(), window.physical_height()),
+            (window.physical_width(), window.physical_height()),
+        )
+    });
+    if menu.hud_interval > 0.0 && !menu.hud_objectives.is_empty() {
+        let updates = std::mem::take(&mut menu.hud_objectives);
+        let _ = menu.commands.send(Command::HudObjectives(updates));
     }
     if !super::loading_screen::is_loading(&loading) && !menu.power_wheel_open {
-        if let Err(error) = menu.modal.update(menu.hud_epoch, modal_screen, &mut journal_data,
-            player_state.as_deref_mut().and_then(|runtime| runtime.player.as_mut()), &menu.commands, time.delta_secs_f64(), menu.open) {
+        if let Err(error) = menu.modal.update(
+            menu.hud_epoch,
+            modal_screen,
+            &mut journal_data,
+            player_state
+                .as_deref_mut()
+                .and_then(|runtime| runtime.player.as_mut()),
+            &menu.commands,
+            time.delta_secs_f64(),
+            menu.open,
+        ) {
             warn!("Journal/reading state: {error}");
         }
     }
     let hud_starting = !super::loading_screen::is_loading(&loading) && !menu.hud_started;
     if hud_starting {
-        let size = windows.iter().next().map_or((1920, 1080), |w| (w.physical_width(), w.physical_height()));
-        if let Err(error) = menu.commands.send(Command::StartHud { screen: pause_state::screen_size(size, size), epoch: menu.hud_epoch }) {
+        let size = windows
+            .iter()
+            .next()
+            .map_or((1920, 1080), |w| (w.physical_width(), w.physical_height()));
+        if let Err(error) = menu.commands.send(Command::StartHud {
+            screen: pause_state::screen_size(size, size),
+            epoch: menu.hud_epoch,
+        }) {
             menu.hud_failed = true;
             warn!("HUD request could not reach its worker: {error}");
         }
@@ -1019,36 +1444,69 @@ pub fn update_pause_menu(
     }
     let focus_changed = focused.as_ref().is_some_and(|focus| focus.is_changed())
         || (focused.is_none() && menu.hud_interaction.is_some());
-    if menu.hud_started && !menu.hud_failed && !super::loading_screen::is_loading(&loading) && (hud_starting || focus_changed) {
-        let interaction = focused.as_ref().and_then(|focus| focus.current.as_ref()).map(|prompt| super::hud_movie::Interaction {
-            entity: prompt.entity.clone(), kind: prompt.interaction_type,
-            action_label: prompt.usage_text.clone(), game_action: prompt.binding.clone(),
-            name: prompt.name.clone(), name_postfix: prompt.name_postfix.clone(),
-            hold: prompt.hold, locked: prompt.locked,
-        });
+    if menu.hud_started
+        && !menu.hud_failed
+        && !super::loading_screen::is_loading(&loading)
+        && (hud_starting || focus_changed)
+    {
+        let interaction = focused
+            .as_ref()
+            .and_then(|focus| focus.current.as_ref())
+            .map(|prompt| super::hud_movie::Interaction {
+                entity: prompt.entity.clone(),
+                kind: prompt.interaction_type,
+                action_label: prompt.usage_text.clone(),
+                game_action: prompt.binding.clone(),
+                name: prompt.name.clone(),
+                name_postfix: prompt.name_postfix.clone(),
+                hold: prompt.hold,
+                locked: prompt.locked,
+            });
         if interaction != menu.hud_interaction {
-            let _ = menu.commands.send(Command::HudInteraction(interaction.clone()));
+            let _ = menu
+                .commands
+                .send(Command::HudInteraction(interaction.clone()));
             menu.hud_interaction = interaction;
             menu.hud_force = true;
         }
     }
-    if menu.hud_started && !menu.hud_failed && !menu.open && !menu.power_wheel_open && menu.modal.active.is_none() && !super::loading_screen::is_loading(&loading)
+    if menu.hud_started
+        && !menu.hud_failed
+        && !menu.open
+        && !menu.power_wheel_open
+        && menu.modal.active.is_none()
+        && !super::loading_screen::is_loading(&loading)
         && (menu.hud_interval > 0.0 || menu.hud_force)
     {
-        let player = player_state.as_ref().and_then(|state| state.player.as_ref());
+        let player = player_state
+            .as_ref()
+            .and_then(|state| state.player.as_ref());
         let oxygen = player.map(|player| {
             let underwater = player.is_underwater();
-            super::hud_movie::Oxygen { underwater, breath: if underwater { player.breath() } else { 0.0 } }
+            super::hud_movie::Oxygen {
+                underwater,
+                breath: if underwater { player.breath() } else { 0.0 },
+            }
         });
-        if oxygen.map(|value| value.underwater) != menu.hud_oxygen.map(|value| value.underwater) { menu.hud_force = true; }
+        if oxygen.map(|value| value.underwater) != menu.hud_oxygen.map(|value| value.underwater) {
+            menu.hud_force = true;
+        }
         menu.hud_elapsed += time.delta_secs_f64();
         menu.hud_phase += time.delta_secs_f64();
         let due = menu.hud_interval > 0.0 && menu.hud_phase >= menu.hud_interval;
         if !menu.hud_in_flight && (menu.hud_force || due) {
-            if due { menu.hud_phase -= menu.hud_interval; }
+            if due {
+                menu.hud_phase -= menu.hud_interval;
+            }
             if let Ok(mut mailbox) = menu.hud_notifications.lock() {
                 while let Some(pickup) = mailbox.pending.front() {
-                    if menu.commands.send(Command::HudPickup(menu.hud_epoch, pickup.clone())).is_err() { break; }
+                    if menu
+                        .commands
+                        .send(Command::HudPickup(menu.hud_epoch, pickup.clone()))
+                        .is_err()
+                    {
+                        break;
+                    }
                     mailbox.pending.pop_front();
                 }
             }
@@ -1061,8 +1519,14 @@ pub fn update_pause_menu(
                     let preview = inventory.shortcut_preview().is_some();
                     let state = (inventory.shortcut_input, preview);
                     if state != menu.hud_shortcuts {
-                        let update = super::hud_movie::shortcuts::snapshot(player, inventory, menu.hud_shortcuts);
-                        let _ = menu.commands.send(Command::HudShortcuts(menu.hud_epoch, update));
+                        let update = super::hud_movie::shortcuts::snapshot(
+                            player,
+                            inventory,
+                            menu.hud_shortcuts,
+                        );
+                        let _ = menu
+                            .commands
+                            .send(Command::HudShortcuts(menu.hud_epoch, update));
                         menu.hud_shortcuts = state;
                     }
                     let equipment = super::hud_movie::equipment_snapshot(player, inventory);
@@ -1072,22 +1536,42 @@ pub fn update_pause_menu(
                     }
                 }
                 let admitted = player.possession_state() == Some(14)
-                    && !player.active_player_states().iter().any(|state| matches!(state.0, 26 | 39 | 44 | 56 | 60 | 62 | 63));
+                    && !player
+                        .active_player_states()
+                        .iter()
+                        .any(|state| matches!(state.0, 26 | 39 | 44 | 56 | 60 | 62 | 63));
                 if Some(admitted) != menu.hud_admission {
                     let _ = menu.commands.send(Command::HudAdmission(admitted));
                     menu.hud_admission = Some(admitted);
                 }
-                if let (Some(powers), Some(documents)) = (journal_data.powers.as_deref(), documents.as_deref()) {
-                    let (current, maximum, regen_target, extension, suppressed, lock_flags) = player.mana_hud_values();
+                if let (Some(powers), Some(documents)) =
+                    (journal_data.powers.as_deref(), documents.as_deref())
+                {
+                    let (current, maximum, regen_target, extension, suppressed, lock_flags) =
+                        player.mana_hud_values();
                     let has_mark = powers.has_mark(documents);
-                    let mana = super::hud_movie::Mana { current, maximum, regen_target, extension, suppressed, lock_flags, has_mark };
+                    let mana = super::hud_movie::Mana {
+                        current,
+                        maximum,
+                        regen_target,
+                        extension,
+                        suppressed,
+                        lock_flags,
+                        has_mark,
+                    };
                     if Some(mana) != menu.hud_mana {
                         let _ = menu.commands.send(Command::HudMana(mana));
                         menu.hud_mana = Some(mana);
                     }
                 }
                 if let Some((current, maximum, projected, low, extensions)) = player.health_hud() {
-                    let health = super::hud_movie::Health { current, maximum, projected, low, extensions };
+                    let health = super::hud_movie::Health {
+                        current,
+                        maximum,
+                        projected,
+                        low,
+                        extensions,
+                    };
                     if Some(health) != menu.hud_health {
                         let _ = menu.commands.send(Command::HudHealth(health));
                         menu.hud_health = Some(health);
@@ -1101,46 +1585,96 @@ pub fn update_pause_menu(
                 forward.y.atan2(forward.x)
             });
             if let Some(scene) = physics_scene.as_deref_mut() {
-                for hit in std::mem::take(&mut scene.damage_feedback).into_iter().flatten() {
-                    let _ = menu.commands.send(Command::HudDamage(menu.hud_epoch, hit, heading));
+                for hit in std::mem::take(&mut scene.damage_feedback)
+                    .into_iter()
+                    .flatten()
+                {
+                    let _ = menu
+                        .commands
+                        .send(Command::HudDamage(menu.hud_epoch, hit, heading));
                 }
             }
-            match menu.commands.send(Command::HudTick(elapsed, force, heading)) {
+            match menu
+                .commands
+                .send(Command::HudTick(elapsed, force, heading))
+            {
                 Ok(()) => {
                     menu.hud_in_flight = true;
                     menu.hud_in_flight_force = force;
                     menu.hud_in_flight_before_ready = menu.hud_interval <= 0.0;
                 }
-                Err(error) => { menu.hud_failed = true; warn!("HUD worker unavailable: {error}"); }
+                Err(error) => {
+                    menu.hud_failed = true;
+                    warn!("HUD worker unavailable: {error}");
+                }
             }
         }
     }
     for input in keys.read() {
-        if menu.power_wheel_open { continue; }
-        if super::loading_screen::is_loading(&loading) { continue; }
+        if menu.power_wheel_open {
+            continue;
+        }
+        if super::loading_screen::is_loading(&loading) {
+            continue;
+        }
         // Engine keyboard events do not repeat.
         if input.repeat {
             continue;
         }
         // Diagnostic: F11 dumps the open menu; the key still reaches the movie.
         if menu.open && input.key_code == KeyCode::F11 && input.state == ButtonState::Pressed {
-            let window = windows.iter().next().map_or((0, 0), |w| (w.physical_width(), w.physical_height()));
+            let window = windows
+                .iter()
+                .next()
+                .map_or((0, 0), |w| (w.physical_width(), w.physical_height()));
             let _ = menu.commands.send(Command::DebugDump { window });
         }
-        let Some(key) = super::engine_keys::engine_key(input.key_code) else { continue };
+        let Some(key) = super::engine_keys::engine_key(input.key_code) else {
+            continue;
+        };
         let down = input.state == ButtonState::Pressed;
         if menu.modal.active.is_some() {
-            menu.modal.input(menu.hud_epoch, journal::Operation::Key { down, key }, &menu.commands);
-        } else if down && !menu.open && crate::platform::console::shared().read().bindings.keys_for_action(bindings::IN_GAME, 44).contains(&key) {
-            if let Err(error) = menu.modal.open_journal(menu.hud_epoch, modal_screen, &mut journal_data,
-                documents.as_deref(), &menu.commands) { warn!("Journal: {error}"); }
+            menu.modal.input(
+                menu.hud_epoch,
+                journal::Operation::Key { down, key },
+                &menu.commands,
+            );
+        } else if down
+            && !menu.open
+            && crate::platform::console::shared()
+                .read()
+                .bindings
+                .keys_for_action(bindings::IN_GAME, 44)
+                .contains(&key)
+        {
+            if let Err(error) = menu.modal.open_journal(
+                menu.hud_epoch,
+                modal_screen,
+                &mut journal_data,
+                documents.as_deref(),
+                &menu.commands,
+            ) {
+                warn!("Journal: {error}");
+            }
         } else if menu.open {
             let _ = menu.commands.send(Command::Key { down, key });
-        } else if down && crate::platform::console::shared().read().bindings.keys_for_action(bindings::IN_GAME, PAUSE_ACTION).contains(&key) {
+        } else if down
+            && crate::platform::console::shared()
+                .read()
+                .bindings
+                .keys_for_action(bindings::IN_GAME, PAUSE_ACTION)
+                .contains(&key)
+        {
             // `SwitchState(GAME_LOGIC_STATE_PAUSE)`; the UI renders at window size.
-            let size = windows.iter().next().map_or((1920, 1080), |w| (w.physical_width(), w.physical_height()));
+            let size = windows
+                .iter()
+                .next()
+                .map_or((1920, 1080), |w| (w.physical_width(), w.physical_height()));
             let screen = pause_state::screen_size(size, size);
-            if let Err(error) = menu.modal.begin_pause(&mut journal_data) { warn!("Pause: {error}"); continue; }
+            if let Err(error) = menu.modal.begin_pause(&mut journal_data) {
+                warn!("Pause: {error}");
+                continue;
+            }
             let _ = menu.commands.send(Command::Open { screen });
             menu.open = true;
             menu.ready = false;
@@ -1151,33 +1685,78 @@ pub fn update_pause_menu(
     // Controller entry uses the same configured action owner as keyboard.
     // Movie navigation still follows its own supported input callbacks.
     for event in gamepad.read() {
-        if menu.power_wheel_open { continue; }
-        let Some(key) = super::engine_keys::gamepad_key(event.button) else { continue };
-        if event.state != ButtonState::Pressed || menu.open || menu.modal.active.is_some() { continue; }
-        if crate::platform::console::shared().read().bindings.sets[bindings::IN_GAME][key as usize].action != 44 { continue; }
-        if super::loading_screen::is_loading(&loading) { continue; }
-        if let Err(error) = menu.modal.open_journal(menu.hud_epoch, modal_screen, &mut journal_data,
-            documents.as_deref(), &menu.commands) { warn!("Journal: {error}"); }
+        if menu.power_wheel_open {
+            continue;
+        }
+        let Some(key) = super::engine_keys::gamepad_key(event.button) else {
+            continue;
+        };
+        if event.state != ButtonState::Pressed || menu.open || menu.modal.active.is_some() {
+            continue;
+        }
+        if crate::platform::console::shared().read().bindings.sets[bindings::IN_GAME][key as usize]
+            .action
+            != 44
+        {
+            continue;
+        }
+        if super::loading_screen::is_loading(&loading) {
+            continue;
+        }
+        if let Err(error) = menu.modal.open_journal(
+            menu.hud_epoch,
+            modal_screen,
+            &mut journal_data,
+            documents.as_deref(),
+            &menu.commands,
+        ) {
+            warn!("Journal: {error}");
+        }
     }
     if menu.modal.active.is_some() {
         if let Some(window) = windows.iter().next() {
             if let Some(cursor) = window.cursor_position() {
-                menu.modal.input(menu.hud_epoch, journal::Operation::Cursor {
-                    x: cursor.x as f64 * 1920.0 / window.width() as f64,
-                    y: cursor.y as f64 * 1080.0 / window.height() as f64 }, &menu.commands);
+                menu.modal.input(
+                    menu.hud_epoch,
+                    journal::Operation::Cursor {
+                        x: cursor.x as f64 * 1920.0 / window.width() as f64,
+                        y: cursor.y as f64 * 1080.0 / window.height() as f64,
+                    },
+                    &menu.commands,
+                );
             }
         }
         for button in buttons.read() {
             let button_id = match button.button {
-                MouseButton::Left => 0, MouseButton::Right => 1, MouseButton::Middle => 2,
-                MouseButton::Back => 3, MouseButton::Forward => 4, MouseButton::Other(id) if id < 7 => id as u8,
+                MouseButton::Left => 0,
+                MouseButton::Right => 1,
+                MouseButton::Middle => 2,
+                MouseButton::Back => 3,
+                MouseButton::Forward => 4,
+                MouseButton::Other(id) if id < 7 => id as u8,
                 _ => continue,
             };
-            menu.modal.input(menu.hud_epoch, journal::Operation::Button { down: button.state == ButtonState::Pressed, button: button_id }, &menu.commands);
+            menu.modal.input(
+                menu.hud_epoch,
+                journal::Operation::Button {
+                    down: button.state == ButtonState::Pressed,
+                    button: button_id,
+                },
+                &menu.commands,
+            );
         }
         for wheel in wheels.read() {
-            let delta = match wheel.unit { MouseScrollUnit::Line => wheel.y as i32, MouseScrollUnit::Pixel => (wheel.y / 120.0) as i32 };
-            if delta != 0 { menu.modal.input(menu.hud_epoch, journal::Operation::Wheel(delta.signum()), &menu.commands); }
+            let delta = match wheel.unit {
+                MouseScrollUnit::Line => wheel.y as i32,
+                MouseScrollUnit::Pixel => (wheel.y / 120.0) as i32,
+            };
+            if delta != 0 {
+                menu.modal.input(
+                    menu.hud_epoch,
+                    journal::Operation::Wheel(delta.signum()),
+                    &menu.commands,
+                );
+            }
         }
     } else if menu.open {
         if let Some(window) = windows.iter().next() {
@@ -1199,7 +1778,10 @@ pub fn update_pause_menu(
                 MouseButton::Other(n) if n < 7 => 0xe0 + n as u32,
                 _ => continue,
             };
-            let _ = menu.commands.send(Command::MouseButton { code, down: b.state == ButtonState::Pressed });
+            let _ = menu.commands.send(Command::MouseButton {
+                code,
+                down: b.state == ButtonState::Pressed,
+            });
         }
         for w in wheels.read() {
             let notches = match w.unit {
@@ -1210,7 +1792,10 @@ pub fn update_pause_menu(
                 let _ = menu.commands.send(Command::Wheel(notches.signum()));
             }
         }
-        let _ = menu.commands.send(Command::Tick(time.delta_secs_f64(), std::time::Instant::now()));
+        let _ = menu.commands.send(Command::Tick(
+            time.delta_secs_f64(),
+            std::time::Instant::now(),
+        ));
     } else {
         buttons.clear();
         wheels.clear();
@@ -1227,28 +1812,49 @@ pub fn update_pause_menu(
             Err(std::sync::mpsc::TryRecvError::Disconnected) => {
                 menu.hud_in_flight = false;
                 menu.hud_failed = true;
-                if !menu.open && !menu.power_wheel_open && menu.modal.active.is_none() && !super::loading_screen::is_loading(&loading) { frame.0 = None; }
+                if !menu.open
+                    && !menu.power_wheel_open
+                    && menu.modal.active.is_none()
+                    && !super::loading_screen::is_loading(&loading)
+                {
+                    frame.0 = None;
+                }
                 break;
             }
             Err(std::sync::mpsc::TryRecvError::Empty)
                 if menu.hud_in_flight
                     && !menu.open
                     && menu.modal.active.is_none()
-                    && !super::loading_screen::is_loading(&loading) => break,
-            Err(std::sync::mpsc::TryRecvError::Empty) if (menu.open && menu.ready && !framed) || menu.hud_in_flight => {
+                    && !super::loading_screen::is_loading(&loading) =>
+            {
+                break
+            }
+            Err(std::sync::mpsc::TryRecvError::Empty)
+                if (menu.open && menu.ready && !framed) || menu.hud_in_flight =>
+            {
                 // Host handoff: keep the native synchronous tick ordering,
                 // but pump Iggy texture requests and failures while waiting.
                 let wait_started = profile.as_ref().map(|_| std::time::Instant::now());
                 let result = menu.events.recv_timeout(FRAME_WAIT);
-                if let Some(wait_started) = wait_started { movie_wait += wait_started.elapsed(); }
+                if let Some(wait_started) = wait_started {
+                    movie_wait += wait_started.elapsed();
+                }
                 match result {
                     Ok(e) => e,
-                    Err(std::sync::mpsc::RecvTimeoutError::Timeout) if menu.hud_in_flight => continue,
+                    Err(std::sync::mpsc::RecvTimeoutError::Timeout) if menu.hud_in_flight => {
+                        continue
+                    }
                     Err(std::sync::mpsc::RecvTimeoutError::Timeout) => break,
                     Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => {
                         menu.hud_in_flight = false;
                         menu.hud_failed = true;
-                        if !menu.open && !menu.power_wheel_open && menu.modal.active.is_none() && !super::loading_screen::is_loading(&loading) { frame.0 = None; }
+                        if !menu.open
+                            && !menu.power_wheel_open
+                            && menu.modal.active.is_none()
+                            && !super::loading_screen::is_loading(&loading)
+                        {
+                            frame.0 = None;
+                        }
                         break;
                     }
                 }
@@ -1256,58 +1862,106 @@ pub fn update_pause_menu(
             Err(std::sync::mpsc::TryRecvError::Empty) => break,
         };
         match event {
-            Event::HudMarkersReturned(epoch,buffer)=>{if epoch==menu.hud_epoch{menu.marker_buffer=Some(buffer);}},
-            Event::HudTasksNotified(epoch,ids) => {
-                if epoch==menu.hud_epoch{journal_data.tasks_notified(ids);}
-            },
+            Event::HudMarkersReturned(epoch, buffer) => {
+                if epoch == menu.hud_epoch {
+                    menu.marker_buffer = Some(buffer);
+                }
+            }
+            Event::HudTasksNotified(epoch, ids) => {
+                if epoch == menu.hud_epoch {
+                    journal_data.tasks_notified(ids);
+                }
+            }
             Event::Modal(event) => {
                 if event.epoch == menu.hud_epoch {
                     if let journal::Notification::ScreenFx(on) = &event.payload {
-                        if let Some(fx) = screen_fx.as_mut() { fx.requested = Some(*on); }
+                        if let Some(fx) = screen_fx.as_mut() {
+                            fx.requested = Some(*on);
+                        }
                     }
                 }
-                if let Err(error) = menu.modal.event(menu.hud_epoch, event, modal_screen, &mut journal_data,
-                    documents.as_deref_mut(), player_state.as_deref_mut().and_then(|runtime| runtime.player.as_mut()),
-                    &mut frame, &menu.commands) { warn!("Journal/reading UI: {error}"); }
+                if let Err(error) = menu.modal.event(
+                    menu.hud_epoch,
+                    event,
+                    modal_screen,
+                    &mut journal_data,
+                    documents.as_deref_mut(),
+                    player_state
+                        .as_deref_mut()
+                        .and_then(|runtime| runtime.player.as_mut()),
+                    &mut frame,
+                    &menu.commands,
+                ) {
+                    warn!("Journal/reading UI: {error}");
+                }
                 menu.hud_force = true;
-            },
+            }
             Event::TexturePending => image_service.service(menu, &loading.catalog),
             Event::HudFrame(epoch, f, ticked) if epoch == menu.hud_epoch => {
                 menu.hud_in_flight = false;
                 let forced = std::mem::take(&mut menu.hud_in_flight_force);
-                if std::mem::take(&mut menu.hud_in_flight_before_ready) && ticked && menu.hud_interval > 0.0 {
+                if std::mem::take(&mut menu.hud_in_flight_before_ready)
+                    && ticked
+                    && menu.hud_interval > 0.0
+                {
                     // The first forced frame may tick before the host learns
                     // the authored rate. Account for that consumed phase once.
                     menu.hud_phase = (menu.hud_phase - menu.hud_interval).max(0.0);
                 }
-                if f.is_none() && forced { menu.hud_force = true; }
-                if !menu.open && !menu.power_wheel_open && menu.modal.active.is_none() && !super::loading_screen::is_loading(&loading) {
-                    if let Some(f) = f { frame.0 = Some(f); }
-                } else if f.is_some() { menu.hud_force = true; }
+                if f.is_none() && forced {
+                    menu.hud_force = true;
+                }
+                if !menu.open
+                    && !menu.power_wheel_open
+                    && menu.modal.active.is_none()
+                    && !super::loading_screen::is_loading(&loading)
+                {
+                    if let Some(f) = f {
+                        frame.0 = Some(f);
+                    }
+                } else if f.is_some() {
+                    menu.hud_force = true;
+                }
             }
-            Event::HudFrame(_, _, _) => {},
-            Event::HudReady(epoch, interval) if epoch == menu.hud_epoch && menu.hud_started && !super::loading_screen::is_loading(&loading) && interval.is_finite() && interval > 0.0 => {
+            Event::HudFrame(_, _, _) => {}
+            Event::HudReady(epoch, interval)
+                if epoch == menu.hud_epoch
+                    && menu.hud_started
+                    && !super::loading_screen::is_loading(&loading)
+                    && interval.is_finite()
+                    && interval > 0.0 =>
+            {
                 menu.modal.hud_ready();
                 menu.hud_interval = interval;
                 menu.hud_force = true;
             }
-            Event::HudReady(_epoch, _interval) => {
-            },
+            Event::HudReady(_epoch, _interval) => {}
             Event::HudFailed(epoch, error) if epoch == menu.hud_epoch => {
                 menu.hud_in_flight = false;
                 menu.hud_in_flight_force = false;
                 menu.hud_in_flight_before_ready = false;
                 menu.hud_failed = true;
                 warn!("HUD movie unavailable: {error}");
-                if !menu.open && !menu.power_wheel_open && menu.modal.active.is_none() && !super::loading_screen::is_loading(&loading) { frame.0 = None; }
-            },
-            Event::HudFailed(_, _) => {},
-            Event::HudSound(epoch, id) | Event::ModalSound(epoch, id) if epoch == menu.hud_epoch && !super::loading_screen::is_loading(&loading) => {
-                sound_events.write(super::audio::SoundEvent(crate::gameplay::sound::Request::Post {
-                    event: id, emitter: crate::gameplay::sound::Emitter::Menu,
-                }));
+                if !menu.open
+                    && !menu.power_wheel_open
+                    && menu.modal.active.is_none()
+                    && !super::loading_screen::is_loading(&loading)
+                {
+                    frame.0 = None;
+                }
             }
-            Event::HudSound(_, _) | Event::ModalSound(_, _) => {},
+            Event::HudFailed(_, _) => {}
+            Event::HudSound(epoch, id) | Event::ModalSound(epoch, id)
+                if epoch == menu.hud_epoch && !super::loading_screen::is_loading(&loading) =>
+            {
+                sound_events.write(super::audio::SoundEvent(
+                    crate::gameplay::sound::Request::Post {
+                        event: id,
+                        emitter: crate::gameplay::sound::Emitter::Menu,
+                    },
+                ));
+            }
+            Event::HudSound(_, _) | Event::ModalSound(_, _) => {}
             Event::Frame(f) if menu.open => {
                 framed = true;
                 menu.ready = true;
@@ -1331,9 +1985,12 @@ pub fn update_pause_menu(
                 }
             }
             Event::Sound(id) => {
-                sound_events.write(super::audio::SoundEvent(crate::gameplay::sound::Request::Post {
-                    event: id, emitter: crate::gameplay::sound::Emitter::Menu,
-                }));
+                sound_events.write(super::audio::SoundEvent(
+                    crate::gameplay::sound::Request::Post {
+                        event: id,
+                        emitter: crate::gameplay::sound::Emitter::Menu,
+                    },
+                ));
             }
             Event::Failed(e) => {
                 menu.modal.end_pause(&mut journal_data);
@@ -1361,15 +2018,24 @@ pub fn update_pause_menu(
     // while the pause state is open (whether the game hides it is not traced).
     //The wheel owns its source slowdown/input lease and cursor while open.
     //Do not replace those with the Pause state's complete game-clock pause.
-    if menu.power_wheel_open { return; }
+    if menu.power_wheel_open {
+        return;
+    }
     let ui_open = menu.open || menu.modal.active.is_some();
     if ui_open != paused.0 && !super::loading_screen::is_loading(&loading) {
-        crate::platform::console::shared().write(|c| if ui_open { pause_state::enter(&mut c.cvars) } else { pause_state::exit(&mut c.cvars) });
+        crate::platform::console::shared().write(|c| {
+            if ui_open {
+                pause_state::enter(&mut c.cvars)
+            } else {
+                pause_state::exit(&mut c.cvars)
+            }
+        });
     }
     if ui_open != menu.cursor_ui_open && !super::loading_screen::is_loading(&loading) {
         for (entity, mut cursor) in &mut cursors {
             if ui_open {
-                menu.cursor_restore.insert(entity, (cursor.grab_mode, cursor.visible));
+                menu.cursor_restore
+                    .insert(entity, (cursor.grab_mode, cursor.visible));
                 cursor.grab_mode = CursorGrabMode::None;
                 cursor.visible = false;
             } else if let Some((grab_mode, visible)) = menu.cursor_restore.remove(&entity) {
@@ -1377,7 +2043,9 @@ pub fn update_pause_menu(
                 cursor.visible = visible;
             }
         }
-        if !ui_open { menu.cursor_restore.clear(); }
+        if !ui_open {
+            menu.cursor_restore.clear();
+        }
         menu.cursor_ui_open = ui_open;
     }
     paused.0 = ui_open || super::loading_screen::is_loading(&loading);
@@ -1388,4 +2056,3 @@ pub fn update_pause_menu(
 pub fn game_not_paused(paused: Res<GamePaused>) -> bool {
     !paused.0
 }
-

@@ -1,16 +1,18 @@
 //! Melee component declarations and the authored WeaponActiveFrames callback.
 //! Constructors 633c70/62db00 and track callback84e0c0; immutable damage
 //! declarations remain leased from their canonical resource owner.
+use std::sync::Arc;
+
+use bevy_math::{Mat3, Vec3};
+
 use crate::{
     archive::Catalog,
     entities::{
-        Value,
         scene_motion::{atom, child},
+        Value,
     },
     gameplay::damage::number,
 };
-use bevy_math::{Mat3, Vec3};
-use std::sync::Arc;
 
 #[derive(Debug)]
 pub struct Declaration {

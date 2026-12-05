@@ -1,10 +1,11 @@
 //! Full camera-combine draw. The caller must provide the actual near/far and
 //! autofocus producers; this pass never fabricates missing blur images.
-use crate::rendering::camera_effects::CombineParameters;
 use bevy::render::{
     render_resource::*,
     renderer::{RenderDevice, RenderQueue},
 };
+
+use crate::rendering::camera_effects::CombineParameters;
 pub const SHADER_SOURCE: &str = concat!(
     include_str!("../../../assets/shaders/dh2_point_sampling.wgsl"),
     "\n",

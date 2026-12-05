@@ -123,7 +123,10 @@ pub(super) fn owner_dropped<T>(kind: Kind, state: &Arc<T>, pending: bool, ready:
         Arc::strong_count(state)
     );
 }
-#[expect(dead_code, reason = "Readback counters are retained for external lifecycle diagnostics.")]
+#[expect(
+    dead_code,
+    reason = "Readback counters are retained for external lifecycle diagnostics."
+)]
 #[derive(Debug)]
 pub(crate) struct Snapshot {
     pub enabled: bool,

@@ -11,9 +11,9 @@ use crate::{
     gameplay::{
         body_storage::BodyActivation,
         collision_user_data::CollisionUserData,
-        component_state::{ComponentInstance, ComponentOwner, entity::ComponentHandle},
+        component_state::{entity::ComponentHandle, ComponentInstance, ComponentOwner},
         physics_world::{
-            PublicationEvents, body_creation::BodyCreationCallbacks, storage::WorldStorage,
+            body_creation::BodyCreationCallbacks, storage::WorldStorage, PublicationEvents,
         },
     },
 };
@@ -298,7 +298,10 @@ enum Initialization {
     BodyCreated,
     BaseReady,
     Ready,
-    #[expect(dead_code, reason = "Native startup state retained for serialized lifecycle traces.")]
+    #[expect(
+        dead_code,
+        reason = "Native startup state retained for serialized lifecycle traces."
+    )]
     AbortListeners,
     AbortBody,
     AbortShape,
@@ -446,7 +449,10 @@ impl ComponentInstance for RigidBodyComponent {
     }
 }
 
-#[expect(dead_code, reason = "Rigid-body lifecycle methods are external native callback boundaries.")]
+#[expect(
+    dead_code,
+    reason = "Rigid-body lifecycle methods are external native callback boundaries."
+)]
 impl RigidBodyComponent {
     pub(super) fn new(
         definition: std::sync::Arc<RigidBodyDefinition>,
@@ -617,7 +623,10 @@ impl RigidBodyComponent {
         self.prepared_resources.take()
     }
 
-    #[expect(dead_code, reason = "Uninitialized resource retirement is reserved for native rollback.")]
+    #[expect(
+        dead_code,
+        reason = "Uninitialized resource retirement is reserved for native rollback."
+    )]
     pub(super) fn retire_uninitialized_resources(&mut self) -> Result<(), String> {
         if self.prepared_resources.is_some() && self.initialization != Initialization::Empty {
             return Err("live rigid-body resource lease requires native deinitialization".into());
@@ -702,7 +711,9 @@ impl RigidBodyComponent {
     pub(super) fn motion_notification_pending(&self) -> bool {
         self.requested_motion_pending && self.requested_motion_published
     }
-    pub(super) fn has_motion_request(&self) -> bool { self.requested_motion_pending }
+    pub(super) fn has_motion_request(&self) -> bool {
+        self.requested_motion_pending
+    }
     pub(super) fn mark_motion_published(&mut self) {
         self.requested_motion_published = true;
     }
@@ -1050,8 +1061,11 @@ impl RigidBodyComponent {
         };
         info.mass = match settings.descriptor_mass_override {
             Some(mass) => mass,
-            None => properties.expect("shape density mass was resolved").volume
-                * density.ok_or("rigid density mass requires its actual material declaration")?,
+            None => {
+                properties.expect("shape density mass was resolved").volume
+                    * density
+                        .ok_or("rigid density mass requires its actual material declaration")?
+            }
         };
         if locked.into_iter().any(|value| value) {
             info.mass_distribution_lease = Some(std::sync::Arc::new(

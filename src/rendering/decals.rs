@@ -1,7 +1,8 @@
 //! Projection geometry and WORLD target selection used by 298ee0.
 //! Material variants, runtime decal ownership and draw submission are separate.
-use super::{bounds::OrientedBox, shadows::local_caster_query::LocalWorldQuery};
 use std::sync::Arc;
+
+use super::{bounds::OrientedBox, shadows::local_caster_query::LocalWorldQuery};
 
 mod effect;
 mod model;

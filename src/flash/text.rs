@@ -1,13 +1,18 @@
 //! `flash.text`: TextField, TextFormat and Font natives over Iggy's text
 //! engine (`text_engine`).
-use super::avm2::builtins::{argument as arg, define, native_class, Spec};
-use super::avm2::name::Name;
-use super::avm2::object::{Kind, NativeClass, NativeFn, Obj};
-use super::avm2::value::Value;
-use super::avm2::{Result, Vm};
-use super::display::{alloc, display, DisplayKind};
-use super::text_engine::{Fonts, Format, TextObject};
-use super::{player, Native};
+use super::{
+    avm2::{
+        builtins::{argument as arg, define, native_class, Spec},
+        name::Name,
+        object::{Kind, NativeClass, NativeFn, Obj},
+        value::Value,
+        Result, Vm,
+    },
+    display::{alloc, display, DisplayKind},
+    player,
+    text_engine::{Fonts, Format, TextObject},
+    Native,
+};
 
 pub fn text_object(o: &Obj) -> Option<std::cell::RefMut<'_, TextObject>> {
     std::cell::RefMut::filter_map(o.host_mut::<Native>()?, |n| n.text.as_mut()).ok()
@@ -16,7 +21,10 @@ pub fn text_object(o: &Obj) -> Option<std::cell::RefMut<'_, TextObject>> {
 /// Local bounds of the text box: origin plus autosize offset, box size.
 pub fn field_bounds(o: &Obj) -> Option<[f64; 4]> {
     let t = text_object(o)?;
-    let (x, y) = ((t.origin[0] + t.offset[0]) as f64, (t.origin[1] + t.offset[1]) as f64);
+    let (x, y) = (
+        (t.origin[0] + t.offset[0]) as f64,
+        (t.origin[1] + t.offset[1]) as f64,
+    );
     Some([x, y, x + t.width as f64, y + t.height as f64])
 }
 
@@ -24,13 +32,23 @@ pub fn field_bounds(o: &Obj) -> Option<[f64; 4]> {
 pub fn fonts(vm: &Vm) -> Fonts {
     let shared = player::state(vm);
     let p = shared.borrow();
-    Fonts { fonts: p.fonts.clone(), aliases: p.font_aliases.clone() }
+    Fonts {
+        fonts: p.fonts.clone(),
+        aliases: p.font_aliases.clone(),
+    }
 }
 
 /// Run `f` on the text object; a returned `tx` moves the field (RIGHT and
 /// CENTER autosize write the display matrix).
-fn edit(vm: &mut Vm, this: &Value, f: impl FnOnce(&Fonts, &mut TextObject) -> Option<f32>) -> Result<()> {
-    let o = this.as_object().cloned().ok_or_else(|| vm.type_error(1009, "null"))?;
+fn edit(
+    vm: &mut Vm,
+    this: &Value,
+    f: impl FnOnce(&Fonts, &mut TextObject) -> Option<f32>,
+) -> Result<()> {
+    let o = this
+        .as_object()
+        .cloned()
+        .ok_or_else(|| vm.type_error(1009, "null"))?;
     let fonts = fonts(vm);
     let tx = match text_object(&o) {
         Some(mut t) => f(&fonts, &mut t),
@@ -63,10 +81,20 @@ fn format_object(vm: &mut Vm, f: &PartialFormat) -> Result<Value> {
     let flag = |v: Option<bool>| v.map_or(Value::Null, Value::from);
     for (k, v) in [
         // The font getter returns "Times New Roman" for a null name.
-        ("font", f.name.clone().map_or(Value::Null, |n| Value::from(n.unwrap_or_else(|| "Times New Roman".into()).as_str()))),
+        (
+            "font",
+            f.name.clone().map_or(Value::Null, |n| {
+                Value::from(n.unwrap_or_else(|| "Times New Roman".into()).as_str())
+            }),
+        ),
         ("size", num(f.size)),
         ("color", f.colour.map_or(Value::Null, Value::from)),
-        ("align", f.align.map_or(Value::Null, |a| Value::from(ALIGN.get(a as usize).copied().unwrap_or("left")))),
+        (
+            "align",
+            f.align.map_or(Value::Null, |a| {
+                Value::from(ALIGN.get(a as usize).copied().unwrap_or("left"))
+            }),
+        ),
         ("blockIndent", num(f.block_indent)),
         ("indent", num(f.indent)),
         ("leading", num(f.leading)),
@@ -172,7 +200,13 @@ impl PartialFormat {
         if let Some(a) = self.align {
             f.align = a;
         }
-        for (slot, v) in [(&mut f.bold, self.bold), (&mut f.bullet, self.bullet), (&mut f.italic, self.italic), (&mut f.kerning, self.kerning), (&mut f.underline, self.underline)] {
+        for (slot, v) in [
+            (&mut f.bold, self.bold),
+            (&mut f.bullet, self.bullet),
+            (&mut f.italic, self.italic),
+            (&mut f.kerning, self.kerning),
+            (&mut f.underline, self.underline),
+        ] {
             if let Some(v) = v {
                 *slot = v;
             }
@@ -190,7 +224,11 @@ fn read_format(vm: &mut Vm, o: &Value) -> Result<PartialFormat> {
     }
     let num = |vm: &mut Vm, k: &str| -> Result<Option<f32>> {
         let v = get(vm, k)?;
-        Ok(if v.is_nullish() { None } else { Some(vm.to_number(&v)? as f32) })
+        Ok(if v.is_nullish() {
+            None
+        } else {
+            Some(vm.to_number(&v)? as f32)
+        })
     };
     p.size = num(vm, "size")?;
     p.block_indent = num(vm, "blockIndent")?;
@@ -223,10 +261,18 @@ fn read_format(vm: &mut Vm, o: &Value) -> Result<PartialFormat> {
 /// `FUN_1410b1dd0` / `FUN_1410b17d0`: the box size scaled by the length of
 /// the matrix row (m0, m1) or (m2, m3), in f32.
 fn scaled_extent(o: &Obj, horizontal: bool) -> f64 {
-    let m = super::display::display_ref(o).map(|d| d.matrix).unwrap_or_default();
+    let m = super::display::display_ref(o)
+        .map(|d| d.matrix)
+        .unwrap_or_default();
     let (p, q, size) = {
-        let (w, h) = text_object(o).map(|t| (t.width, t.height)).unwrap_or_default();
-        if horizontal { (m.a as f32, m.c as f32, w) } else { (m.b as f32, m.d as f32, h) }
+        let (w, h) = text_object(o)
+            .map(|t| (t.width, t.height))
+            .unwrap_or_default();
+        if horizontal {
+            (m.a as f32, m.c as f32, w)
+        } else {
+            (m.b as f32, m.d as f32, h)
+        }
     };
     ((p * p + q * q).sqrt() * size) as f64
 }
@@ -245,35 +291,83 @@ fn range(vm: &mut Vm, a: &[Value], first: usize) -> Result<(i32, i32)> {
 fn getters() -> Vec<(&'static str, NativeFn)> {
     vec![
         ("width", |vm, this, _| {
-            let o = this.as_object().cloned().ok_or_else(|| vm.type_error(1009, "null"))?;
+            let o = this
+                .as_object()
+                .cloned()
+                .ok_or_else(|| vm.type_error(1009, "null"))?;
             Ok(scaled_extent(&o, true).into())
         }),
         ("height", |vm, this, _| {
-            let o = this.as_object().cloned().ok_or_else(|| vm.type_error(1009, "null"))?;
+            let o = this
+                .as_object()
+                .cloned()
+                .ok_or_else(|| vm.type_error(1009, "null"))?;
             Ok(scaled_extent(&o, false).into())
         }),
-        ("text", |vm, this, _| read(vm, this, |t| Value::from(t.text()))),
-        ("htmlText", |vm, this, _| read(vm, this, |t| Value::from(t.text()))),
-        ("length", |vm, this, _| read(vm, this, |t| Value::from(t.length() as u32))),
-        ("textColor", |vm, this, _| read(vm, this, |t| Value::from(t.default.colour))),
-        ("autoSize", |vm, this, _| read(vm, this, |t| Value::from(AUTO_SIZE[t.auto_size as usize & 3]))),
-        ("maxChars", |vm, this, _| read(vm, this, |t| Value::from(t.max_chars))),
-        ("type", |vm, this, _| read(vm, this, |t| Value::from(if t.editable { "input" } else { "dynamic" }))),
-        ("backgroundColor", |vm, this, _| read(vm, this, |t| Value::from(t.background_colour))),
-        ("borderColor", |vm, this, _| read(vm, this, |t| Value::from(t.border_colour))),
+        ("text", |vm, this, _| {
+            read(vm, this, |t| Value::from(t.text()))
+        }),
+        ("htmlText", |vm, this, _| {
+            read(vm, this, |t| Value::from(t.text()))
+        }),
+        ("length", |vm, this, _| {
+            read(vm, this, |t| Value::from(t.length() as u32))
+        }),
+        ("textColor", |vm, this, _| {
+            read(vm, this, |t| Value::from(t.default.colour))
+        }),
+        ("autoSize", |vm, this, _| {
+            read(vm, this, |t| {
+                Value::from(AUTO_SIZE[t.auto_size as usize & 3])
+            })
+        }),
+        ("maxChars", |vm, this, _| {
+            read(vm, this, |t| Value::from(t.max_chars))
+        }),
+        ("type", |vm, this, _| {
+            read(vm, this, |t| {
+                Value::from(if t.editable { "input" } else { "dynamic" })
+            })
+        }),
+        ("backgroundColor", |vm, this, _| {
+            read(vm, this, |t| Value::from(t.background_colour))
+        }),
+        ("borderColor", |vm, this, _| {
+            read(vm, this, |t| Value::from(t.border_colour))
+        }),
         ("defaultTextFormat", |vm, this, _| {
             let f = read(vm, this, |t| PartialFormat::of(&t.default))?;
             format_object(vm, &f)
         }),
         // `textWidth` = raw + 1, `textHeight` = ceil(raw) + 2.
-        ("textWidth", |vm, this, _| read(vm, this, |t| Value::from((t.text_width + 1.0) as f64))),
-        ("textHeight", |vm, this, _| read(vm, this, |t| Value::from((t.text_height.ceil() + 2.0) as f64))),
-        ("numLines", |vm, this, _| read(vm, this, |t| Value::from(t.num_lines))),
-        ("scrollV", |vm, this, _| read(vm, this, |t| Value::from(t.scroll_v + 1))),
-        ("maxScrollV", |vm, this, _| read(vm, this, |t| Value::from(t.max_scroll_v + 1))),
-        ("scrollH", |vm, this, _| read(vm, this, |t| Value::from(t.scroll_h))),
-        ("maxScrollH", |vm, this, _| read(vm, this, |t| Value::from(((t.text_width - (t.width - 6.0 - 3.0)) as i32).max(0)))),
-        ("caretIndex", |vm, this, _| read(vm, this, |t| Value::from(t.caret))),
+        ("textWidth", |vm, this, _| {
+            read(vm, this, |t| Value::from((t.text_width + 1.0) as f64))
+        }),
+        ("textHeight", |vm, this, _| {
+            read(vm, this, |t| {
+                Value::from((t.text_height.ceil() + 2.0) as f64)
+            })
+        }),
+        ("numLines", |vm, this, _| {
+            read(vm, this, |t| Value::from(t.num_lines))
+        }),
+        ("scrollV", |vm, this, _| {
+            read(vm, this, |t| Value::from(t.scroll_v + 1))
+        }),
+        ("maxScrollV", |vm, this, _| {
+            read(vm, this, |t| Value::from(t.max_scroll_v + 1))
+        }),
+        ("scrollH", |vm, this, _| {
+            read(vm, this, |t| Value::from(t.scroll_h))
+        }),
+        ("maxScrollH", |vm, this, _| {
+            read(vm, this, |t| {
+                Value::from(((t.text_width - (t.width - 6.0 - 3.0)) as i32).max(0))
+            })
+        }),
+        ("caretIndex", |vm, this, _| {
+            read(vm, this, |t| Value::from(t.caret))
+        }),
     ]
 }
 
@@ -331,7 +425,10 @@ fn setters() -> Vec<(&'static str, NativeFn)> {
         // `FUN_1410b22a0`: index of the atom; the anchor from the current tx.
         ("autoSize", |vm, this, a| {
             let s = vm.to_string(&arg(a, 0))?.to_string();
-            let o = this.as_object().cloned().ok_or_else(|| vm.type_error(1009, "null"))?;
+            let o = this
+                .as_object()
+                .cloned()
+                .ok_or_else(|| vm.type_error(1009, "null"))?;
             let tx = super::display::display_ref(&o).map_or(0.0, |d| d.matrix.tx) as f32;
             edit(vm, this, |_, t| {
                 t.auto_size = AUTO_SIZE.iter().position(|v| *v == s).unwrap_or(0) as u8;
@@ -453,20 +550,35 @@ fn methods() -> Vec<(&'static str, NativeFn)> {
         ("setTextFormat", |vm, this, a| {
             let p = read_format(vm, &arg(a, 0))?;
             let (begin, end) = range(vm, a, 1)?;
-            edit(vm, this, |fonts, t| t.set_format(fonts, &|f| p.apply(f), begin, end))?;
+            edit(vm, this, |fonts, t| {
+                t.set_format(fonts, &|f| p.apply(f), begin, end)
+            })?;
             Ok(Value::Undefined)
         }),
         ("setSelection", |_, _, _| Ok(Value::Undefined)),
         // `FUN_1410b0cc0`.
         ("getLineMetrics", |vm, this, a| {
             let index = vm.to_int(&arg(a, 0))?;
-            let m = read(vm, this, |t| if index >= 0 { t.line_metrics(index as usize) } else { None })?;
+            let m = read(vm, this, |t| {
+                if index >= 0 {
+                    t.line_metrics(index as usize)
+                } else {
+                    None
+                }
+            })?;
             let Some([ascent, descent, height, leading, width, x]) = m else {
                 return Err(vm.range_error(2006, "The supplied index is out of bounds."));
             };
             let class = native_class(vm, "flash.text", "TextLineMetrics");
             let o = Value::Object(vm.allocate(&class)?);
-            for (k, v) in [("x", x), ("width", width), ("height", height), ("ascent", ascent), ("descent", descent), ("leading", leading)] {
+            for (k, v) in [
+                ("x", x),
+                ("width", width),
+                ("height", height),
+                ("ascent", ascent),
+                ("descent", descent),
+                ("leading", leading),
+            ] {
                 vm.set_property(&o, &Name::public(k), (v as f64).into())?;
             }
             Ok(o)
@@ -497,17 +609,55 @@ pub fn install(vm: &mut Vm) {
 
     let object = vm.b().object.clone();
     let mut s = Spec::new("flash.text", "TextFormat", Some(object.clone()));
-    let fields = ["font", "size", "color", "bold", "italic", "underline", "url", "target", "align", "leftMargin", "rightMargin", "indent", "leading"];
+    let fields = [
+        "font",
+        "size",
+        "color",
+        "bold",
+        "italic",
+        "underline",
+        "url",
+        "target",
+        "align",
+        "leftMargin",
+        "rightMargin",
+        "indent",
+        "leading",
+    ];
     s.vars = fields
         .iter()
         .map(|f| (*f, Value::Null))
-        .chain(["letterSpacing", "kerning", "blockIndent", "bullet", "tabStops"].iter().map(|f| (*f, Value::Null)))
+        .chain(
+            [
+                "letterSpacing",
+                "kerning",
+                "blockIndent",
+                "bullet",
+                "tabStops",
+            ]
+            .iter()
+            .map(|f| (*f, Value::Null)),
+        )
         .collect();
     s.native = NativeClass {
         allocate: None,
         call: None,
         init: Some(|vm, this, a| {
-            const ORDER: [&str; 13] = ["font", "size", "color", "bold", "italic", "underline", "url", "target", "align", "leftMargin", "rightMargin", "indent", "leading"];
+            const ORDER: [&str; 13] = [
+                "font",
+                "size",
+                "color",
+                "bold",
+                "italic",
+                "underline",
+                "url",
+                "target",
+                "align",
+                "leftMargin",
+                "rightMargin",
+                "indent",
+                "leading",
+            ];
             for (i, f) in ORDER.iter().enumerate() {
                 if let Some(v) = a.get(i) {
                     vm.set_property(this, &Name::public(f), v.clone())?;
@@ -519,26 +669,64 @@ pub fn install(vm: &mut Vm) {
     define(vm, s);
 
     let mut s = Spec::new("flash.text", "TextLineMetrics", Some(object.clone()));
-    s.vars = vec![("x", 0.into()), ("width", 0.into()), ("height", 0.into()), ("ascent", 0.into()), ("descent", 0.into()), ("leading", 0.into())];
+    s.vars = vec![
+        ("x", 0.into()),
+        ("width", 0.into()),
+        ("height", 0.into()),
+        ("ascent", 0.into()),
+        ("descent", 0.into()),
+        ("leading", 0.into()),
+    ];
     define(vm, s);
 
     let mut s = Spec::new("flash.text", "Font", Some(object.clone()));
-    s.getters = vec![("fontName", |vm, this, _| {
-        let name = font_name_of_class(vm, this);
-        Ok(name.map(Value::from).unwrap_or(Value::Null))
-    }), ("fontStyle", |_, _, _| Ok("regular".into())), ("fontType", |_, _, _| Ok("embedded".into()))];
+    s.getters = vec![
+        ("fontName", |vm, this, _| {
+            let name = font_name_of_class(vm, this);
+            Ok(name.map(Value::from).unwrap_or(Value::Null))
+        }),
+        ("fontStyle", |_, _, _| Ok("regular".into())),
+        ("fontType", |_, _, _| Ok("embedded".into())),
+    ];
     s.methods = vec![("hasGlyphs", |_, _, _| Ok(true.into()))];
-    s.statics = vec![("enumerateFonts", |vm, _, _| Ok(Value::Object(vm.array(Vec::new()))))];
+    s.statics = vec![("enumerateFonts", |vm, _, _| {
+        Ok(Value::Object(vm.array(Vec::new())))
+    })];
     define(vm, s);
 
     for (name, constants) in [
-        ("TextFieldAutoSize", &[("NONE", "none"), ("LEFT", "left"), ("RIGHT", "right"), ("CENTER", "center")][..]),
-        ("TextFormatAlign", &[("LEFT", "left"), ("RIGHT", "right"), ("CENTER", "center"), ("JUSTIFY", "justify")][..]),
-        ("TextFieldType", &[("DYNAMIC", "dynamic"), ("INPUT", "input")][..]),
-        ("AntiAliasType", &[("NORMAL", "normal"), ("ADVANCED", "advanced")][..]),
+        (
+            "TextFieldAutoSize",
+            &[
+                ("NONE", "none"),
+                ("LEFT", "left"),
+                ("RIGHT", "right"),
+                ("CENTER", "center"),
+            ][..],
+        ),
+        (
+            "TextFormatAlign",
+            &[
+                ("LEFT", "left"),
+                ("RIGHT", "right"),
+                ("CENTER", "center"),
+                ("JUSTIFY", "justify"),
+            ][..],
+        ),
+        (
+            "TextFieldType",
+            &[("DYNAMIC", "dynamic"), ("INPUT", "input")][..],
+        ),
+        (
+            "AntiAliasType",
+            &[("NORMAL", "normal"), ("ADVANCED", "advanced")][..],
+        ),
     ] {
         let mut s = Spec::new("flash.text", name, Some(object.clone()));
-        s.constants = constants.iter().map(|(k, v)| (*k, Value::from(*v))).collect();
+        s.constants = constants
+            .iter()
+            .map(|(k, v)| (*k, Value::from(*v)))
+            .collect();
         define(vm, s);
     }
 }
@@ -550,5 +738,9 @@ pub fn font_name_of_class(vm: &Vm, this: &Value) -> Option<String> {
     let shared = player::state(vm);
     let p = shared.borrow();
     let c = p.character_for_class(&qualified)?;
-    p.file(c.library).font_metadata(c.id as usize).ok().flatten().map(|f| f.name)
+    p.file(c.library)
+        .font_metadata(c.id as usize)
+        .ok()
+        .flatten()
+        .map(|f| f.name)
 }

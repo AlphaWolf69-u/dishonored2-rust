@@ -1,5 +1,7 @@
 //! Placed idEntityFx declarations. These persistent scene actors are distinct
 //! from the attached entities created by Kiscule NodeFx actions.
+use hashbrown::HashMap;
+
 use crate::{
     archive::Catalog,
     assets::entities::{
@@ -7,7 +9,6 @@ use crate::{
         Document, Value,
     },
 };
-use hashbrown::HashMap;
 
 #[derive(Clone)]
 pub struct ActorDefinition {

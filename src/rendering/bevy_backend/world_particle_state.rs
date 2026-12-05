@@ -1,24 +1,30 @@
 //! Authored world particle playback. Graph actions create attached FX entities;
 //! their components allocate manager instances before deferred group starts.
+use std::sync::Arc;
+
+use hashbrown::{HashMap, HashSet};
+
 use super::{
     particle_systems::ParticleSystems,
-    world_effects::{WorldEffectDefinitions, WorldEffectFrames, WorldFxClock, FrameReferences, ManagedFrames},
+    world_effects::{
+        FrameReferences, ManagedFrames, WorldEffectDefinitions, WorldEffectFrames, WorldFxClock,
+    },
 };
 use crate::{
-    gameplay::effects::{
-        graph::{FxGraphWorld, FxRuntimeParameters, GraphStep, EntityAction},
-        instances::{FxGraphInstances, GraphEvent},
-        pool::EffectPoolLinks,
-        world_component::{ReferenceReadiness, WorldFxComponent, WorldFxComponentHost},
-        world_node::{CreatedEffect, FxNode},
+    gameplay::{
+        effects::{
+            graph::{EntityAction, FxGraphWorld, FxRuntimeParameters, GraphStep},
+            instances::{FxGraphInstances, GraphEvent},
+            pool::EffectPoolLinks,
+            world_component::{ReferenceReadiness, WorldFxComponent, WorldFxComponentHost},
+            world_node::{CreatedEffect, FxNode},
+        },
+        entity_lifetime::{EntityId, LiveEntities},
+        event_graph::EntityReference,
+        reference_frame::ReferenceFrame,
     },
-    gameplay::entity_lifetime::{EntityId, LiveEntities},
-    gameplay::event_graph::EntityReference,
-    gameplay::reference_frame::ReferenceFrame,
     rendering::particles::world_sources::{WorldEffectDefinition, WorldFxSources},
 };
-use hashbrown::{HashMap, HashSet};
-use std::sync::Arc;
 
 mod lifecycle_observation;
 pub(crate) use lifecycle_observation::OwnerSnapshot;
@@ -90,9 +96,8 @@ struct Instance {
 /// What a group start (222f80) needs from the FX manager, for top-level
 /// instances and for the effects their sub-FX trigger.
 pub(super) struct GroupContext<'a> {
-    pub(super) view_mask:u8,
-    pub(super) gameplay:
-        &'a mut crate::gameplay::effects::gameplay::Requests,
+    pub(super) view_mask: u8,
+    pub(super) gameplay: &'a mut crate::gameplay::effects::gameplay::Requests,
     pub(super) frame: ReferenceFrame,
     pub(super) entity_context: Option<super::world_effects::EntityEffectContext>,
     pub(super) systems: &'a mut ParticleSystems,
@@ -106,7 +111,11 @@ pub(super) struct GroupContext<'a> {
     pub(super) fades: &'a mut super::world_screen_fades::Systems,
     pub(super) skin_decals: &'a mut super::world_skin_decals::Systems,
     pub(super) rumble: &'a mut super::world_rumble::Systems,
-    pub(super) environments: &'a mut crate::rendering::environment_effect_runtime::EnvironmentEffectRuntime<Arc<crate::rendering::environment_resources::PreparedEnvironment>, u64>,
+    pub(super) environments:
+        &'a mut crate::rendering::environment_effect_runtime::EnvironmentEffectRuntime<
+            Arc<crate::rendering::environment_resources::PreparedEnvironment>,
+            u64,
+        >,
     pub(super) sound_systems: &'a mut crate::gameplay::effects::sound::systems::SoundSystems<
         crate::gameplay::sound::Emitter,
         crate::gameplay::sound::playing::PlayingId,
@@ -152,13 +161,26 @@ fn admit(
         return Ok(());
     }
     for group in &definition.groups {
-        for distortion in &group.screen_distortions { distortion.as_ref().map_err(Clone::clone)?; }
-        for rumble in &group.rumbles { rumble.as_ref().map_err(Clone::clone)?; }
-        for fov in &group.fovs { fov.as_ref().map_err(Clone::clone)?; }
-        for quad in &group.quads { quad.as_ref().map_err(Clone::clone)?; }
+        for distortion in &group.screen_distortions {
+            distortion.as_ref().map_err(Clone::clone)?;
+        }
+        for rumble in &group.rumbles {
+            rumble.as_ref().map_err(Clone::clone)?;
+        }
+        for fov in &group.fovs {
+            fov.as_ref().map_err(Clone::clone)?;
+        }
+        for quad in &group.quads {
+            quad.as_ref().map_err(Clone::clone)?;
+        }
         for light in &group.lights {
-            let light=light.as_ref().map_err(Clone::clone)?;
-            if light.enabled && !matches!(light.kind,0|2) { return Err(format!("{name}: FX light type{} awaits a verified canonical render consumer",light.kind)); }
+            let light = light.as_ref().map_err(Clone::clone)?;
+            if light.enabled && !matches!(light.kind, 0 | 2) {
+                return Err(format!(
+                    "{name}: FX light type{} awaits a verified canonical render consumer",
+                    light.kind
+                ));
+            }
         }
         for (family, admission) in definition.other_families(group) {
             if *admission.as_ref().map_err(Clone::clone)? {
@@ -267,7 +289,12 @@ fn update_chains(
         Some(&frame.motion),
         context.moving,
     )?;
-    let light_count = context.lights.update(light_head, frame.age, frame.particle.owner, &mut context.systems.seed)?;
+    let light_count = context.lights.update(
+        light_head,
+        frame.age,
+        frame.particle.owner,
+        &mut context.systems.seed,
+    )?;
     let mut audio = context.sounds.clone();
     let sound_count = context.sound_systems.update(
         sound_head,
@@ -290,7 +317,14 @@ fn update_chains(
     let mut index = 0;
     while index < gameplay_events.len() {
         if view_live.is_none() && !gameplay_events[index].is_entity() {
-            view_live = Some(update_view_chains(fov_head,distortion_head,quad_head,environment_head,frame,context)?);
+            view_live = Some(update_view_chains(
+                fov_head,
+                distortion_head,
+                quad_head,
+                environment_head,
+                frame,
+                context,
+            )?);
         }
         if gameplay_events[index].advance(
             frame.age,
@@ -307,29 +341,83 @@ fn update_chains(
     }
     let view_live = match view_live {
         Some(live) => live,
-        None => update_view_chains(fov_head,distortion_head,quad_head,environment_head,frame,context)?,
+        None => update_view_chains(
+            fov_head,
+            distortion_head,
+            quad_head,
+            environment_head,
+            frame,
+            context,
+        )?,
     };
-    let shake_count = context.shakes.update(shake_head, frame.age,
-        frame.particle.view_mask & frame.particle.allowed_mask != 0, &mut context.systems.seed,
-        frame.particle.camera, frame.particle.owner.position,
-        context.entity_context.map_or(0., |context| context.contact_speed))?;
-    let fade_count = context.fades.update(fade_head, frame.age, &mut context.systems.seed)?;
-    let skin_decal_count = context.skin_decals.update(skin_decal_head, frame.delta, frame.skin_target)?;
-    let rumble_count = context.rumble.update(rumble_head, frame.age, frame.delta,
-        frame.particle.owner.position, context.entity_context.map_or(0., |context| context.contact_speed),
-        &mut context.systems.seed)?;
-    Ok(rumble_count != 0 || updated != 0 || light_count != 0 || sound_count != 0 || decal_count != 0 || view_live || shake_count != 0 || fade_count != 0 || skin_decal_count != 0 || gameplay_live)
+    let shake_count = context.shakes.update(
+        shake_head,
+        frame.age,
+        frame.particle.view_mask & frame.particle.allowed_mask != 0,
+        &mut context.systems.seed,
+        frame.particle.camera,
+        frame.particle.owner.position,
+        context
+            .entity_context
+            .map_or(0., |context| context.contact_speed),
+    )?;
+    let fade_count = context
+        .fades
+        .update(fade_head, frame.age, &mut context.systems.seed)?;
+    let skin_decal_count =
+        context
+            .skin_decals
+            .update(skin_decal_head, frame.delta, frame.skin_target)?;
+    let rumble_count = context.rumble.update(
+        rumble_head,
+        frame.age,
+        frame.delta,
+        frame.particle.owner.position,
+        context
+            .entity_context
+            .map_or(0., |context| context.contact_speed),
+        &mut context.systems.seed,
+    )?;
+    Ok(rumble_count != 0
+        || updated != 0
+        || light_count != 0
+        || sound_count != 0
+        || decal_count != 0
+        || view_live
+        || shake_count != 0
+        || fade_count != 0
+        || skin_decal_count != 0
+        || gameplay_live)
 }
 
 ///222f80/223f60 preserve FOV, distortion and quad family RNG order.
-fn update_view_chains(fov:&mut u16,distortion:&mut u16,quads:&mut u16,environments:&mut u16,
-    frame:&UpdateFrame,context:&mut GroupContext)->Result<bool,String>{
-    let fov=context.fovs.update(fov,frame.age,&mut context.systems.seed)?;
-    let distortion=context.distortion.update(distortion,frame.age,
-        frame.particle.view_mask&frame.particle.allowed_mask!=0,&mut context.systems.seed)?;
-    let quads=context.quads.update(quads,frame.age,&mut context.systems.seed)?;
-    let environments=context.environments.update_group(environments,frame.age,frame.particle.view_mask,&mut context.systems.seed)?;
-    Ok(fov!=0||distortion!=0||quads!=0||environments!=0)
+fn update_view_chains(
+    fov: &mut u16,
+    distortion: &mut u16,
+    quads: &mut u16,
+    environments: &mut u16,
+    frame: &UpdateFrame,
+    context: &mut GroupContext,
+) -> Result<bool, String> {
+    let fov = context
+        .fovs
+        .update(fov, frame.age, &mut context.systems.seed)?;
+    let distortion = context.distortion.update(
+        distortion,
+        frame.age,
+        frame.particle.view_mask & frame.particle.allowed_mask != 0,
+        &mut context.systems.seed,
+    )?;
+    let quads = context
+        .quads
+        .update(quads, frame.age, &mut context.systems.seed)?;
+    let environments = context.environments.update_group(
+        environments,
+        frame.age,
+        frame.particle.view_mask,
+        &mut context.systems.seed,
+    )?;
+    Ok(fov != 0 || distortion != 0 || quads != 0 || environments != 0)
 }
 
 /// The sub-FX chain update (220520): each updates its children (223f60), then
@@ -420,7 +508,13 @@ pub(super) fn start_groups(
                 .start(head, particle.as_ref().map_err(Clone::clone)?, offsets)?;
         }
         for light in &group.lights {
-            context.lights.start(light_head, light.as_ref().map_err(Clone::clone)?.clone(), offsets, context.frame, &mut context.systems.seed)?;
+            context.lights.start(
+                light_head,
+                light.as_ref().map_err(Clone::clone)?.clone(),
+                offsets,
+                context.frame,
+                &mut context.systems.seed,
+            )?;
         }
         for sound in &group.sounds {
             let audio = context.sounds.lock();
@@ -481,30 +575,60 @@ pub(super) fn start_groups(
         }
         //222f80 bit 0x20: skin decals follow the 0x10 family, precede FOV.
         for decal in &group.asset.skin_decals {
-            context.skin_decals.start(skin_decal_head, decal, offsets, &mut context.systems.seed)?;
+            context.skin_decals.start(
+                skin_decal_head,
+                decal,
+                offsets,
+                &mut context.systems.seed,
+            )?;
         }
         for fov in &group.fovs {
-            context.fovs.start(fov_head,fov.as_ref().map_err(Clone::clone)?.clone(),offsets,&mut context.systems.seed)?;
+            context.fovs.start(
+                fov_head,
+                fov.as_ref().map_err(Clone::clone)?.clone(),
+                offsets,
+                &mut context.systems.seed,
+            )?;
         }
         for distortion in &group.screen_distortions {
-            context.distortion.start(distortion_head, distortion.as_ref().map_err(Clone::clone)?.clone(),
-                offsets, &mut context.systems.seed)?;
+            context.distortion.start(
+                distortion_head,
+                distortion.as_ref().map_err(Clone::clone)?.clone(),
+                offsets,
+                &mut context.systems.seed,
+            )?;
         }
         for quad in &group.quads {
-            context.quads.start(quad_head,quad.as_ref().map_err(Clone::clone)?.clone(),offsets,3,&mut context.systems.seed)?;
+            context.quads.start(
+                quad_head,
+                quad.as_ref().map_err(Clone::clone)?.clone(),
+                offsets,
+                3,
+                &mut context.systems.seed,
+            )?;
         }
         // 22d700: each camera shake; 22a570: each screen fade.
         for shake in &group.asset.camera_shakes {
-            context.shakes.start(shake_head, shake, offsets, &mut context.systems.seed)?;
+            context
+                .shakes
+                .start(shake_head, shake, offsets, &mut context.systems.seed)?;
         }
         for fade in &group.asset.screen_fades {
-            context.fades.start(fade_head, fade, offsets, &mut context.systems.seed)?;
+            context
+                .fades
+                .start(fade_head, fade, offsets, &mut context.systems.seed)?;
         }
         //222f80 bit9: environment overrides follow quads and precede explosions.
         for source in &group.environments {
             let descriptor = &group.asset.environments[source.index];
-            context.environments.start(environment_head, source.environment.clone(), descriptor.blend.clone(),
-                offsets, context.view_mask, &mut context.systems.seed)?;
+            context.environments.start(
+                environment_head,
+                source.environment.clone(),
+                descriptor.blend.clone(),
+                offsets,
+                context.view_mask,
+                &mut context.systems.seed,
+            )?;
         }
         for source in &group.explosions {
             let first_explosion = gameplay_events
@@ -522,7 +646,12 @@ pub(super) fn start_groups(
         }
         //222f80 family bit13 starts after explosions and before sub-FX.
         for rumble in &group.rumbles {
-            context.rumble.start(rumble_head, rumble.as_ref().map_err(Clone::clone)?.clone(), offsets, &mut context.systems.seed)?;
+            context.rumble.start(
+                rumble_head,
+                rumble.as_ref().map_err(Clone::clone)?.clone(),
+                offsets,
+                &mut context.systems.seed,
+            )?;
         }
         for (index, sub) in group.asset.sub_effects.iter().enumerate() {
             if super::world_sub_effects::SubEffect::admitted(sub) {
@@ -550,7 +679,10 @@ pub(crate) struct WorldParticleState {
     decals: super::decal_effects::DecalSystems,
     distortion: super::world_screen_distortion::Systems,
     rumble: super::world_rumble::Systems,
-    environments: crate::rendering::environment_effect_runtime::EnvironmentEffectRuntime<Arc<crate::rendering::environment_resources::PreparedEnvironment>, u64>,
+    environments: crate::rendering::environment_effect_runtime::EnvironmentEffectRuntime<
+        Arc<crate::rendering::environment_resources::PreparedEnvironment>,
+        u64,
+    >,
     fovs: super::world_fov::Systems,
     quads: super::world_screen_quads::Systems,
     shakes: super::world_camera_shakes::Systems,
@@ -670,21 +802,56 @@ impl Drop for WorldParticleState {
     }
 }
 impl WorldParticleState {
-    pub(crate) fn environment_pool(&self)->crate::rendering::environment_effect_runtime::SharedEnvironmentPool{self.environments.shared_pool()}
-    pub(crate) fn visit_environment_orders(&self,mask:u8,visit:impl FnMut(u64))->Result<(),String>{self.environments.visit_orders(mask,visit)}
-    pub(crate) fn flush_environment_retirements(&self,view:u64,slots:&mut crate::rendering::environment_overrides::EnvironmentOverrides<Arc<crate::rendering::environment_resources::PreparedEnvironment>>)->Result<(),String>{
-        self.environments.flush_retirements(&[view],|_,slot|slots.retire(slot))
+    pub(crate) fn environment_pool(
+        &self,
+    ) -> crate::rendering::environment_effect_runtime::SharedEnvironmentPool {
+        self.environments.shared_pool()
     }
-    pub(crate) fn publish_environment(&mut self,order:u64,view:u64,mask:u8,slots:&mut crate::rendering::environment_overrides::EnvironmentOverrides<Arc<crate::rendering::environment_resources::PreparedEnvironment>>)->Result<(),String>{
-        self.environments.publish_order(order,view,mask,slots)
+    pub(crate) fn visit_environment_orders(
+        &self,
+        mask: u8,
+        visit: impl FnMut(u64),
+    ) -> Result<(), String> {
+        self.environments.visit_orders(mask, visit)
     }
-    pub(crate) fn apply_fov(&self,base:f32)->f32 {
+    pub(crate) fn flush_environment_retirements(
+        &self,
+        view: u64,
+        slots: &mut crate::rendering::environment_overrides::EnvironmentOverrides<
+            Arc<crate::rendering::environment_resources::PreparedEnvironment>,
+        >,
+    ) -> Result<(), String> {
+        self.environments
+            .flush_retirements(&[view], |_, slot| slots.retire(slot))
+    }
+    pub(crate) fn publish_environment(
+        &mut self,
+        order: u64,
+        view: u64,
+        mask: u8,
+        slots: &mut crate::rendering::environment_overrides::EnvironmentOverrides<
+            Arc<crate::rendering::environment_resources::PreparedEnvironment>,
+        >,
+    ) -> Result<(), String> {
+        self.environments.publish_order(order, view, mask, slots)
+    }
+    pub(crate) fn apply_fov(&self, base: f32) -> f32 {
         //21da80 does not call the view FOV reducer for an empty registered
         //list. Preserve the user's base value without applying its clamp.
-        let mut samples=self.fovs.samples();
-        let Some(first)=samples.next() else{return base;};
-        let value=samples.fold(first.apply(base,base),|current,sample|sample.apply(base,current));
-        if value<1.{1.}else if value>150.{150.}else{value}
+        let mut samples = self.fovs.samples();
+        let Some(first) = samples.next() else {
+            return base;
+        };
+        let value = samples.fold(first.apply(base, base), |current, sample| {
+            sample.apply(base, current)
+        });
+        if value < 1. {
+            1.
+        } else if value > 150. {
+            150.
+        } else {
+            value
+        }
     }
     pub(crate) fn shake_frame(&self) -> crate::gameplay::effects::camera_shake::ShakeAccumulator {
         self.shakes.frame()
@@ -692,29 +859,56 @@ impl WorldParticleState {
     pub(crate) fn screen_fade_frame(&self) -> Option<[f32; 4]> {
         self.fades.frame()
     }
-    pub(crate) fn screen_quad_frame(&self)->crate::gameplay::effects::screen_quad::Frame{self.quads.frame(1)}
-    pub(crate) fn rumble_frame(&self) -> Option<(u32,[f32;4])> { self.rumble.completed() }
-    pub(crate) fn screen_distortion_frame(&self) -> crate::gameplay::effects::screen_distortion::Frame {
+    pub(crate) fn screen_quad_frame(&self) -> crate::gameplay::effects::screen_quad::Frame {
+        self.quads.frame(1)
+    }
+    pub(crate) fn rumble_frame(&self) -> Option<(u32, [f32; 4])> {
+        self.rumble.completed()
+    }
+    pub(crate) fn screen_distortion_frame(
+        &self,
+    ) -> crate::gameplay::effects::screen_distortion::Frame {
         self.distortion.frame()
     }
-    pub(crate) fn light_publication(&self) -> impl Iterator<Item=(u16,Option<&crate::gameplay::effects::light::LightSample>)> { self.lights.publication() }
+    pub(crate) fn light_publication(
+        &self,
+    ) -> impl Iterator<Item = (u16, Option<&crate::gameplay::effects::light::LightSample>)> {
+        self.lights.publication()
+    }
 
-    pub(crate) fn story_boolean(&self, worldspawn: crate::gameplay::entity_lifetime::EntityId, qualified: &str) -> Result<Option<bool>, String> {
-        if self.source.is_none() || self.closed { return Err("story Kiscule manager is not initialized".into()); }
-        let Some(&root) = self.entity_graphs.get(&worldspawn) else { return Ok(None) };
+    pub(crate) fn story_boolean(
+        &self,
+        worldspawn: crate::gameplay::entity_lifetime::EntityId,
+        qualified: &str,
+    ) -> Result<Option<bool>, String> {
+        if self.source.is_none() || self.closed {
+            return Err("story Kiscule manager is not initialized".into());
+        }
+        let Some(&root) = self.entity_graphs.get(&worldspawn) else {
+            return Ok(None);
+        };
         self.graphs.story_boolean(root, qualified)
     }
-    pub(crate) fn bind_story_root(&mut self,worldspawn:crate::gameplay::entity_lifetime::EntityId)->Result<(),String>{
+    pub(crate) fn bind_story_root(
+        &mut self,
+        worldspawn: crate::gameplay::entity_lifetime::EntityId,
+    ) -> Result<(), String> {
         //5134e0 may genuinely find no program on a world's actual header.
         //Keep that null lookup distinct from inventing a graph/default flag.
-        if let Some(&root)=self.entity_graphs.get(&worldspawn){self.graphs.bind_story_root(root)?;}
+        if let Some(&root) = self.entity_graphs.get(&worldspawn) {
+            self.graphs.bind_story_root(root)?;
+        }
         Ok(())
     }
-    fn prepare_named_graph(&mut self,index:usize,live:Option<&crate::gameplay::entity_lifetime::LiveEntities>)->Result<(),String>{
-        let actors=&self.entity_graphs;
-        self.graphs.prepare_named_bindings(index,&mut |name|{
-            let live=live?;
-            let entity=live.find(name)?;
+    fn prepare_named_graph(
+        &mut self,
+        index: usize,
+        live: Option<&crate::gameplay::entity_lifetime::LiveEntities>,
+    ) -> Result<(), String> {
+        let actors = &self.entity_graphs;
+        self.graphs.prepare_named_bindings(index, &mut |name| {
+            let live = live?;
+            let entity = live.find(name)?;
             actors.get(&entity).copied()
         })
     }
@@ -736,8 +930,15 @@ impl WorldParticleState {
     ) {
         self.graphs.set_gameflow(mailbox);
     }
-    pub(crate) fn poll_script_spawns(&mut self){for error in self.graphs.poll_spawns(){self.report(error);}}
-    pub(crate) fn set_spawner(&mut self, spawner: Arc<crate::gameplay::effects::spawner::EntitySpawner>) {
+    pub(crate) fn poll_script_spawns(&mut self) {
+        for error in self.graphs.poll_spawns() {
+            self.report(error);
+        }
+    }
+    pub(crate) fn set_spawner(
+        &mut self,
+        spawner: Arc<crate::gameplay::effects::spawner::EntitySpawner>,
+    ) {
         self.graphs.set_spawner(spawner);
     }
 
@@ -767,7 +968,13 @@ impl WorldParticleState {
             for &entity in live.spawned_entities() {
                 let (name, _) = live.get(entity).ok_or("spawned graph entity is stale")?;
                 if let Some(graph) = by_name.get(&name.to_ascii_lowercase()) {
-                    self.admit_entity_graph(entity, Arc::clone(graph), declarations, live, definitions.clock_only_owners.contains(&entity))?;
+                    self.admit_entity_graph(
+                        entity,
+                        Arc::clone(graph),
+                        declarations,
+                        live,
+                        definitions.clock_only_owners.contains(&entity),
+                    )?;
                 }
             }
         }
@@ -779,7 +986,10 @@ impl WorldParticleState {
                 .graphs
                 .admit_render_root(Arc::clone(graph), declarations)?;
             if let Some(live) = live {
-                let indices = self.graphs.retirement_subtree(root).ok_or("host usable graph subtree absent")?;
+                let indices = self
+                    .graphs
+                    .retirement_subtree(root)
+                    .ok_or("host usable graph subtree absent")?;
                 for index in indices {
                     self.start_usable_receivers(index, live)?;
                 }
@@ -788,10 +998,10 @@ impl WorldParticleState {
         }
         //DeclInstance entry refresh may read another actor's variable while
         //draining LoadingEnd itself, before an ordinary node step is visited.
-        let actors=&self.entity_graphs;
-        self.graphs.prepare_named_all(|name|{
-            let live=live?;
-            let entity=live.find(name)?;
+        let actors = &self.entity_graphs;
+        self.graphs.prepare_named_all(|name| {
+            let live = live?;
+            let entity = live.find(name)?;
             actors.get(&entity).copied()
         })?;
         for error in self.graphs.startup() {
@@ -896,18 +1106,33 @@ impl WorldParticleState {
         Ok(())
     }
     fn start_usable_receivers(&mut self, index: usize, live: &LiveEntities) -> Result<(), String> {
-        let graph = self.graphs.instance_id(index).ok_or("usable graph generation absent")?;
-        let (receivers, errors) = self.graphs[index].as_ref().ok_or("usable graph busy")?
+        let graph = self
+            .graphs
+            .instance_id(index)
+            .ok_or("usable graph generation absent")?;
+        let (receivers, errors) = self.graphs[index]
+            .as_ref()
+            .ok_or("usable graph busy")?
             .notification_subscriptions("arkKisculeNodeUsableNotification");
         for error in errors {
-            self.report(format!("{} usable notification: {error}", self.graphs.owner(index)));
+            self.report(format!(
+                "{} usable notification: {error}",
+                self.graphs.owner(index)
+            ));
         }
         for (node, reference) in receivers {
             self.register_usable_receiver(graph, node, reference, live)?;
         }
-        let (receivers, errors) = self.graphs[index].as_ref().ok_or("trigger graph busy")?
+        let (receivers, errors) = self.graphs[index]
+            .as_ref()
+            .ok_or("trigger graph busy")?
             .notification_subscriptions("arkKisculeNodeTriggerNotification");
-        for error in errors { self.report(format!("{} trigger notification: {error}", self.graphs.owner(index))); }
+        for error in errors {
+            self.report(format!(
+                "{} trigger notification: {error}",
+                self.graphs.owner(index)
+            ));
+        }
         for (node, reference) in receivers {
             let target = match reference {
                 EntityReference::Named(name) => live.find(&name),
@@ -915,7 +1140,10 @@ impl WorldParticleState {
                 _ => None,
             };
             if let Some(target) = target {
-                self.trigger_subscribers.entry(target).or_default().push((graph, node));
+                self.trigger_subscribers
+                    .entry(target)
+                    .or_default()
+                    .push((graph, node));
             }
         }
         Ok(())
@@ -928,23 +1156,43 @@ impl WorldParticleState {
         !self.trigger_subscribers.is_empty()
     }
 
-    pub(crate) fn dispatch_trigger(&mut self, entity: EntityId, other: EntityId, entered: bool,
-        occupant: impl Fn(&str) -> Result<(bool, bool), String>) {
-        let Some(receivers) = self.trigger_subscribers.get(&entity) else { return; };
+    pub(crate) fn dispatch_trigger(
+        &mut self,
+        entity: EntityId,
+        other: EntityId,
+        entered: bool,
+        occupant: impl Fn(&str) -> Result<(bool, bool), String>,
+    ) {
+        let Some(receivers) = self.trigger_subscribers.get(&entity) else {
+            return;
+        };
         let mut errors = Vec::new();
         for &(graph, node) in receivers.iter().rev() {
-            let Some(index) = self.graphs.instance_index(graph) else { continue; };
+            let Some(index) = self.graphs.instance_index(graph) else {
+                continue;
+            };
             if let Some(runtime) = self.graphs[index].as_mut() {
                 if let Err(error) = runtime.trigger_notification(node, other, entered, &occupant) {
-                    errors.push(format!("{} trigger node {node}: {error}", self.graphs.owner(index)));
+                    errors.push(format!(
+                        "{} trigger node {node}: {error}",
+                        self.graphs.owner(index)
+                    ));
                 }
                 errors.extend(self.graphs.collect(index));
             }
         }
-        for error in errors { self.report(error); }
+        for error in errors {
+            self.report(error);
+        }
     }
 
-    fn register_usable_receiver(&mut self, graph: u64, node: u32, reference: EntityReference, live: &LiveEntities) -> Result<(), String> {
+    fn register_usable_receiver(
+        &mut self,
+        graph: u64,
+        node: u32,
+        reference: EntityReference,
+        live: &LiveEntities,
+    ) -> Result<(), String> {
         let target = match reference {
             EntityReference::Named(name) => live.find(&name),
             EntityReference::Managed(entity) => Some(entity),
@@ -952,7 +1200,9 @@ impl WorldParticleState {
             // 8ad9c0 registers client zero under this name in this same entity owner.
             EntityReference::Player => live.find("player1"),
         };
-        if let Some(target) = target.filter(|&entity| live.stage(entity) == Some(crate::gameplay::entity_lifetime::Stage::Spawned)) {
+        if let Some(target) = target.filter(|&entity| {
+            live.stage(entity) == Some(crate::gameplay::entity_lifetime::Stage::Spawned)
+        }) {
             let receivers = self.usable_subscribers.entry(target).or_default();
             if !receivers.contains(&(graph, node)) {
                 receivers.push((graph, node));
@@ -961,7 +1211,11 @@ impl WorldParticleState {
         Ok(())
     }
 
-    pub(crate) fn dispatch_used(&mut self, entity: EntityId, instigator: Option<EntityId>) -> Result<(), String> {
+    pub(crate) fn dispatch_used(
+        &mut self,
+        entity: EntityId,
+        instigator: Option<EntityId>,
+    ) -> Result<(), String> {
         if let Some(receivers) = self.usable_subscribers.get(&entity) {
             for &(graph, node) in receivers.iter().rev() {
                 let errors = self.graphs.used(graph, node, instigator)?;
@@ -973,10 +1227,18 @@ impl WorldParticleState {
         Ok(())
     }
 
-    pub(crate) fn dispatch_usable_stage(&mut self, entity: EntityId, stage: i32, started: bool, instigator: Option<EntityId>) -> Result<(), String> {
+    pub(crate) fn dispatch_usable_stage(
+        &mut self,
+        entity: EntityId,
+        stage: i32,
+        started: bool,
+        instigator: Option<EntityId>,
+    ) -> Result<(), String> {
         if let Some(receivers) = self.usable_subscribers.get(&entity) {
             for &(graph, node) in receivers.iter().rev() {
-                let errors = self.graphs.usable_stage(graph, node, stage, started, instigator)?;
+                let errors = self
+                    .graphs
+                    .usable_stage(graph, node, stage, started, instigator)?;
                 if !errors.is_empty() {
                     return Err(errors.join("; "));
                 }
@@ -985,10 +1247,16 @@ impl WorldParticleState {
         Ok(())
     }
 
-    pub(crate) fn entity_actions_pending(&self) -> bool { !self.entity_actions.is_empty() }
+    pub(crate) fn entity_actions_pending(&self) -> bool {
+        !self.entity_actions.is_empty()
+    }
 
-    pub(crate) fn drain_entity_actions(&mut self) -> impl Iterator<Item = (EntityId, EntityAction)> + '_ {
-        self.entity_actions.drain(..).map(|(_, target, action)| (target, action))
+    pub(crate) fn drain_entity_actions(
+        &mut self,
+    ) -> impl Iterator<Item = (EntityId, EntityAction)> + '_ {
+        self.entity_actions
+            .drain(..)
+            .map(|(_, target, action)| (target, action))
     }
 
     fn register_breakable_receiver(
@@ -1000,7 +1268,7 @@ impl WorldParticleState {
     ) -> Result<(), String> {
         let target = match target {
             EntityReference::Named(name) => live.find(&name),
-            EntityReference::Managed(id) => live.get(id).map(|_|id),
+            EntityReference::Managed(id) => live.get(id).map(|_| id),
             EntityReference::Invalid => None,
             EntityReference::Player => {
                 return Err(
@@ -1086,7 +1354,7 @@ impl WorldParticleState {
         use crate::gameplay::entity_lifetime::Stage;
         let target = match target {
             EntityReference::Named(name) => live.find(&name),
-            EntityReference::Managed(id) => live.get(id).map(|_|id),
+            EntityReference::Managed(id) => live.get(id).map(|_| id),
             EntityReference::Invalid => None,
             // This host does not admit a managed player slot yet. Never bind
             // a symbolic player to worldspawn or an arbitrary map entity.
@@ -1130,40 +1398,55 @@ impl WorldParticleState {
     /// reverse registration order. Work joins the existing manager queue.
     pub(crate) fn dispatch_picked_up_receipt(
         &mut self,
-        target:crate::gameplay::entity_lifetime::EntityId,
-        successful:bool,from_grapple:bool,
-        live:&crate::gameplay::entity_lifetime::LiveEntities,
-        receipt:&mut crate::gameplay::effects::instances::PickupReceipt,
-    )->Result<(),String>{
-        if let Some(error)=&receipt.failure{return Err(error.clone());}
-        if self.closed || self.source.is_none(){return Err("pickup graph manager is not active".into());}
-        if live.stage(target)!=Some(crate::gameplay::entity_lifetime::Stage::Spawned){
+        target: crate::gameplay::entity_lifetime::EntityId,
+        successful: bool,
+        from_grapple: bool,
+        live: &crate::gameplay::entity_lifetime::LiveEntities,
+        receipt: &mut crate::gameplay::effects::instances::PickupReceipt,
+    ) -> Result<(), String> {
+        if let Some(error) = &receipt.failure {
+            return Err(error.clone());
+        }
+        if self.closed || self.source.is_none() {
+            return Err("pickup graph manager is not active".into());
+        }
+        if live.stage(target) != Some(crate::gameplay::entity_lifetime::Stage::Spawned) {
             return Err("pickup notification target is not a spawned entity".into());
         }
-        let arguments=(target,successful,from_grapple);
-        if let Some(saved)=receipt.arguments{
-            if saved!=arguments{return Err("pickup receipt belongs to another actual event".into());}
-        }else{
-            if let Some(listeners)=self.pickup_subscribers.get(&target){
-                receipt.receivers.try_reserve_exact(listeners.len()).map_err(|error|format!("pickup receiver snapshot: {error}"))?;
+        let arguments = (target, successful, from_grapple);
+        if let Some(saved) = receipt.arguments {
+            if saved != arguments {
+                return Err("pickup receipt belongs to another actual event".into());
+            }
+        } else {
+            if let Some(listeners) = self.pickup_subscribers.get(&target) {
+                receipt
+                    .receivers
+                    .try_reserve_exact(listeners.len())
+                    .map_err(|error| format!("pickup receiver snapshot: {error}"))?;
                 receipt.receivers.extend(listeners.iter().rev().copied());
             }
-            receipt.arguments=Some(arguments);
+            receipt.arguments = Some(arguments);
         }
-        while let Some(&(graph,node))=receipt.receivers.get(receipt.next){
+        while let Some(&(graph, node)) = receipt.receivers.get(receipt.next) {
             // Once a callback mutates its notification/action stack, retrying
             //the same failing callback would double delivery. Preserve a real
             //failure receipt rather than acknowledging or replaying it.
-            match self.graphs.picked_up(graph,node,successful,from_grapple){
-                Ok(errors)=>{
-                    receipt.next+=1;
+            match self.graphs.picked_up(graph, node, successful, from_grapple) {
+                Ok(errors) => {
+                    receipt.next += 1;
                     receipt.errors.extend(errors);
                 }
-                Err(error)=>{receipt.failure=Some(error.clone());return Err(error);}
+                Err(error) => {
+                    receipt.failure = Some(error.clone());
+                    return Err(error);
+                }
             }
         }
-        if !receipt.errors.is_empty(){
-            let error=receipt.errors.join("; ");receipt.failure=Some(error.clone());return Err(error);
+        if !receipt.errors.is_empty() {
+            let error = receipt.errors.join("; ");
+            receipt.failure = Some(error.clone());
+            return Err(error);
         }
         Ok(())
     }
@@ -1174,12 +1457,16 @@ impl WorldParticleState {
         from_grapple: bool,
         live: &crate::gameplay::entity_lifetime::LiveEntities,
     ) -> Result<Vec<String>, String> {
-        let mut receipt=crate::gameplay::effects::instances::PickupReceipt::default();
-        if let Err(error)=self.dispatch_picked_up_receipt(target,successful,from_grapple,live,&mut receipt){
-            if receipt.errors.is_empty() || receipt.next!=receipt.receivers.len(){return Err(error);}
+        let mut receipt = crate::gameplay::effects::instances::PickupReceipt::default();
+        if let Err(error) =
+            self.dispatch_picked_up_receipt(target, successful, from_grapple, live, &mut receipt)
+        {
+            if receipt.errors.is_empty() || receipt.next != receipt.receivers.len() {
+                return Err(error);
+            }
         }
-        let receivers=receipt.receivers.len();
-        let errors=receipt.errors;
+        let receivers = receipt.receivers.len();
+        let errors = receipt.errors;
         if crate::env_is!("DH2_DEBUG_LOAD_TIMING", "1") {
             eprintln!(
                 "ENTITY_GRAPH_PICKUP target={target:?} receivers={receivers} successful={successful} from_grapple={from_grapple} errors={}",
@@ -1218,7 +1505,8 @@ impl WorldParticleState {
             listeners.retain(|(graph, _)| !ids.contains(graph));
             !listeners.is_empty()
         });
-        self.entity_actions.retain(|request| !ids.contains(&request.0));
+        self.entity_actions
+            .retain(|request| !ids.contains(&request.0));
         self.pickup_subscribers.retain(|target, listeners| {
             listeners.retain(|(graph, _)| !ids.contains(graph));
             *target != entity && !listeners.is_empty()
@@ -1394,11 +1682,14 @@ impl WorldParticleState {
                 }
                 systems.stop(instance.head, instance.age);
                 self.lights.stop(instance.light_head, instance.age, false)?;
-                self.distortion.stop(instance.distortion_head, instance.age, false)?;
-                self.rumble.stop(instance.rumble_head, instance.age, false)?;
-                self.environments.stop_chain(instance.environment_head, instance.age, false)?;
-                self.fovs.stop(instance.fov_head,instance.age,false)?;
-                self.quads.stop(instance.quad_head,instance.age,false)?;
+                self.distortion
+                    .stop(instance.distortion_head, instance.age, false)?;
+                self.rumble
+                    .stop(instance.rumble_head, instance.age, false)?;
+                self.environments
+                    .stop_chain(instance.environment_head, instance.age, false)?;
+                self.fovs.stop(instance.fov_head, instance.age, false)?;
+                self.quads.stop(instance.quad_head, instance.age, false)?;
                 self.shakes.stop(instance.shake_head, instance.age, false)?;
                 self.fades.stop(instance.fade_head, instance.age, false)?;
                 self.decals.stop(instance.decal_head, instance.age);
@@ -1410,14 +1701,14 @@ impl WorldParticleState {
                         systems,
                         sound_systems: &mut self.sound_systems,
                         lights: &mut self.lights,
-                    distortion: &mut self.distortion,
-                    rumble: &mut self.rumble,
-                    environments: &mut self.environments,
-                    fovs: &mut self.fovs,
-                    quads: &mut self.quads,
-                    shakes: &mut self.shakes,
-                    fades: &mut self.fades,
-                    skin_decals: &mut self.skin_decals,
+                        distortion: &mut self.distortion,
+                        rumble: &mut self.rumble,
+                        environments: &mut self.environments,
+                        fovs: &mut self.fovs,
+                        quads: &mut self.quads,
+                        shakes: &mut self.shakes,
+                        fades: &mut self.fades,
+                        skin_decals: &mut self.skin_decals,
                         decals: &mut self.decals,
                         sounds,
                     };
@@ -1509,14 +1800,14 @@ impl WorldParticleState {
                 systems,
                 sound_systems: &mut self.sound_systems,
                 lights: &mut self.lights,
-                    distortion: &mut self.distortion,
-                    rumble: &mut self.rumble,
-                    environments: &mut self.environments,
-                    fovs: &mut self.fovs,
-                    quads: &mut self.quads,
-                    shakes: &mut self.shakes,
-                    fades: &mut self.fades,
-                    skin_decals: &mut self.skin_decals,
+                distortion: &mut self.distortion,
+                rumble: &mut self.rumble,
+                environments: &mut self.environments,
+                fovs: &mut self.fovs,
+                quads: &mut self.quads,
+                shakes: &mut self.shakes,
+                fades: &mut self.fades,
+                skin_decals: &mut self.skin_decals,
                 decals: &mut self.decals,
                 sounds,
             };
@@ -1645,18 +1936,33 @@ impl WorldParticleState {
         if !self.contact_instances.is_empty() {
             return Err("ContactSystem retains live definition buckets after FX shutdown".into());
         }
-        if !self.distortion.drained() { return Err("FX FSDisto pool retains a live chain after shutdown".into()); }
+        if !self.distortion.drained() {
+            return Err("FX FSDisto pool retains a live chain after shutdown".into());
+        }
         self.distortion.shutdown();
-        if !self.environments.drained() { return Err("FX environment pool retains a live chain after shutdown".into()); }
-        if !self.rumble.drained() { return Err("FX rumble pool retains a live chain after shutdown".into()); }
+        if !self.environments.drained() {
+            return Err("FX environment pool retains a live chain after shutdown".into());
+        }
+        if !self.rumble.drained() {
+            return Err("FX rumble pool retains a live chain after shutdown".into());
+        }
         self.rumble.shutdown();
-        if !self.fovs.drained()||!self.quads.drained(){return Err("FX FOV/quad pool retains a live chain after shutdown".into());}
-        self.fovs.shutdown();self.quads.shutdown();
-        if !self.skin_decals.drained() { return Err("FX skin decal pool retains a live chain after shutdown".into()); }
-        if !self.shakes.drained() || !self.fades.drained() { return Err("FX shake/fade pool retains a live chain after shutdown".into()); }
+        if !self.fovs.drained() || !self.quads.drained() {
+            return Err("FX FOV/quad pool retains a live chain after shutdown".into());
+        }
+        self.fovs.shutdown();
+        self.quads.shutdown();
+        if !self.skin_decals.drained() {
+            return Err("FX skin decal pool retains a live chain after shutdown".into());
+        }
+        if !self.shakes.drained() || !self.fades.drained() {
+            return Err("FX shake/fade pool retains a live chain after shutdown".into());
+        }
         self.shakes.shutdown();
         self.fades.shutdown();
-        if !self.lights.drained() { return Err("FX light pool retains a live chain after instance shutdown".into()); }
+        if !self.lights.drained() {
+            return Err("FX light pool retains a live chain after instance shutdown".into());
+        }
         self.pending_starts.clear();
         self.pending_actor_starts.clear();
         self.entities.clear();
@@ -1754,12 +2060,18 @@ impl WorldParticleState {
                     entity.parameters.location = location.clone();
                     entity.parameters.tag.clone_from(&entry.tag);
                     entity.parameters.update_position = entry.attached;
-                    if let Some(parameters)=&entry.component_parameters {
-                        entity.parameters.target=parameters.target.as_ref().map(|(target,_)|target.clone());
-                        entity.parameters.target_tag=parameters.target.as_ref().map_or_else(String::new,|(_,tag)|tag.clone());
-                        entity.parameters.dont_spawn_if_culled=parameters.dont_spawn_if_culled;
-                        entity.parameters.stop_on_target_removal=parameters.stop_on_target_removal;
-                        entity.parameters.stop_on_parent_removal=parameters.stop_on_parent_removal;
+                    if let Some(parameters) = &entry.component_parameters {
+                        entity.parameters.target =
+                            parameters.target.as_ref().map(|(target, _)| target.clone());
+                        entity.parameters.target_tag = parameters
+                            .target
+                            .as_ref()
+                            .map_or_else(String::new, |(_, tag)| tag.clone());
+                        entity.parameters.dont_spawn_if_culled = parameters.dont_spawn_if_culled;
+                        entity.parameters.stop_on_target_removal =
+                            parameters.stop_on_target_removal;
+                        entity.parameters.stop_on_parent_removal =
+                            parameters.stop_on_parent_removal;
                     }
                 }
                 for instance in self
@@ -1776,15 +2088,21 @@ impl WorldParticleState {
                     instance.parameters.location = location.clone();
                     instance.parameters.tag.clone_from(&entry.tag);
                     instance.parameters.update_position = entry.attached;
-                    if let Some(parameters)=&entry.component_parameters {
-                        instance.parameters.target=parameters.target.as_ref().map(|(target,_)|target.clone());
-                        instance.parameters.target_tag=parameters.target.as_ref().map_or_else(String::new,|(_,tag)|tag.clone());
-                        instance.parameters.dont_spawn_if_culled=parameters.dont_spawn_if_culled;
-                        instance.parameters.stop_on_target_removal=parameters.stop_on_target_removal;
-                        instance.parameters.stop_on_parent_removal=parameters.stop_on_parent_removal;
+                    if let Some(parameters) = &entry.component_parameters {
+                        instance.parameters.target =
+                            parameters.target.as_ref().map(|(target, _)| target.clone());
+                        instance.parameters.target_tag = parameters
+                            .target
+                            .as_ref()
+                            .map_or_else(String::new, |(_, tag)| tag.clone());
+                        instance.parameters.dont_spawn_if_culled = parameters.dont_spawn_if_culled;
+                        instance.parameters.stop_on_target_removal =
+                            parameters.stop_on_target_removal;
+                        instance.parameters.stop_on_parent_removal =
+                            parameters.stop_on_parent_removal;
                     }
                 }
-                self.dynamic_reference_event(id,entry,systems,frames)?;
+                self.dynamic_reference_event(id, entry, systems, frames)?;
                 continue;
             }
             let id = self.next_entity;
@@ -1802,11 +2120,28 @@ impl WorldParticleState {
                         location,
                         tag: entry.tag.clone(),
                         update_position: entry.attached,
-                        target: entry.component_parameters.as_ref().and_then(|parameters|parameters.target.as_ref()).map(|(target,_)|target.clone()),
-                        target_tag: entry.component_parameters.as_ref().and_then(|parameters|parameters.target.as_ref()).map_or_else(String::new,|(_,tag)|tag.clone()),
-                        dont_spawn_if_culled: entry.component_parameters.as_ref().is_some_and(|parameters|parameters.dont_spawn_if_culled),
-                        stop_on_target_removal: entry.component_parameters.as_ref().is_some_and(|parameters|parameters.stop_on_target_removal),
-                        stop_on_parent_removal: entry.component_parameters.as_ref().is_some_and(|parameters|parameters.stop_on_parent_removal),
+                        target: entry
+                            .component_parameters
+                            .as_ref()
+                            .and_then(|parameters| parameters.target.as_ref())
+                            .map(|(target, _)| target.clone()),
+                        target_tag: entry
+                            .component_parameters
+                            .as_ref()
+                            .and_then(|parameters| parameters.target.as_ref())
+                            .map_or_else(String::new, |(_, tag)| tag.clone()),
+                        dont_spawn_if_culled: entry
+                            .component_parameters
+                            .as_ref()
+                            .is_some_and(|parameters| parameters.dont_spawn_if_culled),
+                        stop_on_target_removal: entry
+                            .component_parameters
+                            .as_ref()
+                            .is_some_and(|parameters| parameters.stop_on_target_removal),
+                        stop_on_parent_removal: entry
+                            .component_parameters
+                            .as_ref()
+                            .is_some_and(|parameters| parameters.stop_on_parent_removal),
                         ..Default::default()
                     },
                     component: Default::default(),
@@ -1833,37 +2168,61 @@ impl WorldParticleState {
             self.pending_actor_starts.push(id);
             self.dynamic
                 .insert(entry.owner.clone(), (id, entry.revision));
-            self.dynamic_reference_event(id,entry,systems,frames)?;
+            self.dynamic_reference_event(id, entry, systems, frames)?;
         }
         self.dynamic_snapshot = Some(snapshot.0.clone());
         Ok(())
     }
     ///4b22d0/4b1cc0, delivered through the same immutable FX publication.
     ///The receipt lives with the existing component kernel and real lifetime.
-    fn dynamic_reference_event(&mut self,id:u32,entry:&super::world_effects::DynamicEffect,
-        systems:&mut ParticleSystems,frames:&FrameReferences<'_>)->Result<(),String>{
-        let Some((revision,parent_present,stopping))=entry.reference_event else{return Ok(());};
-        let Some(mut entity)=self.entities.remove(&id)else{return Ok(());};
-        let mut component=std::mem::take(&mut entity.component);
-        let stop_on_parent_removal=stopping||entity.parameters.stop_on_parent_removal;
-        let result=component.reference_event_once(revision,parent_present,stop_on_parent_removal,
-            &mut InstanceHost{state:self,systems,frames,sources:&entry.sources,entity:&mut entity,id});
+    fn dynamic_reference_event(
+        &mut self,
+        id: u32,
+        entry: &super::world_effects::DynamicEffect,
+        systems: &mut ParticleSystems,
+        frames: &FrameReferences<'_>,
+    ) -> Result<(), String> {
+        let Some((revision, parent_present, stopping)) = entry.reference_event else {
+            return Ok(());
+        };
+        let Some(mut entity) = self.entities.remove(&id) else {
+            return Ok(());
+        };
+        let mut component = std::mem::take(&mut entity.component);
+        let stop_on_parent_removal = stopping || entity.parameters.stop_on_parent_removal;
+        let result = component.reference_event_once(
+            revision,
+            parent_present,
+            stop_on_parent_removal,
+            &mut InstanceHost {
+                state: self,
+                systems,
+                frames,
+                sources: &entry.sources,
+                entity: &mut entity,
+                id,
+            },
+        );
         //Immediate native stop can retire while this source wrapper is
         //borrowed out of the map. Publish that real handle loss here too.
-        if let FxEntityOwner::Actor{active,..}=&mut entity.owner{
-            if active.is_some_and(|handle|!self.handles.contains_key(&handle)){*active=None;}
+        if let FxEntityOwner::Actor { active, .. } = &mut entity.owner {
+            if active.is_some_and(|handle| !self.handles.contains_key(&handle)) {
+                *active = None;
+            }
         }
-        if result.is_ok()&&stopping{
-            entity.suspended=true;
-            self.pending_actor_starts.retain(|&pending|pending!=id);
-            if component.handle().is_none(){
-                if let Some(lifetime)=&entity.dynamic_retirement{
-                    lifetime.completed.store(true,std::sync::atomic::Ordering::Release);
+        if result.is_ok() && stopping {
+            entity.suspended = true;
+            self.pending_actor_starts.retain(|&pending| pending != id);
+            if component.handle().is_none() {
+                if let Some(lifetime) = &entity.dynamic_retirement {
+                    lifetime
+                        .completed
+                        .store(true, std::sync::atomic::Ordering::Release);
                 }
             }
         }
-        entity.component=component;
-        self.entities.insert(id,entity);
+        entity.component = component;
+        self.entities.insert(id, entity);
         result
     }
     /// 14019d100 + 1401a2ff0 for one particle FX event: a detached FX
@@ -1982,8 +2341,8 @@ impl WorldParticleState {
         live: Option<&crate::gameplay::entity_lifetime::LiveEntities>,
         managed: Option<&dyn ManagedFrames>,
     ) -> Result<(), String> {
-        let references=FrameReferences{frames,managed};
-        let frames=&references;
+        let references = FrameReferences { frames, managed };
+        let frames = &references;
         if self.closed || self.frame == Some(frame) {
             return Ok(());
         }
@@ -2062,7 +2421,7 @@ impl WorldParticleState {
         // the manager's group2 delta multiplied by entity scale during update.
         let timers = std::mem::take(&mut self.timers);
         for (index, node) in timers {
-            self.prepare_named_graph(index,live)?;
+            self.prepare_named_graph(index, live)?;
             self.graphs.prepare_story_bindings(index)?;
             let mut runtime = self.graphs[index].take().ok_or("FX graph busy")?;
             let result = runtime.update_timer(
@@ -2095,7 +2454,7 @@ impl WorldParticleState {
         }
         self.graphs.events.begin_update();
         while let Some(event) = self.graphs.events.pop() {
-            self.prepare_named_graph(event.graph(),live)?;
+            self.prepare_named_graph(event.graph(), live)?;
             let (index, node, port) = match event {
                 GraphEvent::Action { graph, node, port } => (graph, node, port),
                 GraphEvent::LoadingEnd { graph, node } => {
@@ -2122,15 +2481,27 @@ impl WorldParticleState {
             self.graphs[index] = Some(runtime);
             match result {
                 Ok(GraphStep::UsableReset { node }) => {
-                    let graph = self.graphs.instance_id(index).ok_or("usable reset graph retired")?;
+                    let graph = self
+                        .graphs
+                        .instance_id(index)
+                        .ok_or("usable reset graph retired")?;
                     self.usable_subscribers.retain(|_, receivers| {
                         receivers.retain(|entry| *entry != (graph, node));
                         !receivers.is_empty()
                     });
-                    let runtime = self.graphs[index].as_mut().ok_or("usable reset graph busy")?;
+                    let runtime = self.graphs[index]
+                        .as_mut()
+                        .ok_or("usable reset graph busy")?;
                     runtime.reset_notification_count(node);
-                    if let Some(reference) = runtime.notification_subscription(node, "arkKisculeNodeUsableNotification")? {
-                        self.register_usable_receiver(graph, node, reference, live.ok_or("usable reset has no entity owner")?)?;
+                    if let Some(reference) = runtime
+                        .notification_subscription(node, "arkKisculeNodeUsableNotification")?
+                    {
+                        self.register_usable_receiver(
+                            graph,
+                            node,
+                            reference,
+                            live.ok_or("usable reset has no entity owner")?,
+                        )?;
                     }
                 }
                 Ok(GraphStep::BreakableReset { node }) => {
@@ -2180,7 +2551,8 @@ impl WorldParticleState {
             };
             if entity.suspended
                 || (matches!(entity.owner, FxEntityOwner::Actor { .. })
-                    && !entity.parameters.update_position && entity.parameters.target.is_none())
+                    && !entity.parameters.update_position
+                    && entity.parameters.target.is_none())
             {
                 continue;
             }
@@ -2277,65 +2649,66 @@ impl WorldParticleState {
         }
         // 1a16d0 drains deferred starts forward before ANY active instance
         // update can consume the manager's shared random stream.
-        let _pending_start_scope = crate::platform::opt_scope::scope("world_particle_state::pending_start_dispatch");
+        let _pending_start_scope =
+            crate::platform::opt_scope::scope("world_particle_state::pending_start_dispatch");
         if !self.pending_starts.is_empty() {
-        for slot in std::mem::take(&mut self.pending_starts) {
-            let Some(mut instance) = self.slots[usize::from(slot)].take() else {
-                continue;
-            };
-            let definition = instance.definition.clone();
-            let result = start_groups(
-                &definition,
-                0.,
-                &mut instance.head,
-                &mut instance.light_head,
-                &mut instance.sound_head,
-                &mut instance.decal_head,
-                &mut instance.distortion_head,
-                &mut instance.fov_head,
-                &mut instance.quad_head,
-                &mut instance.shake_head,
-                &mut instance.fade_head,
-                &mut instance.skin_decal_head,
-                &mut instance.rumble_head,
-                &mut instance.environment_head,
-                &mut instance.gameplay_events,
-                &mut instance.sub_effects,
-                &mut GroupContext {
-                    view_mask: 1,
-                    gameplay: &mut self.gameplay,
-                    frame: instance.pose,
-                    entity_context: instance.entity_context,
-                    systems,
-                    moving,
-                    sound_systems: &mut self.sound_systems,
-                    lights: &mut self.lights,
-                    distortion: &mut self.distortion,
-                    rumble: &mut self.rumble,
-                    environments: &mut self.environments,
-                    fovs: &mut self.fovs,
-                    quads: &mut self.quads,
-                    shakes: &mut self.shakes,
-                    fades: &mut self.fades,
-                    skin_decals: &mut self.skin_decals,
-                    decals: &mut self.decals,
-                    sounds,
-                    effects: &instance
-                        .dynamic_sources
-                        .as_deref()
-                        .unwrap_or(sources)
-                        .effects,
-                    world,
-                    query: &mut query,
-                    position: instance.pose.position,
-                },
-            );
-            self.slots[usize::from(slot)] = Some(instance);
-            if let Err(error) = result {
-                self.report(error);
-                self.retire(slot, systems)?;
+            for slot in std::mem::take(&mut self.pending_starts) {
+                let Some(mut instance) = self.slots[usize::from(slot)].take() else {
+                    continue;
+                };
+                let definition = instance.definition.clone();
+                let result = start_groups(
+                    &definition,
+                    0.,
+                    &mut instance.head,
+                    &mut instance.light_head,
+                    &mut instance.sound_head,
+                    &mut instance.decal_head,
+                    &mut instance.distortion_head,
+                    &mut instance.fov_head,
+                    &mut instance.quad_head,
+                    &mut instance.shake_head,
+                    &mut instance.fade_head,
+                    &mut instance.skin_decal_head,
+                    &mut instance.rumble_head,
+                    &mut instance.environment_head,
+                    &mut instance.gameplay_events,
+                    &mut instance.sub_effects,
+                    &mut GroupContext {
+                        view_mask: 1,
+                        gameplay: &mut self.gameplay,
+                        frame: instance.pose,
+                        entity_context: instance.entity_context,
+                        systems,
+                        moving,
+                        sound_systems: &mut self.sound_systems,
+                        lights: &mut self.lights,
+                        distortion: &mut self.distortion,
+                        rumble: &mut self.rumble,
+                        environments: &mut self.environments,
+                        fovs: &mut self.fovs,
+                        quads: &mut self.quads,
+                        shakes: &mut self.shakes,
+                        fades: &mut self.fades,
+                        skin_decals: &mut self.skin_decals,
+                        decals: &mut self.decals,
+                        sounds,
+                        effects: &instance
+                            .dynamic_sources
+                            .as_deref()
+                            .unwrap_or(sources)
+                            .effects,
+                        world,
+                        query: &mut query,
+                        position: instance.pose.position,
+                    },
+                );
+                self.slots[usize::from(slot)] = Some(instance);
+                if let Err(error) = result {
+                    self.report(error);
+                    self.retire(slot, systems)?;
+                }
             }
-        }
         }
         if self.active_slots_dirty {
             self.active_slots.clear();
@@ -2432,14 +2805,14 @@ impl WorldParticleState {
                     &mut instance.light_head,
                     &mut instance.sound_head,
                     &mut instance.decal_head,
-                &mut instance.distortion_head,
-                &mut instance.fov_head,
-                &mut instance.quad_head,
-                &mut instance.shake_head,
-                &mut instance.fade_head,
-                &mut instance.skin_decal_head,
-                &mut instance.rumble_head,
-                &mut instance.environment_head,
+                    &mut instance.distortion_head,
+                    &mut instance.fov_head,
+                    &mut instance.quad_head,
+                    &mut instance.shake_head,
+                    &mut instance.fade_head,
+                    &mut instance.skin_decal_head,
+                    &mut instance.rumble_head,
+                    &mut instance.environment_head,
                     &mut instance.gameplay_events,
                     &update,
                     &mut context,
@@ -2458,50 +2831,48 @@ impl WorldParticleState {
                 }
             }
         }
-        let _completed_dispatch_scope = crate::platform::opt_scope::scope(
-            "world_particle_state::completed_dispatch",
-        );
+        let _completed_dispatch_scope =
+            crate::platform::opt_scope::scope("world_particle_state::completed_dispatch");
         let completed = std::mem::take(&mut self.completed);
         if !completed.is_empty() {
-        for (index, node, handle) in completed {
-            let mut runtime = self.graphs[index].take().ok_or("FX graph busy")?;
-            let result = runtime.effect_completed(
-                node,
-                handle,
-                &mut GraphHost {
-                    live,
-                    state: self,
-                    systems,
-                    frames,
-                    sources,
-                    clock,
-                    graph: index,
-                },
-            );
-            self.graphs[index] = Some(runtime);
-            if let Err(error) = result {
-                self.report(error);
+            for (index, node, handle) in completed {
+                let mut runtime = self.graphs[index].take().ok_or("FX graph busy")?;
+                let result = runtime.effect_completed(
+                    node,
+                    handle,
+                    &mut GraphHost {
+                        live,
+                        state: self,
+                        systems,
+                        frames,
+                        sources,
+                        clock,
+                        graph: index,
+                    },
+                );
+                self.graphs[index] = Some(runtime);
+                if let Err(error) = result {
+                    self.report(error);
+                }
+                self.collect(index);
             }
-            self.collect(index);
-        }
         }
         self.entity_order
             .retain(|id| self.entities.contains_key(id));
-        let _actor_completed_dispatch_scope = crate::platform::opt_scope::scope(
-            "world_particle_state::actor_completed_dispatch",
-        );
+        let _actor_completed_dispatch_scope =
+            crate::platform::opt_scope::scope("world_particle_state::actor_completed_dispatch");
         let actor_completed = std::mem::take(&mut self.actor_completed);
         if !actor_completed.is_empty() {
-        for (graph, node, actor) in actor_completed {
-            if let Err(error) = self.graphs[graph]
-                .as_mut()
-                .ok_or("FX graph busy")?
-                .entity_effect_completed(node, actor)
-            {
-                self.report(error);
+            for (graph, node, actor) in actor_completed {
+                if let Err(error) = self.graphs[graph]
+                    .as_mut()
+                    .ok_or("FX graph busy")?
+                    .entity_effect_completed(node, actor)
+                {
+                    self.report(error);
+                }
+                self.collect(graph);
             }
-            self.collect(graph);
-        }
         }
         self.query = Some(query);
         self.frame = Some(frame);
@@ -2524,16 +2895,34 @@ struct GraphHost<'a> {
 }
 impl FxGraphWorld for GraphHost<'_> {
     fn graph_clock(&self, owner: &str) -> Result<f64, String> {
-        self.frames.managed.ok_or("graph clock has no entity owner")?.graph_clock(owner)
+        self.frames
+            .managed
+            .ok_or("graph clock has no entity owner")?
+            .graph_clock(owner)
     }
-    fn request_entity_action(&mut self, target: EntityId, action: EntityAction) -> Result<(), String> {
+    fn request_entity_action(
+        &mut self,
+        target: EntityId,
+        action: EntityAction,
+    ) -> Result<(), String> {
         if matches!(action, EntityAction::Remove { attached: true })
-            && !self.live.ok_or("destroy action has no entity lifetime owner")?.children(target)?.is_empty() {
+            && !self
+                .live
+                .ok_or("destroy action has no entity lifetime owner")?
+                .children(target)?
+                .is_empty()
+        {
             // 8797f0 skips children carrying entity flag d2 bit 5. The graph cannot
             // authorize a recursive removal until that live flag is available.
-            return Err("graph removal with bound children awaits their per-child removal flags".into());
+            return Err(
+                "graph removal with bound children awaits their per-child removal flags".into(),
+            );
         }
-        let owner = self.state.graphs.instance_id(self.graph).ok_or("usable action graph retired")?;
+        let owner = self
+            .state
+            .graphs
+            .instance_id(self.graph)
+            .ok_or("usable action graph retired")?;
         self.state.entity_actions.push((owner, target, action));
         Ok(())
     }
@@ -2545,23 +2934,68 @@ impl FxGraphWorld for GraphHost<'_> {
         // 797250 falls back to the active player only for an invalid target.
         let entity = match entity {
             Some(entity) => entity,
-            None => self.managed_entity(&EntityReference::Player)?.ok_or("sound graph has no valid audio target")?,
+            None => self
+                .managed_entity(&EntityReference::Player)?
+                .ok_or("sound graph has no valid audio target")?,
         };
-        let declaration = self.sources.graph_sounds.get(event).ok_or("sound graph resource was not acquired")?
-            .as_ref().map_err(Clone::clone)?;
+        let declaration = self
+            .sources
+            .graph_sounds
+            .get(event)
+            .ok_or("sound graph resource was not acquired")?
+            .as_ref()
+            .map_err(Clone::clone)?;
         self.request_entity_action(entity, EntityAction::PostSound(declaration.clone()))
     }
-    fn hurt(&mut self, target: EntityId, attacker: Option<EntityId>, declaration: &str, amount: i32) -> Result<(), String> {
-        let declaration = self.sources.graph_damage.get(declaration)
-            .ok_or("graph damage declaration was not prepared")?.as_ref().map_err(Clone::clone)?;
-        self.request_entity_action(target, EntityAction::Hurt { declaration: declaration.clone(), amount, attacker })
+    fn hurt(
+        &mut self,
+        target: EntityId,
+        attacker: Option<EntityId>,
+        declaration: &str,
+        amount: i32,
+    ) -> Result<(), String> {
+        let declaration = self
+            .sources
+            .graph_damage
+            .get(declaration)
+            .ok_or("graph damage declaration was not prepared")?
+            .as_ref()
+            .map_err(Clone::clone)?;
+        self.request_entity_action(
+            target,
+            EntityAction::Hurt {
+                declaration: declaration.clone(),
+                amount,
+                attacker,
+            },
+        )
     }
-    fn managed_entity(&self,entity:&EntityReference)->Result<Option<crate::gameplay::entity_lifetime::EntityId>,String>{
-        self.frames.managed.ok_or("script entity resolver is unavailable")?.entity(entity)
+    fn managed_entity(
+        &self,
+        entity: &EntityReference,
+    ) -> Result<Option<crate::gameplay::entity_lifetime::EntityId>, String> {
+        self.frames
+            .managed
+            .ok_or("script entity resolver is unavailable")?
+            .entity(entity)
     }
-    fn managed_spawn_tag(&self,id:crate::gameplay::entity_lifetime::EntityId)->Result<String,String>{self.frames.managed.ok_or("script spawn tag resolver unavailable")?.spawn_tag(id)}
-    fn managed_frame(&self,id:crate::gameplay::entity_lifetime::EntityId)->Result<Option<ReferenceFrame>,String>{
-        self.frames.managed.ok_or("script frame resolver is unavailable")?.frame(id,"")
+    fn managed_spawn_tag(
+        &self,
+        id: crate::gameplay::entity_lifetime::EntityId,
+    ) -> Result<String, String> {
+        self.frames
+            .managed
+            .ok_or("script spawn tag resolver unavailable")?
+            .spawn_tag(id)
+    }
+    fn managed_frame(
+        &self,
+        id: crate::gameplay::entity_lifetime::EntityId,
+    ) -> Result<Option<ReferenceFrame>, String> {
+        self.frames
+            .managed
+            .ok_or("script frame resolver is unavailable")?
+            .frame(id, "")
     }
 
     fn entity_effect_ready(&self, entity: &EntityReference) -> Result<bool, String> {
@@ -2753,12 +3187,22 @@ impl InstanceHost<'_> {
             FxEntityOwner::Actor { name, .. } => Some(EntityReference::Named(name.clone())),
             _ => None,
         };
-        let candidates = [parameters.location.clone(), parameters.target.clone(), owner];
-        if candidates.iter().all(Option::is_none) { return Ok(false); }
-        let Some(managed) = self.frames.managed else { return Ok(false) };
+        let candidates = [
+            parameters.location.clone(),
+            parameters.target.clone(),
+            owner,
+        ];
+        if candidates.iter().all(Option::is_none) {
+            return Ok(false);
+        }
+        let Some(managed) = self.frames.managed else {
+            return Ok(false);
+        };
         for reference in candidates.iter().flatten() {
             if let Some(id) = managed.entity(reference)? {
-                if managed.animated_model(id)? { return Ok(true); }
+                if managed.animated_model(id)? {
+                    return Ok(true);
+                }
             }
         }
         Ok(false)
@@ -3010,10 +3454,15 @@ impl WorldFxComponentHost for InstanceHost<'_> {
         Ok(())
     }
     fn detach(&mut self, handle: Option<u32>) -> Result<Option<u32>, String> {
-        let handle=handle.filter(|handle| self.state.handles.contains_key(handle));
-        if handle.is_some(){
-            if let Some(detached)=self.entity.dynamic_retirement.as_ref().and_then(|lifetime|lifetime.detached.as_ref()){
-                detached.store(true,std::sync::atomic::Ordering::Release);
+        let handle = handle.filter(|handle| self.state.handles.contains_key(handle));
+        if handle.is_some() {
+            if let Some(detached) = self
+                .entity
+                .dynamic_retirement
+                .as_ref()
+                .and_then(|lifetime| lifetime.detached.as_ref())
+            {
+                detached.store(true, std::sync::atomic::Ordering::Release);
             }
         }
         Ok(handle)

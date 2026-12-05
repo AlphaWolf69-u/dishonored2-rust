@@ -1,8 +1,6 @@
 //! One scene area-light pool and packet publication shared by opaque, fog and FX.
-use super::{
-    area_light_pool::AreaLightPool, fog_light_scattering::LocalFogFrame,
-    tiled_lighting_gpu::TlfPipelines,
-};
+use std::sync::Arc;
+
 use bevy::{
     prelude::*,
     render::{
@@ -13,7 +11,11 @@ use bevy::{
         Render, RenderApp, RenderSystems,
     },
 };
-use std::sync::Arc;
+
+use super::{
+    area_light_pool::AreaLightPool, fog_light_scattering::LocalFogFrame,
+    tiled_lighting_gpu::TlfPipelines,
+};
 
 const SHADER: Handle<Shader> = bevy::asset::uuid_handle!("d49e4f31-3979-49c0-a9de-f9d69b31a532");
 #[derive(Resource, Default)]
@@ -26,7 +28,13 @@ pub(super) struct AreaLightScene {
 }
 impl AreaLightScene {
     fn remember_empty_tiles(&mut self, bindings: &bevy::pbr::AreaLightBindings) {
-        self.empty_tiles.get_or_insert_with(|| (bindings.records.clone(), bindings.heads.clone(), bindings.pool.clone()));
+        self.empty_tiles.get_or_insert_with(|| {
+            (
+                bindings.records.clone(),
+                bindings.heads.clone(),
+                bindings.pool.clone(),
+            )
+        });
     }
 
     pub(super) fn release_level(world: &mut World) {
@@ -40,7 +48,9 @@ impl AreaLightScene {
         };
         if let Some((records, heads, pool)) = empty_tiles {
             let queue = world.resource::<RenderQueue>().clone();
-            world.resource_mut::<bevy::pbr::AreaLightBindings>().publish_tiles(&queue, records, heads, pool, [0; 4]);
+            world
+                .resource_mut::<bevy::pbr::AreaLightBindings>()
+                .publish_tiles(&queue, records, heads, pool, [0; 4]);
         }
         if crate::env_is!("DH2_DEBUG_LOAD_TIMING", "1") {
             eprintln!("MEMORY area-light release: image_handles={images}");
@@ -55,7 +65,8 @@ impl AreaLightScene {
                 .is_some_and(|source| Arc::ptr_eq(source, &frame.lights))
     }
 }
-const TILE_LIST_SHADER: Handle<Shader> = bevy::asset::uuid_handle!("5f0c3a77-91e2-4d1b-a8c6-2b7e0d4f9e13");
+const TILE_LIST_SHADER: Handle<Shader> =
+    bevy::asset::uuid_handle!("5f0c3a77-91e2-4d1b-a8c6-2b7e0d4f9e13");
 /// The opaque area-light evaluator and tile-list iterator the patched PBR lighting imports.
 pub(super) fn register_shaders(app: &mut App) {
     bevy::asset::load_internal_asset!(
@@ -151,15 +162,22 @@ fn prepare(
 
 /// Observe the actual TLF allocations and the forward publisher without a view.
 pub(crate) fn observe_tile_retirement(world: &mut World) -> Result<(), String> {
-    use super::tiled_lighting_pass::TiledLightingPass;
     use bevy::pbr::AreaLightBindings;
+
+    use super::tiled_lighting_pass::TiledLightingPass;
 
     world.init_resource::<AreaLightScene>();
     world.init_resource::<AreaLightBindings>();
     let device = world.resource::<RenderDevice>().clone();
     let queue = world.resource::<RenderQueue>().clone();
     let bindings = world.resource::<AreaLightBindings>();
-    let ids = |bindings: &AreaLightBindings| [bindings.records.id(), bindings.heads.id(), bindings.pool.id()];
+    let ids = |bindings: &AreaLightBindings| {
+        [
+            bindings.records.id(),
+            bindings.heads.id(),
+            bindings.pool.id(),
+        ]
+    };
     let fallback = ids(bindings);
     world.resource_scope(|world, mut scene: Mut<AreaLightScene>| {
         scene.remember_empty_tiles(world.resource::<AreaLightBindings>());
@@ -168,15 +186,31 @@ pub(crate) fn observe_tile_retirement(world: &mut World) -> Result<(), String> {
     let grid = crate::tiled_lighting::TileGrid::new(1920, 1080, 16)?;
     let pass = TiledLightingPass::new(&device, &pipelines, grid);
     let bytes = pass.lights.size() + pass.normal_heads.size() + pass.buffers.pool.size();
-    world.resource_mut::<AreaLightBindings>().publish_tiles(&queue, pass.lights.clone(),
-        pass.normal_heads.clone(), pass.buffers.pool.clone(), [grid.dimensions[0], grid.lighting_shift, 1, 1]);
+    world.resource_mut::<AreaLightBindings>().publish_tiles(
+        &queue,
+        pass.lights.clone(),
+        pass.normal_heads.clone(),
+        pass.buffers.pool.clone(),
+        [grid.dimensions[0], grid.lighting_shift, 1, 1],
+    );
     drop(pass);
     let report = |phase| -> Result<(), String> {
-        device.poll(PollType::Wait { submission_index: Some(queue.submit([])), timeout: None })
+        device
+            .poll(PollType::Wait {
+                submission_index: Some(queue.submit([])),
+                timeout: None,
+            })
             .map_err(|error| error.to_string())?;
         if let Some(allocations) = device.wgpu_device().generate_allocator_report() {
-            for allocation in allocations.allocations.into_iter().filter(|entry| entry.name.starts_with("TLF ")) {
-                eprintln!("AREA_TILE_ALLOCATION phase={phase} label={:?} bytes={}", allocation.name, allocation.size);
+            for allocation in allocations
+                .allocations
+                .into_iter()
+                .filter(|entry| entry.name.starts_with("TLF "))
+            {
+                eprintln!(
+                    "AREA_TILE_ALLOCATION phase={phase} label={:?} bytes={}",
+                    allocation.name, allocation.size
+                );
             }
         }
         Ok(())
@@ -184,6 +218,9 @@ pub(crate) fn observe_tile_retirement(world: &mut World) -> Result<(), String> {
     report("forward-owner")?;
     AreaLightScene::release_level(world);
     report("released")?;
-    eprintln!("AREA_TILE_RETIREMENT restored={} logical_bytes={bytes}", ids(world.resource::<AreaLightBindings>()) == fallback);
+    eprintln!(
+        "AREA_TILE_RETIREMENT restored={} logical_bytes={bytes}",
+        ids(world.resource::<AreaLightBindings>()) == fallback
+    );
     Ok(())
 }

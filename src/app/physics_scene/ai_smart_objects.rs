@@ -1,5 +1,7 @@
 //! Concrete Investigate934840 and DynamicSearch5af530, with their shared
 //! AISmartObject5b5450/5b5750 lifecycle and canonical AIWorld dependencies.
+use bevy::prelude::World;
+
 use super::*;
 use crate::{
     assets::ai_smart_objects::Definition,
@@ -11,7 +13,6 @@ use crate::{
         pickable_component::CheckedComponent,
     },
 };
-use bevy::prelude::World;
 
 impl PhysicsScene {
     pub(super) fn is_smart_object_class(&self, class: i32) -> bool {

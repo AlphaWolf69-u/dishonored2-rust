@@ -1,15 +1,22 @@
 //! `flash.display` core: display objects, containers and the child list.
-use super::avm2::builtins::{argument as arg, define, native_class, Spec};
-use super::avm2::name::Name;
-use super::avm2::object::{Class, Kind, NativeClass, NativeFn, Obj};
-use super::avm2::value::Value;
-use super::avm2::{Result, Vm};
-use super::events;
-use super::geom::{self, Affine, Colour};
-use super::player::{self, CharRef};
-use super::Native;
-use std::cell::{Ref, RefMut};
-use std::rc::Rc;
+use std::{
+    cell::{Ref, RefMut},
+    rc::Rc,
+};
+
+use super::{
+    avm2::{
+        builtins::{argument as arg, define, native_class, Spec},
+        name::Name,
+        object::{Class, Kind, NativeClass, NativeFn, Obj},
+        value::Value,
+        Result, Vm,
+    },
+    events,
+    geom::{self, Affine, Colour},
+    player::{self, CharRef},
+    Native,
+};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum DisplayKind {

@@ -111,7 +111,12 @@ pub struct EntityLod {
 impl EntityLod {
     /// 14087caa0: level 0, cap 8, queued for `lod_dist_warmup_framecount`.
     pub fn spawned(warmup: i32) -> Self {
-        Self { level: 0, requested: 0, cap: 8, warmup: Some(warmup) }
+        Self {
+            level: 0,
+            requested: 0,
+            cap: 8,
+            warmup: Some(warmup),
+        }
     }
 
     /// 14064cd70: count the warm-up down. True once the entity is listed.
@@ -137,4 +142,3 @@ impl EntityLod {
         (old != self.level).then_some((old, self.level))
     }
 }
-

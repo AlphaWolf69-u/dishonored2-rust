@@ -1,6 +1,5 @@
 //! Query geometry.
-use super::recorded_bounds;
-use super::{float, packed_link_geometry, word};
+use super::{float, packed_link_geometry, recorded_bounds, word};
 
 /// FUN_14031c710 uses FUN_14010aca0 to invert the rigid camera pose and
 /// FUN_14010ad80 to multiply the projection by that view transform before

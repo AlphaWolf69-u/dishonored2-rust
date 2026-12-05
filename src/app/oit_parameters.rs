@@ -1,9 +1,10 @@
 //! 325130 reads r_OIT and the OIT weight cvars for every alpha-list draw.
 //! Material uniforms carry the resolved values; this owner re-resolves them
 //! for every alpha-list material only when the console values change.
+use bevy::prelude::*;
+
 use super::ProbeMaterial;
 use crate::rendering::particles::transparency::TransparencyParameters;
-use bevy::prelude::*;
 
 type Resolved = [(i32, [f32; 4], [f32; 4]); 2];
 
@@ -16,7 +17,10 @@ fn resolve() -> Result<Resolved, String> {
     Ok([one(false)?, one(true)?])
 }
 
-pub(super) fn refresh(mut materials: ResMut<Assets<ProbeMaterial>>, mut current: Local<Option<Resolved>>) {
+pub(super) fn refresh(
+    mut materials: ResMut<Assets<ProbeMaterial>>,
+    mut current: Local<Option<Resolved>>,
+) {
     let resolved = match resolve() {
         Ok(resolved) => resolved,
         Err(_) => return,

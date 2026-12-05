@@ -5,8 +5,8 @@
 use super::constraint_solver::reciprocal;
 #[path = "deactivation/islands.rs"]
 mod islands;
-pub use islands::{BodyActivationCommand, DeactivatedIsland, DeactivationWorld, IslandCacheLink};
 pub(crate) use islands::ActivationNotifyProgress;
+pub use islands::{BodyActivationCommand, DeactivatedIsland, DeactivationWorld, IslandCacheLink};
 #[path = "deactivation/contacts.rs"]
 mod contacts;
 pub use contacts::prepare_contacts;
@@ -93,8 +93,13 @@ impl DeactivationProfile {
             spike_margin: 0,
             spike: 0,
         };
-        profile.set_coherence(half, f32::from_bits(0x3f50_0000),
-            f32::from_bits(0xbf4c_cccd), 3, f32::from_bits(0x3c83_126f));
+        profile.set_coherence(
+            half,
+            f32::from_bits(0x3f50_0000),
+            f32::from_bits(0xbf4c_cccd),
+            3,
+            f32::from_bits(0x3c83_126f),
+        );
         profile
     }
 
@@ -326,7 +331,6 @@ impl MotionDeactivation {
     }
 }
 
-
 use super::body_storage::BodyStorage;
 
 /// c92970 queues the complete circular attachment ring in its existing order.
@@ -352,15 +356,19 @@ pub fn queue_attached_bodies(
 impl MotionDeactivation {
     /// cd8290 appends to the motion's assigned island in arrival order. An
     /// unassigned motion does nothing; duplicates are retained by the source.
-    pub fn register_body(&self, islands: &mut [Option<DeactivatedIsland>], body_id: u32) -> Result<(), String> {
+    pub fn register_body(
+        &self,
+        islands: &mut [Option<DeactivatedIsland>],
+        body_id: u32,
+    ) -> Result<(), String> {
         if self.island() != -1 {
             islands
                 .get_mut(self.island() as usize)
                 .and_then(Option::as_mut)
                 .ok_or("deactivation island index exceeds world storage")?
-                .bodies.push(body_id);
+                .bodies
+                .push(body_id);
         }
         Ok(())
     }
 }
-

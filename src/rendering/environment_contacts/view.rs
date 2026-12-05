@@ -1,5 +1,7 @@
 //! Render-view query and retained selection share one lifetime. Physics owns
 //! the world and geometry; this view never allocates a second collision world.
+use std::sync::Arc;
+
 use super::{ContactEntity, EnvironmentContactSelection, EnvironmentViewQuery};
 use crate::gameplay::{
     collision_queries::CollisionQueries,
@@ -8,7 +10,6 @@ use crate::gameplay::{
     shape_point_query::ShapePointContact,
     world_point_query::{WorldPointQuery, WorldPointRequest, WorldQueryShape},
 };
-use std::sync::Arc;
 
 pub struct EnvironmentViewContacts {
     pub query: EnvironmentViewQuery,
@@ -84,4 +85,3 @@ impl WaterViewPublication {
         }
     }
 }
-

@@ -1,5 +1,6 @@
 //! The source `arkInteractionDef` value and its process-lifetime UID owner.
 use std::sync::atomic::{AtomicU32, Ordering};
+
 use super::interaction_enums as enums;
 
 // 77c2d0 assigns DAT_14398e390 and then increments the same 32-bit counter.
@@ -9,12 +10,18 @@ static NEXT_UID: AtomicU32 = AtomicU32::new(0);
 static NEXT_REQUEST_ID: AtomicU32 = AtomicU32::new(0);
 
 pub(crate) fn next_state_request_id() -> u32 {
-    let previous = NEXT_REQUEST_ID.try_update(Ordering::Relaxed, Ordering::Relaxed, |value| {
-        let next = value.wrapping_add(1) & 0x7fff_ffff;
-        Some(if next == 0 { 1 } else { next })
-    }).expect("state request counter update cannot fail");
+    let previous = NEXT_REQUEST_ID
+        .try_update(Ordering::Relaxed, Ordering::Relaxed, |value| {
+            let next = value.wrapping_add(1) & 0x7fff_ffff;
+            Some(if next == 0 { 1 } else { next })
+        })
+        .expect("state request counter update cannot fail");
     let next = previous.wrapping_add(1) & 0x7fff_ffff;
-    if next == 0 { 1 } else { next }
+    if next == 0 {
+        1
+    } else {
+        next
+    }
 }
 pub(crate) const ALLOW_SWIMMING: u8 = 1 << 0;
 pub(crate) const ALLOW_SHADOW_WALKING: u8 = 1 << 1;
@@ -40,7 +47,9 @@ pub(crate) struct InteractionDef {
 impl InteractionDef {
     /// 1415b5030 reflects these fields; declaration decoding starts with
     /// 77c2d0's constructed value and applies only authored overrides.
-    pub(crate) fn from_fields(fields: &[(String, crate::assets::entities::Value)]) -> Result<Self, String> {
+    pub(crate) fn from_fields(
+        fields: &[(String, crate::assets::entities::Value)],
+    ) -> Result<Self, String> {
         use crate::assets::entities::Value;
         let mut result = Self::new();
         for (name, value) in fields {
@@ -48,15 +57,40 @@ impl InteractionDef {
             //skips an unmatched member with1496c0, leaving ctor state intact.
             //Installed declarations retain obsolete m_interactionType and
             //other historical fields; they are not aliases for player_state.
-            if !matches!(name.as_str(), "m_name" | "m_usageText" | "m_maximumDistance" |
-                "m_maxHeight" | "m_occlusionShapeIndex" | "m_playerMode" | "m_playerState" |
-                "m_allowedWhileSwimming" | "m_allowedWhileShadowWalking" | "m_allowedWhilePossessing" |
-                "m_sendUseNotification" | "m_allowOnlyFromFront" | "m_lockedInteraction" |
-                "m_interactionIcon" | "m_uid") { continue; }
-            let Value::Atom(value) = value else { return Err(format!("interaction {name} is not scalar")); };
+            if !matches!(
+                name.as_str(),
+                "m_name"
+                    | "m_usageText"
+                    | "m_maximumDistance"
+                    | "m_maxHeight"
+                    | "m_occlusionShapeIndex"
+                    | "m_playerMode"
+                    | "m_playerState"
+                    | "m_allowedWhileSwimming"
+                    | "m_allowedWhileShadowWalking"
+                    | "m_allowedWhilePossessing"
+                    | "m_sendUseNotification"
+                    | "m_allowOnlyFromFront"
+                    | "m_lockedInteraction"
+                    | "m_interactionIcon"
+                    | "m_uid"
+            ) {
+                continue;
+            }
+            let Value::Atom(value) = value else {
+                return Err(format!("interaction {name} is not scalar"));
+            };
             let value = value.trim_matches('"');
-            let number = || value.parse::<f32>().map_err(|_| format!("invalid interaction {name}: {value}"));
-            let integer = || value.parse::<i32>().map_err(|_| format!("invalid interaction {name}: {value}"));
+            let number = || {
+                value
+                    .parse::<f32>()
+                    .map_err(|_| format!("invalid interaction {name}: {value}"))
+            };
+            let integer = || {
+                value
+                    .parse::<i32>()
+                    .map_err(|_| format!("invalid interaction {name}: {value}"))
+            };
             let flag = match name.as_str() {
                 "m_allowedWhileSwimming" => Some(ALLOW_SWIMMING),
                 "m_allowedWhileShadowWalking" => Some(ALLOW_SHADOW_WALKING),
@@ -67,13 +101,28 @@ impl InteractionDef {
                 _ => None,
             };
             if let Some(flag) = flag {
-                match value { "true" | "1" => result.flags |= flag, "false" | "0" => result.flags &= !flag,
-                    _ => return Err(format!("invalid interaction {name}: {value}")) }
+                match value {
+                    "true" | "1" => result.flags |= flag,
+                    "false" | "0" => result.flags &= !flag,
+                    _ => return Err(format!("invalid interaction {name}: {value}")),
+                }
                 continue;
             }
             match name.as_str() {
-                "m_name" => result.name = if value.is_empty() { 0 } else { crate::assets::lang::key_id(value) },
-                "m_usageText" => result.usage_text = if value.is_empty() { 0 } else { crate::assets::lang::key_id(value) },
+                "m_name" => {
+                    result.name = if value.is_empty() {
+                        0
+                    } else {
+                        crate::assets::lang::key_id(value)
+                    }
+                }
+                "m_usageText" => {
+                    result.usage_text = if value.is_empty() {
+                        0
+                    } else {
+                        crate::assets::lang::key_id(value)
+                    }
+                }
                 "m_maximumDistance" => result.maximum_distance = number()?,
                 "m_maxHeight" => result.maximum_height = number()?,
                 "m_occlusionShapeIndex" => result.occlusion_shape = integer()?,
@@ -88,12 +137,22 @@ impl InteractionDef {
     }
     /// Native constructor 77c2d0; UID wrap is the source's 32-bit wrap.
     pub(crate) fn new() -> Self {
-        Self { name: 0, usage_text: 0, maximum_distance: 3.0, maximum_height: 1000.0,
-            occlusion_shape: 0, player_mode: 14, player_state: 91,
+        Self {
+            name: 0,
+            usage_text: 0,
+            maximum_distance: 3.0,
+            maximum_height: 1000.0,
+            occlusion_shape: 0,
+            player_mode: 14,
+            player_state: 91,
             flags: ALLOW_SWIMMING | ALLOW_POSSESSION | SEND_USE_NOTIFICATION,
-            icon: -1, uid: NEXT_UID.fetch_add(1, Ordering::Relaxed) }
+            icon: -1,
+            uid: NEXT_UID.fetch_add(1, Ordering::Relaxed),
+        }
     }
-    pub(crate) fn has(&self, flag: u8) -> bool { self.flags & flag != 0 }
+    pub(crate) fn has(&self, flag: u8) -> bool {
+        self.flags & flag != 0
+    }
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -111,15 +170,22 @@ pub(crate) struct StateRequestPair {
 }
 impl StateRequestPair {
     pub(crate) fn new() -> Self {
-        Self { records: std::array::from_fn(|_| StateRequestRecord {
-            serial: next_state_request_id(), state: 0x5b, result: -1,
-            words: [0; 2], interaction: InteractionDef::new(),
-        }) }
+        Self {
+            records: std::array::from_fn(|_| StateRequestRecord {
+                serial: next_state_request_id(),
+                state: 0x5b,
+                result: -1,
+                words: [0; 2],
+                interaction: InteractionDef::new(),
+            }),
+        }
     }
 }
 
 fn decode_enum(table: &[(&str, i32)], value: &str) -> Result<i32, String> {
-    table.iter().find_map(|(name, id)| (*name == value).then_some(*id))
+    table
+        .iter()
+        .find_map(|(name, id)| (*name == value).then_some(*id))
         .or_else(|| value.parse::<i32>().ok())
         .ok_or_else(|| format!("unknown interaction enum: {value}"))
 }
@@ -149,24 +215,44 @@ pub(crate) struct CandidateContext {
 /// 3b80a0's source policy, distance, facing and height checks. For a non-null
 /// player state the caller must run the real 803280/803460 admission checks;
 /// a missing state host cannot silently admit a candidate.
-pub(crate) fn admits_candidate(definition: &InteractionDef, context: &CandidateContext,
-    mut state_allowed: impl FnMut(i32, i32) -> Result<bool, String>) -> Result<bool, String> {
+pub(crate) fn admits_candidate(
+    definition: &InteractionDef,
+    context: &CandidateContext,
+    mut state_allowed: impl FnMut(i32, i32) -> Result<bool, String>,
+) -> Result<bool, String> {
     if (context.player_mode == 1 && !definition.has(ALLOW_SWIMMING))
         || (context.player_mode == 2 && !definition.has(ALLOW_SHADOW_WALKING))
-        || (context.is_possessing && !definition.has(ALLOW_POSSESSION)) { return Ok(false); }
+        || (context.is_possessing && !definition.has(ALLOW_POSSESSION))
+    {
+        return Ok(false);
+    }
     if definition.player_state != 91 {
-        let mode = if definition.player_mode == 14 { context.player_mode } else { definition.player_mode };
-        if !state_allowed(mode, definition.player_state)? { return Ok(false); }
+        let mode = if definition.player_mode == 14 {
+            context.player_mode
+        } else {
+            definition.player_mode
+        };
+        if !state_allowed(mode, definition.player_state)? {
+            return Ok(false);
+        }
     }
     let x = context.camera[0] - context.point[0];
     let y = context.camera[1] - context.point[1];
     let z = context.camera[2] - context.point[2];
-    if !(y * y + x * x + z * z <= definition.maximum_distance * definition.maximum_distance) { return Ok(false); }
+    if !(y * y + x * x + z * z <= definition.maximum_distance * definition.maximum_distance) {
+        return Ok(false);
+    }
     if definition.has(FRONT_ONLY)
-        && y * context.target_forward[1] + x * context.target_forward[0] + z * context.target_forward[2] < 0.0 {
+        && y * context.target_forward[1]
+            + x * context.target_forward[0]
+            + z * context.target_forward[2]
+            < 0.0
+    {
         return Ok(false);
     }
     let height = (context.camera[2] - (context.target_min_z + context.target_max_z) * 0.5).abs();
-    if definition.maximum_height <= height && height != definition.maximum_height { return Ok(false); }
+    if definition.maximum_height <= height && height != definition.maximum_height {
+        return Ok(false);
+    }
     Ok(true)
 }

@@ -1,23 +1,25 @@
 //! Particle FX instances consume their parent owner, camera and shared RNG.
 //! Stage simulation and draw publication retain their slots.
-use hashbrown::{HashMap};
-use crate::rendering::particles::definition::ParticleDefinition;
+use std::sync::Arc;
+
+use hashbrown::HashMap;
+
 use crate::{
     gameplay::{
         effects::particle::{ParticleEffect, ParticleEffectFrame, ParticlePublication},
         particles::{
             pose::EmitterPose,
             simulation::{ParentStage, StageFrame, StageSimulation},
+            trail::TrailVertex,
         },
         reference_frame::ReferenceFrame,
     },
     rendering::particles::{
         clipping::{ParticleClipPlanes, ParticleWaterSurface},
+        definition::ParticleDefinition,
         material::ParticleMaterial,
     },
 };
-use std::{sync::Arc};
-use crate::gameplay::particles::trail::TrailVertex;
 
 /// A mesh renderer whose material has a world MAIN program. The original
 /// draws it as an instanced model surface in that material's own passes
@@ -44,10 +46,14 @@ pub(crate) struct ParticleDrawContext<'a> {
     pub alpha_scale: f32,
     pub transparency: &'a crate::rendering::particles::transparency::ParticleTransparency,
     pub areas: &'a [super::fog::AreaFogFrame],
-    pub world_images: &'a HashMap<String, Vec<Arc<crate::rendering::particles::image_resources::ParticleImage>>>,
+    pub world_images:
+        &'a HashMap<String, Vec<Arc<crate::rendering::particles::image_resources::ParticleImage>>>,
 }
 
-#[expect(dead_code, reason = "Particle parameter blocks remain leased with their render-world instance.")]
+#[expect(
+    dead_code,
+    reason = "Particle parameter blocks remain leased with their render-world instance."
+)]
 pub(crate) struct ParticleSystem {
     pub effect: ParticleEffect,
     /// The immutable declaration remains leased while render-world particles
@@ -65,7 +71,10 @@ pub(crate) struct ParticleSystem {
     /// World-space union of the trail strips built at the last publication.
     pub trail_bounds: Option<[[f32; 3]; 2]>,
     /// System +0x39a: (declaration trail index, arkTrail).
-    pub trails: Vec<(usize, crate::gameplay::particles::trail_system::DeclarationTrail)>,
+    pub trails: Vec<(
+        usize,
+        crate::gameplay::particles::trail_system::DeclarationTrail,
+    )>,
     /// System +0x39c: (declaration ribbon index, arkRibbon).
     pub ribbons: Vec<(usize, crate::gameplay::particles::ribbon::Ribbon)>,
     /// System +0x398: (declaration beam index, arkBeam).
@@ -108,7 +117,8 @@ pub(crate) struct ParticleSystem {
     query_result: f32,
     texture_area: f32,
     texture_images: Vec<Arc<crate::rendering::particles::image_resources::ParticleImage>>,
-    world_texture_images: Option<Vec<Arc<crate::rendering::particles::image_resources::ParticleImage>>>,
+    world_texture_images:
+        Option<Vec<Arc<crate::rendering::particles::image_resources::ParticleImage>>>,
     probe_query: crate::probe_lighting::ProbeQuery,
     debug_reported_child_draw: bool,
     /// System +0x1cf0: the arkFXEventInstances (140201760).
@@ -117,7 +127,10 @@ pub(crate) struct ParticleSystem {
     view_origin: [f32; 3],
     /// FX the event instances started at the last spawn pass (1401fc020),
     /// with the record target each takes; the FX manager starts them.
-    pub fx_starts: Vec<(crate::gameplay::particles::fx_event::FxEventStart, crate::gameplay::particles::beam::BeamTarget)>,
+    pub fx_starts: Vec<(
+        crate::gameplay::particles::fx_event::FxEventStart,
+        crate::gameplay::particles::beam::BeamTarget,
+    )>,
 }
 impl ParticleSystem {
     pub fn draw_pose(&self, frame: u32) -> Option<ReferenceFrame> {
@@ -152,7 +165,10 @@ impl ParticleSystem {
             let mut twin = draw.clone();
             twin.transparency = transparency.get(draw.material.state)?;
             let (state, reference) = crate::render_state::alpha_surface_draw_state(
-                draw.material.state, twin.transparency.mode != 0, false);
+                draw.material.state,
+                twin.transparency.mode != 0,
+                false,
+            );
             twin.state = state;
             twin.stencil_reference = reference;
             twin.list = ParticleList::PredicatedAlpha;
@@ -178,17 +194,32 @@ impl ParticleSystem {
         let declaration = self.declaration.clone();
         // 14031ad30 walks prepared surfaces without an instance-count test.
         // Prefetch inactive renderers too, before their next burst activates.
-        for image in &self.texture_images { image.demand.submit_dynamic(self.texture_area); }
+        for image in &self.texture_images {
+            image.demand.submit_dynamic(self.texture_area);
+        }
         if self.world_texture_images.is_none() {
             let mut seen = hashbrown::HashSet::new();
             let mut images = Vec::new();
             for stage in &self.stages {
                 let definition = &stage.declaration.stages[stage.index];
-                for name in definition.sprites.iter().filter(|d| d.enabled).filter_map(|d| d.material.as_ref())
-                    .chain(definition.meshes.iter().filter(|d| d.enabled && d.model.is_some()).filter_map(|d| d.material.as_ref())) {
+                for name in definition
+                    .sprites
+                    .iter()
+                    .filter(|d| d.enabled)
+                    .filter_map(|d| d.material.as_ref())
+                    .chain(
+                        definition
+                            .meshes
+                            .iter()
+                            .filter(|d| d.enabled && d.model.is_some())
+                            .filter_map(|d| d.material.as_ref()),
+                    )
+                {
                     if let Some(bindings) = context.world_images.get(name) {
                         for image in bindings {
-                            if seen.insert(image.path.clone()) { images.push(image.clone()); }
+                            if seen.insert(image.path.clone()) {
+                                images.push(image.clone());
+                            }
                         }
                     }
                 }
@@ -204,14 +235,20 @@ impl ParticleSystem {
             context.view.owner_scale,
             crate::float::multiply(
                 self.query_scale[0],
-                declaration.distance.size.sample_visibility(context.camera.emitter_distance)?,
+                declaration
+                    .distance
+                    .size
+                    .sample_visibility(context.camera.emitter_distance)?,
             ),
         );
         let alpha_scale = crate::float::multiply(
             context.alpha_scale,
             crate::float::multiply(
                 self.query_scale[1],
-                declaration.distance.alpha.sample_visibility(context.camera.emitter_distance)?,
+                declaration
+                    .distance
+                    .alpha
+                    .sample_visibility(context.camera.emitter_distance)?,
             ),
         );
         // The strips are built before the system box is read: the original
@@ -221,7 +258,10 @@ impl ParticleSystem {
         let (mut stage_strips, mut beam_strips, mut trail_strips, trail_bounds) =
             self.build_strips(&declaration, context.camera.position, publication)?;
         self.trail_bounds = trail_bounds;
-        let publication = self.publication.as_ref().ok_or("particle publication vanished")?;
+        let publication = self
+            .publication
+            .as_ref()
+            .ok_or("particle publication vanished")?;
         let receiver_bounds = crate::rendering::particles::bounds::system_bounds(
             &self.stages,
             &declaration.visibility,
@@ -264,10 +304,24 @@ impl ParticleSystem {
             .stages
             .iter()
             .map(|stage| &stage.declaration.stages[stage.index])
-            .chain(self.havok_stages.iter().map(|stage| &stage.definition().stage))
+            .chain(
+                self.havok_stages
+                    .iter()
+                    .map(|stage| &stage.definition().stage),
+            )
             .flat_map(|definition| {
-                definition.sprites.iter().filter(|sprite|sprite.enabled).map(|sprite|&sprite.material)
-                    .chain(definition.meshes.iter().filter(|mesh|mesh.enabled&&mesh.model.is_some()).map(|mesh|&mesh.material))
+                definition
+                    .sprites
+                    .iter()
+                    .filter(|sprite| sprite.enabled)
+                    .map(|sprite| &sprite.material)
+                    .chain(
+                        definition
+                            .meshes
+                            .iter()
+                            .filter(|mesh| mesh.enabled && mesh.model.is_some())
+                            .map(|mesh| &mesh.material),
+                    )
             })
             .try_fold(false, |needed, material| {
                 let Some(name) = material.as_ref() else {
@@ -308,19 +362,42 @@ impl ParticleSystem {
         };
         // Ordinary stages, then the Havok stages (1401fef80's publication
         // 1401e4930 after the system's ordinary stages).
-        let havok_bodies: Vec<_> = self.havok_stages.iter()
-            .map(|stage| move |slot: usize| stage.orientation(slot)).collect();
+        let havok_bodies: Vec<_> = self
+            .havok_stages
+            .iter()
+            .map(|stage| move |slot: usize| stage.orientation(slot))
+            .collect();
         type HavokStage = crate::gameplay::particles::havok_stage::HavokStageSimulation;
-        let mut draw_stages: Vec<(crate::rendering::particles::publication::DrawStage, Option<&StageSimulation>, Option<&HavokStage>)> =
-            self.stages.iter().map(|stage| (crate::rendering::particles::publication::DrawStage::ordinary(stage), Some(stage), None)).collect();
+        let mut draw_stages: Vec<(
+            crate::rendering::particles::publication::DrawStage,
+            Option<&StageSimulation>,
+            Option<&HavokStage>,
+        )> = self
+            .stages
+            .iter()
+            .map(|stage| {
+                (
+                    crate::rendering::particles::publication::DrawStage::ordinary(stage),
+                    Some(stage),
+                    None,
+                )
+            })
+            .collect();
         for (stage, bodies) in self.havok_stages.iter().zip(&havok_bodies) {
-            draw_stages.push((crate::rendering::particles::publication::DrawStage {
-                definition: &stage.definition().stage,
-                particles: &stage.particles,
-                sprites: &stage.sprites,
-                meshes: &stage.meshes,
-                bodies: Some((bodies as &dyn Fn(usize) -> Option<[[f32; 3]; 3]>, stage.centroid_offset())),
-            }, None, Some(stage)));
+            draw_stages.push((
+                crate::rendering::particles::publication::DrawStage {
+                    definition: &stage.definition().stage,
+                    particles: &stage.particles,
+                    sprites: &stage.sprites,
+                    meshes: &stage.meshes,
+                    bodies: Some((
+                        bodies as &dyn Fn(usize) -> Option<[[f32; 3]; 3]>,
+                        stage.centroid_offset(),
+                    )),
+                },
+                None,
+                Some(stage),
+            ));
         }
         for (stage_index, (draw, ordinary, _)) in draw_stages.iter().enumerate() {
             let definition = draw.definition;
@@ -330,8 +407,11 @@ impl ParticleSystem {
                 publication.pose
             };
             // 1f2420: one publication order per stage, shared by its renderers.
-            let order = draw.particles.publication_order(definition.sorting,
-                context.camera.position, context.camera.axes[0]);
+            let order = draw.particles.publication_order(
+                definition.sorting,
+                context.camera.position,
+                context.camera.axes[0],
+            );
             for (index, sprite) in definition.sprites.iter().enumerate() {
                 if !sprite.enabled {
                     continue;
@@ -339,23 +419,35 @@ impl ParticleSystem {
                 let Some(name) = sprite.material.as_ref() else {
                     continue;
                 };
-                let grid_level = crate::rendering::particles::geometry::SpriteGrid::level_for_distance(
-                    sprite.tessellation_distance,
-                    context.camera.emitter_distance,
-                );
+                let grid_level =
+                    crate::rendering::particles::geometry::SpriteGrid::level_for_distance(
+                        sprite.tessellation_distance,
+                        context.camera.emitter_distance,
+                    );
                 // A world-program sprite is its material's surface over the
                 // selected grid (1401edab0), like a world-material mesh.
                 if self.world_mesh_materials.contains(name) {
                     let mut instances = Vec::with_capacity(draw.particles.len());
                     let bounds = crate::rendering::particles::publication::stage_instances(
-                        draw, index, transform, &view, self.query_visibility, alpha_scale,
-                        context.camera.admission_plane, sprite.minimal_distance, order.as_deref(), &mut instances,
+                        draw,
+                        index,
+                        transform,
+                        &view,
+                        self.query_visibility,
+                        alpha_scale,
+                        context.camera.admission_plane,
+                        sprite.minimal_distance,
+                        order.as_deref(),
+                        &mut instances,
                     )?;
                     if bounds.is_some() && !instances.is_empty() {
                         world_meshes.push(WorldMeshDraw {
-                            source: crate::rendering::particles::world_sources::sprite_grid_source(grid_level),
+                            source: crate::rendering::particles::world_sources::sprite_grid_source(
+                                grid_level,
+                            ),
                             material: name.clone(),
-                            lighting: lighting.ok_or("world particle sprite lighting was not selected")?,
+                            lighting: lighting
+                                .ok_or("world particle sprite lighting was not selected")?,
                             instances,
                             system: 0,
                             system_bounds: receiver_bounds,
@@ -384,8 +476,11 @@ impl ParticleSystem {
                     continue;
                 }
                 let mut transparency = context.transparency.get(material.state)?;
-                if material.distortion { transparency.mode = 0; }
-                let (state, stencil_reference, list) = self.surface_route(material, &mut transparency);
+                if material.distortion {
+                    transparency.mode = 0;
+                }
+                let (state, stencil_reference, list) =
+                    self.surface_route(material, &mut transparency);
                 if !self.debug_reported_child_draw
                     && definition.burst
                     && !definition.burst_event.is_empty()
@@ -425,59 +520,131 @@ impl ParticleSystem {
                         .as_ref()
                         .and_then(|planes| planes.rendering)
                         .map_or(bevy::prelude::Vec4::W, bevy::prelude::Vec4::from_array),
-                    clip_fade_distance: self.clipping.as_ref().filter(|p| p.rendering.is_some())
+                    clip_fade_distance: self
+                        .clipping
+                        .as_ref()
+                        .filter(|p| p.rendering.is_some())
                         .map_or(0., |p| p.fade_distance),
                     fog,
                 });
             }
-            for (index,mesh) in definition.meshes.iter().enumerate() {
-                if !mesh.enabled {continue;}
-                let (Some(name),Some(source),Some(model))=(&mesh.material,&mesh.source,&mesh.model) else {continue};
-                if model.vertices.is_empty(){continue;}
+            for (index, mesh) in definition.meshes.iter().enumerate() {
+                if !mesh.enabled {
+                    continue;
+                }
+                let (Some(name), Some(source), Some(model)) =
+                    (&mesh.material, &mesh.source, &mesh.model)
+                else {
+                    continue;
+                };
+                if model.vertices.is_empty() {
+                    continue;
+                }
                 if self.world_mesh_materials.contains(name) {
-                    let mut instances=Vec::with_capacity(draw.particles.len());
-                    crate::rendering::particles::mesh_publication::stage_instances(draw,index,transform,
-                        &view,self.query_visibility,alpha_scale,order.as_deref(),&mut instances)?;
+                    let mut instances = Vec::with_capacity(draw.particles.len());
+                    crate::rendering::particles::mesh_publication::stage_instances(
+                        draw,
+                        index,
+                        transform,
+                        &view,
+                        self.query_visibility,
+                        alpha_scale,
+                        order.as_deref(),
+                        &mut instances,
+                    )?;
                     if !instances.is_empty() {
-                        world_meshes.push(WorldMeshDraw{source:source.clone(),material:name.clone(),
-                            lighting:lighting.ok_or("world particle mesh lighting was not selected")?,instances,
-                            system:0,system_bounds:receiver_bounds});
+                        world_meshes.push(WorldMeshDraw {
+                            source: source.clone(),
+                            material: name.clone(),
+                            lighting: lighting
+                                .ok_or("world particle mesh lighting was not selected")?,
+                            instances,
+                            system: 0,
+                            system_bounds: receiver_bounds,
+                        });
                     }
                     continue;
                 }
-                let material=self.materials.get(name).ok_or_else(||format!("particle mesh material absent: {name}"))?;
-                let mut instances=Vec::with_capacity(draw.particles.len());
-                crate::rendering::particles::mesh_publication::stage_instances(draw,index,transform,
-                    &view,self.query_visibility,alpha_scale,order.as_deref(),&mut instances)?;
-                if instances.is_empty(){continue;}
-                let mut transparency=context.transparency.get(material.state)?;
-                if material.distortion{transparency.mode=0;}
-                let (state, stencil_reference, list) = self.surface_route(material, &mut transparency);
-                output.push(super::particle_pass::ParticleDraw {
-                    list,
-                    masking_factor:self.masking_factor,
-                    material:material.clone(),lighting:if material.lighting.is_some(){lighting}else{None},
-                    transparency,state,stencil_reference,grid_level:0,
-                    mesh:Some((source.clone(),model.clone())),instances,strip:Vec::new(),
-                    clip_plane:self.clipping.as_ref().and_then(|planes|planes.rendering).map_or(bevy::prelude::Vec4::W,bevy::prelude::Vec4::from_array),
-                    clip_fade_distance:self.clipping.as_ref().filter(|planes|planes.rendering.is_some()).map_or(0.,|planes|planes.fade_distance),fog,
-                });
-            }
-            for (trail_index, trail) in definition.trails.iter().enumerate() {
-                let strip = std::mem::take(&mut stage_strips[stage_index][trail_index]);
-                let Some(name) = trail.material.as_ref() else { continue };
-                let material = self.materials.get(name).ok_or_else(|| format!("particle trail material absent: {name}"))?;
-                if strip.is_empty() {
+                let material = self
+                    .materials
+                    .get(name)
+                    .ok_or_else(|| format!("particle mesh material absent: {name}"))?;
+                let mut instances = Vec::with_capacity(draw.particles.len());
+                crate::rendering::particles::mesh_publication::stage_instances(
+                    draw,
+                    index,
+                    transform,
+                    &view,
+                    self.query_visibility,
+                    alpha_scale,
+                    order.as_deref(),
+                    &mut instances,
+                )?;
+                if instances.is_empty() {
                     continue;
                 }
                 let mut transparency = context.transparency.get(material.state)?;
-                if material.distortion { transparency.mode = 0; }
-                let (state, stencil_reference, list) = self.surface_route(material, &mut transparency);
+                if material.distortion {
+                    transparency.mode = 0;
+                }
+                let (state, stencil_reference, list) =
+                    self.surface_route(material, &mut transparency);
                 output.push(super::particle_pass::ParticleDraw {
                     list,
                     masking_factor: self.masking_factor,
                     material: material.clone(),
-                    lighting: if material.lighting.is_some() { lighting } else { None },
+                    lighting: if material.lighting.is_some() {
+                        lighting
+                    } else {
+                        None
+                    },
+                    transparency,
+                    state,
+                    stencil_reference,
+                    grid_level: 0,
+                    mesh: Some((source.clone(), model.clone())),
+                    instances,
+                    strip: Vec::new(),
+                    clip_plane: self
+                        .clipping
+                        .as_ref()
+                        .and_then(|planes| planes.rendering)
+                        .map_or(bevy::prelude::Vec4::W, bevy::prelude::Vec4::from_array),
+                    clip_fade_distance: self
+                        .clipping
+                        .as_ref()
+                        .filter(|planes| planes.rendering.is_some())
+                        .map_or(0., |planes| planes.fade_distance),
+                    fog,
+                });
+            }
+            for (trail_index, trail) in definition.trails.iter().enumerate() {
+                let strip = std::mem::take(&mut stage_strips[stage_index][trail_index]);
+                let Some(name) = trail.material.as_ref() else {
+                    continue;
+                };
+                let material = self
+                    .materials
+                    .get(name)
+                    .ok_or_else(|| format!("particle trail material absent: {name}"))?;
+                if strip.is_empty() {
+                    continue;
+                }
+                let mut transparency = context.transparency.get(material.state)?;
+                if material.distortion {
+                    transparency.mode = 0;
+                }
+                let (state, stencil_reference, list) =
+                    self.surface_route(material, &mut transparency);
+                output.push(super::particle_pass::ParticleDraw {
+                    list,
+                    masking_factor: self.masking_factor,
+                    material: material.clone(),
+                    lighting: if material.lighting.is_some() {
+                        lighting
+                    } else {
+                        None
+                    },
                     transparency,
                     state,
                     stencil_reference,
@@ -487,13 +654,21 @@ impl ParticleSystem {
                         position: [0.; 3],
                         axes: [[1., 0., 0.], [0., 1., 0.], [0., 0., 1.]],
                         parameters: crate::rendering::particles::PackedParticleParameters {
-                            colour: u32::MAX, flipbook_seed_uv: 0, size: 0,
+                            colour: u32::MAX,
+                            flipbook_seed_uv: 0,
+                            size: 0,
                         },
                     }],
                     strip,
-                    clip_plane: self.clipping.as_ref().and_then(|planes| planes.rendering)
+                    clip_plane: self
+                        .clipping
+                        .as_ref()
+                        .and_then(|planes| planes.rendering)
                         .map_or(bevy::prelude::Vec4::W, bevy::prelude::Vec4::from_array),
-                    clip_fade_distance: self.clipping.as_ref().filter(|planes| planes.rendering.is_some())
+                    clip_fade_distance: self
+                        .clipping
+                        .as_ref()
+                        .filter(|planes| planes.rendering.is_some())
                         .map_or(0., |planes| planes.fade_distance),
                     fog,
                 });
@@ -502,20 +677,31 @@ impl ParticleSystem {
         // 1401d8d50: each beam emitter draws its live beams as one strip.
         for (beam_slot, (index, _)) in self.beams.iter().enumerate() {
             let asset = &declaration.beams[*index];
-            let Some(name) = asset.material.as_ref() else { continue };
-            let material = self.materials.get(name).ok_or_else(|| format!("particle beam material absent: {name}"))?;
+            let Some(name) = asset.material.as_ref() else {
+                continue;
+            };
+            let material = self
+                .materials
+                .get(name)
+                .ok_or_else(|| format!("particle beam material absent: {name}"))?;
             let strip = std::mem::take(&mut beam_strips[beam_slot]);
             if strip.is_empty() {
                 continue;
             }
             let mut transparency = context.transparency.get(material.state)?;
-            if material.distortion { transparency.mode = 0; }
+            if material.distortion {
+                transparency.mode = 0;
+            }
             let (state, stencil_reference, list) = self.surface_route(material, &mut transparency);
             output.push(super::particle_pass::ParticleDraw {
                 list,
                 masking_factor: self.masking_factor,
                 material: material.clone(),
-                lighting: if material.lighting.is_some() { lighting } else { None },
+                lighting: if material.lighting.is_some() {
+                    lighting
+                } else {
+                    None
+                },
                 transparency,
                 state,
                 stencil_reference,
@@ -525,13 +711,21 @@ impl ParticleSystem {
                     position: [0.; 3],
                     axes: [[1., 0., 0.], [0., 1., 0.], [0., 0., 1.]],
                     parameters: crate::rendering::particles::PackedParticleParameters {
-                        colour: u32::MAX, flipbook_seed_uv: 0, size: 0,
+                        colour: u32::MAX,
+                        flipbook_seed_uv: 0,
+                        size: 0,
                     },
                 }],
                 strip,
-                clip_plane: self.clipping.as_ref().and_then(|planes| planes.rendering)
+                clip_plane: self
+                    .clipping
+                    .as_ref()
+                    .and_then(|planes| planes.rendering)
                     .map_or(bevy::prelude::Vec4::W, bevy::prelude::Vec4::from_array),
-                clip_fade_distance: self.clipping.as_ref().filter(|planes| planes.rendering.is_some())
+                clip_fade_distance: self
+                    .clipping
+                    .as_ref()
+                    .filter(|planes| planes.rendering.is_some())
                     .map_or(0., |planes| planes.fade_distance),
                 fog,
             });
@@ -539,20 +733,31 @@ impl ParticleSystem {
         // 140212410: each declaration trail draws its live records.
         for (trail_slot, (index, _)) in self.trails.iter().enumerate() {
             let asset = &declaration.trails[*index];
-            let Some(name) = asset.trail.material.as_ref() else { continue };
-            let material = self.materials.get(name).ok_or_else(|| format!("particle trail material absent: {name}"))?;
+            let Some(name) = asset.trail.material.as_ref() else {
+                continue;
+            };
+            let material = self
+                .materials
+                .get(name)
+                .ok_or_else(|| format!("particle trail material absent: {name}"))?;
             let strip = std::mem::take(&mut trail_strips[trail_slot]);
             if strip.is_empty() {
                 continue;
             }
             let mut transparency = context.transparency.get(material.state)?;
-            if material.distortion { transparency.mode = 0; }
+            if material.distortion {
+                transparency.mode = 0;
+            }
             let (state, stencil_reference, list) = self.surface_route(material, &mut transparency);
             output.push(super::particle_pass::ParticleDraw {
                 list,
                 masking_factor: self.masking_factor,
                 material: material.clone(),
-                lighting: if material.lighting.is_some() { lighting } else { None },
+                lighting: if material.lighting.is_some() {
+                    lighting
+                } else {
+                    None
+                },
                 transparency,
                 state,
                 stencil_reference,
@@ -562,13 +767,21 @@ impl ParticleSystem {
                     position: [0.; 3],
                     axes: [[1., 0., 0.], [0., 1., 0.], [0., 0., 1.]],
                     parameters: crate::rendering::particles::PackedParticleParameters {
-                        colour: u32::MAX, flipbook_seed_uv: 0, size: 0,
+                        colour: u32::MAX,
+                        flipbook_seed_uv: 0,
+                        size: 0,
                     },
                 }],
                 strip,
-                clip_plane: self.clipping.as_ref().and_then(|planes| planes.rendering)
+                clip_plane: self
+                    .clipping
+                    .as_ref()
+                    .and_then(|planes| planes.rendering)
                     .map_or(bevy::prelude::Vec4::W, bevy::prelude::Vec4::from_array),
-                clip_fade_distance: self.clipping.as_ref().filter(|planes| planes.rendering.is_some())
+                clip_fade_distance: self
+                    .clipping
+                    .as_ref()
+                    .filter(|planes| planes.rendering.is_some())
                     .map_or(0., |planes| planes.fade_distance),
                 fog,
             });
@@ -577,22 +790,39 @@ impl ParticleSystem {
         // reach the system (see Ribbon::build).
         for (index, ribbon) in &self.ribbons {
             let asset = &declaration.ribbons[*index];
-            let Some(name) = asset.material.as_ref() else { continue };
-            let material = self.materials.get(name).ok_or_else(|| format!("particle ribbon material absent: {name}"))?;
+            let Some(name) = asset.material.as_ref() else {
+                continue;
+            };
+            let material = self
+                .materials
+                .get(name)
+                .ok_or_else(|| format!("particle ribbon material absent: {name}"))?;
             let mut strip = Vec::new();
-            ribbon.build(asset, context.camera.position, publication.colour, publication.pose,
-                self.beam_noise.as_deref(), &mut strip)?;
+            ribbon.build(
+                asset,
+                context.camera.position,
+                publication.colour,
+                publication.pose,
+                self.beam_noise.as_deref(),
+                &mut strip,
+            )?;
             if strip.is_empty() {
                 continue;
             }
             let mut transparency = context.transparency.get(material.state)?;
-            if material.distortion { transparency.mode = 0; }
+            if material.distortion {
+                transparency.mode = 0;
+            }
             let (state, stencil_reference, list) = self.surface_route(material, &mut transparency);
             output.push(super::particle_pass::ParticleDraw {
                 list,
                 masking_factor: self.masking_factor,
                 material: material.clone(),
-                lighting: if material.lighting.is_some() { lighting } else { None },
+                lighting: if material.lighting.is_some() {
+                    lighting
+                } else {
+                    None
+                },
                 transparency,
                 state,
                 stencil_reference,
@@ -602,13 +832,21 @@ impl ParticleSystem {
                     position: [0.; 3],
                     axes: [[1., 0., 0.], [0., 1., 0.], [0., 0., 1.]],
                     parameters: crate::rendering::particles::PackedParticleParameters {
-                        colour: u32::MAX, flipbook_seed_uv: 0, size: 0,
+                        colour: u32::MAX,
+                        flipbook_seed_uv: 0,
+                        size: 0,
                     },
                 }],
                 strip,
-                clip_plane: self.clipping.as_ref().and_then(|planes| planes.rendering)
+                clip_plane: self
+                    .clipping
+                    .as_ref()
+                    .and_then(|planes| planes.rendering)
                     .map_or(bevy::prelude::Vec4::W, bevy::prelude::Vec4::from_array),
-                clip_fade_distance: self.clipping.as_ref().filter(|planes| planes.rendering.is_some())
+                clip_fade_distance: self
+                    .clipping
+                    .as_ref()
+                    .filter(|planes| planes.rendering.is_some())
                     .map_or(0., |planes| planes.fade_distance),
                 fog,
             });
@@ -625,27 +863,52 @@ impl ParticleSystem {
         declaration: &crate::assets::fx::particle_declaration::ParticleDeclaration,
         eye: [f32; 3],
         publication: &ParticlePublication,
-    ) -> Result<(Vec<Vec<Vec<TrailVertex>>>, Vec<Vec<TrailVertex>>, Vec<Vec<TrailVertex>>, Option<[[f32; 3]; 2]>), String> {
-        use crate::gameplay::particles::trail::{TrailBudget, TrailRecord};
-        use crate::rendering::particles::bounds::include;
-        let mut bounds = [[f32::from_bits(0x7149_f2ca); 3], [f32::from_bits(0xf149_f2ca); 3]];
+    ) -> Result<
+        (
+            Vec<Vec<Vec<TrailVertex>>>,
+            Vec<Vec<TrailVertex>>,
+            Vec<Vec<TrailVertex>>,
+            Option<[[f32; 3]; 2]>,
+        ),
+        String,
+    > {
+        use crate::{
+            gameplay::particles::trail::{TrailBudget, TrailRecord},
+            rendering::particles::bounds::include,
+        };
+        let mut bounds = [
+            [f32::from_bits(0x7149_f2ca); 3],
+            [f32::from_bits(0xf149_f2ca); 3],
+        ];
         // 1401f3060: each trail renderer builds its live particles' strips,
         // in slot order, within its vertex budget. Ordinary stages use their
         // live slots in slot order; a Havok stage (1401e5980) its post-step
         // live list, in world space.
-        let stages = self.stages.iter().map(|stage| (
-            &stage.declaration.stages[stage.index],
-            &stage.trails[..],
-            stage.particles.iter().map(|(slot, _)| slot).collect::<Vec<_>>(),
-            stage.particles.capacity(),
-            !stage.declaration.stages[stage.index].worldspace,
-        )).chain(self.havok_stages.iter().map(|stage| (
-            &stage.definition().stage,
-            &stage.trails[..],
-            stage.live.iter().map(|&body| body as usize).collect(),
-            stage.particles.capacity(),
-            false,
-        )));
+        let stages = self
+            .stages
+            .iter()
+            .map(|stage| {
+                (
+                    &stage.declaration.stages[stage.index],
+                    &stage.trails[..],
+                    stage
+                        .particles
+                        .iter()
+                        .map(|(slot, _)| slot)
+                        .collect::<Vec<_>>(),
+                    stage.particles.capacity(),
+                    !stage.declaration.stages[stage.index].worldspace,
+                )
+            })
+            .chain(self.havok_stages.iter().map(|stage| {
+                (
+                    &stage.definition().stage,
+                    &stage.trails[..],
+                    stage.live.iter().map(|&body| body as usize).collect(),
+                    stage.particles.capacity(),
+                    false,
+                )
+            }));
         let mut stage_strips = Vec::new();
         for (definition, records, live_slots, capacity, local) in stages {
             let mut strips = Vec::with_capacity(definition.trails.len());
@@ -653,20 +916,35 @@ impl ParticleSystem {
                 let mut strip = Vec::new();
                 let records = &records[trail_index];
                 if !records.is_empty() && trail.material.is_some() {
-                    let live: Vec<&TrailRecord> = live_slots.iter()
+                    let live: Vec<&TrailRecord> = live_slots
+                        .iter()
                         .filter_map(|&slot| records.get(slot).and_then(Option::as_ref))
                         .collect();
-                    let budget = TrailBudget::new(live.iter().map(|record| record.segments), TrailBudget::limit(trail, capacity));
+                    let budget = TrailBudget::new(
+                        live.iter().map(|record| record.segments),
+                        TrailBudget::limit(trail, capacity),
+                    );
                     // 140211a90: a local stage's local trail is built in
                     // stage space and moved by the owner matrix (140210350).
-                    let owner = (local && !trail.worldspace)
-                        .then(|| crate::gameplay::particles::trail::owner_transform(publication.pose));
+                    let owner = (local && !trail.worldspace).then(|| {
+                        crate::gameplay::particles::trail::owner_transform(publication.pose)
+                    });
                     for record in &live {
                         let segments = budget.segments(record.segments);
                         if segments != 0 {
-                            let mut strip_bounds = record.build(trail, segments, eye, publication.colour, owner.as_ref(), &mut strip)?;
+                            let mut strip_bounds = record.build(
+                                trail,
+                                segments,
+                                eye,
+                                publication.colour,
+                                owner.as_ref(),
+                                &mut strip,
+                            )?;
                             if owner.is_some() && strip_bounds[0][0] <= strip_bounds[1][0] {
-                                strip_bounds = crate::rendering::particles::bounds::transform(strip_bounds, publication.pose);
+                                strip_bounds = crate::rendering::particles::bounds::transform(
+                                    strip_bounds,
+                                    publication.pose,
+                                );
                             }
                             include(&mut bounds, strip_bounds);
                         }
@@ -682,8 +960,17 @@ impl ParticleSystem {
             let asset = &declaration.beams[*index];
             let mut strip = Vec::new();
             if asset.material.is_some() {
-                include(&mut bounds, beam.build(asset, eye, publication.colour, publication.pose,
-                    self.beam_noise.as_deref(), &mut strip)?);
+                include(
+                    &mut bounds,
+                    beam.build(
+                        asset,
+                        eye,
+                        publication.colour,
+                        publication.pose,
+                        self.beam_noise.as_deref(),
+                        &mut strip,
+                    )?,
+                );
             }
             beam_strips.push(strip);
         }
@@ -693,11 +980,19 @@ impl ParticleSystem {
             let asset = &declaration.trails[*index];
             let mut strip = Vec::new();
             if asset.trail.material.is_some() {
-                include(&mut bounds, trail.build(asset, eye, publication.colour, None, &mut strip)?);
+                include(
+                    &mut bounds,
+                    trail.build(asset, eye, publication.colour, None, &mut strip)?,
+                );
             }
             trail_strips.push(strip);
         }
-        Ok((stage_strips, beam_strips, trail_strips, (bounds[0][0] <= bounds[1][0]).then_some(bounds)))
+        Ok((
+            stage_strips,
+            beam_strips,
+            trail_strips,
+            (bounds[0][0] <= bounds[1][0]).then_some(bounds),
+        ))
     }
 
     pub fn start_selected(
@@ -717,101 +1012,161 @@ impl ParticleSystem {
                 && stage.emitter.cycles != 0
                 && !stage.infinite_life
                 && !(stage.burst && !stage.burst_event.is_empty())
-        }) || declaration.beams.iter().map(|beam| (beam.enabled, &beam.timings))
-            .chain(declaration.trails.iter().map(|trail| (trail.enabled, &trail.timings)))
+        }) || declaration
+            .beams
+            .iter()
+            .map(|beam| (beam.enabled, &beam.timings))
+            .chain(
+                declaration
+                    .trails
+                    .iter()
+                    .map(|trail| (trail.enabled, &trail.timings)),
+            )
             .any(|(enabled, timings)| {
                 enabled
                     && timings.emitter.cycles != 0
                     && !timings.infinite_life
                     && !(timings.burst && !timings.burst_event.is_empty())
             })
-            || declaration.ribbons.iter().any(|ribbon| ribbon.enabled && ribbon.timings.cycles != 0);
+            || declaration
+                .ribbons
+                .iter()
+                .any(|ribbon| ribbon.enabled && ribbon.timings.cycles != 0);
         let texture_materials: Vec<_> = declaration
             .stages
             .iter()
             .filter(|stage| stage.enabled)
-            .flat_map(|stage|stage.sprites.iter().filter(|sprite|sprite.enabled).filter_map(|sprite|sprite.material.as_ref())
-                .chain(stage.meshes.iter().filter(|mesh|mesh.enabled&&mesh.model.is_some()).filter_map(|mesh|mesh.material.as_ref())))
+            .flat_map(|stage| {
+                stage
+                    .sprites
+                    .iter()
+                    .filter(|sprite| sprite.enabled)
+                    .filter_map(|sprite| sprite.material.as_ref())
+                    .chain(
+                        stage
+                            .meshes
+                            .iter()
+                            .filter(|mesh| mesh.enabled && mesh.model.is_some())
+                            .filter_map(|mesh| mesh.material.as_ref()),
+                    )
+            })
             .filter_map(|name| definition.materials.get(name))
             .collect();
-        let force_visible = texture_materials.iter().any(|material| material.darkvision_layer != 0);
+        let force_visible = texture_materials
+            .iter()
+            .any(|material| material.darkvision_layer != 0);
         let mut seen = hashbrown::HashSet::new();
-        let texture_images = texture_materials.iter().flat_map(|material| material.images.values())
+        let texture_images = texture_materials
+            .iter()
+            .flat_map(|material| material.images.values())
             .filter(|image| image.scene_owned && seen.insert(image.path.clone()))
-            .cloned().collect();
-        let (effect, (stages, havok_stages, beams, trails, ribbons, system_seed)) = ParticleEffect::new(
-            definition.owner.clone(),
-            offsets,
-            seed,
-            |_, mut system_seed| {
-                let mut stages = Vec::new();
-                for (index, stage) in declaration.stages.iter().enumerate() {
-                    if stage.enabled {
-                        stages.push(StageSimulation::new(
-                            declaration.clone(),
-                            index,
-                            ReferenceFrame::default(),
-                            &mut system_seed,
-                        )?);
+            .cloned()
+            .collect();
+        let (effect, (stages, havok_stages, beams, trails, ribbons, system_seed)) =
+            ParticleEffect::new(
+                definition.owner.clone(),
+                offsets,
+                seed,
+                |_, mut system_seed| {
+                    let mut stages = Vec::new();
+                    for (index, stage) in declaration.stages.iter().enumerate() {
+                        if stage.enabled {
+                            stages.push(StageSimulation::new(
+                                declaration.clone(),
+                                index,
+                                ReferenceFrame::default(),
+                                &mut system_seed,
+                            )?);
+                        }
                     }
-                }
-                // 140201760 links each stage to the first enabled stage
-                // whose descriptor its m_spawnStage names.
-                let names: Vec<&str> = stages
-                    .iter()
-                    .map(|stage| declaration.stages[stage.index].name.as_str())
-                    .collect();
-                for stage in &mut stages {
-                    let wanted = &declaration.stages[stage.index].spawn_stage.stage_name;
-                    if !wanted.is_empty() {
-                        stage.parent = names.iter().position(|name| name == wanted);
+                    // 140201760 links each stage to the first enabled stage
+                    // whose descriptor its m_spawnStage names.
+                    let names: Vec<&str> = stages
+                        .iter()
+                        .map(|stage| declaration.stages[stage.index].name.as_str())
+                        .collect();
+                    for stage in &mut stages {
+                        let wanted = &declaration.stages[stage.index].spawn_stage.stage_name;
+                        if !wanted.is_empty() {
+                            stage.parent = names.iter().position(|name| name == wanted);
+                        }
                     }
-                }
-                // 140201760 then creates a simulator for each enabled Havok
-                // stage (1401dfc20), before the beams.
-                let world_gravity = crate::gameplay::physics_world::WorldInfo::game_settings([[0.; 4]; 2]).gravity;
-                let mut havok_stages = Vec::new();
-                for (index, stage) in declaration.havok_stages.iter().enumerate() {
-                    if stage.stage.enabled {
-                        havok_stages.push(crate::gameplay::particles::havok_stage::HavokStageSimulation::new(
-                            declaration.clone(), index, ReferenceFrame::default(), &mut system_seed, world_gravity)?);
+                    // 140201760 then creates a simulator for each enabled Havok
+                    // stage (1401dfc20), before the beams.
+                    let world_gravity =
+                        crate::gameplay::physics_world::WorldInfo::game_settings([[0.; 4]; 2])
+                            .gravity;
+                    let mut havok_stages = Vec::new();
+                    for (index, stage) in declaration.havok_stages.iter().enumerate() {
+                        if stage.stage.enabled {
+                            havok_stages.push(
+                                crate::gameplay::particles::havok_stage::HavokStageSimulation::new(
+                                    declaration.clone(),
+                                    index,
+                                    ReferenceFrame::default(),
+                                    &mut system_seed,
+                                    world_gravity,
+                                )?,
+                            );
+                        }
                     }
-                }
-                // 140201760 then creates an arkBeam for each enabled beam
-                // with a material (1401d0ff0), before the trails.
-                let mut beams = Vec::new();
-                for (index, beam) in declaration.beams.iter().enumerate() {
-                    if beam.enabled && beam.material.is_some() {
-                        beams.push((index, crate::gameplay::particles::beam_system::BeamEmitter::new(
-                            beam, &mut system_seed, ReferenceFrame::default())?));
+                    // 140201760 then creates an arkBeam for each enabled beam
+                    // with a material (1401d0ff0), before the trails.
+                    let mut beams = Vec::new();
+                    for (index, beam) in declaration.beams.iter().enumerate() {
+                        if beam.enabled && beam.material.is_some() {
+                            beams.push((
+                                index,
+                                crate::gameplay::particles::beam_system::BeamEmitter::new(
+                                    beam,
+                                    &mut system_seed,
+                                    ReferenceFrame::default(),
+                                )?,
+                            ));
+                        }
                     }
-                }
-                // 140201760 then creates an arkTrail for each enabled
-                // declaration trail with a material (1402107a0).
-                let mut trails = Vec::new();
-                for (index, trail) in declaration.trails.iter().enumerate() {
-                    if trail.enabled && trail.trail.material.is_some() {
-                        trails.push((index, crate::gameplay::particles::trail_system::DeclarationTrail::new(
-                            trail, &mut system_seed, ReferenceFrame::default())?));
+                    // 140201760 then creates an arkTrail for each enabled
+                    // declaration trail with a material (1402107a0).
+                    let mut trails = Vec::new();
+                    for (index, trail) in declaration.trails.iter().enumerate() {
+                        if trail.enabled && trail.trail.material.is_some() {
+                            trails.push((
+                                index,
+                                crate::gameplay::particles::trail_system::DeclarationTrail::new(
+                                    trail,
+                                    &mut system_seed,
+                                    ReferenceFrame::default(),
+                                )?,
+                            ));
+                        }
                     }
-                }
-                // ...and an arkRibbon for each enabled ribbon with a
-                // material (1402042b0), after the trails.
-                let mut ribbons = Vec::new();
-                for (index, ribbon) in declaration.ribbons.iter().enumerate() {
-                    if ribbon.enabled && ribbon.material.is_some() {
-                        ribbons.push((index, crate::gameplay::particles::ribbon::Ribbon::new(ribbon, &mut system_seed)?));
+                    // ...and an arkRibbon for each enabled ribbon with a
+                    // material (1402042b0), after the trails.
+                    let mut ribbons = Vec::new();
+                    for (index, ribbon) in declaration.ribbons.iter().enumerate() {
+                        if ribbon.enabled && ribbon.material.is_some() {
+                            ribbons.push((
+                                index,
+                                crate::gameplay::particles::ribbon::Ribbon::new(
+                                    ribbon,
+                                    &mut system_seed,
+                                )?,
+                            ));
+                        }
                     }
-                }
-                Ok((stages, havok_stages, beams, trails, ribbons, system_seed))
-            },
-        )?;
+                    Ok((stages, havok_stages, beams, trails, ribbons, system_seed))
+                },
+            )?;
         Ok(Self {
             effect,
             parameter_block: definition.parameter_block.clone(),
-            masking_factor: definition.parameter_block.as_ref().map(|block|
-                block.numeric_parameter("rendering/masking/bendtimefactor"))
-                .transpose()?.flatten().map_or(0.0, |words| f32::from_bits(words[0])),
+            masking_factor: definition
+                .parameter_block
+                .as_ref()
+                .map(|block| block.numeric_parameter("rendering/masking/bendtimefactor"))
+                .transpose()?
+                .flatten()
+                .map_or(0.0, |words| f32::from_bits(words[0])),
             declaration: declaration.clone(),
             stages,
             havok_stages,
@@ -868,16 +1223,25 @@ impl ParticleSystem {
         &self,
         material: &crate::rendering::particles::material::ParticleMaterial,
         transparency: &mut crate::rendering::particles::transparency::TransparencyParameters,
-    ) -> (crate::render_state::RenderState, u32, super::particle_pass::ParticleList) {
+    ) -> (
+        crate::render_state::RenderState,
+        u32,
+        super::particle_pass::ParticleList,
+    ) {
         use super::particle_pass::ParticleList;
         if !material.distortion && !material.opaque {
             if self.water_flags & 2 != 0 {
                 transparency.mode = 0;
-                return (crate::render_state::underwater_alpha_lit_state(material.state), 0, ParticleList::UnderwaterLit);
+                return (
+                    crate::render_state::underwater_alpha_lit_state(material.state),
+                    0,
+                    ParticleList::UnderwaterLit,
+                );
             }
             if self.water_flags & 4 != 0 {
                 transparency.mode = 0;
-                let (state, reference) = crate::render_state::underwater_predicated_state(material.state);
+                let (state, reference) =
+                    crate::render_state::underwater_predicated_state(material.state);
                 return (state, reference, ParticleList::UnderwaterPredicated);
             }
         }
@@ -897,19 +1261,27 @@ impl ParticleSystem {
         let emitting = |can_emit: bool| f32::from_bits(0x3400_0000) < rate && can_emit;
         self.stages.iter().all(|stage| {
             stage.particles.is_empty()
-                && !emitting(stage.emitter.cycle.can_emit(stage.emitter.definition.cycles))
+                && !emitting(
+                    stage
+                        .emitter
+                        .cycle
+                        .can_emit(stage.emitter.definition.cycles),
+                )
         }) && self.havok_stages.iter().all(|stage| {
             // 1401e5ca0 / 1401e3cd0
             stage.live_count() == 0
-                && !emitting(stage.emitter.cycle.can_emit(stage.emitter.definition.cycles))
+                && !emitting(
+                    stage
+                        .emitter
+                        .cycle
+                        .can_emit(stage.emitter.definition.cycles),
+                )
         }) && self.trails.iter().all(|(index, trail)| {
             // 1402122f0 / 140212720
-            trail.live_count() == 0
-                && !emitting(trail.can_emit(&self.declaration.trails[*index]))
+            trail.live_count() == 0 && !emitting(trail.can_emit(&self.declaration.trails[*index]))
         }) && self.beams.iter().all(|(index, beam)| {
             // 1401d9070 / 1401d8c60
-            beam.live_count() == 0
-                && !emitting(beam.can_emit(&self.declaration.beams[*index]))
+            beam.live_count() == 0 && !emitting(beam.can_emit(&self.declaration.beams[*index]))
         }) && self.ribbons.iter().all(|(index, ribbon)| {
             // 14012d960 / 1402054b0
             ribbon.live_count() == 0
@@ -927,9 +1299,17 @@ impl ParticleSystem {
     ) {
         for havok in havok_stages {
             for delivery in havok.deliveries.drain(..) {
-                if let Some(receiver) = stages.iter_mut().find(|stage| stage.index == delivery.receiver) {
+                if let Some(receiver) = stages
+                    .iter_mut()
+                    .find(|stage| stage.index == delivery.receiver)
+                {
                     let worldspace = receiver.declaration.stages[receiver.index].worldspace;
-                    receiver.particles.enqueue(delivery.input, worldspace, receiver.owner_pose.position, receiver.owner_pose.basis);
+                    receiver.particles.enqueue(
+                        delivery.input,
+                        worldspace,
+                        receiver.owner_pose.position,
+                        receiver.owner_pose.basis,
+                    );
                 }
             }
             Self::record_fx_events(fx_events, declaration, havok.fx_pending.drain(..));
@@ -960,9 +1340,15 @@ impl ParticleSystem {
             event.start(asset, self.view_origin, &mut self.system_seed, &mut starts);
             for start in starts {
                 let target = if start.target_is_system_target {
-                    crate::gameplay::particles::beam::BeamTarget { position: self.beam_target.position, basis: self.beam_target.basis }
+                    crate::gameplay::particles::beam::BeamTarget {
+                        position: self.beam_target.position,
+                        basis: self.beam_target.basis,
+                    }
                 } else {
-                    crate::gameplay::particles::beam::BeamTarget { position: origin.position, basis: origin.basis }
+                    crate::gameplay::particles::beam::BeamTarget {
+                        position: origin.position,
+                        basis: origin.basis,
+                    }
                 };
                 self.fx_starts.push((start, target));
             }
@@ -983,7 +1369,11 @@ impl ParticleSystem {
         // The physics world steps every Havok particle pipeline each frame,
         // whether or not the system is simulated or drawn (1400908c0).
         if let Some((_, owners)) = collision.filter(|_| !self.havok_stages.is_empty()) {
-            if !self.static_collision_owners.as_ref().is_some_and(|old| Arc::ptr_eq(old, owners)) {
+            if !self
+                .static_collision_owners
+                .as_ref()
+                .is_some_and(|old| Arc::ptr_eq(old, owners))
+            {
                 if self.static_collision_owners.is_some() {
                     for stage in &mut self.havok_stages {
                         stage.invalidate_retired_placements(owners);
@@ -992,16 +1382,33 @@ impl ParticleSystem {
                 self.static_collision_owners = Some(owners.clone());
             }
         }
-        let gravity = crate::gameplay::physics_world::WorldInfo::game_settings([[0.; 4]; 2]).gravity;
+        let gravity =
+            crate::gameplay::physics_world::WorldInfo::game_settings([[0.; 4]; 2]).gravity;
         for stage in &mut self.havok_stages {
-            let level = collision.map(|(map, owners)| crate::gameplay::havok_fx::physics_collide::CollideWorld {
-                map,
-                owners,
-                filter: stage.collisions.as_ref().map_or(0, |collisions| collisions.filter),
+            let level = collision.map(|(map, owners)| {
+                crate::gameplay::havok_fx::physics_collide::CollideWorld {
+                    map,
+                    owners,
+                    filter: stage
+                        .collisions
+                        .as_ref()
+                        .map_or(0, |collisions| collisions.filter),
+                }
             });
-            stage.step(frame.physics_delta, gravity, level, collision_scratch, moving)?;
+            stage.step(
+                frame.physics_delta,
+                gravity,
+                level,
+                collision_scratch,
+                moving,
+            )?;
         }
-        Self::route_havok_events(&mut self.havok_stages, &mut self.stages, &mut self.fx_events, &self.declaration);
+        Self::route_havok_events(
+            &mut self.havok_stages,
+            &mut self.stages,
+            &mut self.fx_events,
+            &self.declaration,
+        );
         // 140227b90: the FX record's target parameters.
         self.beam_target = frame.target;
         crate::render_model::update_particle_water_flags(
@@ -1063,13 +1470,23 @@ impl ParticleSystem {
         self.query_scale = [1.; 2];
         let query = &declaration.occlusion_query;
         if query.enabled {
-            let mut manager = crate::rendering::occlusion_query::shared().lock().map_err(|_| "occlusion query manager poisoned")?;
+            let mut manager = crate::rendering::occlusion_query::shared()
+                .lock()
+                .map_err(|_| "occlusion query manager poisoned")?;
             if self.query_slot.is_none() {
-                self.query_slot = crate::rendering::occlusion_query::QuerySlot::allocate(&mut manager);
+                self.query_slot =
+                    crate::rendering::occlusion_query::QuerySlot::allocate(&mut manager);
             }
             if let Some(slot) = &self.query_slot {
                 manager.enable(slot.index(), true);
-                manager.request(slot.index(), publication.pose.position, query.radius, query.offset, false, false);
+                manager.request(
+                    slot.index(),
+                    publication.pose.position,
+                    query.radius,
+                    query.offset,
+                    false,
+                    false,
+                );
                 if let Some(result) = manager.result(slot.index(), true) {
                     self.query_result = result;
                 }
@@ -1109,17 +1526,22 @@ impl ParticleSystem {
                     let (visible, projected_area) = query.visibility_and_area(bounds)?;
                     area = Some(projected_area);
                     visible
-                },
+                }
                 None => frustum_visible(),
             }
         };
         self.texture_area = if root_visible {
             area.unwrap_or_else(|| {
                 let projected = crate::render_shadow::projected_box_bounds(
-                    &view.view_projection, bounds, false);
+                    &view.view_projection,
+                    bounds,
+                    false,
+                );
                 (projected[1][0] - projected[0][0]) * (projected[1][1] - projected[0][1]) * 0.5
             })
-        } else { 0. };
+        } else {
+            0.
+        };
         let schedule = self.visibility.prepare(
             &declaration.visibility,
             &declaration.occlusion_kill,
@@ -1189,7 +1611,11 @@ impl ParticleSystem {
         self.simulate(frame, surface, self.source_velocity, schedule.delta)?;
         // bevy_backend: the original starts these at the system's render
         // submission (1401fc340); the FX manager starts them next frame.
-        if let Some(origin) = self.publication.as_ref().map(|publication| publication.pose) {
+        if let Some(origin) = self
+            .publication
+            .as_ref()
+            .map(|publication| publication.pose)
+        {
             self.start_fx_events(origin);
         }
         self.visibility.simulated();
@@ -1210,13 +1636,16 @@ impl ParticleSystem {
         let Some(publication) = self.publication.as_ref().filter(|p| p.visible) else {
             return Ok(());
         };
-        self.clipping = ParticleClipPlanes::new(&self.declaration.clipping, publication.pose, surface);
+        self.clipping =
+            ParticleClipPlanes::new(&self.declaration.clipping, publication.pose, surface);
         // 140202060: the FX event clocks advance before the stages.
         for event in &mut self.fx_events {
             event.advance(&self.declaration.fx_events[event.index], delta);
         }
         for stage_slot in 0..self.stages.len() {
-            let parent_slot = self.stages[stage_slot].parent.filter(|&slot| slot != stage_slot);
+            let parent_slot = self.stages[stage_slot]
+                .parent
+                .filter(|&slot| slot != stage_slot);
             let (stage, parent) = match parent_slot {
                 Some(slot) if slot < stage_slot => {
                     let (before, after) = self.stages.split_at_mut(stage_slot);
@@ -1255,10 +1684,13 @@ impl ParticleSystem {
                     bound
                 }
             });
-            let planes = self
-                .clipping
-                .as_ref()
-                .map_or(&[][..], |p| if worldspace { &p.world[..] } else { &p.local[..] });
+            let planes = self.clipping.as_ref().map_or(&[][..], |p| {
+                if worldspace {
+                    &p.world[..]
+                } else {
+                    &p.local[..]
+                }
+            });
             stage.advance_frame_with_sources(
                 delta,
                 &StageFrame {
@@ -1293,7 +1725,11 @@ impl ParticleSystem {
                 }
             }
             self.stages[stage_slot].events.pending = deliveries;
-            Self::record_fx_events(&mut self.fx_events, &self.declaration, self.stages[stage_slot].events.fx_pending.drain(..));
+            Self::record_fx_events(
+                &mut self.fx_events,
+                &self.declaration,
+                self.stages[stage_slot].events.fx_pending.drain(..),
+            );
         }
         // 1401fef80 for each Havok stage, after the ordinary stages. Havok
         // bodies are world space: the descriptor box moves with the origin.
@@ -1319,21 +1755,38 @@ impl ParticleSystem {
             }
         }
         // Birth events of the Havok stages' new records.
-        Self::route_havok_events(&mut self.havok_stages, &mut self.stages, &mut self.fx_events, &self.declaration);
-        {
-        }
+        Self::route_havok_events(
+            &mut self.havok_stages,
+            &mut self.stages,
+            &mut self.fx_events,
+            &self.declaration,
+        );
+        {}
         let declaration = self.declaration.clone();
         // 1401fde70 for each beam, before the trails. Its first frame
         // (+0x1c9c bit 4) adds the beam's warmup from the system seed.
         for (index, beam) in &mut self.beams {
             let asset = &declaration.beams[*index];
             let delta = if self.first_simulation {
-                crate::gameplay::particles::emitter::warmup_delta(delta, asset.timings.warmup, &mut self.system_seed)
+                crate::gameplay::particles::emitter::warmup_delta(
+                    delta,
+                    asset.timings.warmup,
+                    &mut self.system_seed,
+                )
             } else {
                 delta
             };
-            beam.advance(asset, &declaration, delta, publication.pose, &self.beam_target, self.wind,
-                self.source_motion.as_ref(), publication.rate, true)?;
+            beam.advance(
+                asset,
+                &declaration,
+                delta,
+                publication.pose,
+                &self.beam_target,
+                self.wind,
+                self.source_motion.as_ref(),
+                publication.rate,
+                true,
+            )?;
         }
         // 140200bf0 for each declaration trail. Its first frame (+0x1c9c
         // bit 4) draws one system seed and starts the pose at the system.
@@ -1342,19 +1795,38 @@ impl ParticleSystem {
                 crate::random::lcg_step(&mut self.system_seed);
                 trail.reset_pose(publication.pose);
             }
-            trail.advance(&declaration.trails[*index], &declaration.wind, delta, publication.pose,
-                self.wind, publication.rate, true)?;
+            trail.advance(
+                &declaration.trails[*index],
+                &declaration.wind,
+                delta,
+                publication.pose,
+                self.wind,
+                publication.rate,
+                true,
+            )?;
         }
         // 1402007b0 for each ribbon, after the trails, with the same warmup.
         for (index, ribbon) in &mut self.ribbons {
             let asset = &declaration.ribbons[*index];
             let delta = if self.first_simulation {
-                crate::gameplay::particles::emitter::warmup_delta(delta, asset.timings.warmup, &mut self.system_seed)
+                crate::gameplay::particles::emitter::warmup_delta(
+                    delta,
+                    asset.timings.warmup,
+                    &mut self.system_seed,
+                )
             } else {
                 delta
             };
-            ribbon.advance(asset, &declaration, delta, publication.pose, self.wind,
-                self.source_motion.as_ref(), publication.rate, true)?;
+            ribbon.advance(
+                asset,
+                &declaration,
+                delta,
+                publication.pose,
+                self.wind,
+                self.source_motion.as_ref(),
+                publication.rate,
+                true,
+            )?;
         }
         self.first_simulation = false;
         self.simulated_frame = Some(frame);

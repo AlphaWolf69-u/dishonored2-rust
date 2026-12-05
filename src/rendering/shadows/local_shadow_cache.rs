@@ -1,8 +1,9 @@
 //! Native local-light static cache metadata and atlas lifetime. Pixel validity
 //! is owned separately by the render submission/acknowledgement, never inferred
 //! from the existence of one of these CPU allocations.
-use crate::render_shadow::{AtlasAllocation, ShadowAtlasAllocator};
 use std::collections::BTreeMap;
+
+use crate::render_shadow::{AtlasAllocation, ShadowAtlasAllocator};
 
 #[derive(Clone, Copy, Debug)]
 pub struct LocalShadowCacheSource {
@@ -190,4 +191,3 @@ impl LocalShadowCache {
         }
     }
 }
-

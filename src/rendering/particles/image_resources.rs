@@ -1,8 +1,10 @@
 //! Level acquisition of particle images. Image registry 1400607f0/14005feb0
 //! shares a resource independently of its material and render state.
-use crate::{archive::Catalog, texture::BimageInfo};
-use hashbrown::HashMap;
 use std::sync::{Arc, Mutex, Weak};
+
+use hashbrown::HashMap;
+
+use crate::{archive::Catalog, texture::BimageInfo};
 
 /// Stable image identity survives retirement of its one-shot upload bytes.
 /// Host: queue upload copies compiled bytes; material/pass rebuilds reuse GPU

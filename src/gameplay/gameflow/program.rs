@@ -1,11 +1,12 @@
 //! Compact executable projection of arkTree gameflow nodes. Generic declaration
 //! syntax is discarded after acquisition; journal definitions share one Arc.
+use std::sync::{
+    atomic::{AtomicI32, Ordering},
+    Mutex,
+};
+
 use super::*;
 use crate::gameplay::options::decl::read_edit;
-use std::sync::{
-    Mutex,
-    atomic::{AtomicI32, Ordering},
-};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Domain {
@@ -45,10 +46,16 @@ pub(crate) enum Projection {
 }
 impl Projection {
     fn paths(&self) -> Vec<String> {
-        match self { Self::Gameflow(value) => value.paths.clone(), Self::Crew(value) => vec![value.path.to_string()] }
+        match self {
+            Self::Gameflow(value) => value.paths.clone(),
+            Self::Crew(value) => vec![value.path.to_string()],
+        }
     }
 }
-pub struct Program { _resource: Arc<Projection>, definition: Arc<GameflowDefinition> }
+pub struct Program {
+    _resource: Arc<Projection>,
+    definition: Arc<GameflowDefinition>,
+}
 impl std::ops::Deref for Program {
     type Target = GameflowDefinition;
     fn deref(&self) -> &Self::Target {
@@ -94,7 +101,9 @@ impl Mailbox {
         operation: &str,
         target: MarkerTarget,
         replacement: MarkerTarget,
-        resolve: impl Fn(&crate::gameplay::event_graph::EntityReference)->Result<Option<crate::gameplay::entity_lifetime::EntityId>,String>,
+        resolve: impl Fn(
+            &crate::gameplay::event_graph::EntityReference,
+        ) -> Result<Option<crate::gameplay::entity_lifetime::EntityId>, String>,
     ) -> Result<bool, String> {
         let Some(definition) = self
             .program
@@ -114,11 +123,16 @@ impl Mailbox {
             .get(&task)
             .map(Vec::as_slice)
             .unwrap_or(&definition.markers);
-        let target_id=resolve(&target.entity)?;
-        if target_id.is_none(){return Ok(false);}
-        let mut at=None;
-        for (index,item) in list.iter().enumerate(){
-            if item.name==target.name&&resolve(&item.entity)?==target_id{at=Some(index);break;}
+        let target_id = resolve(&target.entity)?;
+        if target_id.is_none() {
+            return Ok(false);
+        }
+        let mut at = None;
+        for (index, item) in list.iter().enumerate() {
+            if item.name == target.name && resolve(&item.entity)? == target_id {
+                at = Some(index);
+                break;
+            }
         }
         let valid = match operation {
             "Add Target" => at.is_none(),
@@ -134,10 +148,14 @@ impl Mailbox {
         match operation {
             "Add Target" => list.push(target),
             "Remove Target" => {
-                if let Some(index) = at { list.remove(index); }
+                if let Some(index) = at {
+                    list.remove(index);
+                }
             }
             "Replace Target" => {
-                if let Some(index) = at { list[index] = replacement; }
+                if let Some(index) = at {
+                    list[index] = replacement;
+                }
             }
             _ => unreachable!(),
         };
@@ -234,7 +252,10 @@ impl Program {
             .flat_map(|mission| &mission.objectives)
             .flat_map(|objective| &objective.tasks)
             .flat_map(|task| &task.markers)
-            .filter_map(|target|match &target.entity{crate::gameplay::event_graph::EntityReference::Named(name)=>Some(name.as_str()),_=>None})
+            .filter_map(|target| match &target.entity {
+                crate::gameplay::event_graph::EntityReference::Named(name) => Some(name.as_str()),
+                _ => None,
+            })
     }
     pub fn mission(&self, name: &str) -> Option<Arc<Mission>> {
         self.missions
@@ -309,7 +330,10 @@ impl Program {
             Projection::Gameflow(value) => value.clone(),
             Projection::Crew(_) => return Err("gameflow resource projection differs".into()),
         };
-        Ok(Arc::new(Self { _resource: resource, definition }))
+        Ok(Arc::new(Self {
+            _resource: resource,
+            definition,
+        }))
     }
 }
 impl GameflowDefinition {

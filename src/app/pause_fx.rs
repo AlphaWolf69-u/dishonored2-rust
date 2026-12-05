@@ -7,16 +7,22 @@
 //! game frame's step while the paused frame skips the clock step; OnExit and
 //! `DisableUIPostFX` remove it. Its blend is the weight of its environment
 //! in the environment manager's override slots (`display_scene`).
-use crate::assets::archive::Catalog;
-use crate::gameplay::effects::{
-    environment::{EnvironmentBlendEffect, EnvironmentEffectDefinition},
-    groups::sample_offsets,
-    timing::EffectTimingRanges,
-};
-use crate::gameplay::game_clock_runtime::{ClockRuntime, GamePaused};
-use crate::gameplay::options::decl::{atom, read_edit};
-use bevy::prelude::*;
 use std::sync::Arc;
+
+use bevy::prelude::*;
+
+use crate::{
+    assets::archive::Catalog,
+    gameplay::{
+        effects::{
+            environment::{EnvironmentBlendEffect, EnvironmentEffectDefinition},
+            groups::sample_offsets,
+            timing::EffectTimingRanges,
+        },
+        game_clock_runtime::{ClockRuntime, GamePaused},
+        options::decl::{atom, read_edit},
+    },
+};
 
 const PAUSE_STATE: &str = "ui/gamelogic/state_pause.gamelogicstatepause";
 
@@ -77,7 +83,6 @@ pub(super) fn load(catalog: &Catalog) -> Result<ScreenFx, String> {
     Err(format!("{name} has no environment override"))
 }
 
-
 struct Active {
     effect: EnvironmentBlendEffect,
     time: f32,
@@ -119,7 +124,7 @@ impl PauseScreenFx {
     }
 
     /// `FUN_1407912e0` / `FUN_140791240`: a new FX instance at time zero.
-    fn start(&mut self,seed:&mut u32) -> Result<bool, String> {
+    fn start(&mut self, seed: &mut u32) -> Result<bool, String> {
         let Some(fx) = &self.fx else { return Ok(true) };
         if !fx
             .prepared
@@ -250,7 +255,7 @@ impl PauseScreenFx {
 
 pub(super) fn update_pause_screen_fx(
     mut fx: ResMut<PauseScreenFx>,
-    mut simulation:Option<ResMut<crate::rendering::bevy_backend::camera_scene::FxSimulation>>,
+    mut simulation: Option<ResMut<crate::rendering::bevy_backend::camera_scene::FxSimulation>>,
     paused: Res<GamePaused>,
     clock: Res<ClockRuntime>,
     wheel: Option<Res<super::power_wheel::State>>,
@@ -259,8 +264,10 @@ pub(super) fn update_pause_screen_fx(
     if fx.closed {
         return;
     }
-    let Some(simulation)=simulation.as_mut()else{
-        if fx.active.is_some(){fx.error=Some("pause FX outlived the shared FX random owner".into());}
+    let Some(simulation) = simulation.as_mut() else {
+        if fx.active.is_some() {
+            fx.error = Some("pause FX outlived the shared FX random owner".into());
+        }
         return;
     };
     let result = simulation.with_effect_random(|seed| -> Result<(), String> {
@@ -308,4 +315,3 @@ pub(super) fn update_pause_screen_fx(
         fx.error = Some(error);
     }
 }
-

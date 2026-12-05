@@ -1,10 +1,11 @@
 //! Game-side sound descriptors: constructor7e5480, reflection1415a56a0.
 //! References share the ordinary catalog declaration lifecycle; no media lives here.
+use std::sync::Arc;
+
 use crate::{
     archive::Catalog,
-    assets::entities::{Value, player::resolved_decl, scene_motion::atom},
+    assets::entities::{player::resolved_decl, scene_motion::atom, Value},
 };
-use std::sync::Arc;
 
 #[derive(Clone, Debug)]
 pub struct GameSoundProperties {

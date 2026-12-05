@@ -2,16 +2,18 @@
 //! Retained phase/cursors make a failed publication retry the accepted frame,
 //! rather than reapply queued impulses or integrate it a second time.
 use super::*;
-use crate::app::model_motion::ModelMotionBindings;
-use crate::gameplay::{
-    body_activation::ActivationOwners,
-    collision_user_data::{CollisionUserData, velocity::CollisionVelocities},
-    constraint_solver::step::SolverParameters,
-    entity_events::EntityEvents,
-    entity_lifetime::LiveEntities,
-    game_clock::GameClock,
-    game_clock_runtime::ClockRuntime,
-    physics_world::{PublicationEvents, contacts::Contacts},
+use crate::{
+    app::model_motion::ModelMotionBindings,
+    gameplay::{
+        body_activation::ActivationOwners,
+        collision_user_data::{velocity::CollisionVelocities, CollisionUserData},
+        constraint_solver::step::SolverParameters,
+        entity_events::EntityEvents,
+        entity_lifetime::LiveEntities,
+        game_clock::GameClock,
+        game_clock_runtime::ClockRuntime,
+        physics_world::{contacts::Contacts, PublicationEvents},
+    },
 };
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -62,19 +64,42 @@ pub(super) struct PhysicsFrameDriver {
     last_solver: Option<SolverParameters>,
 }
 impl PhysicsFrameDriver {
-    pub(super) fn observed_completed_frame(&self)->Option<i32> {
-        if self.is_idle() {self.completed} else {None}
+    pub(super) fn observed_completed_frame(&self) -> Option<i32> {
+        if self.is_idle() {
+            self.completed
+        } else {
+            None
+        }
     }
-    pub(super) fn observe_world_support(&self, storage: &WorldStorage, body: u32) -> Option<crate::gameplay::physics_world::contacts::WorldSupportObservation> {
-        if !self.is_idle() { return None; }
-        self.contacts.observe_world_support(storage, body, self.completed?)
+    pub(super) fn observe_world_support(
+        &self,
+        storage: &WorldStorage,
+        body: u32,
+    ) -> Option<crate::gameplay::physics_world::contacts::WorldSupportObservation> {
+        if !self.is_idle() {
+            return None;
+        }
+        self.contacts
+            .observe_world_support(storage, body, self.completed?)
     }
-    pub(super) fn observe_body_contact(&self,storage:&WorldStorage,body:u32)->Option<crate::gameplay::physics_world::contacts::BodyContactObservation>{
-        if !self.is_idle(){return None;}
-        self.contacts.observe_body_contact(storage,body,self.completed?)
+    pub(super) fn observe_body_contact(
+        &self,
+        storage: &WorldStorage,
+        body: u32,
+    ) -> Option<crate::gameplay::physics_world::contacts::BodyContactObservation> {
+        if !self.is_idle() {
+            return None;
+        }
+        self.contacts
+            .observe_body_contact(storage, body, self.completed?)
     }
 
-    pub(super) fn write_body_diagnostics(&self, storage: &WorldStorage, body: u32, report: &mut String) {
+    pub(super) fn write_body_diagnostics(
+        &self,
+        storage: &WorldStorage,
+        body: u32,
+        report: &mut String,
+    ) {
         self.contacts.write_body_diagnostics(storage, body, report);
     }
 
@@ -701,7 +726,13 @@ impl PhysicsScene {
                     while let Some(contact) = driver.contacts.started_impulse(frame.cursor) {
                         while frame.side_cursor < 2 {
                             self.deliver_solved_rigid_impact(
-                                live, events, runtime, player, &contact, frame.side_cursor, &mut frame.impact_stage,
+                                live,
+                                events,
+                                runtime,
+                                player,
+                                &contact,
+                                frame.side_cursor,
+                                &mut frame.impact_stage,
                             )?;
                             frame.impact_stage = 0;
                             frame.side_cursor += 1;
@@ -742,42 +773,42 @@ impl PhysicsScene {
                 Phase::Capture => {
                     let _scope = crate::platform::opt_scope::scope("physics::capture_dispatch");
                     if !driver.bodies.is_empty() {
-                    while frame.cursor < driver.bodies.len() {
-                        let body = driver.bodies[frame.cursor];
-                        let shared = self.world.clone();
-                        let guard = shared
-                            .read()
-                            .map_err(|_| "physics capture world is poisoned")?;
-                        let storage = &guard.storage;
-                        let record = storage
-                            .bodies
-                            .get(body)
-                            .ok_or("physics capture body is stale")?;
-                        let motion = storage
-                            .motions
-                            .get(record.motion_id)
-                            .ok_or("physics capture motion is absent")?;
-                        let factor = storage
-                            .motion_timespaces
-                            .as_ref()
-                            .ok_or("physics timespace owner is absent")?
-                            .factor_for_derived(motion.properties_id);
-                        if let Some(factor) = factor {
-                            let handle = CollisionUserData::decode(record.user_data)?.component;
-                            let linear = motion.linear_velocity;
-                            // Stored angular lanes are principal-inertia local;
-                            // 099a00's actual body accessor returns world lanes.
-                            let angular = motion.world_angular_velocity();
-                            drop(guard);
-                            self.collision_velocities_mut(handle, body)?
-                                .capture_body_velocities(
-                                    linear,
-                                    angular,
-                                    if factor == 0. { 0. } else { 1. / factor },
-                                );
+                        while frame.cursor < driver.bodies.len() {
+                            let body = driver.bodies[frame.cursor];
+                            let shared = self.world.clone();
+                            let guard = shared
+                                .read()
+                                .map_err(|_| "physics capture world is poisoned")?;
+                            let storage = &guard.storage;
+                            let record = storage
+                                .bodies
+                                .get(body)
+                                .ok_or("physics capture body is stale")?;
+                            let motion = storage
+                                .motions
+                                .get(record.motion_id)
+                                .ok_or("physics capture motion is absent")?;
+                            let factor = storage
+                                .motion_timespaces
+                                .as_ref()
+                                .ok_or("physics timespace owner is absent")?
+                                .factor_for_derived(motion.properties_id);
+                            if let Some(factor) = factor {
+                                let handle = CollisionUserData::decode(record.user_data)?.component;
+                                let linear = motion.linear_velocity;
+                                // Stored angular lanes are principal-inertia local;
+                                // 099a00's actual body accessor returns world lanes.
+                                let angular = motion.world_angular_velocity();
+                                drop(guard);
+                                self.collision_velocities_mut(handle, body)?
+                                    .capture_body_velocities(
+                                        linear,
+                                        angular,
+                                        if factor == 0. { 0. } else { 1. / factor },
+                                    );
+                            }
+                            frame.cursor += 1;
                         }
-                        frame.cursor += 1;
-                    }
                     }
                     frame.phase = Phase::Notifications;
                     frame.cursor = 0;
@@ -809,7 +840,9 @@ pub(in crate::app) fn update(
     world_wind: Option<bevy::prelude::Res<super::super::fog_scene::WorldWind>>,
     profile: Option<bevy::prelude::Res<crate::frame_profile::CpuFrameProfile>>,
 ) {
-    let _span = profile.as_ref().map(|p| p.measure(crate::frame_profile::PHYSICS_FRAME));
+    let _span = profile
+        .as_ref()
+        .map(|p| p.measure(crate::frame_profile::PHYSICS_FRAME));
     let Some(mut scene) = scene else {
         return;
     };

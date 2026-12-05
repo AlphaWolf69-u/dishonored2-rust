@@ -1,5 +1,7 @@
 //! The actual FX manager gameplay families219370/21a730. Render simulation
 //! emits source requests; canonical entity/explosion owners consume them.
+use std::sync::Arc;
+
 use crate::{
     gameplay::{
         effects::{
@@ -10,7 +12,6 @@ use crate::{
     },
     rendering::particles::world_sources::{WorldEntityDef, WorldExplosion},
 };
-use std::sync::Arc;
 enum Kind {
     Entity(Arc<WorldEntityDef>),
     Explosion(Arc<WorldExplosion>),

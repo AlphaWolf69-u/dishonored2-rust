@@ -2,9 +2,12 @@
 //! property decoding follow 1410f2370 / 1410de430 / 1410deb00; voice state is
 //! deliberately outside this owner. Diagnostic weak references retire with the
 //! audio session: a dead Arc slice's allocation remains until its last weak drops.
+use std::{
+    collections::BTreeMap,
+    sync::{Arc, Mutex, OnceLock, Weak},
+};
+
 use super::NodeProperties;
-use std::sync::{Arc, Mutex, OnceLock, Weak};
-use std::collections::BTreeMap;
 
 pub(super) type Chain = Arc<[NodeProperties]>;
 
@@ -24,14 +27,26 @@ static DIAGNOSTICS: Mutex<Option<Diagnostics>> = Mutex::new(None);
 fn bytes(chain: &[NodeProperties]) -> usize {
     use std::mem::{size_of, size_of_val};
     // Arc header plus the actual flat slice and each owned nested Vec capacity.
-    2 * size_of::<usize>() + size_of_val(chain) + chain.iter().map(|node| {
-        node.values.capacity() * size_of::<(u8,u32)>()
-        + node.ranges.capacity() * size_of::<super::PropertyRange>()
-        + node.curves.capacity() * size_of::<super::RtpcCurve>()
-        + node.curves.iter().map(|curve| curve.points.capacity() * size_of::<super::CurvePoint>()).sum::<usize>()
-        + node.effects.slots.capacity() * size_of::<super::EffectReference>()
-        + node.bus_settings.as_ref().map_or(0, |bus| bus.ducks.capacity() * size_of::<super::BusDuck>())
-    }).sum::<usize>()
+    2 * size_of::<usize>()
+        + size_of_val(chain)
+        + chain
+            .iter()
+            .map(|node| {
+                node.values.capacity() * size_of::<(u8, u32)>()
+                    + node.ranges.capacity() * size_of::<super::PropertyRange>()
+                    + node.curves.capacity() * size_of::<super::RtpcCurve>()
+                    + node
+                        .curves
+                        .iter()
+                        .map(|curve| curve.points.capacity() * size_of::<super::CurvePoint>())
+                        .sum::<usize>()
+                    + node.effects.slots.capacity() * size_of::<super::EffectReference>()
+                    + node
+                        .bus_settings
+                        .as_ref()
+                        .map_or(0, |bus| bus.ducks.capacity() * size_of::<super::BusDuck>())
+            })
+            .sum::<usize>()
 }
 
 pub(super) fn make(nodes: Vec<NodeProperties>) -> Chain {
@@ -49,21 +64,33 @@ pub(super) fn clone(chain: &Chain) -> Chain {
     chain.clone()
 }
 pub(super) fn requested(id: u32, chain: &Chain) {
-    if !tracing() { return; }
+    if !tracing() {
+        return;
+    }
     let mut crc = flate2::Crc::new();
     crc.update(format!("{chain:?}").as_bytes());
     let mut diagnostics = DIAGNOSTICS.lock().unwrap();
-    *diagnostics.get_or_insert_with(Default::default).requests.entry((id, chain.len(), crc.sum())).or_default() += 1;
+    *diagnostics
+        .get_or_insert_with(Default::default)
+        .requests
+        .entry((id, chain.len(), crc.sum()))
+        .or_default() += 1;
 }
 pub(crate) fn capture() {
-    if !tracing() { return; }
+    if !tracing() {
+        return;
+    }
     let mut diagnostics = DIAGNOSTICS.lock().unwrap();
-    let Some(diagnostics) = diagnostics.as_mut() else { return; };
+    let Some(diagnostics) = diagnostics.as_mut() else {
+        return;
+    };
     let mut live = 0;
     let mut live_bytes = 0;
     let mut nodes = 0;
     diagnostics.allocations.retain(|weak| {
-        let Some(chain) = weak.upgrade() else { return false; };
+        let Some(chain) = weak.upgrade() else {
+            return false;
+        };
         live += 1;
         nodes += chain.len();
         live_bytes += bytes(&chain);
@@ -82,13 +109,22 @@ pub(crate) fn capture() {
 
 /// Host diagnostic metadata must not outlive the session it measures.
 pub(crate) fn retire_diagnostics() {
-    if !tracing() { return; }
+    if !tracing() {
+        return;
+    }
     let retired = DIAGNOSTICS.lock().unwrap().take();
     if let Some(retired) = retired {
-        let dead = retired.allocations.iter().filter(|weak| weak.strong_count() == 0);
+        let dead = retired
+            .allocations
+            .iter()
+            .filter(|weak| weak.strong_count() == 0);
         let (dead_chains, dead_slice_bytes) = dead.fold((0, 0), |(count, bytes), weak| {
-            (count + 1, bytes + 2 * std::mem::size_of::<usize>()
-                + weak.as_ptr().len() * std::mem::size_of::<NodeProperties>())
+            (
+                count + 1,
+                bytes
+                    + 2 * std::mem::size_of::<usize>()
+                    + weak.as_ptr().len() * std::mem::size_of::<NodeProperties>(),
+            )
         });
         let identities = retired.requests.len();
         drop(retired);

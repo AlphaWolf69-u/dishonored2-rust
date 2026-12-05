@@ -39,7 +39,9 @@ pub fn scope(name: &'static str) -> Scope {
 
 impl Drop for Scope {
     fn drop(&mut self) {
-        let Some(started) = self.started else { return; };
+        let Some(started) = self.started else {
+            return;
+        };
         let elapsed = started.elapsed().as_nanos();
         let elapsed_u64 = elapsed.min(u64::MAX as u128) as u64;
         let mut stats = STATS.lock().expect("optimization scope recorder poisoned");
@@ -51,7 +53,9 @@ impl Drop for Scope {
 }
 
 pub fn report(frames: u64) {
-    if !enabled() || frames == 0 { return; }
+    if !enabled() || frames == 0 {
+        return;
+    }
     let mut stats = STATS.lock().expect("optimization scope recorder poisoned");
     for (name, stat) in stats.iter() {
         let calls = stat.calls.max(1) as f64;

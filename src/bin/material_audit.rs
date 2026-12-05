@@ -1,14 +1,9 @@
-use dishonored2_rust::archive;
+use std::{collections::BTreeMap, error::Error, fs};
+
 #[allow(dead_code)]
 use dishonored2_rust::entities;
-use dishonored2_rust::material;
-use dishonored2_rust::material_surface;
-use dishonored2_rust::texture;
-use dishonored2_rust::world_mesh;
+use dishonored2_rust::{archive, material, material_surface, texture, world_mesh};
 use hashbrown::HashSet;
-use std::collections::BTreeMap;
-use std::error::Error;
-use std::fs;
 
 fn main() -> Result<(), Box<dyn Error>> {
     let base_path = dishonored2_rust::assets::installation::game_base()?;
@@ -793,7 +788,9 @@ fn main() -> Result<(), Box<dyn Error>> {
                                             if filter.is_some() {
                                                 let low = decoded
                                                     .pixels
-                                                    .as_chunks::<4>().0.iter()
+                                                    .as_chunks::<4>()
+                                                    .0
+                                                    .iter()
                                                     .filter(|pixel| pixel[3] < 128)
                                                     .count();
                                                 println!(
@@ -833,18 +830,28 @@ fn main() -> Result<(), Box<dyn Error>> {
                                             "ALPHA zero={} low={} high={}",
                                             counts[0], counts[1], counts[2]
                                         );
-                                        let rgb = image.pixels.as_chunks::<4>().0.iter().step_by(257).fold(
-                                            ([u8::MAX; 3], [0u8; 3], [0u64; 3], 0u64),
-                                            |mut summary, pixel| {
-                                                for (channel, value) in pixel.iter().take(3).copied().enumerate() {
-                                                    summary.0[channel] = summary.0[channel].min(value);
-                                                    summary.1[channel] = summary.1[channel].max(value);
-                                                    summary.2[channel] += u64::from(value);
-                                                }
-                                                summary.3 += 1;
-                                                summary
-                                            },
-                                        );
+                                        let rgb = image
+                                            .pixels
+                                            .as_chunks::<4>()
+                                            .0
+                                            .iter()
+                                            .step_by(257)
+                                            .fold(
+                                                ([u8::MAX; 3], [0u8; 3], [0u64; 3], 0u64),
+                                                |mut summary, pixel| {
+                                                    for (channel, value) in
+                                                        pixel.iter().take(3).copied().enumerate()
+                                                    {
+                                                        summary.0[channel] =
+                                                            summary.0[channel].min(value);
+                                                        summary.1[channel] =
+                                                            summary.1[channel].max(value);
+                                                        summary.2[channel] += u64::from(value);
+                                                    }
+                                                    summary.3 += 1;
+                                                    summary
+                                                },
+                                            );
                                         println!(
                                             "RGB min={:?} max={:?} mean={:?}",
                                             rgb.0,

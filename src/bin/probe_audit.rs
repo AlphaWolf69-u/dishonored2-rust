@@ -1,9 +1,6 @@
-use dishonored2_rust::archive;
-use dishonored2_rust::bprobe;
-use dishonored2_rust::pnetwork;
-use dishonored2_rust::probe_lighting;
-
 use std::{collections::BTreeMap, env, fs, path::Path};
+
+use dishonored2_rust::{archive, bprobe, pnetwork, probe_lighting};
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let path = env::args()

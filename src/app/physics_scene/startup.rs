@@ -2,14 +2,16 @@
 use super::*;
 #[path = "activation_events.rs"]
 mod activation_events;
+pub(super) use activation_events::{
+    install as install_activation_observers, WorldActivationObserver,
+};
+
 use crate::gameplay::{
     signal::Signal,
-    trigger_body::initialization::physics::TriggerLevelInitialization,
-    trigger_body::initialization::{LoadedTriggerShape, TriggerDependency},
+    trigger_body::initialization::{
+        physics::TriggerLevelInitialization, LoadedTriggerShape, TriggerDependency,
+    },
     water_component::startup::physics::WaterLevelStartup,
-};
-pub(super) use activation_events::{
-    WorldActivationObserver, install as install_activation_observers,
 };
 
 pub(super) struct TriggerLevel<'a> {

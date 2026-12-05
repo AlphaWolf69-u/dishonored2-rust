@@ -1,10 +1,11 @@
 //! Explosion declarations7e3560 and141705... reflection. Catalog owns leases.
+use std::sync::Arc;
+
 use crate::{
     archive::Catalog,
     entities::{self, Value},
     gameplay::damage::{atom, number},
 };
-use std::sync::Arc;
 #[derive(Debug)]
 pub struct Declaration {
     pub damage: Option<Arc<super::damage::Declaration>>,
@@ -44,13 +45,19 @@ impl Declaration {
             .acquire_with_sharing(&path(name), 0, !catalog.has_overlays(), |_| {
                 let source = path(name);
                 let fields = entities::player::resolved_decl("explosion", name, |requested| {
-                    let text = super::declaration_texts::read_common_or_catalog(catalog, requested)?;
+                    let text =
+                        super::declaration_texts::read_common_or_catalog(catalog, requested)?;
                     // 0607f0->05ede0: a missing named declaration is built by its
                     // constructor (7e3560); arkDeclExplosion keeps the generic
                     // default definition 022c70, the empty `{ }`. A missing
                     // inherited parent stays an error.
-                    if text.is_none() && path(requested) == source { return Ok(Some("{ }
-".to_owned())); }
+                    if text.is_none() && path(requested) == source {
+                        return Ok(Some(
+                            "{ }
+"
+                            .to_owned(),
+                        ));
+                    }
                     Ok(text)
                 })?;
                 Self::read(catalog, &fields).map(Arc::new)

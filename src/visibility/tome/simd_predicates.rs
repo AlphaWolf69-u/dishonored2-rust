@@ -99,4 +99,3 @@ pub(super) fn plane_minimum(
         _mm_cvtss_f32(result)
     }
 }
-

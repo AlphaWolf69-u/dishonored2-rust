@@ -1,7 +1,8 @@
 //! 33bf30's projected WORLD draw packets and 29a270's shared 64-byte payloads.
+use std::ops::Range;
+
 use super::{CommittedDecal, DecalDescription, DecalPool};
 use crate::assets::decal::DecalMaterials;
-use std::ops::Range;
 
 /// MAIN presence is resolved for the actual instancing bank by the material
 /// owner. DEPTH_BOX has its own draw path and does not enter this mesh list.

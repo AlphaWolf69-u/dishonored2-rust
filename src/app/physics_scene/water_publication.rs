@@ -1,7 +1,8 @@
 //! Publish source809880 model/event notifications after the physics borrow.
+use bevy::prelude::World;
+
 use super::*;
 use crate::gameplay::{entity_events::EntityEvents, entity_lifetime::LiveEntities};
-use bevy::prelude::World;
 
 pub(in crate::app) fn update(world: &mut World) -> Result<(), String> {
     if world

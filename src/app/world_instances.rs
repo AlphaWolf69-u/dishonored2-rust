@@ -1,6 +1,7 @@
 //! One immutable, game-coordinate matrix stream for every world-geometry pass.
-use crate::rendering::bevy_backend::asset_preparation::AssetWrite;
 use bevy::{prelude::*, render::storage::ShaderBuffer};
+
+use crate::rendering::bevy_backend::asset_preparation::AssetWrite;
 
 /// Level-owned, independently of whether sunlight or local shadows are enabled.
 /// Replacing the level must replace this owner together with its scene data.
@@ -41,4 +42,3 @@ pub(super) fn upload_world_matrices(
         bank.get_or_upload(&scene.world.matrices, &mut buffers);
     }
 }
-

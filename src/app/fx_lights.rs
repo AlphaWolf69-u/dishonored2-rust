@@ -2,9 +2,10 @@
 //!
 //! The effect pool slot owns `Light`: disabling a flash withdraws its enabled
 //! record without discarding the renderer allocation. Only pool teardown frees it.
+use bevy::prelude::*;
+
 use super::{entities, render_light, state::LocalLightCull, view_geometry};
 use crate::gameplay::effects::light::LightSample;
-use bevy::prelude::*;
 
 /// The actual evaluated native light, also consumed by the ordinary fog and
 /// shadow packet owners. It is not an index into the immutable level lights.
@@ -198,10 +199,7 @@ impl Light {
             Visibility::Inherited,
             cull,
             source,
-            FxLightRecord {
-                base,
-                descriptor,
-            },
+            FxLightRecord { base, descriptor },
         ));
         if sample.flags[1] & 1 != 0 {
             target.remove::<PointLight>();

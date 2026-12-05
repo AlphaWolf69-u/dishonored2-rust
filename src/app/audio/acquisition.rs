@@ -4,8 +4,9 @@
 //! uses the same task-pool implementation as level sound acquisition, with
 //! its own session worker and cancellable task leases. Create the worker
 //! during session setup, so an audio callback never has to create a thread.
-use bevy::tasks::{Task, TaskPool, TaskPoolBuilder};
 use std::sync::Arc;
+
+use bevy::tasks::{Task, TaskPool, TaskPoolBuilder};
 
 pub(super) struct PreparationQueue {
     worker: TaskPool,
@@ -34,7 +35,9 @@ struct Prepared<T> {
 
 impl<T> Drop for Prepared<T> {
     fn drop(&mut self) {
-        let Some(result) = self.result.take() else { return };
+        let Some(result) = self.result.take() else {
+            return;
+        };
         // An abandoned task can finish rebuilding decoder headers after the
         // map's usual sweep. Release its decoder leases before sweeping again.
         drop(result);
@@ -46,7 +49,8 @@ impl<T> Drop for Prepared<T> {
 
 impl<T: Send + 'static> Job<T> {
     pub(super) fn take(&mut self) -> Option<T> {
-        let mut prepared = bevy::tasks::block_on(bevy::tasks::futures_lite::future::poll_once(&mut self.0))?;
+        let mut prepared =
+            bevy::tasks::block_on(bevy::tasks::futures_lite::future::poll_once(&mut self.0))?;
         prepared.result.take()
     }
 }
@@ -60,7 +64,10 @@ impl PreparationQueue {
         let generation = super::graph::media_generation();
         let execute = async move {
             let result = work();
-            Prepared { generation, result: Some(result) }
+            Prepared {
+                generation,
+                result: Some(result),
+            }
         };
         let task = self.worker.spawn(execute);
         // TaskPool owns cancellation/shutdown and joins its worker on drop.

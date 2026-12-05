@@ -1,7 +1,9 @@
 //! Actual dynamic constructors8aecc0/874c50/784db0, sharing the level's
 //! component factories, managed generations and canonical physics world.
-use super::super::runtime_entities::{BodyDraft, BodyResources, SpawnOptions};
-use super::*;
+use super::{
+    super::runtime_entities::{BodyDraft, BodyResources, SpawnOptions},
+    *,
+};
 use crate::{
     assets::runtime_entity::{Definition, Kind},
     gameplay::{
@@ -16,61 +18,139 @@ pub(in crate::app) struct Retirement {
     pub(in crate::app) rollback_done: bool,
 }
 impl PhysicsScene {
-    pub(in crate::app) fn mark_script_spawn(&mut self,live:&LiveEntities,id:EntityId)->Result<(),String>{
+    pub(in crate::app) fn mark_script_spawn(
+        &mut self,
+        live: &LiveEntities,
+        id: EntityId,
+    ) -> Result<(), String> {
         live.get(id).ok_or("script spawn generation stale")?;
-        let &index=self.shared_indices.get(&id).ok_or("script spawn header absent")?;
-        self.entity_flags_d4[index]|=4;Ok(())
-    }
-    pub(in crate::app) fn with_runtime_registry<R>(&mut self,
-        callback:impl FnOnce(&mut Self,&mut ComponentRegistry)->Result<R,String>)->Result<R,String>{
-        let mut registry=self.registry.take().ok_or("runtime component registry borrowed")?;
-        let result=callback(self,&mut registry);
-        self.registry=Some(registry);
-        result
-    }
-    pub(in crate::app) fn bind_animation_effect(&mut self,live:&mut LiveEntities,events:&mut EntityEvents,
-        id:EntityId,parent:EntityId,mut pose:super::throwable::BindingPose,joint_world:Option<crate::gameplay::reference_frame::ReferenceFrame>,registry:&mut ComponentRegistry)->Result<(),String>{
-        let &index=self.shared_indices.get(&id).ok_or("animation FX source header absent")?;
-        //64bc20 sets this actual constructor field before875e80/4903b0.
-        self.entity_flags_d4[index]|=0x10;
-        let parent_index=*self.shared_indices.get(&parent).ok_or("animation FX parent header absent")?;
-        let root=joint_world.unwrap_or(self.entities[parent_index].frame.pose);
-        pose.initial_pose=Some(crate::gameplay::reference_frame::bind(root,pose.offset,pose.orientation));
-        if pose.joint>=0 {
-            let parent_index=*self.shared_indices.get(&parent).ok_or("animation FX parent header absent")?;
-            let parent_frame=self.entities[parent_index].frame.pose;
-            let joint_world=joint_world.ok_or("animation FX actual bound joint pose absent")?;
-            let (offset,orientation)=crate::gameplay::reference_frame::relative_binding(parent_frame,joint_world);
-            self.document_hierarchy.external_joints.insert((parent_index,pose.joint),crate::gameplay::reference_frame::bind(
-                crate::gameplay::reference_frame::ReferenceFrame::default(),offset,orientation));
-        }
-        self.bind_entity_in_registry(live,id,parent,pose,events,registry)
-    }
-    pub(in crate::app) fn set_runtime_actor_visible(&mut self, world: &mut bevy::prelude::World,
-        live: &LiveEntities, id: EntityId, visible: bool) -> Result<(), String> {
-        live.get(id).ok_or("runtime visibility generation is stale")?;
-        let &index = self.shared_indices.get(&id).ok_or("runtime visibility header absent")?;
-        super::super::model_motion::set_entity_visible(world, live, id, visible)?;
-        if visible { self.entities[index].entity_flags &= !1; }
-        else { self.entities[index].entity_flags |= 1; }
+        let &index = self
+            .shared_indices
+            .get(&id)
+            .ok_or("script spawn header absent")?;
+        self.entity_flags_d4[index] |= 4;
         Ok(())
     }
-    pub(in crate::app) fn finish_runtime_birth(&mut self, world: &mut bevy::prelude::World,
-        live: &mut LiveEntities, events: &mut EntityEvents, id: EntityId) -> Result<(), String> {
+    pub(in crate::app) fn with_runtime_registry<R>(
+        &mut self,
+        callback: impl FnOnce(&mut Self, &mut ComponentRegistry) -> Result<R, String>,
+    ) -> Result<R, String> {
+        let mut registry = self
+            .registry
+            .take()
+            .ok_or("runtime component registry borrowed")?;
+        let result = callback(self, &mut registry);
+        self.registry = Some(registry);
+        result
+    }
+    pub(in crate::app) fn bind_animation_effect(
+        &mut self,
+        live: &mut LiveEntities,
+        events: &mut EntityEvents,
+        id: EntityId,
+        parent: EntityId,
+        mut pose: super::throwable::BindingPose,
+        joint_world: Option<crate::gameplay::reference_frame::ReferenceFrame>,
+        registry: &mut ComponentRegistry,
+    ) -> Result<(), String> {
+        let &index = self
+            .shared_indices
+            .get(&id)
+            .ok_or("animation FX source header absent")?;
+        //64bc20 sets this actual constructor field before875e80/4903b0.
+        self.entity_flags_d4[index] |= 0x10;
+        let parent_index = *self
+            .shared_indices
+            .get(&parent)
+            .ok_or("animation FX parent header absent")?;
+        let root = joint_world.unwrap_or(self.entities[parent_index].frame.pose);
+        pose.initial_pose = Some(crate::gameplay::reference_frame::bind(
+            root,
+            pose.offset,
+            pose.orientation,
+        ));
+        if pose.joint >= 0 {
+            let parent_index = *self
+                .shared_indices
+                .get(&parent)
+                .ok_or("animation FX parent header absent")?;
+            let parent_frame = self.entities[parent_index].frame.pose;
+            let joint_world = joint_world.ok_or("animation FX actual bound joint pose absent")?;
+            let (offset, orientation) =
+                crate::gameplay::reference_frame::relative_binding(parent_frame, joint_world);
+            self.document_hierarchy.external_joints.insert(
+                (parent_index, pose.joint),
+                crate::gameplay::reference_frame::bind(
+                    crate::gameplay::reference_frame::ReferenceFrame::default(),
+                    offset,
+                    orientation,
+                ),
+            );
+        }
+        self.bind_entity_in_registry(live, id, parent, pose, events, registry)
+    }
+    pub(in crate::app) fn set_runtime_actor_visible(
+        &mut self,
+        world: &mut bevy::prelude::World,
+        live: &LiveEntities,
+        id: EntityId,
+        visible: bool,
+    ) -> Result<(), String> {
+        live.get(id)
+            .ok_or("runtime visibility generation is stale")?;
+        let &index = self
+            .shared_indices
+            .get(&id)
+            .ok_or("runtime visibility header absent")?;
+        super::super::model_motion::set_entity_visible(world, live, id, visible)?;
+        if visible {
+            self.entities[index].entity_flags &= !1;
+        } else {
+            self.entities[index].entity_flags |= 1;
+        }
+        Ok(())
+    }
+    pub(in crate::app) fn finish_runtime_birth(
+        &mut self,
+        world: &mut bevy::prelude::World,
+        live: &mut LiveEntities,
+        events: &mut EntityEvents,
+        id: EntityId,
+    ) -> Result<(), String> {
         live.get(id).ok_or("runtime birth generation is stale")?;
-        let &index = self.shared_indices.get(&id).ok_or("runtime birth header absent")?;
+        let &index = self
+            .shared_indices
+            .get(&id)
+            .ok_or("runtime birth header absent")?;
         let context = live.entity_context(id)?.requested;
-        let handles = self.entities[index].components.entries.values().iter()
-            .map(|&packed| ComponentHandle::from_packed(packed)).collect::<Result<Vec<_>, _>>()?;
-        let mut registry = self.registry.take().ok_or("runtime birth registry borrowed")?;
+        let handles = self.entities[index]
+            .components
+            .entries
+            .values()
+            .iter()
+            .map(|&packed| ComponentHandle::from_packed(packed))
+            .collect::<Result<Vec<_>, _>>()?;
+        let mut registry = self
+            .registry
+            .take()
+            .ok_or("runtime birth registry borrowed")?;
         self.entities[index].components.start_deferred = false;
         let result = (|| {
             for handle in handles {
-                let declaration = self.declarations.get(&handle.packed()).ok_or("runtime birth scheduling absent")?;
+                let declaration = self
+                    .declarations
+                    .get(&handle.packed())
+                    .ok_or("runtime birth scheduling absent")?;
                 if declaration.scheduling.starts_on_spawn()
                     && declaration.scheduling.start_phases >> (context & 31) & 1 != 0
-                    && self.owner(handle)?.flags & 3 != 3 {
-                    registry.request_start(self.owner_mut(handle)?, handle.packed() as usize, false, |_, _| Ok(()))?;
+                    && self.owner(handle)?.flags & 3 != 3
+                {
+                    registry.request_start(
+                        self.owner_mut(handle)?,
+                        handle.packed() as usize,
+                        false,
+                        |_, _| Ok(()),
+                    )?;
                 }
             }
             self.run_runtime_startup(world, live, events, &mut registry)
@@ -78,15 +158,30 @@ impl PhysicsScene {
         self.registry = Some(registry);
         result
     }
-    pub(in crate::app) fn mark_movable_picked_up(&mut self, live: &LiveEntities, id: EntityId) -> Result<(), String> {
+    pub(in crate::app) fn mark_movable_picked_up(
+        &mut self,
+        live: &LiveEntities,
+        id: EntityId,
+    ) -> Result<(), String> {
         live.get(id).ok_or("movable pickedUp generation is stale")?;
-        let &index = self.shared_indices.get(&id).ok_or("movable pickedUp header is absent")?;
+        let &index = self
+            .shared_indices
+            .get(&id)
+            .ok_or("movable pickedUp header is absent")?;
         self.entity_flags_d4[index] |= 4;
         Ok(())
     }
-    pub(in crate::app) fn runtime_actor_visible(&self, live: &LiveEntities, id: EntityId) -> Result<bool, String> {
-        live.get(id).ok_or("runtime visibility entity generation is stale")?;
-        let &index = self.shared_indices.get(&id).ok_or("runtime visibility header is absent")?;
+    pub(in crate::app) fn runtime_actor_visible(
+        &self,
+        live: &LiveEntities,
+        id: EntityId,
+    ) -> Result<bool, String> {
+        live.get(id)
+            .ok_or("runtime visibility entity generation is stale")?;
+        let &index = self
+            .shared_indices
+            .get(&id)
+            .ok_or("runtime visibility header is absent")?;
         Ok(self.entities[index].entity_flags & 1 == 0)
     }
     ///738740/738a20 require the published audio world and actual model bounds.
@@ -416,16 +511,37 @@ impl PhysicsScene {
         supplied_registry: bool,
     ) -> Result<EntityId, String> {
         let scale = super::super::runtime_entities::entity_scale(definition, options.scale);
-        let flags = match definition.class.as_str() { "arkGrenade" => 0x20, "arkAIWorld" | "arkAICue" => 4, _ => 0 };
-        self.allocate_entity_header(live, &definition.entity, definition.class_index, flags,
-            options, scale, authored_name, supplied_registry, true)
+        let flags = match definition.class.as_str() {
+            "arkGrenade" => 0x20,
+            "arkAIWorld" | "arkAICue" => 4,
+            _ => 0,
+        };
+        self.allocate_entity_header(
+            live,
+            &definition.entity,
+            definition.class_index,
+            flags,
+            options,
+            scale,
+            authored_name,
+            supplied_registry,
+            true,
+        )
     }
     ///The common874c50 header projection is shared by actual runtime and
     ///component-less authored actors; each caller proves its concrete ctor.
-    pub(super) fn allocate_entity_header(&mut self, live: &mut LiveEntities, source: &str,
-        class: usize, flags: u8, options: SpawnOptions, scale: [f32;3],
-        authored_name: Option<std::sync::Arc<str>>, supplied_registry: bool,
-        removal_certified: bool) -> Result<EntityId, String> {
+    pub(super) fn allocate_entity_header(
+        &mut self,
+        live: &mut LiveEntities,
+        source: &str,
+        class: usize,
+        flags: u8,
+        options: SpawnOptions,
+        scale: [f32; 3],
+        authored_name: Option<std::sync::Arc<str>>,
+        supplied_registry: bool,
+        removal_certified: bool,
+    ) -> Result<EntityId, String> {
         if self.registry.is_none() && !supplied_registry {
             return Err("runtime entity factory registry is borrowed".into());
         }
@@ -489,7 +605,8 @@ impl PhysicsScene {
             },
             timespace: 0,
             retired: false,
-            external: false, verified: std::sync::atomic::AtomicU64::new(u64::MAX),
+            external: false,
+            verified: std::sync::atomic::AtomicU64::new(u64::MAX),
         };
         if index == self.entities.len() {
             self.entities.push(entity);
@@ -500,8 +617,10 @@ impl PhysicsScene {
         }
         self.shared_indices.insert(id, index);
         self.removal_tampering.resize(self.entities.len(), None);
-        self.removal_tampering[index]=None;
-        if removal_certified { self.certify_runtime_removal_absence(index); }
+        self.removal_tampering[index] = None;
+        if removal_certified {
+            self.certify_runtime_removal_absence(index);
+        }
         Ok(id)
     }
     pub(in crate::app) fn admit_runtime_actor(
@@ -519,22 +638,47 @@ impl PhysicsScene {
         append: bool,
         model_changed: bool,
     ) -> Result<(), String> {
-        let mut registry = self.registry.take().ok_or("runtime component registry is borrowed")?;
-        let result = self.admit_runtime_actor_with_registry(world, live, events, id, definition,
-            resources, items, chunks, projectile, grenade, append, model_changed, &mut registry, true);
+        let mut registry = self
+            .registry
+            .take()
+            .ok_or("runtime component registry is borrowed")?;
+        let result = self.admit_runtime_actor_with_registry(
+            world,
+            live,
+            events,
+            id,
+            definition,
+            resources,
+            items,
+            chunks,
+            projectile,
+            grenade,
+            append,
+            model_changed,
+            &mut registry,
+            true,
+        );
         self.registry = Some(registry);
         result
     }
     ///Component Initialize may register children into its current source
     ///registry. The outer initialization pass owns consuming their queues.
     pub(in crate::app) fn admit_runtime_actor_with_registry(
-        &mut self, world: &mut bevy::prelude::World, live: &mut LiveEntities,
-        events: &mut EntityEvents, id: EntityId, definition: Arc<Definition>,
-        resources: &[BodyResources], items: &HashMap<usize, Arc<crate::assets::inventory_item::PickableItem>>,
+        &mut self,
+        world: &mut bevy::prelude::World,
+        live: &mut LiveEntities,
+        events: &mut EntityEvents,
+        id: EntityId,
+        definition: Arc<Definition>,
+        resources: &[BodyResources],
+        items: &HashMap<usize, Arc<crate::assets::inventory_item::PickableItem>>,
         chunks: &[(usize, usize, usize, EntityId)],
         projectile: Option<crate::gameplay::projectiles::SpawnRequest>,
-        grenade: Option<(EntityId, [f32; 3], [f32; 3], EntityId, u32)>, append: bool,
-        model_changed: bool, mut registry: &mut ComponentRegistry, drain_startup: bool,
+        grenade: Option<(EntityId, [f32; 3], [f32; 3], EntityId, u32)>,
+        append: bool,
+        model_changed: bool,
+        mut registry: &mut ComponentRegistry,
+        drain_startup: bool,
     ) -> Result<(), String> {
         let index = *self
             .shared_indices
@@ -579,54 +723,207 @@ impl PhysicsScene {
                 )?;
                 let immediate = declaration.scheduling.starts_on_spawn();
                 let handle = match &component.kind {
-                    Kind::WhaleOilTank(source)=>{
-                        let pusher=source.pusher.as_deref().map(|path|definition.startup_children.iter()
-                            .find(|child|child.entity.eq_ignore_ascii_case(path)).cloned()
-                            .ok_or("WhaleOilTank pusher source was not prepared")).transpose()?;
-                        self.create_whale_oil_tank(index,source.clone(),pusher,&declaration,&mut registry,immediate)?
+                    Kind::WhaleOilTank(source) => {
+                        let pusher = source
+                            .pusher
+                            .as_deref()
+                            .map(|path| {
+                                definition
+                                    .startup_children
+                                    .iter()
+                                    .find(|child| child.entity.eq_ignore_ascii_case(path))
+                                    .cloned()
+                                    .ok_or("WhaleOilTank pusher source was not prepared")
+                            })
+                            .transpose()?;
+                        self.create_whale_oil_tank(
+                            index,
+                            source.clone(),
+                            pusher,
+                            &declaration,
+                            &mut registry,
+                            immediate,
+                        )?
                     }
-                    Kind::Openable(source)=>{
-                        let child=definition.startup_children.iter().find(|child|child.entity.eq_ignore_ascii_case(&source.animated_part))
-                            .cloned().ok_or("Openable animated child source was not prepared")?;
-                        self.create_openable(index,source.clone(),child,&declaration,&mut registry,immediate)?
+                    Kind::Openable(source) => {
+                        let child = definition
+                            .startup_children
+                            .iter()
+                            .find(|child| child.entity.eq_ignore_ascii_case(&source.animated_part))
+                            .cloned()
+                            .ok_or("Openable animated child source was not prepared")?;
+                        self.create_openable(
+                            index,
+                            source.clone(),
+                            child,
+                            &declaration,
+                            &mut registry,
+                            immediate,
+                        )?
                     }
-                    Kind::Retargeting=>self.create_retargeting(index,&declaration,&mut registry,immediate)?,
-                    Kind::Fx(source)=>self.create_fx_component(index,source.clone(),&declaration,&mut registry,immediate)?,
+                    Kind::Retargeting => {
+                        self.create_retargeting(index, &declaration, &mut registry, immediate)?
+                    }
+                    Kind::Fx(source) => self.create_fx_component(
+                        index,
+                        source.clone(),
+                        &declaration,
+                        &mut registry,
+                        immediate,
+                    )?,
                     Kind::Constraint(source) => {
                         if !source.passive_rows_supported() {
-                            return Err("runtime constraint requires its actual motor/atom-row provider".into());
+                            return Err(
+                                "runtime constraint requires its actual motor/atom-row provider"
+                                    .into(),
+                            );
                         }
-                        self.create_constraint_component(index,source.clone(),&declaration,&mut registry,immediate)?
-                    },
-                    Kind::AISmartSpot(definition)=>self.create_smart_object(index,definition.clone(),&declaration,&mut registry,immediate)?,
-                    Kind::FlashSurface(definition)=>self.create_flash_surface(index,definition.clone(),&declaration,&mut registry,immediate)?,
-                    Kind::GrenadeCooking(definition)=>self.create_cooking_surface(index,definition.clone(),&declaration,&mut registry,immediate)?,
-                    Kind::InteractiveMap(definition)=>self.create_interactive_map(index,definition.clone(),&declaration,&mut registry,immediate)?,
-                    Kind::Observable(definition)=>self.create_observable(index,definition.clone(),&declaration,&mut registry,immediate)?,
-                    Kind::AttentionSource(definition)=>self.create_attention_source(index,definition.clone(),&declaration,&mut registry,immediate)?,
-                    Kind::AIStatistics => ComponentFactory { declaration:&declaration,pool:&mut self.statistics,registry:&mut registry,grow_one_at_a_time:false }.create(&mut self.entities[index].components,immediate,|_,_,_|Ok(crate::gameplay::ai_world::managers::Statistics::new()),|_,_,_|Ok(()))?,
-                    Kind::TimersManager => ComponentFactory { declaration:&declaration,pool:&mut self.timers,registry:&mut registry,grow_one_at_a_time:false }.create(&mut self.entities[index].components,immediate,|_,_,_|Ok(crate::gameplay::ai_world::managers::Timers::new()),|_,_,_|Ok(()))?,
-                    Kind::AIStartup(definition) => self.create_ai_startup(index,definition.clone(),&declaration,&mut registry,immediate)?,
-                    Kind::Crew(definition)=>self.create_crew(index,definition.clone(),&declaration,&mut registry,immediate)?,
-                    Kind::CrewCollector(definition)=>self.create_crew_collector(index,definition.clone(),&declaration,&mut registry,immediate)?,
-                    Kind::CrewModule(definition)=>self.create_crew_module(index,definition.clone(),&declaration,&mut registry,immediate)?,
+                        self.create_constraint_component(
+                            index,
+                            source.clone(),
+                            &declaration,
+                            &mut registry,
+                            immediate,
+                        )?
+                    }
+                    Kind::AISmartSpot(definition) => self.create_smart_object(
+                        index,
+                        definition.clone(),
+                        &declaration,
+                        &mut registry,
+                        immediate,
+                    )?,
+                    Kind::FlashSurface(definition) => self.create_flash_surface(
+                        index,
+                        definition.clone(),
+                        &declaration,
+                        &mut registry,
+                        immediate,
+                    )?,
+                    Kind::GrenadeCooking(definition) => self.create_cooking_surface(
+                        index,
+                        definition.clone(),
+                        &declaration,
+                        &mut registry,
+                        immediate,
+                    )?,
+                    Kind::InteractiveMap(definition) => self.create_interactive_map(
+                        index,
+                        definition.clone(),
+                        &declaration,
+                        &mut registry,
+                        immediate,
+                    )?,
+                    Kind::Observable(definition) => self.create_observable(
+                        index,
+                        definition.clone(),
+                        &declaration,
+                        &mut registry,
+                        immediate,
+                    )?,
+                    Kind::AttentionSource(definition) => self.create_attention_source(
+                        index,
+                        definition.clone(),
+                        &declaration,
+                        &mut registry,
+                        immediate,
+                    )?,
+                    Kind::AIStatistics => ComponentFactory {
+                        declaration: &declaration,
+                        pool: &mut self.statistics,
+                        registry: &mut registry,
+                        grow_one_at_a_time: false,
+                    }
+                    .create(
+                        &mut self.entities[index].components,
+                        immediate,
+                        |_, _, _| Ok(crate::gameplay::ai_world::managers::Statistics::new()),
+                        |_, _, _| Ok(()),
+                    )?,
+                    Kind::TimersManager => ComponentFactory {
+                        declaration: &declaration,
+                        pool: &mut self.timers,
+                        registry: &mut registry,
+                        grow_one_at_a_time: false,
+                    }
+                    .create(
+                        &mut self.entities[index].components,
+                        immediate,
+                        |_, _, _| Ok(crate::gameplay::ai_world::managers::Timers::new()),
+                        |_, _, _| Ok(()),
+                    )?,
+                    Kind::AIStartup(definition) => self.create_ai_startup(
+                        index,
+                        definition.clone(),
+                        &declaration,
+                        &mut registry,
+                        immediate,
+                    )?,
+                    Kind::Crew(definition) => self.create_crew(
+                        index,
+                        definition.clone(),
+                        &declaration,
+                        &mut registry,
+                        immediate,
+                    )?,
+                    Kind::CrewCollector(definition) => self.create_crew_collector(
+                        index,
+                        definition.clone(),
+                        &declaration,
+                        &mut registry,
+                        immediate,
+                    )?,
+                    Kind::CrewModule(definition) => self.create_crew_module(
+                        index,
+                        definition.clone(),
+                        &declaration,
+                        &mut registry,
+                        immediate,
+                    )?,
                     Kind::AIDangerZone(definition) => ComponentFactory {
-                        declaration: &declaration, pool: &mut self.ai_danger_zones, registry: &mut registry,
+                        declaration: &declaration,
+                        pool: &mut self.ai_danger_zones,
+                        registry: &mut registry,
                         grow_one_at_a_time: false,
-                    }.create(&mut self.entities[index].components, immediate,
-                        |_, _, _| Ok(crate::gameplay::ai_world::DangerComponent::new(definition.clone())),
-                        |_, _, _| Ok(()))?,
+                    }
+                    .create(
+                        &mut self.entities[index].components,
+                        immediate,
+                        |_, _, _| {
+                            Ok(crate::gameplay::ai_world::DangerComponent::new(
+                                definition.clone(),
+                            ))
+                        },
+                        |_, _, _| Ok(()),
+                    )?,
                     Kind::Grenade(definition) => ComponentFactory {
-                        declaration: &declaration, pool: &mut self.grenades, registry: &mut registry,
+                        declaration: &declaration,
+                        pool: &mut self.grenades,
+                        registry: &mut registry,
                         grow_one_at_a_time: false,
-                    }.create(&mut self.entities[index].components, immediate,
+                    }
+                    .create(
+                        &mut self.entities[index].components,
+                        immediate,
                         |_, _, _| Ok(crate::gameplay::grenade::Component::new(definition.clone())),
-                        |_, _, _| Ok(()))?,
-                    Kind::DamageZone(definition)=>ComponentFactory{
-                        declaration:&declaration,pool:&mut self.damage_zones,registry:&mut registry,grow_one_at_a_time:false,
-                    }.create(&mut self.entities[index].components,immediate,|_,_,_|{
-                        Ok(crate::gameplay::damage_zone::Component::new(definition.clone()))
-                    },|_,_,_|Ok(()))?,
+                        |_, _, _| Ok(()),
+                    )?,
+                    Kind::DamageZone(definition) => ComponentFactory {
+                        declaration: &declaration,
+                        pool: &mut self.damage_zones,
+                        registry: &mut registry,
+                        grow_one_at_a_time: false,
+                    }
+                    .create(
+                        &mut self.entities[index].components,
+                        immediate,
+                        |_, _, _| {
+                            Ok(crate::gameplay::damage_zone::Component::new(
+                                definition.clone(),
+                            ))
+                        },
+                        |_, _, _| Ok(()),
+                    )?,
                     Kind::SoundVolume(definition) => ComponentFactory {
                         declaration: &declaration,
                         pool: &mut self.sound_volumes,
@@ -768,7 +1065,11 @@ impl PhysicsScene {
                     }
                     Kind::Pickable(value) => ComponentFactory {
                         declaration: &declaration,
-                        pool: if value.charm.is_some() { &mut self.charm_pickables } else { &mut self.pickables },
+                        pool: if value.charm.is_some() {
+                            &mut self.charm_pickables
+                        } else {
+                            &mut self.pickables
+                        },
                         registry: &mut registry,
                         grow_one_at_a_time: false,
                     }
@@ -886,15 +1187,20 @@ impl PhysicsScene {
                 )?;
             }
             if !append {
-                let script_source=super::super::runtime_entities::constructor_script_source(world,id);
-                let inherited_tag=if let Some((source,tag))=script_source{
-                    live.set_owner(id,source)?;
-                    if let Some(spelling)=tag{
-                        let tag=definition.types.intern_name(Some(spelling.as_bytes()))?;
-                        live.set_unpublished_spawn_tag(id,tag)?;
+                let script_source =
+                    super::super::runtime_entities::constructor_script_source(world, id);
+                let inherited_tag = if let Some((source, tag)) = script_source {
+                    live.set_owner(id, source)?;
+                    if let Some(spelling) = tag {
+                        let tag = definition.types.intern_name(Some(spelling.as_bytes()))?;
+                        live.set_unpublished_spawn_tag(id, tag)?;
                         Some(spelling)
-                    }else{None}
-                }else{None};
+                    } else {
+                        None
+                    }
+                } else {
+                    None
+                };
                 if let Some((attacker, linear, angular, _, _)) = grenade {
                     self.configure_grenade_birth(live, id, Some(attacker), linear, angular)?;
                 }
@@ -905,7 +1211,7 @@ impl PhysicsScene {
                 live.initialized(id)?;
                 live.initialize_entity_context(id, self.entities[index].components.phase)?;
                 live.spawned(id)?;
-                live.publish_spawn_tag(id,inherited_tag.as_deref().unwrap_or("MAIN"))?;
+                live.publish_spawn_tag(id, inherited_tag.as_deref().unwrap_or("MAIN"))?;
                 //8ab180/199350 invokes the actual class Spawn descriptor
                 //before shared component Initialize/Start (8820f0 for Dynamic).
                 if super::super::runtime_entities::spawn_class(world, id)? {
@@ -916,7 +1222,9 @@ impl PhysicsScene {
                     "runtime component append actor is not actual spawned generation".into(),
                 );
             }
-            if drain_startup { self.run_runtime_startup(world, live, events, &mut registry)?; }
+            if drain_startup {
+                self.run_runtime_startup(world, live, events, &mut registry)?;
+            }
             if created_rigid {
                 if let Some(mut navigation) =
                     world.get_resource_mut::<super::super::NavigationWorld>()
@@ -990,12 +1298,24 @@ impl PhysicsScene {
         Ok(true)
     }
     pub(in crate::app) fn prepare_runtime_rollbacks(
-        &mut self, world: &mut bevy::prelude::World, live: &mut LiveEntities,
-        events: &mut EntityEvents, ids: &[EntityId],
+        &mut self,
+        world: &mut bevy::prelude::World,
+        live: &mut LiveEntities,
+        events: &mut EntityEvents,
+        ids: &[EntityId],
     ) -> Result<bool, String> {
-        if !self.runtime_admission_idle() { return Ok(false); }
-        let indices = ids.iter().map(|id| self.shared_indices.get(id).copied()
-            .ok_or("runtime rollback header absent")).collect::<Result<Vec<_>, _>>()?;
+        if !self.runtime_admission_idle() {
+            return Ok(false);
+        }
+        let indices = ids
+            .iter()
+            .map(|id| {
+                self.shared_indices
+                    .get(id)
+                    .copied()
+                    .ok_or("runtime rollback header absent")
+            })
+            .collect::<Result<Vec<_>, _>>()?;
         super::preparation::rollback_runtime_entities(world, self, live, events, &indices)?;
         Ok(true)
     }

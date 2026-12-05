@@ -10,17 +10,32 @@ use crate::gameplay::{
 
 impl PhysicsScene {
     /// 7929e0 forwards reflected Damage to the existing player or world receiver.
-    pub(super) fn graph_hurt(&mut self, world: &mut bevy::prelude::World, live: &mut LiveEntities,
-        events: &mut EntityEvents, target: EntityId, declaration: &crate::assets::damage::Declaration,
-        amount: i32, attacker: Option<EntityId>) -> Result<(), String> {
-        if live.stage(target) != Some(Stage::Spawned) { return Ok(()); }
+    pub(super) fn graph_hurt(
+        &mut self,
+        world: &mut bevy::prelude::World,
+        live: &mut LiveEntities,
+        events: &mut EntityEvents,
+        target: EntityId,
+        declaration: &crate::assets::damage::Declaration,
+        amount: i32,
+        attacker: Option<EntityId>,
+    ) -> Result<(), String> {
+        if live.stage(target) != Some(Stage::Spawned) {
+            return Ok(());
+        }
         let mut params = Parameters::from_declaration(declaration);
         params.set_amount(declaration, amount as f32, true);
         params.attacker = attacker.filter(|id| live.get(*id).is_some());
         if let Some(mut state) = world.get_resource_mut::<super::super::player::PlayerState>() {
-            if let Some(player) = state.player.as_mut().filter(|player| player.managed_entity() == Some(target)) {
+            if let Some(player) = state
+                .player
+                .as_mut()
+                .filter(|player| player.managed_entity() == Some(target))
+            {
                 player.receive_declared_damage(&params, declaration);
-                return super::super::player_damage::flush_events(player, live, events, target, self);
+                return super::super::player_damage::flush_events(
+                    player, live, events, target, self,
+                );
             }
         }
         self.damage_entity(live, events, target, &params)?;
@@ -28,58 +43,121 @@ impl PhysicsScene {
     }
 
     /// 45a0b0 resolves the live attacker bounds, or the negated incoming direction.
-    pub(in crate::app) fn queue_player_damage_feedback(&mut self, live: &LiveEntities, player: EntityId,
-        eye: bevy_math::Vec3, params: &Parameters, result: DamageResult) {
+    pub(in crate::app) fn queue_player_damage_feedback(
+        &mut self,
+        live: &LiveEntities,
+        player: EntityId,
+        eye: bevy_math::Vec3,
+        params: &Parameters,
+        result: DamageResult,
+    ) {
         // 81ffa0 handles the Damage message independently of lost hit points.
-        self.flash_feedback |= params.damage_type.intersects(crate::gameplay::damage::DamageType::FLASH);
-        if !(result.health_damage > 0.) || params.damage_type.0 & (1 << 20) != 0 { return; }
-        let Some(slot) = self.damage_feedback.iter().position(Option::is_none) else { return; };
-        let aim = params.attacker.filter(|&attacker| attacker != player).and_then(|attacker| {
-            let (name, _) = live.get(attacker)?;
-            let &index = self.shared_indices.get(&attacker)?;
-            if self.entities[index].external || self.entities[index].retired || name.is_empty() { return None; }
-            let handle = self.document_rigid(index).ok().flatten()?;
-            let body = self.rigid_component(handle).ok()?.body()?;
-            let world = self.world.read().ok()?;
-            let body = world.storage.bodies.get(body)?;
-            let geometry = world.geometry.shapes.get(body.shape)?.as_ref()?;
-            let query = &geometry.query_shapes;
-            let [min, max] = query.bounds(query.root(), body.transform).ok()?;
-            Some(bevy_math::Vec3::new((min[0] + max[0]) * 0.5, (min[1] + max[1]) * 0.5, max[2]) - eye)
-        }).unwrap_or(-params.hit_direction);
+        self.flash_feedback |= params
+            .damage_type
+            .intersects(crate::gameplay::damage::DamageType::FLASH);
+        if !(result.health_damage > 0.) || params.damage_type.0 & (1 << 20) != 0 {
+            return;
+        }
+        let Some(slot) = self.damage_feedback.iter().position(Option::is_none) else {
+            return;
+        };
+        let aim = params
+            .attacker
+            .filter(|&attacker| attacker != player)
+            .and_then(|attacker| {
+                let (name, _) = live.get(attacker)?;
+                let &index = self.shared_indices.get(&attacker)?;
+                if self.entities[index].external || self.entities[index].retired || name.is_empty()
+                {
+                    return None;
+                }
+                let handle = self.document_rigid(index).ok().flatten()?;
+                let body = self.rigid_component(handle).ok()?.body()?;
+                let world = self.world.read().ok()?;
+                let body = world.storage.bodies.get(body)?;
+                let geometry = world.geometry.shapes.get(body.shape)?.as_ref()?;
+                let query = &geometry.query_shapes;
+                let [min, max] = query.bounds(query.root(), body.transform).ok()?;
+                Some(
+                    bevy_math::Vec3::new((min[0] + max[0]) * 0.5, (min[1] + max[1]) * 0.5, max[2])
+                        - eye,
+                )
+            })
+            .unwrap_or(-params.hit_direction);
         let fraction = if params.declaration_maximum > 0. {
             (params.amount / params.declaration_maximum).clamp(0., 1.)
-        } else { 0. };
-        self.damage_feedback[slot] = Some(super::super::hud_movie::DamageHit { fraction,
-            direction: aim.y.atan2(aim.x) });
+        } else {
+            0.
+        };
+        self.damage_feedback[slot] = Some(super::super::hud_movie::DamageHit {
+            fraction,
+            direction: aim.y.atan2(aim.x),
+        });
     }
 
     ///Opt-in diagnostics: same real header flags written by damage_target,
     ///including0x800 death, even after the Health component has stopped.
-    pub(in crate::app) fn diagnostic_damage_flags(&self,live:&LiveEntities,id:EntityId)->Result<Option<u32>,String>{
-        if live.get(id).is_none(){return Ok(None);}
-        let Some(&index)=self.shared_indices.get(&id)else{return Ok(None);};
-        let actor=self.entities.get(index).ok_or("damage diagnostic header absent")?;
-        if actor.retired||actor.shared!=id{return Err("damage diagnostic generation differs".into());}
+    pub(in crate::app) fn diagnostic_damage_flags(
+        &self,
+        live: &LiveEntities,
+        id: EntityId,
+    ) -> Result<Option<u32>, String> {
+        if live.get(id).is_none() {
+            return Ok(None);
+        }
+        let Some(&index) = self.shared_indices.get(&id) else {
+            return Ok(None);
+        };
+        let actor = self
+            .entities
+            .get(index)
+            .ok_or("damage diagnostic header absent")?;
+        if actor.retired || actor.shared != id {
+            return Err("damage diagnostic generation differs".into());
+        }
         Ok(Some(actor.entity_flags))
     }
-    pub(in crate::app) fn mark_player_incapacitated(&mut self,id:EntityId)->Result<(),String>{
-        let index=*self.shared_indices.get(&id).ok_or("incapacitated Player has no canonical scene header")?;
-        let actor=self.entities.get_mut(index).ok_or("incapacitated Player header is absent")?;
-        if actor.retired||actor.shared!=id{return Err("incapacitated Player generation is stale".into())}
-        actor.entity_flags=(actor.entity_flags&!0x2000)|0x800;
+    pub(in crate::app) fn mark_player_incapacitated(&mut self, id: EntityId) -> Result<(), String> {
+        let index = *self
+            .shared_indices
+            .get(&id)
+            .ok_or("incapacitated Player has no canonical scene header")?;
+        let actor = self
+            .entities
+            .get_mut(index)
+            .ok_or("incapacitated Player header is absent")?;
+        if actor.retired || actor.shared != id {
+            return Err("incapacitated Player generation is stale".into());
+        }
+        actor.entity_flags = (actor.entity_flags & !0x2000) | 0x800;
         Ok(())
     }
     ///8769f0 records bit0 in the A5 packet at production, using the actual
     ///idEntity+d1 flags and current28c context before deferred context commit.
-    pub(in crate::app) fn incapacitation_non_counting(&self,live:&LiveEntities,id:EntityId)->Result<bool,String>{
-        let index=*self.shared_indices.get(&id).ok_or("incapacitation source has no canonical header")?;
-        let actor=self.entities.get(index).ok_or("incapacitation source header is absent")?;
-        if actor.retired||actor.shared!=id{return Err("incapacitation source generation is stale".into())}
-        if actor.entity_flags&0x2800==0{return Ok(false)}
-        let context=live.entity_context(id)?.current;
-        if context.wrapping_sub(1)&0xffff_fffa==0&&context!=6{return Ok(false)}
-        Ok(context==0||context==3||context==4)
+    pub(in crate::app) fn incapacitation_non_counting(
+        &self,
+        live: &LiveEntities,
+        id: EntityId,
+    ) -> Result<bool, String> {
+        let index = *self
+            .shared_indices
+            .get(&id)
+            .ok_or("incapacitation source has no canonical header")?;
+        let actor = self
+            .entities
+            .get(index)
+            .ok_or("incapacitation source header is absent")?;
+        if actor.retired || actor.shared != id {
+            return Err("incapacitation source generation is stale".into());
+        }
+        if actor.entity_flags & 0x2800 == 0 {
+            return Ok(false);
+        }
+        let context = live.entity_context(id)?.current;
+        if context.wrapping_sub(1) & 0xffff_fffa == 0 && context != 6 {
+            return Ok(false);
+        }
+        Ok(context == 0 || context == 3 || context == 4)
     }
 }
 
@@ -448,7 +526,10 @@ impl PhysicsScene {
             events.post(Event {
                 id: 0xa5,
                 target: Some(id),
-                payload: Payload::Incapacitation { params:*params, non_counting:self.incapacitation_non_counting(live,id)? },
+                payload: Payload::Incapacitation {
+                    params: *params,
+                    non_counting: self.incapacitation_non_counting(live, id)?,
+                },
             });
         }
         //717950 checks the receiver type again before718110, independently
@@ -459,7 +540,10 @@ impl PhysicsScene {
             events.post(Event {
                 id: 0xa5,
                 target: Some(id),
-                payload: Payload::Incapacitation { params:*params, non_counting:self.incapacitation_non_counting(live,id)? },
+                payload: Payload::Incapacitation {
+                    params: *params,
+                    non_counting: self.incapacitation_non_counting(live, id)?,
+                },
             });
         }
         events.post(Event {

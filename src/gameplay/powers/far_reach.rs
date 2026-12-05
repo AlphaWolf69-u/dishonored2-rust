@@ -1,14 +1,16 @@
 //! Sensor27 retained acquisition (3b3d10/3b6c90/3b49c0/3b4420).
 //! Slots and shape leases belong to the shared physics query owner. This
 //! consumer keeps tickets and source camera snapshots, never another world.
+use std::sync::Arc;
+
+use bevy_math::{Mat3, Vec3};
+
 use crate::gameplay::{
     collision_queries::QueryId,
     entity_lifetime::EntityId,
     occluded_sensor::{ConvexRequest, Hit, Request, Witness},
     player::grapple::{PreparedSensor, TargetHit},
 };
-use bevy_math::{Mat3, Vec3};
-use std::sync::Arc;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ObjectKind {

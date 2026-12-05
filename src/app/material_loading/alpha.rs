@@ -1,9 +1,12 @@
 //! Resolve alpha-depth slots while the installed material dictionaries are live.
-use super::{material, MaterialResolver};
-use crate::rendering::bevy_backend::alpha_depth_scene::{AlphaDepthMaterial, AlphaLitRoute, AlphaSurface};
-use bevy::prelude::*;
-use bevy::platform::collections::HashMap;
 use std::sync::Arc;
+
+use bevy::{platform::collections::HashMap, prelude::*};
+
+use super::{material, MaterialResolver};
+use crate::rendering::bevy_backend::alpha_depth_scene::{
+    AlphaDepthMaterial, AlphaLitRoute, AlphaSurface,
+};
 
 #[derive(Resource, Clone, Default)]
 pub(in crate::app) struct AlphaDepthMaterials(
@@ -38,15 +41,21 @@ impl MaterialResolver<'_> {
             }
             result.insert(handle, surfaces);
         }
-        let routed = |bank: usize| result.values().filter(|surfaces| {
-            surfaces[bank].lit.as_ref().is_ok_and(Option::is_some)
-        }).count();
+        let routed = |bank: usize| {
+            result
+                .values()
+                .filter(|surfaces| surfaces[bank].lit.as_ref().is_ok_and(Option::is_some))
+                .count()
+        };
         info!(
             blended = result.len(),
             dynamic_alpha = routed(0),
             world_alpha = routed(2),
             hair = result.values().filter(|surfaces| surfaces[0].hair).count(),
-            unresolved = result.values().filter(|surfaces| surfaces[0].lit.is_err()).count(),
+            unresolved = result
+                .values()
+                .filter(|surfaces| surfaces[0].lit.is_err())
+                .count(),
             "Alpha list routes resolved"
         );
         AlphaDepthMaterials(Arc::new(result))
@@ -85,7 +94,8 @@ impl MaterialResolver<'_> {
                 definition.render_state(),
             )?;
             let decal = library.option_value(main.as_bytes(), &reference, b"isDecal")? & 1 != 0;
-            let hair_type = library.option_value(main.as_bytes(), &reference, b"hairType")? & 1 != 0;
+            let hair_type =
+                library.option_value(main.as_bytes(), &reference, b"hairType")? & 1 != 0;
             // 3386a0: material+0x4a bit4 (hairType) selects the hair list.
             hair = hair_type;
             let sky = library.option_value(main.as_bytes(), &reference, b"skyType")? as u32;
@@ -104,7 +114,10 @@ impl MaterialResolver<'_> {
                 )?;
                 let (world, model) =
                     super::material_draw_routes(library, catalog, &bytes, &main, sort)?;
-                let mode = crate::platform::console::shared().read().cvars.int("r_OIT")
+                let mode = crate::platform::console::shared()
+                    .read()
+                    .cvars
+                    .int("r_OIT")
                     .ok_or("r_OIT is not registered")?;
                 let route = |member: bool| {
                     (is_alpha && !main_pass && member).then_some(AlphaLitRoute {
@@ -113,9 +126,11 @@ impl MaterialResolver<'_> {
                     })
                 };
                 let model = route(model == 0x37);
-                Ok([model, model, route(
-                    world == Some(crate::rendering::material_lists::WorldDrawList::Blend),
-                )])
+                Ok([
+                    model,
+                    model,
+                    route(world == Some(crate::rendering::material_lists::WorldDrawList::Blend)),
+                ])
             })();
             let class = material::material_program_class(
                 true,
@@ -127,12 +142,9 @@ impl MaterialResolver<'_> {
             let refraction =
                 library.registered_option_value(&reference, b"Alpha/EnableRefraction")? != 0;
             let effects =
-                library.registered_option_value(&reference, b"materialEffects/enable")? & 1
-                    != 0;
-            let multi =
-                library.registered_option_value(&reference, b"useMultiInstancing")? != 0;
-            let direct =
-                library.registered_option_value(&reference, b"useDirectInstancing")? != 0;
+                library.registered_option_value(&reference, b"materialEffects/enable")? & 1 != 0;
+            let multi = library.registered_option_value(&reference, b"useMultiInstancing")? != 0;
+            let direct = library.registered_option_value(&reference, b"useDirectInstancing")? != 0;
             let selected = [
                 (
                     if refraction { 4 } else { 6 },
@@ -251,9 +263,7 @@ impl MaterialResolver<'_> {
                         });
                 }
                 let decl = crate::assets::render_parameter::acquire(catalog, "alpha/blursize")?;
-                let default = crate::entities::declaration_uint_default(
-                    &decl.text(),
-                )?;
+                let default = crate::entities::declaration_uint_default(&decl.text())?;
                 let blur = values.unsigned_integer_value(
                     b"alpha/blursize",
                     0x20,
@@ -278,15 +288,20 @@ impl MaterialResolver<'_> {
                 })
             }))
         })();
-        let depth = prepared.unwrap_or_else(|error| {
-            std::array::from_fn(|_| Err(format!("{name}: {error}")))
-        });
+        let depth = prepared
+            .unwrap_or_else(|error| std::array::from_fn(|_| Err(format!("{name}: {error}"))));
         let [model, banked, world] = depth;
         let surface = |bank: usize, depth| AlphaSurface {
             depth,
             hair,
-            lit: lit.as_ref().map(|routes| routes[bank]).map_err(Clone::clone),
+            lit: lit
+                .as_ref()
+                .map(|routes| routes[bank])
+                .map_err(Clone::clone),
         };
-        ([surface(0, model), surface(1, banked), surface(2, world)], glass)
+        (
+            [surface(0, model), surface(1, banked), surface(2, world)],
+            glass,
+        )
     }
 }

@@ -1,18 +1,24 @@
 //!779d30/779e00: collision-data acceptance, native touch and ordered d2/d3/d4.
-use super::*;
-use crate::gameplay::{
-    collision_filter::{CollisionQueryFilter, layer, pair_collides},
-    collision_hit::ShapeHitInfo,
-    collision_user_data::CollisionUserData,
-    entity_events::{EntityEvents, Event, Payload},
-    entity_lifetime::{EntityId, LiveEntities, Stage},
-    physics_world::contact_modes::TriggerTransition,
-    shape_convex_query::{ConvexCast, ConvexContact, ConvexQueryGeometry},
-    wind::WindManager,
-    world_convex_query::{WorldConvexQuery, WorldConvexRequest},
+use bevy::{
+    ecs::error::BevyError,
+    prelude::{Res, ResMut},
 };
-use bevy::{ecs::error::BevyError, prelude::{Res, ResMut}};
-use crate::rendering::bevy_backend::camera_scene::FxSimulation;
+
+use super::*;
+use crate::{
+    gameplay::{
+        collision_filter::{layer, pair_collides, CollisionQueryFilter},
+        collision_hit::ShapeHitInfo,
+        collision_user_data::CollisionUserData,
+        entity_events::{EntityEvents, Event, Payload},
+        entity_lifetime::{EntityId, LiveEntities, Stage},
+        physics_world::contact_modes::TriggerTransition,
+        shape_convex_query::{ConvexCast, ConvexContact, ConvexQueryGeometry},
+        wind::WindManager,
+        world_convex_query::{WorldConvexQuery, WorldConvexRequest},
+    },
+    rendering::bevy_backend::camera_scene::FxSimulation,
+};
 
 #[derive(Default)]
 pub(super) struct PlayerTriggers {
@@ -33,52 +39,116 @@ pub(super) struct Notice {
 impl PhysicsScene {
     /// Host: the player hull is outside hknp's body roster. Feed its real
     /// overlapping Trigger components into the same touch/untouch owner.
-    fn player_trigger_overlap(&mut self, state: &mut PlayerTriggers, fx: &FxSimulation,
-        live: &mut LiveEntities, events: &mut EntityEvents, player: &crate::gameplay::player::Player) -> Result<(), String> {
-        let Some(player_id) = player.managed_entity().filter(|&id| live.stage(id) == Some(Stage::Spawned)) else { return Ok(()); };
-        let Some(&player_index) = self.shared_indices.get(&player_id) else { return Ok(()); };
+    fn player_trigger_overlap(
+        &mut self,
+        state: &mut PlayerTriggers,
+        fx: &FxSimulation,
+        live: &mut LiveEntities,
+        events: &mut EntityEvents,
+        player: &crate::gameplay::player::Player,
+    ) -> Result<(), String> {
+        let Some(player_id) = player
+            .managed_entity()
+            .filter(|&id| live.stage(id) == Some(Stage::Spawned))
+        else {
+            return Ok(());
+        };
+        let Some(&player_index) = self.shared_indices.get(&player_id) else {
+            return Ok(());
+        };
         let proxy = &player.physics.proxy;
-        if proxy.shape_vertices().is_empty() { return Ok(()); }
+        if proxy.shape_vertices().is_empty() {
+            return Ok(());
+        }
         state.vertices.clear();
-        state.vertices.extend(proxy.shape_vertices().iter().map(|vertex| vertex.extend(0.).to_array()));
-        let pose = bevy_math::Mat4::from_rotation_translation(bevy_math::Quat::from_mat3(&proxy.rotation), proxy.position);
-        let world = self.world.read().map_err(|_| "player trigger query world poisoned")?;
-        world.convex_hits(&mut state.query, &WorldConvexRequest {
-            cast: ConvexCast {
-                geometry: ConvexQueryGeometry { shape_type: 5, vertices: &state.vertices, radius: 0. },
-                transform: pose.to_cols_array_2d(),
-                displacement: [0.; 3],
-                tolerance: f32::from_bits(0x3a83_126f),
-                start_tolerance: 0.,
-                hit: ShapeHitInfo { body_id: None, material_id: u16::MAX, shape_key: u32::MAX, filter_info: 0, user_data: 0 },
-                filter: Some(CollisionQueryFilter { layers: 1 << layer::TRIGGER, required_flags: 0 }),
+        state.vertices.extend(
+            proxy
+                .shape_vertices()
+                .iter()
+                .map(|vertex| vertex.extend(0.).to_array()),
+        );
+        let pose = bevy_math::Mat4::from_rotation_translation(
+            bevy_math::Quat::from_mat3(&proxy.rotation),
+            proxy.position,
+        );
+        let world = self
+            .world
+            .read()
+            .map_err(|_| "player trigger query world poisoned")?;
+        world.convex_hits(
+            &mut state.query,
+            &WorldConvexRequest {
+                cast: ConvexCast {
+                    geometry: ConvexQueryGeometry {
+                        shape_type: 5,
+                        vertices: &state.vertices,
+                        radius: 0.,
+                    },
+                    transform: pose.to_cols_array_2d(),
+                    displacement: [0.; 3],
+                    tolerance: f32::from_bits(0x3a83_126f),
+                    start_tolerance: 0.,
+                    hit: ShapeHitInfo {
+                        body_id: None,
+                        material_id: u16::MAX,
+                        shape_key: u32::MAX,
+                        filter_info: 0,
+                        user_data: 0,
+                    },
+                    filter: Some(CollisionQueryFilter {
+                        layers: 1 << layer::TRIGGER,
+                        required_flags: 0,
+                    }),
+                },
+                maximum_fraction: 1.,
             },
-            maximum_fraction: 1.,
-        }, &mut state.hits, &mut state.initial)?;
+            &mut state.hits,
+            &mut state.initial,
+        )?;
         state.current.clear();
         for contact in &state.hits {
             let hit = contact.target;
-            if contact.distance > 0. || hit.user_data == 0
-                || !pair_collides(proxy.settings.collision_filter, hit.filter_info) { continue; }
+            if contact.distance > 0.
+                || hit.user_data == 0
+                || !pair_collides(proxy.settings.collision_filter, hit.filter_info)
+            {
+                continue;
+            }
             let handle = CollisionUserData::decode(hit.user_data)?.component;
-            if handle.class_id != self.classes[0] { continue; }
-            let component = self.triggers.get(handle.slot).ok_or("player overlap trigger absent")?;
+            if handle.class_id != self.classes[0] {
+                continue;
+            }
+            let component = self
+                .triggers
+                .get(handle.slot)
+                .ok_or("player overlap trigger absent")?;
             // Trigger collision continues while the component has no
             // scheduled update. Use the same started phase as body contacts.
-            if component.owner.flags & 0xc != 8 { continue; }
-            let index = component.owner.entity.ok_or("player overlap trigger owner absent")?;
+            if component.owner.flags & 0xc != 8 {
+                continue;
+            }
+            let index = component
+                .owner
+                .entity
+                .ok_or("player overlap trigger owner absent")?;
             let id = self.entities[index].shared;
             let contact = (id, handle, component.owner.generation);
-            if live.stage(id) == Some(Stage::Spawned) && fx.watches_trigger(id) && !state.current.contains(&contact) {
+            if live.stage(id) == Some(Stage::Spawned)
+                && fx.watches_trigger(id)
+                && !state.current.contains(&contact)
+            {
                 state.current.push(contact);
             }
         }
         drop(world);
         for &(id, trigger, generation) in &state.previous {
-            if !state.current.contains(&(id, trigger, generation)) && live.stage(id) == Some(Stage::Spawned) {
+            if !state.current.contains(&(id, trigger, generation))
+                && live.stage(id) == Some(Stage::Spawned)
+            {
                 if let Some(&index) = self.shared_indices.get(&id).filter(|&&index| {
                     self.triggers.get(trigger.slot).is_some_and(|component| {
-                        component.owner.entity == Some(index) && component.owner.generation == generation
+                        component.owner.entity == Some(index)
+                            && component.owner.generation == generation
                     })
                 }) {
                     self.trigger_touch(live, events, trigger, index, player_index, false)?;
@@ -87,7 +157,14 @@ impl PhysicsScene {
         }
         for &(id, trigger, generation) in &state.current {
             if !state.previous.contains(&(id, trigger, generation)) {
-                self.trigger_touch(live, events, trigger, self.shared_indices[&id], player_index, true)?;
+                self.trigger_touch(
+                    live,
+                    events,
+                    trigger,
+                    self.shared_indices[&id],
+                    player_index,
+                    true,
+                )?;
             }
         }
         std::mem::swap(&mut state.previous, &mut state.current);
@@ -306,7 +383,11 @@ impl PhysicsScene {
                 live.trigger_untouch(target, other)?;
             }
             if was_touching != live.trigger_is_touching(target, other)? {
-                self.trigger_notices.push(Notice { trigger: target, other, entered });
+                self.trigger_notices.push(Notice {
+                    trigger: target,
+                    other,
+                    entered,
+                });
             }
         }
         if entered {
@@ -373,11 +454,16 @@ pub(in crate::app) fn player_overlaps(
     fx: Option<Res<FxSimulation>>,
 ) -> Result<(), BevyError> {
     let (Some(mut scene), Some(mut live), Some(mut events), Some(player), Some(clock), Some(fx)) =
-        (scene, live, events, player, clock, fx) else { return Ok(()); };
+        (scene, live, events, player, clock, fx)
+    else {
+        return Ok(());
+    };
     if scene.retirement.is_some() || !clock.advanced() || !fx.has_trigger_subscribers() {
         return Ok(());
     }
-    let Some(player) = player.player.as_ref() else { return Ok(()); };
+    let Some(player) = player.player.as_ref() else {
+        return Ok(());
+    };
     let mut state = scene.player_triggers.take().unwrap_or_default();
     let result = scene.player_trigger_overlap(&mut state, &fx, &mut live, &mut events, player);
     scene.player_triggers = Some(state);

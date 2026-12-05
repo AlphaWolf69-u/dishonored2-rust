@@ -1,9 +1,10 @@
 //! The existing FX manager's32 rumble slots19a650/19fa50 and229f10 max mixer.
+use std::sync::Arc;
+
 use crate::{
     assets::fx::rumble::Asset,
     gameplay::effects::{pool::EffectPoolLinks, rumble::Runtime},
 };
-use std::sync::Arc;
 
 pub(super) struct Systems {
     links: EffectPoolLinks,

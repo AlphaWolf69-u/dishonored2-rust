@@ -1,12 +1,14 @@
 //! Canonical immutable environment declarations leased by FX and view slots.
 //! Descriptor resource check21a080, lazy per-view binding21a190; source syntax
 //! is temporary and the existing registered resource owner controls residency.
+use std::sync::{atomic::AtomicBool, Arc};
+
+use hashbrown::{HashMap, HashSet};
+
 use crate::{
     archive::Catalog,
     assets::entities::{self, EnvironmentRenderParameters},
 };
-use hashbrown::{HashMap, HashSet};
-use std::sync::{atomic::AtomicBool, Arc};
 
 #[derive(Clone, Debug)]
 pub enum PreparedValue {

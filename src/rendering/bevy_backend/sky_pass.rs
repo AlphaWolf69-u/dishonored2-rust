@@ -1,8 +1,6 @@
 //! Sky colour/fog-mask submission from current scene meshes and image assets.
-use super::{
-    fog::FogFrame,
-    sky_mask::{GpuSkyMaterial, SkyInstance, SkyMaskPipeline, SkyProgram, SkySurface, SkyView},
-};
+use std::ops::Range;
+
 use bevy::{
     mesh::MeshVertexBufferLayoutRef,
     platform::collections::HashMap,
@@ -14,7 +12,11 @@ use bevy::{
         renderer::{RenderDevice, RenderQueue},
     },
 };
-use std::ops::Range;
+
+use super::{
+    fog::FogFrame,
+    sky_mask::{GpuSkyMaterial, SkyInstance, SkyMaskPipeline, SkyProgram, SkySurface, SkyView},
+};
 
 struct Draw {
     pipeline: usize,

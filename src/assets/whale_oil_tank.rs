@@ -1,9 +1,10 @@
 //! arkDeclCpntWhaleOilTank741980; reflection141779340.
+use std::sync::Arc;
+
 use crate::{
     entities::Value,
-    gameplay::damage::{DamageType, atom, number},
+    gameplay::damage::{atom, number, DamageType},
 };
-use std::sync::Arc;
 
 #[derive(Debug)]
 pub(crate) struct Definition {

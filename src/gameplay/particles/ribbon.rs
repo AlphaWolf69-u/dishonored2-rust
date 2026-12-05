@@ -9,7 +9,10 @@ use super::{
     beam_noise::SimplexTable,
     spawn::{spray, SpawnVelocity},
     timing::CycleClock,
-    trail::{centre_and_tangent, half, rotate, search, unorm, vertex_pair, StripFrame, StripMapping, TrailVertex},
+    trail::{
+        centre_and_tangent, half, rotate, search, unorm, vertex_pair, StripFrame, StripMapping,
+        TrailVertex,
+    },
 };
 use crate::{
     assets::fx::{
@@ -28,7 +31,10 @@ fn inverse_length(squared: f32) -> f32 {
 }
 
 fn squared_yxz(v: [f32; 3]) -> f32 {
-    add(add(multiply(v[1], v[1]), multiply(v[0], v[0])), multiply(v[2], v[2]))
+    add(
+        add(multiply(v[1], v[1]), multiply(v[0], v[0])),
+        multiply(v[2], v[2]),
+    )
 }
 
 /// A ribbon point (0x34 bytes).
@@ -79,8 +85,13 @@ impl Ribbon {
             asset.flipbook.flips[1].enabled((lcg_step(system_seed) >> 18) & 1 != 0),
         ];
         // 1401f9380: frames advance at the flipbook rate only with CYCLE_RATE.
-        let frame = if asset.flipbook.cycle_rate { asset.flipbook.initial.sample(system_seed) } else { 0. };
-        let life = crate::gameplay::effects::parameters::sample_range(asset.timings.life, system_seed);
+        let frame = if asset.flipbook.cycle_rate {
+            asset.flipbook.initial.sample(system_seed)
+        } else {
+            0.
+        };
+        let life =
+            crate::gameplay::effects::parameters::sample_range(asset.timings.life, system_seed);
         // 1401d0f00: the largest rate curve key, at least 0.001.
         let rate = &asset.timings.rate;
         let mut peak = f32::from_bits(0x3a83_126f);
@@ -101,7 +112,8 @@ impl Ribbon {
             step_limit = limit;
         }
         let _ = seed;
-        let delay = crate::gameplay::effects::timing::sample_range(asset.timings.delay, &mut cycle_seed);
+        let delay =
+            crate::gameplay::effects::timing::sample_range(asset.timings.delay, &mut cycle_seed);
         let clock = CycleClock::new(asset.timings.duration, &mut cycle_seed);
         let cycle_seed = lcg_step(&mut cycle_seed);
         Ok(Self {
@@ -123,7 +135,12 @@ impl Ribbon {
 
     /// 1401d9c20 with its callers' restart reseed.
     fn advance_clock(&mut self, asset: &ParticleRibbonAsset, delta: f32) -> Result<(), String> {
-        self.clock.advance(delta, asset.timings.cycles, asset.timings.duration, &mut self.cycle_seed)?;
+        self.clock.advance(
+            delta,
+            asset.timings.cycles,
+            asset.timings.duration,
+            &mut self.cycle_seed,
+        )?;
         if self.clock.restarted {
             self.cycle_seed = lcg_step(&mut self.cycle_seed);
             self.seed = self.cycle_seed;
@@ -133,7 +150,14 @@ impl Ribbon {
 
     /// 140208270: one point step. Every point draws from the same copy of
     /// the emitter seed.
-    fn step(&self, asset: &ParticleRibbonAsset, wind: &ParticleWind, point: &mut RibbonPoint, basis: &[[f32; 3]; 3], delta: f32) -> Result<(), String> {
+    fn step(
+        &self,
+        asset: &ParticleRibbonAsset,
+        wind: &ParticleWind,
+        point: &mut RibbonPoint,
+        basis: &[[f32; 3]; 3],
+        delta: f32,
+    ) -> Result<(), String> {
         let mut seed = self.seed;
         let age = add(multiply(delta, self.inverse_life), point.age);
         point.age = age;
@@ -141,14 +165,20 @@ impl Ribbon {
         let inverse = inverse_length(squared_yxz(v));
         let linear = asset.linear_acceleration.sample(age, &mut seed)?;
         for i in [2, 1, 0] {
-            point.accumulated[i] = add(multiply(multiply(multiply(linear, v[i]), inverse), delta), point.accumulated[i]);
+            point.accumulated[i] = add(
+                multiply(multiply(multiply(linear, v[i]), inverse), delta),
+                point.accumulated[i],
+            );
         }
         let mut a = asset.acceleration.value.sample(age, &mut seed)?;
         if !asset.acceleration.worldspace {
             a = rotate(a, basis);
         }
         let gravity = asset.acceleration.gravity.sample(age, &mut seed)?;
-        let (down, flat) = (multiply(gravity, f32::from_bits(0xc11c_cccd)), multiply(gravity, 0.));
+        let (down, flat) = (
+            multiply(gravity, f32::from_bits(0xc11c_cccd)),
+            multiply(gravity, 0.),
+        );
         point.accumulated[0] = add(multiply(add(a[0], flat), delta), point.accumulated[0]);
         point.accumulated[1] = add(multiply(add(a[1], flat), delta), point.accumulated[1]);
         point.accumulated[2] = add(multiply(add(a[2], down), delta), point.accumulated[2]);
@@ -163,11 +193,23 @@ impl Ribbon {
     }
 
     /// 1402086f0.
-    fn update_points(&mut self, asset: &ParticleRibbonAsset, wind: &ParticleWind, basis: &[[f32; 3]; 3], delta: f32) -> Result<(), String> {
+    fn update_points(
+        &mut self,
+        asset: &ParticleRibbonAsset,
+        wind: &ParticleWind,
+        basis: &[[f32; 3]; 3],
+        delta: f32,
+    ) -> Result<(), String> {
         self.time = add(delta, self.time);
         if asset.flipbook.cycle_rate {
             let mut seed = self.seed;
-            self.frame = add(multiply(asset.flipbook.rate.sample(self.clock.fraction, &mut seed)?, delta), self.frame);
+            self.frame = add(
+                multiply(
+                    asset.flipbook.rate.sample(self.clock.fraction, &mut seed)?,
+                    delta,
+                ),
+                self.frame,
+            );
         } else {
             self.frame = self.clock.fraction;
         }
@@ -187,17 +229,32 @@ impl Ribbon {
     }
 
     /// 140207f70.
-    fn spawn(&mut self, asset: &ParticleRibbonAsset, wind: &ParticleWind, system: ReferenceFrame, delta: f32) -> Result<(), String> {
+    fn spawn(
+        &mut self,
+        asset: &ParticleRibbonAsset,
+        wind: &ParticleWind,
+        system: ReferenceFrame,
+        delta: f32,
+    ) -> Result<(), String> {
         let spawn = &asset.spawn;
         let fraction = self.clock.fraction;
         // 140204080 -> 1401f6cf0: local vectors turn by the system basis.
-        let vector = |vector: &crate::assets::fx::particle_stage::SpawnVector, seed: &mut u32| -> Result<[f32; 3], String> {
+        let vector = |vector: &crate::assets::fx::particle_stage::SpawnVector,
+                      seed: &mut u32|
+         -> Result<[f32; 3], String> {
             let value = vector.value.sample(fraction, seed)?;
-            Ok(if vector.worldspace { value } else { rotate(value, &system.basis) })
+            Ok(if vector.worldspace {
+                value
+            } else {
+                rotate(value, &system.basis)
+            })
         };
         let mut position = vector(&spawn.location, &mut self.cycle_seed)?;
         let velocity = vector(&spawn.velocity, &mut self.cycle_seed)?;
-        let angle = multiply(spawn.spray_cone.sample(fraction, &mut self.cycle_seed)?, 0.5);
+        let angle = multiply(
+            spawn.spray_cone.sample(fraction, &mut self.cycle_seed)?,
+            0.5,
+        );
         let velocity = spray(velocity, angle, &mut self.cycle_seed);
         if asset.worldspace {
             let turned = rotate(position, &system.basis);
@@ -205,25 +262,47 @@ impl Ribbon {
         }
         let inherited = self.inherited.at_point(position);
         let base = std::array::from_fn(|i| add(inherited[i], velocity[i]));
-        let mut point = RibbonPoint { position, age: 0., base, accumulated: [0.; 3], velocity: base };
+        let mut point = RibbonPoint {
+            position,
+            age: 0.,
+            base,
+            accumulated: [0.; 3],
+            velocity: base,
+        };
         self.step(asset, wind, &mut point, &system.basis, delta)?;
         self.points.push(point);
         Ok(())
     }
 
     /// 140207d20: emission in steps of at most +0x60.
-    fn emit(&mut self, asset: &ParticleRibbonAsset, wind: &ParticleWind, system: ReferenceFrame, mut delta: f32, scale: f32) -> Result<(), String> {
+    fn emit(
+        &mut self,
+        asset: &ParticleRibbonAsset,
+        wind: &ParticleWind,
+        system: ReferenceFrame,
+        mut delta: f32,
+        scale: f32,
+    ) -> Result<(), String> {
         while 0. < delta {
             if !self.clock.can_emit(asset.timings.cycles) {
                 break;
             }
             let mut seed = self.seed;
-            let rate = multiply(asset.timings.rate.sample(self.clock.fraction, &mut seed)?, scale);
-            if f32::from_bits(0x3c23_d70a) <= rate && 0. <= subtract(self.since_spawn, divide(1., rate)) {
+            let rate = multiply(
+                asset.timings.rate.sample(self.clock.fraction, &mut seed)?,
+                scale,
+            );
+            if f32::from_bits(0x3c23_d70a) <= rate
+                && 0. <= subtract(self.since_spawn, divide(1., rate))
+            {
                 self.since_spawn = 0.;
                 self.spawn(asset, wind, system, delta)?;
             }
-            let step = if self.step_limit <= delta { self.step_limit } else { delta };
+            let step = if self.step_limit <= delta {
+                self.step_limit
+            } else {
+                delta
+            };
             self.since_spawn = add(step, self.since_spawn);
             self.advance_clock(asset, step)?;
             delta = subtract(delta, step);
@@ -249,7 +328,11 @@ impl Ribbon {
         simulating: bool,
     ) -> Result<(), String> {
         // 1402063f0
-        let consumed = if delta <= self.delay { delta } else { self.delay };
+        let consumed = if delta <= self.delay {
+            delta
+        } else {
+            self.delay
+        };
         self.delay = subtract(self.delay, consumed);
         let mut remaining = subtract(delta, consumed);
         if !(EPSILON < remaining) {
@@ -265,22 +348,36 @@ impl Ribbon {
         // 1402089e0
         self.wind = if asset.enable_wind {
             let mut seed = self.seed;
-            let strength = declaration.wind.over_cycle.sample(self.clock.fraction, &mut seed)?;
+            let strength = declaration
+                .wind
+                .over_cycle
+                .sample(self.clock.fraction, &mut seed)?;
             let w = world_wind.map(|value| multiply(strength, value));
             if asset.worldspace {
                 w
             } else {
                 let b = system.basis;
-                std::array::from_fn(|i| add(add(multiply(w[1], b[i][1]), multiply(w[0], b[i][0])), multiply(w[2], b[i][2])))
+                std::array::from_fn(|i| {
+                    add(
+                        add(multiply(w[1], b[i][1]), multiply(w[0], b[i][0])),
+                        multiply(w[2], b[i][2]),
+                    )
+                })
             }
         } else {
             [0.; 3]
         };
         // 140208970
         if declaration.velocity_inheritance.enabled && asset.enable_velocity_inheritance {
-            let source = source.ok_or("ribbon velocity inheritance awaits the owning entity's published motion")?;
+            let source = source
+                .ok_or("ribbon velocity inheritance awaits the owning entity's published motion")?;
             let mut seed = self.seed;
-            self.inherited = SpawnVelocity::sample(source, &declaration.velocity_inheritance, self.clock.fraction, &mut seed)?;
+            self.inherited = SpawnVelocity::sample(
+                source,
+                &declaration.velocity_inheritance,
+                self.clock.fraction,
+                &mut seed,
+            )?;
             if !asset.worldspace {
                 self.inherited.make_local(system);
             }
@@ -323,7 +420,10 @@ impl Ribbon {
         let base = asset.base_colour;
         let c = cycle.colour.sample(fraction, &mut seed)?;
         let rgb: [f32; 3] = std::array::from_fn(|i| multiply(multiply(base[i], tint[i]), c[i]));
-        let alpha = multiply(multiply(base[3], tint[3]), cycle.alpha.sample(fraction, &mut seed)?);
+        let alpha = multiply(
+            multiply(base[3], tint[3]),
+            cycle.alpha.sample(fraction, &mut seed)?,
+        );
         let mut times = Vec::with_capacity(self.points.len() + 1);
         let mut positions = Vec::with_capacity(self.points.len() + 1);
         let mut colours = Vec::with_capacity(self.points.len() + 1);
@@ -336,11 +436,23 @@ impl Ribbon {
             widths.push(multiply(segment.width.sample(time, &mut s)?, width));
             let c = segment.colour.sample(time, &mut s)?;
             let a = segment.alpha.sample(time, &mut s)?;
-            colours.push([multiply(c[0], rgb[0]), multiply(c[1], rgb[1]), multiply(c[2], rgb[2]), multiply(a, alpha)]);
+            colours.push([
+                multiply(c[0], rgb[0]),
+                multiply(c[1], rgb[1]),
+                multiply(c[2], rgb[2]),
+                multiply(a, alpha),
+            ]);
             Ok(())
         };
         if asset.section.start_from_origin {
-            key(0., if asset.worldspace { owner.position } else { [0.; 3] })?;
+            key(
+                0.,
+                if asset.worldspace {
+                    owner.position
+                } else {
+                    [0.; 3]
+                },
+            )?;
         }
         for point in self.points.iter().rev() {
             key(point.age, point.position)?;
@@ -349,8 +461,16 @@ impl Ribbon {
         if n == 0 {
             return Ok(());
         }
-        let start = if times[0] <= asset.section.minimum_life { asset.section.minimum_life } else { times[0] };
-        let end = if asset.section.maximum_life <= times[n - 1] { asset.section.maximum_life } else { times[n - 1] };
+        let start = if times[0] <= asset.section.minimum_life {
+            asset.section.minimum_life
+        } else {
+            times[0]
+        };
+        let end = if asset.section.maximum_life <= times[n - 1] {
+            asset.section.maximum_life
+        } else {
+            times[n - 1]
+        };
         let span = subtract(end, start);
         // 1402054c0
         let mut length = 0_f32;
@@ -405,7 +525,8 @@ impl Ribbon {
                 index += 1;
             }
             let interval = index as i64 - 1;
-            let [first, last] = crate::gameplay::effects::curve::curve_key_times(&times, interval as i32);
+            let [first, last] =
+                crate::gameplay::effects::curve::curve_key_times(&times, interval as i32);
             let mut t = subtract(time, first);
             if EPSILON < subtract(last, first) {
                 t = divide(t, subtract(last, first));
@@ -416,13 +537,27 @@ impl Ribbon {
             let w2 = multiply(add(multiply(subtract(4., multiply(t, 3.)), t), 1.), h);
             let w1 = add(multiply(multiply(subtract(multiply(t, 3.), 5.), t), h), 1.);
             // 1401d1390 -> 1401d1e80
-            let c = [interval - 1, interval, interval + 1, interval + 2].map(|k| control_point4(&colours, k));
+            let c = [interval - 1, interval, interval + 1, interval + 2]
+                .map(|k| control_point4(&colours, k));
             let packed = unorm(std::array::from_fn(|i| {
-                add(add(add(multiply(c[3][i], w3), multiply(c[2][i], w2)), multiply(c[1][i], w1)), multiply(c[0][i], w0))
+                add(
+                    add(
+                        add(multiply(c[3][i], w3), multiply(c[2][i], w2)),
+                        multiply(c[1][i], w1),
+                    ),
+                    multiply(c[0][i], w0),
+                )
             }));
             // 1401d1c30
-            let w = [interval - 1, interval, interval + 1, interval + 2].map(|k| control_scalar(&widths, k));
-            let width = add(add(add(multiply(w[1], w1), multiply(w[0], w0)), multiply(w[2], w2)), multiply(w[3], w3));
+            let w = [interval - 1, interval, interval + 1, interval + 2]
+                .map(|k| control_scalar(&widths, k));
+            let width = add(
+                add(
+                    add(multiply(w[1], w1), multiply(w[0], w0)),
+                    multiply(w[2], w2),
+                ),
+                multiply(w[3], w3),
+            );
             // 140207780
             let (mut centre, mut tangent) = centre_and_tangent(&times, &positions, time, interval);
             time = add(time, step);
@@ -430,18 +565,39 @@ impl Ribbon {
                 // 1401d5ce0
                 let p = owner.position;
                 centre = std::array::from_fn(|r| {
-                    add(add(add(multiply(centre[0], b[0][r]), multiply(centre[1], b[1][r])), multiply(centre[2], b[2][r])), p[r])
+                    add(
+                        add(
+                            add(multiply(centre[0], b[0][r]), multiply(centre[1], b[1][r])),
+                            multiply(centre[2], b[2][r]),
+                        ),
+                        p[r],
+                    )
                 });
                 tangent = std::array::from_fn(|r| {
-                    add(add(multiply(tangent[0], b[0][r]), multiply(tangent[1], b[1][r])), multiply(tangent[2], b[2][r]))
+                    add(
+                        add(multiply(tangent[0], b[0][r]), multiply(tangent[1], b[1][r])),
+                        multiply(tangent[2], b[2][r]),
+                    )
                 });
             }
             let mut frame = StripFrame::ribbon(centre, tangent, eye);
             if let Some(table) = noise {
-                let value = table.octaves(settings.octaves, settings.persistence, settings.perlin_frequency, noise_x, running)?;
+                let value = table.octaves(
+                    settings.octaves,
+                    settings.persistence,
+                    settings.perlin_frequency,
+                    noise_x,
+                    running,
+                )?;
                 running = add(running, noise_step);
                 for i in 0..3 {
-                    frame.centre[i] = add(frame.centre[i], multiply(multiply(multiply(width, frame.side[i]), value), settings.scale));
+                    frame.centre[i] = add(
+                        frame.centre[i],
+                        multiply(
+                            multiply(multiply(width, frame.side[i]), value),
+                            settings.scale,
+                        ),
+                    );
                 }
             }
             vertices.extend(vertex_pair(&mapping, &frame, width, packed));

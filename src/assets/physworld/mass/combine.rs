@@ -72,4 +72,3 @@ pub fn combine_mass(elements: &[MassElement], output: &mut MassProperties) -> bo
     };
     true
 }
-

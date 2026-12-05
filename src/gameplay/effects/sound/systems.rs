@@ -1,10 +1,11 @@
 //! Shared sound-family storage and ordered start/update/retirement.
+use bevy_math::{Mat3, Vec3};
+
 use super::{
     handle::{SoundHandle, SoundObjectWorld},
     sample_position, SoundEvent, SoundInstance,
 };
 use crate::gameplay::effects::pool::EffectPoolLinks;
-use bevy_math::{Mat3, Vec3};
 
 pub struct SoundSystems<O, P> {
     links: EffectPoolLinks,
@@ -20,18 +21,31 @@ impl<O, P> Default for SoundSystems<O, P> {
     }
 }
 impl<O: Copy, P: Copy + PartialEq> SoundSystems<O, P> {
-    pub(crate) fn allocated_count(&self) -> u16 { self.links.allocated_count }
+    pub(crate) fn allocated_count(&self) -> u16 {
+        self.links.allocated_count
+    }
 
     /// Read-only diagnostics borrow the real family chain/object identities.
-    pub(crate) fn visit_objects(&self,mut head:u16,mut visit:impl FnMut(O))->Result<(),String>{
-        let mut visited=0;
-        while head!=u16::MAX{
-            visited+=1;
-            if visited>self.slots.len(){return Err("FX sound observation chain contains a cycle".into())}
-            let sound=self.slots.get(usize::from(head)).and_then(Option::as_ref)
+    pub(crate) fn visit_objects(
+        &self,
+        mut head: u16,
+        mut visit: impl FnMut(O),
+    ) -> Result<(), String> {
+        let mut visited = 0;
+        while head != u16::MAX {
+            visited += 1;
+            if visited > self.slots.len() {
+                return Err("FX sound observation chain contains a cycle".into());
+            }
+            let sound = self
+                .slots
+                .get(usize::from(head))
+                .and_then(Option::as_ref)
                 .ok_or("FX sound observation slot absent")?;
-            if let Some(object)=sound.handle.object(){visit(object)}
-            head=self.links.next[usize::from(head)];
+            if let Some(object) = sound.handle.object() {
+                visit(object)
+            }
+            head = self.links.next[usize::from(head)];
         }
         Ok(())
     }
@@ -84,7 +98,9 @@ impl<O: Copy, P: Copy + PartialEq> SoundSystems<O, P> {
 
     pub fn event_info(&mut self, playing: P, range: f32, callbacks: u32, persistent_loop: bool) {
         for sound in self.slots.iter_mut().flatten() {
-            sound.handle.event_info_for(playing, range, callbacks, persistent_loop);
+            sound
+                .handle
+                .event_info_for(playing, range, callbacks, persistent_loop);
         }
     }
 

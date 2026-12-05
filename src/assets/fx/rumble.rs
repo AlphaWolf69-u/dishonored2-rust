@@ -1,7 +1,9 @@
 //! arkFXRumbleDesc2281f0/2282b0, shared by the canonical FX declaration owner.
 use super::*;
-use crate::gameplay::effects::{envelope::ScalarEnvelope, timing::EffectTimingRanges};
-use crate::gameplay::particles::parameters::ScalarParameter;
+use crate::gameplay::{
+    effects::{envelope::ScalarEnvelope, timing::EffectTimingRanges},
+    particles::parameters::ScalarParameter,
+};
 
 pub struct Asset {
     pub name: String,

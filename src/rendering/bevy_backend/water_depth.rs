@@ -1,11 +1,12 @@
 //! Same-view depthWater attachment and 2fe850/2feef0 copy lifecycle.
 //! Geometry producers draw into `attachment` between prepare and restoration;
 //! this owner does not claim that opaque depth alone is completed water depth.
-use super::tiled_lighting_gpu::TlfPipelines;
 use bevy::{
     prelude::default,
     render::{render_resource::*, renderer::RenderDevice},
 };
+
+use super::tiled_lighting_gpu::TlfPipelines;
 
 pub struct WaterDepthPass {
     pub texture: Texture,

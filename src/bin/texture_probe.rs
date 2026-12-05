@@ -1,10 +1,13 @@
 //! Compare block compression modes for an extracted Void `_mip0` resource.
+use std::{
+    env,
+    error::Error,
+    fs::{self, File},
+    io::BufWriter,
+    path::Path,
+};
+
 use dishonored2_rust::texture;
-use std::env;
-use std::error::Error;
-use std::fs::{self, File};
-use std::io::BufWriter;
-use std::path::Path;
 
 type Result<T> = std::result::Result<T, Box<dyn Error>>;
 

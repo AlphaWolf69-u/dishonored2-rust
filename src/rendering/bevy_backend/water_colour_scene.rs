@@ -1,10 +1,7 @@
 //! Placed WORLD water colour between fog production and HDR composition.
 //! Uses retained raw meshes, selected material ABIs and current view resources.
-use hashbrown::{HashMap};
-use super::{
-    coarse_depth::DepthPyramid, layered_images::LayeredImage, noise_textures::NoiseTextures,
-    water_hdr::WaterHdr, water_scene::*, water_world_colour::*,
-};
+use std::{collections::BTreeSet, ops::Range, sync::Arc};
+
 use bevy::{
     mesh::MeshVertexBufferLayoutRef,
     prelude::*,
@@ -17,10 +14,11 @@ use bevy::{
         storage::GpuShaderBuffer,
     },
 };
-use std::{
-    collections::{BTreeSet},
-    ops::Range,
-    sync::Arc,
+use hashbrown::HashMap;
+
+use super::{
+    coarse_depth::DepthPyramid, layered_images::LayeredImage, noise_textures::NoiseTextures,
+    water_hdr::WaterHdr, water_scene::*, water_world_colour::*,
 };
 
 #[derive(Clone, Copy)]
@@ -105,7 +103,13 @@ pub struct WaterColourScene {
             TextureView,
         ),
     >,
-    caustics: HashMap<usize, (Arc<super::layered_images::LayeredImageSource>, Arc<LayeredImage>)>,
+    caustics: HashMap<
+        usize,
+        (
+            Arc<super::layered_images::LayeredImageSource>,
+            Arc<LayeredImage>,
+        ),
+    >,
     bindings: HashMap<(usize, Arc<str>), MaterialBinding>,
     opaque: Option<(TextureId, TextureView)>,
     pyramid: Option<(TextureId, DepthPyramid, TextureView)>,
@@ -119,8 +123,11 @@ impl WaterColourScene {
     /// Host diagnostic: borrowed inventory only; creates no GPU resources.
     pub(super) fn visit_owned_targets(&self, visit: &mut impl FnMut(&'static str, &Texture)) {
         let [(_, source), (_, colour)] = self.hdr.capture_planes();
-        visit("water-colour-source", source); visit("water-colour-hdr", colour);
-        if let Some((_, depth, _)) = &self.pyramid { visit("water-owned-depth-pyramid", depth.texture()); }
+        visit("water-colour-source", source);
+        visit("water-colour-hdr", colour);
+        if let Some((_, depth, _)) = &self.pyramid {
+            visit("water-owned-depth-pyramid", depth.texture());
+        }
         // shared_pyramid/opaque are borrowed views, not duplicate allocations.
     }
     pub(super) fn draw_count(&self) -> usize {
@@ -135,12 +142,24 @@ impl WaterColourScene {
         host_format: TextureFormat,
         depth_format: TextureFormat,
     ) -> Result<Self, String> {
-        Self::with_noise(device, queue, extent, compressed, host_format, depth_format,
-            Arc::new(NoiseTextures::new(device, queue)))
+        Self::with_noise(
+            device,
+            queue,
+            extent,
+            compressed,
+            host_format,
+            depth_format,
+            Arc::new(NoiseTextures::new(device, queue)),
+        )
     }
     pub(super) fn with_noise(
-        device: &RenderDevice, queue: &RenderQueue, extent: [u32; 2], compressed: bool,
-        host_format: TextureFormat, depth_format: TextureFormat, noise: Arc<NoiseTextures>,
+        device: &RenderDevice,
+        queue: &RenderQueue,
+        extent: [u32; 2],
+        compressed: bool,
+        host_format: TextureFormat,
+        depth_format: TextureFormat,
+        noise: Arc<NoiseTextures>,
     ) -> Result<Self, String> {
         let sampler = |mipmap_filter, address_mode| {
             device.create_sampler(&SamplerDescriptor {
@@ -204,7 +223,14 @@ impl WaterColourScene {
         instances: impl IntoIterator<Item = &'a WaterInstance>,
         encoder: &mut CommandEncoder,
     ) -> Result<BTreeSet<String>, String> {
-        self.record_with_models(r, view, instances, encoder, &WaterModelColours::default(), None)
+        self.record_with_models(
+            r,
+            view,
+            instances,
+            encoder,
+            &WaterModelColours::default(),
+            None,
+        )
     }
 
     pub fn record_with_models<'a>(
@@ -373,10 +399,17 @@ impl WaterColourScene {
                 first_vertex: vertex.range.start,
                 first_instance: 0,
             }
-            .uniform_bytes_with_probe_record(if model && self.programs[program].probes {
-                *model_lighting.ok_or("model water probe records unavailable")?
-                    .indices.get(instance.order).ok_or("model water probe index unavailable")?
-            } else { 0 });
+            .uniform_bytes_with_probe_record(
+                if model && self.programs[program].probes {
+                    *model_lighting
+                        .ok_or("model water probe records unavailable")?
+                        .indices
+                        .get(instance.order)
+                        .ok_or("model water probe index unavailable")?
+                } else {
+                    0
+                },
+            );
             let parameters = parameters(
                 &view,
                 &settings,
@@ -408,10 +441,7 @@ impl WaterColourScene {
             if !self.caustics.contains_key(&caustic_id) {
                 self.caustics.insert(
                     caustic_id,
-                    (
-                        caustics.clone(),
-                        caustics.acquire(r.device, r.queue)?,
-                    ),
+                    (caustics.clone(), caustics.acquire(r.device, r.queue)?),
                 );
             }
             let vertex_offset = u32::try_from(vertex_bytes.len())
@@ -549,8 +579,14 @@ impl WaterColourScene {
                 (matrices, matrices, matrices)
             };
             let records = if p.model && p.probes {
-                buffer(&model_lighting.ok_or("model water probe records unavailable")?.records)?
-            } else { matrices };
+                buffer(
+                    &model_lighting
+                        .ok_or("model water probe records unavailable")?
+                        .records,
+                )?
+            } else {
+                matrices
+            };
             let ids = [
                 instances.id(),
                 matrices.id(),
@@ -567,11 +603,18 @@ impl WaterColourScene {
                             .vertex
                             .bind_world_inputs(r.device, instances, matrices)
                     } else {
-                        let inputs=WorldProbeVertexBuffers {
-                            instances, matrices, references, probe_info: info, cube_indices: cubes,
+                        let inputs = WorldProbeVertexBuffers {
+                            instances,
+                            matrices,
+                            references,
+                            probe_info: info,
+                            cube_indices: cubes,
                         };
-                        if p.model {p.colour.vertex.bind_model_inputs(r.device, inputs, records)}
-                        else {p.colour.vertex.bind_inputs(r.device, inputs)}
+                        if p.model {
+                            p.colour.vertex.bind_model_inputs(r.device, inputs, records)
+                        } else {
+                            p.colour.vertex.bind_inputs(r.device, inputs)
+                        }
                     },
                 ));
             }

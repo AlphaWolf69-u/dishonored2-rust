@@ -1,5 +1,7 @@
 //! Prepared camera-area parameters. All archive reads finish at level loading;
 //! publication uses the same presence-aware parameter transitions as lenses.
+use bevy::math::Vec4;
+
 use crate::{
     assets::{archive::Catalog, camera_blur::BlurResources, environment::ParameterReader},
     entities::EnvironmentRenderParameters,
@@ -10,7 +12,6 @@ use crate::{
         environment_tracks::{FloatParameter, ParameterTrack},
     },
 };
-use bevy::math::Vec4;
 struct Inputs {
     values: [Option<Vec4>; 33],
 }

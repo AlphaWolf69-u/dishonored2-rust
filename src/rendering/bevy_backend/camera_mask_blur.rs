@@ -1,10 +1,12 @@
 //! Paired near-mask blur owners; each queued draw keeps its own constants.
-use crate::rendering::depth_of_field::NearMaskBlur;
+use std::sync::Arc;
+
 use bevy::render::{
     render_resource::*,
     renderer::{RenderDevice, RenderQueue},
 };
-use std::sync::Arc;
+
+use crate::rendering::depth_of_field::NearMaskBlur;
 pub const SHADER_SOURCE: &str = include_str!("../../../assets/shaders/dh2_camera_mask_blur.wgsl");
 struct BlurPipeline {
     pipeline: RenderPipeline,

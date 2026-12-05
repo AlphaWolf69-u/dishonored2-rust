@@ -1,5 +1,17 @@
 //! Gameplay owner for the existing ocean grid, wave simulation and raster stages.
-use hashbrown::{HashMap};
+use std::sync::Arc;
+
+use bevy::{
+    prelude::*,
+    render::{
+        render_asset::RenderAssets,
+        render_resource::*,
+        renderer::{RenderDevice, RenderQueue},
+        texture::GpuImage,
+    },
+};
+use hashbrown::HashMap;
+
 use super::{
     ocean_depth::OceanDepthProgram,
     ocean_mesh::{OceanMeshBuffers, OceanPatchDraw},
@@ -9,16 +21,6 @@ use super::{
     water_scene::{WaterFrame, WaterImageSources},
 };
 use crate::rendering::ocean::*;
-use bevy::{
-    prelude::*,
-    render::{
-        render_asset::RenderAssets,
-        render_resource::*,
-        texture::GpuImage,
-        renderer::{RenderDevice, RenderQueue},
-    },
-};
-use std::{sync::Arc};
 mod head_queries;
 
 /// 302960's seven program slots, loaded from the installed material declarations.
@@ -109,7 +111,9 @@ impl OceanSources {
             water_line_state,
             underwater_state,
             volume_underwater_state,
-            underwater_effect:super::underwater_scattering::UnderwaterProgram::load(catalog,library)?,
+            underwater_effect: super::underwater_scattering::UnderwaterProgram::load(
+                catalog, library,
+            )?,
         }))))
     }
 }
@@ -168,9 +172,12 @@ impl OceanScene {
         if let Some(targets) = &self.colour_targets {
             visit("ocean-foam-depth", targets.foam.texture());
             let [(_, source), (_, colour)] = targets.hdr.capture_planes();
-            visit("ocean-refraction-source", source); visit("ocean-colour-hdr", colour);
+            visit("ocean-refraction-source", source);
+            visit("ocean-colour-hdr", colour);
         }
-        if let Some(targets) = &self.underwater { visit("ocean-water-line", targets.line.texture()); }
+        if let Some(targets) = &self.underwater {
+            visit("ocean-water-line", targets.line.texture());
+        }
         // UnderwaterStencilPass borrows masks/attachments; it owns no texture.
     }
     /// Borrow the actual gameplay simulation outputs only when F8 requests them.
@@ -187,10 +194,17 @@ impl OceanScene {
         planes
     }
     pub fn new(device: &RenderDevice, queue: &RenderQueue) -> Result<Self, String> {
-        Self::with_noise(device, queue, Arc::new(super::noise_textures::NoiseTextures::new(device, queue)))
+        Self::with_noise(
+            device,
+            queue,
+            Arc::new(super::noise_textures::NoiseTextures::new(device, queue)),
+        )
     }
-    pub(super) fn with_noise(device: &RenderDevice, queue: &RenderQueue,
-        noise: Arc<super::noise_textures::NoiseTextures>) -> Result<Self, String> {
+    pub(super) fn with_noise(
+        device: &RenderDevice,
+        queue: &RenderQueue,
+        noise: Arc<super::noise_textures::NoiseTextures>,
+    ) -> Result<Self, String> {
         let sampler = |address| {
             device.create_sampler(&SamplerDescriptor {
                 address_mode_u: address,
@@ -234,19 +248,33 @@ impl OceanScene {
     /// before draw admission: a culled pass must not pin obsolete scene views
     /// through its cached HDR/foam bindings until the ocean becomes visible.
     fn update_viewport(&mut self, extent: [u32; 2]) {
-        if self.viewport == Some(extent) { return; }
+        if self.viewport == Some(extent) {
+            return;
+        }
         let previous = self.viewport.replace(extent);
-        let colour = self.colour_targets.as_ref().is_some_and(|targets| targets.extent != extent);
-        let underwater = self.underwater.as_ref().is_some_and(|targets| targets.extent != UVec2::from_array(extent));
-        if colour { self.colour_targets = None; }
-        if underwater { self.underwater = None; }
+        let colour = self
+            .colour_targets
+            .as_ref()
+            .is_some_and(|targets| targets.extent != extent);
+        let underwater = self
+            .underwater
+            .as_ref()
+            .is_some_and(|targets| targets.extent != UVec2::from_array(extent));
+        if colour {
+            self.colour_targets = None;
+        }
+        if underwater {
+            self.underwater = None;
+        }
         if (colour || underwater) && crate::env_is!("DH2_DEBUG_LOAD_TIMING", "1") {
             eprintln!("MEMORY ocean viewport retirement: previous={previous:?} extent={extent:?} colour={colour} underwater={underwater}");
         }
     }
 
     fn admit_images(
-        &mut self, sources: &WaterImageSources, images: &RenderAssets<GpuImage>,
+        &mut self,
+        sources: &WaterImageSources,
+        images: &RenderAssets<GpuImage>,
         settings: &OceanSettings,
     ) -> Result<(), String> {
         for name in [
@@ -255,18 +283,28 @@ impl OceanScene {
             &settings.surface.foam_image,
             &settings.projected_shadow.image,
         ] {
-            let handle = sources.ocean.get(name)
+            let handle = sources
+                .ocean
+                .get(name)
                 .ok_or_else(|| format!("ocean image not prepared: {name}"))?;
-            if self.image_ids.get(name) == Some(&handle.id()) { continue; }
+            if self.image_ids.get(name) == Some(&handle.id()) {
+                continue;
+            }
             // Host: preserve the previous GPU view until the replacement asset
             // is prepared. Native image replacement commits a ready view in
             // 1402f4060/1402f5530; draw bindings then use that view.
             let Some(image) = images.get(handle) else {
-                if self.images.contains_key(name) { continue; }
+                if self.images.contains_key(name) {
+                    continue;
+                }
                 return Err(format!("ocean image awaits GPU preparation: {name}"));
             };
             if crate::env_is!("DH2_DEBUG_LOAD_TIMING", "1") {
-                eprintln!("MEMORY ocean image view: path={name} image={:?} view={:?}", handle.id(), image.texture_view.id());
+                eprintln!(
+                    "MEMORY ocean image view: path={name} image={:?} view={:?}",
+                    handle.id(),
+                    image.texture_view.id()
+                );
             }
             self.images.insert(name.clone(), image.texture_view.clone());
             self.image_ids.insert(name.clone(), handle.id());
@@ -286,7 +324,9 @@ impl OceanScene {
         gpu_images: &RenderAssets<GpuImage>,
         extent: [u32; 2],
     ) -> Result<(), String> {
-        self.prepare_with_selection(device,queue,encoder,frame,images,gpu_images,extent,None)
+        self.prepare_with_selection(
+            device, queue, encoder, frame, images, gpu_images, extent, None,
+        )
     }
 
     pub fn prepare_with_selection(
@@ -297,7 +337,7 @@ impl OceanScene {
         frame: &WaterFrame,
         images: &WaterImageSources,
         gpu_images: &RenderAssets<GpuImage>,
-        extent: [u32;2],
+        extent: [u32; 2],
         selection: Option<&crate::rendering::environment_contacts::WaterViewPublication>,
     ) -> Result<(), String> {
         self.update_viewport(extent);
@@ -311,7 +351,7 @@ impl OceanScene {
         self.state.prepare(
             &settings.view,
             frame.ocean_render_settings.tile_size,
-            selection.map_or(true,|selection|selection.update_ocean_height),
+            selection.map_or(true, |selection| selection.update_ocean_height),
         );
         if !self.state.view.enabled || frame.ocean_render_settings.skip {
             return Ok(());
@@ -342,7 +382,12 @@ impl OceanScene {
             children: [-1; 4],
         };
         let query = match &frame.ocean_query {
-            Some(state) => Some(state.as_deref().map(crate::tome::RenderAabbQuery::from_state).transpose()?),
+            Some(state) => Some(
+                state
+                    .as_deref()
+                    .map(crate::tome::RenderAabbQuery::from_state)
+                    .transpose()?,
+            ),
             None => None,
         };
         let culling = match &query {
@@ -418,7 +463,7 @@ impl OceanScene {
         )?;
         self.waves
             .record_view_surfaces(queue, encoder, &mut self.state, self.records.len() as u32);
-        self.record_head_queries(device,queue,encoder,frame)?;
+        self.record_head_queries(device, queue, encoder, frame)?;
         Ok(())
     }
     pub fn draw_count(&self) -> usize {
@@ -459,7 +504,11 @@ impl OceanScene {
         if self.last_frame != Some(frame) {
             return Err("ocean water level awaits the current view frame".into());
         }
-        Ok(self.state.view.enabled.then_some(self.state.view.water_level))
+        Ok(self
+            .state
+            .view
+            .enabled
+            .then_some(self.state.view.water_level))
     }
     pub fn record_depth(
         &mut self,
@@ -598,14 +647,18 @@ impl OceanScene {
         if quarter.min_element() == 0 {
             return Err("underwater quarter viewport is empty".into());
         }
-        if self.underwater.as_ref().is_none_or(|t| t.extent != extent || t.full_format!=main.texture.format()) {
+        if self
+            .underwater
+            .as_ref()
+            .is_none_or(|t| t.extent != extent || t.full_format != main.texture.format())
+        {
             self.underwater = Some(UnderwaterTargets {
                 extent,
-                full_format:main.texture.format(),
+                full_format: main.texture.format(),
                 line: OceanWaterLine::new(device, extent, sources.water_line_state)?,
                 stencil: UnderwaterStencilPass::with_target_formats(
                     device,
-                    [main.texture.format(),depth.alpha.reduced.format()],
+                    [main.texture.format(), depth.alpha.reduced.format()],
                     sources.underwater_state,
                 )?,
             });

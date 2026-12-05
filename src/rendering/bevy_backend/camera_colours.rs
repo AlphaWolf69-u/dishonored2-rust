@@ -1,5 +1,10 @@
 //! 316670's ordered opaque camera-blur producers. Alpha/refraction preparation
 //! and the final camera combine remain the surrounding view owner's work.
+use bevy::render::{
+    render_resource::*,
+    renderer::{RenderDevice, RenderQueue},
+};
+
 use super::{
     camera_blur::*,
     camera_stencil::*,
@@ -12,10 +17,6 @@ use crate::{
         colour_downscale::{DownscaleInputs, DownscaleMode},
         depth_of_field::DofPass,
     },
-};
-use bevy::render::{
-    render_resource::*,
-    renderer::{RenderDevice, RenderQueue},
 };
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -471,4 +472,3 @@ impl CameraColours {
         Ok(())
     }
 }
-

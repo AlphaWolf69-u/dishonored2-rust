@@ -1,8 +1,11 @@
 //! `idDeclMapInfo`: the decl of the loaded map (`gameLocal.m_mapInfo`,
 //! `+0x337118`), found by its `m_mapPath` / `m_highChaosMapPath`.
-use crate::assets::archive::Catalog;
-use crate::gameplay::options::decl::{atom, int, read_edit, scope, Fields};
 use std::sync::{Arc, Mutex, OnceLock, RwLock};
+
+use crate::{
+    assets::archive::Catalog,
+    gameplay::options::decl::{atom, int, read_edit, scope, Fields},
+};
 
 /// The map the client loaded (`maps/....map`).
 static CURRENT_MAP: RwLock<Option<String>> = RwLock::new(None);

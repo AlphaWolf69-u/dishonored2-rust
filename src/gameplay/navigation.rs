@@ -2,11 +2,13 @@
 //! authored Havok physics world, with owner activation for collected pickups.
 //! Coordinates are Bevy Y-up metres; the player queries it through
 //! `player::character_proxy::PlayerWorld`.
-use hashbrown::{HashMap};
+use std::sync::Arc;
+
+use bevy_math::Vec3;
+use hashbrown::HashMap;
+
 use super::collision_filter::{filter_info, layer, QueryFilter};
 use crate::entities::physics_material::PhysicsMaterial;
-use bevy_math::Vec3;
-use std::sync::Arc;
 
 /// `material` value of a triangle whose physics material is not resolved.
 pub const NO_MATERIAL: u32 = u32::MAX;
@@ -86,7 +88,6 @@ impl TriangleOrder {
     }
 }
 
-
 /// A batch borrows one immutable map. Consecutive particle queries can share
 /// its sorted coarse candidates while retaining their own precise overlap.
 pub(crate) struct TriangleBatch<'a, 's> {
@@ -121,7 +122,10 @@ pub struct CollisionWorld {
 enum OwnerSpan {
     #[default]
     Empty,
-    Contiguous { start: u32, end: u32 },
+    Contiguous {
+        start: u32,
+        end: u32,
+    },
     Scattered,
 }
 
@@ -140,7 +144,11 @@ enum TriangleIndex {
 
 /// A component-owned fake interaction body. Handles are valid until removal.
 #[derive(Clone, Copy, Debug)]
-pub struct ComponentBox { first: usize, owner: u32, generation: u32 }
+pub struct ComponentBox {
+    first: usize,
+    owner: u32,
+    generation: u32,
+}
 
 #[derive(Clone, Default)]
 struct ExpandedIndex {
@@ -151,8 +159,14 @@ struct ExpandedIndex {
 
 impl CollisionWorld {
     fn triangle(&self, index: usize) -> Option<Triangle> {
-        if index < self.map.triangles.len() { self.map.triangles.get(index).copied() }
-        else { self.component_triangles.get(index - self.map.triangles.len()).copied().flatten() }
+        if index < self.map.triangles.len() {
+            self.map.triangles.get(index).copied()
+        } else {
+            self.component_triangles
+                .get(index - self.map.triangles.len())
+                .copied()
+                .flatten()
+        }
     }
 
     /// 14077af40 creates the fake interaction box; 14077be20 publishes its
@@ -170,22 +184,46 @@ impl CollisionWorld {
         });
         self.owner_active[owner as usize] = true;
         self.component_owners[first / 12] = Some(owner);
-        let name = self.owner_ids.get_key_value(entity).map(|(name, _)| name.clone())
+        let name = self
+            .owner_ids
+            .get_key_value(entity)
+            .map(|(name, _)| name.clone())
             .unwrap_or_else(|| Arc::<str>::from(entity));
         self.owner_names[owner as usize] = Some(name.clone());
         self.owner_ids.entry(name).or_default().push(owner);
-        let handle = ComponentBox { first, owner, generation: self.component_generations[first / 12] };
+        let handle = ComponentBox {
+            first,
+            owner,
+            generation: self.component_generations[first / 12],
+        };
         self.update_interaction_box(handle, corners);
         handle
     }
 
     pub fn update_interaction_box(&mut self, handle: ComponentBox, corners: [Vec3; 8]) {
         if self.component_generations.get(handle.first / 12).copied() != Some(handle.generation)
-            || self.component_owners.get(handle.first / 12).copied().flatten() != Some(handle.owner) { return; }
+            || self
+                .component_owners
+                .get(handle.first / 12)
+                .copied()
+                .flatten()
+                != Some(handle.owner)
+        {
+            return;
+        }
         const FACES: [[usize; 3]; 12] = [
-            [0, 3, 1], [0, 2, 3], [4, 5, 7], [4, 7, 6],
-            [0, 1, 5], [0, 5, 4], [2, 6, 7], [2, 7, 3],
-            [0, 4, 6], [0, 6, 2], [1, 3, 7], [1, 7, 5],
+            [0, 3, 1],
+            [0, 2, 3],
+            [4, 5, 7],
+            [4, 7, 6],
+            [0, 1, 5],
+            [0, 5, 4],
+            [2, 6, 7],
+            [2, 7, 3],
+            [0, 4, 6],
+            [0, 6, 2],
+            [1, 3, 7],
+            [1, 7, 5],
         ];
         for (face, points) in FACES.into_iter().enumerate() {
             let local = handle.first + face;
@@ -195,9 +233,16 @@ impl CollisionWorld {
             }
             let [a, b, c] = points.map(|i| corners[i]);
             let triangle = Triangle {
-                a, b, c, min: a.min(b).min(c), max: a.max(b).max(c), owner: handle.owner,
+                a,
+                b,
+                c,
+                min: a.min(b).min(c),
+                max: a.max(b).max(c),
+                owner: handle.owner,
                 material: NO_MATERIAL,
-                filter: crate::gameplay::collision_filter::filter_info(crate::gameplay::collision_filter::layer::INTERACTABLE) & !0x800,
+                filter: crate::gameplay::collision_filter::filter_info(
+                    crate::gameplay::collision_filter::layer::INTERACTABLE,
+                ) & !0x800,
                 partner: u32::MAX,
             };
             self.component_triangles[local] = Some(triangle);
@@ -207,10 +252,23 @@ impl CollisionWorld {
 
     pub fn remove_interaction_box(&mut self, handle: ComponentBox) {
         if self.component_generations.get(handle.first / 12).copied() != Some(handle.generation)
-            || self.component_owners.get(handle.first / 12).copied().flatten() != Some(handle.owner) { return; }
+            || self
+                .component_owners
+                .get(handle.first / 12)
+                .copied()
+                .flatten()
+                != Some(handle.owner)
+        {
+            return;
+        }
         for local in handle.first..handle.first + 12 {
             if let Some(old) = self.component_triangles[local].take() {
-                unindex_component(&mut self.component_index, self.map.triangles.len() + local, old.min, old.max);
+                unindex_component(
+                    &mut self.component_index,
+                    self.map.triangles.len() + local,
+                    old.min,
+                    old.max,
+                );
             }
         }
         self.owner_active[handle.owner as usize] = false;
@@ -219,7 +277,9 @@ impl CollisionWorld {
         if let Some(name) = self.owner_names[handle.owner as usize].take() {
             if let Some(indices) = self.owner_ids.get_mut(name.as_ref()) {
                 indices.retain(|&owner| owner != handle.owner);
-                if indices.is_empty() { self.owner_ids.remove(name.as_ref()); }
+                if indices.is_empty() {
+                    self.owner_ids.remove(name.as_ref());
+                }
             }
         }
         self.free_component_boxes.push((handle.first, handle.owner));
@@ -237,9 +297,9 @@ impl CollisionWorld {
         owners: Vec<String>,
     ) -> Self {
         Self::with_materials(
-            source
-                .into_iter()
-                .map(|(triangle, owner)| (triangle, owner, NO_MATERIAL, filter_info(layer::WORLD_LOW))),
+            source.into_iter().map(|(triangle, owner)| {
+                (triangle, owner, NO_MATERIAL, filter_info(layer::WORLD_LOW))
+            }),
             owners,
             Vec::new(),
         )
@@ -263,7 +323,11 @@ impl CollisionWorld {
         cancelled: impl Fn() -> bool,
     ) -> std::io::Result<Self> {
         Self::with_quads_until(
-            source.into_iter().map(|(triangle, owner, material, filter)| (triangle, owner, material, filter, false)),
+            source
+                .into_iter()
+                .map(|(triangle, owner, material, filter)| {
+                    (triangle, owner, material, filter, false)
+                }),
             owners,
             materials,
             cancelled,
@@ -289,7 +353,10 @@ impl CollisionWorld {
     ) -> std::io::Result<Self> {
         let check_cancelled = || {
             if cancelled() {
-                Err(std::io::Error::new(std::io::ErrorKind::Interrupted, "collision index construction cancelled"))
+                Err(std::io::Error::new(
+                    std::io::ErrorKind::Interrupted,
+                    "collision index construction cancelled",
+                ))
             } else {
                 Ok(())
             }
@@ -298,9 +365,14 @@ impl CollisionWorld {
         let mut owner_ids = HashMap::<Arc<str>, Vec<u32>>::new();
         let mut owner_names = Vec::with_capacity(owners.len());
         for (index, id) in owners.into_iter().enumerate() {
-            let name = owner_ids.get_key_value(id.as_str()).map(|(name, _)| name.clone())
+            let name = owner_ids
+                .get_key_value(id.as_str())
+                .map(|(name, _)| name.clone())
                 .unwrap_or_else(|| Arc::<str>::from(id));
-            owner_ids.entry(name.clone()).or_default().push(index as u32);
+            owner_ids
+                .entry(name.clone())
+                .or_default()
+                .push(index as u32);
             owner_names.push(Some(name));
         }
         let owner_count = owner_names.len();
@@ -312,8 +384,12 @@ impl CollisionWorld {
         };
         let mut owner_spans = vec![OwnerSpan::Empty; owner_count];
         let mut previous = None;
-        for (source_index, ([a, b, c], owner, material, filter, quad_second)) in source.into_iter().enumerate() {
-            if source_index % 4096 == 0 { check_cancelled()?; }
+        for (source_index, ([a, b, c], owner, material, filter, quad_second)) in
+            source.into_iter().enumerate()
+        {
+            if source_index % 4096 == 0 {
+                check_cancelled()?;
+            }
             let first: Option<u32> = previous.take();
             if owner != u32::MAX && owner as usize >= owner_count {
                 continue;
@@ -333,11 +409,17 @@ impl CollisionWorld {
             let max = a.max(b).max(c);
             let index = world.triangles.len();
             if let Some(span) = owner_spans.get_mut(owner as usize) {
-                let index = u32::try_from(index).map_err(|_| std::io::Error::other("collision shape key exceeds u32"))?;
-                let end = index.checked_add(1).ok_or_else(|| std::io::Error::other("collision shape key exceeds u32"))?;
+                let index = u32::try_from(index)
+                    .map_err(|_| std::io::Error::other("collision shape key exceeds u32"))?;
+                let end = index
+                    .checked_add(1)
+                    .ok_or_else(|| std::io::Error::other("collision shape key exceeds u32"))?;
                 *span = match *span {
                     OwnerSpan::Empty => OwnerSpan::Contiguous { start: index, end },
-                    OwnerSpan::Contiguous { start, end: previous } if previous == index => OwnerSpan::Contiguous { start, end },
+                    OwnerSpan::Contiguous {
+                        start,
+                        end: previous,
+                    } if previous == index => OwnerSpan::Contiguous { start, end },
                     _ => OwnerSpan::Scattered,
                 };
             }
@@ -377,27 +459,49 @@ impl CollisionWorld {
         check_cancelled()?;
         let expanded_bytes = world.triangles.capacity() * std::mem::size_of::<Triangle>()
             + build_index.large.capacity() * std::mem::size_of::<usize>()
-            + build_index.cells.values().map(|v| v.capacity() * std::mem::size_of::<usize>()).sum::<usize>()
+            + build_index
+                .cells
+                .values()
+                .map(|v| v.capacity() * std::mem::size_of::<usize>())
+                .sum::<usize>()
             + build_index.cells.capacity() * std::mem::size_of::<((i32, i32, i32), Vec<usize>)>();
         let count: usize = build_index.cells.values().map(Vec::len).sum();
         let mut indices = Vec::with_capacity(count);
         let mut cells = hashbrown::HashMap::with_capacity(build_index.cells.len());
         for (cell_index, (cell, list)) in build_index.cells.into_iter().enumerate() {
-            if cell_index % 4096 == 0 { check_cancelled()?; }
+            if cell_index % 4096 == 0 {
+                check_cancelled()?;
+            }
             let start = indices.len();
-            indices.extend(list.into_iter().map(|id| u32::try_from(id).expect("collision shape key exceeds u32")));
+            indices.extend(
+                list.into_iter()
+                    .map(|id| u32::try_from(id).expect("collision shape key exceeds u32")),
+            );
             cells.insert(cell, start..indices.len());
         }
-        let large = build_index.large.into_iter().map(|id| u32::try_from(id).expect("collision shape key exceeds u32")).collect();
+        let large = build_index
+            .large
+            .into_iter()
+            .map(|id| u32::try_from(id).expect("collision shape key exceeds u32"))
+            .collect();
         world.triangles.shrink_to_fit();
-        world.index = TriangleIndex::Packed { cells, indices: indices.into_boxed_slice(), large };
+        world.index = TriangleIndex::Packed {
+            cells,
+            indices: indices.into_boxed_slice(),
+            large,
+        };
         if crate::env_is!("DH2_DEBUG_LOAD_TIMING", "1") {
             let bytes = match &world.index {
                 TriangleIndex::Expanded(_) => expanded_bytes,
-                TriangleIndex::Packed { cells, indices, large } => {
+                TriangleIndex::Packed {
+                    cells,
+                    indices,
+                    large,
+                } => {
                     world.triangles.capacity() * std::mem::size_of::<Triangle>()
                         + (indices.len() + large.len()) * std::mem::size_of::<u32>()
-                        + cells.capacity() * std::mem::size_of::<((i32, i32, i32), std::ops::Range<usize>)>()
+                        + cells.capacity()
+                            * std::mem::size_of::<((i32, i32, i32), std::ops::Range<usize>)>()
                 }
             };
             println!("MEMORY collision index: bytes={bytes} expanded_bytes={expanded_bytes} triangles={} cells={}", world.triangles.len(), match &world.index {
@@ -416,20 +520,22 @@ impl CollisionWorld {
             owner_active: vec![true; owner_count],
             placed_owner_snapshot: Default::default(),
             placed_owner_count: owner_count,
-            physics_owned: vec![0;owner_count.div_ceil(64)].into_boxed_slice(),
+            physics_owned: vec![0; owner_count.div_ceil(64)].into_boxed_slice(),
             owner_spans,
         })
     }
 
     /// The shared level map and the owners currently active.
     pub fn map(&self) -> (Arc<CollisionMap>, Arc<[bool]>) {
-        let active = self.placed_owner_snapshot
+        let active = self
+            .placed_owner_snapshot
             .get_or_init(|| Arc::from(&self.owner_active[..self.placed_owner_count]));
         (self.map.clone(), active.clone())
     }
 
     pub fn map_refs(&self) -> (&Arc<CollisionMap>, &Arc<[bool]>) {
-        let active = self.placed_owner_snapshot
+        let active = self
+            .placed_owner_snapshot
             .get_or_init(|| Arc::from(&self.owner_active[..self.placed_owner_count]));
         (&self.map, active)
     }
@@ -457,21 +563,32 @@ impl CollisionWorld {
     /// This retains geometry, materials and owner identity; it does not create
     /// another collider or disable unrelated component-owned interaction boxes.
     pub(crate) fn mask_placed_owner_filter(&mut self, id: &str, mask: u32) -> bool {
-        let Some(owners) = self.owner_ids.get(id) else { return false; };
+        let Some(owners) = self.owner_ids.get(id) else {
+            return false;
+        };
         // Level preparation masks before the map is shared; a later call
         // copies it rather than changing what readers already hold.
         let map = Arc::make_mut(&mut self.map);
         for &owner in owners {
-            match self.owner_spans.get(owner as usize).copied().unwrap_or_default() {
-                OwnerSpan::Empty => {},
+            match self
+                .owner_spans
+                .get(owner as usize)
+                .copied()
+                .unwrap_or_default()
+            {
+                OwnerSpan::Empty => {}
                 OwnerSpan::Contiguous { start, end } => {
-                    for triangle in &mut map.triangles[start as usize..end as usize] { triangle.filter &= mask; }
-                },
+                    for triangle in &mut map.triangles[start as usize..end as usize] {
+                        triangle.filter &= mask;
+                    }
+                }
                 OwnerSpan::Scattered => {
                     for triangle in &mut map.triangles {
-                        if triangle.owner == owner { triangle.filter &= mask; }
+                        if triangle.owner == owner {
+                            triangle.filter &= mask;
+                        }
                     }
-                },
+                }
             }
         }
         true
@@ -489,14 +606,19 @@ impl CollisionWorld {
     }
 
     pub fn nearby_triangle_count(&self, point: Vec3, radius: f32) -> usize {
-        self.candidates(point - Vec3::splat(radius), point + Vec3::splat(radius), QueryFilter::ALL)
-            .len()
+        self.candidates(
+            point - Vec3::splat(radius),
+            point + Vec3::splat(radius),
+            QueryFilter::ALL,
+        )
+        .len()
     }
 
     /// First hit distance along a finite segment, testing both triangle sides
     /// of every layer.
     pub fn first_hit(&self, start: Vec3, end: Vec3) -> Option<f32> {
-        self.first_hit_details(start, end, QueryFilter::ALL).map(|hit| hit.0)
+        self.first_hit_details(start, end, QueryFilter::ALL)
+            .map(|hit| hit.0)
     }
 
     /// A triangle's filter word (the key `triangles_in` reports).
@@ -522,14 +644,24 @@ impl CollisionWorld {
 
     /// Nearest hit used by first_hit: (distance, triangle index, owner,
     /// vertices). The index is the key `triangles_in` reports.
-    pub fn first_hit_details(&self, start: Vec3, end: Vec3, filter: QueryFilter) -> Option<(f32, u32, u32, [Vec3; 3])> {
+    pub fn first_hit_details(
+        &self,
+        start: Vec3,
+        end: Vec3,
+        filter: QueryFilter,
+    ) -> Option<(f32, u32, u32, [Vec3; 3])> {
         self.first_hit_details_where(start, end, filter, |_| true)
     }
 
     /// Keep the verified triangle ray while excluding owners replaced by
     /// their actual movable bodies in the canonical physics world.
-    pub(crate) fn first_hit_details_where(&self, start: Vec3, end: Vec3, filter: QueryFilter,
-        mut accepts_owner: impl FnMut(u32) -> bool) -> Option<(f32, u32, u32, [Vec3; 3])> {
+    pub(crate) fn first_hit_details_where(
+        &self,
+        start: Vec3,
+        end: Vec3,
+        filter: QueryFilter,
+        mut accepts_owner: impl FnMut(u32) -> bool,
+    ) -> Option<(f32, u32, u32, [Vec3; 3])> {
         let segment = end - start;
         let length = segment.length();
         if length <= 1e-5 {
@@ -540,7 +672,9 @@ impl CollisionWorld {
             .into_iter()
             .filter_map(|index| {
                 let triangle = self.triangle(index)?;
-                if !accepts_owner(triangle.owner) { return None; }
+                if !accepts_owner(triangle.owner) {
+                    return None;
+                }
                 let distance = segment_triangle_hit(start, direction, triangle)?;
                 (distance > 0.001 && distance < length).then_some((
                     distance,
@@ -554,27 +688,34 @@ impl CollisionWorld {
 
     ///Mark only existing immutable placed-owner indices. Runtime interaction
     ///box slots have their own generations and are outside this admission map.
-    pub(crate) fn mark_physics_owned(&mut self,entity:&str){
-        if let Some(owners)=self.owner_ids.get(entity){
-            for &owner in owners{
-                if (owner as usize)<self.placed_owner_count{
-                    self.physics_owned[owner as usize/64]|=1u64<<(owner&63);
+    pub(crate) fn mark_physics_owned(&mut self, entity: &str) {
+        if let Some(owners) = self.owner_ids.get(entity) {
+            for &owner in owners {
+                if (owner as usize) < self.placed_owner_count {
+                    self.physics_owned[owner as usize / 64] |= 1u64 << (owner & 63);
                 }
             }
         }
     }
-    pub(crate) fn physics_owns_placed_owner(&self,owner:u32)->bool{
-        (owner as usize)<self.placed_owner_count
-            &&self.physics_owned[owner as usize/64]>>(owner&63)&1!=0
+    pub(crate) fn physics_owns_placed_owner(&self, owner: u32) -> bool {
+        (owner as usize) < self.placed_owner_count
+            && self.physics_owned[owner as usize / 64] >> (owner & 63) & 1 != 0
     }
 
     pub fn owner_name(&self, owner: u32) -> Option<&str> {
-        self.owner_names.get(owner as usize).and_then(Option::as_deref)
+        self.owner_names
+            .get(owner as usize)
+            .and_then(Option::as_deref)
     }
 
     /// Active triangles `filter` accepts whose bounds overlap `min..max`:
     /// (index, vertices, owner), owner `u32::MAX` for level geometry.
-    pub fn triangles_in(&self, min: Vec3, max: Vec3, filter: QueryFilter) -> Vec<(u32, [Vec3; 3], u32)> {
+    pub fn triangles_in(
+        &self,
+        min: Vec3,
+        max: Vec3,
+        filter: QueryFilter,
+    ) -> Vec<(u32, [Vec3; 3], u32)> {
         self.candidates(min, max, filter)
             .into_iter()
             .map(|index| {
@@ -585,8 +726,14 @@ impl CollisionWorld {
     }
 
     /// Reuse the broad-phase and triangle buffers across repeated sensor casts.
-    pub fn triangles_in_reuse(&self, min: Vec3, max: Vec3, filter: QueryFilter,
-        candidates: &mut Vec<usize>, triangles: &mut Vec<(u32, [Vec3; 3], u32)>) {
+    pub fn triangles_in_reuse(
+        &self,
+        min: Vec3,
+        max: Vec3,
+        filter: QueryFilter,
+        candidates: &mut Vec<usize>,
+        triangles: &mut Vec<(u32, [Vec3; 3], u32)>,
+    ) {
         self.candidates_into(min, max, filter, candidates);
         triangles.clear();
         triangles.extend(candidates.iter().map(|&index| {
@@ -610,7 +757,11 @@ impl CollisionWorld {
         self.map.cells_into(low, high, found);
         // Fake interactable bodies have their own mutable broad phase. Most
         // player/world queries reject this layer and avoid touching it.
-        if filter.accepts(crate::gameplay::collision_filter::filter_info(crate::gameplay::collision_filter::layer::INTERACTABLE) & !0x800) {
+        if filter.accepts(
+            crate::gameplay::collision_filter::filter_info(
+                crate::gameplay::collision_filter::layer::INTERACTABLE,
+            ) & !0x800,
+        ) {
             found.extend(self.component_index.large.iter().copied());
             for x in low.0..=high.0 {
                 for y in low.1..=high.1 {
@@ -623,12 +774,13 @@ impl CollisionWorld {
             }
         }
         found.retain(|&index| {
-            let Some(triangle) = self.triangle(index) else { return false };
+            let Some(triangle) = self.triangle(index) else {
+                return false;
+            };
             (triangle.owner == u32::MAX || self.owner_active[triangle.owner as usize])
                 && filter.accepts(triangle.filter)
-                && (0..3).all(|axis| {
-                    triangle.min[axis] <= max[axis] && triangle.max[axis] >= min[axis]
-                })
+                && (0..3)
+                    .all(|axis| triangle.min[axis] <= max[axis] && triangle.max[axis] >= min[axis])
         });
         found.sort_unstable();
         found.dedup();
@@ -662,11 +814,17 @@ impl CollisionWorld {
 fn index_component(index: &mut ExpandedIndex, id: usize, min: Vec3, max: Vec3) {
     let low = cell(min);
     let high = cell(max);
-    let count = (high.0 - low.0 + 1) as i64 * (high.1 - low.1 + 1) as i64 * (high.2 - low.2 + 1) as i64;
-    if count > 4096 { index.large.push(id); return; }
+    let count =
+        (high.0 - low.0 + 1) as i64 * (high.1 - low.1 + 1) as i64 * (high.2 - low.2 + 1) as i64;
+    if count > 4096 {
+        index.large.push(id);
+        return;
+    }
     for x in low.0..=high.0 {
         for y in low.1..=high.1 {
-            for z in low.2..=high.2 { index.cells.entry((x, y, z)).or_default().push(id); }
+            for z in low.2..=high.2 {
+                index.cells.entry((x, y, z)).or_default().push(id);
+            }
         }
     }
 }
@@ -674,15 +832,21 @@ fn index_component(index: &mut ExpandedIndex, id: usize, min: Vec3, max: Vec3) {
 fn unindex_component(index: &mut ExpandedIndex, id: usize, min: Vec3, max: Vec3) {
     let low = cell(min);
     let high = cell(max);
-    let count = (high.0 - low.0 + 1) as i64 * (high.1 - low.1 + 1) as i64 * (high.2 - low.2 + 1) as i64;
-    if count > 4096 { index.large.retain(|&v| v != id); return; }
+    let count =
+        (high.0 - low.0 + 1) as i64 * (high.1 - low.1 + 1) as i64 * (high.2 - low.2 + 1) as i64;
+    if count > 4096 {
+        index.large.retain(|&v| v != id);
+        return;
+    }
     for x in low.0..=high.0 {
         for y in low.1..=high.1 {
             for z in low.2..=high.2 {
                 let key = (x, y, z);
                 if let Some(values) = index.cells.get_mut(&key) {
                     values.retain(|&v| v != id);
-                    if values.is_empty() { index.cells.remove(&key); }
+                    if values.is_empty() {
+                        index.cells.remove(&key);
+                    }
                 }
             }
         }
@@ -736,7 +900,6 @@ fn vertical_intersection(x: f32, z: f32, triangle: Triangle) -> Option<f32> {
     Some(triangle.a.y + u * v0.y + v * v1.y)
 }
 
-
 impl CollisionMap {
     pub(crate) fn placed_owner(&self, key: u32) -> Option<u32> {
         let owner = self.triangles[key as usize].owner;
@@ -745,7 +908,11 @@ impl CollisionMap {
     /// The indexed triangles of the cells from `low` to `high`, unfiltered.
     fn cells_into(&self, low: (i32, i32, i32), high: (i32, i32, i32), found: &mut Vec<usize>) {
         match &self.index {
-            TriangleIndex::Packed { cells, indices, large } => {
+            TriangleIndex::Packed {
+                cells,
+                indices,
+                large,
+            } => {
                 found.extend(large.iter().map(|&id| id as usize));
                 for x in low.0..=high.0 {
                     for y in low.1..=high.1 {
@@ -818,7 +985,9 @@ impl CollisionMap {
         output.clear();
         self.gather_triangle_cells([cell(min), cell(max)], found);
         output.extend(found.iter().filter_map(|&key| {
-            self.triangles[key].overlaps(min, max, filter, owner_active).then(|| self.triangle_hit(key))
+            self.triangles[key]
+                .overlaps(min, max, filter, owner_active)
+                .then(|| self.triangle_hit(key))
         }));
     }
 
@@ -827,7 +996,12 @@ impl CollisionMap {
         found: &'s mut Vec<usize>,
         order: &'s mut TriangleOrder,
     ) -> TriangleBatch<'a, 's> {
-        TriangleBatch { map: self, found, order, last_cells: None }
+        TriangleBatch {
+            map: self,
+            found,
+            order,
+            last_cells: None,
+        }
     }
 
     fn gather_triangle_cells(&self, [low, high]: TriangleCells, found: &mut Vec<usize>) {
@@ -839,7 +1013,11 @@ impl CollisionMap {
 
     fn triangle_hit(&self, key: usize) -> (u32, [Vec3; 3], Option<&PhysicsMaterial>) {
         let triangle = &self.triangles[key];
-        (key as u32, [triangle.a, triangle.b, triangle.c], self.materials.get(triangle.material as usize))
+        (
+            key as u32,
+            [triangle.a, triangle.b, triangle.c],
+            self.materials.get(triangle.material as usize),
+        )
     }
 }
 
@@ -849,9 +1027,12 @@ impl Triangle {
     /// a closure or indexed component access (slow at opt-level 1).
     #[inline]
     fn overlaps(&self, min: Vec3, max: Vec3, filter: QueryFilter, owners: &[bool]) -> bool {
-        self.min.x <= max.x && self.max.x >= min.x
-            && self.min.y <= max.y && self.max.y >= min.y
-            && self.min.z <= max.z && self.max.z >= min.z
+        self.min.x <= max.x
+            && self.max.x >= min.x
+            && self.min.y <= max.y
+            && self.max.y >= min.y
+            && self.min.z <= max.z
+            && self.max.z >= min.z
             && filter.accepts(self.filter)
             && (self.owner == u32::MAX || owners.get(self.owner as usize).copied().unwrap_or(false))
     }
@@ -872,7 +1053,8 @@ impl<'a> TriangleBatch<'a, '_> {
         let cells = [low, high];
         let same_cells = self.last_cells == Some(cells);
         let map = self.map;
-        let eligible = move |key: usize| map.triangles[key].overlaps(min, max, filter, owner_active);
+        let eligible =
+            move |key: usize| map.triangles[key].overlaps(min, max, filter, owner_active);
         if !same_cells {
             self.found.clear();
             map.cells_into(low, high, self.found);
@@ -882,8 +1064,8 @@ impl<'a> TriangleBatch<'a, '_> {
             }
             self.last_cells = Some(cells);
         }
-        self.found.iter().filter_map(move |&index| {
-            eligible(index).then(|| map.triangle_hit(index))
-        })
+        self.found
+            .iter()
+            .filter_map(move |&index| eligible(index).then(|| map.triangle_hit(index)))
     }
 }

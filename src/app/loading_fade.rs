@@ -2,12 +2,13 @@
 //! 140166f60 starts it, 140166e40 advances elapsed seconds, 140167170 samples.
 //! Host: the existing display UI layer blends the fullscreen colour, without
 //! another post-process target or a permanent gameplay pass.
+use bevy::prelude::*;
+
 use super::archive::Catalog;
 use crate::{
     entities::{Document, Value},
     gameplay::options::decl::{atom, scope},
 };
-use bevy::prelude::*;
 struct Definition {
     fade: std::sync::Arc<crate::assets::fx::fade::Fade>,
     duration: f32,
@@ -20,7 +21,11 @@ pub(super) struct LoadingFade {
 #[derive(Component)]
 pub(super) struct FadeLayer;
 impl LoadingFade {
-    pub fn load(catalog: &Catalog, document: Option<&Document>, initial: bool) -> Result<Self, String> {
+    pub fn load(
+        catalog: &Catalog,
+        document: Option<&Document>,
+        initial: bool,
+    ) -> Result<Self, String> {
         fn find(fields: &[(String, Value)]) -> Option<&Vec<(String, Value)>> {
             for (name, value) in fields {
                 if let Value::Scope(fields) = value {
@@ -39,21 +44,35 @@ impl LoadingFade {
         else {
             return Ok(Self::default());
         };
-        let field = if initial { "m_fadeIn" } else { "m_fadeIn_NotInitialLoad" };
-        let Some(fields) = scope(fields, field) else { return Ok(Self::default()) };
-        let Some(path) = atom(fields, "m_decl").filter(|v| !v.is_empty() && !v.eq_ignore_ascii_case("NULL")) else {
+        let field = if initial {
+            "m_fadeIn"
+        } else {
+            "m_fadeIn_NotInitialLoad"
+        };
+        let Some(fields) = scope(fields, field) else {
+            return Ok(Self::default());
+        };
+        let Some(path) =
+            atom(fields, "m_decl").filter(|v| !v.is_empty() && !v.eq_ignore_ascii_case("NULL"))
+        else {
             return Ok(Self::default());
         };
         let duration = atom(fields, "m_duration")
             .ok_or_else(|| format!("fade {path} has no resolved duration"))?
             .parse::<f32>()
             .map_err(|error| error.to_string())?;
-        let fade = crate::assets::fx::fade::acquire(catalog, &format!("generated/decls/fade/{path}.decl"))?;
+        let fade = crate::assets::fx::fade::acquire(
+            catalog,
+            &format!("generated/decls/fade/{path}.decl"),
+        )?;
         if std::env::var_os("DH2_DEBUG_LOAD_TIMING").is_some_and(|value| value == "1") {
             eprintln!("LOAD fade definition: {path} duration={duration} opacity_keys={} opacity_values={} initial={initial}",
                 fade.opacity.times.len(), fade.opacity.values.len());
         }
-        Ok(Self { definition: Some(Definition { fade, duration }), elapsed: None })
+        Ok(Self {
+            definition: Some(Definition { fade, duration }),
+            elapsed: None,
+        })
     }
     pub fn start(&mut self) {
         self.elapsed = Some(0.);

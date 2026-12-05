@@ -1,13 +1,14 @@
 //! Installed loading movie contract: 1400473b0 writes loadingData;
 //! 1400479a0 invokes _C_Show with m_layoutType. The movie owns its layout,
 //! tips and animations; the host supplies actual acquisition progress.
-use crate::rendering::bevy_backend::flash_ui::FlashFrame;
+use std::sync::Arc;
+
 use crate::{
     assets::lang,
-    flash::{Player, avm2::value::Value, render},
+    flash::{avm2::value::Value, render, Player},
     gameplay::options::decl::{atom, boolean, int, list_items, scope},
+    rendering::bevy_backend::flash_ui::FlashFrame,
 };
-use std::sync::Arc;
 
 pub(super) struct Frame {
     pub frame: FlashFrame,
@@ -118,7 +119,9 @@ impl Movie {
         })();
         configure.map_err(|e| player.describe(&e))?;
         let images = Arc::new(super::pause_menu::library_images(
-            &catalog, &player, &resources,
+            &catalog,
+            &player,
+            &resources,
             crate::flash::bitmap_resources::PackLifetime::Movie,
         )?);
         let mut cache = render::Cache::default();

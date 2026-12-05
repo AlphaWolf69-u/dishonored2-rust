@@ -6,8 +6,11 @@ pub const QUANTUM: u32 = 1024; // 142427c30
 fn truncate_i32(value: f64) -> i32 {
     // CVTTSD2SI/CVTTSS2SI return the indefinite integer on overflow or NaN.
     let value = value.trunc();
-    if value >= f64::from(i32::MIN) && value <= f64::from(i32::MAX) { value as i32 }
-    else { i32::MIN }
+    if value >= f64::from(i32::MIN) && value <= f64::from(i32::MAX) {
+        value as i32
+    } else {
+        i32::MIN
+    }
 }
 
 /// 14112ed80 rounds the signed double result away from zero at a half sample.
@@ -26,17 +29,31 @@ pub struct Crossfade {
 
 /// 14112f640 only schedules an early crossfade for sources at least 50 ms
 /// long. Its overlap is bounded by half the pitch-adjusted source duration.
-pub fn crossfade(mode: TransitionMode, source_ms: f32, transition_ms: f32, rate: u32) -> Option<Crossfade> {
+pub fn crossfade(
+    mode: TransitionMode,
+    source_ms: f32,
+    transition_ms: f32,
+    rate: u32,
+) -> Option<Crossfade> {
     let curve = match mode {
         TransitionMode::CrossfadeAmplitude => 4,
         TransitionMode::CrossfadePower => 1,
         _ => return None,
     };
-    if source_ms < 50.0 { return None; }
+    if source_ms < 50.0 {
+        return None;
+    }
     let half = source_ms * 0.5;
-    let overlap = if half <= transition_ms { half } else { transition_ms };
-    Some(Crossfade { delay_samples: samples_from_ms(f64::from(source_ms - overlap), rate),
-        milliseconds: truncate_i32(f64::from(overlap)), curve })
+    let overlap = if half <= transition_ms {
+        half
+    } else {
+        transition_ms
+    };
+    Some(Crossfade {
+        delay_samples: samples_from_ms(f64::from(source_ms - overlap), rate),
+        milliseconds: truncate_i32(f64::from(overlap)),
+        curve,
+    })
 }
 
 /// Source-end notifications are processed after rendering the quantum and
@@ -45,7 +62,9 @@ pub fn crossfade(mode: TransitionMode, source_ms: f32, transition_ms: f32, rate:
 /// the next quantum. Longer actions run when their quotient tick is reached
 /// (1410e5600). Sample-accurate continuations use the source handoff instead.
 pub fn after_source_end(frame: u64, mode: TransitionMode, delay_samples: u32) -> u64 {
-    if mode == TransitionMode::SampleAccurate { return frame + 1; }
+    if mode == TransitionMode::SampleAccurate {
+        return frame + 1;
+    }
     let quantum = u64::from(QUANTUM);
     let tick = frame / quantum * quantum;
     tick + u64::from(delay_samples) + if delay_samples < QUANTUM { quantum } else { 0 }
@@ -59,6 +78,8 @@ pub fn after_failed_start(frame: u64, mode: TransitionMode, milliseconds: f32, r
     let minimum = QUANTUM * 10;
     let delay = if matches!(mode, TransitionMode::Delay | TransitionMode::TriggerRate) {
         (samples_from_ms(f64::from(milliseconds), rate) as i32).max(minimum as i32) as u32
-    } else { minimum };
+    } else {
+        minimum
+    };
     frame / u64::from(QUANTUM) * u64::from(QUANTUM) + u64::from(delay)
 }

@@ -1,4 +1,6 @@
 //! Breath sound-event A9 and all-object RTPC AA producers4c0b50/4c0c60/4c1160.
+use std::sync::Arc;
+
 use crate::{
     archive::Catalog,
     assets::{
@@ -6,7 +8,6 @@ use crate::{
         wwise::{RtpcDeclaration, SoundEventDeclaration},
     },
 };
-use std::sync::Arc;
 
 #[derive(Clone, Debug)]
 pub struct Runtime {

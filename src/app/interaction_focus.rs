@@ -2,7 +2,10 @@
 use bevy::prelude::Resource;
 #[path = "inventory.rs"]
 mod inventory;
-pub(super) use inventory::{InventoryChange, InventoryRecord, PickupAttributes, PlayerPickupEffects, ShortcutSettings, ShortcutSelection};
+pub(super) use inventory::{
+    InventoryChange, InventoryRecord, PickupAttributes, PlayerPickupEffects, ShortcutSelection,
+    ShortcutSettings,
+};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(super) struct InteractionPrompt {
@@ -35,7 +38,12 @@ pub(super) struct RetiredPlacements(pub hashbrown::HashSet<usize>);
 #[derive(Resource, Default)]
 pub(super) struct InitialInventory {
     pub items: Option<Vec<InitialItem>>,
-    pub declarations: Option<Vec<(std::sync::Arc<crate::assets::inventory_item::PickableItem>, u32)>>,
+    pub declarations: Option<
+        Vec<(
+            std::sync::Arc<crate::assets::inventory_item::PickableItem>,
+            u32,
+        )>,
+    >,
     pub loadout: Option<crate::assets::inventory_item::InventoryLoadout>,
 }
 pub(super) struct InitialItem {
@@ -46,8 +54,17 @@ pub(super) struct InitialItem {
 }
 
 enum ModifierChange {
-    Quantity { path: String, modifiers: crate::assets::inventory_item::ItemModifiers, added: bool, count: u32 },
-    Apply { modifier: crate::assets::inventory_item::AttributeModifier, added: bool, count: u32 },
+    Quantity {
+        path: String,
+        modifiers: crate::assets::inventory_item::ItemModifiers,
+        added: bool,
+        count: u32,
+    },
+    Apply {
+        modifier: crate::assets::inventory_item::AttributeModifier,
+        added: bool,
+        count: u32,
+    },
 }
 
 struct OwnedEnhancement {
@@ -56,11 +73,15 @@ struct OwnedEnhancement {
     modifiers: crate::assets::inventory_item::ItemModifiers,
 }
 
-pub(super) fn initialize_inventory(mut inventory: bevy::prelude::ResMut<DiscoveredDocuments>,
-    initial: Option<bevy::prelude::ResMut<InitialInventory>>) {
+pub(super) fn initialize_inventory(
+    mut inventory: bevy::prelude::ResMut<DiscoveredDocuments>,
+    initial: Option<bevy::prelude::ResMut<InitialInventory>>,
+) {
     if let Some(mut initial) = initial {
         if let Some(entries) = initial.declarations.take() {
-            for (item, maximum) in entries { inventory.register_item(item, maximum); }
+            for (item, maximum) in entries {
+                inventory.register_item(item, maximum);
+            }
         }
         if let Some(loadout) = initial.loadout.take() {
             if !inventory.initialized {
@@ -68,7 +89,9 @@ pub(super) fn initialize_inventory(mut inventory: bevy::prelude::ResMut<Discover
                 inventory.apply_loadout(&loadout, false);
             }
         }
-        if let Some(entries) = initial.items.take() { inventory.initialize(entries); }
+        if let Some(entries) = initial.items.take() {
+            inventory.initialize(entries);
+        }
     }
 }
 
@@ -81,27 +104,53 @@ pub(super) fn apply_inventory_modifiers(
     clock: bevy::prelude::Res<crate::gameplay::game_clock_runtime::ClockRuntime>,
 ) {
     let Some(mut player) = player else { return };
-    let Some(player) = player.player.as_mut() else { return };
-    let Some(now) = clock.clock().ok().and_then(|clock| clock.time(3)) else { return };
+    let Some(player) = player.player.as_mut() else {
+        return;
+    };
+    let Some(now) = clock.clock().ok().and_then(|clock| clock.time(3)) else {
+        return;
+    };
     loop {
         for (tag, added) in player.take_attribute_modifier_events() {
-            if tag == "ARK_ATTRIBUTE_MAGIC_SUPPRESSED" { inventory.suppression_event(added); }
+            if tag == "ARK_ATTRIBUTE_MAGIC_SUPPRESSED" {
+                inventory.suppression_event(added);
+            }
         }
-        let Some(change) = inventory.modifier_changes.pop_front() else { break };
+        let Some(change) = inventory.modifier_changes.pop_front() else {
+            break;
+        };
         match change {
-            ModifierChange::Quantity { path, modifiers, added, count } => {
+            ModifierChange::Quantity {
+                path,
+                modifiers,
+                added,
+                count,
+            } => {
                 if modifiers.enhancement {
-                    let index = inventory.enhancements.iter().position(|item| item.path.eq_ignore_ascii_case(&path));
+                    let index = inventory
+                        .enhancements
+                        .iter()
+                        .position(|item| item.path.eq_ignore_ascii_case(&path));
                     if added {
-                        if let Some(index) = index { inventory.enhancements[index].count += count; }
-                        else { inventory.enhancements.push(OwnedEnhancement { path, count, modifiers: modifiers.clone() }); }
+                        if let Some(index) = index {
+                            inventory.enhancements[index].count += count;
+                        } else {
+                            inventory.enhancements.push(OwnedEnhancement {
+                                path,
+                                count,
+                                modifiers: modifiers.clone(),
+                            });
+                        }
                     } else if let Some(index) = index {
                         let entry = &mut inventory.enhancements[index];
                         entry.count = entry.count.saturating_sub(count);
-                        if entry.count == 0 { inventory.enhancements.remove(index); }
+                        if entry.count == 0 {
+                            inventory.enhancements.remove(index);
+                        }
                     }
                 }
-                let suppressed = modifiers.enhancement && player.attribute_differs_from_base("ARK_ATTRIBUTE_MAGIC_SUPPRESSED");
+                let suppressed = modifiers.enhancement
+                    && player.attribute_differs_from_base("ARK_ATTRIBUTE_MAGIC_SUPPRESSED");
                 if suppressed && !modifiers.suppressed.is_empty() {
                     inventory.enqueue_modifiers(&modifiers.suppressed, added, count);
                 }
@@ -109,10 +158,22 @@ pub(super) fn apply_inventory_modifiers(
                     inventory.enqueue_modifiers(&modifiers.normal, added, count);
                 }
             }
-            ModifierChange::Apply { modifier, added, count } => {
+            ModifierChange::Apply {
+                modifier,
+                added,
+                count,
+            } => {
                 for _ in 0..count {
-                    player.apply_attribute_modifier(&modifier.item, modifier.index, &modifier.tag,
-                        modifier.increase, modifier.percentage, modifier.duration, added, now);
+                    player.apply_attribute_modifier(
+                        &modifier.item,
+                        modifier.index,
+                        &modifier.tag,
+                        modifier.increase,
+                        modifier.percentage,
+                        modifier.duration,
+                        added,
+                        now,
+                    );
                 }
             }
         }
@@ -156,15 +217,37 @@ pub(super) struct DiscoveredDocuments {
 }
 impl Default for DiscoveredDocuments {
     fn default() -> Self {
-        Self { items: Vec::new(), maps: Vec::new(), audiographs: Vec::new(), quantities: Default::default(),
-            initialized: false, modifier_changes: Default::default(), enhancements: Vec::new(), records: Default::default(),
-            record_order: Vec::new(), equipped: Default::default(), changes: Default::default(), ammo_consumption_locks: 0,
-            coins: 0, raw_whale_bone: 0., converted_blueprint_coins: 0, reserved_charms: Default::default(), owned_charms: Default::default(), allow_auto_equip: false,
+        Self {
+            items: Vec::new(),
+            maps: Vec::new(),
+            audiographs: Vec::new(),
+            quantities: Default::default(),
+            initialized: false,
+            modifier_changes: Default::default(),
+            enhancements: Vec::new(),
+            records: Default::default(),
+            record_order: Vec::new(),
+            equipped: Default::default(),
+            changes: Default::default(),
+            ammo_consumption_locks: 0,
+            coins: 0,
+            raw_whale_bone: 0.,
+            converted_blueprint_coins: 0,
+            reserved_charms: Default::default(),
+            owned_charms: Default::default(),
+            allow_auto_equip: false,
             // 613440 sets inventory +190 |=6: bit1 is true until the
             // first allowed 619760 arbitration clears bits0/1 with &fc.
             instant_equip_first_frame: true,
-            auto_equip_candidates: Vec::new(), shortcut_settings: None, shortcuts: Default::default(),
-            selected_shortcut: None, shortcut_action: None, shortcut_delay: 0., shortcut_input: 0, ammunition_dependencies: Vec::new() }
+            auto_equip_candidates: Vec::new(),
+            shortcut_settings: None,
+            shortcuts: Default::default(),
+            selected_shortcut: None,
+            shortcut_action: None,
+            shortcut_delay: 0.,
+            shortcut_input: 0,
+            ammunition_dependencies: Vec::new(),
+        }
     }
 }
 #[derive(Clone, Debug)]
@@ -188,25 +271,47 @@ pub(super) struct JournalItem {
     pub is_new: bool,
 }
 impl DiscoveredDocuments {
-    pub fn items(&self) -> &[DocumentEntry] { &self.items }
-    pub fn maps(&self) -> &[JournalItem] { &self.maps }
-    pub fn audiographs(&self) -> &[JournalItem] { &self.audiographs }
-    pub fn is_initialized(&self) -> bool { self.initialized }
-    pub fn quantity_snapshot(&self) -> hashbrown::HashMap<String, u32> { self.quantities.clone() }
+    pub fn items(&self) -> &[DocumentEntry] {
+        &self.items
+    }
+    pub fn maps(&self) -> &[JournalItem] {
+        &self.maps
+    }
+    pub fn audiographs(&self) -> &[JournalItem] {
+        &self.audiographs
+    }
+    pub fn is_initialized(&self) -> bool {
+        self.initialized
+    }
+    pub fn quantity_snapshot(&self) -> hashbrown::HashMap<String, u32> {
+        self.quantities.clone()
+    }
     pub(crate) fn benchmark_equipment_items(&mut self) -> Vec<(String, Option<String>)> {
-        let equipment: Vec<_> = self.record_order.iter().filter_map(|path| {
-            let record = self.records.get(path)?;
-            (record.declaration.equipment.is_some() && self.quantity(path) > 0).then(|| path.clone())
-        }).collect();
+        let equipment: Vec<_> = self
+            .record_order
+            .iter()
+            .filter_map(|path| {
+                let record = self.records.get(path)?;
+                (record.declaration.equipment.is_some() && self.quantity(path) > 0)
+                    .then(|| path.clone())
+            })
+            .collect();
         let dependencies = self.ammunition_dependencies.clone();
         let mut items = Vec::new();
         for equipment_path in equipment {
             let equipment_key = inventory::key(&equipment_path);
             let mut had_ammunition = false;
-            for (_, ammunition) in dependencies.iter().filter(|(owner, _)| *owner == equipment_key) {
-                let Some(record) = self.records.get(ammunition) else { continue };
+            for (_, ammunition) in dependencies
+                .iter()
+                .filter(|(owner, _)| *owner == equipment_key)
+            {
+                let Some(record) = self.records.get(ammunition) else {
+                    continue;
+                };
                 let maximum = record.maximum;
-                if maximum == 0 { continue; }
+                if maximum == 0 {
+                    continue;
+                }
                 if self.quantity(ammunition) == 0 {
                     let _ = self.set_quantity(ammunition, 1);
                 }
@@ -228,12 +333,16 @@ impl DiscoveredDocuments {
             "models/items/spyglass/spyglass.inventoryitem",
             "models/powers/blink/blink.inventoryitem",
         ] {
-            if self.record(path).is_none() { continue; }
+            if self.record(path).is_none() {
+                continue;
+            }
             if self.quantity(path) == 0 {
                 let _ = self.set_quantity(path, 1);
             }
             if self.quantity(path) > 0
-                && !items.iter().any(|(item, _)| inventory::key(item) == inventory::key(path))
+                && !items
+                    .iter()
+                    .any(|(item, _)| inventory::key(item) == inventory::key(path))
             {
                 items.push((path.to_owned(), None));
             }
@@ -242,10 +351,16 @@ impl DiscoveredDocuments {
     }
     /// The same session inventory owns power items and readable items.
     pub fn quantity(&self, path: &str) -> u32 {
-        if path.bytes().all(|byte| !byte.is_ascii_uppercase() && byte != b'\\') {
+        if path
+            .bytes()
+            .all(|byte| !byte.is_ascii_uppercase() && byte != b'\\')
+        {
             self.quantities.get(path).copied().unwrap_or(0)
         } else {
-            self.quantities.get(&inventory::key(path)).copied().unwrap_or(0)
+            self.quantities
+                .get(&inventory::key(path))
+                .copied()
+                .unwrap_or(0)
         }
     }
 
@@ -258,48 +373,103 @@ impl DiscoveredDocuments {
             record.is_new = current == 0 && admitted > 0;
             record.ever_owned |= admitted > 0;
         }
-        if admitted != 0 { self.quantities.insert(key, current + admitted); }
+        if admitted != 0 {
+            self.quantities.insert(key, current + admitted);
+        }
         admitted
     }
 
-    pub fn add_with_modifiers(&mut self, path: &str, quantity: u32, maximum: u32,
-        modifiers: &crate::assets::inventory_item::ItemModifiers) -> u32 {
+    pub fn add_with_modifiers(
+        &mut self,
+        path: &str,
+        quantity: u32,
+        maximum: u32,
+        modifiers: &crate::assets::inventory_item::ItemModifiers,
+    ) -> u32 {
         let previous = self.quantity(path);
         let admitted = self.add_item(path, quantity, maximum);
         if admitted != 0 {
-            self.changes.push_back(InventoryChange::QuantityChanged { path: inventory::key(path), previous, current: previous + admitted });
-            self.modifier_changes.push_back(ModifierChange::Quantity { path: path.to_owned(), modifiers: modifiers.clone(), added: true, count: admitted });
-            if previous == 0 { self.changes.push_back(InventoryChange::ShortcutItemAdded { path: inventory::key(path) }); }
-            if previous == 0 && self.record(path).is_some_and(|record| record.declaration.equipment.is_some()) {
-                self.changes.push_back(InventoryChange::EquipmentNeeded { path: inventory::key(path) });
+            self.changes.push_back(InventoryChange::QuantityChanged {
+                path: inventory::key(path),
+                previous,
+                current: previous + admitted,
+            });
+            self.modifier_changes.push_back(ModifierChange::Quantity {
+                path: path.to_owned(),
+                modifiers: modifiers.clone(),
+                added: true,
+                count: admitted,
+            });
+            if previous == 0 {
+                self.changes.push_back(InventoryChange::ShortcutItemAdded {
+                    path: inventory::key(path),
+                });
+            }
+            if previous == 0
+                && self
+                    .record(path)
+                    .is_some_and(|record| record.declaration.equipment.is_some())
+            {
+                self.changes.push_back(InventoryChange::EquipmentNeeded {
+                    path: inventory::key(path),
+                });
             }
         }
         admitted
     }
 
-    pub fn remove_with_modifiers(&mut self, path: &str, quantity: u32,
-        modifiers: &crate::assets::inventory_item::ItemModifiers) -> u32 {
+    pub fn remove_with_modifiers(
+        &mut self,
+        path: &str,
+        quantity: u32,
+        modifiers: &crate::assets::inventory_item::ItemModifiers,
+    ) -> u32 {
         let key = inventory::key(path);
         let current = self.quantities.get(&key).copied().unwrap_or(0);
         let removed = quantity.min(current);
-        if removed == current { self.quantities.remove(&key); }
-        else if removed != 0 { self.quantities.insert(key.clone(), current - removed); }
+        if removed == current {
+            self.quantities.remove(&key);
+        } else if removed != 0 {
+            self.quantities.insert(key.clone(), current - removed);
+        }
         if removed != 0 {
-            self.changes.push_back(InventoryChange::QuantityChanged { path: key.clone(), previous: current, current: current - removed });
-            if let Some(record) = self.records.get_mut(&key) { record.is_new &= current > removed; }
+            self.changes.push_back(InventoryChange::QuantityChanged {
+                path: key.clone(),
+                previous: current,
+                current: current - removed,
+            });
+            if let Some(record) = self.records.get_mut(&key) {
+                record.is_new &= current > removed;
+            }
             if removed == current {
                 self.auto_equip_candidates.retain(|(path, _)| path != &key);
                 // 619760 skips the removal request for an acquired TYPE_AMMO
                 // actor. Its last throw still owns the empty/reload scenes.
                 // 619740 retires the empty equipped actor on actual unequip.
-                let retained_ammo = self.records.get(&key).is_some_and(|record|
-                    record.declaration.type_number == 4 && record.ever_owned)
-                    && self.equipped.iter().flatten().any(|equipped| equipped == &key);
-                if !retained_ammo && self.records.get(&key).is_some_and(|record| record.declaration.equipment.is_some()) {
-                    self.changes.push_back(InventoryChange::EquipmentRemoved { path: key.clone() });
+                let retained_ammo =
+                    self.records.get(&key).is_some_and(|record| {
+                        record.declaration.type_number == 4 && record.ever_owned
+                    }) && self
+                        .equipped
+                        .iter()
+                        .flatten()
+                        .any(|equipped| equipped == &key);
+                if !retained_ammo
+                    && self
+                        .records
+                        .get(&key)
+                        .is_some_and(|record| record.declaration.equipment.is_some())
+                {
+                    self.changes
+                        .push_back(InventoryChange::EquipmentRemoved { path: key.clone() });
                 }
             }
-            self.modifier_changes.push_back(ModifierChange::Quantity { path: path.to_owned(), modifiers: modifiers.clone(), added: false, count: removed });
+            self.modifier_changes.push_back(ModifierChange::Quantity {
+                path: path.to_owned(),
+                modifiers: modifiers.clone(),
+                added: false,
+                count: removed,
+            });
         }
         removed
     }
@@ -307,11 +477,18 @@ impl DiscoveredDocuments {
     /// 140455850/140455ab0 first admit one selected item, then request the
     /// authored rune cost. UI/gameflow own eligibility checks; the native
     /// operation does not roll back an accepted item if rune removal fails.
-    pub fn purchase(&mut self, item: &str, maximum: u32,
+    pub fn purchase(
+        &mut self,
+        item: &str,
+        maximum: u32,
         item_modifiers: &crate::assets::inventory_item::ItemModifiers,
-        rune_item: &str, rune_cost: u32,
-        rune_modifiers: &crate::assets::inventory_item::ItemModifiers) -> bool {
-        if self.add_with_modifiers(item, 1, maximum, item_modifiers) != 1 { return false; }
+        rune_item: &str,
+        rune_cost: u32,
+        rune_modifiers: &crate::assets::inventory_item::ItemModifiers,
+    ) -> bool {
+        if self.add_with_modifiers(item, 1, maximum, item_modifiers) != 1 {
+            return false;
+        }
         self.addition_notification(item, 1);
         let removed = self.remove_with_modifiers(rune_item, rune_cost, rune_modifiers);
         self.removal_notifications(rune_item, removed, self.quantity(rune_item));
@@ -319,14 +496,27 @@ impl DiscoveredDocuments {
     }
 
     pub fn initialize(&mut self, entries: impl IntoIterator<Item = InitialItem>) {
-        if self.initialized { return; }
+        if self.initialized {
+            return;
+        }
         self.initialized = true;
-        for item in entries { self.add_with_modifiers(&item.path, item.quantity, item.maximum, &item.modifiers); }
+        for item in entries {
+            self.add_with_modifiers(&item.path, item.quantity, item.maximum, &item.modifiers);
+        }
     }
 
-    fn enqueue_modifiers(&mut self, modifiers: &[crate::assets::inventory_item::AttributeModifier], added: bool, count: u32) {
+    fn enqueue_modifiers(
+        &mut self,
+        modifiers: &[crate::assets::inventory_item::AttributeModifier],
+        added: bool,
+        count: u32,
+    ) {
         for modifier in modifiers {
-            self.modifier_changes.push_back(ModifierChange::Apply { modifier: modifier.clone(), added, count });
+            self.modifier_changes.push_back(ModifierChange::Apply {
+                modifier: modifier.clone(),
+                added,
+                count,
+            });
         }
     }
 
@@ -336,39 +526,97 @@ impl DiscoveredDocuments {
         for owned in &self.enhancements {
             let (modifiers, apply) = if owned.modifiers.suppressed.is_empty() {
                 (&owned.modifiers.normal, !added)
-            } else { (&owned.modifiers.suppressed, added) };
+            } else {
+                (&owned.modifiers.suppressed, added)
+            };
             for modifier in modifiers {
-                self.modifier_changes.push_back(ModifierChange::Apply { modifier: modifier.clone(), added: apply, count: owned.count });
+                self.modifier_changes.push_back(ModifierChange::Apply {
+                    modifier: modifier.clone(),
+                    added: apply,
+                    count: owned.count,
+                });
             }
         }
     }
     /// 1407241c0 inserts inventory additions as new entries. The caller must
     /// invoke this only after the gameplay inventory admits the item.
-    pub fn admit(&mut self, path: String, item_id: u32, kind: crate::assets::inventory_item::ReadableKind,
-        maximum: u32, declaration: std::sync::Arc<crate::assets::inventory_item::PickableItem>) -> bool {
+    pub fn admit(
+        &mut self,
+        path: String,
+        item_id: u32,
+        kind: crate::assets::inventory_item::ReadableKind,
+        maximum: u32,
+        declaration: std::sync::Arc<crate::assets::inventory_item::PickableItem>,
+    ) -> bool {
         self.register_item(declaration.clone(), maximum);
-        if self.add_registered(&path, 1) == 0 { return false; }
-        if self.items.iter().any(|item| item.path.eq_ignore_ascii_case(&path)) { return true; }
-        self.items.push(DocumentEntry { declaration, path, item_id, kind, is_new: true });
+        if self.add_registered(&path, 1) == 0 {
+            return false;
+        }
+        if self
+            .items
+            .iter()
+            .any(|item| item.path.eq_ignore_ascii_case(&path))
+        {
+            return true;
+        }
+        self.items.push(DocumentEntry {
+            declaration,
+            path,
+            item_id,
+            kind,
+            is_new: true,
+        });
         true
     }
 
-    pub fn admit_map(&mut self, path: String, item_id: u32, maximum: u32,
-        declaration: std::sync::Arc<crate::assets::inventory_item::PickableItem>) -> bool {
+    pub fn admit_map(
+        &mut self,
+        path: String,
+        item_id: u32,
+        maximum: u32,
+        declaration: std::sync::Arc<crate::assets::inventory_item::PickableItem>,
+    ) -> bool {
         self.register_item(declaration.clone(), maximum);
-        if self.add_registered(&path, 1) == 0 { return false; }
-        if !self.maps.iter().any(|item| item.path.eq_ignore_ascii_case(&path)) {
-            self.maps.push(JournalItem { declaration, path, item_id, is_new: true });
+        if self.add_registered(&path, 1) == 0 {
+            return false;
+        }
+        if !self
+            .maps
+            .iter()
+            .any(|item| item.path.eq_ignore_ascii_case(&path))
+        {
+            self.maps.push(JournalItem {
+                declaration,
+                path,
+                item_id,
+                is_new: true,
+            });
         }
         true
     }
 
-    pub fn admit_audiograph(&mut self, path: String, item_id: u32, maximum: u32,
-        declaration: std::sync::Arc<crate::assets::inventory_item::PickableItem>) -> bool {
+    pub fn admit_audiograph(
+        &mut self,
+        path: String,
+        item_id: u32,
+        maximum: u32,
+        declaration: std::sync::Arc<crate::assets::inventory_item::PickableItem>,
+    ) -> bool {
         self.register_item(declaration.clone(), maximum);
-        if self.add_registered(&path, 1) == 0 { return false; }
-        if !self.audiographs.iter().any(|item| item.path.eq_ignore_ascii_case(&path)) {
-            self.audiographs.push(JournalItem { declaration, path, item_id, is_new: true });
+        if self.add_registered(&path, 1) == 0 {
+            return false;
+        }
+        if !self
+            .audiographs
+            .iter()
+            .any(|item| item.path.eq_ignore_ascii_case(&path))
+        {
+            self.audiographs.push(JournalItem {
+                declaration,
+                path,
+                item_id,
+                is_new: true,
+            });
         }
         true
     }
@@ -382,11 +630,17 @@ impl DiscoveredDocuments {
     }
     /// 140724bf0 clears the selected item; the journal passes -1 to clear all
     /// entries of the selected document/book kind.
-    pub fn mark_seen(&mut self, kind: crate::assets::inventory_item::ReadableKind, item_id: Option<u32>) {
+    pub fn mark_seen(
+        &mut self,
+        kind: crate::assets::inventory_item::ReadableKind,
+        item_id: Option<u32>,
+    ) {
         for item in &mut self.items {
             if item.kind == kind && item_id.is_none_or(|id| id == item.item_id) {
                 item.is_new = false;
-                if item_id.is_some() { break; }
+                if item_id.is_some() {
+                    break;
+                }
             }
         }
     }
@@ -396,7 +650,9 @@ fn mark_journal_items_seen(items: &mut [JournalItem], item_id: Option<u32>) {
     for item in items {
         if item_id.is_none_or(|id| id == item.item_id) {
             item.is_new = false;
-            if item_id.is_some() { break; }
+            if item_id.is_some() {
+                break;
+            }
         }
     }
 }

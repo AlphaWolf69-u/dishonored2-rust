@@ -1,6 +1,8 @@
 //! Actual retained-shape contact leaf adapter. Traversal borrows the same HKX
 //! shapes as publication and queries; only numerical GSK/manifold scratch lives
 //! here. Packed mesh bounds select primitives, never replace their geometry.
+use hashbrown::HashMap;
+
 use super::{
     contacts::{ContactGeometry, ManifoldCandidates},
     storage::{material_sources::MaterialSourceView, WorldStorage},
@@ -35,12 +37,11 @@ use crate::{
         ray_query::RayQueryControl,
         shape_tags::{decode_shape_tag, ShapeTagSource},
         shape_transform::{
-            inverse_rigid, relative_rigid, rotate_vector, transform_bounds,
-            transform_point, ScaledShapeTransform, ShapeMatrix,
+            inverse_rigid, relative_rigid, rotate_vector, transform_bounds, transform_point,
+            ScaledShapeTransform, ShapeMatrix,
         },
     },
 };
-use hashbrown::HashMap;
 
 #[derive(Clone, Copy)]
 struct Leaf<'a> {

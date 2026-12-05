@@ -58,8 +58,12 @@ pub fn local_bound_frame(
 
 /// The same53d3f0 composition when the host already owns the selected joint
 /// matrix. No artificial channel/remap vectors are allocated for attachments.
-pub fn bind_local_frame(joint: ReferenceFrame, model_scale: [f32; 3], offset: [f32; 3],
-    orientation: [f32; 4]) -> ReferenceFrame {
+pub fn bind_local_frame(
+    joint: ReferenceFrame,
+    model_scale: [f32; 3],
+    offset: [f32; 3],
+    orientation: [f32; 4],
+) -> ReferenceFrame {
     let scaled = std::array::from_fn::<_, 3, _>(|i| multiply(model_scale[i], offset[i]));
     //53d3f0 sums the products before ADDSS(translation, sum). Ghidra's
     // flattened expression suggests a different grouping; retain the machine
@@ -76,7 +80,10 @@ pub fn bind_local_frame(joint: ReferenceFrame, model_scale: [f32; 3], offset: [f
             ),
         )
     });
-    ReferenceFrame { position, basis: basis_product(quaternion_basis(orientation), joint.basis) }
+    ReferenceFrame {
+        position,
+        basis: basis_product(quaternion_basis(orientation), joint.basis),
+    }
 }
 
 /// Complete00f2c0: normalize the first axis, rebuild the third by cross product,
@@ -145,4 +152,3 @@ pub fn world_bound_frame(
     output.basis = normalize_basis(basis_product(output.basis, world.basis));
     Ok(true)
 }
-

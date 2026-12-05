@@ -1,7 +1,11 @@
 //!770990→60a480/60a8b0 material contacts feed the SAME whole-FX owner.
 //!This module owns only map metadata and actual ground-demand admission.
 //!No projected sound/group cache, audio objects, custom RNG or tail manager.
-use hashbrown::{HashMap};
+use std::{collections::VecDeque, sync::Arc};
+
+use bevy::prelude::*;
+use hashbrown::HashMap;
+
 use crate::{
     archive::Catalog,
     assets::{
@@ -9,11 +13,6 @@ use crate::{
         entities::{contacts::ContactDatabase, physics_material::resources::Definition},
     },
     gameplay::{entity_lifetime::EntityId, sound::Contact},
-};
-use bevy::prelude::*;
-use std::{
-    collections::{VecDeque},
-    sync::Arc,
 };
 
 #[derive(Message)]
@@ -88,9 +87,10 @@ impl ContactSounds {
     fn work_pending(&self) -> bool {
         !self.pending.is_empty()
             || self.ground_dirty
-            || self.ground.as_ref().is_some_and(|ground| {
-                ground.scopes.len() != ground.demand.sources.len()
-            })
+            || self
+                .ground
+                .as_ref()
+                .is_some_and(|ground| ground.scopes.len() != ground.demand.sources.len())
     }
 
     pub(super) fn release_level_history(&self) {
@@ -325,20 +325,28 @@ pub(super) fn initialize(mut commands: Commands, state: Res<ContactSounds>) {
 }
 ///Only actual producer work needs the exclusive World borrow. Reservations
 ///already submitted here progress through the canonical FX owner independently.
-pub(super) fn needs_update(owner: Res<ContactSounds>, messages: Res<Messages<ContactSound>>) -> bool {
+pub(super) fn needs_update(
+    owner: Res<ContactSounds>,
+    messages: Res<Messages<ContactSound>>,
+) -> bool {
     !messages.is_empty()
         || !owner.pending.is_empty()
         || owner.ground_dirty
-        || owner.ground.as_ref().is_some_and(|ground| {
-            ground.scopes.len() != ground.demand.sources.len()
-        })
+        || owner
+            .ground
+            .as_ref()
+            .is_some_and(|ground| ground.scopes.len() != ground.demand.sources.len())
 }
 
 pub(super) fn update(world: &mut World) -> Result<(), bevy::ecs::error::BevyError> {
     let messages_pending = world
         .get_resource::<Messages<ContactSound>>()
         .is_some_and(|messages| !messages.is_empty());
-    if !messages_pending && !world.get_resource::<ContactSounds>().is_some_and(ContactSounds::work_pending) {
+    if !messages_pending
+        && !world
+            .get_resource::<ContactSounds>()
+            .is_some_and(ContactSounds::work_pending)
+    {
         return Ok(());
     }
     world

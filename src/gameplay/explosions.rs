@@ -1,11 +1,13 @@
 //! Explosion request7b57d0, AABB/cone selection7b4380/6dc5d0,
 //! safe radius7b34d0 and actual victim damage/impulse7b2690.
+use std::sync::Arc;
+
+use bevy_math::Vec3;
+
 use crate::{
     assets::explosions::Declaration,
     gameplay::{damage::Parameters, entity_lifetime::EntityId},
 };
-use bevy_math::Vec3;
-use std::sync::Arc;
 #[derive(Clone, Debug)]
 pub struct Request {
     pub declaration: Arc<Declaration>,

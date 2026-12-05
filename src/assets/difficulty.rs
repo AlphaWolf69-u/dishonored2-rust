@@ -1,8 +1,9 @@
 //! Typed difficulty declaration identities and immutable source tables.
 //! Registrations141387290/1413872f0, constructors6472a0/647550;
 //! common registry phases0607f0/05feb0/0661e0/060b60/060180.
-use crate::archive::Catalog;
 use std::sync::Arc;
+
+use crate::archive::Catalog;
 
 #[derive(Clone, Debug)]
 pub struct Preset {

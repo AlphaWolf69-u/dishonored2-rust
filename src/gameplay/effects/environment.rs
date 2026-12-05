@@ -1,11 +1,12 @@
 //! Environment FX blend producer (21a240, 21a310 and 21a090). The FX scheduler
 //! owns registration, the shared RNG and the parent effect's clock/offsets.
+use std::sync::Arc;
+
 use super::{
     curve::{EffectFloatCurve, EffectFloatCurvePair},
     parameters::EffectParameterSample,
     timing::*,
 };
-use std::sync::Arc;
 
 pub struct EnvironmentEffectDefinition {
     pub looping: bool,

@@ -1,10 +1,10 @@
 //! One full-screen display pass, intended to replace backend tone mapping.
-use super::super::lens_composite::LensCompositeInputs;
-use super::ToneMappingParameters;
 use bevy::render::{
     render_resource::*,
     renderer::{RenderDevice, RenderQueue},
 };
+
+use super::{super::lens_composite::LensCompositeInputs, ToneMappingParameters};
 
 pub struct ToneMappingPass {
     layout: BindGroupLayout,
@@ -315,8 +315,8 @@ impl ToneMappingPass {
                 view: target,
                 depth_slice: None,
                 resolve_target: None,
-                    // The original never clears this target; the full-screen draw (no
-                    // blending, discard, depth test or viewport) writes every texel.
+                // The original never clears this target; the full-screen draw (no
+                // blending, discard, depth test or viewport) writes every texel.
                 ops: Operations {
                     load: LoadOp::Load,
                     store: StoreOp::Store,

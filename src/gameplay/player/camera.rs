@@ -9,11 +9,9 @@
 //! (FUN_1407f5040), CONSTRAINED 3 (FUN_1407f5680), CONSTRAINED_WITH_ARMS 6
 //! (FUN_1407f58f0) and CATFALL 14 (FUN_1407f5190). Arm controls, look-at,
 //! possession and cinematic modes are not.
-use super::body::Smooth8;
-use super::physics::PlayerPhysics;
-
-use super::states::CameraTurn;
 use bevy_math::{Mat3, Quat, Vec3};
+
+use super::{body::Smooth8, physics::PlayerPhysics, states::CameraTurn};
 
 /// arkDeclCpntPlayerCamera (ctor FUN_1407efa90) fields the port uses.
 #[derive(Clone, Debug, PartialEq)]
@@ -91,7 +89,13 @@ pub struct JointControl {
     pivot: Vec3,
 }
 impl JointControl {
-    fn new(joint: usize, turn: Mat3) -> Self { Self { joint, turn, pivot: Vec3::ZERO } }
+    fn new(joint: usize, turn: Mat3) -> Self {
+        Self {
+            joint,
+            turn,
+            pivot: Vec3::ZERO,
+        }
+    }
 }
 
 impl BodyPose {
@@ -111,10 +115,23 @@ impl BodyPose {
     /// FUN_1407f4cd0's joint control: the arms, neck and head joints rotate
     /// about the body's left axis by their share of the pitch (positive pitch
     /// looks down); returns camera_jnt's model-space position and rotation.
-    pub fn camera_with_pitch(&self, pitch: f32, forward_ratios: [f32; 3], backward_ratios: [f32; 3]) -> (Vec3, Mat3) {
-        let ratios = if pitch > 0.0 { forward_ratios } else { backward_ratios };
+    pub fn camera_with_pitch(
+        &self,
+        pitch: f32,
+        forward_ratios: [f32; 3],
+        backward_ratios: [f32; 3],
+    ) -> (Vec3, Mat3) {
+        let ratios = if pitch > 0.0 {
+            forward_ratios
+        } else {
+            backward_ratios
+        };
         let turn = |r: f32| Mat3::from_quat(Quat::from_axis_angle(Vec3::Y, pitch * r));
-        let controls = self.prepare_controls(vec![JointControl::new(self.controls[2], turn(ratios[2])), JointControl::new(self.controls[1], turn(ratios[1])), JointControl::new(self.controls[0], turn(ratios[0]))]);
+        let controls = self.prepare_controls(vec![
+            JointControl::new(self.controls[2], turn(ratios[2])),
+            JointControl::new(self.controls[1], turn(ratios[1])),
+            JointControl::new(self.controls[0], turn(ratios[0])),
+        ]);
         self.joint_with_controls(self.camera, &controls)
     }
 
@@ -141,7 +158,12 @@ impl BodyPose {
     pub fn joint_with_controls(&self, joint: usize, controls: &[JointControl]) -> (Vec3, Mat3) {
         let mut position = self.positions[joint];
         let mut rotation = self.rotations[joint];
-        for &JointControl { joint: control, turn, pivot } in controls {
+        for &JointControl {
+            joint: control,
+            turn,
+            pivot,
+        } in controls
+        {
             if !self.descends_from(joint, control) {
                 continue;
             }
@@ -175,7 +197,12 @@ fn in_mask(mask: u32, mode: i32) -> bool {
 /// yaw low} in radians.
 pub fn constraints(params: [f32; 4]) -> [f32; 4] {
     let r = 0.017453292;
-    [-(r * params[0]), r * params[1], r * params[2], -(r * params[3])]
+    [
+        -(r * params[0]),
+        r * params[1],
+        r * params[2],
+        -(r * params[3]),
+    ]
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -221,7 +248,10 @@ pub struct View {
 
 impl PlayerCamera {
     pub fn new(decl: CameraDecl, base_fov: f32) -> Self {
-        let turn = CameraTurn { pitch_speed_ratio: decl.pitch_speed_ratio, ..Default::default() };
+        let turn = CameraTurn {
+            pitch_speed_ratio: decl.pitch_speed_ratio,
+            ..Default::default()
+        };
         Self {
             min_pitch: -decl.max_pitch_up * 0.017453292,
             max_pitch: decl.max_pitch_down * 0.017453292,
@@ -250,7 +280,8 @@ impl PlayerCamera {
     /// negative blend takes the decl's `m_modeBlendDuration`.
     /// 1407f4240 / 1407f2930: temporary decl pitch bounds, in degrees.
     pub fn set_pitch_limits(&mut self, up: f32, down: f32) {
-        self.min_pitch = -0.017453292 * up; self.max_pitch = 0.017453292 * down;
+        self.min_pitch = -0.017453292 * up;
+        self.max_pitch = 0.017453292 * down;
     }
     pub fn reset_pitch_limits(&mut self) {
         self.set_pitch_limits(self.decl.max_pitch_up, self.decl.max_pitch_down);
@@ -267,7 +298,13 @@ impl PlayerCamera {
     }
 
     /// FUN_1407f4930.
-    fn start_mode(&mut self, mode: i32, blend: f32, physics: &mut PlayerPhysics, body_yaw: &mut f32) {
+    fn start_mode(
+        &mut self,
+        mode: i32,
+        blend: f32,
+        physics: &mut PlayerPhysics,
+        body_yaw: &mut f32,
+    ) {
         if mode == self.target_mode {
             return;
         }
@@ -277,7 +314,11 @@ impl PlayerCamera {
             self.blend_time = 0.0;
             return;
         }
-        self.blend_duration = if blend < 0.0 { self.decl.mode_blend_duration } else { blend };
+        self.blend_duration = if blend < 0.0 {
+            self.decl.mode_blend_duration
+        } else {
+            blend
+        };
         self.blend_time = 0.0;
         if self.blend_duration > 0.0 {
             if in_mask(YAW_OFFSET_MODES, self.current_mode) && !in_mask(YAW_OFFSET_MODES, mode) {
@@ -295,17 +336,30 @@ impl PlayerCamera {
     /// 7f5d50 writes paused grapple inputs; mode blend weights multiply
     /// steering before SetGrapple clamps it. Exiting mode8 clears the layer.
     pub fn grapple_control(&self) -> Option<[f32; 2]> {
-        let weight = self.poses.iter().find_map(|&(mode, weight, _)| (mode == MODE_GRAPPLE).then_some(weight))?;
+        let weight = self
+            .poses
+            .iter()
+            .find_map(|&(mode, weight, _)| (mode == MODE_GRAPPLE).then_some(weight))?;
         let [pitch_low, pitch_high, yaw_high, yaw_low] = self.constraints;
-        Some([((self.yaw_offset - yaw_low) / (yaw_high - yaw_low) * 2.0 - 1.0) * weight,
-            ((self.pitch - pitch_low) / (pitch_high - pitch_low) * 2.0 - 1.0) * weight])
+        Some([
+            ((self.yaw_offset - yaw_low) / (yaw_high - yaw_low) * 2.0 - 1.0) * weight,
+            ((self.pitch - pitch_low) / (pitch_high - pitch_low) * 2.0 - 1.0) * weight,
+        ])
     }
 
     /// The DEFAULT stage FUN_1407f6140 up to the FOV: modes, look
     /// integration and this update's poses. `look` is the controller's
     /// m_inputLook (x pitch, y yaw) and `body_yaw` the body's +0xde0.
     /// `yaw_rate` is the entity's angular velocity z (+0x350).
-    pub fn update(&mut self, dt: f32, look: Vec3, look_is_analog: bool, physics: &mut PlayerPhysics, body_yaw: &mut f32, yaw_rate: f32) {
+    pub fn update(
+        &mut self,
+        dt: f32,
+        look: Vec3,
+        look_is_analog: bool,
+        physics: &mut PlayerPhysics,
+        body_yaw: &mut f32,
+        yaw_rate: f32,
+    ) {
         if dt == 0.0 {
             return;
         }
@@ -317,7 +371,11 @@ impl PlayerCamera {
             self.current_mode = self.target_mode;
             self.blend_time = self.blend_duration;
         }
-        let t = if self.blend_duration > 0.0 { self.blend_time / self.blend_duration } else { 1.0 };
+        let t = if self.blend_duration > 0.0 {
+            self.blend_time / self.blend_duration
+        } else {
+            1.0
+        };
         // 0.5 (DAT_141ab3764), π (DAT_141ad6f00).
         let w = 0.5 - (t * std::f32::consts::PI).cos() * 0.5;
         if self.restore_yaw {
@@ -333,7 +391,11 @@ impl PlayerCamera {
         if animated(current) && animated(target) {
             self.pitch = 0.0;
             self.yaw_offset = 0.0;
-        } else if in_mask(CONSTRAINED_MODES, target) || current == 13 || target == 13 || in_mask(CONSTRAINED_MODES, current) {
+        } else if in_mask(CONSTRAINED_MODES, target)
+            || current == 13
+            || target == 13
+            || in_mask(CONSTRAINED_MODES, current)
+        {
             self.constrained(dt, look, look_is_analog, physics);
         } else {
             self.free(dt, look.x, look_is_analog, physics);
@@ -341,7 +403,11 @@ impl PlayerCamera {
         self.poses.clear();
         let pose = |camera: &mut Self, mode: i32, w: f32| {
             // Modes 0, 1 and 2 sample the arms lag once each.
-            let lag = if matches!(mode, 0..=2) { camera.arms_lag(yaw_rate, dt) } else { 0.0 };
+            let lag = if matches!(mode, 0..=2) {
+                camera.arms_lag(yaw_rate, dt)
+            } else {
+                0.0
+            };
             camera.poses.push((mode, w, lag));
         };
         if current != target && 1.0 - w > 0.0 {
@@ -358,10 +424,20 @@ impl PlayerCamera {
     /// FUN_1407f1750 with no vertical term (camera Start passes 0, 0).
     fn arms_lag(&mut self, yaw_rate: f32, dt: f32) -> f32 {
         let r = 0.017453292;
-        let (low, high) = (r * self.decl.arms_inertia_min_angular_speed, r * self.decl.arms_inertia_max_angular_speed);
+        let (low, high) = (
+            r * self.decl.arms_inertia_min_angular_speed,
+            r * self.decl.arms_inertia_max_angular_speed,
+        );
         let b = ((yaw_rate.abs() - low) / (high - low)).clamp(0.0, 1.0);
-        let sign = if yaw_rate > 0.0 { 1.0 } else if yaw_rate < 0.0 { -1.0 } else { 0.0 };
-        self.yaw_inertia.push(sign * b * r * self.decl.arms_inertia_max_angle, dt)
+        let sign = if yaw_rate > 0.0 {
+            1.0
+        } else if yaw_rate < 0.0 {
+            -1.0
+        } else {
+            0.0
+        };
+        self.yaw_inertia
+            .push(sign * b * r * self.decl.arms_inertia_max_angle, dt)
     }
 
     /// The shoulder controls of this update's poses (FUN_1407f4cd0, 5040,
@@ -369,8 +445,16 @@ impl PlayerCamera {
     /// applied in order about each shoulder. The aiming springs stay at
     /// rest with empty hands.
     pub fn arm_controls(&self, body_yaw: f32) -> [Vec<Mat3>; 2] {
-        let ratios = if self.pitch > 0.0 { self.decl.forward_ratios } else { self.decl.backward_ratios };
-        let (head, neck, arms) = (self.pitch * ratios[0], self.pitch * ratios[1], self.pitch * ratios[2]);
+        let ratios = if self.pitch > 0.0 {
+            self.decl.forward_ratios
+        } else {
+            self.decl.backward_ratios
+        };
+        let (head, neck, arms) = (
+            self.pitch * ratios[0],
+            self.pitch * ratios[1],
+            self.pitch * ratios[2],
+        );
         let axis = Mat3::from_rotation_z(body_yaw) * Vec3::Y;
         let pitch = |a: f32| Mat3::from_quat(Quat::from_axis_angle(axis, a));
         let mut controls = [Vec::new(), Vec::new()];
@@ -380,7 +464,9 @@ impl PlayerCamera {
             for (side, list) in controls.iter_mut().enumerate() {
                 match mode {
                     MODE_AND_ARMS => {
-                        list.push(pitch((head + neck) * self.decl.arm_pitch_shift_ratios[side] * w));
+                        list.push(pitch(
+                            (head + neck) * self.decl.arm_pitch_shift_ratios[side] * w,
+                        ));
                         list.push(trail);
                     }
                     MODE_ANIMATED => list.push(trail),
@@ -404,20 +490,47 @@ impl PlayerCamera {
 
     /// FUN_1407f1400 (the free camera of modes 0/1/2/7/11/12/15).
     fn free(&mut self, dt: f32, input_pitch: f32, look_is_analog: bool, physics: &PlayerPhysics) {
-        let rate = if look_is_analog { self.turn.turn_speed_joystick } else { self.turn.turn_speed_mouse } * input_pitch;
+        let rate = if look_is_analog {
+            self.turn.turn_speed_joystick
+        } else {
+            self.turn.turn_speed_mouse
+        } * input_pitch;
         let rate = Self::limit_rate(physics, rate, self.pitch_rate, dt);
         let previous = self.pitch;
         let in_range = self.min_pitch <= previous && previous <= self.max_pitch;
         self.pitch = (previous + dt * rate).clamp(self.min_pitch, self.max_pitch);
-        self.pitch_rate = if in_range && dt > 0.0 { (self.pitch - previous) / dt } else { 0.0 };
+        self.pitch_rate = if in_range && dt > 0.0 {
+            (self.pitch - previous) / dt
+        } else {
+            0.0
+        };
         self.yaw_offset = 0.0;
     }
 
     /// FUN_1407f0fa0 / FUN_1407f0b30: one constrained axis, slowing toward
     /// the edge it moves to.
-    fn constrained_axis(&self, value: f32, low: f32, high: f32, input: f32, analog: bool, previous: &mut f32, dt: f32, physics: &PlayerPhysics) -> f32 {
-        let t = if high - low == 0.0 { 0.0 } else { (value - low) / (high - low) };
-        let mut rate = input * if analog { self.turn.turn_speed_joystick } else { self.turn.turn_speed_mouse };
+    fn constrained_axis(
+        &self,
+        value: f32,
+        low: f32,
+        high: f32,
+        input: f32,
+        analog: bool,
+        previous: &mut f32,
+        dt: f32,
+        physics: &PlayerPhysics,
+    ) -> f32 {
+        let t = if high - low == 0.0 {
+            0.0
+        } else {
+            (value - low) / (high - low)
+        };
+        let mut rate = input
+            * if analog {
+                self.turn.turn_speed_joystick
+            } else {
+                self.turn.turn_speed_mouse
+            };
         // 2.0 (DAT_141ab3b20).
         if input > 0.0 {
             let s = (t * 2.0 - 1.0).max(0.0);
@@ -436,14 +549,21 @@ impl PlayerCamera {
         let (pitch0, yaw0) = (self.pitch, self.yaw_offset);
         let [lo_p, hi_p, hi_y, lo_y] = self.constraints;
         let mut rate = self.pitch_rate;
-        self.pitch = self.constrained_axis(pitch0, lo_p, hi_p, look.x, analog, &mut rate, dt, physics);
+        self.pitch =
+            self.constrained_axis(pitch0, lo_p, hi_p, look.x, analog, &mut rate, dt, physics);
         self.pitch_rate = rate;
         let mut rate = self.yaw_rate;
-        self.yaw_offset = self.constrained_axis(yaw0, lo_y, hi_y, look.y, analog, &mut rate, dt, physics);
+        self.yaw_offset =
+            self.constrained_axis(yaw0, lo_y, hi_y, look.y, analog, &mut rate, dt, physics);
         self.yaw_rate = rate;
         // deg2rad * 0.5 (DAT_143991e20).
         let tolerance = 0.017453292 * 0.5;
-        let out = |p: f32, y: f32| lo_p - p > tolerance || p - hi_p > tolerance || lo_y - y > tolerance || y - hi_y > tolerance;
+        let out = |p: f32, y: f32| {
+            lo_p - p > tolerance
+                || p - hi_p > tolerance
+                || lo_y - y > tolerance
+                || y - hi_y > tolerance
+        };
         if !out(self.pitch, self.yaw_offset) {
             return;
         }
@@ -479,12 +599,19 @@ impl PlayerCamera {
             let (dp, dy) = (p - pitch0, yaw - yaw0);
             let length2 = dp * dp + dy * dy;
             let inverse = 1.0 / length2.max(f32::MIN_POSITIVE).sqrt();
-            let step = (length2 * inverse * 0.5).min(0.017453292 * self.decl.constraints_blend_speed * dt);
+            let step =
+                (length2 * inverse * 0.5).min(0.017453292 * self.decl.constraints_blend_speed * dt);
             self.pitch = dp * inverse * step + pitch0;
             self.yaw_offset = dy * inverse * step + yaw0;
         } else {
             self.pitch = self.pitch.clamp(lo_p, hi_p).max(lo_p);
-            self.yaw_offset = if self.yaw_offset < lo_y { lo_y } else if self.yaw_offset <= hi_y { self.yaw_offset } else { hi_y };
+            self.yaw_offset = if self.yaw_offset < lo_y {
+                lo_y
+            } else if self.yaw_offset <= hi_y {
+                self.yaw_offset
+            } else {
+                hi_y
+            };
         }
         self.pitch_rate = (self.pitch - pitch0) / dt;
         self.yaw_rate = (self.yaw_offset - yaw0) / dt;
@@ -493,8 +620,16 @@ impl PlayerCamera {
     /// The joint controls of this update's poses (pitch about the body's
     /// left, turned by the body yaw offset; yaw about up).
     pub fn controls(&self, pose: &BodyPose, body_yaw: f32) -> Vec<JointControl> {
-        let ratios = if self.pitch > 0.0 { self.decl.forward_ratios } else { self.decl.backward_ratios };
-        let (head, neck, arms) = (self.pitch * ratios[0], self.pitch * ratios[1], self.pitch * ratios[2]);
+        let ratios = if self.pitch > 0.0 {
+            self.decl.forward_ratios
+        } else {
+            self.decl.backward_ratios
+        };
+        let (head, neck, arms) = (
+            self.pitch * ratios[0],
+            self.pitch * ratios[1],
+            self.pitch * ratios[2],
+        );
         let axis = Mat3::from_rotation_z(body_yaw) * Vec3::Y;
         let pitch = |a: f32| Mat3::from_quat(Quat::from_axis_angle(axis, a));
         let yaw = |a: f32| Mat3::from_rotation_z(a);
@@ -503,28 +638,47 @@ impl PlayerCamera {
         for &(mode, w, _) in &self.poses {
             match mode {
                 MODE_AND_ARMS => {
-                    controls.extend([(arms_joint, pitch(w * arms)), (neck_joint, pitch(w * neck)), (head_joint, pitch(w * head))].map(|(joint, turn)| JointControl::new(joint, turn)));
+                    controls.extend(
+                        [
+                            (arms_joint, pitch(w * arms)),
+                            (neck_joint, pitch(w * neck)),
+                            (head_joint, pitch(w * head)),
+                        ]
+                        .map(|(joint, turn)| JointControl::new(joint, turn)),
+                    );
                 }
-                MODE_CONSTRAINED => controls.extend([
-                    (arms_joint, pitch(w * arms)),
-                    (neck_joint, pitch(w * neck)),
-                    (head_joint, yaw(w * self.yaw_offset)),
-                    (head_joint, pitch(w * head)),
-                ].map(|(joint, turn)| JointControl::new(joint, turn))),
-                MODE_CONSTRAINED_WITH_ARMS => controls.extend([
-                    (arms_joint, pitch(w * arms)),
-                    (arms_joint, yaw(w * self.yaw_offset)),
-                    (neck_joint, pitch(w * neck)),
-                    (head_joint, pitch(w * head)),
-                ].map(|(joint, turn)| JointControl::new(joint, turn))),
-                MODE_CATFALL => controls.extend([
-                    (neck_joint, pitch(w * (neck + arms))),
-                    (head_joint, yaw(w * self.yaw_offset)),
-                    (head_joint, pitch(w * head)),
-                ].map(|(joint, turn)| JointControl::new(joint, turn))),
+                MODE_CONSTRAINED => controls.extend(
+                    [
+                        (arms_joint, pitch(w * arms)),
+                        (neck_joint, pitch(w * neck)),
+                        (head_joint, yaw(w * self.yaw_offset)),
+                        (head_joint, pitch(w * head)),
+                    ]
+                    .map(|(joint, turn)| JointControl::new(joint, turn)),
+                ),
+                MODE_CONSTRAINED_WITH_ARMS => controls.extend(
+                    [
+                        (arms_joint, pitch(w * arms)),
+                        (arms_joint, yaw(w * self.yaw_offset)),
+                        (neck_joint, pitch(w * neck)),
+                        (head_joint, pitch(w * head)),
+                    ]
+                    .map(|(joint, turn)| JointControl::new(joint, turn)),
+                ),
+                MODE_CATFALL => controls.extend(
+                    [
+                        (neck_joint, pitch(w * (neck + arms))),
+                        (head_joint, yaw(w * self.yaw_offset)),
+                        (head_joint, pitch(w * head)),
+                    ]
+                    .map(|(joint, turn)| JointControl::new(joint, turn)),
+                ),
                 // 1407f5b30 rotates the head by -90 degrees times the
                 // mode-blend weight, independently of ordinary look input.
-                MODE_DROWNING => controls.push(JointControl::new(head_joint, Mat3::from_rotation_y(-std::f32::consts::FRAC_PI_2 * w))),
+                MODE_DROWNING => controls.push(JointControl::new(
+                    head_joint,
+                    Mat3::from_rotation_y(-std::f32::consts::FRAC_PI_2 * w),
+                )),
                 // ANIMATED: camera_jnt as animated (arms only).
                 _ => {}
             }
@@ -536,7 +690,11 @@ impl PlayerCamera {
     /// widens the FOV by `additional/80` of the base.
     pub fn update_fov(&mut self, dt: f32, base_fov: f32, speed_state: bool) {
         // 80.0 (DAT_141ac8ff4).
-        let target = if speed_state { base_fov + base_fov * self.decl.speed_fov_additional_value / 80.0 } else { base_fov };
+        let target = if speed_state {
+            base_fov + base_fov * self.decl.speed_fov_additional_value / 80.0
+        } else {
+            base_fov
+        };
         if target > self.fov {
             self.fov += (target - self.fov).min(self.decl.speed_fov_max_increase_speed * dt);
         } else if target < self.fov {
@@ -545,11 +703,22 @@ impl PlayerCamera {
     }
 
     /// FUN_1407f6a80: camera_jnt in world space, kept inside the capsule.
-    pub fn view_axis(&self, pose: &BodyPose, physics: &PlayerPhysics, controls: &[JointControl]) -> Mat3 {
+    pub fn view_axis(
+        &self,
+        pose: &BodyPose,
+        physics: &PlayerPhysics,
+        controls: &[JointControl],
+    ) -> Mat3 {
         physics.axis() * pose.joint_with_controls(pose.camera, controls).1
     }
 
-    pub fn view(&mut self, pose: &BodyPose, physics: &PlayerPhysics, allow_out_of_shape: bool, controls: &[JointControl]) -> View {
+    pub fn view(
+        &mut self,
+        pose: &BodyPose,
+        physics: &PlayerPhysics,
+        allow_out_of_shape: bool,
+        controls: &[JointControl],
+    ) -> View {
         let (local, local_rotation) = pose.joint_with_controls(pose.camera, controls);
         let axis = physics.axis();
         let position = physics.position();
@@ -584,13 +753,15 @@ impl PlayerCamera {
         self.eye = if from_joint {
             let (head, _) = pose.joint_with_controls(pose.controls[0], controls);
             let head = position + axis * head;
-            let forward = Mat3::from_rotation_z(self.yaw_offset) * (Quat::from_axis_angle(axis.y_axis, self.pitch) * axis.x_axis);
+            let forward = Mat3::from_rotation_z(self.yaw_offset)
+                * (Quat::from_axis_angle(axis.y_axis, self.pitch) * axis.x_axis);
             head + forward * origin.distance(head)
-
         } else {
             origin
         };
-        View { origin, axis: axis * local_rotation }
+        View {
+            origin,
+            axis: axis * local_rotation,
+        }
     }
 }
-

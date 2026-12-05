@@ -38,7 +38,11 @@ const EPSILON: f32 = f32::from_bits(0x3400_0000);
 
 impl FxEventInstance {
     pub fn new(index: usize) -> Self {
-        Self { index, elapsed: 0., pending: Vec::new() }
+        Self {
+            index,
+            elapsed: 0.,
+            pending: Vec::new(),
+        }
     }
 
     /// 1401daf50: the clock only runs while below the interval.
@@ -59,14 +63,25 @@ impl FxEventInstance {
     /// 1401da820 over the pending records, then cleared. `view` is the
     /// system's view origin (+0x1df8), `seed` the system's spawn stream
     /// (+0x1e80).
-    pub fn start(&mut self, asset: &FxEventAsset, view: [f32; 3], seed: &mut u32, output: &mut Vec<FxEventStart>) {
+    pub fn start(
+        &mut self,
+        asset: &FxEventAsset,
+        view: [f32; 3],
+        seed: &mut u32,
+        output: &mut Vec<FxEventStart>,
+    ) {
         let Some(fx) = asset.fx.as_ref() else {
             self.pending.clear();
             return;
         };
         for record in self.pending.drain(..) {
             if let Some((position, axis)) = start_pose(asset, &record, view, seed) {
-                output.push(FxEventStart { fx: fx.clone(), position, axis, target_is_system_target: asset.target_is_system_target });
+                output.push(FxEventStart {
+                    fx: fx.clone(),
+                    position,
+                    axis,
+                    target_is_system_target: asset.target_is_system_target,
+                });
             }
         }
     }
@@ -76,7 +91,12 @@ impl FxEventInstance {
 /// check (14000ef30, 1e-5), the origin offset along it and the random
 /// rotation (three draws, 1401da100, m_rotationOrder) applied to it. None
 /// when the frame is degenerate.
-pub fn start_pose(asset: &FxEventAsset, record: &FxEventRecord, view: [f32; 3], seed: &mut u32) -> Option<([f32; 3], Basis)> {
+pub fn start_pose(
+    asset: &FxEventAsset,
+    record: &FxEventRecord,
+    view: [f32; 3],
+    seed: &mut u32,
+) -> Option<([f32; 3], Basis)> {
     let frame = event_frame(asset, record, view, seed)?;
     if !orthonormal(&frame, f32::from_bits(0x3727_c5ac)) {
         return None;
@@ -84,12 +104,31 @@ pub fn start_pose(asset: &FxEventAsset, record: &FxEventRecord, view: [f32; 3], 
     let [p, ..] = *record;
     let o = asset.offset;
     let position = std::array::from_fn(|i| {
-        add(add(add(multiply(o[0], frame[0][i]), multiply(o[1], frame[1][i])), multiply(o[2], frame[2][i])), p[i])
+        add(
+            add(
+                add(multiply(o[0], frame[0][i]), multiply(o[1], frame[1][i])),
+                multiply(o[2], frame[2][i]),
+            ),
+            p[i],
+        )
     });
-    let unit = |seed: &mut u32| multiply(((crate::random::lcg_step(seed) >> 10) & 0x7fff) as f32, f32::from_bits(0x3800_0100));
+    let unit = |seed: &mut u32| {
+        multiply(
+            ((crate::random::lcg_step(seed) >> 10) & 0x7fff) as f32,
+            f32::from_bits(0x3800_0100),
+        )
+    };
     let mix = [unit(seed), unit(seed), unit(seed)];
-    let angles = rotation(asset.rotation, mix).map(|degrees| multiply(f32::from_bits(0x3c8e_fa35), degrees));
-    let order = [[0, 1, 2], [2, 0, 1], [1, 2, 0], [0, 2, 1], [1, 0, 2], [2, 1, 0]][asset.rotation_order.min(5)];
+    let angles =
+        rotation(asset.rotation, mix).map(|degrees| multiply(f32::from_bits(0x3c8e_fa35), degrees));
+    let order = [
+        [0, 1, 2],
+        [2, 0, 1],
+        [1, 2, 0],
+        [0, 2, 1],
+        [1, 0, 2],
+        [2, 1, 0],
+    ][asset.rotation_order.min(5)];
     let mut turn = axis_rotation(order[0], angles[order[0]]);
     turn = product(turn, axis_rotation(order[1], angles[order[1]]));
     turn = product(turn, axis_rotation(order[2], angles[order[2]]));
@@ -98,8 +137,19 @@ pub fn start_pose(asset: &FxEventAsset, record: &FxEventRecord, view: [f32; 3], 
 
 /// 1400b8670: normalize in place, returning the original length.
 fn normalize(v: &mut [f32; 3]) -> f32 {
-    let squared = add(add(multiply(v[0], v[0]), multiply(v[1], v[1])), multiply(v[2], v[2]));
-    let inverse = divide(1., if squared <= SMALLEST { SMALLEST } else { squared }.sqrt());
+    let squared = add(
+        add(multiply(v[0], v[0]), multiply(v[1], v[1])),
+        multiply(v[2], v[2]),
+    );
+    let inverse = divide(
+        1.,
+        if squared <= SMALLEST {
+            SMALLEST
+        } else {
+            squared
+        }
+        .sqrt(),
+    );
     *v = v.map(|lane| multiply(lane, inverse));
     multiply(inverse, squared)
 }
@@ -132,7 +182,12 @@ fn complement(m: &Basis, index: usize) -> [f32; 3] {
 /// the velocity and the direction to `view` onto the chosen rows and
 /// completes the third.
 #[doc(hidden)]
-pub fn event_frame(asset: &FxEventAsset, record: &FxEventRecord, view: [f32; 3], seed: &mut u32) -> Option<Basis> {
+pub fn event_frame(
+    asset: &FxEventAsset,
+    record: &FxEventRecord,
+    view: [f32; 3],
+    seed: &mut u32,
+) -> Option<Basis> {
     let [p, v, n] = *record;
     let mut m: Basis = [[0.; 3]; 3];
     if !asset.custom_axis {
@@ -152,7 +207,13 @@ pub fn event_frame(asset: &FxEventAsset, record: &FxEventRecord, view: [f32; 3],
         if length < EPSILON {
             let random = |seed: &mut u32| {
                 subtract(
-                    multiply(multiply(((crate::random::lcg_step(seed) >> 10) & 0x7fff) as f32, f32::from_bits(0x3800_0100)), 2.),
+                    multiply(
+                        multiply(
+                            ((crate::random::lcg_step(seed) >> 10) & 0x7fff) as f32,
+                            f32::from_bits(0x3800_0100),
+                        ),
+                        2.,
+                    ),
                     1.,
                 )
             };
@@ -224,10 +285,19 @@ fn orthonormal(m: &Basis, tolerance: f32) -> bool {
     let f = |r: usize, c: usize| m[r][c];
     let determinant = add(
         add(
-            multiply(subtract(multiply(f(1, 0), f(0, 2)), multiply(f(0, 0), f(1, 2))), f(2, 1)),
-            multiply(subtract(multiply(f(0, 1), f(1, 2)), multiply(f(0, 2), f(1, 1))), f(2, 0)),
+            multiply(
+                subtract(multiply(f(1, 0), f(0, 2)), multiply(f(0, 0), f(1, 2))),
+                f(2, 1),
+            ),
+            multiply(
+                subtract(multiply(f(0, 1), f(1, 2)), multiply(f(0, 2), f(1, 1))),
+                f(2, 0),
+            ),
         ),
-        multiply(subtract(multiply(f(0, 0), f(1, 1)), multiply(f(1, 0), f(0, 1))), f(2, 2)),
+        multiply(
+            subtract(multiply(f(0, 0), f(1, 1)), multiply(f(1, 0), f(0, 1))),
+            f(2, 2),
+        ),
     );
     f32::from_bits(0x3dcc_cccd) < determinant
 }
@@ -235,8 +305,19 @@ fn orthonormal(m: &Basis, tolerance: f32) -> bool {
 /// 1401da100: per channel (1 - r) minimum + r maximum, endpoints within
 /// 1e-18 of zero taken as zero.
 fn rotation([maximum, minimum]: [[f32; 3]; 2], r: [f32; 3]) -> [f32; 3] {
-    let small = |x: f32| if x.abs() <= f32::from_bits(0x2193_92ef) { 0. } else { x };
-    std::array::from_fn(|i| add(multiply(subtract(1., r[i]), small(minimum[i])), multiply(r[i], small(maximum[i]))))
+    let small = |x: f32| {
+        if x.abs() <= f32::from_bits(0x2193_92ef) {
+            0.
+        } else {
+            x
+        }
+    };
+    std::array::from_fn(|i| {
+        add(
+            multiply(subtract(1., r[i]), small(minimum[i])),
+            multiply(r[i], small(maximum[i])),
+        )
+    })
 }
 
 /// 14010e6a0: the rotation about one axis (rows).
@@ -254,9 +335,18 @@ fn product(a: Basis, b: Basis) -> Basis {
     std::array::from_fn(|r| {
         let [x, y, z] = a[r];
         [
-            add(add(multiply(y, b[1][0]), multiply(x, b[0][0])), multiply(z, b[2][0])),
-            add(add(multiply(y, b[1][1]), multiply(x, b[0][1])), multiply(z, b[2][1])),
-            add(add(multiply(x, b[0][2]), multiply(y, b[1][2])), multiply(z, b[2][2])),
+            add(
+                add(multiply(y, b[1][0]), multiply(x, b[0][0])),
+                multiply(z, b[2][0]),
+            ),
+            add(
+                add(multiply(y, b[1][1]), multiply(x, b[0][1])),
+                multiply(z, b[2][1]),
+            ),
+            add(
+                add(multiply(x, b[0][2]), multiply(y, b[1][2])),
+                multiply(z, b[2][2]),
+            ),
         ]
     })
 }
@@ -266,10 +356,18 @@ fn apply(a: Basis, b: Basis) -> Basis {
     std::array::from_fn(|r| {
         let [x, y, z] = a[r];
         [
-            add(add(multiply(y, b[1][0]), multiply(b[0][0], x)), multiply(z, b[2][0])),
-            add(add(multiply(y, b[1][1]), multiply(b[0][1], x)), multiply(z, b[2][1])),
-            add(add(multiply(b[1][2], y), multiply(x, b[0][2])), multiply(b[2][2], z)),
+            add(
+                add(multiply(y, b[1][0]), multiply(b[0][0], x)),
+                multiply(z, b[2][0]),
+            ),
+            add(
+                add(multiply(y, b[1][1]), multiply(b[0][1], x)),
+                multiply(z, b[2][1]),
+            ),
+            add(
+                add(multiply(b[1][2], y), multiply(x, b[0][2])),
+                multiply(b[2][2], z),
+            ),
         ]
     })
 }
-

@@ -74,4 +74,3 @@ impl ActorMotionBody for BasicBody {
         Ok(u8::from(self.selected(actors, actor)?.actor.is_some()))
     }
 }
-

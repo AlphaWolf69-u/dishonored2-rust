@@ -1,14 +1,15 @@
 //! Game-local gameflow tree and its published Journal state. No map hint,
 //! invented objective completion or second entity graph executor.
+use bevy::prelude::*;
+
 use crate::{
     archive::Catalog,
     entities::{Document, Value},
     gameplay::gameflow::{
-        State,
         program::{Program, Runtime},
+        State,
     },
 };
-use bevy::prelude::*;
 
 #[derive(Resource)]
 pub(super) struct Objectives {

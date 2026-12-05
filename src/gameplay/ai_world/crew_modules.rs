@@ -1,5 +1,7 @@
 //! Real module constructors584970/5865e0/587020/584f30/3eb8f0/406120.
 //! Numeric rows are allocated only when a real role/spot is admitted.
+use std::sync::Arc;
+
 use crate::{
     assets::ai_world::crew_modules::Definition,
     gameplay::{
@@ -8,7 +10,6 @@ use crate::{
         pickable_component::CheckedComponent,
     },
 };
-use std::sync::Arc;
 pub struct Assignment {
     pub member: EntityId,
     pub spot: Option<CheckedComponent>,

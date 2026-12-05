@@ -1,7 +1,8 @@
 //! Frame-stamped, read-only query inputs from the canonical gameplay physics
 //! world. Renderer FX use the same query implementation and shared geometry.
-use bevy::prelude::*;
 use std::sync::{Arc, RwLock};
+
+use bevy::prelude::*;
 
 pub(crate) struct PhysicsQueryPublication {
     pub camera: Entity,

@@ -2,13 +2,14 @@
 //! The installed forward VS (674e25d0 family) bends with the same arithmetic
 //! as the shadow VS; per-instance rows, material vegetAnim vectors, the view
 //! `$localTime` and the windInfo record arrive through two shared buffers.
-use super::shadow_pass::{VEGETATION_COLOR, VEGETATION_NORMAL, VEGETATION_POSITION};
 use bevy::{
     mesh::MeshVertexBufferLayoutRef,
     prelude::*,
     render::render_resource::{RenderPipelineDescriptor, SpecializedMeshPipelineError},
     shader::Shader,
 };
+
+use super::shadow_pass::{VEGETATION_COLOR, VEGETATION_NORMAL, VEGETATION_POSITION};
 
 const ANIMATE_VEGETATION_SHADER: Handle<Shader> =
     bevy::asset::uuid_handle!("3d3c6a42-9c55-4b8e-a1d6-0f62a8c7e915");
@@ -94,4 +95,3 @@ pub fn specialize(
         .push("DH2_VEGETATION_WIND".into());
     Ok(())
 }
-

@@ -1,8 +1,10 @@
 //! Admission and teardown of4c0b50/4c0c60's actual player Audio events.
 //! Definitions are prepared with the player; media uses EventReservations.
-use crate::gameplay::sound::{Emitter, Request};
-use bevy::prelude::*;
 use std::sync::Arc;
+
+use bevy::prelude::*;
+
+use crate::gameplay::sound::{Emitter, Request};
 
 pub(in crate::app) fn prepare_player_breath(world: &mut World) -> Result<(), String> {
     let Some(id) = super::super::player_lifetime::id(world) else {

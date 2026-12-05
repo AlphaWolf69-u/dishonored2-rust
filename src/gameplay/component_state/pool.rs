@@ -79,10 +79,7 @@ impl<T> ComponentPool<T> {
                 return Err(error);
             }
         }
-        let target = self
-            .chunks
-            .get_mut(chunk)
-            .and_then(|v| v.get_mut(slot));
+        let target = self.chunks.get_mut(chunk).and_then(|v| v.get_mut(slot));
         let Some(target) = target else {
             self.roster.release(index)?;
             return Err("component roster index has no allocated chunk".into());
@@ -109,10 +106,12 @@ impl<T> ComponentPool<T> {
     /// detaching callbacks/body references; dropping T does not replace that.
     /// Chunks remain resident for reuse, as in the original pool.
     pub fn release(&mut self, index: u16) -> Result<(), String> {
-        self.get(index).ok_or("cannot release an unallocated component")?;
+        self.get(index)
+            .ok_or("cannot release an unallocated component")?;
         self.roster.release(index)?;
         let value = self.chunks[index as usize / self.items_per_chunk]
-            [index as usize % self.items_per_chunk].take();
+            [index as usize % self.items_per_chunk]
+            .take();
         drop(value);
         Ok(())
     }
@@ -182,4 +181,3 @@ impl<T> std::ops::IndexMut<usize> for ComponentPool<T> {
             .expect("component pool slot is unallocated")
     }
 }
-

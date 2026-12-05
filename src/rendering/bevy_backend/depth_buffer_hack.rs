@@ -5,11 +5,12 @@
 //! `1 / r_playerDepthHack` when the cvar is positive and 1 otherwise. Screen
 //! shadows and AO reconstruct from the copy; the hacked view depth stays
 //! bound for the forward passes.
-use super::tiled_lighting_gpu::TlfPipelines;
 use bevy::render::{
     render_resource::*,
     renderer::{RenderDevice, RenderQueue},
 };
+
+use super::tiled_lighting_gpu::TlfPipelines;
 
 /// The unhack callback's modelDepthHack.x.
 pub fn unhack_factor(player_depth_hack: f32) -> f32 {
@@ -45,7 +46,9 @@ impl DepthBufferHack {
                 .usage()
                 .contains(TextureUsages::COPY_SRC | TextureUsages::TEXTURE_BINDING)
         {
-            return Err("depth buffer hack needs a single-sample copyable sampled view depth".into());
+            return Err(
+                "depth buffer hack needs a single-sample copyable sampled view depth".into(),
+            );
         }
         let attributes = [
             VertexAttribute {
@@ -85,7 +88,11 @@ impl DepthBufferHack {
             [3.0, 1.0, 0.0, 2.0, 0.0],
             [-1.0, -3.0, 0.0, 0.0, 2.0],
         ];
-        let bytes: Vec<u8> = triangle.into_iter().flatten().flat_map(f32::to_le_bytes).collect();
+        let bytes: Vec<u8> = triangle
+            .into_iter()
+            .flatten()
+            .flat_map(f32::to_le_bytes)
+            .collect();
         let vertices = device.create_buffer_with_data(&BufferInitDescriptor {
             label: Some("depth buffer hack triangle"),
             contents: &bytes,
@@ -107,25 +114,27 @@ impl DepthBufferHack {
             address_mode_v: AddressMode::ClampToEdge,
             ..Default::default()
         });
-        let binding: BindGroup = device.wgpu_device().create_bind_group(&BindGroupDescriptor {
-            label: Some("unhackDepthBuffer inputs"),
-            layout: &pipeline.get_bind_group_layout(0),
-            entries: &[
-                BindGroupEntry {
-                    binding: 0,
-                    resource: BindingResource::TextureView(&sampled),
-                },
-                BindGroupEntry {
-                    binding: 1,
-                    resource: BindingResource::Sampler(&point),
-                },
-                BindGroupEntry {
-                    binding: 2,
-                    resource: factor.as_entire_binding(),
-                },
-            ],
-        })
-        .into();
+        let binding: BindGroup = device
+            .wgpu_device()
+            .create_bind_group(&BindGroupDescriptor {
+                label: Some("unhackDepthBuffer inputs"),
+                layout: &pipeline.get_bind_group_layout(0),
+                entries: &[
+                    BindGroupEntry {
+                        binding: 0,
+                        resource: BindingResource::TextureView(&sampled),
+                    },
+                    BindGroupEntry {
+                        binding: 1,
+                        resource: BindingResource::Sampler(&point),
+                    },
+                    BindGroupEntry {
+                        binding: 2,
+                        resource: factor.as_entire_binding(),
+                    },
+                ],
+            })
+            .into();
         Ok(Self {
             source_id: source.id(),
             texture,
@@ -179,4 +188,3 @@ impl DepthBufferHack {
         pass.draw(0..3, 0..1);
     }
 }
-

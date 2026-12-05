@@ -1,7 +1,8 @@
 //! Portal path admission (1400b63b0/1400b5f70).
+use bevy_math::Vec3;
+
 use super::admission::{self, Admission, Query};
 use crate::assets::sound_propagation::{Portal, Propagation, RouteView};
-use bevy_math::Vec3;
 
 fn dot(a: Vec3, b: Vec3) -> f32 {
     a.x * b.x + a.y * b.y + a.z * b.z

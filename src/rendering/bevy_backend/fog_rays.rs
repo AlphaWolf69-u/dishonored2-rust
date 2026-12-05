@@ -1,10 +1,11 @@
 //! Radial sun-ray programs. Source colour-mask production and the same-view
 //! fog stencil attachment remain the scene owner's responsibility.
-use super::fog::FogParameters;
 use bevy::{
     prelude::*,
     render::{render_resource::*, renderer::RenderDevice},
 };
+
+use super::fog::FogParameters;
 
 #[derive(Clone, Copy, Default, ShaderType)]
 pub struct FogRayUniform {

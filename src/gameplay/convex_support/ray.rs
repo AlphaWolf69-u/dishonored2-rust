@@ -135,7 +135,11 @@ pub fn cast(
 }
 
 fn min(a: f32, b: f32) -> f32 {
-    if a < b { a } else { b }
+    if a < b {
+        a
+    } else {
+        b
+    }
 }
 
 fn projects_inside(point: [f32; 4], feature: &[[f32; 4]; 4]) -> bool {

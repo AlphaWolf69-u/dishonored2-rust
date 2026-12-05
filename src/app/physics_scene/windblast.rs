@@ -1,10 +1,10 @@
 //! Windblast impulses use actual component/body identities and canonical
 //! WorldStorage publication. No render-placement body is manufactured here.
 use super::*;
-use crate::gameplay::entity_lifetime::{EntityId, LiveEntities};
 use crate::gameplay::{
     collision_filter::CollisionQueryFilter,
     collision_hit::ShapeHitInfo,
+    entity_lifetime::{EntityId, LiveEntities},
     powers::blast::{Capsule, CapsuleQuery},
     ray_query::RayQuantization,
     world_ray_query::{WorldRayQuery, WorldRayRequest},

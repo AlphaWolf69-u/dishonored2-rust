@@ -1,6 +1,7 @@
 //! Visibility instances.
-use super::{texture, tome, world_mesh, HashMap, HashSet, MaterialHandle, RenderInstance};
 use bevy::prelude::*;
+
+use super::{texture, tome, world_mesh, HashMap, HashSet, MaterialHandle, RenderInstance};
 mod texture_demands;
 pub(super) use texture_demands::{PreparedTextureDemands, TextureDemandScratch};
 

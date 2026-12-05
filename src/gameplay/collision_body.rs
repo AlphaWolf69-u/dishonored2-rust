@@ -11,6 +11,7 @@ pub use swept_bounds::SweptBoundsStep;
 #[path = "collision_body/motion_cache.rs"]
 mod motion_cache;
 pub use motion_cache::BodyCacheSettings;
+
 use crate::assets::physworld::{
     body::BodyInfo, quaternion_basis, rotation_quaternion, shape::ShapeHeader,
 };
@@ -181,4 +182,3 @@ impl CollisionBody {
 
 #[path = "collision_body/motion_frame.rs"]
 mod motion_frame;
-

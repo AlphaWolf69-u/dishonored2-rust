@@ -34,7 +34,8 @@ fn resolve_with_cache(
     cache: Option<&mut entities::EnvironmentParentCache>,
 ) -> Result<EnvironmentVolume, String> {
     let ambiance = entities::environment_sound_event(&placement.environment_decl)?
-        .map(|name| crate::gameplay::music::Event::acquire(catalog, &name)).transpose()?;
+        .map(|name| crate::gameplay::music::Event::acquire(catalog, &name))
+        .transpose()?;
     let parameters = entities::environment_parameters_with_parent_cache(
         &placement.id,
         &placement.environment_decl,
@@ -43,7 +44,8 @@ fn resolve_with_cache(
                 .read(&format!("generated/decls/env/{parent}.decl"))
                 .map_err(|e| e.to_string())?;
             Ok(bytes.map(|bytes| crate::assets::declaration_texts::adopt_utf8(bytes, "area-env")))
-        }, cache,
+        },
+        cache,
     )?;
     // 342ce0's default argument is false in 88d060. Use the same parameter
     // decoder as the existing ordinary-area path, independently of containment.
@@ -81,4 +83,3 @@ pub fn load_environment_volumes(
         .map(|volume| resolve_with_cache(volume, catalog, shared.then_some(&mut cache)))
         .collect()
 }
-

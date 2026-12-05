@@ -1,10 +1,11 @@
 //! Actual depth-driven near/far/transparent masks for camera blur.
 //! The frame owner supplies alpha depth, autofocus and the blurred near mask.
-use crate::rendering::depth_of_field::DofPass;
 use bevy::render::{
     render_resource::*,
     renderer::{RenderDevice, RenderQueue},
 };
+
+use crate::rendering::depth_of_field::DofPass;
 pub const SHADER_SOURCE: &str = concat!(
     include_str!("../../../assets/shaders/dh2_point_sampling.wgsl"),
     "\n",

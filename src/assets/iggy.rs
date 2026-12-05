@@ -6,12 +6,15 @@
 //! is followed by a relocation program (a type-zero section) that marks which
 //! fields are self-relative 64-bit pointers. The reader keeps the original
 //! bytes and resolves only the fields that program names as pointers.
-use hashbrown::{HashMap};
-use std::cell::RefCell;
-use std::collections::{BTreeSet};
-use std::rc::{Rc, Weak};
-use std::fmt;
-use std::ops::Range;
+use std::{
+    cell::RefCell,
+    collections::BTreeSet,
+    fmt,
+    ops::Range,
+    rc::{Rc, Weak},
+};
+
+use hashbrown::HashMap;
 
 pub mod font;
 mod movie;
@@ -233,7 +236,11 @@ struct Relocation<'a> {
 impl Relocation<'_> {
     fn mark_pointer(&mut self, at: usize) -> Result<()> {
         let raw = read_u64(self.section, at).ok_or(Error::Corrupt("pointer outside section"))?;
-        let raw = if self.header.little_endian { raw } else { raw.swap_bytes() };
+        let raw = if self.header.little_endian {
+            raw
+        } else {
+            raw.swap_bytes()
+        };
         // Self-relative offsets must land inside the same allocation: the
         // reader copies each data section to its own buffer.
         if raw != NULL_POINTER && (at as u64).wrapping_add(raw) > self.section.len() as u64 {
@@ -263,7 +270,9 @@ impl Relocation<'_> {
 
     /// Walk the program after its descriptor table (`FUN_141093380` main loop).
     fn run(&mut self, program: &[u8]) -> Result<()> {
-        let count = *program.first().ok_or(Error::Corrupt("empty relocation program"))? as usize;
+        let count = *program
+            .first()
+            .ok_or(Error::Corrupt("empty relocation program"))? as usize;
         let mut at = 1;
         let mut descriptors = Vec::with_capacity(count);
         for _ in 0..count {
@@ -281,13 +290,20 @@ impl Relocation<'_> {
             descriptors.push(Descriptor { size, fields });
             at += 2 + 2 * n;
         }
-        let byte = |i: usize| program.get(i).copied().ok_or(Error::Corrupt("truncated program"));
+        let byte = |i: usize| {
+            program
+                .get(i)
+                .copied()
+                .ok_or(Error::Corrupt("truncated program"))
+        };
         let mut cursor = 0usize;
         while at < program.len() {
             let op = program[at];
             match op {
                 0x00..=0x7f => {
-                    let d = descriptors.get(op as usize).ok_or(Error::Corrupt("descriptor index"))?;
+                    let d = descriptors
+                        .get(op as usize)
+                        .ok_or(Error::Corrupt("descriptor index"))?;
                     let (size, fields) = (d.size, d.fields.clone());
                     cursor = self.apply(cursor, size, &fields, false)?;
                     at += 1;
@@ -331,7 +347,10 @@ impl Relocation<'_> {
                         .ok_or(Error::Corrupt("inline record"))?;
                     let fields: Vec<_> = pairs
                         .chunks_exact(2)
-                        .map(|p| Field { offset: p[0], kind: p[1] })
+                        .map(|p| Field {
+                            offset: p[0],
+                            kind: p[1],
+                        })
                         .collect();
                     if fields.iter().any(|f| {
                         !matches!(f.kind, field::POINTER..=field::SWAP64)
@@ -372,7 +391,10 @@ impl IggyFile {
             let target = bytes[entry + 2] as usize;
             let size = read_u32(&bytes, entry + 4).unwrap() as usize;
             let offset = read_u32(&bytes, entry + 12).unwrap() as usize;
-            let range = offset..offset.checked_add(size).ok_or(Error::Corrupt("section size"))?;
+            let range = offset
+                ..offset
+                    .checked_add(size)
+                    .ok_or(Error::Corrupt("section size"))?;
             if range.end > bytes.len() {
                 return Err(Error::Corrupt("section outside file"));
             }
@@ -380,10 +402,16 @@ impl IggyFile {
                 continue;
             }
             if kind != 0 {
-                sections.push(DataSection { kind, range, pointers: BTreeSet::new() });
+                sections.push(DataSection {
+                    kind,
+                    range,
+                    pointers: BTreeSet::new(),
+                });
                 continue;
             }
-            let data = sections.get(target).ok_or(Error::Corrupt("relocation target"))?;
+            let data = sections
+                .get(target)
+                .ok_or(Error::Corrupt("relocation target"))?;
             let mut relocation = Relocation {
                 header,
                 section: &bytes[data.range.clone()],
@@ -396,15 +424,30 @@ impl IggyFile {
         if sections.first().map(|s| s.kind) != Some(ROOT_KIND) {
             return Err(Error::Corrupt("first section is not the movie root"));
         }
-        Ok(Self { bytes, sections, parsed_abc: Default::default(), shared_fonts: Default::default() })
+        Ok(Self {
+            bytes,
+            sections,
+            parsed_abc: Default::default(),
+            shared_fonts: Default::default(),
+        })
     }
 
     /// Immutable compiled definition data shared by player VMs. Namespace and
     /// execution state belong to the VM; the source syntax tree does not.
-    pub fn parsed_abc(&self) -> std::result::Result<Option<std::rc::Rc<swf::avm2::types::AbcFile>>, String> {
-        if let Some(parsed) = self.parsed_abc.get() { return Ok(Some(parsed.clone())); }
-        let Some(bytes) = self.abc().map_err(|e| e.to_string())? else { return Ok(None) };
-        let parsed = std::rc::Rc::new(swf::avm2::read::Reader::new(bytes).read().map_err(|e| format!("ABC: {e}"))?);
+    pub fn parsed_abc(
+        &self,
+    ) -> std::result::Result<Option<std::rc::Rc<swf::avm2::types::AbcFile>>, String> {
+        if let Some(parsed) = self.parsed_abc.get() {
+            return Ok(Some(parsed.clone()));
+        }
+        let Some(bytes) = self.abc().map_err(|e| e.to_string())? else {
+            return Ok(None);
+        };
+        let parsed = std::rc::Rc::new(
+            swf::avm2::read::Reader::new(bytes)
+                .read()
+                .map_err(|e| format!("ABC: {e}"))?,
+        );
         let _ = self.parsed_abc.set(parsed.clone());
         Ok(Some(parsed))
     }
@@ -415,7 +458,11 @@ impl IggyFile {
 
     /// The movie root record at the start of the first section.
     pub fn root(&self) -> Node<'_> {
-        Node { file: self, section: 0, offset: 0 }
+        Node {
+            file: self,
+            section: 0,
+            offset: 0,
+        }
     }
 
     pub fn bytes(&self) -> &[u8] {
@@ -425,7 +472,11 @@ impl IggyFile {
     /// The first loaded data section of `kind`.
     pub fn section_of_kind(&self, kind: u8) -> Option<Node<'_>> {
         let section = self.sections.iter().position(|s| s.kind == kind)?;
-        Some(Node { file: self, section, offset: 0 })
+        Some(Node {
+            file: self,
+            section,
+            offset: 0,
+        })
     }
 }
 
@@ -453,13 +504,19 @@ impl<'a> Node<'a> {
     }
 
     pub fn at(&self, delta: usize) -> Node<'a> {
-        Node { offset: self.offset + delta, ..*self }
+        Node {
+            offset: self.offset + delta,
+            ..*self
+        }
     }
 
     pub fn bytes(&self, delta: usize, len: usize) -> Result<&'a [u8]> {
         let section = &self.file.sections[self.section];
         let start = self.offset + delta;
-        let error = Error::Range { section: self.section, offset: start };
+        let error = Error::Range {
+            section: self.section,
+            offset: start,
+        };
         if start.checked_add(len).is_none_or(|end| end > section.len()) {
             return Err(error);
         }
@@ -472,7 +529,9 @@ impl<'a> Node<'a> {
     }
 
     pub fn u16(&self, delta: usize) -> Result<u16> {
-        Ok(u16::from_le_bytes(self.bytes(delta, 2)?.try_into().unwrap()))
+        Ok(u16::from_le_bytes(
+            self.bytes(delta, 2)?.try_into().unwrap(),
+        ))
     }
 
     pub fn i16(&self, delta: usize) -> Result<i16> {
@@ -480,7 +539,9 @@ impl<'a> Node<'a> {
     }
 
     pub fn u32(&self, delta: usize) -> Result<u32> {
-        Ok(u32::from_le_bytes(self.bytes(delta, 4)?.try_into().unwrap()))
+        Ok(u32::from_le_bytes(
+            self.bytes(delta, 4)?.try_into().unwrap(),
+        ))
     }
 
     pub fn i32(&self, delta: usize) -> Result<i32> {
@@ -488,7 +549,9 @@ impl<'a> Node<'a> {
     }
 
     pub fn u64(&self, delta: usize) -> Result<u64> {
-        Ok(u64::from_le_bytes(self.bytes(delta, 8)?.try_into().unwrap()))
+        Ok(u64::from_le_bytes(
+            self.bytes(delta, 8)?.try_into().unwrap(),
+        ))
     }
 
     pub fn f32(&self, delta: usize) -> Result<f32> {
@@ -499,7 +562,10 @@ impl<'a> Node<'a> {
     pub fn ptr(&self, delta: usize) -> Result<Option<Node<'a>>> {
         let at = self.offset + delta;
         if !self.file.sections[self.section].pointers.contains(&at) {
-            return Err(Error::NotPointer { section: self.section, offset: at });
+            return Err(Error::NotPointer {
+                section: self.section,
+                offset: at,
+            });
         }
         let raw = self.u64(delta)?;
         Ok((raw != NULL_POINTER).then(|| Node {
@@ -510,35 +576,51 @@ impl<'a> Node<'a> {
 
     /// Whether the relocation program marks this field as a pointer.
     pub fn is_ptr(&self, delta: usize) -> bool {
-        self.file.sections[self.section].pointers.contains(&(self.offset + delta))
+        self.file.sections[self.section]
+            .pointers
+            .contains(&(self.offset + delta))
     }
 
     fn remaining_bytes(&self) -> Result<&'a [u8]> {
-        let remaining = self.file.sections[self.section].len().saturating_sub(self.offset);
+        let remaining = self.file.sections[self.section]
+            .len()
+            .saturating_sub(self.offset);
         self.bytes(0, remaining)
     }
 
     /// A NUL-terminated UTF-16LE string, as Iggy stores library names.
     pub fn wide_str(&self) -> Result<String> {
         let bytes = self.remaining_bytes()?;
-        let units = bytes.chunks_exact(2).position(|pair| pair == [0, 0])
-            .ok_or(Error::Range { section: self.section, offset: self.offset + bytes.len() / 2 * 2 })?;
-        let words = bytes[..units * 2].chunks_exact(2)
+        let units = bytes
+            .chunks_exact(2)
+            .position(|pair| pair == [0, 0])
+            .ok_or(Error::Range {
+                section: self.section,
+                offset: self.offset + bytes.len() / 2 * 2,
+            })?;
+        let words = bytes[..units * 2]
+            .chunks_exact(2)
             .map(|pair| u16::from_le_bytes([pair[0], pair[1]]));
         let mut text = String::with_capacity(units);
-        text.extend(char::decode_utf16(words).map(|value| value.unwrap_or(char::REPLACEMENT_CHARACTER)));
+        text.extend(
+            char::decode_utf16(words).map(|value| value.unwrap_or(char::REPLACEMENT_CHARACTER)),
+        );
         Ok(text)
     }
 
     /// A NUL-terminated byte string.
     pub fn c_str(&self) -> Result<String> {
         let bytes = self.remaining_bytes()?;
-        let end = bytes.iter().position(|&byte| byte == 0)
-            .ok_or(Error::Range { section: self.section, offset: self.offset + bytes.len() })?;
+        let end = bytes
+            .iter()
+            .position(|&byte| byte == 0)
+            .ok_or(Error::Range {
+                section: self.section,
+                offset: self.offset + bytes.len(),
+            })?;
         Ok(String::from_utf8_lossy(&bytes[..end]).into_owned())
     }
 }
-
 
 thread_local! {
     static FILE_SCOPES: RefCell<HashMap<u64, Weak<FileScope>>> = RefCell::new(HashMap::new());
@@ -559,7 +641,10 @@ impl FileScope {
             if let Some(scope) = scopes.get(&identity).and_then(Weak::upgrade) {
                 return scope;
             }
-            let scope = Rc::new(Self { catalog: identity, files: RefCell::default() });
+            let scope = Rc::new(Self {
+                catalog: identity,
+                files: RefCell::default(),
+            });
             scopes.insert(identity, Rc::downgrade(&scope));
             scope
         })
@@ -567,26 +652,39 @@ impl FileScope {
 
     /// Read the installed format using the existing relocation reader.
     /// Editable overlays are always re-read.
-    pub(crate) fn acquire(&self, catalog: &super::archive::Catalog, resource: &str)
-        -> std::result::Result<Rc<IggyFile>, String>
-    {
+    pub(crate) fn acquire(
+        &self,
+        catalog: &super::archive::Catalog,
+        resource: &str,
+    ) -> std::result::Result<Rc<IggyFile>, String> {
         debug_assert_eq!(self.catalog, catalog.identity());
         let key = (!catalog.has_overlay_file(resource))
             .then(|| resource.replace('\\', "/").to_ascii_lowercase());
-        if let Some(file) = key.as_ref().and_then(|key| self.files.borrow().get(key).cloned()) {
+        if let Some(file) = key
+            .as_ref()
+            .and_then(|key| self.files.borrow().get(key).cloned())
+        {
             if crate::env_is!("DH2_DEBUG_LOAD_TIMING", "1") {
-                eprintln!("LOAD Iggy reuse: {resource} identity={:p}", Rc::as_ptr(&file));
+                eprintln!(
+                    "LOAD Iggy reuse: {resource} identity={:p}",
+                    Rc::as_ptr(&file)
+                );
             }
             return Ok(file);
         }
-        let bytes = catalog.read(resource).map_err(|e| e.to_string())?
+        let bytes = catalog
+            .read(resource)
+            .map_err(|e| e.to_string())?
             .ok_or_else(|| format!("{resource} not indexed"))?;
         let file = Rc::new(IggyFile::parse(bytes).map_err(|e| format!("{resource}: {e}"))?);
         if let Some(key) = key {
             self.files.borrow_mut().insert(key, file.clone());
         }
         if crate::env_is!("DH2_DEBUG_LOAD_TIMING", "1") {
-            eprintln!("LOAD Iggy acquire: {resource} identity={:p}", Rc::as_ptr(&file));
+            eprintln!(
+                "LOAD Iggy acquire: {resource} identity={:p}",
+                Rc::as_ptr(&file)
+            );
         }
         Ok(file)
     }

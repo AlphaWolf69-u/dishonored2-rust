@@ -1,5 +1,10 @@
 //! 3185e0's ordered near-mask generation, H/V blur, and combined far mask.
 //! Inputs are the completed same-view alpha depth and autofocus resources.
+use bevy::render::{
+    render_resource::*,
+    renderer::{RenderDevice, RenderQueue},
+};
+
 use super::{
     camera_fuzziness::{CameraFuzzinessInputs, CameraFuzzinessParameters, CameraFuzzinessPass},
     camera_mask_blur::CameraMaskBlurPass,
@@ -7,10 +12,6 @@ use super::{
 use crate::rendering::{
     camera_effects::CameraSettings,
     depth_of_field::{DofPass, NearMaskBlur},
-};
-use bevy::render::{
-    render_resource::*,
-    renderer::{RenderDevice, RenderQueue},
 };
 
 pub struct CameraMasks {

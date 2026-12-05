@@ -3,9 +3,10 @@
 //! sub-FX's own chains and share the owner's clock and random stream.
 //! Start 2307f0, pick 2306e0, trigger loop 2305c0, update 230980,
 //! stop 230960, child reset 223dd0 / update 223f60, teardown 2307e0.
+use std::sync::Arc;
+
 use super::{particle_systems::ParticleSystems, world_sounds::WorldSounds};
 use crate::rendering::particles::world_sources::WorldEffectDefinition;
-use std::sync::Arc;
 
 type SoundSystems = crate::gameplay::effects::sound::systems::SoundSystems<
     crate::gameplay::sound::Emitter,
@@ -24,7 +25,11 @@ pub(super) struct Chains<'a> {
     pub(super) fades: &'a mut super::world_screen_fades::Systems,
     pub(super) skin_decals: &'a mut super::world_skin_decals::Systems,
     pub(super) rumble: &'a mut super::world_rumble::Systems,
-    pub(super) environments: &'a mut crate::rendering::environment_effect_runtime::EnvironmentEffectRuntime<Arc<crate::rendering::environment_resources::PreparedEnvironment>, u64>,
+    pub(super) environments:
+        &'a mut crate::rendering::environment_effect_runtime::EnvironmentEffectRuntime<
+            Arc<crate::rendering::environment_resources::PreparedEnvironment>,
+            u64,
+        >,
     pub(super) sound_systems: &'a mut SoundSystems,
     pub(super) sounds: &'a WorldSounds,
 }
@@ -185,9 +190,11 @@ impl SubEffect {
         context.lights.stop(self.light_head, now, true)?;
         context.distortion.stop(self.distortion_head, now, true)?;
         context.rumble.stop(self.rumble_head, now, true)?;
-        context.environments.stop_chain(self.environment_head, now, true)?;
-        context.fovs.stop(self.fov_head,now,true)?;
-        context.quads.stop(self.quad_head,now,true)?;
+        context
+            .environments
+            .stop_chain(self.environment_head, now, true)?;
+        context.fovs.stop(self.fov_head, now, true)?;
+        context.quads.stop(self.quad_head, now, true)?;
         context.shakes.stop(self.shake_head, now, true)?;
         context.fades.stop(self.fade_head, now, true)?;
         context.decals.stop(self.decal_head, now);

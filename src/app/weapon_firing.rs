@@ -1,6 +1,10 @@
 //! Real ranged callbacks: prepared entity birth, source aiming and retained
 //! equipment children. This is the single consumer of the weapon queue.
-use hashbrown::{HashMap};
+use std::{collections::VecDeque, sync::Arc};
+
+use bevy::prelude::*;
+use hashbrown::HashMap;
+
 use crate::{
     assets::projectiles::Prepared,
     gameplay::{
@@ -8,11 +12,11 @@ use crate::{
         collision_hit::ShapeHitInfo,
         entity_lifetime::{EntityId, Stage},
         player::{
-            Player,
             weapons::{
-                FireSource, Ranged, RangedFamily, WeaponEffect, WeaponMessage,
                 shooting::{self, SightQueries},
+                FireSource, Ranged, RangedFamily, WeaponEffect, WeaponMessage,
             },
+            Player,
         },
         reference_frame::ReferenceFrame,
         shape_convex_query::{ConvexCast, ConvexContact, ConvexQueryGeometry},
@@ -21,11 +25,6 @@ use crate::{
         world_point_query::level::LevelPointQueries,
         world_ray_query::{WorldRayQuery, WorldRayRequest},
     },
-};
-use bevy::prelude::*;
-use std::{
-    collections::{VecDeque},
-    sync::Arc,
 };
 mod owned;
 pub(super) use owned::{remove_owned, request_owned, shutdown, startup_pending};
@@ -62,21 +61,44 @@ pub(super) struct ActionStatus {
 }
 impl Firing {
     fn action_status(&self, identity: &str) -> Option<ActionStatus> {
-        let entry = self.owned.values().find(|entry|entry.identity.as_ref() == identity)?;
+        let entry = self
+            .owned
+            .values()
+            .find(|entry| entry.identity.as_ref() == identity)?;
         let mut pending_callbacks = 0;
         let mut pending_fire = 0;
         let mut front_phase = None;
-        for delivery in self.deliveries.iter().filter(|delivery|delivery.message.entity == Some(entry.entity)) {
+        for delivery in self
+            .deliveries
+            .iter()
+            .filter(|delivery| delivery.message.entity == Some(entry.entity))
+        {
             pending_callbacks += 1;
-            pending_fire += usize::from(matches!(&delivery.message.effect, WeaponEffect::Fire { .. }));
+            pending_fire += usize::from(matches!(
+                &delivery.message.effect,
+                WeaponEffect::Fire { .. }
+            ));
             front_phase.get_or_insert(delivery.phase);
         }
-        Some(ActionStatus { entity:entry.entity, ready:entry.ready, retiring:entry.is_retiring(),
-            pending_callbacks, pending_fire, front_phase, effect_tails:entry.effects.len() })
+        Some(ActionStatus {
+            entity: entry.entity,
+            ready: entry.ready,
+            retiring: entry.is_retiring(),
+            pending_callbacks,
+            pending_fire,
+            front_phase,
+            effect_tails: entry.effects.len(),
+        })
     }
     pub(super) fn write_diagnostics(&self, report: &mut String) {
         use std::fmt::Write;
-        let _ = writeln!(report, "  ranged callback owners={} pending={} error={:.240}", self.owned.len(), self.deliveries.len(), self.error.as_deref().unwrap_or("<none>"));
+        let _ = writeln!(
+            report,
+            "  ranged callback owners={} pending={} error={:.240}",
+            self.owned.len(),
+            self.deliveries.len(),
+            self.error.as_deref().unwrap_or("<none>")
+        );
         for entry in self.owned.values().take(4) {
             if let Some(status) = self.action_status(&entry.identity) {
                 let _ = writeln!(report, "    identity={:.160} entity={:?} ready={} retiring={} callbacks={} fire_callbacks={} front_phase={:?} effect_tails={}", entry.identity, status.entity, status.ready, status.retiring, status.pending_callbacks, status.pending_fire, status.front_phase, status.effect_tails);
@@ -86,7 +108,9 @@ impl Firing {
 }
 /// On-demand formatting of the existing callback journal, with no new history.
 pub(super) fn write_diagnostics(world: &World, report: &mut String) {
-    if let Some(owner)=world.get_resource::<Firing>() { owner.write_diagnostics(report); }
+    if let Some(owner) = world.get_resource::<Firing>() {
+        owner.write_diagnostics(report);
+    }
 }
 pub(super) fn startup_error(world: &World) -> Option<&str> {
     world
@@ -193,29 +217,73 @@ impl SightQueries for SightWorld<'_> {
 ///638ae0 is shared by every Ranged-derived weapon, including WeaponThrowable.
 ///Reuse the canonical sight query scratch instead of a second ray/cast owner.
 pub(in crate::app) fn spawn_origin(
-    world: &mut World, eye: Vec3, camera_axis: Mat3, muzzle: Vec3,
-    weapon_axis: Mat3, bounds: [[f32; 3]; 2], max_deviation_degrees: f32, aim: Vec3,
+    world: &mut World,
+    eye: Vec3,
+    camera_axis: Mat3,
+    muzzle: Vec3,
+    weapon_axis: Mat3,
+    bounds: [[f32; 3]; 2],
+    max_deviation_degrees: f32,
+    aim: Vec3,
 ) -> Result<Vec3, String> {
-    if !world.contains_resource::<Firing>() { world.insert_resource(Firing::default()); }
-    let mut owner = world.remove_resource::<Firing>().ok_or("weapon sight owner is absent")?;
-    let result = sight_origin(world, &mut owner, eye, camera_axis, muzzle, weapon_axis, bounds,
-        max_deviation_degrees, aim);
+    if !world.contains_resource::<Firing>() {
+        world.insert_resource(Firing::default());
+    }
+    let mut owner = world
+        .remove_resource::<Firing>()
+        .ok_or("weapon sight owner is absent")?;
+    let result = sight_origin(
+        world,
+        &mut owner,
+        eye,
+        camera_axis,
+        muzzle,
+        weapon_axis,
+        bounds,
+        max_deviation_degrees,
+        aim,
+    );
     world.insert_resource(owner);
     result
 }
 fn sight_origin(
-    world: &World, owner: &mut Firing, eye: Vec3, camera_axis: Mat3, muzzle: Vec3,
-    weapon_axis: Mat3, bounds: [[f32; 3]; 2], max_deviation_degrees: f32, aim: Vec3,
+    world: &World,
+    owner: &mut Firing,
+    eye: Vec3,
+    camera_axis: Mat3,
+    muzzle: Vec3,
+    weapon_axis: Mat3,
+    bounds: [[f32; 3]; 2],
+    max_deviation_degrees: f32,
+    aim: Vec3,
 ) -> Result<Vec3, String> {
     let minimum = Vec3::from_array(bounds[0]);
     let maximum = Vec3::from_array(bounds[1]);
-    let Some(shape) = shooting::sight_box(minimum, maximum) else { return Ok(muzzle); };
-    let queries = world.resource::<super::physics_scene::PhysicsScene>().point_queries()?;
-    let queries = queries.read().map_err(|_| "weapon sight physics owner is poisoned")?;
-    let mut cast = SightWorld { owner, world: &queries, shape, error: None };
-    let position = shooting::Sight { eye, camera_axis, muzzle, weapon_axis,
-        bounds_min: minimum, bounds_max: maximum, max_deviation_degrees }
-        .spawn_position(aim, false, false, &mut cast);
+    let Some(shape) = shooting::sight_box(minimum, maximum) else {
+        return Ok(muzzle);
+    };
+    let queries = world
+        .resource::<super::physics_scene::PhysicsScene>()
+        .point_queries()?;
+    let queries = queries
+        .read()
+        .map_err(|_| "weapon sight physics owner is poisoned")?;
+    let mut cast = SightWorld {
+        owner,
+        world: &queries,
+        shape,
+        error: None,
+    };
+    let position = shooting::Sight {
+        eye,
+        camera_axis,
+        muzzle,
+        weapon_axis,
+        bounds_min: minimum,
+        bounds_max: maximum,
+        max_deviation_degrees,
+    }
+    .spawn_position(aim, false, false, &mut cast);
     cast.error.map_or(Ok(position), Err)
 }
 
@@ -252,14 +320,18 @@ pub(super) fn prepare(world: &mut World) {
             .map_err(|_| "weapon aim physics owner is poisoned")?;
         let target = player.ranged_target;
         //726280 has local crosshair +X when no actual autoaim target exists.
-        let target_hit = if target.enabled || player.heart_entity().is_some()
-        {
+        let target_hit = if target.enabled || player.heart_entity().is_some() {
             ray(
                 &mut owner,
                 &queries,
                 eye,
                 eye + camera_axis.x_axis * target.maximum_distance,
-                target.layers | if player.heart_entity().is_some() { 0x0200_0000 } else { 0 },
+                target.layers
+                    | if player.heart_entity().is_some() {
+                        0x0200_0000
+                    } else {
+                        0
+                    },
                 0x800,
             )?
         } else {
@@ -268,10 +340,18 @@ pub(super) fn prepare(world: &mut World) {
         let hit =
             target_hit.map(|hit| Vec3::new(hit.position[0], hit.position[1], hit.position[2]));
         player.set_ranged_target_hit(hit);
-        let entity = target_hit.as_ref().map(|hit| {
-            world.resource::<super::physics_scene::PhysicsScene>().collision_entity(
-                world.resource::<crate::gameplay::entity_lifetime::LiveEntities>(), &hit.target)
-        }).transpose()?.flatten();
+        let entity = target_hit
+            .as_ref()
+            .map(|hit| {
+                world
+                    .resource::<super::physics_scene::PhysicsScene>()
+                    .collision_entity(
+                        world.resource::<crate::gameplay::entity_lifetime::LiveEntities>(),
+                        &hit.target,
+                    )
+            })
+            .transpose()?
+            .flatten();
         player.set_ranged_target_entity(entity);
         drop(queries);
         let Some(identity) = player.ranged_identity() else {
@@ -489,7 +569,12 @@ pub(in crate::app) fn refresh_throwable_target(
         &queries,
         eye,
         eye + camera_axis.x_axis * target.maximum_distance,
-        0x1ffff | if player.heart_entity().is_some() { 0x0200_0000 } else { 0 },
+        0x1ffff
+            | if player.heart_entity().is_some() {
+                0x0200_0000
+            } else {
+                0
+            },
         0x800,
     )?;
     let position = hit.map(|hit| Vec3::new(hit.position[0], hit.position[1], hit.position[2]));
@@ -497,10 +582,12 @@ pub(in crate::app) fn refresh_throwable_target(
     let entity = hit
         .as_ref()
         .map(|hit| {
-            world.resource::<super::physics_scene::PhysicsScene>().collision_entity(
-                world.resource::<crate::gameplay::entity_lifetime::LiveEntities>(),
-                &hit.target,
-            )
+            world
+                .resource::<super::physics_scene::PhysicsScene>()
+                .collision_entity(
+                    world.resource::<crate::gameplay::entity_lifetime::LiveEntities>(),
+                    &hit.target,
+                )
         })
         .transpose()?
         .flatten();
@@ -522,7 +609,9 @@ pub(in crate::app) fn refresh_throwable_target_world(world: &mut World) -> Resul
         let (eye, camera_axis) = player.published_camera_frame();
         if let Some(runtime) = player.throwable.as_mut() {
             if let Some(source) = runtime.source.as_mut() {
-                let range = hit.map_or(runtime.definition.aim.ideal_distance, |target| eye.distance(target));
+                let range = hit.map_or(runtime.definition.aim.ideal_distance, |target| {
+                    eye.distance(target)
+                });
                 source.eye = eye;
                 source.camera_axis = camera_axis;
                 source.aim = eye + camera_axis.x_axis * range;
@@ -590,8 +679,17 @@ fn fire(
                 source.aim,
                 source.world_from_clip.project_point3(ndc),
             );
-            let position = sight_origin(world, owner, source.eye, source.camera_axis, frame.0,
-                source.weapon_axis, source.prepared.sight_bounds, weapon.aim.max_deviation_angle, aim)?;
+            let position = sight_origin(
+                world,
+                owner,
+                source.eye,
+                source.camera_axis,
+                frame.0,
+                source.weapon_axis,
+                source.prepared.sight_bounds,
+                weapon.aim.max_deviation_angle,
+                aim,
+            )?;
             let axis = crate::gameplay::reference_frame::direction_basis(aim - position);
             let charged = source.upgrade_flags & 4 == 0 || parameters.charged_shot;
             let flags = crate::gameplay::projectiles::Flags {
@@ -670,15 +768,27 @@ fn muzzle_effects(
                 //callback mask8000 and the firing weapon as its payload.
                 //The temporary FX actor starts with zero motion; this is
                 //not the weapon's or attacker's inherited velocity.
-                .start_context_once(key.clone(), path, super::usable_effects::EntityPlacement {
-                    target: crate::gameplay::event_graph::EntityReference::Invalid,
-                    tag: String::new(), local: ReferenceFrame::default(), attached: false,
-                }, source.muzzle_frame, crate::rendering::bevy_backend::world_effects::EntityEffectContext {
-                    owner: Some(source.equipment), culprit: None,
-                    cannot_incapacitate_player_and_allies: false, player_impact: false,
-                    velocities: [[0.0; 3]; 2], contact_speed: 0.0, contact_mass: 0.0,
-                    contact_stimulus_enabled: Some(true),
-                });
+                .start_context_once(
+                    key.clone(),
+                    path,
+                    super::usable_effects::EntityPlacement {
+                        target: crate::gameplay::event_graph::EntityReference::Invalid,
+                        tag: String::new(),
+                        local: ReferenceFrame::default(),
+                        attached: false,
+                    },
+                    source.muzzle_frame,
+                    crate::rendering::bevy_backend::world_effects::EntityEffectContext {
+                        owner: Some(source.equipment),
+                        culprit: None,
+                        cannot_incapacitate_player_and_allies: false,
+                        player_impact: false,
+                        velocities: [[0.0; 3]; 2],
+                        contact_speed: 0.0,
+                        contact_mass: 0.0,
+                        contact_stimulus_enabled: Some(true),
+                    },
+                );
             entry.effects.push(owned::Effect {
                 key,
                 ticket,
@@ -732,7 +842,13 @@ pub(super) fn publish(world: &mut World) {
         }
     }
     while let Some(mut delivery) = owner.deliveries.pop_front() {
-        if let Err(error) = dispatch(world, &mut owner, state.player.as_mut(), &delivery.message, &mut delivery.phase) {
+        if let Err(error) = dispatch(
+            world,
+            &mut owner,
+            state.player.as_mut(),
+            &delivery.message,
+            &mut delivery.phase,
+        ) {
             owner.error = Some(error);
             owner.deliveries.push_front(delivery);
             break;
@@ -746,8 +862,12 @@ pub(super) fn publish(world: &mut World) {
 ///advance or dispersion RNG draw is performed by this owner drain.
 pub(super) fn finish_accepted(world: &mut World) -> Result<bool, String> {
     publish(world);
-    let Some(owner) = world.get_resource::<Firing>() else { return Ok(true); };
-    if let Some(error) = &owner.error { return Err(error.clone()); }
+    let Some(owner) = world.get_resource::<Firing>() else {
+        return Ok(true);
+    };
+    if let Some(error) = &owner.error {
+        return Err(error.clone());
+    }
     Ok(owner.deliveries.is_empty())
 }
 
@@ -755,25 +875,45 @@ pub(super) fn finish_accepted(world: &mut World) -> Result<bool, String> {
 /// prepared sources until every already accepted C8 callback acknowledges.
 /// The caller currently borrows PlayerState out: collect its existing queue,
 /// but leave dispatch to the normal publisher after that owner is restored.
-pub(super) fn begin_retirement(world: &mut World, player: &mut Player, identity: &str) -> Result<(), String> {
-    let owns = world.get_resource::<Firing>().is_some_and(|owner|
-        owner.owned.values().any(|entry| entry.identity.as_ref() == identity));
-    if !owns { return Ok(()); }
+pub(super) fn begin_retirement(
+    world: &mut World,
+    player: &mut Player,
+    identity: &str,
+) -> Result<(), String> {
+    let owns = world.get_resource::<Firing>().is_some_and(|owner| {
+        owner
+            .owned
+            .values()
+            .any(|entry| entry.identity.as_ref() == identity)
+    });
+    if !owns {
+        return Ok(());
+    }
     //Stop this actual scene/component before another input can spend ammo.
     //unequip_ranged forwards its remaining runtime effects to Player's FIFO.
     player.retire_ranged(identity);
     {
         let mut owner = world.resource_mut::<Firing>();
-        owner.deliveries.extend(player.drain_weapon_effects().map(|message| Delivery { message, phase: 0 }));
+        owner.deliveries.extend(
+            player
+                .drain_weapon_effects()
+                .map(|message| Delivery { message, phase: 0 }),
+        );
     }
     remove_owned(world, identity);
-    if let Some(error) = startup_error(world) { return Err(error.to_owned()); }
+    if let Some(error) = startup_error(world) {
+        return Err(error.to_owned());
+    }
     Ok(())
 }
 
 pub(super) fn retired(world: &World, identity: &str) -> bool {
-    world.get_resource::<Firing>().is_none_or(|owner|
-        !owner.owned.values().any(|entry| entry.identity.as_ref() == identity))
+    world.get_resource::<Firing>().is_none_or(|owner| {
+        !owner
+            .owned
+            .values()
+            .any(|entry| entry.identity.as_ref() == identity)
+    })
 }
 
 fn dispatch(
@@ -795,9 +935,14 @@ fn dispatch(
         .get_resource::<crate::gameplay::entity_lifetime::LiveEntities>()
         .is_some_and(|live| {
             live.get(entity).is_some()
-                && live.stage(entity).is_some_and(|stage| stage != Stage::Allocated)
+                && live
+                    .stage(entity)
+                    .is_some_and(|stage| stage != Stage::Allocated)
         })
-        && owner.owned.get(&entity).is_some_and(|entry| !entry.is_retiring());
+        && owner
+            .owned
+            .get(&entity)
+            .is_some_and(|entry| !entry.is_retiring());
     if !admitted {
         return Ok(());
     }
@@ -827,10 +972,16 @@ fn dispatch(
                 //possibly-replaced left-hand tree. Keep its callback receipt
                 //before the separate attachment visibility acknowledgement.
                 if message.weapon.family == RangedFamily::Crossbow {
-                    let alias = if current < 1 { message.weapon.fired_animation.as_deref() }
-                        else { message.weapon.equipment.default_alias.as_deref() };
+                    let alias = if current < 1 {
+                        message.weapon.fired_animation.as_deref()
+                    } else {
+                        message.weapon.equipment.default_alias.as_deref()
+                    };
                     if let Some(alias) = alias {
-                        player.ok_or("crossbow default-animation callback lost its player tree owner")?
+                        player
+                            .ok_or(
+                                "crossbow default-animation callback lost its player tree owner",
+                            )?
                             .set_equipment_default_alias(&message.identity, entity, alias)?;
                     }
                 }

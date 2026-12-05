@@ -1,8 +1,9 @@
 //! Native32db10's cropped/rescaled depthCopy draw. WGPU texture copies cannot
 //! replace this path: the native shader transports an authored source region
 //! to the current destination viewport and can merge with LESS_EQUAL depth.
-use crate::shadow_pipeline::{depth_stencil_gpu, ShadowDepthArray};
 use bevy::render::{render_resource::*, renderer::RenderDevice};
+
+use crate::shadow_pipeline::{depth_stencil_gpu, ShadowDepthArray};
 
 pub struct ShadowDepthCopy {
     pipeline: RenderPipeline,
@@ -35,7 +36,10 @@ impl ShadowDepthCopy {
             || raster.multisample
             || !raster.depth_clip
         {
-            return Err("depthCopy raster state requires unsupported nonstandard fullscreen behavior".into());
+            return Err(
+                "depthCopy raster state requires unsupported nonstandard fullscreen behavior"
+                    .into(),
+            );
         }
         let depth = depth_stencil_gpu(&state, format)?;
         let shader = device.create_and_validate_shader_module(ShaderModuleDescriptor {
@@ -121,8 +125,7 @@ impl ShadowDepthCopy {
             || !validate(destination, destination_layer, destination_rect)
         {
             return Err(
-                "depthCopy source/destination region is invalid or aliases its attachment"
-                    .into(),
+                "depthCopy source/destination region is invalid or aliases its attachment".into(),
             );
         }
         let mut bytes = Vec::with_capacity(32);
@@ -189,4 +192,3 @@ impl ShadowDepthCopy {
         Ok(())
     }
 }
-

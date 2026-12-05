@@ -1,8 +1,9 @@
 //! 1bf9f0/1bfde0/1c0450/1c0530: bounded dynamic-decal ownership.
 //! The caller owns FX notifications and render-world registration; renderer
 //! objects survive slot eviction and are released only by explicit removal.
-use crate::render_model::SurfaceHashIndex;
 use std::num::NonZeroU64;
+
+use crate::render_model::SurfaceHashIndex;
 
 const CAPACITY: usize = 128;
 

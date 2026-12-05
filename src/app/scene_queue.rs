@@ -1,11 +1,12 @@
 //! Scene queue.
-use super::{
-    render_model, surface_gpu, texture, tome, DiffuseMipState, HashMap,
-    MaterialHandle, RenderInstance, RenderModelSurface, TomeRenderInstanceMap,
-    TomeWorld,
-};
-use bevy::prelude::*;
 use std::sync::Arc;
+
+use bevy::prelude::*;
+
+use super::{
+    render_model, surface_gpu, texture, tome, DiffuseMipState, HashMap, MaterialHandle,
+    RenderInstance, RenderModelSurface, TomeRenderInstanceMap, TomeWorld,
+};
 
 /// Forward visibility's ordered instance indices, published before streaming.
 /// Shadow-only image requests remain independent of this color-view list.
@@ -189,7 +190,10 @@ impl SceneRenderQueue {
     /// Share the immutable query between the visibility cache and its frame
     /// consumers. The original keeps one merged result alive for these reads;
     /// cloning the index, area, and cell vectors here was a host-only cost.
-    pub(super) fn publish_shadow_ordinary_query(&mut self, output: Arc<tome::RenderQueryObjectOutput>) {
+    pub(super) fn publish_shadow_ordinary_query(
+        &mut self,
+        output: Arc<tome::RenderQueryObjectOutput>,
+    ) {
         self.shadow_ordinary_query = Some(output);
     }
 
@@ -212,7 +216,6 @@ impl SceneRenderQueue {
         Ok(())
     }
 }
-
 
 /// FUN_140330c10 copies each prepared model's +0x1840/+0x1850 bounds
 /// before invoking FUN_140a70710. This list is independent of forward-camera
@@ -237,7 +240,9 @@ impl ShadowModelBoundsSources {
     ) -> Result<Vec<[[f32; 3]; 2]>, String> {
         let mut bounds = Vec::with_capacity(self.0.len());
         for source in &self.0 {
-            if retired.is_some_and(|retired| retired.0.contains(&source.placement)) { continue; }
+            if retired.is_some_and(|retired| retired.0.contains(&source.placement)) {
+                continue;
+            }
             if source.instances.is_empty() || source.instances.end > scene.instances.len() {
                 return Err("shadow model bounds reference an invalid owner range".into());
             }
@@ -248,7 +253,10 @@ impl ShadowModelBoundsSources {
                 .all(|value| value.is_finite())
                 || (0..3).any(|axis| source.bounds[0][axis] > source.bounds[1][axis])
             {
-                return Err(format!("shadow model owner {} has invalid prepared bounds: {:?}",source.placement,source.bounds));
+                return Err(format!(
+                    "shadow model owner {} has invalid prepared bounds: {:?}",
+                    source.placement, source.bounds
+                ));
             }
             for instance in &scene.instances[source.instances.clone()] {
                 let placement = match instance.source.as_ref().map(|value| &value.surface) {

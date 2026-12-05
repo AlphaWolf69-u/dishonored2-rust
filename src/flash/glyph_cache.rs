@@ -18,9 +18,11 @@
 //! Page texels are R8 coverage (14107b7e0: format 6, mapped to R8_UNORM
 //! by GDraw). Glyph shaders (exe 0x229dac0, 0x229dd30) multiply the page's
 //! `.x` by the premultiplied colour.
-use crate::assets::iggy::shape::{PathPoint, Segment};
-use hashbrown::HashMap;
 use std::sync::Arc;
+
+use hashbrown::HashMap;
+
+use crate::assets::iggy::shape::{PathPoint, Segment};
 
 /// `player+0x1eac`: rasterisation at (K + 1)× with the box blur.
 const K: i32 = 1;

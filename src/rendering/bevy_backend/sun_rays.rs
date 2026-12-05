@@ -1,17 +1,18 @@
 //!309da0/309b50: projected HDR sun mask, radial scattering and filter visibility.
-use super::{
-    coarse_depth::DepthPyramid,
-    fog::{FogFrame, FogParameters, FogView},
-    fog_rays::{FogRayPipelines, FogRayUniform},
-    fog_sun_mask::{FogSunMaskPipelines, FogSunMaskUniform, FogSunProgram},
-    fog_targets::{FogAttachment, FogExtents},
-};
 use bevy::{
     prelude::*,
     render::{
         render_resource::*,
         renderer::{RenderDevice, RenderQueue},
     },
+};
+
+use super::{
+    coarse_depth::DepthPyramid,
+    fog::{FogFrame, FogParameters, FogView},
+    fog_rays::{FogRayPipelines, FogRayUniform},
+    fog_sun_mask::{FogSunMaskPipelines, FogSunMaskUniform, FogSunProgram},
+    fog_targets::{FogAttachment, FogExtents},
 };
 
 #[derive(Resource, Clone, Default, bevy::render::extract_resource::ExtractResource)]
@@ -95,8 +96,13 @@ impl SunRays {
                 scale,
             ),
             rays: FogRayPipelines::with_sampled_stencil(device, state, scale)?,
-            sun: UniformBuffer::from(FogSunMaskUniform::new(frame.rays,projection,view,
-                Mat4::from_cols(Vec4::X,Vec4::Z,-Vec4::Y,Vec4::W)*view.world_from_view,extent.world)),
+            sun: UniformBuffer::from(FogSunMaskUniform::new(
+                frame.rays,
+                projection,
+                view,
+                Mat4::from_cols(Vec4::X, Vec4::Z, -Vec4::Y, Vec4::W) * view.world_from_view,
+                extent.world,
+            )),
             world: UniformBuffer::from(frame.parameters),
             radial: [default(), default()],
             bindings: None,

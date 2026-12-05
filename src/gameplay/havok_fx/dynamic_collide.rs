@@ -11,6 +11,8 @@
 //! physics, so this materialized list is not required by Bevy's render thread
 //! and is a redesign target. The original reads the authoritative Havok body
 //! and motion owner directly.
+use std::sync::Arc;
+
 use super::{
     physics_collide::{length, rcp_estimate, rsqrt_estimate, CollideTuning, StaticCache},
     solve_contacts::BodyState,
@@ -18,10 +20,14 @@ use super::{
     spatial_partition::SpatialPartition,
     world_collide::{contact_material, Contact, SurfaceMaterial, WorldCollide, NO_MATERIAL},
 };
-use crate::assets::physworld::query_geometry::QueryShapes;
-use crate::float::{add, multiply, subtract};
-use crate::gameplay::{collision_filter::QueryFilter, shape_point_query::ShapePointQuery, shape_transform::ShapeMatrix};
-use std::sync::Arc;
+use crate::{
+    assets::physworld::query_geometry::QueryShapes,
+    float::{add, multiply, subtract},
+    gameplay::{
+        collision_filter::QueryFilter, shape_point_query::ShapePointQuery,
+        shape_transform::ShapeMatrix,
+    },
+};
 
 /// The invalid body id (low 24 bits set).
 pub const NO_BODY: u32 = 0x00ff_ffff;
@@ -37,21 +43,35 @@ const NEW: u32 = 0x4000_0000;
 const LINK: u32 = 0xbfff_ffff;
 
 fn maxps(a: f32, b: f32) -> f32 {
-    if a > b { a } else { b }
+    if a > b {
+        a
+    } else {
+        b
+    }
 }
 
 fn minps(a: f32, b: f32) -> f32 {
-    if a < b { a } else { b }
+    if a < b {
+        a
+    } else {
+        b
+    }
 }
 
 /// (y + x) + z of the squares, the shuffle sums of 140fc1370.
 fn squared(d: [f32; 3]) -> f32 {
-    add(add(multiply(d[1], d[1]), multiply(d[0], d[0])), multiply(d[2], d[2]))
+    add(
+        add(multiply(d[1], d[1]), multiply(d[0], d[0])),
+        multiply(d[2], d[2]),
+    )
 }
 
 /// (c.y d.y + d.x c.x) + c.z d.z: a basis column against a vector.
 fn column_dot(c: [f32; 4], d: [f32; 3]) -> f32 {
-    add(add(multiply(c[1], d[1]), multiply(d[0], c[0])), multiply(c[2], d[2]))
+    add(
+        add(multiply(c[1], d[1]), multiply(d[0], c[0])),
+        multiply(c[2], d[2]),
+    )
 }
 
 /// The hknpMotion fields the pass reads (+0x00 centre of mass, +0x10
@@ -70,7 +90,10 @@ impl MotionRecord {
     pub fn world_angular(&self) -> [f32; 4] {
         let q = self.orientation;
         let w = self.angular;
-        let dot = add(add(multiply(w[1], q[1]), multiply(w[0], q[0])), multiply(w[2], q[2]));
+        let dot = add(
+            add(multiply(w[1], q[1]), multiply(w[0], q[0])),
+            multiply(w[2], q[2]),
+        );
         let half = subtract(multiply(q[3], q[3]), 0.5);
         let cross = [
             subtract(multiply(w[2], q[1]), multiply(q[2], w[1])),
@@ -79,7 +102,10 @@ impl MotionRecord {
             subtract(multiply(w[3], q[3]), multiply(q[3], w[3])),
         ];
         std::array::from_fn(|i| {
-            let r = add(add(multiply(dot, q[i]), multiply(half, w[i])), multiply(cross[i], q[3]));
+            let r = add(
+                add(multiply(dot, q[i]), multiply(half, w[i])),
+                multiply(cross[i], q[3]),
+            );
             add(r, r)
         })
     }
@@ -89,10 +115,22 @@ impl MotionRecord {
         let w = self.world_angular();
         let d: [f32; 4] = std::array::from_fn(|i| subtract(p[i], self.centre[i]));
         [
-            add(subtract(multiply(d[2], w[1]), multiply(w[2], d[1])), self.linear[0]),
-            add(subtract(multiply(d[0], w[2]), multiply(w[0], d[2])), self.linear[1]),
-            add(subtract(multiply(d[1], w[0]), multiply(w[1], d[0])), self.linear[2]),
-            add(subtract(multiply(d[3], w[3]), multiply(w[3], d[3])), self.linear[3]),
+            add(
+                subtract(multiply(d[2], w[1]), multiply(w[2], d[1])),
+                self.linear[0],
+            ),
+            add(
+                subtract(multiply(d[0], w[2]), multiply(w[0], d[2])),
+                self.linear[1],
+            ),
+            add(
+                subtract(multiply(d[1], w[0]), multiply(w[1], d[0])),
+                self.linear[2],
+            ),
+            add(
+                subtract(multiply(d[3], w[3]), multiply(w[3], d[3])),
+                self.linear[3],
+            ),
         ]
     }
 }
@@ -126,7 +164,10 @@ impl MovingWorld {
         if id & NO_BODY == NO_BODY {
             return None;
         }
-        self.bodies.get((id & NO_BODY) as usize)?.as_ref().filter(|body| body.id == id)
+        self.bodies
+            .get((id & NO_BODY) as usize)?
+            .as_ref()
+            .filter(|body| body.id == id)
     }
 }
 
@@ -159,7 +200,14 @@ impl Neighbours {
         Self {
             heads: vec![LINK as i32; capacity],
             next: (1..=entries as u32).collect(),
-            entries: vec![Neighbour { id: NO_BODY, distance: 0., timer: 0. }; entries],
+            entries: vec![
+                Neighbour {
+                    id: NO_BODY,
+                    distance: 0.,
+                    timer: 0.
+                };
+                entries
+            ],
             free: 0,
             count: 0,
             reported: false,
@@ -235,7 +283,13 @@ struct Track {
     key: u32,
 }
 
-const NO_TRACK: Track = Track { distance: 0., valid: 0, face: 0, body: NO_BODY, key: u32::MAX };
+const NO_TRACK: Track = Track {
+    distance: 0.,
+    valid: 0,
+    face: 0,
+    body: NO_BODY,
+    key: u32::MAX,
+};
 
 impl Track {
     /// 1412b7990: the bound shrinks by the relative speed times dt.
@@ -246,7 +300,11 @@ impl Track {
         let body = motion.point_velocity(p);
         let relative: [f32; 3] = std::array::from_fn(|i| subtract(v[i], body[i]));
         let squared = squared(relative);
-        let speed = if squared <= 0. { 0. } else { multiply(rsqrt_estimate(squared), squared) };
+        let speed = if squared <= 0. {
+            0.
+        } else {
+            multiply(rsqrt_estimate(squared), squared)
+        };
         let distance = subtract(self.distance, multiply(speed, dt));
         if distance > 0. {
             self.distance = distance;
@@ -270,7 +328,14 @@ struct DynamicCache {
     track: Track,
 }
 
-const NO_CACHE: DynamicCache = DynamicCache { body: NO_BODY, key: 0xffff, flags: 0, sphere: [0.; 4], plane: [0.; 4], track: NO_TRACK };
+const NO_CACHE: DynamicCache = DynamicCache {
+    body: NO_BODY,
+    key: 0xffff,
+    flags: 0,
+    sphere: [0.; 4],
+    plane: [0.; 4],
+    track: NO_TRACK,
+};
 
 /// hkfxClosestHitCollector (reset 140fe29d0, addHit 140fe31e0 with its
 /// +0xd0 limit 0): the nearest hit, the second nearest distance, and the
@@ -294,7 +359,12 @@ struct Collector {
 
 impl Collector {
     fn new() -> Self {
-        Self { best: None, best_distance: FAR, second: FAR, early: HUGE }
+        Self {
+            best: None,
+            best_distance: FAR,
+            second: FAR,
+            early: HUGE,
+        }
     }
 
     fn add(&mut self, hit: Hit) {
@@ -380,19 +450,31 @@ impl DynamicCollide {
         linear: &[[[f32; 4]; 2]],
         statics: &mut [StaticCache],
     ) {
-        let Some((low, high)) = partition.bounds() else { return };
+        let Some((low, high)) = partition.bounds() else {
+            return;
+        };
         let filter = QueryFilter::World(step.filter);
         let reach = multiply(step.radii[1], 2.);
         let mut too_small = false;
         for body in step.world.bodies.iter().flatten() {
             let b = body.bounds;
-            if !(0..3).all(|i| b[0][i] <= high[i] && low[i] <= b[1][i]) || !filter.accepts(body.filter) || !body.active {
+            if !(0..3).all(|i| b[0][i] <= high[i] && low[i] <= b[1][i])
+                || !filter.accepts(body.filter)
+                || !body.active
+            {
                 continue;
             }
             let v = body.motion.linear;
-            let speed = add(add(multiply(v[1], v[1]), multiply(v[0], v[0])), multiply(v[2], v[2]));
+            let speed = add(
+                add(multiply(v[1], v[1]), multiply(v[0], v[0])),
+                multiply(v[2], v[2]),
+            );
             let limit = step.tuning.maximum_body_speed;
-            partition.query([b[0][0], b[0][1], b[0][2]], [b[1][0], b[1][1], b[1][2]], &mut self.found);
+            partition.query(
+                [b[0][0], b[0][1], b[0][2]],
+                [b[1][0], b[1][1], b[1][2]],
+                &mut self.found,
+            );
             if !(speed < multiply(limit, limit)) {
                 continue;
             }
@@ -421,7 +503,11 @@ impl DynamicCollide {
                     n.next[new] = n.heads[i] as u32 | NEW;
                     n.heads[i] = new as i32;
                     n.count += 1;
-                    n.entries[new] = Neighbour { id: body.id, distance: 0., timer: IDLE };
+                    n.entries[new] = Neighbour {
+                        id: body.id,
+                        distance: 0.,
+                        timer: IDLE,
+                    };
                 }
                 if step.mode == 4 {
                     if let Some(e) = present {
@@ -464,21 +550,37 @@ impl DynamicCollide {
             let [cx, cy, cz, _] = e.sphere;
             let mut centre = [cx, cy, cz];
             if e.body != NO_BODY {
-                if let Some(b) = world.bodies.get((e.body & NO_BODY) as usize).and_then(Option::as_ref) {
+                if let Some(b) = world
+                    .bodies
+                    .get((e.body & NO_BODY) as usize)
+                    .and_then(Option::as_ref)
+                {
                     let x = &b.transform;
                     centre = std::array::from_fn(|k| {
-                        add(add(add(multiply(cy, x[1][k]), multiply(cx, x[0][k])), multiply(cz, x[2][k])), x[3][k])
+                        add(
+                            add(
+                                add(multiply(cy, x[1][k]), multiply(cx, x[0][k])),
+                                multiply(cz, x[2][k]),
+                            ),
+                            x[3][k],
+                        )
                     });
                 }
             }
             let [n0, n1, n2, w] = e.plane;
-            let distance = add(add(w, multiply(n1, cy)), add(multiply(n2, cz), multiply(n0, cx)));
+            let distance = add(
+                add(w, multiply(n1, cy)),
+                add(multiply(n2, cz), multiply(n0, cx)),
+            );
             let mut allowed = r;
             if 0. < r {
                 allowed = if e.body == NO_BODY || r < distance {
                     maxps(subtract(r, multiply(body_radius, 0.5)), 0.)
                 } else {
-                    maxps(multiply(distance, f32::from_bits(0x3f33_3333)), maxps(EPSILON, r))
+                    maxps(
+                        multiply(distance, f32::from_bits(0x3f33_3333)),
+                        maxps(EPSILON, r),
+                    )
                 };
             }
             let p = linear[i][0];
@@ -491,7 +593,12 @@ impl DynamicCollide {
                 } else {
                     offset
                 };
-                linear[i][0] = [add(offset[0], centre[0]), add(offset[1], centre[1]), add(offset[2], centre[2]), p[3]];
+                linear[i][0] = [
+                    add(offset[0], centre[0]),
+                    add(offset[1], centre[1]),
+                    add(offset[2], centre[2]),
+                    p[3],
+                ];
                 e.flags |= 1;
             }
         }
@@ -499,21 +606,32 @@ impl DynamicCollide {
 
     /// One query of a body's shape (cada50 into a fresh closest-hit
     /// collector) at the query distance `q`.
-    fn closest(query: &mut ShapePointQuery, body: &MovingBody, p: [f32; 4], q: f32) -> Result<Collector, String> {
+    fn closest(
+        query: &mut ShapePointQuery,
+        body: &MovingBody,
+        p: [f32; 4],
+        q: f32,
+    ) -> Result<Collector, String> {
         let mut collector = Collector::new();
         collector.early = q;
         let mut threshold = q;
-        query.closest_leaves(&body.shapes, body.transform, [p[0], p[1], p[2]], &mut threshold, &mut |leaf| {
-            collector.add(Hit {
-                position: leaf.position,
-                normal: leaf.normal,
-                distance: leaf.distance,
-                body: body.id,
-                material: body.material,
-                connectivity: leaf.connectivity,
-            });
-            collector.early
-        })?;
+        query.closest_leaves(
+            &body.shapes,
+            body.transform,
+            [p[0], p[1], p[2]],
+            &mut threshold,
+            &mut |leaf| {
+                collector.add(Hit {
+                    position: leaf.position,
+                    normal: leaf.normal,
+                    distance: leaf.distance,
+                    body: body.id,
+                    material: body.material,
+                    connectivity: leaf.connectivity,
+                });
+                collector.early
+            },
+        )?;
         Ok(collector)
     }
 
@@ -529,7 +647,17 @@ impl DynamicCollide {
         statics: &mut [StaticCache],
         collide: &mut WorldCollide,
     ) -> Result<(), String> {
-        let DynamicStep { dt, tuning, radii, own, friction_threshold, plane, mode, world, .. } = *step;
+        let DynamicStep {
+            dt,
+            tuning,
+            radii,
+            own,
+            friction_threshold,
+            plane,
+            mode,
+            world,
+            ..
+        } = *step;
         let budget = ((bodies.len() as f32 * tuning.reevaluation_factor) as i32).max(1);
         let mut reevaluated = 0;
         let wake = {
@@ -543,7 +671,9 @@ impl DynamicCollide {
             // rewrite's machinery never teleports, so its stamp never moves.
             let moved = false;
             let mut e = self.cache[i];
-            let shift = |cache: &mut DynamicCache| cache.flags = ((cache.flags >> 1) & 1) | (cache.flags & !3);
+            let shift = |cache: &mut DynamicCache| {
+                cache.flags = ((cache.flags >> 1) & 1) | (cache.flags & !3)
+            };
             // The early out: asleep, with no neighbour but a sleeping cached
             // body.
             let usable = e.body & NO_BODY == NO_BODY || world.body(e.body).is_some();
@@ -567,7 +697,11 @@ impl DynamicCollide {
             let mut r30 = multiply(scale, radii[0]);
             let rq = multiply(scale, radii[1]);
             if let Some((shapes, index)) = step.convex {
-                let shape = &shapes[if index.is_empty() { 0 } else { index[i] as usize }];
+                let shape = &shapes[if index.is_empty() {
+                    0
+                } else {
+                    index[i] as usize
+                }];
                 let o = shape.outer;
                 let k = if o == 0. {
                     0.
@@ -583,7 +717,11 @@ impl DynamicCollide {
             let s = partition.sphere(i);
             let low: [f32; 3] = std::array::from_fn(|k| subtract(s[k], s[3]));
             let high: [f32; 3] = std::array::from_fn(|k| add(s[3], s[k]));
-            let maximum = if p[3] < tuning.young_age { tuning.young_maximum } else { tuning.maximum_distance };
+            let maximum = if p[3] < tuning.young_age {
+                tuning.young_maximum
+            } else {
+                tuning.maximum_distance
+            };
             let use_cache = !moved && usable;
             let mut main = Collector::new();
             main.early = FAR;
@@ -597,7 +735,10 @@ impl DynamicCollide {
             // The cached body: still a neighbour, valid and overlapping?
             if e.body & NO_BODY != NO_BODY {
                 let valid = world.body(e.body);
-                let found = self.neighbours.walk(i).find(|&n| self.neighbours.entries[n].id == e.body);
+                let found = self
+                    .neighbours
+                    .walk(i)
+                    .find(|&n| self.neighbours.entries[n].id == e.body);
                 let mut handled = false;
                 if let (Some(_), Some(b)) = (found, valid) {
                     overlap = (0..3).all(|k| low[k] <= b.bounds[1][k] && b.bounds[0][k] <= high[k]);
@@ -605,25 +746,48 @@ impl DynamicCollide {
                         handled = true;
                         let t = b.transform[3];
                         let d: [f32; 3] = std::array::from_fn(|k| subtract(p[k], t[k]));
-                        local = [column_dot(b.transform[0], d), column_dot(b.transform[1], d), column_dot(b.transform[2], d)];
+                        local = [
+                            column_dot(b.transform[0], d),
+                            column_dot(b.transform[1], d),
+                            column_dot(b.transform[2], d),
+                        ];
                         cached_motion = Some(b.motion);
                         let radius = e.sphere[3];
                         let mut contained = false;
                         if !(0. <= radius) {
                             let n = e.plane;
-                            let dd: [f32; 3] = std::array::from_fn(|k| subtract(e.sphere[k], local[k]));
-                            let (a, bb, c) = (multiply(n[0], e.sphere[0]), multiply(n[1], e.sphere[1]), multiply(n[2], e.sphere[2]));
+                            let dd: [f32; 3] =
+                                std::array::from_fn(|k| subtract(e.sphere[k], local[k]));
+                            let (a, bb, c) = (
+                                multiply(n[0], e.sphere[0]),
+                                multiply(n[1], e.sphere[1]),
+                                multiply(n[2], e.sphere[2]),
+                            );
                             let centre = add(add(n[3], bb), add(c, a));
-                            let side = add(add(add(n[3], multiply(local[1], n[1])), multiply(local[2], n[2])), multiply(local[0], n[0]));
+                            let side = add(
+                                add(
+                                    add(n[3], multiply(local[1], n[1])),
+                                    multiply(local[2], n[2]),
+                                ),
+                                multiply(local[0], n[0]),
+                            );
                             let behind = 0. <= side || multiply(centre, centre) <= squared(dd);
                             contained = !behind;
                             cache_valid = !behind;
                         }
                         let mut look_ahead = false;
                         if mode != 2 && e.body != NO_BODY {
-                            let sq = add(add(multiply(v[1], v[1]), multiply(v[0], v[0])), multiply(v[2], v[2]));
-                            let speed = if sq <= 0. { 0. } else { multiply(rsqrt_estimate(sq), sq) };
-                            look_ahead = add(add(multiply(multiply(speed, dt), 0.5), r30), rq) < radius;
+                            let sq = add(
+                                add(multiply(v[1], v[1]), multiply(v[0], v[0])),
+                                multiply(v[2], v[2]),
+                            );
+                            let speed = if sq <= 0. {
+                                0.
+                            } else {
+                                multiply(rsqrt_estimate(sq), sq)
+                            };
+                            look_ahead =
+                                add(add(multiply(multiply(speed, dt), 0.5), r30), rq) < radius;
                         }
                         let mut seed = contained;
                         if !contained {
@@ -634,10 +798,21 @@ impl DynamicCollide {
                                 let m = multiply(m, m);
                                 let c: [f32; 3] = std::array::from_fn(|k| {
                                     let x = &b.transform;
-                                    add(add(add(multiply(e.sphere[1], x[1][k]), multiply(e.sphere[0], x[0][k])), multiply(e.sphere[2], x[2][k])), t[k])
+                                    add(
+                                        add(
+                                            add(
+                                                multiply(e.sphere[1], x[1][k]),
+                                                multiply(e.sphere[0], x[0][k]),
+                                            ),
+                                            multiply(e.sphere[2], x[2][k]),
+                                        ),
+                                        t[k],
+                                    )
                                 });
-                                let near = squared(std::array::from_fn(|k| subtract(c[k], p[k]))) < m;
-                                let near_ahead = squared(std::array::from_fn(|k| subtract(c[k], ahead[k]))) < m;
+                                let near =
+                                    squared(std::array::from_fn(|k| subtract(c[k], p[k]))) < m;
+                                let near_ahead =
+                                    squared(std::array::from_fn(|k| subtract(c[k], ahead[k]))) < m;
                                 if near && (!look_ahead || near_ahead) {
                                     seed = true;
                                     cache_valid = true;
@@ -647,7 +822,13 @@ impl DynamicCollide {
                         if seed {
                             // The cached plane as a hit, without a normal.
                             let n = e.plane;
-                            let distance = add(add(add(n[3], multiply(local[1], n[1])), multiply(local[2], n[2])), multiply(local[0], n[0]));
+                            let distance = add(
+                                add(
+                                    add(n[3], multiply(local[1], n[1])),
+                                    multiply(local[2], n[2]),
+                                ),
+                                multiply(local[0], n[0]),
+                            );
                             cached_distance = distance;
                             main.add(Hit {
                                 position: [0.; 4],
@@ -685,8 +866,12 @@ impl DynamicCollide {
             let mut capped = 0.;
             let head = self.neighbours.heads[i];
             if head >= 0 {
-                let displacement = length(squared(std::array::from_fn(|k| subtract(ahead[k], p[k]))));
-                let mut q = add(multiply(displacement, tuning.displacement_factor), multiply(rq, tuning.radius_factor));
+                let displacement =
+                    length(squared(std::array::from_fn(|k| subtract(ahead[k], p[k]))));
+                let mut q = add(
+                    multiply(displacement, tuning.displacement_factor),
+                    multiply(rq, tuning.radius_factor),
+                );
                 if use_cache && e.body != NO_BODY {
                     let d: [f32; 3] = std::array::from_fn(|k| subtract(local[k], e.sphere[k]));
                     let reach = add(length(squared(d)), e.sphere[3].abs());
@@ -704,7 +889,9 @@ impl DynamicCollide {
                     let mut keep = None::<(&MovingBody, bool)>;
                     if entry.id == cached_id {
                         if e.body & NO_BODY != NO_BODY {
-                            let b = world.bodies[(entry.id & NO_BODY) as usize].as_ref().ok_or("a cached moving body was removed")?;
+                            let b = world.bodies[(entry.id & NO_BODY) as usize]
+                                .as_ref()
+                                .ok_or("a cached moving body was removed")?;
                             if !cache_valid && reevaluated < budget {
                                 reevaluated += 1;
                                 let found = Self::closest(&mut self.query, b, p, q)?;
@@ -728,7 +915,9 @@ impl DynamicCollide {
                             let mut distance = entry.distance;
                             let body_velocity = b.motion.point_velocity(p);
                             if 0. < distance {
-                                let relative: [f32; 3] = std::array::from_fn(|k| multiply(subtract(body_velocity[k], v[k]), dt));
+                                let relative: [f32; 3] = std::array::from_fn(|k| {
+                                    multiply(subtract(body_velocity[k], v[k]), dt)
+                                });
                                 distance = subtract(distance, length(squared(relative)));
                                 self.neighbours.entries[index].distance = distance;
                             }
@@ -743,9 +932,24 @@ impl DynamicCollide {
                                 let n = statics[i].plane;
                                 let (lo, hi) = (b.bounds[0], b.bounds[1]);
                                 let side = |k: usize| if 0. <= n[k] { 1. } else { -1. };
-                                let extent = |k: usize| multiply(multiply(multiply(side(k), subtract(hi[k], lo[k])), 0.5), n[k]);
-                                let middle = |k: usize| multiply(multiply(add(lo[k], hi[k]), 0.5), n[k]);
-                                let top = add(add(add(add(add(add(extent(1), extent(0)), extent(2)), n[3]), middle(1)), middle(2)), middle(0));
+                                let extent = |k: usize| {
+                                    multiply(
+                                        multiply(multiply(side(k), subtract(hi[k], lo[k])), 0.5),
+                                        n[k],
+                                    )
+                                };
+                                let middle =
+                                    |k: usize| multiply(multiply(add(lo[k], hi[k]), 0.5), n[k]);
+                                let top = add(
+                                    add(
+                                        add(
+                                            add(add(add(extent(1), extent(0)), extent(2)), n[3]),
+                                            middle(1),
+                                        ),
+                                        middle(2),
+                                    ),
+                                    middle(0),
+                                );
                                 behind = top < 0.;
                             }
                             if !need || reevaluated >= budget || behind {
@@ -768,14 +972,18 @@ impl DynamicCollide {
                                 let close = !(best >= multiply(rq, f32::from_bits(0x3f8c_cccd)));
                                 let slow = !close && running;
                                 // ucomiss / sete: unordered compares equal.
-                                let same = main.best_distance == best || main.best_distance.is_nan() || best.is_nan();
+                                let same = main.best_distance == best
+                                    || main.best_distance.is_nan()
+                                    || best.is_nan();
                                 if overlap && (same || close || slow) && states[i].state >= 3 {
                                     if cached_velocity == [0.; 4] {
                                         if let Some(motion) = cached_motion {
                                             cached_velocity = motion.point_velocity(p);
                                         }
                                     }
-                                    let d: [f32; 3] = std::array::from_fn(|k| subtract(cached_velocity[k], body_velocity[k]));
+                                    let d: [f32; 3] = std::array::from_fn(|k| {
+                                        subtract(cached_velocity[k], body_velocity[k])
+                                    });
                                     if slow || squared(d) > wake {
                                         states[i].state = 2;
                                         states[i].timer = 0.;
@@ -817,7 +1025,10 @@ impl DynamicCollide {
             match main.best {
                 None => {
                     let r = maxps(rq, EPSILON);
-                    let speed = length(add(add(multiply(v[1], v[1]), multiply(v[0], v[0])), multiply(v[2], v[2])));
+                    let speed = length(add(
+                        add(multiply(v[1], v[1]), multiply(v[0], v[0])),
+                        multiply(v[2], v[2]),
+                    ));
                     e.plane = [0.; 4];
                     e.body = NO_BODY;
                     e.key = 0xffff;
@@ -825,24 +1036,44 @@ impl DynamicCollide {
                     e.sphere = [p[0], p[1], p[2], add(r, multiply(speed, dt))];
                 }
                 Some(hit) if !cache_valid || main.best_distance < cached_distance => {
-                    let b = world.bodies[(hit.body & NO_BODY) as usize].as_ref().ok_or("a hit moving body was removed")?;
+                    let b = world.bodies[(hit.body & NO_BODY) as usize]
+                        .as_ref()
+                        .ok_or("a hit moving body was removed")?;
                     e.track = new_track;
                     e.flags &= 3;
                     let x = &b.transform;
                     let t = x[3];
                     let d: [f32; 3] = std::array::from_fn(|k| subtract(p[k], t[k]));
-                    let at = [column_dot(x[0], d), column_dot(x[1], d), column_dot(x[2], d)];
+                    let at = [
+                        column_dot(x[0], d),
+                        column_dot(x[1], d),
+                        column_dot(x[2], d),
+                    ];
                     e.body = hit.body;
                     e.key = hit.material;
                     let hn = [hit.normal[0], hit.normal[1], hit.normal[2]];
-                    let n = [column_dot(x[0], hn), column_dot(x[1], hn), column_dot(x[2], hn)];
+                    let n = [
+                        column_dot(x[0], hn),
+                        column_dot(x[1], hn),
+                        column_dot(x[2], hn),
+                    ];
                     let dh: [f32; 3] = std::array::from_fn(|k| subtract(hit.position[k], t[k]));
                     let w = subtract(
                         0.,
-                        add(add(multiply(column_dot(x[1], dh), n[1]), multiply(column_dot(x[0], dh), n[0])), multiply(column_dot(x[2], dh), n[2])),
+                        add(
+                            add(
+                                multiply(column_dot(x[1], dh), n[1]),
+                                multiply(column_dot(x[0], dh), n[0]),
+                            ),
+                            multiply(column_dot(x[2], dh), n[2]),
+                        ),
                     );
                     e.plane = [n[0], n[1], n[2], w];
-                    let (a, bb, c) = (multiply(n[0], at[0]), multiply(n[1], at[1]), multiply(n[2], at[2]));
+                    let (a, bb, c) = (
+                        multiply(n[0], at[0]),
+                        multiply(n[1], at[1]),
+                        multiply(n[2], at[2]),
+                    );
                     let gap = add(add(w, bb), add(c, a));
                     // The convex leaf (getLeafShape at the hit key, 1490-2470).
                     e.flags |= 4;
@@ -852,13 +1083,20 @@ impl DynamicCollide {
                         // The track's face byte is 0 for convex leaves.
                         radius = maxps(gap, minps(second, gap));
                     }
-                    let radius = if 0. <= gap && EPSILON <= radius && gap <= capped { minps(radius, capped) } else { gap };
+                    let radius = if 0. <= gap && EPSILON <= radius && gap <= capped {
+                        minps(radius, capped)
+                    } else {
+                        gap
+                    };
                     e.sphere = [at[0], at[1], at[2], radius];
                 }
                 Some(_) => {
                     if 0. < main.best_distance && second != FAR {
                         let mut limit = main.best_distance;
-                        if 0. <= main.best_distance && EPSILON <= second && main.best_distance <= FAR {
+                        if 0. <= main.best_distance
+                            && EPSILON <= second
+                            && main.best_distance <= FAR
+                        {
                             limit = minps(second, FAR);
                         }
                         let d: [f32; 3] = std::array::from_fn(|k| subtract(e.sphere[k], local[k]));
@@ -883,15 +1121,27 @@ impl DynamicCollide {
                 }
             }
             if has {
-                let b = world.bodies[(e.body & NO_BODY) as usize].as_ref().ok_or("a cached moving body was removed")?;
+                let b = world.bodies[(e.body & NO_BODY) as usize]
+                    .as_ref()
+                    .ok_or("a cached moving body was removed")?;
                 let x = &b.transform;
                 let n = e.plane;
-                let world_normal: [f32; 4] =
-                    std::array::from_fn(|k| add(add(multiply(n[1], x[1][k]), multiply(n[0], x[0][k])), multiply(n[2], x[2][k])));
+                let world_normal: [f32; 4] = std::array::from_fn(|k| {
+                    add(
+                        add(multiply(n[1], x[1][k]), multiply(n[0], x[0][k])),
+                        multiply(n[2], x[2][k]),
+                    )
+                });
                 let t = x[3];
                 let w = subtract(
                     n[3],
-                    add(add(multiply(t[1], world_normal[1]), multiply(t[0], world_normal[0])), multiply(t[2], world_normal[2])),
+                    add(
+                        add(
+                            multiply(t[1], world_normal[1]),
+                            multiply(t[0], world_normal[0]),
+                        ),
+                        multiply(t[2], world_normal[2]),
+                    ),
                 );
                 let mut contact = Contact {
                     plane: [world_normal[0], world_normal[1], world_normal[2], w],
@@ -902,28 +1152,49 @@ impl DynamicCollide {
                 let l = plane;
                 if l[0] != 0. || l[1] != 0. || l[2] != 0. {
                     let c = &mut contact;
-                    let dot = add(add(multiply(l[1], c.plane[1]), multiply(l[0], c.plane[0])), multiply(l[2], c.plane[2]));
+                    let dot = add(
+                        add(multiply(l[1], c.plane[1]), multiply(l[0], c.plane[0])),
+                        multiply(l[2], c.plane[2]),
+                    );
                     c.plane = std::array::from_fn(|k| subtract(c.plane[k], multiply(dot, l[k])));
                     let u = c.linear_velocity;
-                    let dot = add(add(multiply(u[1], l[1]), multiply(u[0], l[0])), multiply(u[2], l[2]));
-                    c.linear_velocity = std::array::from_fn(|k| subtract(u[k], multiply(dot, l[k])));
+                    let dot = add(
+                        add(multiply(u[1], l[1]), multiply(u[0], l[0])),
+                        multiply(u[2], l[2]),
+                    );
+                    c.linear_velocity =
+                        std::array::from_fn(|k| subtract(u[k], multiply(dot, l[k])));
                     let a = c.angular_velocity;
-                    let dot = add(add(multiply(l[1], a[1]), multiply(l[0], a[0])), multiply(l[2], a[2]));
+                    let dot = add(
+                        add(multiply(l[1], a[1]), multiply(l[0], a[0])),
+                        multiply(l[2], a[2]),
+                    );
                     c.angular_velocity = std::array::from_fn(|k| multiply(dot, l[k]));
                     let m = c.centre_of_mass;
-                    let (x0, x1, x2, x3) = (multiply(m[0], l[0]), multiply(m[1], l[1]), multiply(m[2], l[2]), l[3]);
+                    let (x0, x1, x2, x3) = (
+                        multiply(m[0], l[0]),
+                        multiply(m[1], l[1]),
+                        multiply(m[2], l[2]),
+                        l[3],
+                    );
                     let sums = [
                         add(add(add(x3, x1), x2), x0),
                         add(add(add(x2, x0), x3), x1),
                         add(add(add(x1, x3), x0), x2),
                         add(add(add(x0, x2), x1), x3),
                     ];
-                    c.centre_of_mass = std::array::from_fn(|k| subtract(m[k], multiply(sums[k], l[k])));
+                    c.centre_of_mass =
+                        std::array::from_fn(|k| subtract(m[k], multiply(sums[k], l[k])));
                 }
                 collide.dynamic_contacts[i] = contact;
                 if changed {
-                    let material = world.materials.get(usize::from(e.key)).copied().filter(|_| e.key != 0xffff);
-                    collide.dynamic_materials[i] = contact_material(material, own, 3 <= states[i].state)?;
+                    let material = world
+                        .materials
+                        .get(usize::from(e.key))
+                        .copied()
+                        .filter(|_| e.key != 0xffff);
+                    collide.dynamic_materials[i] =
+                        contact_material(material, own, 3 <= states[i].state)?;
                 }
             }
             shift(&mut e);
@@ -939,18 +1210,38 @@ impl DynamicCollide {
 pub fn compare_motion_track_fixture(text: &str) -> (usize, Vec<String>) {
     let mut failures = Vec::new();
     let mut cases = 0;
-    for line in text.lines().filter(|line| !line.starts_with('#') && !line.is_empty()) {
-        let w: Vec<u32> = line.split_whitespace().map(|word| u32::from_str_radix(word, 16).unwrap()).collect();
+    for line in text
+        .lines()
+        .filter(|line| !line.starts_with('#') && !line.is_empty())
+    {
+        let w: Vec<u32> = line
+            .split_whitespace()
+            .map(|word| u32::from_str_radix(word, 16).unwrap())
+            .collect();
         let f = |i: usize| f32::from_bits(w[i]);
         let four = |i: usize| [f(i), f(i + 1), f(i + 2), f(i + 3)];
-        let mut track = Track { distance: f(0), valid: 1, face: 0, body: 0, key: 0 };
-        let motion = MotionRecord { centre: four(10), orientation: four(14), linear: four(18), angular: four(22) };
+        let mut track = Track {
+            distance: f(0),
+            valid: 1,
+            face: 0,
+            body: 0,
+            key: 0,
+        };
+        let motion = MotionRecord {
+            centre: four(10),
+            orientation: four(14),
+            linear: four(18),
+            angular: four(22),
+        };
         track.advance(four(1), four(5), f(9), &motion);
         cases += 1;
         if track.distance.to_bits() != w[26] || u32::from(track.valid) != w[27] {
-            failures.push(format!("{line}: got {:08x} {}", track.distance.to_bits(), track.valid));
+            failures.push(format!(
+                "{line}: got {:08x} {}",
+                track.distance.to_bits(),
+                track.valid
+            ));
         }
     }
     (cases, failures)
 }
-

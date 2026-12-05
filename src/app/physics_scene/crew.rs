@@ -1,11 +1,13 @@
 //! Same-entity Crew component lookup877720; no second actor registry.
 use super::*;
-use crate::assets::ai_world::crew::Definition;
-use crate::gameplay::{
-    ai_world::crew,
-    entity_events::{EntityEvents, Event, Listener, Payload},
-    entity_lifetime::EntityId,
-    pickable_component::CheckedComponent,
+use crate::{
+    assets::ai_world::crew::Definition,
+    gameplay::{
+        ai_world::crew,
+        entity_events::{EntityEvents, Event, Listener, Payload},
+        entity_lifetime::EntityId,
+        pickable_component::CheckedComponent,
+    },
 };
 impl PhysicsScene {
     ///5a75a0/5a75c0 invoke these concrete d8/d0 hooks after the base
@@ -565,7 +567,9 @@ impl PhysicsScene {
                     //57aa06..57aa16 tail-jumps to166830 after restoring the
                     //stack. Returning from that diagnostic leaves the current
                     //Decision tree untouched; it does not dereference NULL.
-                    bevy::log::warn!("arkCpntAICrewCore::EvaluateSituationTree - Evaluation failed");
+                    bevy::log::warn!(
+                        "arkCpntAICrewCore::EvaluateSituationTree - Evaluation failed"
+                    );
                     return Ok(());
                 }
                 Err("Crew situation evaluation requires its admitted objective/action owner".into())
@@ -598,7 +602,7 @@ impl PhysicsScene {
         if !clock.advanced() {
             return Ok(());
         }
-        let marker=clock.clock().map_err(str::to_owned)?.frame_marker();
+        let marker = clock.clock().map_err(str::to_owned)?.frame_marker();
         let count = self.crew_decisions.roster.sorted_start as usize;
         for cursor in 0..count {
             let slot = self.crew_decisions.roster.indices[cursor];
@@ -612,9 +616,13 @@ impl PhysicsScene {
                 .crew_decisions
                 .get_mut(slot)
                 .ok_or("CrewDecision accepted payload absent")?;
-            if v.updated_frame==Some(marker){continue;}
+            if v.updated_frame == Some(marker) {
+                continue;
+            }
             if !v.started {
-                return Err("CrewDecision stopped payload remains in accepted phase3 roster".into());
+                return Err(
+                    "CrewDecision stopped payload remains in accepted phase3 roster".into(),
+                );
             }
             let runtime = v
                 .runtime
@@ -660,7 +668,7 @@ impl PhysicsScene {
                     v.pending_tree = Some(default_tree.clone());
                 }
             }
-            v.updated_frame=Some(marker);
+            v.updated_frame = Some(marker);
         }
         Ok(())
     }

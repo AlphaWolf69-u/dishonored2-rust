@@ -1,14 +1,18 @@
 //! Horizontal world water with per-vertex probes and the complete shared shading.
-use super::super::{
-    colour_output::ColourOutputParameters,
-    water_colour::WaterColourParameters,
-    water_reflection::WaterReflectionParameters,
-    water_refraction::{WaterRefractionParameters, WaterShadowParameters},
-    water_surface::WaterSurfaceParameters,
-};
-use super::*;
-use bevy::{mesh::MeshVertexBufferLayoutRef, prelude::default};
 use std::ops::Range;
+
+use bevy::{mesh::MeshVertexBufferLayoutRef, prelude::default};
+
+use super::{
+    super::{
+        colour_output::ColourOutputParameters,
+        water_colour::WaterColourParameters,
+        water_reflection::WaterReflectionParameters,
+        water_refraction::{WaterRefractionParameters, WaterShadowParameters},
+        water_surface::WaterSurfaceParameters,
+    },
+    *,
+};
 
 pub struct WorldProbeColourParameters {
     pub reflection: WaterReflectionParameters,

@@ -4,16 +4,18 @@
 //!
 //! Matrices here are Iggy's storage, `m[r*4+c]` for column vectors
 //! (`x' = m0 x + m1 y + m2 z + m3`); the AS3 `rawData` is its transpose.
-use super::avm2::object::Obj;
-use super::avm2::value::Value;
-use super::avm2::{Result, Vm};
-use super::display::{display, display_ref};
-use super::geom::Affine;
-use super::Native;
+use super::{
+    avm2::{object::Obj, value::Value, Result, Vm},
+    display::{display, display_ref},
+    geom::Affine,
+    Native,
+};
 
 pub type Mat4 = [f32; 16];
 
-pub const IDENTITY: Mat4 = [1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0];
+pub const IDENTITY: Mat4 = [
+    1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0,
+];
 
 /// `rawData[c*4+r] = m[r*4+c]`.
 pub fn from_raw(raw: &[f64; 16]) -> Mat4 {
@@ -35,7 +37,22 @@ pub fn multiply(a: &Mat4, b: &Mat4) -> Mat4 {
 /// A 2D matrix as a 4×4 (`FUN_14103a300`): `[a c 0 tx; b d 0 ty; 0 0 1 0; 0 0 0 1]`.
 pub fn from_affine(m: &Affine) -> Mat4 {
     [
-        m.a as f32, m.c as f32, 0.0, m.tx as f32, m.b as f32, m.d as f32, 0.0, m.ty as f32, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0,
+        m.a as f32,
+        m.c as f32,
+        0.0,
+        m.tx as f32,
+        m.b as f32,
+        m.d as f32,
+        0.0,
+        m.ty as f32,
+        0.0,
+        0.0,
+        1.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        1.0,
     ]
 }
 
@@ -74,9 +91,17 @@ pub fn ensure(vm: &mut Vm, o: &Obj) -> Result<Obj> {
 }
 
 /// Modify the Matrix3D in place, creating it first.
-pub fn update(vm: &mut Vm, o: &Obj, f: impl FnOnce(&mut Mat4, &mut Option<[f32; 3]>)) -> Result<()> {
+pub fn update(
+    vm: &mut Vm,
+    o: &Obj,
+    f: impl FnOnce(&mut Mat4, &mut Option<[f32; 3]>),
+) -> Result<()> {
     let m = ensure(vm, o)?;
-    let mut matrix = m.host::<Native>().and_then(|n| n.matrix3d).map(|r| from_raw(&r)).unwrap_or(IDENTITY);
+    let mut matrix = m
+        .host::<Native>()
+        .and_then(|n| n.matrix3d)
+        .map(|r| from_raw(&r))
+        .unwrap_or(IDENTITY);
     let mut euler = m.host::<Native>().and_then(|n| n.euler);
     f(&mut matrix, &mut euler);
     store(&m, &matrix);
@@ -90,18 +115,26 @@ pub fn update(vm: &mut Vm, o: &Obj, f: impl FnOnce(&mut Mat4, &mut Option<[f32; 
 /// the cache is not valid.
 #[allow(clippy::approx_constant)]
 pub fn angles(o: &Obj) -> [f32; 3] {
-    let Some(m) = matrix_object(o) else { return [0.0; 3] };
+    let Some(m) = matrix_object(o) else {
+        return [0.0; 3];
+    };
     if let Some(e) = m.host::<Native>().and_then(|n| n.euler) {
         return e;
     }
     let matrix = matrix(o).unwrap_or(IDENTITY);
-    decompose(&matrix).1.map(|r| (r as f64 * 180.0 * 0.3183098861837907) as f32)
+    decompose(&matrix)
+        .1
+        .map(|r| (r as f64 * 180.0 * 0.3183098861837907) as f32)
 }
 
 /// `FUN_14101cfc0`: translation, Euler radians and column-norm scale.
 pub fn decompose(m: &Mat4) -> ([f32; 3], [f32; 3], [f32; 3]) {
     let norm = |a: f32, b: f32, c: f32| (a * a + b * b + c * c).sqrt();
-    let s = [norm(m[0], m[4], m[8]), norm(m[1], m[5], m[9]), norm(m[2], m[6], m[10])];
+    let s = [
+        norm(m[0], m[4], m[8]),
+        norm(m[1], m[5], m[9]),
+        norm(m[2], m[6], m[10]),
+    ];
     let rx = (m[9] / s[1]).atan2(m[10] / s[2]);
     let ry = (-m[8] / s[0]).asin();
     let rz = (m[4] / s[0]).atan2(m[0] / s[0]);
@@ -156,7 +189,10 @@ pub fn set_rotation(vm: &mut Vm, o: &Obj, axis: usize, degrees: f32) -> Result<(
 
 /// `FUN_14101f6b0`: scale row `row` to length `v`.
 pub fn set_row_length(m: &mut Mat4, row: usize, v: f32) {
-    let len = (m[row * 4] * m[row * 4] + m[row * 4 + 1] * m[row * 4 + 1] + m[row * 4 + 2] * m[row * 4 + 2]).sqrt();
+    let len = (m[row * 4] * m[row * 4]
+        + m[row * 4 + 1] * m[row * 4 + 1]
+        + m[row * 4 + 2] * m[row * 4 + 2])
+        .sqrt();
     if len != 0.0 {
         for c in 0..3 {
             m[row * 4 + c] *= v / len;
@@ -165,7 +201,8 @@ pub fn set_row_length(m: &mut Mat4, row: usize, v: f32) {
 }
 
 pub fn row_length(m: &Mat4, row: usize) -> f32 {
-    (m[row * 4] * m[row * 4] + m[row * 4 + 1] * m[row * 4 + 1] + m[row * 4 + 2] * m[row * 4 + 2]).sqrt()
+    (m[row * 4] * m[row * 4] + m[row * 4 + 1] * m[row * 4 + 1] + m[row * 4 + 2] * m[row * 4 + 2])
+        .sqrt()
 }
 
 /// The Stage perspective projection the renderer uses (`FUN_14103a4f0`).
@@ -181,7 +218,10 @@ impl Projection {
     pub fn stage(stage: (f64, f64), fov: f32, centre: Option<[f32; 2]>) -> Self {
         let t = ((fov * 0.5) as f64 * 0.01745328888888889).tan() as f32;
         let focal = ((stage.0 as i64) / 2) as f32 / t;
-        Projection { focal, centre: centre.unwrap_or([stage.0 as f32 * 0.5, stage.1 as f32 * 0.5]) }
+        Projection {
+            focal,
+            centre: centre.unwrap_or([stage.0 as f32 * 0.5, stage.1 as f32 * 0.5]),
+        }
     }
 
     /// A local point through a 3D world (stage pixels): the projected
@@ -194,7 +234,9 @@ impl Projection {
         let f = self.focal;
         let d = wz + f * ww;
         let [cx, cy] = self.centre;
-        ([cx + f * (wx - cx * ww) / d, cy + f * (wy - cy * ww) / d], d / f)
+        (
+            [cx + f * (wx - cx * ww) / d, cy + f * (wy - cy * ww) / d],
+            d / f,
+        )
     }
 }
-

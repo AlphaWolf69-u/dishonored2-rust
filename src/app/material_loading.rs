@@ -1,4 +1,6 @@
 //! Material loading.
+use bevy::prelude::*;
+
 use super::{
     archive, entities, material, material_surface, probe_lighting, render_program, render_state,
     shader_cache, surface_gpu, CachedMaterial, DecalExtension, DecalMaterial, HashMap, HashSet,
@@ -6,7 +8,6 @@ use super::{
     ShadowMaterialInputs, ShadowMaterialParameters, ShadowMaterials,
 };
 use crate::rendering::bevy_backend::asset_preparation::AssetWrite;
-use bevy::prelude::*;
 
 pub(in crate::app) mod alpha;
 mod cache;

@@ -143,6 +143,4 @@ impl PreparedTextureDemands {
         scratch.flush(demands);
         result
     }
-
 }
-

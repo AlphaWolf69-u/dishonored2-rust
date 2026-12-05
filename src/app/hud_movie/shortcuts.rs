@@ -1,9 +1,11 @@
 //! 45e510/45e920 bind the existing in-game movie's 14 shortcut rows.
-use super::HudMovie;
-use crate::app::interaction_focus::DiscoveredDocuments;
-use crate::assets::inventory_item::PickableItem;
-use crate::gameplay::player::Player;
 use std::sync::Arc;
+
+use super::HudMovie;
+use crate::{
+    app::interaction_focus::DiscoveredDocuments, assets::inventory_item::PickableItem,
+    gameplay::player::Player,
+};
 
 pub(in crate::app) struct Row {
     item: Arc<PickableItem>,

@@ -1,11 +1,12 @@
 //! Diagnostics.
+use bevy::prelude::*;
+
 use super::{
     fs, reference_fov_from_projection, save_to_disk, screen_shadow_pass, shadow_pass, tome,
     transformed, view_to_game, world_mesh, NavigationWorld, Projection, SceneData,
     SceneRenderQueue, Screenshot, SnapshotPath, StreamingDiagnostics, SystemTime, TomeWorld,
     DEFAULT_FAR, DEFAULT_NEAR, UNIX_EPOCH,
 };
-use bevy::prelude::*;
 
 pub(super) fn snapshot_once(
     mut commands: Commands,
@@ -19,13 +20,14 @@ pub(super) fn snapshot_once(
     let Some(request) = request else {
         return;
     };
-    let shadows_ready = screen
-        .as_ref()
-        .is_none_or(|screen| {
-            screen.produced.load(std::sync::atomic::Ordering::Acquire) >= 30
-                && (screen.current.is_none()
-                    || screen.directional_produced.load(std::sync::atomic::Ordering::Acquire) >= 30)
-        });
+    let shadows_ready = screen.as_ref().is_none_or(|screen| {
+        screen.produced.load(std::sync::atomic::Ordering::Acquire) >= 30
+            && (screen.current.is_none()
+                || screen
+                    .directional_produced
+                    .load(std::sync::atomic::Ordering::Acquire)
+                    >= 30)
+    });
     let materials_ready = pipelines
         .as_ref()
         .is_none_or(|ready| ready.0.load(std::sync::atomic::Ordering::Acquire) >= 30);
@@ -298,8 +300,31 @@ pub(super) fn collision_report(
     shadow_cpu: Option<Res<super::shadow_updates::ParallelShadowCpu>>,
     fog_capture: Option<Res<crate::rendering::bevy_backend::fog_capture::FogCaptureRequest>>,
     display: Option<Res<crate::rendering::bevy_backend::display_scene::DisplaySceneFrame>>,
-    (images, reader): (Res<Assets<Image>>, Option<Res<super::texture_streaming::TextureReadWorker>>),
-    (display_capture, rendered_arms, arm_lighting, shader_buffers, melee, throwing, hearts, animation_events, firing): (Option<Res<crate::rendering::bevy_backend::display_capture::DisplayCaptureRequest>>, Option<Res<super::player_arms::PlayerArms>>, Option<Res<super::model_motion::ModelProbeLighting>>, Res<Assets<super::ShaderBuffer>>, Option<Res<super::melee::Melee>>, Option<Res<super::weapon_throwing::Throwing>>, Option<Res<super::heart::Hearts>>, Option<Res<super::player_animation_events::Events>>, Option<Res<super::weapon_firing::Firing>>),
+    (images, reader): (
+        Res<Assets<Image>>,
+        Option<Res<super::texture_streaming::TextureReadWorker>>,
+    ),
+    (
+        display_capture,
+        rendered_arms,
+        arm_lighting,
+        shader_buffers,
+        melee,
+        throwing,
+        hearts,
+        animation_events,
+        firing,
+    ): (
+        Option<Res<crate::rendering::bevy_backend::display_capture::DisplayCaptureRequest>>,
+        Option<Res<super::player_arms::PlayerArms>>,
+        Option<Res<super::model_motion::ModelProbeLighting>>,
+        Res<Assets<super::ShaderBuffer>>,
+        Option<Res<super::melee::Melee>>,
+        Option<Res<super::weapon_throwing::Throwing>>,
+        Option<Res<super::heart::Hearts>>,
+        Option<Res<super::player_animation_events::Events>>,
+        Option<Res<super::weapon_firing::Firing>>,
+    ),
 ) {
     if !keys.just_pressed(KeyCode::F8) {
         return;
@@ -315,7 +340,12 @@ pub(super) fn collision_report(
     // Setup releases the world's vertex data after upload; the report reads
     // the installed world again instead of keeping it resident.
     let visual = reader.as_ref().and_then(|reader| {
-        let world = world_mesh::load(reader.catalog(), &scene.source_path.to_string_lossy(), || false).ok()?;
+        let world = world_mesh::load(
+            reader.catalog(),
+            &scene.source_path.to_string_lossy(),
+            || false,
+        )
+        .ok()?;
         sightline_world_surface(&world, camera.translation, direction, distance_limit)
     });
     let visual_text = match &visual {
@@ -333,16 +363,24 @@ pub(super) fn collision_report(
     let collision_text = if let Some(world) = collision.as_ref() {
         use crate::gameplay::collision_filter::QueryFilter;
         let end = camera.translation + direction * distance_limit;
-        let details = world.0.first_hit_details(camera.translation, end, QueryFilter::ALL);
+        let details = world
+            .0
+            .first_hit_details(camera.translation, end, QueryFilter::ALL);
         let hit = details.map(|hit| hit.0);
         let hit_filter = details.and_then(|(_, key, _, _)| world.0.collision_filter(key));
         // The character proxy's own filter word: its casts collide only with
         // what the player walks on.
         let player_filter = walker.map(|walker| walker.physics.proxy.settings.collision_filter);
         let player_hit = player_filter.map(|filter| {
-            world.0.first_hit_details(camera.translation, end, QueryFilter::World(filter)).map(|(distance, key, _, _)| {
-                (distance, world.0.collision_filter(key).map(|f| format!("{f:#x}")))
-            })
+            world
+                .0
+                .first_hit_details(camera.translation, end, QueryFilter::World(filter))
+                .map(|(distance, key, _, _)| {
+                    (
+                        distance,
+                        world.0.collision_filter(key).map(|f| format!("{f:#x}")),
+                    )
+                })
         });
         let provenance = details.map(|(_, _, owner, vertices)| {
             (
@@ -422,17 +460,27 @@ pub(super) fn collision_report(
         screenshot_path.display()
     );
     if let Some(player) = walker {
-        report.push_str(&format!("\nSwimming: active={} eye_underwater={} contact={:?}\n",
-            player.is_swimming(), player.is_underwater(), player.swimming_contact));
+        report.push_str(&format!(
+            "\nSwimming: active={} eye_underwater={} contact={:?}\n",
+            player.is_swimming(),
+            player.is_underwater(),
+            player.swimming_contact
+        ));
         if let Some(catalog) = scene.catalog.as_deref() {
             match swimming_clip_aliases(catalog, player) {
-                Ok(aliases) => report.push_str(&format!("  swimming clip aliases by arm and index: {aliases:?}\n")),
-                Err(error) => report.push_str(&format!("  swimming clip aliases unavailable: {error}\n")),
+                Ok(aliases) => report.push_str(&format!(
+                    "  swimming clip aliases by arm and index: {aliases:?}\n"
+                )),
+                Err(error) => {
+                    report.push_str(&format!("  swimming clip aliases unavailable: {error}\n"))
+                }
             }
         }
         for (index, arm) in player.body.arms.iter().enumerate() {
-            report.push_str(&format!("  arm {index} idle: {}\n", arm.loco.idle_diagnostic()));
-
+            report.push_str(&format!(
+                "  arm {index} idle: {}\n",
+                arm.loco.idle_diagnostic()
+            ));
         }
         report.push_str(&format!(
             "\nPlayer arm state: shown={:?}, mantle hands=[{}, {}] last_selection={:?}, mantle destination={:?}, catfall sensor enabled={} hits=[{}, {}] last_selection={:?}\n",
@@ -456,32 +504,73 @@ pub(super) fn collision_report(
             let mut max = Vec3::splat(f32::NEG_INFINITY);
             let mut in_front = 0;
             for joint in &arm.joints {
-                for value in joint.iter().flatten() { pose_crc.update(&value.to_bits().to_le_bytes()); }
+                for value in joint.iter().flatten() {
+                    pose_crc.update(&value.to_bits().to_le_bytes());
+                }
                 let delta = Vec3::new(joint[0][3], joint[1][3], joint[2][3]) - eye;
                 let position = Vec3::new(delta.dot(right), delta.dot(up), delta.dot(forward));
                 min = min.min(position);
                 max = max.max(position);
                 in_front += usize::from(position.z > 0.0);
             }
-            report.push_str(&format!("  model={} visible={} joints={} in_front={} camera_bounds={:?}..{:?}\n", arm.model, arm.visible, arm.joints.len(), in_front, min, max));
-            report.push_str(&format!("    published_pose_crc={:08x} first_joint={:?}\n", pose_crc.sum(), arm.joints.first()));
+            report.push_str(&format!(
+                "  model={} visible={} joints={} in_front={} camera_bounds={:?}..{:?}\n",
+                arm.model,
+                arm.visible,
+                arm.joints.len(),
+                in_front,
+                min,
+                max
+            ));
+            report.push_str(&format!(
+                "    published_pose_crc={:08x} first_joint={:?}\n",
+                pose_crc.sum(),
+                arm.joints.first()
+            ));
             report.push_str(&format!("    published_joint_matrices={:?}\n", arm.joints));
         }
-        report.push_str(&format!("  pose errors={:?} midnight_handle={:?} midnight_drives=[{}, {}, {}]\n",
-            player.arm_pose_errors(), player.body.midnight.playing(), player.body.midnight.drives(0),
-            player.body.midnight.drives(1), player.body.midnight.drives(2)));
-        report.push_str(&format!("  action history [mantle, catfall]={:?}\n", player.arm_action_history()));
-        report.push_str(&format!("  latest midnight start error={:?}\n", player.body.midnight.last_start_error));
+        report.push_str(&format!(
+            "  pose errors={:?} midnight_handle={:?} midnight_drives=[{}, {}, {}]\n",
+            player.arm_pose_errors(),
+            player.body.midnight.playing(),
+            player.body.midnight.drives(0),
+            player.body.midnight.drives(1),
+            player.body.midnight.drives(2)
+        ));
+        report.push_str(&format!(
+            "  action history [mantle, catfall]={:?}\n",
+            player.arm_action_history()
+        ));
+        report.push_str(&format!(
+            "  latest midnight start error={:?}\n",
+            player.body.midnight.last_start_error
+        ));
         // Current owner publications only: no extra recorder, resource loads,
         // physics queries or render work are introduced by this snapshot.
         player.write_combat_diagnostics(&mut report);
-        if let Some(arms) = rendered_arms.as_ref() { report.push_str(&arms.diagnostic(scene.environment_probes.as_deref(), arm_lighting.as_deref(), &shader_buffers)); }
+        if let Some(arms) = rendered_arms.as_ref() {
+            report.push_str(&arms.diagnostic(
+                scene.environment_probes.as_deref(),
+                arm_lighting.as_deref(),
+                &shader_buffers,
+            ));
+        }
     }
-    if let Some(owner) = melee.as_ref() { owner.write_diagnostics(&mut report); }
-    if let Some(owner) = throwing.as_ref() { owner.write_diagnostics(&mut report); }
-    if let Some(owner) = hearts.as_ref() { owner.write_diagnostics(&mut report); }
-    if let Some(owner) = animation_events.as_ref() { owner.write_diagnostics(&mut report); }
-    if let Some(owner) = firing.as_ref() { owner.write_diagnostics(&mut report); }
+    if let Some(owner) = melee.as_ref() {
+        owner.write_diagnostics(&mut report);
+    }
+    if let Some(owner) = throwing.as_ref() {
+        owner.write_diagnostics(&mut report);
+    }
+    if let Some(owner) = hearts.as_ref() {
+        owner.write_diagnostics(&mut report);
+    }
+    if let Some(owner) = animation_events.as_ref() {
+        owner.write_diagnostics(&mut report);
+    }
+    if let Some(owner) = firing.as_ref() {
+        owner.write_diagnostics(&mut report);
+    }
     // Persist the actual CPU publications alongside the captured camera. This
     // runs only on F8, so matrix formatting adds no per-frame rendering cost.
     report.push_str("\nLens CPU publication (not proof of GPU submission):\n");
@@ -498,7 +587,10 @@ pub(super) fn collision_report(
                     let descriptor = &image.texture_descriptor;
                     report.push_str(&format!(
                         "{name}={:?} size={:?} format={:?} mips={}\n",
-                        handle.id(), descriptor.size, descriptor.format, descriptor.mip_level_count,
+                        handle.id(),
+                        descriptor.size,
+                        descriptor.format,
+                        descriptor.mip_level_count,
                     ));
                 } else {
                     report.push_str(&format!("{name}={:?} unavailable\n", handle.id()));
@@ -510,7 +602,9 @@ pub(super) fn collision_report(
     } else {
         report.push_str("display inputs unavailable\n");
     }
-    report.push_str("\nAtmosphere CPU publication (GPU submission is recorded in the session log):\n");
+    report.push_str(
+        "\nAtmosphere CPU publication (GPU submission is recorded in the session log):\n",
+    );
     if let Some(frame) = fog.as_ref().and_then(|fog| fog.0.as_ref()) {
         let p = &frame.parameters;
         report.push_str(&format!(
@@ -520,20 +614,36 @@ pub(super) fn collision_report(
             p.scattering_color_intensity,p.effects,frame.shadow.projected,
             frame.shadow.temporal,frame.shadow.extent,frame.shadow.image.id()
         ));
-    } else {report.push_str("unavailable\n");}
+    } else {
+        report.push_str("unavailable\n");
+    }
     if let Some(frame) = shadows.as_ref() {
-        report.push_str(&format!("Directional shadow CPU revision={}\n",frame.revision));
+        report.push_str(&format!(
+            "Directional shadow CPU revision={}\n",
+            frame.revision
+        ));
         match &frame.state {
-            shadow_pass::ShadowSceneState::Ready {receiver,layers,dimensions,..} => {
-                report.push_str(&format!("atlas={dimensions:?} fars={:?} view_row2={:?}\nworld_to_shadow={:?}\n",
-                    receiver.cascade_fars,receiver.view_row2,receiver.world_to_shadow));
-                for (i,layer) in layers.iter().enumerate() {
-                    report.push_str(&format!("layer{i}: instances={}\n",layer.instances.len()));
+            shadow_pass::ShadowSceneState::Ready {
+                receiver,
+                layers,
+                dimensions,
+                ..
+            } => {
+                report.push_str(&format!(
+                    "atlas={dimensions:?} fars={:?} view_row2={:?}\nworld_to_shadow={:?}\n",
+                    receiver.cascade_fars, receiver.view_row2, receiver.world_to_shadow
+                ));
+                for (i, layer) in layers.iter().enumerate() {
+                    report.push_str(&format!("layer{i}: instances={}\n", layer.instances.len()));
                 }
             }
             shadow_pass::ShadowSceneState::Disabled => report.push_str("disabled\n"),
-            shadow_pass::ShadowSceneState::Unavailable(reason) => report.push_str(&format!("unavailable: {reason}\n")),
-            shadow_pass::ShadowSceneState::WholeViewDepth {..} => report.push_str("whole-view depth only; cascades not ready\n"),
+            shadow_pass::ShadowSceneState::Unavailable(reason) => {
+                report.push_str(&format!("unavailable: {reason}\n"))
+            }
+            shadow_pass::ShadowSceneState::WholeViewDepth { .. } => {
+                report.push_str("whole-view depth only; cascades not ready\n")
+            }
         }
     }
     let history_path = directory.join(format!("{stem}-streaming.log"));
@@ -565,27 +675,32 @@ pub(super) fn collision_report(
         Ok(()) => {
             //Borrow canonical owners only after this F8 report, without adding
             //a per-frame observation system or retaining runtime snapshots.
-            let owner_report_path=report_path.clone();
-            let owner_eye=view_to_game(camera.translation);
-            commands.queue(move |world:&mut World| {
+            let owner_report_path = report_path.clone();
+            let owner_eye = view_to_game(camera.translation);
+            commands.queue(move |world: &mut World| {
                 use std::io::Write;
-                let mut detail=String::new();
-                super::breakables::write_diagnostics(world,owner_eye,&mut detail);
-                super::flash_surfaces::write_diagnostics(world,&mut detail);
-                super::interactions::write_focus_diagnostics(world,&mut detail);
-                super::usable_animation::write_diagnostics(world,owner_eye,&mut detail);
-                super::world_models::write_query_diagnostics(world,&mut detail);
-                particle_diagnostics::write(world,owner_eye,&mut detail);
-                let last_hit=world.get_resource::<super::melee::Melee>()
+                let mut detail = String::new();
+                super::breakables::write_diagnostics(world, owner_eye, &mut detail);
+                super::flash_surfaces::write_diagnostics(world, &mut detail);
+                super::interactions::write_focus_diagnostics(world, &mut detail);
+                super::usable_animation::write_diagnostics(world, owner_eye, &mut detail);
+                super::world_models::write_query_diagnostics(world, &mut detail);
+                particle_diagnostics::write(world, owner_eye, &mut detail);
+                let last_hit = world
+                    .get_resource::<super::melee::Melee>()
                     .and_then(|owner| owner.diagnostic_last_contact());
-                if let Some(scene)=world.get_resource::<super::physics_scene::PhysicsScene>() {
-                    scene.write_rigid_diagnostics(world,owner_eye,last_hit,&mut detail);
-                    scene.write_openable_diagnostics(world,owner_eye,&mut detail);
+                if let Some(scene) = world.get_resource::<super::physics_scene::PhysicsScene>() {
+                    scene.write_rigid_diagnostics(world, owner_eye, last_hit, &mut detail);
+                    scene.write_openable_diagnostics(world, owner_eye, &mut detail);
                 }
                 detail.push_str(&super::melee::debug_startup_pending(world));
                 match fs::OpenOptions::new().append(true).open(&owner_report_path) {
-                    Ok(mut file)=>{if let Err(error)=file.write_all(detail.as_bytes()){eprintln!("Breakable report append failed: {error}");}},
-                    Err(error)=>eprintln!("Breakable report open failed: {error}"),
+                    Ok(mut file) => {
+                        if let Err(error) = file.write_all(detail.as_bytes()) {
+                            eprintln!("Breakable report append failed: {error}");
+                        }
+                    }
+                    Err(error) => eprintln!("Breakable report open failed: {error}"),
                 }
             });
             if let Some(capture) = display_capture {
@@ -605,27 +720,42 @@ pub(super) fn collision_report(
 
 /// Resolve the selected body's existing locomotion declaration only on F8.
 fn swimming_clip_aliases(
-    catalog: &crate::archive::Catalog, player: &crate::gameplay::player::Player,
+    catalog: &crate::archive::Catalog,
+    player: &crate::gameplay::player::Player,
 ) -> Result<Vec<Vec<(usize, String)>>, String> {
     let rig = crate::assets::animation_rig::Rig::acquire(catalog, player.body_model())?;
-    let name = rig.decl("locomotionDecl").ok_or("body has no locomotion declaration")?;
+    let name = rig
+        .decl("locomotionDecl")
+        .ok_or("body has no locomotion declaration")?;
     let fields = crate::entities::player::resolved_decl("playerlocomotion", &name, |path| {
-        Ok(catalog.read(path).map_err(|error| error.to_string())?
+        Ok(catalog
+            .read(path)
+            .map_err(|error| error.to_string())?
             .map(crate::entities::owned_declaration_text))
     })?;
     let decls = crate::gameplay::player::decls::loco_stances(&fields, ["Empty"; 2])?;
-    let entries = decls.iter().find(|(name, _)| name == "Swimming").map(|(_, entries)| entries);
+    let entries = decls
+        .iter()
+        .find(|(name, _)| name == "Swimming")
+        .map(|(_, entries)| entries);
     let mut result = Vec::new();
     for (side, arm) in player.body.arms.iter().enumerate() {
         let mut aliases = Vec::new();
-        if let (Some(index), Some(name)) = (arm.loco.data.swimming_idle,
-            crate::gameplay::player::decls::loco_arm_idle(&fields, "Swimming", side, "Empty")) {
+        if let (Some(index), Some(name)) = (
+            arm.loco.data.swimming_idle,
+            crate::gameplay::player::decls::loco_arm_idle(&fields, "Swimming", side, "Empty"),
+        ) {
             aliases.push((index, name));
         }
         if let (Some(entries), Some(sets)) = (entries, arm.loco.data.stances.get("Swimming")) {
             for entry in entries {
-                if let (Some(Some(set)), Some(names)) = (sets.get(entry.speed), entry.arms.get(side).and_then(Option::as_ref)) {
-                    for (index, name) in set.clips.iter().zip(names) { aliases.push((*index, name.clone())); }
+                if let (Some(Some(set)), Some(names)) = (
+                    sets.get(entry.speed),
+                    entry.arms.get(side).and_then(Option::as_ref),
+                ) {
+                    for (index, name) in set.clips.iter().zip(names) {
+                        aliases.push((*index, name.clone()));
+                    }
                 }
             }
         }
@@ -640,9 +770,15 @@ mod particle_diagnostics;
 
 ///F8-only fingerprint of the actual complete published CPU pose. No copy,
 ///history, resource acquisition, clock/sample update or GPU claim.
-pub(super) fn pose_fingerprint(matrices:&[[[f32;4];3]])->u64 {
+pub(super) fn pose_fingerprint(matrices: &[[[f32; 4]; 3]]) -> u64 {
     use std::hash::Hasher;
-    let mut hash=std::collections::hash_map::DefaultHasher::new();
-    for matrix in matrices {for row in matrix {for word in row {hash.write_u32(word.to_bits());}}}
+    let mut hash = std::collections::hash_map::DefaultHasher::new();
+    for matrix in matrices {
+        for row in matrix {
+            for word in row {
+                hash.write_u32(word.to_bits());
+            }
+        }
+    }
     hash.finish()
 }

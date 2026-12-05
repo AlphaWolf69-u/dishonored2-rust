@@ -36,7 +36,10 @@ struct Small<T: Copy + Default> {
 
 impl<T: Copy + Default> Small<T> {
     fn of(items: &[T]) -> Self {
-        let mut small = Self { items: [T::default(); 4], len: 0 };
+        let mut small = Self {
+            items: [T::default(); 4],
+            len: 0,
+        };
         for &item in items {
             small.push(item);
         }
@@ -92,7 +95,8 @@ fn reduce(simplex: &mut Simplex) -> (Vec3, Weights) {
             (a + ab * t, Weights::of(&[1.0 - t, t]))
         }
         3 => {
-            let (point, weights) = closest_on_triangle([simplex[0].w, simplex[1].w, simplex[2].w], Vec3::ZERO);
+            let (point, weights) =
+                closest_on_triangle([simplex[0].w, simplex[1].w, simplex[2].w], Vec3::ZERO);
             retain(simplex, weights, point)
         }
         _ => {
@@ -118,7 +122,11 @@ fn reduce(simplex: &mut Simplex) -> (Vec3, Weights) {
     }
 }
 
-fn retain(simplex: &mut Simplex, weights: impl IntoIterator<Item = f32>, point: Vec3) -> (Vec3, Weights) {
+fn retain(
+    simplex: &mut Simplex,
+    weights: impl IntoIterator<Item = f32>,
+    point: Vec3,
+) -> (Vec3, Weights) {
     let mut kept = Simplex::of(&[]);
     let mut kept_weights = Weights::of(&[]);
     for (vertex, weight) in simplex.iter().zip(weights) {
@@ -226,7 +234,11 @@ fn separation(points: &[Vec3], triangle: &[Vec3; 3]) -> Result<(f32, Vec3, Vec3)
     if distance <= 1e-6 {
         return Err(simplex);
     }
-    let on_triangle: Vec3 = simplex.iter().zip(weights.iter()).map(|(s, &k)| s.b * k).sum();
+    let on_triangle: Vec3 = simplex
+        .iter()
+        .zip(weights.iter())
+        .map(|(s, &k)| s.b * k)
+        .sum();
     Ok((distance, v / distance, on_triangle))
 }
 
@@ -238,7 +250,11 @@ fn touching(points: &[Vec3], [a, b, c]: &[Vec3; 3]) -> Contact {
         normal = -normal;
     }
     let (position, _) = closest_on_triangle([*a, *b, *c], centroid);
-    Contact { distance: 0.0, normal, position }
+    Contact {
+        distance: 0.0,
+        normal,
+        position,
+    }
 }
 
 /// Grow GJK's final simplex into a tetrahedron around the origin.
@@ -247,7 +263,11 @@ fn tetrahedron(points: &[Vec3], triangle: &[Vec3; 3], mut simplex: Simplex) -> O
         let axis = (simplex[1].w - simplex[0].w).normalize_or_zero();
         let side = axis.any_orthonormal_vector();
         let w = support_vertex(points, triangle, side);
-        let w = if (w.w - simplex[0].w).cross(axis).length_squared() > 1e-12 { w } else { support_vertex(points, triangle, -side) };
+        let w = if (w.w - simplex[0].w).cross(axis).length_squared() > 1e-12 {
+            w
+        } else {
+            support_vertex(points, triangle, -side)
+        };
         simplex.push(w);
     }
     if simplex.len() == 3 {
@@ -263,7 +283,9 @@ fn tetrahedron(points: &[Vec3], triangle: &[Vec3; 3], mut simplex: Simplex) -> O
             }
         }
     }
-    (simplex.len() == 4 && inside_tetrahedron([simplex[0].w, simplex[1].w, simplex[2].w, simplex[3].w])).then(|| simplex.to_vec())
+    (simplex.len() == 4
+        && inside_tetrahedron([simplex[0].w, simplex[1].w, simplex[2].w, simplex[3].w]))
+    .then(|| simplex.to_vec())
 }
 
 fn face_plane(vertices: &[Vertex], f: [usize; 3]) -> Option<(Vec3, f32)> {
@@ -275,12 +297,20 @@ fn face_plane(vertices: &[Vertex], f: [usize; 3]) -> Option<(Vec3, f32)> {
 
 /// EPA: the penetration depth and direction of an overlapping hull.
 fn penetration(points: &[Vec3], triangle: &[Vec3; 3], simplex: Simplex) -> Contact {
-    let Some(mut vertices) = tetrahedron(points, triangle, simplex) else { return touching(points, triangle) };
+    let Some(mut vertices) = tetrahedron(points, triangle, simplex) else {
+        return touching(points, triangle);
+    };
     let mut faces: Vec<[usize; 3]> = Vec::new();
     for f in [[0, 1, 2], [0, 3, 1], [0, 2, 3], [1, 3, 2]] {
-        let Some((n, _)) = face_plane(&vertices, f) else { return touching(points, triangle) };
+        let Some((n, _)) = face_plane(&vertices, f) else {
+            return touching(points, triangle);
+        };
         let other = (0..4).find(|i| !f.contains(i)).unwrap();
-        faces.push(if n.dot(vertices[other].w - vertices[f[0]].w) > 0.0 { [f[0], f[2], f[1]] } else { f });
+        faces.push(if n.dot(vertices[other].w - vertices[f[0]].w) > 0.0 {
+            [f[0], f[2], f[1]]
+        } else {
+            f
+        });
     }
     for _ in 0..64 {
         let mut best: Option<(usize, Vec3, f32)> = None;
@@ -291,21 +321,28 @@ fn penetration(points: &[Vec3], triangle: &[Vec3; 3], simplex: Simplex) -> Conta
                 }
             }
         }
-        let Some((index, normal, depth)) = best else { break };
+        let Some((index, normal, depth)) = best else {
+            break;
+        };
         let w = support_vertex(points, triangle, normal);
         if normal.dot(w.w) - depth < 1e-5 || vertices.len() >= 128 {
             let f = faces[index];
             let (a, b, c) = (vertices[f[0]], vertices[f[1]], vertices[f[2]]);
             let (_, bary) = closest_on_triangle([a.w, b.w, c.w], Vec3::ZERO);
             let position = a.b * bary[0] + b.b * bary[1] + c.b * bary[2];
-            return Contact { distance: -depth, normal: -normal, position };
+            return Contact {
+                distance: -depth,
+                normal: -normal,
+                position,
+            };
         }
         let new = vertices.len();
         vertices.push(w);
         let mut horizon: Vec<[usize; 2]> = Vec::new();
         let mut kept = Vec::with_capacity(faces.len());
         for f in faces {
-            let visible = face_plane(&vertices, f).is_some_and(|(n, _)| n.dot(w.w - vertices[f[0]].w) > 0.0);
+            let visible =
+                face_plane(&vertices, f).is_some_and(|(n, _)| n.dot(w.w - vertices[f[0]].w) > 0.0);
             if visible {
                 for edge in [[f[0], f[1]], [f[1], f[2]], [f[2], f[0]]] {
                     if let Some(k) = horizon.iter().position(|e| *e == [edge[1], edge[0]]) {
@@ -329,21 +366,43 @@ fn penetration(points: &[Vec3], triangle: &[Vec3; 3], simplex: Simplex) -> Conta
 /// Closest points between the hull and a triangle.
 pub fn closest(points: &[Vec3], triangle: &[Vec3; 3]) -> Contact {
     match separation(points, triangle) {
-        Ok((distance, normal, position)) => Contact { distance, normal, position },
+        Ok((distance, normal, position)) => Contact {
+            distance,
+            normal,
+            position,
+        },
         Err(simplex) => penetration(points, triangle, simplex),
     }
 }
 
 /// First contact of `points` translated by `fraction * displacement`
 /// (fraction in [0, 1]) with the triangle, to within `accuracy`.
-pub fn cast(points: &[Vec3], displacement: Vec3, triangle: &[Vec3; 3], accuracy: f32) -> Option<(f32, Contact)> {
-    cast_from_contact(points, displacement, triangle, accuracy, closest(points, triangle), &mut Vec::new())
+pub fn cast(
+    points: &[Vec3],
+    displacement: Vec3,
+    triangle: &[Vec3; 3],
+    accuracy: f32,
+) -> Option<(f32, Contact)> {
+    cast_from_contact(
+        points,
+        displacement,
+        triangle,
+        accuracy,
+        closest(points, triangle),
+        &mut Vec::new(),
+    )
 }
 
 /// The proxy can request both starting contacts and sweep hits. The first
 /// distance query is shared, and the translated hull is scratch for the batch.
-pub fn cast_from_contact(points: &[Vec3], displacement: Vec3, triangle: &[Vec3; 3],
-    accuracy: f32, mut contact: Contact, moved: &mut Vec<Vec3>) -> Option<(f32, Contact)> {
+pub fn cast_from_contact(
+    points: &[Vec3],
+    displacement: Vec3,
+    triangle: &[Vec3; 3],
+    accuracy: f32,
+    mut contact: Contact,
+    moved: &mut Vec<Vec3>,
+) -> Option<(f32, Contact)> {
     let mut fraction = 0.0f32;
     for iteration in 0..64 {
         if contact.distance <= accuracy {
@@ -363,4 +422,3 @@ pub fn cast_from_contact(points: &[Vec3], displacement: Vec3, triangle: &[Vec3; 
     }
     None
 }
-

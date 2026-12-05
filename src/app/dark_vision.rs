@@ -2,6 +2,10 @@
 //! (`cpntDarkVision` on the player body), started and stopped by the power
 //! (14043d3c0), updated each frame (14049ff50) and publishing the renderer
 //! record the dark-vision, distortion and post-process passes read.
+use std::sync::Arc;
+
+use bevy::prelude::*;
+
 use crate::{
     assets::{archive::Catalog, wwise::SoundEventDeclaration},
     gameplay::{
@@ -15,8 +19,6 @@ use crate::{
         sound::{Emitter, Request},
     },
 };
-use bevy::prelude::*;
-use std::sync::Arc;
 
 #[derive(Resource)]
 pub(super) struct DarkVisionOwner {

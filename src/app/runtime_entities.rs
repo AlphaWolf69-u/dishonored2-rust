@@ -1,17 +1,5 @@
 //! Runtime entity admission8aecc0/87a4b0. Source prototypes prepare without
 //! managed IDs; only accepted Spawn allocates the actual entity/component set.
-use crate::{
-    assets::{
-        equipment::attachment::Geometry,
-        runtime_entity::{Definition, Kind},
-    },
-    gameplay::{entity_lifetime::EntityId, reference_frame::ReferenceFrame},
-};
-use bevy::{
-    prelude::*,
-    tasks::{block_on, futures_lite::future::poll_once, IoTaskPool, Task},
-};
-use hashbrown::{HashMap, HashSet};
 use std::{
     collections::VecDeque,
     sync::{
@@ -20,12 +8,28 @@ use std::{
     },
 };
 
+use bevy::{
+    prelude::*,
+    tasks::{block_on, futures_lite::future::poll_once, IoTaskPool, Task},
+};
+use hashbrown::{HashMap, HashSet};
+
+use crate::{
+    assets::{
+        equipment::attachment::Geometry,
+        runtime_entity::{Definition, Kind},
+    },
+    gameplay::{entity_lifetime::EntityId, reference_frame::ReferenceFrame},
+};
+
 pub(super) mod actor_class;
 mod openables;
 mod placed;
 mod whale_oil_tanks;
-pub(in crate::app) use placed::SoundVolume as PreparedSoundVolume;
-pub(in crate::app) use placed::{Child as PreparedBreakableChild, Prepared as PreparedBreakable};
+pub(in crate::app) use placed::{
+    Child as PreparedBreakableChild, Prepared as PreparedBreakable,
+    SoundVolume as PreparedSoundVolume,
+};
 
 #[derive(Clone, Copy)]
 pub(super) struct SpawnOptions {

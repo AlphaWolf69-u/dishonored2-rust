@@ -1,8 +1,9 @@
 //! Key bindings: the binding manager (`PTR_DAT_142274340`), the config
 //! commands that fill it, and the per-action data the UI reads
 //! (`bindableActionsData`, `FUN_140788e30`).
-use crate::assets::lang::StringTable;
 use std::path::Path;
+
+use crate::assets::lang::StringTable;
 
 #[path = "binding_tables.rs"]
 mod binding_tables;
@@ -499,8 +500,9 @@ fn find(table: &[(u32, u32, u16)], ch: u16) -> Option<usize> {
 
 #[cfg(target_os = "windows")]
 mod os {
-    use super::{find, insert_position, Keyboard};
     use std::ffi::c_void;
+
+    use super::{find, insert_position, Keyboard};
     type Hkl = *mut c_void;
     #[link(name = "user32")]
     unsafe extern "system" {

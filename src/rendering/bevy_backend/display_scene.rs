@@ -1,12 +1,5 @@
 //! Gameplay display owner. It replaces the backend tone pass only after this
 //! view's real colour-cube and exposure resources are prepared.
-use super::{
-    auto_exposure::{ExposurePass, MaterialExposure},
-    colour_cube::{ColourCubePass, CubeOverrides},
-    lens_scene::{LensImages, LensView},
-    luminance::{LuminancePipelines, LuminanceViews},
-    tone_mapping::{ToneMappingParameters, ToneMappingPass},
-};
 use bevy::{
     core_pipeline::{
         tonemapping::{tonemapping, Tonemapping},
@@ -25,6 +18,14 @@ use bevy::{
         view::{ExtractedView, ViewTarget},
         Render, RenderApp, RenderSystems,
     },
+};
+
+use super::{
+    auto_exposure::{ExposurePass, MaterialExposure},
+    colour_cube::{ColourCubePass, CubeOverrides},
+    lens_scene::{LensImages, LensView},
+    luminance::{LuminancePipelines, LuminanceViews},
+    tone_mapping::{ToneMappingParameters, ToneMappingPass},
 };
 
 #[derive(Clone)]

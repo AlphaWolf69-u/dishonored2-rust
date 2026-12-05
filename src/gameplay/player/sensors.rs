@@ -13,9 +13,12 @@ use crate::gameplay::collision_filter::{layer, QueryFilter};
 
 /// Every player sensor query requires its target to block the player.
 const PLAYER_FLAG: u32 = 1 << layer::PLAYER;
-use super::physics::PlayerPhysics;
-use super::shape::{POSTURE_AUTOCROUCHING, POSTURE_SNEAKING, POSTURE_STANDING};
 use bevy_math::{Mat3, Vec3};
+
+use super::{
+    physics::PlayerPhysics,
+    shape::{POSTURE_AUTOCROUCHING, POSTURE_SNEAKING, POSTURE_STANDING},
+};
 
 /// arkDeclCpntPlayerSensorAutoCrouch (ctor FUN_1403a2120).
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -29,7 +32,13 @@ pub struct AutoCrouchDecl {
 
 impl Default for AutoCrouchDecl {
     fn default() -> Self {
-        Self { min_detection_distance: 1.0, shape_radius: 0.3, min_hole_depth: 0.3, push_duration: 0.0, uncrouch_if_not_pushing: true }
+        Self {
+            min_detection_distance: 1.0,
+            shape_radius: 0.3,
+            min_hole_depth: 0.3,
+            push_duration: 0.0,
+            uncrouch_if_not_pushing: true,
+        }
     }
 }
 
@@ -74,13 +83,22 @@ impl AutoCrouchSensor {
         let sneak = physics.posture_settings(POSTURE_SNEAKING);
         let crouch = physics.posture_settings(POSTURE_AUTOCROUCHING);
         let sneak_top = sneak.height + 0.05;
-        let mut wedge = box_points(Vec3::new(-r, -r, crouch.step_height), Vec3::new(0.0, r, crouch.height));
+        let mut wedge = box_points(
+            Vec3::new(-r, -r, crouch.step_height),
+            Vec3::new(0.0, r, crouch.height),
+        );
         wedge.push(Vec3::new(-r, 0.0, 0.0));
         Self {
             decl,
             enabled: true,
-            sneak_left: box_points(Vec3::new(-r, -r, crouch.height), Vec3::new(0.0, 0.0, sneak_top)),
-            sneak_right: box_points(Vec3::new(-r, 0.0, crouch.height), Vec3::new(0.0, r, sneak_top)),
+            sneak_left: box_points(
+                Vec3::new(-r, -r, crouch.height),
+                Vec3::new(0.0, 0.0, sneak_top),
+            ),
+            sneak_right: box_points(
+                Vec3::new(-r, 0.0, crouch.height),
+                Vec3::new(0.0, r, sneak_top),
+            ),
             crouch: wedge,
             player_radius: sneak.radius.max(crouch.radius),
             keep_distance: physics.keep_distance(),
@@ -102,9 +120,26 @@ impl AutoCrouchSensor {
         self.detection_distance = distance.max(self.decl.min_detection_distance);
     }
 
-    fn hit_distance(world: &dyn PlayerWorld, filter: QueryFilter, shape: &[Vec3], rotation: Mat3, from: Vec3, direction: Vec3, length: f32) -> (f32, Option<WorldHit>) {
+    fn hit_distance(
+        world: &dyn PlayerWorld,
+        filter: QueryFilter,
+        shape: &[Vec3],
+        rotation: Mat3,
+        from: Vec3,
+        direction: Vec3,
+        length: f32,
+    ) -> (f32, Option<WorldHit>) {
         let mut hits = Vec::new();
-        world.cast_shape(filter, shape, rotation, from, direction * length, 0.0, &mut hits, None);
+        world.cast_shape(
+            filter,
+            shape,
+            rotation,
+            from,
+            direction * length,
+            0.0,
+            &mut hits,
+            None,
+        );
         match hits.into_iter().min_by(|a, b| a.value.total_cmp(&b.value)) {
             Some(hit) => (hit.value * length, Some(hit)),
             None => (length, None),
@@ -113,7 +148,14 @@ impl AutoCrouchSensor {
 
     /// Submit and results for one frame. `request` is the first priority-0
     /// linear velocity request.
-    pub fn update(&mut self, world: &dyn PlayerWorld, physics: &PlayerPhysics, request: Option<Vec3>, dt: f32, sliding: bool) {
+    pub fn update(
+        &mut self,
+        world: &dyn PlayerWorld,
+        physics: &PlayerPhysics,
+        request: Option<Vec3>,
+        dt: f32,
+        sliding: bool,
+    ) {
         if !self.enabled {
             return;
         }
@@ -133,19 +175,66 @@ impl AutoCrouchSensor {
         let start = origin + Vec3::Z * (self.step_offset + self.keep_distance);
         // FUN_1403a2f60 submits every cast with layers 0x2b.
         let filter = QueryFilter::layers(0x2b, PLAYER_FLAG);
-        let (left, _) = Self::hit_distance(world, filter, &self.sneak_left, rotation, start, self.direction, length);
-        let (right, _) = Self::hit_distance(world, filter, &self.sneak_right, rotation, start, self.direction, length);
-        let (crouch, _) = Self::hit_distance(world, filter, &self.crouch, rotation, start, self.direction, length);
+        let (left, _) = Self::hit_distance(
+            world,
+            filter,
+            &self.sneak_left,
+            rotation,
+            start,
+            self.direction,
+            length,
+        );
+        let (right, _) = Self::hit_distance(
+            world,
+            filter,
+            &self.sneak_right,
+            rotation,
+            start,
+            self.direction,
+            length,
+        );
+        let (crouch, _) = Self::hit_distance(
+            world,
+            filter,
+            &self.crouch,
+            rotation,
+            start,
+            self.direction,
+            length,
+        );
         self.sneak_distance = left.max(right);
         if self.step_offset == 0.0 {
             self.sneak_distance_no_step = left.min(right);
         }
         self.step_offset = 0.0;
         let step_start = origin + Vec3::Z * self.keep_distance;
-        if Self::hit_distance(world, filter, &self.crouch, rotation, step_start, self.direction, length).1.is_some() {
+        if Self::hit_distance(
+            world,
+            filter,
+            &self.crouch,
+            rotation,
+            step_start,
+            self.direction,
+            length,
+        )
+        .1
+        .is_some()
+        {
             for _ in 0..2 {
                 let from = origin + Vec3::Z * self.step_offset;
-                let Some(hit) = Self::hit_distance(world, filter, &self.crouch, rotation, from, self.direction, length).1 else { break };
+                let Some(hit) = Self::hit_distance(
+                    world,
+                    filter,
+                    &self.crouch,
+                    rotation,
+                    from,
+                    self.direction,
+                    length,
+                )
+                .1
+                else {
+                    break;
+                };
                 let h = hit.position.z - origin.z;
                 if h <= self.step_offset || h >= self.step_height {
                     break;
@@ -187,7 +276,12 @@ pub struct LeanDecl {
 
 impl Default for LeanDecl {
     fn default() -> Self {
-        Self { head_shape_size: Vec3::new(0.05, 0.2, 0.1), lean_amplitude: 0.8, lean_up_amplitude: 0.35, collision_layers: 0x802b }
+        Self {
+            head_shape_size: Vec3::new(0.05, 0.2, 0.1),
+            lean_amplitude: 0.8,
+            lean_up_amplitude: 0.35,
+            collision_layers: 0x802b,
+        }
     }
 }
 
@@ -207,7 +301,13 @@ pub struct LeanSensor {
 impl LeanSensor {
     pub fn new(decl: LeanDecl) -> Self {
         let size = decl.head_shape_size;
-        Self { decl, enabled: false, head: box_points(-size, size), left_limit: 1.0, right_limit: 1.0 }
+        Self {
+            decl,
+            enabled: false,
+            head: box_points(-size, size),
+            left_limit: 1.0,
+            right_limit: 1.0,
+        }
     }
 
     /// FUN_1403b93f0 (vtbl+0xd8).
@@ -232,8 +332,14 @@ impl LeanSensor {
         let amplitude = self.decl.lean_amplitude;
         let limit = |direction: Vec3| {
             let filter = QueryFilter::layers(self.decl.collision_layers, PLAYER_FLAG);
-            let (distance, hit) = AutoCrouchSensor::hit_distance(world, filter, &self.head, axis, from, direction, amplitude);
-            if hit.is_some() { distance / amplitude } else { 1.0 }
+            let (distance, hit) = AutoCrouchSensor::hit_distance(
+                world, filter, &self.head, axis, from, direction, amplitude,
+            );
+            if hit.is_some() {
+                distance / amplitude
+            } else {
+                1.0
+            }
         };
         self.left_limit = limit(left);
         self.right_limit = limit(-left);
@@ -274,7 +380,14 @@ impl NormalFilter {
     fn new(normal: Vec3) -> Self {
         // 1/30 (0x141abdad0).
         let period = 1.0 / 30.0;
-        Self { index: 0, samples: [normal; 4], period, remaining: period, accumulator: normal, count: 1 }
+        Self {
+            index: 0,
+            samples: [normal; 4],
+            period,
+            remaining: period,
+            accumulator: normal,
+            count: 1,
+        }
     }
 
     fn add(&mut self, normal: Vec3, dt: f32) {
@@ -302,7 +415,9 @@ impl NormalFilter {
         let shifted = normalize_min(sum - oldest + normalize_min(self.accumulator));
         let full = normalize_min(sum);
         let a = self.remaining / self.period;
-        let snap = |v: Vec3| Vec3::from_array(v.to_array().map(|c| if c.abs() <= 1e-18 { 0.0 } else { c }));
+        let snap = |v: Vec3| {
+            Vec3::from_array(v.to_array().map(|c| if c.abs() <= 1e-18 { 0.0 } else { c }))
+        };
         normalize_min((1.0 - a) * snap(shifted) + a * snap(full))
     }
 }
@@ -369,12 +484,22 @@ impl VaultSensor {
         let l = limits;
         Self {
             enabled: false,
-            distance_shape: box_points(Vec3::new(-r, -r, l.min_height), Vec3::new(0.0, r, l.max_height)),
+            distance_shape: box_points(
+                Vec3::new(-r, -r, l.min_height),
+                Vec3::new(0.0, r, l.max_height),
+            ),
             height_shape: box_points(
                 Vec3::new(-l.min_distance, -l.clear_right, l.max_height),
-                Vec3::new(l.max_depth + l.clear_behind, l.clear_left, l.max_height + l.clear_above),
+                Vec3::new(
+                    l.max_depth + l.clear_behind,
+                    l.clear_left,
+                    l.max_height + l.clear_above,
+                ),
             ),
-            depth_shape: box_points(Vec3::new(l.max_depth, -r, l.min_height), Vec3::new(l.max_depth + l.clear_behind, r, l.max_height)),
+            depth_shape: box_points(
+                Vec3::new(l.max_depth, -r, l.min_height),
+                Vec3::new(l.max_depth + l.clear_behind, r, l.max_height),
+            ),
             limits,
             filter: NormalFilter::new(ground_normal),
             origin: Vec3::ZERO,
@@ -392,7 +517,9 @@ impl VaultSensor {
 
     /// FUN_1403d02d0.
     pub fn enable(&mut self, enabled: bool, ground_normal: Vec3) {
-        if self.enabled == enabled { return; }
+        if self.enabled == enabled {
+            return;
+        }
         self.enabled = enabled;
         if enabled {
             self.filter = NormalFilter::new(ground_normal);
@@ -418,7 +545,9 @@ impl VaultSensor {
     }
 
     fn issue(&mut self, world: &dyn PlayerWorld, physics: &PlayerPhysics, dt: f32) -> VaultQueries {
-        let (origin, entity) = self.query_frame.unwrap_or((physics.position(), physics.axis()));
+        let (origin, entity) = self
+            .query_frame
+            .unwrap_or((physics.position(), physics.axis()));
         self.origin = origin;
         // 3d0bf0's override uses 7fcc10, the same five ground rays at the actor.
         // Their normals have already been collected in the physics-query stage.
@@ -430,28 +559,67 @@ impl VaultSensor {
         let ahead = normalize_min(side.cross(up));
         self.axis = Mat3::from_cols(ahead, side, up);
         let l = self.limits;
-        let mut q = VaultQueries { distance_shape: None, distance_ray: None, ray_position: Vec3::ZERO, ray_cast: false, height: None, depth: None, origin: self.origin, up };
+        let mut q = VaultQueries {
+            distance_shape: None,
+            distance_ray: None,
+            ray_position: Vec3::ZERO,
+            ray_cast: false,
+            height: None,
+            depth: None,
+            origin: self.origin,
+            up,
+        };
         // FUN_1403d0bf0: the height and distance casts add NPC.
         let plain = QueryFilter::layers(self.collision_mask, PLAYER_FLAG);
         let with_npc = QueryFilter::layers(self.collision_mask | 1 << layer::NPC, PLAYER_FLAG);
-        let closest = |filter: QueryFilter, shape: &[Vec3], from: Vec3, direction: Vec3, length: f32| {
-            let mut hits = Vec::new();
-            world.cast_shape(filter, shape, self.axis, from, direction * length, 0.0, &mut hits, None);
-            hits.into_iter().min_by(|a, b| a.value.total_cmp(&b.value)).map(|h| (h.value * length, h))
-        };
+        let closest =
+            |filter: QueryFilter, shape: &[Vec3], from: Vec3, direction: Vec3, length: f32| {
+                let mut hits = Vec::new();
+                world.cast_shape(
+                    filter,
+                    shape,
+                    self.axis,
+                    from,
+                    direction * length,
+                    0.0,
+                    &mut hits,
+                    None,
+                );
+                hits.into_iter()
+                    .min_by(|a, b| a.value.total_cmp(&b.value))
+                    .map(|h| (h.value * length, h))
+            };
         if self.distance_hit {
             if l.max_height > 0.0 {
                 let length = l.max_height - l.min_height;
-                q.height = Some(closest(with_npc, &self.height_shape, self.obstacle, -up, length).map(|(d, _)| d));
+                q.height = Some(
+                    closest(with_npc, &self.height_shape, self.obstacle, -up, length)
+                        .map(|(d, _)| d),
+                );
             }
             if l.max_depth > 0.0 {
-                q.depth = Some(closest(plain, &self.depth_shape, self.obstacle, -ahead, l.max_depth).map(|(d, _)| d));
+                q.depth = Some(
+                    closest(plain, &self.depth_shape, self.obstacle, -ahead, l.max_depth)
+                        .map(|(d, _)| d),
+                );
             }
         }
         if l.max_distance > 0.0 {
-            q.distance_shape = closest(with_npc, &self.distance_shape, self.origin, ahead, l.max_distance).map(|(_, h)| h);
+            q.distance_shape = closest(
+                with_npc,
+                &self.distance_shape,
+                self.origin,
+                ahead,
+                l.max_distance,
+            )
+            .map(|(_, h)| h);
             q.ray_cast = true;
-            if let Some(hit) = world.cast_ray(plain, self.origin + up * l.min_height, ahead, l.max_distance) {
+            if let Some(hit) = world.cast_ray(
+                plain,
+                self.origin + up * l.min_height,
+                ahead,
+                l.max_distance,
+            ) {
                 q.distance_ray = Some(hit.distance);
                 q.ray_position = hit.position;
             }
@@ -472,7 +640,10 @@ impl VaultSensor {
             self.vault_position = self.obstacle;
             let depth = l.max_depth - q.depth.flatten().unwrap_or(0.0);
             self.vault_exit = self.obstacle + self.axis.x_axis * depth;
-            self.vault_height = q.height.flatten().map_or(l.min_height, |distance| l.max_height - distance);
+            self.vault_height = q
+                .height
+                .flatten()
+                .map_or(l.min_height, |distance| l.max_height - distance);
         }
         let project = |p: Vec3| p - q.up * (p - q.origin).dot(q.up);
         let mut ray_ok = false;
@@ -601,11 +772,11 @@ pub struct MantleSensor {
     pub destination_body: u32,
     /// Actual shape result for clients needing resolved material/owner
     /// metadata; this is a borrowed-query identity, not another resource.
-    pub destination_surface:Option<WorldHit>,
+    pub destination_surface: Option<WorldHit>,
     query_origin: Vec3,
     query_axis: Mat3,
     /// Mantle sensor+0x2c0, set by GrappleToMantle140442cc0.
-    query_ceil_distance:Option<f32>,
+    query_ceil_distance: Option<f32>,
     surface_swimming: bool,
     /// m_forwardCollisionResults (+0x6c): a missed ray clears only its
     /// collision flag, keeping the rest from earlier frames.
@@ -623,8 +794,16 @@ impl MantleSensor {
             decl,
             enabled: true,
             hand: box_points(-half, half),
-            sneaking_no_height: prism(sneak.radius, sneak.step_height, sneak.height - sneak.step_height),
-            standing_no_height: prism(stand.radius, stand.step_height, stand.height - stand.step_height),
+            sneaking_no_height: prism(
+                sneak.radius,
+                sneak.step_height,
+                sneak.height - sneak.step_height,
+            ),
+            standing_no_height: prism(
+                stand.radius,
+                stand.step_height,
+                stand.height - stand.step_height,
+            ),
             standing_height: stand.height,
             autocrouch_height: physics.posture_settings(POSTURE_AUTOCROUCHING).height,
             forward_valid: false,
@@ -638,10 +817,10 @@ impl MantleSensor {
             destination: Vec3::ZERO,
             destination_axis: Mat3::IDENTITY,
             destination_body: 0,
-            destination_surface:None,
+            destination_surface: None,
             query_origin: physics.position(),
             query_axis: physics.axis(),
-            query_ceil_distance:None,
+            query_ceil_distance: None,
             surface_swimming: false,
             forward_results: [ForwardRay::default(); 13],
             pending: None,
@@ -650,7 +829,11 @@ impl MantleSensor {
 
     /// FUN_1403bb860: surface swimming starts the ray ladder at zero.
     fn minimum_height(&self) -> f32 {
-        if self.surface_swimming { 0.0 } else { self.decl.forward_cast_height_min }
+        if self.surface_swimming {
+            0.0
+        } else {
+            self.decl.forward_cast_height_min
+        }
     }
 
     /// FUN_1403bb8d0.
@@ -662,11 +845,18 @@ impl MantleSensor {
     /// queries, matching QUERY_PHYSICS → wait → DEFAULT.
     /// 1403bb790: surface swimmers search from the water plane minus the
     /// standing step height, rather than their submerged physics origin.
-    pub fn update(&mut self, world: &dyn PlayerWorld, physics: &PlayerPhysics, surface: Option<f32>) {
-        if !self.enabled { return; }
+    pub fn update(
+        &mut self,
+        world: &dyn PlayerWorld,
+        physics: &PlayerPhysics,
+        surface: Option<f32>,
+    ) {
+        if !self.enabled {
+            return;
+        }
         self.query_origin = physics.position();
         self.query_axis = physics.axis();
-        self.query_ceil_distance=None;
+        self.query_ceil_distance = None;
         self.surface_swimming = surface.is_some();
         if let Some(surface) = surface {
             self.query_origin.z = surface - physics.posture_settings(POSTURE_STANDING).step_height;
@@ -679,18 +869,33 @@ impl MantleSensor {
     /// BlinkToMantle is the same sensor class with sensor ID2
     /// (1403a52a0). 1406205e0 supplies its query position/axis overrides;
     /// keep the ordinary sensor's deferred-result sequencing and hull owner.
-    pub fn update_at(&mut self, world: &dyn PlayerWorld, physics: &PlayerPhysics, origin: Vec3, axis: Mat3) {
-        self.update_at_with_ceiling(world,physics,origin,axis,None);
+    pub fn update_at(
+        &mut self,
+        world: &dyn PlayerWorld,
+        physics: &PlayerPhysics,
+        origin: Vec3,
+        axis: Mat3,
+    ) {
+        self.update_at_with_ceiling(world, physics, origin, axis, None);
     }
 
     /// GrappleToMantle has the same query implementation (vtable141b400e8)
     /// and an explicit ceiling override from140442cc0. Native3bcb20 and
     ///3bc210 fall back to player physics only for the UNSET sentinel.
-    pub fn update_at_with_ceiling(&mut self,world:&dyn PlayerWorld,physics:&PlayerPhysics,origin:Vec3,axis:Mat3,ceiling:Option<f32>){
-        if !self.enabled { return; }
+    pub fn update_at_with_ceiling(
+        &mut self,
+        world: &dyn PlayerWorld,
+        physics: &PlayerPhysics,
+        origin: Vec3,
+        axis: Mat3,
+        ceiling: Option<f32>,
+    ) {
+        if !self.enabled {
+            return;
+        }
         self.query_origin = origin;
         self.query_axis = axis;
-        self.query_ceil_distance=ceiling.filter(|value|*value!=super::physics::UNSET);
+        self.query_ceil_distance = ceiling.filter(|value| *value != super::physics::UNSET);
         self.surface_swimming = false;
         self.issue(world, physics);
         let queries = self.pending.take().unwrap_or_default();
@@ -713,7 +918,7 @@ impl MantleSensor {
             };
         }
         self.destination = Vec3::ZERO;
-        self.destination_surface=None;
+        self.destination_surface = None;
         let step = self.step();
         if let Some(rays) = q.rays {
             let h0 = self.minimum_height();
@@ -740,15 +945,30 @@ impl MantleSensor {
                 let nxy = nxy / nxy.length_squared().max(f32::MIN_POSITIVE).sqrt();
                 let p = e.position - nxy * (nz * step + d.destination_depth);
                 let start = Vec3::new(p.x, p.y, e.position.z + step + 0.01);
-                if let Some(hit) = world.cast_ray(QueryFilter::layers(self.decl.collision_mask, PLAYER_FLAG), start, -Vec3::Z, 2.0 * step) {
-                    let surface = WorldHit { user_data: hit.user_data, body_flags: hit.body_flags, material_id: hit.material_id, position: hit.position, normal: hit.normal, value: 0.0, body: hit.body, key: hit.key };
+                if let Some(hit) = world.cast_ray(
+                    QueryFilter::layers(self.decl.collision_mask, PLAYER_FLAG),
+                    start,
+                    -Vec3::Z,
+                    2.0 * step,
+                ) {
+                    let surface = WorldHit {
+                        user_data: hit.user_data,
+                        body_flags: hit.body_flags,
+                        material_id: hit.material_id,
+                        position: hit.position,
+                        normal: hit.normal,
+                        value: 0.0,
+                        body: hit.body,
+                        key: hit.key,
+                    };
                     if world.surface(&surface).allow_mantle {
                         // 1403bcb00 uses the hit owner's positive vertical
                         // displacement, not the player's. This host admits
                         // static collision bodies (GameCollision), hence zero.
-                        self.destination = Vec3::new(hit.position.x, hit.position.y, hit.position.z + 0.01);
+                        self.destination =
+                            Vec3::new(hit.position.x, hit.position.y, hit.position.z + 0.01);
                         self.destination_body = hit.body;
-                        self.destination_surface=Some(surface);
+                        self.destination_surface = Some(surface);
                     }
                 }
             }
@@ -765,9 +985,16 @@ impl MantleSensor {
                     delta -= 360.0;
                 }
                 if delta.abs() <= d.max_player_angle {
-                    let direction = if d.use_player_direction { Vec3::new(forward.x, forward.y, 0.0) } else { wall };
-                    self.search_direction = direction / direction.length_squared().max(f32::MIN_POSITIVE).sqrt();
-                    self.search_axis = Mat3::from_rotation_z(self.search_direction.y.atan2(self.search_direction.x));
+                    let direction = if d.use_player_direction {
+                        Vec3::new(forward.x, forward.y, 0.0)
+                    } else {
+                        wall
+                    };
+                    self.search_direction =
+                        direction / direction.length_squared().max(f32::MIN_POSITIVE).sqrt();
+                    self.search_axis = Mat3::from_rotation_z(
+                        self.search_direction.y.atan2(self.search_direction.x),
+                    );
                     self.forward_valid = true;
                 }
             }
@@ -809,28 +1036,76 @@ impl MantleSensor {
         let forward = self.query_axis.x_axis;
         let mask = QueryFilter::layers(d.collision_mask, PLAYER_FLAG);
         // ShapeCastForward_Deferred FUN_1403bbf00 adds INTERACTABLE.
-        let posture_mask = QueryFilter::layers(d.collision_mask | 1 << layer::INTERACTABLE, PLAYER_FLAG);
+        let posture_mask =
+            QueryFilter::layers(d.collision_mask | 1 << layer::INTERACTABLE, PLAYER_FLAG);
         let first = |shape: &[Vec3], rotation: Mat3, from: Vec3, displacement: Vec3| {
             let mut hits = Vec::new();
-            world.cast_shape(mask, shape, rotation, from, displacement, 0.0, &mut hits, None);
+            world.cast_shape(
+                mask,
+                shape,
+                rotation,
+                from,
+                displacement,
+                0.0,
+                &mut hits,
+                None,
+            );
             hits.into_iter().min_by(|a, b| a.value.total_cmp(&b.value))
         };
-        let any = |filter: QueryFilter, shape: &[Vec3], rotation: Mat3, from: Vec3, displacement: Vec3| {
+        let any = |filter: QueryFilter,
+                   shape: &[Vec3],
+                   rotation: Mat3,
+                   from: Vec3,
+                   displacement: Vec3| {
             let (mut hits, mut start) = (Vec::new(), Vec::new());
-            world.cast_shape(filter, shape, rotation, from, displacement, 0.001, &mut hits, Some(&mut start));
+            world.cast_shape(
+                filter,
+                shape,
+                rotation,
+                from,
+                displacement,
+                0.001,
+                &mut hits,
+                Some(&mut start),
+            );
             !hits.is_empty() || start.iter().any(|h| h.value <= 0.001)
         };
         let mut q = MantleQueries::default();
-        let shape = if self.query_ceil_distance.unwrap_or(physics.ceil_distance) <= self.standing_height { &self.sneaking_no_height } else { &self.standing_no_height };
-        q.forward = Some(first(shape, Mat3::IDENTITY, origin, forward * d.max_distance_from_wall));
+        let shape =
+            if self.query_ceil_distance.unwrap_or(physics.ceil_distance) <= self.standing_height {
+                &self.sneaking_no_height
+            } else {
+                &self.standing_no_height
+            };
+        q.forward = Some(first(
+            shape,
+            Mat3::IDENTITY,
+            origin,
+            forward * d.max_distance_from_wall,
+        ));
         let up_length = d.forward_cast_height_max;
-        q.up = Some(first(physics.posture_body(POSTURE_AUTOCROUCHING), Mat3::IDENTITY, origin, Vec3::Z * up_length).map(|h| h.value * up_length));
+        q.up = Some(
+            first(
+                physics.posture_body(POSTURE_AUTOCROUCHING),
+                Mat3::IDENTITY,
+                origin,
+                Vec3::Z * up_length,
+            )
+            .map(|h| h.value * up_length),
+        );
         if self.forward_valid {
             let step = self.step();
             let length = d.max_distance_from_wall + (d.wall_angle_max * 0.017453292).tan() * step;
             q.rays = Some(
                 (0..13)
-                    .map(|i| world.cast_ray(mask, origin + Vec3::Z * (self.minimum_height() + i as f32 * step), self.search_direction, length))
+                    .map(|i| {
+                        world.cast_ray(
+                            mask,
+                            origin + Vec3::Z * (self.minimum_height() + i as f32 * step),
+                            self.search_direction,
+                            length,
+                        )
+                    })
                     .collect(),
             );
         }
@@ -838,10 +1113,21 @@ impl MantleSensor {
             let dest = self.destination;
             let flat = Vec3::new(dest.x - origin.x, dest.y - origin.y, 0.0);
             let from = Vec3::new(origin.x, origin.y, dest.z + 0.01);
-            q.postures = Some([POSTURE_STANDING, POSTURE_SNEAKING, POSTURE_AUTOCROUCHING].map(|p| any(posture_mask, physics.posture_body(p), Mat3::IDENTITY, from, flat)));
+            q.postures = Some(
+                [POSTURE_STANDING, POSTURE_SNEAKING, POSTURE_AUTOCROUCHING].map(|p| {
+                    any(
+                        posture_mask,
+                        physics.posture_body(p),
+                        Mat3::IDENTITY,
+                        from,
+                        flat,
+                    )
+                }),
+            );
             let left = dest + self.destination_axis * d.left_hand_offset;
             let right = dest - self.destination_axis * d.right_hand_offset;
-            q.hands = Some([left, right].map(|p| any(mask, &self.hand, Mat3::IDENTITY, p, Vec3::ZERO)));
+            q.hands =
+                Some([left, right].map(|p| any(mask, &self.hand, Mat3::IDENTITY, p, Vec3::ZERO)));
         }
         self.pending = Some(q);
     }
@@ -920,7 +1206,13 @@ pub struct CatfallSensor {
 
 impl CatfallSensor {
     pub fn new(decl: CatfallDecl) -> Self {
-        Self { decl, enabled: false, left_hit: false, right_hit: false, last_selected_hands: None }
+        Self {
+            decl,
+            enabled: false,
+            left_hit: false,
+            right_hit: false,
+            last_selected_hands: None,
+        }
     }
 
     /// FUN_1403a5980: disabling clears the hits and drops the queries.
@@ -954,7 +1246,13 @@ impl CatfallSensor {
             let d = -body.position.dot(normal);
             // The hand ray's distance to that plane along (0, 0, -1).
             let along = normal.dot(-Vec3::Z);
-            let plane = |origin: Vec3| if along != 0.0 { -(normal.dot(origin) + d) / along } else { 0.0 };
+            let plane = |origin: Vec3| {
+                if along != 0.0 {
+                    -(normal.dot(origin) + d) / along
+                } else {
+                    0.0
+                }
+            };
             let within = |hit: Option<RayHit>, origin: Vec3| {
                 hit.is_some_and(|h| {
                     let delta = h.distance - plane(origin);

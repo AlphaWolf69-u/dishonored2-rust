@@ -1,4 +1,6 @@
 //! Concrete Cues child component startup6002e0/600420/600490/5d9430.
+use bevy::prelude::World;
+
 use super::*;
 use crate::gameplay::{
     ai_world::Worlds,
@@ -7,7 +9,6 @@ use crate::gameplay::{
     entity_lifetime::{EntityId, LiveEntities},
     pickable_component::CheckedComponent,
 };
-use bevy::prelude::World;
 
 impl PhysicsScene {
     pub(super) fn create_observable(
@@ -180,7 +181,10 @@ impl PhysicsScene {
         if dependency.is_some() && attachment.is_none() {
             //Installed166830 returns: the source logs its missing attachment
             //then stores the actual null reference and continues initialization.
-            bevy::log::warn!("Observable {} missing authored attachment component",self.entities[index].name);
+            bevy::log::warn!(
+                "Observable {} missing authored attachment component",
+                self.entities[index].name
+            );
         }
         let rigid = self.document_rigid(index)?;
         let body = rigid

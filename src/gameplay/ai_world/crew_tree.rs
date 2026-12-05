@@ -1,10 +1,11 @@
 //!5d6b70/5d7050/5d79d0/5d8190 Crew tree instance lifetime and the actual
 //!5d83c0/5d8440 stack interpreter for admitted Loop/Parallel/Idle/DebugLog.
+use std::sync::Arc;
+
 use crate::{
     assets::ai_world::crew_tree::{Definition, Kind},
     gameplay::entity_lifetime::EntityId,
 };
-use std::sync::Arc;
 
 #[derive(Clone, Copy)]
 struct NodeState {

@@ -1,11 +1,12 @@
 //! Actual entity Enable87caa0/Disable87cd60, distinct from875290 Activate.
+use bevy::prelude::World;
+
 use super::*;
 use crate::gameplay::{
     entity_events::EntityEvents,
     entity_lifetime::{EntityId, LiveEntities},
     game_clock_runtime::ClockRuntime,
 };
-use bevy::prelude::World;
 impl PhysicsScene {
     pub(in crate::app) fn set_entity_enabled(
         &mut self,

@@ -4,8 +4,9 @@
 //! only 256 entries, but the hash indexes up to 512 past its start (and
 //! one before it at a zero input), reading the constants stored around it.
 //! The window is therefore read from the installed executable.
-use crate::float::{add, multiply, subtract};
 use std::path::Path;
+
+use crate::float::{add, multiply, subtract};
 
 const TABLE_RVA: u32 = 0x1ae8930;
 const BEFORE: usize = 0x200;
@@ -26,7 +27,9 @@ impl SimplexTable {
         }
         let image = crate::assets::executable::Image::parse(&bytes)?;
         let window = image.read(TABLE_RVA - BEFORE as u32, BEFORE + 0x201)?;
-        Ok(Self { bytes: window.to_vec() })
+        Ok(Self {
+            bytes: window.to_vec(),
+        })
     }
 
     fn hash(&self, index: i32) -> Result<i32, String> {
@@ -56,20 +59,21 @@ impl SimplexTable {
         let y2 = add(subtract(y0, 1.), g2_twice);
         let ii = i % 256;
         let jj = j % 256;
-        let corner = |x: f32, y: f32, hash: &dyn Fn() -> Result<i32, String>| -> Result<f32, String> {
-            let mut t = subtract(subtract(0.5, multiply(x, x)), multiply(y, y));
-            if 0. > t {
-                return Ok(0.);
-            }
-            t = multiply(t, t);
-            let h = hash()? & 7;
-            let (mut u, mut v) = if h < 4 { (x, y) } else { (y, x) };
-            if h & 1 != 0 {
-                u = -u;
-            }
-            v = multiply(v, if h & 2 != 0 { -2. } else { 2. });
-            Ok(multiply(add(v, u), multiply(t, t)))
-        };
+        let corner =
+            |x: f32, y: f32, hash: &dyn Fn() -> Result<i32, String>| -> Result<f32, String> {
+                let mut t = subtract(subtract(0.5, multiply(x, x)), multiply(y, y));
+                if 0. > t {
+                    return Ok(0.);
+                }
+                t = multiply(t, t);
+                let h = hash()? & 7;
+                let (mut u, mut v) = if h < 4 { (x, y) } else { (y, x) };
+                if h & 1 != 0 {
+                    u = -u;
+                }
+                v = multiply(v, if h & 2 != 0 { -2. } else { 2. });
+                Ok(multiply(add(v, u), multiply(t, t)))
+            };
         let n0 = corner(x0, y0, &|| self.hash(ii + self.hash(jj)?))?;
         let n1 = corner(x1, y1, &|| self.hash(ii + i1 + self.hash(jj + j1)?))?;
         let n2 = corner(x2, y2, &|| self.hash(ii + self.hash(jj + 1)? + 1))?;
@@ -78,7 +82,14 @@ impl SimplexTable {
 
     /// 14010e2e0: the noise is sampled once; each octave adds it scaled by
     /// persistence^k through (1 - |sum|).
-    pub fn octaves(&self, octaves: i32, persistence: f32, frequency: f32, x: f32, t: f32) -> Result<f32, String> {
+    pub fn octaves(
+        &self,
+        octaves: i32,
+        persistence: f32,
+        frequency: f32,
+        x: f32,
+        t: f32,
+    ) -> Result<f32, String> {
         let mut sum = 0_f32;
         if 0 < octaves {
             let noise = self.simplex(x, multiply(frequency, t))?;

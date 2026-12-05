@@ -1,7 +1,8 @@
 //! Offline DHC1 replay. Uses the existing paired original capture/converter;
 //! no archive conversion, graphics device, world launch or manufactured inputs.
-use dishonored2_rust::tome::shadow_caster::*;
 use std::{error::Error, path::Path, time::Instant};
+
+use dishonored2_rust::tome::shadow_caster::*;
 type Result<T> = std::result::Result<T, Box<dyn Error>>;
 type PlaneContext = ([[f32; 3]; 2], Vec<[f32; 4]>, Vec<usize>);
 fn u32_at(b: &[u8], at: usize) -> Result<u32> {

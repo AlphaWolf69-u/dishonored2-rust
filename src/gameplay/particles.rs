@@ -8,20 +8,20 @@ pub mod emitter;
 pub mod events;
 pub mod field;
 pub mod fx_event;
+pub mod havok_stage;
 pub mod mesh;
 pub mod mesh_appearance;
 pub mod orientation;
 pub mod parameters;
 pub mod periodic;
-pub mod ribbon;
 pub mod pose;
+pub mod ribbon;
 pub mod shape_spawn;
 pub mod simulation;
 pub mod space;
 pub mod spawn;
 pub mod sprite;
 pub mod stage;
-pub mod havok_stage;
 pub mod timing;
 pub mod trail;
 pub mod trail_system;
@@ -83,7 +83,10 @@ impl MotionParameters {
     /// 1dbce0 evaluates acceleration fields after gravity and before velocity
     /// scaling, sharing that particle's motion seed with both parameter reads.
     pub fn sample_with_field(
-        &self, age: f32, seed: &mut u32, space: &space::ParticleSpace,
+        &self,
+        age: f32,
+        seed: &mut u32,
+        space: &space::ParticleSpace,
         acceleration_field: Option<[f32; 3]>,
         field: impl FnOnce(&mut u32) -> Result<Option<[f32; 3]>, String>,
     ) -> Result<MotionSample, String> {

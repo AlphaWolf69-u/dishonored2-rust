@@ -1,6 +1,8 @@
 //! PlayerFXFocusedAttack (81fd60/81fda0/81fe00), with the installed
 //! cpntPlayerFXManager declaration and the shared21a240 environment producer.
 //! The separate NPC-driven CombatFocus81f7e0 is not this predicate.
+use std::sync::Arc;
+
 use crate::{
     archive::Catalog,
     entities::{
@@ -13,7 +15,6 @@ use crate::{
         timing::EffectTimingRanges,
     },
 };
-use std::sync::Arc;
 
 ///684680/6846b0: this is a shared attached FX, separate from the focused
 ///environment producer below. The shared FX owner decodes its FSDisto tracks.
@@ -67,14 +68,23 @@ impl Definition {
                         catalog, name, 0,
                     )?;
                 let mut values = [None; 33];
-                for (slot, name) in crate::rendering::camera_effects::PARAMETER_NAMES.iter().enumerate() {
+                for (slot, name) in crate::rendering::camera_effects::PARAMETER_NAMES
+                    .iter()
+                    .enumerate()
+                {
                     values[slot] = match prepared.values.get(*name) {
                         //313e70's environment camera inputs are registered floating
                         //uniforms. Reuse the exact acquisition-time float words;
                         //never silently discard or reinterpret another numeric type.
-                        Some(crate::rendering::environment_resources::PreparedValue::Float(value)) => Some(value[0]),
+                        Some(crate::rendering::environment_resources::PreparedValue::Float(
+                            value,
+                        )) => Some(value[0]),
                         None => None,
-                        Some(_) => return Err(format!("focused-attack camera parameter {name} is not a floating uniform")),
+                        Some(_) => {
+                            return Err(format!(
+                                "focused-attack camera parameter {name} is not a floating uniform"
+                            ))
+                        }
                     };
                 }
                 environments.push(Environment {

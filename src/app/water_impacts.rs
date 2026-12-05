@@ -1,8 +1,9 @@
 //!651020 first-submersion SurfaceImpact adapter. The fluid manager retains
 //! its real packet until the canonical ContactFX owner accepts that packet.
-use hashbrown::{HashMap};
+use std::sync::Arc;
+
 use bevy::prelude::*;
-use std::{sync::Arc};
+use hashbrown::HashMap;
 #[derive(Resource, Default)]
 struct WaterImpacts {
     database: Option<Arc<crate::assets::entities::contacts::ContactDatabase>>,
@@ -17,13 +18,21 @@ pub(super) fn initialize(world: &mut World) -> Result<(), String> {
     Ok(())
 }
 pub(super) fn prepare(world: &mut World) -> Result<(), String> {
-    let Some(owner) = world.get_resource::<WaterImpacts>() else { return Ok(()); };
-    if owner.closed || owner.database.is_some() { return Ok(()); }
-    if !world.contains_resource::<super::physics_scene::PhysicsScene>() { return Ok(()); }
+    let Some(owner) = world.get_resource::<WaterImpacts>() else {
+        return Ok(());
+    };
+    if owner.closed || owner.database.is_some() {
+        return Ok(());
+    }
+    if !world.contains_resource::<super::physics_scene::PhysicsScene>() {
+        return Ok(());
+    }
     //ScenePreparation already admits this through AudioPreparation on the
     //map worker. Borrow its exact result, including overlay generations and
     //failures; never reacquire/parse metadata on the loading UI thread.
-    let Some(database) = super::audio::prepared_contact_database(world)? else { return Ok(()); };
+    let Some(database) = super::audio::prepared_contact_database(world)? else {
+        return Ok(());
+    };
     world.resource_mut::<WaterImpacts>().database = Some(database);
     Ok(())
 }
@@ -31,7 +40,9 @@ pub(super) fn startup_pending(world: &World) -> bool {
     //Maps without a physics scene have no fluid manager or impact producer.
     //Keep initialization unconditional, but do not wait for absent work.
     world.contains_resource::<super::physics_scene::PhysicsScene>()
-        && world.get_resource::<WaterImpacts>().is_some_and(|owner|owner.database.is_none())
+        && world
+            .get_resource::<WaterImpacts>()
+            .is_some_and(|owner| owner.database.is_none())
 }
 pub(super) fn update(world: &mut World) -> Result<(), String> {
     if world
@@ -55,11 +66,22 @@ pub(super) fn update(world: &mut World) -> Result<(), String> {
             scope.clone()
         } else {
             let scope: Arc<str> = Arc::from(format!("water-impact:{source}:{target}"));
-            let database = world.resource::<WaterImpacts>().database.clone()
+            let database = world
+                .resource::<WaterImpacts>()
+                .database
+                .clone()
                 .ok_or("water contact database was not prepared")?;
-            super::explosions::prepare_contact_pair_leases_owned(world,scope.clone(),
-                impact.source_material.clone(),impact.target_material.clone(),database)?;
-            world.resource_mut::<WaterImpacts>().pairs.insert(pair,scope.clone());
+            super::explosions::prepare_contact_pair_leases_owned(
+                world,
+                scope.clone(),
+                impact.source_material.clone(),
+                impact.target_material.clone(),
+                database,
+            )?;
+            world
+                .resource_mut::<WaterImpacts>()
+                .pairs
+                .insert(pair, scope.clone());
             scope
         };
         let context = crate::rendering::bevy_backend::world_effects::EntityEffectContext {

@@ -1,11 +1,13 @@
 //! Global state groups (1410d7fc0 / 1410d87b0). Switch containers read the
 //! current state immediately; property transitions use the authored duration.
-use crate::assets::wwise::{NodeStates, StateGroup};
-use hashbrown::{HashMap, HashSet};
 use std::sync::{
     atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering},
     Arc, Mutex, Weak,
 };
+
+use hashbrown::{HashMap, HashSet};
+
+use crate::assets::wwise::{NodeStates, StateGroup};
 
 #[derive(Default)]
 struct Subscribers {

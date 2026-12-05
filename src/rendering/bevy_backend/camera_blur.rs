@@ -1,9 +1,10 @@
 //! Camera colour blur with installed kernel data and explicit MRT/stencil state.
-use crate::rendering::depth_of_field::{BlurKernel, DofPass};
 use bevy::render::{
     render_resource::*,
     renderer::{RenderDevice, RenderQueue},
 };
+
+use crate::rendering::depth_of_field::{BlurKernel, DofPass};
 pub const SHADER_SOURCE: &str = concat!(
     include_str!("../../../assets/shaders/dh2_glass_distortion.wgsl"),
     "\n",

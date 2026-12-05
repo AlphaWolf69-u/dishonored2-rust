@@ -6,18 +6,22 @@
 //! This ports synchronous data access, NOT optional preload, GPU-object
 //! creation, source/include validation, or render-program bank publication.
 
-use crate::render_program::StageBytecode;
+use std::{
+    fs::File,
+    io::{Read, Seek, SeekFrom},
+    path::Path,
+    sync::{Arc, LazyLock, Mutex, Weak},
+};
+
 use flate2::read::DeflateDecoder;
 use hashbrown::HashMap;
-use std::fs::File;
-use std::io::{Read, Seek, SeekFrom};
-use std::path::Path;
-use std::sync::{Arc, LazyLock, Mutex, Weak};
+
+use crate::render_program::StageBytecode;
 
 type Result<T> = std::result::Result<T, String>;
-mod water;
 mod boat;
 mod parameters;
+mod water;
 pub(crate) use parameters::Parameters as ParameterTables;
 
 pub(crate) fn retire_indices() -> usize {
@@ -112,15 +116,18 @@ impl Drop for ShaderIndex {
         // Index eviction can already hold this mutex, hence the cold try_lock.
         if let Ok(mut indices) = INDICES.try_lock() {
             let identity = self as *const Self;
-            indices.retain(|_, entry| entry.current.as_ptr() != identity
-                || entry.current.strong_count() != 0);
+            indices.retain(|_, entry| {
+                entry.current.as_ptr() != identity || entry.current.strong_count() != 0
+            });
         }
     }
 }
 
 impl std::ops::Deref for ShaderCache {
     type Target = ShaderIndex;
-    fn deref(&self) -> &ShaderIndex { &self.index }
+    fn deref(&self) -> &ShaderIndex {
+        &self.index
+    }
 }
 
 type IndexKey = (std::path::PathBuf, ShaderCacheBackend);
@@ -219,7 +226,12 @@ impl ShaderCache {
             open("rpvd")?,
             open("ucd")?,
         )?;
-        indices.insert(key, IndexEntry { current: Arc::downgrade(&cache.index) });
+        indices.insert(
+            key,
+            IndexEntry {
+                current: Arc::downgrade(&cache.index),
+            },
+        );
         cache.report_index(false, bytes, started);
         Ok(cache)
     }
@@ -288,7 +300,12 @@ impl ShaderCache {
             program.variants.extend(variants);
         }
         Ok(Self {
-            index: Arc::new(ShaderIndex { names, programs, stages: stage_index, stage_counts }),
+            index: Arc::new(ShaderIndex {
+                names,
+                programs,
+                stages: stage_index,
+                stage_counts,
+            }),
             definitions,
             variants,
             bytecode,
@@ -359,9 +376,11 @@ impl ShaderCache {
 
     /// Backend admission needs the validated checksum, not the stage payload.
     /// 1402ca440 likewise identifies resident stages by the UCD index.
-    fn stage_checksum(&mut self, stage: &StageBytecode, errors: [&str; 2])
-        -> Result<Option<[u8; 16]>>
-    {
+    fn stage_checksum(
+        &mut self,
+        stage: &StageBytecode,
+        errors: [&str; 2],
+    ) -> Result<Option<[u8; 16]>> {
         let id = match stage {
             StageBytecode::Absent => return Ok(None),
             StageBytecode::Inline(bytes) => return dxbc_checksum(bytes, errors).map(Some),
@@ -438,15 +457,17 @@ fn captured_rigid_opaque_checksum(checksum: [u8; 16]) -> bool {
     // layout, but its only rasterized output is exactly the same rigid MVP
     // and depth multiplier. 768 installed stream-output positions verify the
     // canonical transport shared with Vista (no liquid pixel stage exists).
-    checksum == [
-        0x17, 0xfa, 0x7d, 0x8c, 0x1d, 0x94, 0x16, 0xae, 0xb8, 0x75, 0x94, 0x3a, 0x6c,
-        0x9e, 0xe7, 0x9a,
-    ] || checksum == [
-        0x78, 0x6c, 0x59, 0xbe, 0xb2, 0xf0, 0x23, 0x7b, 0x2f, 0xf5, 0x1a, 0x92, 0x02,
-        0xe6, 0xb1, 0x29,
-    ]
+    checksum
+        == [
+            0x17, 0xfa, 0x7d, 0x8c, 0x1d, 0x94, 0x16, 0xae, 0xb8, 0x75, 0x94, 0x3a, 0x6c, 0x9e,
+            0xe7, 0x9a,
+        ]
+        || checksum
+            == [
+                0x78, 0x6c, 0x59, 0xbe, 0xb2, 0xf0, 0x23, 0x7b, 0x2f, 0xf5, 0x1a, 0x92, 0x02, 0xe6,
+                0xb1, 0x29,
+            ]
 }
-
 
 /// Resident declaration metadata plus lazy decoded definitions. These are
 /// original serialized programs, NOT validated GPU objects or a shadow bank.
@@ -472,7 +493,9 @@ pub struct ProgramLibrary {
 #[cfg(feature = "game")]
 pub(crate) fn observe_session_scopes(base: &Path) -> Result<()> {
     use crate::assets::archive::Catalog;
-    let directory = base.file_name().ok_or("shader base has no directory name")?;
+    let directory = base
+        .file_name()
+        .ok_or("shader base has no directory name")?;
     // Distinct archive spelling exercises the weak index key without a copy
     // of the installed shader files.
     let alternate = base.join("..").join(directory);
@@ -485,30 +508,43 @@ pub(crate) fn observe_session_scopes(base: &Path) -> Result<()> {
         || !Arc::ptr_eq(&first.option_defaults, &again.option_defaults)
         || !Arc::ptr_eq(&first.cache.index, &again.cache.index)
         || Arc::ptr_eq(&first.parameter_kinds, &other.parameter_kinds)
-        || first.parameter_kinds != other.parameter_kinds || first.option_defaults != other.option_defaults
+        || first.parameter_kinds != other.parameter_kinds
+        || first.option_defaults != other.option_defaults
         || first.cache.index.names != other.cache.index.names
-        || first.cache.index.stage_counts != other.cache.index.stage_counts {
+        || first.cache.index.stage_counts != other.cache.index.stage_counts
+    {
         return Err("interleaved shader libraries changed or lost their session metadata".into());
     }
     let program = b"postfx_dof_combine";
-    let definition = first.cache.raw_definition(program)?.ok_or("installed DOF program is absent")?;
+    let definition = first
+        .cache
+        .raw_definition(program)?
+        .ok_or("installed DOF program is absent")?;
     if other.cache.raw_definition(program)?.as_ref() != Some(&definition)
-        || again.cache.raw_definition(program)?.as_ref() != Some(&definition) {
+        || again.cache.raw_definition(program)?.as_ref() != Some(&definition)
+    {
         return Err("shader library cursor read different installed program bytes".into());
     }
     let first_tables = Arc::downgrade(&first.parameter_kinds);
     let first_index = Arc::downgrade(&first.cache.index);
     let other_tables = Arc::downgrade(&other.parameter_kinds);
     let other_index = Arc::downgrade(&other.cache.index);
-    let counts = (first.parameter_kinds.len(), first.option_defaults.len(),
-        first.cache.index.programs.len(), first.cache.index.stages.len());
+    let counts = (
+        first.parameter_kinds.len(),
+        first.option_defaults.len(),
+        first.cache.index.programs.len(),
+        first.cache.index.stages.len(),
+    );
     drop(a);
     if first_tables.strong_count() == 0 || first_index.strong_count() == 0 {
         return Err("closing the catalog released its live program libraries".into());
     }
     drop((first, again));
-    if first_tables.strong_count() != 0 || first_index.strong_count() != 0
-        || other_tables.strong_count() == 0 || other_index.strong_count() == 0 {
+    if first_tables.strong_count() != 0
+        || first_index.strong_count() != 0
+        || other_tables.strong_count() == 0
+        || other_index.strong_count() == 0
+    {
         return Err("shader metadata did not retire independently".into());
     }
     drop((other, b));
@@ -530,9 +566,13 @@ impl ProgramLibrary {
         let parameters = parameters::acquire(catalog)?;
         // Host lifetime for the original engine-global cache (140064e00,
         // 1402c8d50): reusable between maps, retired with this session.
-        catalog.shader_indices.get_or_init(Default::default).lock()
+        catalog
+            .shader_indices
+            .get_or_init(Default::default)
+            .lock()
             .map_err(|_| "shader-index session owner is poisoned")?
-            .entry(backend).or_insert_with(|| cache.index.clone());
+            .entry(backend)
+            .or_insert_with(|| cache.index.clone());
         Ok(Self {
             cache,
             parameter_kinds: parameters.kinds,
@@ -549,18 +589,24 @@ impl ProgramLibrary {
 
     /// Lazy subtype metadata shares the program owner's catalog scope. A
     /// mutable declaration is reacquired; errors are never cached.
-    pub(crate) fn parameter_value_metadata(&mut self, catalog: &crate::archive::Catalog, name: &str)
-        -> Result<crate::render_program::ParameterMetadata>
-    {
+    pub(crate) fn parameter_value_metadata(
+        &mut self,
+        catalog: &crate::archive::Catalog,
+        name: &str,
+    ) -> Result<crate::render_program::ParameterMetadata> {
         let key = name_key(name.as_bytes());
         let shared = catalog.identity() == self.catalog_identity
             && (!catalog.has_overlays()
                 || !catalog.has_overlay_file(&format!("generated/decls/renderparm/{name}.decl")));
         if shared {
-            if let Some(value) = self.parameter_metadata.get(&key) { return Ok(*value); }
+            if let Some(value) = self.parameter_metadata.get(&key) {
+                return Ok(*value);
+            }
         }
         let metadata = parameters::value_metadata(catalog, name)?;
-        if shared { self.parameter_metadata.insert(key, metadata); }
+        if shared {
+            self.parameter_metadata.insert(key, metadata);
+        }
         Ok(metadata)
     }
 
@@ -632,27 +678,28 @@ impl ProgramLibrary {
         // (1400606f0). Only the owning immutable namespace may reuse a value.
         // The common no-overlay hit creates no path and performs no file IO.
         let shared = catalog.identity() == self.catalog_identity
-            && (!catalog.has_overlays() || std::str::from_utf8(&key).ok().is_some_and(|name|
-                !catalog.has_overlay_file(&format!("generated/decls/renderparm/{name}.decl"))));
+            && (!catalog.has_overlays()
+                || std::str::from_utf8(&key).ok().is_some_and(|name| {
+                    !catalog.has_overlay_file(&format!("generated/decls/renderparm/{name}.decl"))
+                }));
         let read_default = || {
             let name = std::str::from_utf8(&key).map_err(|error| error.to_string())?;
             crate::assets::render_parameter::acquire(catalog, name)?.floating_words()
         };
         let default = if shared {
-            if let Some(value) = self.float_vector_defaults.get(&key) { value.clone()? }
-            else {
+            if let Some(value) = self.float_vector_defaults.get(&key) {
+                value.clone()?
+            } else {
                 let value = read_default();
-                self.float_vector_defaults.insert(key.clone(), value.clone());
+                self.float_vector_defaults
+                    .insert(key.clone(), value.clone());
                 value?
             }
-        } else { read_default()? };
+        } else {
+            read_default()?
+        };
         // The parsed header above proves native kind Uniform/subtype float.
-        overrides.vector_words(
-            &key,
-            0x30,
-            default,
-            fallback,
-        )
+        overrides.vector_words(&key, 0x30, default, fallback)
     }
 
     /// 2d5210 first merges MAIN-program parms, then authored material parms,
@@ -837,10 +884,16 @@ impl ProgramLibrary {
             let mut pixel = None;
             let mut opaque_vertex = false;
             for stage in &variant.stages {
-                let Some(checksum) = self.cache.stage_checksum(&stage.bytecode, [
-                    "invalid rigid shadow DXBC container",
-                    "rigid shadow DXBC extent differs from resident payload",
-                ])? else { continue; };
+                let Some(checksum) = self.cache.stage_checksum(
+                    &stage.bytecode,
+                    [
+                        "invalid rigid shadow DXBC container",
+                        "rigid shadow DXBC extent differs from resident payload",
+                    ],
+                )?
+                else {
+                    continue;
+                };
                 match stage.kind {
                     0 if vertex.is_none() => {
                         opaque_vertex = captured_rigid_opaque_checksum(checksum);
@@ -1015,8 +1068,9 @@ impl ProgramLibrary {
             let mut pixel = None;
             for stage in &variant.stages {
                 let error = "invalid world shadow DXBC extent/container";
-                let Some(checksum) = self.cache.stage_checksum(&stage.bytecode, [error; 2])?
-                    else { continue; };
+                let Some(checksum) = self.cache.stage_checksum(&stage.bytecode, [error; 2])? else {
+                    continue;
+                };
                 match stage.kind {
                     0 if vertex.is_none() => vertex = Some(checksum),
                     1 if pixel.is_none() => pixel = Some(checksum),
@@ -1131,4 +1185,3 @@ fn inflate(bytes: &[u8], unpacked: u32) -> Result<Vec<u8>> {
     }
     Ok(result)
 }
-

@@ -1,11 +1,14 @@
 //! Prepared level display inputs. Gameplay updates consume typed values only;
 //! images and registered defaults are read from archives once during setup.
-use crate::rendering::bevy_backend::asset_preparation::AssetWrite;
+use bevy::prelude::*;
+use hashbrown::HashMap;
+
 use crate::{
     assets::{archive::Catalog, environment::ParameterReader},
     entities::EnvironmentRenderParameters,
     rendering::{
         bevy_backend::{
+            asset_preparation::AssetWrite,
             auto_exposure::ExposureParameters,
             display_scene::{DisplayFrame, DisplaySceneFrame},
             tone_mapping::ToneMappingParameters,
@@ -14,8 +17,6 @@ use crate::{
         tone_mapping::{ToneCurve, ToneSettings},
     },
 };
-use bevy::prelude::*;
-use hashbrown::HashMap;
 
 const NAMES: [&str; 18] = [
     "env/tonemapping/overbright_level",
@@ -263,7 +264,6 @@ impl DisplayScene {
         )?;
         Ok((parameters, cube, fraction, exposure, lens))
     }
-
 }
 
 fn load_cube(
@@ -391,4 +391,3 @@ pub(super) fn publish_display_frame(
         }
     }
 }
-

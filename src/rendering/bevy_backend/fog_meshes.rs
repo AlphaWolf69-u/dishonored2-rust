@@ -1,15 +1,16 @@
 //! Interior-volume program adapter over the shared position/instance transport.
-use super::{
-    fog::InteriorInstance,
-    fog_pass::InteriorDraw,
-    fog_pipeline::FogPipelines,
-    position_meshes::{PositionInstance, PositionMeshes},
-};
 use bevy::render::{
     mesh::{allocator::MeshAllocator, RenderMesh},
     render_asset::RenderAssets,
     render_resource::FrontFace,
     renderer::{RenderDevice, RenderQueue},
+};
+
+use super::{
+    fog::InteriorInstance,
+    fog_pass::InteriorDraw,
+    fog_pipeline::FogPipelines,
+    position_meshes::{PositionInstance, PositionMeshes},
 };
 
 #[derive(Default)]

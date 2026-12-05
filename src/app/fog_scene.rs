@@ -1,13 +1,14 @@
 //! Level-owned atmosphere inputs and resident images, loaded from archives.
+use bevy::prelude::*;
+use hashbrown::HashMap;
+
 use super::{archive, resident_images::prepare_image};
-use crate::rendering::bevy_backend::asset_preparation::AssetWrite;
 use crate::rendering::{
+    bevy_backend::asset_preparation::AssetWrite,
     environment::AreaEnvironment,
     environment_parameters::{EnvironmentParameters, EnvironmentTracks, EnvironmentValue},
     fog::settings::FogSettings,
 };
-use bevy::prelude::*;
-use hashbrown::HashMap;
 
 /// 2ff520 consumes the game's forward/left/up camera axes at 3a9c/3aa8/3ab4.
 /// Host +X points right; the native left axis is host -X, as in view history.
@@ -432,8 +433,11 @@ pub(super) fn publish_fog_frame(
     }
     let advanced = clock.advanced();
     // Loading can hold the simulation at time zero before any view exists.
-    if !advanced && !settings_changed && output.0.is_some()
-        && *published_environment == environment.revision {
+    if !advanced
+        && !settings_changed
+        && output.0.is_some()
+        && *published_environment == environment.revision
+    {
         return;
     }
     *published_environment = environment.revision;
@@ -517,8 +521,11 @@ pub(super) fn publish_fog_frame(
             .image_overrides("atm/worlddistancefog/colorlut", |env, _| {
                 environment.image(env, "atm/worlddistancefog/colorlut")
             })?;
-        let curve_overrides = crate::rendering::bevy_backend::fog::FogLookupOverrideFrame::from_environment(
-            overrides, &fog.image("_default")?);
+        let curve_overrides =
+            crate::rendering::bevy_backend::fog::FogLookupOverrideFrame::from_environment(
+                overrides,
+                &fog.image("_default")?,
+            );
         let frame = FogFrame {
             shadow: fog.shadow_frame(&settings.shadow)?,
             areas: fog.volume_frames(

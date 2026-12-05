@@ -1,11 +1,12 @@
 //! Full-target 2fbc60 depthAlpha preparation. The caller supplies completed
 //! depthWater, including actual water geometry. This is not an opaque-depth
 //! substitute, nor the later alpha/boat-volume geometry and stencil pass.
-use super::{fog_targets::FogExtents, tiled_lighting_gpu::TlfPipelines};
 use bevy::{
     prelude::default,
     render::{render_resource::*, renderer::RenderDevice},
 };
+
+use super::{fog_targets::FogExtents, tiled_lighting_gpu::TlfPipelines};
 
 pub struct AlphaDepthPass {
     pub full: Texture,

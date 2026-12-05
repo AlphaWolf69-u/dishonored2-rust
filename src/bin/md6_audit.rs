@@ -1,9 +1,7 @@
 //! Read-only coverage check for compiled MD6 structural decoding.
-use dishonored2_rust::archive;
-use dishonored2_rust::bmd6;
-use dishonored2_rust::edge_skeleton;
-
 use std::{collections::BTreeMap, env, path::Path};
+
+use dishonored2_rust::{archive, bmd6, edge_skeleton};
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let base = env::args()
@@ -28,11 +26,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                         translation: [0.0; 3],
                         scale: [1.0; 3],
                     };
-                    match edge_skeleton::pose_matrices(
-                        &skeleton.rest,
-                        &skeleton.hierarchy,
-                        &root,
-                    ) {
+                    match edge_skeleton::pose_matrices(&skeleton.rest, &skeleton.hierarchy, &root) {
                         Ok(current) => {
                             let palette = edge_skeleton::skin_palette(
                                 &current,
@@ -113,7 +107,12 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                     if surface.uvs.iter().flatten().any(|v| !v.is_finite()) {
                         uv_nonfinite += 1;
                     }
-                    if surface.uvs.iter().flatten().any(|v| v.to_f32().abs() > 1_000.0) {
+                    if surface
+                        .uvs
+                        .iter()
+                        .flatten()
+                        .any(|v| v.to_f32().abs() > 1_000.0)
+                    {
                         uv_extreme += 1;
                     }
                 }

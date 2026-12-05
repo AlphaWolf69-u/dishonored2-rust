@@ -1,12 +1,13 @@
 //! AIWorld identity/area routing (8aa288..8aa605,8a8640) and the real
 //! AIDangerZone receiver (41e220,41f430/41f490/41f460).
 //! Coordination Blackboard (+370) is a different component from danger (+380).
-use super::entity_lifetime::{EntityId, LiveEntities};
+use std::sync::Arc;
+
 use super::{
     component_state::{ComponentInstance, ComponentOwner},
+    entity_lifetime::{EntityId, LiveEntities},
     pickable_component::CheckedComponent,
 };
-use std::sync::Arc;
 pub mod crew;
 pub mod crew_collectors;
 pub mod crew_modules;
