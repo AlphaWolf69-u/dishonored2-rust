@@ -1,4 +1,3 @@
-#[path = "bin/tools/resource_audit.rs"]
 mod resource_audit;
 
 use std::{

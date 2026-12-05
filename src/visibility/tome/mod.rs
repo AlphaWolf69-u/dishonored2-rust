@@ -16,11 +16,9 @@ mod render_query;
 pub use cell_worklist::CellTraversalWorklist;
 pub use render_query::*;
 pub(crate) use render_query::{project_clipped_query_aabb, projected_corner_bounds};
-#[path = "shadow_caster.rs"]
 pub mod shadow_caster;
 #[cfg(target_arch = "x86_64")]
 mod simd_predicates;
-#[path = "tome_sphere.rs"]
 mod sphere;
 pub use sphere::{
     sphere_portal_gates_allow, SphereBatchResult, SphereCellGraph, SphereCellResult,

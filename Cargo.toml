@@ -114,7 +114,7 @@ path = "src/bin/iggy_audit.rs"
 
 [[bin]]
 name = "tome-audit"
-path = "src/bin/tome_audit.rs"
+path = "src/bin/tome_audit/mod.rs"
 
 [[bin]]
 name = "visibility-probe"
