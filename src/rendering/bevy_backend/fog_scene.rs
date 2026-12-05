@@ -786,214 +786,19 @@ fn submit_atmosphere(params: AtmosphereParams, stage: Stage) {
                         || f.ocean_environment.view.water_volume
                 });
         if stage == Stage::Depth {
-            current.interiors.prepare(
-                &resources.device,
-                &resources.queue,
-                current.fog.pipelines(),
-                interiors.iter(),
-                &resources.allocator,
-                &resources.meshes,
+            depth_prepared = submit_depth_stage(
+                frame,
+                &resources,
+                current,
+                extents,
+                full,
+                outputs,
+                depth,
+                &mut context,
+                &interiors,
+                &water_instances,
+                &mut water_submission,
             )?;
-            if let Some((_, _, opaque)) = outputs {
-                current
-                    .snapshot
-                    .get_or_insert_with(|| FogDepthSnapshot::new(&resources.device))
-                    .record(
-                        &resources.device,
-                        context.command_encoder(),
-                        &current.depth_view,
-                        &opaque.texture_view,
-                    );
-            }
-            if let Some(water_frame) = resources
-                .water_frame
-                .as_ref()
-                .and_then(|frame| frame.0.as_ref())
-            {
-                if water_frame.camera != frame.camera {
-                    return Err("water depth inputs belong to another camera".into());
-                }
-                let programs = resources
-                    .depth_programs
-                    .as_ref()
-                    .ok_or("water depth programs unavailable")?;
-                if current.water_depth.as_ref().is_none_or(|owner| {
-                    owner.water.texture.width() != full.x || owner.water.texture.height() != full.y
-                }) {
-                    current.water_depth = Some(super::water_depth_scene::WaterDepthScene::new(
-                        &resources.device,
-                        programs,
-                        extents,
-                        TextureFormat::Depth32FloatStencil8,
-                    )?);
-                }
-                let owner = current.water_depth.as_mut().unwrap();
-                owner.alpha.resize(&resources.device, extents);
-                let volume_stencil = if water_frame.ocean_environment.view.water_volume {
-                    Some((
-                        resources
-                            .water_stencil_materials
-                            .as_deref()
-                            .ok_or("water boundary stencil registry unavailable")?,
-                        resources
-                            .ocean_sources
-                            .as_ref()
-                            .and_then(|s| s.0.as_deref())
-                            .ok_or("water volume programs unavailable")?
-                            .volume_underwater_state,
-                        depth.texture.format(),
-                    ))
-                } else {
-                    None
-                };
-                owner.prepare_with_stencil(
-                    &resources.device,
-                    &resources.queue,
-                    water_instances.water.iter(),
-                    resources
-                        .water_materials
-                        .as_ref()
-                        .ok_or("water depth material registry unavailable")?,
-                    resources
-                        .water_meshes
-                        .as_ref()
-                        .ok_or("water depth mesh registry unavailable")?,
-                    &resources.meshes,
-                    &resources.allocator,
-                    &resources.buffers,
-                    water_frame.matrices,
-                    volume_stencil,
-                )?;
-                if let Some(materials) = resources.boat_materials.as_ref() {
-                    let pending = owner.boats.prepare(
-                        &resources.device,
-                        &resources.queue,
-                        water_instances.boats.iter(),
-                        materials,
-                        resources
-                            .water_meshes
-                            .as_ref()
-                            .ok_or("boat world mesh registry unavailable")?,
-                        &resources.meshes,
-                        &resources.allocator,
-                        &resources.buffers,
-                        water_frame.matrices,
-                        owner.water.texture.format(),
-                        depth.texture.format(),
-                    )?;
-                    let error = (!pending.is_empty())
-                        .then(|| pending.into_iter().collect::<Vec<_>>().join("; "));
-                    if error != water_submission.boat_error {
-                        if let Some(error) = &error {
-                            warn!("Boat volume submission pending: {error}");
-                        }
-                        water_submission.boat_error = error;
-                    }
-                } else {
-                    owner.boats = default();
-                }
-                owner.request_ocean_depth(
-                    water_frame.ocean_environment.view.enabled
-                        && !water_frame.ocean_render_settings.skip,
-                );
-                owner.begin_depth(&resources.device, context.command_encoder(), &depth.texture)?;
-                // 140302d20: the ocean query manager serves clients while an
-                // ocean is enabled.
-                if let Ok(mut shared) = crate::rendering::ocean::ocean_query_manager().lock() {
-                    shared.active = water_frame.ocean_environment.view.enabled
-                        && !water_frame.ocean_render_settings.skip;
-                }
-                if current.ocean.is_some()
-                    || (water_frame.ocean_environment.view.enabled
-                        && !water_frame.ocean_render_settings.skip)
-                {
-                    if current.ocean.is_none() {
-                        let source = resources
-                            .water_images
-                            .as_ref()
-                            .ok_or("ocean image sources unavailable")?;
-                        current.ocean = Some(super::ocean_scene::OceanScene::with_noise(
-                            &resources.device,
-                            &resources.queue,
-                            source.noise.acquire(&resources.device, &resources.queue),
-                        )?);
-                    }
-                    let ocean = current.ocean.as_mut().unwrap();
-                    ocean.prepare_with_selection(
-                        &resources.device,
-                        &resources.queue,
-                        context.command_encoder(),
-                        water_frame,
-                        resources
-                            .water_images
-                            .as_ref()
-                            .ok_or("ocean image sources unavailable")?,
-                        &resources.images,
-                        full.to_array(),
-                        resources
-                            .water_selection
-                            .as_ref()
-                            .and_then(|s| s.0.as_ref()),
-                    )?;
-                    let programs = resources
-                        .ocean_sources
-                        .as_ref()
-                        .and_then(|s| s.0.as_deref())
-                        .ok_or("ocean programs unavailable")?;
-                    ocean.record_depth(
-                        &resources.device,
-                        &resources.queue,
-                        context.command_encoder(),
-                        water_frame,
-                        programs,
-                        &owner.water.attachment,
-                        &owner.motion,
-                        full.to_array(),
-                    )?;
-                }
-                owner.finish_depth(context.command_encoder(), full.to_array())?;
-                owner.record_alpha(
-                    &resources.device,
-                    context.command_encoder(),
-                    &depth.texture,
-                    Some(depth.view()),
-                )?;
-                if let Some(ocean) = current.ocean.as_mut() {
-                    let programs = resources
-                        .ocean_sources
-                        .as_ref()
-                        .and_then(|s| s.0.as_deref())
-                        .ok_or("ocean programs unavailable")?;
-                    ocean.record_underwater(
-                        &resources.device,
-                        &resources.queue,
-                        context.command_encoder(),
-                        water_frame,
-                        programs,
-                        owner,
-                        depth,
-                    )?;
-                }
-                if water_frame.ocean_environment.view.water_volume {
-                    let programs = resources
-                        .ocean_sources
-                        .as_ref()
-                        .and_then(|s| s.0.as_deref())
-                        .ok_or("water volume programs unavailable")?;
-                    owner.record_volume_underwater(
-                        &resources.device,
-                        &resources.queue,
-                        context.command_encoder(),
-                        water_frame,
-                        programs.volume_underwater_state,
-                        depth,
-                    )?;
-                }
-            } else {
-                current.water_depth = None;
-                current.ocean = None;
-            }
-            depth_prepared = true;
             return Ok(());
         }
         // Opaque surfaces, haze and particles share this one TLF allocation.
@@ -2198,6 +2003,230 @@ fn prepare_underwater(
             inscattering = settings.inscattering,
             "Underwater effect inputs admitted"
         );
+    }
+    Ok(true)
+}
+
+/// Prepare the game's scene depth as fog's opaque snapshot and water depth.
+/// Returns whether the depth frame was prepared.
+fn submit_depth_stage(
+    frame: &crate::rendering::bevy_backend::fog::FogFrame,
+    resources: &Resources<'_>,
+    current: &mut ViewFog,
+    extents: super::fog_targets::FogExtents,
+    full: UVec2,
+    outputs: Option<(&GpuImage, &GpuImage, &GpuImage)>,
+    depth: &ViewDepthTexture,
+    context: &mut RenderContext<'_, '_>,
+    interiors: &Query<'_, '_, &InteriorInstance>,
+    water_instances: &WaterInstances<'_, '_>,
+    water_submission: &mut WaterSubmission,
+) -> Result<bool, String> {
+    current.interiors.prepare(
+        &resources.device,
+        &resources.queue,
+        current.fog.pipelines(),
+        interiors.iter(),
+        &resources.allocator,
+        &resources.meshes,
+    )?;
+    if let Some((_, _, opaque)) = outputs {
+        current
+            .snapshot
+            .get_or_insert_with(|| FogDepthSnapshot::new(&resources.device))
+            .record(
+                &resources.device,
+                context.command_encoder(),
+                &current.depth_view,
+                &opaque.texture_view,
+            );
+    }
+    if let Some(water_frame) = resources
+        .water_frame
+        .as_ref()
+        .and_then(|frame| frame.0.as_ref())
+    {
+        if water_frame.camera != frame.camera {
+            return Err("water depth inputs belong to another camera".into());
+        }
+        let programs = resources
+            .depth_programs
+            .as_ref()
+            .ok_or("water depth programs unavailable")?;
+        if current.water_depth.as_ref().is_none_or(|owner| {
+            owner.water.texture.width() != full.x || owner.water.texture.height() != full.y
+        }) {
+            current.water_depth = Some(super::water_depth_scene::WaterDepthScene::new(
+                &resources.device,
+                programs,
+                extents,
+                TextureFormat::Depth32FloatStencil8,
+            )?);
+        }
+        let owner = current.water_depth.as_mut().unwrap();
+        owner.alpha.resize(&resources.device, extents);
+        let volume_stencil = if water_frame.ocean_environment.view.water_volume {
+            Some((
+                resources
+                    .water_stencil_materials
+                    .as_deref()
+                    .ok_or("water boundary stencil registry unavailable")?,
+                resources
+                    .ocean_sources
+                    .as_ref()
+                    .and_then(|s| s.0.as_deref())
+                    .ok_or("water volume programs unavailable")?
+                    .volume_underwater_state,
+                depth.texture.format(),
+            ))
+        } else {
+            None
+        };
+        owner.prepare_with_stencil(
+            &resources.device,
+            &resources.queue,
+            water_instances.water.iter(),
+            resources
+                .water_materials
+                .as_ref()
+                .ok_or("water depth material registry unavailable")?,
+            resources
+                .water_meshes
+                .as_ref()
+                .ok_or("water depth mesh registry unavailable")?,
+            &resources.meshes,
+            &resources.allocator,
+            &resources.buffers,
+            water_frame.matrices,
+            volume_stencil,
+        )?;
+        if let Some(materials) = resources.boat_materials.as_ref() {
+            let pending = owner.boats.prepare(
+                &resources.device,
+                &resources.queue,
+                water_instances.boats.iter(),
+                materials,
+                resources
+                    .water_meshes
+                    .as_ref()
+                    .ok_or("boat world mesh registry unavailable")?,
+                &resources.meshes,
+                &resources.allocator,
+                &resources.buffers,
+                water_frame.matrices,
+                owner.water.texture.format(),
+                depth.texture.format(),
+            )?;
+            let error =
+                (!pending.is_empty()).then(|| pending.into_iter().collect::<Vec<_>>().join("; "));
+            if error != water_submission.boat_error {
+                if let Some(error) = &error {
+                    warn!("Boat volume submission pending: {error}");
+                }
+                water_submission.boat_error = error;
+            }
+        } else {
+            owner.boats = default();
+        }
+        owner.request_ocean_depth(
+            water_frame.ocean_environment.view.enabled && !water_frame.ocean_render_settings.skip,
+        );
+        owner.begin_depth(&resources.device, context.command_encoder(), &depth.texture)?;
+        // 140302d20: the ocean query manager serves clients while an
+        // ocean is enabled.
+        if let Ok(mut shared) = crate::rendering::ocean::ocean_query_manager().lock() {
+            shared.active = water_frame.ocean_environment.view.enabled
+                && !water_frame.ocean_render_settings.skip;
+        }
+        if current.ocean.is_some()
+            || (water_frame.ocean_environment.view.enabled
+                && !water_frame.ocean_render_settings.skip)
+        {
+            if current.ocean.is_none() {
+                let source = resources
+                    .water_images
+                    .as_ref()
+                    .ok_or("ocean image sources unavailable")?;
+                current.ocean = Some(super::ocean_scene::OceanScene::with_noise(
+                    &resources.device,
+                    &resources.queue,
+                    source.noise.acquire(&resources.device, &resources.queue),
+                )?);
+            }
+            let ocean = current.ocean.as_mut().unwrap();
+            ocean.prepare_with_selection(
+                &resources.device,
+                &resources.queue,
+                context.command_encoder(),
+                water_frame,
+                resources
+                    .water_images
+                    .as_ref()
+                    .ok_or("ocean image sources unavailable")?,
+                &resources.images,
+                full.to_array(),
+                resources
+                    .water_selection
+                    .as_ref()
+                    .and_then(|s| s.0.as_ref()),
+            )?;
+            let programs = resources
+                .ocean_sources
+                .as_ref()
+                .and_then(|s| s.0.as_deref())
+                .ok_or("ocean programs unavailable")?;
+            ocean.record_depth(
+                &resources.device,
+                &resources.queue,
+                context.command_encoder(),
+                water_frame,
+                programs,
+                &owner.water.attachment,
+                &owner.motion,
+                full.to_array(),
+            )?;
+        }
+        owner.finish_depth(context.command_encoder(), full.to_array())?;
+        owner.record_alpha(
+            &resources.device,
+            context.command_encoder(),
+            &depth.texture,
+            Some(depth.view()),
+        )?;
+        if let Some(ocean) = current.ocean.as_mut() {
+            let programs = resources
+                .ocean_sources
+                .as_ref()
+                .and_then(|s| s.0.as_deref())
+                .ok_or("ocean programs unavailable")?;
+            ocean.record_underwater(
+                &resources.device,
+                &resources.queue,
+                context.command_encoder(),
+                water_frame,
+                programs,
+                owner,
+                depth,
+            )?;
+        }
+        if water_frame.ocean_environment.view.water_volume {
+            let programs = resources
+                .ocean_sources
+                .as_ref()
+                .and_then(|s| s.0.as_deref())
+                .ok_or("water volume programs unavailable")?;
+            owner.record_volume_underwater(
+                &resources.device,
+                &resources.queue,
+                context.command_encoder(),
+                water_frame,
+                programs.volume_underwater_state,
+                depth,
+            )?;
+        }
+    } else {
+        current.water_depth = None;
+        current.ocean = None;
     }
     Ok(true)
 }
