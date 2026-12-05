@@ -1,127 +1,36 @@
 # Resource parity ledger
 
-## Owned equipment admission lifetime (2026-12-02)
-
-- `ported:` session inventory rehydration retains metadata for every owned weapon and power, but full descriptor, animation, model, material and FX leases are admitted only for the item occupying an authored slot.
-
-## Diffuse image residency lifetime (2026-12-02)
-
-- `ported:` common/shared images and explicit inline views remain available at scene admission.
-
-## Ocean CPU result residency (2026-11-21)
-
-- `host:` `140304c40` maps the selected completed GPU staging slot and writes the initialized prefix once into the shared CPU result ring.
-
-## Throwable launch and contact lifecycle (2026-11-21)
-
-- `host:` placed Throwable components now enter the normal rigid Initialize/Start path, acquire their authored body and material resources, and retire through the existing Stop/Deinitialize/release callbacks.
-
-## Particle collision query storage (2026-11-21)
-
-- `host:` `140fc1370` / `140fe3360` run the static collision pass and visit ordered mesh leaves.
-
-## Animated collision, breakable handoff and player FX (2026-11-21)
-
-- `host:` unconstrained keyframed PhysicsSystems use every authored RAG6 row.
-
-## Pickup ambience, animated collision and damage HUD (2026-11-20)
-
-- `host:` successful collection withdraws the actor's placed looping events from the existing Audio object.
-
-## Destruction requests and retirement (2026-11-20)
-
-- `ported`: `140c85860`/`140c88590` update a moved static body's packed bounds, wake overlaps at the old and new positions and post the existing transform signals.
-
-## Loot attachments, contact damage and particle mesh passes (2026-11-20)
-
-- **Ported.** `140624300` admits a bolt on a Pickable with a started Loot component when the contact material and approach angle allow it.
-
-## Pickup completion, destruction dispatch and traversal recording (2026-11-20)
-
-- **Ported.** `14076e750` uses the Pickable interaction name for valuables, including paintings.
-
-## Motorized rigid hinges on the gameplay bodies (2026-11-19)
-
-Placed and runtime children now share the original unbind rule.
-
-## Passive constraint endpoint lookup and collision suppression (2026-11-19)
-
-Actual release-candidate observation now found both real fixtures Initialized, Started, enabled and linked through 120 physics steps, with 218 live joints.
-
-## Selected decal program pipeline admission (2026-11-18)
-
-Prediction before implementation: the two actual bullet-on-stone ContactFX inherit stone_bullet_decal and pellet_bullet_decal.
-
-## Player animation leaf events and swimming closure (2026-11-18)
-
-Source before change: Loco `1406f9a90` dispatches its22 actual inputs in reverse, excluding transition child2 and requiring current weight greater than `141acd7c8` (bits0x358637bd).
-
-## Openable primary interaction and animated-part ownership (2026-11-18)
-
-Source owners: `assets/openable.rs`, `app/physics_scene/openable.rs`, `app/runtime_entities/openables.rs`; the existing runtime factory, AnimBase, Audio, reference-frame/binding, material/GPU and ordinary removal owners remain authoritative.
-
-## Usable initial animation admission (2026-11-18)
-
-Source before change: `14077a880/14077b3b0` selects the authored initial state's idle/held transition pose at component Start.
-
-## Swimming, breath FX/FOV and power scene lifecycle (2026-11-18)
-
-Source before changes: UsePower `140856c50` checks completion of both the entry and current loop scene and re-enters the authored loop while execution has not occurred.
-
-## FX rumble family (2026-11-17)
-
-`ported:` the existing FX declaration owner now projects `arkFXRumbleDesc` (`2281f0`/`2282b0`) once per source generation, including all five scalar envelopes, timings, radius/distance modulation and impulse modulation.
-
-## Effect resource readiness and contact descriptors (2026-11-17)
-
-Owner: `app/usable_effects.rs` and its `prepared_resources` child, with the existing runtime material/decal owners.
-
-## Fullscreen FX distortion consumer (2026-11-17)
-
-CPU owner: the existing `assets::fx::definition` resource generation holds the typed `screen_distortion::Asset`; `WorldEffectGroup` prepares its canonical renderParm references; `WorldParticleState` owns the64-slot family and each root/sub-FX's chain head.
-
-## Owned equipment retention and action validation (2026-11-17)
-
-Owner: `app::player_actions::input`, using the existing inventory and equipment actor owners.
-
-## PlayerChaos ownership and source incapacitation packets (2026-11-16)
-
-Owners: `gameplay::player::chaos`, `app::player_chaos`, and the canonical `assets::slash_rules::chaos` projection of the existing RuleHandler registry.
-
-## Navmesh admission metadata and demanded DSM layouts (2026-11-16)
-
-Owner: `assets::physworld::navmesh`.
-
-## Player clip sounds and focused-thrust camera environment (2026-11-16)
-
-Owners: `gameplay::player::midnight::animation_sounds`, the existing player clip banks/scene acquisition, `gameplay::sound::Emitter`, and the existing audio object FIFO/retirement owner.
-
-## World FlashSurface movies and model texture scopes (2026-11-17)
-
-The host completes first-frame admission after the current movie frame is bound and the actor's visibility update succeeds.
-
-## Melee query ownership and result order (2026-11-16)
-
-Owner: `app::physics_scene::melee`, requested by the actual melee equipment owner.
-
-## Heart pulse and RuneCharms source ownership (2026-11-16)
-
-`ported:` Heart DEVICE_BARK context is borrowed from the actual current owners by `app/heart_context.rs` and `physics_scene/heart_context.rs`.
-
-## Power cast callbacks and shared animation phase (2026-11-16)
-
-`ported`: UsePower8567a0/856b00/856b30 delegates action type, scene-wait and execute-wait to the selected component's +138/+140/+148 virtuals.
-
-## Equipment reference-actor integration (2026-11-16)
-
-### Production AI manager startup dispatch repair (2026-11-17)
-
-Heart animation/dependency follow-up:6ba's `heart_use.midnightscene was not prepared for this player` warning came from an existing scene with missing current-equipment clip banks, not an absent declaration.
-
-## Equipment animation integration (2026-11-15)
-
-The player arm owner now accepts demanded equipment locomotion definitions.
-
+- **Owned equipment admission lifetime (2026-12-02)** — `ported:` session inventory rehydration retains metadata for every owned weapon and power, but full descriptor, animation, model, material and FX leases are admitted only for the item occupying an authored slot.
+- **Diffuse image residency lifetime (2026-12-02)** — `ported:` common/shared images and explicit inline views remain available at scene admission.
+- **Ocean CPU result residency (2026-11-21)** — `host:` `140304c40` maps the selected completed GPU staging slot and writes the initialized prefix once into the shared CPU result ring.
+- **Throwable launch and contact lifecycle (2026-11-21)** — `host:` placed Throwable components now enter the normal rigid Initialize/Start path, acquire their authored body and material resources, and retire through the existing Stop/Deinitialize/release callbacks.
+- **Particle collision query storage (2026-11-21)** — `host:` `140fc1370` / `140fe3360` run the static collision pass and visit ordered mesh leaves.
+- **Animated collision, breakable handoff and player FX (2026-11-21)** — `host:` unconstrained keyframed PhysicsSystems use every authored RAG6 row.
+- **Pickup ambience, animated collision and damage HUD (2026-11-20)** — `host:` successful collection withdraws the actor's placed looping events from the existing Audio object.
+- **Destruction requests and retirement (2026-11-20)** — `ported`: `140c85860`/`140c88590` update a moved static body's packed bounds, wake overlaps at the old and new positions and post the existing transform signals.
+- **Loot attachments, contact damage and particle mesh passes (2026-11-20)** — **Ported.** `140624300` admits a bolt on a Pickable with a started Loot component when the contact material and approach angle allow it.
+- **Pickup completion, destruction dispatch and traversal recording (2026-11-20)** — **Ported.** `14076e750` uses the Pickable interaction name for valuables, including paintings.
+- **Motorized rigid hinges on the gameplay bodies (2026-11-19)** — Placed and runtime children now share the original unbind rule.
+- **Passive constraint endpoint lookup and collision suppression (2026-11-19)** — Actual release-candidate observation now found both real fixtures Initialized, Started, enabled and linked through 120 physics steps, with 218 live joints.
+- **Selected decal program pipeline admission (2026-11-18)** — Prediction before implementation: the two actual bullet-on-stone ContactFX inherit stone_bullet_decal and pellet_bullet_decal.
+- **Player animation leaf events and swimming closure (2026-11-18)** — Source before change: Loco `1406f9a90` dispatches its22 actual inputs in reverse, excluding transition child2 and requiring current weight greater than `141acd7c8` (bits0x358637bd).
+- **Openable primary interaction and animated-part ownership (2026-11-18)** — Source owners: `assets/openable.rs`, `app/physics_scene/openable.rs`, `app/runtime_entities/openables.rs`; the existing runtime factory, AnimBase, Audio, reference-frame/binding, material/GPU and ordinary removal owners remain authoritative.
+- **Usable initial animation admission (2026-11-18)** — Source before change: `14077a880/14077b3b0` selects the authored initial state's idle/held transition pose at component Start.
+- **Swimming, breath FX/FOV and power scene lifecycle (2026-11-18)** — Source before changes: UsePower `140856c50` checks completion of both the entry and current loop scene and re-enters the authored loop while execution has not occurred.
+- **FX rumble family (2026-11-17)** — `ported:` the existing FX declaration owner now projects `arkFXRumbleDesc` (`2281f0`/`2282b0`) once per source generation, including all five scalar envelopes, timings, radius/distance modulation and impulse modulation.
+- **Effect resource readiness and contact descriptors (2026-11-17)** — Owner: `app/usable_effects.rs` and its `prepared_resources` child, with the existing runtime material/decal owners.
+- **Fullscreen FX distortion consumer (2026-11-17)** — CPU owner: the existing `assets::fx::definition` resource generation holds the typed `screen_distortion::Asset`; `WorldEffectGroup` prepares its canonical renderParm references; `WorldParticleState` owns the64-slot family and each root/sub-FX's chain head.
+- **Owned equipment retention and action validation (2026-11-17)** — Owner: `app::player_actions::input`, using the existing inventory and equipment actor owners.
+- **PlayerChaos ownership and source incapacitation packets (2026-11-16)** — Owners: `gameplay::player::chaos`, `app::player_chaos`, and the canonical `assets::slash_rules::chaos` projection of the existing RuleHandler registry.
+- **Navmesh admission metadata and demanded DSM layouts (2026-11-16)** — Owner: `assets::physworld::navmesh`.
+- **Player clip sounds and focused-thrust camera environment (2026-11-16)** — Owners: `gameplay::player::midnight::animation_sounds`, the existing player clip banks/scene acquisition, `gameplay::sound::Emitter`, and the existing audio object FIFO/retirement owner.
+- **World FlashSurface movies and model texture scopes (2026-11-17)** — The host completes first-frame admission after the current movie frame is bound and the actor's visibility update succeeds.
+- **Melee query ownership and result order (2026-11-16)** — Owner: `app::physics_scene::melee`, requested by the actual melee equipment owner.
+- **Heart pulse and RuneCharms source ownership (2026-11-16)** — `ported:` Heart DEVICE_BARK context is borrowed from the actual current owners by `app/heart_context.rs` and `physics_scene/heart_context.rs`.
+- **Power cast callbacks and shared animation phase (2026-11-16)** — `ported`: UsePower8567a0/856b00/856b30 delegates action type, scene-wait and execute-wait to the selected component's +138/+140/+148 virtuals.
+- **Equipment reference-actor integration (2026-11-16)**
+- **Production AI manager startup dispatch repair (2026-11-17)** — Heart animation/dependency follow-up:6ba's `heart_use.midnightscene was not prepared for this player` warning came from an existing scene with missing current-equipment clip banks, not an absent declaration.
+- **Equipment animation integration (2026-11-15)** — The player arm owner now accepts demanded equipment locomotion definitions.
 ## Current supported lifecycle disposition (2026-11-15)
 
 The reopened audit is complete for currently implemented consumers, including active streaming, tails, replacement and interrupted acquisition.
@@ -141,11 +50,12 @@ The reopened audit is complete for currently implemented consumers, including ac
 | FX immutable definitions, PMODEL/fields, material/image dependencies and live instances/tails | `1413630d0`, `140022fd0`, `1400607f0`, `1401c5990`, PMODEL `140232220`, renderer surface `1401fbad0/14031ad30`; chains/Stop `140223dd0/140223f60/140220520/140230960/140230980/1402307e0/140199df0` | **Supported lifecycle accepted/host.** H confirms the late material-owner handoff repair, actual WORLD fly admission/overlap/gap/restart and canonical clear, plus candle natural drain and persistent decal ownership through map clear. I proves the fly sound intentionally persists under native Stop; its earlier natural-drain timeout remains failed. F/G close current cross-role/purged-live applicability and source-backed exact-task cancellation/revival without fabricated consumers. |
 | Screen-water/ocean histories and source-owned asynchronous readbacks | Existing water/fog/native framebuffer boundaries in ledger; `1402fdea0`, `14036f8a0` | **Current supported owner lifecycle complete/host.** B actual contact/wave-driven true/false/true/false water-screen transitions, both particle heads/quads cleared at shutdown. C real callback retirement has no surviving owner states/strong source leases/overflow; quality/resize fenced samples complete. This is not every water appearance/physics feature. |
 | Faction, contact/configuration, player-mode/state/component and option metadata | Family-specific original functions retained in each E row; registry/scope boundaries above | **Current consumed projections owned and retired; gameplay remains scoped.** E resolves every positive consumed row to an owner, including temporary setup parsing whose generic syntax is intentionally discarded. A graph/faction fingerprints and hierarchy closure match. Unsupported playerState variants, NPC/equipment/mission/audiograph/save consumers do not become implemented merely because configuration is read. |
-## Classes
 
-### Bend Time world clocks and retained sound consumers (2026-11-15)
+- **Classes**
+## Bend Time world clocks and retained sound consumers (2026-11-15)
 
 `app/power_world.rs` consumes the existing clock and sound declaration owners; it creates no archive or resource cache.
+Prediction before these integrations: no per-frame archive reads or resource uploads; hold changes replace the existing clock lease and touch clock targets.
 
 | Boundary | Original basis | Status |
 |---|---|---|
@@ -155,11 +65,11 @@ The reopened audit is complete for currently implemented consumers, including ac
 | Bend Time expiry and cancellation | `140778f40`, `140779010`, `140778a00`, `14061d350`, `14061cd60` | `ported` for this consumer's slot0/mode2: its real spawner delta drives expiry; pause/unsimulated frames do not advance it. |
 | Sound acquisition, use and retirement | `14061cd60`, `14061cbd0`; shared sound-event class lifecycle below | `host`: prepare retains the existing typed sound-event leases. Explicit power retirement publishes the stop event before canonical audio retirement; leases remain in the retired level resource until audio acknowledgement. |
 | Dark Vision effect and script callbacks | `14049e9d0`, `14049ed20`, `14049eff0`, `14049f250`; `1408848a0` | `blocked`: actual dark-vision trigger/proxy/outline/sound-pulse and script callback consumers remain absent. The power protocol does not substitute a screen tint or pretend those callbacks ran. |
-Prediction before these integrations: no per-frame archive reads or resource uploads; hold changes replace the existing clock lease and touch clock targets.
 
-#### Entity time-root lifecycle (2026-11-16)
+## Entity time-root lifecycle (2026-11-16)
 
 Owner: `gameplay::game_clock_runtime::ClockRuntime`; application bridges are `app::time_sync`, `app::player_lifetime`, `app::runtime_entities` and the existing actual entity destructor.
+Far Reach released-target timestamps440db0/878030 lazily admit placed entities through `time_sync::register_entity_time` before the first149 timestamp and released-target interval read.
 
 | Boundary | Original basis | Status |
 |---|---|---|
@@ -168,11 +78,11 @@ Owner: `gameplay::game_clock_runtime::ClockRuntime`; application bridges are `ap
 | Countdown and root retirement | `14080f040` | `ported`: only requested actual roots are visited in reverse list order; expiry removes entries by source swap-removal. Paused clock frames do not invent progress. Actual root countdowns use the canonical group4 delta and source infinite sentinel. |
 | Selector, model clock and notification publication | `14087ce70`, `14087d050`, `14080f620` | `ported` source state/order: preserve elapsed local time with the source float rounding, project the actual selector into its owner, publish raw entity clock offset and mapped model group, then send real `AD`/`AC` events. Traverse actual actor children first, then explicit attachment children through their877500 binding roots, depth first; an excluded node skips its own selector update while its children remain visited. The Player bridge retains its actual selector instead of inventing a Scene header. Retained stage acknowledgements prevent duplicate notifications after a fallible callback. `host`: model-clock fields use the existing model shader-data/SH publication owner and matching CPU shadow clock because the renderer has no original model-memory layout. |
 | Identity destruction and buffer reuse | actual managed identity retirement and `14080f040` root removal | `ported`: runtime entity retirement unregisters only after graph/render/audio acknowledgements and before actual Live identity destruction. Whole-world retirement unregisters actual nonexternal Scene roots; the Player owner unregisters its own external root. Component-only Stop retains a still-live identity's clock. Unregister removes its override and queued publication references; reusable traversal buffers retain capacity without retaining retired identities. |
-Far Reach released-target timestamps440db0/878030 lazily admit placed entities through `time_sync::register_entity_time` before the first149 timestamp and released-target interval read.
 
-### Power-system projections and cast lifecycle (2026-11-15)
+## Power-system projections and cast lifecycle (2026-11-15)
 
 Expected ownership result: resolving the power-system projection during level acquisition should leave **zero archive reads on power selection, casting, and Journal purchase callbacks**.
+The shared protocol is not a claim that possession, swarm, doppelganger, mesmerize, shadow-walk or domino effects exist.
 
 | Boundary | Owner / original functions | Status and limits |
 |---|---|---|
@@ -184,50 +94,28 @@ Expected ownership result: resolving the power-system projection during level ac
 | Far Reach object pull | `gameplay::powers::{far_reach,traversal::PullSettings}`, `app::far_reach::{acquisition,objects}`, shared `physics_scene::occluded_sensor::SensorQueries`, `grapple_release`, `grapple_catch`; `1403b3d10/1403b6c90/1403b49c0/1403b4420`, `140441220/14043f9b0/140440db0`, `140691110/140691550/140691970/140691510` | **ported in feature, combined validation pending**: actual asynchronous sensor27 primary/fallback/sample tickets, main/all-hit convex and closest-ray collector policies, canonical material/class/bit15 filtering and current-vs-base object attribute test; existing safe-position/world traversal consumes the acquired witness. Prepared source shapes/settings/FX use the existing power dependency reservation and one shared query pool. Accepted object beam arrival uses the existing source impulse kernel, Grenade4915a0 delay restore, ordinary Movable's checked body conversion/queued149, actual Pickup47 handoff, retained entity-local clock interval, Request84/catch/filter restoration, source completion queues and target-context impact FX. Cancel/Stop/selection cleanup releases tickets before family caching/drop; pending requests keep shape leases through worker drain, and accepted one-shot FX retain their existing independent tail acknowledgements. **Unavailable target families**: NPC/ragdoll and BloodFlyNest-specific effects require their actual admitted runtime owners; Climbable instigator, PickableHolder and PhysicsSystem exceptional branches are explicit prerequisites when those currently-unhosted owners are encountered. No synthetic NPC, instant targeting heuristic, private query world, invented velocity or duplicate pickup/body resource is admitted. |
 | Bend Time component and shared clock requests | `gameplay::powers::world_effects::{BendTime,TimeRequests}`; `14061c670`, `14061cd60`, `14061d1c0`, `14061d350`, `14061c5f0`, `14061cbd0`, arbitration `14080eb40` / `14080ede0` | **ported component protocol and min-scale lease reducer**: actual timer-owner expiry, relativity changes, hold-pressure lowering, stop and per-owner release. **host/blocked integration**: clock channels3/4 publication/easing, timer/message callbacks, per-entity clocks and stopped-NPC release. No local effect-duration countdown substitutes for the engine timer. |
 | Dark Vision power protocol | `gameplay::powers::world_effects::DarkVision`; `14043d3c0`, `14043d490`, `14043d300` | **ported component lifecycle requests / mana-cost protocol**. **blocked: real cpntDarkVision broadphase trigger/proxy lifecycle** (`14049e9d0`, `14049ed20`, `14049eff0`, `14049f250`), outline rendering, sound pulses and reveal filters. An absent effect component is failed admission; no timed screen tint substitutes. |
-The shared protocol is not a claim that possession, swarm, doppelganger, mesmerize, shadow-walk or domino effects exist.
 
-### GPU heap occupancy attribution (2026-11-09)
+- **GPU heap occupancy attribution (2026-11-09)** — Prediction before extending the existing opt-in allocator snapshot: prior quality replacement reports show stable live allocation bytes but1GiB more reserved heap capacity.
+- **MD6 cold-load/purge serialization (2026-11-09)** — Prediction before the owner change: cold declaration loads release their record mutex while reading/parsing inherited declarations, then republish a resident payload under the existing Catalog loader guard.
+- **Inventory owner allocation attribution (2026-11-09)** — Prediction before adding debug attribution: item header/payload/read-generation allocations currently inherit a loading-thread tag, so their retained bytes cannot be separated from unrelated loading data.
+- **Main window-close and UI-readiness acceptance (2026-11-09)** — Main sourceb12e6bfc built cleanly with game/release, unchanged source before and after compilation; binary SHA256850a0842a7a392bc980dff90442e2d0293decb8453f29891178229fd776346aa.
+- **Backend runtime and loading-publication retirement (2026-11-09)** — `host:` the original renderer uses D3D11; the rewrite's vendored wgpu D3D12 backend owns its own dynamically loaded runtime and COM objects.
+## Resource manager (all classes)
 
-Prediction before extending the existing opt-in allocator snapshot: prior quality replacement reports show stable live allocation bytes but1GiB more reserved heap capacity.
-
-### MD6 cold-load/purge serialization (2026-11-09)
-
-Prediction before the owner change: cold declaration loads release their record mutex while reading/parsing inherited declarations, then republish a resident payload under the existing Catalog loader guard.
-
-### Inventory owner allocation attribution (2026-11-09)
-
-Prediction before adding debug attribution: item header/payload/read-generation allocations currently inherit a loading-thread tag, so their retained bytes cannot be separated from unrelated loading data.
-
-### Main window-close and UI-readiness acceptance (2026-11-09)
-
-Main sourceb12e6bfc built cleanly with game/release, unchanged source before and after compilation; binary SHA256850a0842a7a392bc980dff90442e2d0293decb8453f29891178229fd776346aa.
-
-### Backend runtime and loading-publication retirement (2026-11-09)
-
-`host:` the original renderer uses D3D11; the rewrite's vendored wgpu D3D12 backend owns its own dynamically loaded runtime and COM objects.
-
-### Resource manager (all classes)
+Contact declaration ownership prediction (2026-11-10).
 
 | Original | Behavior | Status |
 |---|---|---|
 | `FUN_1400661e0` (`ResourceManager.cpp`) | loads every entry of the `init`, `common` and map `.mapResources` lists by (kind, name) before play; `+0xfe24` = loaded/total | partial: `assets::map_resources` reads the lists, `crate::loading` derives approximate progress from a session read history, and readiness uses independent gates; `app::loading_screen` presents bootstrap/map stages in one renderer. Loads are not driven by the lists, and some historical successful reads can still be credited as acquisitions; failed reads no longer advance progress. Owner-driven retirement covers animation clips, probe sets, images and scoped physics sources; see the loading read-history investigation below |
 | `FUN_140064720`, `FUN_140064820` | per-container registration of a map's list | host: lookup is `140064590` (vtable `141acc328` + `0xb0`), which normalizes the manifest path and searches registered container name tables; `assets::map_resources::load_list` resolves the manifest's owning archive, then interprets ids against that archive's index. Installed input audit: 38 manifest paths, no cross-container duplicates. Redundant index rescans are separate acquisition work, not an unresolved virtual call |
 | "%i streamed" entries (`140066ac0`-`140066b8c`) | the map preloader skips index flag `0x20` and `.sbcm`/`.tbcm`/`.bwm` records | partial: classification traced in installed instructions; `140068800` reads the index flags into record+`0x4a0`. In installed `game1_001.index`, 6,952 flagged records are image mips (6,476), Iggy (350) and generic files (126). This does not imply that every ordinary placed mesh is spatially streamed. Typed rewrite owners request these payloads themselves; unified registry-driven loading remains partial |
-Contact declaration ownership prediction (2026-11-10).
 
-### Parameter-block sharing across consumers
+- **Parameter-block sharing across consumers** — Prediction before implementation (2026-11-09): native0607f0/05feb0 returns one resource identity,98cdd0 deserializes its typed assignments and060180 retires unused resources.
+- **Item declaration identity across world transitions** — Prediction before implementation (2026-11-09): the weak process lookup currently allows the item source registry to die with map resources while admitted inventory definitions survive.
+- **Primary header containers and payload archives** — Prediction before implementation (2026-11-09): registration must use the first primary header container in mounted master order (140064590), while payload acquisition keeps its existing selected data archive.
+## Image (`idImage`)
 
-Prediction before implementation (2026-11-09): native0607f0/05feb0 returns one resource identity,98cdd0 deserializes its typed assignments and060180 retires unused resources.
-
-### Item declaration identity across world transitions
-
-Prediction before implementation (2026-11-09): the weak process lookup currently allows the item source registry to die with map resources while admitted inventory definitions survive.
-
-### Primary header containers and payload archives
-
-Prediction before implementation (2026-11-09): registration must use the first primary header container in mounted master order (140064590), while payload acquisition keeps its existing selected data archive.
-
-### Image (`idImage`)
+Unpublished scene image rollback prediction (2026-11-10).
 
 | Original | Behavior | Status |
 |---|---|---|
@@ -239,9 +127,10 @@ Prediction before implementation (2026-11-09): registration must use the first p
 | `r_textureStreamingPerFrameBudgetKB` | upload budget per frame (4096 KB) | ported |
 | `listImages` / readonly resource registry | the original's named image residency (sizes, classes, views) | verified snapshots: bootstrap has 643 resource registries / 23,534 entries including 1,548 named images; full-Steam Institute and EotW snapshots capture named image scopes and current views, including the EotW ocean streamer record. The user-driven waterfront observation sampled that record over movement; precise coverage and limits are recorded below. Allocator totals alone do not supply named image residency |
 | `1400607f0` / `14005feb0`, `1402ea140` | particle image acquisition independent of materials/draw state | host: `rendering::particles::image_resources::ParticleImages` shares compiled 2D/volume chains by resolved path and dimension during level acquisition. `bevy_backend::particle_images::ParticleImagesGpu` owns one GPU texture per acquired identity; sampler/state variants only bind it. Both release with level/pass ownership. Production release A/B: 102 -> 62 CPU image acquisitions, 22,200,416 -> 16,134,008 acquired bytes; 190 -> 59 GPU uploads, 43,785,808 -> 16,046,296 uploaded bytes. Image acquisition/upload CPU 37.240 -> 11.323 ms (repeat 12.003 ms). EotW -> Dust -> EotW releases each outgoing pass and reacquires 59/54/59 unique textures, with zero client errors. Particle 2D identities/demand now use the scene owner (3dd8a11); remaining volumes retain complete single-mip authored data. Equivalent registered scene-base views and current named-UI snapshots now share handles; intentionally different mip views remain independent |
-Unpublished scene image rollback prediction (2026-11-10).
 
-### Sound (Wwise)
+## Sound (Wwise)
+
+Wwise property staging prediction (2026-11-10).
 
 | Original | Behavior | Status |
 |---|---|---|
@@ -251,32 +140,13 @@ Unpublished scene image rollback prediction (2026-11-10).
 | stream manager (stream type != 0 sources) | streamed sources (type 2, no bank prefix) are read from their package while they play; prefetched sources (type 1) start at once from a bank prefix while the rest streams | host: required format metadata is prepared for graph construction; selected voices stream installed Vorbis/IMA packets through a shared 2 MiB, 16 KiB-granularity reader. Type 1 borrows its authored bank prefix and streams continuation. Packed seek tables stay packed; metadata/setup and decoder workspaces are separate from that device budget. Three-map default playback, the final walking PCM/CPU comparison and installed byte-prefix comparisons are recorded below. The legacy full-reader path is diagnostic-only |
 | listed `soundevent` decls | loaded with the map | ported: prepared at startup |
 | `1400c93c0`, `1400c93f0`, `1400c97e0` -> `1400c0360` / `1400c0620` | startup and map bank/package acquisitions have separate unload lists | partial: common/init banks and their media stay resident; map banks, map-only cached media and world playback/actions release on transition. Host: one Arc package index per path, a stable startup-bank prefix and one persistent audio output; verified in repeated-map client acquisition (three retained startup bank identities). Prepared event graphs are rebuilt against the current bank registry rather than retaining references to unloaded map actors |
-Wwise property staging prediction (2026-11-10).
 
-### Material, model, animation, physics, FX, Iggy, entities
-
-The per-kind rows and subsequent acceptance records distinguish traced owners from remaining gaps.
-
-### Parameter-block failed acquisition (2026-11-09)
-
-Prediction before changing the owner:05feb0 clears the lazy-load flag before 05ede0 runs;05ede0 records a failure on the admitted resource, and0607f0 consults that same record instead of retrying immutable failed acquisition every time.
-
-### MD6 parent-chain admission follow-up (2026-11-09)
-
-Prediction before changing the resolvers: Rig acquisition and compiled-mesh lookup still reject an acyclic MD6 parent chain after16 declarations even though their existing visited-identity sets already reject actual cycles.
-
-### Swimming hand observation (2026-11-09)
-
-The existing bounded hand history now retains one swimming action alongside mantle/catfall.
-
-### Journal input availability (2026-11-09)
-
-HUD equipment and pickup bindings (2026-11-16): `app::hud_movie::equipment` ports 672780/672880/6729b0/672f70 and 673760/673a50/673d30 using the actual selected equipment metadata, weapon magazine/ammunition and live power admission.
-
-### Live quality replacement observation (2026-11-09)
-
-Main release4e7683a2 completed the existing production quality observation A/B/C/A/B/C/A with exit0.
-
+- **Material, model, animation, physics, FX, Iggy, entities** — The per-kind rows and subsequent acceptance records distinguish traced owners from remaining gaps.
+- **Parameter-block failed acquisition (2026-11-09)** — Prediction before changing the owner:05feb0 clears the lazy-load flag before 05ede0 runs;05ede0 records a failure on the admitted resource, and0607f0 consults that same record instead of retrying immutable failed acquisition every time.
+- **MD6 parent-chain admission follow-up (2026-11-09)** — Prediction before changing the resolvers: Rig acquisition and compiled-mesh lookup still reject an acyclic MD6 parent chain after16 declarations even though their existing visited-identity sets already reject actual cycles.
+- **Swimming hand observation (2026-11-09)** — The existing bounded hand history now retains one swimming action alongside mantle/catfall.
+- **Journal input availability (2026-11-09)** — HUD equipment and pickup bindings (2026-11-16): `app::hud_movie::equipment` ports 672780/672880/6729b0/672f70 and 673760/673a50/673d30 using the actual selected equipment metadata, weapon magazine/ammunition and live power admission.
+- **Live quality replacement observation (2026-11-09)** — Main release4e7683a2 completed the existing production quality observation A/B/C/A/B/C/A with exit0.
 ## Kinds
 
 Every kind in the installed load lists has a row (`loading::tests`).
@@ -395,13 +265,12 @@ Every kind in the installed load lists has a row (`loading::tests`).
 | `gameLogicState*` | `gameplay::game_logic`, `app::pause_menu`, `app::loading_movie`, `app::hud_movie` | ported: world-selected transition matrix and stack (140787770 / 1407886c0 / 1407885b0 / 140787510); host: registered in-game, pause, read-note, Journal and map-transition backends retain their actual movie/declaration leases and retire through the existing UI-worker acknowledgement before level support resources drop. This does not register unimplemented states or claim their lifecycles |
 | `mainMenuSection*` | none | none: no main menu |
 | `menuSectionOption*` | `gameplay::options` | host: supported Controls/Visuals/Audio/Gameplay fields convert to owned widgets, categories, presets and quality tables. Parser edit trees retire after subclass initialization (14137d600/14050a480/14050df80), rather than duplicating typed data through the open menu. Pure format readers retain staging until their caller finishes. Four-load typed-state/source-retirement comparison passed; unimplemented subclasses are not claimed |
-### Active implementation: original lifecycle completion
 
-- Camera depth owner retirement (`14036d0c0`, `1402fbe40`, `1402fc6a0`, `140351780`).
-
-### Loading presentation and shared UI acquisitions
+- **Active implementation: original lifecycle completion** — Camera depth owner retirement (`14036d0c0`, `1402fbe40`, `1402fc6a0`, `140351780`).
+## Loading presentation and shared UI acquisitions
 
 Closed movie runtime: `flash::avm2::{Vm,heap::Heap,unit::Unit}` owns per-player objects, classes, methods and decoded bodies.
+Expected cost of this change: `level_prepare::prepare_level` moves its existing parsing off the event/render thread, without changing the parsers or geometry.
 
 | Original | Owner / behavior | Status |
 |---|---|---|
@@ -411,9 +280,8 @@ Closed movie runtime: `flash::avm2::{Vm,heap::Heap,unit::Unit}` owns per-player 
 | `1400473b0`, `1400479a0` | `app::loading_movie`: installed mapinfo data and authored Iggy layout/callbacks | partial: mission/map text, image, shuffled tips, actual resource progress, authored continue/close callback connected; cinematic and saved-transition variants remain outside this direct-map flow |
 | `1400607f0` -> `14005feb0` | `flash::bitmap_resources`: shared immutable compressed library images; `app::resident_images`: shared game-image handles; `gameplay::map_info`: shared immutable parsed declarations | host: Arc registry lifetime; acquisition returns the resident identity, movie state remains separate; forced purge classes remain partial |
 | `1410150f0`, `14101d290`, `14103bb40` | `flash::iggy_functions` / `flash::render` / `bevy_backend::flash_ui`: named game image bound to Bitmap | host: binding obtains the resident image's dimensions before layout; bounds/drawing use those dimensions and full UVs. Display objects and submitted draw lists own shared opaque binding leases (14101d160); publishing forwards those handles instead of reacquiring names. Map purge drops non-common UI registry entries while actual consumers retain their leases; init/common identities survive. Worker-to-main request/reply transports the synchronous callback without blocking the window thread. Cross-domain image identity remains incomplete |
-Expected cost of this change: `level_prepare::prepare_level` moves its existing parsing off the event/render thread, without changing the parsers or geometry.
 
-### Responsive loading and load fade
+## Responsive loading and load fade
 
 Contact-sound declaration admission (`1400661e0` listed resources) stays in `app::audio::contacts`.
 
@@ -422,72 +290,35 @@ Contact-sound declaration admission (`1400661e0` listed resources) stays in `app
 | `1400661e0`, `1400607f0` / `14005feb0` | resource acquisition with pre-registered identities | host: `bevy_backend::asset_preparation` prepares CPU payloads using the existing asset handle providers; `app::setup_commands` reserves entities with the live world's remote allocator. `app::scene_preparation` runs the existing setup implementation on the acquisition worker and transfers payloads/commands once. Canonical asset stores, shared resource caches and GPU uploads stay in their existing owners. Scene base-image bytes are read by the same texture owner on that worker; common/map GPU upload phases remain separate. Audio owner data moves to that worker while map systems are suspended, retaining its resource identities/output and shared-bank backing; the same bank/event preparation helpers serve synchronous diagnostic callers. Screen-shadow/depth preparation runs before setup transfers the catalog. GPU attachment/mesh/buffer readiness precedes camera activation; forward and shadow submissions precede continuation. EotW -> Dust -> EotW completes without shader errors; remaining subsecond loading stalls are under investigation (docs/loading.md) |
 | renderer-complete handoff | `bevy_backend::display_scene`, `app::texture_streaming` | host: initial gameplay readiness requires successful atmosphere/camera/lens composition and initial visible image residency, in addition to pipeline/upload gates. No timer substitutes for missing rendering |
 | `1408aac09` / `1408aac1f` / `1408aac49`, `140166f60`, `140166e40`, `140167170` | `assets::fx::fade`, `app::loading_fade` | partial: read world initial/later-load declarations and durations, parse colour/opacity curves using the existing partial-edit array readers, advance/sample the fade after loading. Host: black loading cover is a persistent UI node below the authored Flash presentation, then fades into gameplay. Native priority/listener arbitration and script-triggered fades remain separate. Direct first launch maps to the initial-load variant; later host map commands map to the later-load variant. No save-game mode is inferred |
-### Acquisition descriptors: completion and measurement
 
-Expected gain: release each map's parsed source request list after assembly, then release the combined list and its progress hash/chains after the loading presentation closes.
-
-### Stream format acquisition
-
-Original `1411606d0` takes source format/frame count from RIFF metadata and `141149320` handles the pre-data loop record.
-
-### Glyph page residency and updates
-
-Original `14107b7e0` creates one R8 page when player+0x468 is empty; `14107b2d0` uploads only a bordered glyph rectangle through GDraw+0xa8.
-
-### Animation resource ownership
-
-Original `14024adf0` replaces/releases the previous resource buffer at +0x48, then allocates only the authored Edge blob (+0x54 size rule) under TAG_ANIMATION.
-
-### Stream classification in acquisition progress
-
-`140068800` reads the resource-index flags into record+0x4a0.
-
-### Authored Iggy bitmap mip chains
-
-Original `1402e2c00` takes the raw entry's mip count from byte+5, builds one subresource record for each authored mip, advances by ceil(width/blockEdge) * ceil(height/blockEdge) * blockBytes, and creates the texture with that count.
-
-### Pending sound acquisition ownership
-
-Source inspection found a pending-event lifetime defect: both ordinary and FX queues discarded completed StreamHolds whenever any other source was still loading.
-
-### Session shader metadata reuse
-
-Shader metadata catalog acceptance (2cf152fb).
-
-### Prediction correction: selected-source admission
-
-The pre-change statement specified selected-only reads and voice-owned residency, but did not specify a quantitative CPU prediction.
-
-### Scene and named-UI image views: implementation prediction
-
-1402df8c0 resolves the registered image through 14005feb0 and acquires its current SRV with 1402bd380.
-
-### Sound property-chain ownership: prediction before implementation
+- **Acquisition descriptors: completion and measurement** — Expected gain: release each map's parsed source request list after assembly, then release the combined list and its progress hash/chains after the loading presentation closes.
+- **Stream format acquisition** — Original `1411606d0` takes source format/frame count from RIFF metadata and `141149320` handles the pre-data loop record.
+- **Glyph page residency and updates** — Original `14107b7e0` creates one R8 page when player+0x468 is empty; `14107b2d0` uploads only a bordered glyph rectangle through GDraw+0xa8.
+- **Animation resource ownership** — Original `14024adf0` replaces/releases the previous resource buffer at +0x48, then allocates only the authored Edge blob (+0x54 size rule) under TAG_ANIMATION.
+- **Stream classification in acquisition progress** — `140068800` reads the resource-index flags into record+0x4a0.
+- **Authored Iggy bitmap mip chains** — Original `1402e2c00` takes the raw entry's mip count from byte+5, builds one subresource record for each authored mip, advances by ceil(width/blockEdge) * ceil(height/blockEdge) * blockBytes, and creates the texture with that count.
+- **Pending sound acquisition ownership** — Source inspection found a pending-event lifetime defect: both ordinary and FX queues discarded completed StreamHolds whenever any other source was still loading.
+- **Session shader metadata reuse** — Shader metadata catalog acceptance (2cf152fb).
+- **Prediction correction: selected-source admission** — The pre-change statement specified selected-only reads and voice-owned residency, but did not specify a quantitative CPU prediction.
+- **Scene and named-UI image views: implementation prediction** — 1402df8c0 resolves the registered image through 14005feb0 and acquires its current SRV with 1402bd380.
+## Sound property-chain ownership: prediction before implementation
 
 Original first-owner actor registration (`1410f2370`/`1410f2270`) and node initialization (`1410de430`, `1410deb00`) retain authored properties on actors.
+These are actual flat Arc slice/header and nested Vec capacity bytes from live weakly observed chain allocations; the weak lookup table/diagnostic metadata and allocator reservation are excluded.
 
 | Level | Independent chains | Shared chains | Removed chain bytes |
 |---|---:|---:|---:|
 | EotW | 30,302 / 43,882,288 | 12,822 / 17,602,144 | 26,280,144 |
 | Dust | 29,521 / 42,336,448 | 11,881 / 15,857,296 | 26,479,152 |
 | EotW return | 30,302 / 43,882,288 | 12,822 / 17,602,144 | 26,280,144 |
-These are actual flat Arc slice/header and nested Vec capacity bytes from live weakly observed chain allocations; the weak lookup table/diagnostic metadata and allocator reservation are excluded.
 
-### Init/common animation reuse: prediction before implementation
-
-The previous one-map animation-cache candidate was correctly reverted: 200 requests were 200 distinct clips.
-
-### Tiled-light upload staging: prediction before implementation
-
-The ported `1402f7260` producer already prepares 112-byte lighting records and 48-byte cull packets; shadow records are 144 bytes.
-
-### Cube/array image identity and staging: prediction before implementation
-
-WaterImageSources already canonicalizes authored aliases to one Arc chain per resource.
-
-### Verified typed-image and lighting-staging ownership (2026-11-04)
+- **Init/common animation reuse: prediction before implementation** — The previous one-map animation-cache candidate was correctly reverted: 200 requests were 200 distinct clips.
+- **Tiled-light upload staging: prediction before implementation** — The ported `1402f7260` producer already prepares 112-byte lighting records and 48-byte cull packets; shadow records are 144 bytes.
+- **Cube/array image identity and staging: prediction before implementation** — WaterImageSources already canonicalizes authored aliases to one Arc chain per resource.
+## Verified typed-image and lighting-staging ownership (2026-11-04)
 
 Source c9b2206 completed the production EotW -> Dust -> EotW route in both copied/separate and shared modes, exit 0 each.
+Shared sources retired 36,700,160 B of used CPU staging capacity during the route.
 
 | Affected operation | Copied/separate | Shared | Scope |
 | --- | ---: | ---: | --- |
@@ -499,757 +330,195 @@ Source c9b2206 completed the production EotW -> Dust -> EotW route in both copie
 | TLF intermediate allocations | 1,016 | 0 | First map: exactly 254 preparations |
 | TLF intermediate copy bytes | 3,710,432 B | 0 | Same first-map upload count/bytes |
 | TLF required queue uploads | 762 / 2,930,144 B | 762 / 2,930,144 B | Unchanged first-map submitted record volume |
-Shared sources retired 36,700,160 B of used CPU staging capacity during the route.
 
-### Resolution replacement: investigation before changes
-
-Source inspection finds replacement Options for ocean colour/underwater targets, one current camera configuration, and a host texture-cache retirement age of three frames (`vendor/bevy_render-0.19.1/src/texture/texture_cache.rs`).
-
-### Water material preparation: prediction before ownership cleanup
-
-The typed water owner still retains three preparation-only fields: a copied MAIN name, the pre-specialization option dictionary, and copied declaration bytes.
-
-### Fixed inline ocean images: prediction before consolidation
-
-OceanScene currently uploads four authored 2D masks itself while the main-world WaterImageSources retains their compressed chains.
-
-### UI image-cache bounds: prediction before implementation
-
-Native fill submission `141089760` validates static gradient handles through `14107cf80` (+0x78 callback), but invalidates morph-gradient associations through `14107cea0` (+0x90) before generation.
-
-### Original Institute image residency capture (2026-11-04)
-
-The user confirmed the loaded level was Institute.
-
-### Edge of the World environment-image streamer evidence
-
-The user loaded Edge of the World in the full Steam process.
-
-### Common placed-model residency scope
-
-The installed common manifest contains 131 static `model` entries and 88 `baseModel` entries.
-
-### Texture-event diagnostic allocation prediction
-
-`StreamingDiagnostics::texture_event` discards events immediately unless `DH2_TRACE_TEXTURE_STREAMING=1`, but each of its 15 streamer call sites first constructs a formatted `String`.
-
-### Texture completion and upload scratch prediction
-
-The read-completion consumer collects a temporary vector and immediately moves its items into its existing `ready` queue.
-
-### Completed-read path ownership prediction
-
-Each received image read clones its indexed resource path before handling the result, but uses the clone only for immediate diagnostic or error messages.
-
-### Fog curve resource ownership
-
-The original `1402edb60` constructs a temporary curve-image builder on the stack; `1402ade20` acquires the `.curvefloat` declaration and calls `1402add00`, which fills 4,096 float samples, and `1402adf20` creates and uploads the image.
-
-### UI library session scope
-
-The production loading/pause route acquired 12 bitmap libraries.
-
-### Map-info lookup prediction
-
-Map-info catalog ownership prediction (2026-11-10).
-
-### Map-info lookup result
-
-The same-binary EotW low / Curator boat / Dust / EotW low / EotW high route completed in both modes.
-
-### Loading read-history ownership investigation
-
-The original load loop at `1400661e0` advances its request cursor after `1400607f0` acquires the indexed resource identity.
-
-### Probe-network staging prediction
-
-The original network loader `1402b15e0` reads from its input stream and acquires probe identities while loading; it does not need the rewrite's whole source file to remain live after decoding.
-
-### Animation history and probe staging results
-
-The same-build four-load EotW / Curator boat / Dust / EotW comparison completed in both probe-staging modes.
-
-### Contact declaration reuse prediction
-
-`app::audio::contacts::texts_at_load` rereads its complete init/common/map contact, physics-material and sound-event list for every world, then stores per-level decoded text.
-
-### Streamed probe and shared declaration results
-
-All 36 installed probe networks were parsed by both the buffered stream and the prior whole-input path; all parsed-record fingerprints match.
-
-### Stream completion and mutable manifest correction
-
-The former whole-member archive reader reads one byte past the indexed decoded size, which both detects oversized output and forces compressed trailer validation.
-
-### Archive, player rig and loading-history comparison
-
-The two production clients completed EotW / Dust / EotW without errors.
-
-### Physics-material sharing prediction
-
-Installed world-physics acquisition recorded 134 reads of 45 distinct physics-material paths in EotW (89 repeated reads, 3,261 repeated decoded bytes), 115 of 41 in Dust (74, 2,548 bytes), and 114 of 40 in Institute (74, 2,387 bytes).
-
-### Physics-material sharing result
-
-The separate/shared EotW / Dust / EotW production clients both exited 0.
-
-### Area-environment preparation result
-
-EotW / Dust / EotW separate and shared production clients exited 0.
-
-### Immutable trigger source retirement
-
-The retained/released EotW / Dust / EotW clients exited 0 with identical trigger geometry and root-mass fingerprints and matching area, collision, contact and recorded rendering-resource fingerprints.
-
-### Environment-volume ownership and trigger overlap
-
-The EotW / Dust / Dust return / EotW retained-versus-compact production clients both exited 0.
-
-### Localization value ownership
-
-`1401653e0` and `140165420` resolve numeric IDs and text keys to the same original language-dictionary entry.
-
-### Physics-shape scope evidence
-
-Demand-loaded bootstrap shape ownership prediction (2026-11-14).
-
-### Immutable world and reflection buffer ownership
-
-Host: `app::world_instances::WorldMatrices` owns one immutable GPU matrix buffer per level, shared by world shadow and water consumers; CPU world-query matrices remain in the scene.
-
-### Model, particle and camera-metadata scopes
-
-The host keeps static model read-history credits through preparation, render release and the end of level teardown.
-
-### Common declarations and level material history
-
-Host loading history now borrows the already retained common declaration text owner rather than allocating a second copy of each name.
-
-### Player declaration setup ownership
-
-The host shares a successful immutable player declaration preparation among arms, player setup and underwater effects during one level setup.
-
-### Editable declaration, animation and UI resources
-
-The host catalog's editable layers can change their file contents without a new catalog identity.
-
-### Combined manifest lifetime
-
-The combined level request list now leases the existing init and common lists and the active map list as three immutable sections in their authored order.
-
-### Particle parameter-block publication under integration
-
-`assets::parm_block` now exposes the last authored numeric assignment without copying its declaration.
-
-### BMD6 owner comparison: remove a disproven cache
-
-The integrated debug client at `f6c186c` completed Edge of the World -> Dust District -> Dust Return -> Edge of the World in both separate and shared modes.
-
-### Particle simulation versus ocean readback scheduling
-
-The shared gameplay FX-owner migration must preserve this original ordering: `1403619d0` dispatches render-world vtable `+0xe0` (`14023ad00` -> `1402031e0` -> `140202740`) to submit `arkParticleSystemTask` work; `+0xe8` (`14023aea0` -> `1402037c0`) waits for that task group and `+0xf0` finalizes it.
-
-### First-use sound preparation scheduling
-
-Host owner: `app::audio::acquisition::SourceJobs`.
-
-### Runtime initial-image failure retirement
-
-Original `1402ea140` reports an invalid binary base image through `14005f790` with code `0x0d`; that path is fatal (`140166830`), rather than a successful acquisition or an invented white/default image.
-
-### Shared skeleton and body-camera pose: release acceptance
-
-Release game source `a8fc323` compiled successfully.
-
-### Catalog-owned read history
-
-Host owner: `loading::ReadHistory`, selected by immutable `archive::Catalog` identity.
-
-### Action-only arm geometry capture
-
-`app::player_arm_capture` records at most 64 camera/palette snapshots per model/action only with `DH2_DEBUG_HAND_GEOMETRY=1`.
-
-### HUD ownership and sensor scheduling integration (2026-11-05)
-
-`app::hud_movie` uses the installed HUD movie and the existing Flash player, font, bitmap and GPU texture owners.
-
-### Reusable penetration scratch (source integration, 2026-11-05)
-
-`convex_support::solver::PenetrationScratch` is a lazy query-owned host workspace for 140c231b0's bounded penetration search.
-
-### Scaled compressed cast preparation (source integration, 2026-11-05)
-
-`gameplay::compressed_cast_scaled` ports 14124faa0's scaled-target setup: query calcAabb uses the original world frame, with columns multiplied by query scale and shape-info offset added directly to translation.
-
-### Component slot destruction and failed acquisition (2026-11-05)
-
-`component_state::pool::ComponentPool::release` and `component_state::roster::ComponentRoster::release` port 14048ff20's slot release through 14048ff80 before the virtual destructor.
-
-### Music-track clip timing (source implementation, 2026-11-05)
-
-Historical acquisition-only status below; the 2026-11-15 music playback section records the completed scheduler and current live resource owner.
-
-### Retired catalog accounting (2026-11-05)
-
-Host read accounting now clears the retired active catalog's play flag and releases both manifest lookup buffers, alongside its existing history and manifest release.
-
-### Acquisition-batch production transitions (2026-11-05)
-
-The a85088d game build completed EotW -> Dust District -> Dust Return -> EotW in one production client, exit 0, with no panic/ERROR/client failure.
-
-### Host archive-session teardown
-
-Hidden rigid render predicate correction (2026-11-14).
-
-### Audio session producer drain and final cache retirement
-
-Host integration for the existing Wwise source lifetime (`141122400` / `1410f1910`) and dedicated streaming/preparation owners (`1400bc8f0` / `1410bf740`): `app::audio::session` now closes admission, drains work leases acquired before map preparation, event-decode and stream-read submission, then retires the prepared MEDIA/STREAMED and Vorbis header/setup cache roots.
-
-### Empty declaration acquisition
-
-The installed `generated/decls/fx/models/effects/empty.fx.decl` is a valid six-byte empty object.
-
-### FX release error ownership
-
-`WorldParticleState::retire` retains its live instance slot while particle, decal, sub-effect and sound chain releases can still fail.
-
-### World FX release at the host level boundary
-
-`LevelLifetime::clear` now invokes the existing `FxSimulation` owner's explicit world shutdown after the outgoing GPU publication acknowledgement and before removing its supporting resources.
-
-### Journal construction and readable focus repair (2026-11-09)
-
-Release acceptance: main85690fa6 built both game and tools successfully with unchanged committed source.
-
-### Journal focus and mantle corrections (2026-11-09)
-
-Journal keeps its existing per-open Player/library/image owner.
-
-### Shared skeleton retirement race (2026-11-09)
-
-Prediction before the correction: EdgeSkeleton's final release currently checks the header Arc count and name-table entry, but not the header's payload state.
-
-### D3D12 immutable sampler-index ownership: prediction (2026-11-09)
-
-Completed main6b15daea EotW quality A/B/C/A/B/C/A capture exits0.
-
-### Retained declaration-family audit and allocator result (2026-11-09)
-
-The saved147-consumed-kind audit was compared with current consumers, not with the old ledger's unimplemented labels.
-
-### Particle declaration failure lifetime (2026-11-09)
-
-Prediction before the correction: ParticleResources retains Result entries, but retire_unused currently deletes every Err, causing the same immutable failed declaration to be read/parsed again after cache retirement.
-
-### Sampler-buffer comparison and consumed-class coverage (2026-11-09)
-
-Releasea348ba7e, same executable with separate/shared controls, completed both seven-step quality routes with exit0 and no validation/panic/allocation-leak errors.
-
-### Animation preload override and deferred initialization (2026-11-09)
-
-Prediction before implementation: source0661e0's selected-kind pass calls 0607f0, then explicitly writes resource+24=1 even if lookup returned an existing record (resource-preload-return-flow-fixed.c).
-
-### Particle catalog identities: prediction before acquisition observations (2026-11-09)
-
-Original 1400607f0/14005feb0 reuse one class/path identity; 140060b60 promotes existing bootstrap headers, 1400661e0 explicitly writes marker 1 for its selected classes even on an existing identity, and 140060180 purges the selected marker.
-
-### Shader-index session retirement: prediction before implementation (2026-11-09)
-
-Original cache DAT_142be6ee0 is constructed once by 140064e00 -> 1402c8d50, initialized by 1402ca800/1402ca9c0 and destroyed at engine exit (including its 1402c8eb0/1402c8ee0/1402c8f30 backing containers).
-
-### Kiscule declaration scope: prediction before implementation (2026-11-09)
-
-The current FxDeclarations table shares graphs between instances within a level, but each new table reads/decodes the same declaration again.
-
-### FX parent acquisition and temporary declaration lifetime (2026-11-09)
-
-Original FX registration is 1413630d0; its base parser 140022fd0 acquires the named parent through 1400607f0, copies its reflected typed state, then applies the child's edits.
-
-### Owned declaration-text handoff: prediction before implementation (2026-11-09)
-
-The existing declaration_text reader already preserves the signed-byte lexer behavior of 140135f70/140135ff0/140136028.
-
-### Sound-event declaration ownership (2026-11-09)
-
-Prediction before measurement: one immutable typed declaration per Catalog/path should remove repeated reads/parses across placed components, listed-event preload, world FX and contact FX.
-
-### Mass-property scoped ownership (2026-11-09)
-
-Prediction before measurement: keep the existing preparation-local fast lookup, with Catalog ownership underneath, to avoid decoding surviving common/same-map resources on repeated loads.
-
-### Auxiliary sound bus lifecycle (2026-11-09)
-
-Prediction before measurement: each requested immutable soundauxbus should decode once per surviving resource scope instead of once per map.
-
-### Sound RTPC lifecycle (2026-11-09)
-
-Prediction before measurement: route currently supported engine-initialization RTPC declarations through their class owner rather than direct Catalog reads.
-
-### Floating render defaults: namespace/edit-generation correction (2026-11-09)
-
-Prediction before correction: ProgramLibrary::parameter_value_metadata already bypasses its cache when the supplied Catalog differs or its declaration is editable, but registered_float_vector does not.
-
-### Autonomous motion scene ownership (2026-11-09)
-
-Prediction before implementation: scene_motion::load currently caches one parsed MotionClip per path but deep-clones its groups/keys into each entity Graph; every Play action clones the entire clip again and then once per bound group.
-
-### Player Midnight sound-event ownership follow-up (2026-11-09)
-
-Audit correction: the earlier sound-event owner integration missed player Midnight prepare_sounds, which directly read declarations and parsed IDs once per scene.
-
-### Blueprint preparation ownership (2026-11-09)
-
-Prediction before implementation: expanded_model_placements currently reads/parses a blueprint for every placed instance, independently during machinery and render setup.
-
-### Audit allocator label lifetime correction (2026-11-09)
-
-Prediction before implementation: load_timing::mark currently Box::leak's a freshly formatted label on every call, including repeated labels and sound/streaming labels containing variable counts/durations.
-
-### Options declaration staging retirement (2026-11-09)
-
-Prediction before implementation: options::read builds typed SectionDecl settings/categories, Controls gamepads/presets and Visuals quality tables, but retains the complete generic edit tree in every live SectionDecl.
-
-### AnimBasic immutable item ownership (2026-11-09)
-
-Prediction before implementation: BasicRig is shared by live usable instances, but AnimBasicNode::clone deep-copies its immutable alias/clip-index/blend item Vec and alias strings into each placement.
-
-### Difficulty declaration ownership (2026-11-09)
-
-Prediction before implementation: player and options create independent mutable Manager state by reading the same immutable difficulty manager/preset sources.
-
-### All-level CPU acquisition and retirement coverage (2026-11-09)
-
-The clean557dbc1a game/Tools build completed actual CPU preparations for all36 installed level manifests in one Catalog: boat maps, both chaos variants, interiors, return maps, menu/tutorial and Void maps.
-
-### Player mode and locomotion source-lifetime review (2026-11-09)
-
-Installed inventory:3 playerLocomotion resources/150207 source bytes, including2 inherited character declarations;15 playerMode resources/50044 bytes, including2 inherited default modes.
-
-### Archive identity and sound diagnostic shutdown (2026-11-09)
-
-Host catalogue identity acceptance: coherent dev game/tools06ad18dc completed from clean unchanged source.
-
-### Sound cache container retirement (2026-11-09)
-
-Prediction before implementation: existing final-session MEDIA/STREAMED/header/setup retirement clears entries but leaves process-static HashMap backing allocations resident.
-
-### Windowless render-asset lifecycle observation (2026-11-09)
-
-The previous windowless publication observer intentionally ran no render extraction/preparation, so its unchanged device allocator totals cannot establish GPU asset retirement.
-
-### Host mesh allocation failure rollback (2026-11-09)
-
-Source audit found that SlabAllocator::allocate_general reserves an offset before requesting backing-buffer growth, but skips a slab on CantGrow without freeing that reservation.
-
-### Runtime material acquisition cancellation
-
-Host worker audit found that a running material batch could continue resolving further meshes, decals and images after level cancellation or request supersession.
-
-### Layered water image acquisition on the GPU
-
-The installed windowless EotW and Dust District routes from 56a90471 explicitly acquired their prepared water sources through LayeredImageSource and completed with exit zero.
-
-### Common static model source reuse
-
-Original lookup 1400607f0 reuses resource identities and 140060b60 promotes bootstrap residents.
-
-### Isolate pre-level GPU mesh slabs
-
-Prediction before change: once the first scene publishes its mesh IDs, stop assigning new allocations to the already initialized bootstrap slabs.
-
-### Installed shader stage admission metadata
-
-Prediction before change: 1402ca440 has a stage-indexed resident path and reads and inflates the UCD span only when no resident payload exists.
-
-### Render placement staging transfer
-
-Prediction before change: the original render assembly 1401bc1f0 resolves child models into ordered instance records.
-
-### Bootstrap intrinsic image placement
-
-Prediction before change: original 14036f800/14005fde0 registers intrinsic resource identities with class 2 and the renderer's image initialization 1402ec020/1402f5920 invokes the builtin generators before map acquisition.
-
-### Loading movie bitmap lifetime
-
-Prediction before change.
-
-### Preserve authored static model UVs
-
-Original 14026a5a0 / 140259d50 reads the BML1 triangle records with half-float UVs.
-
-### Host performance overlay ownership
-
-Prediction before change.
-
-### Wwise bank read backing
-
-Original 1400bd510 selects the common, init and map packages and 1400c97e0 / 1400c0360 releases map banks independently.
-
-### Compiled world UV staging
-
-The original dispatcher 140295fa0 routes the installed BWM version word 0x00010015 to 1402974c0.
-
-### Scene worker cancellation
-
-Prediction before change.
-
-### Stream compiled world geometry into shared sections
-
-Prediction before change.
-
-### Packed mesh position staging
-
-Prediction before change.
-
-### Vertex probe upload staging
-
-The installed PNW reader 1402b15e0 supplies typed probe records.
-
-### World geometry release before base textures
-
-Prediction before change.
-
-### Probe vertex source retirement
-
-Prediction before change.
-
-### Retire collision acquisition staging at its last consumer
-
-Prediction before change.
-
-### Direct acquisition of separately streamed mips
-
-Separate mip read history prediction (2026-11-10).
-
-### Retire replaced scene images after the last view owner
-
-Prediction before change.
-
-### Keep collision decoder detail on its audit callers
-
-Prediction before change.
-
-### Direct acquisition of whole inline image payloads
-
-Prediction before change.
-
-### Runtime material batch publication
-
-Prediction before change.
-
-### Runtime FX image binding retirement
-
-Prediction before change.
-
-### Abandoned runtime texture reads
-
-Prediction before change.
-
-### Parsed Iggy worker ownership
-
-Prediction before implementation.
-
-### Vorbis decoder cache keys
-
-Prediction before implementation.
-
-### Installed localization dictionary lifetime
-
-Prediction before implementation.
-
-### Cancelled texture acquisition
-
-Prediction before implementation.
-
-### Usable rig and LOD0 acquisition
-
-Prediction before implementation.
-
-### Runtime skin publication ownership
-
-Prediction before implementation.
-
-### Usable animation skin-source storage
-
-Prediction before implementation.
-
-### Runtime particle acquisition cancellation
-
-Prediction before implementation.
-
-### Usable animation read withdrawal
-
-Prediction before implementation.
-
-### Wwise Vorbis setup packet acquisition
-
-Prediction before implementation.
-
-### Raw declaration buffer handoff
-
-Prediction before implementation.
-
-### Iggy string buffer ownership
-
-Prediction before implementation.
-
-### Edge clip joint weight backing
-
-Prediction before implementation.
-
-### Physics material packing constants
-
-Prediction before implementation.
-
-### Component class metadata session ownership
-
-Prediction before implementation.
-
-### Typed physics material resource ownership
-
-Prediction before implementation.
-
-### Contact preparation catalog context
-
-The scene acquisition worker owns the exact Catalog and archived map companions.
-
-### Audio preparation source context
-
-Original bank selection 1400bd510 / 1400c0cb0 loads the preparing map's packages, and declaration acquisition 1400607f0 uses its resource manager.
-
-### Canonical trigger body retirement (2026-11-14)
-
-- **Prediction before implementation:** supported trigger Stop/deinitialize will return their existing body and final motion slots to their owning free lists, destroy per-body event chains, and unregister mutable-shape observers.
-
-### Autonomous skeletal scene recovery (2026-11-14)
-
-`assets::entities::scene_motion` now retains supported skeletal plus motion definitions as shared `Arc<AnimatedMotionClip>` values.
-
-### Canonical Midnight declaration owner (2026-11-14)
-
-Owner: `assets::midnight_scene`, shared by player preparation, autonomous motion and skeletal scene acquisition.
-
-### Ordered sound-object return and acknowledgement (2026-11-14)
-
-- **Prediction before implementation:** accepted FX tickets remain in their existing queue while media is pending, submit before the object's return, and retain their declaration/source leases until actual voice or delayed action completion.
-
-### Rigid-body source leases and retireable geometry (2026-11-14)
-
-Prediction: admitted rigid components retain their actual primary/extra-HD shape, wrapper identities and resolved material table through body and callback retirement.
-
-### Session quit uses the canonical level retirement boundary (2026-11-14)
-
-- **Prediction before implementation:** a normal quit/close will request the same component/FX/audio teardown as a map handoff, before Winit clears owners.
-
-### Canonical per-body activation wrapper (2026-11-14)
-
-- **Prediction before implementation:** added/removed/destroyed publication updates one compact per-slot state.
-
-### Admitted entity graph and pickup receiver ownership (2026-11-14)
-
-`gameplay::effects::instances::FxGraphInstances` remains the single manager for declaration instances and map FX.
-
-### Body-owner interface integration correction (2026-11-14)
-
-The cohesive compilation exposed two source integration defects.
-
-### Document rigid component composition (2026-11-14)
-
-The ordinary readables' actual authored RigidBody records now instantiate the shared `808ea0`/`809d80` owner in PhysicsScene, using the same declaration Arc, standalone/alias/ExtraHD shape leases, canonical materials, motion properties, and world body.
-
-### Portable readable consumers (2026-11-14)
-
-Sleeping readable rigid admission (2026-11-14): the read-only installed map metadata census `artifacts/readable-rigid-installed-20261114-v2.json` found 17 authored dynamic document bodies (one Dunwall book and eight Institute notes in each chaos variant), all `m_startAsleep=true`.
-
-### Unpublished physics preparation cancellation (2026-11-14)
-
-- Owner: `app/physics_scene/preparation.rs`, borrowing the canonical scene, component registry, managed identities and query world.
-
-### Host preparation failure identity (2026-11-14)
-
-The existing Initialize/Start host boundary reports the actual component handle and authored entity name before canonical rollback retires them.
-
-### Modal movie retirement on level teardown (2026-11-14)
-
-`PauseMenu::begin_level` now sends the existing modal-worker `Clear` with the new world epoch, in addition to clearing the main-thread modal session.
-
-### Uncached spatial convex mass (2026-11-14)
-
-Prediction before integration: admitted spatial ConvexPolytope/Box resources without serialized0xf100 properties now complete the same original mass path instead of rejecting Initialize.
-
-### Supported sound-post cookie and playing-ID ownership (2026-11-14)
-
-Source: `1400c4550` reserves a cookie before posting and stores the actual `1410c95f0` playing ID; `1400c6030` exhausts at sixteen retained cookies per sound object; `1400c47a0` dispatches End before returning its cookie.
-
-### Demanded attachment joint frames (2026-11-14)
-
-The installed readable-body census finds three tag-bound variants, all on the same MD6 PhysicsSystem parent class.
-
-### Live detached-body motion restoration (2026-11-14)
-
-`WorldStorage::dynamic_single_body` extends the existing singleton mode cursor with c86800(type2).
-
-### Playback backend capability at acquisition (2026-11-14)
-
-Source4fe3d1dd compiled both targets and passed scene scope/cancellation/history observations.
-
-### Usable pose acquisition for bound dependencies (2026-11-14)
-
-The completed47ed71f6 run compiled both targets, passed independent source scopes, and actually loaded/retired Edge of the World.
-
-### Batched component Stop acknowledgements (2026-11-14)
-
-- Owner: `gameplay/component_state/lifecycle.rs`, existing canonical component registry.
-
-### Header admission gate reconciliation (2026-11-14)
-
-The200df5cf paired observation exposes a prediction mismatch: midnightScene sharing reduces projection decodes from65 to39, but every physhape report has zero registered headers and no common source hits.
-
-### Hidden readable physical-resource descriptors (2026-11-14)
-
-Original `140808ea0` requires the entity's actual RenderModel descriptor (`entity+0xf0`) and reads its model name and entity scale for `14008c840` shape acquisition.
-
-### Combined resource-owner acceptance, source371c6435 (2026-11-14)
-
-Completed report: `artifacts/coherent-resource-owners-20261114-20261114T193621Z-eaa6af67/result.json`.
-
-### Managed parent reference admission (2026-11-14)
-
-Reflection1417f3bf0 declares bindParent as idManagedClassPtr<idEntity>.
-
-### All36 owner retirement, source5302eabf (2026-11-14)
-
-Publication report: artifacts/coherent-all-level-lifetimes-20261114-20261114T201835Z-eff86fdf/result.json.
-
-### Cloth-split MD6 selection and header ownership (2026-11-14)
-
-Source0c5a99b6 restores the prerequisite native088c10->087820/087a20 before 1c8cf0 loads an MD6 mesh.
-
-### Final combined lifecycle acceptance, source021c7586 (2026-11-15)
-
-Exact owner source021c75862f188ad87f187daca7584e09fec24655.
-
-### Reopened active lifecycle work (2026-11-15; runtime evidence pending)
-
-The initial021c all36 publication/removal acceptance is retained with its original scope.
-
-### Character-dependent startup object selection (2026-11-15)
-
-Host: assets::entities::character_selection folds deterministic authored LoadingEnd/declaration/TestBool/Destroy paths before placements and component acquisition.
-
-## Music playback and gameplay owner (2026-11-15)
-
-`assets::wwise::PlaybackBanks` resolves music through its existing global actor namespace.
-
-### Loading audio admission and paused music retirement (2026-11-15)
-
-Correction to the preceding live observation: exiting directly from running play did not cover exiting the real pause menu.
-
-### Audiograph recording playback and declaration ownership (2026-11-15)
-
-Expected costs before implementation: idle playback performs no acquisition, decoding or per-frame allocation; selecting a recording acquires only its localized speechBarks and referenced speechCharacter/speechVoice metadata.
-
-### Executable mission objective ownership (2026-11-15)
-
-Expected costs before implementation: the selected worldspawn gameflow manager acquires its reachable tree definitions once behind loading.
-
-### Inventory-demanded first-person equipment model lifetime (2026-11-15)
-
-Owners: `app/player_arms.rs` remains the sole first-person surface/material, probe-query, depth-hack and GPU skinning owner.
-
-### Shared player system acquisition and casting integration (2026-11-15)
-
-Prediction before implementation: damage declarations use the existing catalog marker registry, and player power/mark fields reuse the resolved player bundle before its generic source is released.
-
-### Player ranged state admission and action lifetime (2026-11-15)
-
-- Owner: `gameplay/player/combat.rs` and the existing player state machine.
-
-### Player slash rule-handler source and instance owner (2026-11-15)
-
-Prediction before implementation: demand acquisition retains one immutable typed rule handler through the Catalog class registry and one sequence cursor per rule on each actual player state machine.
-
-### Player system composition and managed lifetime (2026-11-15)
-
-Prediction before implementation: source preparation runs behind the loading screen and retains the canonical declaration/rig/model/clip/sound owners.
-
-### Equipment switch state and owned animation lifetime (2026-11-15)
-
-Prediction: source equipment requests retain each actual still-owned animation entity once and swap the selected tree only at admitted state callbacks.
-
-### Melee player-action animation and equipment lifetime (2026-11-15)
-
-- Owners: `gameplay/player/combat.rs`, existing state machine, and canonical `assets/slash_rules.rs` / `gameplay/player/slash_rules.rs`.
-
-### Projectile declaration and flight boundary (2026-11-15)
-
-`assets::projectiles::Sources` projects the inherited concrete `arkProjectile` and `cpntprojectile` declarations through the existing entity/component resolver.
-
-### Windblast rigid receivers and shape query ownership (2026-11-15)
-
-`app::windblast` retains each resolved entity descriptor and cpntWindblast projection once through actual instance/query/effect retirement.
-
-### Blink runtime and movable FX placement (2026-11-15)
-
-`app::blink` retains the selected typed Blink, Blinking-state and BlinkToMantle declarations.
-
-### Player weapon admission and retained source frames (2026-11-15)
-
-- Owners: existing `gameplay/player/{mod,weapons,midnight}.rs` and the canonical equipment rig/pose owner.
-
-### Actual equipment audio casting (2026-11-15)
-
-- Owners: existing player Midnight, equipment tree/entity binding and sound component owners.
-
-### Midnight local conditions and named graph loops (2026-11-15)
-
-- Owners: canonical `assets/entities/midnight.rs` projection and `assets/midnight_scene.rs` declaration lease; the existing player Midnight manager owns only per-instance bool values and loop counters.
-
-### Power-owned FX dependency reservations (2026-11-15)
-
-`host`: the canonical `app::usable_effects` owner now admits reserve-only dependency requests alongside playing owners.
-
-### Prepared host entity reservation lifetime (2026-11-15)
-
-Prediction before implementation: only canceled, unpublished Bevy entity IDs return to their actual world's allocator.
-
-### Blink exit and retained Falling damage debt (2026-11-15)
-
-`ported`: `140858760` snapshots the actual active Falling instance before Blink activation.
-
-### Player physics authored impulses (2026-11-15)
-
-`ported`: `PlayerPhysics::add_impulse(direction,strength,duration)` follows `1407fcb80` and `1401b30f0`: only positive authored strength/duration are admitted, direction remains unchanged, elapsed starts at zero.
-
-### Far Reach state27 motion (2026-11-15)
-
-Prediction before implementation: parse the installed state declaration once and retain only typed values; state motion performs vector arithmetic without allocating world entities, physics bodies, resources, or a second query world.
-
-### Selected weapon Think and upgrade animation dispatch (2026-11-15)
-
-- Owners: existing player weapon component runtime and canonical upgrade child animation owner.
-
-### Equipment entity instances and admitted attachment changes (2026-11-15)
-
-- Owners: existing equipment declaration/tree owner, equipment state callback owner and shared first-person renderer.
-
-### FarReach body/hand leaves and traveling beam (2026-11-15)
-
-- Owners: canonical Rig/Clips demand acquisition; existing body/arm pose owners; `gameplay/player/body/grapple.rs` owns compact input/beam state.
-
-### Player-wide hard and code body-part requests (2026-11-15)
-
-- Owner: `gameplay/player/body_parts.rs`, stored once in `Player` and borrowed through `Frame` by both main and swimming state machines.
-
-### Far Reach static-world cast, held ledges and beam boundary (2026-11-15)
-
-Object callback ownership correction (2026-11-17; combined validation pending): `Sensor27+1c4` query cancellation (`3b4420`) and the power's retained cast target `+dc` (`4439f0/43f7c0/441220`) are separate lifetimes.
-
-### Integrated damage publication and normal entity-message host (2026-11-15)
-
-Static integration review: the actual player-frame producer runs before `power_execution::after_frame`, which flushes damage notifications after returning its live PlayerState/Clock/EntityEvents resources.
-
-### Pickable carrying state and declaration ownership (2026-11-16)
+- **Resolution replacement: investigation before changes** — Source inspection finds replacement Options for ocean colour/underwater targets, one current camera configuration, and a host texture-cache retirement age of three frames (`vendor/bevy_render-0.19.1/src/texture/texture_cache.rs`).
+- **Water material preparation: prediction before ownership cleanup** — The typed water owner still retains three preparation-only fields: a copied MAIN name, the pre-specialization option dictionary, and copied declaration bytes.
+- **Fixed inline ocean images: prediction before consolidation** — OceanScene currently uploads four authored 2D masks itself while the main-world WaterImageSources retains their compressed chains.
+- **UI image-cache bounds: prediction before implementation** — Native fill submission `141089760` validates static gradient handles through `14107cf80` (+0x78 callback), but invalidates morph-gradient associations through `14107cea0` (+0x90) before generation.
+- **Original Institute image residency capture (2026-11-04)** — The user confirmed the loaded level was Institute.
+- **Edge of the World environment-image streamer evidence** — The user loaded Edge of the World in the full Steam process.
+- **Common placed-model residency scope** — The installed common manifest contains 131 static `model` entries and 88 `baseModel` entries.
+- **Texture-event diagnostic allocation prediction** — `StreamingDiagnostics::texture_event` discards events immediately unless `DH2_TRACE_TEXTURE_STREAMING=1`, but each of its 15 streamer call sites first constructs a formatted `String`.
+- **Texture completion and upload scratch prediction** — The read-completion consumer collects a temporary vector and immediately moves its items into its existing `ready` queue.
+- **Completed-read path ownership prediction** — Each received image read clones its indexed resource path before handling the result, but uses the clone only for immediate diagnostic or error messages.
+- **Fog curve resource ownership** — The original `1402edb60` constructs a temporary curve-image builder on the stack; `1402ade20` acquires the `.curvefloat` declaration and calls `1402add00`, which fills 4,096 float samples, and `1402adf20` creates and uploads the image.
+- **UI library session scope** — The production loading/pause route acquired 12 bitmap libraries.
+- **Map-info lookup prediction** — Map-info catalog ownership prediction (2026-11-10).
+- **Map-info lookup result** — The same-binary EotW low / Curator boat / Dust / EotW low / EotW high route completed in both modes.
+- **Loading read-history ownership investigation** — The original load loop at `1400661e0` advances its request cursor after `1400607f0` acquires the indexed resource identity.
+- **Probe-network staging prediction** — The original network loader `1402b15e0` reads from its input stream and acquires probe identities while loading; it does not need the rewrite's whole source file to remain live after decoding.
+- **Animation history and probe staging results** — The same-build four-load EotW / Curator boat / Dust / EotW comparison completed in both probe-staging modes.
+- **Contact declaration reuse prediction** — `app::audio::contacts::texts_at_load` rereads its complete init/common/map contact, physics-material and sound-event list for every world, then stores per-level decoded text.
+- **Streamed probe and shared declaration results** — All 36 installed probe networks were parsed by both the buffered stream and the prior whole-input path; all parsed-record fingerprints match.
+- **Stream completion and mutable manifest correction** — The former whole-member archive reader reads one byte past the indexed decoded size, which both detects oversized output and forces compressed trailer validation.
+- **Archive, player rig and loading-history comparison** — The two production clients completed EotW / Dust / EotW without errors.
+- **Physics-material sharing prediction** — Installed world-physics acquisition recorded 134 reads of 45 distinct physics-material paths in EotW (89 repeated reads, 3,261 repeated decoded bytes), 115 of 41 in Dust (74, 2,548 bytes), and 114 of 40 in Institute (74, 2,387 bytes).
+- **Physics-material sharing result** — The separate/shared EotW / Dust / EotW production clients both exited 0.
+- **Area-environment preparation result** — EotW / Dust / EotW separate and shared production clients exited 0.
+- **Immutable trigger source retirement** — The retained/released EotW / Dust / EotW clients exited 0 with identical trigger geometry and root-mass fingerprints and matching area, collision, contact and recorded rendering-resource fingerprints.
+- **Environment-volume ownership and trigger overlap** — The EotW / Dust / Dust return / EotW retained-versus-compact production clients both exited 0.
+- **Localization value ownership** — `1401653e0` and `140165420` resolve numeric IDs and text keys to the same original language-dictionary entry.
+- **Physics-shape scope evidence** — Demand-loaded bootstrap shape ownership prediction (2026-11-14).
+- **Immutable world and reflection buffer ownership** — Host: `app::world_instances::WorldMatrices` owns one immutable GPU matrix buffer per level, shared by world shadow and water consumers; CPU world-query matrices remain in the scene.
+- **Model, particle and camera-metadata scopes** — The host keeps static model read-history credits through preparation, render release and the end of level teardown.
+- **Common declarations and level material history** — Host loading history now borrows the already retained common declaration text owner rather than allocating a second copy of each name.
+- **Player declaration setup ownership** — The host shares a successful immutable player declaration preparation among arms, player setup and underwater effects during one level setup.
+- **Editable declaration, animation and UI resources** — The host catalog's editable layers can change their file contents without a new catalog identity.
+- **Combined manifest lifetime** — The combined level request list now leases the existing init and common lists and the active map list as three immutable sections in their authored order.
+- **Particle parameter-block publication under integration** — `assets::parm_block` now exposes the last authored numeric assignment without copying its declaration.
+- **BMD6 owner comparison: remove a disproven cache** — The integrated debug client at `f6c186c` completed Edge of the World -> Dust District -> Dust Return -> Edge of the World in both separate and shared modes.
+- **Particle simulation versus ocean readback scheduling** — The shared gameplay FX-owner migration must preserve this original ordering: `1403619d0` dispatches render-world vtable `+0xe0` (`14023ad00` -> `1402031e0` -> `140202740`) to submit `arkParticleSystemTask` work; `+0xe8` (`14023aea0` -> `1402037c0`) waits for that task group and `+0xf0` finalizes it.
+- **First-use sound preparation scheduling** — Host owner: `app::audio::acquisition::SourceJobs`.
+- **Runtime initial-image failure retirement** — Original `1402ea140` reports an invalid binary base image through `14005f790` with code `0x0d`; that path is fatal (`140166830`), rather than a successful acquisition or an invented white/default image.
+- **Shared skeleton and body-camera pose: release acceptance** — Release game source `a8fc323` compiled successfully.
+- **Catalog-owned read history** — Host owner: `loading::ReadHistory`, selected by immutable `archive::Catalog` identity.
+- **Action-only arm geometry capture** — `app::player_arm_capture` records at most 64 camera/palette snapshots per model/action only with `DH2_DEBUG_HAND_GEOMETRY=1`.
+- **HUD ownership and sensor scheduling integration (2026-11-05)** — `app::hud_movie` uses the installed HUD movie and the existing Flash player, font, bitmap and GPU texture owners.
+- **Reusable penetration scratch (source integration, 2026-11-05)** — `convex_support::solver::PenetrationScratch` is a lazy query-owned host workspace for 140c231b0's bounded penetration search.
+- **Scaled compressed cast preparation (source integration, 2026-11-05)** — `gameplay::compressed_cast_scaled` ports 14124faa0's scaled-target setup: query calcAabb uses the original world frame, with columns multiplied by query scale and shape-info offset added directly to translation.
+- **Component slot destruction and failed acquisition (2026-11-05)** — `component_state::pool::ComponentPool::release` and `component_state::roster::ComponentRoster::release` port 14048ff20's slot release through 14048ff80 before the virtual destructor.
+- **Music-track clip timing (source implementation, 2026-11-05)** — Historical acquisition-only status below; the 2026-11-15 music playback section records the completed scheduler and current live resource owner.
+- **Retired catalog accounting (2026-11-05)** — Host read accounting now clears the retired active catalog's play flag and releases both manifest lookup buffers, alongside its existing history and manifest release.
+- **Acquisition-batch production transitions (2026-11-05)** — The a85088d game build completed EotW -> Dust District -> Dust Return -> EotW in one production client, exit 0, with no panic/ERROR/client failure.
+- **Host archive-session teardown** — Hidden rigid render predicate correction (2026-11-14).
+- **Audio session producer drain and final cache retirement** — Host integration for the existing Wwise source lifetime (`141122400` / `1410f1910`) and dedicated streaming/preparation owners (`1400bc8f0` / `1410bf740`): `app::audio::session` now closes admission, drains work leases acquired before map preparation, event-decode and stream-read submission, then retires the prepared MEDIA/STREAMED and Vorbis header/setup cache roots.
+- **Empty declaration acquisition** — The installed `generated/decls/fx/models/effects/empty.fx.decl` is a valid six-byte empty object.
+- **FX release error ownership** — `WorldParticleState::retire` retains its live instance slot while particle, decal, sub-effect and sound chain releases can still fail.
+- **World FX release at the host level boundary** — `LevelLifetime::clear` now invokes the existing `FxSimulation` owner's explicit world shutdown after the outgoing GPU publication acknowledgement and before removing its supporting resources.
+- **Journal construction and readable focus repair (2026-11-09)** — Release acceptance: main85690fa6 built both game and tools successfully with unchanged committed source.
+- **Journal focus and mantle corrections (2026-11-09)** — Journal keeps its existing per-open Player/library/image owner.
+- **Shared skeleton retirement race (2026-11-09)** — Prediction before the correction: EdgeSkeleton's final release currently checks the header Arc count and name-table entry, but not the header's payload state.
+- **D3D12 immutable sampler-index ownership: prediction (2026-11-09)** — Completed main6b15daea EotW quality A/B/C/A/B/C/A capture exits0.
+- **Retained declaration-family audit and allocator result (2026-11-09)** — The saved147-consumed-kind audit was compared with current consumers, not with the old ledger's unimplemented labels.
+- **Particle declaration failure lifetime (2026-11-09)** — Prediction before the correction: ParticleResources retains Result entries, but retire_unused currently deletes every Err, causing the same immutable failed declaration to be read/parsed again after cache retirement.
+- **Sampler-buffer comparison and consumed-class coverage (2026-11-09)** — Releasea348ba7e, same executable with separate/shared controls, completed both seven-step quality routes with exit0 and no validation/panic/allocation-leak errors.
+- **Animation preload override and deferred initialization (2026-11-09)** — Prediction before implementation: source0661e0's selected-kind pass calls 0607f0, then explicitly writes resource+24=1 even if lookup returned an existing record (resource-preload-return-flow-fixed.c).
+- **Particle catalog identities: prediction before acquisition observations (2026-11-09)** — Original 1400607f0/14005feb0 reuse one class/path identity; 140060b60 promotes existing bootstrap headers, 1400661e0 explicitly writes marker 1 for its selected classes even on an existing identity, and 140060180 purges the selected marker.
+- **Shader-index session retirement: prediction before implementation (2026-11-09)** — Original cache DAT_142be6ee0 is constructed once by 140064e00 -> 1402c8d50, initialized by 1402ca800/1402ca9c0 and destroyed at engine exit (including its 1402c8eb0/1402c8ee0/1402c8f30 backing containers).
+- **Kiscule declaration scope: prediction before implementation (2026-11-09)** — The current FxDeclarations table shares graphs between instances within a level, but each new table reads/decodes the same declaration again.
+- **FX parent acquisition and temporary declaration lifetime (2026-11-09)** — Original FX registration is 1413630d0; its base parser 140022fd0 acquires the named parent through 1400607f0, copies its reflected typed state, then applies the child's edits.
+- **Owned declaration-text handoff: prediction before implementation (2026-11-09)** — The existing declaration_text reader already preserves the signed-byte lexer behavior of 140135f70/140135ff0/140136028.
+- **Sound-event declaration ownership (2026-11-09)** — Prediction before measurement: one immutable typed declaration per Catalog/path should remove repeated reads/parses across placed components, listed-event preload, world FX and contact FX.
+- **Mass-property scoped ownership (2026-11-09)** — Prediction before measurement: keep the existing preparation-local fast lookup, with Catalog ownership underneath, to avoid decoding surviving common/same-map resources on repeated loads.
+- **Auxiliary sound bus lifecycle (2026-11-09)** — Prediction before measurement: each requested immutable soundauxbus should decode once per surviving resource scope instead of once per map.
+- **Sound RTPC lifecycle (2026-11-09)** — Prediction before measurement: route currently supported engine-initialization RTPC declarations through their class owner rather than direct Catalog reads.
+- **Floating render defaults: namespace/edit-generation correction (2026-11-09)** — Prediction before correction: ProgramLibrary::parameter_value_metadata already bypasses its cache when the supplied Catalog differs or its declaration is editable, but registered_float_vector does not.
+- **Autonomous motion scene ownership (2026-11-09)** — Prediction before implementation: scene_motion::load currently caches one parsed MotionClip per path but deep-clones its groups/keys into each entity Graph; every Play action clones the entire clip again and then once per bound group.
+- **Player Midnight sound-event ownership follow-up (2026-11-09)** — Audit correction: the earlier sound-event owner integration missed player Midnight prepare_sounds, which directly read declarations and parsed IDs once per scene.
+- **Blueprint preparation ownership (2026-11-09)** — Prediction before implementation: expanded_model_placements currently reads/parses a blueprint for every placed instance, independently during machinery and render setup.
+- **Audit allocator label lifetime correction (2026-11-09)** — Prediction before implementation: load_timing::mark currently Box::leak's a freshly formatted label on every call, including repeated labels and sound/streaming labels containing variable counts/durations.
+- **Options declaration staging retirement (2026-11-09)** — Prediction before implementation: options::read builds typed SectionDecl settings/categories, Controls gamepads/presets and Visuals quality tables, but retains the complete generic edit tree in every live SectionDecl.
+- **AnimBasic immutable item ownership (2026-11-09)** — Prediction before implementation: BasicRig is shared by live usable instances, but AnimBasicNode::clone deep-copies its immutable alias/clip-index/blend item Vec and alias strings into each placement.
+- **Difficulty declaration ownership (2026-11-09)** — Prediction before implementation: player and options create independent mutable Manager state by reading the same immutable difficulty manager/preset sources.
+- **All-level CPU acquisition and retirement coverage (2026-11-09)** — The clean557dbc1a game/Tools build completed actual CPU preparations for all36 installed level manifests in one Catalog: boat maps, both chaos variants, interiors, return maps, menu/tutorial and Void maps.
+- **Player mode and locomotion source-lifetime review (2026-11-09)** — Installed inventory:3 playerLocomotion resources/150207 source bytes, including2 inherited character declarations;15 playerMode resources/50044 bytes, including2 inherited default modes.
+- **Archive identity and sound diagnostic shutdown (2026-11-09)** — Host catalogue identity acceptance: coherent dev game/tools06ad18dc completed from clean unchanged source.
+- **Sound cache container retirement (2026-11-09)** — Prediction before implementation: existing final-session MEDIA/STREAMED/header/setup retirement clears entries but leaves process-static HashMap backing allocations resident.
+- **Windowless render-asset lifecycle observation (2026-11-09)** — The previous windowless publication observer intentionally ran no render extraction/preparation, so its unchanged device allocator totals cannot establish GPU asset retirement.
+- **Host mesh allocation failure rollback (2026-11-09)** — Source audit found that SlabAllocator::allocate_general reserves an offset before requesting backing-buffer growth, but skips a slab on CantGrow without freeing that reservation.
+- **Runtime material acquisition cancellation** — Host worker audit found that a running material batch could continue resolving further meshes, decals and images after level cancellation or request supersession.
+- **Layered water image acquisition on the GPU** — The installed windowless EotW and Dust District routes from 56a90471 explicitly acquired their prepared water sources through LayeredImageSource and completed with exit zero.
+- **Common static model source reuse** — Original lookup 1400607f0 reuses resource identities and 140060b60 promotes bootstrap residents.
+- **Isolate pre-level GPU mesh slabs** — Prediction before change: once the first scene publishes its mesh IDs, stop assigning new allocations to the already initialized bootstrap slabs.
+- **Installed shader stage admission metadata** — Prediction before change: 1402ca440 has a stage-indexed resident path and reads and inflates the UCD span only when no resident payload exists.
+- **Render placement staging transfer** — Prediction before change: the original render assembly 1401bc1f0 resolves child models into ordered instance records.
+- **Bootstrap intrinsic image placement** — Prediction before change: original 14036f800/14005fde0 registers intrinsic resource identities with class 2 and the renderer's image initialization 1402ec020/1402f5920 invokes the builtin generators before map acquisition.
+- **Loading movie bitmap lifetime** — Prediction before change.
+- **Preserve authored static model UVs** — Original 14026a5a0 / 140259d50 reads the BML1 triangle records with half-float UVs.
+- **Host performance overlay ownership** — Prediction before change.
+- **Wwise bank read backing** — Original 1400bd510 selects the common, init and map packages and 1400c97e0 / 1400c0360 releases map banks independently.
+- **Compiled world UV staging** — The original dispatcher 140295fa0 routes the installed BWM version word 0x00010015 to 1402974c0.
+- **Scene worker cancellation** — Prediction before change.
+- **Stream compiled world geometry into shared sections** — Prediction before change.
+- **Packed mesh position staging** — Prediction before change.
+- **Vertex probe upload staging** — The installed PNW reader 1402b15e0 supplies typed probe records.
+- **World geometry release before base textures** — Prediction before change.
+- **Probe vertex source retirement** — Prediction before change.
+- **Retire collision acquisition staging at its last consumer** — Prediction before change.
+- **Direct acquisition of separately streamed mips** — Separate mip read history prediction (2026-11-10).
+- **Retire replaced scene images after the last view owner** — Prediction before change.
+- **Keep collision decoder detail on its audit callers** — Prediction before change.
+- **Direct acquisition of whole inline image payloads** — Prediction before change.
+- **Runtime material batch publication** — Prediction before change.
+- **Runtime FX image binding retirement** — Prediction before change.
+- **Abandoned runtime texture reads** — Prediction before change.
+- **Parsed Iggy worker ownership** — Prediction before implementation.
+- **Vorbis decoder cache keys** — Prediction before implementation.
+- **Installed localization dictionary lifetime** — Prediction before implementation.
+- **Cancelled texture acquisition** — Prediction before implementation.
+- **Usable rig and LOD0 acquisition** — Prediction before implementation.
+- **Runtime skin publication ownership** — Prediction before implementation.
+- **Usable animation skin-source storage** — Prediction before implementation.
+- **Runtime particle acquisition cancellation** — Prediction before implementation.
+- **Usable animation read withdrawal** — Prediction before implementation.
+- **Wwise Vorbis setup packet acquisition** — Prediction before implementation.
+- **Raw declaration buffer handoff** — Prediction before implementation.
+- **Iggy string buffer ownership** — Prediction before implementation.
+- **Edge clip joint weight backing** — Prediction before implementation.
+- **Physics material packing constants** — Prediction before implementation.
+- **Component class metadata session ownership** — Prediction before implementation.
+- **Typed physics material resource ownership** — Prediction before implementation.
+- **Contact preparation catalog context** — The scene acquisition worker owns the exact Catalog and archived map companions.
+- **Audio preparation source context** — Original bank selection 1400bd510 / 1400c0cb0 loads the preparing map's packages, and declaration acquisition 1400607f0 uses its resource manager.
+- **Canonical trigger body retirement (2026-11-14)** — **Prediction before implementation:** supported trigger Stop/deinitialize will return their existing body and final motion slots to their owning free lists, destroy per-body event chains, and unregister mutable-shape observers.
+- **Autonomous skeletal scene recovery (2026-11-14)** — `assets::entities::scene_motion` now retains supported skeletal plus motion definitions as shared `Arc<AnimatedMotionClip>` values.
+- **Canonical Midnight declaration owner (2026-11-14)** — Owner: `assets::midnight_scene`, shared by player preparation, autonomous motion and skeletal scene acquisition.
+- **Ordered sound-object return and acknowledgement (2026-11-14)** — **Prediction before implementation:** accepted FX tickets remain in their existing queue while media is pending, submit before the object's return, and retain their declaration/source leases until actual voice or delayed action completion.
+- **Rigid-body source leases and retireable geometry (2026-11-14)** — Prediction: admitted rigid components retain their actual primary/extra-HD shape, wrapper identities and resolved material table through body and callback retirement.
+- **Session quit uses the canonical level retirement boundary (2026-11-14)** — **Prediction before implementation:** a normal quit/close will request the same component/FX/audio teardown as a map handoff, before Winit clears owners.
+- **Canonical per-body activation wrapper (2026-11-14)** — **Prediction before implementation:** added/removed/destroyed publication updates one compact per-slot state.
+- **Admitted entity graph and pickup receiver ownership (2026-11-14)** — `gameplay::effects::instances::FxGraphInstances` remains the single manager for declaration instances and map FX.
+- **Body-owner interface integration correction (2026-11-14)** — The cohesive compilation exposed two source integration defects.
+- **Document rigid component composition (2026-11-14)** — The ordinary readables' actual authored RigidBody records now instantiate the shared `808ea0`/`809d80` owner in PhysicsScene, using the same declaration Arc, standalone/alias/ExtraHD shape leases, canonical materials, motion properties, and world body.
+- **Portable readable consumers (2026-11-14)** — Sleeping readable rigid admission (2026-11-14): the read-only installed map metadata census `artifacts/readable-rigid-installed-20261114-v2.json` found 17 authored dynamic document bodies (one Dunwall book and eight Institute notes in each chaos variant), all `m_startAsleep=true`.
+- **Unpublished physics preparation cancellation (2026-11-14)** — Owner: `app/physics_scene/preparation.rs`, borrowing the canonical scene, component registry, managed identities and query world.
+- **Host preparation failure identity (2026-11-14)** — The existing Initialize/Start host boundary reports the actual component handle and authored entity name before canonical rollback retires them.
+- **Modal movie retirement on level teardown (2026-11-14)** — `PauseMenu::begin_level` now sends the existing modal-worker `Clear` with the new world epoch, in addition to clearing the main-thread modal session.
+- **Uncached spatial convex mass (2026-11-14)** — Prediction before integration: admitted spatial ConvexPolytope/Box resources without serialized0xf100 properties now complete the same original mass path instead of rejecting Initialize.
+- **Supported sound-post cookie and playing-ID ownership (2026-11-14)** — Source: `1400c4550` reserves a cookie before posting and stores the actual `1410c95f0` playing ID; `1400c6030` exhausts at sixteen retained cookies per sound object; `1400c47a0` dispatches End before returning its cookie.
+- **Demanded attachment joint frames (2026-11-14)** — The installed readable-body census finds three tag-bound variants, all on the same MD6 PhysicsSystem parent class.
+- **Live detached-body motion restoration (2026-11-14)** — `WorldStorage::dynamic_single_body` extends the existing singleton mode cursor with c86800(type2).
+- **Playback backend capability at acquisition (2026-11-14)** — Source4fe3d1dd compiled both targets and passed scene scope/cancellation/history observations.
+- **Usable pose acquisition for bound dependencies (2026-11-14)** — The completed47ed71f6 run compiled both targets, passed independent source scopes, and actually loaded/retired Edge of the World.
+- **Batched component Stop acknowledgements (2026-11-14)** — Owner: `gameplay/component_state/lifecycle.rs`, existing canonical component registry.
+- **Header admission gate reconciliation (2026-11-14)** — The200df5cf paired observation exposes a prediction mismatch: midnightScene sharing reduces projection decodes from65 to39, but every physhape report has zero registered headers and no common source hits.
+- **Hidden readable physical-resource descriptors (2026-11-14)** — Original `140808ea0` requires the entity's actual RenderModel descriptor (`entity+0xf0`) and reads its model name and entity scale for `14008c840` shape acquisition.
+- **Combined resource-owner acceptance, source371c6435 (2026-11-14)** — Completed report: `artifacts/coherent-resource-owners-20261114-20261114T193621Z-eaa6af67/result.json`.
+- **Managed parent reference admission (2026-11-14)** — Reflection1417f3bf0 declares bindParent as idManagedClassPtr<idEntity>.
+- **All36 owner retirement, source5302eabf (2026-11-14)** — Publication report: artifacts/coherent-all-level-lifetimes-20261114-20261114T201835Z-eff86fdf/result.json.
+- **Cloth-split MD6 selection and header ownership (2026-11-14)** — Source0c5a99b6 restores the prerequisite native088c10->087820/087a20 before 1c8cf0 loads an MD6 mesh.
+- **Final combined lifecycle acceptance, source021c7586 (2026-11-15)** — Exact owner source021c75862f188ad87f187daca7584e09fec24655.
+- **Reopened active lifecycle work (2026-11-15; runtime evidence pending)** — The initial021c all36 publication/removal acceptance is retained with its original scope.
+- **Character-dependent startup object selection (2026-11-15)** — Host: assets::entities::character_selection folds deterministic authored LoadingEnd/declaration/TestBool/Destroy paths before placements and component acquisition.
+- **Music playback and gameplay owner (2026-11-15)** — `assets::wwise::PlaybackBanks` resolves music through its existing global actor namespace.
+- **Loading audio admission and paused music retirement (2026-11-15)** — Correction to the preceding live observation: exiting directly from running play did not cover exiting the real pause menu.
+- **Audiograph recording playback and declaration ownership (2026-11-15)** — Expected costs before implementation: idle playback performs no acquisition, decoding or per-frame allocation; selecting a recording acquires only its localized speechBarks and referenced speechCharacter/speechVoice metadata.
+- **Executable mission objective ownership (2026-11-15)** — Expected costs before implementation: the selected worldspawn gameflow manager acquires its reachable tree definitions once behind loading.
+- **Inventory-demanded first-person equipment model lifetime (2026-11-15)** — Owners: `app/player_arms.rs` remains the sole first-person surface/material, probe-query, depth-hack and GPU skinning owner.
+- **Shared player system acquisition and casting integration (2026-11-15)** — Prediction before implementation: damage declarations use the existing catalog marker registry, and player power/mark fields reuse the resolved player bundle before its generic source is released.
+- **Player ranged state admission and action lifetime (2026-11-15)** — Owner: `gameplay/player/combat.rs` and the existing player state machine.
+- **Player slash rule-handler source and instance owner (2026-11-15)** — Prediction before implementation: demand acquisition retains one immutable typed rule handler through the Catalog class registry and one sequence cursor per rule on each actual player state machine.
+- **Player system composition and managed lifetime (2026-11-15)** — Prediction before implementation: source preparation runs behind the loading screen and retains the canonical declaration/rig/model/clip/sound owners.
+- **Equipment switch state and owned animation lifetime (2026-11-15)** — Prediction: source equipment requests retain each actual still-owned animation entity once and swap the selected tree only at admitted state callbacks.
+- **Melee player-action animation and equipment lifetime (2026-11-15)** — Owners: `gameplay/player/combat.rs`, existing state machine, and canonical `assets/slash_rules.rs` / `gameplay/player/slash_rules.rs`.
+- **Projectile declaration and flight boundary (2026-11-15)** — `assets::projectiles::Sources` projects the inherited concrete `arkProjectile` and `cpntprojectile` declarations through the existing entity/component resolver.
+- **Windblast rigid receivers and shape query ownership (2026-11-15)** — `app::windblast` retains each resolved entity descriptor and cpntWindblast projection once through actual instance/query/effect retirement.
+- **Blink runtime and movable FX placement (2026-11-15)** — `app::blink` retains the selected typed Blink, Blinking-state and BlinkToMantle declarations.
+- **Player weapon admission and retained source frames (2026-11-15)** — Owners: existing `gameplay/player/{mod,weapons,midnight}.rs` and the canonical equipment rig/pose owner.
+- **Actual equipment audio casting (2026-11-15)** — Owners: existing player Midnight, equipment tree/entity binding and sound component owners.
+- **Midnight local conditions and named graph loops (2026-11-15)** — Owners: canonical `assets/entities/midnight.rs` projection and `assets/midnight_scene.rs` declaration lease; the existing player Midnight manager owns only per-instance bool values and loop counters.
+- **Power-owned FX dependency reservations (2026-11-15)** — `host`: the canonical `app::usable_effects` owner now admits reserve-only dependency requests alongside playing owners.
+- **Prepared host entity reservation lifetime (2026-11-15)** — Prediction before implementation: only canceled, unpublished Bevy entity IDs return to their actual world's allocator.
+- **Blink exit and retained Falling damage debt (2026-11-15)** — `ported`: `140858760` snapshots the actual active Falling instance before Blink activation.
+- **Player physics authored impulses (2026-11-15)** — `ported`: `PlayerPhysics::add_impulse(direction,strength,duration)` follows `1407fcb80` and `1401b30f0`: only positive authored strength/duration are admitted, direction remains unchanged, elapsed starts at zero.
+- **Far Reach state27 motion (2026-11-15)** — Prediction before implementation: parse the installed state declaration once and retain only typed values; state motion performs vector arithmetic without allocating world entities, physics bodies, resources, or a second query world.
+- **Selected weapon Think and upgrade animation dispatch (2026-11-15)** — Owners: existing player weapon component runtime and canonical upgrade child animation owner.
+- **Equipment entity instances and admitted attachment changes (2026-11-15)** — Owners: existing equipment declaration/tree owner, equipment state callback owner and shared first-person renderer.
+- **FarReach body/hand leaves and traveling beam (2026-11-15)** — Owners: canonical Rig/Clips demand acquisition; existing body/arm pose owners; `gameplay/player/body/grapple.rs` owns compact input/beam state.
+- **Player-wide hard and code body-part requests (2026-11-15)** — Owner: `gameplay/player/body_parts.rs`, stored once in `Player` and borrowed through `Frame` by both main and swimming state machines.
+- **Far Reach static-world cast, held ledges and beam boundary (2026-11-15)** — Object callback ownership correction (2026-11-17; combined validation pending): `Sensor27+1c4` query cancellation (`3b4420`) and the power's retained cast target `+dc` (`4439f0/43f7c0/441220`) are separate lifetimes.
+- **Integrated damage publication and normal entity-message host (2026-11-15)** — Static integration review: the actual player-frame producer runs before `power_execution::after_frame`, which flushes damage notifications after returning its live PlayerState/Clock/EntityEvents resources.
+## Pickable carrying state and declaration ownership (2026-11-16)
 
 Prediction before implementation: this feature adds one compact optional hold-and-throw projection to each eligible Pickable_Simple declaration, shared by actual component instances.
 
@@ -1258,462 +527,119 @@ Prediction before implementation: this feature adds one compact optional hold-an
 | Declaration construction/eligibility | `assets::entities::carrying::definition`, canonical `PickableDefinition`; `14076e0e0`, reflection `141737fa0/141738440` | ported: exact optional `m_holdAndThrowProps`, pickup interaction default state47, actual sound lease. Readables/runtime entity prototypes share this decoder; no separate Holdable class or component pool. |
 | Grab/hold/release state admission | `gameplay::player::carrying`, `states`, `decls`; `14083f360/14083f590`, `140841500`, `14083c2e0/14083d770`, `1408451e0` | ported state/data protocol: authored Grab48, Hold49/50, Release51, source mode rules and real equipment requests; original installed grab/release declarations contain no replacement hand animation. Host actual body/tag placement and interaction admission are being connected in this feature batch. |
 | State cancellation and level stop | `app::carrying`, `gameplay::player::carrying`; `14083ce70`, `14083cfb0`, `14083fe70` | host transaction journal retains each unacknowledged operation on errors; source pending/held Arc and actual EntityId survive until the canonical body owner acknowledges detach. PhysicsScene must drain this owner before retiring entities/bodies. No inventory collection, disappearing bottle or arbitrary timeout substitutes for release. |
-### Awake rigid world simulation and moving broadphase entries (2026-11-16)
 
-Owner: `gameplay/physics_world/storage/simulation.rs`, owned by the existing `WorldStorage`.
-
-### Convex feature-pair distance (2026-11-16)
-
-`ported`, not runtime-verified: `gameplay::convex_support::pair_distance` owns 141212780's separate query/target feature packets, packed five-byte warm cache, support improvement/duplicate selection, signed 4x1 tetrahedron scoring, all 1x1/1x2/2x1/2x2/1x3/3x1/2x3/3x2/1x4/4x1 feature reductions and query witness publication.
-
-### Projectile actor and canonical runtime source followup (2026-11-16)
-
-- Owner: assets/projectiles.rs typed component projection; assets/runtime_entity.rs owns the resolved entity/component/model dependency lease; app/projectiles.rs uses that SAME factory request/readiness/spawn pipeline.
-
-### Level physics body batches and compressed query tables (2026-11-16)
-
-- Owner: `assets/physworld/source.rs` owns the existing map `physworld` read; `assets/physworld/compressed_mesh.rs` borrows its compressed tables; `app/physics_scene/level_bodies.rs` owns the real `arkCpntPhysicsWorld` component's body IDs and material-table lease in the canonical world.
-
-### Carryable Pickable and placed rigid-family admission (2026-11-16)
-
-`ported`, not runtime-verified: Interactions admits authored hold-and-throw bindings from the canonical Pickable_Simple projection (76e0e0/76e750).
-
-### Convex vector-shape ray (2026-11-16)
-
-`ported`, not runtime-verified: `convex_support::ray` owns the actual 1412151a0/141215320/141215de0 generic convex ray.
-
-### Dynamic entity audio reservations (2026-11-16)
-
-Prediction before this ownership integration: prepared projectile, breakable and carry prototypes share the existing event decode worker and bank/source graph; one decoded graph serves all prototype/FX/watched consumers of an engine event ID in the same bank generation.
-
-### Breakable notification and deferred entity functions (2026-11-16)
-
-- Owner: `gameplay/effects/{graph,instances,variables}.rs` and existing `WorldParticleState`.
-
-### Runtime entity source preparation and retirement (2026-11-16)
-
-Prediction before implementation: accepted projectile births and Breakable chunks should allocate one actual managed actor and the authored ordered component set, using shared canonical physhape/material/item/audio/model owners.
-
-### Projectile, carried-object and debris integration receipts (2026-11-16)
-
-- Source identity ownership: `LiveEntities` retains idEntity `+ac` as a generation-checked owner reference separately from attachment parent, PhysicsBase instigator and Throwable launcher.
-
-### Explosion and projectile impact FX ownership (2026-11-16)
-
-Prediction before this adapter: no media/image/model decoder or sound object is added.
-
-### Fluid force integration kernel (2026-11-16)
-
-Owner `gameplay/water_forces.rs` ports `4d5d50`: clips generated key-1 geometry against the actual local water plane, integrates signed submerged volume/centroid, uses the existing `07a460` principal-mass velocity-change kernel, applies the source surface-rise clamp and density-weighted drag.
-
-### FX gameplay entity/explosion families and dependency scopes (2026-11-16)
-
-- Owner: `assets/fx/{entity_def,explosion}.rs`, `rendering/particles/world_sources.rs`, `rendering/bevy_backend/world_gameplay_effects.rs`, `app/fx_gameplay.rs`.
-
-### Contact-solver trigger validation scratch (2026-11-16)
-
-- Owner: `gameplay/physics_world/contact_modes/validation.rs`; its reference belongs to the canonical manifold and borrows the existing solver rows, step parameters and actual motions.
-
-### Rigid wind and trigger contact ownership (2026-11-16)
-
-- `physics_scene/trigger_events.rs` ports collision-data virtual10 acceptance (808e60/779f90, Trigger/PhysicsWorld11d080),779d30/779e00 ordered native touch then d2/d3, independent77ff90 d4 Wind notification and4d69d0 Water receiver.
-
-### Generated physics surface property and fluid contact simulation
-
-- Owner: `TriggerShapeAsset::physics_property_ref` and its shape lease; the existing `PhysicsScene.contacts` owns body/water membership.
-
-### Typed component declaration reuse for projectile attachments (2026-11-16)
-
-- Owner: `assets/runtime_entity/component.rs`, shared by `Definition::acquire` and `Component::acquire_decl`.
-
-### Projectile delivery and target resource references (2026-11-16)
-
-- Owner: `app/projectiles.rs` and `app/physics_scene/projectiles.rs`.
-
-### Retired ordinary contact cache and Jacobian lifecycle (2026-11-16)
-
-- Owner: `gameplay/physics_world/contacts.rs`, with numerical header/query code in `constraint_solver/contact/reconstruction.rs`.
-
-### Runtime Pickable interaction query bridge (2026-11-16)
-
-- Owner: `app/physics_scene/interaction_queries.rs`; the actual `LevelPointQueries` remains the sole body/shape/material owner.
-
-### Authored critical-quality rigid Start (2026-11-16)
-
-- Owner: the existing `app/rigid_body.rs` Start cursor, `physics_scene/document_rigid.rs` publication host and `physics_scene/preparation.rs` cancellation host.
-
-### Contact FX sound notification and game-sound descriptor lifetime (2026-11-16)
-
-- Owners: `assets/wwise/game_properties.rs`, `assets/wwise/event_resources.rs`, canonical `WorldSounds` accepted cookies, `app/audio/stimulus.rs`, and the existing `EntityEvents` queue.
-
-### Water first-submersion SurfaceImpact ownership (2026-11-16)
-
-- Owners: `app/water_impacts.rs`, `app/physics_scene/water_impacts.rs`, existing `physics_scene/explosion_effects.rs` canonical ContactFX owner; actual accepted packet and splash bit remain in `water_simulation.rs`.
-
-### Runtime Loot membership for recoverable projectiles (2026-11-16)
-
-The placed health potion uses `arkPickup`.
-
-### Runtime model projection, clock and replacement ownership (2026-11-16)
-
-`ported`: model contexts follow233a30/234ab0/235680/1c0a10: sixteen staging rows, global slot/owner identity, native rotating surface mask, ordinary global-projector matrix recomputation and inherited state1 local matrices.
-
-### Entity component lookup policy correction
-
-- Source877720's actual table141c70e88 supplies mode0 `{0,0}`, mode1 `{0x20,0}`, mode2 `{0x28,0}`.
-
-### Placed carrying sound and Hold-state FX demand (2026-11-16)
-
-- `app/physics_scene/carrying_resources.rs` closes two production demand gaps: placed Pickable76e750 begin-pickup sounds and actual Hold49/50 m_throwFx (83f590/841500/83d770/8451e0/83ce70 state chain).
-
-### Placed Breakable actor preparation (7ed430 / 8ae9b0)
-
-- Ported: the scene worker retains typed authored Breakable bindings and the canonical child entity definitions.
-
-### Fired-object LootObject state and accepted callback (2026-11-16)
-
-- Owner: `gameplay/player/world_pickup.rs` and the existing player state/decl/action owners.
-
-### HealthDoor on already admitted placed actors
-
-- Installed-source reachability audit (`analysis/placed-breakable-health-admission.json`): all36 installed entity documents contain19,722 Breakable owners,19,352 base Health bindings and370 HealthDoor bindings.
-
-### SoundVolumeControl component admission (7387d0 / 738810 / 738bf0)
-
-- Ported: canonical component decoding now retains the actual three-field immutable definition and constructs the real typed SoundVolumeControl pool payload.
-
-### Shared Loot47/Grab48 physical pull and resource acknowledgements (2026-11-16)
-
-- Loot47 inventory-family completion now borrows the existing `PlayerPickupEffects` and session inventory owner instead of an ammo-only frontend.
-
-### Named pickup completion and SoundVolumeControl playback ownership (2026-11-16)
-
-- Ported: held/player-owned grenade490840 now retains a dedicated named `playerEquipmentExploded` receipt between setting EXPLODED and pausing/hiding the actor.
-
-### Compressed mesh carry and blast consumers (2026-11-16)
-
-- `carrying_host` moving-shape casts and `powers::blast::CapsuleQuery` now consume the retained compressed mesh source through the existing `CompressedMeshQuery` (1276490/126c750), `support_leaves` and `support_input` (127f590) owners.
-
-### Missing authored physics shapes (80979d / 8097bc / 807f80)
-
-- Ported: canonical standalone-shape absence is a typed optional preparation result, distinct from malformed/unsupported-resource errors.
-
-### Placed-body loading and attachment admission repair (2026-11-16)
-
-- `ported`: `app::physics_scene::document_hierarchy` prepares the parent-first binding closure for the actual admitted rigid/Throwable, audio, trigger and interaction actor families.
-
-### Retained support-vertex convex shapes (2026-11-16)
-
-- `ported`: the canonical HKX query owner decodes `hknpConvexShape` as authored support vertices plus convexRadius using inherited tagfile schema.
-
-### DamageZone declarations, runtime components and sensor lifetime (2026-11-16)
-
-- Owner: `gameplay::damage_zone::Definition`/`Component`, canonical runtime entity declaration registry, typed Scene factory/pool and `app::physics_scene::damage_zone`.
-
-### Windowless verification of the shipped executable
-
-`DH2_DEBUG_RUNTIME_LIFECYCLE` opts the normal game executable into the existing windowless diagnostic driver.
-
-### Default physics declaration and empty inheritance (2026-11-16)
-
-- `ported`: `1400932d0` assigns the code resource returned by `14008b6d0` to material-library preset0's declaration identity after construction.
-
-### Shared component-list inheritance projection (2026-11-16)
-
-The existing processed-declaration owner now exposes one Fields-based ComponentList projection for runtime/player admission and compact removal metadata.
-
-### Physics declaration preparation/runtime handoff (2026-11-16)
-
-ScenePreparation intentionally moves PreparedPhysicsTexts into AudioPreparation/ContactSounds, where listed source strings are transferred into the canonical contact table.
-
-### Concrete dynamic entity admission (2026-11-16)
-
-`app::runtime_entities::actor_class` owns the actual `idDynamicEntity` constructor state (881d90: hide=false, last activation=-1, activation byte=0).
-
-### Component declaration type-name resolution (2026-11-16)
-
-Runtime source preparation previously treated a component filename extension as its registered declaration type.
-
-### Interaction declaration schema consumption (2026-11-16)
-
-The shared `InteractionDef::from_fields` follows the complete current reflected schema1415b5030 and constructor77c2d0.
-
-### DamageZone initialization admission correction (2026-11-16)
-
-Actual runtime loading reached a successfully constructed sensor whose component owner still had constructor-phase flags.
-
-### Equipment reference-frame admission and retirement (2026-11-16)
-
-The first playing-frame7545a0 traversal exposed managed weapon/ammunition children with no shared reference actor.
-
-### Breakable retirement dispatcher admission (2026-11-16)
-
-`host:` original7ed9a0/7ecc90 requires the retiring Breakable owner's accepted step journal to finish before destruction.
-
-### Actual loading and first-gameplay verification (2026-11-16)
-
-The repaired source was exercised through the existing production application with image presentation and no window.
-
-### Interaction consumer repair (2026-11-16)
-
-`app::interactions` now consumes the actual Player controller's enabled press bit from7f9ea0/7f8040 on an advanced simulation frame, rather than reconstructing a rising edge from the final held set.
-
-### Equipment input arbitration and concrete grenade actor lifetime (2026-11-16)
-
-`ported`: controller7f8270 excludes mappings with nonnegative availability priority; the missing second pass7f8040 now selects the highest available pressed mapping per action, preserving source ordering and ties.
-
-### AIWorld construction, source scopes and accepted birth retirement (2026-11-16)
-
-`ported:` GameLocal8aa288 creates the actual world declaration's default arkAIWorld before its component Initialize callbacks; section worlds follow8aa45f only when actual main-world navigation instances equal ordered WorldSectionVolume plus arkMover counts plus one.
-
-### Pure material-contact demand and startup admission (2026-11-17)
-
-`ported:` source635c90 builds60a480's packet from the actual hit's two material declarations and dispatches60a8b0;651020 likewise consumes the selected contact.
-
-### WeaponThrowable cooking, throwing and source admission (2026-11-16)
-
-`ported`: AIStatistics431670 and TimersManager778680 have distinct typed pools and common ordered lifecycle.
-
-### Rounded polytope projectile point queries and actor exit receipts (2026-11-16)
-
-The normal user build panicked in Projectile update with `specialized nonfinite/radius polytope point query is not implemented` (session1794855269546-16656).
-
-### Breakable retirement identity/Scene borrowing (2026-11-16)
-
-`host:` app::breakables::entity_retired retains the exact7ed9a0/7ecc90 chunk-retirement check and actual generation acknowledgements.
-
-### Cached quick-access wheel owner (2026-11-16)
-
-`ported:` 2026-11-17 shortcut binding repair: installed `WheelGameData` constructs `shortcutPCData` and `shortcutDPadData` as plain AS3 Arrays of ten and four entries; only `equipmentData` is a `WheelGameDataProvider`.
-
-### Grenade component fuse, FX transfer and retirement (2026-11-16)
-
-`ported`: `assets::grenades` reads the installed `arkDeclCpntGrenade` fields/defaults from490470/1416f4710; `gameplay::grenade` owns the actual490430 low-seven-bit state and490600/4907a0/491550/4915a0/491640 fuse operations.
-
-### AIWorld startup managers and navigation leases (2026-11-16)
-
-`ported:` `assets::ai_world::startup_managers` decodes the actual six declarations into immutable typed payloads.
-
-### Mutable entity shadow-cast state (2026-11-16)
-
-`ported`: `model_motion::set_entity_shadow_casting` follows87b6b0→873340→87e040→87e0a0: retain the actual generation's local wrapper bit, refresh only when it changes, resolve the immediate live parent and traverse its ordered real children.
-
-### Collected readable targeting, mana sound and stopped-time audio (2026-11-17)
-
-`ported/source-reviewed`: ReadNote844bf0 still admits inventory before76e2b0/76ec20(true), hides only authored portable items after successful admission, and retains immutable journal presentation/resources separately.
-
-### Contact-sound stimulus admission for external actors (2026-11-17)
-
-Metadata lifetime: Player publishes this immutable certificate only when its actual external Scene header is first admitted, not during subsequent frame publication.
-
-### Admitted numeric-listener dispatch sweep (2026-11-17)
-
-`ported`: Throwable4c7fc0's actual125 subscription now reaches the existing `throwable_binding_changed` receiver (4c9980→4c7570) after shared component owner/generation/target checks.
-
-### AIStatistics registered callback delivery (2026-11-17)
-
-`ported`: AIStatistics431df0 registers117/A5/3B/2B and431ee0 unregisters those same actual generation-bound subscriptions.
-
-### Audio object return for initialized inactive components (2026-11-17)
-
-`host:` Audio708620 returns the component's actual joint/default objects;709020 invokes it from Stop, but the actual base lifecycle also destroys initialized components which never Started (notably hidden cue pools).
-
-### Reflected entity functions under borrowed lifecycle owners (2026-11-17)
-
-`host:` Cues458b30 and Crew577f60 teardown retain their actual child generations through reflected Remove883f60 and the canonical ordinary-removal FIFO.
-
-### Cues child component startup and pooled lifetime (2026-11-16)
-
-`ported`: actual `arkAICue` constructor3db480 extends idEntity874c50 with category+360, deadline+368, managed instigator+370, source instigator-kind word+374 and full-perception bit+378; its D4 bit4 and genuine no-op Spawn/activation remain distinct from generic dynamic actors.
-
-### Traversal powers: canonical query handoff and Blink Breakable lifetime (2026-11-16)
-
-`ported:` Blink and Far Reach aiming reuse `app::player::collision::Collision`, the same retained navigation-plus-canonical-rigid query adapter as player movement.
-
-### Shared gameplay-stage and level-retirement integration (2026-11-17)
-
-`ported:` source8af8a0 executes Timers phase1 and its normal message pump, Cues/Grenade/Danger phase2 and its pump, entity Think879ba0, then Decision phase3 and its pump.
-
-### Combat crash, movie masks and retirement follow-up (2026-11-16)
-
-The reported plank-shot session failed in the specialized rounded-polytope point query, rather than in a resource allocation.
-
-### Named SoundEvent defaults and finalization (2026-11-17)
-
-Coordinated production acceptance (`b9b5faf4`, 2026-11-17): the dev game build and shared-library feature check passed.
-
-### Cue Investigate/SearchDynamic startup closure (2026-11-17)
-
-Far Reach/HUD currency source integration (2026-11-17):43f9b0's linked-object read now borrows actual arkMovable+360 state, independently of Live.parent and idEntity owner+ac.
-
-### Host GPU-mesh upload / material-specialization retry (2026-11-17)
-
-`host: bevy_backend:` `vendor/bevy_pbr-0.19.1/src/material.rs::specialize_material_meshes` now retains its existing specialization request in `PendingMeshMaterialQueues` when the real GPU mesh has not uploaded yet.
-
-### Far Reach object catching and accepted pickup lifetimes (2026-11-17)
-
-`ported` for the admitted movable/pickup class: state84 declaration6910b0/reflection141782a40, Activate691110, target/filter ownership691550, Update691970 and range/cone6912c0/6917c0.
-
-### HUD pickup admission and canceled Far Reach aim (2026-11-17)
-
-`host:` the existing PauseMenu notification mailbox now accepts pickup6734b0/currency6733c0 requests before the movie starts, retaining the actual immutable item lease until the existing HUD-ready drain submits it.
-
-### Accepted ranged callback retirement and melee collector identity (2026-11-17)
-
-Attached FX frame correction (2026-11-17): the accepted source paths already retain actual managed projectile/equipment identities through FX completion, but WorldEffectFrames previously published only Windblast temporary names.
-
-### Grenade birth dependency reservation reuse (2026-11-17)
-
-`host:`632f70 must complete490f70's actual armed ticket/fuse/flags transfer before C8 returns and target4911b0 Start.
-
-### Authored usable AnimBasic sound callbacks and component-joint lifetime (2026-11-17)
-
-`ported:` existing AnimSet ae_postSoundEvent metadata now feeds generic usable AnimBasic commands.
-
-## Placed FX startup admission (2026-11-17)
-
-Placed FX actor admission — host async gameplay-resource prerequisite Owner: rendering/bevy_backend/world_particle_state.rs, canonical app/fx_gameplay.rs preparation; existing RuntimeEntities/Explosion/UsableEffects resource owners are unchanged.
-
-## CPU Voronoi query index and runtime tetra planes —2026-11-17
-
-`ported`: map ProbeLightingSet owns381cd0/381730's eight-byte preorder spatial nodes, prepared using385a10's actual coordinate/tie ordering; query3856c0 visits/prunes without allocation.
-
-## Combat, view FX and animated interactions — 2026-11-18
-
-Global caster query ownership is unchanged by the immutable plane-index validation optimization: retained per-job scratch, Tome/source leases and exact camera/depth cache keys remain with the existing owner.
-
-### Graph-created actor lifetime integration (2026-11-18)
-
-Owner: `app/script_spawner` accepted journal, canonical runtime-entity definition/prototype/actor owners and the existing graph instance generations.
-
-### Runtime model screen-area admission (2026-11-18)
-
-`ported` source correction, runtime validation pending:31ad30/31c710 use the integer render-width/height product converted to float for the25-pixel minimum model area.
-
-### Retained rigid-contact Jacobian retirement (2026-11-18)
-
-`ported`: the canonical physics Contacts manifold owns its actual ordinary ContactRows through dormant frames and destroyed callbacks.
-
-### Power equipment-switch scene admission (2026-11-18)
-
-`ported` source selection: `140836f60` obtains the outgoing equipment and calls `1408362c0`, which selects its actual normal/fast/sneak unequip pointer at declaration +a0/+a8/+b0/+b8 before `140836ad0` starts that scene.
-
-### Combat action and shader admission evidence — 2026-11-18,8169c98e
-
-The coherent dev game build and independent core feature check passed.
-
-### General environment FX consumer (isolated patch, pending integration validation)
-
-- `ported`: `222f80/21a080/21a240/21a310/21a090`, `21d720`, `21a190/21a3c0` — shared immutable Catalog environment resources, real World/SubFX lifecycle and the same64-entry family allocator shared by pause/focused attack.
-
-### Actual model prepass admission
-
-`host: bevy_backend` model admission now waits for the actual uploaded mesh/prepared material's enabled prepass as well as its main pass.
-
-### Material contact FX / player landing, sliding and footsteps
-
-- **Owner:** actual Body/ground material declarations feed `audio::contacts` metadata admission, `physics_scene::explosion_effects::Owner`, the existing EffectRequests/FxSimulation and WorldSounds/audio owners.
-
-### Landing damage and contact ownership
-
-`ported`, pending combined runtime validation:8658c0 now invokes the same borrowed Player/Health damage recipient before reading actual death and selecting dead_landing_material versus CatFall/navigation.8657c0's amount and the authored damage declaration/FALL/INSTANTKILL/attacker/UP parameters are retained.
-
-### Stuck projectile detachment from Loot-bearing supports
-
-`ported`, pending combined runtime validation:125/4c7570 now completes7443f0 through the canonical checked Pickable/Loot owners: match the actual managed member, set D4bit2, clear its checked Loot reference, restore ordinary interaction, and remove that one member preserving order.
-
-### Already-admitted placed material program preparation (2026-11-18)
-
-`host: measured admission; forthcoming CPU-skin interface follow-up below` — `world_models` enrolls the existing SceneRenderQueue Probe/Decal mesh/material pairs in its existing pipeline admission owner.
-
-### CPU-skin program interface lifetime correction (2026-11-18, staged)
-
-`host: pending validation` — actual540 preparation covered104 Alpha program IDs with no Alpha cache queue after gameplay, and observed late program count fell27→1.
-
-## FX camera-shake and screen-fade owners (imported be40f28e)
-
-`ported; integrated verification pending:` immutable camera-shake descriptors belong to `assets/fx.rs::CameraShakeAsset` and screen-fade descriptors to `assets/fx/screen_fade.rs` (`22a170`), acquired/released through the same canonical FX declaration generation.
-
-### Runtime model shadow program/stream routing (2026-11-18)
-
-`blocked: actual original animated-door draw/stream capture needed; candidate withdrawn` — material gather2996f0 and caster draw31ad30/329120 use the actual selected slot10 vertex program.
-
-### Runtime MD6 shadow inputs, November 18
-
-A ten-second Edge of the World capture correlated 2,662 original draw calls to their MD6 geometry records.
-
-### Runtime shadow release and breakable selection, November 19
-
-The release built from 9c339553 (SHA256 CF2314CA1C817F8C977D74183797A356709C58E2392A859DCCF76505E9F1E904) completed the strict Blink camera draw, grenade and full combat input checks.
-
-### Animated joint collision, November 19
-
-The Black Market door capture (collision-1795063493159) records Opened with the opening clip settled and its keyframed rigid body 0x10001c7 still at the closed transform.
-
-### Character proxy moving surfaces, November 19
-
-The player proxy reads contact-point velocity from the physics world's existing body and motion records.
-
-### Animated rigid-body binding, November 19
-
-`ported` — Rigid motion publisher 80b9e0 calls virtual 190 (8086a0).
-
-### Captured wall thrust evidence, November 19
-
-The first completed captured-wall action result (`combat-repair-nov19-world-wall-poke.exit=1`) stopped in diagnostic fixture matching before physical thrust release.
-
-### Local model shadow cache source withdrawal — 2026-11-19
-
-`app/local_shadow_updates.rs` now validates the existing retained static caster source before reusing its atlas allocation.
-
-### Carry release world-center publication (2026-11-19)
-
-`ported` — HoldObject release safety query83c860 obtains878230's current render-model world-bounds center.
-
-### Particle contact collection during gunfire
-
-The cached static collision pass at `140fc1370` submits mesh leaf contacts to `140fe31e0`.
-
-### Usable Kiscule notifications and component actions
-
-`ported` for the Edge of the World window and latch routes.
-
-### Gameplay use, world audio and translucent world movies
-
-- UsableStatic now has a component owner for declaration acquisition, start, notification 96, cooldown, stop and release (0x1404cd160 through 0x1404cda40).
-
-### Grenade detonation completion versus particle-tail retirement
-
-`ported` — `app::physics_scene::grenades` keeps the actual exploded grenade identity until its one-shot FX completes.
-
-### Passive constraints on canonical bodies — 2026-11-19
-
-`ported` within the admitted subset: `assets/constraints.rs` owns the typed 712640 declaration projection; `gameplay/constraint.rs` and `app/physics_scene/constraint.rs` own actual7125d0 component generations, 714560/712da0 endpoint lookup,714cd0 Start, base7811f0 Stop and7149b0 Deinit.
-
-### Player Midnight cast ownership during Blink aim and sword input, November 19
-
-`ported`: native7d6040→7ce370→7ce7e0 resolves supplied casting by iterating the scene's actual group-info names, then7d4da0/7d50b0 admits those bound entities and7e2ad0 writes their own animation trees.
-
-### Placed inventory admissions and special pickup balances
-
-Level admission shares the existing Pickable declaration, item source, component pool and teardown for ordinary inventory pickups.
-
-### Shortcut dock, grenade magazine and first world-movie frame (2026-11-19)
-
-- **Ported.** The shortcut controller (4dfb70, 4de920, 4de150) previews the selected slot on input, resolves the equipment/ammunition pair on release, and applies the wheel delay from the installed cvar.
-
-### Managed model shader-clock lookup (2026-11-19)
-
-- **Host / ported clock semantics.** `model_shader_data::keys` resolves the existing WorldModels or PlayerArms owner before searching immutable placed names.
-
-### Deferred breakable removal (2026-11-20)
-
-- **Ported.** `876ff0` uses `877720` in mode 2 and queues Remove only when its AITampering lookup is empty.
-
-### Ignition and trigger-driven interactions (2026-11-20)
-
-- **Ported.** The placed Flammable owner registers the `A2` and `1A6` listeners from `1404af7d0` and withdraws them at `1404af8f0`.
-
-### Rigid-body contact history (2026-11-20)
-
-- **Ported.** `140c583a0` predicts fixed-body contact separation from the completed linear and angular integration velocities at motion `+60/+70`.
+- **Awake rigid world simulation and moving broadphase entries (2026-11-16)** — Owner: `gameplay/physics_world/storage/simulation.rs`, owned by the existing `WorldStorage`.
+- **Convex feature-pair distance (2026-11-16)** — `ported`, not runtime-verified: `gameplay::convex_support::pair_distance` owns 141212780's separate query/target feature packets, packed five-byte warm cache, support improvement/duplicate selection, signed 4x1 tetrahedron scoring, all 1x1/1x2/2x1/2x2/1x3/3x1/2x3/3x2/1x4/4x1 feature reductions and query witness publication.
+- **Projectile actor and canonical runtime source followup (2026-11-16)** — Owner: assets/projectiles.rs typed component projection; assets/runtime_entity.rs owns the resolved entity/component/model dependency lease; app/projectiles.rs uses that SAME factory request/readiness/spawn pipeline.
+- **Level physics body batches and compressed query tables (2026-11-16)** — Owner: `assets/physworld/source.rs` owns the existing map `physworld` read; `assets/physworld/compressed_mesh.rs` borrows its compressed tables; `app/physics_scene/level_bodies.rs` owns the real `arkCpntPhysicsWorld` component's body IDs and material-table lease in the canonical world.
+- **Carryable Pickable and placed rigid-family admission (2026-11-16)** — `ported`, not runtime-verified: Interactions admits authored hold-and-throw bindings from the canonical Pickable_Simple projection (76e0e0/76e750).
+- **Convex vector-shape ray (2026-11-16)** — `ported`, not runtime-verified: `convex_support::ray` owns the actual 1412151a0/141215320/141215de0 generic convex ray.
+- **Dynamic entity audio reservations (2026-11-16)** — Prediction before this ownership integration: prepared projectile, breakable and carry prototypes share the existing event decode worker and bank/source graph; one decoded graph serves all prototype/FX/watched consumers of an engine event ID in the same bank generation.
+- **Breakable notification and deferred entity functions (2026-11-16)** — Owner: `gameplay/effects/{graph,instances,variables}.rs` and existing `WorldParticleState`.
+- **Runtime entity source preparation and retirement (2026-11-16)** — Prediction before implementation: accepted projectile births and Breakable chunks should allocate one actual managed actor and the authored ordered component set, using shared canonical physhape/material/item/audio/model owners.
+- **Projectile, carried-object and debris integration receipts (2026-11-16)** — Source identity ownership: `LiveEntities` retains idEntity `+ac` as a generation-checked owner reference separately from attachment parent, PhysicsBase instigator and Throwable launcher.
+- **Explosion and projectile impact FX ownership (2026-11-16)** — Prediction before this adapter: no media/image/model decoder or sound object is added.
+- **Fluid force integration kernel (2026-11-16)** — Owner `gameplay/water_forces.rs` ports `4d5d50`: clips generated key-1 geometry against the actual local water plane, integrates signed submerged volume/centroid, uses the existing `07a460` principal-mass velocity-change kernel, applies the source surface-rise clamp and density-weighted drag.
+- **FX gameplay entity/explosion families and dependency scopes (2026-11-16)** — Owner: `assets/fx/{entity_def,explosion}.rs`, `rendering/particles/world_sources.rs`, `rendering/bevy_backend/world_gameplay_effects.rs`, `app/fx_gameplay.rs`.
+- **Contact-solver trigger validation scratch (2026-11-16)** — Owner: `gameplay/physics_world/contact_modes/validation.rs`; its reference belongs to the canonical manifold and borrows the existing solver rows, step parameters and actual motions.
+- **Rigid wind and trigger contact ownership (2026-11-16)** — `physics_scene/trigger_events.rs` ports collision-data virtual10 acceptance (808e60/779f90, Trigger/PhysicsWorld11d080),779d30/779e00 ordered native touch then d2/d3, independent77ff90 d4 Wind notification and4d69d0 Water receiver.
+- **Generated physics surface property and fluid contact simulation** — Owner: `TriggerShapeAsset::physics_property_ref` and its shape lease; the existing `PhysicsScene.contacts` owns body/water membership.
+- **Typed component declaration reuse for projectile attachments (2026-11-16)** — Owner: `assets/runtime_entity/component.rs`, shared by `Definition::acquire` and `Component::acquire_decl`.
+- **Projectile delivery and target resource references (2026-11-16)** — Owner: `app/projectiles.rs` and `app/physics_scene/projectiles.rs`.
+- **Retired ordinary contact cache and Jacobian lifecycle (2026-11-16)** — Owner: `gameplay/physics_world/contacts.rs`, with numerical header/query code in `constraint_solver/contact/reconstruction.rs`.
+- **Runtime Pickable interaction query bridge (2026-11-16)** — Owner: `app/physics_scene/interaction_queries.rs`; the actual `LevelPointQueries` remains the sole body/shape/material owner.
+- **Authored critical-quality rigid Start (2026-11-16)** — Owner: the existing `app/rigid_body.rs` Start cursor, `physics_scene/document_rigid.rs` publication host and `physics_scene/preparation.rs` cancellation host.
+- **Contact FX sound notification and game-sound descriptor lifetime (2026-11-16)** — Owners: `assets/wwise/game_properties.rs`, `assets/wwise/event_resources.rs`, canonical `WorldSounds` accepted cookies, `app/audio/stimulus.rs`, and the existing `EntityEvents` queue.
+- **Water first-submersion SurfaceImpact ownership (2026-11-16)** — Owners: `app/water_impacts.rs`, `app/physics_scene/water_impacts.rs`, existing `physics_scene/explosion_effects.rs` canonical ContactFX owner; actual accepted packet and splash bit remain in `water_simulation.rs`.
+- **Runtime Loot membership for recoverable projectiles (2026-11-16)** — The placed health potion uses `arkPickup`.
+- **Runtime model projection, clock and replacement ownership (2026-11-16)** — `ported`: model contexts follow233a30/234ab0/235680/1c0a10: sixteen staging rows, global slot/owner identity, native rotating surface mask, ordinary global-projector matrix recomputation and inherited state1 local matrices.
+- **Entity component lookup policy correction** — Source877720's actual table141c70e88 supplies mode0 `{0,0}`, mode1 `{0x20,0}`, mode2 `{0x28,0}`.
+- **Placed carrying sound and Hold-state FX demand (2026-11-16)** — `app/physics_scene/carrying_resources.rs` closes two production demand gaps: placed Pickable76e750 begin-pickup sounds and actual Hold49/50 m_throwFx (83f590/841500/83d770/8451e0/83ce70 state chain).
+- **Placed Breakable actor preparation (7ed430 / 8ae9b0)** — Ported: the scene worker retains typed authored Breakable bindings and the canonical child entity definitions.
+- **Fired-object LootObject state and accepted callback (2026-11-16)** — Owner: `gameplay/player/world_pickup.rs` and the existing player state/decl/action owners.
+- **HealthDoor on already admitted placed actors** — Installed-source reachability audit (`analysis/placed-breakable-health-admission.json`): all36 installed entity documents contain19,722 Breakable owners,19,352 base Health bindings and370 HealthDoor bindings.
+- **SoundVolumeControl component admission (7387d0 / 738810 / 738bf0)** — Ported: canonical component decoding now retains the actual three-field immutable definition and constructs the real typed SoundVolumeControl pool payload.
+- **Shared Loot47/Grab48 physical pull and resource acknowledgements (2026-11-16)** — Loot47 inventory-family completion now borrows the existing `PlayerPickupEffects` and session inventory owner instead of an ammo-only frontend.
+- **Named pickup completion and SoundVolumeControl playback ownership (2026-11-16)** — Ported: held/player-owned grenade490840 now retains a dedicated named `playerEquipmentExploded` receipt between setting EXPLODED and pausing/hiding the actor.
+- **Compressed mesh carry and blast consumers (2026-11-16)** — `carrying_host` moving-shape casts and `powers::blast::CapsuleQuery` now consume the retained compressed mesh source through the existing `CompressedMeshQuery` (1276490/126c750), `support_leaves` and `support_input` (127f590) owners.
+- **Missing authored physics shapes (80979d / 8097bc / 807f80)** — Ported: canonical standalone-shape absence is a typed optional preparation result, distinct from malformed/unsupported-resource errors.
+- **Placed-body loading and attachment admission repair (2026-11-16)** — `ported`: `app::physics_scene::document_hierarchy` prepares the parent-first binding closure for the actual admitted rigid/Throwable, audio, trigger and interaction actor families.
+- **Retained support-vertex convex shapes (2026-11-16)** — `ported`: the canonical HKX query owner decodes `hknpConvexShape` as authored support vertices plus convexRadius using inherited tagfile schema.
+- **DamageZone declarations, runtime components and sensor lifetime (2026-11-16)** — Owner: `gameplay::damage_zone::Definition`/`Component`, canonical runtime entity declaration registry, typed Scene factory/pool and `app::physics_scene::damage_zone`.
+- **Windowless verification of the shipped executable** — `DH2_DEBUG_RUNTIME_LIFECYCLE` opts the normal game executable into the existing windowless diagnostic driver.
+- **Default physics declaration and empty inheritance (2026-11-16)** — `ported`: `1400932d0` assigns the code resource returned by `14008b6d0` to material-library preset0's declaration identity after construction.
+- **Shared component-list inheritance projection (2026-11-16)** — The existing processed-declaration owner now exposes one Fields-based ComponentList projection for runtime/player admission and compact removal metadata.
+- **Physics declaration preparation/runtime handoff (2026-11-16)** — ScenePreparation intentionally moves PreparedPhysicsTexts into AudioPreparation/ContactSounds, where listed source strings are transferred into the canonical contact table.
+- **Concrete dynamic entity admission (2026-11-16)** — `app::runtime_entities::actor_class` owns the actual `idDynamicEntity` constructor state (881d90: hide=false, last activation=-1, activation byte=0).
+- **Component declaration type-name resolution (2026-11-16)** — Runtime source preparation previously treated a component filename extension as its registered declaration type.
+- **Interaction declaration schema consumption (2026-11-16)** — The shared `InteractionDef::from_fields` follows the complete current reflected schema1415b5030 and constructor77c2d0.
+- **DamageZone initialization admission correction (2026-11-16)** — Actual runtime loading reached a successfully constructed sensor whose component owner still had constructor-phase flags.
+- **Equipment reference-frame admission and retirement (2026-11-16)** — The first playing-frame7545a0 traversal exposed managed weapon/ammunition children with no shared reference actor.
+- **Breakable retirement dispatcher admission (2026-11-16)** — `host:` original7ed9a0/7ecc90 requires the retiring Breakable owner's accepted step journal to finish before destruction.
+- **Actual loading and first-gameplay verification (2026-11-16)** — The repaired source was exercised through the existing production application with image presentation and no window.
+- **Interaction consumer repair (2026-11-16)** — `app::interactions` now consumes the actual Player controller's enabled press bit from7f9ea0/7f8040 on an advanced simulation frame, rather than reconstructing a rising edge from the final held set.
+- **Equipment input arbitration and concrete grenade actor lifetime (2026-11-16)** — `ported`: controller7f8270 excludes mappings with nonnegative availability priority; the missing second pass7f8040 now selects the highest available pressed mapping per action, preserving source ordering and ties.
+- **AIWorld construction, source scopes and accepted birth retirement (2026-11-16)** — `ported:` GameLocal8aa288 creates the actual world declaration's default arkAIWorld before its component Initialize callbacks; section worlds follow8aa45f only when actual main-world navigation instances equal ordered WorldSectionVolume plus arkMover counts plus one.
+- **Pure material-contact demand and startup admission (2026-11-17)** — `ported:` source635c90 builds60a480's packet from the actual hit's two material declarations and dispatches60a8b0;651020 likewise consumes the selected contact.
+- **WeaponThrowable cooking, throwing and source admission (2026-11-16)** — `ported`: AIStatistics431670 and TimersManager778680 have distinct typed pools and common ordered lifecycle.
+- **Rounded polytope projectile point queries and actor exit receipts (2026-11-16)** — The normal user build panicked in Projectile update with `specialized nonfinite/radius polytope point query is not implemented` (session1794855269546-16656).
+- **Breakable retirement identity/Scene borrowing (2026-11-16)** — `host:` app::breakables::entity_retired retains the exact7ed9a0/7ecc90 chunk-retirement check and actual generation acknowledgements.
+- **Cached quick-access wheel owner (2026-11-16)** — `ported:` 2026-11-17 shortcut binding repair: installed `WheelGameData` constructs `shortcutPCData` and `shortcutDPadData` as plain AS3 Arrays of ten and four entries; only `equipmentData` is a `WheelGameDataProvider`.
+- **Grenade component fuse, FX transfer and retirement (2026-11-16)** — `ported`: `assets::grenades` reads the installed `arkDeclCpntGrenade` fields/defaults from490470/1416f4710; `gameplay::grenade` owns the actual490430 low-seven-bit state and490600/4907a0/491550/4915a0/491640 fuse operations.
+- **AIWorld startup managers and navigation leases (2026-11-16)** — `ported:` `assets::ai_world::startup_managers` decodes the actual six declarations into immutable typed payloads.
+- **Mutable entity shadow-cast state (2026-11-16)** — `ported`: `model_motion::set_entity_shadow_casting` follows87b6b0→873340→87e040→87e0a0: retain the actual generation's local wrapper bit, refresh only when it changes, resolve the immediate live parent and traverse its ordered real children.
+- **Collected readable targeting, mana sound and stopped-time audio (2026-11-17)** — `ported/source-reviewed`: ReadNote844bf0 still admits inventory before76e2b0/76ec20(true), hides only authored portable items after successful admission, and retains immutable journal presentation/resources separately.
+- **Contact-sound stimulus admission for external actors (2026-11-17)** — Metadata lifetime: Player publishes this immutable certificate only when its actual external Scene header is first admitted, not during subsequent frame publication.
+- **Admitted numeric-listener dispatch sweep (2026-11-17)** — `ported`: Throwable4c7fc0's actual125 subscription now reaches the existing `throwable_binding_changed` receiver (4c9980→4c7570) after shared component owner/generation/target checks.
+- **AIStatistics registered callback delivery (2026-11-17)** — `ported`: AIStatistics431df0 registers117/A5/3B/2B and431ee0 unregisters those same actual generation-bound subscriptions.
+- **Audio object return for initialized inactive components (2026-11-17)** — `host:` Audio708620 returns the component's actual joint/default objects;709020 invokes it from Stop, but the actual base lifecycle also destroys initialized components which never Started (notably hidden cue pools).
+- **Reflected entity functions under borrowed lifecycle owners (2026-11-17)** — `host:` Cues458b30 and Crew577f60 teardown retain their actual child generations through reflected Remove883f60 and the canonical ordinary-removal FIFO.
+- **Cues child component startup and pooled lifetime (2026-11-16)** — `ported`: actual `arkAICue` constructor3db480 extends idEntity874c50 with category+360, deadline+368, managed instigator+370, source instigator-kind word+374 and full-perception bit+378; its D4 bit4 and genuine no-op Spawn/activation remain distinct from generic dynamic actors.
+- **Traversal powers: canonical query handoff and Blink Breakable lifetime (2026-11-16)** — `ported:` Blink and Far Reach aiming reuse `app::player::collision::Collision`, the same retained navigation-plus-canonical-rigid query adapter as player movement.
+- **Shared gameplay-stage and level-retirement integration (2026-11-17)** — `ported:` source8af8a0 executes Timers phase1 and its normal message pump, Cues/Grenade/Danger phase2 and its pump, entity Think879ba0, then Decision phase3 and its pump.
+- **Combat crash, movie masks and retirement follow-up (2026-11-16)** — The reported plank-shot session failed in the specialized rounded-polytope point query, rather than in a resource allocation.
+- **Named SoundEvent defaults and finalization (2026-11-17)** — Coordinated production acceptance (`b9b5faf4`, 2026-11-17): the dev game build and shared-library feature check passed.
+- **Cue Investigate/SearchDynamic startup closure (2026-11-17)** — Far Reach/HUD currency source integration (2026-11-17):43f9b0's linked-object read now borrows actual arkMovable+360 state, independently of Live.parent and idEntity owner+ac.
+- **Host GPU-mesh upload / material-specialization retry (2026-11-17)** — `host: bevy_backend:` `vendor/bevy_pbr-0.19.1/src/material.rs::specialize_material_meshes` now retains its existing specialization request in `PendingMeshMaterialQueues` when the real GPU mesh has not uploaded yet.
+- **Far Reach object catching and accepted pickup lifetimes (2026-11-17)** — `ported` for the admitted movable/pickup class: state84 declaration6910b0/reflection141782a40, Activate691110, target/filter ownership691550, Update691970 and range/cone6912c0/6917c0.
+- **HUD pickup admission and canceled Far Reach aim (2026-11-17)** — `host:` the existing PauseMenu notification mailbox now accepts pickup6734b0/currency6733c0 requests before the movie starts, retaining the actual immutable item lease until the existing HUD-ready drain submits it.
+- **Accepted ranged callback retirement and melee collector identity (2026-11-17)** — Attached FX frame correction (2026-11-17): the accepted source paths already retain actual managed projectile/equipment identities through FX completion, but WorldEffectFrames previously published only Windblast temporary names.
+- **Grenade birth dependency reservation reuse (2026-11-17)** — `host:`632f70 must complete490f70's actual armed ticket/fuse/flags transfer before C8 returns and target4911b0 Start.
+- **Authored usable AnimBasic sound callbacks and component-joint lifetime (2026-11-17)** — `ported:` existing AnimSet ae_postSoundEvent metadata now feeds generic usable AnimBasic commands.
+- **Placed FX startup admission (2026-11-17)** — Placed FX actor admission — host async gameplay-resource prerequisite Owner: rendering/bevy_backend/world_particle_state.rs, canonical app/fx_gameplay.rs preparation; existing RuntimeEntities/Explosion/UsableEffects resource owners are unchanged.
+- **CPU Voronoi query index and runtime tetra planes —2026-11-17** — `ported`: map ProbeLightingSet owns381cd0/381730's eight-byte preorder spatial nodes, prepared using385a10's actual coordinate/tie ordering; query3856c0 visits/prunes without allocation.
+- **Combat, view FX and animated interactions — 2026-11-18** — Global caster query ownership is unchanged by the immutable plane-index validation optimization: retained per-job scratch, Tome/source leases and exact camera/depth cache keys remain with the existing owner.
+- **Graph-created actor lifetime integration (2026-11-18)** — Owner: `app/script_spawner` accepted journal, canonical runtime-entity definition/prototype/actor owners and the existing graph instance generations.
+- **Runtime model screen-area admission (2026-11-18)** — `ported` source correction, runtime validation pending:31ad30/31c710 use the integer render-width/height product converted to float for the25-pixel minimum model area.
+- **Retained rigid-contact Jacobian retirement (2026-11-18)** — `ported`: the canonical physics Contacts manifold owns its actual ordinary ContactRows through dormant frames and destroyed callbacks.
+- **Power equipment-switch scene admission (2026-11-18)** — `ported` source selection: `140836f60` obtains the outgoing equipment and calls `1408362c0`, which selects its actual normal/fast/sneak unequip pointer at declaration +a0/+a8/+b0/+b8 before `140836ad0` starts that scene.
+- **Combat action and shader admission evidence — 2026-11-18,8169c98e** — The coherent dev game build and independent core feature check passed.
+- **General environment FX consumer (isolated patch, pending integration validation)** — `ported`: `222f80/21a080/21a240/21a310/21a090`, `21d720`, `21a190/21a3c0` — shared immutable Catalog environment resources, real World/SubFX lifecycle and the same64-entry family allocator shared by pause/focused attack.
+- **Actual model prepass admission** — `host: bevy_backend` model admission now waits for the actual uploaded mesh/prepared material's enabled prepass as well as its main pass.
+- **Material contact FX / player landing, sliding and footsteps** — **Owner:** actual Body/ground material declarations feed `audio::contacts` metadata admission, `physics_scene::explosion_effects::Owner`, the existing EffectRequests/FxSimulation and WorldSounds/audio owners.
+- **Landing damage and contact ownership** — `ported`, pending combined runtime validation:8658c0 now invokes the same borrowed Player/Health damage recipient before reading actual death and selecting dead_landing_material versus CatFall/navigation.8657c0's amount and the authored damage declaration/FALL/INSTANTKILL/attacker/UP parameters are retained.
+- **Stuck projectile detachment from Loot-bearing supports** — `ported`, pending combined runtime validation:125/4c7570 now completes7443f0 through the canonical checked Pickable/Loot owners: match the actual managed member, set D4bit2, clear its checked Loot reference, restore ordinary interaction, and remove that one member preserving order.
+- **Already-admitted placed material program preparation (2026-11-18)** — `host: measured admission; forthcoming CPU-skin interface follow-up below` — `world_models` enrolls the existing SceneRenderQueue Probe/Decal mesh/material pairs in its existing pipeline admission owner.
+- **CPU-skin program interface lifetime correction (2026-11-18, staged)** — `host: pending validation` — actual540 preparation covered104 Alpha program IDs with no Alpha cache queue after gameplay, and observed late program count fell27→1.
+- **FX camera-shake and screen-fade owners (imported be40f28e)** — `ported; integrated verification pending:` immutable camera-shake descriptors belong to `assets/fx.rs::CameraShakeAsset` and screen-fade descriptors to `assets/fx/screen_fade.rs` (`22a170`), acquired/released through the same canonical FX declaration generation.
+- **Runtime model shadow program/stream routing (2026-11-18)** — `blocked: actual original animated-door draw/stream capture needed; candidate withdrawn` — material gather2996f0 and caster draw31ad30/329120 use the actual selected slot10 vertex program.
+- **Runtime MD6 shadow inputs, November 18** — A ten-second Edge of the World capture correlated 2,662 original draw calls to their MD6 geometry records.
+- **Runtime shadow release and breakable selection, November 19** — The release built from 9c339553 (SHA256 CF2314CA1C817F8C977D74183797A356709C58E2392A859DCCF76505E9F1E904) completed the strict Blink camera draw, grenade and full combat input checks.
+- **Animated joint collision, November 19** — The Black Market door capture (collision-1795063493159) records Opened with the opening clip settled and its keyframed rigid body 0x10001c7 still at the closed transform.
+- **Character proxy moving surfaces, November 19** — The player proxy reads contact-point velocity from the physics world's existing body and motion records.
+- **Animated rigid-body binding, November 19** — `ported` — Rigid motion publisher 80b9e0 calls virtual 190 (8086a0).
+- **Captured wall thrust evidence, November 19** — The first completed captured-wall action result (`combat-repair-nov19-world-wall-poke.exit=1`) stopped in diagnostic fixture matching before physical thrust release.
+- **Local model shadow cache source withdrawal — 2026-11-19** — `app/local_shadow_updates.rs` now validates the existing retained static caster source before reusing its atlas allocation.
+- **Carry release world-center publication (2026-11-19)** — `ported` — HoldObject release safety query83c860 obtains878230's current render-model world-bounds center.
+- **Particle contact collection during gunfire** — The cached static collision pass at `140fc1370` submits mesh leaf contacts to `140fe31e0`.
+- **Usable Kiscule notifications and component actions** — `ported` for the Edge of the World window and latch routes.
+- **Gameplay use, world audio and translucent world movies** — UsableStatic now has a component owner for declaration acquisition, start, notification 96, cooldown, stop and release (0x1404cd160 through 0x1404cda40).
+- **Grenade detonation completion versus particle-tail retirement** — `ported` — `app::physics_scene::grenades` keeps the actual exploded grenade identity until its one-shot FX completes.
+- **Passive constraints on canonical bodies — 2026-11-19** — `ported` within the admitted subset: `assets/constraints.rs` owns the typed 712640 declaration projection; `gameplay/constraint.rs` and `app/physics_scene/constraint.rs` own actual7125d0 component generations, 714560/712da0 endpoint lookup,714cd0 Start, base7811f0 Stop and7149b0 Deinit.
+- **Player Midnight cast ownership during Blink aim and sword input, November 19** — `ported`: native7d6040→7ce370→7ce7e0 resolves supplied casting by iterating the scene's actual group-info names, then7d4da0/7d50b0 admits those bound entities and7e2ad0 writes their own animation trees.
+- **Placed inventory admissions and special pickup balances** — Level admission shares the existing Pickable declaration, item source, component pool and teardown for ordinary inventory pickups.
+- **Shortcut dock, grenade magazine and first world-movie frame (2026-11-19)** — **Ported.** The shortcut controller (4dfb70, 4de920, 4de150) previews the selected slot on input, resolves the equipment/ammunition pair on release, and applies the wheel delay from the installed cvar.
+- **Managed model shader-clock lookup (2026-11-19)** — **Host / ported clock semantics.** `model_shader_data::keys` resolves the existing WorldModels or PlayerArms owner before searching immutable placed names.
+- **Deferred breakable removal (2026-11-20)** — **Ported.** `876ff0` uses `877720` in mode 2 and queues Remove only when its AITampering lookup is empty.
+- **Ignition and trigger-driven interactions (2026-11-20)** — **Ported.** The placed Flammable owner registers the `A2` and `1A6` listeners from `1404af7d0` and withdraws them at `1404af8f0`.
+- **Rigid-body contact history (2026-11-20)** — **Ported.** `140c583a0` predicts fixed-body contact separation from the completed linear and angular integration velocities at motion `+60/+70`.
