@@ -1603,6 +1603,65 @@ impl Observation {
                 self.stage, self.shot_count, self.projectile_seen
             ));
         }
+        if self.stage == Stage::Begin {
+            return if self.world_only {
+                self.world_stage(world)
+            } else {
+                self.weapon_stage(world, focus)
+            };
+        }
+        match self.stage {
+            Stage::WorldPower
+            | Stage::WorldSword
+            | Stage::WorldCharge
+            | Stage::WorldAim
+            | Stage::WorldContact
+            | Stage::WorldTail => {
+                return self.world_stage(world);
+            }
+            Stage::Crossbow
+            | Stage::Bolt
+            | Stage::Gun
+            | Stage::GunShot
+            | Stage::Empty
+            | Stage::Sheath
+            | Stage::Draw
+            | Stage::Focus
+            | Stage::FocusFade
+            | Stage::Heart
+            | Stage::HeartUse
+            | Stage::WheelOpen
+            | Stage::WheelMove
+            | Stage::WheelClose => {
+                return self.weapon_stage(world, focus);
+            }
+            Stage::CarryApproach
+            | Stage::ContactGun
+            | Stage::ContactSword
+            | Stage::ContactAim
+            | Stage::ContactPokeAim
+            | Stage::ContactLookAway
+            | Stage::ContactFocus
+            | Stage::ContactDamage => {
+                return self.contact_stage(world, focus);
+            }
+            Stage::PickObject
+            | Stage::DropObject
+            | Stage::DroppedObject
+            | Stage::ThrowObject
+            | Stage::ObjectMotion => {
+                return self.object_stage(world);
+            }
+            Stage::Done => {
+                self.weapon_evidence(world, "sequence-complete")?;
+                eprintln!("ACTION_SMOKE_PASS check=sequence_complete exit=ordinary_ExitDrain");
+                Ok(true)
+            }
+            _ => Ok(false),
+        }
+    }
+
+    fn world_stage(&mut self, world: &mut World) -> Result<bool, String> {
         match self.stage {
             Stage::Begin if self.world_only => {
                 let name = match (self.world_power, self.world_poke) {
@@ -1911,6 +1970,17 @@ impl Observation {
                     }
                 }
             }
+            _ => {}
+        }
+        Ok(false)
+    }
+
+    fn weapon_stage(
+        &mut self,
+        world: &mut World,
+        focus: Option<(bool, usize, bool)>,
+    ) -> Result<bool, String> {
+        match self.stage {
             Stage::Begin if self.carry_only => {
                 // Debug fixture is the normal authored player spawn. The bottle
                 // is only looked up, never moved or marked reached/admitted.
@@ -2302,6 +2372,17 @@ impl Observation {
                     self.stage(Stage::Done, world)?;
                 }
             }
+            _ => {}
+        }
+        Ok(false)
+    }
+
+    fn contact_stage(
+        &mut self,
+        world: &mut World,
+        focus: Option<(bool, usize, bool)>,
+    ) -> Result<bool, String> {
+        match self.stage {
             Stage::CarryApproach => {
                 let id = self.object.ok_or("carry fixture generation absent")?.0;
                 let live = world.resource::<crate::gameplay::entity_lifetime::LiveEntities>();
@@ -2619,6 +2700,13 @@ impl Observation {
                     self.stage(Stage::Done, world)?;
                 }
             }
+            _ => {}
+        }
+        Ok(false)
+    }
+
+    fn object_stage(&mut self, world: &mut World) -> Result<bool, String> {
+        match self.stage {
             Stage::PickObject if player(world)?.carrying.has_held() => {
                 let held = player(world)?.carrying.held.as_ref().unwrap().entity;
                 if self.object.map(|(id, _)| id) != Some(held) {
@@ -2731,15 +2819,11 @@ impl Observation {
                     return Err(format!("thrown object retired without a confirmed impact and authored breakable step: {observation:?}"));
                 }
             }
-            Stage::Done => {
-                self.weapon_evidence(world, "sequence-complete")?;
-                eprintln!("ACTION_SMOKE_PASS check=sequence_complete exit=ordinary_ExitDrain");
-                return Ok(true);
-            }
             _ => {}
         }
         Ok(false)
     }
+
     pub(super) fn release_contact_effects(&mut self) {
         self.contact_effects = None;
     }
