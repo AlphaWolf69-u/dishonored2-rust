@@ -1308,7 +1308,6 @@ fn submit_atmosphere(params: AtmosphereParams, stage: Stage) {
         } else {
             current.scattering = None;
         }
-        let draws = current.interiors.draws();
         if !frame.areas.is_empty() {
             let states = frame
                 .area_states
@@ -1333,211 +1332,24 @@ fn submit_atmosphere(params: AtmosphereParams, stage: Stage) {
                 &current.fog.targets.depth.view,
             )?;
         }
-        let underwater_result = (|| -> Result<bool, String> {
-            use super::underwater_scattering::{UnderwaterInputs, UnderwaterScatteringPass};
-            let Some(water_frame) = resources.water_frame.as_ref().and_then(|f| f.0.as_ref())
-            else {
-                return Ok(false);
-            };
-            let volume = water_frame.ocean_environment.view.water_volume;
-            let ocean_underwater = current.ocean.as_ref().is_some_and(|o| {
-                o.state.view.enabled
-                    && !water_frame.ocean_render_settings.skip
-                    && water_frame.matrices.current.position[2]
-                        < o.state.view.water_level + o.state.view.max_wave_amplitude
-            });
-            if !volume && !ocean_underwater {
-                return Ok(false);
-            }
-            let console = crate::platform::console::shared().read();
-            let scattering = !console
-                .cvars
-                .get("r_skipFogUnderWater")
-                .is_some_and(|v| v.int != 0);
-            let program = &resources
-                .ocean_sources
-                .as_ref()
-                .and_then(|s| s.0.as_deref())
-                .ok_or("underwater program inputs unavailable")?
-                .underwater_effect;
-            let selected = if volume {
-                let material = resources
-                    .water_selection
-                    .as_ref()
-                    .and_then(|s| s.0.as_ref())
-                    .and_then(|s| s.surface_material.as_ref())
-                    .ok_or("underwater volume material publication pending")?;
-                Some(
-                    resources
-                        .water_materials
-                        .as_ref()
-                        .ok_or("underwater material registry unavailable")?
-                        .0
-                        .get(material)
-                        .ok_or("selected underwater material unavailable")?
-                        .as_ref()
-                        .map_err(Clone::clone)?,
-                )
-            } else {
-                None
-            };
-            let mut blocks = vec![&program.parameters[0], &program.parameters[1]];
-            if let Some(material) = selected {
-                blocks.push(&material.parameters[1]);
-            }
-            let settings = crate::rendering::water::WaterSettings::resolve(
-                &crate::render_program::parameters::ParameterScopes {
-                    view: &water_frame.values,
-                    blocks: &blocks,
-                },
-            )?;
-            let mut ray_blocks = vec![&program.ray_parameters[0], &program.ray_parameters[1]];
-            if let Some(material) = selected {
-                ray_blocks.push(&material.parameters[1]);
-            }
-            let mut rays = crate::rendering::water::rays::WaterRaySettings::resolve(
-                &crate::render_program::parameters::ParameterScopes {
-                    view: &water_frame.values,
-                    blocks: &ray_blocks,
-                },
-            )?;
-            rays.enabled &= !console
-                .cvars
-                .get("r_skipGodRaysUnderWater")
-                .is_some_and(|v| v.int != 0);
-            drop(console);
-            if !scattering && !rays.enabled {
-                return Ok(false);
-            }
-            let display = resources
-                .display
-                .as_ref()
-                .and_then(|f| f.0.as_ref())
-                .filter(|f| f.camera == frame.camera)
-                .and_then(|f| f.lens.as_ref())
-                .ok_or("underwater HDR view parameters unavailable")?;
-            let exposure = resources
-                .buffers
-                .get(
-                    &material_exposure
-                        .ok_or("underwater adaptation owner unavailable")?
-                        .0,
-                )
-                .ok_or("underwater adaptation buffer awaits GPU preparation")?;
-            let (water_atlas, shadow) = match &atlas_frame.state {
-                super::shadow_pass::ShadowSceneState::Ready {
-                    target_image,
-                    receiver,
-                    ..
-                } => {
-                    if !atlas_gpu.completed_revision(atlas_frame.revision) {
-                        return Err("underwater shadows await current atlas submission".into());
-                    }
-                    (
-                        &resources
-                            .images
-                            .get(target_image)
-                            .ok_or("underwater shadow atlas unavailable")?
-                            .texture_view,
-                        super::shadow_sampling::ParallelSamplingUniform::from_owner_receiver(
-                            receiver,
-                        )?,
-                    )
-                }
-                super::shadow_pass::ShadowSceneState::Disabled => (&atlas.texture_view, default()),
-                _ => return Err("underwater shadows are not ready".into()),
-            };
-            let shadow = super::water_refraction::WaterShadowParameters {
-                world_to_shadow: shadow.world_to_shadow.map(|m| m.to_cols_array()),
-                view_row: shadow.view_row2.to_array(),
-                slice_fars: shadow.cascade_fars.to_array(),
-                sun_direction: shadow.sun_direction.to_array(),
-                shadow_size: shadow.shadow_size.to_array(),
-                bias: shadow.bias.to_array(),
-                options: [u32::from(shadow.config.x != 0), shadow.config.z, 0, 0],
-            };
-            let compressed = display.settings.hdr_buffer_format != 1;
-            if current.underwater.as_ref().is_none_or(|u| {
-                !u.matches(full.to_array(), compressed, target.main_texture_format())
-            }) {
-                current.underwater = Some(UnderwaterScatteringPass::new(
-                    &resources.device,
-                    &resources.queue,
-                    full.to_array(),
-                    compressed,
-                    target.main_texture_format(),
-                    program,
-                )?);
-            }
-            let water_depth = current
-                .water_depth
-                .as_ref()
-                .ok_or("underwater alpha depth unavailable")?;
-            let water_level = if volume {
-                water_frame.ocean_environment.view.surface_water_level
-            } else {
-                current
-                    .ocean
-                    .as_ref()
-                    .ok_or("underwater ocean state unavailable")?
-                    .state
-                    .view
-                    .water_level
-            };
-            current.underwater.as_mut().unwrap().prepare(
-                &resources.device,
-                &resources.queue,
-                context.command_encoder(),
-                UnderwaterInputs {
-                    frame: water_frame,
-                    settings: &settings,
-                    water_level,
-                    white_level: display.white_level,
-                    camera_exposure: camera.exposure,
-                    adaptation: &exposure.buffer,
-                    shadow,
-                    atlas: water_atlas,
-                    opaque: outputs.map_or(&depth.texture, |(_, _, opaque)| &opaque.texture),
-                    alpha: &water_depth.alpha,
-                    hdr: target,
-                    images: resources
-                        .water_images
-                        .as_deref()
-                        .ok_or("underwater images unavailable")?,
-                    depth_programs: resources
-                        .depth_programs
-                        .as_deref()
-                        .ok_or("underwater depth programs unavailable")?,
-                    extent: extents.world.to_array(),
-                    rays,
-                    ray_depth: &water_depth.water.sample,
-                    ray_shadow: &current.fog.targets.shadow.view,
-                    jitter: [fog_view.jitter.x, fog_view.jitter.y],
-                    temporal: frame.shadow.temporal,
-                    downsample: frame.settings.downsample,
-                    scattering,
-                },
-            )?;
-            if !water_submission.underwater_active {
-                info!(
-                    volume,
-                    scattering,
-                    rays = rays.enabled,
-                    shadowed_rays = rays.shadowing,
-                    ray_intensity = rays.intensity,
-                    water_level = if volume {
-                        water_frame.ocean_environment.view.surface_water_level
-                    } else {
-                        current.ocean.as_ref().unwrap().state.view.water_level
-                    },
-                    eye_z = water_frame.matrices.current.position[2],
-                    extinction = settings.extinction,
-                    inscattering = settings.inscattering,
-                    "Underwater effect inputs admitted"
-                );
-            }
-            Ok(true)
-        })();
+        let underwater_result = prepare_underwater(
+            frame,
+            &resources,
+            current,
+            outputs,
+            &atlas.texture_view,
+            &atlas_frame,
+            &atlas_gpu,
+            &mut context,
+            full,
+            extents,
+            target,
+            camera,
+            material_exposure,
+            depth,
+            &fog_view,
+            &mut water_submission,
+        );
         let underwater_active = underwater_result.as_ref().copied().unwrap_or(false);
         if underwater_active != water_submission.underwater_active {
             info!(
@@ -1662,7 +1474,7 @@ fn submit_atmosphere(params: AtmosphereParams, stage: Stage) {
                 atlas: &atlas.texture_view,
                 parallel: &parallel.buffer,
             },
-            &draws,
+            &current.interiors.draws(),
             underwater.is_some_and(|u| u.shadowed_rays()),
             sun_rays,
             |encoder, target| {
@@ -2165,4 +1977,227 @@ pub(crate) fn observe_target_resources(world: &World) -> (bool, Vec<String>) {
         gpu.completed == Some(expected) && gpu.depth_completed == Some(expected) && water_ready,
         rows,
     )
+}
+
+/// Admit this frame's underwater scattering. `None` when the view is dry.
+fn prepare_underwater(
+    frame: &crate::rendering::bevy_backend::fog::FogFrame,
+    resources: &Resources<'_>,
+    state: &mut ViewFog,
+    outputs: Option<(&GpuImage, &GpuImage, &GpuImage)>,
+    atlas_texture: &bevy::render::render_resource::TextureView,
+    atlas_frame: &super::shadow_pass::ShadowSceneFrame,
+    atlas_gpu: &super::shadow_pass::ShadowSceneGpu,
+    context: &mut RenderContext<'_, '_>,
+    full: UVec2,
+    extents: super::fog_targets::FogExtents,
+    target: &ViewTarget,
+    camera: &ExtractedCamera,
+    material_exposure: Option<&super::auto_exposure::MaterialExposure>,
+    depth: &ViewDepthTexture,
+    fog_view: &crate::rendering::bevy_backend::fog::FogView,
+    submission: &mut WaterSubmission,
+) -> Result<bool, String> {
+    use super::underwater_scattering::{UnderwaterInputs, UnderwaterScatteringPass};
+    let Some(water_frame) = resources.water_frame.as_ref().and_then(|f| f.0.as_ref()) else {
+        return Ok(false);
+    };
+    let volume = water_frame.ocean_environment.view.water_volume;
+    let ocean_underwater = state.ocean.as_ref().is_some_and(|o| {
+        o.state.view.enabled
+            && !water_frame.ocean_render_settings.skip
+            && water_frame.matrices.current.position[2]
+                < o.state.view.water_level + o.state.view.max_wave_amplitude
+    });
+    if !volume && !ocean_underwater {
+        return Ok(false);
+    }
+    let console = crate::platform::console::shared().read();
+    let scattering = !console
+        .cvars
+        .get("r_skipFogUnderWater")
+        .is_some_and(|v| v.int != 0);
+    let program = &resources
+        .ocean_sources
+        .as_ref()
+        .and_then(|s| s.0.as_deref())
+        .ok_or("underwater program inputs unavailable")?
+        .underwater_effect;
+    let selected = if volume {
+        let material = resources
+            .water_selection
+            .as_ref()
+            .and_then(|s| s.0.as_ref())
+            .and_then(|s| s.surface_material.as_ref())
+            .ok_or("underwater volume material publication pending")?;
+        Some(
+            resources
+                .water_materials
+                .as_ref()
+                .ok_or("underwater material registry unavailable")?
+                .0
+                .get(material)
+                .ok_or("selected underwater material unavailable")?
+                .as_ref()
+                .map_err(Clone::clone)?,
+        )
+    } else {
+        None
+    };
+    let mut blocks = vec![&program.parameters[0], &program.parameters[1]];
+    if let Some(material) = selected {
+        blocks.push(&material.parameters[1]);
+    }
+    let settings = crate::rendering::water::WaterSettings::resolve(
+        &crate::render_program::parameters::ParameterScopes {
+            view: &water_frame.values,
+            blocks: &blocks,
+        },
+    )?;
+    let mut ray_blocks = vec![&program.ray_parameters[0], &program.ray_parameters[1]];
+    if let Some(material) = selected {
+        ray_blocks.push(&material.parameters[1]);
+    }
+    let mut rays = crate::rendering::water::rays::WaterRaySettings::resolve(
+        &crate::render_program::parameters::ParameterScopes {
+            view: &water_frame.values,
+            blocks: &ray_blocks,
+        },
+    )?;
+    rays.enabled &= !console
+        .cvars
+        .get("r_skipGodRaysUnderWater")
+        .is_some_and(|v| v.int != 0);
+    drop(console);
+    if !scattering && !rays.enabled {
+        return Ok(false);
+    }
+    let display = resources
+        .display
+        .as_ref()
+        .and_then(|f| f.0.as_ref())
+        .filter(|f| f.camera == frame.camera)
+        .and_then(|f| f.lens.as_ref())
+        .ok_or("underwater HDR view parameters unavailable")?;
+    let exposure = resources
+        .buffers
+        .get(
+            &material_exposure
+                .ok_or("underwater adaptation owner unavailable")?
+                .0,
+        )
+        .ok_or("underwater adaptation buffer awaits GPU preparation")?;
+    let (water_atlas, shadow) = match &atlas_frame.state {
+        super::shadow_pass::ShadowSceneState::Ready {
+            target_image,
+            receiver,
+            ..
+        } => {
+            if !atlas_gpu.completed_revision(atlas_frame.revision) {
+                return Err("underwater shadows await current atlas submission".into());
+            }
+            (
+                &resources
+                    .images
+                    .get(target_image)
+                    .ok_or("underwater shadow atlas unavailable")?
+                    .texture_view,
+                super::shadow_sampling::ParallelSamplingUniform::from_owner_receiver(receiver)?,
+            )
+        }
+        super::shadow_pass::ShadowSceneState::Disabled => (atlas_texture, default()),
+        _ => return Err("underwater shadows are not ready".into()),
+    };
+    let shadow = super::water_refraction::WaterShadowParameters {
+        world_to_shadow: shadow.world_to_shadow.map(|m| m.to_cols_array()),
+        view_row: shadow.view_row2.to_array(),
+        slice_fars: shadow.cascade_fars.to_array(),
+        sun_direction: shadow.sun_direction.to_array(),
+        shadow_size: shadow.shadow_size.to_array(),
+        bias: shadow.bias.to_array(),
+        options: [u32::from(shadow.config.x != 0), shadow.config.z, 0, 0],
+    };
+    let compressed = display.settings.hdr_buffer_format != 1;
+    if state
+        .underwater
+        .as_ref()
+        .is_none_or(|u| !u.matches(full.to_array(), compressed, target.main_texture_format()))
+    {
+        state.underwater = Some(UnderwaterScatteringPass::new(
+            &resources.device,
+            &resources.queue,
+            full.to_array(),
+            compressed,
+            target.main_texture_format(),
+            program,
+        )?);
+    }
+    let water_depth = state
+        .water_depth
+        .as_ref()
+        .ok_or("underwater alpha depth unavailable")?;
+    let water_level = if volume {
+        water_frame.ocean_environment.view.surface_water_level
+    } else {
+        state
+            .ocean
+            .as_ref()
+            .ok_or("underwater ocean state unavailable")?
+            .state
+            .view
+            .water_level
+    };
+    state.underwater.as_mut().unwrap().prepare(
+        &resources.device,
+        &resources.queue,
+        context.command_encoder(),
+        UnderwaterInputs {
+            frame: water_frame,
+            settings: &settings,
+            water_level,
+            white_level: display.white_level,
+            camera_exposure: camera.exposure,
+            adaptation: &exposure.buffer,
+            shadow,
+            atlas: water_atlas,
+            opaque: outputs.map_or(&depth.texture, |(_, _, opaque)| &opaque.texture),
+            alpha: &water_depth.alpha,
+            hdr: target,
+            images: resources
+                .water_images
+                .as_deref()
+                .ok_or("underwater images unavailable")?,
+            depth_programs: resources
+                .depth_programs
+                .as_deref()
+                .ok_or("underwater depth programs unavailable")?,
+            extent: extents.world.to_array(),
+            rays,
+            ray_depth: &water_depth.water.sample,
+            ray_shadow: &state.fog.targets.shadow.view,
+            jitter: [fog_view.jitter.x, fog_view.jitter.y],
+            temporal: frame.shadow.temporal,
+            downsample: frame.settings.downsample,
+            scattering,
+        },
+    )?;
+    if !submission.underwater_active {
+        info!(
+            volume,
+            scattering,
+            rays = rays.enabled,
+            shadowed_rays = rays.shadowing,
+            ray_intensity = rays.intensity,
+            water_level = if volume {
+                water_frame.ocean_environment.view.surface_water_level
+            } else {
+                state.ocean.as_ref().unwrap().state.view.water_level
+            },
+            eye_z = water_frame.matrices.current.position[2],
+            extinction = settings.extinction,
+            inscattering = settings.inscattering,
+            "Underwater effect inputs admitted"
+        );
+    }
+    Ok(true)
 }
