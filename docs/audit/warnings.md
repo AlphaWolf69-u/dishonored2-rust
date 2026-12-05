@@ -1,16 +1,19 @@
-# Warning audit
+# Warning policy
 
-The project is checked with rustc warnings promoted to errors. Dead-code
-expectations in the source are limited to data retained for serialized native
-payloads, external callback boundaries, and diagnostic snapshots. Each
-expectation carries a reason at the declaration it covers. Unused local state
-and uncalled internal helpers are removed instead.
+`cargo check` and `cargo clippy` are expected to report nothing for
+`--all-targets --features game`, and also for the default library build.
 
-Clippy diagnostics are handled the same way. Numeric comparison lints cover
-floating-point code whose NaN behavior is part of the native operation. FFI,
-GPU layout, parser, and trace code may retain explicit argument or type shapes
-when changing them would alter the external ABI or byte layout. These cases
-use explicit crate-level `expect` entries with reasons, so removing the last
-case makes the build fail with an unfulfilled expectation. The other lints are
-fixed at their call sites. No `allow(warnings)` or vendor-warning blanket is
-used.
+- Dead code in the feature-stripped library is suppressed once, crate-wide, with
+  `cfg_attr(not(feature = "game"), expect(dead_code))`. The command-line tools
+  link this library without the client, so every client-only item looks dead
+  there; the `game` build is the one that must stay clean.
+- `#![expect]` at the crate root covers the structural clippy lints whose shape
+  is deliberate: native ABI argument lists, NaN-sensitive float comparisons and
+  layout-preserving arithmetic. Each carries a reason. Removing the last case
+  makes the build fail with an unfulfilled expectation instead of widening a
+  suppression.
+- Everything else is fixed at the call site.
+- `unused_imports`, `unused_mut`, `unreachable_patterns` and `unreachable_code`
+  are `deny`d so they cannot drift back.
+
+No blanket `allow(warnings)` is used.
