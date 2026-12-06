@@ -111,6 +111,12 @@ impl PhysicsScene {
         Some((pose, velocities))
     }
 
+    pub(in crate::app) fn has_breakable_dynamic_snapshot(&self, id: EntityId) -> bool {
+        self.shared_indices
+            .get(&id)
+            .is_some_and(|index| self.breakable_dynamic_snapshots.contains_key(index))
+    }
+
     /// Cache every dynamic descendant while its solver body still exists.
     /// The owner's StopRigid callback withdraws the shared motion before
     /// ReleaseChunk visits children one by one, and speaker debris can be
@@ -131,12 +137,14 @@ impl PhysicsScene {
             let Some(&index) = self.shared_indices.get(&id) else {
                 continue;
             };
+            if self.breakable_dynamic_snapshots.contains_key(&index) {
+                continue;
+            }
             if let Some((pose, velocities)) = self.live_dynamic_breakable_frame(index) {
                 // A live dynamic body is the canonical owner for this entity.
-                // AmbientMachinery may have written a pre-detach snapshot for
-                // the same slot, but that snapshot can be stale once the
-                // child has already been split or released. Replace it with
-                // the body pose read from the canonical physics world.
+                // Keep the first transition pose until ReleaseChunk consumes
+                // it; later destruction stages must not reseed the child from
+                // an authored or parent transform.
                 self.entities[index].frame.pose = pose;
                 self.entities[index].frame.velocities = velocities;
                 self.breakable_dynamic_snapshots
@@ -982,7 +990,12 @@ impl PhysicsScene {
         if self.document_rigid(index)?.is_some() {
             self.publish_rigid_motion(live, child, frame, velocities[0], velocities[1])?;
         }
-        self.breakable_dynamic_snapshots.remove(&index);
+        // Keep the first detach pose until the child actor is actually
+        // retired.  A staged breakable (the speaker/turnbuckle chain is the
+        // concrete case) can emit several ReleaseChunk effects for the same
+        // assembly.  Removing the journal here lets the next stage seed the
+        // still-live child from its authored hierarchy pose, which is the
+        // teleport/reset regression this journal is meant to prevent.
         Ok(())
     }
     ///7ee0e0 keeps the owner's existing parent/tag; it never binds a chunk

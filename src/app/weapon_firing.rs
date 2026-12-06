@@ -1,10 +1,5 @@
 //! Real ranged callbacks: prepared entity birth, source aiming and retained
 //! equipment children. This is the single consumer of the weapon queue.
-use std::{collections::VecDeque, sync::Arc};
-
-use bevy::prelude::*;
-use hashbrown::HashMap;
-
 use crate::{
     assets::projectiles::Prepared,
     gameplay::{
@@ -26,6 +21,9 @@ use crate::{
         world_ray_query::{WorldRayQuery, WorldRayRequest},
     },
 };
+use bevy::prelude::*;
+use hashbrown::HashMap;
+use std::{collections::VecDeque, sync::Arc};
 mod owned;
 pub(super) use owned::{remove_owned, request_owned, shutdown, startup_pending};
 
@@ -609,12 +607,16 @@ pub(in crate::app) fn refresh_throwable_target_world(world: &mut World) -> Resul
         let (eye, camera_axis) = player.published_camera_frame();
         if let Some(runtime) = player.throwable.as_mut() {
             if let Some(source) = runtime.source.as_mut() {
-                let range = hit.map_or(runtime.definition.aim.ideal_distance, |target| {
-                    eye.distance(target)
-                });
                 source.eye = eye;
                 source.camera_axis = camera_axis;
-                source.aim = eye + camera_axis.x_axis * range;
+                // The ranged sensor already supplies the authored world hit
+                // point. Reconstructing it on the camera axis moves a muzzle
+                // projectile above or below the selected breakable whenever
+                // the sensor ray and camera basis differ. Preserve that point
+                // so the spawned projectile follows the same target path as
+                // the firing sensor.
+                source.aim =
+                    hit.unwrap_or(eye + camera_axis.x_axis * runtime.definition.aim.ideal_distance);
             }
         }
         Ok(())

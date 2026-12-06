@@ -22,7 +22,13 @@ if (!threadId || !message || !existsSync(serverPath)) {
 const server = spawn(process.execPath, [serverPath], {
   stdio: ["pipe", "pipe", "inherit"],
   windowsHide: true,
-  env: { ...process.env, CODEX_APP_TOOLS_DEFERRED: "1" },
+  // This notifier is already an out-of-process client.  Setting the
+  // deferred flag here turns an accepted notification into a message that
+  // waits behind the current writer.  Leave it unset so the desktop app can
+  // deliver the start/finish event as soon as the queue accepts it.
+  env: Object.fromEntries(
+    Object.entries(process.env).filter(([name]) => name !== "CODEX_APP_TOOLS_DEFERRED"),
+  ),
 });
 
 let nextId = 1;

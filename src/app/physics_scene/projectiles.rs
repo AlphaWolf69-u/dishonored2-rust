@@ -1,6 +1,4 @@
 //! Projectile finite-frame actor hooks. One canonical component/body registry.
-use bevy_math::Vec3;
-
 use super::*;
 use crate::gameplay::{
     collision_user_data::CollisionUserData,
@@ -11,6 +9,7 @@ use crate::gameplay::{
     reference_frame::ReferenceFrame,
     shape_ray_query::ShapeRayContact,
 };
+use bevy_math::Vec3;
 
 pub(in crate::app) struct ProjectileStep {
     pub entity: EntityId,
@@ -1226,6 +1225,34 @@ impl PhysicsScene {
                     || target.is_some_and(|id| runtime.pass_through_entities.contains(&id))
                 {
                     continue;
+                }
+                if hit.target.filter_info & 31 == crate::gameplay::collision_filter::layer::TRIGGER
+                {
+                    let target_name = target.and_then(|id| live.get(id).map(|(name, _)| name));
+                    let non_gameplay_trigger = target_name.is_some_and(|name| {
+                        name.starts_with("audio_") || name.contains("area_volume")
+                    });
+                    if non_gameplay_trigger {
+                        continue;
+                    }
+                    let mut owner = target;
+                    let mut damage_owner = false;
+                    for _ in 0..64 {
+                        let Some(id) = owner else { break };
+                        if self.health_component(live, id)?.is_some() {
+                            damage_owner = true;
+                            break;
+                        }
+                        owner = live.parent(id)?;
+                    }
+                    let authored_interactable = target_name.is_some_and(|name| {
+                        name.starts_with("script_")
+                            || name.starts_with("env_")
+                            || name.starts_with("models_")
+                    });
+                    if !damage_owner && !authored_interactable {
+                        continue;
+                    }
                 }
                 let water_state = if crate::env_is!("DH2_OPT_PROJECTILE_WATER_STATE_CACHE", "1") {
                     let state = self.projectile_water_state(*hit)?;

@@ -58,6 +58,9 @@ impl PhysicsScene {
         if self.entities[index].retired || self.entities[index].entity_flags & 3 != 0 {
             return Ok(());
         }
+        if self.breakable_dynamic_snapshots.contains_key(&index) {
+            return Ok(());
+        }
         let angular = motion.world_angular();
         let velocities = crate::gameplay::physics_actor::body_frame::body_origin_velocities(
             frame.position,

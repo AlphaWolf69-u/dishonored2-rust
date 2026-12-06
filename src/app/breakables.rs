@@ -116,10 +116,15 @@ pub(super) fn update(world: &mut World) -> Result<(), String> {
                         // body from the owner's live hierarchy.  StopRigid is
                         // processed later, after this roster is empty.
                         world.resource_scope(|world, mut scene: Mut<super::physics_scene::PhysicsScene>| {
+                            // Capture the canonical physics body first. The
+                            // ambient machinery owner only fills children that
+                            // have no scene body; neither source may overwrite
+                            // a pose already journaled for a pending release.
+                            scene.snapshot_breakable_dynamic_frames(&live, id)?;
                             if let Some(machinery) = world.get_resource::<super::machinery::AmbientMachinery>() {
                                 machinery.snapshot_breakable_frames(&mut scene, &live, id)?;
                             }
-                            scene.snapshot_breakable_dynamic_frames(&live, id)
+                            Ok::<(), String>(())
                         })?;
                         while let Some(child) = live.children(id)?.first().copied() {
                             world.resource_scope(|world, mut scene: Mut<super::physics_scene::PhysicsScene>| {

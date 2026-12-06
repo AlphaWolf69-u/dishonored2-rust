@@ -583,11 +583,20 @@ impl PhysicsScene {
         }
         let index = crate::gameplay::collision_user_data::CollisionUserData::decode(user_data)?
             .entity(|handle| self.owner(handle).ok())?;
-        let id = self
+        let mut id = self
             .entities
             .get(index)
             .ok_or("damage collider entity absent")?
             .shared;
-        self.damage_entity(live, events, id, params)
+        for _ in 0..64 {
+            if self.health_component(live, id)?.is_some() {
+                return self.damage_entity(live, events, id, params);
+            }
+            let Some(parent) = live.parent(id)? else {
+                return Ok(None);
+            };
+            id = parent;
+        }
+        Err("damage collider parent chain exceeded authored depth".into())
     }
 }

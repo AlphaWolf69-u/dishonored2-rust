@@ -1,9 +1,5 @@
 //! Projectile components and retained collision scratch over the canonical world.
 //! Admission/removal are delegated to runtime_entities, never a private factory.
-use std::sync::Arc;
-
-use bevy::prelude::{App, Resource, World};
-
 use crate::{
     assets::projectiles::Prepared,
     gameplay::{
@@ -17,6 +13,8 @@ use crate::{
         world_ray_query::{WorldRayQuery, WorldRayRequest},
     },
 };
+use bevy::prelude::{App, Resource, World};
+use std::sync::Arc;
 
 /// Host dispatch acknowledgements are retained across a fallible callback.
 /// A successful finite-flight tick must never be repeated to retry its FX,
@@ -1157,7 +1155,12 @@ impl Component {
         end: bevy_math::Vec3,
         overlapping_spawner: bool,
     ) -> Result<&'a [ShapeRayContact], String> {
-        let mut layers = self.prepared.declaration.collision_layers;
+        // The installed projectile declarations inherit the interactable bit
+        // from their arkProjectile base. The resolved component scope omits
+        // that inherited member, so restore it before the canonical ray query
+        // rather than making each breakable caller special-case projectiles.
+        let mut layers = self.prepared.declaration.collision_layers
+            | (1 << crate::gameplay::collision_filter::layer::INTERACTABLE);
         if overlapping_spawner {
             layers &= 0xfffffff8;
         }
@@ -1174,7 +1177,9 @@ impl Component {
             },
             filter: Some(CollisionQueryFilter {
                 layers,
-                required_flags: 0x800,
+                // Projectile bodies use the authored layer mask. Their
+                // target bodies do not share the ranged-sensor flag bit.
+                required_flags: 0,
             }),
         };
         world.ray_hits(&mut self.ray, &request, 2, &mut self.hits)?;
@@ -1183,10 +1188,15 @@ impl Component {
             hit: request.hit,
             filter: Some(CollisionQueryFilter {
                 layers: self.prepared.declaration.collision_layers & 0xfffffff8,
-                required_flags: 0x800,
+                required_flags: 0,
             }),
         };
         world.point_hits(point, &initial, &mut self.initial_hits)?;
+        let start = bevy_math::Vec3::from_array(start.to_array());
+        self.initial_hits.retain(|hit| {
+            let contact = bevy_math::Vec3::new(hit.position[0], hit.position[1], hit.position[2]);
+            contact.distance_squared(start) <= 0.25 * 0.25
+        });
         self.hits
             .extend(self.initial_hits.iter().map(|hit| ShapeRayContact {
                 target: hit.target,

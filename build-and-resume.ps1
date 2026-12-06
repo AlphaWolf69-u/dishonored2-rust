@@ -44,6 +44,12 @@ function Get-NotifierContext {
     }
     $packageRoot = $packageDirectories | Sort-Object Name -Descending | Select-Object -First 1
     $serverSource = if ($packageRoot) { Join-Path $packageRoot.FullName 'app\resources\plugins\openai-bundled\plugins\codex-app-tools\server.mjs' }
+    if (-not ($serverSource -and (Test-Path -LiteralPath $serverSource))) {
+        $chatProcess = Get-CimInstance Win32_Process -Filter "Name='ChatGPT.exe'" -ErrorAction SilentlyContinue | Select-Object -First 1
+        if ($chatProcess -and $chatProcess.CommandLine -match '"(?<appRoot>C:\\Program Files\\WindowsApps\\[^" ]+\\app)\\') {
+            $serverSource = Join-Path $Matches.appRoot 'resources\plugins\openai-bundled\plugins\codex-app-tools\server.mjs'
+        }
+    }
     $serverCopy = Join-Path $env:TEMP 'codex-app-tools-server.mjs'
     if ($serverSource -and (Test-Path -LiteralPath $serverSource)) {
         [IO.File]::WriteAllBytes($serverCopy, [IO.File]::ReadAllBytes($serverSource))

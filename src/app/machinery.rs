@@ -225,6 +225,9 @@ impl AmbientMachinery {
                 })
                 .collect();
             for id in matching_entities {
+                if scene.has_breakable_dynamic_snapshot(id) {
+                    continue;
+                }
                 if super::breakables::trace_handoff_enabled() {
                     eprintln!("ACTION_BREAKABLE_SNAPSHOT entity={id:?} placement={placement}");
                 }
@@ -242,6 +245,9 @@ impl AmbientMachinery {
                     .filter(|id| *id != owner && hierarchy.contains(id))
                     .collect();
                 for id in matching_entities {
+                    if scene.has_breakable_dynamic_snapshot(id) {
+                        continue;
+                    }
                     if super::breakables::trace_handoff_enabled() {
                         eprintln!("ACTION_BREAKABLE_SNAPSHOT entity={id:?} placement={child_placement} attached=true");
                     }
