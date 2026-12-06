@@ -393,6 +393,7 @@ pub(super) fn poll_owned(
     if scene.retirement.is_none() {
         let mut components = Vec::new();
         let count = scene
+            .entity_registry
             .entities
             .iter()
             .map(|entity| entity.components.entries.values().len())
@@ -400,7 +401,7 @@ pub(super) fn poll_owned(
         components
             .try_reserve_exact(count)
             .map_err(|error| format!("physics retirement snapshot: {error}"))?;
-        for entity in &scene.entities {
+        for entity in &scene.entity_registry.entities {
             if entity.retired {
                 continue;
             }
@@ -479,10 +480,11 @@ pub(super) fn poll_owned(
         }
         if host
             .scene
+            .entity_registry
             .entities
             .iter()
             .any(|entity| !entity.components.entries.values().is_empty())
-            || !host.scene.declarations.is_empty()
+            || !host.scene.entity_registry.declarations.is_empty()
         {
             return Err("physics component drain retained linked owners".into());
         }
@@ -506,10 +508,10 @@ pub(super) fn poll_owned(
                 .as_ref()
                 .ok_or("physics retirement progress absent")?
                 .retire_next;
-            if index >= host.scene.entities.len() {
+            if index >= host.scene.entity_registry.entities.len() {
                 break;
             }
-            let entity = &host.scene.entities[index];
+            let entity = &host.scene.entity_registry.entities[index];
             if entity.retired {
                 host.scene
                     .retirement
@@ -522,7 +524,7 @@ pub(super) fn poll_owned(
                 super::super::entity_graphs::retire(world, entity.shared)?;
             }
             host.scene.destroy_document_attachments(host.live, index)?;
-            let entity = &host.scene.entities[index];
+            let entity = &host.scene.entity_registry.entities[index];
             if !entity.external {
                 if let Some(world) = host.world.as_deref_mut() {
                     if let Some(mut clock) = world
@@ -590,7 +592,7 @@ pub(super) fn poll_owned(
             return Err("Faction manager still owns live component memberships".into());
         }
         host.scene.ai_crew.faction_manager = None;
-        host.scene.shared_indices.clear();
+        host.scene.entity_registry.shared_indices.clear();
         host.scene.finish_document_hierarchy_retirement()?;
         host.scene
             .retirement
@@ -629,6 +631,7 @@ pub(super) fn poll_entity_components(
     transfer_gameplay_actors(scene, state, Some(entity))?;
     if !state.snapshot_ready {
         let owner = scene
+            .entity_registry
             .entities
             .get(entity)
             .ok_or("retiring entity header absent")?;
@@ -671,7 +674,7 @@ pub(super) fn poll_entity_components(
             registry.drain_update_changes(&mut host)?;
             host.retirement_mut()?.components_drained = true;
         }
-        if !host.scene.entities[entity]
+        if !host.scene.entity_registry.entities[entity]
             .components
             .entries
             .values()
@@ -786,6 +789,7 @@ pub(in crate::app) fn finish_requested_entity(
 ) -> Result<(), String> {
     transfer_gameplay_actors(scene, state, Some(entity))?;
     if !scene
+        .entity_registry
         .entities
         .get(entity)
         .ok_or("released entity header absent")?
@@ -849,10 +853,10 @@ struct Host<'a> {
 
 impl Host<'_> {
     fn consumer_objects_retired(&mut self, handle: ComponentHandle) -> Result<bool, String> {
-        if handle.class_id == self.scene.classes[57] {
+        if handle.class_id == self.scene.entity_registry.classes[57] {
             return self.scene.fx_component_retired(handle);
         }
-        if handle.class_id == self.scene.classes[60] {
+        if handle.class_id == self.scene.entity_registry.classes[60] {
             return Ok(self
                 .scene
                 .whale_oil_tanks
@@ -861,7 +865,7 @@ impl Host<'_> {
                 .ejections
                 .is_empty());
         }
-        if handle.class_id != self.scene.classes[4] {
+        if handle.class_id != self.scene.entity_registry.classes[4] {
             return Ok(true);
         }
         let Some(world) = self.world.as_deref_mut() else {
@@ -897,7 +901,7 @@ impl Host<'_> {
         let mut bodies = Vec::new();
         if self.scene.is_rigid_class(handle.class_id) {
             bodies.extend(self.scene.rigid_component(handle)?.body());
-        } else if handle.class_id == self.scene.classes[0] {
+        } else if handle.class_id == self.scene.entity_registry.classes[0] {
             let movement = self
                 .scene
                 .triggers
@@ -914,10 +918,10 @@ impl Host<'_> {
             if body & 0x00ff_ffff != 0x00ff_ffff {
                 bodies.push(body);
             }
-        } else if handle.class_id == self.scene.classes[62]
-            || (include_world && handle.class_id == self.scene.classes[14])
+        } else if handle.class_id == self.scene.entity_registry.classes[62]
+            || (include_world && handle.class_id == self.scene.entity_registry.classes[14])
         {
-            let pool = if handle.class_id == self.scene.classes[14] {
+            let pool = if handle.class_id == self.scene.entity_registry.classes[14] {
                 &self.scene.level_bodies
             } else {
                 &self.scene.animated_bodies
@@ -972,15 +976,15 @@ impl ComponentLifecycleWorld for Host<'_> {
         handle: ComponentHandle,
         registry: &mut ComponentRegistry,
     ) -> Result<(), String> {
-        if handle.class_id == self.scene.classes[59] {
+        if handle.class_id == self.scene.entity_registry.classes[59] {
             return self
                 .scene
                 .initialize_constraint(self.live, self.events, registry, handle);
         }
-        if handle.class_id == self.scene.classes[57] {
+        if handle.class_id == self.scene.entity_registry.classes[57] {
             return self.scene.initialize_fx_component(self.live, handle);
         }
-        if handle.class_id == self.scene.classes[60] {
+        if handle.class_id == self.scene.entity_registry.classes[60] {
             return self.scene.initialize_whale_oil_tank(
                 self.world
                     .as_deref_mut()
@@ -991,7 +995,7 @@ impl ComponentLifecycleWorld for Host<'_> {
                 handle,
             );
         }
-        if handle.class_id == self.scene.classes[55] {
+        if handle.class_id == self.scene.entity_registry.classes[55] {
             return self.scene.initialize_openable(
                 self.world
                     .as_deref_mut()
@@ -1002,7 +1006,7 @@ impl ComponentLifecycleWorld for Host<'_> {
                 handle,
             );
         }
-        if handle.class_id == self.scene.classes[56] {
+        if handle.class_id == self.scene.entity_registry.classes[56] {
             return self.scene.initialize_retargeting(handle);
         }
         if self.scene.is_flash_class(handle.class_id) {
@@ -1015,7 +1019,9 @@ impl ComponentLifecycleWorld for Host<'_> {
                 .scene
                 .initialize_smart_object(self.live, self.events, handle);
         }
-        if handle.class_id == self.scene.classes[48] || handle.class_id == self.scene.classes[49] {
+        if handle.class_id == self.scene.entity_registry.classes[48]
+            || handle.class_id == self.scene.entity_registry.classes[49]
+        {
             return self.scene.initialize_cue_component(self.live, handle);
         }
         if self.scene.is_ai_startup_class(handle.class_id) {
@@ -1038,15 +1044,15 @@ impl ComponentLifecycleWorld for Host<'_> {
         if self.scene.is_crew_module_class(handle.class_id) {
             return self.scene.initialize_crew_module(handle);
         }
-        if handle.class_id == self.scene.classes[21] {
+        if handle.class_id == self.scene.entity_registry.classes[21] {
             return self.scene.initialize_statistics(handle);
         }
-        if handle.class_id == self.scene.classes[22] {
+        if handle.class_id == self.scene.entity_registry.classes[22] {
             return self
                 .scene
                 .initialize_timers(self.world.as_deref_mut(), self.live, handle);
         }
-        if handle.class_id == self.scene.classes[20] {
+        if handle.class_id == self.scene.entity_registry.classes[20] {
             return self.scene.initialize_ai_danger(
                 self.world
                     .as_deref_mut()
@@ -1055,19 +1061,19 @@ impl ComponentLifecycleWorld for Host<'_> {
                 handle,
             );
         }
-        if handle.class_id == self.scene.classes[19] {
+        if handle.class_id == self.scene.entity_registry.classes[19] {
             return self.scene.initialize_grenade(handle, self.live);
         }
-        if handle.class_id == self.scene.classes[18] {
+        if handle.class_id == self.scene.entity_registry.classes[18] {
             return self.scene.initialize_damage_zone(handle, self.live);
         }
-        if handle.class_id == self.scene.classes[63] {
+        if handle.class_id == self.scene.entity_registry.classes[63] {
             return self.scene.initialize_flammable(handle, self.events);
         }
-        if handle.class_id == self.scene.classes[7] {
+        if handle.class_id == self.scene.entity_registry.classes[7] {
             return self.scene.initialize_loot(handle);
         }
-        if handle.class_id == self.scene.classes[17] {
+        if handle.class_id == self.scene.entity_registry.classes[17] {
             return self.scene.initialize_sound_volume(
                 self.world
                     .as_deref_mut()
@@ -1083,17 +1089,17 @@ impl ComponentLifecycleWorld for Host<'_> {
         handle: ComponentHandle,
         registry: &mut ComponentRegistry,
     ) -> Result<(), String> {
-        if handle.class_id == self.scene.classes[57] {
+        if handle.class_id == self.scene.entity_registry.classes[57] {
             self.scene.start(handle, registry)?;
             return self
                 .scene
                 .start_fx_component(self.live, self.events, handle);
         }
-        if handle.class_id == self.scene.classes[60] {
+        if handle.class_id == self.scene.entity_registry.classes[60] {
             self.scene.start(handle, registry)?;
             return self.scene.start_whale_oil_tank(handle);
         }
-        if handle.class_id == self.scene.classes[55] {
+        if handle.class_id == self.scene.entity_registry.classes[55] {
             self.scene.start(handle, registry)?;
             return self.scene.start_openable(
                 self.world
@@ -1105,7 +1111,7 @@ impl ComponentLifecycleWorld for Host<'_> {
                 handle,
             );
         }
-        if handle.class_id == self.scene.classes[4] {
+        if handle.class_id == self.scene.entity_registry.classes[4] {
             if let Some(world) = self.world.as_deref_mut() {
                 super::super::audio::resume_component_object(
                     world,
@@ -1136,7 +1142,9 @@ impl ComponentLifecycleWorld for Host<'_> {
             self.scene.start(handle, registry)?;
             return self.scene.start_flash_component(handle);
         }
-        if handle.class_id == self.scene.classes[48] || handle.class_id == self.scene.classes[49] {
+        if handle.class_id == self.scene.entity_registry.classes[48]
+            || handle.class_id == self.scene.entity_registry.classes[49]
+        {
             self.scene.start(handle, registry)?;
             return self.scene.start_cue_component(
                 self.world.as_deref(),
@@ -1170,19 +1178,19 @@ impl ComponentLifecycleWorld for Host<'_> {
             self.scene.start(handle, registry)?;
             return self.scene.start_crew_module(self.events, registry, handle);
         }
-        if handle.class_id == self.scene.classes[21] {
+        if handle.class_id == self.scene.entity_registry.classes[21] {
             self.scene.start(handle, registry)?;
             return self.scene.start_statistics(self.events, handle);
         }
-        if handle.class_id == self.scene.classes[22] {
+        if handle.class_id == self.scene.entity_registry.classes[22] {
             self.scene.start(handle, registry)?;
             return self.scene.start_timers(self.live, handle);
         }
-        if handle.class_id == self.scene.classes[20] {
+        if handle.class_id == self.scene.entity_registry.classes[20] {
             self.scene.start(handle, registry)?;
             return self.scene.start_ai_danger(handle, self.events);
         }
-        if handle.class_id == self.scene.classes[19] {
+        if handle.class_id == self.scene.entity_registry.classes[19] {
             self.scene.start(handle, registry)?;
             return self.scene.start_grenade(
                 self.world.as_deref_mut(),
@@ -1191,11 +1199,11 @@ impl ComponentLifecycleWorld for Host<'_> {
                 handle,
             );
         }
-        if handle.class_id == self.scene.classes[59] {
+        if handle.class_id == self.scene.entity_registry.classes[59] {
             self.scene.start(handle, registry)?;
             return self.scene.start_constraint(handle);
         }
-        if handle.class_id == self.scene.classes[58] {
+        if handle.class_id == self.scene.entity_registry.classes[58] {
             self.scene.start(handle, registry)?;
             self.scene
                 .start_static_usable(self.live, self.events, handle)?;
@@ -1204,7 +1212,7 @@ impl ComponentLifecycleWorld for Host<'_> {
             }
             return Ok(());
         }
-        if handle.class_id == self.scene.classes[5] {
+        if handle.class_id == self.scene.entity_registry.classes[5] {
             self.scene.start(handle, registry)?;
             self.scene
                 .start_usable_events(self.live, self.events, handle)?;
@@ -1213,7 +1221,7 @@ impl ComponentLifecycleWorld for Host<'_> {
             }
             return Ok(());
         }
-        if handle.class_id == self.scene.classes[18] {
+        if handle.class_id == self.scene.entity_registry.classes[18] {
             self.scene.start(handle, registry)?;
             return self.scene.start_damage_zone(
                 self.world
@@ -1223,13 +1231,13 @@ impl ComponentLifecycleWorld for Host<'_> {
                 handle,
             );
         }
-        if handle.class_id == self.scene.classes[7] {
+        if handle.class_id == self.scene.entity_registry.classes[7] {
             self.scene.start(handle, registry)?;
             return self
                 .scene
                 .start_loot(self.live, self.events, registry, handle);
         }
-        if handle.class_id == self.scene.classes[17] {
+        if handle.class_id == self.scene.entity_registry.classes[17] {
             self.scene.start(handle, registry)?;
             self.scene
                 .sound_volumes
@@ -1355,7 +1363,7 @@ impl ComponentReleaseWorld for Host<'_> {
         handle: ComponentHandle,
         registry: &mut ComponentRegistry,
     ) -> Result<(), String> {
-        if handle.class_id == self.scene.classes[59] {
+        if handle.class_id == self.scene.entity_registry.classes[59] {
             self.scene.stop_constraint(handle)?;
             return registry.stop_update_ownership(handle, self);
         }
@@ -1374,13 +1382,13 @@ impl ComponentReleaseWorld for Host<'_> {
         let published = self.world.is_some();
         let scene = &mut self.scene;
         if scene.is_rigid_class(handle.class_id) {
-            if handle.class_id == scene.classes[12] {
+            if handle.class_id == scene.entity_registry.classes[12] {
                 scene.stop_throwable_component(handle, self.events)?;
             }
             if !scene.rigid_component(handle)?.can_release() {
                 scene.stop_placed_rigid(handle, registry, self.events)?;
             }
-        } else if handle.class_id == scene.classes[0] {
+        } else if handle.class_id == scene.entity_registry.classes[0] {
             let declaration = scene
                 .owner(handle)?
                 .declaration
@@ -1422,7 +1430,7 @@ impl ComponentReleaseWorld for Host<'_> {
                 },
             )?;
             drop(query_owner);
-        } else if handle.class_id == scene.classes[1] {
+        } else if handle.class_id == scene.entity_registry.classes[1] {
             scene.notify_water_contacts(handle, true)?;
             // 809880 can publish an exit during Stop itself, after the
             // frame's water-publication pass. Deliver it before this drain
@@ -1432,7 +1440,7 @@ impl ComponentReleaseWorld for Host<'_> {
             } else if !scene.water.water_notifications.is_empty() {
                 return Err("water exit publication requires its model owner".into());
             }
-        } else if handle.class_id == scene.classes[4] {
+        } else if handle.class_id == scene.entity_registry.classes[4] {
             let component = scene
                 .audios
                 .get_mut(handle.slot)
@@ -1454,13 +1462,15 @@ impl ComponentReleaseWorld for Host<'_> {
                 return Err("audio Stop requires the accepted animation post backend".into());
             }
             scene.stop_audio_events(self.events, handle)?;
-        } else if handle.class_id == scene.classes[5] || handle.class_id == scene.classes[58] {
-            if handle.class_id == scene.classes[58] {
+        } else if handle.class_id == scene.entity_registry.classes[5]
+            || handle.class_id == scene.entity_registry.classes[58]
+        {
+            if handle.class_id == scene.entity_registry.classes[58] {
                 scene.stop_static_usable(self.events, handle)?;
             } else {
                 scene.stop_usable_events(self.events, handle)?;
             }
-            let actor = if handle.class_id == scene.classes[58] {
+            let actor = if handle.class_id == scene.entity_registry.classes[58] {
                 scene.static_usables.get(handle.slot)
             } else {
                 scene.usables.get(handle.slot)
@@ -1486,7 +1496,7 @@ impl ComponentReleaseWorld for Host<'_> {
                     });
                 });
             });
-        } else if handle.class_id == scene.classes[9] {
+        } else if handle.class_id == scene.entity_registry.classes[9] {
             scene
                 .ai_crew
                 .factions
@@ -1500,37 +1510,39 @@ impl ComponentReleaseWorld for Host<'_> {
                         .ok_or("Faction manager absent")?
                         .manager_mut(),
                 );
-        } else if handle.class_id == scene.classes[11] {
+        } else if handle.class_id == scene.entity_registry.classes[11] {
             scene.stop_breakable(handle, self.events)?;
-        } else if handle.class_id == scene.classes[13] {
+        } else if handle.class_id == scene.entity_registry.classes[13] {
             scene.stop_projectile(handle, self.events)?;
-        } else if handle.class_id == scene.classes[15] {
+        } else if handle.class_id == scene.entity_registry.classes[15] {
             scene.stop_animation(handle, self.events)?;
-        } else if handle.class_id == scene.classes[17] {
+        } else if handle.class_id == scene.entity_registry.classes[17] {
             scene
                 .sound_volumes
                 .get_mut(handle.slot)
                 .ok_or("sound volume Stop payload absent")?
                 .started = false;
-        } else if handle.class_id == scene.classes[19] {
+        } else if handle.class_id == scene.entity_registry.classes[19] {
             scene.stop_grenade(self.world.as_deref_mut(), self.live, self.events, handle)?;
-        } else if handle.class_id == scene.classes[21] {
+        } else if handle.class_id == scene.entity_registry.classes[21] {
             scene.stop_statistics(self.events, handle)?;
-        } else if handle.class_id == scene.classes[22] {
+        } else if handle.class_id == scene.entity_registry.classes[22] {
             scene.stop_timers(handle)?;
-        } else if handle.class_id == scene.classes[20] {
+        } else if handle.class_id == scene.entity_registry.classes[20] {
             scene.stop_ai_danger(handle, self.events)?;
         } else if scene.is_smart_object_class(handle.class_id) {
             scene.stop_smart_object(self.world.as_deref(), self.live, handle)?;
         } else if scene.is_flash_class(handle.class_id) {
             scene.stop_flash_component(self.world.as_deref_mut(), self.events, handle)?;
-        } else if handle.class_id == scene.classes[55] {
+        } else if handle.class_id == scene.entity_registry.classes[55] {
             scene.stop_openable(self.events, handle)?;
-        } else if handle.class_id == scene.classes[60] {
+        } else if handle.class_id == scene.entity_registry.classes[60] {
             scene.stop_whale_oil_tank(handle)?;
-        } else if handle.class_id == scene.classes[57] {
+        } else if handle.class_id == scene.entity_registry.classes[57] {
             scene.stop_fx_component(self.events, handle)?;
-        } else if handle.class_id == scene.classes[48] || handle.class_id == scene.classes[49] {
+        } else if handle.class_id == scene.entity_registry.classes[48]
+            || handle.class_id == scene.entity_registry.classes[49]
+        {
             scene.stop_cue_component(self.world.as_deref(), self.live, self.events, handle)?;
         } else if scene.is_ai_startup_class(handle.class_id) {
             scene.stop_ai_startup(self.events, handle)?;
@@ -1540,14 +1552,14 @@ impl ComponentReleaseWorld for Host<'_> {
             scene.stop_crew_collector(self.events, handle)?;
         } else if scene.is_crew_module_class(handle.class_id) {
             scene.stop_crew_module(self.events, handle)?;
-        } else if handle.class_id == scene.classes[18] {
+        } else if handle.class_id == scene.entity_registry.classes[18] {
             scene.stop_damage_zone(self.world.as_deref_mut(), handle)?;
         } else if scene.is_health_class(handle.class_id) {
             // Health Stop718240 clears the entity presence flag before
             // base7e7750; deinitialization must not leave a stopped receiver
             // advertised on its still-live entity in the meantime.
             let index = scene.owner(handle)?.entity.ok_or("health entity absent")?;
-            scene.entities[index].entity_flags_d7 &= !2;
+            scene.entity_registry.entities[index].entity_flags_d7 &= !2;
         }
         registry.stop_update_ownership(handle, self)
     }
@@ -1569,7 +1581,7 @@ impl ComponentReleaseWorld for Host<'_> {
             // against their real body cursor; completed Stop is never replayed.
             self.retirement_mut()?.stopped.insert(identity);
         }
-        if handle.class_id == self.scene.classes[4] && self.world.is_some() {
+        if handle.class_id == self.scene.entity_registry.classes[4] && self.world.is_some() {
             let generation = self.owner(handle)?.generation;
             {
                 let component = self
@@ -1622,19 +1634,19 @@ impl ComponentReleaseWorld for Host<'_> {
         {
             return Ok(ReleaseStatus::Pending);
         }
-        if handle.class_id == self.scene.classes[19]
+        if handle.class_id == self.scene.entity_registry.classes[19]
             && !self
                 .scene
                 .grenade_stop_complete(self.world.as_deref(), handle)?
         {
             return Ok(ReleaseStatus::Pending);
         }
-        if handle.class_id == self.scene.classes[48]
+        if handle.class_id == self.scene.entity_registry.classes[48]
             && !self.scene.cue_component_stop_complete(handle)?
         {
             return Ok(ReleaseStatus::Pending);
         }
-        if handle.class_id == self.scene.classes[18]
+        if handle.class_id == self.scene.entity_registry.classes[18]
             && !self
                 .scene
                 .damage_zone_stop_complete(self.world.as_deref(), handle)?
@@ -1652,7 +1664,7 @@ impl ComponentReleaseWorld for Host<'_> {
         // 7ecc90 follows the accepted break callbacks. Host commands can be
         // created by the message pump inside this same release pass, so keep
         // the component alive until the outer gameplay owner acknowledges them.
-        if handle.class_id == self.scene.classes[11]
+        if handle.class_id == self.scene.entity_registry.classes[11]
             && self
                 .scene
                 .breakables
@@ -1675,16 +1687,16 @@ impl ComponentReleaseWorld for Host<'_> {
         handle: ComponentHandle,
         registry: &mut ComponentRegistry,
     ) -> Result<(), String> {
-        if handle.class_id == self.scene.classes[59] {
+        if handle.class_id == self.scene.entity_registry.classes[59] {
             return self
                 .scene
                 .deinitialize_constraint(handle, registry, self.events);
         }
         self.retire_contacts(handle, true)?;
-        if handle.class_id == self.scene.classes[57] {
+        if handle.class_id == self.scene.entity_registry.classes[57] {
             self.scene.deinitialize_fx_component(handle)?;
         }
-        if handle.class_id == self.scene.classes[55] {
+        if handle.class_id == self.scene.entity_registry.classes[55] {
             self.scene.deinitialize_openable(
                 self.world
                     .as_deref_mut()
@@ -1693,7 +1705,7 @@ impl ComponentReleaseWorld for Host<'_> {
                 handle,
             )?;
         }
-        if handle.class_id == self.scene.classes[56] {
+        if handle.class_id == self.scene.entity_registry.classes[56] {
             self.scene.deinitialize_retargeting(handle)?;
         }
         if self.scene.is_flash_class(handle.class_id) {
@@ -1703,11 +1715,13 @@ impl ComponentReleaseWorld for Host<'_> {
         if self.scene.is_smart_object_class(handle.class_id) {
             self.scene.deinitialize_smart_object(self.events, handle)?;
         }
-        if handle.class_id == self.scene.classes[60] {
+        if handle.class_id == self.scene.entity_registry.classes[60] {
             self.scene
                 .deinitialize_whale_oil_tank(self.live, self.events, handle)?;
         }
-        if handle.class_id == self.scene.classes[48] || handle.class_id == self.scene.classes[49] {
+        if handle.class_id == self.scene.entity_registry.classes[48]
+            || handle.class_id == self.scene.entity_registry.classes[49]
+        {
             self.scene.deinitialize_cue_component(handle)?;
         }
         if self.scene.is_ai_startup_class(handle.class_id) {
@@ -1729,14 +1743,14 @@ impl ComponentReleaseWorld for Host<'_> {
         if self.scene.is_crew_module_class(handle.class_id) {
             self.scene.deinitialize_crew_module(handle)?;
         }
-        if handle.class_id == self.scene.classes[21] {
+        if handle.class_id == self.scene.entity_registry.classes[21] {
             self.scene.deinitialize_statistics(handle)?;
         }
-        if handle.class_id == self.scene.classes[22] {
+        if handle.class_id == self.scene.entity_registry.classes[22] {
             self.scene
                 .deinitialize_timers(self.world.as_deref_mut(), self.live, handle)?;
         }
-        if handle.class_id == self.scene.classes[20] {
+        if handle.class_id == self.scene.entity_registry.classes[20] {
             self.scene.deinitialize_ai_danger(
                 self.world
                     .as_deref_mut()
@@ -1744,17 +1758,17 @@ impl ComponentReleaseWorld for Host<'_> {
                 handle,
             )?;
         }
-        if handle.class_id == self.scene.classes[19] {
+        if handle.class_id == self.scene.entity_registry.classes[19] {
             self.scene
                 .deinitialize_grenade(self.world.as_deref_mut(), handle)?;
         }
-        if handle.class_id == self.scene.classes[18] {
+        if handle.class_id == self.scene.entity_registry.classes[18] {
             self.scene.deinitialize_damage_zone(handle)?;
         }
-        if handle.class_id == self.scene.classes[63] {
+        if handle.class_id == self.scene.entity_registry.classes[63] {
             self.scene.deinitialize_flammable(handle, self.events)?;
         }
-        if handle.class_id == self.scene.classes[17] {
+        if handle.class_id == self.scene.entity_registry.classes[17] {
             let component = self
                 .scene
                 .sound_volumes
@@ -1772,26 +1786,28 @@ impl ComponentReleaseWorld for Host<'_> {
                 )?;
             }
         }
-        if handle.class_id == self.scene.classes[7] {
+        if handle.class_id == self.scene.entity_registry.classes[7] {
             self.scene
                 .deinitialize_loot(self.live, self.events, handle)?;
         }
-        if handle.class_id == self.scene.classes[13] {
+        if handle.class_id == self.scene.entity_registry.classes[13] {
             self.scene.deinitialize_projectile(handle)?;
         }
-        if handle.class_id == self.scene.classes[15] {
+        if handle.class_id == self.scene.entity_registry.classes[15] {
             self.scene.retire_animation(handle)?;
         }
-        if handle.class_id == self.scene.classes[14] || handle.class_id == self.scene.classes[62] {
+        if handle.class_id == self.scene.entity_registry.classes[14]
+            || handle.class_id == self.scene.entity_registry.classes[62]
+        {
             self.scene
                 .retire_level_bodies(handle, registry, self.events)?;
         }
-        if handle.class_id == self.scene.classes[11] {
+        if handle.class_id == self.scene.entity_registry.classes[11] {
             let index = self
                 .owner(handle)?
                 .entity
                 .ok_or("Breakable retiring entity absent")?;
-            let id = self.scene.entities[index].shared;
+            let id = self.scene.entity_registry.entities[index].shared;
             for child in self.scene.begin_breakable_retirement(id)? {
                 if self.live.get(child).is_some() {
                     self.live.request_removal(child)?;
@@ -1807,7 +1823,7 @@ impl ComponentReleaseWorld for Host<'_> {
             }
             return self.shutdown(handle, registry);
         }
-        if handle.class_id == self.scene.classes[9] {
+        if handle.class_id == self.scene.entity_registry.classes[9] {
             self.scene
                 .ai_crew
                 .factions
@@ -1815,7 +1831,7 @@ impl ComponentReleaseWorld for Host<'_> {
                 .ok_or("Faction component absent")?
                 .deinitialize()?;
         }
-        if handle.class_id == self.scene.classes[0] {
+        if handle.class_id == self.scene.entity_registry.classes[0] {
             let scene = &mut self.scene;
             let shared = scene.world.clone();
             let mut query_owner = shared
@@ -1838,7 +1854,7 @@ impl ComponentReleaseWorld for Host<'_> {
                 .ok_or("trigger declaration absent")?;
             world.geometry.retire_placement(placement)?;
         }
-        if handle.class_id == self.scene.classes[4] && self.world.is_some() {
+        if handle.class_id == self.scene.entity_registry.classes[4] && self.world.is_some() {
             let generation = self.owner(handle)?.generation;
             {
                 let component = self
@@ -1888,7 +1904,7 @@ impl ComponentReleaseWorld for Host<'_> {
             component.allocated = false;
             component.started = false;
         }
-        if handle.class_id == self.scene.classes[4] {
+        if handle.class_id == self.scene.entity_registry.classes[4] {
             let component = self
                 .scene
                 .audios
@@ -1906,7 +1922,7 @@ impl ComponentReleaseWorld for Host<'_> {
         handle: ComponentHandle,
         registry: &mut ComponentRegistry,
     ) -> Result<(), String> {
-        if handle.class_id == self.scene.classes[59] {
+        if handle.class_id == self.scene.entity_registry.classes[59] {
             return self
                 .scene
                 .deinitialize_constraint(handle, registry, self.events);
@@ -1929,10 +1945,11 @@ impl ComponentReleaseWorld for Host<'_> {
         }
         let scene = &mut self.scene;
         let entity = scene
+            .entity_registry
             .entities
             .get_mut(index)
             .ok_or("retiring physics entity absent")?;
-        if handle.class_id == scene.classes[0] {
+        if handle.class_id == scene.entity_registry.classes[0] {
             entity.components.release(
                 handle,
                 scene
@@ -1940,7 +1957,7 @@ impl ComponentReleaseWorld for Host<'_> {
                     .get_mut(handle.slot)
                     .ok_or("trigger absent")?,
             )
-        } else if handle.class_id == scene.classes[1] {
+        } else if handle.class_id == scene.entity_registry.classes[1] {
             entity.components.release(
                 handle,
                 scene
@@ -1949,12 +1966,12 @@ impl ComponentReleaseWorld for Host<'_> {
                     .get_mut(handle.slot)
                     .ok_or("water absent")?,
             )
-        } else if handle.class_id == scene.classes[2] {
+        } else if handle.class_id == scene.entity_registry.classes[2] {
             entity.components.release(
                 handle,
                 scene.winds.get_mut(handle.slot).ok_or("wind absent")?,
             )
-        } else if handle.class_id == scene.classes[3] {
+        } else if handle.class_id == scene.entity_registry.classes[3] {
             let actor = scene
                 .actors
                 .actors
@@ -1981,12 +1998,12 @@ impl ComponentReleaseWorld for Host<'_> {
                 entity.components.reference_actor = None;
             }
             Ok(())
-        } else if handle.class_id == scene.classes[4] {
+        } else if handle.class_id == scene.entity_registry.classes[4] {
             entity.components.release(
                 handle,
                 scene.audios.get_mut(handle.slot).ok_or("audio absent")?,
             )
-        } else if handle.class_id == scene.classes[58] {
+        } else if handle.class_id == scene.entity_registry.classes[58] {
             entity.components.release(
                 handle,
                 scene
@@ -1994,13 +2011,15 @@ impl ComponentReleaseWorld for Host<'_> {
                     .get_mut(handle.slot)
                     .ok_or("static usable absent")?,
             )
-        } else if handle.class_id == scene.classes[5] {
+        } else if handle.class_id == scene.entity_registry.classes[5] {
             entity.components.release(
                 handle,
                 scene.usables.get_mut(handle.slot).ok_or("usable absent")?,
             )
-        } else if handle.class_id == scene.classes[6] || handle.class_id == scene.classes[61] {
-            let pool = if handle.class_id == scene.classes[61] {
+        } else if handle.class_id == scene.entity_registry.classes[6]
+            || handle.class_id == scene.entity_registry.classes[61]
+        {
+            let pool = if handle.class_id == scene.entity_registry.classes[61] {
                 &mut scene.charm_pickables
             } else {
                 &mut scene.pickables
@@ -2012,12 +2031,14 @@ impl ComponentReleaseWorld for Host<'_> {
             component.loot_owner = None;
             scene.readable_components.remove(&entity.name);
             entity.components.release(handle, component)
-        } else if handle.class_id == scene.classes[7] {
+        } else if handle.class_id == scene.entity_registry.classes[7] {
             entity.components.release(
                 handle,
                 scene.loots.get_mut(handle.slot).ok_or("Loot absent")?,
             )
-        } else if handle.class_id == scene.classes[8] || handle.class_id == scene.classes[12] {
+        } else if handle.class_id == scene.entity_registry.classes[8]
+            || handle.class_id == scene.entity_registry.classes[12]
+        {
             let component = rigid_pool_mut!(scene, handle.class_id)?
                 .get_mut(handle.slot)
                 .ok_or("rigid component slot is absent")?;
@@ -2025,7 +2046,7 @@ impl ComponentReleaseWorld for Host<'_> {
                 return Err("RigidBody resources remain at shutdown".into());
             }
             entity.components.release(handle, component)
-        } else if handle.class_id == scene.classes[9] {
+        } else if handle.class_id == scene.entity_registry.classes[9] {
             entity.components.release(
                 handle,
                 scene
@@ -2034,12 +2055,12 @@ impl ComponentReleaseWorld for Host<'_> {
                     .get_mut(handle.slot)
                     .ok_or("Faction absent")?,
             )
-        } else if handle.class_id == scene.classes[10] {
+        } else if handle.class_id == scene.entity_registry.classes[10] {
             entity.components.release(
                 handle,
                 scene.health.get_mut(handle.slot).ok_or("health absent")?,
             )
-        } else if handle.class_id == scene.classes[11] {
+        } else if handle.class_id == scene.entity_registry.classes[11] {
             let component = scene
                 .breakables
                 .get_mut(handle.slot)
@@ -2048,7 +2069,7 @@ impl ComponentReleaseWorld for Host<'_> {
                 return Err("Breakable destructor retains source journal/chunks".into());
             }
             entity.components.release(handle, component)
-        } else if handle.class_id == scene.classes[13] {
+        } else if handle.class_id == scene.entity_registry.classes[13] {
             entity.components.release(
                 handle,
                 scene
@@ -2056,8 +2077,10 @@ impl ComponentReleaseWorld for Host<'_> {
                     .get_mut(handle.slot)
                     .ok_or("Projectile shutdown payload absent")?,
             )
-        } else if handle.class_id == scene.classes[14] || handle.class_id == scene.classes[62] {
-            let pool = if handle.class_id == scene.classes[14] {
+        } else if handle.class_id == scene.entity_registry.classes[14]
+            || handle.class_id == scene.entity_registry.classes[62]
+        {
+            let pool = if handle.class_id == scene.entity_registry.classes[14] {
                 &mut scene.level_bodies
             } else {
                 &mut scene.animated_bodies
@@ -2069,7 +2092,7 @@ impl ComponentReleaseWorld for Host<'_> {
                 return Err("PhysicsWorld still retains body/source ownership".into());
             }
             entity.components.release(handle, component)
-        } else if handle.class_id == scene.classes[15] {
+        } else if handle.class_id == scene.entity_registry.classes[15] {
             entity.components.release(
                 handle,
                 scene
@@ -2077,7 +2100,7 @@ impl ComponentReleaseWorld for Host<'_> {
                     .get_mut(handle.slot)
                     .ok_or("AnimBase shutdown payload absent")?,
             )
-        } else if handle.class_id == scene.classes[16] {
+        } else if handle.class_id == scene.entity_registry.classes[16] {
             entity.components.release(
                 handle,
                 scene
@@ -2085,7 +2108,7 @@ impl ComponentReleaseWorld for Host<'_> {
                     .get_mut(handle.slot)
                     .ok_or("door health absent")?,
             )
-        } else if handle.class_id == scene.classes[17] {
+        } else if handle.class_id == scene.entity_registry.classes[17] {
             entity.components.release(
                 handle,
                 scene
@@ -2093,7 +2116,7 @@ impl ComponentReleaseWorld for Host<'_> {
                     .get_mut(handle.slot)
                     .ok_or("sound volume absent")?,
             )
-        } else if handle.class_id == scene.classes[19] {
+        } else if handle.class_id == scene.entity_registry.classes[19] {
             entity.components.release(
                 handle,
                 scene
@@ -2101,7 +2124,7 @@ impl ComponentReleaseWorld for Host<'_> {
                     .get_mut(handle.slot)
                     .ok_or("Grenade absent")?,
             )
-        } else if handle.class_id == scene.classes[21] {
+        } else if handle.class_id == scene.entity_registry.classes[21] {
             entity.components.release(
                 handle,
                 scene
@@ -2110,7 +2133,7 @@ impl ComponentReleaseWorld for Host<'_> {
                     .get_mut(handle.slot)
                     .ok_or("AIStatistics absent")?,
             )
-        } else if handle.class_id == scene.classes[22] {
+        } else if handle.class_id == scene.entity_registry.classes[22] {
             entity.components.release(
                 handle,
                 scene
@@ -2119,7 +2142,7 @@ impl ComponentReleaseWorld for Host<'_> {
                     .get_mut(handle.slot)
                     .ok_or("Timers absent")?,
             )
-        } else if handle.class_id == scene.classes[20] {
+        } else if handle.class_id == scene.entity_registry.classes[20] {
             entity.components.release(
                 handle,
                 scene
@@ -2128,7 +2151,7 @@ impl ComponentReleaseWorld for Host<'_> {
                     .get_mut(handle.slot)
                     .ok_or("AI danger absent")?,
             )
-        } else if handle.class_id == scene.classes[48] {
+        } else if handle.class_id == scene.entity_registry.classes[48] {
             entity.components.release(
                 handle,
                 scene
@@ -2137,7 +2160,7 @@ impl ComponentReleaseWorld for Host<'_> {
                     .get_mut(handle.slot)
                     .ok_or("Observable absent")?,
             )
-        } else if handle.class_id == scene.classes[49] {
+        } else if handle.class_id == scene.entity_registry.classes[49] {
             entity.components.release(
                 handle,
                 scene
@@ -2146,7 +2169,7 @@ impl ComponentReleaseWorld for Host<'_> {
                     .get_mut(handle.slot)
                     .ok_or("AttentionSource absent")?,
             )
-        } else if handle.class_id == scene.classes[50] {
+        } else if handle.class_id == scene.entity_registry.classes[50] {
             entity.components.release(
                 handle,
                 scene
@@ -2155,7 +2178,7 @@ impl ComponentReleaseWorld for Host<'_> {
                     .get_mut(handle.slot)
                     .ok_or("InvestigateSpot absent")?,
             )
-        } else if handle.class_id == scene.classes[51] {
+        } else if handle.class_id == scene.entity_registry.classes[51] {
             entity.components.release(
                 handle,
                 scene
@@ -2164,7 +2187,7 @@ impl ComponentReleaseWorld for Host<'_> {
                     .get_mut(handle.slot)
                     .ok_or("SearchSpotDynamic absent")?,
             )
-        } else if handle.class_id == scene.classes[52] {
+        } else if handle.class_id == scene.entity_registry.classes[52] {
             entity.components.release(
                 handle,
                 scene
@@ -2172,7 +2195,7 @@ impl ComponentReleaseWorld for Host<'_> {
                     .get_mut(handle.slot)
                     .ok_or("FlashSurface absent")?,
             )
-        } else if handle.class_id == scene.classes[53] {
+        } else if handle.class_id == scene.entity_registry.classes[53] {
             entity.components.release(
                 handle,
                 scene
@@ -2180,7 +2203,7 @@ impl ComponentReleaseWorld for Host<'_> {
                     .get_mut(handle.slot)
                     .ok_or("InteractiveMap absent")?,
             )
-        } else if handle.class_id == scene.classes[54] {
+        } else if handle.class_id == scene.entity_registry.classes[54] {
             entity.components.release(
                 handle,
                 scene
@@ -2188,7 +2211,7 @@ impl ComponentReleaseWorld for Host<'_> {
                     .get_mut(handle.slot)
                     .ok_or("GrenadeCooking absent")?,
             )
-        } else if handle.class_id == scene.classes[55] {
+        } else if handle.class_id == scene.entity_registry.classes[55] {
             entity.components.release(
                 handle,
                 scene
@@ -2196,7 +2219,7 @@ impl ComponentReleaseWorld for Host<'_> {
                     .get_mut(handle.slot)
                     .ok_or("Openable absent")?,
             )
-        } else if handle.class_id == scene.classes[56] {
+        } else if handle.class_id == scene.entity_registry.classes[56] {
             entity.components.release(
                 handle,
                 scene
@@ -2204,7 +2227,7 @@ impl ComponentReleaseWorld for Host<'_> {
                     .get_mut(handle.slot)
                     .ok_or("Retargeting absent")?,
             )
-        } else if handle.class_id == scene.classes[57] {
+        } else if handle.class_id == scene.entity_registry.classes[57] {
             entity.components.release(
                 handle,
                 scene
@@ -2212,7 +2235,7 @@ impl ComponentReleaseWorld for Host<'_> {
                     .get_mut(handle.slot)
                     .ok_or("CpntFX absent")?,
             )
-        } else if handle.class_id == scene.classes[60] {
+        } else if handle.class_id == scene.entity_registry.classes[60] {
             entity.components.release(
                 handle,
                 scene
@@ -2220,7 +2243,7 @@ impl ComponentReleaseWorld for Host<'_> {
                     .get_mut(handle.slot)
                     .ok_or("WhaleOilTank absent")?,
             )
-        } else if handle.class_id == scene.classes[18] {
+        } else if handle.class_id == scene.entity_registry.classes[18] {
             entity.components.release(
                 handle,
                 scene
@@ -2228,7 +2251,7 @@ impl ComponentReleaseWorld for Host<'_> {
                     .get_mut(handle.slot)
                     .ok_or("DamageZone absent")?,
             )
-        } else if handle.class_id == scene.classes[63] {
+        } else if handle.class_id == scene.entity_registry.classes[63] {
             entity.components.release(
                 handle,
                 scene
@@ -2261,14 +2284,14 @@ impl ComponentReleaseWorld for Host<'_> {
         registry: &mut ComponentRegistry,
     ) -> Result<(), String> {
         registry.ensure_no_update_references(handle)?;
-        if handle.class_id == self.scene.classes[18]
+        if handle.class_id == self.scene.entity_registry.classes[18]
             && !self
                 .scene
                 .damage_zone_stop_complete(self.world.as_deref(), handle)?
         {
             return Err("DamageZone pool release precedes actual query/FX acknowledgement".into());
         }
-        if handle.class_id == self.scene.classes[19]
+        if handle.class_id == self.scene.entity_registry.classes[19]
             && !self
                 .scene
                 .grenade_stop_complete(self.world.as_deref(), handle)?
@@ -2278,23 +2301,24 @@ impl ComponentReleaseWorld for Host<'_> {
         if self.owner(handle)?.entity.is_some() {
             return Err("component remains linked at pool release".into());
         }
-        let audio = if handle.class_id == self.scene.classes[4] && self.world.is_some() {
-            let emitter = crate::gameplay::sound::Emitter::Component {
-                handle: handle.packed(),
-                generation: self.owner(handle)?.generation,
+        let audio =
+            if handle.class_id == self.scene.entity_registry.classes[4] && self.world.is_some() {
+                let emitter = crate::gameplay::sound::Emitter::Component {
+                    handle: handle.packed(),
+                    generation: self.owner(handle)?.generation,
+                };
+                if !super::super::audio::retire_component_object(
+                    self.world
+                        .as_deref_mut()
+                        .ok_or("published audio owner absent")?,
+                    emitter,
+                )? {
+                    return Err("audio pool release requires its acknowledged sound object".into());
+                }
+                Some(emitter)
+            } else {
+                None
             };
-            if !super::super::audio::retire_component_object(
-                self.world
-                    .as_deref_mut()
-                    .ok_or("published audio owner absent")?,
-                emitter,
-            )? {
-                return Err("audio pool release requires its acknowledged sound object".into());
-            }
-            Some(emitter)
-        } else {
-            None
-        };
         let scene = &mut self.scene;
         if scene.is_ai_startup_class(handle.class_id) {
             scene.reclaim_ai_startup(handle)?;
@@ -2304,13 +2328,13 @@ impl ComponentReleaseWorld for Host<'_> {
             scene.reclaim_crew_collector(handle)?;
         } else if scene.is_crew_module_class(handle.class_id) {
             scene.reclaim_crew_module(handle)?;
-        } else if handle.class_id == scene.classes[0] {
+        } else if handle.class_id == scene.entity_registry.classes[0] {
             scene.triggers.release(handle.slot)?;
-        } else if handle.class_id == scene.classes[1] {
+        } else if handle.class_id == scene.entity_registry.classes[1] {
             scene.water.waters.release(handle.slot)?;
-        } else if handle.class_id == scene.classes[2] {
+        } else if handle.class_id == scene.entity_registry.classes[2] {
             scene.winds.release(handle.slot)?;
-        } else if handle.class_id == scene.classes[3] {
+        } else if handle.class_id == scene.entity_registry.classes[3] {
             let actor = scene
                 .actors
                 .actors
@@ -2339,9 +2363,9 @@ impl ComponentReleaseWorld for Host<'_> {
                 let generation = actor.owner.generation;
                 reclaim_reference_actor(scene, registry, handle, generation)?;
             }
-        } else if handle.class_id == scene.classes[4] {
+        } else if handle.class_id == scene.entity_registry.classes[4] {
             scene.audios.release(handle.slot)?;
-        } else if handle.class_id == scene.classes[59] {
+        } else if handle.class_id == scene.entity_registry.classes[59] {
             let component = scene
                 .constraints
                 .get(handle.slot)
@@ -2350,17 +2374,19 @@ impl ComponentReleaseWorld for Host<'_> {
                 return Err("constraint pool release precedes real Removed acknowledgement".into());
             }
             scene.constraints.release(handle.slot)?;
-        } else if handle.class_id == scene.classes[58] {
+        } else if handle.class_id == scene.entity_registry.classes[58] {
             scene.static_usables.release(handle.slot)?;
-        } else if handle.class_id == scene.classes[5] {
+        } else if handle.class_id == scene.entity_registry.classes[5] {
             scene.usables.release(handle.slot)?;
         } else if scene.is_pickable_class(handle.class_id) {
             scene
                 .pickable_pool_mut(handle.class_id)
                 .release(handle.slot)?;
-        } else if handle.class_id == scene.classes[7] {
+        } else if handle.class_id == scene.entity_registry.classes[7] {
             scene.loots.release(handle.slot)?;
-        } else if handle.class_id == scene.classes[8] || handle.class_id == scene.classes[12] {
+        } else if handle.class_id == scene.entity_registry.classes[8]
+            || handle.class_id == scene.entity_registry.classes[12]
+        {
             let component = scene.rigid_component(handle)?;
             if !component.can_release() {
                 return Err("RigidBody resources still live at release".into());
@@ -2390,11 +2416,11 @@ impl ComponentReleaseWorld for Host<'_> {
             scene
                 .rigid_pool_mut(handle.class_id)?
                 .release(handle.slot)?;
-        } else if handle.class_id == scene.classes[9] {
+        } else if handle.class_id == scene.entity_registry.classes[9] {
             scene.ai_crew.factions.release(handle.slot)?;
-        } else if handle.class_id == scene.classes[10] {
+        } else if handle.class_id == scene.entity_registry.classes[10] {
             scene.health.release(handle.slot)?;
-        } else if handle.class_id == scene.classes[11] {
+        } else if handle.class_id == scene.entity_registry.classes[11] {
             let generation = scene
                 .breakables
                 .get(handle.slot)
@@ -2403,57 +2429,57 @@ impl ComponentReleaseWorld for Host<'_> {
                 .generation;
             scene.breakables.release(handle.slot)?;
             scene.pending_breakable_journals.forget(handle, generation);
-        } else if handle.class_id == scene.classes[13] {
+        } else if handle.class_id == scene.entity_registry.classes[13] {
             scene.release_projectile_interface(handle)?;
             scene.projectiles.release(handle.slot)?;
-        } else if handle.class_id == scene.classes[14] {
+        } else if handle.class_id == scene.entity_registry.classes[14] {
             scene.level_bodies.release(handle.slot)?;
-        } else if handle.class_id == scene.classes[62] {
+        } else if handle.class_id == scene.entity_registry.classes[62] {
             scene.animated_bodies.release(handle.slot)?;
-        } else if handle.class_id == scene.classes[15] {
+        } else if handle.class_id == scene.entity_registry.classes[15] {
             scene.animations.release(handle.slot)?;
-        } else if handle.class_id == scene.classes[16] {
+        } else if handle.class_id == scene.entity_registry.classes[16] {
             scene.health_doors.release(handle.slot)?;
-        } else if handle.class_id == scene.classes[17] {
+        } else if handle.class_id == scene.entity_registry.classes[17] {
             scene.sound_volumes.release(handle.slot)?;
-        } else if handle.class_id == scene.classes[19] {
+        } else if handle.class_id == scene.entity_registry.classes[19] {
             scene.grenades.release(handle.slot)?;
-        } else if handle.class_id == scene.classes[21] {
+        } else if handle.class_id == scene.entity_registry.classes[21] {
             scene.ai_crew.statistics.release(handle.slot)?;
-        } else if handle.class_id == scene.classes[22] {
+        } else if handle.class_id == scene.entity_registry.classes[22] {
             scene.ai_crew.timers.release(handle.slot)?;
-        } else if handle.class_id == scene.classes[20] {
+        } else if handle.class_id == scene.entity_registry.classes[20] {
             scene.ai_crew.ai_danger_zones.release(handle.slot)?;
-        } else if handle.class_id == scene.classes[48] {
+        } else if handle.class_id == scene.entity_registry.classes[48] {
             scene.ai_crew.observables.release(handle.slot)?;
-        } else if handle.class_id == scene.classes[49] {
+        } else if handle.class_id == scene.entity_registry.classes[49] {
             scene.ai_crew.attention_sources.release(handle.slot)?;
-        } else if handle.class_id == scene.classes[50] {
+        } else if handle.class_id == scene.entity_registry.classes[50] {
             scene.ai_crew.investigate_spots.release(handle.slot)?;
-        } else if handle.class_id == scene.classes[51] {
+        } else if handle.class_id == scene.entity_registry.classes[51] {
             scene.ai_crew.dynamic_search_spots.release(handle.slot)?;
-        } else if handle.class_id == scene.classes[52] {
+        } else if handle.class_id == scene.entity_registry.classes[52] {
             scene.flash_surfaces.release(handle.slot)?;
-        } else if handle.class_id == scene.classes[53] {
+        } else if handle.class_id == scene.entity_registry.classes[53] {
             scene.interactive_maps.release(handle.slot)?;
-        } else if handle.class_id == scene.classes[54] {
+        } else if handle.class_id == scene.entity_registry.classes[54] {
             scene.cooking_surfaces.release(handle.slot)?;
-        } else if handle.class_id == scene.classes[55] {
+        } else if handle.class_id == scene.entity_registry.classes[55] {
             scene.openables.release(handle.slot)?;
-        } else if handle.class_id == scene.classes[56] {
+        } else if handle.class_id == scene.entity_registry.classes[56] {
             scene.retargeters.release(handle.slot)?;
-        } else if handle.class_id == scene.classes[57] {
+        } else if handle.class_id == scene.entity_registry.classes[57] {
             scene.fx_components.release(handle.slot)?;
-        } else if handle.class_id == scene.classes[60] {
+        } else if handle.class_id == scene.entity_registry.classes[60] {
             scene.whale_oil_tanks.release(handle.slot)?;
-        } else if handle.class_id == scene.classes[18] {
+        } else if handle.class_id == scene.entity_registry.classes[18] {
             scene.damage_zones.release(handle.slot)?;
-        } else if handle.class_id == scene.classes[63] {
+        } else if handle.class_id == scene.entity_registry.classes[63] {
             scene.flammables.release(handle.slot)?;
         } else {
             return Err("physics pool release class is unsupported".into());
         }
-        scene.declarations.remove(&handle.packed());
+        scene.entity_registry.declarations.remove(&handle.packed());
         if let Some(emitter) = audio {
             super::super::audio::forget_retired_component_object(
                 self.world

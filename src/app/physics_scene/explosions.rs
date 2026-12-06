@@ -133,6 +133,7 @@ impl PhysicsScene {
             let index = CollisionUserData::decode(contact.target.user_data)?
                 .entity(|h| self.owner(h).ok())?;
             let id = self
+                .entity_registry
                 .entities
                 .get(index)
                 .ok_or("explosion candidate actor absent")?
@@ -364,7 +365,8 @@ impl PhysicsScene {
                         } else {
                             let index = CollisionUserData::decode(contact.target.user_data)?
                                 .entity(|h| self.owner(h).ok())?;
-                            self.entities
+                            self.entity_registry
+                                .entities
                                 .get(index)
                                 .ok_or("explosion occluder actor absent")?
                                 .shared
@@ -483,7 +485,7 @@ impl PhysicsScene {
             .get(id)
             .ok_or("explosion actor class generation stale")?;
         loop {
-            let classes = self.types.classes();
+            let classes = self.entity_registry.types.classes();
             let metadata = classes
                 .metadata(class)
                 .ok_or("explosion actor class metadata absent")?;
@@ -506,24 +508,23 @@ impl PhysicsScene {
         if live.stage(id) != Some(Stage::Spawned) {
             return Err("explosion Health identity stale".into());
         }
-        let Some(&index) = self.shared_indices.get(&id) else {
+        let Some(&index) = self.entity_registry.shared_indices.get(&id) else {
             return Ok(None);
         };
-        self.entities[index].components.find_component(
-            self.health_class_range()?,
-            [0x28, 0],
-            |handle| {
+        self.entity_registry.entities[index]
+            .components
+            .find_component(self.health_class_range()?, [0x28, 0], |handle| {
                 Ok(
                     crate::gameplay::component_state::entity_lookup::ComponentLookupState {
                         flags: self.owner(handle)?.flags,
                         start_phases: self
+                            .entity_registry
                             .declarations
                             .get(&handle.packed())
                             .map(|d| d.scheduling.start_phases),
                     },
                 )
-            },
-        )
+            })
     }
     fn explosion_body_impulse(&mut self, body: u32, impulse: Vec3) -> Result<(), String> {
         let mut registry = self

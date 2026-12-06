@@ -191,14 +191,20 @@ impl PhysicsScene {
         target: Option<EntityId>,
     ) -> Result<(u32, Option<u32>), String> {
         let &index = self
+            .entity_registry
             .shared_indices
             .get(&source)
             .ok_or("melee source header absent")?;
-        let source = self.entities.get(index).ok_or("melee source slot absent")?;
+        let source = self
+            .entity_registry
+            .entities
+            .get(index)
+            .ok_or("melee source slot absent")?;
         let target = target.and_then(|id| {
-            self.shared_indices
+            self.entity_registry
+                .shared_indices
                 .get(&id)
-                .and_then(|&index| self.entities.get(index))
+                .and_then(|&index| self.entity_registry.entities.get(index))
                 .filter(|entity| !entity.retired && entity.shared == id)
                 .map(|entity| entity.entity_flags)
         });
@@ -219,10 +225,11 @@ impl PhysicsScene {
         if live.get(target).is_none() {
             return Ok(false);
         }
-        let Some(&index) = self.shared_indices.get(&target) else {
+        let Some(&index) = self.entity_registry.shared_indices.get(&target) else {
             return Ok(false);
         };
         let entity = self
+            .entity_registry
             .entities
             .get(index)
             .ok_or("melee contact target header absent")?;
@@ -242,10 +249,11 @@ impl PhysicsScene {
         if live.get(target).is_none() {
             return Ok(false);
         }
-        let Some(&index) = self.shared_indices.get(&target) else {
+        let Some(&index) = self.entity_registry.shared_indices.get(&target) else {
             return Ok(false);
         };
         let entity = self
+            .entity_registry
             .entities
             .get(index)
             .ok_or("melee damage target header absent")?;
@@ -255,7 +263,7 @@ impl PhysicsScene {
     ///631020 compares actual arkNPC type interval1439ce2c0/4.
     ///Registration1413c5f60 uses DAT1439ce260 (chunk988:2148).
     pub(in crate::app) fn melee_npc_range(&self) -> Result<[i32; 2], String> {
-        let classes = self.types.classes();
+        let classes = self.entity_registry.types.classes();
         let class = classes
             .hierarchy()
             .registration_order()
@@ -284,14 +292,20 @@ impl PhysicsScene {
         let Some((_, class)) = live.get(target) else {
             return Ok(true);
         };
-        let class = self.types.classes().hierarchy().type_id(class)?;
+        let class = self
+            .entity_registry
+            .types
+            .classes()
+            .hierarchy()
+            .type_id(class)?;
         if (npc_range[0]..=npc_range[1]).contains(&class) {
             return Ok(false);
         }
-        let Some(&index) = self.shared_indices.get(&target) else {
+        let Some(&index) = self.entity_registry.shared_indices.get(&target) else {
             return Ok(true);
         };
         let entity = self
+            .entity_registry
             .entities
             .get(index)
             .ok_or("melee entity focus header absent")?;
@@ -303,17 +317,24 @@ impl PhysicsScene {
 
     fn melee_grenade_component(&self, index: usize) -> Result<Option<ComponentHandle>, String> {
         let grenade_range = self
+            .entity_registry
             .types
             .classes()
             .hierarchy()
-            .type_range(self.types.factory(self.factories[19])?.class)?;
-        self.entities[index]
+            .type_range(
+                self.entity_registry
+                    .types
+                    .factory(self.entity_registry.factories[19])?
+                    .class,
+            )?;
+        self.entity_registry.entities[index]
             .components
             .find_component(grenade_range, [0x28, 0], |handle| {
                 Ok(
                     crate::gameplay::component_state::entity_lookup::ComponentLookupState {
                         flags: self.owner(handle)?.flags,
                         start_phases: self
+                            .entity_registry
                             .declarations
                             .get(&handle.packed())
                             .map(|decl| decl.scheduling.start_phases),
@@ -338,9 +359,9 @@ impl PhysicsScene {
         let mut magnitude = force;
         let mut grenade = false;
         if let Some(target) = target.filter(|target| live.get(*target).is_some()) {
-            if let Some(&index) = self.shared_indices.get(&target) {
+            if let Some(&index) = self.entity_registry.shared_indices.get(&target) {
                 if let Some(handle) = self.melee_grenade_component(index)? {
-                    if handle.class_id != self.classes[19] {
+                    if handle.class_id != self.entity_registry.classes[19] {
                         return Err("melee Grenade subclass has no admitted payload owner".into());
                     }
                     let component = self
@@ -369,7 +390,7 @@ impl PhysicsScene {
     ///630890's final condition is the real PhysicsBase family, not just
     ///RigidBody. Resolve this immutable class identity at weapon admission.
     pub(in crate::app) fn melee_physics_base_range(&self) -> Result<[i32; 2], String> {
-        let classes = self.types.classes();
+        let classes = self.entity_registry.types.classes();
         let class = classes
             .hierarchy()
             .registration_order()
@@ -398,10 +419,11 @@ impl PhysicsScene {
         if live.get(target).is_none() {
             return Ok(false);
         }
-        let Some(&index) = self.shared_indices.get(&target) else {
+        let Some(&index) = self.entity_registry.shared_indices.get(&target) else {
             return Ok(false);
         };
         let entity = self
+            .entity_registry
             .entities
             .get(index)
             .ok_or("melee focused target header absent")?;
@@ -418,6 +440,7 @@ impl PhysicsScene {
                     crate::gameplay::component_state::entity_lookup::ComponentLookupState {
                         flags: self.owner(handle)?.flags,
                         start_phases: self
+                            .entity_registry
                             .declarations
                             .get(&handle.packed())
                             .map(|decl| decl.scheduling.start_phases),
@@ -482,7 +505,7 @@ impl PhysicsScene {
         let Some((_, mut class)) = live.get(target) else {
             return Ok(false);
         };
-        let classes = self.types.classes();
+        let classes = self.entity_registry.types.classes();
         loop {
             let metadata = classes
                 .metadata(class)
@@ -544,16 +567,18 @@ impl PhysicsScene {
         damage: Option<&crate::assets::damage::Declaration>,
     ) -> Result<bool, String> {
         if hit.user_data != 0
-            && CollisionUserData::decode(hit.user_data)?.component.class_id == self.classes[14]
+            && CollisionUserData::decode(hit.user_data)?.component.class_id
+                == self.entity_registry.classes[14]
         {
             return Ok(true);
         }
         let flags = if let Some(target) = target {
             let &index = self
+                .entity_registry
                 .shared_indices
                 .get(&target)
                 .ok_or("melee target header missing")?;
-            self.entities[index].entity_flags_d7
+            self.entity_registry.entities[index].entity_flags_d7
         } else {
             0
         };
@@ -577,7 +602,7 @@ impl PhysicsScene {
         if let Some(target) = target {
             if self
                 .health_component(live, target)?
-                .is_some_and(|handle| handle.class_id == self.classes[16])
+                .is_some_and(|handle| handle.class_id == self.entity_registry.classes[16])
             {
                 let player = self
                     .damage_player
@@ -595,10 +620,15 @@ impl PhysicsScene {
     }
     pub(in crate::app) fn melee_entity_flags(&self, id: EntityId) -> Result<u8, String> {
         let &index = self
+            .entity_registry
             .shared_indices
             .get(&id)
             .ok_or("melee entity header absent")?;
-        let owner = self.entities.get(index).ok_or("melee entity slot absent")?;
+        let owner = self
+            .entity_registry
+            .entities
+            .get(index)
+            .ok_or("melee entity slot absent")?;
         if owner.retired || owner.shared != id {
             return Err("melee entity generation is stale".into());
         }
@@ -756,8 +786,8 @@ impl PhysicsScene {
             let collision = (target.user_data != 0)
                 .then(|| CollisionUserData::decode(target.user_data))
                 .transpose()?;
-            let collision_per_body =
-                collision.is_some_and(|data| data.component.class_id == self.classes[14]);
+            let collision_per_body = collision
+                .is_some_and(|data| data.component.class_id == self.entity_registry.classes[14]);
             if collision_per_body && target.body_id.is_none() {
                 return Err(
                     "PhysicsWorld melee collision-data record has no actual body identity".into(),
@@ -766,6 +796,7 @@ impl PhysicsScene {
             let entity = if let Some(collision) = collision {
                 let index = collision.entity(|handle| self.owner(handle).ok())?;
                 let entity = self
+                    .entity_registry
                     .entities
                     .get(index)
                     .ok_or("melee target header absent")?;

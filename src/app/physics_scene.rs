@@ -37,6 +37,8 @@ use crate::{
 };
 #[macro_use]
 mod publication;
+mod entity_registry;
+use entity_registry::EntityRegistry;
 #[macro_use]
 mod rigid_family;
 mod ai_cue_components;
@@ -154,14 +156,8 @@ pub(super) struct PhysicsScene {
     body_activation_events:
         crate::gameplay::physics_world::body_activation_events::BodyActivationEvents,
     world: Arc<RwLock<LevelPointQueries>>,
-    types: Arc<ComponentTypes>,
     grapple_dependency_ranges: [Option<[i32; 2]>; 5],
-    factories: [u32; 64],
-    classes: [i32; 64],
-    entities: Vec<PhysicsEntity>,
-    free_entities: Vec<usize>,
-    shared_indices: HashMap<crate::gameplay::entity_lifetime::EntityId, usize>,
-    declarations: HashMap<u64, ComponentDeclaration>,
+    entity_registry: EntityRegistry,
     triggers: ComponentPool<TriggerComponent>,
     /// Wind payloads already live in the existing wind owner; these are their
     /// common component reference/lifecycle headers, not another wind field.
@@ -274,8 +270,8 @@ impl PhysicsScene {
         if space > 1 {
             return Err("entity time transition selector is outside world/unbent".into());
         }
-        let index = self.shared_indices[&id];
-        self.entities[index].timespace = space;
+        let index = self.entity_registry.shared_indices[&id];
+        self.entity_registry.entities[index].timespace = space;
         Ok(())
     }
 
@@ -289,10 +285,12 @@ impl PhysicsScene {
             return Err("time-sync entity generation is stale".into());
         }
         let &index = self
+            .entity_registry
             .shared_indices
             .get(&id)
             .ok_or("time-sync entity has no canonical scene owner")?;
         let entity = self
+            .entity_registry
             .entities
             .get(index)
             .ok_or("time-sync entity slot is absent")?;
@@ -310,10 +308,11 @@ impl PhysicsScene {
         let Some((name, class)) = live.get(id) else {
             return Err("entity frame identity is stale".into());
         };
-        let Some(&index) = self.shared_indices.get(&id) else {
+        let Some(&index) = self.entity_registry.shared_indices.get(&id) else {
             return Ok(None);
         };
         let entity = self
+            .entity_registry
             .entities
             .get(index)
             .ok_or("entity frame index is stale")?;
@@ -347,7 +346,7 @@ impl PhysicsScene {
         let Ok(handle) = ComponentHandle::from_packed(packed) else {
             return false;
         };
-        handle.class_id == self.classes[4]
+        handle.class_id == self.entity_registry.classes[4]
             && self.audios.get(handle.slot).is_some_and(|audio| {
                 audio.started
                     && audio.owner.entity.is_some()
@@ -357,14 +356,15 @@ impl PhysicsScene {
 
     pub(super) fn audio_owner_timespace(&self, packed: u64, generation: u32) -> Option<u32> {
         let handle = ComponentHandle::from_packed(packed).ok()?;
-        if handle.class_id != self.classes[4] {
+        if handle.class_id != self.entity_registry.classes[4] {
             return None;
         }
         let audio = self.audios.get(handle.slot)?;
         if !audio.started || audio.owner.generation != generation {
             return None;
         }
-        self.entities
+        self.entity_registry
+            .entities
             .get(audio.owner.entity?)
             .map(|entity| entity.timespace)
     }
@@ -382,7 +382,7 @@ impl PhysicsScene {
                 continue;
             };
             let handle = ComponentHandle {
-                class_id: self.classes[4],
+                class_id: self.entity_registry.classes[4],
                 slot: u16::try_from(index).map_err(|_| "audio slot exceeds pool identity")?,
             };
             let runtime = audio.runtime_definition.clone();
@@ -423,14 +423,20 @@ impl PhysicsScene {
                 crate::gameplay::collision_user_data::CollisionUserData::decode(body.user_data)?;
             let entity = data.entity(|handle| self.owner(handle).ok())?;
             let entity = self
+                .entity_registry
                 .entities
                 .get(entity)
                 .ok_or("wind collision entity absent")?;
-            let class = self.types.classes().hierarchy().type_id(entity.class)?;
+            let class = self
+                .entity_registry
+                .types
+                .classes()
+                .hierarchy()
+                .type_id(entity.class)?;
             if !(self.trigger_range[0]..=self.trigger_range[1]).contains(&class) {
                 return Ok(None);
             }
-            if data.component.class_id != self.classes[0] {
+            if data.component.class_id != self.entity_registry.classes[0] {
                 return Err("wind query trigger body has incompatible component owner".into());
             }
             let trigger = self
@@ -445,7 +451,8 @@ impl PhysicsScene {
                 .entity
                 .ok_or("trigger wind has no entity")?;
             Ok(Some(
-                self.entities
+                self.entity_registry
+                    .entities
                     .get(entity)
                     .ok_or("trigger wind entity absent")?
                     .name
@@ -823,14 +830,16 @@ impl PhysicsScene {
                 actors: types.create_pool(factories[3], &cvars.cvars)?,
                 bodies: Vec::new(),
             },
-            types,
             grapple_dependency_ranges,
-            factories,
-            classes,
-            entities: Vec::new(),
-            free_entities: Vec::new(),
-            shared_indices: HashMap::new(),
-            declarations: HashMap::new(),
+            entity_registry: EntityRegistry {
+                types,
+                factories,
+                classes,
+                entities: Vec::new(),
+                free_entities: Vec::new(),
+                shared_indices: HashMap::new(),
+                declarations: HashMap::new(),
+            },
             registry: Some(ComponentRegistry::new()?),
             deferred: DeferredPhysicsState {
                 world_flags: [0; 2],
@@ -865,7 +874,7 @@ impl PhysicsScene {
                     .as_ref()
                     .ok_or("prepared trigger placement absent")?;
                 let existing = entity_indices.get(&placement.binding.entity_id).copied();
-                let entity_index = existing.unwrap_or(scene.entities.len());
+                let entity_index = existing.unwrap_or(scene.entity_registry.entities.len());
                 let definition = definitions
                     .get(placement.binding.entity_id.as_str())
                     .ok_or("trigger entity declaration absent")?;
@@ -922,9 +931,9 @@ impl PhysicsScene {
                     };
                     // Publish the allocation to its sole scene owner before any
                     // fallible factory callback, so cancellation can find it.
-                    scene.entities.push(entity);
+                    scene.entity_registry.entities.push(entity);
                     scene.entity_flags_d4.push(0);
-                    let entity = &mut scene.entities[entity_index];
+                    let entity = &mut scene.entity_registry.entities[entity_index];
                     for (binding_index, binding) in scene
                         .water
                         .water_bindings
@@ -932,7 +941,7 @@ impl PhysicsScene {
                         .enumerate()
                         .filter(|(_, b)| b.entity_id == placement.binding.entity_id)
                     {
-                        let declaration = scene.types.declaration(
+                        let declaration = scene.entity_registry.types.declaration(
                             factories[1],
                             binding_index,
                             binding.scheduling.clone(),
@@ -950,16 +959,20 @@ impl PhysicsScene {
                             |_, _, _| Ok(()),
                         )?
                         .ok_or("water component creation disabled during level load")?;
-                        scene.declarations.insert(handle.packed(), declaration);
+                        scene
+                            .entity_registry
+                            .declarations
+                            .insert(handle.packed(), declaration);
                     }
                     for (_, _, scheduling) in wind_scheduling
                         .iter()
                         .filter(|(id, _, _)| id == &placement.binding.entity_id)
                     {
-                        let declaration =
-                            scene
-                                .types
-                                .declaration(factories[2], index, scheduling.clone())?;
+                        let declaration = scene.entity_registry.types.declaration(
+                            factories[2],
+                            index,
+                            scheduling.clone(),
+                        )?;
                         // Trigger dependency lookup only reads this common header.
                         let handle = ComponentFactory {
                             declaration: &declaration,
@@ -974,12 +987,15 @@ impl PhysicsScene {
                             |_, _, _| Ok(()),
                         )?
                         .ok_or("wind reference creation disabled during level load")?;
-                        scene.declarations.insert(handle.packed(), declaration);
+                        scene
+                            .entity_registry
+                            .declarations
+                            .insert(handle.packed(), declaration);
                     }
                     entity_indices.insert(placement.binding.entity_id.clone(), entity_index);
                 }
-                let entity = &mut scene.entities[entity_index];
-                let declaration = scene.types.declaration(
+                let entity = &mut scene.entity_registry.entities[entity_index];
+                let declaration = scene.entity_registry.types.declaration(
                     factories[0],
                     index,
                     placement.binding.scheduling.clone(),
@@ -997,7 +1013,10 @@ impl PhysicsScene {
                     |_, _, _| Ok(()),
                 )?
                 .ok_or("trigger component creation disabled during level load")?;
-                scene.declarations.insert(handle.packed(), declaration);
+                scene
+                    .entity_registry
+                    .declarations
+                    .insert(handle.packed(), declaration);
             }
             // Audio components share the same entity headers, class metadata,
             // generation allocator and ordered lifecycle batch as physics owners.
@@ -1026,7 +1045,7 @@ impl PhysicsScene {
                         let class = *names
                             .get(class.as_bytes())
                             .ok_or_else(|| format!("audio entity class unsupported: {class}"))?;
-                        let index = scene.entities.len();
+                        let index = scene.entity_registry.entities.len();
                         let shared = live.allocate_managed(
                             Arc::from(binding.entity_id.as_str()),
                             class,
@@ -1034,7 +1053,7 @@ impl PhysicsScene {
                             0,
                             constructor_tag,
                         )?;
-                        scene.entities.push(PhysicsEntity {
+                        scene.entity_registry.entities.push(PhysicsEntity {
                             retired: false,
                             external: false,
                             name: binding.entity_id.clone(),
@@ -1059,10 +1078,11 @@ impl PhysicsScene {
                         index
                     }
                 };
-                let declaration =
-                    scene
-                        .types
-                        .declaration(factories[4], index, binding.scheduling.clone())?;
+                let declaration = scene.entity_registry.types.declaration(
+                    factories[4],
+                    index,
+                    binding.scheduling.clone(),
+                )?;
                 let handle = ComponentFactory {
                     declaration: &declaration,
                     pool: &mut scene.audios,
@@ -1070,13 +1090,16 @@ impl PhysicsScene {
                     grow_one_at_a_time: false,
                 }
                 .create(
-                    &mut scene.entities[entity_index].components,
+                    &mut scene.entity_registry.entities[entity_index].components,
                     declaration.scheduling.starts_on_spawn(),
                     |_, _, _| Ok(crate::gameplay::sound::component::AudioComponent::default()),
                     |_, _, _| Ok(()),
                 )?
                 .ok_or("audio component creation disabled during level load")?;
-                scene.declarations.insert(handle.packed(), declaration);
+                scene
+                    .entity_registry
+                    .declarations
+                    .insert(handle.packed(), declaration);
                 scene.audio_handles.push(handle);
             }
             drop(query_world);
@@ -1135,8 +1158,9 @@ impl PhysicsScene {
             //header before shared component Initialize. Publish this existing
             //identity index before constraints resolve their actual endpoints;
             //initialized/Spawn callbacks retain their subsequent order.
-            for (index, entity) in scene.entities.iter().enumerate() {
+            for (index, entity) in scene.entity_registry.entities.iter().enumerate() {
                 if scene
+                    .entity_registry
                     .shared_indices
                     .insert(entity.shared, index)
                     .is_some_and(|previous| previous != index)
@@ -1163,7 +1187,7 @@ impl PhysicsScene {
             )?;
             // 8aa107/8aa152 finish the entity reflection/Spawn pass before the
             // later game-local shared component initialization/Start drain.
-            for entity in &scene.entities {
+            for entity in &scene.entity_registry.entities {
                 live.initialized(entity.shared)?;
                 live.spawned(entity.shared)?;
             }
@@ -1214,8 +1238,9 @@ impl PhysicsScene {
         requested: &hashbrown::HashSet<String>,
         live: &mut crate::gameplay::entity_lifetime::LiveEntities,
     ) -> Result<(), String> {
-        let tag = self.types.intern_name(Some(b"MAIN"))?;
+        let tag = self.entity_registry.types.intern_name(Some(b"MAIN"))?;
         let class = self
+            .entity_registry
             .types
             .classes()
             .hierarchy()
@@ -1223,11 +1248,15 @@ impl PhysicsScene {
             .iter()
             .copied()
             .find(|&index| {
-                self.types
+                self.entity_registry
+                    .types
                     .classes()
                     .metadata(index)
                     .is_some_and(|metadata| {
-                        self.types.classes().name_text(metadata.name)
+                        self.entity_registry
+                            .types
+                            .classes()
+                            .name_text(metadata.name)
                             == Some(b"idEntity".as_slice())
                     })
             })
@@ -1262,10 +1291,10 @@ impl PhysicsScene {
                 continue;
             }
             let pose = entities::spawn_frame(definition)?;
-            let index = self.entities.len();
+            let index = self.entity_registry.entities.len();
             let shared =
                 live.allocate_managed(Arc::from(definition.id.as_str()), class, None, 0, tag)?;
-            self.entities.push(PhysicsEntity {
+            self.entity_registry.entities.push(PhysicsEntity {
                 retired: false,
                 external: false,
                 name: definition.id.clone(),
@@ -1287,7 +1316,7 @@ impl PhysicsScene {
             self.entity_flags_d4.push(0);
             live.initialized(shared)?;
             live.spawned(shared)?;
-            self.shared_indices.insert(shared, index);
+            self.entity_registry.shared_indices.insert(shared, index);
             count += 1;
         }
         eprintln!("BASE_ENTITY_DEMAND_LIFETIME admitted_base_entities={count}");
@@ -1296,6 +1325,7 @@ impl PhysicsScene {
 
     fn water_component(&self, index: usize) -> Result<Option<ComponentHandle>, String> {
         let entity = self
+            .entity_registry
             .entities
             .get(index)
             .ok_or("water query entity absent")?;
@@ -1312,7 +1342,8 @@ impl PhysicsScene {
                             .owner
                             .flags,
                         start_phases: Some(
-                            self.declarations
+                            self.entity_registry
+                                .declarations
                                 .get(&handle.packed())
                                 .ok_or("water query declaration absent")?
                                 .scheduling
@@ -1379,7 +1410,7 @@ impl PhysicsScene {
         view.query
             .submit(&mut self.queries, true, true, position)
             .map_err(|e| e.to_string())?;
-        let hierarchy = self.types.classes().hierarchy();
+        let hierarchy = self.entity_registry.types.classes().hierarchy();
         let mut head_water_surface: Option<f32> = None;
         let mut head_water_is_ocean = false;
         let mut head_water_current = None;
@@ -1404,12 +1435,13 @@ impl PhysicsScene {
                 })
             },
             |handle| {
-                (handle.class_id == self.classes[0])
+                (handle.class_id == self.entity_registry.classes[0])
                     .then(|| self.triggers.get(handle.slot).map(|v| &v.owner))
                     .flatten()
             },
             |index| {
                 let entity = self
+                    .entity_registry
                     .entities
                     .get(index)
                     .ok_or("environment hit entity absent")?;
@@ -1428,7 +1460,8 @@ impl PhysicsScene {
                                     .owner
                                     .flags,
                                 start_phases: Some(
-                                    self.declarations
+                                    self.entity_registry
+                                        .declarations
                                         .get(&h.packed())
                                         .ok_or("environment water declaration absent")?
                                         .scheduling
@@ -1487,11 +1520,14 @@ impl PhysicsScene {
         entity: usize,
         registry: &mut ComponentRegistry,
     ) -> Result<ComponentHandle, String> {
-        if let Some(handle) = self.entities[entity].components.reference_actor {
+        if let Some(handle) = self.entity_registry.entities[entity]
+            .components
+            .reference_actor
+        {
             return Ok(handle);
         }
-        let declaration = self.types.declaration(
-            self.factories[3],
+        let declaration = self.entity_registry.types.declaration(
+            self.entity_registry.factories[3],
             entity,
             DeclarationScheduling::reference_frame(0),
         )?;
@@ -1504,7 +1540,7 @@ impl PhysicsScene {
             grow_one_at_a_time: false,
         }
         .create(
-            &mut self.entities[entity].components,
+            &mut self.entity_registry.entities[entity].components,
             false,
             |_, _, _| {
                 // The inline default interface has the same lifetime as this
@@ -1532,8 +1568,12 @@ impl PhysicsScene {
             |_, _, _| Err("reference actor requested immediate start before initialization".into()),
         )?
         .ok_or("reference actor creation disabled")?;
-        self.declarations.insert(handle.packed(), declaration);
-        self.entities[entity].components.reference_actor = Some(handle);
+        self.entity_registry
+            .declarations
+            .insert(handle.packed(), declaration);
+        self.entity_registry.entities[entity]
+            .components
+            .reference_actor = Some(handle);
         Ok(handle)
     }
 }
@@ -1541,88 +1581,91 @@ impl PhysicsScene {
 impl ComponentLifecycleWorld for PhysicsScene {
     fn priority(&self, handle: ComponentHandle) -> Result<i32, String> {
         let index = self
+            .entity_registry
             .classes
             .iter()
             .position(|c| *c == handle.class_id)
             .ok_or("physics component class absent")?;
-        self.types.initialization_rank(self.factories[index])
+        self.entity_registry
+            .types
+            .initialization_rank(self.entity_registry.factories[index])
     }
     fn owner(&self, handle: ComponentHandle) -> Result<&ComponentOwner, String> {
-        let owner = if handle.class_id == self.classes[0] {
+        let owner = if handle.class_id == self.entity_registry.classes[0] {
             self.triggers.get(handle.slot).map(|v| &v.owner)
-        } else if handle.class_id == self.classes[1] {
+        } else if handle.class_id == self.entity_registry.classes[1] {
             self.water.waters.get(handle.slot).map(|v| &v.owner)
-        } else if handle.class_id == self.classes[2] {
+        } else if handle.class_id == self.entity_registry.classes[2] {
             self.winds.get(handle.slot)
-        } else if handle.class_id == self.classes[3] {
+        } else if handle.class_id == self.entity_registry.classes[3] {
             self.actors.actors.get(handle.slot).map(|v| &v.owner)
-        } else if handle.class_id == self.classes[4] {
+        } else if handle.class_id == self.entity_registry.classes[4] {
             self.audios.get(handle.slot).map(|v| &v.owner)
-        } else if handle.class_id == self.classes[59] {
+        } else if handle.class_id == self.entity_registry.classes[59] {
             self.constraints.get(handle.slot).map(|v| &v.owner)
-        } else if handle.class_id == self.classes[58] {
+        } else if handle.class_id == self.entity_registry.classes[58] {
             self.static_usables.get(handle.slot).map(|v| &v.owner)
-        } else if handle.class_id == self.classes[5] {
+        } else if handle.class_id == self.entity_registry.classes[5] {
             self.usables.get(handle.slot).map(|v| &v.owner)
         } else if self.is_pickable_class(handle.class_id) {
             self.pickable(handle).map(|v| &v.owner)
-        } else if handle.class_id == self.classes[7] {
+        } else if handle.class_id == self.entity_registry.classes[7] {
             self.loots.get(handle.slot).map(|v| &v.owner)
-        } else if handle.class_id == self.classes[8] {
+        } else if handle.class_id == self.entity_registry.classes[8] {
             self.rigid_bodies.get(handle.slot).map(|v| &v.owner)
-        } else if handle.class_id == self.classes[9] {
+        } else if handle.class_id == self.entity_registry.classes[9] {
             self.ai_crew.factions.get(handle.slot).map(|v| &v.owner)
-        } else if handle.class_id == self.classes[10] {
+        } else if handle.class_id == self.entity_registry.classes[10] {
             self.health.get(handle.slot).map(|v| &v.owner)
-        } else if handle.class_id == self.classes[11] {
+        } else if handle.class_id == self.entity_registry.classes[11] {
             self.breakables.get(handle.slot).map(|v| &v.owner)
-        } else if handle.class_id == self.classes[12] {
+        } else if handle.class_id == self.entity_registry.classes[12] {
             self.throwables.get(handle.slot).map(|v| &v.owner)
-        } else if handle.class_id == self.classes[13] {
+        } else if handle.class_id == self.entity_registry.classes[13] {
             self.projectiles.get(handle.slot).map(|v| &v.owner)
-        } else if handle.class_id == self.classes[14] {
+        } else if handle.class_id == self.entity_registry.classes[14] {
             self.level_bodies.get(handle.slot).map(|v| &v.owner)
-        } else if handle.class_id == self.classes[62] {
+        } else if handle.class_id == self.entity_registry.classes[62] {
             self.animated_bodies.get(handle.slot).map(|v| &v.owner)
-        } else if handle.class_id == self.classes[15] {
+        } else if handle.class_id == self.entity_registry.classes[15] {
             self.animations.get(handle.slot).map(|v| &v.owner)
-        } else if handle.class_id == self.classes[16] {
+        } else if handle.class_id == self.entity_registry.classes[16] {
             self.health_doors.get(handle.slot).map(|v| &v.base.owner)
-        } else if handle.class_id == self.classes[17] {
+        } else if handle.class_id == self.entity_registry.classes[17] {
             self.sound_volumes.get(handle.slot).map(|v| &v.owner)
-        } else if handle.class_id == self.classes[19] {
+        } else if handle.class_id == self.entity_registry.classes[19] {
             self.grenades.get(handle.slot).map(|v| &v.owner)
-        } else if handle.class_id == self.classes[20] {
+        } else if handle.class_id == self.entity_registry.classes[20] {
             self.ai_crew
                 .ai_danger_zones
                 .get(handle.slot)
                 .map(|v| &v.owner)
-        } else if handle.class_id == self.classes[21] {
+        } else if handle.class_id == self.entity_registry.classes[21] {
             self.ai_crew.statistics.get(handle.slot).map(|v| &v.owner)
-        } else if handle.class_id == self.classes[22] {
+        } else if handle.class_id == self.entity_registry.classes[22] {
             self.ai_crew.timers.get(handle.slot).map(|v| &v.owner)
-        } else if handle.class_id == self.classes[48] {
+        } else if handle.class_id == self.entity_registry.classes[48] {
             self.ai_crew.observables.get(handle.slot).map(|v| &v.owner)
-        } else if handle.class_id == self.classes[49] {
+        } else if handle.class_id == self.entity_registry.classes[49] {
             self.ai_crew
                 .attention_sources
                 .get(handle.slot)
                 .map(|v| &v.owner)
         } else if self.is_smart_object_class(handle.class_id) {
             self.smart_object(handle).ok().map(|v| &v.owner)
-        } else if handle.class_id == self.classes[52] {
+        } else if handle.class_id == self.entity_registry.classes[52] {
             self.flash_surfaces.get(handle.slot).map(|v| &v.owner)
-        } else if handle.class_id == self.classes[53] {
+        } else if handle.class_id == self.entity_registry.classes[53] {
             self.interactive_maps.get(handle.slot).map(|v| &v.owner)
-        } else if handle.class_id == self.classes[54] {
+        } else if handle.class_id == self.entity_registry.classes[54] {
             self.cooking_surfaces.get(handle.slot).map(|v| &v.owner)
-        } else if handle.class_id == self.classes[55] {
+        } else if handle.class_id == self.entity_registry.classes[55] {
             self.openables.get(handle.slot).map(|v| &v.owner)
-        } else if handle.class_id == self.classes[56] {
+        } else if handle.class_id == self.entity_registry.classes[56] {
             self.retargeters.get(handle.slot).map(|v| &v.owner)
-        } else if handle.class_id == self.classes[57] {
+        } else if handle.class_id == self.entity_registry.classes[57] {
             self.fx_components.get(handle.slot).map(|v| &v.owner)
-        } else if handle.class_id == self.classes[60] {
+        } else if handle.class_id == self.entity_registry.classes[60] {
             self.whale_oil_tanks.get(handle.slot).map(|v| &v.owner)
         } else if self.is_ai_startup_class(handle.class_id) {
             self.ai_startup_owner(handle)
@@ -1632,9 +1675,9 @@ impl ComponentLifecycleWorld for PhysicsScene {
             self.collector_owner(handle)
         } else if self.is_crew_module_class(handle.class_id) {
             self.module_owner(handle)
-        } else if handle.class_id == self.classes[18] {
+        } else if handle.class_id == self.entity_registry.classes[18] {
             self.damage_zones.get(handle.slot).map(|v| &v.owner)
-        } else if handle.class_id == self.classes[63] {
+        } else if handle.class_id == self.entity_registry.classes[63] {
             self.flammables.get(handle.slot).map(|v| &v.owner)
         } else {
             None
@@ -1642,112 +1685,112 @@ impl ComponentLifecycleWorld for PhysicsScene {
         owner.ok_or_else(|| "physics component owner absent".into())
     }
     fn owner_mut(&mut self, handle: ComponentHandle) -> Result<&mut ComponentOwner, String> {
-        let owner = if handle.class_id == self.classes[0] {
+        let owner = if handle.class_id == self.entity_registry.classes[0] {
             self.triggers.get_mut(handle.slot).map(|v| &mut v.owner)
-        } else if handle.class_id == self.classes[1] {
+        } else if handle.class_id == self.entity_registry.classes[1] {
             self.water.waters.get_mut(handle.slot).map(|v| &mut v.owner)
-        } else if handle.class_id == self.classes[2] {
+        } else if handle.class_id == self.entity_registry.classes[2] {
             self.winds.get_mut(handle.slot)
-        } else if handle.class_id == self.classes[3] {
+        } else if handle.class_id == self.entity_registry.classes[3] {
             self.actors
                 .actors
                 .get_mut(handle.slot)
                 .map(|v| &mut v.owner)
-        } else if handle.class_id == self.classes[4] {
+        } else if handle.class_id == self.entity_registry.classes[4] {
             self.audios.get_mut(handle.slot).map(|v| &mut v.owner)
-        } else if handle.class_id == self.classes[59] {
+        } else if handle.class_id == self.entity_registry.classes[59] {
             self.constraints.get_mut(handle.slot).map(|v| &mut v.owner)
-        } else if handle.class_id == self.classes[58] {
+        } else if handle.class_id == self.entity_registry.classes[58] {
             self.static_usables
                 .get_mut(handle.slot)
                 .map(|v| &mut v.owner)
-        } else if handle.class_id == self.classes[5] {
+        } else if handle.class_id == self.entity_registry.classes[5] {
             self.usables.get_mut(handle.slot).map(|v| &mut v.owner)
         } else if self.is_pickable_class(handle.class_id) {
             self.pickable_mut(handle).map(|v| &mut v.owner)
-        } else if handle.class_id == self.classes[7] {
+        } else if handle.class_id == self.entity_registry.classes[7] {
             self.loots.get_mut(handle.slot).map(|v| &mut v.owner)
-        } else if handle.class_id == self.classes[8] {
+        } else if handle.class_id == self.entity_registry.classes[8] {
             self.rigid_bodies.get_mut(handle.slot).map(|v| &mut v.owner)
-        } else if handle.class_id == self.classes[9] {
+        } else if handle.class_id == self.entity_registry.classes[9] {
             self.ai_crew
                 .factions
                 .get_mut(handle.slot)
                 .map(|v| &mut v.owner)
-        } else if handle.class_id == self.classes[10] {
+        } else if handle.class_id == self.entity_registry.classes[10] {
             self.health.get_mut(handle.slot).map(|v| &mut v.owner)
-        } else if handle.class_id == self.classes[11] {
+        } else if handle.class_id == self.entity_registry.classes[11] {
             self.breakables.get_mut(handle.slot).map(|v| &mut v.owner)
-        } else if handle.class_id == self.classes[12] {
+        } else if handle.class_id == self.entity_registry.classes[12] {
             self.throwables.get_mut(handle.slot).map(|v| &mut v.owner)
-        } else if handle.class_id == self.classes[13] {
+        } else if handle.class_id == self.entity_registry.classes[13] {
             self.projectiles.get_mut(handle.slot).map(|v| &mut v.owner)
-        } else if handle.class_id == self.classes[14] {
+        } else if handle.class_id == self.entity_registry.classes[14] {
             self.level_bodies.get_mut(handle.slot).map(|v| &mut v.owner)
-        } else if handle.class_id == self.classes[62] {
+        } else if handle.class_id == self.entity_registry.classes[62] {
             self.animated_bodies
                 .get_mut(handle.slot)
                 .map(|v| &mut v.owner)
-        } else if handle.class_id == self.classes[15] {
+        } else if handle.class_id == self.entity_registry.classes[15] {
             self.animations.get_mut(handle.slot).map(|v| &mut v.owner)
-        } else if handle.class_id == self.classes[16] {
+        } else if handle.class_id == self.entity_registry.classes[16] {
             self.health_doors
                 .get_mut(handle.slot)
                 .map(|v| &mut v.base.owner)
-        } else if handle.class_id == self.classes[17] {
+        } else if handle.class_id == self.entity_registry.classes[17] {
             self.sound_volumes
                 .get_mut(handle.slot)
                 .map(|v| &mut v.owner)
-        } else if handle.class_id == self.classes[19] {
+        } else if handle.class_id == self.entity_registry.classes[19] {
             self.grenades.get_mut(handle.slot).map(|v| &mut v.owner)
-        } else if handle.class_id == self.classes[20] {
+        } else if handle.class_id == self.entity_registry.classes[20] {
             self.ai_crew
                 .ai_danger_zones
                 .get_mut(handle.slot)
                 .map(|v| &mut v.owner)
-        } else if handle.class_id == self.classes[21] {
+        } else if handle.class_id == self.entity_registry.classes[21] {
             self.ai_crew
                 .statistics
                 .get_mut(handle.slot)
                 .map(|v| &mut v.owner)
-        } else if handle.class_id == self.classes[22] {
+        } else if handle.class_id == self.entity_registry.classes[22] {
             self.ai_crew
                 .timers
                 .get_mut(handle.slot)
                 .map(|v| &mut v.owner)
-        } else if handle.class_id == self.classes[48] {
+        } else if handle.class_id == self.entity_registry.classes[48] {
             self.ai_crew
                 .observables
                 .get_mut(handle.slot)
                 .map(|v| &mut v.owner)
-        } else if handle.class_id == self.classes[49] {
+        } else if handle.class_id == self.entity_registry.classes[49] {
             self.ai_crew
                 .attention_sources
                 .get_mut(handle.slot)
                 .map(|v| &mut v.owner)
         } else if self.is_smart_object_class(handle.class_id) {
             self.smart_object_mut(handle).ok().map(|v| &mut v.owner)
-        } else if handle.class_id == self.classes[52] {
+        } else if handle.class_id == self.entity_registry.classes[52] {
             self.flash_surfaces
                 .get_mut(handle.slot)
                 .map(|v| &mut v.owner)
-        } else if handle.class_id == self.classes[53] {
+        } else if handle.class_id == self.entity_registry.classes[53] {
             self.interactive_maps
                 .get_mut(handle.slot)
                 .map(|v| &mut v.owner)
-        } else if handle.class_id == self.classes[54] {
+        } else if handle.class_id == self.entity_registry.classes[54] {
             self.cooking_surfaces
                 .get_mut(handle.slot)
                 .map(|v| &mut v.owner)
-        } else if handle.class_id == self.classes[55] {
+        } else if handle.class_id == self.entity_registry.classes[55] {
             self.openables.get_mut(handle.slot).map(|v| &mut v.owner)
-        } else if handle.class_id == self.classes[56] {
+        } else if handle.class_id == self.entity_registry.classes[56] {
             self.retargeters.get_mut(handle.slot).map(|v| &mut v.owner)
-        } else if handle.class_id == self.classes[57] {
+        } else if handle.class_id == self.entity_registry.classes[57] {
             self.fx_components
                 .get_mut(handle.slot)
                 .map(|v| &mut v.owner)
-        } else if handle.class_id == self.classes[60] {
+        } else if handle.class_id == self.entity_registry.classes[60] {
             self.whale_oil_tanks
                 .get_mut(handle.slot)
                 .map(|v| &mut v.owner)
@@ -1759,9 +1802,9 @@ impl ComponentLifecycleWorld for PhysicsScene {
             self.collector_owner_mut(handle)
         } else if self.is_crew_module_class(handle.class_id) {
             self.module_owner_mut(handle)
-        } else if handle.class_id == self.classes[18] {
+        } else if handle.class_id == self.entity_registry.classes[18] {
             self.damage_zones.get_mut(handle.slot).map(|v| &mut v.owner)
-        } else if handle.class_id == self.classes[63] {
+        } else if handle.class_id == self.entity_registry.classes[63] {
             self.flammables.get_mut(handle.slot).map(|v| &mut v.owner)
         } else {
             None
@@ -1777,7 +1820,7 @@ impl ComponentLifecycleWorld for PhysicsScene {
             .owner(handle)?
             .entity
             .ok_or("physics component entity absent")?;
-        if handle.class_id == self.classes[0] {
+        if handle.class_id == self.entity_registry.classes[0] {
             let placement = self
                 .owner(handle)?
                 .declaration
@@ -1792,7 +1835,7 @@ impl ComponentLifecycleWorld for PhysicsScene {
                     .ok_or("trigger placement retired")?;
                 (placement.position, placement.binding.collision)
             };
-            let entity = &mut self.entities[entity];
+            let entity = &mut self.entity_registry.entities[entity];
             let mut level = startup::TriggerLevel {
                 entity: &entity.components,
                 index: placement,
@@ -1800,8 +1843,8 @@ impl ComponentLifecycleWorld for PhysicsScene {
                 collision: &collision,
                 material: self.trigger_material,
                 ranges: self.dependency_ranges,
-                declarations: &self.declarations,
-                wind_class: self.classes[2],
+                declarations: &self.entity_registry.declarations,
+                wind_class: self.entity_registry.classes[2],
                 winds: &self.winds,
                 flags: &mut entity.flags,
             };
@@ -1819,12 +1862,12 @@ impl ComponentLifecycleWorld for PhysicsScene {
             }
             .initialize(handle)
         } else if self.is_pickable_class(handle.class_id) {
-            let pool = if handle.class_id == self.classes[61] {
+            let pool = if handle.class_id == self.entity_registry.classes[61] {
                 &mut self.charm_pickables
             } else {
                 &mut self.pickables
             };
-            let target = &mut self.entities[entity];
+            let target = &mut self.entity_registry.entities[entity];
             let pickable = pool
                 .get_mut(handle.slot)
                 .ok_or("Pickable component absent")?;
@@ -1843,8 +1886,8 @@ impl ComponentLifecycleWorld for PhysicsScene {
                 );
             }
             Ok(())
-        } else if handle.class_id == self.classes[3] {
-            let pose = self.entities[entity].frame.pose;
+        } else if handle.class_id == self.entity_registry.classes[3] {
+            let pose = self.entity_registry.entities[entity].frame.pose;
             let actor = self
                 .actors
                 .actors
@@ -1856,7 +1899,7 @@ impl ComponentLifecycleWorld for PhysicsScene {
             }
             actor.owner.mark_initialized();
             Ok(())
-        } else if handle.class_id == self.classes[4] {
+        } else if handle.class_id == self.entity_registry.classes[4] {
             // 140708960 initializes the default sound slot and common owner.
             self.owner_mut(handle)?.mark_initialized();
             Ok(())
@@ -1876,12 +1919,13 @@ impl ComponentLifecycleWorld for PhysicsScene {
             .entity
             .ok_or("physics component entity absent")?;
         let scheduling = self
+            .entity_registry
             .declarations
             .get(&handle.packed())
             .ok_or("physics component scheduling absent")?
             .scheduling
             .clone();
-        if handle.class_id == self.classes[19] {
+        if handle.class_id == self.entity_registry.classes[19] {
             //4911b0 sets the actual initial pause request before7e7670.
             let component = self
                 .grenades
@@ -1892,8 +1936,8 @@ impl ComponentLifecycleWorld for PhysicsScene {
                 .request_update(u32::from(!component.armed()));
         }
         if self.is_health_class(handle.class_id) {
-            self.entities[entity_index].entity_flags_d7 |= 2;
-            let dead = self.entities[entity_index].entity_flags & 0x800 != 0;
+            self.entity_registry.entities[entity_index].entity_flags_d7 |= 2;
+            let dead = self.entity_registry.entities[entity_index].entity_flags & 0x800 != 0;
             let component = self.health_payload_mut(handle)?;
             // 7181c0 preserves a previously dead owner's zero health when
             // the real component restarts; Start is not a resurrection.
@@ -1901,7 +1945,7 @@ impl ComponentLifecycleWorld for PhysicsScene {
                 component.current = if dead { 0.0 } else { component.maximum };
             }
         }
-        if handle.class_id == self.classes[0] {
+        if handle.class_id == self.entity_registry.classes[0] {
             let declaration = self
                 .owner(handle)?
                 .declaration
@@ -1934,7 +1978,7 @@ impl ComponentLifecycleWorld for PhysicsScene {
                 &mut events,
                 handle,
                 &scheduling,
-                self.entities[entity_index].priority,
+                self.entity_registry.entities[entity_index].priority,
                 keyframed,
                 |components, reference| {
                     let actor = actor.ok_or("keyframed trigger reference actor absent")?;
@@ -1942,7 +1986,7 @@ impl ComponentLifecycleWorld for PhysicsScene {
                     components.actors.attach_body(actor.slot as usize,body,0,|_,_|Err("reference actor queued motion before level initialization completed".into()))
                 },
             )
-        } else if handle.class_id == self.classes[1] {
+        } else if handle.class_id == self.entity_registry.classes[1] {
             let binding = self
                 .owner(handle)?
                 .declaration
@@ -1954,11 +1998,11 @@ impl ComponentLifecycleWorld for PhysicsScene {
             let mut notify_contacts = false;
             let result = {
                 let mut level = startup::WaterLevel {
-                    entity: &self.entities[entity_index].components,
+                    entity: &self.entity_registry.entities[entity_index].components,
                     trigger_range,
-                    declarations: &self.declarations,
+                    declarations: &self.entity_registry.declarations,
                     scheduling: &scheduling,
-                    priority: self.entities[entity_index].priority,
+                    priority: self.entity_registry.entities[entity_index].priority,
                     notify_contacts: &mut notify_contacts,
                 };
                 scene_publication_events!(self, registry, events);
@@ -1980,7 +2024,7 @@ impl ComponentLifecycleWorld for PhysicsScene {
                 self.notify_water_contacts(handle, false)?;
             }
             Ok(())
-        } else if handle.class_id == self.classes[4] {
+        } else if handle.class_id == self.entity_registry.classes[4] {
             let audio = self
                 .audios
                 .get(handle.slot)
@@ -1994,7 +2038,7 @@ impl ComponentLifecycleWorld for PhysicsScene {
                     .ok_or("audio startup binding absent")?
                     .startup()
             };
-            let priority = self.entities[entity_index].priority;
+            let priority = self.entity_registry.entities[entity_index].priority;
             let audio = self
                 .audios
                 .get_mut(handle.slot)
@@ -2016,8 +2060,8 @@ impl ComponentLifecycleWorld for PhysicsScene {
             }
             Ok(())
         } else {
-            let priority = self.entities[entity_index].priority;
-            if handle.class_id == self.classes[61] {
+            let priority = self.entity_registry.entities[entity_index].priority;
+            if handle.class_id == self.entity_registry.classes[61] {
                 let pickable = self
                     .charm_pickables
                     .get(handle.slot)
@@ -2044,48 +2088,48 @@ impl ComponentLifecycleWorld for PhysicsScene {
                 priority,
             );
             if scheduled {
-                if handle.class_id == self.classes[2] {
+                if handle.class_id == self.entity_registry.classes[2] {
                     self.winds.schedule(handle.slot)?;
-                } else if handle.class_id == self.classes[3] {
+                } else if handle.class_id == self.entity_registry.classes[3] {
                     self.actors.actors.schedule(handle.slot)?;
-                } else if handle.class_id == self.classes[59] {
+                } else if handle.class_id == self.entity_registry.classes[59] {
                     self.constraints.schedule(handle.slot)?;
-                } else if handle.class_id == self.classes[58] {
+                } else if handle.class_id == self.entity_registry.classes[58] {
                     self.static_usables.schedule(handle.slot)?;
-                } else if handle.class_id == self.classes[5] {
+                } else if handle.class_id == self.entity_registry.classes[5] {
                     self.usables.schedule(handle.slot)?;
                 } else if self.is_pickable_class(handle.class_id) {
                     self.pickable_pool_mut(handle.class_id)
                         .schedule(handle.slot)?;
-                } else if handle.class_id == self.classes[7] {
+                } else if handle.class_id == self.entity_registry.classes[7] {
                     self.loots.schedule(handle.slot)?;
-                } else if handle.class_id == self.classes[8] {
+                } else if handle.class_id == self.entity_registry.classes[8] {
                     self.rigid_bodies.schedule(handle.slot)?;
-                } else if handle.class_id == self.classes[9] {
+                } else if handle.class_id == self.entity_registry.classes[9] {
                     self.ai_crew.factions.schedule(handle.slot)?;
-                } else if handle.class_id == self.classes[10] {
+                } else if handle.class_id == self.entity_registry.classes[10] {
                     self.health.schedule(handle.slot)?;
-                } else if handle.class_id == self.classes[11] {
+                } else if handle.class_id == self.entity_registry.classes[11] {
                     self.breakables.schedule(handle.slot)?;
-                } else if handle.class_id == self.classes[13] {
+                } else if handle.class_id == self.entity_registry.classes[13] {
                     self.projectiles.schedule(handle.slot)?;
-                } else if handle.class_id == self.classes[14] {
+                } else if handle.class_id == self.entity_registry.classes[14] {
                     self.level_bodies.schedule(handle.slot)?;
-                } else if handle.class_id == self.classes[62] {
+                } else if handle.class_id == self.entity_registry.classes[62] {
                     self.animated_bodies.schedule(handle.slot)?;
-                } else if handle.class_id == self.classes[15] {
+                } else if handle.class_id == self.entity_registry.classes[15] {
                     self.animations.schedule(handle.slot)?;
-                } else if handle.class_id == self.classes[16] {
+                } else if handle.class_id == self.entity_registry.classes[16] {
                     self.health_doors.schedule(handle.slot)?;
-                } else if handle.class_id == self.classes[17] {
+                } else if handle.class_id == self.entity_registry.classes[17] {
                     self.sound_volumes.schedule(handle.slot)?;
-                } else if handle.class_id == self.classes[19] {
+                } else if handle.class_id == self.entity_registry.classes[19] {
                     self.grenades.schedule(handle.slot)?;
-                } else if handle.class_id == self.classes[20] {
+                } else if handle.class_id == self.entity_registry.classes[20] {
                     self.ai_crew.ai_danger_zones.schedule(handle.slot)?;
-                } else if handle.class_id == self.classes[21] {
+                } else if handle.class_id == self.entity_registry.classes[21] {
                     self.ai_crew.statistics.schedule(handle.slot)?;
-                } else if handle.class_id == self.classes[22] {
+                } else if handle.class_id == self.entity_registry.classes[22] {
                     self.ai_crew.timers.schedule(handle.slot)?;
                 } else if self.is_ai_startup_class(handle.class_id) {
                     self.schedule_ai_startup(handle)?;
@@ -2095,31 +2139,31 @@ impl ComponentLifecycleWorld for PhysicsScene {
                     self.schedule_crew_collector(handle)?;
                 } else if self.is_crew_module_class(handle.class_id) {
                     self.schedule_crew_module(handle)?;
-                } else if handle.class_id == self.classes[48] {
+                } else if handle.class_id == self.entity_registry.classes[48] {
                     self.ai_crew.observables.schedule(handle.slot)?;
-                } else if handle.class_id == self.classes[49] {
+                } else if handle.class_id == self.entity_registry.classes[49] {
                     self.ai_crew.attention_sources.schedule(handle.slot)?;
-                } else if handle.class_id == self.classes[50] {
+                } else if handle.class_id == self.entity_registry.classes[50] {
                     self.ai_crew.investigate_spots.schedule(handle.slot)?;
-                } else if handle.class_id == self.classes[51] {
+                } else if handle.class_id == self.entity_registry.classes[51] {
                     self.ai_crew.dynamic_search_spots.schedule(handle.slot)?;
-                } else if handle.class_id == self.classes[52] {
+                } else if handle.class_id == self.entity_registry.classes[52] {
                     self.flash_surfaces.schedule(handle.slot)?;
-                } else if handle.class_id == self.classes[53] {
+                } else if handle.class_id == self.entity_registry.classes[53] {
                     self.interactive_maps.schedule(handle.slot)?;
-                } else if handle.class_id == self.classes[54] {
+                } else if handle.class_id == self.entity_registry.classes[54] {
                     self.cooking_surfaces.schedule(handle.slot)?;
-                } else if handle.class_id == self.classes[55] {
+                } else if handle.class_id == self.entity_registry.classes[55] {
                     self.openables.schedule(handle.slot)?;
-                } else if handle.class_id == self.classes[56] {
+                } else if handle.class_id == self.entity_registry.classes[56] {
                     self.retargeters.schedule(handle.slot)?;
-                } else if handle.class_id == self.classes[57] {
+                } else if handle.class_id == self.entity_registry.classes[57] {
                     self.fx_components.schedule(handle.slot)?;
-                } else if handle.class_id == self.classes[60] {
+                } else if handle.class_id == self.entity_registry.classes[60] {
                     self.whale_oil_tanks.schedule(handle.slot)?;
-                } else if handle.class_id == self.classes[18] {
+                } else if handle.class_id == self.entity_registry.classes[18] {
                     self.damage_zones.schedule(handle.slot)?;
-                } else if handle.class_id == self.classes[63] {
+                } else if handle.class_id == self.entity_registry.classes[63] {
                     self.flammables.schedule(handle.slot)?;
                 } else {
                     return Err("scheduled physics component class is unsupported".into());
@@ -2148,10 +2192,12 @@ impl ComponentLifecycleWorld for PhysicsScene {
 
 impl PhysicsScene {
     fn dependency_ranges_for_trigger(&self) -> Result<[i32; 2], String> {
-        self.types
-            .classes()
-            .hierarchy()
-            .type_range(self.types.factory(self.factories[0])?.class)
+        self.entity_registry.types.classes().hierarchy().type_range(
+            self.entity_registry
+                .types
+                .factory(self.entity_registry.factories[0])?
+                .class,
+        )
     }
 }
 

@@ -46,7 +46,7 @@ impl PhysicsScene {
         let mut component_fields = HashMap::new();
         let mut damage_declarations = HashMap::<String, Arc<Declaration>>::new();
         let mut read = |path: &str| declaration_texts::read_common_or_catalog(catalog, path);
-        for (index, actor) in self.entities.iter().enumerate() {
+        for (index, actor) in self.entity_registry.entities.iter().enumerate() {
             let Some(decl) = entities.get(actor.name.as_str()) else {
                 continue;
             };
@@ -157,7 +157,7 @@ impl PhysicsScene {
             let Some(source) = self.contact_damage.get(&index) else {
                 continue;
             };
-            let entity = &self.entities[index];
+            let entity = &self.entity_registry.entities[index];
             if entity.retired
                 || entity.entity_flags & 1 != 0
                 || source.walk_filter && contact.position.z - origin.z > step
@@ -198,8 +198,10 @@ impl PhysicsScene {
                     continue;
                 }
                 let source = &self.contact_damage[&index];
-                let now =
-                    clock.entity_time_from_definition(source_id, self.entities[index].timespace)?;
+                let now = clock.entity_time_from_definition(
+                    source_id,
+                    self.entity_registry.entities[index].timespace,
+                )?;
                 if let Some((_, last)) = active.last_hit.iter_mut().find(|(group, _)| *group == key)
                 {
                     if ((now - *last) as f32) <= source.interval {

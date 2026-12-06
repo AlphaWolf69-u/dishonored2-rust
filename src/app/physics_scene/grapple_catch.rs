@@ -24,13 +24,14 @@ impl PhysicsScene {
         let Some(range) = self.grapple_dependency_ranges[kind] else {
             return Ok(None);
         };
-        self.entities[index]
+        self.entity_registry.entities[index]
             .components
             .find_component(range, masks, |handle| {
                 Ok(
                     crate::gameplay::component_state::entity_lookup::ComponentLookupState {
                         flags: self.owner(handle)?.flags,
                         start_phases: self
+                            .entity_registry
                             .declarations
                             .get(&handle.packed())
                             .map(|d| d.scheduling.start_phases),
@@ -54,24 +55,23 @@ impl PhysicsScene {
         if live.get(id).is_none() {
             return Ok(None);
         }
-        let Some(&index) = self.shared_indices.get(&id) else {
+        let Some(&index) = self.entity_registry.shared_indices.get(&id) else {
             return Ok(None);
         };
-        let handle = self.entities[index].components.find_component(
-            self.pickable_range(),
-            [0x28, 0],
-            |h| {
+        let handle = self.entity_registry.entities[index]
+            .components
+            .find_component(self.pickable_range(), [0x28, 0], |h| {
                 Ok(
                     crate::gameplay::component_state::entity_lookup::ComponentLookupState {
                         flags: self.owner(h)?.flags,
                         start_phases: self
+                            .entity_registry
                             .declarations
                             .get(&h.packed())
                             .map(|d| d.scheduling.start_phases),
                     },
                 )
-            },
-        )?;
+            })?;
         let Some(handle) = handle else {
             return Ok(None);
         };
@@ -94,7 +94,7 @@ impl PhysicsScene {
         if live.get(id).is_none() {
             return Ok(false);
         }
-        let Some(&index) = self.shared_indices.get(&id) else {
+        let Some(&index) = self.entity_registry.shared_indices.get(&id) else {
             return Ok(false);
         };
         Ok(self.grapple_dependency(index, 0, [0x28, 0])?.is_some())
@@ -142,6 +142,7 @@ impl PhysicsScene {
             return Ok(());
         } //6dc560 null.
         let &index = self
+            .entity_registry
             .shared_indices
             .get(&id)
             .ok_or("GrappleCatch entity header absent")?;
@@ -216,7 +217,7 @@ impl PhysicsScene {
         reference: CheckedComponent,
     ) -> Result<(), String> {
         let (index, _) = self.document_pickable(live, reference)?;
-        let pool = if reference.handle.class_id == self.classes[61] {
+        let pool = if reference.handle.class_id == self.entity_registry.classes[61] {
             &mut self.charm_pickables
         } else {
             &mut self.pickables
@@ -245,8 +246,9 @@ impl PhysicsScene {
             .ok_or("held Pickable absent")?
             .definition
             .shadow_grapple;
-        self.entities[index].entity_flags =
-            (self.entities[index].entity_flags & !(1 << 15)) | (u32::from(shadow) << 15);
+        self.entity_registry.entities[index].entity_flags =
+            (self.entity_registry.entities[index].entity_flags & !(1 << 15))
+                | (u32::from(shadow) << 15);
         self.finish_loot_without_hide(live, reference)
     }
     ///83fe70 leaves a nonreadable holding target in the world.76ec80 restores
@@ -257,7 +259,7 @@ impl PhysicsScene {
         reference: CheckedComponent,
     ) -> Result<(), String> {
         let (index, _) = self.document_pickable(live, reference)?;
-        let classes = self.types.classes();
+        let classes = self.entity_registry.types.classes();
         let cloth = classes
             .hierarchy()
             .registration_order()
@@ -271,13 +273,14 @@ impl PhysicsScene {
             });
         let cloth = if let Some(class) = cloth {
             let range = classes.hierarchy().type_range(class)?;
-            self.entities[index]
+            self.entity_registry.entities[index]
                 .components
                 .find_component(range, [0x28, 0], |h| {
                     Ok(
                         crate::gameplay::component_state::entity_lookup::ComponentLookupState {
                             flags: self.owner(h)?.flags,
                             start_phases: self
+                                .entity_registry
                                 .declarations
                                 .get(&h.packed())
                                 .map(|d| d.scheduling.start_phases),
@@ -309,7 +312,7 @@ impl PhysicsScene {
                 }
             }
         }
-        self.entities[index].entity_flags_d7 |= 1;
+        self.entity_registry.entities[index].entity_flags_d7 |= 1;
         Ok(())
     }
     fn catch_occluded(

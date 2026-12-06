@@ -81,7 +81,7 @@ impl PhysicsScene {
         Ok(())
     }
     fn grenade_key(&self, handle: ComponentHandle) -> Result<(u64, u32), String> {
-        if handle.class_id != self.classes[19] {
+        if handle.class_id != self.entity_registry.classes[19] {
             return Err("Grenade component class differs".into());
         }
         Ok((
@@ -109,21 +109,21 @@ impl PhysicsScene {
         if live.stage(id) != Some(Stage::Spawned) {
             return Ok(None);
         }
-        let Some(&index) = self.shared_indices.get(&id) else {
+        let Some(&index) = self.entity_registry.shared_indices.get(&id) else {
             return Ok(None);
         };
-        let handle =
-            self.entities[index]
-                .components
-                .find_component([self.classes[19]; 2], [0, 0], |h| {
-                    Ok(ComponentLookupState {
-                        flags: self.owner(h)?.flags,
-                        start_phases: self
-                            .declarations
-                            .get(&h.packed())
-                            .map(|d| d.scheduling.start_phases),
-                    })
-                })?;
+        let handle = self.entity_registry.entities[index]
+            .components
+            .find_component([self.entity_registry.classes[19]; 2], [0, 0], |h| {
+                Ok(ComponentLookupState {
+                    flags: self.owner(h)?.flags,
+                    start_phases: self
+                        .entity_registry
+                        .declarations
+                        .get(&h.packed())
+                        .map(|d| d.scheduling.start_phases),
+                })
+            })?;
         handle
             .map(|h| {
                 Ok(CheckedComponent {
@@ -160,14 +160,15 @@ impl PhysicsScene {
         angular: [f32; 3],
     ) -> Result<(), String> {
         let index = *self
+            .entity_registry
             .shared_indices
             .get(&id)
             .ok_or("Grenade birth header absent")?;
-        if self.entities[index].retired {
+        if self.entity_registry.entities[index].retired {
             return Err("Grenade birth identity retired".into());
         }
         live.set_owner(id, attacker)?;
-        self.entities[index].frame.velocities = [linear, angular];
+        self.entity_registry.entities[index].frame.velocities = [linear, angular];
         Ok(())
     }
     pub(in crate::app) fn grenade_flags(
@@ -196,7 +197,7 @@ impl PhysicsScene {
         paths.sort();
         paths.dedup();
         let scope: Arc<str> = Arc::from(format!("grenade:{:016x}:{}", key.0, key.1));
-        let id = self.entities[self.grenade_index(handle)?].shared;
+        let id = self.entity_registry.entities[self.grenade_index(handle)?].shared;
         let prepared = super::super::runtime_entities::grenade_dependency_scope(
             world,
             id,
@@ -300,15 +301,16 @@ impl PhysicsScene {
             return Ok(());
         }
         let index = self.grenade_index(handle)?;
-        live.get(self.entities[index].shared)
+        live.get(self.entity_registry.entities[index].shared)
             .ok_or("Grenade Initialize managed generation stale")?;
         //491180 caches Pickable_Simple (DAT1439c5a30), not Throwable.
-        let pickable = self.entities[index]
+        let pickable = self.entity_registry.entities[index]
             .components
             .find_component(self.pickable_range(), [0, 0], |h| {
                 Ok(ComponentLookupState {
                     flags: self.owner(h)?.flags,
                     start_phases: self
+                        .entity_registry
                         .declarations
                         .get(&h.packed())
                         .map(|d| d.scheduling.start_phases),
@@ -348,7 +350,7 @@ impl PhysicsScene {
             return Err("Grenade Start precedes Initialize".into());
         }
         let index = self.grenade_index(handle)?;
-        let id = self.entities[index].shared;
+        let id = self.entity_registry.entities[index].shared;
         live.get(id).ok_or("Grenade Start generation stale")?;
         let generation = component.owner.generation;
         if component.start_phase == 0 {
@@ -431,8 +433,10 @@ impl PhysicsScene {
         }
         let index = self.grenade_index(handle)?;
         if event.id != handler
-            || event.target != Some(self.entities[index].shared)
-            || live.get(self.entities[index].shared).is_none()
+            || event.target != Some(self.entity_registry.entities[index].shared)
+            || live
+                .get(self.entity_registry.entities[index].shared)
+                .is_none()
         {
             return Err("Grenade callback target differs".into());
         }
@@ -495,7 +499,7 @@ impl PhysicsScene {
             let ticket = requests.start_entity(
                 resources.scope.clone(),
                 path,
-                placement(&self.entities[index].name),
+                placement(&self.entity_registry.entities[index].name),
             );
             resources.armed = Some((Arc::from(path), ticket));
         }
@@ -557,21 +561,22 @@ impl PhysicsScene {
         //491080 requires the same entity's actual cpntWeapon, independently
         //from its scene actor bridge or Grenade component presence.
         let index = *self
+            .entity_registry
             .shared_indices
             .get(&id)
             .ok_or("Grenade held header absent")?;
-        let handle =
-            self.entities[index]
-                .components
-                .find_component([self.classes[19]; 2], [0, 0], |h| {
-                    Ok(ComponentLookupState {
-                        flags: self.owner(h)?.flags,
-                        start_phases: self
-                            .declarations
-                            .get(&h.packed())
-                            .map(|d| d.scheduling.start_phases),
-                    })
-                })?;
+        let handle = self.entity_registry.entities[index]
+            .components
+            .find_component([self.entity_registry.classes[19]; 2], [0, 0], |h| {
+                Ok(ComponentLookupState {
+                    flags: self.owner(h)?.flags,
+                    start_phases: self
+                        .entity_registry
+                        .declarations
+                        .get(&h.packed())
+                        .map(|d| d.scheduling.start_phases),
+                })
+            })?;
         let source = handle
             .and_then(|h| {
                 self.grenades
@@ -731,14 +736,15 @@ impl PhysicsScene {
             return Ok(checked);
         }
         let index = *self
+            .entity_registry
             .shared_indices
             .get(&id)
             .ok_or("held Grenade requires its actual equipment reference header")?;
-        if !self.entities[index].external {
+        if !self.entity_registry.entities[index].external {
             return Err("held Grenade identity belongs to a different owner".into());
         }
-        let declaration = self.types.declaration(
-            self.factories[19],
+        let declaration = self.entity_registry.types.declaration(
+            self.entity_registry.factories[19],
             Arc::as_ptr(&definition) as usize,
             (*scheduling).clone(),
         )?;
@@ -754,7 +760,7 @@ impl PhysicsScene {
                 grow_one_at_a_time: false,
             }
             .create(
-                &mut self.entities[index].components,
+                &mut self.entity_registry.entities[index].components,
                 declaration.scheduling.starts_on_spawn(),
                 |_, _, _| Ok(Component::new(definition)),
                 |_, _, _| Ok(()),
@@ -769,7 +775,9 @@ impl PhysicsScene {
                     .owner
                     .generation,
             };
-            self.declarations.insert(handle.packed(), declaration);
+            self.entity_registry
+                .declarations
+                .insert(handle.packed(), declaration);
             //This is published equipment admission: its actual component
             //callbacks need the existing FX/resource owners in World.
             self.run_runtime_startup(world, live, events, &mut registry)?;
@@ -823,7 +831,9 @@ impl PhysicsScene {
         let to_key = self.grenade_key(to.handle)?;
         // Preflight every fallible host lookup before withdrawing the source's
         // live ticket.490f70 transfers ownership, never drops/recreates that FX.
-        let target_name = self.entities[self.grenade_index(to.handle)?].name.clone();
+        let target_name = self.entity_registry.entities[self.grenade_index(to.handle)?]
+            .name
+            .clone();
         if !self.grenade_resources.contains_key(&from_key)
             || !self.grenade_resources.contains_key(&to_key)
             || world.get_resource::<EffectRequests>().is_none()
@@ -872,7 +882,7 @@ impl PhysicsScene {
         let index = self.grenade_index(handle)?;
         let component = self.grenades.get(handle.slot).unwrap();
         if component.start_phase != 0 {
-            let id = self.entities[index].shared;
+            let id = self.entity_registry.entities[index].shared;
             let generation = component.owner.generation;
             for handler in [0x12c, 0x12d, 0x131, 0xa2]
                 .into_iter()
@@ -907,7 +917,7 @@ impl PhysicsScene {
         self.grenades.get_mut(handle.slot).unwrap().started = false;
         self.grenades.get_mut(handle.slot).unwrap().start_phase = 0;
         if self.grenades.get(handle.slot).unwrap().flags & grenade::DANGER_REGISTERED != 0 {
-            let id = self.entities[index].shared;
+            let id = self.entity_registry.entities[index].shared;
             super::super::ai_world::remove_grenade_danger(
                 world.as_deref().ok_or("Grenade danger Stop owner absent")?,
                 live,
@@ -979,7 +989,7 @@ impl PhysicsScene {
         handle: ComponentHandle,
     ) -> Result<(), String> {
         let index = self.grenade_index(handle)?;
-        let id = self.entities[index].shared;
+        let id = self.entity_registry.entities[index].shared;
         if self.grenades.get(handle.slot).unwrap().flags & grenade::DANGER_REGISTERED == 0 {
             let radius = self
                 .grenades
@@ -993,26 +1003,25 @@ impl PhysicsScene {
                 events,
                 id,
                 3,
-                self.entities[index].frame.velocities[0],
-                self.entities[index].frame.pose.position,
+                self.entity_registry.entities[index].frame.velocities[0],
+                self.entity_registry.entities[index].frame.pose.position,
                 radius,
             )?;
             self.grenades.get_mut(handle.slot).unwrap().flags |= grenade::DANGER_REGISTERED;
         }
         self.grenades.get_mut(handle.slot).unwrap().contact();
-        let projectile = self.entities[index].components.find_component(
-            [self.classes[13]; 2],
-            [0x28, 0],
-            |h| {
+        let projectile = self.entity_registry.entities[index]
+            .components
+            .find_component([self.entity_registry.classes[13]; 2], [0x28, 0], |h| {
                 Ok(ComponentLookupState {
                     flags: self.owner(h)?.flags,
                     start_phases: self
+                        .entity_registry
                         .declarations
                         .get(&h.packed())
                         .map(|d| d.scheduling.start_phases),
                 })
-            },
-        )?;
+            })?;
         if projectile
             .and_then(|h| self.projectiles.get(h.slot))
             .is_some_and(|p| p.prepared.declaration.can_break)
@@ -1033,7 +1042,7 @@ impl PhysicsScene {
             return Err("Grenade explosion source dependencies pending".into());
         }
         let index = self.grenade_index(handle)?;
-        let id = self.entities[index].shared;
+        let id = self.entity_registry.entities[index].shared;
         if self.grenade_resources[&key].exploding.is_none() {
             let held = self.grenade_held_equipment(world, live, id)?;
             let player_owned = self.grenade_player_owned(world, live, id)?;
@@ -1055,7 +1064,7 @@ impl PhysicsScene {
             if !held {
                 self.remove_or_ghost_removes(live, id)?;
             }
-            let mut position = self.entities[index].frame.pose.position;
+            let mut position = self.entity_registry.entities[index].frame.pose.position;
             //The camera substitution tests the parent Player independently
             //of the stricter same-entity cpntWeapon held/cooking predicate.
             if live
@@ -1121,19 +1130,19 @@ impl PhysicsScene {
             match phase {
                 0 => self.stop_grenade_fx(world, handle)?,
                 1 => {
-                    if let Some(pickable) = self.entities[index].components.find_component(
-                        self.pickable_range(),
-                        [0x28, 0],
-                        |h| {
+                    if let Some(pickable) = self.entity_registry.entities[index]
+                        .components
+                        .find_component(self.pickable_range(), [0x28, 0], |h| {
                             Ok(ComponentLookupState {
                                 flags: self.owner(h)?.flags,
                                 start_phases: self
+                                    .entity_registry
                                     .declarations
                                     .get(&h.packed())
                                     .map(|d| d.scheduling.start_phases),
                             })
-                        },
-                    )? {
+                        })?
+                    {
                         let mut registry = self
                             .registry
                             .take()
@@ -1214,8 +1223,8 @@ impl PhysicsScene {
                     } else if !pending.failed {
                         //490840 invokes878d20(false), then entity Hide8784b0.
                         live.set_requested_entity_context(id, 2)?;
-                        self.entities[index].entity_flags =
-                            (self.entities[index].entity_flags & !0x2000) | 0x800;
+                        self.entity_registry.entities[index].entity_flags =
+                            (self.entity_registry.entities[index].entity_flags & !0x2000) | 0x800;
                         self.set_runtime_actor_visible(world, live, id, false)?;
                     }
                 }
@@ -1283,7 +1292,7 @@ impl PhysicsScene {
             if self.owner(handle)?.generation != generation {
                 return Err("accepted Grenade callback generation retired".into());
             }
-            let id = self.entities[self.grenade_index(handle)?].shared;
+            let id = self.entity_registry.entities[self.grenade_index(handle)?].shared;
             match (handler, payload) {
                 (0x12c, _) => {
                     self.grenades.get_mut(handle.slot).unwrap().flags |= grenade::UNDERWATER;
@@ -1358,7 +1367,7 @@ impl PhysicsScene {
         for cursor in 0..count {
             let slot = self.grenades.roster.indices[cursor];
             let handle = ComponentHandle {
-                class_id: self.classes[19],
+                class_id: self.entity_registry.classes[19],
                 slot,
             };
             let component = self.grenades.get(slot).ok_or("scheduled Grenade absent")?;
@@ -1370,15 +1379,15 @@ impl PhysicsScene {
                 continue;
             }
             let index = self.grenade_index(handle)?;
-            let id = self.entities[index].shared;
+            let id = self.entity_registry.entities[index].shared;
             let held = self.grenade_held_equipment(world, live, id)?;
             let delta = world
                 .resource::<crate::gameplay::game_clock_runtime::ClockRuntime>()
                 .clock()
                 .map_err(str::to_owned)?
-                .entity_delta(self.entities[index].timespace)
+                .entity_delta(self.entity_registry.entities[index].timespace)
                 .ok_or("Grenade source timespace invalid")?;
-            let hidden = self.entities[index].entity_flags & 0x80 != 0;
+            let hidden = self.entity_registry.entities[index].entity_flags & 0x80 != 0;
             let component = self.grenades.get_mut(slot).unwrap();
             let explode = if component.ticked_frame != Some(marker) {
                 let explode = component.advance_fuse(delta, hidden, held);
@@ -1397,8 +1406,8 @@ impl PhysicsScene {
                     events,
                     id,
                     0,
-                    self.entities[index].frame.velocities[0],
-                    self.entities[index].frame.pose.position,
+                    self.entity_registry.entities[index].frame.velocities[0],
+                    self.entity_registry.entities[index].frame.pose.position,
                     radius,
                 )?;
             }
@@ -1444,7 +1453,7 @@ impl PhysicsScene {
             if component.owner.generation != generation {
                 return Err("Grenade FX completion generation stale".into());
             }
-            let id = self.entities[component
+            let id = self.entity_registry.entities[component
                 .owner
                 .entity
                 .ok_or("Grenade FX completion entity absent")?]
@@ -1646,7 +1655,7 @@ pub(in crate::app) fn prepare(world: &mut World) -> Result<(), String> {
         for position in 0..scene.grenades.allocated_count() {
             let slot = scene.grenades.roster.indices[position];
             let handle = ComponentHandle {
-                class_id: scene.classes[19],
+                class_id: scene.entity_registry.classes[19],
                 slot,
             };
             scene.prepare_grenade_resources(world, handle)?;
@@ -1669,7 +1678,7 @@ pub(in crate::app) fn startup_pending(world: &World) -> Result<bool, String> {
         if !scene.grenade_resources_ready(
             world,
             ComponentHandle {
-                class_id: scene.classes[19],
+                class_id: scene.entity_registry.classes[19],
                 slot,
             },
         )? {

@@ -24,25 +24,34 @@ impl PhysicsScene {
             return Err("player reference requires spawned real player".into());
         }
         let metadata = self
+            .entity_registry
             .types
             .classes()
             .metadata(class)
             .ok_or("player reference class metadata is absent")?;
-        if self.types.classes().name_text(metadata.name) != Some(b"arkPlayer") {
+        if self
+            .entity_registry
+            .types
+            .classes()
+            .name_text(metadata.name)
+            != Some(b"arkPlayer")
+        {
             return Err("player reference owner is not arkPlayer".into());
         }
-        let index = if let Some(&index) = self.shared_indices.get(&id) {
-            if !self.entities[index].external || self.entities[index].class != class {
+        let index = if let Some(&index) = self.entity_registry.shared_indices.get(&id) {
+            if !self.entity_registry.entities[index].external
+                || self.entity_registry.entities[index].class != class
+            {
                 return Err("player identity already has a different scene owner".into());
             }
             index
         } else {
-            let index = self.entities.len();
+            let index = self.entity_registry.entities.len();
             let pose = ReferenceFrame {
                 position: player.physics.position().to_array(),
                 basis: player.physics.axis().to_cols_array_2d(),
             };
-            self.entities.push(PhysicsEntity {
+            self.entity_registry.entities.push(PhysicsEntity {
                 name: name.to_owned(),
                 shared: id,
                 components: EntityComponents::new(index),
@@ -62,7 +71,7 @@ impl PhysicsScene {
                 verified: std::sync::atomic::AtomicU64::new(u64::MAX),
             });
             self.entity_flags_d4.push(0);
-            self.shared_indices.insert(id, index);
+            self.entity_registry.shared_indices.insert(id, index);
             self.publish_external_tampering_presence(live, id, player.ai_tampering_declared)?;
             index
         };
@@ -100,26 +109,27 @@ impl PhysicsScene {
             .managed_entity()
             .ok_or("player reference lost managed identity")?;
         let index = *self
+            .entity_registry
             .shared_indices
             .get(&id)
             .ok_or("real player reference actor is not admitted")?;
-        if !self.entities[index].external || live.get(id).is_none() {
+        if !self.entity_registry.entities[index].external || live.get(id).is_none() {
             return Err("player reference record is stale".into());
         }
         let pose = ReferenceFrame {
             position: player.physics.position().to_array(),
             basis: player.physics.axis().to_cols_array_2d(),
         };
-        let previous = self.entities[index].frame.pose;
+        let previous = self.entity_registry.entities[index].frame.pose;
         let delta = clock
-            .entity_delta(self.entities[index].timespace)
+            .entity_delta(self.entity_registry.entities[index].timespace)
             .ok_or("player reference timespace is absent")?;
         let velocities = if delta > 0. {
             crate::gameplay::reference_frame::velocities(previous, pose, delta)
         } else {
             [[0.; 3]; 2]
         };
-        let handle = self.entities[index]
+        let handle = self.entity_registry.entities[index]
             .components
             .reference_actor
             .ok_or("player reference component is absent")?;
@@ -129,8 +139,8 @@ impl PhysicsScene {
             .ok_or("player reference actor retired")?
             .frame
             .publish(pose, velocities, clock.frame_marker());
-        self.entities[index].frame.pose = pose;
-        self.entities[index].frame.velocities = velocities;
+        self.entity_registry.entities[index].frame.pose = pose;
+        self.entity_registry.entities[index].frame.velocities = velocities;
         for (&(parent, joint), frame) in &mut self.document_hierarchy.external_joints {
             if parent == index {
                 *frame = player.reference_local_joint(joint)?;

@@ -14,7 +14,7 @@ impl PhysicsScene {
         &self,
         handle: ComponentHandle,
     ) -> Result<(EntityId, CheckedComponent), String> {
-        if handle.class_id != self.classes[20] {
+        if handle.class_id != self.entity_registry.classes[20] {
             return Err("AI danger component class differs".into());
         }
         let component = self
@@ -27,6 +27,7 @@ impl PhysicsScene {
             .entity
             .ok_or("AI danger component has no parent")?;
         let id = self
+            .entity_registry
             .entities
             .get(index)
             .ok_or("AI danger parent absent")?
@@ -177,7 +178,7 @@ impl PhysicsScene {
                 if component.zones.spheres().is_empty() {
                     registry.pause_updates(
                         ComponentHandle {
-                            class_id: self.classes[20],
+                            class_id: self.entity_registry.classes[20],
                             slot,
                         },
                         self,

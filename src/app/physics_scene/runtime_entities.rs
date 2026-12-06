@@ -25,6 +25,7 @@ impl PhysicsScene {
     ) -> Result<(), String> {
         live.get(id).ok_or("script spawn generation stale")?;
         let &index = self
+            .entity_registry
             .shared_indices
             .get(&id)
             .ok_or("script spawn header absent")?;
@@ -54,16 +55,18 @@ impl PhysicsScene {
         registry: &mut ComponentRegistry,
     ) -> Result<(), String> {
         let &index = self
+            .entity_registry
             .shared_indices
             .get(&id)
             .ok_or("animation FX source header absent")?;
         //64bc20 sets this actual constructor field before875e80/4903b0.
         self.entity_flags_d4[index] |= 0x10;
         let parent_index = *self
+            .entity_registry
             .shared_indices
             .get(&parent)
             .ok_or("animation FX parent header absent")?;
-        let root = joint_world.unwrap_or(self.entities[parent_index].frame.pose);
+        let root = joint_world.unwrap_or(self.entity_registry.entities[parent_index].frame.pose);
         pose.initial_pose = Some(crate::gameplay::reference_frame::bind(
             root,
             pose.offset,
@@ -71,10 +74,11 @@ impl PhysicsScene {
         ));
         if pose.joint >= 0 {
             let parent_index = *self
+                .entity_registry
                 .shared_indices
                 .get(&parent)
                 .ok_or("animation FX parent header absent")?;
-            let parent_frame = self.entities[parent_index].frame.pose;
+            let parent_frame = self.entity_registry.entities[parent_index].frame.pose;
             let joint_world = joint_world.ok_or("animation FX actual bound joint pose absent")?;
             let (offset, orientation) =
                 crate::gameplay::reference_frame::relative_binding(parent_frame, joint_world);
@@ -99,14 +103,15 @@ impl PhysicsScene {
         live.get(id)
             .ok_or("runtime visibility generation is stale")?;
         let &index = self
+            .entity_registry
             .shared_indices
             .get(&id)
             .ok_or("runtime visibility header absent")?;
         super::super::model_motion::set_entity_visible(world, live, id, visible)?;
         if visible {
-            self.entities[index].entity_flags &= !1;
+            self.entity_registry.entities[index].entity_flags &= !1;
         } else {
-            self.entities[index].entity_flags |= 1;
+            self.entity_registry.entities[index].entity_flags |= 1;
         }
         Ok(())
     }
@@ -119,11 +124,12 @@ impl PhysicsScene {
     ) -> Result<(), String> {
         live.get(id).ok_or("runtime birth generation is stale")?;
         let &index = self
+            .entity_registry
             .shared_indices
             .get(&id)
             .ok_or("runtime birth header absent")?;
         let context = live.entity_context(id)?.requested;
-        let handles = self.entities[index]
+        let handles = self.entity_registry.entities[index]
             .components
             .entries
             .values()
@@ -134,10 +140,13 @@ impl PhysicsScene {
             .registry
             .take()
             .ok_or("runtime birth registry borrowed")?;
-        self.entities[index].components.start_deferred = false;
+        self.entity_registry.entities[index]
+            .components
+            .start_deferred = false;
         let result = (|| {
             for handle in handles {
                 let declaration = self
+                    .entity_registry
                     .declarations
                     .get(&handle.packed())
                     .ok_or("runtime birth scheduling absent")?;
@@ -165,6 +174,7 @@ impl PhysicsScene {
     ) -> Result<(), String> {
         live.get(id).ok_or("movable pickedUp generation is stale")?;
         let &index = self
+            .entity_registry
             .shared_indices
             .get(&id)
             .ok_or("movable pickedUp header is absent")?;
@@ -179,10 +189,11 @@ impl PhysicsScene {
         live.get(id)
             .ok_or("runtime visibility entity generation is stale")?;
         let &index = self
+            .entity_registry
             .shared_indices
             .get(&id)
             .ok_or("runtime visibility header is absent")?;
-        Ok(self.entities[index].entity_flags & 1 == 0)
+        Ok(self.entity_registry.entities[index].entity_flags & 1 == 0)
     }
     ///738740/738a20 require the published audio world and actual model bounds.
     ///Retain only resolved immutable data on the CPU preparation worker.
@@ -209,6 +220,7 @@ impl PhysicsScene {
             |path: &str| crate::assets::declaration_texts::read_common_or_catalog(catalog, path);
         for authored in document.definitions.iter().filter(|d| d.kind == "entity") {
             let Some(index) = self
+                .entity_registry
                 .entities
                 .iter()
                 .position(|entity| !entity.retired && entity.name == authored.id)
@@ -251,7 +263,7 @@ impl PhysicsScene {
                 };
                 self.prepared_sound_volumes.push(
                     super::super::runtime_entities::PreparedSoundVolume {
-                        actor: self.entities[index].shared,
+                        actor: self.entity_registry.entities[index].shared,
                         definition,
                         scheduling: entities::components::scheduling(
                             &fields,
@@ -281,6 +293,7 @@ impl PhysicsScene {
             return Err("SoundVolumeControl parent is not spawned".into());
         }
         let &index = self
+            .entity_registry
             .shared_indices
             .get(&plan.actor)
             .ok_or("SoundVolumeControl actual parent absent")?;
@@ -292,8 +305,8 @@ impl PhysicsScene {
             let checked = match plan.handle {
                 Some(checked) => checked,
                 None => {
-                    let declaration = self.types.declaration(
-                        self.factories[17],
+                    let declaration = self.entity_registry.types.declaration(
+                        self.entity_registry.factories[17],
                         plan.source,
                         plan.scheduling.clone(),
                     )?;
@@ -305,7 +318,7 @@ impl PhysicsScene {
                         grow_one_at_a_time: false,
                     }
                     .create(
-                        &mut self.entities[index].components,
+                        &mut self.entity_registry.entities[index].components,
                         declaration.scheduling.starts_on_spawn(),
                         |_, _, _| {
                             let mut component =
@@ -318,7 +331,9 @@ impl PhysicsScene {
                         |_, _, _| Ok(()),
                     )?
                     .ok_or("SoundVolumeControl component creation disabled")?;
-                    self.declarations.insert(handle.packed(), declaration);
+                    self.entity_registry
+                        .declarations
+                        .insert(handle.packed(), declaration);
                     let checked = crate::gameplay::pickable_component::CheckedComponent {
                         handle,
                         generation: self.owner(handle)?.generation,
@@ -352,6 +367,7 @@ impl PhysicsScene {
             .enumerate()
         {
             let Some(index) = self
+                .entity_registry
                 .entities
                 .iter()
                 .position(|entity| !entity.retired && entity.name == binding.entity_id)
@@ -370,7 +386,9 @@ impl PhysicsScene {
                 None => entities::model_descriptor(authored, |path| {
                     crate::assets::declaration_texts::read_common_or_catalog(catalog, path)
                 })?
-                .map_or(self.entities[index].frame.scale, |model| model.scale),
+                .map_or(self.entity_registry.entities[index].frame.scale, |model| {
+                    model.scale
+                }),
             };
             let mut children = Vec::new();
             for (step, chunk, entity) in binding.definition.chunks() {
@@ -388,7 +406,7 @@ impl PhysicsScene {
                     definition,
                 });
             }
-            let actor = self.entities[index].shared;
+            let actor = self.entity_registry.entities[index].shared;
             self.prepared_breakables
                 .push(super::super::runtime_entities::PreparedBreakable {
                     actor,
@@ -422,11 +440,13 @@ impl PhysicsScene {
             return Err("placed Breakable parent has no actual spawned header".into());
         }
         let &index = self
+            .entity_registry
             .shared_indices
             .get(&plan.actor)
             .ok_or("placed Breakable parent is not admitted")?;
-        self.entities[index].components.start_deferred =
-            self.entities[index].entity_flags & 0x100 != 0;
+        self.entity_registry.entities[index]
+            .components
+            .start_deferred = self.entity_registry.entities[index].entity_flags & 0x100 != 0;
         let mut registry = self
             .registry
             .take()
@@ -549,28 +569,35 @@ impl PhysicsScene {
             return Err("runtime actor scale is nonfinite".into());
         }
         let index = self
+            .entity_registry
             .free_entities
             .last()
             .copied()
-            .unwrap_or(self.entities.len());
-        if index < self.entities.len()
-            && (!self.entities[index].retired
-                || !self.entities[index].components.entries.values().is_empty())
+            .unwrap_or(self.entity_registry.entities.len());
+        if index < self.entity_registry.entities.len()
+            && (!self.entity_registry.entities[index].retired
+                || !self.entity_registry.entities[index]
+                    .components
+                    .entries
+                    .values()
+                    .is_empty())
         {
             return Err("free runtime entity header is still owned".into());
         }
-        if index == self.entities.len() {
-            self.entities
+        if index == self.entity_registry.entities.len() {
+            self.entity_registry
+                .entities
                 .try_reserve(1)
                 .map_err(|error| format!("runtime actor headers: {error}"))?;
             self.entity_flags_d4
                 .try_reserve(1)
                 .map_err(|error| format!("runtime actor flags: {error}"))?;
         }
-        self.shared_indices
+        self.entity_registry
+            .shared_indices
             .try_reserve(1)
             .map_err(|error| format!("runtime actor identities: {error:?}"))?;
-        let tag = self.types.intern_name(Some(b"MAIN"))?;
+        let tag = self.entity_registry.types.intern_name(Some(b"MAIN"))?;
         let id = if let Some(name) = authored_name {
             live.allocate_managed(name, class, None, flags, tag)?
         } else {
@@ -581,8 +608,8 @@ impl PhysicsScene {
             .ok_or("new managed actor disappeared")?
             .0
             .to_owned();
-        if index < self.entities.len() {
-            self.free_entities.pop();
+        if index < self.entity_registry.entities.len() {
+            self.entity_registry.free_entities.pop();
         }
         let mut components = EntityComponents::new(index);
         //875d50 tests actual entity+d1 bit0 before queuing ANY component
@@ -608,15 +635,16 @@ impl PhysicsScene {
             external: false,
             verified: std::sync::atomic::AtomicU64::new(u64::MAX),
         };
-        if index == self.entities.len() {
-            self.entities.push(entity);
+        if index == self.entity_registry.entities.len() {
+            self.entity_registry.entities.push(entity);
             self.entity_flags_d4.push(flags);
         } else {
-            self.entities[index] = entity;
+            self.entity_registry.entities[index] = entity;
             self.entity_flags_d4[index] = flags;
         }
-        self.shared_indices.insert(id, index);
-        self.removal_tampering.resize(self.entities.len(), None);
+        self.entity_registry.shared_indices.insert(id, index);
+        self.removal_tampering
+            .resize(self.entity_registry.entities.len(), None);
         self.removal_tampering[index] = None;
         if removal_certified {
             self.certify_runtime_removal_absence(index);
@@ -681,6 +709,7 @@ impl PhysicsScene {
         drain_startup: bool,
     ) -> Result<(), String> {
         let index = *self
+            .entity_registry
             .shared_indices
             .get(&id)
             .ok_or("runtime managed actor is absent")?;
@@ -688,7 +717,9 @@ impl PhysicsScene {
             //Source63b5f0 only queues Start;632f70 transfers before that queue
             //is consumed. This fence prevents an unrelated admission drain
             //from starting a backend-pending grenade before its transfer.
-            self.entities[index].components.start_deferred = true;
+            self.entity_registry.entities[index]
+                .components
+                .start_deferred = true;
         }
         let result = (|| {
             let components = if append {
@@ -716,7 +747,7 @@ impl PhysicsScene {
                     once.call_once(||eprintln!("RUNTIME_ENTITY_UNHOSTED class={class} consumers=absent state=not-constructed"));
                     continue;
                 }
-                let declaration = self.types.declaration(
+                let declaration = self.entity_registry.types.declaration(
                     component.factory,
                     Arc::as_ptr(&definition) as usize + component_index,
                     (*component.scheduling).clone(),
@@ -835,7 +866,7 @@ impl PhysicsScene {
                         grow_one_at_a_time: false,
                     }
                     .create(
-                        &mut self.entities[index].components,
+                        &mut self.entity_registry.entities[index].components,
                         immediate,
                         |_, _, _| Ok(crate::gameplay::ai_world::managers::Statistics::new()),
                         |_, _, _| Ok(()),
@@ -847,7 +878,7 @@ impl PhysicsScene {
                         grow_one_at_a_time: false,
                     }
                     .create(
-                        &mut self.entities[index].components,
+                        &mut self.entity_registry.entities[index].components,
                         immediate,
                         |_, _, _| Ok(crate::gameplay::ai_world::managers::Timers::new()),
                         |_, _, _| Ok(()),
@@ -887,7 +918,7 @@ impl PhysicsScene {
                         grow_one_at_a_time: false,
                     }
                     .create(
-                        &mut self.entities[index].components,
+                        &mut self.entity_registry.entities[index].components,
                         immediate,
                         |_, _, _| {
                             Ok(crate::gameplay::ai_world::DangerComponent::new(
@@ -903,7 +934,7 @@ impl PhysicsScene {
                         grow_one_at_a_time: false,
                     }
                     .create(
-                        &mut self.entities[index].components,
+                        &mut self.entity_registry.entities[index].components,
                         immediate,
                         |_, _, _| Ok(crate::gameplay::grenade::Component::new(definition.clone())),
                         |_, _, _| Ok(()),
@@ -915,7 +946,7 @@ impl PhysicsScene {
                         grow_one_at_a_time: false,
                     }
                     .create(
-                        &mut self.entities[index].components,
+                        &mut self.entity_registry.entities[index].components,
                         immediate,
                         |_, _, _| {
                             Ok(crate::gameplay::damage_zone::Component::new(
@@ -931,7 +962,7 @@ impl PhysicsScene {
                         grow_one_at_a_time: false,
                     }
                     .create(
-                        &mut self.entities[index].components,
+                        &mut self.entity_registry.entities[index].components,
                         immediate,
                         |_, _, _| {
                             let mut component =
@@ -953,7 +984,7 @@ impl PhysicsScene {
                             grow_one_at_a_time: false,
                         }
                         .create(
-                            &mut self.entities[index].components,
+                            &mut self.entity_registry.entities[index].components,
                             immediate,
                             |_, _, _| {
                                 super::super::rigid_body::RigidBodyComponent::new(
@@ -975,7 +1006,7 @@ impl PhysicsScene {
                             grow_one_at_a_time: false,
                         }
                         .create(
-                            &mut self.entities[index].components,
+                            &mut self.entity_registry.entities[index].components,
                             immediate,
                             |_, _, _| {
                                 super::super::rigid_body::RigidBodyComponent::new_throwable(
@@ -988,11 +1019,19 @@ impl PhysicsScene {
                         )?
                     }
                     Kind::Health(value) => {
-                        let door =
-                            component.class_index == self.types.factory(self.factories[16])?.class;
+                        let door = component.class_index
+                            == self
+                                .entity_registry
+                                .types
+                                .factory(self.entity_registry.factories[16])?
+                                .class;
                         if !door
                             && component.class_index
-                                != self.types.factory(self.factories[10])?.class
+                                != self
+                                    .entity_registry
+                                    .types
+                                    .factory(self.entity_registry.factories[10])?
+                                    .class
                         {
                             return Err("runtime derived Health has no actual payload pool".into());
                         }
@@ -1011,7 +1050,7 @@ impl PhysicsScene {
                                 grow_one_at_a_time: false,
                             }
                             .create(
-                                &mut self.entities[index].components,
+                                &mut self.entity_registry.entities[index].components,
                                 immediate,
                                 |_, _, _| Ok(damage::DoorHealthComponent { base }),
                                 |_, _, _| Ok(()),
@@ -1024,7 +1063,7 @@ impl PhysicsScene {
                                 grow_one_at_a_time: false,
                             }
                             .create(
-                                &mut self.entities[index].components,
+                                &mut self.entity_registry.entities[index].components,
                                 immediate,
                                 |_, _, _| Ok(base),
                                 |_, _, _| Ok(()),
@@ -1038,7 +1077,7 @@ impl PhysicsScene {
                         grow_one_at_a_time: false,
                     }
                     .create(
-                        &mut self.entities[index].components,
+                        &mut self.entity_registry.entities[index].components,
                         immediate,
                         |_, _, _| Ok(breakable::BreakableComponent::new(value.clone())),
                         |_, _, _| Ok(()),
@@ -1055,7 +1094,7 @@ impl PhysicsScene {
                             grow_one_at_a_time: false,
                         }
                         .create(
-                            &mut self.entities[index].components,
+                            &mut self.entity_registry.entities[index].components,
                             immediate,
                             |_, _, _| {
                                 super::super::projectiles::Component::new(prepared, bodies, free)
@@ -1074,7 +1113,7 @@ impl PhysicsScene {
                         grow_one_at_a_time: false,
                     }
                     .create(
-                        &mut self.entities[index].components,
+                        &mut self.entity_registry.entities[index].components,
                         immediate,
                         |_, _, _| {
                             Ok(crate::gameplay::pickable_component::PickableComponent::new(
@@ -1090,7 +1129,7 @@ impl PhysicsScene {
                         grow_one_at_a_time: false,
                     }
                     .create(
-                        &mut self.entities[index].components,
+                        &mut self.entity_registry.entities[index].components,
                         immediate,
                         |_, _, _| {
                             let mut audio =
@@ -1121,7 +1160,7 @@ impl PhysicsScene {
                             grow_one_at_a_time: false,
                         }
                         .create(
-                            &mut self.entities[index].components,
+                            &mut self.entity_registry.entities[index].components,
                             immediate,
                             |_, _, _| {
                                 Ok(super::runtime_animation::AnimBaseComponent::new(
@@ -1158,14 +1197,16 @@ impl PhysicsScene {
                         .item = items.get(&component_index).cloned();
                     let generation = self.pickable(handle).unwrap().owner.generation;
                     self.readable_components.insert(
-                        self.entities[index].name.clone(),
+                        self.entity_registry.entities[index].name.clone(),
                         crate::gameplay::pickable_component::CheckedComponent {
                             handle,
                             generation,
                         },
                     );
                 }
-                self.declarations.insert(handle.packed(), declaration);
+                self.entity_registry
+                    .declarations
+                    .insert(handle.packed(), declaration);
                 created[local_index] = Some(handle);
             }
             self.reference_actor(index, &mut registry)?;
@@ -1175,7 +1216,7 @@ impl PhysicsScene {
                     .copied()
                     .flatten()
                     .ok_or("runtime chunk actual component absent")?;
-                if handle.class_id != self.classes[11] {
+                if handle.class_id != self.entity_registry.classes[11] {
                     return Err("runtime chunk source owner is not actual Breakable".into());
                 }
                 self.install_breakable_chunk(
@@ -1209,13 +1250,16 @@ impl PhysicsScene {
                     self.configure_projectile(id, request)?;
                 }
                 live.initialized(id)?;
-                live.initialize_entity_context(id, self.entities[index].components.phase)?;
+                live.initialize_entity_context(
+                    id,
+                    self.entity_registry.entities[index].components.phase,
+                )?;
                 live.spawned(id)?;
                 live.publish_spawn_tag(id, inherited_tag.as_deref().unwrap_or("MAIN"))?;
                 //8ab180/199350 invokes the actual class Spawn descriptor
                 //before shared component Initialize/Start (8820f0 for Dynamic).
                 if super::super::runtime_entities::spawn_class(world, id)? {
-                    self.entities[index].entity_flags |= 1;
+                    self.entity_registry.entities[index].entity_flags |= 1;
                 }
             } else if live.stage(id) != Some(crate::gameplay::entity_lifetime::Stage::Spawned) {
                 return Err(
@@ -1267,6 +1311,7 @@ impl PhysicsScene {
                     .entity
                     .ok_or("entered runtime component unlinked")?;
                 Ok(self
+                    .entity_registry
                     .entities
                     .get(index)
                     .ok_or("entered runtime actor absent")?
@@ -1293,6 +1338,7 @@ impl PhysicsScene {
             return Ok(false);
         }
         let &index = self
+            .entity_registry
             .shared_indices
             .get(&id)
             .ok_or("runtime rollback header absent")?;
@@ -1313,7 +1359,8 @@ impl PhysicsScene {
         let indices = ids
             .iter()
             .map(|id| {
-                self.shared_indices
+                self.entity_registry
+                    .shared_indices
                     .get(id)
                     .copied()
                     .ok_or("runtime rollback header absent")
@@ -1333,10 +1380,10 @@ impl PhysicsScene {
         state: &mut Retirement,
         rollback: bool,
     ) -> Result<bool, String> {
-        let Some(&index) = self.shared_indices.get(&id) else {
+        let Some(&index) = self.entity_registry.shared_indices.get(&id) else {
             return Ok(true);
         };
-        if self.entities[index].external {
+        if self.entity_registry.entities[index].external {
             return Err("external Player belongs to its actual shutdown owner".into());
         }
         if rollback && !self.prepare_runtime_rollback(world, live, events, id, state)? {
@@ -1356,26 +1403,32 @@ impl PhysicsScene {
         live: &LiveEntities,
         id: EntityId,
     ) -> Result<(), String> {
-        let Some(&index) = self.shared_indices.get(&id) else {
+        let Some(&index) = self.entity_registry.shared_indices.get(&id) else {
             return Ok(());
         };
         if live.get(id).is_some() {
             return Err("actor header reclamation precedes managed identity retirement".into());
         }
-        if !self.entities[index].components.entries.values().is_empty() {
+        if !self.entity_registry.entities[index]
+            .components
+            .entries
+            .values()
+            .is_empty()
+        {
             return Err("actor header retains live components".into());
         }
-        self.free_entities
+        self.entity_registry
+            .free_entities
             .try_reserve(1)
             .map_err(|error| format!("retired actor slots: {error}"))?;
         self.document_hierarchy.retire_entity_frames(index)?;
-        self.shared_indices.remove(&id);
+        self.entity_registry.shared_indices.remove(&id);
         self.breakable_dynamic_snapshots.remove(&index);
         self.rigid_placements.remove(&index);
-        self.entities[index].retired = true;
-        self.entities[index].name = String::new();
-        *self.entities[index].verified.get_mut() = u64::MAX;
-        self.free_entities.push(index);
+        self.entity_registry.entities[index].retired = true;
+        self.entity_registry.entities[index].name = String::new();
+        *self.entity_registry.entities[index].verified.get_mut() = u64::MAX;
+        self.entity_registry.free_entities.push(index);
         Ok(())
     }
 }

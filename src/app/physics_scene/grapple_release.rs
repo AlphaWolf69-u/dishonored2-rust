@@ -34,10 +34,10 @@ impl PhysicsScene {
         let Some((_, class)) = live.get(target) else {
             return Ok(Targets::default());
         };
-        let Some(&index) = self.shared_indices.get(&target) else {
+        let Some(&index) = self.entity_registry.shared_indices.get(&target) else {
             return Ok(Targets::default());
         };
-        if self.entities[index].retired {
+        if self.entity_registry.entities[index].retired {
             return Ok(Targets::default());
         }
         //Source first subtracts the two doubles, then rounds to float before
@@ -56,7 +56,12 @@ impl PhysicsScene {
                 "Far Reach target requires actual PhysicsSystemEvolved3B8/238 state".into(),
             );
         }
-        let type_id = self.types.classes().hierarchy().type_id(class)?;
+        let type_id = self
+            .entity_registry
+            .types
+            .classes()
+            .hierarchy()
+            .type_id(class)?;
         let movable = self.grapple_dependency_ranges[2]
             .is_some_and(|range| type_id >= range[0] && type_id <= range[1]);
         Ok(Targets {
@@ -76,24 +81,23 @@ impl PhysicsScene {
         if live.stage(target) != Some(Stage::Spawned) {
             return Ok(());
         }
-        let Some(&index) = self.shared_indices.get(&target) else {
+        let Some(&index) = self.entity_registry.shared_indices.get(&target) else {
             return Ok(());
         };
-        let handle = self.entities[index].components.find_component(
-            [self.classes[19]; 2],
-            [0x28, 0],
-            |handle| {
+        let handle = self.entity_registry.entities[index]
+            .components
+            .find_component([self.entity_registry.classes[19]; 2], [0x28, 0], |handle| {
                 Ok(
                     crate::gameplay::component_state::entity_lookup::ComponentLookupState {
                         flags: self.owner(handle)?.flags,
                         start_phases: self
+                            .entity_registry
                             .declarations
                             .get(&handle.packed())
                             .map(|declaration| declaration.scheduling.start_phases),
                     },
                 )
-            },
-        )?;
+            })?;
         if let Some(handle) = handle {
             self.grenades
                 .get_mut(handle.slot)
@@ -111,11 +115,11 @@ impl PhysicsScene {
         id: EntityId,
         name: &[u8],
     ) -> Result<bool, String> {
-        let Some(&index) = self.shared_indices.get(&id) else {
+        let Some(&index) = self.entity_registry.shared_indices.get(&id) else {
             return Ok(false);
         };
-        let entity = &self.entities[index];
-        let classes = self.types.classes();
+        let entity = &self.entity_registry.entities[index];
+        let classes = self.entity_registry.types.classes();
         for &packed in entity.components.entries.values() {
             let handle = ComponentHandle::from_packed(packed)?;
             //877720 mode2 only sees actual eligible, started components.
@@ -179,10 +183,10 @@ impl PhysicsScene {
         if live.stage(target) != Some(Stage::Spawned) {
             return Ok(false);
         }
-        let Some(&index) = self.shared_indices.get(&target) else {
+        let Some(&index) = self.entity_registry.shared_indices.get(&target) else {
             return Ok(false);
         };
-        if self.entities[index].retired {
+        if self.entity_registry.entities[index].retired {
             return Ok(false);
         }
 
@@ -199,21 +203,20 @@ impl PhysicsScene {
                     );
                 }
             }
-            let handle = self.entities[index].components.find_component(
-                self.rigid_class_range()?,
-                [0x28, 0],
-                |handle| {
+            let handle = self.entity_registry.entities[index]
+                .components
+                .find_component(self.rigid_class_range()?, [0x28, 0], |handle| {
                     Ok(
                         crate::gameplay::component_state::entity_lookup::ComponentLookupState {
                             flags: self.owner(handle)?.flags,
                             start_phases: self
+                                .entity_registry
                                 .declarations
                                 .get(&handle.packed())
                                 .map(|declaration| declaration.scheduling.start_phases),
                         },
                     )
-                },
-            )?;
+                })?;
             cursor.rigid = handle
                 .map(|handle| -> Result<_, String> {
                     Ok(CheckedComponent {
@@ -269,7 +272,7 @@ impl PhysicsScene {
                     return Err("Far Reach conversion body generation changed".into());
                 }
                 if cursor.converting_body.is_some()
-                    || (keyframed && self.entities[index].entity_flags & 0x80 == 0)
+                    || (keyframed && self.entity_registry.entities[index].entity_flags & 0x80 == 0)
                 {
                     let mut registry = self.registry.take().ok_or("Far Reach registry absent")?;
                     //The canonical publication owns a resumable mode cursor;

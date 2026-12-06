@@ -112,7 +112,8 @@ impl PhysicsScene {
     }
 
     pub(in crate::app) fn has_breakable_dynamic_snapshot(&self, id: EntityId) -> bool {
-        self.shared_indices
+        self.entity_registry
+            .shared_indices
             .get(&id)
             .is_some_and(|index| self.breakable_dynamic_snapshots.contains_key(index))
     }
@@ -134,7 +135,7 @@ impl PhysicsScene {
             at += 1;
         }
         for id in ids {
-            let Some(&index) = self.shared_indices.get(&id) else {
+            let Some(&index) = self.entity_registry.shared_indices.get(&id) else {
                 continue;
             };
             if self.breakable_dynamic_snapshots.contains_key(&index) {
@@ -145,8 +146,8 @@ impl PhysicsScene {
                 // Keep the first transition pose until ReleaseChunk consumes
                 // it; later destruction stages must not reseed the child from
                 // an authored or parent transform.
-                self.entities[index].frame.pose = pose;
-                self.entities[index].frame.velocities = velocities;
+                self.entity_registry.entities[index].frame.pose = pose;
+                self.entity_registry.entities[index].frame.velocities = velocities;
                 self.breakable_dynamic_snapshots
                     .insert(index, (pose, velocities));
             }
@@ -161,10 +162,11 @@ impl PhysicsScene {
         id: EntityId,
         mut visit: impl FnMut(CheckedComponent, usize, &Arc<Definition>),
     ) -> Result<(), String> {
-        let Some(&index) = self.shared_indices.get(&id) else {
+        let Some(&index) = self.entity_registry.shared_indices.get(&id) else {
             return Ok(());
         };
         let entity = self
+            .entity_registry
             .entities
             .get(index)
             .ok_or("Breakable diagnostic entity absent")?;
@@ -173,7 +175,7 @@ impl PhysicsScene {
         }
         for &packed in entity.components.entries.values() {
             let handle = ComponentHandle::from_packed(packed)?;
-            if handle.class_id != self.classes[11] {
+            if handle.class_id != self.entity_registry.classes[11] {
                 continue;
             }
             let component = self
@@ -217,12 +219,12 @@ impl PhysicsScene {
     pub(in crate::app) fn write_breakable_diagnostics(&self, eye: [f32; 3], report: &mut String) {
         use std::fmt::Write;
         let mut rows = Vec::new();
-        for entity in &self.entities {
+        for entity in &self.entity_registry.entities {
             for &packed in entity.components.entries.values() {
                 let Ok(handle) = ComponentHandle::from_packed(packed) else {
                     continue;
                 };
-                if handle.class_id != self.classes[11] {
+                if handle.class_id != self.entity_registry.classes[11] {
                     continue;
                 }
                 let Some(component) = self.breakables.get(handle.slot) else {
@@ -278,9 +280,11 @@ impl PhysicsScene {
         source: usize,
         registry: &mut ComponentRegistry,
     ) -> Result<ComponentHandle, String> {
-        let declaration = self
-            .types
-            .declaration(self.factories[11], source, scheduling)?;
+        let declaration = self.entity_registry.types.declaration(
+            self.entity_registry.factories[11],
+            source,
+            scheduling,
+        )?;
         let handle = ComponentFactory {
             declaration: &declaration,
             pool: &mut self.breakables,
@@ -289,6 +293,7 @@ impl PhysicsScene {
         }
         .create(
             &mut self
+                .entity_registry
                 .entities
                 .get_mut(index)
                 .ok_or("breakable actor absent")?
@@ -298,7 +303,9 @@ impl PhysicsScene {
             |_, _, _| Ok(()),
         )?
         .ok_or("breakable component creation disabled")?;
-        self.declarations.insert(handle.packed(), declaration);
+        self.entity_registry
+            .declarations
+            .insert(handle.packed(), declaration);
         Ok(handle)
     }
     pub(in crate::app) fn breakable_component(
@@ -309,18 +316,19 @@ impl PhysicsScene {
         if live.stage(id) != Some(Stage::Spawned) {
             return Ok(None);
         }
-        let Some(&index) = self.shared_indices.get(&id) else {
+        let Some(&index) = self.entity_registry.shared_indices.get(&id) else {
             return Ok(None);
         };
-        self.entities[index]
+        self.entity_registry.entities[index]
             .components
             //4c7c50's predictive breakability query uses877720 mode2:
             //141c70e88[2] = {0x28,0}; Start's Health query is mode1 below.
-            .find_component([self.classes[11]; 2], [0x28, 0], |handle| {
+            .find_component([self.entity_registry.classes[11]; 2], [0x28, 0], |handle| {
                 Ok(
                     crate::gameplay::component_state::entity_lookup::ComponentLookupState {
                         flags: self.owner(handle)?.flags,
                         start_phases: self
+                            .entity_registry
                             .declarations
                             .get(&handle.packed())
                             .map(|decl| decl.scheduling.start_phases),
@@ -351,7 +359,9 @@ impl PhysicsScene {
             .breakables
             .get_mut(handle.slot)
             .ok_or("breakable chunk owner absent")?;
-        if handle.class_id != self.classes[11] || component.owner.generation != generation {
+        if handle.class_id != self.entity_registry.classes[11]
+            || component.owner.generation != generation
+        {
             return Err("breakable chunk owner generation stale".into());
         }
         component.runtime.install_chunk(step, chunk, entity)
@@ -370,13 +380,14 @@ impl PhysicsScene {
                 crate::gameplay::component_state::entity_lookup::ComponentLookupState {
                     flags: self.owner(handle)?.flags,
                     start_phases: self
+                        .entity_registry
                         .declarations
                         .get(&handle.packed())
                         .map(|decl| decl.scheduling.start_phases),
                 },
             )
         };
-        let health = self.entities[index]
+        let health = self.entity_registry.entities[index]
             .components
             //7ed9f0 explicitly asks877720 mode1 for its Health dependency.
             .find_component(self.health_class_range()?, [0x20, 0], lookup)?
@@ -389,7 +400,7 @@ impl PhysicsScene {
             handle: health,
             generation: health_owner.generation,
         };
-        let rigid = self.entities[index]
+        let rigid = self.entity_registry.entities[index]
             .components
             .find_component(self.rigid_class_range()?, [0, 0], lookup)?
             .map(|handle| -> Result<CheckedComponent, String> {
@@ -399,12 +410,12 @@ impl PhysicsScene {
                 })
             })
             .transpose()?;
-        let id = self.entities[index].shared;
+        let id = self.entity_registry.entities[index].shared;
         //7ed9f0 caches this actual mode1 reference through Stop. A later
         //phase change must not select a different same-class component.
-        let sound_volume = self.entities[index]
+        let sound_volume = self.entity_registry.entities[index]
             .components
-            .find_component([self.classes[17]; 2], [0x20, 0], lookup)?
+            .find_component([self.entity_registry.classes[17]; 2], [0x20, 0], lookup)?
             .map(|handle| -> Result<CheckedComponent, String> {
                 Ok(CheckedComponent {
                     handle,
@@ -435,9 +446,9 @@ impl PhysicsScene {
             }
             component.listeners = true;
         }
-        self.entities[index].entity_flags_d7 |= 8;
+        self.entity_registry.entities[index].entity_flags_d7 |= 8;
         if component.runtime.definition.allow_throw_hits {
-            self.entities[index].entity_flags_d7 |= 0x10;
+            self.entity_registry.entities[index].entity_flags_d7 |= 0x10;
         }
         self.refresh_breakable_journal(handle)?;
         Ok(())
@@ -451,7 +462,7 @@ impl PhysicsScene {
             .owner(handle)?
             .entity
             .ok_or("breakable Stop owner absent")?;
-        let id = self.entities[index].shared;
+        let id = self.entity_registry.entities[index].shared;
         let component = self
             .breakables
             .get_mut(handle.slot)
@@ -475,7 +486,7 @@ impl PhysicsScene {
         component.rigid = None;
         component.sound_volume = None;
         component.runtime.stop();
-        self.entities[index].entity_flags_d7 &= !0x18;
+        self.entity_registry.entities[index].entity_flags_d7 &= !0x18;
         // Stop preserves accepted commands until their ordinary ACKs drain.
         self.refresh_breakable_journal(handle)?;
         Ok(())
@@ -495,7 +506,10 @@ impl PhysicsScene {
         else {
             return Err("breakable callback has no real component owner".into());
         };
-        if owner != self.owner_id || handle.class_id != self.classes[11] || event.id != handler {
+        if owner != self.owner_id
+            || handle.class_id != self.entity_registry.classes[11]
+            || event.id != handler
+        {
             return Err("breakable callback owner/handler mismatch".into());
         }
         let component = self
@@ -509,7 +523,7 @@ impl PhysicsScene {
             .owner
             .entity
             .ok_or("breakable callback unlinked")?;
-        let id = self.entities[index].shared;
+        let id = self.entity_registry.entities[index].shared;
         if event.target != Some(id) || live.stage(id) != Some(Stage::Spawned) {
             return Err("breakable callback entity generation stale".into());
         }
@@ -632,20 +646,23 @@ impl PhysicsScene {
     ///destruction. The host's global command dispatcher is not a prerequisite
     ///for retiring unrelated actors: inspect their canonical component list.
     pub(in crate::app) fn entity_has_pending_breakable_effect(&self, id: EntityId) -> bool {
-        self.shared_indices.get(&id).is_some_and(|&index| {
-            self.entities[index]
-                .components
-                .entries
-                .values()
-                .iter()
-                .filter_map(|&packed| ComponentHandle::from_packed(packed).ok())
-                .filter(|handle| handle.class_id == self.classes[11])
-                .any(|handle| {
-                    self.breakables
-                        .get(handle.slot)
-                        .is_some_and(|component| component.runtime.pending().is_some())
-                })
-        })
+        self.entity_registry
+            .shared_indices
+            .get(&id)
+            .is_some_and(|&index| {
+                self.entity_registry.entities[index]
+                    .components
+                    .entries
+                    .values()
+                    .iter()
+                    .filter_map(|&packed| ComponentHandle::from_packed(packed).ok())
+                    .filter(|handle| handle.class_id == self.entity_registry.classes[11])
+                    .any(|handle| {
+                        self.breakables
+                            .get(handle.slot)
+                            .is_some_and(|component| component.runtime.pending().is_some())
+                    })
+            })
     }
 
     /// The exclusive host borrows this source command, then acknowledges it
@@ -661,7 +678,7 @@ impl PhysicsScene {
             .entities
             .iter()
             .find_map(|(&index, pending)| {
-                let entity = self.entities.get(index)?;
+                let entity = self.entity_registry.entities.get(index)?;
                 // Actual list order is authoritative; numeric handle/slot order
                 // is NOT a substitute for same-class source insertion ordering.
                 entity
@@ -672,7 +689,7 @@ impl PhysicsScene {
                     .find_map(|&packed| {
                         let generation = pending.get(&packed)?;
                         let handle = ComponentHandle::from_packed(packed).ok()?;
-                        if handle.class_id != self.classes[11] {
+                        if handle.class_id != self.entity_registry.classes[11] {
                             return None;
                         }
                         let component = self.breakables.get(handle.slot)?;
@@ -706,16 +723,16 @@ impl PhysicsScene {
         &mut self,
         id: EntityId,
     ) -> Result<Vec<EntityId>, String> {
-        let Some(&index) = self.shared_indices.get(&id) else {
+        let Some(&index) = self.entity_registry.shared_indices.get(&id) else {
             return Ok(Vec::new());
         };
-        let handle = self.entities[index]
+        let handle = self.entity_registry.entities[index]
             .components
             .entries
             .values()
             .iter()
             .filter_map(|&packed| ComponentHandle::from_packed(packed).ok())
-            .find(|handle| handle.class_id == self.classes[11]);
+            .find(|handle| handle.class_id == self.entity_registry.classes[11]);
         let Some(handle) = handle else {
             return Ok(Vec::new());
         };
@@ -735,16 +752,16 @@ impl PhysicsScene {
         live: &LiveEntities,
         id: EntityId,
     ) -> Result<bool, String> {
-        let Some(&index) = self.shared_indices.get(&id) else {
+        let Some(&index) = self.entity_registry.shared_indices.get(&id) else {
             return Ok(true);
         };
-        let handle = self.entities[index]
+        let handle = self.entity_registry.entities[index]
             .components
             .entries
             .values()
             .iter()
             .filter_map(|&packed| ComponentHandle::from_packed(packed).ok())
-            .find(|handle| handle.class_id == self.classes[11]);
+            .find(|handle| handle.class_id == self.entity_registry.classes[11]);
         let Some(handle) = handle else {
             return Ok(true);
         };
@@ -771,16 +788,17 @@ impl PhysicsScene {
         child: EntityId,
     ) -> Result<(), String> {
         let index = *self
+            .entity_registry
             .shared_indices
             .get(&id)
             .ok_or("Breakable destructor owner absent")?;
-        let handle = self.entities[index]
+        let handle = self.entity_registry.entities[index]
             .components
             .entries
             .values()
             .iter()
             .filter_map(|&packed| ComponentHandle::from_packed(packed).ok())
-            .find(|handle| handle.class_id == self.classes[11])
+            .find(|handle| handle.class_id == self.entity_registry.classes[11])
             .ok_or("Breakable destructor component absent")?;
         self.breakables
             .get_mut(handle.slot)
@@ -798,12 +816,13 @@ impl PhysicsScene {
             return Err("Breakable source entity generation stale".into());
         }
         let index = *self
+            .entity_registry
             .shared_indices
             .get(&id)
             .ok_or("Breakable source actor absent")?;
         //7ee0e0/7ee610 copy entity+300/+30c/+33c/+348. Prediction and
         //binding caches remain with the reference actor's publication owner.
-        Ok(self.entities[index].frame)
+        Ok(self.entity_registry.entities[index].frame)
     }
     pub(in crate::app) fn breakable_hidden(
         &mut self,
@@ -815,11 +834,12 @@ impl PhysicsScene {
             return Err("Breakable visibility entity generation stale".into());
         }
         let index = *self
+            .entity_registry
             .shared_indices
             .get(&id)
             .ok_or("Breakable visibility actor absent")?;
-        self.entities[index].entity_flags =
-            (self.entities[index].entity_flags & !1) | u32::from(hidden);
+        self.entity_registry.entities[index].entity_flags =
+            (self.entity_registry.entities[index].entity_flags & !1) | u32::from(hidden);
         Ok(())
     }
     ///7e7c00 queues the real rigid component; its existing typed Stop callback
@@ -875,6 +895,7 @@ impl PhysicsScene {
         child: EntityId,
     ) -> Result<(), String> {
         let index = *self
+            .entity_registry
             .shared_indices
             .get(&child)
             .ok_or("Breakable chunk actor absent")?;
@@ -900,7 +921,7 @@ impl PhysicsScene {
         // only a fallback for a child that had no transition journal (for
         // example a dynamically spawned chunk released outside the bind
         // path).
-        let authored_frame = self.entities[index].frame;
+        let authored_frame = self.entity_registry.entities[index].frame;
         let pose_source = if snapshot.is_some() {
             "stage_journal"
         } else {
@@ -918,9 +939,12 @@ impl PhysicsScene {
                 frame.position,
             );
         }
-        self.entities[index].frame.pose = frame;
-        self.entities[index].frame.velocities = velocities;
-        if let Some(handle) = self.entities[index].components.reference_actor {
+        self.entity_registry.entities[index].frame.pose = frame;
+        self.entity_registry.entities[index].frame.velocities = velocities;
+        if let Some(handle) = self.entity_registry.entities[index]
+            .components
+            .reference_actor
+        {
             let actor = self
                 .actors
                 .actors
@@ -935,10 +959,12 @@ impl PhysicsScene {
         //The host can resume after a fallible real Start callback. Repeated
         //queue requests are idempotent in ComponentRegistry; clearing the
         //source disabled bit alone is not an acknowledgement of Start.
-        self.entities[index].entity_flags &= !0x101;
-        self.entities[index].components.start_deferred = false;
+        self.entity_registry.entities[index].entity_flags &= !0x101;
+        self.entity_registry.entities[index]
+            .components
+            .start_deferred = false;
         let requested_context = live.entity_context(child)?.requested;
-        let handles: Vec<_> = self.entities[index]
+        let handles: Vec<_> = self.entity_registry.entities[index]
             .components
             .entries
             .values()
@@ -959,6 +985,7 @@ impl PhysicsScene {
             self.publish_entity_pose_in_registry(index, frame, &mut registry)?;
             for handle in handles {
                 let declaration = self
+                    .entity_registry
                     .declarations
                     .get(&handle.packed())
                     .ok_or("Breakable chunk scheduling absent")?;
@@ -1011,10 +1038,11 @@ impl PhysicsScene {
             return Ok(());
         };
         let index = *self
+            .entity_registry
             .shared_indices
             .get(&owner)
             .ok_or("Breakable binding owner absent")?;
-        let handle = self.entities[index]
+        let handle = self.entity_registry.entities[index]
             .components
             .reference_actor
             .ok_or("Breakable bound reference actor absent")?;
@@ -1034,7 +1062,7 @@ impl PhysicsScene {
             offset: actor.binding.offset,
             orientation: actor.binding.orientation,
             parent_placement: placement,
-            initial_pose: Some(self.entities[index].frame.pose), //738890 copies the existing owner's actual binding/frame.
+            initial_pose: Some(self.entity_registry.entities[index].frame.pose), //738890 copies the existing owner's actual binding/frame.
         };
         self.bind_entity(live, child, parent, pose, events)
     }
@@ -1048,10 +1076,11 @@ impl PhysicsScene {
         acoustic: Option<&mut crate::gameplay::sound::acoustic_world::AcousticWorld>,
     ) -> Result<(), String> {
         let index = *self
+            .entity_registry
             .shared_indices
             .get(&id)
             .ok_or("Breakable sound owner absent")?;
-        if self.entities[index].retired {
+        if self.entity_registry.entities[index].retired {
             return Err("Breakable sound owner retired".into());
         }
         let lookup = |handle| -> Result<_, String> {
@@ -1059,15 +1088,16 @@ impl PhysicsScene {
                 crate::gameplay::component_state::entity_lookup::ComponentLookupState {
                     flags: self.owner(handle)?.flags,
                     start_phases: self
+                        .entity_registry
                         .declarations
                         .get(&handle.packed())
                         .map(|decl| decl.scheduling.start_phases),
                 },
             )
         };
-        let handle = self.entities[index]
+        let handle = self.entity_registry.entities[index]
             .components
-            .find_component([self.classes[11]; 2], [0x20, 0], lookup)?
+            .find_component([self.entity_registry.classes[11]; 2], [0x20, 0], lookup)?
             .ok_or("Breakable sound callback has no actual Breakable owner")?;
         let Some(checked) = self
             .breakables
@@ -1077,7 +1107,7 @@ impl PhysicsScene {
         else {
             return Ok(());
         };
-        if checked.handle.class_id != self.classes[17] {
+        if checked.handle.class_id != self.entity_registry.classes[17] {
             return Err("Breakable sound reference class differs".into());
         }
         let component = self
@@ -1105,6 +1135,7 @@ impl PhysicsScene {
 
     pub(in crate::app) fn breakable_has_rigid(&self, id: EntityId) -> Result<bool, String> {
         let index = *self
+            .entity_registry
             .shared_indices
             .get(&id)
             .ok_or("Breakable rigid entity absent")?;
@@ -1128,6 +1159,7 @@ impl PhysicsScene {
             .damage_player
             .is_some_and(|player| player.id == culprit);
         let index = *self
+            .entity_registry
             .shared_indices
             .get(&id)
             .ok_or("Breakable instigator actor absent")?;
@@ -1243,7 +1275,10 @@ impl PhysicsScene {
                             if other_component.body() != Some(other) {
                                 return Err("constrained rigid body identity stale".into());
                             }
-                            if live.get(self.entities[other_entity].shared).is_some() {
+                            if live
+                                .get(self.entity_registry.entities[other_entity].shared)
+                                .is_some()
+                            {
                                 neighbors.push(other_handle);
                             }
                         }

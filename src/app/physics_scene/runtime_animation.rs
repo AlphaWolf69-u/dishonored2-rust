@@ -150,7 +150,9 @@ impl PhysicsScene {
         animation.frame = None;
         // Accepted A9 records stay owned until the ordinary event FIFO receives
         // them; Audio's existing Stop fence drains that same recipient journal.
-        let id = self.entities[animation.owner.entity.ok_or("AnimBase Stop owner absent")?].shared;
+        let id = self.entity_registry.entities
+            [animation.owner.entity.ok_or("AnimBase Stop owner absent")?]
+        .shared;
         while let Some((joint, event)) = animation.sounds.pop_front() {
             events.post(crate::gameplay::entity_events::Event {
                 id: 0xa9,
@@ -192,15 +194,15 @@ impl PhysicsScene {
         id: EntityId,
         flags: [u32; 2],
     ) -> Result<Option<ComponentHandle>, String> {
-        let Some(&index) = self.shared_indices.get(&id) else {
+        let Some(&index) = self.entity_registry.shared_indices.get(&id) else {
             return Ok(None);
         };
-        if self.entities[index].retired {
+        if self.entity_registry.entities[index].retired {
             return Ok(None);
         }
-        self.entities[index]
+        self.entity_registry.entities[index]
             .components
-            .find_component([self.classes[15]; 2], flags, |handle| {
+            .find_component([self.entity_registry.classes[15]; 2], flags, |handle| {
                 let component = self
                     .animations
                     .get(handle.slot)
@@ -209,6 +211,7 @@ impl PhysicsScene {
                     crate::gameplay::component_state::entity_lookup::ComponentLookupState {
                         flags: component.owner.flags,
                         start_phases: self
+                            .entity_registry
                             .declarations
                             .get(&handle.packed())
                             .map(|decl| decl.scheduling.start_phases),
@@ -341,6 +344,7 @@ impl PhysicsScene {
             return Ok(());
         };
         let parent = *self
+            .entity_registry
             .shared_indices
             .get(&id)
             .ok_or("AnimBase binding header absent")?;
@@ -394,7 +398,10 @@ impl PhysicsScene {
             }
         }
         if schedule {
-            if let Some(handle) = self.entities[parent].components.reference_actor {
+            if let Some(handle) = self.entity_registry.entities[parent]
+                .components
+                .reference_actor
+            {
                 // 540e20 schedules 752260 when animation updates bound joints.
                 // 7551c0 walks the children and moves their keyframed bodies
                 // before collision. The normal body publication follows physics.
@@ -455,6 +462,7 @@ impl PhysicsScene {
                 .entity
                 .ok_or("AnimBase has no entity owner")?;
             let timespace = self
+                .entity_registry
                 .entities
                 .get(entity)
                 .ok_or("AnimBase entity absent")?
@@ -464,7 +472,7 @@ impl PhysicsScene {
                 .ok_or("AnimBase entity timespace invalid")?;
             animation.sample(delta)?;
             animation.frame = Some(clock.frame_marker());
-            let id = self.entities[entity].shared;
+            let id = self.entity_registry.entities[entity].shared;
             if let Some(frames) = frames.as_deref_mut() {
                 frames.publish_audio(
                     crate::gameplay::sound::component::AnimationSource::Runtime(id),
@@ -533,7 +541,7 @@ pub(in crate::app) fn prepare_audio(world: &mut bevy::prelude::World) -> Result<
                 .owner
                 .entity
                 .ok_or("AnimBase Audio owner absent")?;
-            let id = scene.entities[index].shared;
+            let id = scene.entity_registry.entities[index].shared;
             let source = crate::gameplay::sound::component::AnimationSource::Runtime(id);
             if let Some(scope) = animation.audio_scope.clone() {
                 let ready = super::super::audio::events_ready(world, &scope)?;
@@ -562,7 +570,7 @@ pub(in crate::app) fn prepare_audio(world: &mut bevy::prelude::World) -> Result<
                     .flat_map(|sounds| sounds.iter().map(|sound| sound.event.clone())),
             )?;
             if !rig.sound_joints.is_empty() {
-                let scale = scene.entities[index].frame.scale;
+                let scale = scene.entity_registry.entities[index].frame.scale;
                 let mut frames = world
                     .get_resource_mut::<super::super::joint_frames::JointFrames>()
                     .ok_or("AnimBase Audio pose owner absent")?;

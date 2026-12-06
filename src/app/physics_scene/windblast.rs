@@ -37,10 +37,11 @@ impl PhysicsScene {
         if live.get(target.entity).is_none() {
             return Ok(None);
         }
-        let Some(&index) = self.shared_indices.get(&target.entity) else {
+        let Some(&index) = self.entity_registry.shared_indices.get(&target.entity) else {
             return Ok(None);
         };
         let entity = self
+            .entity_registry
             .entities
             .get(index)
             .ok_or("windblast refreshed entity is absent")?;
@@ -159,6 +160,7 @@ impl PhysicsScene {
             }
             let component = self.rigid_component(handle)?;
             let entity = self
+                .entity_registry
                 .entities
                 .get(
                     component
@@ -297,10 +299,12 @@ impl PhysicsScene {
             return Err("windblast target generation is stale".into());
         }
         let index = *self
+            .entity_registry
             .shared_indices
             .get(&entity)
             .ok_or("windblast physics entity is absent")?;
         let target = self
+            .entity_registry
             .entities
             .get(index)
             .ok_or("windblast physics entity index is invalid")?;

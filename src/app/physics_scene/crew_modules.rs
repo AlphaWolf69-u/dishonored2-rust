@@ -13,10 +13,10 @@ use crate::{
 macro_rules! module_pools{($(($index:literal,$group:ident.$field:ident)),+)=>{
     impl PhysicsScene{
         fn module_pool(&self,class:i32)->Result<&ComponentPool<Component>,String>{
-            $(if class==self.classes[$index]{return Ok(&self.$group.$field);})+Err("CrewModule class absent".into())
+            $(if class==self.entity_registry.classes[$index]{return Ok(&self.$group.$field);})+Err("CrewModule class absent".into())
         }
         fn module_parts_mut(&mut self,class:i32)->Result<(&mut ComponentPool<Component>,&mut Vec<PhysicsEntity>),String>{
-            $(if class==self.classes[$index]{return Ok((&mut self.$group.$field,&mut self.entities));})+Err("CrewModule class absent".into())
+            $(if class==self.entity_registry.classes[$index]{return Ok((&mut self.$group.$field,&mut self.entity_registry.entities));})+Err("CrewModule class absent".into())
         }
     }
 }}
@@ -34,7 +34,7 @@ module_pools!(
 );
 impl PhysicsScene {
     pub(super) fn is_crew_module_class(&self, class: i32) -> bool {
-        self.classes[38..48].contains(&class)
+        self.entity_registry.classes[38..48].contains(&class)
     }
     fn module(&self, handle: ComponentHandle) -> Result<&Component, String> {
         self.module_pool(handle.class_id)?
@@ -71,7 +71,7 @@ impl PhysicsScene {
         registry: &mut ComponentRegistry,
         immediate: bool,
     ) -> Result<Option<ComponentHandle>, String> {
-        if declaration.class_id != self.classes[definition.pool_index()] {
+        if declaration.class_id != self.entity_registry.classes[definition.pool_index()] {
             return Err("CrewModule source declaration class differs from its real factory".into());
         }
         let (pool, entities) = self.module_parts_mut(declaration.class_id)?;
@@ -112,7 +112,7 @@ impl PhysicsScene {
         let owner = &self.module(handle)?.owner;
         let entity = owner
             .entity
-            .and_then(|index| self.entities.get(index))
+            .and_then(|index| self.entity_registry.entities.get(index))
             .ok_or("CrewModule actor absent")?
             .shared;
         Ok((
@@ -124,22 +124,21 @@ impl PhysicsScene {
         ))
     }
     fn module_for(&self, id: EntityId, index: usize) -> Result<Option<CheckedComponent>, String> {
-        let Some(&entity) = self.shared_indices.get(&id) else {
+        let Some(&entity) = self.entity_registry.shared_indices.get(&id) else {
             return Ok(None);
         };
-        let handle = self.entities[entity].components.find_component(
-            [self.classes[index]; 2],
-            [0, 0],
-            |handle| {
+        let handle = self.entity_registry.entities[entity]
+            .components
+            .find_component([self.entity_registry.classes[index]; 2], [0, 0], |handle| {
                 Ok(ComponentLookupState {
                     flags: self.owner(handle)?.flags,
                     start_phases: self
+                        .entity_registry
                         .declarations
                         .get(&handle.packed())
                         .map(|value| value.scheduling.start_phases),
                 })
-            },
-        )?;
+            })?;
         handle
             .map(|handle| {
                 Ok(CheckedComponent {

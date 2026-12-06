@@ -721,10 +721,12 @@ impl PhysicsScene {
         source: crate::gameplay::entity_lifetime::EntityId,
     ) -> Result<bool, String> {
         let &index = self
+            .entity_registry
             .shared_indices
             .get(&source)
             .ok_or("contact FX source header absent")?;
         let entity = self
+            .entity_registry
             .entities
             .get(index)
             .ok_or("contact FX source slot absent")?;

@@ -15,7 +15,7 @@ impl PhysicsScene {
         let Some((_, mut class)) = live.get(target) else {
             return Ok(None);
         };
-        let classes = self.types.classes();
+        let classes = self.entity_registry.types.classes();
         loop {
             let metadata = classes
                 .metadata(class)
@@ -39,17 +39,18 @@ impl PhysicsScene {
         entity: EntityId,
         name: &[u8],
     ) -> Result<bool, String> {
-        let Some(&index) = self.shared_indices.get(&entity) else {
+        let Some(&index) = self.entity_registry.shared_indices.get(&entity) else {
             return Ok(false);
         };
         let actor = self
+            .entity_registry
             .entities
             .get(index)
             .ok_or("Heart context actor index absent")?;
         if actor.retired {
             return Err("Heart context actor retired".into());
         }
-        let classes = self.types.classes();
+        let classes = self.entity_registry.types.classes();
         for &value in actor.components.entries.values() {
             let handle = ComponentHandle::from_packed(value)?;
             let index = usize::try_from(handle.class_id)
@@ -85,10 +86,12 @@ impl PhysicsScene {
             return Ok(false);
         };
         let &index = self
+            .entity_registry
             .shared_indices
             .get(&target)
             .ok_or("Heart target has no actual scene header")?;
         let actor = self
+            .entity_registry
             .entities
             .get(index)
             .ok_or("Heart target scene slot absent")?;

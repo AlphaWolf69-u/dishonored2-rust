@@ -22,6 +22,7 @@ impl PhysicsScene {
             return Err("throw motion entity generation retired".into());
         }
         let index = *self
+            .entity_registry
             .shared_indices
             .get(&id)
             .ok_or("throw motion Scene identity absent")?;
@@ -68,10 +69,12 @@ impl PhysicsScene {
             return Err("world-support entity generation retired".into());
         }
         let index = *self
+            .entity_registry
             .shared_indices
             .get(&id)
             .ok_or("world-support Scene identity absent")?;
         let entity = self
+            .entity_registry
             .entities
             .get(index)
             .ok_or("world-support Scene entity absent")?;
@@ -83,6 +86,7 @@ impl PhysicsScene {
                 Ok(ComponentLookupState {
                     flags: component.owner.flags,
                     start_phases: self
+                        .entity_registry
                         .declarations
                         .get(&handle.packed())
                         .map(|decl| decl.scheduling.start_phases),
@@ -114,6 +118,7 @@ impl PhysicsScene {
             return Err("contact observation entity generation retired".into());
         }
         let index = *self
+            .entity_registry
             .shared_indices
             .get(&id)
             .ok_or("contact observation Scene identity absent")?;
@@ -183,7 +188,7 @@ impl PhysicsScene {
                 let Some(index) = component.owner.entity else {
                     continue;
                 };
-                let Some(entity) = self.entities.get(index) else {
+                let Some(entity) = self.entity_registry.entities.get(index) else {
                     continue;
                 };
                 let distance = entity
@@ -221,8 +226,8 @@ impl PhysicsScene {
             let Some(index) = component.owner.entity else {
                 continue;
             };
-            let entity = &self.entities[index];
-            let class = self.classes[if family == 0 { 8 } else { 12 }];
+            let entity = &self.entity_registry.entities[index];
+            let class = self.entity_registry.classes[if family == 0 { 8 } else { 12 }];
             let movement = component.movement_body();
             let _ = writeln!(report, "  rigid name={} entity={:?} index={index} selected={} distance={} class={class} slot={slot} generation={} flags={:#x} entity_flags={:#x}/{:?}/{:#x} body={:?} movement={movement:?} timespace={} frame={:?} velocities={:?}",
                 entity.name, entity.shared, !not_selected, distance.sqrt(), component.owner.generation,

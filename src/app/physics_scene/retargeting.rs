@@ -41,7 +41,7 @@ impl PhysicsScene {
             grow_one_at_a_time: false,
         }
         .create(
-            &mut self.entities[index].components,
+            &mut self.entity_registry.entities[index].components,
             immediate,
             |_, _, _| Ok(Component::new()),
             |_, _, _| Ok(()),

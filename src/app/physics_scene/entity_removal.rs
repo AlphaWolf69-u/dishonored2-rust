@@ -69,7 +69,8 @@ impl PhysicsScene {
             cache.insert(key, slots.clone());
             Ok(slots)
         }
-        self.removal_tampering.resize(self.entities.len(), None);
+        self.removal_tampering
+            .resize(self.entity_registry.entities.len(), None);
         let definitions = document
             .definitions
             .iter()
@@ -78,6 +79,7 @@ impl PhysicsScene {
             .collect::<HashMap<_, _>>();
         let mut cache = HashMap::new();
         for (index, entity) in self
+            .entity_registry
             .entities
             .iter()
             .enumerate()
@@ -124,7 +126,8 @@ impl PhysicsScene {
     /// Runtime Definition rejects unhosted AITampering before admission, so
     /// its complete typed component list proves absence for this exact slot.
     pub(in crate::app) fn certify_runtime_removal_absence(&mut self, index: usize) {
-        self.removal_tampering.resize(self.entities.len(), None);
+        self.removal_tampering
+            .resize(self.entity_registry.entities.len(), None);
         self.removal_tampering[index] = Some(false);
     }
     ///External Player/equipment hosts supply the same complete source-list
@@ -139,17 +142,20 @@ impl PhysicsScene {
             .get(id)
             .ok_or("external tampering projection generation is stale")?;
         let index = *self
+            .entity_registry
             .shared_indices
             .get(&id)
             .ok_or("external tampering projection Scene owner absent")?;
         let entity = self
+            .entity_registry
             .entities
             .get(index)
             .ok_or("external tampering projection header absent")?;
         if entity.retired || !entity.external || entity.shared != id || entity.class != class {
             return Err("external tampering projection has a different actual owner".into());
         }
-        self.removal_tampering.resize(self.entities.len(), None);
+        self.removal_tampering
+            .resize(self.entity_registry.entities.len(), None);
         self.removal_tampering[index] = Some(declared);
         Ok(())
     }
@@ -174,13 +180,16 @@ impl PhysicsScene {
             return Err("entity removal generation is stale".into());
         }
         let index = *self
+            .entity_registry
             .shared_indices
             .get(&id)
             .ok_or("entity removal has no actual scene header")?;
-        if self.entities[index].retired || self.entities[index].shared != id {
+        if self.entity_registry.entities[index].retired
+            || self.entity_registry.entities[index].shared != id
+        {
             return Err("entity removal header is stale".into());
         }
-        if self.entities[index].external {
+        if self.entity_registry.entities[index].external {
             return Err("external Player removal requires its actual player lifetime owner".into());
         }
         Ok(index)
@@ -201,7 +210,7 @@ impl PhysicsScene {
         live: &LiveEntities,
         id: EntityId,
     ) -> Result<usize, String> {
-        Ok(self.entities[self.removal_index(live, id)?]
+        Ok(self.entity_registry.entities[self.removal_index(live, id)?]
             .components
             .entries
             .values()
@@ -214,7 +223,7 @@ impl PhysicsScene {
         index: usize,
     ) -> Result<(ComponentHandle, u32), String> {
         let entity = self.removal_index(live, id)?;
-        let packed = *self.entities[entity]
+        let packed = *self.entity_registry.entities[entity]
             .components
             .entries
             .values()

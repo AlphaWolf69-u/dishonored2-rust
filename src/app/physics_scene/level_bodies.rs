@@ -33,7 +33,7 @@ impl PhysicsScene {
         let query = &mut *guard;
         let scene = self;
         scene_publication_events!(scene, registry, publication, events);
-        let pool = if handle.class_id == scene.classes[14] {
+        let pool = if handle.class_id == scene.entity_registry.classes[14] {
             &mut scene.level_bodies
         } else {
             &mut scene.animated_bodies
@@ -70,18 +70,27 @@ impl PhysicsScene {
             .get(id)
             .ok_or("worldspawn managed generation is stale")?;
         let metadata = self
+            .entity_registry
             .types
             .classes()
             .metadata(class)
             .ok_or("worldspawn class metadata absent")?;
-        if self.types.classes().name_text(metadata.name) != Some(b"idWorldspawn".as_slice()) {
+        if self
+            .entity_registry
+            .types
+            .classes()
+            .name_text(metadata.name)
+            != Some(b"idWorldspawn".as_slice())
+        {
             return Err("authored and managed worldspawn classes differ".into());
         }
         let index = *self
+            .entity_registry
             .shared_indices
             .get(&id)
             .ok_or("worldspawn has no canonical scene header")?;
         let header = self
+            .entity_registry
             .entities
             .get(index)
             .ok_or("worldspawn scene header absent")?;
@@ -110,6 +119,7 @@ impl PhysicsScene {
             return Err("multiple physics worldspawns".into());
         }
         let class = self
+            .entity_registry
             .types
             .classes()
             .hierarchy()
@@ -117,26 +127,31 @@ impl PhysicsScene {
             .iter()
             .copied()
             .find(|&index| {
-                self.types
+                self.entity_registry
+                    .types
                     .classes()
                     .metadata(index)
                     .is_some_and(|metadata| {
-                        self.types.classes().name_text(metadata.name)
+                        self.entity_registry
+                            .types
+                            .classes()
+                            .name_text(metadata.name)
                             == Some(b"idWorldspawn".as_slice())
                     })
             })
             .ok_or("worldspawn class metadata absent")?;
         let index = if let Some(index) = self
+            .entity_registry
             .entities
             .iter()
             .position(|entity| entity.name == definition.id)
         {
-            if self.entities[index].class != class {
+            if self.entity_registry.entities[index].class != class {
                 return Err("worldspawn admitted with a different class".into());
             }
             index
         } else {
-            let index = self.entities.len();
+            let index = self.entity_registry.entities.len();
             let shared = live.allocate_managed(
                 Arc::from(definition.id.as_str()),
                 class,
@@ -144,7 +159,7 @@ impl PhysicsScene {
                 0,
                 constructor_tag,
             )?;
-            self.entities.push(PhysicsEntity {
+            self.entity_registry.entities.push(PhysicsEntity {
                 retired: false,
                 external: false,
                 name: definition.id.clone(),
@@ -193,8 +208,8 @@ impl PhysicsScene {
                 );
             }
         }
-        let declaration = self.types.declaration(
-            self.factories[14],
+        let declaration = self.entity_registry.types.declaration(
+            self.entity_registry.factories[14],
             0,
             DeclarationScheduling::from_base_flags(0),
         )?;
@@ -205,7 +220,7 @@ impl PhysicsScene {
             grow_one_at_a_time: false,
         }
         .create(
-            &mut self.entities[index].components,
+            &mut self.entity_registry.entities[index].components,
             declaration.scheduling.starts_on_spawn(),
             |_, _, _| {
                 PhysicsWorldComponent::new(prepared.path.clone(), prepared.source.clone(), table)
@@ -213,7 +228,9 @@ impl PhysicsScene {
             |_, _, _| Ok(()),
         )?
         .ok_or("physics world component creation disabled")?;
-        self.declarations.insert(handle.packed(), declaration);
+        self.entity_registry
+            .declarations
+            .insert(handle.packed(), declaration);
         Ok(())
     }
 }

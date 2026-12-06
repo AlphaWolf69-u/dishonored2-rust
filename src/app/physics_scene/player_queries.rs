@@ -6,7 +6,10 @@ use crate::gameplay::{
 };
 impl PhysicsScene {
     pub(in crate::app) fn player_rigid_classes(&self) -> [i32; 2] {
-        [self.classes[8], self.classes[12]]
+        [
+            self.entity_registry.classes[8],
+            self.entity_registry.classes[12],
+        ]
     }
 
     ///Run once after actual body initialization and before level publication.
@@ -25,6 +28,7 @@ impl PhysicsScene {
                     .entity
                     .ok_or("admitted rigid navigation owner absent")?;
                 let entity = self
+                    .entity_registry
                     .entities
                     .get(index)
                     .ok_or("admitted rigid navigation header absent")?;
@@ -45,10 +49,12 @@ impl PhysicsScene {
             return Err("navigation admission entity generation stale".into());
         }
         let &index = self
+            .entity_registry
             .shared_indices
             .get(&id)
             .ok_or("navigation admission scene header absent")?;
         let entity = self
+            .entity_registry
             .entities
             .get(index)
             .ok_or("navigation admission scene slot absent")?;

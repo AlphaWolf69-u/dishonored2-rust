@@ -52,12 +52,12 @@ impl PhysicsScene {
                 .owner
                 .entity
                 .ok_or("scheduled Throwable entity absent")?;
-            let id = self.entities[index].shared;
+            let id = self.entity_registry.entities[index].shared;
             let Some(first) = component.throwable()?.pending_contact() else {
                 continue;
             };
             let handle = first.bodies[0].component;
-            if handle.class_id != self.classes[12] || handle.slot != slot {
+            if handle.class_id != self.entity_registry.classes[12] || handle.slot != slot {
                 return Err("scheduled Throwable contact owner differs".into());
             }
             while let Some(contact) = self.rigid_component(handle)?.throwable()?.pending_contact() {
@@ -65,10 +65,11 @@ impl PhysicsScene {
                 if state.contact_delivery() == 0 {
                     if contact.damage <= 0.
                         && state.source.settings.sticky
-                        && self.entities[index].entity_flags & 0x80 == 0
+                        && self.entity_registry.entities[index].entity_flags & 0x80 == 0
                         && state.binding.is_none()
                         && !self.throwable_class_is(
-                            self.entities[*self
+                            self.entity_registry.entities[*self
+                                .entity_registry
                                 .shared_indices
                                 .get(&contact.bodies[1].entity)
                                 .ok_or("sticky target actor absent")?]
@@ -106,7 +107,7 @@ impl PhysicsScene {
                                 * (Vec3::from_array(contact.position)
                                     - Vec3::from_array(contact.other_frame.position));
                         let normal = basis * Vec3::from_array(contact.normal);
-                        let mut frame = self.entities[index].frame.pose;
+                        let mut frame = self.entity_registry.entities[index].frame.pose;
                         frame.position =
                             (position + normal * state.source.settings.stick_distance).to_array();
                         self.stick_throwable(
@@ -177,12 +178,16 @@ impl PhysicsScene {
                     == 3
                 {
                     let other = *self
+                        .entity_registry
                         .shared_indices
                         .get(&contact.bodies[1].entity)
                         .ok_or("contact target scene owner absent")?;
                     if !self.rigid_component(handle)?.throwable()?.npc_hit()
-                        && self.throwable_class_is(self.entities[other].class, b"arkNPC")?
-                        && (self.entities[other].entity_flags >> 8) & 0x28 == 0
+                        && self.throwable_class_is(
+                            self.entity_registry.entities[other].class,
+                            b"arkNPC",
+                        )?
+                        && (self.entity_registry.entities[other].entity_flags >> 8) & 0x28 == 0
                     {
                         events.post(Event {
                             id: 0x132,
@@ -227,8 +232,8 @@ impl PhysicsScene {
             return Ok(());
         }
         let handle = CollisionUserData::decode(own.user_data)?.component;
-        let throwable = handle.class_id == self.classes[12];
-        if !throwable && handle.class_id != self.classes[8] {
+        let throwable = handle.class_id == self.entity_registry.classes[12];
+        if !throwable && handle.class_id != self.entity_registry.classes[8] {
             return Ok(());
         }
         let component = self.rigid_component(handle)?;
@@ -243,7 +248,7 @@ impl PhysicsScene {
             .owner
             .entity
             .ok_or("contact impulse owner absent")?;
-        let entity = &self.entities[index];
+        let entity = &self.entity_registry.entities[index];
         let id = entity.shared;
         let origin = entity.frame.pose.position;
         let amount = if source.damage.is_some() {
@@ -296,7 +301,7 @@ impl PhysicsScene {
             }
             let inverse = crate::gameplay::constraint_solver::reciprocal(selected);
             Some((
-                self.entities[other_index].shared,
+                self.entity_registry.entities[other_index].shared,
                 position.map(|v| v * inverse),
                 normal,
                 amount,
@@ -335,7 +340,7 @@ impl PhysicsScene {
         handle: ComponentHandle,
         scheduled: bool,
     ) -> Result<(), String> {
-        if handle.class_id == self.classes[12] {
+        if handle.class_id == self.entity_registry.classes[12] {
             self.rigid_component_mut(handle)?
                 .throwable_mut()?
                 .update_membership_changed(scheduled);
@@ -416,17 +421,20 @@ impl PhysicsScene {
             .owner
             .entity
             .ok_or("throwable damage owner absent")?;
-        let id = self.entities[index].shared;
+        let id = self.entity_registry.entities[index].shared;
         let (target, inflictor) = if self_damage {
             (id, other)
         } else {
             (other, id)
         };
         let other_index = *self
+            .entity_registry
             .shared_indices
             .get(&inflictor)
             .ok_or("impact inflictor absent")?;
-        let velocity = bevy_math::Vec3::from_array(self.entities[other_index].frame.velocities[0]);
+        let velocity = bevy_math::Vec3::from_array(
+            self.entity_registry.entities[other_index].frame.velocities[0],
+        );
         let mut params = crate::gameplay::damage::Parameters::from_declaration(&declaration);
         params.hit_location = Some(bevy_math::Vec3::from_array(position));
         params.hit_normal = Some(bevy_math::Vec3::from_array(normal));
@@ -440,7 +448,7 @@ impl PhysicsScene {
             .float("ark_physics_impulser_ignore_delay")
             .ok_or("physics instigator delay absent")?;
         let age = (clock
-            .entity_time_from_definition(id, self.entities[index].timespace)
+            .entity_time_from_definition(id, self.entity_registry.entities[index].timespace)
             .map_err(str::to_owned)?
             - component.instigator_time) as f32;
         if age < delay {
@@ -513,7 +521,7 @@ impl PhysicsScene {
 
     pub(super) fn throwable_class_is(&self, mut class: usize, name: &[u8]) -> Result<bool, String> {
         loop {
-            let classes = self.types.classes();
+            let classes = self.entity_registry.types.classes();
             let metadata = classes
                 .metadata(class)
                 .ok_or("Throwable contact class metadata absent")?;
@@ -557,7 +565,7 @@ impl PhysicsScene {
             .get(contact.bodies[side])
             .ok_or("Throwable contact body stale")?;
         let handle = CollisionUserData::decode(own.user_data)?.component;
-        if handle.class_id != self.classes[12] || own.flags & 0x40 == 0 {
+        if handle.class_id != self.entity_registry.classes[12] || own.flags & 0x40 == 0 {
             return Ok(());
         }
         if event_kind == 1 {
@@ -587,17 +595,24 @@ impl PhysicsScene {
             .owner(other_handle)?
             .entity
             .ok_or("Throwable other entity absent")?;
-        let id = self.entities[index].shared;
-        let other_id = self.entities[other_index].shared;
+        let id = self.entity_registry.entities[index].shared;
+        let other_id = self.entity_registry.entities[other_index].shared;
         if live.get(id).is_none() || live.get(other_id).is_none() {
             return Err("Throwable contact managed generation stale".into());
         }
-        if self.throwable_class_is(self.entities[index].class, b"arkProjectile")?
-            && self.throwable_class_is(self.entities[other_index].class, b"arkProjectile")?
+        if self.throwable_class_is(self.entity_registry.entities[index].class, b"arkProjectile")?
+            && self.throwable_class_is(
+                self.entity_registry.entities[other_index].class,
+                b"arkProjectile",
+            )?
         {
-            for &packed in self.entities[other_index].components.entries.values() {
+            for &packed in self.entity_registry.entities[other_index]
+                .components
+                .entries
+                .values()
+            {
                 let other_projectile = ComponentHandle::from_packed(packed)?;
-                if other_projectile.class_id != self.classes[13] {
+                if other_projectile.class_id != self.entity_registry.classes[13] {
                     continue;
                 }
                 let runtime = self
@@ -654,7 +669,7 @@ impl PhysicsScene {
         for i in 0..3 {
             position[i] *= inverse;
         }
-        let origin = self.entities[index].frame.pose.position;
+        let origin = self.entity_registry.entities[index].frame.pose.position;
         let difference = std::array::from_fn::<_, 3, _>(|i| position[i] - origin[i]);
         let distance_squared = (difference[1] * difference[1] + difference[0] * difference[0])
             + difference[2] * difference[2];
@@ -681,10 +696,11 @@ impl PhysicsScene {
         let mut damage = 0.;
         if state.flags() & 1 != 0
             && !self.throwable_class_is(other_handle.class_id as usize, b"arkCpntPhysicsWorld")?
-            && !self.throwable_class_is(self.entities[other_index].class, b"arkDoor")?
+            && !self
+                .throwable_class_is(self.entity_registry.entities[other_index].class, b"arkDoor")?
         {
             let settings = &state.source.rigid.settings;
-            let speed = self.entities[index].frame.velocities[0];
+            let speed = self.entity_registry.entities[index].frame.velocities[0];
             if let Some(amount) =
                 rigid_impact_amount(settings, state.dropped(), speed, [0.; 3], motion)?
             {
@@ -698,7 +714,8 @@ impl PhysicsScene {
             }
         }
         let queued = damage > 0.
-            || (state.source.settings.sticky && self.entities[index].entity_flags & 0x80 == 0)
+            || (state.source.settings.sticky
+                && self.entity_registry.entities[index].entity_flags & 0x80 == 0)
             || (state.source.settings.notify_hit
                 && (state.flags() & 0x10 == 0 || state.flags() & 0x20 == 0));
         if queued {
@@ -769,10 +786,11 @@ impl PhysicsScene {
             return Err("finite projectile managed generation stale".into());
         }
         let index = *self
+            .entity_registry
             .shared_indices
             .get(&id)
             .ok_or("finite projectile entity absent")?;
-        let handle = self.entities[index]
+        let handle = self.entity_registry.entities[index]
             .components
             .reference_actor
             .ok_or("finite projectile actor absent")?;
@@ -784,8 +802,8 @@ impl PhysicsScene {
         actor.set_transform(frame, false);
         actor.frame.published_velocities = [linear, [0.; 3]];
         let generation = actor.owner.generation;
-        self.entities[index].frame.pose = frame;
-        self.entities[index].frame.velocities = [linear, [0.; 3]];
+        self.entity_registry.entities[index].frame.pose = frame;
+        self.entity_registry.entities[index].frame.velocities = [linear, [0.; 3]];
         self.request_post_physics_actor(usize::from(handle.slot), generation)?;
         Ok(())
     }
@@ -819,8 +837,11 @@ impl PhysicsScene {
                 )?;
             }
         }
-        self.entities[index].frame.pose = frame;
-        if let Some(handle) = self.entities[index].components.reference_actor {
+        self.entity_registry.entities[index].frame.pose = frame;
+        if let Some(handle) = self.entity_registry.entities[index]
+            .components
+            .reference_actor
+        {
             let actor = self
                 .actors
                 .actors
@@ -844,6 +865,7 @@ impl PhysicsScene {
             return Err("rigid motion managed generation stale".into());
         }
         let index = *self
+            .entity_registry
             .shared_indices
             .get(&id)
             .ok_or("rigid motion entity absent")?;
@@ -891,15 +913,21 @@ impl PhysicsScene {
         registry: &mut ComponentRegistry,
     ) -> Result<(), String> {
         let child = *self
+            .entity_registry
             .shared_indices
             .get(&child)
             .ok_or("bound child has no actual scene owner")?;
         let parent = *self
+            .entity_registry
             .shared_indices
             .get(&parent)
             .ok_or("bound parent has no actual scene owner")?;
-        if live.get(self.entities[child].shared).is_none()
-            || live.get(self.entities[parent].shared).is_none()
+        if live
+            .get(self.entity_registry.entities[child].shared)
+            .is_none()
+            || live
+                .get(self.entity_registry.entities[parent].shared)
+                .is_none()
         {
             return Err("bound managed identity is stale".into());
         }
@@ -909,7 +937,7 @@ impl PhysicsScene {
             .iter()
             .find(|binding| binding.child == child)
         {
-            let actor = self.entities[child]
+            let actor = self.entity_registry.entities[child]
                 .components
                 .reference_actor
                 .and_then(|h| self.actors.actors.get(h.slot))
@@ -930,7 +958,7 @@ impl PhysicsScene {
                 if let Some(frame) = pose.initial_pose {
                     self.publish_entity_pose_in_registry(child, frame, registry)?;
                 }
-                let handle = self.entities[child]
+                let handle = self.entity_registry.entities[child]
                     .components
                     .reference_actor
                     .ok_or("bound actor absent")?;
@@ -963,7 +991,10 @@ impl PhysicsScene {
             //below links/publishes the new parent. Keep the actual child
             //world frame/body;8762b0's temporary unbound body-mode restore
             //does not occur during a direct reparent in the source.
-            live.preflight_reparent(self.entities[parent].shared, self.entities[child].shared)?;
+            live.preflight_reparent(
+                self.entity_registry.entities[parent].shared,
+                self.entity_registry.entities[child].shared,
+            )?;
             self.detach_document(live, child)?;
         }
         //752900 writes explicit values through87d1e0 after an old parent is
@@ -987,13 +1018,16 @@ impl PhysicsScene {
                 .bindings
                 .try_reserve(1)
                 .map_err(|e| format!("entity binding roster: {e}"))?;
-            let initial = self.entities[child].frame.pose;
-            let parent_frame = self.entities[parent].frame.pose;
-            live.link_child(self.entities[parent].shared, self.entities[child].shared)?;
+            let initial = self.entity_registry.entities[child].frame.pose;
+            let parent_frame = self.entity_registry.entities[parent].frame.pose;
+            live.link_child(
+                self.entity_registry.entities[parent].shared,
+                self.entity_registry.entities[child].shared,
+            )?;
             //878fd0 inherits the actual parent's2e0 through875fc0. Ordinary
             //post-physics poses never substitute a position-based area query.
-            let area = live.ai_world_index(self.entities[parent].shared)?;
-            live.change_ai_world_index(self.entities[child].shared, area, events)?;
+            let area = live.ai_world_index(self.entity_registry.entities[parent].shared)?;
+            live.change_ai_world_index(self.entity_registry.entities[child].shared, area, events)?;
             self.actors.actors[pa].children.push(ca);
             let actor = &mut self.actors.actors[ca];
             actor.parent = Some(pa);
@@ -1002,7 +1036,7 @@ impl PhysicsScene {
             actor.binding.offset = pose.offset;
             actor.binding.orientation = pose.orientation;
             actor.flags |= 0x10;
-            self.entities[child].entity_flags |= 0x80;
+            self.entity_registry.entities[child].entity_flags |= 0x80;
             self.document_hierarchy.record_runtime_binding(
                 child,
                 parent,
@@ -1016,8 +1050,8 @@ impl PhysicsScene {
             self.actors.propagate_body_flag(pa, true)?;
             events.post(Event {
                 id: 0x125,
-                target: Some(self.entities[child].shared),
-                payload: Payload::Entity(self.entities[parent].shared),
+                target: Some(self.entity_registry.entities[child].shared),
+                payload: Payload::Entity(self.entity_registry.entities[parent].shared),
             });
             //751c80 chooses752260 for a real alternate-body hierarchy;
             //POST-only admission updates its mesh but never drives the bound
@@ -1072,11 +1106,11 @@ impl PhysicsScene {
         behavior: Option<u8>,
         entity_events: &mut EntityEvents,
     ) -> Result<(), String> {
-        let Some(&index) = self.shared_indices.get(&id) else {
+        let Some(&index) = self.entity_registry.shared_indices.get(&id) else {
             return Ok(());
         };
         // 7996b0/799550 skip entities with a bound movement owner.
-        if self.entities[index].entity_flags & 0x80 != 0 {
+        if self.entity_registry.entities[index].entity_flags & 0x80 != 0 {
             return Ok(());
         }
         let Some(handle) = self.document_rigid(index)? else {
@@ -1186,6 +1220,7 @@ impl PhysicsScene {
             .ok_or("held object's real player identity is absent")?;
         let (joint, tag_offset, tag_orientation) = player.reference_tag_binding(tag)?;
         let index = *self
+            .entity_registry
             .shared_indices
             .get(&parent)
             .ok_or("held object's real player reference actor is absent")?;
@@ -1213,11 +1248,11 @@ impl PhysicsScene {
                 initial_pose: Some(crate::gameplay::reference_frame::bind(
                     if joint >= 0 {
                         crate::gameplay::reference_frame::compose(
-                            self.entities[index].frame.pose,
+                            self.entity_registry.entities[index].frame.pose,
                             player.reference_local_joint(joint)?,
                         )
                     } else {
-                        self.entities[index].frame.pose
+                        self.entity_registry.entities[index].frame.pose
                     },
                     offset,
                     orientation,
@@ -1233,6 +1268,7 @@ impl PhysicsScene {
         events: &mut EntityEvents,
     ) -> Result<(), String> {
         let index = *self
+            .entity_registry
             .shared_indices
             .get(&child)
             .ok_or("unbound child has no actual scene owner")?;
@@ -1242,7 +1278,7 @@ impl PhysicsScene {
         //8762d0/727450 restores the actual body mode before topology disappears.
         let mut registry = self.registry.take().ok_or("unbind registry is absent")?;
         let restore = (|| {
-            self.entities[index].entity_flags &= !0x80;
+            self.entity_registry.entities[index].entity_flags &= !0x80;
             if let Some(handle) = self.document_rigid(index)? {
                 if self.owner(handle)?.flags & 3 > 1 {
                     let body = self
@@ -1309,12 +1345,17 @@ impl PhysicsScene {
             return Err("Throwable entity generation is stale".into());
         }
         let index = *self
+            .entity_registry
             .shared_indices
             .get(&id)
             .ok_or("Throwable entity has no actual scene owner")?;
-        for &packed in self.entities[index].components.entries.values() {
+        for &packed in self.entity_registry.entities[index]
+            .components
+            .entries
+            .values()
+        {
             let handle = ComponentHandle::from_packed(packed)?;
-            if handle.class_id == self.classes[12] {
+            if handle.class_id == self.entity_registry.classes[12] {
                 let component = self.rigid_component(handle)?;
                 if component.owner.entity != Some(index) || !component.throwable()?.initialized {
                     return Err("Throwable actual component is not initialized".into());
@@ -1334,20 +1375,20 @@ impl PhysicsScene {
             .owner
             .entity
             .ok_or("Throwable component is unlinked")?;
-        let timespace = self.entities[index].timespace as usize;
+        let timespace = self.entity_registry.entities[index].timespace as usize;
         //4c7930 checks actual Breakable or WhaleOilTank component identity.
-        let receiver = self.entities[index]
+        let receiver = self.entity_registry.entities[index]
             .components
             .entries
             .values()
             .iter()
             .any(|&packed| {
-                ComponentHandle::from_packed(packed).is_ok_and(|h| h.class_id == self.classes[11]||h.class_id==self.classes[60])
+                ComponentHandle::from_packed(packed).is_ok_and(|h| h.class_id == self.entity_registry.classes[11]||h.class_id==self.entity_registry.classes[60])
             })
             //Host loading stages the real tank/pusher Init behind shared
             //prototype readiness. Its typed declaration is already admitted
             //here; preserve4c7930's predicate before that later Init drain.
-            ||self.prepared_whale_oil_tanks.iter().any(|plan|plan.actor==self.entities[index].shared);
+            ||self.prepared_whale_oil_tanks.iter().any(|plan|plan.actor==self.entity_registry.entities[index].shared);
         let shared = self.world.clone();
         let mut guard = shared
             .write()
@@ -1374,10 +1415,10 @@ impl PhysicsScene {
             .owner
             .entity
             .ok_or("Throwable component is unlinked")?;
-        let id = self.entities[index].shared;
+        let id = self.entity_registry.entities[index].shared;
         let restoring = component.owner.flags & 0x4000_0000 != 0;
         let enabled = !restoring || component.throwable()?.flags() & 2 != 0;
-        let attached = !restoring && self.entities[index].entity_flags & 0x80 != 0;
+        let attached = !restoring && self.entity_registry.entities[index].entity_flags & 0x80 != 0;
         let filter = if attached {
             let state = component.throwable()?;
             let mut settings = state.source.rigid.settings.clone();
@@ -1580,7 +1621,10 @@ impl PhysicsScene {
                 .owner(target)?
                 .entity
                 .ok_or("stick target collision payload is unlinked")?;
-            (self.entities[entity].shared, body.flags & 1 == 0)
+            (
+                self.entity_registry.entities[entity].shared,
+                body.flags & 1 == 0,
+            )
         };
         if live.get(parent).is_none() {
             return Err("stick target entity generation stale".into());
@@ -1684,8 +1728,11 @@ impl PhysicsScene {
                         0,
                     )?;
                 }
-                self.entities[index].frame.pose = frame;
-                if let Some(actor) = self.entities[index].components.reference_actor {
+                self.entity_registry.entities[index].frame.pose = frame;
+                if let Some(actor) = self.entity_registry.entities[index]
+                    .components
+                    .reference_actor
+                {
                     self.actors.actors[actor.slot as usize].set_transform(frame, false);
                 }
                 self.rigid_component_mut(handle)?
@@ -1708,11 +1755,14 @@ impl PhysicsScene {
             == StickPhase::Bind
         {
             let parent_index = *self
+                .entity_registry
                 .shared_indices
                 .get(&parent)
                 .ok_or("stick parent scene owner absent")?;
-            let (offset, orientation) =
-                relative_binding(self.entities[parent_index].frame.pose, frame);
+            let (offset, orientation) = relative_binding(
+                self.entity_registry.entities[parent_index].frame.pose,
+                frame,
+            );
             self.bind_entity(
                 live,
                 id,

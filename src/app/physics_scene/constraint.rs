@@ -37,7 +37,12 @@ impl PhysicsScene {
             .iter()
             .filter_map(move |(&index, &candidate)| {
                 (candidate == placement)
-                    .then(|| self.entities.get(index).map(|entity| entity.shared))
+                    .then(|| {
+                        self.entity_registry
+                            .entities
+                            .get(index)
+                            .map(|entity| entity.shared)
+                    })
                     .flatten()
             })
     }
@@ -52,10 +57,13 @@ impl PhysicsScene {
         motion: crate::gameplay::havok_fx::dynamic_collide::MotionRecord,
     ) -> Result<(), String> {
         let index = *self
+            .entity_registry
             .shared_indices
             .get(&id)
             .ok_or("articulated Breakable identity absent")?;
-        if self.entities[index].retired || self.entities[index].entity_flags & 3 != 0 {
+        if self.entity_registry.entities[index].retired
+            || self.entity_registry.entities[index].entity_flags & 3 != 0
+        {
             return Ok(());
         }
         if self.breakable_dynamic_snapshots.contains_key(&index) {
@@ -68,8 +76,8 @@ impl PhysicsScene {
             motion.linear[..3].try_into().unwrap(),
             angular[..3].try_into().unwrap(),
         );
-        self.entities[index].frame.pose = frame;
-        self.entities[index].frame.velocities = velocities;
+        self.entity_registry.entities[index].frame.pose = frame;
+        self.entity_registry.entities[index].frame.velocities = velocities;
         self.breakable_dynamic_snapshots
             .insert(index, (frame, velocities));
         Ok(())
@@ -90,7 +98,7 @@ impl PhysicsScene {
         else {
             return Ok(None);
         };
-        let id = self.entities[index].shared;
+        let id = self.entity_registry.entities[index].shared;
         // Level preparation has staged the Breakable and its chunks here.
         // The client starts the component later, after those chunks exist.
         if !self.prepared_breakables.iter().any(|plan| plan.actor == id) {
@@ -100,6 +108,7 @@ impl PhysicsScene {
         let mut descendants = live.children(id)?.to_vec();
         while let Some(child) = descendants.pop() {
             let &index = self
+                .entity_registry
                 .shared_indices
                 .get(&child)
                 .ok_or("articulated attachment identity absent")?;
@@ -135,13 +144,16 @@ impl PhysicsScene {
         marker: i32,
     ) -> Result<bool, String> {
         let index = *self
+            .entity_registry
             .shared_indices
             .get(&id)
             .ok_or("articulated Breakable identity absent")?;
-        if self.entities[index].retired || self.entities[index].entity_flags & 3 != 0 {
+        if self.entity_registry.entities[index].retired
+            || self.entity_registry.entities[index].entity_flags & 3 != 0
+        {
             return Ok(false);
         }
-        let previous = self.entities[index].frame.pose;
+        let previous = self.entity_registry.entities[index].frame.pose;
         if previous.position != frame.position || previous.basis != frame.basis {
             let mut registry = self
                 .registry
@@ -160,8 +172,11 @@ impl PhysicsScene {
             motion.linear[..3].try_into().unwrap(),
             angular[..3].try_into().unwrap(),
         );
-        self.entities[index].frame.velocities = velocities;
-        if let Some(handle) = self.entities[index].components.reference_actor {
+        self.entity_registry.entities[index].frame.velocities = velocities;
+        if let Some(handle) = self.entity_registry.entities[index]
+            .components
+            .reference_actor
+        {
             let actor = self
                 .actors
                 .actors
@@ -187,22 +202,25 @@ impl PhysicsScene {
         let mut status = format!("rigid_class_range={range:?}");
         for endpoint in 0..2 {
             let id = endpoints[endpoint].and_then(|name| live.find(name));
-            let index = id.and_then(|id| self.shared_indices.get(&id).copied());
+            let index = id.and_then(|id| self.entity_registry.shared_indices.get(&id).copied());
             write!(status, " endpoint[{endpoint}]={{name:{:?},authored_absent:{},live:{id:?},live_class:{:?},stage:{:?},header_index:{index:?}",
                 endpoints[endpoint], missing[endpoint], id.and_then(|id| live.get(id).map(|(_, class)| class)),
                 id.and_then(|id| live.stage(id)))
                 .map_err(|error| error.to_string())?;
             if let Some(index) = index {
                 let header = self
+                    .entity_registry
                     .entities
                     .get(index)
                     .ok_or("constraint rejection header index stale")?;
                 let metadata = self
+                    .entity_registry
                     .types
                     .classes()
                     .metadata(header.class)
                     .ok_or("constraint rejection actor class metadata absent")?;
                 let class = self
+                    .entity_registry
                     .types
                     .classes()
                     .name_text(metadata.name)
@@ -223,7 +241,7 @@ impl PhysicsScene {
                     };
                     write!(status, "{{handle:{handle:?},generation:{},flags:{:#x},owner_entity:{:?},declaration:{:?},start_phases:{:?},rigid:{rigid},runtime_mode1:{},registered:{},queued_start:{},queued_stop:{},queued_release:{},missing_shape:{missing_shape:?}}},",
                         owner.generation, owner.flags, owner.entity, owner.declaration,
-                        self.declarations.get(&packed).map(|declaration| declaration.scheduling.start_phases),
+                        self.entity_registry.declarations.get(&packed).map(|declaration| declaration.scheduling.start_phases),
                         crate::gameplay::component_state::matches_reference_state(owner.flags, [0x20, 0]),
                         registry.registered.values().contains(&packed), registry.pending_start.values().contains(&packed),
                         registry.pending_stop.values().contains(&packed), registry.pending_release.values().contains(&packed))
@@ -276,17 +294,24 @@ impl PhysicsScene {
                 .entity
                 .ok_or("constraint worldspawn PhysicsWorld header absent")?;
             let header = self
+                .entity_registry
                 .entities
                 .get(index)
                 .ok_or("constraint worldspawn header stale")?;
             let metadata = self
+                .entity_registry
                 .types
                 .classes()
                 .metadata(header.class)
                 .ok_or("constraint worldspawn class metadata absent")?;
             if header.retired
                 || header.external
-                || self.types.classes().name_text(metadata.name) != Some(b"idWorldspawn".as_slice())
+                || self
+                    .entity_registry
+                    .types
+                    .classes()
+                    .name_text(metadata.name)
+                    != Some(b"idWorldspawn".as_slice())
             {
                 return Err(
                     "constraint NULL PhysicsBase owner is not actual live worldspawn".into(),
@@ -349,7 +374,7 @@ impl PhysicsScene {
             if progress.accepted() && !progress.complete() {
                 self.publish_constraint_collision_ignore(
                     ComponentHandle {
-                        class_id: self.classes[59],
+                        class_id: self.entity_registry.classes[59],
                         slot,
                     },
                     registry,
@@ -395,6 +420,7 @@ impl PhysicsScene {
                 continue;
             };
             let entity = self
+                .entity_registry
                 .entities
                 .get(index)
                 .ok_or("constraint observation owner absent")?;
@@ -408,7 +434,7 @@ impl PhysicsScene {
                 name: &entity.name,
                 checked: crate::gameplay::pickable_component::CheckedComponent {
                     handle: ComponentHandle {
-                        class_id: self.classes[59],
+                        class_id: self.entity_registry.classes[59],
                         slot,
                     },
                     generation: component.owner.generation,
@@ -432,13 +458,17 @@ impl PhysicsScene {
     ) -> Result<Option<(usize, crate::gameplay::physics_world::storage::JointId)>, String> {
         let Some(index) = live
             .find(name)
-            .and_then(|id| self.shared_indices.get(&id).copied())
+            .and_then(|id| self.entity_registry.shared_indices.get(&id).copied())
         else {
             return Ok(None);
         };
-        for &packed in self.entities[index].components.entries.values() {
+        for &packed in self.entity_registry.entities[index]
+            .components
+            .entries
+            .values()
+        {
             let handle = ComponentHandle::from_packed(packed)?;
-            if handle.class_id == self.classes[59] {
+            if handle.class_id == self.entity_registry.classes[59] {
                 let component = self
                     .constraints
                     .get(handle.slot)
@@ -628,7 +658,7 @@ impl PhysicsScene {
                 }
                 let index = live
                     .find(name)
-                    .and_then(|id| self.shared_indices.get(&id).copied());
+                    .and_then(|id| self.entity_registry.shared_indices.get(&id).copied());
                 //This hostability check is BEFORE the common Initialize
                 //drain. Policy1 requires Initialized and would reject every
                 //genuine Registered(+queued Start) endpoint at this boundary.
@@ -688,61 +718,71 @@ impl PhysicsScene {
             if unavailable.contains(binding.entity.as_str()) {
                 continue;
             }
-            let id =
-                if let Some(entity) = self
-                    .entities
+            let id = if let Some(entity) = self
+                .entity_registry
+                .entities
+                .iter()
+                .find(|entity| !entity.retired && entity.name == binding.entity)
+            {
+                entity.shared
+            } else {
+                let authored = document
+                    .definitions
                     .iter()
-                    .find(|entity| !entity.retired && entity.name == binding.entity)
-                {
-                    entity.shared
-                } else {
-                    let authored = document
-                        .definitions
-                        .iter()
-                        .find(|entry| entry.kind == "entity" && entry.id == binding.entity)
-                        .ok_or("constraint actual authored entity absent")?;
-                    let class_name = entities::scene_motion::atom(&authored.fields, "class")
-                        .ok_or("constraint actual authored class absent")?;
-                    let class =
-                        self.types
+                    .find(|entry| entry.kind == "entity" && entry.id == binding.entity)
+                    .ok_or("constraint actual authored entity absent")?;
+                let class_name = entities::scene_motion::atom(&authored.fields, "class")
+                    .ok_or("constraint actual authored class absent")?;
+                let class = self
+                    .entity_registry
+                    .types
+                    .classes()
+                    .hierarchy()
+                    .registration_order()
+                    .iter()
+                    .copied()
+                    .find(|&index| {
+                        self.entity_registry
+                            .types
                             .classes()
-                            .hierarchy()
-                            .registration_order()
-                            .iter()
-                            .copied()
-                            .find(|&index| {
-                                self.types.classes().metadata(index).and_then(|metadata| {
-                                    self.types.classes().name_text(metadata.name)
-                                }) == Some(class_name.as_bytes())
+                            .metadata(index)
+                            .and_then(|metadata| {
+                                self.entity_registry
+                                    .types
+                                    .classes()
+                                    .name_text(metadata.name)
                             })
-                            .ok_or("constraint actual authored class not registered")?;
-                    let frame = entities::spawn_frame(authored)?;
-                    let scale = models
-                        .iter()
-                        .find(|model| model.id == binding.entity)
-                        .map_or([1.; 3], |model| model.scale);
-                    self.allocate_entity_header(
-                        live,
-                        &binding.entity,
-                        class,
-                        0,
-                        super::super::runtime_entities::SpawnOptions {
-                            frame,
-                            scale: None,
-                            hidden_disabled: false,
-                        },
-                        scale,
-                        Some(Arc::from(binding.entity.as_str())),
-                        true,
-                        false,
-                    )?
-                };
+                            == Some(class_name.as_bytes())
+                    })
+                    .ok_or("constraint actual authored class not registered")?;
+                let frame = entities::spawn_frame(authored)?;
+                let scale = models
+                    .iter()
+                    .find(|model| model.id == binding.entity)
+                    .map_or([1.; 3], |model| model.scale);
+                self.allocate_entity_header(
+                    live,
+                    &binding.entity,
+                    class,
+                    0,
+                    super::super::runtime_entities::SpawnOptions {
+                        frame,
+                        scale: None,
+                        hidden_disabled: false,
+                    },
+                    scale,
+                    Some(Arc::from(binding.entity.as_str())),
+                    true,
+                    false,
+                )?
+            };
             let index = *self
+                .entity_registry
                 .shared_indices
                 .get(&id)
                 .ok_or("constraint actual header absent")?;
-            let declaration = self.types.declaration(
-                self.factories[59],
+            let declaration = self.entity_registry.types.declaration(
+                self.entity_registry.factories[59],
                 Arc::as_ptr(&binding.definition) as usize,
                 binding.scheduling,
             )?;
@@ -758,7 +798,9 @@ impl PhysicsScene {
                     .get_mut(handle.slot)
                     .ok_or("constraint admitted payload absent")?
                     .missing_endpoint_world = missing;
-                self.declarations.insert(handle.packed(), declaration);
+                self.entity_registry
+                    .declarations
+                    .insert(handle.packed(), declaration);
             }
         }
         Ok(())
@@ -786,7 +828,7 @@ impl PhysicsScene {
             grow_one_at_a_time: false,
         }
         .create(
-            &mut self.entities[index].components,
+            &mut self.entity_registry.entities[index].components,
             immediate,
             |_, _, _| Ok(Component::new(definition)),
             |_, _, _| Ok(()),
@@ -815,6 +857,7 @@ impl PhysicsScene {
         live.get(id)
             .ok_or("constraint endpoint managed generation stale")?;
         let &index = self
+            .entity_registry
             .shared_indices
             .get(&id)
             .ok_or("constraint endpoint actual scene provider absent")?;
@@ -854,7 +897,7 @@ impl PhysicsScene {
         let generation = component.owner.generation;
         let definition = component.definition.clone();
         let missing = component.missing_endpoint_world;
-        let id = self.entities[index].shared;
+        let id = self.entity_registry.entities[index].shared;
         live.get(id)
             .ok_or("constraint Init managed generation stale")?;
         if component.observer_phase == 0 {
@@ -888,9 +931,11 @@ impl PhysicsScene {
                 component.owner.mark_initialized();
                 return Ok(()); //source no-joint return, not a synthetic body.
             }
-            let settings =
-                definition.at_frame(&self.entities[index].name, self.entities[index].frame.pose);
-            let timespace = usize::try_from(self.entities[index].timespace)
+            let settings = definition.at_frame(
+                &self.entity_registry.entities[index].name,
+                self.entity_registry.entities[index].frame.pose,
+            );
+            let timespace = usize::try_from(self.entity_registry.entities[index].timespace)
                 .map_err(|_| "constraint actual timespace index overflow")?;
             let shared = self.world.clone();
             let mut world = shared
@@ -1019,6 +1064,7 @@ impl PhysicsScene {
         component.pending_enable = false;
         if let Some(index) = component.owner.entity {
             let id = self
+                .entity_registry
                 .entities
                 .get(index)
                 .ok_or("constraint Deinit owner stale")?
@@ -1035,7 +1081,9 @@ impl PhysicsScene {
                     },
                 );
             }
-            self.entities[index].components.release(handle, component)?;
+            self.entity_registry.entities[index]
+                .components
+                .release(handle, component)?;
         }
         self.signals
             .constraint_removed
@@ -1060,7 +1108,7 @@ impl PhysicsScene {
             return Err("constraint timespace listener differs".into());
         };
         if owner != self.owner_id
-            || handle.class_id != self.classes[59]
+            || handle.class_id != self.entity_registry.classes[59]
             || !matches!(handler, 0xad | 0xac)
             || event.id != handler
         {
@@ -1077,7 +1125,7 @@ impl PhysicsScene {
             .owner
             .entity
             .ok_or("constraint callback owner absent")?;
-        let id = self.entities[index].shared;
+        let id = self.entity_registry.entities[index].shared;
         if event.target != Some(id) || live.get(id).is_none() {
             return Err("constraint callback target generation differs".into());
         }

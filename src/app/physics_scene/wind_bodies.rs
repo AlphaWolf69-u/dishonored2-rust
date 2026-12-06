@@ -20,6 +20,7 @@ impl PhysicsScene {
                 .entity
                 .ok_or("Wind registered body entity absent")?;
             let entity = self
+                .entity_registry
                 .entities
                 .get(index)
                 .ok_or("Wind registered header absent")?;
@@ -42,8 +43,9 @@ impl PhysicsScene {
                                 .triggers
                                 .get(source)
                                 .ok_or("body Wind payload absent")?;
-                            let name =
-                                &self.entities[owner.entity.ok_or("body Wind entity absent")?].name;
+                            let name = &self.entity_registry.entities
+                                [owner.entity.ok_or("body Wind entity absent")?]
+                            .name;
                             if !manager
                                 .trigger_entities
                                 .get(source)

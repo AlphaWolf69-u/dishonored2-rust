@@ -19,15 +19,18 @@ impl PhysicsScene {
         live.get(id)
             .ok_or("entity Enable/Disable generation stale")?;
         let &index = self
+            .entity_registry
             .shared_indices
             .get(&id)
             .ok_or("entity Enable/Disable header absent")?;
-        let was_disabled = self.entities[index].entity_flags & 0x100;
-        let was_deferred = self.entities[index].components.start_deferred;
-        if (self.entities[index].entity_flags & 0x100 == 0) == enabled {
+        let was_disabled = self.entity_registry.entities[index].entity_flags & 0x100;
+        let was_deferred = self.entity_registry.entities[index]
+            .components
+            .start_deferred;
+        if (self.entity_registry.entities[index].entity_flags & 0x100 == 0) == enabled {
             return Ok(());
         }
-        let handles = self.entities[index]
+        let handles = self.entity_registry.entities[index]
             .components
             .entries
             .values()
@@ -52,12 +55,15 @@ impl PhysicsScene {
                 super::super::model_motion::set_shader_clock_with_live(
                     world, live, id, group, offset,
                 )?;
-                self.entities[index].timespace = 0;
-                self.entities[index].components.start_deferred = false;
+                self.entity_registry.entities[index].timespace = 0;
+                self.entity_registry.entities[index]
+                    .components
+                    .start_deferred = false;
                 let context = live.entity_context(id)?.requested;
                 let mut starts_movie = false;
                 for handle in handles {
                     let scheduling = &self
+                        .entity_registry
                         .declarations
                         .get(&handle.packed())
                         .ok_or("enabled component declaration absent")?
@@ -85,7 +91,7 @@ impl PhysicsScene {
                 // FlashSurface Start (4b0d70) hides the actor while the movie
                 // is pending. Enabling it must not expose its default quad.
                 self.set_runtime_actor_visible(world, live, id, !starts_movie)?;
-                self.entities[index].entity_flags &= !0x100;
+                self.entity_registry.entities[index].entity_flags &= !0x100;
             } else {
                 self.set_runtime_actor_visible(world, live, id, false)?;
                 for handle in handles {
@@ -99,8 +105,10 @@ impl PhysicsScene {
                         },
                     )?;
                 }
-                self.entities[index].entity_flags |= 0x100;
-                self.entities[index].components.start_deferred = true;
+                self.entity_registry.entities[index].entity_flags |= 0x100;
+                self.entity_registry.entities[index]
+                    .components
+                    .start_deferred = true;
             }
             //The same accepted registry owns actual callbacks; no second queue
             //or flag-only component stand-in acknowledges an Enable/Disable.
@@ -111,9 +119,11 @@ impl PhysicsScene {
             //A failed synchronous host callback retains its registry cursor.
             //Keep the public enabled predicate pending so the accepted source
             //caller retries that cursor before issuing its following notice.
-            self.entities[index].entity_flags =
-                (self.entities[index].entity_flags & !0x100) | was_disabled;
-            self.entities[index].components.start_deferred = was_deferred;
+            self.entity_registry.entities[index].entity_flags =
+                (self.entity_registry.entities[index].entity_flags & !0x100) | was_disabled;
+            self.entity_registry.entities[index]
+                .components
+                .start_deferred = was_deferred;
         }
         result
     }

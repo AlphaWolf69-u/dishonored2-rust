@@ -124,10 +124,10 @@ pub(in crate::app) fn describe_pose(
         .get_resource::<LiveEntities>()
         .ok_or("carry pose LiveEntities absent")?;
     let mut out = String::new();
-    let Some(&index) = scene.shared_indices.get(&id) else {
+    let Some(&index) = scene.entity_registry.shared_indices.get(&id) else {
         return Ok(format!("carry target={id:?} actual_scene_absent=true"));
     };
-    let entity = &scene.entities[index];
+    let entity = &scene.entity_registry.entities[index];
     let _=writeln!(out,"carry_pose target={id:?} name={} live={:?} parent={:?} entity_frame={:?} initial_rigid_frame={:?}",entity.name,live.stage(id),live.parent(id),entity.frame,scene.initial_rigid_frames.get(&index));
     if let Some(actor) = entity
         .components
@@ -397,7 +397,7 @@ impl CarryHost<'_> {
                     position: body.transform[3][..3].try_into().unwrap(),
                     basis: std::array::from_fn(|i| body.transform[i][..3].try_into().unwrap()),
                 };
-                eprintln!("ACTION_CARRY_DETACH entity={:?} thrown={thrown} body={} registered_pose={pose:?} actual_actor_pose={:?} planned_position={:?} registered_motion(linear,world_angular)={:?} game_alignment(expected_render_origin,actual_render_origin,residual_m,max_basis_error)={:?}",target.entity,body.id,self.scene.entities[index].frame.pose,self.state.progress.get(&target.entity).and_then(|progress|progress.position),world.storage.motions.get(body.motion_id).map(|motion|(motion.linear_velocity,motion.world_angular_velocity())),placement_alignment(self.scene,index,pose,self.placements,self.render_bindings)?);
+                eprintln!("ACTION_CARRY_DETACH entity={:?} thrown={thrown} body={} registered_pose={pose:?} actual_actor_pose={:?} planned_position={:?} registered_motion(linear,world_angular)={:?} game_alignment(expected_render_origin,actual_render_origin,residual_m,max_basis_error)={:?}",target.entity,body.id,self.scene.entity_registry.entities[index].frame.pose,self.state.progress.get(&target.entity).and_then(|progress|progress.position),world.storage.motions.get(body.motion_id).map(|motion|(motion.linear_velocity,motion.world_angular_velocity())),placement_alignment(self.scene,index,pose,self.placements,self.render_bindings)?);
             }
         }
         if self
@@ -418,7 +418,7 @@ impl CarryHost<'_> {
         }
         if self.state.progress[&target.entity].release == 2 {
             if let Some(handle) = self.scene.document_rigid(index)? {
-                if handle.class_id == self.scene.classes[12] {
+                if handle.class_id == self.scene.entity_registry.classes[12] {
                     self.scene.mark_carried_release(
                         self.live,
                         target.entity,
@@ -434,7 +434,7 @@ impl CarryHost<'_> {
                 .ok_or("released Pickable absent")?;
             component.interaction_flags &= !3;
             self.scene.entity_flags_d4[index] |= 4;
-            self.scene.entities[index].entity_flags_d7 |= 1;
+            self.scene.entity_registry.entities[index].entity_flags_d7 |= 1;
             self.state.progress.get_mut(&target.entity).unwrap().release = 3;
         }
         Ok(())
@@ -450,11 +450,13 @@ impl CarryHost<'_> {
     ) -> Result<(usize, CheckedComponent), String> {
         let index = *self
             .scene
+            .entity_registry
             .shared_indices
             .get(&entity)
             .ok_or("carry entity has no live scene owner")?;
         let record = self
             .scene
+            .entity_registry
             .entities
             .get(index)
             .ok_or("carry scene identity is absent")?;
@@ -469,6 +471,7 @@ impl CarryHost<'_> {
                         flags: self.scene.owner(handle)?.flags,
                         start_phases: self
                             .scene
+                            .entity_registry
                             .declarations
                             .get(&handle.packed())
                             .map(|decl| decl.scheduling.start_phases),
@@ -811,7 +814,11 @@ impl super::super::carrying::Host for CarryHost<'_> {
     }
     fn live(&self, entity: EntityId) -> bool {
         self.live.stage(entity) == Some(Stage::Spawned)
-            && self.scene.shared_indices.contains_key(&entity)
+            && self
+                .scene
+                .entity_registry
+                .shared_indices
+                .contains_key(&entity)
     }
     fn begin_pull(&mut self, target: &Target) -> Result<(), String> {
         let (_, reference) = self.reference(target)?;
@@ -867,7 +874,7 @@ impl super::super::carrying::Host for CarryHost<'_> {
             .ok_or("attached Pickable absent")?
             .interaction_flags &= !2;
         self.scene.entity_flags_d4[index] |= 4;
-        self.scene.entities[index].entity_flags_d7 &= !1;
+        self.scene.entity_registry.entities[index].entity_flags_d7 &= !1;
         Ok(())
     }
     fn drop(&mut self, target: &Target, _hold: &HoldDecl, player: &Player) -> Result<(), String> {
@@ -999,7 +1006,7 @@ impl super::super::carrying::Host for CarryHost<'_> {
                     .ok_or("thrown motion absent")?;
                 let delta = self
                     .clock
-                    .entity_delta(self.scene.entities[index].timespace)
+                    .entity_delta(self.scene.entity_registry.entities[index].timespace)
                     .ok_or("throw entity timespace absent")?;
                 velocity -= Vec3::from_array(
                     crate::gameplay::physics_actor::body_frame::center_rotation_velocity(
@@ -1332,7 +1339,7 @@ fn run_loot_pull(world: &mut bevy::prelude::World, closing: bool) -> Result<(), 
             .as_ref()
             .ok_or("accepted Loot47 lease absent")?;
         let valid = live.get(id).is_some()
-            && scene.shared_indices.contains_key(&id)
+            && scene.entity_registry.shared_indices.contains_key(&id)
             && scene
                 .pickable(pending.reference.handle)
                 .is_some_and(|component| {
@@ -1360,7 +1367,8 @@ fn run_loot_pull(world: &mut bevy::prelude::World, closing: bool) -> Result<(), 
                 state.progress.remove(&id);
                 return Ok(());
             }
-            scene.entities[*scene
+            scene.entity_registry.entities[*scene
+                .entity_registry
                 .shared_indices
                 .get(&id)
                 .ok_or("Loot47 source entity absent")?]

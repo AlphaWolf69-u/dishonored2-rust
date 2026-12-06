@@ -26,7 +26,7 @@ impl PhysicsScene {
             grow_one_at_a_time: false,
         }
         .create(
-            &mut self.entities[index].components,
+            &mut self.entity_registry.entities[index].components,
             immediate,
             |_, _, _| {
                 Ok(crate::gameplay::ai_cues::Observable::new(
@@ -51,7 +51,7 @@ impl PhysicsScene {
             grow_one_at_a_time: false,
         }
         .create(
-            &mut self.entities[index].components,
+            &mut self.entity_registry.entities[index].components,
             immediate,
             |_, _, _| {
                 Ok(crate::gameplay::ai_cues::AttentionSource::new(
@@ -69,7 +69,7 @@ impl PhysicsScene {
         let index = owner.entity.ok_or("cue component has no entity")?;
         Ok((
             index,
-            self.entities[index].shared,
+            self.entity_registry.entities[index].shared,
             CheckedComponent {
                 handle,
                 generation: owner.generation,
@@ -97,7 +97,7 @@ impl PhysicsScene {
         name: &[u8],
         masks: [u32; 2],
     ) -> Result<Option<CheckedComponent>, String> {
-        let classes = self.types.classes();
+        let classes = self.entity_registry.types.classes();
         let class = classes
             .hierarchy()
             .registration_order()
@@ -110,12 +110,13 @@ impl PhysicsScene {
                     == Some(name)
             })
             .ok_or("Observable dependency class is not registered")?;
-        self.entities[index]
+        self.entity_registry.entities[index]
             .components
             .find_component(classes.hierarchy().type_range(class)?, masks, |h| {
                 Ok(ComponentLookupState {
                     flags: self.owner(h)?.flags,
                     start_phases: self
+                        .entity_registry
                         .declarations
                         .get(&h.packed())
                         .map(|d| d.scheduling.start_phases),
@@ -138,7 +139,7 @@ impl PhysicsScene {
         let (_, class) = live
             .get(id)
             .ok_or("cue component entity generation stale")?;
-        if handle.class_id == self.classes[49] {
+        if handle.class_id == self.entity_registry.classes[49] {
             let component = self
                 .ai_crew
                 .attention_sources
@@ -186,7 +187,7 @@ impl PhysicsScene {
             //then stores the actual null reference and continues initialization.
             bevy::log::warn!(
                 "Observable {} missing authored attachment component",
-                self.entities[index].name
+                self.entity_registry.entities[index].name
             );
         }
         let rigid = self.document_rigid(index)?;
@@ -215,7 +216,7 @@ impl PhysicsScene {
         events: &mut EntityEvents,
         handle: ComponentHandle,
     ) -> Result<(), String> {
-        if handle.class_id == self.classes[49] {
+        if handle.class_id == self.entity_registry.classes[49] {
             self.ai_crew
                 .attention_sources
                 .get_mut(handle.slot)
@@ -267,7 +268,7 @@ impl PhysicsScene {
         events: &mut EntityEvents,
         handle: ComponentHandle,
     ) -> Result<(), String> {
-        if handle.class_id == self.classes[49] {
+        if handle.class_id == self.entity_registry.classes[49] {
             self.ai_crew
                 .attention_sources
                 .get_mut(handle.slot)
@@ -322,7 +323,7 @@ impl PhysicsScene {
         &self,
         handle: ComponentHandle,
     ) -> Result<bool, String> {
-        if handle.class_id == self.classes[49] {
+        if handle.class_id == self.entity_registry.classes[49] {
             return Ok(true);
         }
         let (_, entity, component) = self.cue_component_identity(handle)?;
@@ -353,7 +354,7 @@ impl PhysicsScene {
         if !self.cue_component_stop_complete(handle)? {
             return Err("Observable Deinit precedes Vision removal acknowledgement".into());
         }
-        if handle.class_id == self.classes[49] {
+        if handle.class_id == self.entity_registry.classes[49] {
             let component = self
                 .ai_crew
                 .attention_sources

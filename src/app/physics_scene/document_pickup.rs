@@ -19,7 +19,7 @@ impl PhysicsScene {
             return Err("document Pickable is stale or stopped".into());
         }
         let index = owner.entity.ok_or("document pickup is unlinked")?;
-        let id = self.entities[index].shared;
+        let id = self.entity_registry.entities[index].shared;
         if live.stage(id) != Some(crate::gameplay::entity_lifetime::Stage::Spawned) {
             return Err("document pickup identity is stale".into());
         }
@@ -44,13 +44,14 @@ impl PhysicsScene {
         index: usize,
         masks: [u32; 2],
     ) -> Result<Option<ComponentHandle>, String> {
-        self.entities[index]
+        self.entity_registry.entities[index]
             .components
             .find_component(self.rigid_class_range()?, masks, |handle| {
                 Ok(
                     crate::gameplay::component_state::entity_lookup::ComponentLookupState {
                         flags: self.owner(handle)?.flags,
                         start_phases: self
+                            .entity_registry
                             .declarations
                             .get(&handle.packed())
                             .map(|declaration| declaration.scheduling.start_phases),
@@ -86,14 +87,18 @@ impl PhysicsScene {
         {
             return Err("portable document descendants require their actual hide virtuals".into());
         }
-        let entity = &self.entities[index];
+        let entity = &self.entity_registry.entities[index];
         let metadata = self
+            .entity_registry
             .types
             .classes()
             .metadata(entity.class)
             .ok_or("document entity class absent")?;
         if !matches!(
-            self.types.classes().name_text(metadata.name),
+            self.entity_registry
+                .types
+                .classes()
+                .name_text(metadata.name),
             Some(b"idEntity" | b"arkPickup")
         ) {
             return Err("document hide requires actual derived entity virtual".into());
@@ -144,22 +149,30 @@ impl PhysicsScene {
     ) -> Result<Option<Arc<crate::assets::wwise::SoundEventDeclaration>>, String> {
         let (index, _) = self.document_pickable(live, reference)?;
         if *step == 0 {
-            self.begin_projectile_pickup(live, events, self.entities[index].shared)?;
-            self.begin_grenade_pickup(live, self.entities[index].shared)?;
+            self.begin_projectile_pickup(
+                live,
+                events,
+                self.entity_registry.entities[index].shared,
+            )?;
+            self.begin_grenade_pickup(live, self.entity_registry.entities[index].shared)?;
         }
         let mut registry = self.registry.take().ok_or("document registry absent")?;
         let result = (|| {
             // 844bf0 calls the real 8762d0 attachment owner before changing
             // the body type/filter. Repeated pending callbacks see null parent.
             if *step == 0 {
-                if live.parent(self.entities[index].shared)?.is_some() {
+                if live
+                    .parent(self.entity_registry.entities[index].shared)?
+                    .is_some()
+                {
                     self.pickable_mut(reference.handle)
                         .ok_or("bound Pickable absent")?
-                        .pickup_parent = live.parent(self.entities[index].shared)?;
+                        .pickup_parent =
+                        live.parent(self.entity_registry.entities[index].shared)?;
                     // 8762d0 clears d0 bit7, then727450(null)/727880 restores
                     // the live movement interface to type2 before parent links
                     // disappear. The same mode cursor resumes a failed change.
-                    self.entities[index].entity_flags &= !0x80;
+                    self.entity_registry.entities[index].entity_flags &= !0x80;
                     if let Some(handle) = self.document_rigid(index)? {
                         if self.owner(handle)?.flags & 3 > 1 {
                             let body = self
@@ -282,8 +295,8 @@ impl PhysicsScene {
         let (index, owner) = self.document_pickable(live, reference)?;
         self.release_collected_loot(live, owner, events)?;
         // Resources, canonical body and geometry remain until real Deinitialize.
-        self.entities[index].entity_flags |= 1;
-        let name = &self.entities[index].name;
+        self.entity_registry.entities[index].entity_flags |= 1;
+        let name = &self.entity_registry.entities[index].name;
         for source in &mut sources.0 {
             if placements
                 .0
@@ -294,7 +307,7 @@ impl PhysicsScene {
                 hidden.0.insert(source.placement);
             }
         }
-        self.entities[index].entity_flags |= 2;
+        self.entity_registry.entities[index].entity_flags |= 2;
         let component = self
             .pickable_mut(reference.handle)
             .ok_or("document Pickable retired")?;

@@ -47,17 +47,17 @@ impl PhysicsScene {
         mut statistics: Option<&mut crate::app::player_statistics::PlayerStatistics>,
     ) -> Result<(), String> {
         let errors = events.pump(|listener, event, _commands| {
-            if matches!(listener,Listener::Component{handle,..} if handle.class_id==self.classes[60]) {return self.dispatch_whale_oil_tank(live,listener,event);}
-            if matches!(listener,Listener::Component{handle,..} if handle.class_id==self.classes[59]) {
+            if matches!(listener,Listener::Component{handle,..} if handle.class_id==self.entity_registry.classes[60]) {return self.dispatch_whale_oil_tank(live,listener,event);}
+            if matches!(listener,Listener::Component{handle,..} if handle.class_id==self.entity_registry.classes[59]) {
                 return self.constraint_message(live,registry,listener,event,_commands);
             }
-            if matches!(listener,Listener::Component{handle,..} if handle.class_id==self.classes[57]) {
+            if matches!(listener,Listener::Component{handle,..} if handle.class_id==self.entity_registry.classes[57]) {
                 return self.fx_component_message(listener,event);
             }
-            if matches!(listener,Listener::Component{handle,..} if handle.class_id==self.classes[55]){
+            if matches!(listener,Listener::Component{handle,..} if handle.class_id==self.entity_registry.classes[55]){
                 return self.dispatch_openable_message(live,listener,event,_commands);
             }
-            if matches!(listener,Listener::Component{handle,..} if handle.class_id==self.classes[53]) {
+            if matches!(listener,Listener::Component{handle,..} if handle.class_id==self.entity_registry.classes[53]) {
                 return self.dispatch_interactive_map(live,listener,event);
             }
             if let Listener::AIStatistics { handle, generation, handler } = listener {
@@ -78,7 +78,7 @@ impl PhysicsScene {
             if matches!(listener,Listener::Component{handle,..} if self.is_smart_object_class(handle.class_id)) {
                 return self.dispatch_smart_object_event(live,listener,event);
             }
-            if matches!(listener,Listener::Component{handle,..} if self.classes.get(48)==Some(&handle.class_id)) {
+            if matches!(listener,Listener::Component{handle,..} if self.entity_registry.classes.get(48)==Some(&handle.class_id)) {
                 return self.dispatch_observable_event(live,ai_worlds.as_deref().ok_or("Observable callback has no canonical AIWorld list")?,listener,event,_commands);
             }
             if matches!(listener, Listener::AIWorldDanger { .. }) {
@@ -179,28 +179,28 @@ impl PhysicsScene {
                 "registered entity listener has no admitted callback owner: {listener:?}"
             ));
         };
-        if handle.class_id == self.classes[4] {
+        if handle.class_id == self.entity_registry.classes[4] {
             return self.audio_message(live, listener, event);
         }
-        if handle.class_id == self.classes[58] {
+        if handle.class_id == self.entity_registry.classes[58] {
             return self.static_usable_message(live, registry, listener, event);
         }
-        if handle.class_id == self.classes[5] {
+        if handle.class_id == self.entity_registry.classes[5] {
             return self.usable_message(live, listener, event);
         }
 
         //7ed9f0's A2/A5/1A6 subscribers belong to the actual Breakable
         //pool, never the RigidBody/Throwable payload projection.
-        if handle.class_id == self.classes[11] {
+        if handle.class_id == self.entity_registry.classes[11] {
             return self.breakable_message(live, listener, event);
         }
-        if handle.class_id == self.classes[63] {
+        if handle.class_id == self.entity_registry.classes[63] {
             return self.flammable_message(listener, event);
         }
-        if handle.class_id == self.classes[19] {
+        if handle.class_id == self.entity_registry.classes[19] {
             return self.grenade_message(live, listener, event);
         }
-        if handle.class_id == self.classes[13] {
+        if handle.class_id == self.entity_registry.classes[13] {
             return self.projectile_message(live, registry, listener, event, clock);
         }
         if self.is_crew_collector_class(handle.class_id) {
@@ -226,6 +226,7 @@ impl PhysicsScene {
             .entity
             .ok_or("entity message rigid entity is absent")?;
         let entity = self
+            .entity_registry
             .entities
             .get(index)
             .ok_or("entity message owner is absent")?;
@@ -336,7 +337,7 @@ impl PhysicsScene {
                     return Err("rigid Wind message body generation differs".into());
                 }
                 let owner = self.owner(wind)?;
-                if wind.class_id != self.classes[2] || owner.entity.is_none() {
+                if wind.class_id != self.entity_registry.classes[2] || owner.entity.is_none() {
                     return Err("rigid Wind message owner differs".into());
                 }
                 let component = rigid_pool_mut!(self, handle.class_id)?

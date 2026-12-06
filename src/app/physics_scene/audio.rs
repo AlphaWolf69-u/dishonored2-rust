@@ -14,10 +14,10 @@ impl PhysicsScene {
         entity: crate::gameplay::entity_lifetime::EntityId,
         event: std::sync::Arc<crate::assets::wwise::SoundEventDeclaration>,
     ) -> Result<(), String> {
-        let Some(&index) = self.shared_indices.get(&entity) else {
+        let Some(&index) = self.entity_registry.shared_indices.get(&entity) else {
             return Ok(());
         };
-        let Some(handle) = self.entities[index]
+        let Some(handle) = self.entity_registry.entities[index]
             .components
             .entries
             .values()
@@ -25,7 +25,7 @@ impl PhysicsScene {
             .copied()
             .map(ComponentHandle::from_packed)
             .filter_map(Result::ok)
-            .find(|handle| handle.class_id == self.classes[4])
+            .find(|handle| handle.class_id == self.entity_registry.classes[4])
         else {
             return Ok(());
         };
@@ -60,12 +60,16 @@ impl PhysicsScene {
     ) -> Result<(), String> {
         use crate::gameplay::sound::{Emitter, Request};
 
-        let Some(&index) = self.shared_indices.get(&entity) else {
+        let Some(&index) = self.entity_registry.shared_indices.get(&entity) else {
             return Ok(());
         };
-        for &packed in self.entities[index].components.entries.values() {
+        for &packed in self.entity_registry.entities[index]
+            .components
+            .entries
+            .values()
+        {
             let handle = ComponentHandle::from_packed(packed)?;
-            if handle.class_id != self.classes[4] {
+            if handle.class_id != self.entity_registry.classes[4] {
                 continue;
             }
             let audio = self
@@ -146,7 +150,7 @@ impl PhysicsScene {
         events: &mut crate::gameplay::entity_events::EntityEvents,
         handle: ComponentHandle,
     ) -> Result<(), String> {
-        if handle.class_id != self.classes[4] {
+        if handle.class_id != self.entity_registry.classes[4] {
             return Err("audio Stop class differs".into());
         }
         let component = self
@@ -159,6 +163,7 @@ impl PhysicsScene {
         if component.audio_events_registered {
             let index = component.owner.entity.ok_or("audio Stop owner absent")?;
             let id = self
+                .entity_registry
                 .entities
                 .get(index)
                 .ok_or("audio Stop entity absent")?
@@ -184,7 +189,7 @@ impl PhysicsScene {
         live: &LiveEntities,
         handle: ComponentHandle,
     ) -> Result<crate::gameplay::entity_lifetime::EntityId, String> {
-        if handle.class_id != self.classes[4] {
+        if handle.class_id != self.entity_registry.classes[4] {
             return Err("audio message class differs".into());
         }
         let component = self
@@ -193,12 +198,13 @@ impl PhysicsScene {
             .ok_or("audio message component absent")?;
         let index = component.owner.entity.ok_or("audio message owner absent")?;
         let entity = self
+            .entity_registry
             .entities
             .get(index)
             .ok_or("audio message entity absent")?;
         if entity.retired
             || live.get(entity.shared).is_none()
-            || self.shared_indices.get(&entity.shared) != Some(&index)
+            || self.entity_registry.shared_indices.get(&entity.shared) != Some(&index)
             || !entity
                 .components
                 .entries
@@ -220,13 +226,17 @@ impl PhysicsScene {
         let Some(id) = live.find(entity) else {
             return Ok(None);
         };
-        let Some(&index) = self.shared_indices.get(&id) else {
+        let Some(&index) = self.entity_registry.shared_indices.get(&id) else {
             return Ok(None);
         };
         let mut selected = None;
-        for &packed in self.entities[index].components.entries.values() {
+        for &packed in self.entity_registry.entities[index]
+            .components
+            .entries
+            .values()
+        {
             let handle = ComponentHandle::from_packed(packed)?;
-            if handle.class_id == self.classes[4] {
+            if handle.class_id == self.entity_registry.classes[4] {
                 selected = Some(handle);
                 break;
             }
@@ -261,7 +271,7 @@ impl PhysicsScene {
         placement: crate::gameplay::sound::component::AnimationSource,
         max_distance: f32,
     ) -> Result<(), String> {
-        if handle.class_id != self.classes[4] {
+        if handle.class_id != self.entity_registry.classes[4] {
             return Err("animation joint audio class differs".into());
         }
         let component = self
@@ -388,14 +398,22 @@ impl PhysicsScene {
                 };
                 loop {
                     let metadata = self
+                        .entity_registry
                         .types
                         .classes()
                         .metadata(class)
                         .ok_or("sound source class absent")?;
-                    if self.types.classes().name_text(metadata.name) == Some(b"arkNPC") {
+                    if self
+                        .entity_registry
+                        .types
+                        .classes()
+                        .name_text(metadata.name)
+                        == Some(b"arkNPC")
+                    {
                         return Ok(true);
                     }
                     match self
+                        .entity_registry
                         .types
                         .classes()
                         .hierarchy()
@@ -423,6 +441,7 @@ impl PhysicsScene {
             let distance = if distance <= limit { distance } else { limit };
             let emit_general = if descriptor.context == 20 && !source_npc && !owner_npc {
                 let index = *self
+                    .entity_registry
                     .shared_indices
                     .get(&owner)
                     .ok_or("sound stimulus scene identity absent")?;
@@ -444,10 +463,10 @@ impl PhysicsScene {
         })();
         result.map_err(|error:String|{
             let identity=live.get(owner);
-            let class=identity.and_then(|(_,class)|self.types.classes().metadata(class))
-                .and_then(|metadata|self.types.classes().name_text(metadata.name))
+            let class=identity.and_then(|(_,class)|self.entity_registry.types.classes().metadata(class))
+                .and_then(|metadata|self.entity_registry.types.classes().name_text(metadata.name))
                 .map(String::from_utf8_lossy);
-            let header=self.shared_indices.get(&owner).and_then(|&index|self.entities.get(index)
+            let header=self.entity_registry.shared_indices.get(&owner).and_then(|&index|self.entity_registry.entities.get(index)
                 .map(|entity|(index,entity.external,entity.retired,
                     self.removal_tampering.get(index).copied().flatten(),entity.components.entries.values())));
             format!("sound stimulus owner={owner:?} source={identity:?} class={class:?} header={header:?} context={} distance={distance}: {error}",descriptor.context)
@@ -460,7 +479,7 @@ impl PhysicsScene {
         live: &LiveEntities,
         clock: &GameClock,
     ) -> Result<Option<(ReferenceFrame, f32)>, String> {
-        if handle.class_id != self.classes[4] {
+        if handle.class_id != self.entity_registry.classes[4] {
             return Err("audio context class differs".into());
         }
         let audio = self
@@ -474,10 +493,12 @@ impl PhysicsScene {
             return Ok(None);
         };
         let entity = self
+            .entity_registry
             .entities
             .get(index)
             .ok_or("audio context entity is absent")?;
-        if entity.retired || self.shared_indices.get(&entity.shared) != Some(&index) {
+        if entity.retired || self.entity_registry.shared_indices.get(&entity.shared) != Some(&index)
+        {
             return Ok(None);
         }
         if !entity
@@ -519,7 +540,7 @@ impl PhysicsScene {
                 continue;
             }
             let handle = ComponentHandle {
-                class_id: self.classes[4],
+                class_id: self.entity_registry.classes[4],
                 slot: u16::try_from(index).map_err(|_| "audio slot exceeds pool identity")?,
             };
             let Some((frame, rate)) =

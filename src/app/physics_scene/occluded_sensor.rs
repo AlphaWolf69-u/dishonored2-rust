@@ -278,6 +278,7 @@ impl sensor::Host for Host<'_> {
             .entity(|handle| self.scene.owner(handle).ok())?;
         let entity = self
             .scene
+            .entity_registry
             .entities
             .get(index)
             .ok_or("sensor body owner absent")?;
@@ -306,11 +307,12 @@ impl sensor::Host for Host<'_> {
         if self.live.get(entity).is_none() {
             return Ok(None);
         }
-        let Some(&index) = self.scene.shared_indices.get(&entity) else {
+        let Some(&index) = self.scene.entity_registry.shared_indices.get(&entity) else {
             return Ok(None);
         };
         let owner = self
             .scene
+            .entity_registry
             .entities
             .get(index)
             .ok_or("sensor target header absent")?;
@@ -333,7 +335,7 @@ impl sensor::Host for Host<'_> {
 }
 impl PhysicsScene {
     pub(in crate::app) fn grapple_classes(&self) -> Result<GrappleClasses, String> {
-        let registry = self.types.classes();
+        let registry = self.entity_registry.types.classes();
         let mut ranges = [[0; 2]; 8];
         for (slot, name) in [
             "arkMovable",
@@ -405,7 +407,7 @@ impl PhysicsScene {
             }
             let type_id = entity
                 .map(|entity| {
-                    self.types.classes().hierarchy().type_id(
+                    self.entity_registry.types.classes().hierarchy().type_id(
                         live.get(entity)
                             .ok_or("grapple candidate entity retired")?
                             .1,
@@ -426,10 +428,11 @@ impl PhysicsScene {
             };
             if let Some(entity) = entity {
                 let &index = self
+                    .entity_registry
                     .shared_indices
                     .get(&entity)
                     .ok_or("grapple candidate header absent")?;
-                let dead = self.entities[index].entity_flags & 0x2800 != 0;
+                let dead = self.entity_registry.entities[index].entity_flags & 0x2800 != 0;
                 //Native range1439cab10 is arkBreakable, NOT arkMovable;
                 //1439c0350 is arkDoor. Both proved by registration1413c19f0/
                 //1413b5290. Ordinary breakable entities are skipped here.
@@ -467,14 +470,15 @@ impl PhysicsScene {
                 && CollisionUserData::decode(body.user_data)?
                     .component
                     .class_id
-                    == self.classes[14];
+                    == self.entity_registry.classes[14];
             let object = if input.pull_objects {
                 if let (Some(entity), Some(kind)) = (entity, kind) {
                     let &index = self
+                        .entity_registry
                         .shared_indices
                         .get(&entity)
                         .ok_or("grapple candidate header absent")?;
-                    let owner = &self.entities[index];
+                    let owner = &self.entity_registry.entities[index];
                     if owner.entity_flags & 0x8000 != 0 {
                         let origin = Vec3::from_array(owner.frame.pose.position);
                         let toward = (input.origin - origin).with_z(0.);

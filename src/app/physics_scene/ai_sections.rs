@@ -20,6 +20,7 @@ impl PhysicsScene {
                 continue;
             }
             let class = self
+                .entity_registry
                 .types
                 .classes()
                 .hierarchy()
@@ -27,10 +28,16 @@ impl PhysicsScene {
                 .iter()
                 .copied()
                 .find(|&index| {
-                    self.types
+                    self.entity_registry
+                        .types
                         .classes()
                         .metadata(index)
-                        .and_then(|metadata| self.types.classes().name_text(metadata.name))
+                        .and_then(|metadata| {
+                            self.entity_registry
+                                .types
+                                .classes()
+                                .name_text(metadata.name)
+                        })
                         == Some(b"arkWorldSectionVolume")
                 })
                 .ok_or("WorldSectionVolume class metadata absent")?;
@@ -71,12 +78,15 @@ impl PhysicsScene {
                 false,
                 false,
             )?;
-            let index = self.shared_indices[&id];
+            let index = self.entity_registry.shared_indices[&id];
             if entities::entity_hidden(definition) {
-                self.entities[index].entity_flags |= 1;
+                self.entity_registry.entities[index].entity_flags |= 1;
             }
             live.initialized(id)?;
-            live.initialize_entity_context(id, self.entities[index].components.phase)?;
+            live.initialize_entity_context(
+                id,
+                self.entity_registry.entities[index].components.phase,
+            )?;
             live.spawned(id)?;
             live.publish_spawn_tag(id, "MAIN")?;
             changed = true;

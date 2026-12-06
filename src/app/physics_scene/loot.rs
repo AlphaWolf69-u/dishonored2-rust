@@ -15,8 +15,8 @@ impl PhysicsScene {
         definition: &Arc<crate::gameplay::loot_component::LootDefinition>,
         registry: &mut ComponentRegistry,
     ) -> Result<(), String> {
-        let declaration = self.types.declaration(
-            self.factories[7],
+        let declaration = self.entity_registry.types.declaration(
+            self.entity_registry.factories[7],
             Arc::as_ptr(definition) as usize,
             definition.scheduling.clone(),
         )?;
@@ -27,7 +27,7 @@ impl PhysicsScene {
             grow_one_at_a_time: false,
         }
         .create(
-            &mut self.entities[index].components,
+            &mut self.entity_registry.entities[index].components,
             declaration.scheduling.starts_on_spawn(),
             |_, _, _| {
                 Ok(crate::gameplay::loot_component::LootComponent::new(
@@ -37,7 +37,9 @@ impl PhysicsScene {
             |_, _, _| Ok(()),
         )?
         .ok_or("Loot component creation disabled")?;
-        self.declarations.insert(handle.packed(), declaration);
+        self.entity_registry
+            .declarations
+            .insert(handle.packed(), declaration);
         Ok(())
     }
 
@@ -51,6 +53,7 @@ impl PhysicsScene {
         events: &mut EntityEvents,
     ) -> Result<(), String> {
         let index = *self
+            .entity_registry
             .shared_indices
             .get(&owner)
             .ok_or("collected Loot owner absent")?;
@@ -100,11 +103,18 @@ impl PhysicsScene {
         masks: [u32; 2],
     ) -> Result<Option<ComponentHandle>, String> {
         let range = self
+            .entity_registry
             .types
             .classes()
             .hierarchy()
-            .type_range(self.types.factory(self.factories[factory])?.class)?;
-        self.entities
+            .type_range(
+                self.entity_registry
+                    .types
+                    .factory(self.entity_registry.factories[factory])?
+                    .class,
+            )?;
+        self.entity_registry
+            .entities
             .get(index)
             .ok_or("Loot lookup entity absent")?
             .components
@@ -113,6 +123,7 @@ impl PhysicsScene {
                 Ok(ComponentLookupState {
                     flags: owner.flags,
                     start_phases: self
+                        .entity_registry
                         .declarations
                         .get(&handle.packed())
                         .map(|decl| decl.scheduling.start_phases),
@@ -133,6 +144,7 @@ impl PhysicsScene {
             return Err("stuck Loot managed entity stale".into());
         }
         let target_index = *self
+            .entity_registry
             .shared_indices
             .get(&target)
             .ok_or("stuck Loot target header absent")?;
@@ -140,13 +152,16 @@ impl PhysicsScene {
             return Ok(());
         };
         let projectile_index = *self
+            .entity_registry
             .shared_indices
             .get(&projectile)
             .ok_or("stuck Loot projectile header absent")?;
         let pickable = self
             .loot_component_lookup(projectile_index, 6, [0, 0])?
             .ok_or("Trying to add a Loot item that has no Pickable component")?;
-        if loot.class_id != self.classes[7] || !self.is_pickable_class(pickable.class_id) {
+        if loot.class_id != self.entity_registry.classes[7]
+            || !self.is_pickable_class(pickable.class_id)
+        {
             return Err("Loot handoff has an unadmitted derived payload".into());
         }
         let component = self
@@ -166,7 +181,7 @@ impl PhysicsScene {
         };
         //76ee70 checked-pointer publication; its e8 virtual is76f020 for
         //Pickable_Simple. A nonnull Loot always disables the interaction.
-        let pool = if pickable.class_id == self.classes[61] {
+        let pool = if pickable.class_id == self.entity_registry.classes[61] {
             &mut self.charm_pickables
         } else {
             &mut self.pickables
@@ -198,7 +213,7 @@ impl PhysicsScene {
         let Some(reference) = pickup.loot_owner else {
             return Ok(());
         };
-        if reference.handle.class_id != self.classes[7] {
+        if reference.handle.class_id != self.entity_registry.classes[7] {
             return Err("detached checked Loot class differs".into());
         }
         let Some(loot) = self
@@ -208,7 +223,7 @@ impl PhysicsScene {
         else {
             return Ok(());
         };
-        let id = self.entities[index].shared;
+        let id = self.entity_registry.entities[index].shared;
         let Some(member) = loot.members.iter().position(|member| member.entity == id) else {
             //7443f0 diagnoses missing membership;166830 returns in this build.
             eprintln!("Failed to detach loot item {:?}", id);
@@ -270,7 +285,7 @@ impl PhysicsScene {
             .get(handle.slot)
             .ok_or("Loot Start payload absent")?;
         let owner_index = component.owner.entity.ok_or("Loot Start entity absent")?;
-        let parent = self.entities[owner_index].shared;
+        let parent = self.entity_registry.entities[owner_index].shared;
         loop {
             let component = self
                 .loots
@@ -283,6 +298,7 @@ impl PhysicsScene {
             };
             if live.get(member.entity).is_some() {
                 let index = *self
+                    .entity_registry
                     .shared_indices
                     .get(&member.entity)
                     .ok_or("Loot member header absent")?;
@@ -291,7 +307,7 @@ impl PhysicsScene {
                 {
                     //No current entity producer admits source87caa0's disabled
                     //D1bit0 state. Do not silently acknowledge its missing wake.
-                    if self.entities[index].entity_flags & 0x100 != 0 {
+                    if self.entity_registry.entities[index].entity_flags & 0x100 != 0 {
                         return Err("Loot disabled member requires87caa0 activation owner".into());
                     }
                     if member.tag != NameId::empty() {
@@ -300,8 +316,8 @@ impl PhysicsScene {
                         );
                     }
                     let (offset, orientation) = crate::gameplay::reference_frame::relative_binding(
-                        self.entities[owner_index].frame.pose,
-                        self.entities[index].frame.pose,
+                        self.entity_registry.entities[owner_index].frame.pose,
+                        self.entity_registry.entities[index].frame.pose,
                     );
                     self.bind_entity_in_registry(
                         live,
@@ -331,7 +347,7 @@ impl PhysicsScene {
         _events: &mut EntityEvents,
         handle: ComponentHandle,
     ) -> Result<(), String> {
-        if handle.class_id != self.classes[7] {
+        if handle.class_id != self.entity_registry.classes[7] {
             return Err("Loot Deinitialize owner differs".into());
         }
         loop {

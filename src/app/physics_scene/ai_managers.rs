@@ -18,7 +18,8 @@ impl PhysicsScene {
             .owner(handle)?
             .entity
             .ok_or("AI manager has no actual owner")?;
-        self.entities
+        self.entity_registry
+            .entities
             .get(index)
             .filter(|entity| !entity.retired)
             .map(|entity| entity.shared)
@@ -266,7 +267,7 @@ impl PhysicsScene {
         generation: u32,
         event: &Event,
     ) -> Result<(), String> {
-        if handle.class_id != self.classes[21] {
+        if handle.class_id != self.entity_registry.classes[21] {
             return Err("AIStatistics listener class differs".into());
         }
         let component = self
@@ -294,17 +295,22 @@ impl PhysicsScene {
             0xa5 => {
                 //431960 requires BOTH started AIDecisionCivilian and
                 //AIKnowledge. Neither is implied by a Health component.
-                let Some(&index) = self.shared_indices.get(&subject) else {
+                let Some(&index) = self.entity_registry.shared_indices.get(&subject) else {
                     return Ok(());
                 };
                 let mut civilian = false;
                 let mut knowledge = false;
-                for &word in self.entities[index].components.entries.values() {
+                for &word in self.entity_registry.entities[index]
+                    .components
+                    .entries
+                    .values()
+                {
                     let handle = ComponentHandle::from_packed(word)?;
                     if self.owner(handle)?.flags & 0x0c != 8 {
                         continue;
                     }
                     let class = *self
+                        .entity_registry
                         .types
                         .classes()
                         .hierarchy()
@@ -394,7 +400,7 @@ impl PhysicsScene {
             let count = self.ai_crew.timers.roster.sorted_start as usize;
             for cursor in 0..count {
                 let handle = ComponentHandle {
-                    class_id: self.classes[22],
+                    class_id: self.entity_registry.classes[22],
                     slot: self.ai_crew.timers.roster.indices[cursor],
                 };
                 self.update_timers(world, live, events, handle, &mut registry)?;

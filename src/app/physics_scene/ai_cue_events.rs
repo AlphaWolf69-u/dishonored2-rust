@@ -118,11 +118,11 @@ impl PhysicsScene {
         worlds: Option<&Worlds>,
     ) -> Result<(), String> {
         let owner = self.owner(handle)?;
-        if handle.class_id != self.classes[23] {
+        if handle.class_id != self.entity_registry.classes[23] {
             return Err("cue event has another component class".into());
         }
         let index = owner.entity.ok_or("Cues callback has no parent")?;
-        let parent = self.entities[index].shared;
+        let parent = self.entity_registry.entities[index].shared;
         let checked = CheckedComponent {
             handle,
             generation: owner.generation,
@@ -241,19 +241,20 @@ impl PhysicsScene {
     ) -> Result<(), String> {
         live.get(id).ok_or("pooled Cue generation stale")?;
         let &index = self
+            .entity_registry
             .shared_indices
             .get(&id)
             .ok_or("pooled Cue header absent")?;
         //4590b0 uses87d1e0→87d200, not ordinary753c10 publication.
         //The existing changed-pose boundary avoids an unrelated entity scan.
-        if self.entities[index].frame.pose.position != frame.position {
+        if self.entity_registry.entities[index].frame.pose.position != frame.position {
             world
                 .get_resource::<crate::gameplay::ai_world::Worlds>()
                 .ok_or("Cue SetTransform AIWorld owner absent")?
                 .assign_transformed(live, events, id, frame.position)?;
         }
-        self.entities[index].frame.pose = frame;
-        let handle = self.entities[index]
+        self.entity_registry.entities[index].frame.pose = frame;
+        let handle = self.entity_registry.entities[index]
             .components
             .reference_actor
             .ok_or("pooled Cue reference actor absent")?;
@@ -441,11 +442,12 @@ impl PhysicsScene {
                 continue;
             }
             let handle = ComponentHandle {
-                class_id: self.classes[23],
+                class_id: self.entity_registry.classes[23],
                 slot,
             };
-            let parent =
-                self.entities[component.owner.entity.ok_or("Cues update parent absent")?].shared;
+            let parent = self.entity_registry.entities
+                [component.owner.entity.ok_or("Cues update parent absent")?]
+            .shared;
             let now = world
                 .resource::<ClockRuntime>()
                 .entity_time(parent)
@@ -478,10 +480,11 @@ impl PhysicsScene {
                     );
                 }
                 let child_index = *self
+                    .entity_registry
                     .shared_indices
                     .get(&child)
                     .ok_or("cue perception actor header absent")?;
-                if self.entities[child_index].entity_flags & 0x100 != 0 {
+                if self.entity_registry.entities[child_index].entity_flags & 0x100 != 0 {
                     let bb = self.ai_crew.ai_coordination.get_mut(coord.slot).unwrap();
                     bb.cue_perception.remove(index);
                     bb.cue_perception_dirty = !bb.cue_perception.is_empty();
@@ -495,10 +498,11 @@ impl PhysicsScene {
                     let child = self.ai_crew.ai_cues.get(slot).unwrap().pools[category].children
                         [child_index];
                     let header = *self
+                        .entity_registry
                         .shared_indices
                         .get(&child)
                         .ok_or("cue update actor header absent")?;
-                    if self.entities[header].entity_flags & 0x100 != 0 {
+                    if self.entity_registry.entities[header].entity_flags & 0x100 != 0 {
                         continue;
                     }
                     let (deadline, instigator) =

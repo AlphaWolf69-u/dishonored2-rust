@@ -50,7 +50,7 @@ impl PhysicsScene {
         if live.get(id).is_none() {
             return Ok(None);
         }
-        let Some(&index) = self.shared_indices.get(&id) else {
+        let Some(&index) = self.entity_registry.shared_indices.get(&id) else {
             return Ok(None);
         };
         let Some(checked) = self.cue_dependency(index, b"arkCpntWhaleOilTank", [0, 0])? else {
@@ -86,7 +86,7 @@ impl PhysicsScene {
             grow_one_at_a_time: false,
         }
         .create(
-            &mut self.entities[index].components,
+            &mut self.entity_registry.entities[index].components,
             immediate,
             |_, _, _| {
                 let mut owner = ComponentOwner::default();
@@ -122,7 +122,7 @@ impl PhysicsScene {
             .owner
             .entity
             .ok_or("WhaleOilTank Initialize owner absent")?;
-        let id = self.entities[index].shared;
+        let id = self.entity_registry.entities[index].shared;
         let generation = component.owner.generation;
         let pusher = component.pusher_definition.clone();
         if !component.initialized {
@@ -161,7 +161,7 @@ impl PhysicsScene {
                 .is_none()
         {
             if let Some(definition) = pusher {
-                let frame = self.entities[index].frame.pose;
+                let frame = self.entity_registry.entities[index].frame.pose;
                 let child = super::super::runtime_entities::spawn_component_child_in_registry(
                     world,
                     self,
@@ -208,9 +208,9 @@ impl PhysicsScene {
             .ok_or("WhaleOilTank Start owner absent")?;
         component.runtime.started = true;
         if component.runtime.energy > 0 {
-            self.entities[index].entity_flags_d7 |= 4;
+            self.entity_registry.entities[index].entity_flags_d7 |= 4;
         } else {
-            self.entities[index].entity_flags_d7 &= !4;
+            self.entity_registry.entities[index].entity_flags_d7 &= !4;
         }
         self.whale_oil_tank_updates_pending |= component.updating;
         Ok(())
@@ -237,7 +237,7 @@ impl PhysicsScene {
             .owner
             .entity
             .ok_or("WhaleOilTank Deinitialize owner absent")?;
-        let id = self.entities[index].shared;
+        let id = self.entity_registry.entities[index].shared;
         for handler in [0xa2, 0x127, 0x132] {
             events.unregister(
                 handler,
@@ -287,7 +287,7 @@ impl PhysicsScene {
             .owner
             .entity
             .ok_or("WhaleOilTank callback owner absent")?;
-        let id = self.entities[index].shared;
+        let id = self.entity_registry.entities[index].shared;
         live.get(id)
             .ok_or("WhaleOilTank callback managed generation stale")?;
         match handler {
@@ -317,7 +317,7 @@ impl PhysicsScene {
                     .inflictor
                     .filter(|source| live.get(*source).is_some())
                 {
-                    if let Some(&source_index) = self.shared_indices.get(&source) {
+                    if let Some(&source_index) = self.entity_registry.shared_indices.get(&source) {
                         self.cue_dependency(source_index, b"arkCpntObservable", [4, 0])?
                             .map(|checked| {
                                 self.ai_crew
@@ -386,7 +386,7 @@ impl PhysicsScene {
         thrown: bool,
     ) -> Result<bool, String> {
         live.get(id).ok_or("WhaleOilTank thrown actor stale")?;
-        let Some(&index) = self.shared_indices.get(&id) else {
+        let Some(&index) = self.entity_registry.shared_indices.get(&id) else {
             return Ok(false);
         };
         let Some(checked) = self.cue_dependency(index, b"arkCpntWhaleOilTank", [0x28, 0])? else {
@@ -439,7 +439,7 @@ fn run(world: &mut bevy::prelude::World, advance: bool) -> Result<(), String> {
                         .owner
                         .entity
                         .ok_or("WhaleOilTank update owner absent")?;
-                    let id = scene.entities[index].shared;
+                    let id = scene.entity_registry.entities[index].shared;
                     let component = scene.whale_oil_tanks.get(slot).unwrap();
                     if !component.runtime.started || !component.updating {
                         continue;
@@ -452,7 +452,7 @@ fn run(world: &mut bevy::prelude::World, advance: bool) -> Result<(), String> {
                         .resource::<crate::gameplay::game_clock_runtime::ClockRuntime>()
                         .clock()
                         .map_err(str::to_owned)?
-                        .entity_delta(scene.entities[index].timespace)
+                        .entity_delta(scene.entity_registry.entities[index].timespace)
                         .ok_or("WhaleOilTank timespace invalid")?;
                     let component = scene.whale_oil_tanks.get_mut(slot).unwrap();
                     let fire = component.runtime.advance(delta);
@@ -495,7 +495,7 @@ impl PhysicsScene {
         point: [f32; 3],
         registry: &mut ComponentRegistry,
     ) -> Result<(), String> {
-        let id = self.entities[index].shared;
+        let id = self.entity_registry.entities[index].shared;
         live.get(id)
             .ok_or("WhaleOilTank127 source generation stale")?;
         let Some(handle) = self.document_rigid(index)? else {
@@ -503,7 +503,7 @@ impl PhysicsScene {
             //native no-body return, rather than turning it into a game abort.
             bevy::log::warn!(
                 "WhaleOilTank127 cannot expulse {}: actual rigid owner absent",
-                self.entities[index].name
+                self.entity_registry.entities[index].name
             );
             return Ok(());
         };
@@ -511,7 +511,7 @@ impl PhysicsScene {
             .rigid_component(handle)?
             .body()
             .ok_or("WhaleOilTank127 real body absent")?;
-        let basis = self.entities[index].frame.pose.basis;
+        let basis = self.entity_registry.entities[index].frame.pose.basis;
         let impulse: [f32; 4] = std::array::from_fn(|axis| {
             if axis == 3 {
                 0.
@@ -559,60 +559,69 @@ impl PhysicsScene {
     ) -> Result<(), String> {
         let mut children = HashMap::<String, Arc<EntityDefinition>>::new();
         for binding in crate::assets::whale_oil_tank::bindings(catalog, document)? {
-            let actor =
-                if let Some(entity) = self
-                    .entities
+            let actor = if let Some(entity) = self
+                .entity_registry
+                .entities
+                .iter()
+                .find(|entity| !entity.retired && entity.name == binding.entity)
+            {
+                entity.shared
+            } else {
+                let authored = document
+                    .definitions
                     .iter()
-                    .find(|entity| !entity.retired && entity.name == binding.entity)
-                {
-                    entity.shared
-                } else {
-                    let authored = document
-                        .definitions
-                        .iter()
-                        .find(|entry| entry.kind == "entity" && entry.id == binding.entity)
-                        .ok_or("WhaleOilTank placed declaration absent")?;
-                    let class = entities::scene_motion::atom(&authored.fields, "class")
-                        .ok_or("WhaleOilTank authored class absent")?;
-                    let class =
-                        self.types
+                    .find(|entry| entry.kind == "entity" && entry.id == binding.entity)
+                    .ok_or("WhaleOilTank placed declaration absent")?;
+                let class = entities::scene_motion::atom(&authored.fields, "class")
+                    .ok_or("WhaleOilTank authored class absent")?;
+                let class = self
+                    .entity_registry
+                    .types
+                    .classes()
+                    .hierarchy()
+                    .registration_order()
+                    .iter()
+                    .copied()
+                    .find(|&index| {
+                        self.entity_registry
+                            .types
                             .classes()
-                            .hierarchy()
-                            .registration_order()
-                            .iter()
-                            .copied()
-                            .find(|&index| {
-                                self.types.classes().metadata(index).and_then(|metadata| {
-                                    self.types.classes().name_text(metadata.name)
-                                }) == Some(class.as_bytes())
+                            .metadata(index)
+                            .and_then(|metadata| {
+                                self.entity_registry
+                                    .types
+                                    .classes()
+                                    .name_text(metadata.name)
                             })
-                            .ok_or("WhaleOilTank authored class not registered")?;
-                    let frame = entities::spawn_frame(authored)?;
-                    let scale = models
-                        .iter()
-                        .find(|model| model.id == binding.entity)
-                        .map_or([1.; 3], |model| model.scale);
-                    let id = self.allocate_entity_header(
-                        live,
-                        &binding.entity,
-                        class,
-                        0,
-                        super::super::runtime_entities::SpawnOptions {
-                            frame,
-                            scale: None,
-                            hidden_disabled: false,
-                        },
-                        scale,
-                        Some(Arc::from(binding.entity.as_str())),
-                        true,
-                        false,
-                    )?;
-                    if entities::entity_hidden(authored) {
-                        let index = self.shared_indices[&id];
-                        self.entities[index].entity_flags |= 1;
-                    }
-                    id
-                };
+                            == Some(class.as_bytes())
+                    })
+                    .ok_or("WhaleOilTank authored class not registered")?;
+                let frame = entities::spawn_frame(authored)?;
+                let scale = models
+                    .iter()
+                    .find(|model| model.id == binding.entity)
+                    .map_or([1.; 3], |model| model.scale);
+                let id = self.allocate_entity_header(
+                    live,
+                    &binding.entity,
+                    class,
+                    0,
+                    super::super::runtime_entities::SpawnOptions {
+                        frame,
+                        scale: None,
+                        hidden_disabled: false,
+                    },
+                    scale,
+                    Some(Arc::from(binding.entity.as_str())),
+                    true,
+                    false,
+                )?;
+                if entities::entity_hidden(authored) {
+                    let index = self.entity_registry.shared_indices[&id];
+                    self.entity_registry.entities[index].entity_flags |= 1;
+                }
+                id
+            };
             let pusher = if let Some(path) = binding.definition.pusher.as_deref() {
                 Some(if let Some(child) = children.get(path) {
                     child.clone()
@@ -658,11 +667,12 @@ impl PhysicsScene {
                     continue;
                 }
                 let index = *self
+                    .entity_registry
                     .shared_indices
                     .get(&plan.actor)
                     .ok_or("WhaleOilTank admission header absent")?;
-                let declaration = self.types.declaration(
-                    self.factories[60],
+                let declaration = self.entity_registry.types.declaration(
+                    self.entity_registry.factories[60],
                     Arc::as_ptr(&plan.definition) as usize,
                     plan.scheduling.clone(),
                 )?;
@@ -676,7 +686,9 @@ impl PhysicsScene {
                         declaration.scheduling.starts_on_spawn(),
                     )?
                     .ok_or("WhaleOilTank construction disabled")?;
-                self.declarations.insert(handle.packed(), declaration);
+                self.entity_registry
+                    .declarations
+                    .insert(handle.packed(), declaration);
                 plan.handle = Some(crate::gameplay::pickable_component::CheckedComponent {
                     handle,
                     generation: self.owner(handle)?.generation,
@@ -723,7 +735,7 @@ impl PhysicsScene {
                         .bounds;
                     std::array::from_fn(|axis| (bounds[0][axis] + bounds[1][axis]) * 0.5)
                 } else {
-                    self.entities[index].frame.pose.position
+                    self.entity_registry.entities[index].frame.pose.position
                 };
                 self.apply_whale_oil_tank_ejection(live, index, vector, center, registry)?;
                 self.whale_oil_tanks

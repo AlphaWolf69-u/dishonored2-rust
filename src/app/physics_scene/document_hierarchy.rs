@@ -250,7 +250,7 @@ impl PhysicsScene {
             .bindings
             .iter()
             .filter(|binding| self.rigid_placements.contains_key(&binding.child))
-            .map(|binding| self.entities[binding.child].name.as_str())
+            .map(|binding| self.entity_registry.entities[binding.child].name.as_str())
     }
 
     pub(super) fn validate_document_hierarchy(
@@ -259,6 +259,7 @@ impl PhysicsScene {
         child: usize,
     ) -> Result<(), String> {
         let entity = self
+            .entity_registry
             .entities
             .get(child)
             .ok_or("bound document entity absent")?;
@@ -268,7 +269,7 @@ impl PhysicsScene {
             .iter()
             .find(|binding| binding.child == child);
         let parent = live.parent(entity.shared)?;
-        if parent != expected.map(|binding| self.entities[binding.parent].shared) {
+        if parent != expected.map(|binding| self.entity_registry.entities[binding.parent].shared) {
             return Err("document entity and actor attachment owners differ".into());
         }
         if let Some(binding) = expected {
@@ -283,12 +284,9 @@ impl PhysicsScene {
             }
         }
         for &id in live.children(entity.shared)? {
-            if !self
-                .document_hierarchy
-                .bindings
-                .iter()
-                .any(|binding| binding.parent == child && self.entities[binding.child].shared == id)
-            {
+            if !self.document_hierarchy.bindings.iter().any(|binding| {
+                binding.parent == child && self.entity_registry.entities[binding.child].shared == id
+            }) {
                 return Err("document descendant has no admitted attachment owner".into());
             }
         }
@@ -304,7 +302,7 @@ impl PhysicsScene {
         child: usize,
         authored: u8,
     ) -> Result<u8, String> {
-        let next = live.parent(self.entities[child].shared)?;
+        let next = live.parent(self.entity_registry.entities[child].shared)?;
         if next.is_none() {
             return Ok(authored);
         }
@@ -336,10 +334,15 @@ impl PhysicsScene {
     ) -> Result<Option<u32>, String> {
         while let Some(id) = next {
             let &index = self
+                .entity_registry
                 .shared_indices
                 .get(&id)
                 .ok_or("bound parent identity is not admitted")?;
-            for &packed in self.entities[index].components.entries.values() {
+            for &packed in self.entity_registry.entities[index]
+                .components
+                .entries
+                .values()
+            {
                 let handle = ComponentHandle::from_packed(packed)?;
                 if !self.is_rigid_class(handle.class_id) {
                     continue;
@@ -394,7 +397,7 @@ impl PhysicsScene {
                     continue;
                 }
                 let body = component.body().ok_or("bound child body absent")?;
-                let parent_id = self.entities[binding.parent].shared;
+                let parent_id = self.entity_registry.entities[binding.parent].shared;
                 let Some(parent) = self.bound_rigid_parent(live, Some(parent_id))? else {
                     continue;
                 };
@@ -449,6 +452,7 @@ impl PhysicsScene {
             .map(|entry| (entry.id.as_str(), entry))
             .collect::<HashMap<_, _>>();
         let classes = self
+            .entity_registry
             .types
             .classes()
             .hierarchy()
@@ -456,12 +460,14 @@ impl PhysicsScene {
             .iter()
             .map(|&index| {
                 let class = self
+                    .entity_registry
                     .types
                     .classes()
                     .metadata(index)
                     .ok_or("bound ancestor class metadata absent")?;
                 Ok((
-                    self.types
+                    self.entity_registry
+                        .types
                         .classes()
                         .name_text(class.name)
                         .ok_or("bound ancestor class name absent")?
@@ -471,6 +477,7 @@ impl PhysicsScene {
             })
             .collect::<Result<HashMap<_, _>, String>>()?;
         let mut indices = self
+            .entity_registry
             .entities
             .iter()
             .enumerate()
@@ -483,7 +490,10 @@ impl PhysicsScene {
             .collect::<HashMap<_, _>>();
         let ordered = ordered_bindings(
             &authored,
-            self.entities.iter().map(|entity| entity.name.as_str()),
+            self.entity_registry
+                .entities
+                .iter()
+                .map(|entity| entity.name.as_str()),
         )?;
         for name in ordered {
             let binding = &authored[&name];
@@ -506,7 +516,7 @@ impl PhysicsScene {
                     .get(class.as_bytes())
                     .ok_or_else(|| format!("bound ancestor class is unregistered: {class}"))?;
                 let pose = entities::spawn_frame(definition)?;
-                let index = self.entities.len();
+                let index = self.entity_registry.entities.len();
                 let shared = live.allocate_managed(
                     Arc::from(name.as_str()),
                     class,
@@ -514,7 +524,7 @@ impl PhysicsScene {
                     0,
                     constructor_tag,
                 )?;
-                self.entities.push(PhysicsEntity {
+                self.entity_registry.entities.push(PhysicsEntity {
                     retired: false,
                     external: false,
                     name: name.clone(),
@@ -543,15 +553,15 @@ impl PhysicsScene {
             let child = indices[&binding.entity_id];
             let parent = indices[&binding.parent];
             self.document_hierarchy.ancestors.entry(parent).or_insert((
-                self.entities[parent].frame.pose,
+                self.entity_registry.entities[parent].frame.pose,
                 placements.get(binding.parent.as_str()).copied(),
             ));
             self.document_hierarchy
                 .render_frames
-                .insert(parent, self.entities[parent].frame.pose);
+                .insert(parent, self.entity_registry.entities[parent].frame.pose);
             self.document_hierarchy
                 .render_frames
-                .insert(child, self.entities[child].frame.pose);
+                .insert(child, self.entity_registry.entities[child].frame.pose);
             let placement = placements.get(binding.parent.as_str()).copied();
             //752900 bypasses tag/bone lookup when878470 rejects type2.
             let skeletal = if binding.tag.is_some() {
@@ -569,65 +579,66 @@ impl PhysicsScene {
             } else {
                 false
             };
-            let (joint, offset, orientation) =
-                if let Some(tag) = binding.tag.as_ref().filter(|_| skeletal) {
-                    let placement = placement.ok_or_else(|| {
-                        format!(
-                            "hidden MD6 bound parent has no prepared pose owner: {}",
-                            binding.parent
-                        )
-                    })?;
-                    let child_source = definitions
+            let (joint, offset, orientation) = if let Some(tag) =
+                binding.tag.as_ref().filter(|_| skeletal)
+            {
+                let placement = placement.ok_or_else(|| {
+                    format!(
+                        "hidden MD6 bound parent has no prepared pose owner: {}",
+                        binding.parent
+                    )
+                })?;
+                let child_source = definitions
+                    .get(binding.entity_id.as_str())
+                    .ok_or("bound child source absent")?;
+                let group = binding_model_path(
+                    &interactions.catalog,
+                    child_source,
+                    placements
                         .get(binding.entity_id.as_str())
-                        .ok_or("bound child source absent")?;
-                    let group = binding_model_path(
-                        &interactions.catalog,
-                        child_source,
-                        placements
-                            .get(binding.entity_id.as_str())
-                            .map(|&index| &models[index]),
-                    )?;
-                    let selected = joint_frames
-                        .resolve(placement, group.as_deref(), tag)?
-                        .ok_or_else(|| {
-                            format!("bound parent joint absent: {}:{tag}", binding.parent)
-                        })?;
-                    if selected.joint < 0 {
-                        //752900 retains -1 when the actual tag and bone are both
-                        //absent, then753182 computes ordinary parent-local binding.
-                        let (offset, orientation) = relative_binding(
-                            self.entities[parent].frame.pose,
-                            self.entities[child].frame.pose,
-                        );
-                        (-1, offset, orientation)
-                    } else if selected.from_tag {
-                        self.entities[child].frame.pose = joint_frames
-                            .bound_frame(
-                                placement,
-                                selected.joint,
-                                0,
-                                selected.offset,
-                                selected.orientation,
-                                self.entities[parent].frame.pose,
-                            )?
-                            .ok_or("prepared tag frame is absent")?;
-                        (selected.joint, selected.offset, selected.orientation)
-                    } else {
-                        let local = joint_frames
-                            .frame(placement, selected.joint, 0)?
-                            .ok_or("prepared joint frame is absent")?;
-                        let world = compose(self.entities[parent].frame.pose, local);
-                        let (offset, orientation) =
-                            relative_binding(world, self.entities[child].frame.pose);
-                        (selected.joint, offset, orientation)
-                    }
-                } else {
+                        .map(|&index| &models[index]),
+                )?;
+                let selected = joint_frames
+                    .resolve(placement, group.as_deref(), tag)?
+                    .ok_or_else(|| {
+                        format!("bound parent joint absent: {}:{tag}", binding.parent)
+                    })?;
+                if selected.joint < 0 {
+                    //752900 retains -1 when the actual tag and bone are both
+                    //absent, then753182 computes ordinary parent-local binding.
                     let (offset, orientation) = relative_binding(
-                        self.entities[parent].frame.pose,
-                        self.entities[child].frame.pose,
+                        self.entity_registry.entities[parent].frame.pose,
+                        self.entity_registry.entities[child].frame.pose,
                     );
                     (-1, offset, orientation)
-                };
+                } else if selected.from_tag {
+                    self.entity_registry.entities[child].frame.pose = joint_frames
+                        .bound_frame(
+                            placement,
+                            selected.joint,
+                            0,
+                            selected.offset,
+                            selected.orientation,
+                            self.entity_registry.entities[parent].frame.pose,
+                        )?
+                        .ok_or("prepared tag frame is absent")?;
+                    (selected.joint, selected.offset, selected.orientation)
+                } else {
+                    let local = joint_frames
+                        .frame(placement, selected.joint, 0)?
+                        .ok_or("prepared joint frame is absent")?;
+                    let world = compose(self.entity_registry.entities[parent].frame.pose, local);
+                    let (offset, orientation) =
+                        relative_binding(world, self.entity_registry.entities[child].frame.pose);
+                    (selected.joint, offset, orientation)
+                }
+            } else {
+                let (offset, orientation) = relative_binding(
+                    self.entity_registry.entities[parent].frame.pose,
+                    self.entity_registry.entities[child].frame.pose,
+                );
+                (-1, offset, orientation)
+            };
             let child_handle = self.reference_actor(child, registry)?;
             let parent_handle = self.reference_actor(parent, registry)?;
             let child_actor = child_handle.slot as usize;
@@ -642,7 +653,10 @@ impl PhysicsScene {
                 .bindings
                 .try_reserve(1)
                 .map_err(|error| format!("bound document roster: {error}"))?;
-            live.link_child(self.entities[parent].shared, self.entities[child].shared)?;
+            live.link_child(
+                self.entity_registry.entities[parent].shared,
+                self.entity_registry.entities[child].shared,
+            )?;
             self.actors.actors[parent_actor].children.push(child_actor);
             let actor = &mut self.actors.actors[child_actor];
             actor.parent = Some(parent_actor);
@@ -651,7 +665,7 @@ impl PhysicsScene {
             actor.binding.offset = offset;
             actor.binding.orientation = orientation;
             actor.flags |= 0x10;
-            self.entities[child].entity_flags |= 0x80;
+            self.entity_registry.entities[child].entity_flags |= 0x80;
             self.document_hierarchy.bindings.push(Binding {
                 child,
                 parent,
@@ -699,14 +713,14 @@ impl PhysicsScene {
             .position(|&value| value == child_actor)
             .ok_or("bound child is absent from actor parent")?;
         live.unlink_child(
-            self.entities[binding.parent].shared,
-            self.entities[child].shared,
+            self.entity_registry.entities[binding.parent].shared,
+            self.entity_registry.entities[child].shared,
         )?;
         self.actors.actors[parent_actor].children.remove(position);
         let actor = &mut self.actors.actors[child_actor];
         actor.parent = None;
         actor.binding.entity = None;
-        self.entities[child].entity_flags &= !0x80;
+        self.entity_registry.entities[child].entity_flags &= !0x80;
         let parent_index = binding.parent;
         let joint = binding.joint;
         self.document_hierarchy.bindings.remove(index);
@@ -736,7 +750,10 @@ impl PhysicsScene {
         if actor.owner.generation != generation {
             return Err("attachment actor generation is stale".into());
         }
-        let linked = self.entities[entity].components.reference_actor == Some(handle);
+        let linked = self.entity_registry.entities[entity]
+            .components
+            .reference_actor
+            == Some(handle);
         let retained = self
             .retirement
             .as_ref()
@@ -790,19 +807,24 @@ impl PhysicsScene {
         id: EntityId,
         clock: &crate::gameplay::game_clock::GameClock,
     ) -> Result<(), String> {
-        let Some(&index) = self.shared_indices.get(&id) else {
+        let Some(&index) = self.entity_registry.shared_indices.get(&id) else {
             return Ok(());
         };
-        if self.entities[index].retired || !self.document_hierarchy.ancestors.contains_key(&index) {
+        if self.entity_registry.entities[index].retired
+            || !self.document_hierarchy.ancestors.contains_key(&index)
+        {
             return Ok(());
         }
         let delta = clock
-            .entity_delta(self.entities[index].timespace)
+            .entity_delta(self.entity_registry.entities[index].timespace)
             .ok_or("placed AnimBase entity timespace invalid")?;
         if delta <= 0. {
             return Ok(());
         }
-        if let Some(handle) = self.entities[index].components.reference_actor {
+        if let Some(handle) = self.entity_registry.entities[index]
+            .components
+            .reference_actor
+        {
             self.request_pre_physics_actor(usize::from(handle.slot))?;
         }
         Ok(())
@@ -828,14 +850,16 @@ impl PhysicsScene {
                     .0
                     .get(placement)
                     .ok_or("bound ancestor render placement retired")?;
-                if model.id != self.entities[index].name {
+                if model.id != self.entity_registry.entities[index].name {
                     return Err("bound ancestor placement identity differs".into());
                 }
                 ReferenceFrame {
                     position: model.position,
                     basis: model.rotation,
                 }
-            } else if let Some(delta) = bound.entity_delta(&self.entities[index].name) {
+            } else if let Some(delta) =
+                bound.entity_delta(&self.entity_registry.entities[index].name)
+            {
                 let basis: [[f32; 3]; 3] =
                     std::array::from_fn(|axis| std::array::from_fn(|row| delta[row][axis]));
                 compose(
@@ -846,7 +870,7 @@ impl PhysicsScene {
                     initial,
                 )
             } else {
-                self.entities[index].frame.pose
+                self.entity_registry.entities[index].frame.pose
             };
             *self
                 .document_hierarchy
@@ -861,9 +885,10 @@ impl PhysicsScene {
             let Some(&placement) = self.rigid_placements.get(&binding.child) else {
                 continue;
             };
-            let child = &self.entities[binding.child];
+            let child = &self.entity_registry.entities[binding.child];
             if live.get(child.shared).is_none()
-                || live.parent(child.shared)? != Some(self.entities[binding.parent].shared)
+                || live.parent(child.shared)?
+                    != Some(self.entity_registry.entities[binding.parent].shared)
             {
                 return Err("bound render attachment identity is stale".into());
             }

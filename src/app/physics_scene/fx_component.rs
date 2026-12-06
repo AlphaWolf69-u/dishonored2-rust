@@ -55,7 +55,7 @@ pub(in crate::app) fn update(world: &mut bevy::prelude::World) -> Result<(), Str
                     .get(slot)
                     .ok_or("CpntFX roster payload absent")?;
                 let index = component.owner.entity.ok_or("CpntFX roster owner absent")?;
-                let id = scene.entities[index].shared;
+                let id = scene.entity_registry.entities[index].shared;
                 if component
                     .publication
                     .as_ref()
@@ -134,7 +134,10 @@ pub(in crate::app) fn update(world: &mut bevy::prelude::World) -> Result<(), Str
                     }
                     continue;
                 }
-                if let Some(handle) = scene.entities[index].components.reference_actor {
+                if let Some(handle) = scene.entity_registry.entities[index]
+                    .components
+                    .reference_actor
+                {
                     let actor = scene
                         .actors
                         .actors
@@ -266,7 +269,7 @@ impl PhysicsScene {
             grow_one_at_a_time: false,
         }
         .create(
-            &mut self.entities[index].components,
+            &mut self.entity_registry.entities[index].components,
             immediate,
             |_, _, _| {
                 Ok(Component {
@@ -295,7 +298,7 @@ impl PhysicsScene {
             .owner(handle)?
             .entity
             .ok_or("CpntFX actual owner absent")?;
-        live.get(self.entities[index].shared)
+        live.get(self.entity_registry.entities[index].shared)
             .ok_or("CpntFX owner generation stale")?;
         let component = self
             .fx_components
@@ -323,16 +326,18 @@ impl PhysicsScene {
     ) -> Result<ComponentHandle, String> {
         live.get(id).ok_or("CpntFX actor generation stale")?;
         let &index = self
+            .entity_registry
             .shared_indices
             .get(&id)
             .ok_or("CpntFX actor header absent")?;
-        self.entities[index]
+        self.entity_registry.entities[index]
             .components
-            .find_component([self.classes[57]; 2], [0, 0], |handle| {
+            .find_component([self.entity_registry.classes[57]; 2], [0, 0], |handle| {
                 Ok(
                     crate::gameplay::component_state::entity_lookup::ComponentLookupState {
                         flags: self.owner(handle)?.flags,
                         start_phases: self
+                            .entity_registry
                             .declarations
                             .get(&handle.packed())
                             .map(|decl| decl.scheduling.start_phases),
@@ -379,7 +384,7 @@ impl PhysicsScene {
             .get_mut(handle.slot)
             .ok_or("CpntFX Start component absent")?;
         let index = component.owner.entity.ok_or("CpntFX Start owner absent")?;
-        let id = self.entities[index].shared;
+        let id = self.entity_registry.entities[index].shared;
         live.get(id).ok_or("CpntFX Start generation stale")?;
         if component.publication.is_some() {
             return Err("CpntFX Start precedes previous FX acknowledgement".into());
@@ -421,7 +426,7 @@ impl PhysicsScene {
         if let Some(index) = component.owner.entity {
             events.unregister(
                 0x125,
-                Some(self.entities[index].shared),
+                Some(self.entity_registry.entities[index].shared),
                 Listener::Component {
                     owner: self.owner_id,
                     handle,

@@ -38,7 +38,7 @@ impl PhysicsScene {
     }
 
     fn zone_key(&self, handle: ComponentHandle) -> Result<(u64, u32), String> {
-        if handle.class_id != self.classes[18] {
+        if handle.class_id != self.entity_registry.classes[18] {
             return Err("DamageZone class differs".into());
         }
         Ok((
@@ -68,6 +68,7 @@ impl PhysicsScene {
         zone.owner.mark_initialized();
         let index = zone.owner.entity.ok_or("DamageZone entity absent")?;
         let id = self
+            .entity_registry
             .entities
             .get(index)
             .ok_or("DamageZone header absent")?
@@ -109,7 +110,7 @@ impl PhysicsScene {
             return Err("DamageZone Start precedes real Initialize".into());
         }
         let index = zone.owner.entity.ok_or("DamageZone entity absent")?;
-        let id = self.entities[index].shared;
+        let id = self.entity_registry.entities[index].shared;
         if live.get(id).is_none() {
             return Err("DamageZone Start entity generation stale".into());
         }
@@ -125,7 +126,7 @@ impl PhysicsScene {
             let (sines, cosines) = crate::gameplay::shape_transform::rotation::sin_cos([angle; 4]);
             let (sin, cos) = (sines[0], cosines[0]);
             let frame = crate::gameplay::reference_frame::ReferenceFrame {
-                position: self.entities[index].frame.pose.position,
+                position: self.entity_registry.entities[index].frame.pose.position,
                 basis: [[cos, sin, 0.], [-sin, cos, 0.], [0., 0., 1.]],
             };
             let scope: Arc<str> = Arc::from(format!("damage-zone:{:016x}:{}", key.0, key.1));
@@ -232,7 +233,7 @@ impl PhysicsScene {
     ) -> Result<(), String> {
         for position in 0..self.damage_zones.roster.sorted_start as usize {
             let handle = ComponentHandle {
-                class_id: self.classes[18],
+                class_id: self.entity_registry.classes[18],
                 slot: self.damage_zones.roster.indices[position],
             };
             let key = self.zone_key(handle)?;
@@ -250,7 +251,7 @@ impl PhysicsScene {
                 !state.stopping && super::super::usable_effects::effect_completed(&state.ticket)
             });
             let index = zone.owner.entity.ok_or("DamageZone update entity absent")?;
-            let id = self.entities[index].shared;
+            let id = self.entity_registry.entities[index].shared;
             let delta = world
                 .resource::<crate::gameplay::game_clock_runtime::ClockRuntime>()
                 .entity_delta(id)?;
@@ -265,7 +266,7 @@ impl PhysicsScene {
                 super::super::entity_functions::enqueue_removal_with_live(world, live, id, 0.)?;
             } else if zone.active() && zone.interval <= 0. {
                 zone.sensor
-                    .set_origin(self.entities[index].frame.pose.position);
+                    .set_origin(self.entity_registry.entities[index].frame.pose.position);
                 let mut sensor = std::mem::take(&mut zone.sensor);
                 let result = self.submit_occluded_sensor(live, &mut sensor);
                 self.damage_zones
@@ -295,7 +296,7 @@ impl PhysicsScene {
     ) -> Result<(), String> {
         for position in 0..self.damage_zones.roster.sorted_start as usize {
             let handle = ComponentHandle {
-                class_id: self.classes[18],
+                class_id: self.entity_registry.classes[18],
                 slot: self.damage_zones.roster.indices[position],
             };
             let zone = self

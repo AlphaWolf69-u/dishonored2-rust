@@ -83,28 +83,32 @@ impl PhysicsScene {
         target: EntityId,
     ) -> bool {
         live.stage(target) == Some(Stage::Spawned)
-            && self.shared_indices.get(&target).is_some_and(|&index| {
-                self.document_rigid(index)
-                    .ok()
-                    .flatten()
-                    .and_then(|handle| self.rigid_component(handle).ok())
-                    .and_then(|body| body.body())
-                    .is_some()
-                    || self.entities[index]
-                        .components
-                        .entries
-                        .values()
-                        .iter()
-                        .copied()
-                        .filter_map(|packed| ComponentHandle::from_packed(packed).ok())
-                        .any(|handle| {
-                            handle.class_id == self.classes[62]
-                                && self
-                                    .animated_bodies
-                                    .get(handle.slot)
-                                    .is_some_and(|batch| !batch.bodies.is_empty())
-                        })
-            })
+            && self
+                .entity_registry
+                .shared_indices
+                .get(&target)
+                .is_some_and(|&index| {
+                    self.document_rigid(index)
+                        .ok()
+                        .flatten()
+                        .and_then(|handle| self.rigid_component(handle).ok())
+                        .and_then(|body| body.body())
+                        .is_some()
+                        || self.entity_registry.entities[index]
+                            .components
+                            .entries
+                            .values()
+                            .iter()
+                            .copied()
+                            .filter_map(|packed| ComponentHandle::from_packed(packed).ok())
+                            .any(|handle| {
+                                handle.class_id == self.entity_registry.classes[62]
+                                    && self
+                                        .animated_bodies
+                                        .get(handle.slot)
+                                        .is_some_and(|batch| !batch.bodies.is_empty())
+                            })
+                })
     }
 
     ///On-demand action diagnostic over the same retained bodies and source
@@ -128,8 +132,8 @@ impl PhysicsScene {
             self.entity_frame(live, target)
         )
         .unwrap();
-        if let Some(&index) = self.shared_indices.get(&target) {
-            let entity = &self.entities[index];
+        if let Some(&index) = self.entity_registry.shared_indices.get(&target) {
+            let entity = &self.entity_registry.entities[index];
             writeln!(out,"scene index={index} retired={} flagsD0D1={:#x} D4={:#x} D7={:#x} timespace={} sensor={sensor:?}",entity.retired,entity.entity_flags,self.entity_flags_d4[index],entity.entity_flags_d7,entity.timespace).unwrap();
             for &packed in entity.components.entries.values() {
                 let h = ComponentHandle::from_packed(packed)?;
@@ -139,7 +143,10 @@ impl PhysicsScene {
                     "component={h:?} generation={} flags={:#x} scheduling={:?}",
                     owner.generation,
                     owner.flags,
-                    self.declarations.get(&h.packed()).map(|d| &d.scheduling)
+                    self.entity_registry
+                        .declarations
+                        .get(&h.packed())
+                        .map(|d| &d.scheduling)
                 )
                 .unwrap();
                 if self.is_pickable_class(h.class_id) {
@@ -318,6 +325,7 @@ impl PhysicsScene {
         let index = CollisionUserData::decode(target.user_data)?
             .entity(|handle| self.owner(handle).ok())?;
         let entity = self
+            .entity_registry
             .entities
             .get(index)
             .ok_or("sensor collision actor slot absent")?;
@@ -439,13 +447,14 @@ impl PhysicsScene {
                     continue;
                 }
                 let &index = self
+                    .entity_registry
                     .shared_indices
                     .get(&entity)
                     .ok_or("occlusion scene actor absent")?;
-                if self.entities[index].entity_flags & 0x2800 != 0 {
+                if self.entity_registry.entities[index].entity_flags & 0x2800 != 0 {
                     let (_, mut class) = live.get(entity).ok_or("occlusion actor stale")?;
                     loop {
-                        let classes = self.types.classes();
+                        let classes = self.entity_registry.types.classes();
                         let metadata = classes
                             .metadata(class)
                             .ok_or("occlusion actor class absent")?;

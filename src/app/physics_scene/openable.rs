@@ -109,7 +109,7 @@ impl PhysicsScene {
             return Ok(None);
         };
         let component = self.checked_openable(checked)?;
-        let entity = &self.entities[component
+        let entity = &self.entity_registry.entities[component
             .owner
             .entity
             .ok_or("Openable interaction entity absent")?];
@@ -155,7 +155,7 @@ impl PhysicsScene {
             return Err("Openable listener kind differs".into());
         };
         if owner != self.owner_id
-            || handle.class_id != self.classes[55]
+            || handle.class_id != self.entity_registry.classes[55]
             || handler != event.id
             || !matches!(handler, 0x96 | 0xa1)
         {
@@ -166,7 +166,7 @@ impl PhysicsScene {
             .get_mut(handle.slot)
             .ok_or("Openable Use component absent")?;
         let entity_index = component.owner.entity.ok_or("Openable Use entity absent")?;
-        let id = self.entities[entity_index].shared;
+        let id = self.entity_registry.entities[entity_index].shared;
         if component.owner.generation != generation || !component.started || live.get(id).is_none()
         {
             return Err("Openable Use actual generation/target is stale".into());
@@ -239,7 +239,7 @@ impl PhysicsScene {
         for position in 0..self.openables.allocated_count() {
             let slot = self.openables.roster.indices[position];
             let handle = ComponentHandle {
-                class_id: self.classes[55],
+                class_id: self.entity_registry.classes[55],
                 slot,
             };
             while let Some(request) = self
@@ -366,7 +366,7 @@ impl PhysicsScene {
             .get(handle.slot)
             .ok_or("Openable Use payload absent")?;
         let index = component.owner.entity.ok_or("Openable Use entity absent")?;
-        let id = self.entities[index].shared;
+        let id = self.entity_registry.entities[index].shared;
         let child = component.child.ok_or("Openable Use child absent")?;
         let has_key = if component.locked {
             let inventory = world
@@ -430,7 +430,7 @@ impl PhysicsScene {
             self.post_openable_alias(handle, alias, PlayMode::AndStay)?;
         }
         self.entity_flags_d4[index] |= 4;
-        if let Some(&child_index) = self.shared_indices.get(&child) {
+        if let Some(&child_index) = self.entity_registry.shared_indices.get(&child) {
             self.entity_flags_d4[child_index] |= 4;
         }
         Ok(())
@@ -475,7 +475,7 @@ impl PhysicsScene {
                     world,
                     live,
                     ComponentHandle {
-                        class_id: self.classes[55],
+                        class_id: self.entity_registry.classes[55],
                         slot,
                     },
                 )?;
@@ -497,62 +497,71 @@ impl PhysicsScene {
     ) -> Result<(), String> {
         let mut children = HashMap::<String, Arc<EntityDefinition>>::new();
         for binding in crate::assets::openable::bindings(catalog, document)? {
-            let actor =
-                if let Some(entity) = self
-                    .entities
+            let actor = if let Some(entity) = self
+                .entity_registry
+                .entities
+                .iter()
+                .find(|entity| !entity.retired && entity.name == binding.entity)
+            {
+                entity.shared
+            } else {
+                let authored = document
+                    .definitions
                     .iter()
-                    .find(|entity| !entity.retired && entity.name == binding.entity)
-                {
-                    entity.shared
-                } else {
-                    let authored = document
-                        .definitions
-                        .iter()
-                        .find(|entry| entry.kind == "entity" && entry.id == binding.entity)
-                        .ok_or("Openable authored entity absent")?;
-                    let class = entities::scene_motion::atom(&authored.fields, "class")
-                        .ok_or("Openable authored class absent")?;
-                    let class =
-                        self.types
+                    .find(|entry| entry.kind == "entity" && entry.id == binding.entity)
+                    .ok_or("Openable authored entity absent")?;
+                let class = entities::scene_motion::atom(&authored.fields, "class")
+                    .ok_or("Openable authored class absent")?;
+                let class = self
+                    .entity_registry
+                    .types
+                    .classes()
+                    .hierarchy()
+                    .registration_order()
+                    .iter()
+                    .copied()
+                    .find(|&index| {
+                        self.entity_registry
+                            .types
                             .classes()
-                            .hierarchy()
-                            .registration_order()
-                            .iter()
-                            .copied()
-                            .find(|&index| {
-                                self.types.classes().metadata(index).and_then(|metadata| {
-                                    self.types.classes().name_text(metadata.name)
-                                }) == Some(class.as_bytes())
+                            .metadata(index)
+                            .and_then(|metadata| {
+                                self.entity_registry
+                                    .types
+                                    .classes()
+                                    .name_text(metadata.name)
                             })
-                            .ok_or("Openable authored class is not registered")?;
-                    let frame = entities::spawn_frame(authored)?;
-                    let scale = models
-                        .iter()
-                        .find(|model| model.id == binding.entity)
-                        .map_or([1.; 3], |model| model.scale);
-                    let id = self.allocate_entity_header(
-                        live,
-                        &binding.entity,
-                        class,
-                        0,
-                        super::super::runtime_entities::SpawnOptions {
-                            frame,
-                            scale: None,
-                            hidden_disabled: false,
-                        },
-                        scale,
-                        Some(Arc::from(binding.entity.as_str())),
-                        true,
-                        false,
-                    )?;
-                    let index = self.shared_indices[&id];
-                    if entities::entity_hidden(authored) {
-                        self.entities[index].entity_flags |= 1;
-                    }
-                    //The enclosing Scene.load registry owns the real common
-                    //initialized/spawned pass after every CPU header is admitted.
-                    id
-                };
+                            == Some(class.as_bytes())
+                    })
+                    .ok_or("Openable authored class is not registered")?;
+                let frame = entities::spawn_frame(authored)?;
+                let scale = models
+                    .iter()
+                    .find(|model| model.id == binding.entity)
+                    .map_or([1.; 3], |model| model.scale);
+                let id = self.allocate_entity_header(
+                    live,
+                    &binding.entity,
+                    class,
+                    0,
+                    super::super::runtime_entities::SpawnOptions {
+                        frame,
+                        scale: None,
+                        hidden_disabled: false,
+                    },
+                    scale,
+                    Some(Arc::from(binding.entity.as_str())),
+                    true,
+                    false,
+                )?;
+                let index = self.entity_registry.shared_indices[&id];
+                if entities::entity_hidden(authored) {
+                    self.entity_registry.entities[index].entity_flags |= 1;
+                }
+                //The enclosing Scene.load registry owns the real common
+                //initialized/spawned pass after every CPU header is admitted.
+                id
+            };
             let animated = if let Some(child) = children.get(&binding.definition.animated_part) {
                 child.clone()
             } else {
@@ -598,11 +607,12 @@ impl PhysicsScene {
                     continue;
                 }
                 let index = *self
+                    .entity_registry
                     .shared_indices
                     .get(&plan.actor)
                     .ok_or("Openable admission header absent")?;
-                let declaration = self.types.declaration(
-                    self.factories[55],
+                let declaration = self.entity_registry.types.declaration(
+                    self.entity_registry.factories[55],
                     Arc::as_ptr(&plan.definition) as usize,
                     plan.scheduling.clone(),
                 )?;
@@ -616,7 +626,9 @@ impl PhysicsScene {
                         declaration.scheduling.starts_on_spawn(),
                     )?
                     .ok_or("Openable construction disabled")?;
-                self.declarations.insert(handle.packed(), declaration);
+                self.entity_registry
+                    .declarations
+                    .insert(handle.packed(), declaration);
                 plan.handle = Some(CheckedComponent {
                     handle,
                     generation: self.owner(handle)?.generation,
@@ -643,7 +655,7 @@ impl PhysicsScene {
             grow_one_at_a_time: false,
         }
         .create(
-            &mut self.entities[index].components,
+            &mut self.entity_registry.entities[index].components,
             immediate,
             |_, _, _| Ok(Component::new(definition, animated)),
             |_, _, _| Ok(()),
@@ -656,7 +668,7 @@ impl PhysicsScene {
         started: bool,
     ) -> Result<Option<CheckedComponent>, String> {
         live.get(id).ok_or("Openable managed generation is stale")?;
-        let Some(&index) = self.shared_indices.get(&id) else {
+        let Some(&index) = self.entity_registry.shared_indices.get(&id) else {
             return Ok(None);
         };
         self.cue_dependency(
@@ -670,7 +682,7 @@ impl PhysicsScene {
             .openables
             .get(checked.handle.slot)
             .ok_or("Openable component absent")?;
-        if checked.handle.class_id != self.classes[55]
+        if checked.handle.class_id != self.entity_registry.classes[55]
             || component.owner.generation != checked.generation
         {
             return Err("Openable checked component generation is stale".into());
@@ -693,11 +705,11 @@ impl PhysicsScene {
             .owner
             .entity
             .ok_or("Openable Initialize entity absent")?;
-        let parent = self.entities[index].shared;
+        let parent = self.entity_registry.entities[index].shared;
         let definition = component.definition.clone();
         if component.child.is_none() {
             let animated = component.animated_definition.clone();
-            let frame = self.entities[index].frame.pose;
+            let frame = self.entity_registry.entities[index].frame.pose;
             //74c1f0→10fae0 negates14228a750(pi/2), retains the actual up
             //axis and uses111590's compact matrix convention. Reuse that
             //same quaternion/basis owner; no host-axis normalization.
@@ -780,7 +792,7 @@ impl PhysicsScene {
             .owner
             .entity
             .ok_or("Openable Start entity absent")?;
-        let parent = self.entities[index].shared;
+        let parent = self.entity_registry.entities[index].shared;
         let child = component.child.ok_or("Openable animated child absent")?;
         let definition = component.definition.clone();
         let rig = self
@@ -795,7 +807,7 @@ impl PhysicsScene {
                         placements
                             .0
                             .iter()
-                            .find(|model| model.id == self.entities[index].name)
+                            .find(|model| model.id == self.entity_registry.entities[index].name)
                             .map(|model| model.resource_path.clone())
                     })
             })
@@ -821,7 +833,8 @@ impl PhysicsScene {
                 [0., 0., 0., 1.],
             )
         } else {
-            let child_frame = self.entities[*self
+            let child_frame = self.entity_registry.entities[*self
+                .entity_registry
                 .shared_indices
                 .get(&child)
                 .ok_or("Openable child header absent")?]
@@ -829,7 +842,7 @@ impl PhysicsScene {
             .pose;
             let (offset, orientation) = crate::gameplay::reference_frame::relative_binding(
                 child_frame,
-                self.entities[index].frame.pose,
+                self.entity_registry.entities[index].frame.pose,
             );
             (-1, offset, orientation)
         };
@@ -839,7 +852,8 @@ impl PhysicsScene {
             .map(|alias| self.animation_alias(child, alias))
             .collect::<Result<Vec<_>, _>>()?;
         let initial_pose = if joint >= 0 {
-            let hinge = self.entities[*self
+            let hinge = self.entity_registry.entities[*self
+                .entity_registry
                 .shared_indices
                 .get(&child)
                 .ok_or("Openable child header absent")?]
@@ -918,7 +932,7 @@ impl PhysicsScene {
         }
         let mut blocker_listeners = Vec::new();
         for &id in &blockers {
-            let Some(&index) = self.shared_indices.get(&id) else {
+            let Some(&index) = self.entity_registry.shared_indices.get(&id) else {
                 return Err(format!(
                     "Openable blocker {} has no actual scene component owner",
                     live.get(id).unwrap().0
@@ -960,8 +974,9 @@ impl PhysicsScene {
             _ => None,
         };
         component.started = true;
-        self.entities[index].entity_flags_d7 =
-            (self.entities[index].entity_flags_d7 & !1) | u8::from(definition.usable_by_player);
+        self.entity_registry.entities[index].entity_flags_d7 =
+            (self.entity_registry.entities[index].entity_flags_d7 & !1)
+                | u8::from(definition.usable_by_player);
         events.register(
             0x96,
             Some(parent),
@@ -1080,7 +1095,7 @@ impl PhysicsScene {
             State::Animated { .. } => {
                 //74e7a0 uses the actual two published horizontal axes,
                 //normalizing each independently before abs(dot).
-                let parent = self.entities[index].frame.pose.basis[0];
+                let parent = self.entity_registry.entities[index].frame.pose.basis[0];
                 let child = component.child.ok_or("Openable occlusion child absent")?;
                 let child = self
                     .entity_frame(live, child)?
@@ -1104,7 +1119,7 @@ impl PhysicsScene {
             .sound_volumes
             .get_mut(volume.handle.slot)
             .ok_or("Openable SoundVolume payload absent")?;
-        live.get(self.entities[index].shared)
+        live.get(self.entity_registry.entities[index].shared)
             .ok_or("Openable acoustic actor generation stale")?;
         let definition = value
             .definition
@@ -1138,8 +1153,8 @@ impl PhysicsScene {
                 .owner
                 .entity
                 .ok_or("Openable Stop entity absent")?;
-            self.entities[index].entity_flags_d7 &= !1; //77c580→77c640(false).
-            let entity = self.entities[index].shared;
+            self.entity_registry.entities[index].entity_flags_d7 &= !1; //77c580→77c640(false).
+            let entity = self.entity_registry.entities[index].shared;
             events.unregister(
                 0x96,
                 Some(entity),
@@ -1245,7 +1260,7 @@ impl PhysicsScene {
             let Some(entity) = component
                 .owner
                 .entity
-                .and_then(|index| self.entities.get(index))
+                .and_then(|index| self.entity_registry.entities.get(index))
             else {
                 continue;
             };
@@ -1263,7 +1278,7 @@ impl PhysicsScene {
         for (_, distance, slot) in nearest.into_iter().take(8) {
             let component = self.openables.get(slot).expect("same immutable F8 roster");
             let index = component.owner.entity.expect("same immutable F8 owner");
-            let entity = &self.entities[index];
+            let entity = &self.entity_registry.entities[index];
             let state = match component.state {
                 State::Closed => ("Closed", None),
                 State::Animated { opened, direction } => ("Animated", Some((opened, direction))),
@@ -1271,7 +1286,7 @@ impl PhysicsScene {
             };
             let _=writeln!(report,"  name={} id={:?} live={:?} distance={} handle={:?} generation={} owner_flags={:#x} started={} initial={:?} declared_initial={:?} state={state:?} locked={} blocked={} hidden={} usable_by_player={} child={:?} linked={:?} command_pending={} accepted_uses={}",
                 entity.name,entity.shared,live.map(|live|live.get(entity.shared).is_some()),distance.sqrt(),
-                ComponentHandle{class_id:self.classes[55],slot},component.owner.generation,component.owner.flags,component.started,
+                ComponentHandle{class_id:self.entity_registry.classes[55],slot},component.owner.generation,component.owner.flags,component.started,
                 component.initial,component.definition.initial,component.locked,component.blocked,entity.entity_flags&1!=0,
                 entity.entity_flags_d7&1!=0,component.child,component.linked,component.command_pending,component.uses.len());
             let _=writeln!(report,"    blockers={:?} needed_keys={:?} aliases={:?} declaration_aliases={:?} actor_frame={:?}",
@@ -1280,12 +1295,12 @@ impl PhysicsScene {
                 let _=writeln!(report,"    first_accepted_use instigator={:?} local={} occlusion={} linked={} linked_occlusion={}",request.instigator,request.local_done,request.local_occlusion_done,request.linked_done,request.linked_occlusion_done);
             }
             if let Some(child) = component.child {
-                let child_index = self.shared_indices.get(&child).copied();
+                let child_index = self.entity_registry.shared_indices.get(&child).copied();
                 let _ = writeln!(
                     report,
                     "    child_frame={:?}",
                     child_index
-                        .and_then(|index| self.entities.get(index))
+                        .and_then(|index| self.entity_registry.entities.get(index))
                         .map(|entity| entity.frame)
                 );
                 self.write_runtime_animation_diagnostics(child, report);

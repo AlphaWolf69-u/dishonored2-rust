@@ -6,9 +6,9 @@ use super::*;
 macro_rules! rigid_pool {
     ($scene:expr, $class:expr) => {{
         let class = $class;
-        if class == ($scene).classes[8] {
+        if class == ($scene).entity_registry.classes[8] {
             Ok::<_, String>(&($scene).rigid_bodies)
-        } else if class == ($scene).classes[12] {
+        } else if class == ($scene).entity_registry.classes[12] {
             Ok::<_, String>(&($scene).throwables)
         } else {
             Err(format!(
@@ -20,9 +20,9 @@ macro_rules! rigid_pool {
 macro_rules! rigid_pool_mut {
     ($scene:expr, $class:expr) => {{
         let class = $class;
-        if class == ($scene).classes[8] {
+        if class == ($scene).entity_registry.classes[8] {
             Ok::<_, String>(&mut ($scene).rigid_bodies)
-        } else if class == ($scene).classes[12] {
+        } else if class == ($scene).entity_registry.classes[12] {
             Ok::<_, String>(&mut ($scene).throwables)
         } else {
             Err(format!(
@@ -33,7 +33,7 @@ macro_rules! rigid_pool_mut {
 }
 impl PhysicsScene {
     pub(super) fn is_rigid_class(&self, class: i32) -> bool {
-        class == self.classes[8] || class == self.classes[12]
+        class == self.entity_registry.classes[8] || class == self.entity_registry.classes[12]
     }
     pub(super) fn rigid_pool(
         &self,
@@ -64,9 +64,11 @@ impl PhysicsScene {
             .ok_or("rigid component slot is absent".into())
     }
     pub(super) fn rigid_class_range(&self) -> Result<[i32; 2], String> {
-        self.types
-            .classes()
-            .hierarchy()
-            .type_range(self.types.factory(self.factories[8])?.class)
+        self.entity_registry.types.classes().hierarchy().type_range(
+            self.entity_registry
+                .types
+                .factory(self.entity_registry.factories[8])?
+                .class,
+        )
     }
 }

@@ -135,7 +135,7 @@ impl PhysicsScene {
         handle: ComponentHandle,
         body: u32,
     ) -> Result<&mut CollisionVelocities, String> {
-        if handle.class_id == self.classes[0] {
+        if handle.class_id == self.entity_registry.classes[0] {
             let component = self
                 .triggers
                 .get_mut(handle.slot)
@@ -210,7 +210,7 @@ impl PhysicsScene {
             &mut world.geometry,
             |handle| {
                 let scene = scene.borrow();
-                if handle.class_id != scene.classes[0] {
+                if handle.class_id != scene.entity_registry.classes[0] {
                     return Err("trigger event subscriber class differs".into());
                 }
                 let Some(component) = scene.triggers.get(handle.slot) else {
@@ -420,6 +420,7 @@ impl PhysicsScene {
                                 continue;
                             };
                             let timespace = self
+                                .entity_registry
                                 .entities
                                 .get(entity)
                                 .ok_or("physics clock rigid entity is absent")?

@@ -64,7 +64,7 @@ impl PhysicsScene {
         {
             let Some(&index) = live
                 .find(&entity.id)
-                .and_then(|id| self.shared_indices.get(&id))
+                .and_then(|id| self.entity_registry.shared_indices.get(&id))
             else {
                 continue;
             };
@@ -137,8 +137,8 @@ impl PhysicsScene {
                         })),
                     ),
                 };
-                let declaration = self.types.declaration(
-                    self.factories[63],
+                let declaration = self.entity_registry.types.declaration(
+                    self.entity_registry.factories[63],
                     0,
                     scheduling(&configuration, DeclarationScheduling::from_base_flags(0))?,
                 )?;
@@ -149,7 +149,7 @@ impl PhysicsScene {
                     grow_one_at_a_time: false,
                 }
                 .create(
-                    &mut self.entities[index].components,
+                    &mut self.entity_registry.entities[index].components,
                     declaration.scheduling.starts_on_spawn(),
                     |_, _, _| {
                         Ok(Component {
@@ -167,7 +167,9 @@ impl PhysicsScene {
                     |_, _, _| Ok(()),
                 )?
                 .ok_or("Flammable component creation disabled")?;
-                self.declarations.insert(handle.packed(), declaration);
+                self.entity_registry
+                    .declarations
+                    .insert(handle.packed(), declaration);
             }
         }
         Ok(())
@@ -183,7 +185,9 @@ impl PhysicsScene {
             .get_mut(handle.slot)
             .ok_or("Flammable Initialize payload absent")?;
         component.owner.mark_initialized();
-        let id = self.entities[component.owner.entity.ok_or("Flammable entity absent")?].shared;
+        let id = self.entity_registry.entities
+            [component.owner.entity.ok_or("Flammable entity absent")?]
+        .shared;
         for handler in [0xa2, 0x1a6] {
             events.register(
                 handler,
@@ -208,7 +212,9 @@ impl PhysicsScene {
             .flammables
             .get(handle.slot)
             .ok_or("Flammable Deinitialize payload absent")?;
-        let id = self.entities[component.owner.entity.ok_or("Flammable entity absent")?].shared;
+        let id = self.entity_registry.entities
+            [component.owner.entity.ok_or("Flammable entity absent")?]
+        .shared;
         for handler in [0xa2, 0x1a6] {
             events.unregister(
                 handler,
@@ -243,7 +249,7 @@ impl PhysicsScene {
             .flammables
             .get_mut(handle.slot)
             .ok_or("Flammable event component absent")?;
-        let id = self.entities[component
+        let id = self.entity_registry.entities[component
             .owner
             .entity
             .ok_or("Flammable event entity absent")?]
@@ -291,7 +297,7 @@ impl PhysicsScene {
                 .flammables
                 .get(handle.slot)
                 .ok_or("Flammable update payload absent")?;
-            let entity = &self.entities[component
+            let entity = &self.entity_registry.entities[component
                 .owner
                 .entity
                 .ok_or("Flammable update entity absent")?];
@@ -429,7 +435,12 @@ fn advance_burning_scenes(
     if delta <= 0.0 {
         return Ok(());
     }
-    let shared_ids: Vec<_> = scene.entities.iter().map(|entity| entity.shared).collect();
+    let shared_ids: Vec<_> = scene
+        .entity_registry
+        .entities
+        .iter()
+        .map(|entity| entity.shared)
+        .collect();
     let mut sound_posts = Vec::new();
     for component in scene.flammables.iter_mut() {
         let Some(remaining) = component.burning_remaining.as_mut() else {

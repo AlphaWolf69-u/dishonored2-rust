@@ -76,12 +76,12 @@ instance!(Map);
 
 impl PhysicsScene {
     pub(super) fn is_surface_class(&self, class: i32) -> bool {
-        class == self.classes[52] || class == self.classes[54]
+        class == self.entity_registry.classes[52] || class == self.entity_registry.classes[54]
     }
     fn surface(&self, handle: ComponentHandle) -> Result<&Surface, String> {
-        let pool = if handle.class_id == self.classes[52] {
+        let pool = if handle.class_id == self.entity_registry.classes[52] {
             &self.flash_surfaces
-        } else if handle.class_id == self.classes[54] {
+        } else if handle.class_id == self.entity_registry.classes[54] {
             &self.cooking_surfaces
         } else {
             return Err("world movie component is not a FlashSurface class".into());
@@ -90,9 +90,9 @@ impl PhysicsScene {
             .ok_or_else(|| "world FlashSurface payload absent".into())
     }
     fn surface_mut(&mut self, handle: ComponentHandle) -> Result<&mut Surface, String> {
-        let pool = if handle.class_id == self.classes[52] {
+        let pool = if handle.class_id == self.entity_registry.classes[52] {
             &mut self.flash_surfaces
-        } else if handle.class_id == self.classes[54] {
+        } else if handle.class_id == self.entity_registry.classes[54] {
             &mut self.cooking_surfaces
         } else {
             return Err("world movie component is not a FlashSurface class".into());
@@ -111,13 +111,13 @@ impl PhysicsScene {
         events: &mut EntityEvents,
         id: crate::gameplay::entity_lifetime::EntityId,
     ) -> Result<bool, String> {
-        let Some(&index) = self.shared_indices.get(&id) else {
+        let Some(&index) = self.entity_registry.shared_indices.get(&id) else {
             return Ok(true);
         };
         if live.get(id).is_none() {
             return Err("FlashSurface pre-render retirement generation stale".into());
         }
-        let pending = self.entities[index]
+        let pending = self.entity_registry.entities[index]
             .components
             .entries
             .values()
@@ -155,7 +155,7 @@ impl PhysicsScene {
             //no second per-entity queue or retained handle snapshot is needed.
             let mut cursor = 0;
             loop {
-                let handle = self.entities[index]
+                let handle = self.entity_registry.entities[index]
                     .components
                     .entries
                     .values()
@@ -185,7 +185,7 @@ impl PhysicsScene {
         if !lifetime::finish_gameplay_drain(world, self, live, events)? {
             return Ok(false);
         }
-        Ok(!self.entities[index]
+        Ok(!self.entity_registry.entities[index]
             .components
             .entries
             .values()
@@ -221,7 +221,7 @@ impl PhysicsScene {
             let entity = surface
                 .owner
                 .entity
-                .and_then(|index| self.entities.get(index));
+                .and_then(|index| self.entity_registry.entities.get(index));
             let _ = writeln!(
                 report,
                 "  entity={:?} name={:?} slot={} generation={} flags={:#x} iggy_info={} started={} requested={} loaded={} playing={} requires_configuration={} configured={} rendered={} static={} capture_remaining={} static_released={} pending_map={}",
@@ -268,6 +268,7 @@ impl PhysicsScene {
         let mut surfaces = HashMap::<String, Arc<Definition>>::new();
         let mut maps = HashMap::<String, Arc<MapDefinition>>::new();
         let names = self
+            .entity_registry
             .types
             .classes()
             .hierarchy()
@@ -275,12 +276,14 @@ impl PhysicsScene {
             .iter()
             .map(|&index| {
                 let metadata = self
+                    .entity_registry
                     .types
                     .classes()
                     .metadata(index)
                     .ok_or("world Flash entity metadata absent")?;
                 Ok((
-                    self.types
+                    self.entity_registry
+                        .types
                         .classes()
                         .name_text(metadata.name)
                         .ok_or("world Flash entity class name absent")?
@@ -312,6 +315,7 @@ impl PhysicsScene {
                         continue;
                     };
                     let index = if let Some(index) = self
+                        .entity_registry
                         .entities
                         .iter()
                         .position(|e| !e.retired && e.name == authored.id)
@@ -324,7 +328,7 @@ impl PhysicsScene {
                             .get(class.as_bytes())
                             .ok_or("world Flash entity class unregistered")?;
                         let pose = entities::spawn_frame(authored)?;
-                        let index = self.entities.len();
+                        let index = self.entity_registry.entities.len();
                         let shared = live.allocate_managed(
                             Arc::from(authored.id.as_str()),
                             class,
@@ -332,7 +336,7 @@ impl PhysicsScene {
                             0,
                             constructor_tag,
                         )?;
-                        self.entities.push(PhysicsEntity {
+                        self.entity_registry.entities.push(PhysicsEntity {
                             retired: false,
                             external: false,
                             name: authored.id.clone(),
@@ -359,9 +363,11 @@ impl PhysicsScene {
                         &fields,
                         DeclarationScheduling::from_base_flags(0),
                     )?;
-                    let declaration =
-                        self.types
-                            .declaration(self.factories[factory], source, scheduling)?;
+                    let declaration = self.entity_registry.types.declaration(
+                        self.entity_registry.factories[factory],
+                        source,
+                        scheduling,
+                    )?;
                     source += 1;
                     let immediate = declaration.scheduling.starts_on_spawn();
                     //Same immutable declaration identity, not one retained
@@ -407,7 +413,9 @@ impl PhysicsScene {
                         )?
                     };
                     if let Some(handle) = handle {
-                        self.declarations.insert(handle.packed(), declaration);
+                        self.entity_registry
+                            .declarations
+                            .insert(handle.packed(), declaration);
                     }
                 }
             }
@@ -438,9 +446,17 @@ impl PhysicsScene {
     pub(in crate::app) fn flash_update_key(&self, position: usize) -> Result<Option<Key>, String> {
         let base = self.flash_surfaces.roster.used as usize;
         let (pool, class, position) = if position < base {
-            (&self.flash_surfaces, self.classes[52], position)
+            (
+                &self.flash_surfaces,
+                self.entity_registry.classes[52],
+                position,
+            )
         } else {
-            (&self.cooking_surfaces, self.classes[54], position - base)
+            (
+                &self.cooking_surfaces,
+                self.entity_registry.classes[54],
+                position - base,
+            )
         };
         if position >= pool.roster.used as usize {
             return Ok(None);
@@ -518,7 +534,7 @@ impl PhysicsScene {
         Ok(())
     }
     pub(super) fn is_flash_class(&self, class: i32) -> bool {
-        self.classes[52..55].contains(&class)
+        self.entity_registry.classes[52..55].contains(&class)
     }
     pub(super) fn create_flash_surface(
         &mut self,
@@ -535,7 +551,7 @@ impl PhysicsScene {
             grow_one_at_a_time: false,
         }
         .create(
-            &mut self.entities[index].components,
+            &mut self.entity_registry.entities[index].components,
             immediate,
             |_, _, _| Ok(Surface::new(definition)),
             |_, _, _| Ok(()),
@@ -556,7 +572,7 @@ impl PhysicsScene {
             grow_one_at_a_time: false,
         }
         .create(
-            &mut self.entities[index].components,
+            &mut self.entity_registry.entities[index].components,
             immediate,
             |_, _, _| {
                 let mut surface = Surface::new(definition);
@@ -588,7 +604,7 @@ impl PhysicsScene {
             grow_one_at_a_time: false,
         }
         .create(
-            &mut self.entities[index].components,
+            &mut self.entity_registry.entities[index].components,
             immediate,
             |_, _, _| {
                 Ok(Map {
@@ -604,6 +620,7 @@ impl PhysicsScene {
         let owner = self.owner(h)?;
         let index = owner.entity.ok_or("FlashSurface entity absent")?;
         let entity = self
+            .entity_registry
             .entities
             .get(index)
             .filter(|e| !e.retired)
@@ -633,7 +650,7 @@ impl PhysicsScene {
         if live.get(key.entity).is_none() {
             return Err("FlashSurface initialization entity generation stale".into());
         }
-        if h.class_id == self.classes[53] {
+        if h.class_id == self.entity_registry.classes[53] {
             if !self
                 .interactive_maps
                 .get(h.slot)
@@ -644,21 +661,21 @@ impl PhysicsScene {
                 self.interactive_maps.get_mut(h.slot).unwrap().listening = true;
             }
             let index = self.owner(h)?.entity.ok_or("InteractiveMap owner absent")?;
-            if let Some(surface) = self.entities[index].components.find_component(
-                [self.classes[52]; 2],
-                [0, 0],
-                |h| {
+            if let Some(surface) = self.entity_registry.entities[index]
+                .components
+                .find_component([self.entity_registry.classes[52]; 2], [0, 0], |h| {
                     Ok(
                         crate::gameplay::component_state::entity_lookup::ComponentLookupState {
                             flags: self.owner(h)?.flags,
                             start_phases: self
+                                .entity_registry
                                 .declarations
                                 .get(&h.packed())
                                 .map(|decl| decl.scheduling.start_phases),
                         },
                     )
-                },
-            )? {
+                })?
+            {
                 self.flash_surfaces
                     .get_mut(surface.slot)
                     .ok_or("InteractiveMap FlashSurface absent")?
@@ -707,14 +724,15 @@ impl PhysicsScene {
             .owner(handle)?
             .entity
             .ok_or("InteractiveMap entity absent")?;
-        let range = [self.classes[52]; 2];
-        let surface = self.entities[index]
+        let range = [self.entity_registry.classes[52]; 2];
+        let surface = self.entity_registry.entities[index]
             .components
             .find_component(range, [0x28, 0], |h| {
                 Ok(
                     crate::gameplay::component_state::entity_lookup::ComponentLookupState {
                         flags: self.owner(h)?.flags,
                         start_phases: self
+                            .entity_registry
                             .declarations
                             .get(&h.packed())
                             .map(|decl| decl.scheduling.start_phases),
@@ -767,7 +785,7 @@ impl PhysicsScene {
         h: ComponentHandle,
     ) -> Result<(), String> {
         let key = self.flash_key(h)?;
-        if h.class_id == self.classes[53] {
+        if h.class_id == self.entity_registry.classes[53] {
             if self
                 .interactive_maps
                 .get(h.slot)
@@ -866,16 +884,18 @@ impl PhysicsScene {
         live.get(entity)
             .ok_or("GrenadeCooking entity generation stale")?;
         let index = *self
+            .entity_registry
             .shared_indices
             .get(&entity)
             .ok_or("GrenadeCooking entity absent")?;
-        let handle = self.entities[index]
+        let handle = self.entity_registry.entities[index]
             .components
-            .find_component([self.classes[54]; 2], [0, 0], |h| {
+            .find_component([self.entity_registry.classes[54]; 2], [0, 0], |h| {
                 Ok(
                     crate::gameplay::component_state::entity_lookup::ComponentLookupState {
                         flags: self.owner(h)?.flags,
                         start_phases: self
+                            .entity_registry
                             .declarations
                             .get(&h.packed())
                             .map(|decl| decl.scheduling.start_phases),
@@ -903,12 +923,17 @@ impl PhysicsScene {
         entity: crate::gameplay::entity_lifetime::EntityId,
     ) -> Result<bool, String> {
         let index = *self
+            .entity_registry
             .shared_indices
             .get(&entity)
             .ok_or("GrenadeCooking entity absent")?;
-        for &packed in self.entities[index].components.entries.values() {
+        for &packed in self.entity_registry.entities[index]
+            .components
+            .entries
+            .values()
+        {
             let handle = ComponentHandle::from_packed(packed)?;
-            if handle.class_id == self.classes[54] {
+            if handle.class_id == self.entity_registry.classes[54] {
                 let surface = self.surface(handle)?;
                 return Ok(!surface.requested || surface.started);
             }

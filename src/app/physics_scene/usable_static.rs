@@ -52,29 +52,31 @@ impl PhysicsScene {
         if live.stage(id) != Some(crate::gameplay::entity_lifetime::Stage::Spawned) {
             return Ok(None);
         }
-        let Some(&index) = self.shared_indices.get(&id) else {
+        let Some(&index) = self.entity_registry.shared_indices.get(&id) else {
             return Ok(None);
         };
-        let entity = &self.entities[index];
+        let entity = &self.entity_registry.entities[index];
         // The sensor uses 4cd330's descriptor, which checks the component's
         // enabled flag. Authored invisible handles can have live collision.
         if entity.retired {
             return Ok(None);
         }
-        let Some(handle) =
-            entity
-                .components
-                .find_component([self.classes[58]; 2], [0x28, 0], |handle| {
-                    Ok(
-                        crate::gameplay::component_state::entity_lookup::ComponentLookupState {
-                            flags: self.owner(handle)?.flags,
-                            start_phases: self
-                                .declarations
-                                .get(&handle.packed())
-                                .map(|d| d.scheduling.start_phases),
-                        },
-                    )
-                })?
+        let Some(handle) = entity.components.find_component(
+            [self.entity_registry.classes[58]; 2],
+            [0x28, 0],
+            |handle| {
+                Ok(
+                    crate::gameplay::component_state::entity_lookup::ComponentLookupState {
+                        flags: self.owner(handle)?.flags,
+                        start_phases: self
+                            .entity_registry
+                            .declarations
+                            .get(&handle.packed())
+                            .map(|d| d.scheduling.start_phases),
+                    },
+                )
+            },
+        )?
         else {
             return Ok(None);
         };
@@ -127,13 +129,13 @@ impl PhysicsScene {
             .static_state
             .as_mut()
             .ok_or("static Usable state absent")?;
-        let id = self.entities[index].shared;
+        let id = self.entity_registry.entities[index].shared;
         live.get(id).ok_or("static Usable generation stale")?;
         if component.owner.flags & (1 << 30) == 0 {
             state.enabled = state.config().usable_by_player;
         }
-        self.entities[index].entity_flags_d7 =
-            (self.entities[index].entity_flags_d7 & !1) | u8::from(state.enabled);
+        self.entity_registry.entities[index].entity_flags_d7 =
+            (self.entity_registry.entities[index].entity_flags_d7 & !1) | u8::from(state.enabled);
         events.register(
             0x96,
             Some(id),
@@ -170,7 +172,7 @@ impl PhysicsScene {
             .owner
             .entity
             .ok_or("static Usable callback owner absent")?;
-        let id = self.entities[index].shared;
+        let id = self.entity_registry.entities[index].shared;
         if owner != self.owner_id
             || component.owner.generation != generation
             || handler != 0x96
@@ -194,11 +196,11 @@ impl PhysicsScene {
         let delay = state.config().deactivation_delay;
         if maximum_uses >= 0 && maximum_uses <= state.uses {
             state.enabled = false;
-            self.entities[index].entity_flags_d7 &= !1;
+            self.entity_registry.entities[index].entity_flags_d7 &= !1;
         } else if delay > 0. {
             state.remaining = Some(delay);
             state.enabled = false;
-            self.entities[index].entity_flags_d7 &= !1;
+            self.entity_registry.entities[index].entity_flags_d7 &= !1;
             self.static_usable_updates_pending = true;
             registry.base_update_add(handle, self)?;
         }
@@ -224,7 +226,7 @@ impl PhysicsScene {
             .ok_or("static Usable Stop owner absent")?;
         events.unregister(
             0x96,
-            Some(self.entities[index].shared),
+            Some(self.entity_registry.entities[index].shared),
             Listener::Component {
                 owner: self.owner_id,
                 handle,
@@ -237,7 +239,7 @@ impl PhysicsScene {
             .as_mut()
             .ok_or("static Usable state absent")?;
         state.enabled = false;
-        self.entities[index].entity_flags_d7 &= !1;
+        self.entity_registry.entities[index].entity_flags_d7 &= !1;
         self.usable_uses.retain(|request| {
             request.reference.handle != handle
                 || request.reference.generation != component.owner.generation
@@ -252,7 +254,7 @@ impl PhysicsScene {
     ) -> Result<(), String> {
         let component = self.usables.get(handle.slot).ok_or("Usable Start absent")?;
         let index = component.owner.entity.ok_or("Usable Start owner absent")?;
-        let id = self.entities[index].shared;
+        let id = self.entity_registry.entities[index].shared;
         live.get(id).ok_or("Usable generation stale")?;
         events.register(
             0x96,
@@ -289,7 +291,7 @@ impl PhysicsScene {
             .owner
             .entity
             .ok_or("Usable callback owner absent")?;
-        let id = self.entities[index].shared;
+        let id = self.entity_registry.entities[index].shared;
         if owner != self.owner_id
             || component.owner.generation != generation
             || handler != 0x96
@@ -319,13 +321,13 @@ impl PhysicsScene {
         let Some((name, _)) = live.get(id) else {
             return Ok(false);
         };
-        let Some(&index) = self.shared_indices.get(&id) else {
+        let Some(&index) = self.entity_registry.shared_indices.get(&id) else {
             return Ok(false);
         };
         let Some(checked) = self.cue_dependency(index, b"arkCpntInteractable", [0x28, 0])? else {
             return Ok(false);
         };
-        if checked.handle.class_id == self.classes[58] {
+        if checked.handle.class_id == self.entity_registry.classes[58] {
             let component = self
                 .static_usables
                 .get_mut(checked.handle.slot)
@@ -339,8 +341,8 @@ impl PhysicsScene {
             self.pickable_mut(checked.handle)
                 .ok_or("Pickable Set Usability absent")?
                 .interaction_enabled = enabled;
-        } else if checked.handle.class_id != self.classes[5]
-            && checked.handle.class_id != self.classes[55]
+        } else if checked.handle.class_id != self.entity_registry.classes[5]
+            && checked.handle.class_id != self.entity_registry.classes[55]
         {
             return Err("Set Usability requires its actual hosted Interactable subtype".into());
         }
@@ -348,8 +350,8 @@ impl PhysicsScene {
             interactions.actors[actor].enabled = enabled;
         }
         interactions.invalidate_selection();
-        self.entities[index].entity_flags_d7 =
-            (self.entities[index].entity_flags_d7 & !1) | u8::from(enabled);
+        self.entity_registry.entities[index].entity_flags_d7 =
+            (self.entity_registry.entities[index].entity_flags_d7 & !1) | u8::from(enabled);
         self.entity_flags_d4[index] |= 4;
         Ok(true)
     }
@@ -362,7 +364,8 @@ impl PhysicsScene {
         while let Some(request) = self.usable_uses.front() {
             let reference = request.reference;
             let instigator = request.instigator;
-            let Some(component) = (if reference.handle.class_id == self.classes[58] {
+            let Some(component) = (if reference.handle.class_id == self.entity_registry.classes[58]
+            {
                 self.static_usables.get(reference.handle.slot)
             } else {
                 self.usables.get(reference.handle.slot)
@@ -375,7 +378,7 @@ impl PhysicsScene {
                 .owner
                 .entity
                 .ok_or("accepted Usable owner absent")?;
-            let id = self.entities[index].shared;
+            let id = self.entity_registry.entities[index].shared;
             if live.get(id).is_none() {
                 self.usable_uses.pop_front();
                 continue;
@@ -384,10 +387,17 @@ impl PhysicsScene {
                 let mut interactions = world
                     .get_resource_mut::<super::super::interactions::Interactions>()
                     .ok_or("Usable callback backend absent")?;
-                if let Some(&actor) = interactions.actor_by_entity.get(&self.entities[index].name) {
+                if let Some(&actor) = interactions
+                    .actor_by_entity
+                    .get(&self.entity_registry.entities[index].name)
+                {
                     interactions.actors[actor].last_instigator = instigator;
                 }
-                interactions.request_usable_stage(&self.entities[index].name, None, false)?;
+                interactions.request_usable_stage(
+                    &self.entity_registry.entities[index].name,
+                    None,
+                    false,
+                )?;
                 self.usable_uses.front_mut().unwrap().state_applied = true;
             }
             world
@@ -529,7 +539,7 @@ impl PhysicsScene {
         let index = component.owner.entity.ok_or("Usable Stop owner absent")?;
         events.unregister(
             0x96,
-            Some(self.entities[index].shared),
+            Some(self.entity_registry.entities[index].shared),
             Listener::Component {
                 owner: self.owner_id,
                 handle,
@@ -581,16 +591,16 @@ impl PhysicsScene {
                     .entity
                     .ok_or("static Usable update owner absent")?;
                 *remaining -= clock
-                    .entity_delta(self.entities[index].timespace)
+                    .entity_delta(self.entity_registry.entities[index].timespace)
                     .ok_or("static Usable timespace invalid")?;
                 if *remaining <= 0. {
                     state.remaining = None;
                     state.enabled = true;
-                    self.entities[index].entity_flags_d7 |= 1;
+                    self.entity_registry.entities[index].entity_flags_d7 |= 1;
                     self.entity_flags_d4[index] |= 4;
                     registry.base_update_remove(
                         ComponentHandle {
-                            class_id: self.classes[58],
+                            class_id: self.entity_registry.classes[58],
                             slot,
                         },
                         self,
@@ -628,7 +638,11 @@ impl PhysicsScene {
             "script_door_latch_01_right_1",
             "script_door_latch_blackmarket_apartment",
         ] {
-            let entity = self.entities.iter().find(|entity| entity.name == name);
+            let entity = self
+                .entity_registry
+                .entities
+                .iter()
+                .find(|entity| entity.name == name);
             let live = world.get_resource::<LiveEntities>();
             let _ = writeln!(
                 report,
@@ -642,7 +656,7 @@ impl PhysicsScene {
                 ))
             );
             if let Some(entity) = entity {
-                if let Some(&index) = self.shared_indices.get(&entity.shared) {
+                if let Some(&index) = self.entity_registry.shared_indices.get(&entity.shared) {
                     let body = self
                         .document_rigid(index)
                         .ok()
@@ -666,7 +680,7 @@ impl PhysicsScene {
             let Some(index) = component.owner.entity else {
                 continue;
             };
-            let entity = &self.entities[index];
+            let entity = &self.entity_registry.entities[index];
             let distance = (0..3)
                 .map(|i| (entity.frame.pose.position[i] - eye[i]).powi(2))
                 .sum::<f32>()

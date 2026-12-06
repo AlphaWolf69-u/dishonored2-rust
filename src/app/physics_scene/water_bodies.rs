@@ -150,11 +150,11 @@ impl PhysicsScene {
                 geometry,
                 waters: &self.water.waters,
                 rigid: [
-                    (self.classes[8], &self.rigid_bodies),
-                    (self.classes[12], &self.throwables),
+                    (self.entity_registry.classes[8], &self.rigid_bodies),
+                    (self.entity_registry.classes[12], &self.throwables),
                 ],
-                water_class: self.classes[1],
-                entities: &self.entities,
+                water_class: self.entity_registry.classes[1],
+                entities: &self.entity_registry.entities,
                 notifications: &mut self.water.water_notifications,
             },
         )
@@ -171,11 +171,11 @@ impl PhysicsScene {
             geometry: &guard.geometry,
             waters: &self.water.waters,
             rigid: [
-                (self.classes[8], &self.rigid_bodies),
-                (self.classes[12], &self.throwables),
+                (self.entity_registry.classes[8], &self.rigid_bodies),
+                (self.entity_registry.classes[12], &self.throwables),
             ],
-            water_class: self.classes[1],
-            entities: &self.entities,
+            water_class: self.entity_registry.classes[1],
+            entities: &self.entity_registry.entities,
             notifications: &mut self.water.water_notifications,
         };
         if stopped {

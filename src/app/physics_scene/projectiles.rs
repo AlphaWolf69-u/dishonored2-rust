@@ -59,7 +59,7 @@ impl PhysicsScene {
             return Err("projectile listener kind differs".into());
         };
         if owner != self.owner_id
-            || handle.class_id != self.classes[13]
+            || handle.class_id != self.entity_registry.classes[13]
             || handler != 0x14c
             || event.id != handler
         {
@@ -76,7 +76,7 @@ impl PhysicsScene {
             .owner
             .entity
             .ok_or("projectile deflection actor absent")?;
-        let id = self.entities[index].shared;
+        let id = self.entity_registry.entities[index].shared;
         if event.target != Some(id) || live.get(id).is_none() {
             return Err("projectile deflection target stale".into());
         }
@@ -126,7 +126,7 @@ impl PhysicsScene {
             }
             //Throwable vtable141b64b68+188=727880. Bound entities retain
             //their parent's motion type; unbound bodies use actual dynamic2.
-            if self.entities[index].entity_flags & 0x80 == 0 {
+            if self.entity_registry.entities[index].entity_flags & 0x80 == 0 {
                 let body = self
                     .rigid_component(checked.handle)?
                     .body()
@@ -172,10 +172,10 @@ impl PhysicsScene {
         if live.stage(id) != Some(Stage::Spawned) {
             return Ok(None);
         }
-        let Some(&index) = self.shared_indices.get(&id) else {
+        let Some(&index) = self.entity_registry.shared_indices.get(&id) else {
             return Ok(None);
         };
-        let entity = &self.entities[index];
+        let entity = &self.entity_registry.entities[index];
         if entity.retired || entity.entity_flags & 1 != 0 {
             return Ok(None);
         }
@@ -187,6 +187,7 @@ impl PhysicsScene {
                         crate::gameplay::component_state::entity_lookup::ComponentLookupState {
                             flags: self.owner(handle)?.flags,
                             start_phases: self
+                                .entity_registry
                                 .declarations
                                 .get(&handle.packed())
                                 .map(|declaration| declaration.scheduling.start_phases),
@@ -238,6 +239,7 @@ impl PhysicsScene {
         frame: ReferenceFrame,
     ) -> Result<super::super::projectiles::Pickup, String> {
         let &index = self
+            .entity_registry
             .shared_indices
             .get(&id)
             .ok_or("projectile child frame owner absent")?;
@@ -247,10 +249,11 @@ impl PhysicsScene {
             .map_err(|error| format!("projectile children: {error}"))?;
         for &child in live.children(id)?.iter().rev() {
             let &child_index = self
+                .entity_registry
                 .shared_indices
                 .get(&child)
                 .ok_or("projectile child header absent")?;
-            let actor = self.entities[child_index]
+            let actor = self.entity_registry.entities[child_index]
                 .components
                 .reference_actor
                 .and_then(|handle| self.actors.actors.get(handle.slot))
@@ -288,6 +291,7 @@ impl PhysicsScene {
                 child.unbound = true;
             }
             let index = *self
+                .entity_registry
                 .shared_indices
                 .get(&child.entity)
                 .ok_or("projectile child publication owner absent")?;
@@ -301,12 +305,12 @@ impl PhysicsScene {
                     current.velocities[1],
                 )?;
             } else {
-                let actor = self.entities[index]
+                let actor = self.entity_registry.entities[index]
                     .components
                     .reference_actor
                     .ok_or("projectile child actor absent")?;
                 self.actors.actors[usize::from(actor.slot)].set_transform(child.frame, false);
-                self.entities[index].frame.pose = child.frame;
+                self.entity_registry.entities[index].frame.pose = child.frame;
                 let generation = self.actors.actors[usize::from(actor.slot)].owner.generation;
                 self.request_post_physics_actor(usize::from(actor.slot), generation)?;
             }
@@ -324,24 +328,24 @@ impl PhysicsScene {
         id: EntityId,
     ) -> Result<(), String> {
         let &index = self
+            .entity_registry
             .shared_indices
             .get(&id)
             .ok_or("projectile pickup actor absent")?;
-        let handle = self.entities[index].components.find_component(
-            [self.classes[13]; 2],
-            [0x20, 0],
-            |handle| {
+        let handle = self.entity_registry.entities[index]
+            .components
+            .find_component([self.entity_registry.classes[13]; 2], [0x20, 0], |handle| {
                 Ok(
                     crate::gameplay::component_state::entity_lookup::ComponentLookupState {
                         flags: self.owner(handle)?.flags,
                         start_phases: self
+                            .entity_registry
                             .declarations
                             .get(&handle.packed())
                             .map(|declaration| declaration.scheduling.start_phases),
                     },
                 )
-            },
-        )?;
+            })?;
         let Some(handle) = handle else {
             return Ok(());
         };
@@ -364,7 +368,7 @@ impl PhysicsScene {
             self.unbind_entity(live, id, events)?;
             //6274d0 passes the entity's published +300/+30c words, not an
             //actor prediction which has not yet been committed to that entity.
-            let frame = self.entities[index].frame.pose;
+            let frame = self.entity_registry.entities[index].frame.pose;
             let pending = self.projectile_child_frames(live, id, frame)?;
             let component = self.projectiles.get_mut(handle.slot).unwrap();
             component.runtime.as_mut().unwrap().picked_up = true;
@@ -414,10 +418,12 @@ impl PhysicsScene {
     ///An absent or stopped component is not a recoverable sleeping dart.
     pub(in crate::app) fn projectile_recoverable(&self, id: EntityId) -> Result<bool, String> {
         let &index = self
+            .entity_registry
             .shared_indices
             .get(&id)
             .ok_or("projectile recovery actor absent")?;
         let entity = self
+            .entity_registry
             .entities
             .get(index)
             .ok_or("projectile recovery actor slot absent")?;
@@ -435,6 +441,7 @@ impl PhysicsScene {
                         crate::gameplay::component_state::entity_lookup::ComponentLookupState {
                             flags: component.owner.flags,
                             start_phases: self
+                                .entity_registry
                                 .declarations
                                 .get(&handle.packed())
                                 .map(|decl| decl.scheduling.start_phases),
@@ -493,10 +500,11 @@ impl PhysicsScene {
         id: EntityId,
     ) -> Result<(), String> {
         let &index = self
+            .entity_registry
             .shared_indices
             .get(&id)
             .ok_or("projectile recovery actor absent")?;
-        let handle = self.entities[index]
+        let handle = self.entity_registry.entities[index]
             .components
             .entries
             .values()
@@ -534,9 +542,9 @@ impl PhysicsScene {
         // The placed PhysicsSystem pool admits default joint data only.
         // Its +30 (7313f0) reads JointInfo +58, initialized to NONE by 1c4ee0.
         if self.is_rigid_class(handle.class_id)
-            || handle.class_id == self.classes[0]
-            || handle.class_id == self.classes[14]
-            || handle.class_id == self.classes[62]
+            || handle.class_id == self.entity_registry.classes[0]
+            || handle.class_id == self.entity_registry.classes[14]
+            || handle.class_id == self.entity_registry.classes[62]
         {
             Ok(0)
         } else {
@@ -549,7 +557,7 @@ impl PhysicsScene {
         events: &mut EntityEvents,
         handle: ComponentHandle,
     ) -> Result<(), String> {
-        if handle.class_id != self.classes[13] {
+        if handle.class_id != self.entity_registry.classes[13] {
             return Err("projectile Stop request class mismatch".into());
         }
         let mut registry = self
@@ -574,10 +582,11 @@ impl PhysicsScene {
         id: EntityId,
     ) -> Result<crate::rendering::bevy_backend::world_effects::EntityEffectContext, String> {
         let &index = self
+            .entity_registry
             .shared_indices
             .get(&id)
             .ok_or("projectile FX actor absent")?;
-        let entity = &self.entities[index];
+        let entity = &self.entity_registry.entities[index];
         let actor = entity
             .components
             .reference_actor
@@ -609,7 +618,7 @@ impl PhysicsScene {
             return Ok(None);
         }
         let component = CollisionUserData::decode(hit.target.user_data)?.component;
-        if component.class_id != self.classes[0] {
+        if component.class_id != self.entity_registry.classes[0] {
             return Ok(None);
         }
         let trigger = self
@@ -628,7 +637,7 @@ impl PhysicsScene {
         handle: ComponentHandle,
         events: &mut EntityEvents,
     ) -> Result<(), String> {
-        if handle.class_id != self.classes[13] {
+        if handle.class_id != self.entity_registry.classes[13] {
             return Err("projectile Start class mismatch".into());
         }
         let component = self
@@ -645,7 +654,7 @@ impl PhysicsScene {
         let movement = component
             .movement_body
             .ok_or("projectile reference interface absent")?;
-        let actor = self.entities[index]
+        let actor = self.entity_registry.entities[index]
             .components
             .reference_actor
             .ok_or("projectile actual reference actor absent")?;
@@ -672,7 +681,7 @@ impl PhysicsScene {
         if !component.deflect_listener {
             events.register(
                 0x14c,
-                Some(self.entities[index].shared),
+                Some(self.entity_registry.entities[index].shared),
                 crate::gameplay::entity_events::Listener::Component {
                     owner: self.owner_id,
                     handle,
@@ -688,7 +697,7 @@ impl PhysicsScene {
         &mut self,
         handle: ComponentHandle,
     ) -> Result<(), String> {
-        if handle.class_id != self.classes[13] {
+        if handle.class_id != self.entity_registry.classes[13] {
             return Err("projectile reference detach class mismatch".into());
         }
         let component = self
@@ -734,7 +743,7 @@ impl PhysicsScene {
                 .ok_or("projectile Stop actor absent")?;
             events.unregister(
                 0x14c,
-                Some(self.entities[index].shared),
+                Some(self.entity_registry.entities[index].shared),
                 crate::gameplay::entity_events::Listener::Component {
                     owner: self.owner_id,
                     handle,
@@ -809,16 +818,17 @@ impl PhysicsScene {
         id: EntityId,
     ) -> Result<Option<crate::gameplay::sound::Emitter>, String> {
         let &index = self
+            .entity_registry
             .shared_indices
             .get(&id)
             .ok_or("projectile audio actor absent")?;
-        let handle = self.entities[index]
+        let handle = self.entity_registry.entities[index]
             .components
             .entries
             .values()
             .iter()
             .filter_map(|value| ComponentHandle::from_packed(*value).ok())
-            .find(|handle| handle.class_id == self.classes[4]);
+            .find(|handle| handle.class_id == self.entity_registry.classes[4]);
         handle
             .map(|handle| {
                 let component = self
@@ -850,16 +860,16 @@ impl PhysicsScene {
                 .owner
                 .entity
                 .ok_or("initialized projectile lost its actor")?;
-            if self.entities[index].retired {
+            if self.entity_registry.entities[index].retired {
                 continue;
             }
-            let handle = self.entities[index]
+            let handle = self.entity_registry.entities[index]
                 .components
                 .entries
                 .values()
                 .iter()
                 .filter_map(|value| ComponentHandle::from_packed(*value).ok())
-                .find(|handle| handle.class_id == self.classes[13])
+                .find(|handle| handle.class_id == self.entity_registry.classes[13])
                 .ok_or("initialized projectile lost its component identity")?;
             if component.effects_stop_pending {
                 effect_stops.push((handle, runtime.identity));
@@ -887,6 +897,7 @@ impl PhysicsScene {
                 .entity
                 .ok_or("observed projectile actor absent")?;
             let entity = self
+                .entity_registry
                 .entities
                 .get(index)
                 .ok_or("observed projectile slot absent")?;
@@ -899,7 +910,7 @@ impl PhysicsScene {
                 .values()
                 .iter()
                 .filter_map(|value| ComponentHandle::from_packed(*value).ok())
-                .find(|handle| handle.class_id == self.classes[13])
+                .find(|handle| handle.class_id == self.entity_registry.classes[13])
                 .ok_or("observed projectile component identity absent")?;
             out.push((handle, runtime.identity));
         }
@@ -909,7 +920,7 @@ impl PhysicsScene {
         &self,
         handle: ComponentHandle,
     ) -> Result<&projectiles::Projectile, String> {
-        if handle.class_id != self.classes[13] {
+        if handle.class_id != self.entity_registry.classes[13] {
             return Err("projectile context class mismatch".into());
         }
         self.projectiles
@@ -921,7 +932,7 @@ impl PhysicsScene {
         &self,
         handle: ComponentHandle,
     ) -> Result<Arc<crate::assets::projectiles::Prepared>, String> {
-        if handle.class_id != self.classes[13] {
+        if handle.class_id != self.entity_registry.classes[13] {
             return Err("projectile source class mismatch".into());
         }
         self.projectiles
@@ -974,16 +985,17 @@ impl PhysicsScene {
         request: SpawnRequest,
     ) -> Result<(), String> {
         let index = *self
+            .entity_registry
             .shared_indices
             .get(&id)
             .ok_or("projectile actual actor absent")?;
-        let handle = self.entities[index]
+        let handle = self.entity_registry.entities[index]
             .components
             .entries
             .values()
             .iter()
             .filter_map(|v| ComponentHandle::from_packed(*v).ok())
-            .find(|h| h.class_id == self.classes[13])
+            .find(|h| h.class_id == self.entity_registry.classes[13])
             .ok_or("entity lacks actual Projectile component")?;
         let component = self
             .projectiles
@@ -996,7 +1008,7 @@ impl PhysicsScene {
         Ok(())
     }
     pub(super) fn initialize_projectile(&mut self, handle: ComponentHandle) -> Result<(), String> {
-        if handle.class_id != self.classes[13] {
+        if handle.class_id != self.entity_registry.classes[13] {
             return Err("projectile initializer received another actual class".into());
         }
         let index = self
@@ -1006,16 +1018,16 @@ impl PhysicsScene {
             .owner
             .entity
             .ok_or("projectile unlinked")?;
-        let throwable = self.entities[index]
+        let throwable = self.entity_registry.entities[index]
             .components
             .entries
             .values()
             .iter()
             .filter_map(|v| ComponentHandle::from_packed(*v).ok())
-            .find(|h| h.class_id == self.classes[12])
+            .find(|h| h.class_id == self.entity_registry.classes[12])
             .ok_or("Projectile Initialize requires actual attached Throwable")?;
         let generation = self.rigid_component(throwable)?.owner.generation;
-        let id = self.entities[index].shared;
+        let id = self.entity_registry.entities[index].shared;
         let request = self
             .projectiles
             .get_mut(handle.slot)
@@ -1026,10 +1038,10 @@ impl PhysicsScene {
         let mut npc_launcher = false;
         if let Some(attacker) = request
             .attacker
-            .and_then(|id| self.shared_indices.get(&id).copied())
+            .and_then(|id| self.entity_registry.shared_indices.get(&id).copied())
         {
-            let classes = self.types.classes();
-            let mut class = self.entities[attacker].class;
+            let classes = self.entity_registry.types.classes();
+            let mut class = self.entity_registry.entities[attacker].class;
             loop {
                 let metadata = classes
                     .metadata(class)
@@ -1079,8 +1091,11 @@ impl PhysicsScene {
             .ok_or("projectile launch runtime absent")?
             .velocity
             .to_array();
-        self.entities[index].frame.velocities[0] = velocity;
-        if let Some(actor) = self.entities[index].components.reference_actor {
+        self.entity_registry.entities[index].frame.velocities[0] = velocity;
+        if let Some(actor) = self.entity_registry.entities[index]
+            .components
+            .reference_actor
+        {
             self.actors
                 .actors
                 .get_mut(actor.slot)
@@ -1106,7 +1121,7 @@ impl PhysicsScene {
         overlapping_spawner: bool,
         mut random: impl FnMut() -> f32,
     ) -> Result<ProjectileStep, String> {
-        if handle.class_id != self.classes[13] {
+        if handle.class_id != self.entity_registry.classes[13] {
             return Err("projectile update class mismatch".into());
         }
         let component = self
@@ -1152,10 +1167,11 @@ impl PhysicsScene {
                 return Ok(output);
             }
             let &index = self
+                .entity_registry
                 .shared_indices
                 .get(&runtime.identity)
                 .ok_or("projectile flight actor absent")?;
-            let entity = &self.entities[index];
+            let entity = &self.entity_registry.entities[index];
             runtime.position = Vec3::from_array(entity.frame.pose.position);
             runtime.axis = bevy_math::Mat3::from_cols_array_2d(&entity.frame.pose.basis);
             runtime.velocity = Vec3::from_array(entity.frame.velocities[0]);
@@ -1214,7 +1230,8 @@ impl PhysicsScene {
                     let index = CollisionUserData::decode(hit.target.user_data)?
                         .entity(|h| self.owner(h).ok())?;
                     Some(
-                        self.entities
+                        self.entity_registry
+                            .entities
                             .get(index)
                             .ok_or("projectile contact actor absent")?
                             .shared,
@@ -1362,7 +1379,7 @@ impl PhysicsScene {
                 let class_matches = |id: EntityId, name: &[u8]| -> Result<bool, String> {
                     let (_, mut class) = live.get(id).ok_or("projectile target identity stale")?;
                     loop {
-                        let classes = self.types.classes();
+                        let classes = self.entity_registry.types.classes();
                         let metadata = classes
                             .metadata(class)
                             .ok_or("target class metadata absent")?;
@@ -1384,7 +1401,7 @@ impl PhysicsScene {
                         let mut player = false;
                         let mut npc = false;
                         loop {
-                            let classes = self.types.classes();
+                            let classes = self.entity_registry.types.classes();
                             let metadata = classes
                                 .metadata(class)
                                 .ok_or("target class metadata absent")?;
@@ -1450,7 +1467,7 @@ impl PhysicsScene {
                         false
                     } else {
                         let handle = CollisionUserData::decode(witness.target.user_data)?.component;
-                        let classes = self.types.classes();
+                        let classes = self.entity_registry.types.classes();
                         let metadata = classes
                             .metadata(handle.class_id as usize)
                             .ok_or("projectile collision component class absent")?;
@@ -1463,6 +1480,7 @@ impl PhysicsScene {
                         match self.grapple_pickable(live, target)? {
                             Some((_, pickable)) if pickable.definition.hold.is_none() => {
                                 let index = *self
+                                    .entity_registry
                                     .shared_indices
                                     .get(&target)
                                     .ok_or("projectile stick target scene owner absent")?;

@@ -1034,8 +1034,8 @@ impl PhysicsScene {
         let mut host = Host {
             world: &guard.storage,
             pools: [
-                (self.classes[8], &mut self.rigid_bodies),
-                (self.classes[12], &mut self.throwables),
+                (self.entity_registry.classes[8], &mut self.rigid_bodies),
+                (self.entity_registry.classes[12], &mut self.throwables),
             ],
             commands: &self.body_commands,
         };
@@ -1049,13 +1049,14 @@ impl PhysicsScene {
         angular: [f32; 3],
     ) -> Result<(), String> {
         let index = *self
+            .entity_registry
             .shared_indices
             .get(&id)
             .ok_or("carry motion entity has no scene owner")?;
-        if self.entities[index].retired {
+        if self.entity_registry.entities[index].retired {
             return Err("carry motion entity retired".into());
         }
-        let handle = self.entities[index]
+        let handle = self.entity_registry.entities[index]
             .components
             .reference_actor
             .ok_or("carry motion reference actor absent")?;
@@ -1125,22 +1126,22 @@ impl PhysicsScene {
             .read()
             .map_err(|_| "rigid canonical world owner is poisoned")?;
         let mut host = RigidPostHost {
-            entities: &mut self.entities,
+            entities: &mut self.entity_registry.entities,
             live,
             world: &world.storage,
             rigid: [
-                (self.classes[8], &mut self.rigid_bodies),
-                (self.classes[12], &mut self.throwables),
+                (self.entity_registry.classes[8], &mut self.rigid_bodies),
+                (self.entity_registry.classes[12], &mut self.throwables),
             ],
-            projectiles: (self.classes[13], &self.projectiles),
-            triggers: (self.classes[0], &self.triggers),
+            projectiles: (self.entity_registry.classes[13], &self.projectiles),
+            triggers: (self.entity_registry.classes[0], &self.triggers),
             placements: &self.rigid_placements,
             initial: &self.initial_rigid_frames,
             poses: None,
             clock,
             post: &self.post_updates,
             post_frame: self.post_frame,
-            indices: &self.shared_indices,
+            indices: &self.entity_registry.shared_indices,
             hierarchy: &self.document_hierarchy,
             joint_frames,
             pre: &self.pre_updates,
@@ -1250,22 +1251,22 @@ impl PhysicsScene {
             .read()
             .map_err(|_| "rigid post publication world owner is poisoned")?;
         let mut host = RigidPostHost {
-            entities: &mut self.entities,
+            entities: &mut self.entity_registry.entities,
             live,
             world: &world.storage,
             rigid: [
-                (self.classes[8], &mut self.rigid_bodies),
-                (self.classes[12], &mut self.throwables),
+                (self.entity_registry.classes[8], &mut self.rigid_bodies),
+                (self.entity_registry.classes[12], &mut self.throwables),
             ],
-            projectiles: (self.classes[13], &self.projectiles),
-            triggers: (self.classes[0], &self.triggers),
+            projectiles: (self.entity_registry.classes[13], &self.projectiles),
+            triggers: (self.entity_registry.classes[0], &self.triggers),
             placements: &self.rigid_placements,
             initial: &self.initial_rigid_frames,
             poses: None,
             clock,
             post: &self.post_updates,
             post_frame: self.post_frame,
-            indices: &self.shared_indices,
+            indices: &self.entity_registry.shared_indices,
             hierarchy: &self.document_hierarchy,
             joint_frames,
             pre: &self.pre_updates,
@@ -1347,22 +1348,22 @@ impl PhysicsScene {
             .read()
             .map_err(|_| "rigid canonical world owner is poisoned")?;
         let mut host = RigidPostHost {
-            entities: &mut self.entities,
+            entities: &mut self.entity_registry.entities,
             live,
             world: &world.storage,
             rigid: [
-                (self.classes[8], &mut self.rigid_bodies),
-                (self.classes[12], &mut self.throwables),
+                (self.entity_registry.classes[8], &mut self.rigid_bodies),
+                (self.entity_registry.classes[12], &mut self.throwables),
             ],
-            projectiles: (self.classes[13], &self.projectiles),
-            triggers: (self.classes[0], &self.triggers),
+            projectiles: (self.entity_registry.classes[13], &self.projectiles),
+            triggers: (self.entity_registry.classes[0], &self.triggers),
             placements: &self.rigid_placements,
             initial: &self.initial_rigid_frames,
             poses: Some(poses),
             clock,
             post: &self.post_updates,
             post_frame: self.post_frame,
-            indices: &self.shared_indices,
+            indices: &self.entity_registry.shared_indices,
             hierarchy: &self.document_hierarchy,
             joint_frames,
             pre: &self.pre_updates,

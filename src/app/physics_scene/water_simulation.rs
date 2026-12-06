@@ -239,9 +239,9 @@ impl PhysicsScene {
                     continue;
                 }
                 let handle = CollisionUserData::decode(body.user_data)?.component;
-                let pool = if handle.class_id == self.classes[8] {
+                let pool = if handle.class_id == self.entity_registry.classes[8] {
                     &self.rigid_bodies
-                } else if handle.class_id == self.classes[12] {
+                } else if handle.class_id == self.entity_registry.classes[12] {
                     &self.throwables
                 } else {
                     return Err("water force body is not PhysicsBase".into());
@@ -331,6 +331,7 @@ impl PhysicsScene {
                 if let Some(change) = change {
                     if *splash_pending && !*splash_queued {
                         let owner = self
+                            .entity_registry
                             .entities
                             .get(rigid.owner.entity.ok_or("water impact actor absent")?)
                             .ok_or("water impact actor header absent")?

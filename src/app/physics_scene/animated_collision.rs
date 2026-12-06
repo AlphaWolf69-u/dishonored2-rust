@@ -54,7 +54,7 @@ impl PhysicsScene {
             };
             let Some(&index) = live
                 .find(&entity.id)
-                .and_then(|id| self.shared_indices.get(&id))
+                .and_then(|id| self.entity_registry.shared_indices.get(&id))
             else {
                 continue;
             };
@@ -154,7 +154,7 @@ impl PhysicsScene {
                 } else {
                     0
                 };
-                let frame = self.entities[index].frame.pose;
+                let frame = self.entity_registry.entities[index].frame.pose;
                 for body in &mut creation {
                     let pose = compose(
                         frame,
@@ -172,8 +172,8 @@ impl PhysicsScene {
                     body.motion_type = 1;
                     body.flags &= !(0x20000 | 0x4000); // 08e560 defaults: no trigger contacts and all bodies enabled.
                 }
-                let declaration = self.types.declaration(
-                    self.factories[62],
+                let declaration = self.entity_registry.types.declaration(
+                    self.entity_registry.factories[62],
                     0,
                     scheduling(&fields, DeclarationScheduling::from_base_flags(0))?,
                 )?;
@@ -202,13 +202,15 @@ impl PhysicsScene {
                     grow_one_at_a_time: false,
                 }
                 .create(
-                    &mut self.entities[index].components,
+                    &mut self.entity_registry.entities[index].components,
                     declaration.scheduling.starts_on_spawn(),
                     |_, _, _| Ok(component),
                     |_, _, _| Ok(()),
                 )?
                 .ok_or("animated collision component creation disabled")?;
-                self.declarations.insert(handle.packed(), declaration);
+                self.entity_registry
+                    .declarations
+                    .insert(handle.packed(), declaration);
                 self.animated_collision.insert(placement, handle);
             }
         }
@@ -235,7 +237,7 @@ impl PhysicsScene {
             .animation
             .as_ref()
             .ok_or("animated collision has no joint mapping")?;
-        let frame = self.entities[index].frame.pose;
+        let frame = self.entity_registry.entities[index].frame.pose;
         let shared = self.world.clone();
         let mut guard = shared
             .write()

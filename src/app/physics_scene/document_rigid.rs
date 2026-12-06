@@ -16,6 +16,7 @@ impl PhysicsScene {
             .entity
             .ok_or("placed rigid entity is absent")?;
         let entity = self
+            .entity_registry
             .entities
             .get(index)
             .ok_or("placed rigid entity is absent")?;
@@ -26,7 +27,7 @@ impl PhysicsScene {
         if component.missing_physics_shape() {
             //8097bc dispatches virtual10=7e7530, which unlinks the actual
             //component without initializing or publishing a substitute body.
-            let pool = if handle.class_id == self.classes[8] {
+            let pool = if handle.class_id == self.entity_registry.classes[8] {
                 &mut self.rigid_bodies
             } else {
                 &mut self.throwables
@@ -34,7 +35,9 @@ impl PhysicsScene {
             let component = pool
                 .get_mut(handle.slot)
                 .ok_or("missing-shape rigid slot absent")?;
-            self.entities[index].components.release(handle, component)?;
+            self.entity_registry.entities[index]
+                .components
+                .release(handle, component)?;
             self.rigid_placements.remove(&index);
             return Ok(());
         }
@@ -257,7 +260,7 @@ impl PhysicsScene {
             .map_err(|error| format!("missing-shape rigid interface release: {error}"))?;
         self.rigid_pool_mut(handle.class_id)?.release(handle.slot)?;
         self.free_rigid_movement.push(movement);
-        self.declarations.remove(&handle.packed());
+        self.entity_registry.declarations.remove(&handle.packed());
         Ok(true)
     }
 
@@ -299,12 +302,14 @@ impl PhysicsScene {
             .map(|definition| (definition.id.as_str(), definition))
             .collect();
         let mut indices: HashMap<_, _> = self
+            .entity_registry
             .entities
             .iter()
             .enumerate()
             .map(|(index, entity)| (entity.name.clone(), index))
             .collect();
         let names: HashMap<_, _> = self
+            .entity_registry
             .types
             .classes()
             .hierarchy()
@@ -312,12 +317,14 @@ impl PhysicsScene {
             .iter()
             .map(|&index| {
                 let metadata = self
+                    .entity_registry
                     .types
                     .classes()
                     .metadata(index)
                     .ok_or("rigid entity class metadata absent")?;
                 Ok((
-                    self.types
+                    self.entity_registry
+                        .types
                         .classes()
                         .name_text(metadata.name)
                         .ok_or("rigid entity class name absent")?
@@ -356,9 +363,9 @@ impl PhysicsScene {
                     }).ok_or("rigid entity class absent")?;
                     let class = *names.get(class.as_bytes()).ok_or("rigid entity class is not registered")?;
                     let pose = entities::spawn_frame(authored)?;
-                    let index = self.entities.len();
+                    let index = self.entity_registry.entities.len();
                     let shared = live.allocate_managed(Arc::from(binding.entity.as_str()), class, None, 0, constructor_tag)?;
-                    self.entities.push(PhysicsEntity { retired: false, external: false, name: binding.entity.clone(), shared,
+                    self.entity_registry.entities.push(PhysicsEntity { retired: false, external: false, name: binding.entity.clone(), shared,
                         components: EntityComponents::new(index), class, environment: None, flags: 0,
                         entity_flags: 0x001e_8008, entity_flags_d7: 0, priority: 0,
                         frame: crate::gameplay::reference_frame::PublishedFrame { pose,
@@ -367,7 +374,7 @@ impl PhysicsScene {
                     indices.insert(binding.entity.clone(), index);
                     index
                 };
-                for packed in self.entities[index].components.entries.values() {
+                for packed in self.entity_registry.entities[index].components.entries.values() {
                     let handle = ComponentHandle::from_packed(*packed)?;
                     if self.is_rigid_class(handle.class_id) {
                         return Err(format!("{}: placed rigid component already admitted", binding.entity));
@@ -383,7 +390,7 @@ impl PhysicsScene {
                 } else { None };
                 let model = source_index.map(|index| &models[index]).or(descriptor.as_ref());
                 let hidden = entities::entity_hidden(authored);
-                if hidden { self.entities[index].entity_flags |= 1; }
+                if hidden { self.entity_registry.entities[index].entity_flags |= 1; }
                 let settings = &definition.settings;
                 let resources = if let Some(model) = model {
                     let _behavior = settings.physics_behavior.as_deref().and_then(entities::rigid_body_behavior_kind)
@@ -418,13 +425,13 @@ impl PhysicsScene {
                 };
                 let class = match &binding.definition { entities::rigid_body::BodyDefinition::Rigid(_) => 8,
                     entities::rigid_body::BodyDefinition::Throwable(_) => 12 };
-                let declaration = self.types.declaration(self.factories[class], Arc::as_ptr(definition) as usize,
+                let declaration = self.entity_registry.types.declaration(self.entity_registry.factories[class], Arc::as_ptr(definition) as usize,
                     definition.scheduling.as_ref().clone())?;
                 let bodies = &mut self.actors.bodies;
                 let free = &mut self.free_rigid_movement;
                 let pool = match class { 8 => &mut self.rigid_bodies, 12 => &mut self.throwables, _ => unreachable!() };
                 let handle = ComponentFactory { declaration: &declaration, pool,
-                    registry, grow_one_at_a_time: false }.create(&mut self.entities[index].components,
+                    registry, grow_one_at_a_time: false }.create(&mut self.entity_registry.entities[index].components,
                         declaration.scheduling.starts_on_spawn(), |_,_,_| {
                             let mut component = match &binding.definition {
                                 entities::rigid_body::BodyDefinition::Rigid(value) => super::super::rigid_body::RigidBodyComponent::new(value.clone(), bodies, free)?,
@@ -434,7 +441,7 @@ impl PhysicsScene {
                             Ok(component)
                         }, |_,_,_| Ok(()))?.ok_or("document rigid creation disabled")?;
                 if let Some(source_index) = source_index { self.rigid_placements.insert(index, source_index); }
-                self.declarations.insert(handle.packed(), declaration);
+                self.entity_registry.declarations.insert(handle.packed(), declaration);
                 projections[usize::from(source_index.is_some())] += 1;
                 Ok(())
             })().map_err(|error| format!("placed rigid entity={} declaration={}: {error}",
@@ -460,7 +467,7 @@ impl PhysicsScene {
         let generation = self.owner(handle)?.generation;
         let component = self.checked_rigid_component(handle, generation)?;
         let index = component.owner.entity.ok_or("rigid entity absent")?;
-        let entity = &self.entities[index];
+        let entity = &self.entity_registry.entities[index];
         let id = entity.shared;
         self.validate_document_hierarchy(live, index)?;
         let definition = component.definition().ok_or("rigid definition absent")?;
@@ -490,6 +497,7 @@ impl PhysicsScene {
         ];
         if !component.start_entered() {
             let scheduling = self
+                .entity_registry
                 .declarations
                 .get(&handle.packed())
                 .ok_or("rigid scheduling absent")?
@@ -767,7 +775,9 @@ impl PhysicsScene {
                 .get_mut(handle.slot)
                 .ok_or("rigid component slot is absent")?;
             let index = component.owner.entity.ok_or("rigid entity absent")?;
-            self.entities[index].components.release(handle, component)?;
+            self.entity_registry.entities[index]
+                .components
+                .release(handle, component)?;
             component.advance_external_deinitialize()?;
         }
         rigid_pool_mut!(self, handle.class_id)?

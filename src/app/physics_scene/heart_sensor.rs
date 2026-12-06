@@ -20,6 +20,7 @@ impl PhysicsScene {
             .entity
             .ok_or("RuneCharms Pickable owner absent")?;
         let entity = self
+            .entity_registry
             .entities
             .get(index)
             .ok_or("RuneCharms Pickable entity absent")?;
@@ -54,6 +55,7 @@ impl PhysicsScene {
             .entity
             .ok_or("RuneCharms stopped Pickable owner absent")?;
         let entity = self
+            .entity_registry
             .entities
             .get(index)
             .ok_or("RuneCharms stopped Pickable entity absent")?;
@@ -79,6 +81,7 @@ impl PhysicsScene {
                 .entity
                 .ok_or("RuneCharms seeded Pickable owner absent")?;
             let entity = self
+                .entity_registry
                 .entities
                 .get(index)
                 .ok_or("RuneCharms seeded Pickable entity absent")?;

@@ -66,8 +66,10 @@ impl PhysicsScene {
             .filter(|&attacker| attacker != player)
             .and_then(|attacker| {
                 let (name, _) = live.get(attacker)?;
-                let &index = self.shared_indices.get(&attacker)?;
-                if self.entities[index].external || self.entities[index].retired || name.is_empty()
+                let &index = self.entity_registry.shared_indices.get(&attacker)?;
+                if self.entity_registry.entities[index].external
+                    || self.entity_registry.entities[index].retired
+                    || name.is_empty()
                 {
                     return None;
                 }
@@ -105,10 +107,11 @@ impl PhysicsScene {
         if live.get(id).is_none() {
             return Ok(None);
         }
-        let Some(&index) = self.shared_indices.get(&id) else {
+        let Some(&index) = self.entity_registry.shared_indices.get(&id) else {
             return Ok(None);
         };
         let actor = self
+            .entity_registry
             .entities
             .get(index)
             .ok_or("damage diagnostic header absent")?;
@@ -119,10 +122,12 @@ impl PhysicsScene {
     }
     pub(in crate::app) fn mark_player_incapacitated(&mut self, id: EntityId) -> Result<(), String> {
         let index = *self
+            .entity_registry
             .shared_indices
             .get(&id)
             .ok_or("incapacitated Player has no canonical scene header")?;
         let actor = self
+            .entity_registry
             .entities
             .get_mut(index)
             .ok_or("incapacitated Player header is absent")?;
@@ -140,10 +145,12 @@ impl PhysicsScene {
         id: EntityId,
     ) -> Result<bool, String> {
         let index = *self
+            .entity_registry
             .shared_indices
             .get(&id)
             .ok_or("incapacitation source has no canonical header")?;
         let actor = self
+            .entity_registry
             .entities
             .get(index)
             .ok_or("incapacitation source header is absent")?;
@@ -223,23 +230,25 @@ pub(in crate::app) fn publish_player_context(
 }
 impl PhysicsScene {
     pub(super) fn is_health_class(&self, class: i32) -> bool {
-        class == self.classes[10] || class == self.classes[16]
+        class == self.entity_registry.classes[10] || class == self.entity_registry.classes[16]
     }
     pub(super) fn health_class_range(&self) -> Result<[i32; 2], String> {
-        self.types
-            .classes()
-            .hierarchy()
-            .type_range(self.types.factory(self.factories[10])?.class)
+        self.entity_registry.types.classes().hierarchy().type_range(
+            self.entity_registry
+                .types
+                .factory(self.entity_registry.factories[10])?
+                .class,
+        )
     }
     pub(super) fn health_payload(
         &self,
         handle: ComponentHandle,
     ) -> Result<&HealthComponent, String> {
-        if handle.class_id == self.classes[10] {
+        if handle.class_id == self.entity_registry.classes[10] {
             self.health
                 .get(handle.slot)
                 .ok_or("Health payload absent".into())
-        } else if handle.class_id == self.classes[16] {
+        } else if handle.class_id == self.entity_registry.classes[16] {
             self.health_doors
                 .get(handle.slot)
                 .map(|door| &door.base)
@@ -252,11 +261,11 @@ impl PhysicsScene {
         &mut self,
         handle: ComponentHandle,
     ) -> Result<&mut HealthComponent, String> {
-        if handle.class_id == self.classes[10] {
+        if handle.class_id == self.entity_registry.classes[10] {
             self.health
                 .get_mut(handle.slot)
                 .ok_or("Health payload absent".into())
-        } else if handle.class_id == self.classes[16] {
+        } else if handle.class_id == self.entity_registry.classes[16] {
             self.health_doors
                 .get_mut(handle.slot)
                 .map(|door| &mut door.base)
@@ -276,14 +285,22 @@ impl PhysicsScene {
         };
         loop {
             let metadata = self
+                .entity_registry
                 .types
                 .classes()
                 .metadata(class)
                 .ok_or("damage actor class absent")?;
-            if self.types.classes().name_text(metadata.name) == Some(name) {
+            if self
+                .entity_registry
+                .types
+                .classes()
+                .name_text(metadata.name)
+                == Some(name)
+            {
                 return Ok(true);
             }
             let Some(base) = self
+                .entity_registry
                 .types
                 .classes()
                 .hierarchy()
@@ -303,7 +320,7 @@ impl PhysicsScene {
         context: Context,
     ) -> Result<DamageResult, String> {
         let health = self.health_payload(handle)?;
-        if handle.class_id == self.classes[10] {
+        if handle.class_id == self.entity_registry.classes[10] {
             return Ok(health.receiver.evaluate(health.current, params, context));
         }
         let attacker = params.attacker.filter(|&id| live.get(id).is_some());
@@ -366,6 +383,7 @@ impl PhysicsScene {
                 continue;
             }
             let Some(index) = self
+                .entity_registry
                 .entities
                 .iter()
                 .position(|entity| entity.name == binding.entity_id)
@@ -377,9 +395,11 @@ impl PhysicsScene {
             } else {
                 10
             };
-            let declaration =
-                self.types
-                    .declaration(self.factories[kind], source, binding.scheduling)?;
+            let declaration = self.entity_registry.types.declaration(
+                self.entity_registry.factories[kind],
+                source,
+                binding.scheduling,
+            )?;
             let base = HealthComponent {
                 owner: Default::default(),
                 receiver: binding.receiver,
@@ -395,7 +415,7 @@ impl PhysicsScene {
                     grow_one_at_a_time: false,
                 }
                 .create(
-                    &mut self.entities[index].components,
+                    &mut self.entity_registry.entities[index].components,
                     declaration.scheduling.starts_on_spawn(),
                     |_, _, _| Ok(base),
                     |_, _, _| Ok(()),
@@ -408,14 +428,16 @@ impl PhysicsScene {
                     grow_one_at_a_time: false,
                 }
                 .create(
-                    &mut self.entities[index].components,
+                    &mut self.entity_registry.entities[index].components,
                     declaration.scheduling.starts_on_spawn(),
                     |_, _, _| Ok(DoorHealthComponent { base }),
                     |_, _, _| Ok(()),
                 )?
             }
             .ok_or("Health component creation disabled")?;
-            self.declarations.insert(handle.packed(), declaration);
+            self.entity_registry
+                .declarations
+                .insert(handle.packed(), declaration);
         }
         Ok(())
     }
@@ -440,26 +462,25 @@ impl PhysicsScene {
         if live.stage(id) != Some(Stage::Spawned) {
             return Err("damage target identity is stale or not spawned".into());
         }
-        let Some(&index) = self.shared_indices.get(&id) else {
+        let Some(&index) = self.entity_registry.shared_indices.get(&id) else {
             return Ok(None);
         };
         //879270 Damage selects Health with877720 mode2, table141c70e88
         //{0x28,0}; the same mode is used by7a7e30/7a8030 health reads.
-        self.entities[index].components.find_component(
-            self.health_class_range()?,
-            [0x28, 0],
-            |handle| {
+        self.entity_registry.entities[index]
+            .components
+            .find_component(self.health_class_range()?, [0x28, 0], |handle| {
                 Ok(
                     crate::gameplay::component_state::entity_lookup::ComponentLookupState {
                         flags: self.owner(handle)?.flags,
                         start_phases: self
+                            .entity_registry
                             .declarations
                             .get(&handle.packed())
                             .map(|declaration| declaration.scheduling.start_phases),
                     },
                 )
-            },
-        )
+            })
     }
     /// 717950 consumes a source's authored parameters and changes the same
     /// live entity flags/context used by normal component lifecycle updates.
@@ -479,7 +500,7 @@ impl PhysicsScene {
             .owner(handle)?
             .entity
             .ok_or("health target is unlinked")?;
-        if self.entities[index].entity_flags & 0x800 != 0 {
+        if self.entity_registry.entities[index].entity_flags & 0x800 != 0 {
             events.post(Event {
                 id: 0x1a6,
                 target: Some(id),
@@ -488,7 +509,9 @@ impl PhysicsScene {
             return Ok(Some(DamageResult::default()));
         }
         let context = Context {
-            forward: bevy_math::Vec3::from_array(self.entities[index].frame.pose.basis[0]),
+            forward: bevy_math::Vec3::from_array(
+                self.entity_registry.entities[index].frame.pose.basis[0],
+            ),
             started: self.owner(handle)?.flags & 0xc >= 8,
             ..Default::default()
         };
@@ -502,7 +525,7 @@ impl PhysicsScene {
             && params
                 .damage_type
                 .intersects(crate::gameplay::damage::DamageType::SLEEP)
-            && self.entities[index].entity_flags & 0x2800 == 0;
+            && self.entity_registry.entities[index].entity_flags & 0x2800 == 0;
         {
             let health = self.health_payload_mut(handle)?;
             if result.accepted {
@@ -520,8 +543,8 @@ impl PhysicsScene {
             }
         }
         if result.accepted && result.incapacitated {
-            self.entities[index].entity_flags =
-                (self.entities[index].entity_flags & !0x2000) | 0x800;
+            self.entity_registry.entities[index].entity_flags =
+                (self.entity_registry.entities[index].entity_flags & !0x2000) | 0x800;
             live.set_requested_entity_context(id, 2)?;
             events.post(Event {
                 id: 0xa5,
@@ -536,7 +559,7 @@ impl PhysicsScene {
         //of the calculation's facing filter.
         if sleep {
             live.set_requested_entity_context(id, 1)?;
-            self.entities[index].entity_flags |= 0x2000;
+            self.entity_registry.entities[index].entity_flags |= 0x2000;
             events.post(Event {
                 id: 0xa5,
                 target: Some(id),
@@ -584,6 +607,7 @@ impl PhysicsScene {
         let index = crate::gameplay::collision_user_data::CollisionUserData::decode(user_data)?
             .entity(|handle| self.owner(handle).ok())?;
         let mut id = self
+            .entity_registry
             .entities
             .get(index)
             .ok_or("damage collider entity absent")?

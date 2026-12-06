@@ -53,7 +53,7 @@ impl PhysicsScene {
         else {
             return Ok(());
         };
-        let Some(&player_index) = self.shared_indices.get(&player_id) else {
+        let Some(&player_index) = self.entity_registry.shared_indices.get(&player_id) else {
             return Ok(());
         };
         let proxy = &player.physics.proxy;
@@ -115,7 +115,7 @@ impl PhysicsScene {
                 continue;
             }
             let handle = CollisionUserData::decode(hit.user_data)?.component;
-            if handle.class_id != self.classes[0] {
+            if handle.class_id != self.entity_registry.classes[0] {
                 continue;
             }
             let component = self
@@ -131,7 +131,7 @@ impl PhysicsScene {
                 .owner
                 .entity
                 .ok_or("player overlap trigger owner absent")?;
-            let id = self.entities[index].shared;
+            let id = self.entity_registry.entities[index].shared;
             let contact = (id, handle, component.owner.generation);
             if live.stage(id) == Some(Stage::Spawned)
                 && fx.watches_trigger(id)
@@ -145,12 +145,17 @@ impl PhysicsScene {
             if !state.current.contains(&(id, trigger, generation))
                 && live.stage(id) == Some(Stage::Spawned)
             {
-                if let Some(&index) = self.shared_indices.get(&id).filter(|&&index| {
-                    self.triggers.get(trigger.slot).is_some_and(|component| {
-                        component.owner.entity == Some(index)
-                            && component.owner.generation == generation
-                    })
-                }) {
+                if let Some(&index) =
+                    self.entity_registry
+                        .shared_indices
+                        .get(&id)
+                        .filter(|&&index| {
+                            self.triggers.get(trigger.slot).is_some_and(|component| {
+                                component.owner.entity == Some(index)
+                                    && component.owner.generation == generation
+                            })
+                        })
+                {
                     self.trigger_touch(live, events, trigger, index, player_index, false)?;
                 }
             }
@@ -161,7 +166,7 @@ impl PhysicsScene {
                     live,
                     events,
                     trigger,
-                    self.shared_indices[&id],
+                    self.entity_registry.shared_indices[&id],
                     player_index,
                     true,
                 )?;
@@ -181,7 +186,7 @@ impl PhysicsScene {
     ) -> Result<(), String> {
         let trigger = CollisionUserData::decode(transition.userdata[0])?.component;
         let other = CollisionUserData::decode(transition.userdata[1])?.component;
-        if trigger.class_id != self.classes[0] {
+        if trigger.class_id != self.entity_registry.classes[0] {
             return Err("trigger transition has no Trigger owner".into());
         }
         let component = self
@@ -201,6 +206,7 @@ impl PhysicsScene {
             .entity
             .ok_or("trigger transition entity absent")?;
         let target = self
+            .entity_registry
             .entities
             .get(index)
             .ok_or("trigger transition header absent")?
@@ -210,6 +216,7 @@ impl PhysicsScene {
             .entity
             .ok_or("trigger other entity absent")?;
         let other_id = self
+            .entity_registry
             .entities
             .get(other_index)
             .ok_or("trigger other header absent")?
@@ -235,12 +242,14 @@ impl PhysicsScene {
                         .ok_or("trigger rigid layer absent")?
                         & 31,
                 )
-        } else if other.class_id == self.classes[62] {
+        } else if other.class_id == self.entity_registry.classes[62] {
             // 7318e0 checks the system layer through 779f90, then 76c2d0
             // reports its first enter/last exit. This pool has one body on
             // each component, so the existing body transition is that event.
             settings.accepts_layer(transition.other_filter_info & 31)
-        } else if other.class_id == self.classes[0] || other.class_id == self.classes[14] {
+        } else if other.class_id == self.entity_registry.classes[0]
+            || other.class_id == self.entity_registry.classes[14]
+        {
             true //Trigger/PhysicsWorld collision-data virtual10=11d080.
         } else {
             return Err("unported collision-data virtual10 in Trigger receiver".into());
@@ -285,6 +294,7 @@ impl PhysicsScene {
                 let owner = self.owner(wind)?;
                 let wind_entity = owner.entity.ok_or("trigger Wind entity absent")?;
                 let name = &self
+                    .entity_registry
                     .entities
                     .get(wind_entity)
                     .ok_or("trigger Wind header absent")?
@@ -346,8 +356,8 @@ impl PhysicsScene {
         other_index: usize,
         entered: bool,
     ) -> Result<(), String> {
-        let target = self.entities[index].shared;
-        let other = self.entities[other_index].shared;
+        let target = self.entity_registry.entities[index].shared;
+        let other = self.entity_registry.entities[other_index].shared;
         let component = self
             .triggers
             .get(trigger.slot)
@@ -360,7 +370,7 @@ impl PhysicsScene {
         let (_, mut class) = live.get(target).ok_or("native Trigger entity retired")?;
         let mut native = false;
         loop {
-            let classes = self.types.classes();
+            let classes = self.entity_registry.types.classes();
             let metadata = classes
                 .metadata(class)
                 .ok_or("native Trigger class absent")?;
@@ -376,7 +386,7 @@ impl PhysicsScene {
         if native {
             let was_touching = live.trigger_is_touching(target, other)?;
             if entered {
-                if self.entities[other_index].entity_flags & 0x10000 == 0 {
+                if self.entity_registry.entities[other_index].entity_flags & 0x10000 == 0 {
                     live.trigger_touch(target, other)?;
                 }
             } else {
@@ -421,7 +431,7 @@ impl PhysicsScene {
             let (_, mut class) = live.get(observer).ok_or("Remove notice observer retired")?;
             let mut native = false;
             loop {
-                let classes = self.types.classes();
+                let classes = self.entity_registry.types.classes();
                 let metadata = classes
                     .metadata(class)
                     .ok_or("Remove notice observer class absent")?;

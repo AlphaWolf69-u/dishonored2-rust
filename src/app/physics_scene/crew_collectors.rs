@@ -23,7 +23,10 @@ impl PhysicsScene {
         events: &mut EntityEvents,
     ) -> Result<(), String> {
         let (actual_id, actual) = self.collector_identity(checked.handle)?;
-        if checked.handle.class_id != self.classes[37] || actual_id != id || actual != checked {
+        if checked.handle.class_id != self.entity_registry.classes[37]
+            || actual_id != id
+            || actual != checked
+        {
             return Err("Crew Herd reset generation differs".into());
         }
         let State::Herd(formation) = &mut self.collector_mut(checked.handle)?.state else {
@@ -43,40 +46,40 @@ impl PhysicsScene {
         )
     }
     pub(super) fn is_crew_collector_class(&self, class: i32) -> bool {
-        self.classes[33..38].contains(&class)
+        self.entity_registry.classes[33..38].contains(&class)
     }
     fn collector_pool(&self, class: i32) -> Result<&ComponentPool<Component>, String> {
-        if class == self.classes[33] {
+        if class == self.entity_registry.classes[33] {
             return Ok(&self.ai_crew.ai_crew_area);
         }
-        if class == self.classes[34] {
+        if class == self.entity_registry.classes[34] {
             return Ok(&self.ai_crew.ai_crew_combat);
         }
-        if class == self.classes[35] {
+        if class == self.entity_registry.classes[35] {
             return Ok(&self.ai_crew.ai_crew_notification);
         }
-        if class == self.classes[36] {
+        if class == self.entity_registry.classes[36] {
             return Ok(&self.ai_crew.ai_crew_search);
         }
-        if class == self.classes[37] {
+        if class == self.entity_registry.classes[37] {
             return Ok(&self.ai_crew.ai_crew_herd);
         }
         Err("unknown Crew collector class".into())
     }
     fn collector_pool_mut(&mut self, class: i32) -> Result<&mut ComponentPool<Component>, String> {
-        if class == self.classes[33] {
+        if class == self.entity_registry.classes[33] {
             return Ok(&mut self.ai_crew.ai_crew_area);
         }
-        if class == self.classes[34] {
+        if class == self.entity_registry.classes[34] {
             return Ok(&mut self.ai_crew.ai_crew_combat);
         }
-        if class == self.classes[35] {
+        if class == self.entity_registry.classes[35] {
             return Ok(&mut self.ai_crew.ai_crew_notification);
         }
-        if class == self.classes[36] {
+        if class == self.entity_registry.classes[36] {
             return Ok(&mut self.ai_crew.ai_crew_search);
         }
-        if class == self.classes[37] {
+        if class == self.entity_registry.classes[37] {
             return Ok(&mut self.ai_crew.ai_crew_herd);
         }
         Err("unknown Crew collector class".into())
@@ -118,16 +121,31 @@ impl PhysicsScene {
         immediate: bool,
     ) -> Result<Option<ComponentHandle>, String> {
         let class = declaration.class_id;
-        let (pool, entities) = if class == self.classes[33] {
-            (&mut self.ai_crew.ai_crew_area, &mut self.entities)
-        } else if class == self.classes[34] {
-            (&mut self.ai_crew.ai_crew_combat, &mut self.entities)
-        } else if class == self.classes[35] {
-            (&mut self.ai_crew.ai_crew_notification, &mut self.entities)
-        } else if class == self.classes[36] {
-            (&mut self.ai_crew.ai_crew_search, &mut self.entities)
-        } else if class == self.classes[37] {
-            (&mut self.ai_crew.ai_crew_herd, &mut self.entities)
+        let (pool, entities) = if class == self.entity_registry.classes[33] {
+            (
+                &mut self.ai_crew.ai_crew_area,
+                &mut self.entity_registry.entities,
+            )
+        } else if class == self.entity_registry.classes[34] {
+            (
+                &mut self.ai_crew.ai_crew_combat,
+                &mut self.entity_registry.entities,
+            )
+        } else if class == self.entity_registry.classes[35] {
+            (
+                &mut self.ai_crew.ai_crew_notification,
+                &mut self.entity_registry.entities,
+            )
+        } else if class == self.entity_registry.classes[36] {
+            (
+                &mut self.ai_crew.ai_crew_search,
+                &mut self.entity_registry.entities,
+            )
+        } else if class == self.entity_registry.classes[37] {
+            (
+                &mut self.ai_crew.ai_crew_herd,
+                &mut self.entity_registry.entities,
+            )
         } else {
             return Err("unknown Crew collector factory".into());
         };
@@ -149,16 +167,31 @@ impl PhysicsScene {
         index: usize,
         handle: ComponentHandle,
     ) -> Result<(), String> {
-        let (pool, entities) = if handle.class_id == self.classes[33] {
-            (&mut self.ai_crew.ai_crew_area, &mut self.entities)
-        } else if handle.class_id == self.classes[34] {
-            (&mut self.ai_crew.ai_crew_combat, &mut self.entities)
-        } else if handle.class_id == self.classes[35] {
-            (&mut self.ai_crew.ai_crew_notification, &mut self.entities)
-        } else if handle.class_id == self.classes[36] {
-            (&mut self.ai_crew.ai_crew_search, &mut self.entities)
-        } else if handle.class_id == self.classes[37] {
-            (&mut self.ai_crew.ai_crew_herd, &mut self.entities)
+        let (pool, entities) = if handle.class_id == self.entity_registry.classes[33] {
+            (
+                &mut self.ai_crew.ai_crew_area,
+                &mut self.entity_registry.entities,
+            )
+        } else if handle.class_id == self.entity_registry.classes[34] {
+            (
+                &mut self.ai_crew.ai_crew_combat,
+                &mut self.entity_registry.entities,
+            )
+        } else if handle.class_id == self.entity_registry.classes[35] {
+            (
+                &mut self.ai_crew.ai_crew_notification,
+                &mut self.entity_registry.entities,
+            )
+        } else if handle.class_id == self.entity_registry.classes[36] {
+            (
+                &mut self.ai_crew.ai_crew_search,
+                &mut self.entity_registry.entities,
+            )
+        } else if handle.class_id == self.entity_registry.classes[37] {
+            (
+                &mut self.ai_crew.ai_crew_herd,
+                &mut self.entity_registry.entities,
+            )
         } else {
             return Err("unknown Crew collector release".into());
         };
@@ -180,7 +213,7 @@ impl PhysicsScene {
         let owner = &self.collector(handle)?.owner;
         let id = owner
             .entity
-            .and_then(|index| self.entities.get(index))
+            .and_then(|index| self.entity_registry.entities.get(index))
             .ok_or("Crew collector actor absent")?
             .shared;
         Ok((

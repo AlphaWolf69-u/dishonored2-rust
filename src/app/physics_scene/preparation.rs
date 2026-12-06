@@ -44,6 +44,7 @@ pub(super) fn rollback(
         // Start and creation callbacks borrow the real component pool. Split
         // their cursors around that borrow, never move a component out of it.
         let mut handles: Vec<_> = scene
+            .entity_registry
             .entities
             .iter()
             .flat_map(|entity| entity.components.entries.values().iter().copied())
@@ -71,7 +72,11 @@ pub(super) fn rollback(
             if scene.is_rigid_class(handle.class_id) {
                 rollback_rigid(scene, &mut registry, entity_events, handle)
                     .map_err(|error| format!("RigidBody {handle:?} preparation abort: {error}"))?;
-            } else if [scene.classes[14], scene.classes[62]].contains(&handle.class_id)
+            } else if [
+                scene.entity_registry.classes[14],
+                scene.entity_registry.classes[62],
+            ]
+            .contains(&handle.class_id)
                 && scene.owner(handle)?.flags & 3 < 2
             {
                 // The lifecycle skips Deinitialize before mark_initialized. Release
@@ -324,6 +329,7 @@ pub(super) fn rollback_runtime_entities(
     let mut handles = Vec::new();
     for &entity in entities {
         let actor = scene
+            .entity_registry
             .entities
             .get(entity)
             .ok_or("runtime rollback actor absent")?;
@@ -364,12 +370,12 @@ pub(super) fn rollback_runtime_entities(
         // Finite Projectile motion is a real distinct interface; detach it
         //before unwinding the dormant or partially entered Throwable body.
         for &(handle, _) in &handles {
-            if handle.class_id == scene.classes[13] {
+            if handle.class_id == scene.entity_registry.classes[13] {
                 scene.stop_projectile(handle, events)?;
             }
         }
         for &(handle, _) in &handles {
-            if handle.class_id == scene.classes[12] {
+            if handle.class_id == scene.entity_registry.classes[12] {
                 scene.stop_throwable_component(handle, events)?;
             }
         }

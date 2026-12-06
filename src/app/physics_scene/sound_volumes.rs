@@ -8,7 +8,7 @@ impl PhysicsScene {
         live: &LiveEntities,
         handle: ComponentHandle,
     ) -> Result<(), String> {
-        if handle.class_id != self.classes[17] {
+        if handle.class_id != self.entity_registry.classes[17] {
             return Err("SoundVolumeControl class differs".into());
         }
         let component = self
@@ -20,11 +20,12 @@ impl PhysicsScene {
             .entity
             .ok_or("SoundVolumeControl actual entity absent")?;
         let entity = self
+            .entity_registry
             .entities
             .get(index)
             .ok_or("SoundVolumeControl entity header absent")?;
         if entity.retired
-            || self.shared_indices.get(&entity.shared) != Some(&index)
+            || self.entity_registry.shared_indices.get(&entity.shared) != Some(&index)
             || live.get(entity.shared).is_none()
         {
             return Err("SoundVolumeControl entity generation stale".into());

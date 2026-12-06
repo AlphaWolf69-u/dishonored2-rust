@@ -18,7 +18,7 @@ impl PhysicsScene {
         events: &mut EntityEvents,
         enabled: bool,
     ) -> Result<(), String> {
-        if handle.class_id != self.classes[32] {
+        if handle.class_id != self.entity_registry.classes[32] {
             return Ok(());
         }
         let id = self.crew_entity(handle)?;
@@ -41,27 +41,27 @@ impl PhysicsScene {
         Ok(())
     }
     pub(super) fn is_crew_class(&self, class: i32) -> bool {
-        self.classes[29..33].contains(&class)
+        self.entity_registry.classes[29..33].contains(&class)
     }
     pub(super) fn crew_owner(&self, handle: ComponentHandle) -> Option<&ComponentOwner> {
-        if handle.class_id == self.classes[29] {
+        if handle.class_id == self.entity_registry.classes[29] {
             return self.ai_crew.crew_cores.get(handle.slot).map(|v| &v.owner);
         }
-        if handle.class_id == self.classes[30] {
+        if handle.class_id == self.entity_registry.classes[30] {
             return self
                 .ai_crew
                 .crew_knowledge
                 .get(handle.slot)
                 .map(|v| &v.owner);
         }
-        if handle.class_id == self.classes[31] {
+        if handle.class_id == self.entity_registry.classes[31] {
             return self
                 .ai_crew
                 .crew_coordination
                 .get(handle.slot)
                 .map(|v| &v.owner);
         }
-        if handle.class_id == self.classes[32] {
+        if handle.class_id == self.entity_registry.classes[32] {
             return self
                 .ai_crew
                 .crew_decisions
@@ -74,28 +74,28 @@ impl PhysicsScene {
         &mut self,
         handle: ComponentHandle,
     ) -> Option<&mut ComponentOwner> {
-        if handle.class_id == self.classes[29] {
+        if handle.class_id == self.entity_registry.classes[29] {
             return self
                 .ai_crew
                 .crew_cores
                 .get_mut(handle.slot)
                 .map(|v| &mut v.owner);
         }
-        if handle.class_id == self.classes[30] {
+        if handle.class_id == self.entity_registry.classes[30] {
             return self
                 .ai_crew
                 .crew_knowledge
                 .get_mut(handle.slot)
                 .map(|v| &mut v.owner);
         }
-        if handle.class_id == self.classes[31] {
+        if handle.class_id == self.entity_registry.classes[31] {
             return self
                 .ai_crew
                 .crew_coordination
                 .get_mut(handle.slot)
                 .map(|v| &mut v.owner);
         }
-        if handle.class_id == self.classes[32] {
+        if handle.class_id == self.entity_registry.classes[32] {
             return self
                 .ai_crew
                 .crew_decisions
@@ -105,16 +105,16 @@ impl PhysicsScene {
         None
     }
     pub(super) fn schedule_crew(&mut self, handle: ComponentHandle) -> Result<(), String> {
-        if handle.class_id == self.classes[29] {
+        if handle.class_id == self.entity_registry.classes[29] {
             return self.ai_crew.crew_cores.schedule(handle.slot);
         }
-        if handle.class_id == self.classes[30] {
+        if handle.class_id == self.entity_registry.classes[30] {
             return self.ai_crew.crew_knowledge.schedule(handle.slot);
         }
-        if handle.class_id == self.classes[31] {
+        if handle.class_id == self.entity_registry.classes[31] {
             return self.ai_crew.crew_coordination.schedule(handle.slot);
         }
-        if handle.class_id == self.classes[32] {
+        if handle.class_id == self.entity_registry.classes[32] {
             return self.ai_crew.crew_decisions.schedule(handle.slot);
         }
         Err("unknown Crew core class".into())
@@ -135,7 +135,7 @@ impl PhysicsScene {
                 grow_one_at_a_time: false,
             }
             .create(
-                &mut self.entities[index].components,
+                &mut self.entity_registry.entities[index].components,
                 immediate,
                 |_, _, _| crew::Core::new(definition.clone()),
                 |_, _, _| Ok(()),
@@ -147,7 +147,7 @@ impl PhysicsScene {
                 grow_one_at_a_time: false,
             }
             .create(
-                &mut self.entities[index].components,
+                &mut self.entity_registry.entities[index].components,
                 immediate,
                 |_, _, _| crew::Knowledge::new(definition.clone()),
                 |_, _, _| Ok(()),
@@ -159,7 +159,7 @@ impl PhysicsScene {
                 grow_one_at_a_time: false,
             }
             .create(
-                &mut self.entities[index].components,
+                &mut self.entity_registry.entities[index].components,
                 immediate,
                 |_, _, _| crew::Coordination::new(definition.clone()),
                 |_, _, _| Ok(()),
@@ -171,7 +171,7 @@ impl PhysicsScene {
                 grow_one_at_a_time: false,
             }
             .create(
-                &mut self.entities[index].components,
+                &mut self.entity_registry.entities[index].components,
                 immediate,
                 |_, _, _| crew::Decision::new(definition.clone()),
                 |_, _, _| Ok(()),
@@ -183,8 +183,8 @@ impl PhysicsScene {
         index: usize,
         handle: ComponentHandle,
     ) -> Result<(), String> {
-        if handle.class_id == self.classes[29] {
-            return self.entities[index].components.release(
+        if handle.class_id == self.entity_registry.classes[29] {
+            return self.entity_registry.entities[index].components.release(
                 handle,
                 self.ai_crew
                     .crew_cores
@@ -192,8 +192,8 @@ impl PhysicsScene {
                     .ok_or("CrewCore payload absent")?,
             );
         }
-        if handle.class_id == self.classes[30] {
-            return self.entities[index].components.release(
+        if handle.class_id == self.entity_registry.classes[30] {
+            return self.entity_registry.entities[index].components.release(
                 handle,
                 self.ai_crew
                     .crew_knowledge
@@ -201,8 +201,8 @@ impl PhysicsScene {
                     .ok_or("CrewKnowledge payload absent")?,
             );
         }
-        if handle.class_id == self.classes[31] {
-            return self.entities[index].components.release(
+        if handle.class_id == self.entity_registry.classes[31] {
+            return self.entity_registry.entities[index].components.release(
                 handle,
                 self.ai_crew
                     .crew_coordination
@@ -210,8 +210,8 @@ impl PhysicsScene {
                     .ok_or("CrewCoordination payload absent")?,
             );
         }
-        if handle.class_id == self.classes[32] {
-            return self.entities[index].components.release(
+        if handle.class_id == self.entity_registry.classes[32] {
+            return self.entity_registry.entities[index].components.release(
                 handle,
                 self.ai_crew
                     .crew_decisions
@@ -222,19 +222,19 @@ impl PhysicsScene {
         Err("unknown Crew release class".into())
     }
     pub(super) fn reclaim_crew(&mut self, handle: ComponentHandle) -> Result<(), String> {
-        if handle.class_id == self.classes[29] {
+        if handle.class_id == self.entity_registry.classes[29] {
             self.ai_crew.crew_cores.release(handle.slot)?;
             return Ok(());
         }
-        if handle.class_id == self.classes[30] {
+        if handle.class_id == self.entity_registry.classes[30] {
             self.ai_crew.crew_knowledge.release(handle.slot)?;
             return Ok(());
         }
-        if handle.class_id == self.classes[31] {
+        if handle.class_id == self.entity_registry.classes[31] {
             self.ai_crew.crew_coordination.release(handle.slot)?;
             return Ok(());
         }
-        if handle.class_id == self.classes[32] {
+        if handle.class_id == self.entity_registry.classes[32] {
             self.ai_crew.crew_decisions.release(handle.slot)?;
             return Ok(());
         }
@@ -245,7 +245,8 @@ impl PhysicsScene {
             .owner(handle)?
             .entity
             .ok_or("Crew component actor absent")?;
-        self.entities
+        self.entity_registry
+            .entities
             .get(index)
             .filter(|entity| !entity.retired)
             .map(|entity| entity.shared)
@@ -253,7 +254,7 @@ impl PhysicsScene {
     }
     pub(super) fn initialize_crew(&mut self, handle: ComponentHandle) -> Result<(), String> {
         let id = self.crew_entity(handle)?;
-        if handle.class_id == self.classes[29] {
+        if handle.class_id == self.entity_registry.classes[29] {
             let decision = self.checked_crew_component(id, 32)?;
             let knowledge = self.crew_knowledge_for_entity(id)?;
             let component = self
@@ -272,7 +273,7 @@ impl PhysicsScene {
             component.knowledge = knowledge;
             component.owner.mark_initialized();
             component.initialized = true;
-        } else if handle.class_id == self.classes[30] {
+        } else if handle.class_id == self.entity_registry.classes[30] {
             let v = self
                 .ai_crew
                 .crew_knowledge
@@ -280,7 +281,7 @@ impl PhysicsScene {
                 .ok_or("CrewKnowledge payload absent")?;
             v.owner.mark_initialized();
             v.initialized = true;
-        } else if handle.class_id == self.classes[31] {
+        } else if handle.class_id == self.entity_registry.classes[31] {
             let v = self
                 .ai_crew
                 .crew_coordination
@@ -288,7 +289,7 @@ impl PhysicsScene {
                 .ok_or("CrewCoordination payload absent")?;
             v.owner.mark_initialized();
             v.initialized = true;
-        } else if handle.class_id == self.classes[32] {
+        } else if handle.class_id == self.entity_registry.classes[32] {
             let v = self
                 .ai_crew
                 .crew_decisions
@@ -307,7 +308,7 @@ impl PhysicsScene {
         handle: ComponentHandle,
     ) -> Result<(), String> {
         let id = self.crew_entity(handle)?;
-        if handle.class_id == self.classes[29] {
+        if handle.class_id == self.entity_registry.classes[29] {
             let component = self
                 .ai_crew
                 .crew_cores
@@ -343,19 +344,19 @@ impl PhysicsScene {
                 },
             });
             component.started = true;
-        } else if handle.class_id == self.classes[30] {
+        } else if handle.class_id == self.entity_registry.classes[30] {
             self.ai_crew
                 .crew_knowledge
                 .get_mut(handle.slot)
                 .ok_or("CrewKnowledge payload absent")?
                 .started = true;
-        } else if handle.class_id == self.classes[31] {
+        } else if handle.class_id == self.entity_registry.classes[31] {
             self.ai_crew
                 .crew_coordination
                 .get_mut(handle.slot)
                 .ok_or("CrewCoordination payload absent")?
                 .started = true;
-        } else if handle.class_id == self.classes[32] {
+        } else if handle.class_id == self.entity_registry.classes[32] {
             let has_core = self.crew_core_for_entity(id)?.is_some();
             let v = self
                 .ai_crew
@@ -401,7 +402,7 @@ impl PhysicsScene {
         handle: ComponentHandle,
     ) -> Result<(), String> {
         let id = self.crew_entity(handle)?;
-        if handle.class_id == self.classes[29] {
+        if handle.class_id == self.entity_registry.classes[29] {
             let component = self
                 .ai_crew
                 .crew_cores
@@ -451,7 +452,7 @@ impl PhysicsScene {
                 };
                 v.pending_tree = Some(tree.clone());
             }
-        } else if handle.class_id == self.classes[30] {
+        } else if handle.class_id == self.entity_registry.classes[30] {
             let v = self
                 .ai_crew
                 .crew_knowledge
@@ -459,7 +460,7 @@ impl PhysicsScene {
                 .ok_or("CrewKnowledge payload absent")?;
             v.reset();
             v.started = false;
-        } else if handle.class_id == self.classes[31] {
+        } else if handle.class_id == self.entity_registry.classes[31] {
             let v = self
                 .ai_crew
                 .crew_coordination
@@ -467,7 +468,7 @@ impl PhysicsScene {
                 .ok_or("CrewCoordination payload absent")?;
             v.reset();
             v.started = false;
-        } else if handle.class_id == self.classes[32] {
+        } else if handle.class_id == self.entity_registry.classes[32] {
             let v = self
                 .ai_crew
                 .crew_decisions
@@ -500,7 +501,7 @@ impl PhysicsScene {
         Ok(())
     }
     pub(super) fn deinitialize_crew(&mut self, handle: ComponentHandle) -> Result<(), String> {
-        if handle.class_id == self.classes[29] {
+        if handle.class_id == self.entity_registry.classes[29] {
             let v = self
                 .ai_crew
                 .crew_cores
@@ -510,19 +511,19 @@ impl PhysicsScene {
             v.decision = None;
             v.knowledge = None;
             v.initialized = false;
-        } else if handle.class_id == self.classes[30] {
+        } else if handle.class_id == self.entity_registry.classes[30] {
             self.ai_crew
                 .crew_knowledge
                 .get_mut(handle.slot)
                 .ok_or("CrewKnowledge payload absent")?
                 .initialized = false;
-        } else if handle.class_id == self.classes[31] {
+        } else if handle.class_id == self.entity_registry.classes[31] {
             self.ai_crew
                 .crew_coordination
                 .get_mut(handle.slot)
                 .ok_or("CrewCoordination payload absent")?
                 .initialized = false;
-        } else if handle.class_id == self.classes[32] {
+        } else if handle.class_id == self.entity_registry.classes[32] {
             self.ai_crew
                 .crew_decisions
                 .get_mut(handle.slot)
@@ -547,7 +548,7 @@ impl PhysicsScene {
             return Err("Crew listener owner differs".into());
         }
         let id = self.crew_entity(handle)?;
-        if handle.class_id == self.classes[32] {
+        if handle.class_id == self.entity_registry.classes[32] {
             let v = self
                 .ai_crew
                 .crew_decisions
@@ -586,7 +587,7 @@ impl PhysicsScene {
                 _ => Err("CrewDecision has no such source subscription".into()),
             };
         }
-        if handle.class_id != self.classes[29] {
+        if handle.class_id != self.entity_registry.classes[29] {
             return Err("Crew listener class differs".into());
         }
         let component = self
@@ -650,7 +651,7 @@ impl PhysicsScene {
         for cursor in 0..count {
             let slot = self.ai_crew.crew_decisions.roster.indices[cursor];
             let handle = ComponentHandle {
-                class_id: self.classes[32],
+                class_id: self.entity_registry.classes[32],
                 slot,
             };
             let id = self.crew_entity(handle)?;
@@ -721,17 +722,18 @@ impl PhysicsScene {
         id: EntityId,
         slot: usize,
     ) -> Result<Option<CheckedComponent>, String> {
-        let Some(&index) = self.shared_indices.get(&id) else {
+        let Some(&index) = self.entity_registry.shared_indices.get(&id) else {
             return Ok(None);
         };
         let entity = self
+            .entity_registry
             .entities
             .get(index)
             .filter(|entity| !entity.retired && entity.shared == id)
             .ok_or("Crew actor generation stale")?;
         for &word in entity.components.entries.values() {
             let handle = ComponentHandle::from_packed(word)?;
-            if handle.class_id == self.classes[slot] {
+            if handle.class_id == self.entity_registry.classes[slot] {
                 return Ok(Some(CheckedComponent {
                     handle,
                     generation: self.owner(handle)?.generation,

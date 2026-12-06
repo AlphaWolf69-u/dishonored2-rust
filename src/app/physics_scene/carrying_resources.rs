@@ -28,8 +28,8 @@ impl PhysicsScene {
         let mut sounds: Vec<SoundScope> = Vec::new();
         let mut indices = HashMap::new();
         for (class_id, pool) in [
-            (self.classes[6], &self.pickables),
-            (self.classes[61], &self.charm_pickables),
+            (self.entity_registry.classes[6], &self.pickables),
+            (self.entity_registry.classes[61], &self.charm_pickables),
         ] {
             for slot in 0..pool.roster.indices.len() {
                 let Some(component) = pool.get_at(slot) else {

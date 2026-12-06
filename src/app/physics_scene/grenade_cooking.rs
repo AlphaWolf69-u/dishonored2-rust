@@ -37,7 +37,7 @@ impl PhysicsScene {
             let Some(index) = grenade.owner.entity else {
                 continue;
             };
-            let entity = self.entities[index].shared;
+            let entity = self.entity_registry.entities[index].shared;
             if live.get(entity).is_none() {
                 continue;
             }
@@ -195,11 +195,12 @@ impl PhysicsScene {
             relative_binding(joint_frame, child_frame)
         };
         let index = *self
+            .entity_registry
             .shared_indices
             .get(&parent)
             .ok_or("GrenadeCooking parent Scene generation absent")?;
         let (local_position, local_rotation) = relative_binding(
-            self.entities[index].frame.pose,
+            self.entity_registry.entities[index].frame.pose,
             ReferenceFrame {
                 position: position.to_array(),
                 basis: axis.to_cols_array_2d(),

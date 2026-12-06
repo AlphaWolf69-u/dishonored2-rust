@@ -19,10 +19,13 @@ impl PhysicsScene {
     ) -> Result<(), String> {
         live.get(id).ok_or("equipment flag generation is stale")?;
         let &index = self
+            .entity_registry
             .shared_indices
             .get(&id)
             .ok_or("equipment flag header absent")?;
-        if !self.entities[index].external || self.entities[index].retired {
+        if !self.entity_registry.entities[index].external
+            || self.entity_registry.entities[index].retired
+        {
             return Err("equipment flags targeted another Scene owner".into());
         }
         *self
@@ -55,33 +58,40 @@ impl PhysicsScene {
                 "equipment reference requires actual spawned identity and clock selector".into(),
             );
         }
-        let index = if let Some(&index) = self.shared_indices.get(&id) {
-            let owner = &self.entities[index];
+        let index = if let Some(&index) = self.entity_registry.shared_indices.get(&id) {
+            let owner = &self.entity_registry.entities[index];
             if owner.retired || !owner.external || owner.class != class || owner.name != name {
                 return Err("equipment identity already has a different Scene owner".into());
             }
             index
         } else {
             let index = self
+                .entity_registry
                 .free_entities
                 .last()
                 .copied()
-                .unwrap_or(self.entities.len());
-            if index < self.entities.len()
-                && (!self.entities[index].retired
-                    || !self.entities[index].components.entries.values().is_empty())
+                .unwrap_or(self.entity_registry.entities.len());
+            if index < self.entity_registry.entities.len()
+                && (!self.entity_registry.entities[index].retired
+                    || !self.entity_registry.entities[index]
+                        .components
+                        .entries
+                        .values()
+                        .is_empty())
             {
                 return Err("equipment reference free header still has an owner".into());
             }
-            if index == self.entities.len() {
-                self.entities
+            if index == self.entity_registry.entities.len() {
+                self.entity_registry
+                    .entities
                     .try_reserve(1)
                     .map_err(|e| format!("equipment headers: {e}"))?;
                 self.entity_flags_d4
                     .try_reserve(1)
                     .map_err(|e| format!("equipment flags: {e}"))?;
             }
-            self.shared_indices
+            self.entity_registry
+                .shared_indices
                 .try_reserve(1)
                 .map_err(|e| format!("equipment identity projection: {e:?}"))?;
             let owner = PhysicsEntity {
@@ -104,17 +114,17 @@ impl PhysicsScene {
                 timespace,
                 verified: std::sync::atomic::AtomicU64::new(u64::MAX),
             };
-            if index == self.entities.len() {
-                self.entities.push(owner);
+            if index == self.entity_registry.entities.len() {
+                self.entity_registry.entities.push(owner);
                 self.entity_flags_d4.push(0);
             } else {
-                self.free_entities.pop();
-                self.entities[index] = owner;
+                self.entity_registry.free_entities.pop();
+                self.entity_registry.entities[index] = owner;
                 self.entity_flags_d4[index] = 0;
             }
             // Publish before fallible component acquisition: a failed birth
             // remains discoverable by the equipment owner's teardown journal.
-            self.shared_indices.insert(id, index);
+            self.entity_registry.shared_indices.insert(id, index);
             index
         };
         let mut registry = self
@@ -170,13 +180,16 @@ impl PhysicsScene {
             return Err("equipment frame generation or clock selector is stale".into());
         }
         let &index = self
+            .entity_registry
             .shared_indices
             .get(&id)
             .ok_or("equipment frame has no Scene owner")?;
-        if self.entities[index].retired || !self.entities[index].external {
+        if self.entity_registry.entities[index].retired
+            || !self.entity_registry.entities[index].external
+        {
             return Err("equipment frame targeted a different Scene owner".into());
         }
-        let handle = self.entities[index]
+        let handle = self.entity_registry.entities[index]
             .components
             .reference_actor
             .ok_or("equipment reference actor absent")?;
@@ -185,7 +198,7 @@ impl PhysicsScene {
             .ok_or("equipment clock selector unavailable")?;
         let velocities = if delta > 0. {
             crate::gameplay::reference_frame::velocities(
-                self.entities[index].frame.pose,
+                self.entity_registry.entities[index].frame.pose,
                 frame,
                 delta,
             )
@@ -203,6 +216,7 @@ impl PhysicsScene {
         // second skeleton or having generic post-update replace that frame.
         if let Some(parent) = actor.binding.entity {
             let parent_frame = self
+                .entity_registry
                 .entities
                 .get(parent)
                 .ok_or("equipment parent header absent")?
@@ -213,9 +227,9 @@ impl PhysicsScene {
             actor.binding.orientation = orientation;
         }
         let generation = actor.owner.generation;
-        self.entities[index].frame.pose = frame;
-        self.entities[index].frame.velocities = velocities;
-        self.entities[index].timespace = timespace;
+        self.entity_registry.entities[index].frame.pose = frame;
+        self.entity_registry.entities[index].frame.velocities = velocities;
+        self.entity_registry.entities[index].timespace = timespace;
         //752900's bound equipment joints reuse the same already-published
         //palette as the weapon itself. Only demanded live bindings are kept.
         for (&(parent, joint), local) in &mut self.document_hierarchy.external_joints {
@@ -249,10 +263,10 @@ impl PhysicsScene {
         live: &mut LiveEntities,
         id: EntityId,
     ) -> Result<(), String> {
-        let Some(&index) = self.shared_indices.get(&id) else {
+        let Some(&index) = self.entity_registry.shared_indices.get(&id) else {
             return Ok(());
         };
-        if !self.entities[index].external {
+        if !self.entity_registry.entities[index].external {
             return Err("equipment detach targeted another Scene owner".into());
         }
         self.detach_document(live, index)
@@ -269,10 +283,10 @@ impl PhysicsScene {
         id: EntityId,
         state: &mut super::lifetime::Retirement,
     ) -> Result<bool, String> {
-        let Some(&index) = self.shared_indices.get(&id) else {
+        let Some(&index) = self.entity_registry.shared_indices.get(&id) else {
             return Ok(true);
         };
-        if !self.entities[index].external {
+        if !self.entity_registry.entities[index].external {
             return Err("equipment retirement targeted another Scene owner".into());
         }
         if !super::lifetime::poll_entity_components(world, self, live, events, index, state)? {
@@ -288,7 +302,7 @@ impl PhysicsScene {
         live: &LiveEntities,
         id: EntityId,
     ) -> Result<(), String> {
-        let Some(&index) = self.shared_indices.get(&id) else {
+        let Some(&index) = self.entity_registry.shared_indices.get(&id) else {
             return Ok(());
         };
         if live.get(id).is_some() {
@@ -296,23 +310,28 @@ impl PhysicsScene {
                 "equipment header reclamation precedes its managed identity retirement".into(),
             );
         }
-        if !self.entities[index].external
-            || !self.entities[index].components.entries.values().is_empty()
+        if !self.entity_registry.entities[index].external
+            || !self.entity_registry.entities[index]
+                .components
+                .entries
+                .values()
+                .is_empty()
         {
             return Err("equipment header retains a different or live component owner".into());
         }
-        self.free_entities
+        self.entity_registry
+            .free_entities
             .try_reserve(1)
             .map_err(|e| format!("equipment header retirement: {e}"))?;
         self.document_hierarchy.retire_entity_frames(index)?;
-        self.shared_indices.remove(&id);
-        self.entities[index].retired = true;
-        self.entities[index].name = String::new();
-        *self.entities[index].verified.get_mut() = u64::MAX;
+        self.entity_registry.shared_indices.remove(&id);
+        self.entity_registry.entities[index].retired = true;
+        self.entity_registry.entities[index].name = String::new();
+        *self.entity_registry.entities[index].verified.get_mut() = u64::MAX;
         if let Some(presence) = self.removal_tampering.get_mut(index) {
             *presence = None;
         }
-        self.free_entities.push(index);
+        self.entity_registry.free_entities.push(index);
         Ok(())
     }
 }

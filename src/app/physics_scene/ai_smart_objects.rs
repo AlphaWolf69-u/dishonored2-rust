@@ -16,12 +16,12 @@ use crate::{
 
 impl PhysicsScene {
     pub(super) fn is_smart_object_class(&self, class: i32) -> bool {
-        self.classes[50] == class || self.classes[51] == class
+        self.entity_registry.classes[50] == class || self.entity_registry.classes[51] == class
     }
     pub(super) fn smart_object(&self, h: ComponentHandle) -> Result<&Component, String> {
-        if h.class_id == self.classes[50] {
+        if h.class_id == self.entity_registry.classes[50] {
             self.ai_crew.investigate_spots.get(h.slot)
-        } else if h.class_id == self.classes[51] {
+        } else if h.class_id == self.entity_registry.classes[51] {
             self.ai_crew.dynamic_search_spots.get(h.slot)
         } else {
             None
@@ -32,9 +32,9 @@ impl PhysicsScene {
         &mut self,
         h: ComponentHandle,
     ) -> Result<&mut Component, String> {
-        if h.class_id == self.classes[50] {
+        if h.class_id == self.entity_registry.classes[50] {
             self.ai_crew.investigate_spots.get_mut(h.slot)
-        } else if h.class_id == self.classes[51] {
+        } else if h.class_id == self.entity_registry.classes[51] {
             self.ai_crew.dynamic_search_spots.get_mut(h.slot)
         } else {
             None
@@ -49,7 +49,7 @@ impl PhysicsScene {
         let index = owner.entity.ok_or("AISmartObject entity absent")?;
         Ok((
             index,
-            self.entities[index].shared,
+            self.entity_registry.entities[index].shared,
             CheckedComponent {
                 handle: h,
                 generation: owner.generation,
@@ -83,7 +83,7 @@ impl PhysicsScene {
             grow_one_at_a_time: false,
         }
         .create(
-            &mut self.entities[index].components,
+            &mut self.entity_registry.entities[index].components,
             immediate,
             |_, _, _| Ok(Component::new(definition.clone())),
             |_, _, _| Ok(()),
@@ -146,7 +146,7 @@ impl PhysicsScene {
             .ok_or("AISmartObject slot is absent")?
             .position_override
             .unwrap_or(component.definition.common().slots[slot].offset);
-        let frame = &self.entities[index].frame;
+        let frame = &self.entity_registry.entities[index].frame;
         let mut position = frame.pose.position;
         if component.definition.common().offset_in_entity_space {
             for axis in 0..3 {
@@ -178,9 +178,12 @@ impl PhysicsScene {
             .component(recipient, Slot::Dsm)?
             .ok_or("SearchSpot DSM dependency absent")?;
         let actual = self.owner(dsm.handle)?;
-        if dsm.handle.class_id != self.classes[25]
+        if dsm.handle.class_id != self.entity_registry.classes[25]
             || actual.generation != dsm.generation
-            || actual.entity.map(|i| self.entities[i].shared) != Some(recipient)
+            || actual
+                .entity
+                .map(|i| self.entity_registry.entities[i].shared)
+                != Some(recipient)
         {
             return Err("SearchSpot DSM dependency generation differs".into());
         }
@@ -196,7 +199,7 @@ impl PhysicsScene {
         if self.smart_object(h)?.started {
             return Ok(());
         }
-        if h.class_id == self.classes[51] {
+        if h.class_id == self.entity_registry.classes[51] {
             let world = world.ok_or("SearchSpot Start requires published world")?;
             let (recipient, coordination, dsm) = self.smart_world_dependencies(world, live, id)?;
             if !self.smart_object(h)?.registered {
@@ -220,12 +223,12 @@ impl PhysicsScene {
                 if cell.is_none() {
                     bevy::log::warn!(
                         "SearchSpot {} has no DSM cell at {:?}",
-                        self.entities[index].name,
+                        self.entity_registry.entities[index].name,
                         position
                     );
                 }
             }
-            let snapshot = self.entities[index].frame.pose.position;
+            let snapshot = self.entity_registry.entities[index].frame.pose.position;
             //5af810->5bed20 uses default domain0 (group3), not local
             //entity time and not its per-entity offset.
             let clock = world
@@ -265,7 +268,7 @@ impl PhysicsScene {
         let tolerance = dynamic_cvar("ark_ai_search_spot_dynamic_poscheck_tolerance")?;
         for cursor in 0..count {
             let h = ComponentHandle {
-                class_id: self.classes[51],
+                class_id: self.entity_registry.classes[51],
                 slot: self.ai_crew.dynamic_search_spots.roster.indices[cursor],
             };
             let (index, id, _) = self.smart_identity(h)?;
@@ -275,7 +278,7 @@ impl PhysicsScene {
             if !self.smart_object(h)?.started {
                 return Err("stopped DynamicSearch remains in accepted stage0 roster".into());
             }
-            let space = self.entities[index].timespace;
+            let space = self.entity_registry.entities[index].timespace;
             let group = *[3, 4, 2, 0]
                 .get(space as usize)
                 .ok_or("DynamicSearch entity timespace invalid")?;
@@ -288,7 +291,7 @@ impl PhysicsScene {
                 .ok_or("DynamicSearch Start deadline absent")?
                 .0;
             if deadline < now {
-                let position = self.entities[index].frame.pose.position;
+                let position = self.entity_registry.entities[index].frame.pose.position;
                 let prior = self.smart_object(h)?.position_snapshot;
                 let delta = [
                     prior[0] - position[0],
@@ -321,7 +324,7 @@ impl PhysicsScene {
                     if cell.is_none() {
                         bevy::log::warn!(
                             "DynamicSearch {} has no DSM cell at {:?}",
-                            self.entities[index].name,
+                            self.entity_registry.entities[index].name,
                             slot_position
                         );
                     }
@@ -355,7 +358,7 @@ impl PhysicsScene {
             );
         }
         self.smart_object_mut(h)?.active = false;
-        if h.class_id == self.classes[51]
+        if h.class_id == self.entity_registry.classes[51]
             && (self.smart_object(h)?.registered || self.smart_object(h)?.influence_cell.is_some())
         {
             let world = world.ok_or("SearchSpot Stop requires canonical AIWorld owner")?;
